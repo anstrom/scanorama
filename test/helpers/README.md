@@ -1,46 +1,19 @@
 # Test Helpers for Scanorama
 
-This package provides common test helper functions for Scanorama tests.
+Shared helpers for the end-to-end tests in `test/` (skipped under `-short`).
 
-## Docker Environment Helpers
+## Database (`db.go`)
 
-The `docker.go` module provides utilities for interacting with the Docker test environment:
-
-- `TestEnvironment`: Configuration for the test environment and available services
-- `SetupTestEnvironment`: Ensures Docker services are running and available
-- `CheckService`: Tests connectivity to a specific service
-- `GetAvailableServices`: Returns a list of all available service ports
-
-## Usage Example
+- `GetTestDatabaseConfigs` — candidate test databases, from `TEST_DB_*` env vars with
+  defaults matching `make test-db-up` (port 5433)
+- `IsDatabaseAvailable` — whether a config can be connected to
+- `GetAvailableDatabase` — the first reachable candidate
+- `ConnectToTestDatabase` — connects to it and returns the `*db.DB`
 
 ```go
-import (
-    "testing"
-    
-    "github.com/anstrom/scanorama/test/helpers"
-)
-
-func TestWithDocker(t *testing.T) {
-    // Get default test environment
-    env := helpers.DefaultTestEnvironment()
-    
-    // Skip the test if Docker environment is not ready
-    if !env.SetupTestEnvironment(t) {
-        return // Test was skipped
-    }
-    
-    // Get list of available services
-    availablePorts := env.GetAvailableServices(t)
-    
-    // Use services in your test...
+database, cfg, err := helpers.ConnectToTestDatabase(ctx)
+if err != nil {
+    t.Skipf("no test database: %v", err)
 }
+defer database.Close()
 ```
-
-## Adding New Helpers
-
-When adding new helper functions:
-
-1. Group related functionality in appropriate files
-2. Add comprehensive documentation with examples
-3. Ensure helpers are generic enough to be reused across tests
-4. Update this README with information about new helpers

@@ -113,8 +113,6 @@ REST API server built on `gorilla/mux`. Responsibilities:
 | `networks.go` | Network CRUD, enable/disable, exclusions, per-network discovery and scan triggers |
 | `admin.go` | Admin status endpoint |
 | `admin_types.go` | Request/response types for admin endpoints |
-| `admin_config.go` | Config retrieval and parsing helpers |
-| `admin_validate.go` | Validation logic for admin operations |
 | `admin_workers.go` | Worker status endpoint |
 | `admin_logging.go` | Log streaming and ring-buffer endpoint |
 | `websocket.go` | WebSocket upgrade, hub goroutine, broadcast methods (`BroadcastScanUpdate`, `BroadcastDiscoveryUpdate`) |
@@ -207,15 +205,6 @@ Configuration management:
 - Falls back to `Default()` values when no file is provided.
 - Overlays environment variables (all prefixed `SCANORAMA_`) onto defaults before file parsing.
 - Validates the final configuration before returning it to the caller.
-
-### `internal/workers/`
-
-Generic worker pool for concurrent job execution:
-
-- Configurable pool size, queue size, retry count, retry delay, shutdown timeout, and rate limit.
-- Implements `Job` interface (`Execute`, `ID`, `Type`).
-- Pre-built job types: `ScanJob`, `DiscoveryJob`.
-- Emits structured log messages and Prometheus counters/histograms for every job.
 
 ### `internal/logging/`
 
@@ -319,5 +308,5 @@ Environment variables prefixed with `SCANORAMA_` override defaults for all setti
 ## Related Documentation
 
 - [`data-flow.md`](./data-flow.md) – request lifecycle and data flow diagrams
-- [`logging.md`](./logging.md) – logging, metrics, and worker pool details
+- [`logging.md`](./logging.md) – logging and metrics details
 - [`../../DEPLOYMENT.md`](../../DEPLOYMENT.md) – deployment guide, environment variables, security

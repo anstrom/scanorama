@@ -583,5 +583,5 @@ If a job takes longer than its cron interval (e.g., a scan job with `0 */1 * * *
 
 - [`system-overview.md`](./system-overview.md) – high-level architecture and package reference
 - [`data-flow.md`](./data-flow.md) – request lifecycle, scan trigger flow (§2), discovery flow (§3)
-- [`logging.md`](./logging.md) – logging, metrics, and worker pool details
+- [`logging.md`](./logging.md) – logging and metrics details
 - [`../../DEPLOYMENT.md`](../../DEPLOYMENT.md) – deployment guide and environment variables

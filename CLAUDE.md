@@ -234,7 +234,6 @@ internal/
   scheduler/      — cron-driven scans and discovery
   profiles/       — scan profile management
   daemon/         — daemon lifecycle, privilege handling
-  workers/        — worker pool
   auth/ crypto/   — API keys, AES-GCM secrets
   frontend/       — embedded web UI handler; `make ui` fills dist/ (gitignored)
   config/ dns/ errors/ logging/ metrics/
