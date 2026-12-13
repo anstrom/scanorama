@@ -496,7 +496,7 @@ func TestCommonHandlers_RealWorldScenarios_ErrorHandling(t *testing.T) {
 
 		errorTypes := []error{
 			apierrors.ErrNotFound("entity"),
-			apierrors.ErrConflict("entity"),
+			apierrors.ErrConflictWithReason("entity", "duplicate"),
 			errors.New("generic database error"),
 		}
 

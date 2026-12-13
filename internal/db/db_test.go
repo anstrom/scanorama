@@ -119,7 +119,7 @@ func TestSanitizeDBError(t *testing.T) {
 			// Check error code
 			if tt.wantCode != "" {
 				if !errors.IsCode(result, tt.wantCode) {
-					t.Errorf("Expected error code %s, got code %s", tt.wantCode, errors.GetCode(result))
+					t.Errorf("Expected error code %s, got error: %v", tt.wantCode, result)
 				}
 			}
 

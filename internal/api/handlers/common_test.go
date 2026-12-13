@@ -632,7 +632,7 @@ func TestHandleDatabaseError(t *testing.T) {
 		},
 		{
 			name:           "conflict error",
-			err:            apierrors.ErrConflict("profile"),
+			err:            apierrors.ErrConflictWithReason("profile", "duplicate"),
 			operation:      "create",
 			entityType:     "profile",
 			expectedStatus: http.StatusConflict,
