@@ -243,7 +243,7 @@ dev-db-shell: ## Open psql shell to dev database
 .PHONY: dev-targets
 dev-targets: ## Start scan test targets (nginx + SSH)
 	@$(DOCKER_COMPOSE) -f $(DEV_COMPOSE) --profile targets up -d
-	@echo "✓ Test targets: nginx (8081/8443), SSH (2222)"
+	@echo "✓ Test targets: nginx (8081), SSH (2222)"
 
 # ─── Test Database ───────────────────────────────────────────────────────────
 # Test DB runs on port 5433 so it never conflicts with the dev DB on 5432.
