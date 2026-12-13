@@ -189,3 +189,12 @@ func TestRestartAPIServer_DuringShutdown_NoRollback(t *testing.T) {
 	assert.NotContains(t, err.Error(), "restoring the previous API server")
 	assert.Nil(t, d.getAPIServer())
 }
+
+// The child that fork re-executes carries daemonChildEnv and must run rather
+// than fork again — even when its parent is a subreaper, not PID 1. (Were
+// the check missing, fork would re-exec this test binary and os.Exit.)
+func TestFork_ChildDoesNotForkAgain(t *testing.T) {
+	t.Setenv(daemonChildEnv, "1")
+	d := newTestDaemon(t)
+	assert.NoError(t, d.fork())
+}

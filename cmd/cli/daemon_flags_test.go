@@ -64,6 +64,40 @@ func TestResolveDaemonPIDFile_EmptyConfigKeepsFlagDefault(t *testing.T) {
 	assert.Equal(t, "/tmp/scanorama.pid", daemonPidFile)
 }
 
+func TestApplyDaemonStartFlags_Background(t *testing.T) {
+	orig := daemonBackground
+	t.Cleanup(func() { daemonBackground = orig })
+	newCmd := func() *cobra.Command {
+		cmd := newDaemonFlagCmd(t)
+		cmd.Flags().BoolVar(&daemonBackground, "background", false, "")
+		return cmd
+	}
+
+	cfg := config.Default()
+	cfg.Daemon.Daemonize = true
+	applyDaemonStartFlags(newCmd(), cfg)
+	assert.True(t, cfg.Daemon.Daemonize, "without --background the config's daemonize stays in effect")
+
+	cmd := newCmd()
+	require.NoError(t, cmd.Flags().Set("background", "true"))
+	cfg = config.Default()
+	applyDaemonStartFlags(cmd, cfg)
+	assert.True(t, cfg.Daemon.Daemonize, "--background must actually daemonize")
+
+	cmd = newCmd()
+	require.NoError(t, cmd.Flags().Set("background", "false"))
+	cfg = config.Default()
+	cfg.Daemon.Daemonize = true
+	applyDaemonStartFlags(cmd, cfg)
+	assert.False(t, cfg.Daemon.Daemonize, "--background=false must override daemonize in the config")
+}
+
+func TestDaemonStartBackgroundDefaultsToForeground(t *testing.T) {
+	assert.Equal(t, "false", daemonStartCmd.Flags().Lookup("background").DefValue,
+		"plain 'daemon start' runs in the foreground, as systemd expects")
+	assert.Equal(t, "false", daemonRestartCmd.Flags().Lookup("background").DefValue)
+}
+
 // stop/status/restart read the PID file from the config the CLI was pointed
 // at, when --pid-file is not given.
 func TestResolvePIDFileFromConfig_UsesConfigPIDFile(t *testing.T) {

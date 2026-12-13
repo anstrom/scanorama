@@ -255,7 +255,8 @@ scanorama schedule remove weekly-sweep
 
 ```bash
 scanorama api              # API server in the foreground
-scanorama daemon start     # Start background daemon with API server
+scanorama daemon start     # Daemon with API server, in the foreground
+scanorama daemon start --background  # ...detached from the terminal
 scanorama daemon status    # Check daemon status
 scanorama daemon stop      # Stop daemon
 ```
