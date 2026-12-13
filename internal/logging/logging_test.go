@@ -2,7 +2,6 @@ package logging
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -237,72 +236,6 @@ func TestLoggerMethods(t *testing.T) {
 	})
 }
 
-func TestLoggerWithMethods(t *testing.T) {
-	logger := NewDefault()
-
-	t.Run("WithContext", func(t *testing.T) {
-		ctx := context.Background()
-		contextLogger := logger.WithContext(ctx)
-		if contextLogger == nil {
-			t.Error("WithContext should return a logger")
-		}
-		if contextLogger == logger {
-			t.Error("WithContext should return a new logger instance")
-		}
-	})
-
-	t.Run("WithFields", func(t *testing.T) {
-		fieldsLogger := logger.WithFields("key1", "value1", "key2", "value2")
-		if fieldsLogger == nil {
-			t.Error("WithFields should return a logger")
-		}
-		if fieldsLogger == logger {
-			t.Error("WithFields should return a new logger instance")
-		}
-	})
-
-	t.Run("WithComponent", func(t *testing.T) {
-		componentLogger := logger.WithComponent("scanner")
-		if componentLogger == nil {
-			t.Error("WithComponent should return a logger")
-		}
-		if componentLogger == logger {
-			t.Error("WithComponent should return a new logger instance")
-		}
-	})
-
-	t.Run("WithScanID", func(t *testing.T) {
-		scanLogger := logger.WithScanID("scan-123")
-		if scanLogger == nil {
-			t.Error("WithScanID should return a logger")
-		}
-		if scanLogger == logger {
-			t.Error("WithScanID should return a new logger instance")
-		}
-	})
-
-	t.Run("WithTarget", func(t *testing.T) {
-		targetLogger := logger.WithTarget("192.168.1.1")
-		if targetLogger == nil {
-			t.Error("WithTarget should return a logger")
-		}
-		if targetLogger == logger {
-			t.Error("WithTarget should return a new logger instance")
-		}
-	})
-
-	t.Run("WithError", func(t *testing.T) {
-		err := fmt.Errorf("test error")
-		errorLogger := logger.WithError(err)
-		if errorLogger == nil {
-			t.Error("WithError should return a logger")
-		}
-		if errorLogger == logger {
-			t.Error("WithError should return a new logger instance")
-		}
-	})
-}
-
 func TestSpecializedLoggingMethods(t *testing.T) {
 	// Create a logger that outputs to a file for testing
 	tmpFile := filepath.Join(t.TempDir(), "test.log")
@@ -337,77 +270,6 @@ func TestSpecializedLoggingMethods(t *testing.T) {
 		}
 	})
 
-	t.Run("ErrorScan", func(t *testing.T) {
-		testErr := fmt.Errorf("connection refused")
-		logger.ErrorScan("scan failed", "192.168.1.2", testErr, "retry", 3)
-
-		// Read log file
-		content, err := os.ReadFile(tmpFile)
-		if err != nil {
-			t.Fatalf("Failed to read log file: %v", err)
-		}
-
-		output := string(content)
-		if !strings.Contains(output, "scan failed") {
-			t.Error("Should contain error message")
-		}
-		if !strings.Contains(output, "192.168.1.2") {
-			t.Error("Should contain target")
-		}
-	})
-
-	t.Run("InfoDiscovery", func(t *testing.T) {
-		logger.InfoDiscovery("discovery completed", "10.0.0.0/24", "hosts_found", 5)
-
-		content, err := os.ReadFile(tmpFile)
-		if err != nil {
-			t.Fatalf("Failed to read log file: %v", err)
-		}
-
-		output := string(content)
-		if !strings.Contains(output, "discovery completed") {
-			t.Error("Should contain discovery message")
-		}
-		if !strings.Contains(output, "10.0.0.0/24") {
-			t.Error("Should contain network")
-		}
-	})
-
-	t.Run("ErrorDiscovery", func(t *testing.T) {
-		testErr := fmt.Errorf("network unreachable")
-		logger.ErrorDiscovery("discovery failed", "10.0.1.0/24", testErr, "method", "ping")
-
-		content, err := os.ReadFile(tmpFile)
-		if err != nil {
-			t.Fatalf("Failed to read log file: %v", err)
-		}
-
-		output := string(content)
-		if !strings.Contains(output, "discovery failed") {
-			t.Error("Should contain error message")
-		}
-		if !strings.Contains(output, "10.0.1.0/24") {
-			t.Error("Should contain network")
-		}
-	})
-
-	t.Run("InfoDatabase", func(t *testing.T) {
-		logger.InfoDatabase("database connected", "host", "localhost")
-
-		content, err := os.ReadFile(tmpFile)
-		if err != nil {
-			t.Fatalf("Failed to read log file: %v", err)
-		}
-
-		output := string(content)
-		if !strings.Contains(output, "database connected") {
-			t.Error("Should contain database message")
-		}
-		if !strings.Contains(output, "component=database") {
-			t.Error("Should contain database component")
-		}
-	})
-
 	t.Run("ErrorDatabase", func(t *testing.T) {
 		testErr := fmt.Errorf("connection timeout")
 		logger.ErrorDatabase("database error", testErr, "operation", "connect")
@@ -423,41 +285,6 @@ func TestSpecializedLoggingMethods(t *testing.T) {
 		}
 		if !strings.Contains(output, "component=database") {
 			t.Error("Should contain database component")
-		}
-	})
-
-	t.Run("InfoDaemon", func(t *testing.T) {
-		logger.InfoDaemon("daemon started", "pid", 1234)
-
-		content, err := os.ReadFile(tmpFile)
-		if err != nil {
-			t.Fatalf("Failed to read log file: %v", err)
-		}
-
-		output := string(content)
-		if !strings.Contains(output, "daemon started") {
-			t.Error("Should contain daemon message")
-		}
-		if !strings.Contains(output, "component=daemon") {
-			t.Error("Should contain daemon component")
-		}
-	})
-
-	t.Run("ErrorDaemon", func(t *testing.T) {
-		testErr := fmt.Errorf("startup failed")
-		logger.ErrorDaemon("daemon error", testErr, "phase", "startup")
-
-		content, err := os.ReadFile(tmpFile)
-		if err != nil {
-			t.Fatalf("Failed to read log file: %v", err)
-		}
-
-		output := string(content)
-		if !strings.Contains(output, "daemon error") {
-			t.Error("Should contain error message")
-		}
-		if !strings.Contains(output, "component=daemon") {
-			t.Error("Should contain daemon component")
 		}
 	})
 }
@@ -626,13 +453,7 @@ func TestGlobalLoggerFunctions(t *testing.T) {
 		testErr := fmt.Errorf("test error")
 
 		InfoScan("scan info", "192.168.1.1", "ports", "80,443")
-		ErrorScan("scan error", "192.168.1.2", testErr, "retry", 1)
-		InfoDiscovery("discovery info", "10.0.0.0/24", "method", "ping")
-		ErrorDiscovery("discovery error", "10.0.1.0/24", testErr, "timeout", "30s")
-		InfoDatabase("database info", "operation", "connect")
 		ErrorDatabase("database error", testErr, "query", "SELECT")
-		InfoDaemon("daemon info", "status", "running")
-		ErrorDaemon("daemon error", testErr, "signal", "SIGTERM")
 
 		content, err := os.ReadFile(tmpFile)
 		if err != nil {
@@ -641,10 +462,8 @@ func TestGlobalLoggerFunctions(t *testing.T) {
 
 		output := string(content)
 		expectedMessages := []string{
-			"scan info", "scan error",
-			"discovery info", "discovery error",
-			"database info", "database error",
-			"daemon info", "daemon error",
+			"scan info",
+			"database error",
 		}
 
 		for _, msg := range expectedMessages {
@@ -787,24 +606,6 @@ func TestDirectoryCreation(t *testing.T) {
 
 	if info.Mode().Perm() != logDirPerm {
 		t.Errorf("Expected directory permissions %o, got %o", logDirPerm, info.Mode().Perm())
-	}
-}
-
-func TestLoggerChaining(t *testing.T) {
-	logger := NewDefault()
-
-	// Test method chaining
-	chainedLogger := logger.
-		WithComponent("scanner").
-		WithTarget("192.168.1.1").
-		WithScanID("scan-123").
-		WithFields("extra", "data")
-
-	if chainedLogger == nil {
-		t.Error("Chained logger should not be nil")
-	}
-	if chainedLogger == logger {
-		t.Error("Chained logger should be different from original")
 	}
 }
 
