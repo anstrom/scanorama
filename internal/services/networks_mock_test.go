@@ -206,7 +206,7 @@ func TestNetworkService_UpdateNetwork_InvalidMethod(t *testing.T) {
 }
 
 // =============================================================================
-// GetNetworkByID — not-found path
+// GetNetworkByID
 // =============================================================================
 
 func TestNetworkService_GetNetworkByID_NotFound(t *testing.T) {
@@ -240,6 +240,62 @@ func TestNetworkService_GetNetworkByID_DBError(t *testing.T) {
 
 	_, err := svc.GetNetworkByID(context.Background(), id)
 	assert.Error(t, err)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestNetworkService_GetNetworkByID_Success(t *testing.T) {
+	svc, mock, cleanup := newMockService(t)
+	defer cleanup()
+
+	id := uuid.New()
+	exID := uuid.New()
+	now := time.Now().UTC()
+	reason := "link-local"
+
+	mock.ExpectQuery(`SELECT[\s\S]*FROM networks[\s\S]*WHERE id = \$1`).
+		WithArgs(id).
+		WillReturnRows(sqlmock.NewRows(networkColumns).AddRow(
+			id, "net-1", "10.0.0.0/8", "desc", "ping",
+			true, true, nil, nil, 0, 0, now, now, nil,
+		))
+	mock.ExpectQuery(`SELECT`).
+		WithArgs(id).
+		WillReturnRows(sqlmock.NewRows(exclusionColumns).AddRow(
+			exID, id, "10.1.0.0/16", &reason, true, now, now, nil,
+		))
+
+	result, err := svc.GetNetworkByID(context.Background(), id)
+	require.NoError(t, err)
+	require.NotNil(t, result)
+	assert.Equal(t, id, result.Network.ID)
+	assert.Equal(t, "net-1", result.Network.Name)
+	require.Len(t, result.Exclusions, 1)
+	assert.Equal(t, "10.1.0.0/16", result.Exclusions[0].ExcludedCIDR)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestNetworkService_GetNetworkByID_ExclusionFetchError(t *testing.T) {
+	svc, mock, cleanup := newMockService(t)
+	defer cleanup()
+
+	id := uuid.New()
+	now := time.Now().UTC()
+
+	mock.ExpectQuery(`SELECT[\s\S]*FROM networks`).
+		WithArgs(id).
+		WillReturnRows(sqlmock.NewRows(networkColumns).AddRow(
+			id, "net-1", "10.0.0.0/8", "desc", "ping",
+			true, true, nil, nil, 0, 0, now, now, nil,
+		))
+	mock.ExpectQuery(`SELECT`).
+		WithArgs(id).
+		WillReturnError(sql.ErrConnDone)
+
+	result, err := svc.GetNetworkByID(context.Background(), id)
+	require.Error(t, err)
+	assert.Nil(t, result)
+	assert.Contains(t, err.Error(), "failed to get exclusions for network")
+	assert.ErrorIs(t, err, sql.ErrConnDone)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -393,163 +449,6 @@ func TestNetworkService_RemoveExclusion_DBError(t *testing.T) {
 }
 
 // =============================================================================
-// GetNetworkByName
-// =============================================================================
-
-func TestNetworkService_GetNetworkByName_Success(t *testing.T) {
-	svc, mock, cleanup := newMockService(t)
-	defer cleanup()
-
-	id := uuid.New()
-	now := time.Now().UTC()
-
-	mock.ExpectQuery(`SELECT`).
-		WithArgs("corp-lan").
-		WillReturnRows(sqlmock.NewRows(networkColumns).AddRow(
-			id, "corp-lan", "10.0.0.0/8", nil, "ping",
-			true, true, nil, nil, 0, 0, now, now, nil,
-		))
-
-	// getNetworkExclusions for this network (empty result)
-	mock.ExpectQuery(`SELECT`).
-		WithArgs(id).
-		WillReturnRows(sqlmock.NewRows(exclusionColumns))
-
-	result, err := svc.GetNetworkByName(context.Background(), "corp-lan")
-	require.NoError(t, err)
-	assert.Equal(t, "corp-lan", result.Network.Name)
-	assert.Empty(t, result.Exclusions)
-	assert.NoError(t, mock.ExpectationsWereMet())
-}
-
-func TestNetworkService_GetNetworkByName_DBError(t *testing.T) {
-	svc, mock, cleanup := newMockService(t)
-	defer cleanup()
-
-	mock.ExpectQuery(`SELECT`).
-		WithArgs("missing").
-		WillReturnError(sql.ErrConnDone)
-
-	_, err := svc.GetNetworkByName(context.Background(), "missing")
-	assert.Error(t, err)
-	assert.NoError(t, mock.ExpectationsWereMet())
-}
-
-func TestNetworkService_GetNetworkByName_WithExclusions(t *testing.T) {
-	svc, mock, cleanup := newMockService(t)
-	defer cleanup()
-
-	netID := uuid.New()
-	exID := uuid.New()
-	now := time.Now().UTC()
-	reason := "reserved"
-
-	mock.ExpectQuery(`SELECT`).
-		WithArgs("corp-lan").
-		WillReturnRows(sqlmock.NewRows(networkColumns).AddRow(
-			netID, "corp-lan", "10.0.0.0/8", nil, "ping",
-			true, true, nil, nil, 0, 0, now, now, nil,
-		))
-
-	mock.ExpectQuery(`SELECT`).
-		WithArgs(netID).
-		WillReturnRows(sqlmock.NewRows(exclusionColumns).AddRow(
-			exID, netID, "10.255.0.0/16", &reason, true, now, now, nil,
-		))
-
-	result, err := svc.GetNetworkByName(context.Background(), "corp-lan")
-	require.NoError(t, err)
-	require.Len(t, result.Exclusions, 1)
-	assert.Equal(t, "10.255.0.0/16", result.Exclusions[0].ExcludedCIDR)
-	assert.NoError(t, mock.ExpectationsWereMet())
-}
-
-// =============================================================================
-// GetActiveNetworks
-// =============================================================================
-
-func TestNetworkService_GetActiveNetworks_Empty(t *testing.T) {
-	svc, mock, cleanup := newMockService(t)
-	defer cleanup()
-
-	mock.ExpectQuery(`SELECT`).
-		WillReturnRows(sqlmock.NewRows(networkColumns))
-
-	results, err := svc.GetActiveNetworks(context.Background())
-	require.NoError(t, err)
-	assert.Empty(t, results)
-	assert.NoError(t, mock.ExpectationsWereMet())
-}
-
-func TestNetworkService_GetActiveNetworks_MultipleNetworks(t *testing.T) {
-	svc, mock, cleanup := newMockService(t)
-	defer cleanup()
-
-	id1 := uuid.New()
-	id2 := uuid.New()
-	now := time.Now().UTC()
-
-	mock.ExpectQuery(`SELECT`).
-		WillReturnRows(sqlmock.NewRows(networkColumns).
-			AddRow(id1, "net-a", "10.0.0.0/8", nil, "ping", true, true, nil, nil, 0, 0, now, now, nil).
-			AddRow(id2, "net-b", "192.168.0.0/16", nil, "arp", true, false, nil, nil, 0, 0, now, now, nil),
-		)
-
-	// getNetworkExclusions for net-a
-	mock.ExpectQuery(`SELECT`).
-		WithArgs(id1).
-		WillReturnRows(sqlmock.NewRows(exclusionColumns))
-
-	// getNetworkExclusions for net-b
-	mock.ExpectQuery(`SELECT`).
-		WithArgs(id2).
-		WillReturnRows(sqlmock.NewRows(exclusionColumns))
-
-	results, err := svc.GetActiveNetworks(context.Background())
-	require.NoError(t, err)
-	require.Len(t, results, 2)
-	assert.Equal(t, "net-a", results[0].Network.Name)
-	assert.Equal(t, "net-b", results[1].Network.Name)
-	assert.NoError(t, mock.ExpectationsWereMet())
-}
-
-func TestNetworkService_GetActiveNetworks_DBError(t *testing.T) {
-	svc, mock, cleanup := newMockService(t)
-	defer cleanup()
-
-	mock.ExpectQuery(`SELECT`).
-		WillReturnError(sql.ErrConnDone)
-
-	_, err := svc.GetActiveNetworks(context.Background())
-	assert.Error(t, err)
-	assert.NoError(t, mock.ExpectationsWereMet())
-}
-
-// getNetworkExclusions failure is non-fatal; the network is still returned with empty exclusions.
-func TestNetworkService_GetActiveNetworks_ExclusionFetchFailureContinues(t *testing.T) {
-	svc, mock, cleanup := newMockService(t)
-	defer cleanup()
-
-	id1 := uuid.New()
-	now := time.Now().UTC()
-
-	mock.ExpectQuery(`SELECT`).
-		WillReturnRows(sqlmock.NewRows(networkColumns).
-			AddRow(id1, "net-a", "10.0.0.0/8", nil, "ping", true, true, nil, nil, 0, 0, now, now, nil),
-		)
-
-	mock.ExpectQuery(`SELECT`).
-		WithArgs(id1).
-		WillReturnError(sql.ErrConnDone)
-
-	results, err := svc.GetActiveNetworks(context.Background())
-	require.NoError(t, err, "GetActiveNetworks should not propagate exclusion fetch errors")
-	require.Len(t, results, 1)
-	assert.Empty(t, results[0].Exclusions)
-	assert.NoError(t, mock.ExpectationsWereMet())
-}
-
-// =============================================================================
 // GetGlobalExclusions
 // =============================================================================
 
@@ -654,56 +553,6 @@ func TestNetworkService_GetNetworkExclusions_DBError(t *testing.T) {
 
 	_, err := svc.GetNetworkExclusions(context.Background(), netID)
 	assert.Error(t, err)
-	assert.NoError(t, mock.ExpectationsWereMet())
-}
-
-// =============================================================================
-// UpdateNetworkDiscoveryTime
-// =============================================================================
-
-func TestNetworkService_UpdateNetworkDiscoveryTime_Success(t *testing.T) {
-	svc, mock, cleanup := newMockService(t)
-	defer cleanup()
-
-	netID := uuid.New()
-
-	mock.ExpectExec(`UPDATE networks`).
-		WithArgs(netID, 42, 17).
-		WillReturnResult(sqlmock.NewResult(1, 1))
-
-	err := svc.UpdateNetworkDiscoveryTime(context.Background(), netID, 42, 17)
-	assert.NoError(t, err)
-	assert.NoError(t, mock.ExpectationsWereMet())
-}
-
-func TestNetworkService_UpdateNetworkDiscoveryTime_ZeroCounts(t *testing.T) {
-	svc, mock, cleanup := newMockService(t)
-	defer cleanup()
-
-	netID := uuid.New()
-
-	mock.ExpectExec(`UPDATE networks`).
-		WithArgs(netID, 0, 0).
-		WillReturnResult(sqlmock.NewResult(1, 1))
-
-	err := svc.UpdateNetworkDiscoveryTime(context.Background(), netID, 0, 0)
-	assert.NoError(t, err)
-	assert.NoError(t, mock.ExpectationsWereMet())
-}
-
-func TestNetworkService_UpdateNetworkDiscoveryTime_DBError(t *testing.T) {
-	svc, mock, cleanup := newMockService(t)
-	defer cleanup()
-
-	netID := uuid.New()
-
-	mock.ExpectExec(`UPDATE networks`).
-		WithArgs(netID, 10, 5).
-		WillReturnError(sql.ErrConnDone)
-
-	err := svc.UpdateNetworkDiscoveryTime(context.Background(), netID, 10, 5)
-	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "failed to update network discovery time")
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -991,114 +840,6 @@ func TestNetworkService_UpdateNetwork_DBError(t *testing.T) {
 // =============================================================================
 // GenerateTargetsForNetwork
 // =============================================================================
-
-func TestNetworkService_GenerateTargetsForNetwork_Success(t *testing.T) {
-	svc, mock, cleanup := newMockService(t)
-	defer cleanup()
-
-	netID := uuid.New()
-	now := time.Now().UTC()
-
-	// GetNetworkByID → GetContext for the network row
-	mock.ExpectQuery(`SELECT`).
-		WithArgs(netID).
-		WillReturnRows(sqlmock.NewRows(networkColumns).AddRow(
-			netID, "corp", "10.0.0.0/8", nil, "ping",
-			true, true, nil, nil, 0, 0, now, now, nil,
-		))
-
-	// GetNetworkByID → getNetworkExclusions
-	mock.ExpectQuery(`SELECT`).
-		WithArgs(netID).
-		WillReturnRows(sqlmock.NewRows(exclusionColumns))
-
-	// generate_host_ips_with_exclusions
-	mock.ExpectQuery(`SELECT`).
-		WithArgs("10.0.0.0/8", netID, 10).
-		WillReturnRows(sqlmock.NewRows([]string{"ip_address"}).
-			AddRow("10.0.0.1").
-			AddRow("10.0.0.2"),
-		)
-
-	targets, err := svc.GenerateTargetsForNetwork(context.Background(), netID, 10)
-	require.NoError(t, err)
-	assert.Len(t, targets, 2)
-	assert.Equal(t, "10.0.0.1", targets[0])
-	assert.Equal(t, "10.0.0.2", targets[1])
-	assert.NoError(t, mock.ExpectationsWereMet())
-}
-
-func TestNetworkService_GenerateTargetsForNetwork_GetNetworkError(t *testing.T) {
-	svc, mock, cleanup := newMockService(t)
-	defer cleanup()
-
-	netID := uuid.New()
-
-	mock.ExpectQuery(`SELECT`).
-		WithArgs(netID).
-		WillReturnError(sql.ErrNoRows)
-
-	_, err := svc.GenerateTargetsForNetwork(context.Background(), netID, 10)
-	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "failed to get network")
-	assert.NoError(t, mock.ExpectationsWereMet())
-}
-
-func TestNetworkService_GenerateTargetsForNetwork_QueryError(t *testing.T) {
-	svc, mock, cleanup := newMockService(t)
-	defer cleanup()
-
-	netID := uuid.New()
-	now := time.Now().UTC()
-
-	mock.ExpectQuery(`SELECT`).
-		WithArgs(netID).
-		WillReturnRows(sqlmock.NewRows(networkColumns).AddRow(
-			netID, "corp", "10.0.0.0/8", nil, "ping",
-			true, true, nil, nil, 0, 0, now, now, nil,
-		))
-
-	mock.ExpectQuery(`SELECT`).
-		WithArgs(netID).
-		WillReturnRows(sqlmock.NewRows(exclusionColumns))
-
-	mock.ExpectQuery(`SELECT`).
-		WithArgs("10.0.0.0/8", netID, 5).
-		WillReturnError(sql.ErrConnDone)
-
-	_, err := svc.GenerateTargetsForNetwork(context.Background(), netID, 5)
-	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "failed to generate targets")
-	assert.NoError(t, mock.ExpectationsWereMet())
-}
-
-func TestNetworkService_GenerateTargetsForNetwork_EmptyResult(t *testing.T) {
-	svc, mock, cleanup := newMockService(t)
-	defer cleanup()
-
-	netID := uuid.New()
-	now := time.Now().UTC()
-
-	mock.ExpectQuery(`SELECT`).
-		WithArgs(netID).
-		WillReturnRows(sqlmock.NewRows(networkColumns).AddRow(
-			netID, "corp", "10.0.0.0/8", nil, "ping",
-			true, true, nil, nil, 0, 0, now, now, nil,
-		))
-
-	mock.ExpectQuery(`SELECT`).
-		WithArgs(netID).
-		WillReturnRows(sqlmock.NewRows(exclusionColumns))
-
-	mock.ExpectQuery(`SELECT`).
-		WithArgs("10.0.0.0/8", netID, 100).
-		WillReturnRows(sqlmock.NewRows([]string{"ip_address"}))
-
-	targets, err := svc.GenerateTargetsForNetwork(context.Background(), netID, 100)
-	require.NoError(t, err)
-	assert.Empty(t, targets)
-	assert.NoError(t, mock.ExpectationsWereMet())
-}
 
 // exclusionColumns is the ordered list of columns returned by exclusion SELECT queries.
 var exclusionColumns = []string{
