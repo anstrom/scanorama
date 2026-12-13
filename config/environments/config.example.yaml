@@ -208,11 +208,3 @@ logging:
 #   SCANORAMA_WORK_DIR=/var/lib/scanorama
 #   SCANORAMA_USER=scanorama
 #   SCANORAMA_GROUP=scanorama
-#
-# Example Docker deployment:
-# docker run -e SCANORAMA_DB_HOST=postgres \
-#            -e SCANORAMA_DB_NAME=scanorama \
-#            -e SCANORAMA_DB_USER=scanorama \
-#            -e SCANORAMA_DB_PASSWORD=secret \
-#            -e SCANORAMA_API_KEY=your-api-key-here \
-#            scanorama:latest
