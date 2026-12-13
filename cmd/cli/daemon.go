@@ -103,18 +103,19 @@ func init() {
 
 	// Flags for start command
 	daemonStartCmd.Flags().StringVar(&daemonLogFile, "log-file", "", "Path to log file (default: stdout)")
-	daemonStartCmd.Flags().BoolVar(&daemonBackground, "background", true, "Run in background (detach from terminal)")
+	daemonStartCmd.Flags().BoolVar(&daemonBackground, "background", false, "Run in background (detach from terminal)")
 	daemonStartCmd.Flags().IntVar(&daemonPort, "port", 8080, "Port for API server")
 
 	// Flags for restart command (inherit from start)
 	daemonRestartCmd.Flags().StringVar(&daemonLogFile, "log-file", "", "Path to log file (default: stdout)")
-	daemonRestartCmd.Flags().BoolVar(&daemonBackground, "background", true, "Run in background (detach from terminal)")
+	daemonRestartCmd.Flags().BoolVar(&daemonBackground, "background", false, "Run in background (detach from terminal)")
 	daemonRestartCmd.Flags().IntVar(&daemonPort, "port", 8080, "Port for API server")
 
 	// Add detailed descriptions
 	daemonCmd.PersistentFlags().Lookup("pid-file").Usage = "File to store daemon process ID"
 	daemonStartCmd.Flags().Lookup("log-file").Usage = "File to write daemon logs (empty = stdout)"
-	daemonStartCmd.Flags().Lookup("background").Usage = "Detach from terminal and run in background"
+	daemonStartCmd.Flags().Lookup("background").Usage =
+		"Detach from the terminal and run in the background (same as daemon.daemonize: true)"
 	daemonStartCmd.Flags().Lookup("port").Usage = "Port number for daemon API server"
 }
 
@@ -158,7 +159,7 @@ func runDaemonStart(cmd *cobra.Command, _ []string) {
 		fmt.Printf("Starting daemon with configuration:\n")
 		fmt.Printf("  PID file: %s\n", daemonPidFile)
 		fmt.Printf("  Log file: %s\n", getLogFileDesc())
-		fmt.Printf("  Background: %t\n", daemonBackground)
+		fmt.Printf("  Background: %t\n", cfg.Daemon.Daemonize)
 		fmt.Printf("  API port: %d\n", cfg.API.Port)
 	}
 
@@ -169,8 +170,9 @@ func runDaemonStart(cmd *cobra.Command, _ []string) {
 	d.SetConfigOverride(func(c *config.Config) { applyDaemonStartFlags(cmd, c) })
 
 	fmt.Printf("Starting scanorama daemon...\n")
-	if daemonBackground {
+	if cfg.Daemon.Daemonize {
 		fmt.Printf("Daemon will run in background (PID file: %s)\n", daemonPidFile)
+		fmt.Println("Its console output is discarded once detached; check status with 'scanorama daemon status'")
 	}
 
 	// Start blocks until the daemon shuts down (SIGTERM/SIGINT) and has
@@ -316,6 +318,9 @@ func runDaemonRestart(cmd *cobra.Command, args []string) {
 func applyDaemonStartFlags(cmd *cobra.Command, cfg *config.Config) {
 	if cmd.Flags().Changed("port") {
 		cfg.API.Port = daemonPort
+	}
+	if cmd.Flags().Changed("background") {
+		cfg.Daemon.Daemonize = daemonBackground
 	}
 	resolveDaemonPIDFile(cmd, cfg)
 }

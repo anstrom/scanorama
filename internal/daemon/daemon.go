@@ -29,6 +29,10 @@ const (
 	// Health check interval in seconds.
 	healthCheckIntervalSeconds = 10
 
+	// daemonChildEnv marks the process fork re-executes, so it runs instead
+	// of forking again.
+	daemonChildEnv = "SCANORAMA_DAEMON_CHILD"
+
 	// signalBufferSize is how many signals may queue before the handler
 	// goroutine picks them up.
 	signalBufferSize = 8
@@ -277,6 +281,16 @@ func (d *Daemon) Start() error {
 		return fmt.Errorf("configuration validation failed: %w", err)
 	}
 
+	// Fork to background if daemon mode is enabled. This comes before the
+	// change to the working directory: the child re-runs the original command
+	// line from the original directory, so relative paths such as --config
+	// resolve the same way, and then changes directory itself.
+	if cfg.Daemon.Daemonize {
+		if err := d.fork(); err != nil {
+			return fmt.Errorf("failed to fork daemon: %w", err)
+		}
+	}
+
 	// Create working directory if needed
 	if cfg.Daemon.WorkDir != "" {
 		if err := os.MkdirAll(cfg.Daemon.WorkDir, DefaultDirPermissions); err != nil {
@@ -284,13 +298,6 @@ func (d *Daemon) Start() error {
 		}
 		if err := os.Chdir(cfg.Daemon.WorkDir); err != nil {
 			return fmt.Errorf("failed to change to working directory: %w", err)
-		}
-	}
-
-	// Fork to background if daemon mode is enabled
-	if cfg.Daemon.Daemonize {
-		if err := d.fork(); err != nil {
-			return fmt.Errorf("failed to fork daemon: %w", err)
 		}
 	}
 
@@ -354,8 +361,10 @@ func (d *Daemon) Stop() error {
 
 // fork creates a background process.
 func (d *Daemon) fork() error {
-	// Check if already running as daemon
-	if os.Getppid() == 1 {
+	// The re-executed child carries daemonChildEnv and must not fork again.
+	// (A ppid == 1 check is not enough: under a subreaper such as a systemd
+	// user session or tmux the child's parent is not PID 1.)
+	if os.Getenv(daemonChildEnv) == "1" || os.Getppid() == 1 {
 		return nil // Already a daemon
 	}
 
@@ -374,10 +383,12 @@ func (d *Daemon) fork() error {
 	}
 
 	// Create process attributes
+	// The child inherits the current directory (see Start) and gets its own
+	// session, so the terminal's Ctrl-C or hangup no longer reaches it.
 	procAttr := &os.ProcAttr{
-		Dir:   d.getConfig().Daemon.WorkDir,
-		Env:   os.Environ(),
+		Env:   append(os.Environ(), daemonChildEnv+"=1"),
 		Files: []*os.File{nil, nil, nil}, // Detach from terminal
+		Sys:   &syscall.SysProcAttr{Setsid: true},
 	}
 
 	// Start the child process

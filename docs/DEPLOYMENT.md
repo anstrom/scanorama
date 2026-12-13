@@ -309,14 +309,15 @@ Start just the API server in the foreground:
 Start the full daemon (API server + scheduler) in the foreground:
 
 ```sh
-./scanorama daemon start --background=false --config config.yaml
+./scanorama daemon start --config config.yaml
 ```
 
 ### Background Daemon
 
 ```sh
-# Start
-./scanorama daemon start --config config.yaml
+# Start detached from the terminal (same as daemon.daemonize: true); its
+# console output is discarded
+./scanorama daemon start --background --config config.yaml
 
 # Check status
 ./scanorama daemon status
