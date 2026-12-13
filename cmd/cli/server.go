@@ -4,6 +4,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -400,12 +401,16 @@ func runServerInForeground() error {
 		}
 	}()
 
-	apiServer, err := createAndStartServer(cfg, database, logger)
+	apiServer, err := createServer(cfg, database, logger)
 	if err != nil {
 		return err
 	}
 
-	return waitForShutdown(apiServer, logger)
+	sigChan := make(chan os.Signal, 1)
+	signal.Notify(sigChan, syscall.SIGINT, syscall.SIGTERM)
+	defer signal.Stop(sigChan)
+
+	return serveUntilSignal(apiServer, cfg.GetAPIAddress(), sigChan, logger)
 }
 
 // setupServerEnvironment loads config, validates settings, and connects to database.
@@ -462,8 +467,8 @@ func setupServerEnvironment(logger *logging.Logger) (*config.Config, *db.DB, err
 	return cfg, database, nil
 }
 
-// createAndStartServer creates the API server and starts it.
-func createAndStartServer(cfg *config.Config, database *db.DB, logger *logging.Logger) (*api.Server, error) {
+// createServer creates the API server without starting it.
+func createServer(cfg *config.Config, database *db.DB, logger *logging.Logger) (*api.Server, error) {
 	// Log version information
 	fmt.Printf("Starting Scanorama API Server %s\n", getVersion())
 	logger.Info("Starting Scanorama API Server",
@@ -479,91 +484,82 @@ func createAndStartServer(cfg *config.Config, database *db.DB, logger *logging.L
 	if err != nil {
 		return nil, fmt.Errorf("failed to create API server: %w", err)
 	}
-
-	// Write PID file in foreground mode too (for consistency)
-	if !serverForeground {
-		if err := writePIDFile(serverPIDFile, os.Getpid()); err != nil {
-			logger.Warn("Failed to write PID file", "error", err)
-		} else {
-			defer func() {
-				_ = removePIDFile(serverPIDFile)
-			}()
-		}
-	}
-
-	// Start server in background goroutine
-	serverCtx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
-	serverErrChan := make(chan error, 1)
-	go func() {
-		if err := apiServer.Start(serverCtx); err != nil {
-			serverErrChan <- err
-		}
-	}()
-
-	time.Sleep(startupSleep)
-
-	fmt.Printf("API server started successfully on %s\n", cfg.GetAPIAddress())
-	fmt.Printf("Health check: http://%s/api/v1/health\n", cfg.GetAPIAddress())
-	fmt.Printf("Liveness check: http://%s/api/v1/liveness\n", cfg.GetAPIAddress())
-	fmt.Printf("API documentation: http://%s/swagger/\n", cfg.GetAPIAddress())
-
 	return apiServer, nil
 }
 
-// waitForShutdown handles graceful shutdown of the server.
-func waitForShutdown(apiServer *api.Server, logger *logging.Logger) error {
-	sigChan := make(chan os.Signal, 1)
-	signal.Notify(sigChan, syscall.SIGINT, syscall.SIGTERM)
+// serverStarter is the part of *api.Server that serveUntilSignal drives.
+// Start blocks until ctx is cancelled, then stops the server and returns.
+type serverStarter interface {
+	Start(ctx context.Context) error
+}
 
-	serverCtx, cancel := context.WithCancel(context.Background())
+// serveUntilSignal starts the server once, runs it until a signal arrives or
+// it fails, then cancels its context and waits for it to stop. Start must be
+// called only here: it stops the server when its context ends, and an
+// http.Server cannot be started again once it has been shut down.
+func serveUntilSignal(
+	srv serverStarter, addr string, sigChan <-chan os.Signal, logger *logging.Logger,
+) error {
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	serverErrChan := make(chan error, 1)
+	serverDone := make(chan error, 1)
 	go func() {
-		if err := apiServer.Start(serverCtx); err != nil {
-			serverErrChan <- err
-		}
+		serverDone <- srv.Start(ctx)
 	}()
 
-	// Wait for shutdown signal or server error
+	// Let an early failure, such as the port being taken, surface before
+	// claiming the server is up.
+	select {
+	case err := <-serverDone:
+		return unexpectedServerStop(err, logger)
+	case <-time.After(startupSleep):
+	}
+	printServerStarted(addr)
+
 	select {
 	case sig := <-sigChan:
 		logger.Info("Received shutdown signal", "signal", sig.String())
 		fmt.Printf("\nReceived %s signal, shutting down gracefully...\n", sig.String())
-
-	case err := <-serverErrChan:
-		logger.Error("API server error", "error", err)
-		return fmt.Errorf("API server error: %w", err)
+	case err := <-serverDone:
+		return unexpectedServerStop(err, logger)
 	}
 
 	cancel()
+	return awaitServerStop(serverDone, logger)
+}
 
-	// Perform graceful shutdown
-	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), serverShutdownTimeout)
-	defer shutdownCancel()
+// unexpectedServerStop reports a server that returned before it was asked to stop.
+func unexpectedServerStop(err error, logger *logging.Logger) error {
+	if err == nil {
+		err = fmt.Errorf("server stopped unexpectedly")
+	}
+	logger.Error("API server error", "error", err)
+	return fmt.Errorf("API server error: %w", err)
+}
 
-	shutdownComplete := make(chan error, 1)
-	go func() {
-		shutdownComplete <- apiServer.Stop()
-	}()
-
+// awaitServerStop waits for Start to return after its context was cancelled.
+func awaitServerStop(serverDone <-chan error, logger *logging.Logger) error {
 	select {
-	case err := <-shutdownComplete:
-		if err != nil {
+	case err := <-serverDone:
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
 			logger.Error("Server shutdown error", "error", err)
 			return fmt.Errorf("server shutdown failed: %w", err)
 		}
 		fmt.Println("Server stopped successfully")
-
-	case <-shutdownCtx.Done():
+		return nil
+	case <-time.After(serverShutdownTimeout):
 		logger.Warn("Shutdown timeout exceeded, forcing stop")
 		fmt.Println("Shutdown timeout exceeded, server may not have stopped cleanly")
 		return fmt.Errorf("shutdown timeout exceeded")
 	}
+}
 
-	return nil
+func printServerStarted(addr string) {
+	fmt.Printf("API server started successfully on %s\n", addr)
+	fmt.Printf("Health check: http://%s/api/v1/health\n", addr)
+	fmt.Printf("Liveness check: http://%s/api/v1/liveness\n", addr)
+	fmt.Printf("API documentation: http://%s/swagger/\n", addr)
 }
 
 // runServerStart handles the server start command.
