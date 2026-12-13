@@ -389,19 +389,41 @@ jobs:
           PGPASSWORD=postgres psql -h localhost -U postgres -c "GRANT ALL PRIVILEGES ON DATABASE scanorama_test TO scanorama_test_user;"
           PGPASSWORD=postgres psql -h localhost -U postgres -d scanorama_test -c "GRANT ALL ON SCHEMA public TO scanorama_test_user;"
           PGPASSWORD=postgres psql -h localhost -U postgres -d scanorama_test -c "GRANT CREATE ON SCHEMA public TO scanorama_test_user;"
+          # Migration tests create and drop a throwaway database per test.
+          PGPASSWORD=postgres psql -h localhost -U postgres -c "ALTER USER scanorama_test_user CREATEDB;"
           PGPASSWORD=test_password_123 psql -h localhost -U scanorama_test_user -d scanorama_test -c "SELECT 1;" > /dev/null && echo "✅ Test database is ready"
 
       - name: Run integration tests (services)
         run: |
-          # Run sequentially (-p 1) so internal/db and internal/scanning tests
-          # don't race over the shared postgres instance.
-          # The test package uses TestMain (single migration) + t.Parallel() +
-          # nmapMu so tests are safe to run concurrently within the package.
-          go test -v -p 1 -tags=integration -coverprofile=coverage_services.out -covermode=atomic \
+          set -o pipefail
+          # Every package whose tests need postgres. Packages run in parallel
+          # like `make test` does locally; the migrator's advisory lock makes
+          # concurrent migrations against the shared database safe. -count=1:
+          # the Go cache cannot see database state, so never replay results.
+          go test -v -count=1 -tags=integration -coverprofile=coverage_services.out -covermode=atomic \
             github.com/anstrom/scanorama/test \
+            github.com/anstrom/scanorama/internal/api/handlers \
+            github.com/anstrom/scanorama/internal/auth \
+            github.com/anstrom/scanorama/internal/daemon \
             github.com/anstrom/scanorama/internal/db \
-            github.com/anstrom/scanorama/internal/scanning
+            github.com/anstrom/scanorama/internal/profiles \
+            github.com/anstrom/scanorama/internal/scanning \
+            github.com/anstrom/scanorama/internal/scheduler \
+            github.com/anstrom/scanorama/internal/services \
+            | tee integration_services.log
           go tool cover -func=coverage_services.out | tail -1
+
+      # DB tests skip (and so pass) when they cannot reach postgres or create a
+      # scratch database. Here postgres is provisioned, so such a skip means
+      # the tests silently did not run.
+      - name: Fail on database-related skips
+        run: |
+          pattern='connect to test database|Cannot setup clean migration database'
+          pattern+='|No test database configuration|database not available'
+          if grep -iE "$pattern" integration_services.log; then
+            echo "::error::Database integration tests were skipped although postgres is available"
+            exit 1
+          fi
 
       - name: Upload services coverage artifact
         uses: actions/upload-artifact@v7
