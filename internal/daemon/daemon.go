@@ -27,6 +27,9 @@ import (
 const (
 	// Health check interval in seconds.
 	healthCheckIntervalSeconds = 10
+
+	// defaultReconnectBaseDelay is the first backoff step of reconnectDatabase.
+	defaultReconnectBaseDelay = 2 * time.Second
 )
 
 // File permission constants.
@@ -49,6 +52,8 @@ type Daemon struct {
 	ctx     context.Context
 	cancel  context.CancelFunc
 	connect connectFunc
+	// reconnectBaseDelay is the first backoff step of reconnectDatabase.
+	reconnectBaseDelay time.Duration
 	// configPath is the file SIGHUP reloads; empty disables reload.
 	configPath string
 	done       chan struct{}
@@ -80,7 +85,9 @@ func New(cfg *config.Config) *Daemon {
 		ctx:     ctx,
 		cancel:  cancel,
 		connect: db.ConnectAndMigrate,
-		done:    make(chan struct{}),
+
+		reconnectBaseDelay: defaultReconnectBaseDelay,
+		done:               make(chan struct{}),
 	}
 }
 
@@ -721,11 +728,15 @@ func (d *Daemon) toggleDebugMode() {
 	}
 }
 
-// reconnectDatabase attempts to reconnect to the database with exponential backoff.
+// reconnectDatabase waits for the database to become reachable again, with
+// exponential backoff. With an existing connection pool it only re-pings it:
+// database/sql re-dials on its own, and the API server holds that same *db.DB,
+// so replacing it would leave every handler on a closed pool. Only when there
+// is no pool yet does it open (and migrate) a new one.
 func (d *Daemon) reconnectDatabase() error {
 	const maxRetries = 5
-	const baseDelay = 2 * time.Second
 	const maxDelay = 30 * time.Second
+	baseDelay := d.reconnectBaseDelay
 
 	d.logger.Println("Attempting database reconnection...")
 
@@ -749,14 +760,20 @@ func (d *Daemon) reconnectDatabase() error {
 			}
 		}
 
-		// Close existing connection if it exists
 		if existing := d.getDatabase(); existing != nil {
-			if err := existing.Close(); err != nil {
-				d.logger.Printf("Warning: failed to close existing database connection: %v", err)
+			err := existing.Ping(d.ctx)
+			if err == nil {
+				d.logger.Println("Database reachable again")
+				return nil
 			}
+			d.logger.Printf("Reconnection attempt %d failed: %v", attempt, err)
+			if attempt == maxRetries {
+				return fmt.Errorf("database unreachable after %d attempts: %w", maxRetries, err)
+			}
+			continue
 		}
 
-		// Attempt to reconnect
+		// No pool yet: open one
 		dbConfig := d.getConfig().GetDatabaseConfig()
 		database, err := d.connect(d.ctx, &dbConfig)
 		if err != nil {

@@ -146,3 +146,42 @@ func TestStart_ShutdownByCancel_CleansUp(t *testing.T) {
 	assert.True(t, os.IsNotExist(statErr), "PID file must be removed")
 	assert.NoError(t, mock.ExpectationsWereMet(), "database must be closed")
 }
+
+// A failed health check must not swap the pool the API server holds: reconnect
+// re-pings the existing *db.DB until it answers, and never closes it.
+func TestReconnectDatabase_KeepsExistingPool(t *testing.T) {
+	sqlDB, mock, err := sqlmock.New(sqlmock.MonitorPingsOption(true))
+	require.NoError(t, err)
+	mock.ExpectPing().WillReturnError(assert.AnError)
+	mock.ExpectPing()
+	mock.ExpectPing() // the caller's own ping afterwards: pool still open
+
+	existing := &db.DB{DB: sqlx.NewDb(sqlDB, "sqlmock")}
+	d := newTestDaemon(t)
+	d.database = existing
+	d.reconnectBaseDelay = time.Millisecond
+	d.connect = func(context.Context, *db.Config) (*db.DB, error) {
+		t.Fatal("reconnect must not open a new pool while one exists")
+		return nil, nil
+	}
+
+	require.NoError(t, d.reconnectDatabase())
+	assert.Same(t, existing, d.getDatabase())
+	require.NoError(t, existing.Ping(context.Background()))
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestReconnectDatabase_ExistingPoolNeverAnswers(t *testing.T) {
+	sqlDB, mock, err := sqlmock.New(sqlmock.MonitorPingsOption(true))
+	require.NoError(t, err)
+	for range 5 {
+		mock.ExpectPing().WillReturnError(assert.AnError)
+	}
+
+	d := newTestDaemon(t)
+	d.database = &db.DB{DB: sqlx.NewDb(sqlDB, "sqlmock")}
+	d.reconnectBaseDelay = time.Millisecond
+
+	assert.ErrorIs(t, d.reconnectDatabase(), assert.AnError)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
