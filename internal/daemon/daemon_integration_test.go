@@ -304,7 +304,6 @@ func TestIntegration_Daemon_StartStop(t *testing.T) {
 
 	// Verify it is running.
 	assert.NoError(t, d.ctx.Err(), "daemon should be running after Start")
-	assert.NotNil(t, d.database, "database should be initialised")
 
 	// Stop the daemon and wait for Start to return.
 	stopErr := d.Stop()
@@ -316,6 +315,10 @@ func TestIntegration_Daemon_StartStop(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("Start did not return within 5 s after Stop was called")
 	}
+
+	// Start writes d.database on its own goroutine; read it only after Start
+	// has returned so the channel receive orders the two accesses.
+	assert.NotNil(t, d.database, "database should be initialised")
 
 	// PID file should have been cleaned up.
 	_, statErr := os.Stat(cfg.Daemon.PIDFile)
