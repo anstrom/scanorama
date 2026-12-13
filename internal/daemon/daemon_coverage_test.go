@@ -562,13 +562,13 @@ func TestStop_GracefulPath(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// run – immediate context cancellation covers the ctx.Done branch + close(done)
+// run – immediate context cancellation covers the ctx.Done branch
 // ---------------------------------------------------------------------------
 
 // TestRun_ImmediateCancelReturnsNil calls run() on a daemon whose context is
-// already cancelled.  The select immediately picks ctx.Done(), closes d.done,
-// and returns nil.  This covers every statement in run() except the
-// health-check ticker branch (which would require waiting 10 s).
+// already cancelled.  The select immediately picks ctx.Done() and returns
+// nil; Start, not run, closes d.done after cleanup.  This covers every
+// statement in run() except the health-check ticker branch (10 s).
 func TestRun_ImmediateCancel_ReturnsNil(t *testing.T) {
 	d := newSilentDaemon(t)
 	d.apiServer = nil // no goroutine launched
@@ -578,14 +578,6 @@ func TestRun_ImmediateCancel_ReturnsNil(t *testing.T) {
 
 	err := d.run()
 	assert.NoError(t, err, "run must return nil after context cancellation")
-
-	// Verify done channel was closed.
-	select {
-	case <-d.done:
-		// expected
-	default:
-		t.Fatal("d.done was not closed after run() returned")
-	}
 }
 
 // TestRun_WithAPIServer_ImmediateCancel exercises the apiServer != nil branch

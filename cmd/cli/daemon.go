@@ -21,10 +21,9 @@ import (
 
 const (
 	// Daemon operation constants.
-	daemonStartupDelay     = 500 // milliseconds to wait for daemon startup
-	daemonStopProgressStep = 5   // show progress every N seconds
-	daemonStopTimeout      = 30  // seconds to wait before force kill
-	statusLineLength       = 30  // characters for status separator line
+	daemonStopProgressStep = 5  // show progress every N seconds
+	daemonStopTimeout      = 30 // seconds to wait before force kill
+	statusLineLength       = 30 // characters for status separator line
 )
 
 var (
@@ -171,25 +170,14 @@ func runDaemonStart(_ *cobra.Command, _ []string) {
 		fmt.Printf("Daemon will run in background (PID file: %s)\n", daemonPidFile)
 	}
 
+	// Start blocks until the daemon shuts down (SIGTERM/SIGINT) and has
+	// cleaned up, PID file included, so there is nothing left to check here.
 	err = d.Start()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error starting daemon: %v\n", err)
 		os.Exit(1)
 	}
-
-	if !daemonBackground {
-		// Running in foreground, this won't return until daemon stops
-		fmt.Println("Daemon started successfully (running in foreground)")
-	} else {
-		// Give it a moment to start up
-		time.Sleep(daemonStartupDelay * time.Millisecond)
-		if isDaemonRunning() {
-			fmt.Println("Daemon started successfully")
-		} else {
-			fmt.Fprintf(os.Stderr, "Daemon failed to start properly\n")
-			os.Exit(1)
-		}
-	}
+	fmt.Println("Daemon stopped")
 }
 
 func runDaemonStop(_ *cobra.Command, _ []string) {
