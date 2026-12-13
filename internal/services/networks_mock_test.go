@@ -186,7 +186,7 @@ func TestNetworkService_UpdateNetwork_InvalidCIDR(t *testing.T) {
 
 	_, err := svc.UpdateNetwork(
 		context.Background(),
-		uuid.New(), "net-1", "bad-cidr", "desc", "ping", true,
+		uuid.New(), "net-1", "bad-cidr", "desc", "ping", true, true,
 	)
 
 	assert.Error(t, err)
@@ -200,7 +200,7 @@ func TestNetworkService_UpdateNetwork_InvalidMethod(t *testing.T) {
 
 	_, err := svc.UpdateNetwork(
 		context.Background(),
-		uuid.New(), "net-1", "192.168.0.0/24", "desc", "nmap", true,
+		uuid.New(), "net-1", "192.168.0.0/24", "desc", "nmap", true, true,
 	)
 
 	assert.Error(t, err)
@@ -786,7 +786,7 @@ func TestNetworkService_UpdateNetwork_Success(t *testing.T) {
 	now := time.Now().UTC()
 
 	mock.ExpectQuery(`UPDATE networks`).
-		WithArgs(id, "net-updated", "10.0.0.0/8", "new desc", "tcp", true).
+		WithArgs(id, "net-updated", "10.0.0.0/8", "new desc", "tcp", true, true).
 		WillReturnRows(sqlmock.NewRows(networkColumns).AddRow(
 			id, "net-updated", "10.0.0.0/8", "new desc", "tcp",
 			true, true, nil, nil, 0, 0, now, now, nil,
@@ -794,7 +794,7 @@ func TestNetworkService_UpdateNetwork_Success(t *testing.T) {
 
 	network, err := svc.UpdateNetwork(
 		context.Background(),
-		id, "net-updated", "10.0.0.0/8", "new desc", "tcp", true,
+		id, "net-updated", "10.0.0.0/8", "new desc", "tcp", true, true,
 	)
 	require.NoError(t, err)
 	assert.Equal(t, "net-updated", network.Name)
@@ -816,16 +816,39 @@ func TestNetworkService_UpdateNetwork_RecountsHostsForCIDR(t *testing.T) {
 		`host_count = \(\s*SELECT COUNT\(\*\) FROM hosts WHERE ip_address <<= \$3::cidr\s*\),\s*`+
 		`active_host_count = \(\s*SELECT COUNT\(\*\) FROM hosts\s+`+
 		`WHERE ip_address <<= \$3::cidr AND status = 'up'\s*\)`).
-		WithArgs(id, "net", "10.0.1.0/24", "", "tcp", true).
+		WithArgs(id, "net", "10.0.1.0/24", "", "tcp", true, true).
 		WillReturnRows(sqlmock.NewRows(networkColumns).AddRow(
 			id, "net", "10.0.1.0/24", "", "tcp",
 			true, true, nil, nil, 5, 2, now, now, nil,
 		))
 
-	network, err := svc.UpdateNetwork(context.Background(), id, "net", "10.0.1.0/24", "", "tcp", true)
+	network, err := svc.UpdateNetwork(context.Background(), id, "net", "10.0.1.0/24", "", "tcp", true, true)
 	require.NoError(t, err)
 	assert.Equal(t, 5, network.HostCount)
 	assert.Equal(t, 2, network.ActiveHostCount)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+// TestNetworkService_UpdateNetwork_WritesScanEnabled checks that scan_enabled
+// is written by the UPDATE, separately from is_active.
+func TestNetworkService_UpdateNetwork_WritesScanEnabled(t *testing.T) {
+	svc, mock, cleanup := newMockService(t)
+	defer cleanup()
+
+	id := uuid.New()
+	now := time.Now().UTC()
+
+	mock.ExpectQuery(`UPDATE networks\s+SET[\s\S]*is_active = \$6,\s*scan_enabled = \$7,`).
+		WithArgs(id, "net", "10.0.1.0/24", "", "tcp", true, false).
+		WillReturnRows(sqlmock.NewRows(networkColumns).AddRow(
+			id, "net", "10.0.1.0/24", "", "tcp",
+			true, false, nil, nil, 0, 0, now, now, nil,
+		))
+
+	network, err := svc.UpdateNetwork(context.Background(), id, "net", "10.0.1.0/24", "", "tcp", true, false)
+	require.NoError(t, err)
+	assert.True(t, network.IsActive)
+	assert.False(t, network.ScanEnabled)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -836,12 +859,12 @@ func TestNetworkService_UpdateNetwork_NotFound(t *testing.T) {
 	id := uuid.New()
 
 	mock.ExpectQuery(`UPDATE networks`).
-		WithArgs(id, "net-1", "10.0.0.0/8", "desc", "ping", true).
+		WithArgs(id, "net-1", "10.0.0.0/8", "desc", "ping", true, true).
 		WillReturnError(sql.ErrNoRows)
 
 	_, err := svc.UpdateNetwork(
 		context.Background(),
-		id, "net-1", "10.0.0.0/8", "desc", "ping", true,
+		id, "net-1", "10.0.0.0/8", "desc", "ping", true, true,
 	)
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), id.String())
@@ -857,12 +880,12 @@ func TestNetworkService_UpdateNetwork_DuplicateIsConflict(t *testing.T) {
 	id := uuid.New()
 
 	mock.ExpectQuery(`UPDATE networks`).
-		WithArgs(id, "net-1", "10.0.0.0/8", "desc", "ping", true).
+		WithArgs(id, "net-1", "10.0.0.0/8", "desc", "ping", true, true).
 		WillReturnError(&pq.Error{Code: pqerror.UniqueViolation, Constraint: "networks_cidr_key"})
 
 	_, err := svc.UpdateNetwork(
 		context.Background(),
-		id, "net-1", "10.0.0.0/8", "desc", "ping", true,
+		id, "net-1", "10.0.0.0/8", "desc", "ping", true, true,
 	)
 	require.Error(t, err)
 	assert.True(t, apierrors.IsConflict(err), "unique violation must map to a conflict, got %v", err)
@@ -877,12 +900,12 @@ func TestNetworkService_UpdateNetwork_DBError(t *testing.T) {
 	id := uuid.New()
 
 	mock.ExpectQuery(`UPDATE networks`).
-		WithArgs(id, "net-1", "10.0.0.0/8", "desc", "ping", true).
+		WithArgs(id, "net-1", "10.0.0.0/8", "desc", "ping", true, true).
 		WillReturnError(sql.ErrConnDone)
 
 	_, err := svc.UpdateNetwork(
 		context.Background(),
-		id, "net-1", "10.0.0.0/8", "desc", "ping", true,
+		id, "net-1", "10.0.0.0/8", "desc", "ping", true, true,
 	)
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "failed to update network")

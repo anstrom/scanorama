@@ -193,7 +193,8 @@ func TestNetworkService_CreateGetUpdateDelete_Integration(t *testing.T) {
 		"10.0.1.0/24",
 		"Updated description",
 		"tcp",
-		false,
+		false, // is_active
+		false, // scan_enabled
 	)
 	require.NoError(t, err)
 	assert.Equal(t, "Updated Network", updated.Name)
@@ -201,6 +202,11 @@ func TestNetworkService_CreateGetUpdateDelete_Integration(t *testing.T) {
 	assert.Equal(t, "Updated description", *updated.Description)
 	assert.Equal(t, "tcp", updated.DiscoveryMethod)
 	assert.False(t, updated.IsActive)
+	assert.False(t, updated.ScanEnabled, "scan_enabled must be written, not left at its create value")
+
+	stored, err := service.GetNetworkByID(ctx, networkID)
+	require.NoError(t, err)
+	assert.False(t, stored.Network.ScanEnabled, "scan_enabled must persist")
 
 	// Test Delete
 	err = service.DeleteNetwork(ctx, networkID)
@@ -422,7 +428,7 @@ func TestNetworkService_UpdateNetwork_NotFound_Integration(t *testing.T) {
 	service := NewNetworkService(database)
 	ctx := context.Background()
 
-	_, err := service.UpdateNetwork(ctx, uuid.New(), "Test", "10.0.0.0/24", "Test", "ping", true)
+	_, err := service.UpdateNetwork(ctx, uuid.New(), "Test", "10.0.0.0/24", "Test", "ping", true, true)
 	assert.Error(t, err)
 }
 
@@ -543,7 +549,7 @@ func TestUpdateNetwork_RecountsHostsForNewCIDR(t *testing.T) {
 	})
 	require.Equal(t, 2, network.HostCount, "precondition: old range counted on create")
 
-	updated, err := svc.UpdateNetwork(ctx, network.ID, networkName, newCIDR, "", "tcp", true)
+	updated, err := svc.UpdateNetwork(ctx, network.ID, networkName, newCIDR, "", "tcp", true, true)
 	require.NoError(t, err)
 
 	assert.Equal(t, 3, updated.HostCount, "UpdateNetwork return value must count the new range")
@@ -584,7 +590,7 @@ func TestUpdateNetwork_DuplicateCIDRIsConflict(t *testing.T) {
 			`DELETE FROM networks WHERE id IN ($1, $2)`, a.ID, b.ID)
 	})
 
-	_, err = svc.UpdateNetwork(ctx, b.ID, "dup-cidr-test-b", cidrA, "", "tcp", true)
+	_, err = svc.UpdateNetwork(ctx, b.ID, "dup-cidr-test-b", cidrA, "", "tcp", true, true)
 	require.Error(t, err)
 	assert.True(t, apierrors.IsConflict(err), "duplicate cidr must be a conflict, got %v", err)
 }

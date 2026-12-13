@@ -402,7 +402,7 @@ func (h *NetworkHandler) UpdateNetwork(w http.ResponseWriter, r *http.Request) {
 	}
 
 	updatedNetwork, err := h.service.UpdateNetwork(r.Context(), id, network.Name,
-		network.CIDR.String(), description, network.DiscoveryMethod, network.IsActive)
+		network.CIDR.String(), description, network.DiscoveryMethod, network.IsActive, network.ScanEnabled)
 	if err != nil {
 		handleDatabaseError(w, r, err, "update", "network", h.logger)
 		return
@@ -471,7 +471,7 @@ func (h *NetworkHandler) RenameNetwork(w http.ResponseWriter, r *http.Request) {
 	}
 
 	updatedNetwork, err := h.service.UpdateNetwork(r.Context(), id, req.NewName,
-		network.CIDR.String(), description, network.DiscoveryMethod, network.IsActive)
+		network.CIDR.String(), description, network.DiscoveryMethod, network.IsActive, network.ScanEnabled)
 	if err != nil {
 		if strings.Contains(err.Error(), "already exists") {
 			writeError(w, r, http.StatusConflict, fmt.Errorf("network name %q already exists", req.NewName))
@@ -525,7 +525,7 @@ func (h *NetworkHandler) updateNetworkStatus(
 	}
 
 	updatedNetwork, err := h.service.UpdateNetwork(r.Context(), id, network.Name,
-		network.CIDR.String(), description, network.DiscoveryMethod, network.IsActive)
+		network.CIDR.String(), description, network.DiscoveryMethod, network.IsActive, network.ScanEnabled)
 	if err != nil {
 		handleDatabaseError(w, r, err, action, "network", h.logger)
 		return
