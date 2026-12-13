@@ -79,31 +79,24 @@ Scanorama is a self-hosted network scanning and discovery tool. It discovers hos
 | **Go** | 1.26+ | Backend build |
 | **PostgreSQL** | 14+ | Persistence |
 | **nmap** | 7.0+ | Required at runtime |
-| **Node.js** | 20+ | Frontend dev only |
+| **Node.js** | see `.nvmrc` | Builds the embedded web UI |
 
 ---
 
 ## Quick Start
 
+On a Linux host with nmap and PostgreSQL installed:
+
 ```bash
 git clone https://github.com/anstrom/scanorama.git
 cd scanorama
-
-# Build the Go binary
-make build
-
-# Copy and edit config
-cp config/environments/config.example.yaml config.yaml
-# Set: database.host, database.username, database.password, api.api_keys
-
-# Start a PostgreSQL instance (or use your own)
-make dev-db-up
-
-# Run the API server
-./build/scanorama api
+make dist            # builds the web UI and a binary that embeds it
+sudo make install    # systemd service, config in /etc/scanorama, DB bootstrapped
 ```
 
-The API is available at `http://localhost:8080` and the Swagger UI at `http://localhost:8080/swagger/`.
+The web UI and API are then at `http://127.0.0.1:8080` (Swagger UI at `/swagger/`). The default
+config binds to loopback; see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for remote access, API keys,
+TLS, packages and upgrades.
 
 ---
 
