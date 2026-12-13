@@ -741,12 +741,12 @@ func (d *Daemon) reloadConfiguration() error {
 		return fmt.Errorf("new configuration is invalid: %w", err)
 	}
 
-	// Store old config for potential rollback
-	oldConfig := d.getConfig()
-
-	// Check if API configuration changed
-	if d.hasAPIConfigChanged(oldConfig, newConfig) {
-		d.restartAPIServer(newConfig)
+	// Restart the API server if its settings changed. On failure it is back
+	// on the previous settings, so keep the previous configuration too.
+	if d.hasAPIConfigChanged(d.getConfig(), newConfig) {
+		if err := d.restartAPIServer(newConfig); err != nil {
+			return fmt.Errorf("API server restart failed, previous configuration kept: %w", err)
+		}
 	}
 
 	// Update configuration
@@ -887,9 +887,13 @@ func (d *Daemon) hasAPIConfigChanged(oldConfig, newConfig *config.Config) bool {
 		oldConfig.API.Port != newConfig.API.Port
 }
 
-// restartAPIServer handles stopping and starting the API server with new configuration
-func (d *Daemon) restartAPIServer(newConfig *config.Config) {
+// restartAPIServer replaces the running API server with one built from
+// newConfig. If the new server cannot be created or cannot bind its address,
+// a server on the current (previous) settings is brought back and the error
+// is returned, so the caller can keep the previous configuration.
+func (d *Daemon) restartAPIServer(newConfig *config.Config) error {
 	d.logger.Println("API configuration changed, restarting API server...")
+	prevConfig := d.getConfig()
 
 	// Stop the existing API server and wait until it is fully gone, so its
 	// port is free and its scheduler can no longer fire.
@@ -905,18 +909,41 @@ func (d *Daemon) restartAPIServer(newConfig *config.Config) {
 
 	// Start new API server if enabled
 	if !newConfig.API.Enabled {
-		return
+		return nil
 	}
 
-	apiServer, err := api.New(newConfig, d.getDatabase())
+	err := d.startAPIServerWith(newConfig)
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, errDaemonStopped) {
+		return err // shutting down: nothing to bring back
+	}
+	if oldRun == nil && oldSrv == nil {
+		return err // there was no server to bring back
+	}
+	if rbErr := d.startAPIServerWith(prevConfig); rbErr != nil {
+		return fmt.Errorf("%w; restoring the previous API server also failed: %w", err, rbErr)
+	}
+	d.logger.Printf("Restored API server on previous settings (%s)", prevConfig.GetAPIAddress())
+	return err
+}
+
+// startAPIServerWith creates an API server from cfg, binds its address and
+// launches it. Binding first turns a port conflict into an error here rather
+// than a log line from a server that is already published.
+func (d *Daemon) startAPIServerWith(cfg *config.Config) error {
+	srv, err := api.New(cfg, d.getDatabase())
 	if err != nil {
-		d.logger.Printf("Failed to create API server with new config: %v", err)
-		return
+		return fmt.Errorf("create API server: %w", err)
 	}
-
-	// Run it on a tracked goroutine: Start blocks until shutdown, and this
-	// runs on the signal goroutine, which must stay free for SIGTERM.
-	if err := d.launchAPIServer(apiServer); err != nil {
-		d.logger.Printf("API server not restarted: %v", err)
+	if err := srv.Listen(); err != nil {
+		_ = srv.Stop()
+		return err
 	}
+	if err := d.launchAPIServer(srv); err != nil {
+		_ = srv.Stop() // releases the bound listener
+		return err
+	}
+	return nil
 }
