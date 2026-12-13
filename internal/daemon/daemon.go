@@ -5,6 +5,7 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -33,18 +34,32 @@ const (
 	DefaultFilePermissions = 0o600
 )
 
+// errDaemonStopped is returned when a resource would be published after
+// cleanup has already run, e.g. Stop timed out while Start was initializing.
+var errDaemonStopped = errors.New("daemon stopped")
+
+// connectFunc opens and migrates the database; a field so tests can stub it.
+type connectFunc func(ctx context.Context, cfg *db.Config) (*db.DB, error)
+
 // Daemon represents the main daemon process.
 type Daemon struct {
 	config    *config.Config
-	database  *db.DB
-	apiServer *api.Server
 	pidFile   string
 	logger    *log.Logger
 	ctx       context.Context
 	cancel    context.CancelFunc
+	connect   connectFunc
 	done      chan struct{}
-	debugMode bool
+	doneOnce  sync.Once
+	cleanOnce sync.Once
+
+	// mu guards the fields below. Start writes database and apiServer while
+	// Stop, the signal goroutine and the run loop may read them.
 	mu        sync.RWMutex
+	database  *db.DB
+	apiServer *api.Server
+	closed    bool // set by cleanup; later publishes are refused
+	debugMode bool
 }
 
 // New creates a new daemon instance.
@@ -57,12 +72,62 @@ func New(cfg *config.Config) *Daemon {
 		logger:  log.New(os.Stdout, "[daemon] ", log.LstdFlags|log.Lshortfile),
 		ctx:     ctx,
 		cancel:  cancel,
+		connect: db.ConnectAndMigrate,
 		done:    make(chan struct{}),
 	}
 }
 
-// Start starts the daemon.
+// markDone closes d.done exactly once, releasing a Stop that waits on it.
+func (d *Daemon) markDone() {
+	d.doneOnce.Do(func() { close(d.done) })
+}
+
+// getDatabase returns the current database connection, or nil.
+func (d *Daemon) getDatabase() *db.DB {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	return d.database
+}
+
+// getAPIServer returns the current API server, or nil.
+func (d *Daemon) getAPIServer() *api.Server {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	return d.apiServer
+}
+
+// setDatabase publishes database. If cleanup has already run it closes
+// database instead, so a connection opened after Stop gave up is not leaked.
+func (d *Daemon) setDatabase(database *db.DB) error {
+	d.mu.Lock()
+	if d.closed {
+		d.mu.Unlock()
+		if err := database.Close(); err != nil {
+			d.logger.Printf("Error closing database opened after shutdown: %v", err)
+		}
+		return errDaemonStopped
+	}
+	d.database = database
+	d.mu.Unlock()
+	return nil
+}
+
+// setAPIServer publishes apiServer unless cleanup has already run.
+func (d *Daemon) setAPIServer(apiServer *api.Server) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.closed {
+		return errDaemonStopped
+	}
+	d.apiServer = apiServer
+	return nil
+}
+
+// Start starts the daemon. It blocks until the daemon shuts down. Whatever
+// path it returns by, it closes d.done so a concurrent Stop does not wait for
+// the full shutdown timeout.
 func (d *Daemon) Start() error {
+	defer d.markDone()
 	d.logger.Println("Starting scanorama daemon...")
 
 	// Validate configuration
@@ -117,7 +182,8 @@ func (d *Daemon) Start() error {
 	return d.run()
 }
 
-// Stop stops the daemon gracefully.
+// Stop stops the daemon gracefully. It is safe to call while Start is still
+// initializing: Start then returns early and closes d.done.
 func (d *Daemon) Stop() error {
 	d.logger.Println("Stopping daemon...")
 
@@ -262,8 +328,14 @@ func (d *Daemon) createPIDFile() error {
 		return err
 	}
 
-	// Write current PID
+	// Write current PID under d.mu so it cannot land after cleanup removed
+	// the file: cleanup marks the daemon closed before removing it.
 	pid := os.Getpid()
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.closed {
+		return errDaemonStopped
+	}
 	if err := os.WriteFile(d.pidFile, []byte(strconv.Itoa(pid)), DefaultFilePermissions); err != nil {
 		return fmt.Errorf("failed to write PID file: %w", err)
 	}
@@ -318,12 +390,14 @@ func (d *Daemon) initDatabase() error {
 
 	// Connect to database with migration
 	dbConfig := d.config.GetDatabaseConfig()
-	database, err := db.ConnectAndMigrate(d.ctx, &dbConfig)
+	database, err := d.connect(d.ctx, &dbConfig)
 	if err != nil {
 		return fmt.Errorf("database connection failed: %w", err)
 	}
 
-	d.database = database
+	if err := d.setDatabase(database); err != nil {
+		return err
+	}
 	d.logger.Println("Database connection established")
 	return nil
 }
@@ -335,15 +409,23 @@ func (d *Daemon) initAPIServer() error {
 		return nil
 	}
 
+	// api.New touches the database (stale-job recovery); skip it if shutdown
+	// has begun and cleanup may already have closed the connection.
+	if err := d.ctx.Err(); err != nil {
+		return fmt.Errorf("API server not created: %w", err)
+	}
+
 	d.logger.Printf("Initializing API server on %s", d.config.GetAPIAddress())
 
 	// Create API server
-	apiServer, err := api.New(d.config, d.database)
+	apiServer, err := api.New(d.config, d.getDatabase())
 	if err != nil {
 		return fmt.Errorf("API server creation failed: %w", err)
 	}
 
-	d.apiServer = apiServer
+	if err := d.setAPIServer(apiServer); err != nil {
+		return err
+	}
 	d.logger.Println("API server initialized")
 	return nil
 }
@@ -392,11 +474,10 @@ func (d *Daemon) isProcessRunning(pid int) bool {
 func (d *Daemon) run() error {
 	d.logger.Println("Entering main daemon loop...")
 
-	// Start API server if configured
-	if d.apiServer != nil {
+	if apiServer := d.apiServerToStart(); apiServer != nil {
 		go func() {
 			d.logger.Printf("Starting API server on %s", d.config.GetAPIAddress())
-			if err := d.apiServer.Start(d.ctx); err != nil {
+			if err := apiServer.Start(d.ctx); err != nil {
 				d.logger.Printf("API server error: %v", err)
 			}
 		}()
@@ -407,7 +488,7 @@ func (d *Daemon) run() error {
 		select {
 		case <-d.ctx.Done():
 			d.logger.Println("Shutdown signal received")
-			close(d.done)
+			d.markDone()
 			return nil
 
 		case <-time.After(healthCheckIntervalSeconds * time.Second):
@@ -417,11 +498,21 @@ func (d *Daemon) run() error {
 	}
 }
 
+// apiServerToStart returns the API server run should start, or nil when there
+// is none or shutdown already began: cleanup may have stopped the server, and
+// starting it now would bind the port and fire scheduled jobs for nothing.
+func (d *Daemon) apiServerToStart() *api.Server {
+	if d.ctx.Err() != nil {
+		return nil
+	}
+	return d.getAPIServer()
+}
+
 // performHealthCheck performs periodic health checks.
 func (d *Daemon) performHealthCheck() {
 	// Check database connection
-	if d.database != nil {
-		if err := d.database.Ping(d.ctx); err != nil {
+	if database := d.getDatabase(); database != nil {
+		if err := database.Ping(d.ctx); err != nil {
 			d.logger.Printf("Database health check failed: %v", err)
 			if err := d.reconnectDatabase(); err != nil {
 				d.logger.Printf("Database reconnection failed: %v", err)
@@ -435,14 +526,26 @@ func (d *Daemon) performHealthCheck() {
 	// - Monitor resource usage
 }
 
-// cleanup performs cleanup tasks.
+// cleanup performs cleanup tasks. It runs at most once: Start's error path
+// and Stop may both call it, possibly concurrently.
 func (d *Daemon) cleanup() {
+	d.cleanOnce.Do(d.doCleanup)
+}
+
+func (d *Daemon) doCleanup() {
 	d.logger.Println("Performing cleanup...")
 
+	// Snapshot the resources and refuse later publishes, so anything Start
+	// opens from here on is closed by Start itself.
+	d.mu.Lock()
+	d.closed = true
+	apiServer, database := d.apiServer, d.database
+	d.mu.Unlock()
+
 	// Stop API server
-	if d.apiServer != nil {
+	if apiServer != nil {
 		d.logger.Println("Stopping API server...")
-		if err := d.apiServer.Stop(); err != nil {
+		if err := apiServer.Stop(); err != nil {
 			d.logger.Printf("Error stopping API server: %v", err)
 		} else {
 			d.logger.Println("API server stopped")
@@ -450,8 +553,8 @@ func (d *Daemon) cleanup() {
 	}
 
 	// Close database connection
-	if d.database != nil {
-		if err := d.database.Close(); err != nil {
+	if database != nil {
+		if err := database.Close(); err != nil {
 			d.logger.Printf("Error closing database: %v", err)
 		}
 	}
@@ -515,8 +618,8 @@ func (d *Daemon) dumpStatus() {
 	d.logger.Printf("Goroutines: %d", runtime.NumGoroutine())
 
 	// Database status
-	if d.database != nil {
-		if err := d.database.Ping(d.ctx); err != nil {
+	if database := d.getDatabase(); database != nil {
+		if err := database.Ping(d.ctx); err != nil {
 			d.logger.Printf("Database Status: DISCONNECTED (%v)", err)
 		} else {
 			d.logger.Println("Database Status: CONNECTED")
@@ -526,7 +629,7 @@ func (d *Daemon) dumpStatus() {
 	}
 
 	// API server status
-	if d.apiServer != nil && d.config.API.Enabled {
+	if d.getAPIServer() != nil && d.config.API.Enabled {
 		d.logger.Printf("API Server: RUNNING on %s:%d", d.config.API.Host, d.config.API.Port)
 	} else {
 		d.logger.Println("API Server: DISABLED")
@@ -583,15 +686,15 @@ func (d *Daemon) reconnectDatabase() error {
 		}
 
 		// Close existing connection if it exists
-		if d.database != nil {
-			if err := d.database.Close(); err != nil {
+		if existing := d.getDatabase(); existing != nil {
+			if err := existing.Close(); err != nil {
 				d.logger.Printf("Warning: failed to close existing database connection: %v", err)
 			}
 		}
 
 		// Attempt to reconnect
 		dbConfig := d.config.GetDatabaseConfig()
-		database, err := db.ConnectAndMigrate(d.ctx, &dbConfig)
+		database, err := d.connect(d.ctx, &dbConfig)
 		if err != nil {
 			d.logger.Printf("Reconnection attempt %d failed: %v", attempt, err)
 			if attempt == maxRetries {
@@ -601,7 +704,9 @@ func (d *Daemon) reconnectDatabase() error {
 		}
 
 		// Success - update database reference
-		d.database = database
+		if err := d.setDatabase(database); err != nil {
+			return err
+		}
 		d.logger.Println("Database reconnection successful")
 		return nil
 	}
@@ -621,8 +726,8 @@ func (d *Daemon) restartAPIServer(newConfig *config.Config) {
 	d.logger.Println("API configuration changed, restarting API server...")
 
 	// Stop existing API server
-	if d.apiServer != nil {
-		if err := d.apiServer.Stop(); err != nil {
+	if existing := d.getAPIServer(); existing != nil {
+		if err := existing.Stop(); err != nil {
 			d.logger.Printf("Failed to stop API server: %v", err)
 		}
 	}
@@ -632,7 +737,7 @@ func (d *Daemon) restartAPIServer(newConfig *config.Config) {
 		return
 	}
 
-	apiServer, err := api.New(newConfig, d.database)
+	apiServer, err := api.New(newConfig, d.getDatabase())
 	if err != nil {
 		d.logger.Printf("Failed to create API server with new config: %v", err)
 		return
@@ -643,5 +748,7 @@ func (d *Daemon) restartAPIServer(newConfig *config.Config) {
 		return
 	}
 
-	d.apiServer = apiServer
+	if err := d.setAPIServer(apiServer); err != nil {
+		_ = apiServer.Stop()
+	}
 }
