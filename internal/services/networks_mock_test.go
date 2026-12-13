@@ -799,6 +799,33 @@ func TestNetworkService_UpdateNetwork_Success(t *testing.T) {
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
+// TestNetworkService_UpdateNetwork_RecountsHostsForCIDR checks that the UPDATE
+// recomputes host_count and active_host_count for the (possibly new) CIDR, and
+// that the returned network carries the recomputed counts.
+func TestNetworkService_UpdateNetwork_RecountsHostsForCIDR(t *testing.T) {
+	svc, mock, cleanup := newMockService(t)
+	defer cleanup()
+
+	id := uuid.New()
+	now := time.Now().UTC()
+
+	mock.ExpectQuery(`UPDATE networks\s+SET[\s\S]*`+
+		`host_count = \(\s*SELECT COUNT\(\*\) FROM hosts WHERE ip_address <<= \$3::cidr\s*\),\s*`+
+		`active_host_count = \(\s*SELECT COUNT\(\*\) FROM hosts\s+`+
+		`WHERE ip_address <<= \$3::cidr AND status = 'up'\s*\)`).
+		WithArgs(id, "net", "10.0.1.0/24", "", "tcp", true).
+		WillReturnRows(sqlmock.NewRows(networkColumns).AddRow(
+			id, "net", "10.0.1.0/24", "", "tcp",
+			true, true, nil, nil, 5, 2, now, now, nil,
+		))
+
+	network, err := svc.UpdateNetwork(context.Background(), id, "net", "10.0.1.0/24", "", "tcp", true)
+	require.NoError(t, err)
+	assert.Equal(t, 5, network.HostCount)
+	assert.Equal(t, 2, network.ActiveHostCount)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
 func TestNetworkService_UpdateNetwork_NotFound(t *testing.T) {
 	svc, mock, cleanup := newMockService(t)
 	defer cleanup()
