@@ -923,7 +923,7 @@ func (s *Scheduler) addHostScanFilters(
 		networkConditions := make([]string, 0, len(config.Networks))
 		for _, network := range config.Networks {
 			argCount++
-			networkConditions = append(networkConditions, fmt.Sprintf("ip_address << $%d", argCount))
+			networkConditions = append(networkConditions, fmt.Sprintf("ip_address <<= $%d", argCount))
 			args = append(args, network)
 		}
 		query += " AND (" + strings.Join(networkConditions, " OR ") + ")"
