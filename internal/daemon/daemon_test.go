@@ -142,7 +142,7 @@ func TestSignalHandling(t *testing.T) {
 	// Setup signal handlers
 	done := make(chan struct{})
 	go func() {
-		<-d.GetContext().Done()
+		<-d.ctx.Done()
 		close(done)
 	}()
 	d.setupSignalHandlers()
@@ -243,9 +243,9 @@ func TestSignalHandlerMethods(t *testing.T) {
 	})
 
 	t.Run("debug toggle method exists", func(t *testing.T) {
-		initialState := d.IsDebugMode()
+		initialState := debugModeEnabled(d)
 		d.toggleDebugMode()
-		if d.IsDebugMode() == initialState {
+		if debugModeEnabled(d) == initialState {
 			t.Error("Debug mode should have toggled")
 		}
 	})
@@ -341,19 +341,19 @@ func TestToggleDebugMode(t *testing.T) {
 	d := New(&config.Config{})
 
 	// Test initial state
-	if d.IsDebugMode() {
+	if debugModeEnabled(d) {
 		t.Error("Debug mode should be false initially")
 	}
 
 	// Test toggle to true
 	d.toggleDebugMode()
-	if !d.IsDebugMode() {
+	if !debugModeEnabled(d) {
 		t.Error("Debug mode should be true after first toggle")
 	}
 
 	// Test toggle back to false
 	d.toggleDebugMode()
-	if d.IsDebugMode() {
+	if debugModeEnabled(d) {
 		t.Error("Debug mode should be false after second toggle")
 	}
 }
@@ -450,7 +450,7 @@ func TestDebugModeConcurrency(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			d.toggleDebugMode()
-			_ = d.IsDebugMode()
+			_ = debugModeEnabled(d)
 		}()
 	}
 
@@ -472,7 +472,7 @@ func TestMemoryAndPerformance(t *testing.T) {
 	for i := 0; i < 10; i++ {
 		d.toggleDebugMode()
 		d.dumpStatus()
-		_ = d.IsDebugMode()
+		_ = debugModeEnabled(d)
 	}
 }
 
@@ -493,12 +493,12 @@ func BenchmarkDebugModeToggle(b *testing.B) {
 	}
 }
 
-func BenchmarkIsDebugMode(b *testing.B) {
+func BenchmarkDebugModeEnabled(b *testing.B) {
 	d := New(&config.Config{})
 
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		_ = d.IsDebugMode()
+		_ = debugModeEnabled(d)
 	}
 }
 
@@ -516,4 +516,11 @@ func BenchmarkConfigComparison(b *testing.B) {
 	for i := 0; i < b.N; i++ {
 		_ = d.hasAPIConfigChanged(oldConfig, newConfig)
 	}
+}
+
+// debugModeEnabled reads the daemon's debug flag under its lock.
+func debugModeEnabled(d *Daemon) bool {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	return d.debugMode
 }

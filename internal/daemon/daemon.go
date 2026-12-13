@@ -468,21 +468,6 @@ func (d *Daemon) cleanup() {
 	d.logger.Println("Cleanup completed")
 }
 
-// GetPID returns the daemon's PID.
-func (d *Daemon) GetPID() int {
-	return os.Getpid()
-}
-
-// IsRunning checks if the daemon is running.
-func (d *Daemon) IsRunning() bool {
-	select {
-	case <-d.ctx.Done():
-		return false
-	default:
-		return true
-	}
-}
-
 // reloadConfiguration reloads the daemon configuration from file.
 func (d *Daemon) reloadConfiguration() error {
 	d.logger.Println("Starting configuration reload...")
@@ -569,13 +554,6 @@ func (d *Daemon) toggleDebugMode() {
 	}
 }
 
-// IsDebugMode returns the current debug mode state.
-func (d *Daemon) IsDebugMode() bool {
-	d.mu.RLock()
-	defer d.mu.RUnlock()
-	return d.debugMode
-}
-
 // reconnectDatabase attempts to reconnect to the database with exponential backoff.
 func (d *Daemon) reconnectDatabase() error {
 	const maxRetries = 5
@@ -636,21 +614,6 @@ func (d *Daemon) hasAPIConfigChanged(oldConfig, newConfig *config.Config) bool {
 	return oldConfig.API.Enabled != newConfig.API.Enabled ||
 		oldConfig.API.Host != newConfig.API.Host ||
 		oldConfig.API.Port != newConfig.API.Port
-}
-
-// GetContext returns the daemon's context.
-func (d *Daemon) GetContext() context.Context {
-	return d.ctx
-}
-
-// GetDatabase returns the database connection.
-func (d *Daemon) GetDatabase() *db.DB {
-	return d.database
-}
-
-// GetConfig returns the daemon configuration.
-func (d *Daemon) GetConfig() *config.Config {
-	return d.config
 }
 
 // restartAPIServer handles stopping and starting the API server with new configuration

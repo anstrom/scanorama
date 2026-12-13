@@ -150,7 +150,7 @@ func TestSetupSignalHandlers_SIGUSR1(t *testing.T) {
 // TestSetupSignalHandlers_SIGUSR2 exercises the SIGUSR2 branch (toggleDebugMode).
 func TestSetupSignalHandlers_SIGUSR2(t *testing.T) {
 	d := newSilentDaemon(t)
-	initialMode := d.IsDebugMode()
+	initialMode := debugModeEnabled(d)
 	d.setupSignalHandlers()
 
 	time.Sleep(10 * time.Millisecond)
@@ -159,7 +159,7 @@ func TestSetupSignalHandlers_SIGUSR2(t *testing.T) {
 	time.Sleep(150 * time.Millisecond)
 
 	// Debug mode should have toggled.
-	assert.NotEqual(t, initialMode, d.IsDebugMode(),
+	assert.NotEqual(t, initialMode, debugModeEnabled(d),
 		"SIGUSR2 must toggle debug mode")
 }
 
@@ -485,25 +485,6 @@ func TestHasAPIConfigChanged_AllFields(t *testing.T) {
 			assert.Equal(t, tc.want, d.hasAPIConfigChanged(base, tc.next))
 		})
 	}
-}
-
-// ---------------------------------------------------------------------------
-// GetContext / GetDatabase / GetConfig – defensive regression tests
-// TestGetters_ReturnExpectedValues – defensive regression tests
-// ---------------------------------------------------------------------------
-
-func TestGetters_ReturnExpectedValues(t *testing.T) {
-	cfg := &config.Config{API: config.APIConfig{Port: 1234}}
-	d := New(cfg)
-	d.logger = log.New(io.Discard, "", 0)
-
-	assert.NotNil(t, d.GetContext())
-	assert.Same(t, cfg, d.GetConfig())
-	assert.Nil(t, d.GetDatabase())
-
-	injected := &db.DB{}
-	d.database = injected
-	assert.Same(t, injected, d.GetDatabase())
 }
 
 // ---------------------------------------------------------------------------
