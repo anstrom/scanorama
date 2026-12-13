@@ -264,6 +264,18 @@ Nested under `api.tls`.
 | Auth Enabled | `auth_enabled` | bool | `false` | Require API key authentication on all endpoints. |
 | API Keys | `api_keys` | []string | `[]` | Static API keys loaded from config. Clients send keys via `X-API-Key` header. At least one key is **required** when `auth_enabled` is `true`. |
 
+Clients send the key in `X-API-Key` or `Authorization: Bearer <key>`.
+
+The embedded web UI is public, but its data calls are not. With `auth_enabled: true` it asks for an API key
+once and exchanges it (`POST /api/v1/auth/session`) for an `HttpOnly`, `SameSite=Strict` session cookie, so
+no credential is kept in browser storage; WebSocket connections authenticate with the same cookie. Sessions
+last 12 hours, or 30 days with "Remember on this device", and end when their API key is revoked or removed
+from `api_keys`. The cookie is marked `Secure` when the UI is served over HTTPS (directly or behind a proxy
+that sets `X-Forwarded-Proto: https`); on plain HTTP the key and the session cookie cross the network
+unencrypted, so terminate TLS in front of scanorama when it is reachable beyond a trusted host. Web UI
+sessions need the database. A dedicated key for the UI (`scanorama apikeys create`) can be revoked without
+affecting scripts.
+
 #### CORS Settings
 
 | Setting | YAML Key | Type | Default | Description |
