@@ -253,20 +253,13 @@ func TestReconnectDatabase_AllAttemptsExhausted(t *testing.T) {
 // reloadConfiguration – failure path (no config file)
 // ---------------------------------------------------------------------------
 
-// TestReloadConfiguration_FailsWhenNoConfigFile explicitly tests the
-// "failed to load new configuration" branch by ensuring no default config
-// file is present in the working directory.
+// TestReloadConfiguration_FailsWhenNoConfigFile covers a daemon that was
+// never told which file it was loaded from: reload must refuse rather than
+// guess a path.
 func TestReloadConfiguration_FailsWhenNoConfigFile(t *testing.T) {
-	// Change to a temp dir that has no config file so config.Load("") fails.
-	tmp := t.TempDir()
-	origDir, err := os.Getwd()
-	require.NoError(t, err)
-	require.NoError(t, os.Chdir(tmp))
-	t.Cleanup(func() { _ = os.Chdir(origDir) })
-
 	d := newSilentDaemon(t)
-	err = d.reloadConfiguration()
-	assert.Error(t, err, "reloadConfiguration must return an error when no config file can be found")
+	err := d.reloadConfiguration()
+	assert.ErrorContains(t, err, "no configuration file to reload")
 }
 
 // ---------------------------------------------------------------------------
@@ -301,15 +294,10 @@ api:
 	// Set initial config to the same API settings so hasAPIConfigChanged → false
 	// (avoiding the restartAPIServer path which needs a live DB).
 	d.config.API.Enabled = false
+	d.SetConfigPath(cfgPath)
 
-	err = d.reloadConfiguration()
-	// The reload might still fail due to defaultAPIConfig validation
-	// (e.g. rate-limit defaults) – that's fine, we just want the load
-	// attempt to progress past config.Load and reach Validate or beyond.
-	// Either outcome adds statements to the coverage profile.
-	if err != nil {
-		t.Logf("reloadConfiguration returned (expected in CI): %v", err)
-	}
+	require.NoError(t, d.reloadConfiguration())
+	assert.Equal(t, "testdb", d.config.Database.Database, "reload must apply the file's settings")
 }
 
 // ---------------------------------------------------------------------------

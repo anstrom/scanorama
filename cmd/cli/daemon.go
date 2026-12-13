@@ -164,6 +164,7 @@ func runDaemonStart(_ *cobra.Command, _ []string) {
 
 	// Create and start daemon
 	d := daemon.New(cfg)
+	d.SetConfigPath(getConfigFilePath())
 
 	fmt.Printf("Starting scanorama daemon...\n")
 	if daemonBackground {
