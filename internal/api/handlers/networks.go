@@ -155,6 +155,13 @@ func (h *NetworkHandler) updateNetworkFields(network *db.Network, req *UpdateNet
 	if req.Name != nil {
 		network.Name = *req.Name
 	}
+	if req.CIDR != nil {
+		// validateUpdateNetworkRequest has already parsed it. Keep the network
+		// address only: the cidr column rejects host bits (10.0.1.7/24).
+		if _, ipNet, err := net.ParseCIDR(*req.CIDR); err == nil {
+			network.CIDR = db.NetworkAddr{IPNet: *ipNet}
+		}
+	}
 	if req.Description != nil {
 		network.Description = req.Description
 	}
