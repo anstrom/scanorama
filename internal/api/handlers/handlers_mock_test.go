@@ -1088,40 +1088,6 @@ func TestDiscoveryHandler_CreateDiscoveryJob_Mock(t *testing.T) {
 	})
 }
 
-func TestDiscoveryHandler_DeleteDiscoveryJob_Mock(t *testing.T) {
-	t.Run("deletes job and returns 204", func(t *testing.T) {
-		h, store, ctrl := newDiscoveryHandlerWithMock(t)
-		defer ctrl.Finish()
-
-		id := uuid.New()
-		store.EXPECT().DeleteDiscoveryJob(gomock.Any(), id).Return(nil)
-
-		router, _ := routerWithID(http.MethodDelete, "/api/v1/discovery/{id}", h.DeleteDiscoveryJob)
-		req := httptest.NewRequest(http.MethodDelete, fmt.Sprintf("/api/v1/discovery/%s", id), nil)
-		w := httptest.NewRecorder()
-		router.ServeHTTP(w, req)
-
-		assert.Equal(t, http.StatusNoContent, w.Code)
-	})
-
-	t.Run("returns 404 when not found", func(t *testing.T) {
-		h, store, ctrl := newDiscoveryHandlerWithMock(t)
-		defer ctrl.Finish()
-
-		id := uuid.New()
-		store.EXPECT().
-			DeleteDiscoveryJob(gomock.Any(), id).
-			Return(notFoundErr("discovery job", id.String()))
-
-		router, _ := routerWithID(http.MethodDelete, "/api/v1/discovery/{id}", h.DeleteDiscoveryJob)
-		req := httptest.NewRequest(http.MethodDelete, fmt.Sprintf("/api/v1/discovery/%s", id), nil)
-		w := httptest.NewRecorder()
-		router.ServeHTTP(w, req)
-
-		assert.Equal(t, http.StatusNotFound, w.Code)
-	})
-}
-
 func TestDiscoveryHandler_StartStopDiscovery_Mock(t *testing.T) {
 	t.Run("start returns 200 with updated job", func(t *testing.T) {
 		h, store, ctrl := newDiscoveryHandlerWithMock(t)

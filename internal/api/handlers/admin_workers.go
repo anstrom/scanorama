@@ -3,11 +3,8 @@
 package handlers
 
 import (
-	"fmt"
 	"net/http"
 	"time"
-
-	"github.com/gorilla/mux"
 )
 
 // Worker status constants.
@@ -111,39 +108,4 @@ func (h *AdminHandler) GetWorkerStatus(w http.ResponseWriter, r *http.Request) {
 	if h.metrics != nil {
 		h.metrics.Counter("api_admin_worker_status_total", nil)
 	}
-}
-
-// StopWorker handles POST /api/v1/admin/workers/{id}/stop - stop a specific worker.
-func (h *AdminHandler) StopWorker(w http.ResponseWriter, r *http.Request) {
-	requestID := getRequestIDFromContext(r.Context())
-
-	// Extract and validate worker ID from URL — still returns 400 on missing ID.
-	workerID, err := h.extractWorkerID(r)
-	if err != nil {
-		writeError(w, r, http.StatusBadRequest, err)
-		return
-	}
-
-	h.logger.Info("StopWorker called but not yet implemented",
-		"request_id", requestID,
-		"worker_id", workerID)
-
-	// Worker management is not yet implemented.
-	writeError(w, r, http.StatusNotImplemented,
-		fmt.Errorf("stop worker is not yet implemented"))
-}
-
-// extractWorkerID extracts the worker ID from the URL path.
-func (h *AdminHandler) extractWorkerID(r *http.Request) (string, error) {
-	vars := mux.Vars(r)
-	workerID, exists := vars["id"]
-	if !exists {
-		return "", fmt.Errorf("worker ID not provided")
-	}
-
-	if workerID == "" {
-		return "", fmt.Errorf("worker ID cannot be empty")
-	}
-
-	return workerID, nil
 }

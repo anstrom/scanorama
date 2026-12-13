@@ -249,17 +249,6 @@ func parseJSON(r *http.Request, dest interface{}) error {
 
 // CRUD operation patterns
 
-// CRUDMetrics holds metric names for CRUD operations.
-type CRUDMetrics struct {
-	Listed    string
-	Created   string
-	Retrieved string
-	Updated   string
-	Deleted   string
-	Started   string
-	Stopped   string
-}
-
 // recordCRUDMetric records a CRUD operation metric.
 func recordCRUDMetric(metricsRegistry metrics.MetricsRegistry, metricName string, labels map[string]string) {
 	if metricsRegistry != nil {
@@ -407,54 +396,6 @@ func (op *CRUDOperation[T]) ExecuteDelete(
 	})
 }
 
-// ExecuteUpdate performs a generic update operation.
-func (op *CRUDOperation[T]) ExecuteUpdate(
-	w http.ResponseWriter,
-	r *http.Request,
-	id uuid.UUID,
-	parseRequest func(*http.Request) (interface{}, error),
-	validateRequest func(interface{}) error,
-	updateInDB func(context.Context, uuid.UUID, interface{}) (*T, error),
-	toResponse func(*T) interface{},
-	metricName string,
-) {
-	requestID := getRequestIDFromContext(r.Context())
-	op.Logger.Info(fmt.Sprintf("Updating %s", op.EntityType), "request_id", requestID, "id", id)
-
-	// Parse request body
-	req, err := parseRequest(r)
-	if err != nil {
-		writeError(w, r, http.StatusBadRequest, err)
-		return
-	}
-
-	// Validate request
-	if validateRequest != nil {
-		if err := validateRequest(req); err != nil {
-			writeError(w, r, http.StatusBadRequest, err)
-			return
-		}
-	}
-
-	// Update item in database
-	item, err := updateInDB(r.Context(), id, req)
-	if err != nil {
-		handleDatabaseError(w, r, err, "update", op.EntityType, op.Logger)
-		return
-	}
-
-	response := toResponse(item)
-
-	op.Logger.Info(fmt.Sprintf("%s updated successfully", op.EntityType),
-		"request_id", requestID,
-		"id", id)
-
-	writeJSON(w, r, http.StatusOK, response)
-
-	// Record metrics
-	recordCRUDMetric(op.Metrics, metricName, nil)
-}
-
 // UpdateEntity is a generic helper to eliminate duplication in update operations.
 // The type parameter I is the typed input struct passed to updateInDB (e.g. db.UpdateScanInput).
 func UpdateEntity[T any, I any](
@@ -546,56 +487,6 @@ type JobControlOperation struct {
 	EntityType string
 	Logger     *slog.Logger
 	Metrics    metrics.MetricsRegistry
-}
-
-// ExecuteStart performs a generic start operation.
-func (op *JobControlOperation) ExecuteStart(
-	w http.ResponseWriter,
-	r *http.Request,
-	id uuid.UUID,
-	startInDB func(context.Context, uuid.UUID) error,
-	getFromDB func(context.Context, uuid.UUID) (interface{}, error),
-	toResponse func(interface{}) interface{},
-	metricName string,
-) {
-	requestID := getRequestIDFromContext(r.Context())
-	op.Logger.Info(fmt.Sprintf("Starting %s", op.EntityType), "request_id", requestID, "id", id)
-
-	// Start execution
-	err := startInDB(r.Context(), id)
-	if err != nil {
-		handleDatabaseError(w, r, err, "start", op.EntityType, op.Logger)
-		return
-	}
-
-	// Get updated status
-	item, err := getFromDB(r.Context(), id)
-	if err != nil {
-		op.Logger.Error(fmt.Sprintf("Failed to get %s after start", op.EntityType),
-			"request_id", requestID, "id", id, "error", err)
-		// Still return success since the job was started
-	}
-
-	response := map[string]interface{}{
-		responseKeyID:      id,
-		responseKeyStatus:  statusStarted,
-		responseKeyMessage: fmt.Sprintf("%s has been queued for execution", op.EntityType),
-		responseKeyTS:      time.Now().UTC(),
-		responseKeyReqID:   requestID,
-	}
-
-	if item != nil {
-		response[op.EntityType] = toResponse(item)
-	}
-
-	op.Logger.Info(fmt.Sprintf("%s started successfully", op.EntityType),
-		"request_id", requestID,
-		"id", id)
-
-	writeJSON(w, r, http.StatusOK, response)
-
-	// Record metrics
-	recordCRUDMetric(op.Metrics, metricName, nil)
 }
 
 // ExecuteStop performs a generic stop operation.

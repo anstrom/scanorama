@@ -238,30 +238,6 @@ type DiscoveryResponse struct {
 	CreatedBy   string            `json:"created_by,omitempty"`
 }
 
-// DiscoveryResultsResponse represents discovery results.
-type DiscoveryResultsResponse struct {
-	JobID       int64                  `json:"job_id"`
-	TotalHosts  int                    `json:"total_hosts"`
-	NewHosts    int                    `json:"new_hosts"`
-	UpdatedAt   time.Time              `json:"updated_at"`
-	Results     []DiscoveryResult      `json:"results"`
-	Summary     map[string]interface{} `json:"summary"`
-	GeneratedAt time.Time              `json:"generated_at"`
-}
-
-// DiscoveryResult represents an individual discovery result.
-type DiscoveryResult struct {
-	ID           int64     `json:"id"`
-	HostIP       string    `json:"host_ip"`
-	Hostname     string    `json:"hostname,omitempty"`
-	MACAddress   string    `json:"mac_address,omitempty"`
-	ResponseTime float64   `json:"response_time_ms"`
-	Method       string    `json:"method"`
-	IsNew        bool      `json:"is_new"`
-	FirstSeen    time.Time `json:"first_seen"`
-	LastSeen     time.Time `json:"last_seen"`
-}
-
 // ListDiscoveryJobs handles GET /api/v1/discovery - list discovery jobs with filtering and pagination.
 func (h *DiscoveryHandler) ListDiscoveryJobs(w http.ResponseWriter, r *http.Request) {
 	listOp := &ListOperation[*db.DiscoveryJob, db.DiscoveryFilters]{
@@ -342,27 +318,6 @@ func (h *DiscoveryHandler) GetDiscoveryJob(w http.ResponseWriter, r *http.Reques
 		"api_discovery_jobs_retrieved_total")
 }
 
-// UpdateDiscoveryJob handles PUT /api/v1/discovery/{id} - update an existing discovery job.
-func (h *DiscoveryHandler) UpdateDiscoveryJob(w http.ResponseWriter, r *http.Request) {
-	UpdateEntity[db.DiscoveryJob, db.UpdateDiscoveryJobInput](
-		w, r,
-		"discovery job",
-		h.logger,
-		h.metrics,
-		func(r *http.Request) (db.UpdateDiscoveryJobInput, error) {
-			var req DiscoveryRequest
-			if err := parseJSON(r, &req); err != nil {
-				return db.UpdateDiscoveryJobInput{}, err
-			}
-			return h.requestToUpdateDiscovery(&req), nil
-		},
-		h.database.UpdateDiscoveryJob,
-		func(job *db.DiscoveryJob) interface{} {
-			return h.discoveryToResponse(job)
-		},
-		"api_discovery_jobs_updated_total")
-}
-
 // GetDiscoveryDiff handles GET /api/v1/discovery/{id}/diff
 func (h *DiscoveryHandler) GetDiscoveryDiff(w http.ResponseWriter, r *http.Request) {
 	jobID, err := extractUUIDFromPath(r)
@@ -407,23 +362,6 @@ func (h *DiscoveryHandler) GetDiscoveryCompare(w http.ResponseWriter, r *http.Re
 		return
 	}
 	writeJSON(w, r, http.StatusOK, diff)
-}
-
-// DeleteDiscoveryJob handles DELETE /api/v1/discovery/{id} - delete a discovery job.
-func (h *DiscoveryHandler) DeleteDiscoveryJob(w http.ResponseWriter, r *http.Request) {
-	jobID, err := extractUUIDFromPath(r)
-	if err != nil {
-		writeError(w, r, http.StatusBadRequest, err)
-		return
-	}
-
-	crudOp := &CRUDOperation[db.DiscoveryJob]{
-		EntityType: "discovery job",
-		Logger:     h.logger,
-		Metrics:    h.metrics,
-	}
-
-	crudOp.ExecuteDelete(w, r, jobID, h.database.DeleteDiscoveryJob, "api_discovery_jobs_deleted_total")
 }
 
 // StartDiscovery handles POST /api/v1/discovery/{id}/start - start a discovery job.
@@ -690,17 +628,6 @@ func (h *DiscoveryHandler) requestToCreateDiscovery(req *DiscoveryRequest) db.Cr
 		Method:    req.Method,
 		NetworkID: req.NetworkID,
 	}
-}
-
-// requestToUpdateDiscovery converts a DiscoveryRequest to a typed UpdateDiscoveryJobInput for the DB layer.
-// Only the Method field is propagated since that is the only field the DB update function honors
-// for API-initiated updates.
-func (h *DiscoveryHandler) requestToUpdateDiscovery(req *DiscoveryRequest) db.UpdateDiscoveryJobInput {
-	input := db.UpdateDiscoveryJobInput{}
-	if req.Method != "" {
-		input.Method = &req.Method
-	}
-	return input
 }
 
 // discoveryToResponse converts a database discovery job to response format.
