@@ -195,21 +195,18 @@ func TestIntegration_ReconnectDatabase_Success(t *testing.T) {
 	assert.NoError(t, d.database.Ping(d.ctx))
 }
 
-// TestIntegration_ReconnectDatabase_ClosesExistingConnection verifies that
-// when d.database is already set, reconnectDatabase closes it before opening a
-// new one — and the new connection is healthy.
-func TestIntegration_ReconnectDatabase_ClosesExistingConnection(t *testing.T) {
+// TestIntegration_ReconnectDatabase_KeepsExistingPool verifies that when
+// d.database is already set, reconnectDatabase re-pings that pool instead of
+// replacing it: the API server holds the same *db.DB.
+func TestIntegration_ReconnectDatabase_KeepsExistingPool(t *testing.T) {
 	existing := connectIntegrationDB(t)
 
 	d := silentIntegrationDaemon(t)
-	d.database = existing // inject a live connection to be replaced
+	d.database = existing
 
-	err := d.reconnectDatabase()
-	require.NoError(t, err)
-	require.NotNil(t, d.database)
-	t.Cleanup(func() { _ = d.database.Close() })
-
-	assert.NoError(t, d.database.Ping(d.ctx), "new connection must be healthy")
+	require.NoError(t, d.reconnectDatabase())
+	assert.Same(t, existing, d.database, "the pool the API server holds must be kept")
+	assert.NoError(t, existing.Ping(d.ctx), "the kept pool must still be open")
 }
 
 // -----------------------------------------------------------------------------
