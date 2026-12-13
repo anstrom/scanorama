@@ -24,21 +24,3 @@ func TestHostStatusGoneConstant(t *testing.T) {
 		}
 	}
 }
-
-// TestHostStatusEventFields verifies the HostStatusEvent struct has the
-// expected exported fields so API serialization won't silently omit them.
-func TestHostStatusEventFields(t *testing.T) {
-	t.Parallel()
-
-	evt := db.HostStatusEvent{
-		FromStatus: "up",
-		ToStatus:   "gone",
-	}
-
-	if evt.FromStatus != "up" {
-		t.Errorf("FromStatus = %q, want %q", evt.FromStatus, "up")
-	}
-	if evt.ToStatus != "gone" {
-		t.Errorf("ToStatus = %q, want %q", evt.ToStatus, "gone")
-	}
-}

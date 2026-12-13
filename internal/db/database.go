@@ -175,16 +175,6 @@ func Connect(ctx context.Context, config *Config) (*DB, error) {
 	return &DB{DB: db}, nil
 }
 
-// Repository provides database operations.
-type Repository struct {
-	db *DB
-}
-
-// NewRepository creates a new repository instance.
-func NewRepository(db *DB) *Repository {
-	return &Repository{db: db}
-}
-
 // filterCondition represents a single filter condition.
 type filterCondition struct {
 	column string
@@ -204,22 +194,6 @@ func buildWhereClause(conditions []filterCondition) (whereClause string, args []
 	}
 
 	return "WHERE " + strings.Join(clauses, " AND "), args
-}
-
-// buildUpdateQuery creates SQL SET clause and args from field mappings.
-func buildUpdateQuery(data map[string]interface{}, fieldMappings map[string]string) (
-	setParts []string, args []interface{}) {
-	argIndex := 1
-
-	for requestField, dbField := range fieldMappings {
-		if value, exists := data[requestField]; exists && value != nil {
-			setParts = append(setParts, fmt.Sprintf("%s = $%d", dbField, argIndex))
-			args = append(args, value)
-			argIndex++
-		}
-	}
-
-	return setParts, args
 }
 
 // Close closes the database connection.

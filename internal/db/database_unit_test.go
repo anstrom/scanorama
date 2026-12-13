@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
-	"strings"
 	"testing"
 	"time"
 
@@ -749,116 +748,6 @@ func TestParsePostgreSQLArray(t *testing.T) {
 		input := "not an array"
 		result := parsePostgreSQLArray(input)
 		assert.Nil(t, result)
-	})
-}
-
-// TestBuildUpdateQuery tests the buildUpdateQuery utility function behavior.
-func TestBuildUpdateQuery(t *testing.T) {
-	t.Run("empty_data", func(t *testing.T) {
-		data := map[string]interface{}{}
-		fieldMappings := map[string]string{
-			"name":   "name",
-			"status": "status",
-		}
-
-		setParts, args := buildUpdateQuery(data, fieldMappings)
-		assert.Empty(t, setParts)
-		assert.Empty(t, args)
-	})
-
-	t.Run("single_field", func(t *testing.T) {
-		data := map[string]interface{}{
-			"name": "Updated Name",
-		}
-		fieldMappings := map[string]string{
-			"name":   "name",
-			"status": "status",
-		}
-
-		setParts, args := buildUpdateQuery(data, fieldMappings)
-
-		// Test structure rather than exact formatting
-		assert.Len(t, setParts, 1)
-		assert.Len(t, args, 1)
-		assert.Contains(t, setParts[0], "name")
-		assert.Contains(t, setParts[0], "=")
-		assert.Contains(t, setParts[0], "$")
-		assert.Equal(t, "Updated Name", args[0])
-	})
-
-	t.Run("multiple_fields", func(t *testing.T) {
-		data := map[string]interface{}{
-			"name":    "Updated Name",
-			"status":  "active",
-			"count":   42,
-			"enabled": true,
-		}
-		fieldMappings := map[string]string{
-			"name":    "name",
-			"status":  "status",
-			"count":   "total_count",
-			"enabled": "is_enabled",
-		}
-
-		setParts, args := buildUpdateQuery(data, fieldMappings)
-
-		// Test logical structure
-		assert.Len(t, setParts, 4)
-		assert.Len(t, args, 4)
-
-		// Check that mapped fields are present in SET parts
-		setString := strings.Join(setParts, " ")
-		assert.Contains(t, setString, "name")
-		assert.Contains(t, setString, "status")
-		assert.Contains(t, setString, "total_count") // mapped name
-		assert.Contains(t, setString, "is_enabled")  // mapped name
-
-		// Check all expected values are preserved
-		assert.Contains(t, args, "Updated Name")
-		assert.Contains(t, args, "active")
-		assert.Contains(t, args, 42)
-		assert.Contains(t, args, true)
-	})
-
-	t.Run("nil_values_excluded", func(t *testing.T) {
-		data := map[string]interface{}{
-			"name":   "Updated Name",
-			"status": nil,
-			"count":  42,
-		}
-		fieldMappings := map[string]string{
-			"name":   "name",
-			"status": "status",
-			"count":  "total_count",
-		}
-
-		setParts, args := buildUpdateQuery(data, fieldMappings)
-
-		// Should only include non-nil values
-		assert.Len(t, setParts, 2)
-		assert.Len(t, args, 2)
-		assert.Contains(t, args, "Updated Name")
-		assert.Contains(t, args, 42)
-		assert.NotContains(t, args, nil)
-	})
-
-	t.Run("unmapped_fields_ignored", func(t *testing.T) {
-		data := map[string]interface{}{
-			"name":         "Updated Name",
-			"unmapped":     "ignored",
-			"also_ignored": 123,
-		}
-		fieldMappings := map[string]string{
-			"name": "name",
-		}
-
-		setParts, args := buildUpdateQuery(data, fieldMappings)
-
-		// Should only include mapped fields
-		assert.Len(t, setParts, 1)
-		assert.Len(t, args, 1)
-		assert.Contains(t, setParts[0], "name")
-		assert.Equal(t, "Updated Name", args[0])
 	})
 }
 
