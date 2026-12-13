@@ -118,18 +118,19 @@ func init() {
 	daemonStartCmd.Flags().Lookup("port").Usage = "Port number for daemon API server"
 }
 
-func runDaemonStart(_ *cobra.Command, _ []string) {
-	// Check if daemon is already running
-	if isDaemonRunning() {
-		fmt.Fprintf(os.Stderr, "Daemon is already running (PID file: %s)\n", daemonPidFile)
-		fmt.Fprintf(os.Stderr, "Use 'scanorama daemon stop' to stop it first, or 'daemon restart' to restart\n")
-		os.Exit(1)
-	}
-
+func runDaemonStart(cmd *cobra.Command, _ []string) {
 	// Setup configuration
 	cfg, err := config.Load(getConfigFilePath())
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error loading config: %v\n", err)
+		os.Exit(1)
+	}
+	applyDaemonStartFlags(cmd, cfg)
+
+	// Check if daemon is already running
+	if isDaemonRunning() {
+		fmt.Fprintf(os.Stderr, "Daemon is already running (PID file: %s)\n", daemonPidFile)
+		fmt.Fprintf(os.Stderr, "Use 'scanorama daemon stop' to stop it first, or 'daemon restart' to restart\n")
 		os.Exit(1)
 	}
 
@@ -158,12 +159,14 @@ func runDaemonStart(_ *cobra.Command, _ []string) {
 		fmt.Printf("  PID file: %s\n", daemonPidFile)
 		fmt.Printf("  Log file: %s\n", getLogFileDesc())
 		fmt.Printf("  Background: %t\n", daemonBackground)
-		fmt.Printf("  API port: %d\n", daemonPort)
+		fmt.Printf("  API port: %d\n", cfg.API.Port)
 	}
 
 	// Create and start daemon
 	d := daemon.New(cfg)
 	d.SetConfigPath(getConfigFilePath())
+	// Keep explicit flags in effect when SIGHUP re-reads the config file.
+	d.SetConfigOverride(func(c *config.Config) { applyDaemonStartFlags(cmd, c) })
 
 	fmt.Printf("Starting scanorama daemon...\n")
 	if daemonBackground {
@@ -180,7 +183,8 @@ func runDaemonStart(_ *cobra.Command, _ []string) {
 	fmt.Println("Daemon stopped")
 }
 
-func runDaemonStop(_ *cobra.Command, _ []string) {
+func runDaemonStop(cmd *cobra.Command, _ []string) {
+	resolvePIDFileFromConfig(cmd)
 	if !isDaemonRunning() {
 		fmt.Printf("Daemon is not running (no PID file found at %s)\n", daemonPidFile)
 		return
@@ -240,7 +244,8 @@ func runDaemonStop(_ *cobra.Command, _ []string) {
 	}
 }
 
-func runDaemonStatus(_ *cobra.Command, _ []string) {
+func runDaemonStatus(cmd *cobra.Command, _ []string) {
+	resolvePIDFileFromConfig(cmd)
 	fmt.Printf("Scanorama Daemon Status\n")
 	fmt.Println(strings.Repeat("=", statusLineLength))
 
@@ -290,6 +295,7 @@ func runDaemonStatus(_ *cobra.Command, _ []string) {
 
 func runDaemonRestart(cmd *cobra.Command, args []string) {
 	fmt.Println("Restarting scanorama daemon...")
+	resolvePIDFileFromConfig(cmd)
 
 	// Stop existing daemon if running
 	if isDaemonRunning() {
@@ -303,6 +309,39 @@ func runDaemonRestart(cmd *cobra.Command, args []string) {
 	// Start new daemon
 	fmt.Println("Starting new daemon...")
 	runDaemonStart(cmd, args)
+}
+
+// applyDaemonStartFlags lets explicitly given start flags override the config
+// file, and makes the CLI's PID file the one the daemon writes.
+func applyDaemonStartFlags(cmd *cobra.Command, cfg *config.Config) {
+	if cmd.Flags().Changed("port") {
+		cfg.API.Port = daemonPort
+	}
+	resolveDaemonPIDFile(cmd, cfg)
+}
+
+// resolveDaemonPIDFile makes the CLI and the daemon agree on one PID file:
+// an explicit --pid-file wins and is written into cfg; otherwise the
+// config's daemon.pid_file is used.
+func resolveDaemonPIDFile(cmd *cobra.Command, cfg *config.Config) {
+	if f := cmd.Flag("pid-file"); f != nil && f.Changed {
+		cfg.Daemon.PIDFile = daemonPidFile
+		return
+	}
+	if cfg.Daemon.PIDFile != "" {
+		daemonPidFile = cfg.Daemon.PIDFile
+	}
+}
+
+// resolvePIDFileFromConfig points stop/status at the daemon's PID file from
+// the config when --pid-file was not given. Without a loadable config the
+// --pid-file default stays.
+func resolvePIDFileFromConfig(cmd *cobra.Command) {
+	cfg, err := config.Load(getConfigFilePath())
+	if err != nil {
+		return
+	}
+	resolveDaemonPIDFile(cmd, cfg)
 }
 
 func isDaemonRunning() bool {
