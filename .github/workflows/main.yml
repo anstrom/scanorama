@@ -446,19 +446,36 @@ jobs:
           NODB="artifacts/nodb/coverage_nodb.out"
           SERVICES="artifacts/services/coverage_services.out"
 
-          if [ -f "$NODB" ]; then
-            cp "$NODB" integration_coverage.out
-          elif [ -f "$SERVICES" ]; then
-            cp "$SERVICES" integration_coverage.out
-          else
+          PROFILES=()
+          for f in "$NODB" "$SERVICES"; do
+            if [ -f "$f" ]; then PROFILES+=("$f"); fi
+          done
+          if [ ${#PROFILES[@]} -eq 0 ]; then
             echo "No coverage files found"
             exit 1
           fi
 
-          # Append non-header lines from the services profile if it has any.
-          if [ -f "$SERVICES" ]; then
-            grep -v '^mode:' "$SERVICES" >> integration_coverage.out || true
-          fi
+          # Both profiles cover overlapping packages (the services job's
+          # packages also run in the no-DB job). Concatenating them would
+          # list each such block twice — count 0 from the no-DB run, the real count from the
+          # services run — and Codecov scores that as uncovered. Sum the
+          # counts per block instead, keeping a single mode line and the
+          # order in which blocks first appear.
+          awk '
+            /^mode:/ { if (!mode) { mode = $0 }; next }
+            NF == 3 {
+              key = $1 " " $2
+              if (!(key in count)) { order[++n] = key }
+              count[key] += $3
+            }
+            END {
+              if (!mode) { print "no mode line in coverage profiles" > "/dev/stderr"; exit 2 }
+              print mode
+              for (i = 1; i <= n; i++) { printf "%s %.0f\n", order[i], count[order[i]] }
+            }
+          ' "${PROFILES[@]}" > integration_coverage.out
+          blocks=$(grep -vc '^mode:' integration_coverage.out || true)
+          echo "Merged ${#PROFILES[@]} profile(s) into ${blocks} blocks"
 
       - name: Upload complete coverage to Codecov
         uses: codecov/codecov-action@v7
