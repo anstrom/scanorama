@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/anstrom/scanorama/internal/config"
-	"github.com/anstrom/scanorama/internal/db"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -54,73 +53,6 @@ func TestDaemon_Stop_IdempotentOnAlreadyStopped(t *testing.T) {
 
 	// A second Stop must not panic.
 	assert.NotPanics(t, func() { d.Stop() })
-}
-
-// =============================================================================
-// IsRunning
-// =============================================================================
-
-func TestDaemon_IsRunning_TrueBeforeStop(t *testing.T) {
-	d := newTestDaemon(t)
-	assert.True(t, d.IsRunning(), "IsRunning should be true on a fresh daemon")
-}
-
-func TestDaemon_IsRunning_FalseAfterStop(t *testing.T) {
-	d := newTestDaemon(t)
-	d.Stop()
-	assert.False(t, d.IsRunning(), "IsRunning should be false after Stop")
-}
-
-func TestDaemon_IsRunning_FalseWhenContextCanceled(t *testing.T) {
-	cfg := &config.Config{}
-	ctx, cancel := context.WithCancel(context.Background())
-	d := New(cfg)
-	d.logger = log.New(io.Discard, "", 0)
-	d.ctx = ctx
-	d.cancel = cancel
-
-	cancel()
-	assert.False(t, d.IsRunning())
-}
-
-// =============================================================================
-// GetPID
-// =============================================================================
-
-func TestDaemon_GetPID_ReturnsCurrentProcess(t *testing.T) {
-	d := newTestDaemon(t)
-	pid := d.GetPID()
-	assert.Equal(t, os.Getpid(), pid, "GetPID should return the current process PID")
-	assert.Positive(t, pid, "PID should be a positive integer")
-}
-
-// =============================================================================
-// GetDatabase / GetConfig
-// =============================================================================
-
-func TestDaemon_GetDatabase_NilWhenNotInitialized(t *testing.T) {
-	d := newTestDaemon(t)
-	assert.Nil(t, d.GetDatabase(), "GetDatabase should return nil before initDatabase is called")
-}
-
-func TestDaemon_GetDatabase_ReturnsInjectedDB(t *testing.T) {
-	d := newTestDaemon(t)
-	// Inject a non-nil *db.DB pointer via the struct field (white-box test).
-	fakeDB := &db.DB{}
-	d.database = fakeDB
-	assert.Same(t, fakeDB, d.GetDatabase(), "GetDatabase should return the injected *db.DB")
-}
-
-func TestDaemon_GetConfig_ReturnsOriginalConfig(t *testing.T) {
-	cfg := &config.Config{
-		API: config.APIConfig{Host: "127.0.0.1", Port: 9999},
-	}
-	d := New(cfg)
-	d.logger = log.New(io.Discard, "", 0)
-
-	got := d.GetConfig()
-	assert.Same(t, cfg, got, "GetConfig should return the same pointer as the config passed to New")
-	assert.Equal(t, 9999, got.API.Port)
 }
 
 // =============================================================================
@@ -220,23 +152,6 @@ func TestDaemon_PerformHealthCheck_CompletesWithoutDB(t *testing.T) {
 	d.database = nil
 	// Should return immediately without doing anything harmful.
 	d.performHealthCheck()
-}
-
-// =============================================================================
-// GetContext
-// =============================================================================
-
-func TestDaemon_GetContext_NotNil(t *testing.T) {
-	d := newTestDaemon(t)
-	ctx := d.GetContext()
-	assert.NotNil(t, ctx)
-}
-
-func TestDaemon_GetContext_CanceledAfterStop(t *testing.T) {
-	d := newTestDaemon(t)
-	ctx := d.GetContext()
-	d.Stop()
-	assert.ErrorIs(t, ctx.Err(), context.Canceled)
 }
 
 // =============================================================================

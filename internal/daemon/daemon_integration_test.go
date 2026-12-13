@@ -303,8 +303,8 @@ func TestIntegration_Daemon_StartStop(t *testing.T) {
 	time.Sleep(150 * time.Millisecond)
 
 	// Verify it is running.
-	assert.True(t, d.IsRunning(), "daemon should report running after Start")
-	assert.NotNil(t, d.GetDatabase(), "database should be initialised")
+	assert.NoError(t, d.ctx.Err(), "daemon should be running after Start")
+	assert.NotNil(t, d.database, "database should be initialised")
 
 	// Stop the daemon and wait for Start to return.
 	stopErr := d.Stop()
@@ -322,8 +322,8 @@ func TestIntegration_Daemon_StartStop(t *testing.T) {
 	assert.True(t, os.IsNotExist(statErr), "PID file must be removed after Stop")
 }
 
-// TestIntegration_Daemon_IsRunning_FalseAfterStop checks IsRunning transitions.
-func TestIntegration_Daemon_IsRunning_FalseAfterStop(t *testing.T) {
+// TestIntegration_Daemon_ContextCanceledAfterStop checks the context transitions on Stop.
+func TestIntegration_Daemon_ContextCanceledAfterStop(t *testing.T) {
 	_ = connectIntegrationDB(t)
 
 	d := silentIntegrationDaemon(t)
@@ -333,23 +333,9 @@ func TestIntegration_Daemon_IsRunning_FalseAfterStop(t *testing.T) {
 	require.NoError(t, d.initDatabase())
 	t.Cleanup(func() { _ = d.Stop() })
 
-	assert.True(t, d.IsRunning())
+	assert.NoError(t, d.ctx.Err())
 
 	d.Stop()
 
-	assert.False(t, d.IsRunning())
-}
-
-// TestIntegration_Daemon_GetDatabase_AfterInit verifies GetDatabase returns the
-// live connection after initDatabase has been called.
-func TestIntegration_Daemon_GetDatabase_AfterInit(t *testing.T) {
-	_ = connectIntegrationDB(t)
-
-	d := silentIntegrationDaemon(t)
-	require.NoError(t, d.initDatabase())
-	t.Cleanup(func() { _ = d.database.Close() })
-
-	got := d.GetDatabase()
-	assert.NotNil(t, got)
-	assert.Same(t, d.database, got)
+	assert.Error(t, d.ctx.Err())
 }
