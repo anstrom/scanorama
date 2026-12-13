@@ -1,9 +1,10 @@
+import { apiFetch as authedFetch } from "../client";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 
 const BASE = import.meta.env.VITE_API_BASE_URL ?? "/api/v1";
 
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${BASE}${path}`, init);
+  const res = await authedFetch(`${BASE}${path}`, init);
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
     throw Object.assign(new Error("API error"), { status: res.status, body });

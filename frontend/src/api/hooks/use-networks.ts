@@ -1,5 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { api } from "../client";
+import { api, apiFetch } from "../client";
 import type { components } from "../types";
 
 type CreateNetworkRequest = components["schemas"]["docs.CreateNetworkRequest"];
@@ -336,7 +336,7 @@ export function useNetworkDiscoveryJobs(
         url.searchParams.set("page", String(params.page));
       if (params.page_size != null)
         url.searchParams.set("page_size", String(params.page_size));
-      const resp = await fetch(url.toString());
+      const resp = await apiFetch(url.toString());
       if (!resp.ok) throw new Error("Failed to fetch network discovery jobs");
       return resp.json() as Promise<{
         data?: components["schemas"]["docs.DiscoveryJobResponse"][];
@@ -360,7 +360,7 @@ export function useStartNetworkScan() {
     }) => {
       const base =
         (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? "/api/v1";
-      const resp = await fetch(`${base}/networks/${networkId}/scan`, {
+      const resp = await apiFetch(`${base}/networks/${networkId}/scan`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ os_detection: osDetection }),

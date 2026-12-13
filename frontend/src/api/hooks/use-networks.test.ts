@@ -24,6 +24,9 @@ vi.mock("../client", () => ({
     PUT: vi.fn(),
     DELETE: vi.fn(),
   },
+  // Raw-fetch endpoints go through apiFetch; pass straight to the stubbed fetch.
+  apiFetch: (input: string, init?: RequestInit) =>
+    init === undefined ? fetch(input) : fetch(input, init),
 }));
 
 import { api } from "../client";
