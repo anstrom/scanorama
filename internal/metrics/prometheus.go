@@ -629,17 +629,7 @@ func SetActiveConnectionsPrometheus(count int) {
 	GetGlobalMetrics().SetActiveConnections(count)
 }
 
-// SetScanQueueDepthPrometheus sets scan queue depth using global metrics
-func SetScanQueueDepthPrometheus(depth float64) {
-	GetGlobalMetrics().SetScanQueueDepth(depth)
-}
-
 // IncrementScansRejectedPrometheus increments scans rejected using global metrics
 func IncrementScansRejectedPrometheus(reason string) {
 	GetGlobalMetrics().IncrementScansRejected(reason)
-}
-
-// SetScanQueueCapacityPrometheus sets scan queue capacity using global metrics
-func SetScanQueueCapacityPrometheus(capacity float64) {
-	GetGlobalMetrics().SetScanQueueCapacity(capacity)
 }
