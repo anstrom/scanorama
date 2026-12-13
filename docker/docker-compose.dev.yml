@@ -44,24 +44,6 @@ services:
     profiles:
       - tools
 
-  redis:
-    image: redis:8-alpine
-    container_name: scanorama-dev-redis
-    ports:
-      - "6379:6379"
-    volumes:
-      - redis_dev_data:/data
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 10s
-      timeout: 3s
-      retries: 5
-    restart: unless-stopped
-    networks:
-      - scanorama-dev
-    profiles:
-      - cache
-
   # Test target services for development scanning
   nginx-test:
     image: nginx:alpine
@@ -108,8 +90,6 @@ volumes:
   postgres_dev_data:
     driver: local
   pgadmin_dev_data:
-    driver: local
-  redis_dev_data:
     driver: local
   ssh_dev_data:
     driver: local

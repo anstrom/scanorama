@@ -225,13 +225,13 @@ dev-db-up: ## Start dev PostgreSQL (port 5432)
 .PHONY: dev-down
 dev-down: ## Stop dev infrastructure
 	@echo "Stopping dev stack..."
-	@$(DOCKER_COMPOSE) -f $(DEV_COMPOSE) --profile tools --profile cache --profile targets down
+	@$(DOCKER_COMPOSE) -f $(DEV_COMPOSE) --profile tools --profile targets down
 	@echo "✓ Dev stack stopped"
 
 .PHONY: dev-nuke
 dev-nuke: ## Stop dev infrastructure and delete all data
 	@echo "Destroying dev stack and volumes..."
-	@$(DOCKER_COMPOSE) -f $(DEV_COMPOSE) --profile tools --profile cache --profile targets down -v
+	@$(DOCKER_COMPOSE) -f $(DEV_COMPOSE) --profile tools --profile targets down -v
 	@echo "✓ Dev stack destroyed"
 
 .PHONY: dev-db-shell
