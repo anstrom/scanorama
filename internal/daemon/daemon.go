@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/http"
 	"os"
 	"os/signal"
 	"os/user"
@@ -53,6 +54,9 @@ type Daemon struct {
 	done       chan struct{}
 	doneOnce   sync.Once
 	cleanOnce  sync.Once
+	// apiWG tracks goroutines running apiServer.Start; cleanup waits on it so
+	// the server has drained before the database is closed.
+	apiWG sync.WaitGroup
 
 	// mu guards the fields below. Start writes database and apiServer, and
 	// SIGHUP replaces config, while Stop, the signal goroutine and the run
@@ -138,6 +142,29 @@ func (d *Daemon) setDatabase(database *db.DB) error {
 	}
 	d.database = database
 	d.mu.Unlock()
+	return nil
+}
+
+// launchAPIServer publishes srv and runs it on a goroutine tracked by apiWG,
+// unless cleanup has run or shutdown began. apiWG.Add happens under d.mu
+// while not closed, so it never races cleanup's apiWG.Wait.
+func (d *Daemon) launchAPIServer(srv *api.Server) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.closed || d.ctx.Err() != nil {
+		return errDaemonStopped
+	}
+	d.apiServer = srv
+	d.apiWG.Add(1)
+	go func() {
+		defer d.apiWG.Done()
+		// srv's own address: on a SIGHUP restart d.config is still the old one.
+		d.logger.Printf("Starting API server on %s", srv.GetAddress())
+		// ErrServerClosed is the normal result of a restart or shutdown.
+		if err := srv.Start(d.ctx); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			d.logger.Printf("API server error: %v", err)
+		}
+	}()
 	return nil
 }
 
@@ -506,13 +533,10 @@ func (d *Daemon) isProcessRunning(pid int) bool {
 func (d *Daemon) run() error {
 	d.logger.Println("Entering main daemon loop...")
 
-	if apiServer := d.apiServerToStart(); apiServer != nil {
-		go func() {
-			d.logger.Printf("Starting API server on %s", d.getConfig().GetAPIAddress())
-			if err := apiServer.Start(d.ctx); err != nil {
-				d.logger.Printf("API server error: %v", err)
-			}
-		}()
+	if apiServer := d.getAPIServer(); apiServer != nil {
+		if err := d.launchAPIServer(apiServer); err != nil {
+			d.logger.Printf("API server not started: %v", err)
+		}
 	}
 
 	// Main daemon loop
@@ -528,16 +552,6 @@ func (d *Daemon) run() error {
 			d.performHealthCheck()
 		}
 	}
-}
-
-// apiServerToStart returns the API server run should start, or nil when there
-// is none or shutdown already began: cleanup may have stopped the server, and
-// starting it now would bind the port and fire scheduled jobs for nothing.
-func (d *Daemon) apiServerToStart() *api.Server {
-	if d.ctx.Err() != nil {
-		return nil
-	}
-	return d.getAPIServer()
 }
 
 // performHealthCheck performs periodic health checks.
@@ -567,6 +581,9 @@ func (d *Daemon) cleanup() {
 func (d *Daemon) doCleanup() {
 	d.logger.Println("Performing cleanup...")
 
+	// Stop the run loop and tell API server goroutines to shut down.
+	d.cancel()
+
 	// Snapshot the resources and refuse later publishes, so anything Start
 	// opens from here on is closed by Start itself.
 	d.mu.Lock()
@@ -583,6 +600,10 @@ func (d *Daemon) doCleanup() {
 			d.logger.Println("API server stopped")
 		}
 	}
+
+	// Wait for API server goroutines to finish draining requests and scans
+	// before the database they use is closed.
+	d.apiWG.Wait()
 
 	// Close database connection
 	if database != nil {
@@ -771,6 +792,9 @@ func (d *Daemon) restartAPIServer(newConfig *config.Config) {
 
 	// Start new API server if enabled
 	if !newConfig.API.Enabled {
+		d.mu.Lock()
+		d.apiServer = nil
+		d.mu.Unlock()
 		return
 	}
 
@@ -780,12 +804,9 @@ func (d *Daemon) restartAPIServer(newConfig *config.Config) {
 		return
 	}
 
-	if err := apiServer.Start(d.ctx); err != nil {
-		d.logger.Printf("Failed to start API server with new config: %v", err)
-		return
-	}
-
-	if err := d.setAPIServer(apiServer); err != nil {
-		_ = apiServer.Stop()
+	// Run it on a tracked goroutine: Start blocks until shutdown, and this
+	// runs on the signal goroutine, which must stay free for SIGTERM.
+	if err := d.launchAPIServer(apiServer); err != nil {
+		d.logger.Printf("API server not restarted: %v", err)
 	}
 }

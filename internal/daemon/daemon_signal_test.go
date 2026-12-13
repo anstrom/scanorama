@@ -5,10 +5,12 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/anstrom/scanorama/internal/api"
 	"github.com/anstrom/scanorama/internal/config"
 )
 
@@ -54,4 +56,57 @@ func TestReloadConfiguration_ConcurrentWithReaders(t *testing.T) {
 	wg.Wait()
 
 	assert.NotSame(t, cfg, d.getConfig(), "reload must publish the new config")
+}
+
+// A SIGHUP that changes the API settings restarts the server. Start blocks
+// until shutdown, so the restart must not run it on the signal goroutine, or
+// later SIGTERMs are never handled. Cleanup must then stop the new server and
+// wait for its goroutine.
+func TestRestartAPIServer_DoesNotBlockAndCleanupStopsIt(t *testing.T) {
+	d := newTestDaemon(t)
+	d.config = config.Default()
+
+	newCfg := config.Default()
+	newCfg.API.Enabled = true
+	newCfg.API.Host = "127.0.0.1"
+	newCfg.API.Port = 0
+
+	returned := make(chan struct{})
+	go func() {
+		d.restartAPIServer(newCfg)
+		close(returned)
+	}()
+	waitClosed(t, returned, "restartAPIServer to return (it blocked the signal goroutine)")
+
+	srv := d.getAPIServer()
+	require.NotNil(t, srv, "the restarted server must be published")
+	require.Eventually(t, srv.IsRunning, startStopWait, 10*time.Millisecond)
+
+	d.cleanup()
+	assert.False(t, srv.IsRunning(), "cleanup must stop the restarted server")
+
+	drained := make(chan struct{})
+	go func() {
+		d.apiWG.Wait()
+		close(drained)
+	}()
+	waitClosed(t, drained, "the API server goroutine to exit")
+}
+
+// Disabling the API on reload stops the server and unpublishes it.
+func TestRestartAPIServer_DisabledUnpublishes(t *testing.T) {
+	apiCfg := config.Default()
+	apiCfg.API.Enabled = true
+	srv, err := api.New(apiCfg, nil)
+	require.NoError(t, err)
+
+	d := newTestDaemon(t)
+	d.config = config.Default()
+	d.apiServer = srv
+
+	newCfg := config.Default()
+	newCfg.API.Enabled = false
+	d.restartAPIServer(newCfg)
+
+	assert.Nil(t, d.getAPIServer())
 }
