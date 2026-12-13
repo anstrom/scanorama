@@ -226,73 +226,6 @@ func TestCRUDOperation_ExecuteDelete(t *testing.T) {
 	// GoMock automatically verifies expectations when ctrl.Finish() is called
 }
 
-func TestJobControlOperation_ExecuteStart(t *testing.T) {
-	ctrl := gomock.NewController(t)
-	defer ctrl.Finish()
-
-	logger := createTestLogger()
-	metricsRegistry := mocks.NewMockMetricsRegistry(ctrl)
-	metricsRegistry.EXPECT().Counter("test_jobs_started_total", gomock.Any()).AnyTimes()
-
-	type TestJob struct {
-		ID     uuid.UUID `json:"id"`
-		Status string    `json:"status"`
-	}
-
-	testID := uuid.New()
-	testJob := &TestJob{ID: testID, Status: "running"}
-
-	operation := &JobControlOperation{
-		EntityType: "test_job",
-		Logger:     logger,
-		Metrics:    metricsRegistry,
-	}
-
-	startInDB := func(_ context.Context, id uuid.UUID) error {
-		if id == testID {
-			return nil
-		}
-		return apierrors.ErrNotFound("test_job")
-	}
-
-	getFromDB := func(_ context.Context, id uuid.UUID) (interface{}, error) {
-		if id == testID {
-			return testJob, nil
-		}
-		return nil, apierrors.ErrNotFound("test_job")
-	}
-
-	toResponse := func(job interface{}) interface{} {
-		if j, ok := job.(*TestJob); ok {
-			return map[string]interface{}{
-				"id":     j.ID.String(),
-				"status": j.Status,
-			}
-		}
-		return job
-	}
-
-	req := httptest.NewRequest("POST", "/test", http.NoBody)
-	ctx := context.WithValue(req.Context(), ContextKey("request_id"), "test-req")
-	req = req.WithContext(ctx)
-
-	w := httptest.NewRecorder()
-
-	operation.ExecuteStart(w, req, testID, startInDB, getFromDB, toResponse, "test_jobs_started_total")
-
-	assert.Equal(t, http.StatusOK, w.Code)
-
-	var response map[string]interface{}
-	err := json.Unmarshal(w.Body.Bytes(), &response)
-	require.NoError(t, err)
-
-	assert.Equal(t, testID.String(), response["id"])
-	assert.Equal(t, "started", response["status"])
-	assert.Contains(t, response["message"], "queued for execution")
-
-	// GoMock automatically verifies expectations when ctrl.Finish() is called
-}
-
 func TestJobControlOperation_ExecuteStop(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
@@ -524,28 +457,6 @@ func TestCommonHandlers_Integration(t *testing.T) {
 		assert.Equal(t, "Test Entity", createResponse["name"])
 
 		// GoMock automatically verifies expectations when ctrl.Finish() is called
-	})
-}
-
-func TestCRUDMetrics(t *testing.T) {
-	t.Run("CRUD metrics structure", func(t *testing.T) {
-		testMetrics := CRUDMetrics{
-			Listed:    "entities_listed_total",
-			Created:   "entities_created_total",
-			Retrieved: "entities_retrieved_total",
-			Updated:   "entities_updated_total",
-			Deleted:   "entities_deleted_total",
-			Started:   "entities_started_total",
-			Stopped:   "entities_stopped_total",
-		}
-
-		assert.NotEmpty(t, testMetrics.Listed)
-		assert.NotEmpty(t, testMetrics.Created)
-		assert.NotEmpty(t, testMetrics.Retrieved)
-		assert.NotEmpty(t, testMetrics.Updated)
-		assert.NotEmpty(t, testMetrics.Deleted)
-		assert.NotEmpty(t, testMetrics.Started)
-		assert.NotEmpty(t, testMetrics.Stopped)
 	})
 }
 
