@@ -348,7 +348,10 @@ func TestIntegration_Daemon_ContextCanceledAfterStop(t *testing.T) {
 // inside migrations, as when a signal arrives during a slow startup. A
 // transaction holding an ACCESS EXCLUSIVE lock on schema_migrations makes the
 // migrator's read of applied migrations wait, so Start parks deterministically
-// in initDatabase. Stop must return promptly (not after ShutdownTimeout), Start
+// in initDatabase. When another package is migrating the shared database at the
+// same time, that package holds the migration advisory lock while it waits on
+// our table lock, so the daemon queues on the advisory lock instead. Either
+// wait parks Start in initDatabase. Stop must return promptly (not after ShutdownTimeout), Start
 // must fail its database init, and -race must see no concurrent access.
 func TestIntegration_Daemon_StopWhileMigrating(t *testing.T) {
 	holder := connectIntegrationDB(t) // migrated, so schema_migrations exists
@@ -373,18 +376,19 @@ func TestIntegration_Daemon_StopWhileMigrating(t *testing.T) {
 	startErr := make(chan error, 1)
 	go func() { startErr <- d.Start() }()
 
-	// Wait until the daemon's backend is queued behind our lock.
+	// Wait until the daemon's backend is queued behind our table lock, or
+	// behind the migration advisory lock held by a migrator stuck on it.
 	require.Eventually(t, func() bool {
 		var waiting int
 		qErr := holder.GetContext(ctx, &waiting, `
 			SELECT count(*) FROM pg_locks l
 			JOIN pg_stat_activity a ON a.pid = l.pid
-			WHERE l.relation = 'schema_migrations'::regclass
+			WHERE (l.relation = 'schema_migrations'::regclass OR l.locktype = 'advisory')
 			  AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())
 			  AND NOT l.granted
 			  AND a.application_name = $1`, appName)
 		return qErr == nil && waiting > 0
-	}, 10*time.Second, 20*time.Millisecond, "Start never blocked on schema_migrations")
+	}, 10*time.Second, 20*time.Millisecond, "Start never blocked in migrations")
 
 	stopErr := make(chan error, 1)
 	go func() { stopErr <- d.Stop() }()
