@@ -379,7 +379,7 @@ func (s *NetworkService) UpdateNetwork(
 	ctx context.Context,
 	id uuid.UUID,
 	name, cidr, description, method string,
-	enabled bool,
+	active, scanEnabled bool,
 ) (*db.Network, error) {
 	// Validate CIDR
 	if _, _, err := net.ParseCIDR(cidr); err != nil {
@@ -408,6 +408,7 @@ func (s *NetworkService) UpdateNetwork(
 			description = $4,
 			discovery_method = $5,
 			is_active = $6,
+			scan_enabled = $7,
 			host_count = (
 				SELECT COUNT(*) FROM hosts WHERE ip_address <<= $3::cidr
 			),
@@ -423,7 +424,7 @@ func (s *NetworkService) UpdateNetwork(
 			host_count, active_host_count, created_at, updated_at, created_by`
 
 	network := &db.Network{}
-	err := s.database.QueryRowContext(ctx, query, id, name, cidr, description, method, enabled).Scan(
+	err := s.database.QueryRowContext(ctx, query, id, name, cidr, description, method, active, scanEnabled).Scan(
 		&network.ID,
 		&network.Name,
 		&network.CIDR,

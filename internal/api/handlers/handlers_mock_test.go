@@ -1879,7 +1879,7 @@ func TestNetworkHandler_UpdateNetwork_Mock(t *testing.T) {
 			GetNetworkByID(gomock.Any(), id).
 			Return(nwe, nil)
 		svc.EXPECT().
-			UpdateNetwork(gomock.Any(), id, "New Name", "10.0.0.0/24", "", "ping", true).
+			UpdateNetwork(gomock.Any(), id, "New Name", "10.0.0.0/24", "", "ping", true, true).
 			Return(updated, nil)
 
 		body := `{"name":"New Name"}`
@@ -1911,7 +1911,7 @@ func TestNetworkHandler_UpdateNetwork_Mock(t *testing.T) {
 			GetNetworkByID(gomock.Any(), id).
 			Return(nwe, nil)
 		svc.EXPECT().
-			UpdateNetwork(gomock.Any(), id, "Net", "10.0.1.0/24", "", "ping", true).
+			UpdateNetwork(gomock.Any(), id, "Net", "10.0.1.0/24", "", "ping", true, true).
 			Return(updated, nil)
 
 		body := `{"cidr":"10.0.1.7/24"}`
@@ -1941,7 +1941,7 @@ func TestNetworkHandler_UpdateNetwork_Mock(t *testing.T) {
 			GetNetworkByID(gomock.Any(), id).
 			Return(nwe, nil)
 		svc.EXPECT().
-			UpdateNetwork(gomock.Any(), id, "Net", "10.0.1.0/24", "", "ping", true).
+			UpdateNetwork(gomock.Any(), id, "Net", "10.0.1.0/24", "", "ping", true, true).
 			Return(nil, conflictErr("network", "name or cidr already in use"))
 
 		body := `{"cidr":"10.0.1.0/24"}`
@@ -1953,6 +1953,34 @@ func TestNetworkHandler_UpdateNetwork_Mock(t *testing.T) {
 		router.ServeHTTP(w, req)
 
 		assert.Equal(t, http.StatusConflict, w.Code)
+	})
+
+	t.Run("applies scan_enabled from the request", func(t *testing.T) {
+		h, svc, ctrl := newNetworkHandlerWithMock(t)
+		defer ctrl.Finish()
+
+		id := uuid.New()
+		nwe := &services.NetworkWithExclusions{Network: makeNetwork(id, "Net", "10.0.0.0/24")}
+		updated := makeNetwork(id, "Net", "10.0.0.0/24")
+		updated.ScanEnabled = false
+
+		svc.EXPECT().GetNetworkByID(gomock.Any(), id).Return(nwe, nil)
+		svc.EXPECT().
+			UpdateNetwork(gomock.Any(), id, "Net", "10.0.0.0/24", "", "ping", true, false).
+			Return(updated, nil)
+
+		router, _ := routerWithID(http.MethodPut, "/api/v1/networks/{id}", h.UpdateNetwork)
+		url := fmt.Sprintf("/api/v1/networks/%s", id)
+		req := httptest.NewRequest(http.MethodPut, url, bytes.NewBufferString(`{"scan_enabled":false}`))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+
+		require.Equal(t, http.StatusOK, w.Code)
+		var resp map[string]any
+		require.NoError(t, json.NewDecoder(w.Body).Decode(&resp))
+		assert.Equal(t, false, resp["scan_enabled"])
+		assert.Equal(t, true, resp["is_active"])
 	})
 
 	t.Run("returns 404 when network not found on get", func(t *testing.T) {
@@ -2034,6 +2062,8 @@ func TestNetworkHandler_EnableDisableNetwork_Mock(t *testing.T) {
 
 		id := uuid.New()
 		existing := makeNetwork(id, "Net", "10.0.0.0/24")
+		existing.IsActive = false
+		existing.ScanEnabled = false
 		nwe := &services.NetworkWithExclusions{
 			Network:    existing,
 			Exclusions: []*db.NetworkExclusion{},
@@ -2046,7 +2076,7 @@ func TestNetworkHandler_EnableDisableNetwork_Mock(t *testing.T) {
 			GetNetworkByID(gomock.Any(), id).
 			Return(nwe, nil)
 		svc.EXPECT().
-			UpdateNetwork(gomock.Any(), id, "Net", "10.0.0.0/24", "", "ping", true).
+			UpdateNetwork(gomock.Any(), id, "Net", "10.0.0.0/24", "", "ping", true, true).
 			Return(enabled, nil)
 
 		router, _ := routerWithID(http.MethodPost, "/api/v1/networks/{id}/enable", h.EnableNetwork)
@@ -2076,7 +2106,7 @@ func TestNetworkHandler_EnableDisableNetwork_Mock(t *testing.T) {
 			GetNetworkByID(gomock.Any(), id).
 			Return(nwe, nil)
 		svc.EXPECT().
-			UpdateNetwork(gomock.Any(), id, "Net", "10.0.0.0/24", "", "ping", false).
+			UpdateNetwork(gomock.Any(), id, "Net", "10.0.0.0/24", "", "ping", false, false).
 			Return(disabled, nil)
 
 		router, _ := routerWithID(http.MethodPost, "/api/v1/networks/{id}/disable", h.DisableNetwork)

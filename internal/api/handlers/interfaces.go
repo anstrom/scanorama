@@ -119,7 +119,7 @@ type NetworkServicer interface {
 		ctx context.Context, name, cidr, description, method string, active, scanEnabled bool,
 	) (*db.Network, error)
 	UpdateNetwork(
-		ctx context.Context, id uuid.UUID, name, cidr, description, method string, active bool,
+		ctx context.Context, id uuid.UUID, name, cidr, description, method string, active, scanEnabled bool,
 	) (*db.Network, error)
 	DeleteNetwork(ctx context.Context, id uuid.UUID) error
 	AddExclusion(ctx context.Context, networkID *uuid.UUID, cidr, reason string) (*db.NetworkExclusion, error)
