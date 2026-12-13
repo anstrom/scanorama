@@ -1,0 +1,102 @@
+import { describe, it, expect, beforeEach, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { QueryClientProvider } from "@tanstack/react-query";
+
+vi.mock("../api/session", () => ({
+  checkSession: vi.fn(),
+  signIn: vi.fn(),
+}));
+
+import { checkSession, signIn } from "../api/session";
+import { SignInModal } from "./sign-in-modal";
+import {
+  markAuthRequired,
+  markSignedIn,
+  resetAuthForTests,
+} from "../lib/auth";
+import { createTestQueryClient } from "../test/utils";
+
+const mockCheck = vi.mocked(checkSession);
+const mockSignIn = vi.mocked(signIn);
+
+function renderModal() {
+  const queryClient = createTestQueryClient();
+  const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+  render(
+    <QueryClientProvider client={queryClient}>
+      <SignInModal />
+    </QueryClientProvider>,
+  );
+  return { invalidate };
+}
+
+function submitKey(key: string) {
+  fireEvent.change(screen.getByLabelText("API key"), {
+    target: { value: key },
+  });
+  fireEvent.click(screen.getByRole("button", { name: /sign in/i }));
+}
+
+describe("SignInModal", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockCheck.mockResolvedValue(undefined);
+    resetAuthForTests();
+  });
+
+  it("checks the session on mount and renders nothing while not required", () => {
+    renderModal();
+    expect(mockCheck).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("opens when sign-in becomes required", () => {
+    renderModal();
+    act(() => markAuthRequired());
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+  });
+
+  it("requires a non-empty key", () => {
+    act(() => markAuthRequired());
+    renderModal();
+    submitKey("   ");
+    expect(screen.getByRole("alert")).toHaveTextContent("Enter an API key.");
+    expect(mockSignIn).not.toHaveBeenCalled();
+  });
+
+  it("shows the server's error and stays open", async () => {
+    mockSignIn.mockResolvedValue({ ok: false, message: "Invalid API key." });
+    act(() => markAuthRequired());
+    renderModal();
+    submitKey("sk_wrong");
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent("Invalid API key."),
+    );
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("signs in with the trimmed key, closes, and refetches", async () => {
+    mockSignIn.mockImplementation(async () => {
+      markSignedIn();
+      return { ok: true };
+    });
+    act(() => markAuthRequired());
+    const { invalidate } = renderModal();
+    submitKey("  sk_good ");
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+    expect(mockSignIn).toHaveBeenCalledWith("sk_good", false);
+    expect(invalidate).toHaveBeenCalled();
+  });
+
+  it("passes the remember choice", async () => {
+    mockSignIn.mockResolvedValue({ ok: true });
+    act(() => markAuthRequired());
+    renderModal();
+    fireEvent.click(screen.getByLabelText("Remember on this device"));
+    submitKey("sk_good");
+    await waitFor(() => expect(mockSignIn).toHaveBeenCalledWith("sk_good", true));
+  });
+});

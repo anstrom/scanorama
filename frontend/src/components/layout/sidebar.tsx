@@ -14,7 +14,12 @@ import {
   Database,
   PanelLeftClose,
   PanelLeftOpen,
+  LogOut,
 } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useAuth } from "../../lib/auth";
+import { signOut } from "../../api/session";
+import { useToast } from "../toast-provider";
 
 interface NavItem {
   label: string;
@@ -82,6 +87,16 @@ function NavLink({
 export function Sidebar() {
   const [collapsed, setCollapsed] = useState(false);
   const currentPath = useHashPath();
+  const { signedIn } = useAuth();
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+
+  async function handleSignOut() {
+    const result = await signOut();
+    if (!result.ok) toast.error(result.message);
+    // Drop cached data so nothing from the signed-in session stays on screen.
+    if (result.ok || result.signedOut) queryClient.clear();
+  }
 
   function renderNavItems(items: NavItem[]) {
     return items.map((item) => {
@@ -127,6 +142,17 @@ export function Sidebar() {
       <div className="px-2 pb-2 space-y-0.5">
         <div className="border-t border-border my-1" />
         {renderNavItems(adminNav)}
+
+        {signedIn && (
+          <button
+            onClick={() => void handleSignOut()}
+            title="Sign out"
+            className="flex items-center gap-2 px-2 py-1.5 rounded text-sm text-text-muted hover:text-text-secondary transition-colors w-full"
+          >
+            <LogOut className="h-4 w-4 shrink-0" />
+            {!collapsed && <span className="truncate">Sign out</span>}
+          </button>
+        )}
 
         {/* Collapse toggle */}
         <button

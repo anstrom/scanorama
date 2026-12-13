@@ -85,9 +85,7 @@ UI_EMBED_DIR := internal/frontend/dist
 ui: ## Build the web UI into internal/frontend/dist for embedding
 	@echo "Building web UI..."
 	@npm ci --prefix frontend --no-audit --no-fund --loglevel=error
-	@# VITE_API_KEY is forced empty: Vite inlines VITE_* values (also from
-	@# frontend/.env.local) into the bundle, which the server serves publicly.
-	@VITE_API_KEY= npm run build --prefix frontend
+	@npm run build --prefix frontend
 	@find $(UI_EMBED_DIR) -mindepth 1 ! -name .keep -delete
 	@cp -R frontend/dist/. $(UI_EMBED_DIR)/
 	@echo "✓ $(UI_EMBED_DIR)"

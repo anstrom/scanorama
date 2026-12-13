@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { ChevronDown, ChevronUp, Search } from "lucide-react";
 import { WsManager } from "../lib/ws";
 import type { WsStatus } from "../lib/ws";
+import { useAuth } from "../lib/auth";
 import { useLogs } from "../api/hooks/use-system";
 import type { LogEntry, LogsParams } from "../api/hooks/use-system";
 import { cn, formatRelativeTime, formatAbsoluteTime } from "../lib/utils";
@@ -123,15 +124,16 @@ export function LogViewer() {
   const [expandedKeys, setExpandedKeys] = useState<Set<string>>(new Set());
   const listRef = useRef<HTMLDivElement>(null);
 
+  const { signedIn, authRequired } = useAuth();
   const [manager, setManager] = useState<WsManager | null>(null);
   const [status, setStatus] = useState<WsStatus>("disconnected");
 
   // Dedicated WS connection to the logs endpoint
   useEffect(() => {
+    if (authRequired) return;
     const wsProtocol = window.location.protocol === "https:" ? "wss:" : "ws:";
     const url = `${wsProtocol}//${window.location.host}/api/v1/ws/logs`;
-    const apiKey = import.meta.env.VITE_API_KEY ?? "";
-    const mgr = new WsManager(url, apiKey);
+    const mgr = new WsManager(url);
     const unsub = mgr.onStatusChange((s) => {
       setStatus(s);
     });
@@ -146,7 +148,7 @@ export function LogViewer() {
       setManager(null);
       setStatus("disconnected");
     };
-  }, []);
+  }, [signedIn, authRequired]);
 
   // ── Debounce search ──────────────────────────────────────────────────────────────────────────────
 

@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { WsManager } from "./ws";
+import { useAuth } from "./auth";
 import type { WsStatus } from "./ws";
 
 // ── Context ────────────────────────────────────────────────────────────────────
@@ -16,13 +17,11 @@ const WsContext = createContext<WsContextValue>(INITIAL);
 
 // ── Provider ───────────────────────────────────────────────────────────────────
 
-export function WsProvider({
-  apiKey,
-  children,
-}: {
-  apiKey: string;
-  children: ReactNode;
-}) {
+export function WsProvider({ children }: { children: ReactNode }) {
+  // Reconnect on sign-in / sign-out so the handshake carries the current
+  // session cookie; stay disconnected while the sign-in prompt is open rather
+  // than retrying into 401s.
+  const { signedIn, authRequired } = useAuth();
   // Bundle manager + status into one state object so we never read a ref during
   // render and never call setState synchronously in the effect body.
   // The effect only subscribes; the manager is delivered to state via the
@@ -30,9 +29,10 @@ export function WsProvider({
   const [ctx, setCtx] = useState<WsContextValue>(INITIAL);
 
   useEffect(() => {
+    if (authRequired) return;
     const wsProtocol = window.location.protocol === "https:" ? "wss:" : "ws:";
     const url = `${wsProtocol}//${window.location.host}/api/v1/ws`;
-    const mgr = new WsManager(url, apiKey);
+    const mgr = new WsManager(url);
 
     // Wire status updates — the callback fires asynchronously (on WS events),
     // so React never sees setState called synchronously inside the effect body.
@@ -53,7 +53,7 @@ export function WsProvider({
       mgr.disconnect();
       setCtx(INITIAL);
     };
-  }, [apiKey]);
+  }, [signedIn, authRequired]);
 
   return <WsContext.Provider value={ctx}>{children}</WsContext.Provider>;
 }
