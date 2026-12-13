@@ -226,6 +226,24 @@ func TestScheduler_AddHostScanFilters(t *testing.T) {
 	}
 }
 
+// TestScheduler_AddHostScanFilters_NetworkContainsOrEqual checks that the network
+// filter uses <<= (contained by or equal). Strict << matches nothing for a /32
+// or /128 network, whose only host equals the network.
+func TestScheduler_AddHostScanFilters_NetworkContainsOrEqual(t *testing.T) {
+	s := NewScheduler(nil, nil, nil)
+	config := &ScanJobConfig{
+		LiveHostsOnly: true,
+		Networks:      []string{"10.0.0.5/32", "192.168.1.0/24"},
+	}
+
+	query, args, argCount := s.addHostScanFilters("SELECT * FROM hosts WHERE 1=1", []interface{}{}, 0, config)
+
+	assert.Contains(t, query, "AND (ip_address <<= $2 OR ip_address <<= $3)")
+	assert.NotContains(t, query, "ip_address << $")
+	assert.Equal(t, []any{db.HostStatusUp, "10.0.0.5/32", "192.168.1.0/24"}, args)
+	assert.Equal(t, 3, argCount)
+}
+
 // TestScheduler_GetHostsToScan tests the behavior of getting hosts to scan based on configuration.
 func TestScheduler_GetHostsToScan(t *testing.T) {
 	tests := []struct {

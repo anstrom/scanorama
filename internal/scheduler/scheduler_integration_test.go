@@ -441,6 +441,46 @@ func TestIntegration_ScanHostRow_PopulatesHost(t *testing.T) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+// getHostsToScan — network filter includes a host equal to the CIDR
+// A host inet carries a full-length mask, so strict << never matched a /32
+// (IPv4) or /128 (IPv6) network: the host equals the network instead of lying
+// strictly inside it.
+// ─────────────────────────────────────────────────────────────────────────────
+
+func TestIntegration_GetHostsToScan_NetworkContainsOrEqual(t *testing.T) {
+	database := connectIntegrationDB(t)
+	s := newIntegrationScheduler(t, database)
+
+	tests := []struct {
+		name    string
+		hostIP  string
+		network string
+	}{
+		{name: "single-host /32 network", hostIP: "127.10.5.9", network: "127.10.5.9/32"},
+		{name: "single-host /128 network", hostIP: "2001:db8::10:5", network: "2001:db8::10:5/128"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			insertHost(t, database, tt.hostIP)
+
+			hosts, err := s.getHostsToScan(context.Background(), &ScanJobConfig{
+				Networks: []string{tt.network},
+			})
+			require.NoError(t, err)
+
+			var found bool
+			for _, h := range hosts {
+				if h.IPAddress.IP.Equal(net.ParseIP(tt.hostIP)) {
+					found = true
+				}
+			}
+			assert.True(t, found, "host %s must be selected for network %s", tt.hostIP, tt.network)
+		})
+	}
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // executeDiscoveryJob — error path (Discover returns error for bad network)
 // Covers lines 444-448: if err != nil { log … return }
 // ─────────────────────────────────────────────────────────────────────────────
