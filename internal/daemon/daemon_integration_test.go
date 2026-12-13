@@ -4,6 +4,7 @@ package daemon
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log"
 	"os"
@@ -341,4 +342,70 @@ func TestIntegration_Daemon_ContextCanceledAfterStop(t *testing.T) {
 	d.Stop()
 
 	assert.Error(t, d.ctx.Err())
+}
+
+// TestIntegration_Daemon_StopWhileMigrating calls Stop while Start is blocked
+// inside migrations, as when a signal arrives during a slow startup. A
+// transaction holding an ACCESS EXCLUSIVE lock on schema_migrations makes the
+// migrator's read of applied migrations wait, so Start parks deterministically
+// in initDatabase. Stop must return promptly (not after ShutdownTimeout), Start
+// must fail its database init, and -race must see no concurrent access.
+func TestIntegration_Daemon_StopWhileMigrating(t *testing.T) {
+	holder := connectIntegrationDB(t) // migrated, so schema_migrations exists
+
+	ctx := context.Background()
+	tx, err := holder.BeginTxx(ctx, nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = tx.Rollback() })
+	_, err = tx.ExecContext(ctx, "LOCK TABLE schema_migrations IN ACCESS EXCLUSIVE MODE")
+	require.NoError(t, err)
+
+	// Tag the daemon's connections (lib/pq reads PGAPPNAME) so the wait below
+	// matches its backend, not another package migrating the shared database.
+	appName := fmt.Sprintf("daemon-stop-while-migrating-%d", os.Getpid())
+	t.Setenv("PGAPPNAME", appName)
+
+	cfg := minimalDaemonCfg(t)
+	cfg.Daemon.ShutdownTimeout = time.Minute
+	d := New(cfg)
+	d.logger = log.New(io.Discard, "", 0)
+
+	startErr := make(chan error, 1)
+	go func() { startErr <- d.Start() }()
+
+	// Wait until the daemon's backend is queued behind our lock.
+	require.Eventually(t, func() bool {
+		var waiting int
+		qErr := holder.GetContext(ctx, &waiting, `
+			SELECT count(*) FROM pg_locks l
+			JOIN pg_stat_activity a ON a.pid = l.pid
+			WHERE l.relation = 'schema_migrations'::regclass
+			  AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())
+			  AND NOT l.granted
+			  AND a.application_name = $1`, appName)
+		return qErr == nil && waiting > 0
+	}, 10*time.Second, 20*time.Millisecond, "Start never blocked on schema_migrations")
+
+	stopErr := make(chan error, 1)
+	go func() { stopErr <- d.Stop() }()
+
+	select {
+	case err := <-stopErr:
+		assert.NoError(t, err)
+	case <-time.After(10 * time.Second):
+		t.Fatal("Stop did not return while Start was blocked in migrations")
+	}
+
+	select {
+	case err := <-startErr:
+		// lib/pq reports the cancel as its own error (57014) rather than
+		// wrapping context.Canceled, so assert on the init failure instead.
+		assert.ErrorContains(t, err, "failed to initialize database")
+	case <-time.After(10 * time.Second):
+		t.Fatal("Start did not return after Stop")
+	}
+
+	assert.Nil(t, d.getDatabase(), "no connection may be published after Stop")
+	_, statErr := os.Stat(cfg.Daemon.PIDFile)
+	assert.True(t, os.IsNotExist(statErr), "PID file must be removed after Stop")
 }
