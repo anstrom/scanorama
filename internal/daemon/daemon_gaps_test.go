@@ -248,11 +248,34 @@ func TestReloadConfiguration_LoadError(t *testing.T) {
 	}
 
 	d := silentDaemon2(t, &config.Config{})
+	d.SetConfigPath(filepath.Join(tmp, "missing.yaml"))
 	err := d.reloadConfiguration()
-	// If load fails we get an error; if it unexpectedly succeeds, no harm done.
-	if err != nil {
-		assert.Contains(t, err.Error(), "failed to load new configuration")
-	}
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "failed to load new configuration")
+}
+
+// A relative --config path must still reload after Start changed to the
+// work directory.
+func TestReloadConfiguration_RelativePathSurvivesChdir(t *testing.T) {
+	cfgContent := `
+database:
+  host: localhost
+  username: testuser
+  database: testdb
+api:
+  enabled: false
+`
+	cfgDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(cfgDir, "config.yaml"), []byte(cfgContent), 0o600))
+	t.Chdir(cfgDir)
+
+	startCfg := config.Default()
+	startCfg.API.Enabled = false
+	d := silentDaemon2(t, startCfg)
+	d.SetConfigPath("config.yaml")
+
+	t.Chdir(t.TempDir()) // what Start does with Daemon.WorkDir
+	require.NoError(t, d.reloadConfiguration())
 }
 
 // TestReloadConfiguration_APIUnchanged covers the happy path where the config
@@ -273,7 +296,7 @@ api:
 `
 	tmp := t.TempDir()
 	cfgFile := filepath.Join(tmp, "scanorama.yaml")
-	require.NoError(t, os.WriteFile(cfgFile, []byte(cfgContent), 0o644))
+	require.NoError(t, os.WriteFile(cfgFile, []byte(cfgContent), 0o600))
 
 	orig, _ := os.Getwd()
 	require.NoError(t, os.Chdir(tmp))
@@ -286,9 +309,10 @@ api:
 	startCfg.API.Port = 8080
 
 	d := silentDaemon2(t, startCfg)
+	d.SetConfigPath(cfgFile)
 	err := d.reloadConfiguration()
 	if err != nil {
-		t.Skipf("config.Load failed in this environment: %v", err)
+		t.Fatalf("reload from %s failed: %v", cfgFile, err)
 	}
 	assert.NoError(t, err)
 }
@@ -310,7 +334,7 @@ api:
 `
 	tmp := t.TempDir()
 	cfgFile := filepath.Join(tmp, "scanorama.yaml")
-	require.NoError(t, os.WriteFile(cfgFile, []byte(cfgContent), 0o644))
+	require.NoError(t, os.WriteFile(cfgFile, []byte(cfgContent), 0o600))
 
 	orig, _ := os.Getwd()
 	require.NoError(t, os.Chdir(tmp))
@@ -323,9 +347,10 @@ api:
 	startCfg.API.Port = 8080 // differs from file's 9090
 
 	d := silentDaemon2(t, startCfg)
+	d.SetConfigPath(cfgFile)
 	err := d.reloadConfiguration()
 	if err != nil {
-		t.Skipf("config.Load failed in this environment: %v", err)
+		t.Fatalf("reload from %s failed: %v", cfgFile, err)
 	}
 	assert.NoError(t, err)
 }

@@ -43,15 +43,17 @@ type connectFunc func(ctx context.Context, cfg *db.Config) (*db.DB, error)
 
 // Daemon represents the main daemon process.
 type Daemon struct {
-	config    *config.Config
-	pidFile   string
-	logger    *log.Logger
-	ctx       context.Context
-	cancel    context.CancelFunc
-	connect   connectFunc
-	done      chan struct{}
-	doneOnce  sync.Once
-	cleanOnce sync.Once
+	config  *config.Config
+	pidFile string
+	logger  *log.Logger
+	ctx     context.Context
+	cancel  context.CancelFunc
+	connect connectFunc
+	// configPath is the file SIGHUP reloads; empty disables reload.
+	configPath string
+	done       chan struct{}
+	doneOnce   sync.Once
+	cleanOnce  sync.Once
 
 	// mu guards the fields below. Start writes database and apiServer while
 	// Stop, the signal goroutine and the run loop may read them.
@@ -75,6 +77,18 @@ func New(cfg *config.Config) *Daemon {
 		connect: db.ConnectAndMigrate,
 		done:    make(chan struct{}),
 	}
+}
+
+// SetConfigPath records the file the configuration was loaded from, so a
+// SIGHUP reload re-reads that file. Call it before Start: a relative path is
+// resolved now, because Start may change to the configured work directory.
+func (d *Daemon) SetConfigPath(path string) {
+	if path != "" {
+		if abs, err := filepath.Abs(path); err == nil {
+			path = abs
+		}
+	}
+	d.configPath = path
 }
 
 // markDone closes d.done exactly once, releasing a Stop that waits on it.
@@ -575,8 +589,12 @@ func (d *Daemon) doCleanup() {
 func (d *Daemon) reloadConfiguration() error {
 	d.logger.Println("Starting configuration reload...")
 
+	if d.configPath == "" {
+		return errors.New("no configuration file to reload")
+	}
+
 	// Load new configuration from file
-	newConfig, err := config.Load("")
+	newConfig, err := config.Load(d.configPath)
 	if err != nil {
 		return fmt.Errorf("failed to load new configuration: %w", err)
 	}

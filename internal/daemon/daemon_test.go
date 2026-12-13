@@ -326,10 +326,9 @@ func TestReloadConfiguration(t *testing.T) {
 		d := New(&config.Config{
 			API: config.APIConfig{Enabled: false},
 		})
-		// reloadConfiguration calls config.Load("") which should fail
-		// because there is no config file to load.
+		// No SetConfigPath call, so there is no file to reload.
 		err := d.reloadConfiguration()
-		assert.Error(t, err, "reloadConfiguration should return an error when no config file exists")
+		assert.ErrorContains(t, err, "no configuration file to reload")
 	})
 }
 
