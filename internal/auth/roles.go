@@ -64,11 +64,6 @@ type Permission struct {
 	Actions  []string `json:"actions"`
 }
 
-// RolePermissions represents the structured permissions for a role
-type RolePermissions struct {
-	Permissions []Permission `json:"permissions"`
-}
-
 // APIKeyWithRoles represents an API key with its associated roles
 type APIKeyWithRoles struct {
 	APIKeyInfo

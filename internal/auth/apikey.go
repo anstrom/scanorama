@@ -19,8 +19,6 @@ const (
 	APIKeyLength = 32
 	// APIKeyPrefix is the standard prefix for all API keys
 	APIKeyPrefix = "sk"
-	// DisplayPrefixLength is the length of prefix shown in UI (e.g., "sk_abc...")
-	DisplayPrefixLength = 12
 
 	// BcryptCost is the bcrypt cost for hashing API keys (12 is a good balance of security and performance)
 	BcryptCost = 12
@@ -59,16 +57,6 @@ type GeneratedAPIKey struct {
 	Key       string     `json:"key"`        // The actual API key (only shown once)
 	KeyInfo   APIKeyInfo `json:"key_info"`   // Metadata about the key
 	KeyPrefix string     `json:"key_prefix"` // Display-safe prefix
-}
-
-// APIKeyValidator provides methods for validating API keys
-type APIKeyValidator struct {
-	// Future: could include database connection, cache, etc.
-}
-
-// NewAPIKeyValidator creates a new API key validator
-func NewAPIKeyValidator() *APIKeyValidator {
-	return &APIKeyValidator{}
 }
 
 // GenerateAPIKey creates a new API key with the specified name
