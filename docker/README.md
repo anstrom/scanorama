@@ -31,7 +31,6 @@ docker/
 - **Database**: PostgreSQL 17 with development data
 - **Tools**: pgAdmin for database management (optional, use `--profile tools`)
 - **Test Targets**: Nginx and SSH servers for testing scans (use `--profile targets`)
-- **Cache**: Redis for development (optional, use `--profile cache`)
 - **Networking**: Single development network
 - **Volumes**: Named volumes for data persistence
 
@@ -49,7 +48,7 @@ docker/
 docker compose -f docker/docker-compose.dev.yml up -d
 
 # Start with all development tools
-docker compose -f docker/docker-compose.dev.yml --profile tools --profile targets --profile cache up -d
+docker compose -f docker/docker-compose.dev.yml --profile tools --profile targets up -d
 
 # Stop development environment
 docker compose -f docker/docker-compose.dev.yml down
@@ -169,7 +168,6 @@ docker compose -f docker/docker-compose.dev.yml config --profiles
 ### Development Volumes
 - `postgres_dev_data`: PostgreSQL development data
 - `pgadmin_dev_data`: pgAdmin configuration
-- `redis_dev_data`: Redis development data
 
 ### Production Volumes
 - `postgres_data`: PostgreSQL production data
