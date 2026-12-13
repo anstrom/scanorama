@@ -92,8 +92,7 @@ body:
       options:
         - Binary (built from source)
         - Binary (downloaded release)
-        - Docker
-        - Docker Compose
+        - Docker (ghcr.io image)
         - Kubernetes
         - Other
     validations:

@@ -535,32 +535,12 @@ curl -s "http://localhost:8080/api/v1/hosts?filter=$(python3 -c "import urllib.p
 
 ## Docker
 
-The production Docker Compose stack runs Scanorama, PostgreSQL, and Nginx. Optional profiles add Prometheus and Grafana.
+Docker is used for development and testing only: `docker/` holds the Compose stacks for the dev
+database, scan targets and the integration-test database (see [docker/README.md](docker/README.md)).
+To deploy scanorama, use the [Quick Start](#quick-start) install.
 
-```bash
-cd docker
-
-# Create secrets
-echo "strong_db_password" > secrets/postgres_password.txt
-echo "your-api-key"       > secrets/api_key.txt
-
-# Start core services
-docker compose up -d
-
-# With monitoring (Prometheus + Grafana)
-docker compose --profile monitoring up -d
-
-# With Redis cache
-docker compose --profile cache up -d
-```
-
-| Service | Port | Notes |
-|---|---|---|
-| Nginx | 80 / 443 | Reverse proxy with TLS |
-| Scanorama API | 8080 | Direct access |
-| PostgreSQL | 5432 | Internal only |
-| Prometheus | 9090 | `--profile monitoring` |
-| Grafana | 3000 | `--profile monitoring` |
+Releases also publish `ghcr.io/anstrom/scanorama` images. They run nmap without raw-socket access,
+so SYN and OS-detection scans don't work in them, and they are not a supported deployment.
 
 ---
 
@@ -606,7 +586,7 @@ scanorama/
 │   │   └── routes/         Page components, one file per route
 │   └── package.json
 ├── config/environments/    Example and environment-specific config files
-├── docker/                 Production Docker Compose stack
+├── docker/                 Dev and test Docker Compose stacks
 ├── docs/
 │   ├── planning/           ROADMAP.md
 │   └── swagger/            Generated OpenAPI spec
