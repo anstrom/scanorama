@@ -395,6 +395,9 @@ func (s *NetworkService) UpdateNetwork(
 		return nil, fmt.Errorf("invalid discovery method: %s", method)
 	}
 
+	// Always recount hosts for the network's CIDR in the same statement. The
+	// update_network_host_counts trigger only fires on hosts changes, so a
+	// CIDR edit would otherwise keep the old range's counts.
 	query := `
 		UPDATE networks
 		SET
@@ -403,6 +406,13 @@ func (s *NetworkService) UpdateNetwork(
 			description = $4,
 			discovery_method = $5,
 			is_active = $6,
+			host_count = (
+				SELECT COUNT(*) FROM hosts WHERE ip_address <<= $3::cidr
+			),
+			active_host_count = (
+				SELECT COUNT(*) FROM hosts
+				WHERE ip_address <<= $3::cidr AND status = 'up'
+			),
 			updated_at = NOW()
 		WHERE id = $1
 		RETURNING

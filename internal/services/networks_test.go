@@ -494,3 +494,63 @@ func TestCreateNetwork_BackfillsHostCount(t *testing.T) {
 	assert.Equal(t, 4, hostCount, "all four in-range hosts counted")
 	assert.Equal(t, 3, activeCount, "only three up hosts counted as active")
 }
+
+// TestUpdateNetwork_RecountsHostsForNewCIDR verifies that moving a network to
+// a different CIDR replaces host_count and active_host_count with the counts
+// for the new range, both in the return value and in the stored row.
+func TestUpdateNetwork_RecountsHostsForNewCIDR(t *testing.T) {
+	database, cleanup := setupTestDB(t)
+	// t.Cleanup, not defer: cleanups run after deferred calls and need the open connection.
+	t.Cleanup(cleanup)
+
+	ctx := context.Background()
+
+	const (
+		oldCIDR     = "172.30.78.0/24"
+		newCIDR     = "172.30.79.0/24"
+		networkName = "recount-on-update-test"
+	)
+
+	// Clean slate: leftover networks or hosts from a prior failed run.
+	_, _ = database.ExecContext(ctx,
+		`DELETE FROM networks WHERE name = $1 OR cidr::text IN ($2, $3)`, networkName, oldCIDR, newCIDR)
+	_, _ = database.ExecContext(ctx,
+		`DELETE FROM hosts WHERE ip_address <<= $1::inet OR ip_address <<= $2::inet`, oldCIDR, newCIDR)
+
+	// Old range: two hosts, both up. New range: three hosts, one up.
+	_, err := database.ExecContext(ctx, `
+		INSERT INTO hosts (ip_address, status)
+		VALUES ('172.30.78.1', 'up'),
+		       ('172.30.78.2', 'up'),
+		       ('172.30.79.1', 'up'),
+		       ('172.30.79.2', 'down'),
+		       ('172.30.79.3', 'down')
+	`)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, _ = database.ExecContext(context.Background(),
+			`DELETE FROM hosts WHERE ip_address <<= $1::inet OR ip_address <<= $2::inet`, oldCIDR, newCIDR)
+	})
+
+	svc := NewNetworkService(database)
+	network, err := svc.CreateNetwork(ctx, networkName, oldCIDR, "", "tcp", true, true)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, _ = database.ExecContext(context.Background(),
+			`DELETE FROM networks WHERE id = $1`, network.ID)
+	})
+	require.Equal(t, 2, network.HostCount, "precondition: old range counted on create")
+
+	updated, err := svc.UpdateNetwork(ctx, network.ID, networkName, newCIDR, "", "tcp", true)
+	require.NoError(t, err)
+
+	assert.Equal(t, 3, updated.HostCount, "UpdateNetwork return value must count the new range")
+	assert.Equal(t, 1, updated.ActiveHostCount, "UpdateNetwork return value must count the new range's up hosts")
+
+	var hostCount, activeCount int
+	require.NoError(t, database.QueryRowContext(ctx,
+		`SELECT host_count, active_host_count FROM networks WHERE id = $1`, network.ID,
+	).Scan(&hostCount, &activeCount))
+	assert.Equal(t, 3, hostCount, "stored host_count must count the new range")
+	assert.Equal(t, 1, activeCount, "stored active_host_count must count the new range's up hosts")
+}
