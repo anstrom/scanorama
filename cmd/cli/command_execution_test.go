@@ -274,30 +274,6 @@ func TestReadPIDFile(t *testing.T) {
 }
 
 // ----------------------------------------------------------------------------
-// TestGetLogFileDesc
-// ----------------------------------------------------------------------------
-
-func TestGetLogFileDesc(t *testing.T) {
-	origLogFile := daemonLogFile
-	defer func() { daemonLogFile = origLogFile }()
-
-	t.Run("empty daemonLogFile returns 'stdout'", func(t *testing.T) {
-		daemonLogFile = ""
-		assert.Equal(t, "stdout", getLogFileDesc())
-	})
-
-	t.Run("set path is returned verbatim", func(t *testing.T) {
-		daemonLogFile = "/var/log/scanorama.log"
-		assert.Equal(t, "/var/log/scanorama.log", getLogFileDesc())
-	})
-
-	t.Run("relative path is returned verbatim", func(t *testing.T) {
-		daemonLogFile = "logs/scanorama.log"
-		assert.Equal(t, "logs/scanorama.log", getLogFileDesc())
-	})
-}
-
-// ----------------------------------------------------------------------------
 // Helpers for stdout capture
 // ----------------------------------------------------------------------------
 

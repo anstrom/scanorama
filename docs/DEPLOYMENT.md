@@ -315,9 +315,12 @@ Start the full daemon (API server + scheduler) in the foreground:
 ### Background Daemon
 
 ```sh
-# Start detached from the terminal (same as daemon.daemonize: true); its
-# console output is discarded
-./scanorama daemon start --background --config config.yaml
+# Start detached from the terminal (same as daemon.daemonize: true). Its
+# output goes to --log-file (or a file path in logging.output); without one
+# it is discarded. A daemon that exits within ~3 s of the fork fails the
+# start with exit status 1.
+./scanorama daemon start --background --config config.yaml \
+  --log-file /var/log/scanorama/daemon.log
 
 # Check status
 ./scanorama daemon status
