@@ -207,23 +207,6 @@ func (row *snmpCredRow) redact() SNMPCredentialSafe {
 	return safe
 }
 
-// GetSNMPCredential returns a single credential by ID.
-func (r *SNMPCredentialsRepository) GetSNMPCredential(ctx context.Context, id uuid.UUID) (*SNMPCredential, error) {
-	var row snmpCredRow
-	err := r.db.QueryRowContext(ctx,
-		`SELECT `+selectSNMPCredsColumns+` FROM snmp_credentials WHERE id = $1`, id).
-		Scan(&row.ID, &row.NetworkID, &row.Version, &row.Community,
-			&row.Username, &row.AuthProto, &row.AuthPass, &row.PrivProto, &row.PrivPass,
-			&row.CreatedAt, &row.UpdatedAt)
-	if err != nil {
-		if stderrors.Is(err, sql.ErrNoRows) {
-			return nil, errors.ErrNotFound("snmp_credential")
-		}
-		return nil, sanitizeDBError("get snmp credential", err)
-	}
-	return row.decrypt()
-}
-
 // GetEffectiveCommunity returns the decrypted SNMPv2c community string for the
 // given network, falling back to the global default. Returns "public" if no
 // credential is configured.

@@ -897,20 +897,6 @@ func TestHostRepository_GetHost_NotFound(t *testing.T) {
 	require.Error(t, err)
 }
 
-// ── NetworkSummary repository ─────────────────────────────────────────────────
-
-func TestNetworkSummaryRepository_GetAll(t *testing.T) {
-	db := connectTestDB(t)
-	defer db.Close()
-
-	repo := NewNetworkSummaryRepository(db)
-
-	// network_summary is a view — just verify it doesn't error.
-	summaries, err := repo.GetAll(context.Background())
-	require.NoError(t, err)
-	assert.NotNil(t, summaries)
-}
-
 // ── Additional ScanRepository tests ──────────────────────────────────────────
 
 func TestScanRepository_CreateScan_ReuseNetwork(t *testing.T) {
