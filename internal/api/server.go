@@ -54,6 +54,12 @@ type Server struct {
 	// State management
 	mu      sync.RWMutex
 	running bool
+	// listener is bound by Listen ahead of Start, which takes it over;
+	// listened records that Listen was used, so Start never silently rebinds
+	// after Stop released the listener; boundAddr is what Listen bound.
+	listener  net.Listener
+	listened  bool
+	boundAddr string
 
 	// background metrics updater
 	metricsCancel context.CancelFunc
@@ -179,7 +185,14 @@ func (s *Server) Start(ctx context.Context) error {
 		s.mu.Unlock()
 		return fmt.Errorf("server is already running")
 	}
+	// Take over a listener bound by Listen: from here on it belongs to the
+	// serve goroutine (closed by Shutdown), not to a not-running Stop.
+	ln, listened := s.listener, s.listened
+	s.listener = nil
 	s.mu.Unlock()
+	if listened && ln == nil {
+		return fmt.Errorf("listener for %s was released before Start", s.httpServer.Addr)
+	}
 
 	// Start the scan queue worker pool before marking the server as running.
 	// This ensures all workers have called wg.Add(1) before any concurrent
@@ -222,7 +235,12 @@ func (s *Server) Start(ctx context.Context) error {
 	// Start server in goroutine
 	errChan := make(chan error, 1)
 	go func() {
-		err := s.httpServer.ListenAndServe()
+		var err error
+		if ln != nil {
+			err = s.httpServer.Serve(ln)
+		} else {
+			err = s.httpServer.ListenAndServe()
+		}
 		// Mark as not running when server stops for any reason
 		s.mu.Lock()
 		s.running = false
@@ -252,7 +270,14 @@ func (s *Server) Start(ctx context.Context) error {
 func (s *Server) Stop() error {
 	s.mu.Lock()
 	if !s.running {
+		// Never started (or already stopped): release a listener bound by
+		// Listen that Start has not taken over, so the port is free again.
+		ln := s.listener
+		s.listener = nil
 		s.mu.Unlock()
+		if ln != nil {
+			_ = ln.Close()
+		}
 		return nil // Already stopped
 	}
 	s.running = false
@@ -298,6 +323,34 @@ func (s *Server) Stop() error {
 // GetRouter returns the configured router.
 func (s *Server) GetRouter() *mux.Router {
 	return s.router
+}
+
+// Listen binds the server's address now, so a caller can detect a port
+// conflict before committing to this server; Start then serves on that
+// listener. Calling Listen is optional, and a second call is a no-op. Stop
+// releases a listener that Start never used.
+func (s *Server) Listen() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.listened {
+		return nil
+	}
+	ln, err := net.Listen("tcp", s.httpServer.Addr)
+	if err != nil {
+		return fmt.Errorf("listen on %s: %w", s.httpServer.Addr, err)
+	}
+	s.listener = ln
+	s.listened = true
+	s.boundAddr = ln.Addr().String()
+	return nil
+}
+
+// BoundAddress returns the address Listen bound (with the real port when the
+// configured one was 0), or "" when Listen has not succeeded.
+func (s *Server) BoundAddress() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.boundAddr
 }
 
 // GetAddress returns the server address.
