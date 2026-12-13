@@ -429,46 +429,6 @@ func TestGetOrCreateHostSafely_ExistingHost(t *testing.T) {
 	assert.Equal(t, firstID, secondHost.ID, "should return same host ID")
 }
 
-// TestParseTargetAddress_ValidInputs tests various valid address formats.
-func TestParseTargetAddress_ValidInputs(t *testing.T) {
-	tests := []struct {
-		name   string
-		target string
-	}{
-		{"single IPv4", "192.168.1.1"},
-		{"IPv4 CIDR", "10.0.0.0/24"},
-		{"single IPv6", "2001:db8::1"},
-		{"IPv6 CIDR", "2001:db8::/32"},
-		{"hostname fallback", "example.com"}, // parseTargetAddress accepts hostnames
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			addr, err := parseTargetAddress(tt.target)
-			assert.NoError(t, err, "should parse %s", tt.target)
-			assert.NotNil(t, addr)
-		})
-	}
-}
-
-// TestParseTargetAddress_InvalidCIDR tests error handling for invalid CIDR notation.
-func TestParseTargetAddress_InvalidCIDR(t *testing.T) {
-	tests := []struct {
-		name   string
-		target string
-	}{
-		{"invalid CIDR mask", "192.168.1.1/99"},
-		{"malformed CIDR", "not-an-ip/24"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			_, err := parseTargetAddress(tt.target)
-			assert.Error(t, err, "should reject invalid CIDR %s", tt.target)
-		})
-	}
-}
-
 // TestStoreScanResults_ScanIDRoundTrip verifies the critical invariant that
 // when a ScanID is passed to storeScanResults the resulting port_scans rows
 // are stored with that exact job_id, so GetScanResults can retrieve them.

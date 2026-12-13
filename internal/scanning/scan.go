@@ -60,9 +60,6 @@ const (
 	hostnameTypeUser = "user"
 	hostnameTypePTR  = "PTR"
 
-	// loopbackHost is the well-known single-label loopback hostname.
-	loopbackHost = "localhost"
-
 	// Nmap timing template names.
 	timingParanoid = "paranoid"
 	timingPolite   = "polite"
@@ -148,8 +145,6 @@ func countPorts(ports string) int {
 	return total
 }
 
-// RunScan is a convenience wrapper around RunScanWithContext that uses a background context.
-
 // stripProtocolPrefixes removes nmap mixed-protocol prefixes (T: and U:) from a
 // port specification, returning a plain comma-separated port list suitable for a
 // TCP-only connect scan.  Example: "T:22,80,U:53,161" → "22,80,53,161".
@@ -168,10 +163,6 @@ func stripProtocolPrefixes(ports string) string {
 		}
 	}
 	return strings.Join(out, ",")
-}
-
-func RunScan(config *ScanConfig) (*ScanResult, error) {
-	return RunScanWithContext(context.Background(), config, nil)
 }
 
 // RunScanWithDB is a convenience wrapper that includes database storage.
@@ -773,44 +764,6 @@ func normaliseToCIDR(target string) string {
 		return resolved.String() + "/128"
 	}
 	return target
-}
-
-// parseTargetAddress parses a target string as CIDR, IP address, or hostname.
-func parseTargetAddress(target string) (db.NetworkAddr, error) {
-	var networkAddr db.NetworkAddr
-
-	if strings.Contains(target, "/") {
-		_, ipnet, err := net.ParseCIDR(target)
-		if err != nil {
-			return networkAddr, fmt.Errorf("invalid CIDR notation: %w", err)
-		}
-		networkAddr.IPNet = *ipnet
-		return networkAddr, nil
-	}
-
-	// Try to parse as IP address first
-	ip := net.ParseIP(target)
-	if ip == nil {
-		// Accept hostnames: either containing a dot (FQDNs like "example.com")
-		// or well-known single-label names like "localhost".
-		// Reject bare words that look neither like an IP nor a plausible hostname.
-		isHostname := strings.Contains(target, ".") || target == loopbackHost
-		if !isHostname {
-			return networkAddr, fmt.Errorf("invalid target address: %q is not a valid IP, CIDR, or hostname", target)
-		}
-		// For hostnames, create a placeholder network; nmap will resolve it.
-		ip = net.ParseIP("0.0.0.0")
-	}
-
-	// Create /32 or /128 mask for single IP
-	var mask net.IPMask
-	if ip.To4() != nil {
-		mask = net.CIDRMask(32, 32)
-	} else {
-		mask = net.CIDRMask(ipv6CIDRBits, ipv6CIDRBits)
-	}
-	networkAddr.IPNet = net.IPNet{IP: ip, Mask: mask}
-	return networkAddr, nil
 }
 
 // processHostForScan processes a single host for scanning, preserving discovery data.

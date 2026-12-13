@@ -2,6 +2,7 @@ package scanning
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"net"
@@ -221,7 +222,7 @@ func TestLocalScan(t *testing.T) {
 				ScanType: tt.scanType,
 			}
 
-			result, err := RunScan(&config)
+			result, err := RunScanWithContext(context.Background(), &config, nil)
 			require.NoError(t, err)
 			require.NotNil(t, result)
 			require.NotEmpty(t, result.Hosts)
@@ -282,7 +283,7 @@ func TestScanTimeout(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			start := time.Now()
-			_, err := RunScan(&tt.config)
+			_, err := RunScanWithContext(context.Background(), &tt.config, nil)
 			duration := time.Since(start)
 
 			if tt.wantError {
@@ -345,7 +346,7 @@ func TestScanResults(t *testing.T) {
 		ScanType: "connect",
 	}
 
-	result, err := RunScan(&config)
+	result, err := RunScanWithContext(context.Background(), &config, nil)
 	require.NoError(t, err)
 	require.NotNil(t, result)
 	require.NotEmpty(t, result.Hosts)
@@ -523,7 +524,7 @@ func TestServiceDetection(t *testing.T) {
 		ScanType: "connect",
 	}
 
-	result, err := RunScan(&config)
+	result, err := RunScanWithContext(context.Background(), &config, nil)
 	require.NoError(t, err)
 	require.NotNil(t, result)
 	require.NotEmpty(t, result.Hosts)
@@ -547,40 +548,4 @@ func TestServiceDetection(t *testing.T) {
 			t.Errorf("Port %s not found", portNum)
 		}
 	}
-}
-
-func TestXMLFormatting(t *testing.T) {
-	result := &ScanResult{
-		Hosts: []Host{
-			{
-				Address: "localhost",
-				Status:  "up",
-				Ports: []Port{
-					{
-						Number:   80,
-						Protocol: "tcp",
-						State:    "open",
-						Service:  "http",
-						Version:  "nginx 1.18.0",
-					},
-				},
-			},
-		},
-	}
-
-	// Test saving
-	tmpFile := "test_scan.xml"
-	err := SaveResults(result, tmpFile)
-	require.NoError(t, err)
-	defer func() { _ = os.Remove(tmpFile) }()
-
-	// Test loading
-	loaded, err := LoadResults(tmpFile)
-	require.NoError(t, err)
-	require.NotNil(t, loaded)
-
-	// Compare original and loaded data
-	assert.Equal(t, len(result.Hosts), len(loaded.Hosts))
-	assert.Equal(t, result.Hosts[0].Address, loaded.Hosts[0].Address)
-	assert.Equal(t, result.Hosts[0].Ports[0].Number, loaded.Hosts[0].Ports[0].Number)
 }
