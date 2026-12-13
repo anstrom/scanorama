@@ -3,6 +3,8 @@ version: 2
 before:
   hooks:
     - go mod tidy
+    # Embed the web UI: builds frontend/ into internal/frontend/dist (needs Node).
+    - make ui
 
 builds:
   # darwin builds are disabled until the zgrab2 → zmap/zcrypto/ct/x509
@@ -29,6 +31,11 @@ archives:
     files:
       - README.md
       - LICENSE
+      # Everything deploy/install.sh needs, so an extracted tarball installs with
+      # `sudo ./deploy/install.sh ./scanorama`.
+      - deploy/install.sh
+      - deploy/scanorama.service
+      - deploy/config.example.yaml
 
 checksum:
   name_template: "checksums.txt"
