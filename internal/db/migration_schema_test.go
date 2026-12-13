@@ -218,72 +218,22 @@ func TestSchemaValidationReport(t *testing.T) {
 		t.Skip("No application queries found to validate")
 	}
 
-	// Categorize validation results
-	var (
-		successfulQueries        []SQLQuery
-		testImplementationIssues []QueryValidationError
-		realApplicationIssues    []QueryValidationError
-	)
-
+	var failures []QueryValidationError
 	for _, query := range queries {
-		err := validateQueryAgainstSchema(db, query)
-		if err == nil {
-			successfulQueries = append(successfulQueries, query)
-		} else {
-			validationError := QueryValidationError{
-				Query: query,
-				Error: err.Error(),
-			}
-
-			// Categorize the error
-			if isTestImplementationIssue(err.Error()) {
-				testImplementationIssues = append(testImplementationIssues, validationError)
-			} else {
-				realApplicationIssues = append(realApplicationIssues, validationError)
-			}
+		if err := validateQueryAgainstSchema(db, query); err != nil {
+			failures = append(failures, QueryValidationError{Query: query, Error: err.Error()})
 		}
 	}
 
-	// Report results
 	t.Logf("\n%s", strings.Repeat("=", 60))
 	t.Logf("SCHEMA VALIDATION REPORT")
 	t.Logf("%s", strings.Repeat("=", 60))
 	t.Logf("Total queries analyzed: %d", len(queries))
-	t.Logf("✅ Successful validations: %d", len(successfulQueries))
-	t.Logf("🔧 Test implementation issues: %d", len(testImplementationIssues))
-	t.Logf("🐛 Real application issues: %d", len(realApplicationIssues))
+	t.Logf("✅ Successful validations: %d", len(queries)-len(failures))
+	t.Logf("🐛 Failed validations: %d", len(failures))
 
-	if len(successfulQueries) > 0 {
-		t.Logf("\n✅ SUCCESSFUL VALIDATIONS (%d):", len(successfulQueries))
-		for _, query := range successfulQueries {
-			t.Logf("  ✓ %s (%s)", query.Name, query.Type)
-		}
-	}
-
-	if len(testImplementationIssues) > 0 {
-		t.Logf("\n🔧 TEST IMPLEMENTATION ISSUES (%d):", len(testImplementationIssues))
-		t.Logf("These are problems with our test parameter generation, not the application:")
-		for _, issue := range testImplementationIssues {
-			t.Logf("  • %s: %s", issue.Query.Name, issue.Error)
-		}
-	}
-
-	if len(realApplicationIssues) > 0 {
-		t.Logf("\n🐛 REAL APPLICATION ISSUES (%d):", len(realApplicationIssues))
-		t.Logf("These are actual problems that could cause runtime failures:")
-		for _, issue := range realApplicationIssues {
-			t.Logf("  • %s (%s): %s", issue.Query.Name, issue.Query.File, issue.Error)
-		}
-	}
-
-	// Only fail the test if there are real application issues
-	if len(realApplicationIssues) > 0 {
-		t.Errorf("Found %d real application issues that need to be fixed", len(realApplicationIssues))
-	}
-
-	if len(testImplementationIssues) > 0 {
-		t.Logf("\nNOTE: %d test implementation issues found but not failing test", len(testImplementationIssues))
-		t.Logf("These should be fixed to improve test coverage")
+	for _, f := range failures {
+		t.Errorf("  • %s (%s): %s", f.Query.Name, f.Query.File, f.Error)
 	}
 }
 
@@ -291,25 +241,6 @@ func TestSchemaValidationReport(t *testing.T) {
 type QueryValidationError struct {
 	Query SQLQuery
 	Error string
-}
-
-// isTestImplementationIssue determines if an error is due to test implementation rather than real application bugs
-func isTestImplementationIssue(errorMsg string) bool {
-	testIssuePatterns := []string{
-		"invalid input syntax for type uuid",      // Wrong parameter type for UUID fields
-		"invalid input syntax for type inet",      // Wrong parameter type for IP fields
-		"invalid input syntax for type cidr",      // Wrong parameter type for network fields
-		"invalid input syntax for type timestamp", // Wrong parameter type for timestamp fields
-		"invalid input syntax for type integer",   // Wrong parameter type for integer fields
-	}
-
-	for _, pattern := range testIssuePatterns {
-		if strings.Contains(errorMsg, pattern) {
-			return true
-		}
-	}
-
-	return false
 }
 
 // TestSQLQueryExtraction tests the SQL query discovery functionality without requiring a database
@@ -515,12 +446,18 @@ func ExtractSQLQueries() ([]SQLQuery, error) {
 
 		// Apply each pattern to find SQL queries
 		for _, pattern := range patterns {
-			matches := pattern.regex.FindAllStringSubmatch(fileContent, -1)
-			for _, match := range matches {
-				if len(match) <= pattern.capture {
+			matches := pattern.regex.FindAllStringSubmatchIndex(fileContent, -1)
+			for _, loc := range matches {
+				if len(loc) <= 2*pattern.capture+1 || loc[2*pattern.capture] < 0 {
 					continue
 				}
-				sql := strings.TrimSpace(match[pattern.capture])
+				// A literal followed by "+" is a prefix completed at runtime
+				// (e.g. a batch INSERT whose VALUES tuples are joined on);
+				// on its own it is not valid SQL.
+				if isConcatenatedLiteral(fileContent, loc[1]) {
+					continue
+				}
+				sql := strings.TrimSpace(fileContent[loc[2*pattern.capture]:loc[2*pattern.capture+1]])
 
 				// Skip if it doesn't look like a real SQL query
 				if len(sql) < 10 || !containsSQLKeywords(sql) {
@@ -586,13 +523,7 @@ func validateQueryAgainstSchema(db *DB, query SQLQuery) error {
 			testSQL += " LIMIT 0"
 		}
 
-		// Create dummy values for parameters
-		args := make([]interface{}, paramCount)
-		for i := 0; i < paramCount; i++ {
-			args[i] = generateParameterValue(query.SQL, i)
-		}
-
-		rows, err := db.Query(testSQL, args...)
+		rows, err := db.Query(testSQL, nullParams(paramCount)...)
 		if err != nil {
 			return fmt.Errorf("SELECT query failed: %w", err)
 		}
@@ -605,13 +536,7 @@ func validateQueryAgainstSchema(db *DB, query SQLQuery) error {
 		// Use EXPLAIN to validate structure without executing
 		explainQuery := "EXPLAIN " + testSQL
 
-		// Create dummy values for parameters
-		args := make([]interface{}, paramCount)
-		for i := 0; i < paramCount; i++ {
-			args[i] = generateParameterValue(query.SQL, i)
-		}
-
-		rows, err := db.Query(explainQuery, args...)
+		rows, err := db.Query(explainQuery, nullParams(paramCount)...)
 		if err != nil {
 			return fmt.Errorf("EXPLAIN query failed: %w", err)
 		}
@@ -625,6 +550,21 @@ func validateQueryAgainstSchema(db *DB, query SQLQuery) error {
 	}
 
 	return nil
+}
+
+// isConcatenatedLiteral reports whether the string literal ending at end in
+// src is immediately followed by a "+" operator.
+func isConcatenatedLiteral(src string, end int) bool {
+	return strings.HasPrefix(strings.TrimLeft(src[end:], " \t\r\n"), "+")
+}
+
+// nullParams returns n NULL arguments. lib/pq sends parameters untyped, so
+// Postgres infers each placeholder's type from where it appears (target column,
+// comparison operand, cast) and NULL is a valid value of every type. That keeps
+// the check about schema shape (tables, columns, operators, casts) without
+// guessing a sample value per placeholder from the SQL text.
+func nullParams(n int) []any {
+	return make([]any, n)
 }
 
 // containsSQLKeywords checks if a string contains SQL keywords
@@ -788,401 +728,6 @@ func convertNamedToPositionalParams(sql string) (convertedSQL string, paramCount
 	result = strings.ReplaceAll(result, "§§", "::")
 
 	return result, len(paramMap)
-}
-
-// generateParameterValue creates appropriate dummy values based on SQL context and parameter names
-func generateParameterValue(sql string, paramIndex int) interface{} {
-	upperSQL := strings.ToUpper(sql)
-
-	// Extract parameter names from named parameters (:name format)
-	var parameterName string
-	if strings.Contains(sql, ":") && !strings.Contains(sql, "::") {
-		// Find all named parameters
-		paramNames := extractParameterNames(sql)
-		if paramIndex < len(paramNames) {
-			parameterName = strings.ToUpper(paramNames[paramIndex])
-		}
-	}
-
-	// Use parameter name for precise matching when available
-	if parameterName != "" {
-		value := generateValueByParameterName(parameterName)
-		return value
-	}
-
-	// For positional parameters, use context-based generation
-	return generateValueByContext(upperSQL, paramIndex)
-}
-
-// extractParameterNames extracts named parameters from SQL in order
-func extractParameterNames(sql string) []string {
-	var names []string
-	// Use regex to find all :parameter_name patterns
-	re := regexp.MustCompile(`:([a-zA-Z_][a-zA-Z0-9_]*)`)
-	matches := re.FindAllStringSubmatch(sql, -1)
-
-	seen := make(map[string]bool)
-	for _, match := range matches {
-		if len(match) > 1 {
-			paramName := match[1]
-			// Only add each parameter once (for the first occurrence)
-			if !seen[paramName] {
-				names = append(names, paramName)
-				seen[paramName] = true
-			}
-		}
-	}
-	return names
-}
-
-// generateValueByParameterName generates values based on parameter names
-func generateValueByParameterName(paramName string) interface{} {
-	switch paramName {
-	// UUID fields
-	case "ID", "NETWORK_ID", "JOB_ID", "HOST_ID", "PROFILE_ID", "PORT_SCAN_ID":
-		return "550e8400-e29b-41d4-a716-446655440000"
-
-	// Network/IP fields
-	case "NETWORK":
-		return "192.168.1.0/24"
-	case "IP_ADDRESS":
-		return "192.168.1.1"
-	case "MAC_ADDRESS":
-		return "00:11:22:33:44:55"
-
-	// Timestamp fields
-	case "STARTED_AT", "COMPLETED_AT", "CREATED_AT", "UPDATED_AT", "SCANNED_AT",
-		"FIRST_SEEN", "LAST_SEEN", "OS_DETECTED_AT", "DETECTED_AT", "LAST_RUN", "NEXT_RUN":
-		return "2023-01-01T00:00:00Z"
-
-	// String fields with length constraints
-	case "STATUS":
-		return "pending" // 7 chars, well under the 20 char limit
-	case "SCAN_TYPE":
-		return "connect" // 7 chars, under 20 char limit
-	case "TYPE":
-		return "scan" // 4 chars
-	case "METHOD", "DISCOVERY_METHOD":
-		return "ping" // 4 chars
-	case "PROTOCOL":
-		return "tcp" // 3 chars
-	case "STATE":
-		return "open" // 4 chars
-	case "OS_FAMILY":
-		return "linux" // 5 chars
-	case "CRON_EXPRESSION":
-		return "0 0 * * *" // 9 chars
-
-	// Regular string fields
-	case "NAME", "HOSTNAME", "SERVICE_NAME", "SERVICE_VERSION", "SERVICE_PRODUCT", "OS_NAME", "OS_VERSION", "VENDOR":
-		return "test"
-	case "DESCRIPTION", "ERROR_MESSAGE", "BANNER":
-		return "test description"
-
-	// Numeric fields
-	case "SCAN_INTERVAL_SECONDS", "RESPONSE_TIME_MS", "OS_CONFIDENCE", "CONFIDENCE",
-		"DISCOVERY_COUNT", "HOSTS_DISCOVERED", "HOSTS_RESPONSIVE", "PRIORITY",
-		"LIMIT", "OFFSET":
-		return 42
-	case "PORT":
-		return 80
-
-	// Boolean fields
-	case "ENABLED", "ACTIVE", "IGNORE_SCANNING", "BUILT_IN":
-		return true
-
-	// JSON fields - return valid JSON as string
-	case "SCAN_STATS", "OS_DETAILS", "DETAILS", "OPTIONS", "CONFIG", "OLD_VALUE", "NEW_VALUE":
-		return "{}"
-
-	// Text array fields
-	case "OS_PATTERN", "SCRIPTS", "SCAN_PORTS":
-		return "22,80,443"
-
-	default:
-		// Fallback based on common patterns in name
-		if strings.Contains(paramName, "ID") {
-			return "550e8400-e29b-41d4-a716-446655440000"
-		}
-		if strings.Contains(paramName, "AT") || strings.Contains(paramName, "TIME") {
-			return "2023-01-01T00:00:00Z"
-		}
-		if strings.Contains(paramName, "PORT") {
-			return 80
-		}
-		if strings.Contains(paramName, "COUNT") || strings.Contains(paramName, "SECONDS") ||
-			strings.Contains(paramName, "MS") {
-			return 42
-		}
-		if strings.Contains(paramName, "ENABLED") || strings.Contains(paramName, "ACTIVE") {
-			return true
-		}
-		if strings.Contains(paramName, "JSON") || strings.Contains(paramName, "STATS") ||
-			strings.Contains(paramName, "CONFIG") {
-			return "{}"
-		}
-		return "test"
-	}
-}
-
-// generateValueByContext generates values based on SQL context for positional parameters
-func generateValueByContext(upperSQL string, paramIndex int) interface{} {
-	// Handle UPDATE scan_jobs queries
-	if strings.Contains(upperSQL, "UPDATE SCAN_JOBS") {
-		return handleUpdateScanJobsQuery(upperSQL, paramIndex)
-	}
-
-	// Handle INSERT queries
-	if value := handleInsertQueries(upperSQL, paramIndex); value != nil {
-		return value
-	}
-
-	// Handle SELECT queries
-	if strings.Contains(upperSQL, "SELECT") {
-		return handleSelectQueries(upperSQL, paramIndex)
-	}
-
-	// UUID detection must run before timestamp/config heuristics: a WHERE clause
-	// of the form "WHERE id = $N" or "WHERE id = $N AND ..." always carries a UUID
-	// regardless of what other columns the query mentions.
-	whereIDParam := regexp.MustCompile(`WHERE\s+ID\s*=\s*\$(\d+)`)
-	if m := whereIDParam.FindStringSubmatch(upperSQL); m != nil {
-		// paramIndex is zero-based; the captured placeholder number is one-based.
-		if n, err := strconv.Atoi(m[1]); err == nil && paramIndex == n-1 {
-			return "550e8400-e29b-41d4-a716-446655440000"
-		}
-	}
-
-	// Handle network/CIDR fields - these need proper CIDR format
-	if strings.Contains(upperSQL, "NETWORK") &&
-		(strings.Contains(upperSQL, "INSERT") || strings.Contains(upperSQL, "VALUES")) {
-		return "192.168.1.0/24"
-	}
-
-	// Handle JSON fields - look for JSON column types or options fields
-	if strings.Contains(upperSQL, "OPTIONS") || strings.Contains(upperSQL, "CONFIG") ||
-		strings.Contains(upperSQL, "JSON") || strings.Contains(upperSQL, "DETAILS") {
-		return "{}"
-	}
-
-	// Handle specific IP address fields
-	if strings.Contains(upperSQL, "IP_ADDRESS") {
-		return "192.168.1.1"
-	}
-	if strings.Contains(upperSQL, "MAC_ADDRESS") {
-		return "00:11:22:33:44:55"
-	}
-
-	// Handle timestamp fields
-	if strings.Contains(upperSQL, "CREATED_AT") || strings.Contains(upperSQL, "UPDATED_AT") ||
-		strings.Contains(upperSQL, "STARTED_AT") || strings.Contains(upperSQL, "COMPLETED_AT") ||
-		strings.Contains(upperSQL, "SCANNED_AT") || strings.Contains(upperSQL, "FIRST_SEEN") ||
-		strings.Contains(upperSQL, "LAST_SEEN") {
-		return "2023-01-01T00:00:00Z"
-	}
-
-	// Handle numeric fields
-	if strings.Contains(upperSQL, "PORT") && !strings.Contains(upperSQL, "PORT_SCANS") {
-		return 80
-	}
-	if strings.Contains(upperSQL, "PRIORITY") || strings.Contains(upperSQL, "CONFIDENCE") {
-		return 42
-	}
-
-	// Handle status and enum fields
-	if strings.Contains(upperSQL, "STATUS") {
-		return "pending"
-	}
-	if strings.Contains(upperSQL, "SCAN_TYPE") {
-		return "connect"
-	}
-	if strings.Contains(upperSQL, "PROTOCOL") {
-		return "tcp"
-	}
-	if strings.Contains(upperSQL, "STATE") {
-		return "open"
-	}
-	if strings.Contains(upperSQL, "METHOD") {
-		return "ping"
-	}
-
-	// Default UUID for most WHERE clause parameters
-	if strings.Contains(upperSQL, "WHERE") {
-		return "550e8400-e29b-41d4-a716-446655440000"
-	}
-
-	// Default fallback
-	return "test"
-}
-
-// generateScanJobsUpdateParameter handles parameter generation for scan_jobs UPDATE queries
-func generateScanJobsUpdateParameter(upperSQL string, paramIndex int) interface{} {
-	hasTimestamp := strings.Contains(upperSQL, "_AT = $2")
-	hasErrorMessage := strings.Contains(upperSQL, "ERROR_MESSAGE = $3")
-
-	switch paramIndex {
-	case 0: // status
-		return "pending"
-	case 1:
-		if hasTimestamp {
-			return "2023-01-01T00:00:00Z" // started_at or completed_at
-		}
-		return "550e8400-e29b-41d4-a716-446655440000" // id for simple status update
-	case 2:
-		if hasErrorMessage {
-			return "test error message"
-		}
-		return "550e8400-e29b-41d4-a716-446655440000" // id
-	case 3:
-		return "550e8400-e29b-41d4-a716-446655440000" // id when error_message is present
-	default:
-		return "test"
-	}
-}
-
-// handleUpdateScanJobsQuery handles UPDATE scan_jobs query parameter generation
-func handleUpdateScanJobsQuery(upperSQL string, paramIndex int) interface{} {
-	if strings.Contains(upperSQL, "STATUS = $1, STARTED_AT = $2 WHERE ID = $3") {
-		switch paramIndex {
-		case 0:
-			return "pending"
-		case 1:
-			return "2023-01-01T00:00:00Z"
-		case 2:
-			return "550e8400-e29b-41d4-a716-446655440000"
-		}
-	}
-	if strings.Contains(upperSQL, "STATUS = $1, COMPLETED_AT = $2, ERROR_MESSAGE = $3 WHERE ID = $4") {
-		switch paramIndex {
-		case 0:
-			return "completed"
-		case 1:
-			return "2023-01-01T00:00:00Z"
-		case 2:
-			return "test error"
-		case 3:
-			return "550e8400-e29b-41d4-a716-446655440000"
-		}
-	}
-	if strings.Contains(upperSQL, "STATUS = $1, COMPLETED_AT = $2 WHERE ID = $3") {
-		switch paramIndex {
-		case 0:
-			return "completed"
-		case 1:
-			return "2023-01-01T00:00:00Z"
-		case 2:
-			return "550e8400-e29b-41d4-a716-446655440000"
-		}
-	}
-	if strings.Contains(upperSQL, "STATUS = $1 WHERE ID = $2") {
-		switch paramIndex {
-		case 0:
-			return "pending"
-		case 1:
-			return "550e8400-e29b-41d4-a716-446655440000"
-		}
-	}
-	if strings.Contains(upperSQL, "SET STATUS = 'RUNNING'") &&
-		strings.Contains(upperSQL, "WHERE ID = $1") {
-		return "550e8400-e29b-41d4-a716-446655440000"
-	}
-	if strings.Contains(upperSQL, "SET STATUS = 'FAILED'") &&
-		strings.Contains(upperSQL, "WHERE ID = $1") {
-		return "550e8400-e29b-41d4-a716-446655440000"
-	}
-	return generateScanJobsUpdateParameter(upperSQL, paramIndex)
-}
-
-// handleInsertQueries handles INSERT query parameter generation
-func handleInsertQueries(upperSQL string, paramIndex int) interface{} {
-	if strings.Contains(upperSQL, "INSERT INTO SCHEDULED_JOBS") {
-		// Columns: (id, name, type, cron_expression, config, enabled, created_at)
-		// $1=uuid, $2=name, $3=type, $4=cron_expression, $5=config(json), $6=enabled
-		switch paramIndex {
-		case 0:
-			return "550e8400-e29b-41d4-a716-446655440000"
-		case 1:
-			return "test schedule"
-		case 2:
-			return "scan"
-		case 3:
-			return "0 * * * *"
-		case 4:
-			return "{}"
-		case 5:
-			return true
-		}
-	}
-
-	if strings.Contains(upperSQL, "INSERT INTO DISCOVERY_JOBS") {
-		switch paramIndex {
-		case 0:
-			return "550e8400-e29b-41d4-a716-446655440000"
-		case 1:
-			return "192.168.1.0/24"
-		case 2:
-			return "ping"
-		case 3:
-			return "2023-01-01T00:00:00Z"
-		}
-	}
-
-	if strings.Contains(upperSQL, "INSERT INTO SCAN_PROFILES") {
-		switch paramIndex {
-		case 0:
-			return "550e8400-e29b-41d4-a716-446655440000"
-		case 1:
-			return "test profile"
-		case 2:
-			return "test description"
-		case 3:
-			return "22,80,443"
-		case 4:
-			return "connect"
-		case 5:
-			return "{}"
-		case 6:
-			return "{}"
-		case 7:
-			return "2023-01-01T00:00:00Z"
-		case 8:
-			return "2023-01-01T00:00:00Z"
-		}
-	}
-	return nil
-}
-
-// handleSelectQueries handles SELECT query parameter generation
-func handleSelectQueries(upperSQL string, paramIndex int) interface{} {
-	limitMatch := regexp.MustCompile(`LIMIT \$(\d+)`).FindStringSubmatch(upperSQL)
-	offsetMatch := regexp.MustCompile(`OFFSET \$(\d+)`).FindStringSubmatch(upperSQL)
-
-	var limitParamNum, offsetParamNum int
-	if len(limitMatch) > 1 {
-		limitParamNum, _ = strconv.Atoi(limitMatch[1])
-	}
-	if len(offsetMatch) > 1 {
-		offsetParamNum, _ = strconv.Atoi(offsetMatch[1])
-	}
-
-	currentParamNum := paramIndex + 1
-	if currentParamNum == limitParamNum {
-		return 100
-	}
-	if currentParamNum == offsetParamNum {
-		return 0
-	}
-
-	// Handle IP address fields
-	if strings.Contains(upperSQL, "IP_ADDRESS =") {
-		return "192.168.1.1"
-	}
-
-	if strings.Contains(upperSQL, "WHERE") &&
-		(strings.Contains(upperSQL, ".ID =") || strings.Contains(upperSQL, "ID =")) {
-		return "550e8400-e29b-41d4-a716-446655440000"
-	}
-	return "550e8400-e29b-41d4-a716-446655440000"
 }
 
 // TestCriticalQueriesAfterMigration validates that critical application queries
