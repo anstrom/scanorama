@@ -1,6 +1,10 @@
 package daemon
 
 import (
+	"fmt"
+	"net"
+	"os"
+	"path/filepath"
 	"syscall"
 	"testing"
 	"time"
@@ -42,7 +46,7 @@ func TestRestartAPIServer_RightAfterLaunch_LeavesNoOrphan(t *testing.T) {
 		oldRun := d.apiRun
 		d.mu.RUnlock()
 
-		d.restartAPIServer(loopbackAPIConfig())
+		require.NoError(t, d.restartAPIServer(loopbackAPIConfig()))
 
 		waitClosed(t, oldRun.done, "the old server's Start to return")
 		assert.False(t, old.IsRunning(), "the old server must not keep running")
@@ -98,4 +102,90 @@ func TestLaunchInitialAPIServer_SkipsWhenAlreadyReplaced(t *testing.T) {
 	d.mu.RUnlock()
 	assert.Same(t, replacement, run.srv, "the replacement must stay the launched server")
 	assert.False(t, initial.IsRunning())
+}
+
+// writeAPIConfig writes a loadable config whose API listens on host:port.
+func writeAPIConfig(t *testing.T, port int) string {
+	t.Helper()
+	content := fmt.Sprintf(`
+database:
+  host: localhost
+  username: testuser
+  database: testdb
+api:
+  enabled: true
+  host: 127.0.0.1
+  port: %d
+`, port)
+	path := filepath.Join(t.TempDir(), "scanorama.yaml")
+	require.NoError(t, os.WriteFile(path, []byte(content), DefaultFilePermissions))
+	return path
+}
+
+// A reload whose new API port is taken must bring the API back on the old
+// settings and keep the old configuration, not leave a dead server published.
+func TestReload_NewPortInUse_RollsBack(t *testing.T) {
+	taken, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = taken.Close() })
+	takenPort := taken.Addr().(*net.TCPAddr).Port
+
+	prev := loopbackAPIConfig()
+	d := newTestDaemon(t)
+	d.config = prev
+	t.Cleanup(d.cleanup)
+	require.NoError(t, d.startAPIServerWith(prev))
+	first := d.getAPIServer()
+
+	d.SetConfigPath(writeAPIConfig(t, takenPort))
+	err = d.reloadConfiguration()
+	require.ErrorContains(t, err, "previous configuration kept")
+
+	assert.Same(t, prev, d.getConfig(), "the previous configuration must stay in effect")
+	restored := d.getAPIServer()
+	require.NotNil(t, restored, "an API server must be back")
+	assert.NotSame(t, first, restored)
+	assert.NotEmpty(t, restored.BoundAddress())
+	assert.Eventually(t, restored.IsRunning, startStopWait, 10*time.Millisecond)
+	assert.False(t, first.IsRunning(), "the original server was stopped for the swap")
+}
+
+// The happy path: the new server is bound and running on the new port, and
+// the new configuration is applied.
+func TestReload_NewPort_SwapsServer(t *testing.T) {
+	free, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	newPort := free.Addr().(*net.TCPAddr).Port
+	require.NoError(t, free.Close())
+
+	d := newTestDaemon(t)
+	d.config = loopbackAPIConfig()
+	t.Cleanup(d.cleanup)
+	require.NoError(t, d.startAPIServerWith(d.config))
+
+	d.SetConfigPath(writeAPIConfig(t, newPort))
+	require.NoError(t, d.reloadConfiguration())
+
+	assert.Equal(t, newPort, d.getConfig().API.Port)
+	srv := d.getAPIServer()
+	require.NotNil(t, srv)
+	assert.Equal(t, fmt.Sprintf("127.0.0.1:%d", newPort), srv.BoundAddress())
+	assert.Eventually(t, srv.IsRunning, startStopWait, 10*time.Millisecond)
+}
+
+// A reload that overlaps shutdown must not try to bring the old server back:
+// the launch was refused because the daemon is stopping, not for a reason a
+// rollback could fix.
+func TestRestartAPIServer_DuringShutdown_NoRollback(t *testing.T) {
+	d := newTestDaemon(t)
+	d.config = loopbackAPIConfig()
+	t.Cleanup(d.cleanup)
+	require.NoError(t, d.startAPIServerWith(d.config))
+
+	d.cancel() // shutdown began; cleanup has not run yet
+
+	err := d.restartAPIServer(loopbackAPIConfig())
+	require.ErrorIs(t, err, errDaemonStopped)
+	assert.NotContains(t, err.Error(), "restoring the previous API server")
+	assert.Nil(t, d.getAPIServer())
 }
