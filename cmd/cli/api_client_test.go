@@ -2,7 +2,9 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -10,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/spf13/viper"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -516,105 +519,6 @@ func TestRequest_AcceptsHTTPSScheme(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// ── TestConnection ────────────────────────────────────────────────────────────
-
-func TestTestConnection_Success(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/api/v1/health", r.URL.Path)
-		stdJSONResponse(w, http.StatusOK, &APIResponse{Message: "healthy"})
-	}))
-	defer srv.Close()
-
-	client := newTestAPIClient(srv.URL, "sk_x")
-	err := client.TestConnection()
-	require.NoError(t, err)
-}
-
-func TestTestConnection_ServerReturnsError(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		stdJSONResponse(w, http.StatusOK, &APIResponse{Error: "degraded"})
-	}))
-	defer srv.Close()
-
-	client := newTestAPIClient(srv.URL, "sk_x")
-	err := client.TestConnection()
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "degraded")
-}
-
-func TestTestConnection_HTTPError(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		stdJSONResponse(w, http.StatusServiceUnavailable, &APIResponse{Error: "down"})
-	}))
-	defer srv.Close()
-
-	client := newTestAPIClient(srv.URL, "sk_x")
-	err := client.TestConnection()
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "API connection test failed")
-}
-
-func TestTestConnection_UnreachableServer(t *testing.T) {
-	// Point at a port nothing is listening on.
-	client := newTestAPIClient("http://127.0.0.1:19999", "sk_x")
-	err := client.TestConnection()
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "API connection test failed")
-}
-
-// ── GetServerInfo ─────────────────────────────────────────────────────────────
-
-func TestGetServerInfo_Success(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/api/v1/admin/status", r.URL.Path)
-		stdJSONResponse(w, http.StatusOK, &APIResponse{
-			Data: map[string]interface{}{
-				"version": "v1.2.3",
-				"uptime":  "3h",
-			},
-		})
-	}))
-	defer srv.Close()
-
-	client := newTestAPIClient(srv.URL, "sk_x")
-	info, err := client.GetServerInfo()
-	require.NoError(t, err)
-	require.NotNil(t, info)
-	assert.Equal(t, "v1.2.3", info["version"])
-	assert.Equal(t, "3h", info["uptime"])
-}
-
-func TestGetServerInfo_HTTPError(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		stdJSONResponse(w, http.StatusUnauthorized, &APIResponse{Error: "forbidden"})
-	}))
-	defer srv.Close()
-
-	client := newTestAPIClient(srv.URL, "sk_bad")
-	info, err := client.GetServerInfo()
-	require.Error(t, err)
-	assert.Nil(t, info)
-	assert.Contains(t, err.Error(), "failed to get server info")
-}
-
-func TestGetServerInfo_UnexpectedResponseFormat(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Return a response with no "data" field: parseAPIResponse stores the body
-		// as json.RawMessage, the type assertion in GetServerInfo fails, and
-		// "unexpected response format" is returned.
-		stdJSONResponse(w, http.StatusOK, &APIResponse{
-			Message: "ok but data is wrong shape",
-		})
-	}))
-	defer srv.Close()
-
-	client := newTestAPIClient(srv.URL, "sk_x")
-	info, err := client.GetServerInfo()
-	require.Error(t, err)
-	assert.Nil(t, info)
-	assert.Contains(t, err.Error(), "unexpected response format")
-}
-
 // ── handleAPIError (output smoke tests) ──────────────────────────────────────
 
 func TestHandleAPIError_UnauthorizedWritesToStderr(t *testing.T) {
@@ -809,23 +713,71 @@ func TestParseAPIResponse_ErrorFieldPresent_DoesNotFallback(t *testing.T) {
 	assert.Nil(t, resp.Data, "fallback must not fire when error field is set")
 }
 
+// ── transport errors ──────────────────────────────────────────────────────────
+
+func TestAPIClient_Get_TransportError(t *testing.T) {
+	// Port 1 is not listening, so the connection is refused.
+	client := newTestAPIClient("http://127.0.0.1:1", "sk_x")
+
+	resp, err := client.Get("/health")
+
+	require.Error(t, err)
+	assert.Nil(t, resp)
+	assert.Contains(t, err.Error(), "HTTP request failed")
+}
+
 // ── WithAPIClient ─────────────────────────────────────────────────────────────
 
+// useTestServerConfig points the CLI config and API key at srv for the
+// duration of the test, so NewAPIClient builds a client for the test server.
+func useTestServerConfig(t *testing.T, srv *httptest.Server) {
+	t.Helper()
+
+	addr, ok := srv.Listener.Addr().(*net.TCPAddr)
+	require.True(t, ok)
+
+	cfgFile := filepath.Join(t.TempDir(), "config.yaml")
+	cfg := fmt.Sprintf(
+		"api:\n  host: 127.0.0.1\n  port: %d\ndatabase:\n  database: test\n  username: test\n", addr.Port)
+	require.NoError(t, os.WriteFile(cfgFile, []byte(cfg), 0o600))
+
+	viper.SetConfigFile(cfgFile)
+	require.NoError(t, viper.ReadInConfig())
+	t.Cleanup(viper.Reset)
+
+	t.Setenv("SCANORAMA_API_KEY", "sk_test")
+}
+
 func TestWithAPIClient_CallsFnWithClient(t *testing.T) {
+	var gotKey string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotKey = r.Header.Get("X-API-Key")
 		stdJSONResponse(w, http.StatusOK, &APIResponse{Message: "ok"})
 	}))
 	defer srv.Close()
-
-	// Build a client directly; we cannot call the real NewAPIClient in unit tests
-	// because it requires a config file and env var. Instead we test WithAPIClient
-	// by exercising the fn path directly with our test client.
-	client := newTestAPIClient(srv.URL, "sk_x")
+	useTestServerConfig(t, srv)
 
 	called := false
-	err := client.TestConnection()
-	if err == nil {
+	err := WithAPIClient("test operation", func(client *APIClient) error {
 		called = true
-	}
-	assert.True(t, called, "TestConnection should succeed against test server")
+		resp, err := client.Get("/health")
+		require.NoError(t, err)
+		assert.Equal(t, "ok", resp.Message)
+		return nil
+	})
+
+	require.NoError(t, err)
+	assert.True(t, called)
+	assert.Equal(t, "sk_test", gotKey)
+}
+
+func TestWithAPIClient_ReturnsFnError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	defer srv.Close()
+	useTestServerConfig(t, srv)
+
+	want := errors.New("boom")
+	err := WithAPIClient("test operation", func(*APIClient) error { return want })
+
+	assert.ErrorIs(t, err, want)
 }

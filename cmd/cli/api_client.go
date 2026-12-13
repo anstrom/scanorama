@@ -246,34 +246,6 @@ func parseAPIResponse(bodyBytes []byte) APIResponse {
 	return apiResp
 }
 
-// TestConnection tests the API connection and authentication
-func (c *APIClient) TestConnection() error {
-	resp, err := c.Get("/health")
-	if err != nil {
-		return fmt.Errorf("API connection test failed: %w", err)
-	}
-
-	if resp.Error != "" {
-		return fmt.Errorf("API health check failed: %s", resp.Error)
-	}
-
-	return nil
-}
-
-// GetServerInfo retrieves server information (requires authentication)
-func (c *APIClient) GetServerInfo() (map[string]interface{}, error) {
-	resp, err := c.Get("/admin/status")
-	if err != nil {
-		return nil, fmt.Errorf("failed to get server info: %w", err)
-	}
-
-	if data, ok := resp.Data.(map[string]interface{}); ok {
-		return data, nil
-	}
-
-	return nil, fmt.Errorf("unexpected response format")
-}
-
 // Helper functions for common CLI operations
 
 // mustCreateAPIClient creates an API client or exits with error
