@@ -164,18 +164,18 @@ func TestReconnectDatabase_AfterCleanup_ClosesNewConnection(t *testing.T) {
 	assert.NoError(t, mock.ExpectationsWereMet(), "the new connection must be closed")
 }
 
-func TestAPIServerToStart(t *testing.T) {
+func TestLaunchAPIServer_RefusedAfterShutdownBegan(t *testing.T) {
 	apiCfg := config.Default()
 	apiCfg.API.Enabled = true
 	srv, err := api.New(apiCfg, nil)
 	require.NoError(t, err)
 
 	d := newTestDaemon(t)
-	d.apiServer = srv
-	assert.Same(t, srv, d.apiServerToStart(), "a live daemon starts its API server")
-
 	d.cancel()
-	assert.Nil(t, d.apiServerToStart(), "no API server may start once shutdown began")
+
+	assert.ErrorIs(t, d.launchAPIServer(srv), errDaemonStopped)
+	assert.Nil(t, d.getAPIServer(), "no API server may start once shutdown began")
+	assert.False(t, srv.IsRunning())
 }
 
 // restartAPIServer after cleanup must not publish the new server.
