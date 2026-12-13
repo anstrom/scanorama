@@ -236,7 +236,7 @@ internal/
   daemon/         — daemon lifecycle, privilege handling
   workers/        — worker pool
   auth/ crypto/   — API keys, AES-GCM secrets
-  frontend/dist/  — committed SPA build, not yet served by the binary (#749)
+  frontend/       — embedded web UI handler; `make ui` fills dist/ (gitignored)
   config/ dns/ errors/ logging/ metrics/
 frontend/src/
   api/hooks/      — React Query hooks
@@ -255,6 +255,7 @@ test/             — end-to-end tests (skipped under -short); DB tests in inter
 |---------|--------------|
 | `make dev` | Starts the dev DB (Docker), rebuilds, runs backend **as root via sudo** (nmap SYN/OS scans) + Vite frontend in the background |
 | `make stop` / `make dev-down` | Stop backend+frontend / stop dev containers |
+| `make dist` / `sudo make install` | Binary with embedded UI / install it as the systemd service (deploy/install.sh) |
 | `make test-unit` | Go unit tests, no DB |
 | `make test` | All Go tests incl. `-tags=integration`; starts the test DB on **port 5433** |
 | `make ci` | Local mirror of CI (fmt, vet, lint, tidy, tests, frontend, swagger drift); regenerates swagger + `types.ts` |

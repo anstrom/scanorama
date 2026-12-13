@@ -10,7 +10,8 @@ This guide covers building Scanorama from source, configuring it for your enviro
 
 | Dependency | Minimum Version | Notes |
 |------------|-----------------|-------|
-| **Go** | 1.26+ | Required to build from source |
+| **Go** | see `go.mod` | Required to build from source |
+| **Node.js** | see `.nvmrc` | Required to build from source (web UI) |
 | **nmap** | 7.80+ | Must be installed on the host running the daemon; required for all scans and discovery |
 | **PostgreSQL** | 14+ | Primary data store; must be accessible from the host running the daemon |
 
@@ -45,23 +46,26 @@ nmap --version
 
 ## Building from Source
 
+Building needs **Go** (version from `go.mod`), **Node.js** (version from `.nvmrc`; builds the web UI),
+`make` and `git`. The quickest path from a clone to a running service on a Linux host with nmap and
+PostgreSQL installed:
+
 ```sh
 git clone https://github.com/anstrom/scanorama.git
 cd scanorama
-
-# Build the binary (version info injected at build time)
-go build \
-  -ldflags "-X main.version=$(git describe --tags --always) \
-            -X main.commit=$(git rev-parse --short HEAD) \
-            -X main.buildTime=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-  -o scanorama \
-  ./cmd/scanorama
-
-# Verify
-./scanorama --version
+make dist             # web UI + binary with the UI embedded -> build/scanorama
+sudo make install     # deploy/install.sh: user, dirs, unit, config, nmap setcap, DB bootstrap, start
 ```
 
-The resulting `scanorama` binary is self-contained (migrations are embedded). Copy it to any host that has nmap and PostgreSQL access.
+Run `make dist` as your normal user and only `make install` as root. To upgrade, pull and repeat:
+
+```sh
+git pull && make dist && sudo make install   # install restarts the running service
+```
+
+`make build` alone compiles without rebuilding the UI; a binary built from a fresh clone that way
+answers browser requests with a "web UI is not built" page. The binary is otherwise self-contained
+(migrations and UI are embedded), so `build/scanorama` can also be copied to another host.
 
 ---
 
@@ -339,7 +343,8 @@ Use `server` subcommands when you want only the REST API without the cron schedu
 
 ### Installing as a systemd Service (Recommended for Production)
 
-All three install methods below use the same committed unit
+`sudo make install` from a source checkout (see [Building from Source](#building-from-source)) runs
+the install script described in Option B. All three install methods below use the same committed unit
 ([`deploy/scanorama.service`](../deploy/scanorama.service)) and the same production layout. Pick one.
 
 #### Option A — Distribution package (`.deb` / `.rpm`)
@@ -364,7 +369,7 @@ package; run `sudo postgresql-setup --initdb && sudo systemctl enable --now
 postgresql`, then `sudo -u postgres scanorama setup` and `sudo systemctl enable
 --now scanorama`.
 
-#### Option B — Install script (from the release tarball)
+#### Option B — Install script (release tarball or `sudo make install`)
 
 If you installed from the `.tar.gz`, run the bundled installer as root. It is idempotent and performs the
 same steps as the package: creates the service user, lays out `/etc/scanorama` and `/var/lib/scanorama`,
