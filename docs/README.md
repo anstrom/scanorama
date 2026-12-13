@@ -20,7 +20,7 @@
 | [`technical/architecture/system-overview.md`](technical/architecture/system-overview.md) | Component diagram, package reference, external dependencies |
 | [`technical/architecture/data-flow.md`](technical/architecture/data-flow.md) | Request lifecycle, scan and discovery pipelines, WebSocket event flow, migration flow |
 | [`technical/architecture/scheduling-flow.md`](technical/architecture/scheduling-flow.md) | Cron → job → scan → results state machine, concurrency model |
-| [`technical/architecture/logging.md`](technical/architecture/logging.md) | Logging, metrics, and worker pool architecture |
+| [`technical/architecture/logging.md`](technical/architecture/logging.md) | Logging and metrics architecture |
 | [`technical/testing.md`](technical/testing.md) | Test structure, running tests, writing DB and scanning tests, CI integration |
 
 ## API

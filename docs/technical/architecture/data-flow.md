@@ -356,14 +356,10 @@ Migrations are embedded in the binary at compile time (`//go:embed *.sql`) so no
 ```
 Any handler or package
   │
-  ├─ metrics.Counter("scan_total", labels)
-  ├─ metrics.Gauge("active_connections", value, labels)
-  └─ metrics.NewTimer("scan_duration_seconds", labels)
+  └─ PrometheusMetrics methods (e.g. IncrementHTTPRequests,
+     RecordHTTPDuration from the API logging middleware)
           │
           ▼
-  internal/metrics.Registry   ← in-memory store
-          │
-          ▼ (also registered with)
   prometheus/client_golang Registry
           │
   GET /metrics
