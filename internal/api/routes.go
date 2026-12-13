@@ -8,7 +8,9 @@ import (
 
 	_ "github.com/anstrom/scanorama/docs/swagger" // Import generated swagger docs
 	apihandlers "github.com/anstrom/scanorama/internal/api/handlers"
+	"github.com/anstrom/scanorama/internal/api/middleware"
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/frontend"
 	"github.com/anstrom/scanorama/internal/profiles"
 	"github.com/anstrom/scanorama/internal/scanning"
 	"github.com/anstrom/scanorama/internal/scheduler"
@@ -106,7 +108,13 @@ func (s *Server) setupRoutes() {
 	s.setupAdminSNMPRoutes(api)
 	s.setupWebhookAlertRoutes(api)
 	s.setupDocRoutes()
-	s.router.HandleFunc("/", s.redirectToAPI).Methods("GET")
+	// The web UI answers what no route claimed. mux calls NotFoundHandler only
+	// when no route matched and no method mismatched, so every API status code
+	// (404 under /api/v1, 405 on top-level routes) is unchanged. It also skips the
+	// router's middleware: the UI is public static content, so auth and rate
+	// limiting do not apply, and route-less request logging would label metrics
+	// by raw path. Security headers are applied explicitly.
+	s.router.NotFoundHandler = middleware.SecurityHeaders()(frontend.Handler())
 }
 
 // setupSystemRoutes registers health, status, and metrics endpoints.

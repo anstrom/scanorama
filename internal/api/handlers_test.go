@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -76,13 +77,10 @@ func TestBuiltinHandlers(t *testing.T) {
 			},
 		},
 		{
-			name:           "root redirect",
-			path:           "/",
+			name:           "unknown API path is 404, not the web UI",
+			path:           "/api/v1/does-not-exist",
 			method:         "GET",
-			expectedStatus: http.StatusOK,
-			checkResponse: func(t *testing.T, body []byte) {
-				// Returns a simple response instead of redirect
-			},
+			expectedStatus: http.StatusNotFound,
 		},
 	}
 
@@ -99,6 +97,85 @@ func TestBuiltinHandlers(t *testing.T) {
 			}
 		})
 	}
+}
+
+func serve(t *testing.T, server *Server, method, path string, headers map[string]string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(method, path, http.NoBody)
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	rec := httptest.NewRecorder()
+	server.router.ServeHTTP(rec, req)
+	return rec
+}
+
+// uiServed reports whether the embedded UI handler answered: 200 with the app
+// when `make ui` ran before the build, otherwise 503 with the build hint.
+func uiServed(rec *httptest.ResponseRecorder) bool {
+	return (rec.Code == http.StatusOK || rec.Code == http.StatusServiceUnavailable) &&
+		strings.HasPrefix(rec.Header().Get("Content-Type"), "text/")
+}
+
+func TestRouter_ServesWebUIAtRoot(t *testing.T) {
+	server, err := New(createTestConfig(), nil)
+	require.NoError(t, err)
+
+	for _, path := range []string{"/", "/devices/42"} {
+		t.Run(path, func(t *testing.T) {
+			rec := serve(t, server, http.MethodGet, path, nil)
+			assert.True(t, uiServed(rec), "status %d, type %q", rec.Code, rec.Header().Get("Content-Type"))
+		})
+	}
+}
+
+func TestRouter_UILeavesAPIStatusCodesAlone(t *testing.T) {
+	server, err := New(createTestConfig(), nil)
+	require.NoError(t, err)
+
+	// Same codes as before the UI was embedded.
+	tests := []struct {
+		method, path string
+		want         int
+	}{
+		{http.MethodPost, "/api/v1/does-not-exist", http.StatusNotFound},
+		{http.MethodGet, "/api/v1/does-not-exist", http.StatusNotFound},
+		{http.MethodPatch, "/api/v1/hosts", http.StatusNotFound},
+		{http.MethodHead, "/api/v1/hosts", http.StatusNotFound},
+		{http.MethodPost, "/metrics", http.StatusMethodNotAllowed},
+		{http.MethodHead, "/metrics", http.StatusMethodNotAllowed},
+		{http.MethodPost, "/hosts", http.StatusNotFound},
+	}
+	for _, tt := range tests {
+		t.Run(tt.method+" "+tt.path, func(t *testing.T) {
+			rec := serve(t, server, tt.method, tt.path, nil)
+			assert.Equal(t, tt.want, rec.Code)
+		})
+	}
+}
+
+func TestRouter_UIGetsSecurityHeaders(t *testing.T) {
+	server, err := New(createTestConfig(), nil)
+	require.NoError(t, err)
+
+	rec := serve(t, server, http.MethodGet, "/", nil)
+	assert.Equal(t, "DENY", rec.Header().Get("X-Frame-Options"))
+	assert.NotEmpty(t, rec.Header().Get("Content-Security-Policy"))
+}
+
+func TestRouter_AuthEnabledServesUIButProtectsAPI(t *testing.T) {
+	cfg := createTestConfig()
+	cfg.API.AuthEnabled = true
+	cfg.API.APIKeys = []string{"test-key"}
+	server, err := New(cfg, nil)
+	require.NoError(t, err)
+
+	assert.True(t, uiServed(serve(t, server, http.MethodGet, "/", nil)), "UI shell loads without a key")
+	assert.True(t, uiServed(serve(t, server, http.MethodGet, "/hosts", nil)), "client routes load without a key")
+	assert.Equal(t, http.StatusUnauthorized, serve(t, server, http.MethodGet, "/metrics", nil).Code)
+	assert.Equal(t, http.StatusUnauthorized, serve(t, server, http.MethodGet, "/api/v1/status", nil).Code)
+	assert.Equal(t, http.StatusOK,
+		serve(t, server, http.MethodGet, "/api/v1/version", map[string]string{"X-API-Key": "test-key"}).Code)
 }
 
 func TestMetricsExporter_ExposesHTTPMetricsWithRouteTemplate(t *testing.T) {

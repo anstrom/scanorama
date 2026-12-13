@@ -1,0 +1,2 @@
+Placeholder so //go:embed has a file to match. `make ui` copies the Vite
+build output here; everything except this file is gitignored.
