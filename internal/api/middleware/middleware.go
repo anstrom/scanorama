@@ -8,7 +8,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -27,7 +29,9 @@ const (
 	healthPathV1     = "/api/v1/health"
 	versionPathV1    = "/api/v1/version"
 	livenessPathV1   = "/api/v1/liveness"
-	unknownValue     = "unknown"
+	// authSessionPathV1 is the web UI sign-in endpoint; it authenticates itself.
+	authSessionPathV1 = "/api/v1/auth/session"
+	unknownValue      = "unknown"
 )
 
 // ContextKey represents a context key type.
@@ -120,103 +124,184 @@ func (rl *RateLimiter) Cleanup() {
 
 // Authentication creates an authentication middleware supporting both config and database API keys.
 func Authentication(configKeys []string, database *db.DB, logger *slog.Logger) func(http.Handler) http.Handler {
-	// Build config key set for fast lookup
-	configKeySet := make(map[string]bool)
-	for _, key := range configKeys {
-		configKeySet[key] = true
-	}
+	return AuthenticationWith(auth.NewAuthenticator(true, configKeys, database), logger)
+}
 
-	// Create database repository if available
-	var keyRepo *auth.APIKeyRepository
-	if database != nil {
-		keyRepo = auth.NewAPIKeyRepository(database)
-	}
-
+// AuthenticationWith creates the authentication middleware over a shared
+// Authenticator. Requests authenticate with an API key (X-API-Key or
+// Authorization: Bearer) or, for the web UI, the session cookie.
+func AuthenticationWith(a *auth.Authenticator, logger *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			// Skip authentication for health checks
-			if r.URL.Path == healthPathV1 || r.URL.Path == versionPathV1 || r.URL.Path == livenessPathV1 {
-				next.ServeHTTP(w, r)
-				return
-			}
-
-			// Get API key from header
-			apiKey := r.Header.Get("X-API-Key")
-			if apiKey == "" {
-				// Try Authorization header as backup
-				authHeader := r.Header.Get("Authorization")
-				if strings.HasPrefix(authHeader, "Bearer ") {
-					apiKey = strings.TrimPrefix(authHeader, "Bearer ")
-				}
-			}
-
-			if apiKey == "" {
-				logger.Warn("API request without authentication",
-					"request_id", GetRequestID(r),
-					"path", r.URL.Path,
-					"remote_addr", getClientIP(r))
-
-				w.Header().Set("Content-Type", contentTypeJSON)
-				w.WriteHeader(http.StatusUnauthorized)
-				response := map[string]interface{}{
-					respKeyError:     "Authentication required",
-					respKeyMessage:   "Provide API key in X-API-Key header or Authorization: Bearer <key>",
-					respKeyRequestID: GetRequestID(r),
-					respKeyTimestamp: time.Now().UTC(),
-				}
-				_ = json.NewEncoder(w).Encode(response)
-				return
-			}
-
-			// Try database authentication first (new system)
-			var keyInfo *auth.APIKeyInfo
-			if keyRepo != nil {
-				if dbKeyInfo, err := keyRepo.ValidateAPIKey(apiKey); err == nil {
-					keyInfo = dbKeyInfo
-					logger.Debug("API request authenticated via database",
-						"request_id", GetRequestID(r),
-						"path", r.URL.Path,
-						"key_id", keyInfo.ID,
-						"key_name", keyInfo.Name,
-						"remote_addr", getClientIP(r))
-
-					// Store key info in context for potential use by handlers
-					ctx := r.Context()
-					ctx = context.WithValue(ctx, APIKeyInfoKey, keyInfo)
-					r = r.WithContext(ctx)
-
-					next.ServeHTTP(w, r)
+			if isPublicPath(r.URL.Path) {
+				// Sign-in and sign-out are public but still must not be
+				// triggerable from another origin (login CSRF, forced logout).
+				if r.URL.Path == authSessionPathV1 && crossOriginUnsafe(r) {
+					writeAuthError(w, r, http.StatusForbidden, "Cross-origin request rejected", "")
 					return
 				}
-			}
-
-			// Fall back to config-based authentication (existing system)
-			if configKeySet[apiKey] {
-				logger.Debug("API request authenticated via config",
-					"request_id", GetRequestID(r),
-					"path", r.URL.Path,
-					"remote_addr", getClientIP(r))
-
 				next.ServeHTTP(w, r)
 				return
 			}
 
-			// Authentication failed
-			logger.Warn("API request with invalid key",
+			if apiKey := apiKeyFromHeaders(r); apiKey != "" {
+				authenticateKey(a, logger, next, w, r, apiKey)
+				return
+			}
+
+			if cookie, err := r.Cookie(auth.SessionCookieName); err == nil && cookie.Value != "" {
+				authenticateSession(a, logger, next, w, r, cookie.Value)
+				return
+			}
+
+			logger.Warn("API request without authentication",
 				"request_id", GetRequestID(r),
 				"path", r.URL.Path,
 				"remote_addr", getClientIP(r))
-
-			w.Header().Set("Content-Type", contentTypeJSON)
-			w.WriteHeader(http.StatusUnauthorized)
-			response := map[string]interface{}{
-				respKeyError:     "Authentication failed: Invalid API key",
-				respKeyRequestID: GetRequestID(r),
-				respKeyTimestamp: time.Now().UTC(),
-			}
-			_ = json.NewEncoder(w).Encode(response)
+			writeAuthError(w, r, http.StatusUnauthorized, "Authentication required",
+				"Provide API key in X-API-Key header or Authorization: Bearer <key>")
 		})
 	}
+}
+
+// isPublicPath reports paths that never require authentication. The session
+// endpoint authenticates its own requests.
+func isPublicPath(path string) bool {
+	switch path {
+	case healthPathV1, versionPathV1, livenessPathV1, authSessionPathV1:
+		return true
+	}
+	return false
+}
+
+func apiKeyFromHeaders(r *http.Request) string {
+	if key := r.Header.Get("X-API-Key"); key != "" {
+		return key
+	}
+	if authHeader := r.Header.Get("Authorization"); strings.HasPrefix(authHeader, "Bearer ") {
+		return strings.TrimPrefix(authHeader, "Bearer ")
+	}
+	return ""
+}
+
+func authenticateKey(
+	a *auth.Authenticator, logger *slog.Logger, next http.Handler,
+	w http.ResponseWriter, r *http.Request, apiKey string,
+) {
+	cred, ok := a.ValidateKey(apiKey)
+	if !ok {
+		logger.Warn("API request with invalid key",
+			"request_id", GetRequestID(r),
+			"path", r.URL.Path,
+			"remote_addr", getClientIP(r))
+		writeAuthError(w, r, http.StatusUnauthorized, "Authentication failed: Invalid API key", "")
+		return
+	}
+	if cred.APIKey != nil {
+		logger.Debug("API request authenticated via database",
+			"request_id", GetRequestID(r),
+			"path", r.URL.Path,
+			"key_id", cred.APIKey.ID,
+			"key_name", cred.APIKey.Name,
+			"remote_addr", getClientIP(r))
+		// Store key info in context for potential use by handlers
+		r = r.WithContext(context.WithValue(r.Context(), APIKeyInfoKey, cred.APIKey))
+	} else {
+		logger.Debug("API request authenticated via config",
+			"request_id", GetRequestID(r),
+			"path", r.URL.Path,
+			"remote_addr", getClientIP(r))
+	}
+	next.ServeHTTP(w, r)
+}
+
+func authenticateSession(
+	a *auth.Authenticator, logger *slog.Logger, next http.Handler,
+	w http.ResponseWriter, r *http.Request, token string,
+) {
+	if !a.ValidateSession(r.Context(), token) {
+		logger.Info("API request with invalid or expired session",
+			"request_id", GetRequestID(r),
+			"path", r.URL.Path,
+			"remote_addr", getClientIP(r))
+		writeAuthError(w, r, http.StatusUnauthorized, "Session expired or invalid", "Sign in again")
+		return
+	}
+	// The cookie is SameSite=Strict, but sibling services on the same site
+	// could still send it; reject state-changing cross-origin requests.
+	if crossOriginUnsafe(r) {
+		logger.Warn("Cross-origin request with session cookie rejected",
+			"request_id", GetRequestID(r),
+			"path", r.URL.Path,
+			"origin", r.Header.Get("Origin"),
+			"remote_addr", getClientIP(r))
+		writeAuthError(w, r, http.StatusForbidden, "Cross-origin request rejected", "")
+		return
+	}
+	next.ServeHTTP(w, r)
+}
+
+// crossOriginUnsafe reports a state-changing request sent from another
+// origin. Browsers label every request with Sec-Fetch-Site, which reflects the
+// page the user is on and so survives reverse proxies that rewrite Host; it is
+// authoritative when present. Older browsers fall back to comparing Origin
+// with the requested host (or X-Forwarded-Host), treating loopback names as
+// equivalent like the WebSocket origin check, so the Vite dev proxy works.
+func crossOriginUnsafe(r *http.Request) bool {
+	switch r.Method {
+	case http.MethodGet, http.MethodHead, http.MethodOptions:
+		return false
+	}
+	switch r.Header.Get("Sec-Fetch-Site") {
+	case "same-origin", "none":
+		return false
+	case "same-site", "cross-site":
+		return true
+	}
+	origin := r.Header.Get("Origin")
+	if origin == "" {
+		return false // non-browser client
+	}
+	u, err := url.Parse(origin)
+	if err != nil || u.Host == "" {
+		return true // includes "Origin: null"
+	}
+	return !originMatchesHost(u.Host, r.Host, r.Header.Get("X-Forwarded-Host"))
+}
+
+func originMatchesHost(originHost, host, forwardedHost string) bool {
+	if strings.EqualFold(originHost, host) {
+		return true
+	}
+	if forwardedHost != "" && strings.EqualFold(originHost, strings.TrimSpace(strings.Split(forwardedHost, ",")[0])) {
+		return true
+	}
+	return isLoopbackHost(originHost) && isLoopbackHost(host)
+}
+
+func isLoopbackHost(hostport string) bool {
+	h := hostport
+	if host, _, err := net.SplitHostPort(hostport); err == nil {
+		h = host
+	}
+	if ip := net.ParseIP(strings.Trim(h, "[]")); ip != nil {
+		return ip.IsLoopback()
+	}
+	return strings.EqualFold(h, "localhost")
+}
+
+func writeAuthError(w http.ResponseWriter, r *http.Request, status int, msg, detail string) {
+	w.Header().Set("Content-Type", contentTypeJSON)
+	w.WriteHeader(status)
+	response := map[string]interface{}{
+		respKeyError:     msg,
+		respKeyRequestID: GetRequestID(r),
+		respKeyTimestamp: time.Now().UTC(),
+	}
+	if detail != "" {
+		response[respKeyMessage] = detail
+	}
+	_ = json.NewEncoder(w).Encode(response)
 }
 
 // RateLimit creates a rate limiting middleware.
