@@ -11,7 +11,6 @@ type MessageHandler = (msg: WsMessage) => void
 
 export class WsManager {
   private url: string
-  private apiKey: string
   private ws: WebSocket | null = null
   private status: WsStatus = "disconnected"
   private statusListeners: Set<(s: WsStatus) => void> = new Set()
@@ -23,9 +22,10 @@ export class WsManager {
   private readonly maxDelay = 30_000
   private shouldReconnect = true
 
-  constructor(url: string, apiKey: string) {
+  // Authentication rides on the session cookie (or none with auth off): the
+  // browser sends same-origin cookies on the WebSocket handshake.
+  constructor(url: string) {
     this.url = url
-    this.apiKey = apiKey
   }
 
   connect(): void {
@@ -38,9 +38,7 @@ export class WsManager {
 
     this.setStatus("connecting")
 
-    const sep = this.url.includes("?") ? "&" : "?"
-    const fullUrl = `${this.url}${sep}api_key=${encodeURIComponent(this.apiKey)}`
-    const ws = new WebSocket(fullUrl)
+    const ws = new WebSocket(this.url)
     this.ws = ws
 
     ws.onopen = () => {

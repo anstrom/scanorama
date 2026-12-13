@@ -16,7 +16,7 @@ const queryClient = new QueryClient({
 export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
-      <WsProvider apiKey={import.meta.env.VITE_API_KEY ?? ""}>
+      <WsProvider>
         <RouterProvider router={router} />
       </WsProvider>
     </QueryClientProvider>
