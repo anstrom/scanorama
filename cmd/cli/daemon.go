@@ -6,6 +6,7 @@ package cli
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -16,6 +17,7 @@ import (
 	"github.com/anstrom/scanorama/internal/config"
 	"github.com/anstrom/scanorama/internal/daemon"
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/logging"
 	"github.com/spf13/cobra"
 )
 
@@ -24,6 +26,12 @@ const (
 	daemonStopProgressStep = 5  // show progress every N seconds
 	daemonStopTimeout      = 30 // seconds to wait before force kill
 	statusLineLength       = 30 // characters for status separator line
+
+	daemonLogDirPerm  = 0o750
+	daemonLogFilePerm = 0o600
+
+	logOutputStdout = "stdout"
+	logOutputStderr = "stderr"
 )
 
 var (
@@ -158,13 +166,22 @@ func runDaemonStart(cmd *cobra.Command, _ []string) {
 	if verbose {
 		fmt.Printf("Starting daemon with configuration:\n")
 		fmt.Printf("  PID file: %s\n", daemonPidFile)
-		fmt.Printf("  Log file: %s\n", getLogFileDesc())
+		fmt.Printf("  Log file: %s\n", daemonLogDesc(cfg))
 		fmt.Printf("  Background: %t\n", cfg.Daemon.Daemonize)
 		fmt.Printf("  API port: %d\n", cfg.API.Port)
 	}
 
 	// Create and start daemon
 	d := daemon.New(cfg)
+	if logPath := daemonLogPath(cfg); logPath != "" {
+		logFile, err := setupDaemonLogging(cfg, logPath)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error opening log file: %v\n", err)
+			os.Exit(1)
+		}
+		// The daemon writes to logFile until the process exits.
+		d.SetLogFile(logFile)
+	}
 	d.SetConfigPath(getConfigFilePath())
 	// Keep explicit flags in effect when SIGHUP re-reads the config file.
 	d.SetConfigOverride(func(c *config.Config) { applyDaemonStartFlags(cmd, c) })
@@ -172,7 +189,11 @@ func runDaemonStart(cmd *cobra.Command, _ []string) {
 	fmt.Printf("Starting scanorama daemon...\n")
 	if cfg.Daemon.Daemonize {
 		fmt.Printf("Daemon will run in background (PID file: %s)\n", daemonPidFile)
-		fmt.Println("Its console output is discarded once detached; check status with 'scanorama daemon status'")
+		if logPath := daemonLogPath(cfg); logPath != "" {
+			fmt.Printf("Logging to %s\n", logPath)
+		} else {
+			fmt.Println("Its console output is discarded once detached; use --log-file to keep it")
+		}
 	}
 
 	// Start blocks until the daemon shuts down (SIGTERM/SIGINT) and has
@@ -291,7 +312,11 @@ func runDaemonStatus(cmd *cobra.Command, _ []string) {
 
 	// Try to get daemon info via API (if available)
 	// This would require the daemon to expose a status endpoint
-	fmt.Printf("\nTo view daemon logs: tail -f %s\n", getLogFileDesc())
+	if cfg, err := config.Load(getConfigFilePath()); err == nil {
+		if logPath := daemonLogPath(cfg); logPath != "" {
+			fmt.Printf("\nTo view daemon logs: tail -f %s\n", logPath)
+		}
+	}
 	fmt.Printf("To stop daemon: scanorama daemon stop\n")
 }
 
@@ -322,7 +347,55 @@ func applyDaemonStartFlags(cmd *cobra.Command, cfg *config.Config) {
 	if cmd.Flags().Changed("background") {
 		cfg.Daemon.Daemonize = daemonBackground
 	}
+	if f := cmd.Flag("log-file"); f != nil && f.Changed {
+		cfg.Logging.Output = daemonLogFile
+	}
 	resolveDaemonPIDFile(cmd, cfg)
+}
+
+// daemonLogPath returns the file the daemon logs to: logging.output (which
+// --log-file overrides) when it names a file, or "" for stdout/stderr.
+func daemonLogPath(cfg *config.Config) string {
+	switch out := strings.TrimSpace(cfg.Logging.Output); out {
+	case "", logOutputStdout, logOutputStderr:
+		return ""
+	default:
+		return out
+	}
+}
+
+// daemonLogDesc describes where the daemon logs, for messages.
+func daemonLogDesc(cfg *config.Config) string {
+	if p := daemonLogPath(cfg); p != "" {
+		return p
+	}
+	return logOutputStdout
+}
+
+// setupDaemonLogging opens path for the daemon's own logger and points the
+// structured (slog) logger at the same file.
+func setupDaemonLogging(cfg *config.Config, path string) (*os.File, error) {
+	if err := os.MkdirAll(filepath.Dir(path), daemonLogDirPerm); err != nil {
+		return nil, fmt.Errorf("create log directory: %w", err)
+	}
+	//nolint:gosec // path is the operator's --log-file or logging.output
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, daemonLogFilePerm)
+	if err != nil {
+		return nil, fmt.Errorf("open log file: %w", err)
+	}
+
+	logger, err := logging.New(logging.Config{
+		Level:     logging.LogLevel(cfg.Logging.Level),
+		Format:    logging.LogFormat(cfg.Logging.Format),
+		Output:    path,
+		AddSource: cfg.Logging.Level == "debug",
+	})
+	if err != nil {
+		_ = f.Close()
+		return nil, fmt.Errorf("configure logging: %w", err)
+	}
+	logging.SetDefault(logger)
+	return f, nil
 }
 
 // resolveDaemonPIDFile makes the CLI and the daemon agree on one PID file:
@@ -383,11 +456,4 @@ func readPIDFile() (int, error) {
 	}
 
 	return pid, nil
-}
-
-func getLogFileDesc() string {
-	if daemonLogFile == "" {
-		return "stdout"
-	}
-	return daemonLogFile
 }
