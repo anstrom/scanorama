@@ -76,6 +76,37 @@ export interface paths {
         patch: operations["updateAlertRule"];
         trace?: never;
     };
+    "/auth/session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Web UI session state
+         * @description Reports whether authentication is enabled and whether the request carries a valid
+         *     session cookie. Public: the web UI calls it on load to decide whether to prompt.
+         */
+        get: operations["getAuthSession"];
+        put?: never;
+        /**
+         * Sign in to the web UI
+         * @description Validates an API key and sets an HttpOnly, SameSite=Strict session cookie
+         *     (scanorama_session). Sessions last 12h, or 30 days with remember=true, and end
+         *     when the key is revoked.
+         */
+        post: operations["createAuthSession"];
+        /**
+         * Sign out of the web UI
+         * @description Ends the session named by the session cookie and clears the cookie.
+         */
+        delete: operations["deleteAuthSession"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/certificates/expiring": {
         parameters: {
             query?: never;
@@ -1480,6 +1511,12 @@ export interface components {
             /** @example Netgear */
             vendor?: string;
         };
+        "docs.AuthSessionResponse": {
+            /** @example true */
+            auth_enabled?: boolean;
+            /** @example false */
+            authenticated?: boolean;
+        };
         "docs.BatchDetailEntryResponse": {
             /** @example 550e8400-e29b-41d4-a716-446655440000 */
             host_id?: string;
@@ -1625,6 +1662,12 @@ export interface components {
              * @enum {string}
              */
             type?: "scan" | "discovery";
+        };
+        "docs.CreateSessionRequest": {
+            /** @example sk_abc123 */
+            api_key?: string;
+            /** @example false */
+            remember?: boolean;
         };
         "docs.CustomNameRequest": {
             /** @example office-router */
@@ -2815,6 +2858,114 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["docs.ErrorResponse"];
+                };
+            };
+        };
+    };
+    getAuthSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["docs.AuthSessionResponse"];
+                };
+            };
+        };
+    };
+    createAuthSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description API key */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["docs.CreateSessionRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["docs.AuthSessionResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteAuthSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["docs.ErrorResponse"];
                 };
             };
         };

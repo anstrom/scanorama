@@ -312,6 +312,103 @@ const docTemplate = `{
                 }
             }
         },
+        "/auth/session": {
+            "get": {
+                "description": "Reports whether authentication is enabled and whether the request carries a valid\nsession cookie. Public: the web UI calls it on load to decide whether to prompt.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Auth"
+                ],
+                "summary": "Web UI session state",
+                "operationId": "getAuthSession",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/docs.AuthSessionResponse"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "description": "Validates an API key and sets an HttpOnly, SameSite=Strict session cookie\n(scanorama_session). Sessions last 12h, or 30 days with remember=true, and end\nwhen the key is revoked.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Auth"
+                ],
+                "summary": "Sign in to the web UI",
+                "operationId": "createAuthSession",
+                "parameters": [
+                    {
+                        "description": "API key",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/docs.CreateSessionRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/docs.AuthSessionResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/docs.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/docs.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/docs.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/docs.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "description": "Ends the session named by the session cookie and clears the cookie.",
+                "tags": [
+                    "Auth"
+                ],
+                "summary": "Sign out of the web UI",
+                "operationId": "deleteAuthSession",
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/docs.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/certificates/expiring": {
             "get": {
                 "security": [
@@ -5575,6 +5672,19 @@ const docTemplate = `{
                 }
             }
         },
+        "docs.AuthSessionResponse": {
+            "type": "object",
+            "properties": {
+                "auth_enabled": {
+                    "type": "boolean",
+                    "example": true
+                },
+                "authenticated": {
+                    "type": "boolean",
+                    "example": false
+                }
+            }
+        },
         "docs.BatchDetailEntryResponse": {
             "type": "object",
             "properties": {
@@ -5881,6 +5991,19 @@ const docTemplate = `{
                         "discovery"
                     ],
                     "example": "scan"
+                }
+            }
+        },
+        "docs.CreateSessionRequest": {
+            "type": "object",
+            "properties": {
+                "api_key": {
+                    "type": "string",
+                    "example": "sk_abc123"
+                },
+                "remember": {
+                    "type": "boolean",
+                    "example": false
                 }
             }
         },
@@ -7831,7 +7954,7 @@ var SwaggerInfo = &swag.Spec{
 	BasePath:         "/api/v1",
 	Schemes:          []string{},
 	Title:            "Scanorama API",
-	Description:      "Enterprise-grade network scanning and discovery service with automated reconnaissance capabilities\n\n## Features\n- **Advanced Scanning Engine**: Multiple scan types (connect, SYN, version, comprehensive, aggressive, stealth)\n- **Enterprise Reliability**: Race condition-free worker pools with graceful shutdown\n- **Database Integration**: PostgreSQL persistence with automatic migrations and transaction support\n- **Real-time Updates**: WebSocket support for live scan progress and results\n- **Comprehensive API**: RESTful endpoints with full CRUD operations\n- **Monitoring & Observability**: Built-in metrics, structured logging, and health checks\n- **Security**: Vulnerability scanning integration and secure error handling\n- **Scheduling**: Automated scan jobs with cron-like scheduling\n- **High Performance**: Concurrent processing with configurable rate limiting\n\n## Quality Assurance\n- **Test Coverage**: >90% coverage on core packages with comprehensive integration tests\n- **Security**: Zero known vulnerabilities with automated security scanning\n- **Code Quality**: Zero linting issues with automated quality checks\n\n## Authentication\nMost endpoints require API key authentication. Include your API key in the `X-API-Key` header.\nPublic endpoints (health, status, version, metrics) do not require authentication.",
+	Description:      "Enterprise-grade network scanning and discovery service with automated reconnaissance capabilities\n\n## Features\n- **Advanced Scanning Engine**: Multiple scan types (connect, SYN, version, comprehensive, aggressive, stealth)\n- **Enterprise Reliability**: Race condition-free worker pools with graceful shutdown\n- **Database Integration**: PostgreSQL persistence with automatic migrations and transaction support\n- **Real-time Updates**: WebSocket support for live scan progress and results\n- **Comprehensive API**: RESTful endpoints with full CRUD operations\n- **Monitoring & Observability**: Built-in metrics, structured logging, and health checks\n- **Security**: Vulnerability scanning integration and secure error handling\n- **Scheduling**: Automated scan jobs with cron-like scheduling\n- **High Performance**: Concurrent processing with configurable rate limiting\n\n## Quality Assurance\n- **Test Coverage**: >90% coverage on core packages with comprehensive integration tests\n- **Security**: Zero known vulnerabilities with automated security scanning\n- **Code Quality**: Zero linting issues with automated quality checks\n\n## Authentication\nMost endpoints require API key authentication. Include your API key in the `X-API-Key` header.\nThe web UI instead signs in via `POST /auth/session` and authenticates with a session cookie.\nPublic endpoints (health, status, version, metrics) do not require authentication.",
 	InfoInstanceName: "swagger",
 	SwaggerTemplate:  docTemplate,
 	LeftDelim:        "{{",

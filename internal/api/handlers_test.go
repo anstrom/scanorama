@@ -178,6 +178,44 @@ func TestRouter_AuthEnabledServesUIButProtectsAPI(t *testing.T) {
 		serve(t, server, http.MethodGet, "/api/v1/version", map[string]string{"X-API-Key": "test-key"}).Code)
 }
 
+func TestRouter_AuthSessionEndpoint(t *testing.T) {
+	decode := func(rec *httptest.ResponseRecorder) map[string]any {
+		var raw map[string]any
+		require.NoError(t, json.NewDecoder(rec.Body).Decode(&raw))
+		return raw
+	}
+
+	t.Run("auth enabled: public, reports signed out", func(t *testing.T) {
+		cfg := createTestConfig()
+		cfg.API.AuthEnabled = true
+		cfg.API.APIKeys = []string{"test-key"}
+		server, err := New(cfg, nil)
+		require.NoError(t, err)
+
+		rec := serve(t, server, http.MethodGet, "/api/v1/auth/session", nil)
+		require.Equal(t, http.StatusOK, rec.Code)
+		raw := decode(rec)
+		assert.Equal(t, true, raw["auth_enabled"])
+		assert.Equal(t, false, raw["authenticated"])
+
+		// Without a database there is nowhere to keep sessions.
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/session",
+			strings.NewReader(`{"api_key":"test-key"}`))
+		req.Header.Set("Content-Type", "application/json")
+		post := httptest.NewRecorder()
+		server.router.ServeHTTP(post, req)
+		assert.Equal(t, http.StatusServiceUnavailable, post.Code)
+	})
+
+	t.Run("auth disabled: reports auth off", func(t *testing.T) {
+		server, err := New(createTestConfig(), nil)
+		require.NoError(t, err)
+		rec := serve(t, server, http.MethodGet, "/api/v1/auth/session", nil)
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Equal(t, false, decode(rec)["auth_enabled"])
+	})
+}
+
 func TestMetricsExporter_ExposesHTTPMetricsWithRouteTemplate(t *testing.T) {
 	cfg := createTestConfig()
 	server, err := New(cfg, nil)

@@ -79,6 +79,15 @@ definitions:
         example: Netgear
         type: string
     type: object
+  docs.AuthSessionResponse:
+    properties:
+      auth_enabled:
+        example: true
+        type: boolean
+      authenticated:
+        example: false
+        type: boolean
+    type: object
   docs.BatchDetailEntryResponse:
     properties:
       host_id:
@@ -300,6 +309,15 @@ definitions:
         - discovery
         example: scan
         type: string
+    type: object
+  docs.CreateSessionRequest:
+    properties:
+      api_key:
+        example: sk_abc123
+        type: string
+      remember:
+        example: false
+        type: boolean
     type: object
   docs.CustomNameRequest:
     properties:
@@ -1720,6 +1738,7 @@ info:
 
     ## Authentication
     Most endpoints require API key authentication. Include your API key in the `X-API-Key` header.
+    The web UI instead signs in via `POST /auth/session` and authenticates with a session cookie.
     Public endpoints (health, status, version, metrics) do not require authentication.
   license:
     name: MIT
@@ -1914,6 +1933,76 @@ paths:
       summary: Update an alert rule
       tags:
       - Alerts
+  /auth/session:
+    delete:
+      description: Ends the session named by the session cookie and clears the cookie.
+      operationId: deleteAuthSession
+      responses:
+        "204":
+          description: No Content
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/docs.ErrorResponse'
+      summary: Sign out of the web UI
+      tags:
+      - Auth
+    get:
+      description: |-
+        Reports whether authentication is enabled and whether the request carries a valid
+        session cookie. Public: the web UI calls it on load to decide whether to prompt.
+      operationId: getAuthSession
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/docs.AuthSessionResponse'
+      summary: Web UI session state
+      tags:
+      - Auth
+    post:
+      consumes:
+      - application/json
+      description: |-
+        Validates an API key and sets an HttpOnly, SameSite=Strict session cookie
+        (scanorama_session). Sessions last 12h, or 30 days with remember=true, and end
+        when the key is revoked.
+      operationId: createAuthSession
+      parameters:
+      - description: API key
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/docs.CreateSessionRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/docs.AuthSessionResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/docs.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/docs.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/docs.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/docs.ErrorResponse'
+      summary: Sign in to the web UI
+      tags:
+      - Auth
   /certificates/expiring:
     get:
       description: |-

@@ -39,6 +39,7 @@ import (
 // @description
 // @description ## Authentication
 // @description Most endpoints require API key authentication. Include your API key in the `X-API-Key` header.
+// @description The web UI instead signs in via `POST /auth/session` and authenticates with a session cookie.
 // @description Public endpoints (health, status, version, metrics) do not require authentication.
 //
 // @security ApiKeyAuth
@@ -2306,3 +2307,54 @@ type SearchResults struct {
 // @Router       /search [get]
 // @ID           globalSearch
 func GlobalSearch(_ http.ResponseWriter, _ *http.Request) {}
+
+// AuthSessionResponse describes the caller's web UI session.
+type AuthSessionResponse struct {
+	AuthEnabled   bool `json:"auth_enabled" example:"true"`
+	Authenticated bool `json:"authenticated" example:"false"`
+}
+
+// CreateSessionRequest exchanges an API key for a web UI session cookie.
+type CreateSessionRequest struct {
+	APIKey   string `json:"api_key" example:"sk_abc123"`
+	Remember bool   `json:"remember" example:"false"`
+}
+
+// GetAuthSession godoc
+// @Summary      Web UI session state
+// @Description  Reports whether authentication is enabled and whether the request carries a valid
+// @Description  session cookie. Public: the web UI calls it on load to decide whether to prompt.
+// @Tags         Auth
+// @Produce      json
+// @Success      200  {object}  AuthSessionResponse
+// @Router       /auth/session [get]
+// @ID           getAuthSession
+func GetAuthSession(_ http.ResponseWriter, _ *http.Request) {}
+
+// CreateAuthSession godoc
+// @Summary      Sign in to the web UI
+// @Description  Validates an API key and sets an HttpOnly, SameSite=Strict session cookie
+// @Description  (scanorama_session). Sessions last 12h, or 30 days with remember=true, and end
+// @Description  when the key is revoked.
+// @Tags         Auth
+// @Accept       json
+// @Produce      json
+// @Param        body  body      CreateSessionRequest  true  "API key"
+// @Success      200   {object}  AuthSessionResponse
+// @Failure      400   {object}  ErrorResponse
+// @Failure      401   {object}  ErrorResponse
+// @Failure      500   {object}  ErrorResponse
+// @Failure      503   {object}  ErrorResponse
+// @Router       /auth/session [post]
+// @ID           createAuthSession
+func CreateAuthSession(_ http.ResponseWriter, _ *http.Request) {}
+
+// DeleteAuthSession godoc
+// @Summary      Sign out of the web UI
+// @Description  Ends the session named by the session cookie and clears the cookie.
+// @Tags         Auth
+// @Success      204
+// @Failure      500  {object}  ErrorResponse
+// @Router       /auth/session [delete]
+// @ID           deleteAuthSession
+func DeleteAuthSession(_ http.ResponseWriter, _ *http.Request) {}
