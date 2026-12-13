@@ -2,7 +2,8 @@
 #
 # Scanorama bare-metal installer: binary + systemd unit + production layout.
 #
-# Use this when installing from a release tarball (no .deb/.rpm). It is
+# Use this from a source checkout (`make dist && sudo make install` calls it)
+# or a release tarball (no .deb/.rpm). It is
 # idempotent — safe to re-run to upgrade the binary or unit in place.
 #
 # Usage:
@@ -78,8 +79,10 @@ systemctl daemon-reload
 # PostgreSQL; if absent, print the manual steps instead of failing.
 if command -v runuser >/dev/null 2>&1 && getent passwd postgres >/dev/null 2>&1 \
    && runuser -u postgres -- "${BIN_DST}" setup; then
-  info "Enabling and starting the service"
-  systemctl enable --now scanorama
+  info "Enabling and (re)starting the service"
+  systemctl enable scanorama
+  # restart, not start: on an upgrade the running daemon must pick up the new binary.
+  systemctl restart scanorama
   cat <<EOF
 
 Scanorama installed and started. Check it with:
@@ -91,6 +94,6 @@ else
 Scanorama installed, but the database was not bootstrapped (PostgreSQL not found
 or not running). Once a local PostgreSQL is running, finish with:
   sudo -u postgres ${BIN_DST} setup
-  sudo systemctl enable --now scanorama
+  sudo systemctl enable scanorama && sudo systemctl restart scanorama
 EOF
 fi

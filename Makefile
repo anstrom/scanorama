@@ -60,6 +60,8 @@ help: ## Show this help
 	@printf '  make stop          Stop background backend and frontend\n'
 	@printf '  make test          Run all tests\n'
 	@printf '  make build         Build the binary\n'
+	@printf '  make dist          Build the binary with the web UI embedded\n'
+	@printf '  sudo make install  Install it as a systemd service (after make dist)\n'
 	@printf '\n'
 	@printf '\033[1mAll targets:\033[0m\n'
 	@awk 'BEGIN {FS = ":.*?## "} /^[a-zA-Z_-]+:.*?## / {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -73,6 +75,35 @@ build: ## Build the scanorama binary
 	@mkdir -p $(BUILD_DIR)
 	@$(GOBUILD) -ldflags "$(LDFLAGS)" -o $(BUILD_DIR)/$(BINARY_NAME) ./cmd/scanorama
 	@echo "✓ $(BUILD_DIR)/$(BINARY_NAME)"
+
+# The web UI is embedded into the binary from internal/frontend/dist. `build`
+# alone embeds whatever is there (only a placeholder on a fresh clone); `dist`
+# rebuilds the UI first and is what a deployment should use.
+UI_EMBED_DIR := internal/frontend/dist
+
+.PHONY: ui
+ui: ## Build the web UI into internal/frontend/dist for embedding
+	@echo "Building web UI..."
+	@npm ci --prefix frontend --no-audit --no-fund --loglevel=error
+	@# VITE_API_KEY is forced empty: Vite inlines VITE_* values (also from
+	@# frontend/.env.local) into the bundle, which the server serves publicly.
+	@VITE_API_KEY= npm run build --prefix frontend
+	@find $(UI_EMBED_DIR) -mindepth 1 ! -name .keep -delete
+	@cp -R frontend/dist/. $(UI_EMBED_DIR)/
+	@echo "✓ $(UI_EMBED_DIR)"
+
+.PHONY: dist
+dist: ## Build the binary with the web UI embedded (what `make install` installs)
+	@# Sequential on purpose: under make -j, build could embed a half-copied UI.
+	@$(MAKE) --no-print-directory ui
+	@$(MAKE) --no-print-directory build
+
+.PHONY: install
+install: ## Install build/scanorama as a systemd service: run `make dist`, then `sudo make install`
+	@test "$$(id -u)" -eq 0 || (echo "✗ install needs root: sudo make install" && exit 1)
+	@test -x $(BUILD_DIR)/$(BINARY_NAME) \
+		|| (echo "✗ $(BUILD_DIR)/$(BINARY_NAME) missing: run 'make dist' as your user first" && exit 1)
+	@./deploy/install.sh $(BUILD_DIR)/$(BINARY_NAME)
 
 .PHONY: clean
 clean: ## Remove build artifacts and coverage files
