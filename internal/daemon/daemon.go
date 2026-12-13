@@ -61,9 +61,13 @@ type Daemon struct {
 	reconnectBaseDelay time.Duration
 	// configPath is the file SIGHUP reloads; empty disables reload.
 	configPath string
-	done       chan struct{}
-	doneOnce   sync.Once
-	cleanOnce  sync.Once
+
+	// configOverride re-applies command-line overrides to a reloaded config.
+	configOverride func(*config.Config)
+
+	done      chan struct{}
+	doneOnce  sync.Once
+	cleanOnce sync.Once
 	// apiWG tracks goroutines running apiServer.Start and SIGHUP reloads;
 	// cleanup waits on it so the server has drained before the database is
 	// closed.
@@ -87,13 +91,26 @@ type Daemon struct {
 	debugMode bool
 }
 
+// absPath resolves a relative path against the current directory, before
+// Start changes to the work directory; the CLI resolves the same config
+// string from the same directory, so both agree on the PID file.
+func absPath(path string) string {
+	if path == "" {
+		return ""
+	}
+	if abs, err := filepath.Abs(path); err == nil {
+		return abs
+	}
+	return path
+}
+
 // New creates a new daemon instance.
 func New(cfg *config.Config) *Daemon {
 	ctx, cancel := context.WithCancel(context.Background())
 
 	return &Daemon{
 		config:  cfg,
-		pidFile: cfg.Daemon.PIDFile,
+		pidFile: absPath(cfg.Daemon.PIDFile),
 		logger:  log.New(os.Stdout, "[daemon] ", log.LstdFlags|log.Lshortfile),
 		ctx:     ctx,
 		cancel:  cancel,
@@ -114,6 +131,13 @@ func (d *Daemon) SetConfigPath(path string) {
 		}
 	}
 	d.configPath = path
+}
+
+// SetConfigOverride registers fn to adjust every configuration SIGHUP
+// reloads, so command-line overrides (e.g. --port) survive a reload. Call it
+// before Start.
+func (d *Daemon) SetConfigOverride(fn func(*config.Config)) {
+	d.configOverride = fn
 }
 
 // markDone closes d.done exactly once, releasing a Stop that waits on it.
@@ -734,6 +758,9 @@ func (d *Daemon) reloadConfiguration() error {
 	newConfig, err := config.Load(d.configPath)
 	if err != nil {
 		return fmt.Errorf("failed to load new configuration: %w", err)
+	}
+	if d.configOverride != nil {
+		d.configOverride(newConfig)
 	}
 
 	// Validate the new configuration

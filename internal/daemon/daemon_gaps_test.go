@@ -278,6 +278,32 @@ api:
 	require.NoError(t, d.reloadConfiguration())
 }
 
+// Command-line overrides must survive a reload that re-reads the file.
+func TestReloadConfiguration_AppliesOverride(t *testing.T) {
+	cfgContent := `
+database:
+  host: localhost
+  username: testuser
+  database: testdb
+api:
+  enabled: false
+  port: 7000
+`
+	cfgFile := filepath.Join(t.TempDir(), "config.yaml")
+	require.NoError(t, os.WriteFile(cfgFile, []byte(cfgContent), 0o600))
+
+	startCfg := config.Default()
+	startCfg.API.Enabled = false
+	startCfg.API.Port = 9999
+	d := silentDaemon2(t, startCfg)
+	d.SetConfigPath(cfgFile)
+	d.SetConfigOverride(func(c *config.Config) { c.API.Port = 9999 })
+
+	require.NoError(t, d.reloadConfiguration())
+	assert.Equal(t, 9999, d.getConfig().API.Port, "the --port override must survive the reload")
+	assert.Equal(t, "testdb", d.getConfig().Database.Database, "the rest comes from the file")
+}
+
 // TestReloadConfiguration_APIUnchanged covers the happy path where the config
 // reloads successfully and the API config has not changed (no restart needed).
 func TestReloadConfiguration_APIUnchanged(t *testing.T) {
