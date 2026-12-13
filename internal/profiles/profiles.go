@@ -290,57 +290,6 @@ func (m *Manager) Delete(ctx context.Context, id string) error {
 	return nil
 }
 
-// ValidateProfile validates a scan profile configuration.
-func (m *Manager) ValidateProfile(profile *db.ScanProfile) error {
-	if profile.ID == "" {
-		return fmt.Errorf("profile ID is required")
-	}
-
-	if profile.Name == "" {
-		return fmt.Errorf("profile name is required")
-	}
-
-	if profile.Ports == "" {
-		return fmt.Errorf("ports specification is required")
-	}
-
-	// Validate scan type
-	validScanTypes := map[string]bool{
-		db.ScanTypeConnect:       true,
-		db.ScanTypeSYN:           true,
-		db.ScanTypeACK:           true,
-		db.ScanTypeUDP:           true,
-		db.ScanTypeAggressive:    true,
-		db.ScanTypeComprehensive: true,
-	}
-
-	if !validScanTypes[profile.ScanType] {
-		return fmt.Errorf("invalid scan type: %s", profile.ScanType)
-	}
-
-	// Validate timing
-	validTimings := map[string]bool{
-		db.ScanTimingParanoid:   true,
-		db.ScanTimingPolite:     true,
-		db.ScanTimingNormal:     true,
-		db.ScanTimingAggressive: true,
-		db.ScanTimingInsane:     true,
-	}
-
-	if profile.Timing != "" && !validTimings[profile.Timing] {
-		return fmt.Errorf("invalid timing: %s", profile.Timing)
-	}
-
-	// Validate OS patterns (compile regex)
-	for _, pattern := range profile.OSPattern {
-		if _, err := regexp.Compile(pattern); err != nil {
-			return fmt.Errorf("invalid OS pattern regex '%s': %w", pattern, err)
-		}
-	}
-
-	return nil
-}
-
 // GetProfileStats returns statistics about profile usage.
 func (m *Manager) GetProfileStats(ctx context.Context) (map[string]int, error) {
 	query := `
