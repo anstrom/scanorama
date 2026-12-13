@@ -48,10 +48,12 @@ const (
 	defaultMaxAgeDays = 30
 
 	// Security validation constants.
-	maxConfigSize   = 10 * 1024 * 1024 // Maximum config file size (10MB)
-	maxContentSize  = 5 * 1024 * 1024  // Maximum config content size (5MB)
-	maxPathLength   = 4096             // Maximum file path length
-	permissionsMask = 0o777            // File permissions mask for validation
+	maxConfigSize      = 10 * 1024 * 1024 // Maximum config file size (10MB)
+	maxContentSize     = 5 * 1024 * 1024  // Maximum config content size (5MB)
+	maxPathLength      = 4096             // Maximum file path length
+	permissionsMask    = 0o777            // File permissions mask for validation
+	permWorldReadWrite = 0o006            // "other" read and write bits
+	permGroupWrite     = 0o020            // group write bit
 )
 
 // Default configuration values.
@@ -639,13 +641,14 @@ func validateConfigPath(path string) error {
 func validateConfigPermissions(fileInfo os.FileInfo) error {
 	mode := fileInfo.Mode()
 
-	// Config files should not be world-readable or writable
-	if mode&0o044 != 0 {
-		return fmt.Errorf("config file has insecure permissions %o: should not be world-readable", mode&permissionsMask)
+	// The config holds credentials: nobody outside the owner and group may read
+	// or write it. Group read is fine; the packaged layout is root:scanorama 0640.
+	if mode&permWorldReadWrite != 0 {
+		return fmt.Errorf("config file has insecure permissions %o: should not be world-readable or writable",
+			mode&permissionsMask)
 	}
 
-	// Config files should not be group-writable unless specifically needed
-	if mode&0o020 != 0 {
+	if mode&permGroupWrite != 0 {
 		return fmt.Errorf("config file has insecure permissions %o: should not be group-writable", mode&permissionsMask)
 	}
 

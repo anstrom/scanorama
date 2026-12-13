@@ -393,7 +393,7 @@ cli.initConfig()
 config.Load(path)
   │
   ├─ validateConfigPath()          ← path traversal and length checks
-  ├─ validateConfigPermissions()   ← must not be world-readable (0o600 / 0o640)
+  ├─ validateConfigPermissions()   ← no world access, no group write (0o600 / 0o640 OK)
   ├─ config.Default()              ← baseline with env var overrides
   │    └─ getDatabaseConfigFromEnv()
   │         reads SCANORAMA_DB_HOST, _PORT, _NAME, _USER, _PASSWORD, _SSLMODE

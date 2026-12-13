@@ -1,7 +1,7 @@
 # Scanorama configuration — production / systemd layout.
 #
-# Installed to /etc/scanorama/config.yaml. Must not be world-readable
-# (scanorama rejects permissions broader than 0640): chmod 640.
+# Installed to /etc/scanorama/config.yaml as root:scanorama 0640. scanorama
+# rejects world access and group write (anything broader than 0640).
 #
 # Every value can also be set via SCANORAMA_* environment variables (e.g. an
 # EnvironmentFile referenced from the systemd unit). See docs/DEPLOYMENT.md.

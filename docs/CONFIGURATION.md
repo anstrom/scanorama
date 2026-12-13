@@ -43,7 +43,7 @@ Scanorama enforces strict file security on the configuration file:
 
 - **Maximum file size:** 10 MB
 - **Maximum content size:** 5 MB
-- **Permissions:** Must not be world-readable (`0o044`) or group-writable (`0o020`). A file with permissions broader than `0600` for sensitive configs will be rejected. Use `chmod 600 config.yaml` or `chmod 640 config.yaml` (with the owning group set appropriately).
+- **Permissions:** Must not be world-readable or world-writable (permission mask `0o006`) or group-writable (mask `0o020`). Group read is allowed: use `chmod 600 config.yaml`, or `chmod 640 config.yaml` with the owning group set to the service's group (the packaged layout is `root:scanorama 0640`).
 - **Path validation:** Directory traversal (`..`), null bytes, and unsupported file extensions are rejected.
 - **Binary detection:** Files that appear to contain binary data are rejected.
 

@@ -201,7 +201,7 @@ logging:
 
 ### File Permissions
 
-The config file must not be world-readable. Scanorama rejects config files with permissions broader than `0640`:
+The config file must not be readable or writable by others, nor group-writable; Scanorama rejects anything broader than `0640`:
 
 ```sh
 chmod 640 config.yaml
