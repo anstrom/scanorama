@@ -1,3 +1,4 @@
+import { apiFetch } from "../client";
 import { useQuery } from "@tanstack/react-query";
 import { ApiError } from "../errors";
 
@@ -40,7 +41,7 @@ export function usePorts(params: PortListParams = {}) {
         if (v !== undefined && v !== "") url.searchParams.set(k, String(v));
       });
 
-      const res = await fetch(url.toString());
+      const res = await apiFetch(url.toString());
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         throw new ApiError(res.status, body);
@@ -60,7 +61,7 @@ export function usePortHostCounts() {
   return useQuery({
     queryKey: ["ports", "host-counts"],
     queryFn: async () => {
-      const res = await fetch(`${baseURL()}/ports/host-counts`);
+      const res = await apiFetch(`${baseURL()}/ports/host-counts`);
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         throw new ApiError(res.status, body);
@@ -74,7 +75,7 @@ export function usePortCategories() {
   return useQuery({
     queryKey: ["ports", "categories"],
     queryFn: async () => {
-      const res = await fetch(`${baseURL()}/ports/categories`);
+      const res = await apiFetch(`${baseURL()}/ports/categories`);
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         throw new ApiError(res.status, body);

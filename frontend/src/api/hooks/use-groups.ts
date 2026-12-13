@@ -1,3 +1,4 @@
+import { apiFetch as authedFetch } from "../client";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "../errors";
 
@@ -26,7 +27,7 @@ async function apiFetch<T>(
   path: string,
   init?: RequestInit,
 ): Promise<T> {
-  const res = await fetch(`${BASE}${path}`, init);
+  const res = await authedFetch(`${BASE}${path}`, init);
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
     throw new ApiError(res.status, body);

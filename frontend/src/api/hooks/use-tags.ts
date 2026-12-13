@@ -1,3 +1,4 @@
+import { apiFetch } from "../client";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "../errors";
 
@@ -7,7 +8,7 @@ export function useTags() {
   return useQuery({
     queryKey: ["tags"],
     queryFn: async () => {
-      const res = await fetch(`${BASE}/tags`);
+      const res = await apiFetch(`${BASE}/tags`);
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         throw new ApiError(res.status, body);
@@ -29,7 +30,7 @@ export function useUpdateHostTags() {
       hostId: string;
       tags: string[];
     }) => {
-      const res = await fetch(`${BASE}/hosts/${hostId}/tags`, {
+      const res = await apiFetch(`${BASE}/hosts/${hostId}/tags`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ tags }),

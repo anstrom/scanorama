@@ -1,5 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { api } from "../client";
+import { api, apiFetch } from "../client";
 import { ApiError } from "../errors";
 import type { components } from "../types";
 
@@ -20,7 +20,7 @@ export function useProfileStats(id: string | undefined) {
     queryKey: ["profiles", id, "stats"],
     queryFn: async () => {
       const baseUrl = import.meta.env.VITE_API_BASE_URL ?? "/api/v1";
-      const res = await fetch(`${baseUrl}/profiles/${id}/stats`);
+      const res = await apiFetch(`${baseUrl}/profiles/${id}/stats`);
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         throw new ApiError(res.status, body);
@@ -127,7 +127,7 @@ export function useCloneProfile() {
   return useMutation({
     mutationFn: async ({ id, name }: { id: string; name: string }) => {
       const baseUrl = import.meta.env.VITE_API_BASE_URL ?? "/api/v1";
-      const res = await fetch(`${baseUrl}/profiles/${id}/clone`, {
+      const res = await apiFetch(`${baseUrl}/profiles/${id}/clone`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name }),
