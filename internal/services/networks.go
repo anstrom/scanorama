@@ -11,6 +11,8 @@ import (
 	"net"
 
 	"github.com/google/uuid"
+	"github.com/lib/pq"
+	"github.com/lib/pq/pqerror"
 
 	"github.com/anstrom/scanorama/internal/db"
 	apierrors "github.com/anstrom/scanorama/internal/errors"
@@ -441,6 +443,9 @@ func (s *NetworkService) UpdateNetwork(
 	if err != nil {
 		if err == sql.ErrNoRows {
 			return nil, apierrors.ErrNotFoundWithID("network", id.String())
+		}
+		if pqErr := pq.As(err); pqErr != nil && pqErr.Code == pqerror.UniqueViolation {
+			return nil, apierrors.ErrConflictWithReason("network", "name or cidr already in use")
 		}
 		return nil, fmt.Errorf("failed to update network: %w", err)
 	}

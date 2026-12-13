@@ -1928,6 +1928,33 @@ func TestNetworkHandler_UpdateNetwork_Mock(t *testing.T) {
 		assert.Equal(t, "10.0.1.0/24", resp["cidr"])
 	})
 
+	t.Run("returns 409 when the new cidr is taken", func(t *testing.T) {
+		h, svc, ctrl := newNetworkHandlerWithMock(t)
+		defer ctrl.Finish()
+
+		id := uuid.New()
+		nwe := &services.NetworkWithExclusions{
+			Network:    makeNetwork(id, "Net", "10.0.0.0/24"),
+			Exclusions: []*db.NetworkExclusion{},
+		}
+		svc.EXPECT().
+			GetNetworkByID(gomock.Any(), id).
+			Return(nwe, nil)
+		svc.EXPECT().
+			UpdateNetwork(gomock.Any(), id, "Net", "10.0.1.0/24", "", "ping", true).
+			Return(nil, conflictErr("network", "name or cidr already in use"))
+
+		body := `{"cidr":"10.0.1.0/24"}`
+		router, _ := routerWithID(http.MethodPut, "/api/v1/networks/{id}", h.UpdateNetwork)
+		url := fmt.Sprintf("/api/v1/networks/%s", id)
+		req := httptest.NewRequest(http.MethodPut, url, bytes.NewBufferString(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusConflict, w.Code)
+	})
+
 	t.Run("returns 404 when network not found on get", func(t *testing.T) {
 		h, svc, ctrl := newNetworkHandlerWithMock(t)
 		defer ctrl.Finish()
