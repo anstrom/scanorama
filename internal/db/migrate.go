@@ -3,8 +3,11 @@ package db
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
+	"database/sql/driver"
 	"embed"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io/fs"
 	"path/filepath"
@@ -32,13 +35,30 @@ type Migrator struct {
 	db *sqlx.DB
 }
 
+// migrationLockKey is the pg_advisory_lock key that serializes migration runs
+// across processes sharing one database. The value is arbitrary but fixed;
+// it spells "scanmigr" in ASCII.
+const migrationLockKey int64 = 0x7363616e6d696772
+
+// migrationUnlockTimeout bounds the advisory-unlock call made after a run.
+const migrationUnlockTimeout = 10 * time.Second
+
+// migrationConn is the subset of *sqlx.DB / *sqlx.Conn the migrator needs.
+// Up, Status and Reset pass a pinned *sqlx.Conn so every statement runs on the
+// backend that holds the advisory lock.
+type migrationConn interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+	SelectContext(ctx context.Context, dest any, query string, args ...any) error
+	BeginTxx(ctx context.Context, opts *sql.TxOptions) (*sqlx.Tx, error)
+}
+
 // NewMigrator creates a new migrator instance.
 func NewMigrator(db *sqlx.DB) *Migrator {
 	return &Migrator{db: db}
 }
 
 // ensureMigrationsTable creates the migrations tracking table if it doesn't exist.
-func (m *Migrator) ensureMigrationsTable(ctx context.Context) error {
+func (m *Migrator) ensureMigrationsTable(ctx context.Context, conn migrationConn) error {
 	query := `
 		CREATE TABLE IF NOT EXISTS schema_migrations (
 			id SERIAL PRIMARY KEY,
@@ -47,7 +67,7 @@ func (m *Migrator) ensureMigrationsTable(ctx context.Context) error {
 			checksum VARCHAR(64) NOT NULL
 		)`
 
-	_, err := m.db.ExecContext(ctx, query)
+	_, err := conn.ExecContext(ctx, query)
 	if err != nil {
 		return fmt.Errorf("failed to create migrations table: %w", err)
 	}
@@ -56,11 +76,11 @@ func (m *Migrator) ensureMigrationsTable(ctx context.Context) error {
 }
 
 // getAppliedMigrations returns a list of already applied migrations.
-func (m *Migrator) getAppliedMigrations(ctx context.Context) (map[string]Migration, error) {
+func (m *Migrator) getAppliedMigrations(ctx context.Context, conn migrationConn) (map[string]Migration, error) {
 	var migrations []Migration
 	query := `SELECT id, name, applied_at, checksum FROM schema_migrations ORDER BY id`
 
-	err := m.db.SelectContext(ctx, &migrations, query)
+	err := conn.SelectContext(ctx, &migrations, query)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get applied migrations: %w", err)
 	}
@@ -107,7 +127,7 @@ func (m *Migrator) calculateChecksum(content string) string {
 }
 
 // executeMigration executes a single migration file.
-func (m *Migrator) executeMigration(ctx context.Context, filename string) error {
+func (m *Migrator) executeMigration(ctx context.Context, conn migrationConn, filename string) error {
 	content, err := migrationFiles.ReadFile(filename)
 	if err != nil {
 		return fmt.Errorf("failed to read migration file %s: %w", filename, err)
@@ -117,7 +137,7 @@ func (m *Migrator) executeMigration(ctx context.Context, filename string) error 
 	checksum := m.calculateChecksum(contentStr)
 
 	// Start transaction
-	tx, err := m.db.BeginTxx(ctx, nil)
+	tx, err := conn.BeginTxx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("failed to begin transaction: %w", err)
 	}
@@ -148,15 +168,82 @@ func (m *Migrator) executeMigration(ctx context.Context, filename string) error 
 	return nil
 }
 
-// Up runs all pending migrations.
+// withMigrationLock pins one connection, takes the session-level migration
+// advisory lock on it and runs fn with that connection. Concurrent callers —
+// in this process or another — block until the holder finishes, so two
+// processes starting against one database never apply the same migration
+// twice or race on creating schema_migrations.
+func (m *Migrator) withMigrationLock(ctx context.Context, fn func(conn *sqlx.Conn) error) (err error) {
+	conn, err := m.db.Connx(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to acquire connection for migrations: %w", err)
+	}
+
+	if err := acquireMigrationLock(ctx, conn); err != nil {
+		// The lock state is unknown (e.g. ctx canceled mid-wait); drop the
+		// connection rather than return it to the pool.
+		discardConn(conn)
+		return fmt.Errorf("failed to acquire migration lock: %w", err)
+	}
+
+	defer func() {
+		// Unlock even if ctx is done: a pooled connection that still holds the
+		// lock would block every future migration run. Bound the call so a
+		// dead connection cannot hang the caller; on timeout the connection
+		// is discarded, which releases the lock server-side.
+		unlockCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), migrationUnlockTimeout)
+		defer cancel()
+		_, unlockErr := conn.ExecContext(unlockCtx, "SELECT pg_advisory_unlock($1)", migrationLockKey)
+		if unlockErr != nil {
+			discardConn(conn)
+			err = errors.Join(err, fmt.Errorf("failed to release migration lock: %w", unlockErr))
+			return
+		}
+		_ = conn.Close()
+	}()
+
+	return fn(conn)
+}
+
+// acquireMigrationLock takes the migration advisory lock on conn. It tries
+// without blocking first so that a wait behind another session is logged
+// instead of looking like a silent hang at startup.
+func acquireMigrationLock(ctx context.Context, conn *sqlx.Conn) error {
+	var acquired bool
+	if err := conn.GetContext(ctx, &acquired, "SELECT pg_try_advisory_lock($1)", migrationLockKey); err != nil {
+		return err
+	}
+	if acquired {
+		return nil
+	}
+	fmt.Println("Waiting for migration lock (held by another session)...")
+	_, err := conn.ExecContext(ctx, "SELECT pg_advisory_lock($1)", migrationLockKey)
+	return err
+}
+
+// discardConn closes conn's underlying driver connection instead of returning
+// it to the pool, which also releases any session-level locks it holds.
+func discardConn(conn *sqlx.Conn) {
+	_ = conn.Raw(func(any) error { return driver.ErrBadConn })
+	_ = conn.Close()
+}
+
+// Up runs all pending migrations. It holds the migration advisory lock for the
+// whole run, so concurrent callers apply each migration exactly once.
 func (m *Migrator) Up(ctx context.Context) error {
+	return m.withMigrationLock(ctx, func(conn *sqlx.Conn) error {
+		return m.up(ctx, conn)
+	})
+}
+
+func (m *Migrator) up(ctx context.Context, conn migrationConn) error {
 	// Ensure migrations table exists
-	if err := m.ensureMigrationsTable(ctx); err != nil {
+	if err := m.ensureMigrationsTable(ctx, conn); err != nil {
 		return err
 	}
 
 	// Get applied migrations
-	applied, err := m.getAppliedMigrations(ctx)
+	applied, err := m.getAppliedMigrations(ctx, conn)
 	if err != nil {
 		return err
 	}
@@ -177,7 +264,7 @@ func (m *Migrator) Up(ctx context.Context) error {
 		}
 
 		fmt.Printf("Applying migration %s...\n", migrationName)
-		if err := m.executeMigration(ctx, file); err != nil {
+		if err := m.executeMigration(ctx, conn, file); err != nil {
 			return fmt.Errorf("migration %s failed: %w", migrationName, err)
 		}
 		fmt.Printf("Migration %s applied successfully\n", migrationName)
@@ -188,13 +275,15 @@ func (m *Migrator) Up(ctx context.Context) error {
 
 // Status shows the current migration status.
 func (m *Migrator) Status(ctx context.Context) error {
-	// Ensure migrations table exists
-	if err := m.ensureMigrationsTable(ctx); err != nil {
+	var applied map[string]Migration
+	err := m.withMigrationLock(ctx, func(conn *sqlx.Conn) error {
+		if err := m.ensureMigrationsTable(ctx, conn); err != nil {
+			return err
+		}
+		var err error
+		applied, err = m.getAppliedMigrations(ctx, conn)
 		return err
-	}
-
-	// Get applied migrations
-	applied, err := m.getAppliedMigrations(ctx)
+	})
 	if err != nil {
 		return err
 	}
@@ -226,9 +315,22 @@ func (m *Migrator) Reset(ctx context.Context) error {
 	fmt.Println("WARNING: This will drop all tables and data!")
 	fmt.Println("This operation cannot be undone.")
 
-	// Drop all user-defined objects in the public schema dynamically so this
-	// function stays correct as new migrations add tables, views, or functions.
-	tx, err := m.db.BeginTxx(ctx, nil)
+	// Hold the lock across drop and re-migrate so no other migrator runs
+	// against a half-dropped schema.
+	return m.withMigrationLock(ctx, func(conn *sqlx.Conn) error {
+		if err := dropPublicSchemaObjects(ctx, conn); err != nil {
+			return err
+		}
+		fmt.Println("All tables dropped successfully")
+		return m.up(ctx, conn)
+	})
+}
+
+// dropPublicSchemaObjects drops all user-defined objects in the public schema
+// dynamically so Reset stays correct as new migrations add tables, views, or
+// types.
+func dropPublicSchemaObjects(ctx context.Context, conn migrationConn) error {
+	tx, err := conn.BeginTxx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("failed to begin transaction: %w", err)
 	}
@@ -278,10 +380,7 @@ func (m *Migrator) Reset(ctx context.Context) error {
 		return fmt.Errorf("failed to commit reset: %w", err)
 	}
 
-	fmt.Println("All tables dropped successfully")
-
-	// Re-run migrations
-	return m.Up(ctx)
+	return nil
 }
 
 // ConnectAndMigrate is a convenience function to connect to database and run migrations.

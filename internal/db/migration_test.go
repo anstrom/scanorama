@@ -37,7 +37,7 @@ func TestMigrationSystem(t *testing.T) {
 	migrator := &Migrator{db: db.DB}
 
 	t.Run("migrations_table_creation", func(t *testing.T) {
-		err := migrator.ensureMigrationsTable(ctx)
+		err := migrator.ensureMigrationsTable(ctx, db.DB)
 		if err != nil {
 			t.Fatalf("Failed to create migrations table: %v", err)
 		}
@@ -108,7 +108,7 @@ func TestMigrationSystem(t *testing.T) {
 		}
 
 		// Verify all migrations were recorded
-		applied, err := migrator.getAppliedMigrations(ctx)
+		applied, err := migrator.getAppliedMigrations(ctx, db.DB)
 		if err != nil {
 			t.Fatalf("Failed to get applied migrations: %v", err)
 		}
@@ -151,7 +151,7 @@ func TestMigrationSystem(t *testing.T) {
 		}
 
 		// Verify migration count didn't change
-		applied, err := migrator.getAppliedMigrations(ctx)
+		applied, err := migrator.getAppliedMigrations(ctx, db.DB)
 		if err != nil {
 			t.Fatalf("Failed to get applied migrations after second run: %v", err)
 		}
@@ -191,7 +191,7 @@ func TestMigrationChecksums(t *testing.T) {
 	}
 
 	// Get applied migrations
-	applied, err := migrator.getAppliedMigrations(ctx)
+	applied, err := migrator.getAppliedMigrations(ctx, db.DB)
 	if err != nil {
 		t.Fatalf("Failed to get applied migrations: %v", err)
 	}
