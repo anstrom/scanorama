@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/anstrom/scanorama/internal/db"
+	apierrors "github.com/anstrom/scanorama/internal/errors"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -554,4 +555,36 @@ func TestUpdateNetwork_RecountsHostsForNewCIDR(t *testing.T) {
 	).Scan(&hostCount, &activeCount))
 	assert.Equal(t, 3, hostCount, "stored host_count must count the new range")
 	assert.Equal(t, 1, activeCount, "stored active_host_count must count the new range's up hosts")
+}
+
+// TestUpdateNetwork_DuplicateCIDRIsConflict verifies that moving a network
+// onto a CIDR another network already uses is reported as a conflict.
+func TestUpdateNetwork_DuplicateCIDRIsConflict(t *testing.T) {
+	database, cleanup := setupTestDB(t)
+	// t.Cleanup, not defer: cleanups run after deferred calls and need the open connection.
+	t.Cleanup(cleanup)
+
+	ctx := context.Background()
+
+	const (
+		cidrA = "172.30.80.0/24"
+		cidrB = "172.30.81.0/24"
+	)
+
+	_, _ = database.ExecContext(ctx,
+		`DELETE FROM networks WHERE name LIKE 'dup-cidr-test-%' OR cidr::text IN ($1, $2)`, cidrA, cidrB)
+
+	svc := NewNetworkService(database)
+	a, err := svc.CreateNetwork(ctx, "dup-cidr-test-a", cidrA, "", "tcp", true, true)
+	require.NoError(t, err)
+	b, err := svc.CreateNetwork(ctx, "dup-cidr-test-b", cidrB, "", "tcp", true, true)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, _ = database.ExecContext(context.Background(),
+			`DELETE FROM networks WHERE id IN ($1, $2)`, a.ID, b.ID)
+	})
+
+	_, err = svc.UpdateNetwork(ctx, b.ID, "dup-cidr-test-b", cidrA, "", "tcp", true)
+	require.Error(t, err)
+	assert.True(t, apierrors.IsConflict(err), "duplicate cidr must be a conflict, got %v", err)
 }

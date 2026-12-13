@@ -12,10 +12,13 @@ import (
 	sqlmock "github.com/DATA-DOG/go-sqlmock"
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
+	"github.com/lib/pq"
+	"github.com/lib/pq/pqerror"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/anstrom/scanorama/internal/db"
+	apierrors "github.com/anstrom/scanorama/internal/errors"
 )
 
 // newMockService creates a NetworkService backed by a go-sqlmock database.
@@ -842,6 +845,28 @@ func TestNetworkService_UpdateNetwork_NotFound(t *testing.T) {
 	)
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), id.String())
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+// TestNetworkService_UpdateNetwork_DuplicateIsConflict checks that hitting the
+// unique name or cidr constraint is reported as a conflict, not a raw DB error.
+func TestNetworkService_UpdateNetwork_DuplicateIsConflict(t *testing.T) {
+	svc, mock, cleanup := newMockService(t)
+	defer cleanup()
+
+	id := uuid.New()
+
+	mock.ExpectQuery(`UPDATE networks`).
+		WithArgs(id, "net-1", "10.0.0.0/8", "desc", "ping", true).
+		WillReturnError(&pq.Error{Code: pqerror.UniqueViolation, Constraint: "networks_cidr_key"})
+
+	_, err := svc.UpdateNetwork(
+		context.Background(),
+		id, "net-1", "10.0.0.0/8", "desc", "ping", true,
+	)
+	require.Error(t, err)
+	assert.True(t, apierrors.IsConflict(err), "unique violation must map to a conflict, got %v", err)
+	assert.NotContains(t, err.Error(), "networks_cidr_key", "constraint name must not leak to clients")
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
