@@ -430,7 +430,8 @@ func TestNetworkService_UpdateNetwork_NotFound_Integration(t *testing.T) {
 // active_host_count reflect those existing hosts (not 0).
 func TestCreateNetwork_BackfillsHostCount(t *testing.T) {
 	database, cleanup := setupTestDB(t)
-	defer cleanup()
+	// t.Cleanup, not defer: cleanups run after deferred calls and need the open connection.
+	t.Cleanup(cleanup)
 
 	ctx := context.Background()
 
