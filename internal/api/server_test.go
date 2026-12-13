@@ -15,23 +15,9 @@ import (
 	"github.com/anstrom/scanorama/internal/config"
 )
 
-const (
-	testPayloadSize1MB = 1024 * 1024 // 1MB test payload size
-)
-
 // MockDB provides a mock database for testing
 type MockDB struct {
 	mock.Mock
-}
-
-func (m *MockDB) Ping(ctx context.Context) error {
-	args := m.Called(ctx)
-	return args.Error(0)
-}
-
-func (m *MockDB) Close() error {
-	args := m.Called()
-	return args.Error(0)
 }
 
 // Test helper functions
