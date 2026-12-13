@@ -5,13 +5,10 @@ package middleware
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net/http"
-	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
@@ -19,16 +16,6 @@ import (
 
 	"github.com/anstrom/scanorama/internal/auth"
 	"github.com/anstrom/scanorama/internal/db"
-	"github.com/anstrom/scanorama/internal/metrics"
-)
-
-// HTTP method constants
-const (
-	methodGET     = "GET"
-	methodPOST    = "POST"
-	methodPUT     = "PUT"
-	methodDELETE  = "DELETE"
-	methodOPTIONS = "OPTIONS"
 )
 
 const (
@@ -53,8 +40,6 @@ const (
 	StartTimeKey ContextKey = "start_time"
 	// APIKeyInfoKey is the context key for API key information.
 	APIKeyInfoKey ContextKey = "api_key_info"
-	// httpErrorThreshold is the status code threshold for HTTP errors.
-	httpErrorThreshold = 400
 )
 
 // RateLimiter implements a simple in-memory rate limiter.
@@ -130,140 +115,6 @@ func (rl *RateLimiter) Cleanup() {
 		} else {
 			rl.requests[ip] = filtered
 		}
-	}
-}
-
-// Logging creates a logging middleware that logs HTTP requests and responses.
-func Logging(logger *slog.Logger) func(http.Handler) http.Handler {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			start := time.Now()
-
-			// Generate request ID
-			requestID := generateRequestID()
-			ctx := context.WithValue(r.Context(), RequestIDKey, requestID)
-			ctx = context.WithValue(ctx, StartTimeKey, start)
-			r = r.WithContext(ctx)
-
-			// Create response writer wrapper to capture status code
-			wrapped := &responseWriter{
-				ResponseWriter: w,
-				statusCode:     http.StatusOK,
-				size:           0,
-			}
-
-			// Set request ID header
-			w.Header().Set("X-Request-ID", requestID)
-
-			// Log request
-			if logger != nil {
-				logger.Info("HTTP request started",
-					"request_id", requestID,
-					"method", r.Method,
-					"path", r.URL.Path,
-					"query", r.URL.RawQuery,
-					"remote_addr", getClientIP(r),
-					"user_agent", r.UserAgent(),
-					"content_length", r.ContentLength)
-			}
-
-			// Process request
-			next.ServeHTTP(wrapped, r)
-
-			// Log response
-			duration := time.Since(start)
-			if logger != nil {
-				logger.Info("HTTP request completed",
-					"request_id", requestID,
-					"method", r.Method,
-					"path", r.URL.Path,
-					"status_code", wrapped.statusCode,
-					"response_size", wrapped.size,
-					"duration_ms", duration.Milliseconds(),
-					"remote_addr", getClientIP(r))
-			}
-		})
-	}
-}
-
-// Metrics creates a metrics middleware that collects HTTP request metrics.
-func Metrics(metricsRegistry metrics.MetricsRegistry) func(http.Handler) http.Handler {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			start := time.Now()
-
-			// Create response writer wrapper to capture status code
-			wrapped := &responseWriter{
-				ResponseWriter: w,
-				statusCode:     http.StatusOK,
-				size:           0,
-			}
-
-			// Process request
-			next.ServeHTTP(wrapped, r)
-
-			// Record metrics
-			if metricsRegistry != nil {
-				duration := time.Since(start)
-				labels := map[string]string{
-					"method": r.Method,
-					"path":   r.URL.Path,
-					"status": strconv.Itoa(wrapped.statusCode),
-				}
-
-				metricsRegistry.Counter("http_requests_total", labels)
-				metricsRegistry.Histogram("http_request_duration_seconds", duration.Seconds(), labels)
-				metricsRegistry.Histogram("http_response_size_bytes", float64(wrapped.size), labels)
-
-				// Record error rate
-				if wrapped.statusCode >= httpErrorThreshold {
-					errorLabels := map[string]string{
-						"method": r.Method,
-						"path":   r.URL.Path,
-						"status": strconv.Itoa(wrapped.statusCode),
-					}
-					metricsRegistry.Counter("http_errors_total", errorLabels)
-				}
-			}
-		})
-	}
-}
-
-// Recovery creates a recovery middleware that catches panics.
-func Recovery(logger *slog.Logger) func(http.Handler) http.Handler {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			defer func() {
-				if err := recover(); err != nil {
-					requestID := GetRequestID(r)
-					stack := debug.Stack()
-
-					logger.Error("HTTP request panic recovered",
-						"request_id", requestID,
-						"method", r.Method,
-						"path", r.URL.Path,
-						"panic", err,
-						"stack", string(stack),
-						"remote_addr", getClientIP(r))
-
-					// Return 500 error
-					w.Header().Set("Content-Type", contentTypeJSON)
-					w.WriteHeader(http.StatusInternalServerError)
-
-					response := map[string]interface{}{
-						respKeyError:     "Internal server error",
-						respKeyRequestID: requestID,
-						respKeyTimestamp: time.Now().UTC(),
-					}
-
-					if encodeErr := json.NewEncoder(w).Encode(response); encodeErr != nil {
-						logger.Error("Failed to encode panic response", "error", encodeErr)
-					}
-				}
-			}()
-
-			next.ServeHTTP(w, r)
-		})
 	}
 }
 
@@ -418,71 +269,6 @@ func RateLimit(requests int, window time.Duration, logger *slog.Logger) func(htt
 	}
 }
 
-// ContentType creates a content type middleware that validates request content types.
-func ContentType() func(http.Handler) http.Handler {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			// Skip content type validation for GET, DELETE, and OPTIONS requests
-			if r.Method == methodGET || r.Method == methodDELETE || r.Method == methodOPTIONS {
-				next.ServeHTTP(w, r)
-				return
-			}
-
-			// For POST and PUT requests, expect JSON content type
-			if r.Method == methodPOST || r.Method == methodPUT {
-				contentType := r.Header.Get("Content-Type")
-				if contentType != "" && !strings.HasPrefix(contentType, contentTypeJSON) {
-					w.Header().Set("Content-Type", contentTypeJSON)
-					w.WriteHeader(http.StatusUnsupportedMediaType)
-
-					response := map[string]interface{}{
-						respKeyError:     "Unsupported media type",
-						respKeyMessage:   "Content-Type must be application/json",
-						"expected":       contentTypeJSON,
-						"received":       contentType,
-						respKeyRequestID: GetRequestID(r),
-						respKeyTimestamp: time.Now().UTC(),
-					}
-					_ = json.NewEncoder(w).Encode(response)
-					return
-				}
-			}
-
-			next.ServeHTTP(w, r)
-		})
-	}
-}
-
-// responseWriter wraps http.ResponseWriter to capture response information.
-type responseWriter struct {
-	http.ResponseWriter
-	statusCode int
-	size       int
-}
-
-// WriteHeader captures the status code.
-func (rw *responseWriter) WriteHeader(code int) {
-	rw.statusCode = code
-	rw.ResponseWriter.WriteHeader(code)
-}
-
-// Write captures the response size.
-func (rw *responseWriter) Write(b []byte) (int, error) {
-	size, err := rw.ResponseWriter.Write(b)
-	rw.size += size
-	return size, err
-}
-
-// generateRequestID generates a unique request ID.
-func generateRequestID() string {
-	bytes := make([]byte, 8)
-	if _, err := rand.Read(bytes); err != nil {
-		// Fallback to timestamp-based ID if random generation fails
-		return fmt.Sprintf("req_%d", time.Now().UnixNano())
-	}
-	return "req_" + hex.EncodeToString(bytes)
-}
-
 // GetRequestID extracts the request ID from context.
 func GetRequestID(r *http.Request) string {
 	if requestID, ok := r.Context().Value(RequestIDKey).(string); ok {
@@ -516,59 +302,6 @@ func getClientIP(r *http.Request) string {
 	return unknownValue
 }
 
-// CORS creates a simple CORS middleware.
-func CORS(origins, headers, methods []string) func(http.Handler) http.Handler {
-	originsMap := make(map[string]bool)
-	for _, origin := range origins {
-		originsMap[origin] = true
-	}
-
-	allowAllOrigins := originsMap["*"]
-
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			origin := r.Header.Get("Origin")
-
-			// Set CORS headers
-			if allowAllOrigins || originsMap[origin] {
-				w.Header().Set("Access-Control-Allow-Origin", origin)
-			}
-
-			if len(headers) > 0 {
-				w.Header().Set("Access-Control-Allow-Headers", strings.Join(headers, ", "))
-			}
-
-			if len(methods) > 0 {
-				w.Header().Set("Access-Control-Allow-Methods", strings.Join(methods, ", "))
-			}
-
-			w.Header().Set("Access-Control-Allow-Credentials", "true")
-			w.Header().Set("Access-Control-Max-Age", "3600")
-
-			// Handle preflight requests
-			if r.Method == methodOPTIONS {
-				w.WriteHeader(http.StatusNoContent)
-				return
-			}
-
-			next.ServeHTTP(w, r)
-		})
-	}
-}
-
-// RequestTimeout creates a request timeout middleware.
-func RequestTimeout(timeout time.Duration) func(http.Handler) http.Handler {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			ctx, cancel := context.WithTimeout(r.Context(), timeout)
-			defer cancel()
-
-			r = r.WithContext(ctx)
-			next.ServeHTTP(w, r)
-		})
-	}
-}
-
 // SecurityHeaders adds common security headers.
 func SecurityHeaders() func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
@@ -580,16 +313,6 @@ func SecurityHeaders() func(http.Handler) http.Handler {
 			w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
 			w.Header().Set("Content-Security-Policy", "default-src 'self'")
 
-			next.ServeHTTP(w, r)
-		})
-	}
-}
-
-// Compression creates a compression middleware (placeholder for now).
-func Compression() func(http.Handler) http.Handler {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			// Pass through without compression
 			next.ServeHTTP(w, r)
 		})
 	}
