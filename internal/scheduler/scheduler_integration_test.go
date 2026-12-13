@@ -546,14 +546,20 @@ func TestIntegration_ExecuteScanJob_WithHosts_CallsProcessHosts(t *testing.T) {
 
 	s := newIntegrationScheduler(t, database)
 
-	dbJob := insertScheduledJob(t, database, db.ScheduledJobTypeScan,
-		ScanJobConfig{
-			LiveHostsOnly: false,
-			ProfileID:     profile.ID,
-		})
+	// Scope the job to the seeded host: the hosts table is shared with tests
+	// running concurrently in other packages, and an unscoped job would try
+	// to scan every host they insert. 127.10.0.0/24 is used only by this
+	// package (the filter is strict containment, so a /32 would match nothing).
+	jobCfg := &ScanJobConfig{
+		LiveHostsOnly: false,
+		ProfileID:     profile.ID,
+		Networks:      []string{"127.10.0.0/24"},
+	}
+
+	dbJob := insertScheduledJob(t, database, db.ScheduledJobTypeScan, *jobCfg)
 
 	nextRun := time.Now().Add(time.Hour)
-	cfgJSON, _ := json.Marshal(ScanJobConfig{LiveHostsOnly: false, ProfileID: profile.ID})
+	cfgJSON, _ := json.Marshal(jobCfg)
 	s.jobs[dbJob.ID] = &ScheduledJob{
 		ID: dbJob.ID,
 		Config: &db.ScheduledJob{
@@ -566,11 +572,6 @@ func TestIntegration_ExecuteScanJob_WithHosts_CallsProcessHosts(t *testing.T) {
 		},
 		NextRun: nextRun,
 		Running: false,
-	}
-
-	jobCfg := &ScanJobConfig{
-		LiveHostsOnly: false,
-		ProfileID:     profile.ID,
 	}
 
 	// executeScanJob will find the seeded host, call processHostsForScanning,
