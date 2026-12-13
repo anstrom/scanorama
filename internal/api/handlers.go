@@ -185,28 +185,6 @@ func (s *Server) adminStatusHandler(w http.ResponseWriter, r *http.Request) {
 	s.WriteJSON(w, r, http.StatusOK, response)
 }
 
-// redirectToAPI returns API information for root requests.
-func (s *Server) redirectToAPI(w http.ResponseWriter, r *http.Request) {
-	response := map[string]interface{}{
-		"service":         "Scanorama API",
-		apiRespKeyVersion: "v1",
-		"endpoints": map[string]string{
-			"liveness": "/api/v1/liveness",
-			"health":   "/api/v1/health",
-			"status":   "/api/v1/status",
-			"docs":     "/swagger/",
-		},
-		"timestamp": time.Now().UTC(),
-	}
-
-	w.Header().Set("Content-Type", "application/json")
-	if err := json.NewEncoder(w).Encode(response); err != nil {
-		s.logger.Error("Failed to encode API index response", "error", err)
-		http.Error(w, "Internal server error", http.StatusInternalServerError)
-		return
-	}
-}
-
 // redirectToSwagger redirects to the Swagger UI.
 func (s *Server) redirectToSwagger(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/swagger/index.html", http.StatusMovedPermanently)
