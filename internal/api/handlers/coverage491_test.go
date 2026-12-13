@@ -48,7 +48,7 @@ func TestIsForbidden(t *testing.T) {
 	})
 
 	t.Run("false for conflict error", func(t *testing.T) {
-		assert.False(t, errors.IsForbidden(errors.ErrConflict("profile")))
+		assert.False(t, errors.IsForbidden(errors.ErrConflictWithReason("profile", "duplicate")))
 	})
 
 	t.Run("IsForbidden does not fire for CodeConflict", func(t *testing.T) {
@@ -62,7 +62,7 @@ func TestErrForbidden(t *testing.T) {
 	require.NotNil(t, err)
 	assert.True(t, errors.IsForbidden(err))
 	assert.Contains(t, err.Error(), "cannot update built-in profile")
-	assert.Equal(t, errors.CodeForbidden, errors.GetCode(err))
+	assert.True(t, errors.IsCode(err, errors.CodeForbidden))
 }
 
 // ── ScanHandler: CreateScan profile pre-flight ────────────────────────────────
