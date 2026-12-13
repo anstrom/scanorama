@@ -641,13 +641,7 @@ func TestRun_ContextAlreadyCancelledWithAPIServer(t *testing.T) {
 
 	err := d.run()
 	assert.NoError(t, err)
-
-	select {
-	case <-d.done:
-		// expected: done was closed by run()
-	default:
-		t.Fatal("d.done should be closed after run returns")
-	}
+	assert.False(t, srv.IsRunning(), "run must not start the API server after shutdown began")
 }
 
 // -----------------------------------------------------------------------------

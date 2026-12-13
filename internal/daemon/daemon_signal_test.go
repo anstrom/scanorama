@@ -1,17 +1,21 @@
 package daemon
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/anstrom/scanorama/internal/api"
 	"github.com/anstrom/scanorama/internal/config"
+	"github.com/anstrom/scanorama/internal/db"
 )
 
 // writeReloadConfig writes a loadable config file with the API disabled and
@@ -109,4 +113,36 @@ func TestRestartAPIServer_DisabledUnpublishes(t *testing.T) {
 	d.restartAPIServer(newCfg)
 
 	assert.Nil(t, d.getAPIServer())
+}
+
+// SIGTERM/SIGINT only cancel the context, and nothing calls Stop in the CLI.
+// Start must clean up on its own: close the database, remove the PID file,
+// and only then close d.done.
+func TestStart_ShutdownByCancel_CleansUp(t *testing.T) {
+	sqlDB, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	mock.ExpectClose()
+
+	d := newStartableDaemon(t, time.Minute)
+	connected := make(chan struct{})
+	d.connect = func(context.Context, *db.Config) (*db.DB, error) {
+		close(connected)
+		return &db.DB{DB: sqlx.NewDb(sqlDB, "sqlmock")}, nil
+	}
+
+	startErr := make(chan error, 1)
+	go func() { startErr <- d.Start() }()
+	waitClosed(t, connected, "Start to connect")
+
+	d.cancel() // what the SIGTERM handler does
+
+	require.NoError(t, waitErr(t, startErr, "Start"))
+	select {
+	case <-d.done:
+	default:
+		t.Fatal("d.done must be closed once Start returned")
+	}
+	_, statErr := os.Stat(d.pidFile)
+	assert.True(t, os.IsNotExist(statErr), "PID file must be removed")
+	assert.NoError(t, mock.ExpectationsWereMet(), "database must be closed")
 }

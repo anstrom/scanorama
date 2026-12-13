@@ -179,9 +179,9 @@ func (d *Daemon) setAPIServer(apiServer *api.Server) error {
 	return nil
 }
 
-// Start starts the daemon. It blocks until the daemon shuts down. Whatever
-// path it returns by, it closes d.done so a concurrent Stop does not wait for
-// the full shutdown timeout.
+// Start starts the daemon. It blocks until the daemon shuts down and has
+// cleaned up. Whatever path it returns by, it closes d.done so a concurrent
+// Stop does not wait for the full shutdown timeout.
 func (d *Daemon) Start() error {
 	defer d.markDone()
 	d.logger.Println("Starting scanorama daemon...")
@@ -234,12 +234,19 @@ func (d *Daemon) Start() error {
 		return fmt.Errorf("failed to initialize API server: %w", err)
 	}
 
-	// Start the main daemon loop
+	// Start the main daemon loop. It returns once the context is cancelled —
+	// by SIGTERM/SIGINT or Stop — and Start then releases everything itself,
+	// since a signal-driven shutdown has no Stop caller to do it.
 	d.logger.Println("Daemon started successfully")
-	return d.run()
+	err := d.run()
+	d.cleanup()
+	return err
 }
 
-// Stop stops the daemon gracefully. It is safe to call while Start is still
+// Stop stops the daemon gracefully: it cancels the context and waits up to
+// ShutdownTimeout for Start to finish its own cleanup, then runs cleanup
+// itself. That call blocks until any cleanup already in progress (e.g. an API
+// server still draining) completes. It is safe to call while Start is still
 // initializing: Start then returns early and closes d.done.
 func (d *Daemon) Stop() error {
 	d.logger.Println("Stopping daemon...")
@@ -544,7 +551,6 @@ func (d *Daemon) run() error {
 		select {
 		case <-d.ctx.Done():
 			d.logger.Println("Shutdown signal received")
-			d.markDone()
 			return nil
 
 		case <-time.After(healthCheckIntervalSeconds * time.Second):
