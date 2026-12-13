@@ -276,7 +276,7 @@ test-unit: ## Run unit tests (no database needed)
 .PHONY: test
 test: test-db-up ## Run all tests (starts test DB automatically)
 	@echo "Running all tests..."
-	@$(GOTEST) -v -tags=integration ./... || ($(MAKE) test-db-down; exit 1)
+	@$(GOTEST) -v -count=1 -tags=integration ./... || ($(MAKE) test-db-down; exit 1)
 	@echo "✓ All tests passed"
 	@$(MAKE) test-db-down
 
