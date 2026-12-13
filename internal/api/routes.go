@@ -124,6 +124,11 @@ func (s *Server) setupSystemRoutes(api *mux.Router) {
 	api.HandleFunc("/status", s.statusHandler).Methods("GET")
 	api.HandleFunc("/version", s.versionHandler).Methods("GET")
 	api.HandleFunc("/metrics", s.metricsHandler).Methods("GET")
+
+	sessions := apihandlers.NewAuthSessionHandler(s.authenticator, s.logger)
+	api.HandleFunc("/auth/session", sessions.GetSession).Methods("GET")
+	api.HandleFunc("/auth/session", sessions.CreateSession).Methods("POST")
+	api.HandleFunc("/auth/session", sessions.DeleteSession).Methods("DELETE")
 	s.router.Handle("/metrics", promhttp.HandlerFor(s.prom.GetRegistry(), promhttp.HandlerOpts{})).Methods("GET")
 }
 

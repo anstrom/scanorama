@@ -1,0 +1,159 @@
+// Package handlers — web UI session endpoints.
+package handlers
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/anstrom/scanorama/internal/auth"
+)
+
+// SessionAuthenticator is the subset of auth.Authenticator the session
+// endpoints need.
+type SessionAuthenticator interface {
+	Enabled() bool
+	ValidateSession(ctx context.Context, token string) bool
+	Login(ctx context.Context, apiKey string, ttl time.Duration) (string, time.Time, error)
+	Logout(ctx context.Context, token string) error
+}
+
+// AuthSessionHandler serves GET/POST/DELETE /api/v1/auth/session.
+type AuthSessionHandler struct {
+	auth   SessionAuthenticator
+	logger *slog.Logger
+}
+
+// NewAuthSessionHandler creates an AuthSessionHandler.
+func NewAuthSessionHandler(a SessionAuthenticator, logger *slog.Logger) *AuthSessionHandler {
+	return &AuthSessionHandler{auth: a, logger: logger.With("handler", "auth_session")}
+}
+
+// AuthSessionResponse describes the caller's web UI session.
+type AuthSessionResponse struct {
+	// AuthEnabled is false when the server does not require authentication.
+	AuthEnabled bool `json:"auth_enabled"`
+	// Authenticated is true when the request carries a valid session cookie.
+	Authenticated bool `json:"authenticated"`
+}
+
+// CreateSessionRequest is the body for POST /api/v1/auth/session.
+type CreateSessionRequest struct {
+	APIKey   string `json:"api_key"`
+	Remember bool   `json:"remember"`
+}
+
+// GetSession handles GET /api/v1/auth/session.
+func (h *AuthSessionHandler) GetSession(w http.ResponseWriter, r *http.Request) {
+	resp := AuthSessionResponse{AuthEnabled: h.auth.Enabled()}
+	if resp.AuthEnabled {
+		if c, err := r.Cookie(auth.SessionCookieName); err == nil {
+			resp.Authenticated = h.auth.ValidateSession(r.Context(), c.Value)
+		}
+	}
+	writeJSON(w, r, http.StatusOK, resp)
+}
+
+// CreateSession handles POST /api/v1/auth/session: it exchanges an API key
+// for an HttpOnly session cookie.
+func (h *AuthSessionHandler) CreateSession(w http.ResponseWriter, r *http.Request) {
+	if !h.auth.Enabled() {
+		writeError(w, r, http.StatusBadRequest, fmt.Errorf("authentication is disabled"))
+		return
+	}
+	var req CreateSessionRequest
+	if err := parseJSON(r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, err)
+		return
+	}
+	key := strings.TrimSpace(req.APIKey)
+	if key == "" {
+		writeError(w, r, http.StatusBadRequest, fmt.Errorf("api_key is required"))
+		return
+	}
+
+	ttl := auth.SessionTTL
+	if req.Remember {
+		ttl = auth.RememberedSessionTTL
+	}
+	token, expiresAt, err := h.auth.Login(r.Context(), key, ttl)
+	switch {
+	case errors.Is(err, auth.ErrInvalidCredentials):
+		h.logger.Warn("Web UI sign-in with invalid key", "request_id", getRequestIDFromContext(r.Context()))
+		writeError(w, r, http.StatusUnauthorized, fmt.Errorf("invalid API key"))
+		return
+	case errors.Is(err, auth.ErrSessionsUnavailable):
+		writeError(w, r, http.StatusServiceUnavailable, err)
+		return
+	case err != nil:
+		h.logger.Error("Web UI sign-in failed", "error", err)
+		writeError(w, r, http.StatusInternalServerError, fmt.Errorf("failed to create session"))
+		return
+	}
+
+	h.endPreviousSession(r)
+
+	cookie := sessionCookie(r, token) //nolint:gosec // Secure set by sessionCookie when served over HTTPS
+	if req.Remember {
+		// A remembered session survives browser restarts; otherwise the
+		// cookie is a browser-session cookie and the server TTL still applies.
+		cookie.Expires = expiresAt
+		cookie.MaxAge = int(ttl.Seconds())
+	}
+	http.SetCookie(w, cookie)
+	writeJSON(w, r, http.StatusOK, AuthSessionResponse{AuthEnabled: true, Authenticated: true})
+}
+
+// endPreviousSession ends the session a re-sign-in replaces, so it does not
+// linger until expiry. Best effort: failure must not block the new sign-in.
+func (h *AuthSessionHandler) endPreviousSession(r *http.Request) {
+	c, err := r.Cookie(auth.SessionCookieName)
+	if err != nil || c.Value == "" {
+		return
+	}
+	if err := h.auth.Logout(r.Context(), c.Value); err != nil {
+		h.logger.Warn("Could not end the replaced web UI session", "error", err)
+	}
+}
+
+// DeleteSession handles DELETE /api/v1/auth/session (sign out). The cookie is
+// cleared even when ending the server-side session fails, so this browser is
+// signed out either way; the 500 tells the client the session may outlive it.
+func (h *AuthSessionHandler) DeleteSession(w http.ResponseWriter, r *http.Request) {
+	cleared := sessionCookie(r, "") //nolint:gosec // Secure set by sessionCookie when served over HTTPS
+	cleared.MaxAge = -1
+	http.SetCookie(w, cleared)
+
+	if c, err := r.Cookie(auth.SessionCookieName); err == nil {
+		if err := h.auth.Logout(r.Context(), c.Value); err != nil {
+			h.logger.Error("Web UI sign-out failed", "error", err)
+			writeError(w, r, http.StatusInternalServerError, fmt.Errorf("failed to end session"))
+			return
+		}
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// sessionCookie builds the session cookie. Secure is set only when the client
+// connection is HTTPS: browsers drop Secure cookies on plain HTTP, which would
+// make sign-in impossible on a LAN deployment without TLS.
+func sessionCookie(r *http.Request, value string) *http.Cookie {
+	return &http.Cookie{ //nolint:gosec // G124: Secure is conditional by design, see above
+		Name:     auth.SessionCookieName,
+		Value:    value,
+		Path:     "/",
+		HttpOnly: true,
+		SameSite: http.SameSiteStrictMode,
+		Secure:   isHTTPS(r),
+	}
+}
+
+// isHTTPS reports whether the client reached us over TLS, directly or via a
+// TLS-terminating reverse proxy.
+func isHTTPS(r *http.Request) bool {
+	return r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+}

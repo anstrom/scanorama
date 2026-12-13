@@ -1,0 +1,269 @@
+package handlers
+
+import (
+	"context"
+	"crypto/tls"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/anstrom/scanorama/internal/auth"
+)
+
+type mockSessionAuthenticator struct {
+	enabled           bool
+	validateSessionFn func(ctx context.Context, token string) bool
+	loginFn           func(ctx context.Context, apiKey string, ttl time.Duration) (string, time.Time, error)
+	logoutFn          func(ctx context.Context, token string) error
+}
+
+func (m *mockSessionAuthenticator) Enabled() bool { return m.enabled }
+func (m *mockSessionAuthenticator) ValidateSession(ctx context.Context, token string) bool {
+	return m.validateSessionFn(ctx, token)
+}
+func (m *mockSessionAuthenticator) Login(
+	ctx context.Context, apiKey string, ttl time.Duration,
+) (string, time.Time, error) {
+	return m.loginFn(ctx, apiKey, ttl)
+}
+func (m *mockSessionAuthenticator) Logout(ctx context.Context, token string) error {
+	return m.logoutFn(ctx, token)
+}
+
+func decodeRaw(t *testing.T, w *httptest.ResponseRecorder) map[string]any {
+	t.Helper()
+	var raw map[string]any
+	require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
+	return raw
+}
+
+func sessionCookieFrom(w *httptest.ResponseRecorder) *http.Cookie {
+	for _, c := range w.Result().Cookies() {
+		if c.Name == auth.SessionCookieName {
+			return c
+		}
+	}
+	return nil
+}
+
+func postSession(h *AuthSessionHandler, body string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/session", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	h.CreateSession(w, req)
+	return w
+}
+
+func TestAuthSession_GetSession(t *testing.T) {
+	m := &mockSessionAuthenticator{
+		enabled:           true,
+		validateSessionFn: func(_ context.Context, token string) bool { return token == "good" },
+	}
+	h := NewAuthSessionHandler(m, createTestLogger())
+
+	t.Run("signed in", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/auth/session", http.NoBody)
+		req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: "good"})
+		w := httptest.NewRecorder()
+		h.GetSession(w, req)
+		require.Equal(t, http.StatusOK, w.Code)
+		raw := decodeRaw(t, w)
+		assert.Equal(t, true, raw["auth_enabled"])
+		assert.Equal(t, true, raw["authenticated"])
+	})
+
+	t.Run("no cookie", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		h.GetSession(w, httptest.NewRequest(http.MethodGet, "/api/v1/auth/session", http.NoBody))
+		raw := decodeRaw(t, w)
+		assert.Equal(t, true, raw["auth_enabled"])
+		assert.Equal(t, false, raw["authenticated"])
+	})
+
+	t.Run("auth disabled", func(t *testing.T) {
+		h := NewAuthSessionHandler(&mockSessionAuthenticator{}, createTestLogger())
+		w := httptest.NewRecorder()
+		h.GetSession(w, httptest.NewRequest(http.MethodGet, "/api/v1/auth/session", http.NoBody))
+		raw := decodeRaw(t, w)
+		assert.Equal(t, false, raw["auth_enabled"])
+		assert.Equal(t, false, raw["authenticated"])
+	})
+}
+
+func TestAuthSession_CreateSession(t *testing.T) {
+	exp := time.Now().Add(auth.RememberedSessionTTL)
+	var gotTTL time.Duration
+	m := &mockSessionAuthenticator{
+		enabled: true,
+		loginFn: func(_ context.Context, key string, ttl time.Duration) (string, time.Time, error) {
+			gotTTL = ttl
+			switch key {
+			case "sk_good":
+				return "tok", exp, nil
+			case "sk_nodb":
+				return "", time.Time{}, auth.ErrSessionsUnavailable
+			case "sk_boom":
+				return "", time.Time{}, errors.New("db down")
+			}
+			return "", time.Time{}, auth.ErrInvalidCredentials
+		},
+	}
+	h := NewAuthSessionHandler(m, createTestLogger())
+
+	t.Run("session cookie on success", func(t *testing.T) {
+		w := postSession(h, `{"api_key":"sk_good"}`)
+		require.Equal(t, http.StatusOK, w.Code)
+		assert.Equal(t, true, decodeRaw(t, w)["authenticated"])
+		assert.Equal(t, auth.SessionTTL, gotTTL)
+
+		c := sessionCookieFrom(w)
+		require.NotNil(t, c)
+		assert.Equal(t, "tok", c.Value)
+		assert.True(t, c.HttpOnly)
+		assert.Equal(t, http.SameSiteStrictMode, c.SameSite)
+		assert.Equal(t, "/", c.Path)
+		assert.False(t, c.Secure, "plain HTTP must not set Secure or the browser drops the cookie")
+		assert.Zero(t, c.MaxAge, "non-remembered session is a browser-session cookie")
+	})
+
+	t.Run("remember sets a persistent cookie", func(t *testing.T) {
+		w := postSession(h, `{"api_key":"sk_good","remember":true}`)
+		require.Equal(t, http.StatusOK, w.Code)
+		assert.Equal(t, auth.RememberedSessionTTL, gotTTL)
+		c := sessionCookieFrom(w)
+		require.NotNil(t, c)
+		assert.Equal(t, int(auth.RememberedSessionTTL.Seconds()), c.MaxAge)
+	})
+
+	t.Run("Secure behind a TLS proxy and on TLS", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/session",
+			strings.NewReader(`{"api_key":"sk_good"}`))
+		req.Header.Set("X-Forwarded-Proto", "https")
+		w := httptest.NewRecorder()
+		h.CreateSession(w, req)
+		assert.True(t, sessionCookieFrom(w).Secure)
+
+		req = httptest.NewRequest(http.MethodPost, "/api/v1/auth/session",
+			strings.NewReader(`{"api_key":"sk_good"}`))
+		req.TLS = &tls.ConnectionState{}
+		w = httptest.NewRecorder()
+		h.CreateSession(w, req)
+		assert.True(t, sessionCookieFrom(w).Secure)
+	})
+
+	t.Run("re-sign-in ends the replaced session", func(t *testing.T) {
+		var loggedOut []string
+		m.logoutFn = func(_ context.Context, token string) error {
+			loggedOut = append(loggedOut, token)
+			if token == "old-broken" {
+				return errors.New("db down")
+			}
+			return nil
+		}
+		defer func() { m.logoutFn = nil }()
+
+		for _, old := range []string{"old-tok", "old-broken"} {
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/session",
+				strings.NewReader(`{"api_key":"sk_good"}`))
+			req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: old})
+			w := httptest.NewRecorder()
+			h.CreateSession(w, req)
+			assert.Equal(t, http.StatusOK, w.Code, "a failed cleanup must not block sign-in")
+			assert.Equal(t, "tok", sessionCookieFrom(w).Value)
+		}
+		assert.Equal(t, []string{"old-tok", "old-broken"}, loggedOut)
+	})
+
+	t.Run("failed sign-in keeps the existing session", func(t *testing.T) {
+		m.logoutFn = func(context.Context, string) error {
+			t.Fatal("Logout must not run when sign-in fails")
+			return nil
+		}
+		defer func() { m.logoutFn = nil }()
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/session",
+			strings.NewReader(`{"api_key":"sk_bad"}`))
+		req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: "still-valid"})
+		w := httptest.NewRecorder()
+		h.CreateSession(w, req)
+		assert.Equal(t, http.StatusUnauthorized, w.Code)
+	})
+
+	errorCases := []struct {
+		name   string
+		body   string
+		status int
+	}{
+		{"invalid key", `{"api_key":"sk_bad"}`, http.StatusUnauthorized},
+		{"missing key", `{"api_key":"  "}`, http.StatusBadRequest},
+		{"malformed JSON", `{`, http.StatusBadRequest},
+		{"unknown field", `{"api_key":"sk_good","user":"x"}`, http.StatusBadRequest},
+		{"no database", `{"api_key":"sk_nodb"}`, http.StatusServiceUnavailable},
+		{"store failure", `{"api_key":"sk_boom"}`, http.StatusInternalServerError},
+	}
+	for _, tc := range errorCases {
+		t.Run(tc.name, func(t *testing.T) {
+			w := postSession(h, tc.body)
+			assert.Equal(t, tc.status, w.Code)
+			assert.Nil(t, sessionCookieFrom(w))
+			assert.NotEmpty(t, decodeRaw(t, w)["message"])
+		})
+	}
+
+	t.Run("auth disabled", func(t *testing.T) {
+		h := NewAuthSessionHandler(&mockSessionAuthenticator{}, createTestLogger())
+		w := postSession(h, `{"api_key":"sk_good"}`)
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+	})
+}
+
+func TestAuthSession_DeleteSession(t *testing.T) {
+	var loggedOut string
+	m := &mockSessionAuthenticator{
+		enabled: true,
+		logoutFn: func(_ context.Context, token string) error {
+			if token == "boom" {
+				return errors.New("db down")
+			}
+			loggedOut = token
+			return nil
+		},
+	}
+	h := NewAuthSessionHandler(m, createTestLogger())
+
+	t.Run("ends the session and clears the cookie", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodDelete, "/api/v1/auth/session", http.NoBody)
+		req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: "tok"})
+		w := httptest.NewRecorder()
+		h.DeleteSession(w, req)
+		assert.Equal(t, http.StatusNoContent, w.Code)
+		assert.Equal(t, "tok", loggedOut)
+		c := sessionCookieFrom(w)
+		require.NotNil(t, c)
+		assert.Equal(t, -1, c.MaxAge)
+	})
+
+	t.Run("no cookie is fine", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		h.DeleteSession(w, httptest.NewRequest(http.MethodDelete, "/api/v1/auth/session", http.NoBody))
+		assert.Equal(t, http.StatusNoContent, w.Code)
+	})
+
+	t.Run("store failure still clears the cookie", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodDelete, "/api/v1/auth/session", http.NoBody)
+		req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: "boom"})
+		w := httptest.NewRecorder()
+		h.DeleteSession(w, req)
+		assert.Equal(t, http.StatusInternalServerError, w.Code)
+		c := sessionCookieFrom(w)
+		require.NotNil(t, c)
+		assert.Equal(t, -1, c.MaxAge)
+		assert.NotEmpty(t, decodeRaw(t, w)["message"])
+	})
+}

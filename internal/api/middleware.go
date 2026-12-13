@@ -53,7 +53,7 @@ func (s *Server) setupMiddleware(apiConfig *Config) {
 
 	// Authentication middleware (supports both config and database keys)
 	if apiConfig.AuthEnabled {
-		s.router.Use(middleware.Authentication(apiConfig.APIKeys, s.database, s.logger))
+		s.router.Use(middleware.AuthenticationWith(s.authenticator, s.logger))
 	}
 
 	// Content type validation

@@ -14,6 +14,7 @@ import (
 
 	"github.com/gorilla/mux"
 
+	"github.com/anstrom/scanorama/internal/auth"
 	"github.com/anstrom/scanorama/internal/config"
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/discovery"
@@ -42,6 +43,10 @@ type Server struct {
 	prom            *metrics.PrometheusMetrics
 	startTime       time.Time
 	ringBuffer      *logging.RingBuffer
+
+	// authenticator validates API keys and web UI sessions; shared by the
+	// authentication middleware and the /auth/session endpoints.
+	authenticator *auth.Authenticator
 
 	// scanQueue manages the bounded worker pool for scan execution.
 	scanQueue *scanning.ScanQueue
@@ -132,6 +137,7 @@ func New(cfg *config.Config, database *db.DB) (*Server, error) {
 		startTime:       time.Now(),
 		ringBuffer:      rb,
 		scanQueue:       scanQueue,
+		authenticator:   auth.NewAuthenticator(apiConfig.AuthEnabled, apiConfig.APIKeys, database),
 	}
 
 	// Setup routes
