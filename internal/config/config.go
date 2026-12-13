@@ -236,21 +236,6 @@ type TLSConfig struct {
 	CAFile string `yaml:"ca_file" json:"ca_file"`
 }
 
-// CORSConfig holds CORS settings.
-type CORSConfig struct {
-	// Enable CORS
-	Enabled bool `yaml:"enabled" json:"enabled"`
-
-	// Allowed origins
-	AllowedOrigins []string `yaml:"allowed_origins" json:"allowed_origins"`
-
-	// Allowed methods
-	AllowedMethods []string `yaml:"allowed_methods" json:"allowed_methods"`
-
-	// Allowed headers
-	AllowedHeaders []string `yaml:"allowed_headers" json:"allowed_headers"`
-}
-
 // LoggingConfig holds logging settings.
 type LoggingConfig struct {
 	// Log level (debug, info, warn, error)
@@ -765,11 +750,6 @@ func (c *Config) GetDatabaseConfig() db.Config {
 	return c.Database
 }
 
-// IsDaemonMode returns true if running in daemon mode.
-func (c *Config) IsDaemonMode() bool {
-	return c.Daemon.Daemonize
-}
-
 // GetAPIAddress returns the full API address.
 func (c *Config) GetAPIAddress() string {
 	return fmt.Sprintf("%s:%d", c.API.Host, c.API.Port)
@@ -778,9 +758,4 @@ func (c *Config) GetAPIAddress() string {
 // IsAPIEnabled returns true if API server is enabled.
 func (c *Config) IsAPIEnabled() bool {
 	return c.API.Enabled
-}
-
-// GetLogOutput returns the log output destination.
-func (c *Config) GetLogOutput() string {
-	return c.Logging.Output
 }
