@@ -4,7 +4,6 @@
 package logging
 
 import (
-	"context"
 	"io"
 	"log/slog"
 	"os"
@@ -128,87 +127,15 @@ func NewDefault() *Logger {
 	return logger
 }
 
-// WithContext adds context to the logger for structured logging.
-func (l *Logger) WithContext(ctx context.Context) *Logger {
-	return &Logger{
-		Logger: l.With(),
-		config: l.config,
-	}
-}
-
-// WithFields adds structured fields to the logger.
-func (l *Logger) WithFields(fields ...any) *Logger {
-	return &Logger{
-		Logger: l.With(fields...),
-		config: l.config,
-	}
-}
-
-// WithComponent adds a component field to the logger.
-func (l *Logger) WithComponent(component string) *Logger {
-	return l.WithFields(attrKeyComponent, component)
-}
-
-// WithScanID adds a scan ID field to the logger.
-func (l *Logger) WithScanID(scanID string) *Logger {
-	return l.WithFields("scan_id", scanID)
-}
-
-// WithTarget adds a target field to the logger.
-func (l *Logger) WithTarget(target string) *Logger {
-	return l.WithFields("target", target)
-}
-
-// WithError adds an error field to the logger.
-func (l *Logger) WithError(err error) *Logger {
-	return l.WithFields("error", err)
-}
-
 // InfoScan logs scan-related information.
 func (l *Logger) InfoScan(msg, target string, fields ...any) {
 	allFields := append([]any{"target", target}, fields...)
 	l.Info(msg, allFields...)
 }
 
-// ErrorScan logs scan-related errors.
-func (l *Logger) ErrorScan(msg, target string, err error, fields ...any) {
-	allFields := append([]any{"target", target, attrKeyError, err}, fields...)
-	l.Error(msg, allFields...)
-}
-
-// InfoDiscovery logs discovery-related information.
-func (l *Logger) InfoDiscovery(msg, network string, fields ...any) {
-	allFields := append([]any{"network", network}, fields...)
-	l.Info(msg, allFields...)
-}
-
-// ErrorDiscovery logs discovery-related errors.
-func (l *Logger) ErrorDiscovery(msg, network string, err error, fields ...any) {
-	allFields := append([]any{"network", network, attrKeyError, err}, fields...)
-	l.Error(msg, allFields...)
-}
-
-// InfoDatabase logs database-related information.
-func (l *Logger) InfoDatabase(msg string, fields ...any) {
-	allFields := append([]any{attrKeyComponent, componentDB}, fields...)
-	l.Info(msg, allFields...)
-}
-
 // ErrorDatabase logs database-related errors.
 func (l *Logger) ErrorDatabase(msg string, err error, fields ...any) {
 	allFields := append([]any{attrKeyComponent, componentDB, attrKeyError, err}, fields...)
-	l.Error(msg, allFields...)
-}
-
-// InfoDaemon logs daemon-related information.
-func (l *Logger) InfoDaemon(msg string, fields ...any) {
-	allFields := append([]any{attrKeyComponent, componentDaemon}, fields...)
-	l.Info(msg, allFields...)
-}
-
-// ErrorDaemon logs daemon-related errors.
-func (l *Logger) ErrorDaemon(msg string, err error, fields ...any) {
-	allFields := append([]any{attrKeyComponent, componentDaemon, attrKeyError, err}, fields...)
 	l.Error(msg, allFields...)
 }
 
@@ -250,37 +177,7 @@ func InfoScan(msg, target string, fields ...any) {
 	defaultLogger.InfoScan(msg, target, fields...)
 }
 
-// ErrorScan logs scan-related errors using the default logger.
-func ErrorScan(msg, target string, err error, fields ...any) {
-	defaultLogger.ErrorScan(msg, target, err, fields...)
-}
-
-// InfoDiscovery logs discovery-related information using the default logger.
-func InfoDiscovery(msg, network string, fields ...any) {
-	defaultLogger.InfoDiscovery(msg, network, fields...)
-}
-
-// ErrorDiscovery logs discovery-related errors using the default logger.
-func ErrorDiscovery(msg, network string, err error, fields ...any) {
-	defaultLogger.ErrorDiscovery(msg, network, err, fields...)
-}
-
-// InfoDatabase logs database-related information using the default logger.
-func InfoDatabase(msg string, fields ...any) {
-	defaultLogger.InfoDatabase(msg, fields...)
-}
-
 // ErrorDatabase logs database-related errors using the default logger.
 func ErrorDatabase(msg string, err error, fields ...any) {
 	defaultLogger.ErrorDatabase(msg, err, fields...)
-}
-
-// InfoDaemon logs daemon-related information using the default logger.
-func InfoDaemon(msg string, fields ...any) {
-	defaultLogger.InfoDaemon(msg, fields...)
-}
-
-// ErrorDaemon logs daemon-related errors using the default logger.
-func ErrorDaemon(msg string, err error, fields ...any) {
-	defaultLogger.ErrorDaemon(msg, err, fields...)
 }
