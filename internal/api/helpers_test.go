@@ -1,12 +1,10 @@
 package api
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -38,34 +36,6 @@ func TestServerHelperMethods(t *testing.T) {
 		assert.Equal(t, "test", response["message"])
 		assert.Equal(t, float64(42), response["value"]) // JSON numbers are float64
 	})
-
-	t.Run("ParseJSON parses request body correctly", func(t *testing.T) {
-		requestData := map[string]interface{}{
-			"name":  "test",
-			"count": 5,
-		}
-		jsonData, _ := json.Marshal(requestData)
-
-		req := httptest.NewRequest("POST", "/test", bytes.NewBuffer(jsonData))
-		req.Header.Set("Content-Type", "application/json")
-
-		var parsed map[string]interface{}
-		err := server.ParseJSON(req, &parsed)
-
-		require.NoError(t, err)
-		assert.Equal(t, "test", parsed["name"])
-		assert.Equal(t, float64(5), parsed["count"])
-	})
-
-	t.Run("ParseJSON handles invalid JSON", func(t *testing.T) {
-		req := httptest.NewRequest("POST", "/test", strings.NewReader("invalid json"))
-		req.Header.Set("Content-Type", "application/json")
-
-		var parsed map[string]interface{}
-		err := server.ParseJSON(req, &parsed)
-
-		assert.Error(t, err)
-	})
 }
 
 func TestErrorHandling(t *testing.T) {
@@ -93,46 +63,6 @@ func TestErrorHandling(t *testing.T) {
 	})
 }
 
-func TestServerEdgeCases(t *testing.T) {
-	t.Run("handles extremely large JSON payloads", func(t *testing.T) {
-		cfg := createTestConfig()
-		server, err := New(cfg, nil)
-		require.NoError(t, err)
-
-		// Create a large JSON payload (near the limit)
-		largeData := map[string]interface{}{
-			"data": strings.Repeat("x", testPayloadSize1MB), // 1MB string
-		}
-		jsonData, _ := json.Marshal(largeData)
-
-		req := httptest.NewRequest("POST", "/test", bytes.NewBuffer(jsonData))
-		req.Header.Set("Content-Type", "application/json")
-
-		var parsed map[string]interface{}
-		err = server.ParseJSON(req, &parsed)
-
-		// Should handle large payloads gracefully (success or documented failure)
-		if err != nil {
-			// Error should be reasonable
-			assert.Contains(t, err.Error(), "request entity too large", "large payload error should be descriptive")
-		}
-	})
-
-	t.Run("handles empty request bodies", func(t *testing.T) {
-		cfg := createTestConfig()
-		server, err := New(cfg, nil)
-		require.NoError(t, err)
-
-		req := httptest.NewRequest("POST", "/test", http.NoBody)
-		req.Header.Set("Content-Type", "application/json")
-
-		var parsed map[string]interface{}
-		err = server.ParseJSON(req, &parsed)
-
-		assert.Error(t, err, "Empty body should result in error")
-	})
-}
-
 func BenchmarkServerOperations(b *testing.B) {
 	cfg := createTestConfig()
 	server, err := New(cfg, nil)
@@ -150,24 +80,6 @@ func BenchmarkServerOperations(b *testing.B) {
 			req := httptest.NewRequest("GET", "/test", http.NoBody)
 			rec := httptest.NewRecorder()
 			server.WriteJSON(rec, req, http.StatusOK, data)
-		}
-	})
-
-	b.Run("ParseJSON", func(b *testing.B) {
-		data := map[string]interface{}{
-			"name":  "benchmark",
-			"count": 100,
-			"items": []string{"item1", "item2", "item3"},
-		}
-		jsonData, _ := json.Marshal(data)
-
-		b.ResetTimer()
-		for i := 0; i < b.N; i++ {
-			req := httptest.NewRequest("POST", "/test", bytes.NewBuffer(jsonData))
-			req.Header.Set("Content-Type", "application/json")
-
-			var parsed map[string]interface{}
-			server.ParseJSON(req, &parsed)
 		}
 	})
 }

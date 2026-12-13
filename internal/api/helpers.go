@@ -62,19 +62,3 @@ func getRequestID(r *http.Request) string {
 	// Generate a simple request ID
 	return fmt.Sprintf("%d", time.Now().UnixNano())
 }
-
-// ParseJSON parses JSON request body into the provided struct.
-func (s *Server) ParseJSON(r *http.Request, v interface{}) error {
-	if r.Body == nil {
-		return fmt.Errorf("empty request body")
-	}
-
-	decoder := json.NewDecoder(r.Body)
-	decoder.DisallowUnknownFields() // Strict parsing
-
-	if err := decoder.Decode(v); err != nil {
-		return fmt.Errorf("invalid JSON: %w", err)
-	}
-
-	return nil
-}
