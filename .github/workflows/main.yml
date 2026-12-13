@@ -427,6 +427,11 @@ jobs:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
     steps:
+      # Codecov maps the profiles' module paths to repository files and reads
+      # .codecov.yml from the checkout; without it the upload fails to process.
+      - name: Checkout code
+        uses: actions/checkout@v7
+
       - name: Download no-services coverage
         uses: actions/download-artifact@v8
         with:
@@ -482,6 +487,7 @@ jobs:
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: ./integration_coverage.out
+          disable_search: true
           name: codecov-umbrella
           slug: anstrom/scanorama
           flags: integration
