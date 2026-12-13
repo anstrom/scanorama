@@ -15,6 +15,7 @@ import (
 	"github.com/anstrom/scanorama/internal/scanning"
 	"github.com/anstrom/scanorama/test/helpers"
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -44,37 +45,18 @@ func TestMain(m *testing.M) {
 
 	// Skip the DB setup entirely when running in short mode; individual tests
 	// will call t.Skip() themselves via requireDB().
+	var baseConfig, scratchConfig *helpers.DatabaseConfig
 	if !testing.Short() {
-		testConfig, err := helpers.GetAvailableDatabase()
-		if err == nil {
-			// Drop all tables / functions so migrations start clean.
-			cleanupIntegrationDatabase(ctx, testConfig)
-
-			dbConfig := &db.Config{
-				Host:            testConfig.Host,
-				Port:            testConfig.Port,
-				Database:        testConfig.Database,
-				Username:        testConfig.Username,
-				Password:        testConfig.Password,
-				SSLMode:         testConfig.SSLMode,
-				MaxOpenConns:    10,
-				MaxIdleConns:    5,
-				ConnMaxLifetime: 5 * time.Minute,
-				ConnMaxIdleTime: 2 * time.Minute,
-			}
-
-			sharedDB, err = db.ConnectAndMigrate(ctx, dbConfig)
-			if err != nil {
-				// Database unavailable — tests will skip individually.
-				sharedDB = nil
-			}
-		}
+		sharedDB, baseConfig, scratchConfig = setupSharedDB(ctx)
 	}
 
 	code := m.Run()
 
 	if sharedDB != nil {
 		sharedDB.Close()
+	}
+	if scratchConfig != nil {
+		dropScratchDatabase(ctx, baseConfig, scratchConfig)
 	}
 
 	os.Exit(code)
@@ -143,46 +125,87 @@ func cleanupRows(t *testing.T, database *db.DB, startTime time.Time) {
 	}
 }
 
-// cleanupIntegrationDatabase drops all user tables and functions so that
-// ConnectAndMigrate always starts from a blank slate.
-func cleanupIntegrationDatabase(ctx context.Context, testConfig *helpers.DatabaseConfig) {
+// setupSharedDB migrates a per-process scratch database so the package starts
+// from a blank slate without dropping tables other packages are using. It
+// returns nils when no database is available; tests then skip via requireDB.
+func setupSharedDB(ctx context.Context) (database *db.DB, admin, scratch *helpers.DatabaseConfig) {
+	admin, err := helpers.GetAvailableDatabase()
+	if err != nil {
+		return nil, nil, nil
+	}
+	scratch, err = createScratchDatabase(ctx, admin)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "cannot create scratch database: %v\n", err)
+		return nil, nil, nil
+	}
+
 	dbConfig := &db.Config{
-		Host:            testConfig.Host,
-		Port:            testConfig.Port,
-		Database:        testConfig.Database,
-		Username:        testConfig.Username,
-		Password:        testConfig.Password,
-		SSLMode:         testConfig.SSLMode,
+		Host:            scratch.Host,
+		Port:            scratch.Port,
+		Database:        scratch.Database,
+		Username:        scratch.Username,
+		Password:        scratch.Password,
+		SSLMode:         scratch.SSLMode,
+		MaxOpenConns:    10,
+		MaxIdleConns:    5,
+		ConnMaxLifetime: 5 * time.Minute,
+		ConnMaxIdleTime: 2 * time.Minute,
+	}
+	database, err = db.ConnectAndMigrate(ctx, dbConfig)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "cannot migrate scratch database: %v\n", err)
+		return nil, admin, scratch
+	}
+	return database, admin, scratch
+}
+
+// adminConfig returns a single-connection db.Config for cfg's server.
+func adminConfig(cfg *helpers.DatabaseConfig) *db.Config {
+	return &db.Config{
+		Host:            cfg.Host,
+		Port:            cfg.Port,
+		Database:        cfg.Database,
+		Username:        cfg.Username,
+		Password:        cfg.Password,
+		SSLMode:         cfg.SSLMode,
 		MaxOpenConns:    1,
 		MaxIdleConns:    1,
 		ConnMaxLifetime: 5 * time.Minute,
 		ConnMaxIdleTime: 2 * time.Minute,
 	}
+}
 
-	database, err := db.Connect(ctx, dbConfig)
+// createScratchDatabase creates an empty database on cfg's server, named for
+// this process, and returns a config pointing at it.
+func createScratchDatabase(ctx context.Context, cfg *helpers.DatabaseConfig) (*helpers.DatabaseConfig, error) {
+	admin, err := db.Connect(ctx, adminConfig(cfg))
 	if err != nil {
+		return nil, err
+	}
+	defer admin.Close()
+
+	scratch := *cfg
+	// Nanoseconds, not the PID: hosts sharing one server can reuse PIDs.
+	scratch.Database = fmt.Sprintf("scanorama_e2e_%d", time.Now().UnixNano())
+	if _, err := admin.ExecContext(ctx, "CREATE DATABASE "+pq.QuoteIdentifier(scratch.Database)); err != nil {
+		return nil, err
+	}
+	return &scratch, nil
+}
+
+// dropScratchDatabase removes the database made by createScratchDatabase,
+// connecting through admin (the database it was created from), since a
+// database cannot be dropped from a session connected to it.
+func dropScratchDatabase(ctx context.Context, admin, scratch *helpers.DatabaseConfig) {
+	conn, err := db.Connect(ctx, adminConfig(admin))
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "cannot drop scratch database %s: %v\n", scratch.Database, err)
 		return
 	}
-	defer database.Close()
-
-	var tables []string
-	database.Select(&tables, `
-		SELECT schemaname||'.'||tablename
-		FROM pg_tables
-		WHERE schemaname = 'public'`)
-	for _, table := range tables {
-		database.Exec("DROP TABLE IF EXISTS " + table + " CASCADE")
-	}
-
-	var functions []string
-	database.Select(&functions, `
-		SELECT n.nspname||'.'||p.proname||'('||pg_get_function_identity_arguments(p.oid)||')'
-		FROM pg_proc p
-		JOIN pg_namespace n ON p.pronamespace = n.oid
-		LEFT JOIN pg_depend d ON d.objid = p.oid AND d.deptype = 'e'
-		WHERE n.nspname = 'public' AND p.prokind = 'f' AND d.objid IS NULL`)
-	for _, function := range functions {
-		database.Exec("DROP FUNCTION IF EXISTS " + function + " CASCADE")
+	defer conn.Close()
+	stmt := "DROP DATABASE IF EXISTS " + pq.QuoteIdentifier(scratch.Database) + " WITH (FORCE)"
+	if _, err := conn.ExecContext(ctx, stmt); err != nil {
+		fmt.Fprintf(os.Stderr, "cannot drop scratch database %s: %v\n", scratch.Database, err)
 	}
 }
 
