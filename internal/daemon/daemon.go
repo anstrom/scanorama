@@ -43,7 +43,6 @@ type connectFunc func(ctx context.Context, cfg *db.Config) (*db.DB, error)
 
 // Daemon represents the main daemon process.
 type Daemon struct {
-	config  *config.Config
 	pidFile string
 	logger  *log.Logger
 	ctx     context.Context
@@ -55,9 +54,11 @@ type Daemon struct {
 	doneOnce   sync.Once
 	cleanOnce  sync.Once
 
-	// mu guards the fields below. Start writes database and apiServer while
-	// Stop, the signal goroutine and the run loop may read them.
+	// mu guards the fields below. Start writes database and apiServer, and
+	// SIGHUP replaces config, while Stop, the signal goroutine and the run
+	// loop may read them.
 	mu        sync.RWMutex
+	config    *config.Config
 	database  *db.DB
 	apiServer *api.Server
 	closed    bool // set by cleanup; later publishes are refused
@@ -94,6 +95,20 @@ func (d *Daemon) SetConfigPath(path string) {
 // markDone closes d.done exactly once, releasing a Stop that waits on it.
 func (d *Daemon) markDone() {
 	d.doneOnce.Do(func() { close(d.done) })
+}
+
+// getConfig returns the current configuration.
+func (d *Daemon) getConfig() *config.Config {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	return d.config
+}
+
+// setConfig replaces the configuration (SIGHUP reload).
+func (d *Daemon) setConfig(cfg *config.Config) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.config = cfg
 }
 
 // getDatabase returns the current database connection, or nil.
@@ -143,24 +158,25 @@ func (d *Daemon) setAPIServer(apiServer *api.Server) error {
 func (d *Daemon) Start() error {
 	defer d.markDone()
 	d.logger.Println("Starting scanorama daemon...")
+	cfg := d.getConfig()
 
 	// Validate configuration
-	if err := d.config.Validate(); err != nil {
+	if err := cfg.Validate(); err != nil {
 		return fmt.Errorf("configuration validation failed: %w", err)
 	}
 
 	// Create working directory if needed
-	if d.config.Daemon.WorkDir != "" {
-		if err := os.MkdirAll(d.config.Daemon.WorkDir, DefaultDirPermissions); err != nil {
+	if cfg.Daemon.WorkDir != "" {
+		if err := os.MkdirAll(cfg.Daemon.WorkDir, DefaultDirPermissions); err != nil {
 			return fmt.Errorf("failed to create working directory: %w", err)
 		}
-		if err := os.Chdir(d.config.Daemon.WorkDir); err != nil {
+		if err := os.Chdir(cfg.Daemon.WorkDir); err != nil {
 			return fmt.Errorf("failed to change to working directory: %w", err)
 		}
 	}
 
 	// Fork to background if daemon mode is enabled
-	if d.config.Daemon.Daemonize {
+	if cfg.Daemon.Daemonize {
 		if err := d.fork(); err != nil {
 			return fmt.Errorf("failed to fork daemon: %w", err)
 		}
@@ -208,7 +224,7 @@ func (d *Daemon) Stop() error {
 	select {
 	case <-d.done:
 		d.logger.Println("Daemon stopped gracefully")
-	case <-time.After(d.config.Daemon.ShutdownTimeout):
+	case <-time.After(d.getConfig().Daemon.ShutdownTimeout):
 		d.logger.Println("Shutdown timeout reached, forcing exit")
 	}
 
@@ -239,7 +255,7 @@ func (d *Daemon) fork() error {
 
 	// Create process attributes
 	procAttr := &os.ProcAttr{
-		Dir:   d.config.Daemon.WorkDir,
+		Dir:   d.getConfig().Daemon.WorkDir,
 		Env:   os.Environ(),
 		Files: []*os.File{nil, nil, nil}, // Detach from terminal
 	}
@@ -260,7 +276,8 @@ func (d *Daemon) fork() error {
 
 // dropPrivileges drops root privileges if configured.
 func (d *Daemon) dropPrivileges() error {
-	return DropPrivileges(d.config.Daemon.User, d.config.Daemon.Group, d.logger.Printf)
+	cfg := d.getConfig()
+	return DropPrivileges(cfg.Daemon.User, cfg.Daemon.Group, d.logger.Printf)
 }
 
 // DropPrivileges drops root privileges to the given user and group when the
@@ -403,7 +420,7 @@ func (d *Daemon) initDatabase() error {
 	d.logger.Println("Connecting to database...")
 
 	// Connect to database with migration
-	dbConfig := d.config.GetDatabaseConfig()
+	dbConfig := d.getConfig().GetDatabaseConfig()
 	database, err := d.connect(d.ctx, &dbConfig)
 	if err != nil {
 		return fmt.Errorf("database connection failed: %w", err)
@@ -418,7 +435,8 @@ func (d *Daemon) initDatabase() error {
 
 // initAPIServer initializes the API server.
 func (d *Daemon) initAPIServer() error {
-	if !d.config.IsAPIEnabled() {
+	cfg := d.getConfig()
+	if !cfg.IsAPIEnabled() {
 		d.logger.Println("API server disabled, skipping initialization")
 		return nil
 	}
@@ -429,10 +447,10 @@ func (d *Daemon) initAPIServer() error {
 		return fmt.Errorf("API server not created: %w", err)
 	}
 
-	d.logger.Printf("Initializing API server on %s", d.config.GetAPIAddress())
+	d.logger.Printf("Initializing API server on %s", cfg.GetAPIAddress())
 
 	// Create API server
-	apiServer, err := api.New(d.config, d.getDatabase())
+	apiServer, err := api.New(cfg, d.getDatabase())
 	if err != nil {
 		return fmt.Errorf("API server creation failed: %w", err)
 	}
@@ -490,7 +508,7 @@ func (d *Daemon) run() error {
 
 	if apiServer := d.apiServerToStart(); apiServer != nil {
 		go func() {
-			d.logger.Printf("Starting API server on %s", d.config.GetAPIAddress())
+			d.logger.Printf("Starting API server on %s", d.getConfig().GetAPIAddress())
 			if err := apiServer.Start(d.ctx); err != nil {
 				d.logger.Printf("API server error: %v", err)
 			}
@@ -605,7 +623,7 @@ func (d *Daemon) reloadConfiguration() error {
 	}
 
 	// Store old config for potential rollback
-	oldConfig := d.config
+	oldConfig := d.getConfig()
 
 	// Check if API configuration changed
 	if d.hasAPIConfigChanged(oldConfig, newConfig) {
@@ -613,7 +631,7 @@ func (d *Daemon) reloadConfiguration() error {
 	}
 
 	// Update configuration
-	d.config = newConfig
+	d.setConfig(newConfig)
 	d.logger.Println("Configuration reload completed successfully")
 	return nil
 }
@@ -624,6 +642,7 @@ func (d *Daemon) dumpStatus() {
 	debugMode := d.debugMode
 	d.mu.RUnlock()
 
+	cfg := d.getConfig()
 	d.logger.Println("=== DAEMON STATUS DUMP ===")
 	d.logger.Printf("PID: %d", os.Getpid())
 	d.logger.Printf("Debug Mode: %t", debugMode)
@@ -647,13 +666,13 @@ func (d *Daemon) dumpStatus() {
 	}
 
 	// API server status
-	if d.getAPIServer() != nil && d.config.API.Enabled {
-		d.logger.Printf("API Server: RUNNING on %s:%d", d.config.API.Host, d.config.API.Port)
+	if d.getAPIServer() != nil && cfg.API.Enabled {
+		d.logger.Printf("API Server: RUNNING on %s:%d", cfg.API.Host, cfg.API.Port)
 	} else {
 		d.logger.Println("API Server: DISABLED")
 	}
 
-	d.logger.Printf("Working Directory: %s", d.config.Daemon.WorkDir)
+	d.logger.Printf("Working Directory: %s", cfg.Daemon.WorkDir)
 	d.logger.Println("=== END STATUS DUMP ===")
 }
 
@@ -711,7 +730,7 @@ func (d *Daemon) reconnectDatabase() error {
 		}
 
 		// Attempt to reconnect
-		dbConfig := d.config.GetDatabaseConfig()
+		dbConfig := d.getConfig().GetDatabaseConfig()
 		database, err := d.connect(d.ctx, &dbConfig)
 		if err != nil {
 			d.logger.Printf("Reconnection attempt %d failed: %v", attempt, err)
