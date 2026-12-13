@@ -16,6 +16,7 @@ import (
 	"runtime"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -27,6 +28,10 @@ import (
 const (
 	// Health check interval in seconds.
 	healthCheckIntervalSeconds = 10
+
+	// signalBufferSize is how many signals may queue before the handler
+	// goroutine picks them up.
+	signalBufferSize = 8
 
 	// defaultReconnectBaseDelay is the first backoff step of reconnectDatabase.
 	defaultReconnectBaseDelay = 2 * time.Second
@@ -59,9 +64,16 @@ type Daemon struct {
 	done       chan struct{}
 	doneOnce   sync.Once
 	cleanOnce  sync.Once
-	// apiWG tracks goroutines running apiServer.Start; cleanup waits on it so
-	// the server has drained before the database is closed.
+	// apiWG tracks goroutines running apiServer.Start and SIGHUP reloads;
+	// cleanup waits on it so the server has drained before the database is
+	// closed.
 	apiWG sync.WaitGroup
+	// reloadMu serializes SIGHUP reloads with each other and with run's
+	// initial API server launch, so at most one server is ever live.
+	reloadMu sync.Mutex
+	// ready is set once Start has initialized the database and API server;
+	// SIGHUPs before that are ignored rather than racing initialization.
+	ready atomic.Bool
 
 	// mu guards the fields below. Start writes database and apiServer, and
 	// SIGHUP replaces config, while Stop, the signal goroutine and the run
@@ -70,7 +82,8 @@ type Daemon struct {
 	config    *config.Config
 	database  *db.DB
 	apiServer *api.Server
-	closed    bool // set by cleanup; later publishes are refused
+	apiRun    *apiRun // the launched apiServer, nil until run starts it
+	closed    bool    // set by cleanup; later publishes are refused
 	debugMode bool
 }
 
@@ -152,27 +165,68 @@ func (d *Daemon) setDatabase(database *db.DB) error {
 	return nil
 }
 
-// launchAPIServer publishes srv and runs it on a goroutine tracked by apiWG,
-// unless cleanup has run or shutdown began. apiWG.Add happens under d.mu
-// while not closed, so it never races cleanup's apiWG.Wait.
+// apiRun is one launched API server: cancel ends its Start whatever state it
+// is in, and done closes once Start has returned.
+type apiRun struct {
+	srv    *api.Server
+	cancel context.CancelFunc
+	done   chan struct{}
+}
+
+// goTracked runs fn on a goroutine tracked by apiWG unless cleanup has run or
+// shutdown began. apiWG.Add happens under d.mu while not closed, so it never
+// races cleanup's apiWG.Wait.
+func (d *Daemon) goTracked(fn func()) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.closed || d.ctx.Err() != nil {
+		return false
+	}
+	d.apiWG.Add(1)
+	go func() {
+		defer d.apiWG.Done()
+		fn()
+	}()
+	return true
+}
+
+// launchAPIServer publishes srv and runs it on a tracked goroutine under its
+// own context, unless cleanup has run or shutdown began.
 func (d *Daemon) launchAPIServer(srv *api.Server) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.closed || d.ctx.Err() != nil {
 		return errDaemonStopped
 	}
+	runCtx, cancel := context.WithCancel(d.ctx)
+	run := &apiRun{srv: srv, cancel: cancel, done: make(chan struct{})}
 	d.apiServer = srv
+	d.apiRun = run
 	d.apiWG.Add(1)
 	go func() {
 		defer d.apiWG.Done()
+		defer close(run.done)
+		defer cancel()
 		// srv's own address: on a SIGHUP restart d.config is still the old one.
 		d.logger.Printf("Starting API server on %s", srv.GetAddress())
 		// ErrServerClosed is the normal result of a restart or shutdown.
-		if err := srv.Start(d.ctx); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		if err := srv.Start(runCtx); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			d.logger.Printf("API server error: %v", err)
 		}
 	}()
 	return nil
+}
+
+// stopAPIRun stops a launched server and waits until its Start has returned.
+// Stop alone is not enough: it is a no-op until Start has marked the server
+// running, whereas a cancelled context makes Start shut down whenever it
+// gets there.
+func (d *Daemon) stopAPIRun(run *apiRun) {
+	run.cancel()
+	if err := run.srv.Stop(); err != nil {
+		d.logger.Printf("Failed to stop API server: %v", err)
+	}
+	<-run.done
 }
 
 // setAPIServer publishes apiServer unless cleanup has already run.
@@ -245,6 +299,7 @@ func (d *Daemon) Start() error {
 	// by SIGTERM/SIGINT or Stop — and Start then releases everything itself,
 	// since a signal-driven shutdown has no Stop caller to do it.
 	d.logger.Println("Daemon started successfully")
+	d.ready.Store(true)
 	err := d.run()
 	d.cleanup()
 	return err
@@ -418,7 +473,9 @@ func (d *Daemon) createPIDFile() error {
 
 // setupSignalHandlers sets up signal handling for graceful shutdown.
 func (d *Daemon) setupSignalHandlers() {
-	sigChan := make(chan os.Signal, 1)
+	// signal.Notify drops a signal when the channel is full, so leave room
+	// for a burst (e.g. SIGHUP immediately followed by SIGTERM).
+	sigChan := make(chan os.Signal, signalBufferSize)
 
 	// Register signal handlers
 	signal.Notify(sigChan,
@@ -439,11 +496,15 @@ func (d *Daemon) setupSignalHandlers() {
 				d.cancel()
 				return
 			case syscall.SIGHUP:
+				if !d.ready.Load() {
+					d.logger.Println("Received SIGHUP during startup - configuration reload skipped")
+					continue
+				}
 				d.logger.Println("Received SIGHUP - reloading configuration...")
-				if err := d.reloadConfiguration(); err != nil {
-					d.logger.Printf("Configuration reload failed: %v", err)
-				} else {
-					d.logger.Println("Configuration reloaded successfully")
+				// Off the signal goroutine: restarting the API server drains
+				// its scans, and SIGTERM must stay deliverable meanwhile.
+				if !d.goTracked(d.reloadAndLog) {
+					d.logger.Println("Shutting down, configuration reload skipped")
 				}
 			case syscall.SIGUSR1:
 				d.logger.Println("Received SIGUSR1 - dumping status...")
@@ -547,11 +608,7 @@ func (d *Daemon) isProcessRunning(pid int) bool {
 func (d *Daemon) run() error {
 	d.logger.Println("Entering main daemon loop...")
 
-	if apiServer := d.getAPIServer(); apiServer != nil {
-		if err := d.launchAPIServer(apiServer); err != nil {
-			d.logger.Printf("API server not started: %v", err)
-		}
-	}
+	d.launchInitialAPIServer()
 
 	// Main daemon loop
 	for {
@@ -564,6 +621,22 @@ func (d *Daemon) run() error {
 			// Periodic health check or maintenance task
 			d.performHealthCheck()
 		}
+	}
+}
+
+// launchInitialAPIServer starts the server initAPIServer created, unless a
+// SIGHUP during startup already replaced (or removed) it.
+func (d *Daemon) launchInitialAPIServer() {
+	d.reloadMu.Lock()
+	defer d.reloadMu.Unlock()
+	d.mu.RLock()
+	srv, launched := d.apiServer, d.apiRun != nil
+	d.mu.RUnlock()
+	if srv == nil || launched {
+		return
+	}
+	if err := d.launchAPIServer(srv); err != nil {
+		d.logger.Printf("API server not started: %v", err)
 	}
 }
 
@@ -637,8 +710,20 @@ func (d *Daemon) doCleanup() {
 	d.logger.Println("Cleanup completed")
 }
 
-// reloadConfiguration reloads the daemon configuration from file.
+// reloadAndLog runs reloadConfiguration and logs the outcome (SIGHUP).
+func (d *Daemon) reloadAndLog() {
+	if err := d.reloadConfiguration(); err != nil {
+		d.logger.Printf("Configuration reload failed: %v", err)
+		return
+	}
+	d.logger.Println("Configuration reloaded successfully")
+}
+
+// reloadConfiguration reloads the daemon configuration from file. Reloads
+// are serialized, so overlapping SIGHUPs apply one after the other.
 func (d *Daemon) reloadConfiguration() error {
+	d.reloadMu.Lock()
+	defer d.reloadMu.Unlock()
 	d.logger.Println("Starting configuration reload...")
 
 	if d.configPath == "" {
@@ -806,18 +891,20 @@ func (d *Daemon) hasAPIConfigChanged(oldConfig, newConfig *config.Config) bool {
 func (d *Daemon) restartAPIServer(newConfig *config.Config) {
 	d.logger.Println("API configuration changed, restarting API server...")
 
-	// Stop existing API server
-	if existing := d.getAPIServer(); existing != nil {
-		if err := existing.Stop(); err != nil {
-			d.logger.Printf("Failed to stop API server: %v", err)
-		}
+	// Stop the existing API server and wait until it is fully gone, so its
+	// port is free and its scheduler can no longer fire.
+	d.mu.Lock()
+	oldRun, oldSrv := d.apiRun, d.apiServer
+	d.apiRun, d.apiServer = nil, nil
+	d.mu.Unlock()
+	if oldRun != nil {
+		d.stopAPIRun(oldRun)
+	} else if oldSrv != nil {
+		_ = oldSrv.Stop() // created but never launched (SIGHUP during startup)
 	}
 
 	// Start new API server if enabled
 	if !newConfig.API.Enabled {
-		d.mu.Lock()
-		d.apiServer = nil
-		d.mu.Unlock()
 		return
 	}
 
