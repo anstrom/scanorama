@@ -372,57 +372,6 @@ func (r *APIKeyRepository) updateLastUsed(keyID string) {
 	}
 }
 
-// GetAPIKeyStats returns statistics about API key usage
-func (r *APIKeyRepository) GetAPIKeyStats() (map[string]interface{}, error) {
-	query := `
-		SELECT
-			COUNT(*) as total_keys,
-			COUNT(*) FILTER (WHERE is_active = true) as active_keys,
-			COUNT(*) FILTER (WHERE is_active = false) as revoked_keys,
-			COUNT(*) FILTER (WHERE expires_at IS NOT NULL AND expires_at < NOW()) as expired_keys,
-			COUNT(*) FILTER (WHERE last_used_at IS NOT NULL) as used_keys,
-			AVG(usage_count) as avg_usage_count,
-			MAX(last_used_at) as most_recent_use
-		FROM api_keys`
-
-	var stats struct {
-		TotalKeys     int             `json:"total_keys"`
-		ActiveKeys    int             `json:"active_keys"`
-		RevokedKeys   int             `json:"revoked_keys"`
-		ExpiredKeys   int             `json:"expired_keys"`
-		UsedKeys      int             `json:"used_keys"`
-		AvgUsageCount sql.NullFloat64 `json:"avg_usage_count"`
-		MostRecentUse sql.NullTime    `json:"most_recent_use"`
-	}
-
-	err := r.db.QueryRow(query).Scan(
-		&stats.TotalKeys, &stats.ActiveKeys, &stats.RevokedKeys,
-		&stats.ExpiredKeys, &stats.UsedKeys, &stats.AvgUsageCount,
-		&stats.MostRecentUse,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get API key statistics: %w", err)
-	}
-
-	result := map[string]interface{}{
-		statsKeyTotalKeys:   stats.TotalKeys,
-		statsKeyActiveKeys:  stats.ActiveKeys,
-		statsKeyRevokedKeys: stats.RevokedKeys,
-		statsKeyExpiredKeys: stats.ExpiredKeys,
-		statsKeyUsedKeys:    stats.UsedKeys,
-	}
-
-	if stats.AvgUsageCount.Valid {
-		result["avg_usage_count"] = stats.AvgUsageCount.Float64
-	}
-
-	if stats.MostRecentUse.Valid {
-		result["most_recent_use"] = stats.MostRecentUse.Time
-	}
-
-	return result, nil
-}
-
 // CleanupExpiredKeys deactivates expired API keys
 func (r *APIKeyRepository) CleanupExpiredKeys() (int, error) {
 	query := `
@@ -443,21 +392,4 @@ func (r *APIKeyRepository) CleanupExpiredKeys() (int, error) {
 	}
 
 	return int(rowsAffected), nil
-}
-
-// CheckConfigAPIKeys validates that configured API keys exist in database
-func (r *APIKeyRepository) CheckConfigAPIKeys(configKeys []string) ([]string, error) {
-	if len(configKeys) == 0 {
-		return []string{}, nil
-	}
-
-	var missingKeys []string
-	for _, configKey := range configKeys {
-		_, err := r.ValidateAPIKey(configKey)
-		if err != nil {
-			missingKeys = append(missingKeys, configKey)
-		}
-	}
-
-	return missingKeys, nil
 }

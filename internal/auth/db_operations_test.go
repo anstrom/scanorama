@@ -534,62 +534,6 @@ func TestAPIKeyRepository_ValidateAPIKey_UpdatesLastUsed(t *testing.T) {
 	assert.True(t, foundKey.IsActive)
 }
 
-func TestAPIKeyRepository_GetAPIKeyStats(t *testing.T) {
-	repo, cleanup := setupTestRepository(t)
-	if repo == nil {
-		return
-	}
-	defer cleanup()
-
-	// Create multiple test keys
-	activeKey, err := GenerateAPIKey("Test Stats Active")
-	require.NoError(t, err)
-	_, err = repo.CreateAPIKey(activeKey)
-	require.NoError(t, err)
-
-	expiredKey, err := GenerateAPIKey("Test Stats Expired")
-	require.NoError(t, err)
-	futureTime := time.Now().UTC().Add(24 * time.Hour)
-	expiredKey.KeyInfo.ExpiresAt = &futureTime
-	storedExpired, err := repo.CreateAPIKey(expiredKey)
-	require.NoError(t, err)
-
-	// Manually update both created_at and expires_at to past dates to simulate expired key
-	pastCreatedTime := time.Now().UTC().Add(-48 * time.Hour)
-	pastExpiresTime := time.Now().UTC().Add(-24 * time.Hour)
-	_, err = repo.db.Exec(
-		"UPDATE api_keys SET created_at = $1, expires_at = $2 WHERE id = $3",
-		pastCreatedTime, pastExpiresTime, storedExpired.ID)
-	require.NoError(t, err)
-
-	revokedKey, err := GenerateAPIKey("Test Stats Revoked")
-	require.NoError(t, err)
-	storedRevoked, err := repo.CreateAPIKey(revokedKey)
-	require.NoError(t, err)
-	err = repo.RevokeAPIKey(storedRevoked.ID)
-	require.NoError(t, err)
-
-	// Get statistics
-	stats, err := repo.GetAPIKeyStats()
-	assert.NoError(t, err)
-	assert.NotNil(t, stats)
-
-	// Verify statistics contain expected keys
-	assert.Contains(t, stats, "total_keys")
-	assert.Contains(t, stats, "active_keys")
-	assert.Contains(t, stats, "revoked_keys")
-	assert.Contains(t, stats, "expired_keys")
-
-	// Verify counts are reasonable
-	totalKeys := stats["total_keys"].(int)
-	activeKeys := stats["active_keys"].(int)
-	revokedKeys := stats["revoked_keys"].(int)
-
-	assert.GreaterOrEqual(t, totalKeys, 3) // At least our 3 test keys
-	assert.GreaterOrEqual(t, activeKeys, 1)
-	assert.GreaterOrEqual(t, revokedKeys, 1)
-}
-
 func TestAPIKeyRepository_CleanupExpiredKeys(t *testing.T) {
 	repo, cleanup := setupTestRepository(t)
 	if repo == nil {
@@ -627,55 +571,6 @@ func TestAPIKeyRepository_CleanupExpiredKeys(t *testing.T) {
 	foundKey, err = repo.FindAPIKeyByIdentifier(storedExpired.ID)
 	require.NoError(t, err)
 	assert.False(t, foundKey.IsActive)
-}
-
-func TestAPIKeyRepository_CheckConfigAPIKeys(t *testing.T) {
-	repo, cleanup := setupTestRepository(t)
-	if repo == nil {
-		return
-	}
-	defer cleanup()
-
-	// Create a valid key
-	validKey, err := GenerateAPIKey("Test Config Key")
-	require.NoError(t, err)
-	_, err = repo.CreateAPIKey(validKey)
-	require.NoError(t, err)
-
-	tests := []struct {
-		name            string
-		configKeys      []string
-		expectedMissing int
-	}{
-		{
-			name:            "empty_config",
-			configKeys:      []string{},
-			expectedMissing: 0,
-		},
-		{
-			name:            "valid_key",
-			configKeys:      []string{validKey.Key},
-			expectedMissing: 0,
-		},
-		{
-			name:            "missing_key",
-			configKeys:      []string{"sk_nonexistent12345678901234"},
-			expectedMissing: 1,
-		},
-		{
-			name:            "mixed_keys",
-			configKeys:      []string{validKey.Key, "sk_missing12345678901234"},
-			expectedMissing: 1,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			missingKeys, err := repo.CheckConfigAPIKeys(tt.configKeys)
-			assert.NoError(t, err)
-			assert.Len(t, missingKeys, tt.expectedMissing)
-		})
-	}
 }
 
 func TestAPIKeyRepository_Integration(t *testing.T) {
