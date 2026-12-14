@@ -1,0 +1,120 @@
+package discovery
+
+import (
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/Ullaakut/nmap/v3"
+	"github.com/stretchr/testify/assert"
+)
+
+// nmapArgs applies options to a bare scanner and returns the resulting
+// command-line arguments, so tests do not need nmap installed.
+func nmapArgs(options []nmap.Option) []string {
+	s := &nmap.Scanner{}
+	for _, opt := range options {
+		opt(s)
+	}
+	return s.Args()
+}
+
+// argValue returns the argument following flag, or "" if flag is absent.
+func argValue(args []string, flag string) string {
+	for i := 0; i < len(args)-1; i++ {
+		if args[i] == flag {
+			return args[i+1]
+		}
+	}
+	return ""
+}
+
+// timingArgs returns every -T<n> argument in args.
+func timingArgs(args []string) []string {
+	out := make([]string, 0, 1)
+	for _, a := range args {
+		if len(a) == 3 && a[:2] == "-T" {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+func makeTargets(n int) []string {
+	targets := make([]string, n)
+	for i := range targets {
+		targets[i] = fmt.Sprintf("10.0.%d.%d", i/256, i%256)
+	}
+	return targets
+}
+
+func TestBuildNmapLibraryOptions_TimingIndependentOfNetworkSize(t *testing.T) {
+	engine := &Engine{}
+
+	methods := []struct {
+		method string
+		timing string
+	}{
+		{methodPing, "-T4"},
+		{methodICMP, "-T4"},
+		{methodARP, "-T4"},
+		{methodTCP, "-T3"},
+		{methodTCPConnect, "-T3"},
+	}
+	// 1 target, a /24 and a /23 — the /23 is the case that produced -T2.
+	targetCounts := []int{1, 254, 510}
+
+	for _, m := range methods {
+		for _, n := range targetCounts {
+			t.Run(fmt.Sprintf("%s/%d targets", m.method, n), func(t *testing.T) {
+				targets := makeTargets(n)
+				timeout := engine.calculateDynamicTimeout(n, defaultTimeoutSeconds*time.Second)
+
+				args := nmapArgs(engine.buildNmapLibraryOptions(targets, &Config{Method: m.method}, timeout))
+
+				assert.Equal(t, []string{m.timing}, timingArgs(args))
+				assert.Equal(t, "15000ms", argValue(args, "--host-timeout"),
+					"host timeout must not shrink with target count")
+			})
+		}
+	}
+}
+
+func TestBuildNmapLibraryOptions_NeverPolite(t *testing.T) {
+	engine := &Engine{}
+	args := nmapArgs(engine.buildNmapLibraryOptions(makeTargets(510), &Config{Method: methodPing}, maxTimeout))
+
+	assert.NotContains(t, args, "-T2")
+	assert.NotContains(t, args, "-T1")
+	assert.NotContains(t, args, "-T0")
+}
+
+func TestBuildNmapLibraryOptions_OSDetectionHostTimeout(t *testing.T) {
+	engine := &Engine{}
+	cfg := &Config{Method: methodTCP, DetectOS: true}
+
+	args := nmapArgs(engine.buildNmapLibraryOptions(makeTargets(254), cfg, maxTimeout))
+
+	assert.Contains(t, args, "-O")
+	assert.Equal(t, "60000ms", argValue(args, "--host-timeout"))
+}
+
+func TestDiscoveryHostTimeout(t *testing.T) {
+	tests := []struct {
+		name     string
+		detectOS bool
+		scan     time.Duration
+		want     time.Duration
+	}{
+		{"default", false, maxTimeout, hostTimeout},
+		{"os detection", true, maxTimeout, hostTimeoutOSDetect},
+		{"capped by short scan timeout", false, 5 * time.Second, 5 * time.Second},
+		{"os detection capped by scan timeout", true, minTimeout, minTimeout},
+		{"zero scan timeout keeps default", false, 0, hostTimeout},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, discoveryHostTimeout(tt.detectOS, tt.scan))
+		})
+	}
+}
