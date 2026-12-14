@@ -121,6 +121,40 @@ type ScanQueue struct {
 	totalCompleted atomic.Int64
 	totalRejected  atomic.Int64
 	totalFailed    atomic.Int64
+
+	// observer, when set, is told when each job starts and finishes.
+	observer atomic.Pointer[observerHolder]
+}
+
+// JobObserver is notified of job lifecycle transitions in the queue. Both
+// methods are called synchronously on the worker goroutine, so they must not
+// block: an implementation that does slow work should hand it off.
+type JobObserver interface {
+	// JobStarted is called when a worker picks the job up, before Execute.
+	JobStarted(job Job)
+	// JobFinished is called after Execute returns, with its error.
+	JobFinished(job Job, err error)
+}
+
+// observerHolder lets an interface value live in an atomic.Pointer.
+type observerHolder struct{ o JobObserver }
+
+// SetObserver registers o to receive job lifecycle notifications, replacing
+// any previous observer. Pass nil to remove it. Safe to call at any time.
+func (q *ScanQueue) SetObserver(o JobObserver) {
+	if o == nil {
+		q.observer.Store(nil)
+		return
+	}
+	q.observer.Store(&observerHolder{o: o})
+}
+
+// currentObserver returns the registered observer, or nil.
+func (q *ScanQueue) currentObserver() JobObserver {
+	if h := q.observer.Load(); h != nil {
+		return h.o
+	}
+	return nil
 }
 
 // NewScanQueue creates a new ScanQueue with the specified concurrency and queue size limits.
@@ -351,9 +385,18 @@ func (q *ScanQueue) executeJob(ctx context.Context, workerID int, job Job) {
 		"active_jobs", q.activeScans.Load(),
 		"queue_depth", len(q.queue))
 
+	observer := q.currentObserver()
+	if observer != nil {
+		observer.JobStarted(job)
+	}
+
 	start := time.Now()
 	err := job.Execute(ctx)
 	duration := time.Since(start)
+
+	if observer != nil {
+		observer.JobFinished(job, err)
+	}
 
 	q.activeScans.Add(-1)
 

@@ -145,3 +145,13 @@ func TestScanJob_Execute_RespectsContextCancellation(t *testing.T) {
 func TestScanJob_ImplementsJobInterface(t *testing.T) {
 	var _ Job = (*ScanJob)(nil)
 }
+
+func TestScanJob_Result_StoredAfterExecute(t *testing.T) {
+	want := &ScanResult{Hosts: []Host{{Address: "10.0.0.1"}}}
+	job := NewScanJob("x", &ScanConfig{}, nil,
+		func(_ context.Context, _ *ScanConfig, _ *db.DB) (*ScanResult, error) { return want, nil }, nil)
+
+	assert.Nil(t, job.Result(), "no result before Execute")
+	require.NoError(t, job.Execute(context.Background()))
+	assert.Same(t, want, job.Result())
+}

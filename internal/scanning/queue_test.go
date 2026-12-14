@@ -793,3 +793,81 @@ func TestScanQueue_Snapshot_MultiTargetJob(t *testing.T) {
 	close(unblock)
 	<-done
 }
+
+// recordingObserver records JobObserver calls for assertions.
+type recordingObserver struct {
+	mu       sync.Mutex
+	events   []string
+	finished chan struct{}
+}
+
+func (o *recordingObserver) JobStarted(job Job) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.events = append(o.events, "started:"+job.ID())
+}
+
+func (o *recordingObserver) JobFinished(job Job, err error) {
+	o.mu.Lock()
+	status := "ok"
+	if err != nil {
+		status = err.Error()
+	}
+	o.events = append(o.events, "finished:"+job.ID()+":"+status)
+	o.mu.Unlock()
+	o.finished <- struct{}{}
+}
+
+func (o *recordingObserver) snapshot() []string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return append([]string(nil), o.events...)
+}
+
+func TestScanQueue_Observer_StartedAndFinished(t *testing.T) {
+	q := NewScanQueue(1, 10)
+	obs := &recordingObserver{finished: make(chan struct{}, 2)}
+	q.SetObserver(obs)
+	q.Start(context.Background())
+	defer q.Stop()
+
+	require.NoError(t, q.Submit(newSuccessJob("ok-job")))
+	require.NoError(t, q.Submit(&mockJob{
+		id: "bad-job", jobType: "scan", target: "127.0.0.1",
+		execute: func(_ context.Context) error { return fmt.Errorf("boom") },
+	}))
+
+	for range 2 {
+		select {
+		case <-obs.finished:
+		case <-time.After(3 * time.Second):
+			t.Fatal("observer was not told the jobs finished")
+		}
+	}
+
+	assert.Equal(t, []string{
+		"started:ok-job", "finished:ok-job:ok",
+		"started:bad-job", "finished:bad-job:boom",
+	}, obs.snapshot())
+}
+
+func TestScanQueue_Observer_NilRemovesObserver(t *testing.T) {
+	q := NewScanQueue(1, 10)
+	obs := &recordingObserver{finished: make(chan struct{}, 1)}
+	q.SetObserver(obs)
+	q.SetObserver(nil)
+	q.Start(context.Background())
+	defer q.Stop()
+
+	done := make(chan struct{})
+	job := newSuccessJob("unobserved")
+	job.onDone = func(_ error) { close(done) }
+	require.NoError(t, q.Submit(job))
+
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("job did not complete in time")
+	}
+	assert.Empty(t, obs.snapshot())
+}

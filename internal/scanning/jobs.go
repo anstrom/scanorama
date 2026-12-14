@@ -39,6 +39,10 @@ type ScanJob struct {
 	database *db.DB
 	executor ScanJobExecutor
 	onDone   func(result *ScanResult, err error)
+	// result holds the outcome of Execute. It is written once by the worker
+	// goroutine that runs the job and read afterwards on the same goroutine
+	// (by the queue's JobObserver), so it needs no lock.
+	result *ScanResult
 }
 
 // NewScanJob constructs a ScanJob ready for submission to a ScanQueue.
@@ -74,11 +78,16 @@ func (j *ScanJob) Target() string {
 	return strings.Join(j.cfg.Targets, ", ")
 }
 
+// Result returns the scan result of the last Execute, or nil before Execute
+// has run or when the scan failed without a result.
+func (j *ScanJob) Result() *ScanResult { return j.result }
+
 // Execute implements Job. It runs the nmap scan via the injected executor and
 // then invokes onDone with the outcome. The error is also returned so the
 // queue can update per-worker failure counters independently of onDone.
 func (j *ScanJob) Execute(ctx context.Context) error {
 	result, err := j.executor(ctx, j.cfg, j.database)
+	j.result = result
 	if j.onDone != nil {
 		j.onDone(result, err)
 	}
