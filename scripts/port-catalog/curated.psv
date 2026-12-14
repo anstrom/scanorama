@@ -1,0 +1,562 @@
+# Hand-curated port catalog entries (port|protocol|service|category|os_families|standard|description).
+# These win over IANA rows for the same port/protocol. os_families is space-separated
+# and only set on Windows and macOS rows: it drives smart-scan port selection, and new Linux
+# service ports are left untagged so they do not displace the Linux ports seeded earlier.
+# standard: y = IANA-registered for this service, n = de-facto / vendor default.
+#
+# ── Smart home / IoT ──────────────────────────────────────────────────────────
+8884|tcp|mqtt-ws|iot||n|MQTT over WebSocket (Mosquitto convention)
+5683|udp|coap|iot||y|Constrained Application Protocol (CoAP)
+5684|udp|coaps|iot||y|CoAP over DTLS
+6053|tcp|esphome-api|smart-home||n|ESPHome native API
+6052|tcp|esphome-dashboard|smart-home||n|ESPHome dashboard
+3232|tcp|esp-ota|smart-home||n|ESP32 Arduino OTA update
+8266|tcp|esp8266-ota|smart-home||n|ESP8266 Arduino OTA update
+1400|tcp|sonos|smart-home||n|Sonos speaker control (UPnP)
+1443|tcp|sonos-https|smart-home||n|Sonos speaker control over TLS
+5540|udp|matter|smart-home||n|Matter smart-home protocol (operational)
+5580|tcp|matter-server|smart-home||n|Home Assistant Matter Server WebSocket
+8091|tcp|zwave-js-ui|smart-home||n|Z-Wave JS UI web interface (also Couchbase console)
+6638|tcp|zigbee-coordinator|smart-home||n|Zigbee network coordinator (serial over TCP)
+2100|udp|hue-entertainment-dtls|smart-home||n|Philips Hue entertainment (DTLS)
+4070|tcp|spotify-connect|media||n|Spotify Connect
+6668|tcp|tuya-local|smart-home||n|Tuya local device protocol
+6666|udp|tuya-discovery|smart-home||n|Tuya device discovery broadcast
+6667|udp|tuya-discovery-enc|smart-home||n|Tuya encrypted discovery broadcast
+55443|tcp|yeelight|smart-home||n|Yeelight LAN control
+38899|udp|wiz-light|smart-home||n|WiZ connected lighting
+20002|udp|tapo-discovery|smart-home||n|TP-Link Tapo / Kasa (KLAP) discovery
+5577|tcp|magichome|smart-home||n|MagicHome LED controller
+56700|udp|lifx|smart-home||n|LIFX LAN protocol
+4048|udp|wled-ddp|smart-home||n|WLED Distributed Display Protocol
+21324|udp|wled-realtime|smart-home||n|WLED realtime UDP sync
+5568|udp|sacn|smart-home||y|Streaming ACN (E1.31) lighting control
+6454|udp|art-net|smart-home||n|Art-Net lighting control
+8581|tcp|homebridge-ui|smart-home||n|Homebridge config UI X
+51826|tcp|hap|smart-home||n|HomeKit Accessory Protocol (bridge default)
+1880|tcp|node-red|smart-home||n|Node-RED flow editor
+2001|tcp|homematic-xmlrpc|smart-home||n|HomeMatic BidCos-RF XML-RPC
+2010|tcp|homematic-ip|smart-home||n|HomeMatic IP XML-RPC
+8181|tcp|tautulli|media||n|Tautulli Plex monitoring (also HomeMatic ReGa)
+502|udp|modbus|iot||y|Modbus/UDP industrial control
+20000|tcp|dnp3|iot||y|DNP3 SCADA protocol
+44818|tcp|ethernet-ip|iot||y|EtherNet/IP (CIP) industrial control
+2222|udp|ethernet-ip-io|iot||y|EtherNet/IP implicit I/O messaging
+102|tcp|s7comm|iot||y|Siemens S7 / ISO-TSAP
+1911|tcp|niagara-fox|iot||n|Tridium Niagara Fox
+4911|tcp|niagara-fox-tls|iot||n|Tridium Niagara Fox over TLS
+47808|udp|bacnet|iot||y|BACnet building automation
+2404|tcp|iec-104|iot||y|IEC 60870-5-104 telecontrol
+18245|tcp|ge-srtp|iot||n|GE SRTP PLC protocol
+1962|tcp|pcworx|iot||n|Phoenix Contact PCWorx
+9600|tcp|omron-fins|iot||n|Omron FINS industrial protocol
+3671|udp|knxnet-ip|smart-home||y|KNXnet/IP building automation
+10001|udp|ubiquiti-discovery|network||n|Ubiquiti device discovery
+#
+# ── Media / streaming ─────────────────────────────────────────────────────────
+32400|tcp|plex|media||n|Plex Media Server
+32410|udp|plex-gdm|media||n|Plex GDM network discovery
+32412|udp|plex-gdm-2|media||n|Plex GDM network discovery
+32413|udp|plex-gdm-3|media||n|Plex GDM network discovery
+32414|udp|plex-gdm-4|media||n|Plex GDM network discovery
+32469|tcp|plex-dlna|media||n|Plex DLNA server
+8096|tcp|jellyfin|media||n|Jellyfin / Emby media server (HTTP)
+8920|tcp|jellyfin-https|media||n|Jellyfin / Emby media server (HTTPS)
+7359|udp|jellyfin-discovery|media||n|Jellyfin client discovery
+8008|tcp|chromecast|media||n|Google Cast HTTP (Chromecast, Nest) / HTTP alternate
+7000|tcp|airplay|media|macos|n|AirPlay (Apple TV, macOS receivers)
+3689|tcp|daap|media||y|Digital Audio Access Protocol (iTunes / Music sharing)
+49152|tcp|upnp-media|media||n|UPnP media renderer (dynamic, common default)
+2869|tcp|upnp-icslap|media|windows|y|Windows UPnP / SSDP event notification
+10243|tcp|wmp-sharing|media|windows|n|Windows Media Player network sharing
+9777|udp|kodi-events|media||n|Kodi event server
+8060|tcp|roku-ecp|media||n|Roku External Control Protocol
+1925|tcp|philips-tv|media||n|Philips Android TV JointSpace API
+8001|tcp|samsung-tv|media||n|Samsung Smart TV remote (WebSocket) / kubectl proxy
+8002|tcp|samsung-tv-tls|media||n|Samsung Smart TV remote control (secure WebSocket)
+6466|tcp|android-tv-remote|media||n|Android TV remote control v2
+6467|tcp|android-tv-pairing|media||n|Android TV remote pairing
+5555|tcp|adb|media||n|Android Debug Bridge over TCP
+1935|tcp|rtmp|media||y|Real-Time Messaging Protocol
+6600|tcp|mpd|media||n|Music Player Daemon
+4713|tcp|pulseaudio|media||y|PulseAudio native network protocol
+3483|tcp|slimproto|media||n|Logitech Media Server / Squeezebox SlimProto
+3483|udp|slimproto-discovery|media||n|Logitech Media Server / Squeezebox discovery
+5004|udp|rtp|media||y|Real-time Transport Protocol media
+5005|udp|rtcp|media||y|RTP Control Protocol
+57621|udp|spotify-lan|media||n|Spotify LAN peer discovery
+8989|tcp|sonarr|media||n|Sonarr web UI
+7878|tcp|radarr|media||n|Radarr web UI
+8686|tcp|lidarr|media||n|Lidarr web UI
+9696|tcp|prowlarr|media||n|Prowlarr web UI
+6767|tcp|bazarr|media||n|Bazarr web UI
+5055|tcp|overseerr|media||n|Overseerr / Jellyseerr request manager
+2283|tcp|immich|media||n|Immich photo server
+6881|tcp|bittorrent|transfer||n|BitTorrent peer listener (default)
+6881|udp|bittorrent-dht|transfer||n|BitTorrent DHT
+51413|tcp|transmission|transfer||n|Transmission peer port
+8112|tcp|deluge|transfer||n|Deluge web UI
+#
+# ── Cameras / video surveillance ─────────────────────────────────────────────
+554|udp|rtsp|camera||y|Real Time Streaming Protocol
+8554|tcp|rtsp-alt|camera||n|RTSP alternate (go2rtc, MediaMTX, many cameras)
+8555|tcp|webrtc|camera||n|go2rtc WebRTC
+1984|tcp|go2rtc|camera||n|go2rtc API / web UI
+8971|tcp|frigate-auth|camera||n|Frigate authenticated UI
+3702|udp|ws-discovery|camera||y|WS-Discovery (ONVIF cameras, WSD printers)
+3702|tcp|ws-discovery|camera||y|WS-Discovery over TCP
+2020|tcp|onvif|camera||n|ONVIF device service (TP-Link Tapo and others)
+8899|tcp|onvif-alt|camera||n|ONVIF device service (common camera default)
+37777|tcp|dahua|camera||n|Dahua DVR/NVR/camera service
+37810|udp|dahua-discovery|camera||n|Dahua device discovery
+34567|tcp|xmeye|camera||n|XMEye / Xiongmai DVR control
+7447|tcp|unifi-protect-rtsp|camera||n|UniFi Protect RTSP stream
+7441|tcp|unifi-protect-rtsps|camera||n|UniFi Protect RTSPS stream
+7442|tcp|unifi-video|camera||n|UniFi Video camera management
+81|tcp|http-camera|camera||n|HTTP alternate (Blue Iris, IP cameras, DVRs)
+32108|udp|cs2-p2p|camera||n|CS2 P2P camera protocol
+#
+# ── Printing / scanning ──────────────────────────────────────────────────────
+631|udp|ipp|printing||y|Internet Printing Protocol browsing
+9100|udp|pdl-datastream|printing||y|Printer PDL data stream
+515|udp|printer|printing||y|Line Printer Daemon
+3910|tcp|prnrequest|printing||y|Printer request (HP)
+3911|tcp|prnstatus|printing||y|Printer status (HP)
+8610|udp|canon-mfnp|printing||y|Canon MFNP printer discovery
+8612|udp|canon-bjnp-scan|printing||n|Canon BJNP scanning (SANE pixma)
+8611|udp|canon-bjnp-print|printing||n|Canon BJNP printing (CUPS)
+54925|udp|brother-scankey|printing||n|Brother scan-key notification
+3289|udp|enpc|printing||y|Epson Network Common Devices
+6566|tcp|sane-port|printing||y|SANE network scanner daemon
+5357|tcp|wsdapi|printing|windows|y|Web Services for Devices (WSD printers / scanners)
+5358|tcp|wsdapi-s|printing|windows|y|Web Services for Devices over TLS
+427|tcp|svrloc|network||y|Service Location Protocol (printers, ESXi)
+427|udp|svrloc|network||y|Service Location Protocol
+280|tcp|http-mgmt|printing||y|HTTP management (printer embedded servers)
+#
+# ── NAS / storage appliances ─────────────────────────────────────────────────
+5001|tcp|synology-dsm|storage||n|Synology DSM web UI (HTTPS)
+6690|tcp|synology-drive|storage||n|Synology Drive client sync
+9999|udp|synology-assistant|storage||n|Synology Assistant discovery
+5005|tcp|synology-webdav|storage||n|Synology WebDAV (HTTP)
+5006|tcp|synology-webdav-s|storage||n|Synology WebDAV (HTTPS)
+445|udp|microsoft-ds|storage|windows|y|SMB over UDP (legacy)
+2049|udp|nfs|storage||y|Network File System
+20048|tcp|mountd|storage||n|NFS mount daemon (common static port)
+20048|udp|mountd|storage||n|NFS mount daemon
+4045|tcp|nlockmgr|storage||n|NFS lock manager
+111|udp|sunrpc|storage||y|ONC RPC portmapper
+3260|udp|iscsi|storage||y|iSCSI target
+860|tcp|iscsi-system|storage||y|iSCSI system port
+548|udp|afpovertcp|storage|macos|y|Apple Filing Protocol
+8384|tcp|syncthing|storage||n|Syncthing web GUI
+22000|tcp|syncthing-sync|storage||n|Syncthing sync protocol
+22000|udp|syncthing-quic|storage||n|Syncthing QUIC sync
+21027|udp|syncthing-discovery|storage||n|Syncthing local discovery
+10050|tcp|zabbix-agent|monitoring||y|Zabbix agent
+10051|tcp|zabbix-trapper|monitoring||y|Zabbix server trapper
+24800|tcp|synergy|remote||n|Synergy / Barrier keyboard-mouse sharing
+3205|tcp|isns|storage||y|iSNS storage name service
+6800|tcp|ceph-osd|storage||n|Ceph OSD (range 6800-7300)
+3300|tcp|ceph-msgr2|storage||n|Ceph monitor msgr2
+7480|tcp|ceph-rgw|storage||n|Ceph RADOS Gateway (S3)
+#
+# ── Network infrastructure & appliances ─────────────────────────────────────
+8843|tcp|unifi-portal-https|network||n|UniFi guest portal HTTPS
+8880|tcp|unifi-portal|network||n|UniFi guest portal HTTP / Plesk
+3478|udp|stun|network||y|STUN / TURN (UniFi, WebRTC)
+5349|tcp|stuns|network||y|STUN / TURN over TLS
+5514|udp|unifi-syslog|network||n|UniFi remote syslog
+8291|tcp|winbox|network||n|MikroTik Winbox
+8728|tcp|mikrotik-api|network||n|MikroTik RouterOS API
+8729|tcp|mikrotik-api-ssl|network||n|MikroTik RouterOS API over TLS
+5678|udp|mikrotik-mndp|network||n|MikroTik Neighbor Discovery
+20561|udp|mikrotik-mac-telnet|network||n|MikroTik MAC Telnet
+2000|tcp|cisco-sccp|voip||y|Cisco SCCP (Skinny) / MikroTik bandwidth test
+4443|tcp|https-mgmt|network||n|HTTPS management (Pi-hole v6, Fortinet, firewalls)
+10443|tcp|fortinet-ssl-vpn|security||n|FortiGate SSL VPN / admin
+541|tcp|fortinet-fgfm|security||n|FortiManager / FortiGate management
+8013|tcp|fortinet-ftm|security||n|FortiClient EMS telemetry
+264|tcp|fw1-topology|security||n|Check Point FW-1 topology
+18264|tcp|checkpoint-ica|security||n|Check Point internal CA
+2601|tcp|zebra|network||n|Quagga / FRR zebra vty
+2604|tcp|ospfd|network||n|Quagga / FRR OSPF vty
+2605|tcp|bgpd|network||n|Quagga / FRR BGP vty
+646|tcp|ldp|network||y|MPLS Label Distribution Protocol
+646|udp|ldp|network||y|MPLS Label Distribution Protocol discovery
+3784|udp|bfd-control|network||y|Bidirectional Forwarding Detection control
+4789|udp|vxlan|network||y|VXLAN overlay
+6081|udp|geneve|network||y|Generic Network Virtualization Encapsulation
+4784|udp|bfd-multihop|network||y|BFD multihop
+520|udp|rip|network||y|Routing Information Protocol
+521|udp|ripng|network||y|RIPng (IPv6)
+1985|udp|hsrp|network||y|Hot Standby Router Protocol
+1812|udp|radius|security||y|RADIUS authentication
+1813|udp|radius-acct|security||y|RADIUS accounting
+1645|udp|radius-legacy|security||n|RADIUS authentication (legacy port)
+1646|udp|radius-acct-legacy|security||n|RADIUS accounting (legacy port)
+3799|udp|radius-dynauth|security||y|RADIUS Dynamic Authorization (CoA)
+2083|tcp|radsec|security||y|RADIUS over TLS / cPanel SSL
+49|tcp|tacacs|security||y|TACACS+ authentication
+1701|udp|l2tp|remote||y|Layer 2 Tunneling Protocol
+443|udp|quic|web||n|HTTP/3 over QUIC
+41641|udp|tailscale|remote||n|Tailscale WireGuard (default)
+9993|udp|zerotier|remote||n|ZeroTier One
+655|tcp|tinc|remote||n|tinc VPN
+655|udp|tinc|remote||n|tinc VPN
+7946|tcp|serf|network||n|Docker Swarm / Serf gossip
+7946|udp|serf|network||n|Docker Swarm / Serf gossip
+2377|tcp|docker-swarm|container||n|Docker Swarm cluster management
+8472|udp|flannel-vxlan|container||n|Flannel / Cilium VXLAN overlay
+547|udp|dhcpv6-server|network||y|DHCPv6 server
+546|udp|dhcpv6-client|network||y|DHCPv6 client
+853|udp|dns-over-quic|network||y|DNS over QUIC / DTLS
+5335|tcp|unbound-alt|network||n|Unbound DNS (Pi-hole upstream convention)
+5380|tcp|technitium-dns|network||n|Technitium DNS web UI
+784|udp|adguard-doq|network||n|DNS over QUIC (AdGuard Home)
+1900|tcp|upnp|network||n|UPnP device description (HTTP)
+5351|udp|nat-pmp|network||y|NAT Port Mapping Protocol / PCP
+5350|udp|nat-pmp-status|network||y|NAT-PMP status announcements
+7547|tcp|cwmp|network||y|TR-069 CPE WAN Management (router remote management)
+37215|tcp|huawei-hg|network||n|Huawei home gateway UPnP
+52869|tcp|realtek-upnp|network||n|Realtek SDK miniigd UPnP
+5431|tcp|park-agent|network||n|UPnP (Broadcom routers)
+4444|tcp|krb524|security||y|Kerberos 5-to-4 / Galera SST / Metasploit default listener
+10161|udp|snmp-tls|network||y|SNMP over DTLS
+10162|udp|snmptrap-tls|network||y|SNMP traps over DTLS
+2055|udp|netflow|network||n|NetFlow export (Cisco default)
+9995|udp|netflow-alt|network||n|NetFlow export (common alternate)
+4739|udp|ipfix|network||y|IP Flow Information Export
+6343|udp|sflow|network||y|sFlow traffic sampling
+4011|udp|pxe|network||y|PXE boot server (proxy DHCP)
+#
+# ── Remote access / management ───────────────────────────────────────────────
+47984|tcp|sunshine|remote||n|Sunshine / NVIDIA GameStream HTTPS
+47989|tcp|sunshine-http|remote||n|Sunshine / NVIDIA GameStream HTTP
+47990|tcp|sunshine-ui|remote||n|Sunshine web UI
+48010|tcp|sunshine-rtsp|remote||n|Sunshine RTSP
+5938|tcp|teamviewer|remote||n|TeamViewer
+5938|udp|teamviewer|remote||n|TeamViewer
+7070|tcp|anydesk|remote||n|AnyDesk direct connection / RealServer
+6568|tcp|anydesk-alt|remote||n|AnyDesk (alternate)
+21118|tcp|rustdesk-ws|remote||n|RustDesk web client (WebSocket)
+21116|tcp|rustdesk-hbbs|remote||n|RustDesk ID / rendezvous server
+21116|udp|rustdesk-hbbs|remote||n|RustDesk ID / rendezvous server
+21117|tcp|rustdesk-relay|remote||n|RustDesk relay server
+3283|tcp|net-assistant|remote|macos|y|Apple Remote Desktop
+3283|udp|net-assistant|remote|macos|y|Apple Remote Desktop
+5988|tcp|wbem-http|remote||y|WBEM CIM-XML over HTTP (ESXi, storage arrays)
+5989|tcp|wbem-https|remote||y|WBEM CIM-XML over HTTPS
+623|udp|asf-rmcp|remote||y|IPMI over LAN (BMC, iDRAC, iLO)
+623|tcp|ipmi-tcp|remote||n|IPMI / BMC (TCP, Intel AMT / vendor)
+16992|tcp|amt-soap-http|remote||y|Intel AMT SOAP over HTTP
+16993|tcp|amt-soap-https|remote||y|Intel AMT SOAP over HTTPS
+16994|tcp|amt-redir-tcp|remote||y|Intel AMT redirection
+16995|tcp|amt-redir-tls|remote||y|Intel AMT redirection over TLS
+664|tcp|asf-secure-rmcp|remote||y|ASF secure RMCP / Intel AMT
+17988|tcp|ilo-vm|remote||n|HPE iLO virtual media
+17990|tcp|ilo-rc|remote||n|HPE iLO remote console
+5120|tcp|idrac-vm|remote||n|Dell iDRAC virtual media / KVM
+5800|tcp|vnc-http|remote||n|VNC over HTTP (Java viewer)
+5902|tcp|vnc-2|remote||n|VNC display :2
+5903|tcp|vnc-3|remote||n|VNC display :3
+3389|udp|rdp-udp|remote|windows|y|Remote Desktop (UDP transport)
+4899|tcp|radmin|remote|windows|n|Radmin remote control
+#
+# ── Windows / Active Directory ───────────────────────────────────────────────
+88|udp|kerberos|windows|windows|y|Kerberos authentication
+464|tcp|kpasswd|windows|windows|y|Kerberos password change
+464|udp|kpasswd|windows|windows|y|Kerberos password change
+389|udp|ldap|windows|windows|y|LDAP (CLDAP, AD DC locator)
+137|udp|netbios-ns|windows|windows|y|NetBIOS Name Service
+138|udp|netbios-dgm|windows|windows|y|NetBIOS Datagram Service
+593|tcp|http-rpc-epmap|windows|windows|y|RPC over HTTP endpoint mapper
+9389|tcp|adws|windows|windows|n|Active Directory Web Services
+5722|tcp|dfsr|windows|windows|y|DFS Replication RPC
+1688|tcp|kms|windows|windows|n|Windows Key Management Service
+1801|tcp|msmq|windows|windows|y|Microsoft Message Queuing
+2103|tcp|msmq-rpc|windows|windows|y|MSMQ RPC
+2105|tcp|msmq-mgmt|windows|windows|y|MSMQ management
+2179|tcp|vmrdp|virtualization|windows|y|Hyper-V VM connect (VMRDP)
+47001|tcp|winrm-listener|windows|windows|n|WinRM local listener
+3343|udp|ms-cluster|windows|windows|y|Windows Failover Cluster heartbeat
+5355|tcp|llmnr|windows|windows|y|Link-Local Multicast Name Resolution
+4022|tcp|sql-broker|database|windows|n|SQL Server Service Broker
+1434|udp|ms-sql-m|database|windows|y|SQL Server Browser
+2383|tcp|ms-olap4|database|windows|n|SQL Server Analysis Services
+135|udp|msrpc|windows|windows|y|Microsoft RPC (UDP)
+8530|tcp|wsus|windows|windows|n|Windows Server Update Services (HTTP)
+8531|tcp|wsus-https|windows|windows|n|Windows Server Update Services (HTTPS)
+2701|tcp|sms-rcinfo|windows|windows|n|SCCM remote control
+10123|tcp|sccm-notify|windows|windows|n|SCCM client notification
+6602|tcp|ms-wsd|windows|windows|n|Windows Server Discovery (WSSD)
+#
+# ── Apple ────────────────────────────────────────────────────────────────────
+5223|tcp|apns|messaging||n|Apple Push Notification service / XMPP over TLS
+62078|tcp|iphone-sync|remote||n|Apple lockdownd (iPhone / iPad Wi-Fi sync)
+4488|tcp|awacs-ice|remote|macos|y|Apple Wide Area Connectivity Service ICE
+5009|tcp|airport-admin|network||n|Apple AirPort admin utility
+311|tcp|asip-webadmin|remote|macos|y|macOS Server admin
+8770|tcp|apple-iphoto|media|macos|y|iPhoto sharing
+#
+# ── Containers / orchestration (Kubernetes etc.) ─────────────────────────────
+10255|tcp|kubelet-readonly|container||n|Kubernetes kubelet read-only API (deprecated)
+10256|tcp|kube-proxy-health|container||n|Kubernetes kube-proxy health
+10257|tcp|kube-controller-manager|container||n|Kubernetes controller manager (HTTPS)
+10259|tcp|kube-scheduler|container||n|Kubernetes scheduler (HTTPS)
+10249|tcp|kube-proxy-metrics|container||n|Kubernetes kube-proxy metrics
+16443|tcp|microk8s-api|container||n|MicroK8s API server
+9345|tcp|rke2-supervisor|container||n|RKE2 supervisor API
+4240|tcp|cilium-health|container||n|Cilium health checks
+4244|tcp|hubble|container||n|Cilium Hubble server
+4245|tcp|hubble-relay|container||n|Cilium Hubble relay
+9962|tcp|cilium-agent-metrics|container||n|Cilium agent Prometheus metrics
+5473|tcp|calico-typha|container||n|Calico Typha
+9099|tcp|calico-felix-health|container||n|Calico Felix health
+30000|tcp|k8s-nodeport|container||n|Kubernetes NodePort range start (30000-32767)
+6783|tcp|weave|container||n|Weave Net control
+6784|udp|weave-fastdp|container||n|Weave Net fast datapath
+10010|tcp|containerd-stream|container||n|containerd CRI streaming
+51871|udp|cilium-wireguard|container||n|Cilium WireGuard encryption
+4194|tcp|cadvisor-legacy|monitoring||n|cAdvisor (legacy kubelet port)
+3376|tcp|docker-swarm-classic|container||n|Docker Swarm classic manager
+5001|udp|iperf|network||n|iperf (UDP default)
+5201|tcp|iperf3|network||n|iperf3 network testing
+5201|udp|iperf3|network||n|iperf3 network testing
+#
+# ── Monitoring / observability ───────────────────────────────────────────────
+9094|tcp|alertmanager-cluster|monitoring||n|Alertmanager cluster gossip
+9095|tcp|loki-grpc|monitoring||n|Loki / Tempo gRPC
+9096|tcp|loki-gossip|monitoring||n|Loki memberlist gossip
+9117|tcp|apache-exporter|monitoring||n|Apache Prometheus exporter
+9119|tcp|bind-exporter|monitoring||n|BIND Prometheus exporter
+9127|tcp|pgbouncer-exporter|monitoring||n|PgBouncer Prometheus exporter
+9130|tcp|unifi-poller|monitoring||n|UniFi Poller exporter
+9134|tcp|zfs-exporter|monitoring||n|ZFS Prometheus exporter
+9150|tcp|memcached-exporter|monitoring||n|Memcached Prometheus exporter
+9182|tcp|windows-exporter|monitoring|windows|n|Prometheus windows_exporter
+9221|tcp|pve-exporter|monitoring||n|Proxmox VE Prometheus exporter
+9256|tcp|process-exporter|monitoring||n|Prometheus process exporter
+9290|tcp|ipmi-exporter-2|monitoring||n|Prometheus IPMI exporter
+9558|tcp|systemd-exporter|monitoring||n|Prometheus systemd exporter
+9617|tcp|pihole-exporter-2|monitoring||n|Pi-hole Prometheus exporter
+9633|tcp|smartctl-exporter|monitoring||n|Prometheus smartctl exporter
+9798|tcp|speedtest-exporter|monitoring||n|Speedtest exporter
+9835|tcp|nvidia-gpu-exporter|monitoring||n|NVIDIA GPU exporter
+9273|tcp|telegraf-prometheus|monitoring||n|Telegraf Prometheus output
+8125|udp|statsd|monitoring||n|StatsD metrics
+8126|tcp|statsd-admin|monitoring||n|StatsD admin / Datadog APM
+8094|tcp|telegraf-socket|monitoring||n|Telegraf socket listener
+2003|tcp|graphite|monitoring||n|Graphite carbon plaintext
+2004|tcp|graphite-pickle|monitoring||n|Graphite carbon pickle
+19999|tcp|netdata|monitoring||n|Netdata agent web UI
+61208|tcp|glances|monitoring||n|Glances web UI
+5665|tcp|icinga2|monitoring||n|Icinga 2 API
+5666|tcp|nrpe|monitoring||y|Nagios NRPE agent
+5667|tcp|nsca|monitoring||n|Nagios NSCA
+4949|tcp|munin|monitoring||y|Munin node
+3493|tcp|nut|monitoring||y|Network UPS Tools
+1514|tcp|wazuh-agent|security||n|Wazuh / OSSEC agent
+1515|tcp|wazuh-enrollment|security||n|Wazuh agent enrollment
+55000|tcp|wazuh-api|security||n|Wazuh API
+6514|udp|syslog-dtls|monitoring||y|Syslog over DTLS
+12201|udp|gelf|monitoring||n|Graylog GELF
+12201|tcp|gelf-tcp|monitoring||n|Graylog GELF over TCP
+24224|tcp|fluentd|monitoring||n|Fluentd / Fluent Bit forward
+24224|udp|fluentd|monitoring||n|Fluentd heartbeat
+9880|tcp|fluentd-http|monitoring||n|Fluentd HTTP input
+6831|udp|jaeger-thrift-compact|monitoring||n|Jaeger agent Thrift compact
+6832|udp|jaeger-thrift-binary|monitoring||n|Jaeger agent Thrift binary
+14250|tcp|jaeger-grpc|monitoring||n|Jaeger collector gRPC
+13133|tcp|otel-health|monitoring||n|OpenTelemetry collector health check
+55679|tcp|otel-zpages|monitoring||n|OpenTelemetry collector zPages
+3200|tcp|tempo|monitoring||n|Grafana Tempo HTTP
+9009|tcp|mimir|monitoring||n|Grafana Mimir / Cortex HTTP
+12345|tcp|grafana-alloy|monitoring||n|Grafana Alloy / Agent UI
+8429|tcp|vmagent|monitoring||n|VictoriaMetrics vmagent
+4040|tcp|pyroscope|monitoring||n|Grafana Pyroscope / Spark UI
+5140|udp|syslog-alt|monitoring||n|Syslog (alternate, Graylog / Logstash)
+5514|tcp|syslog-alt-tcp|monitoring||n|Syslog (alternate, TCP)
+8089|tcp|splunkd|monitoring||n|Splunk management
+9997|tcp|splunk-forwarder|monitoring||n|Splunk forwarder receiving
+#
+# ── Web / app platforms ──────────────────────────────────────────────────────
+8082|tcp|http-alt-8082|web||n|HTTP alternate
+8083|tcp|http-alt-8083|web||n|HTTP alternate
+8084|tcp|http-alt-8084|web||n|HTTP alternate
+8180|tcp|http-alt-8180|web||n|HTTP alternate (Tomcat)
+8280|tcp|http-alt-8280|web||n|HTTP alternate
+8800|tcp|http-alt-8800|web||n|HTTP alternate
+8889|tcp|http-alt-8889|web||n|HTTP alternate (Jupyter)
+3030|tcp|http-dev-3030|web||n|HTTP dev server (Dashing, Rails)
+4200|tcp|angular-dev|web||n|Angular dev server
+5173|tcp|vite-dev|web||n|Vite dev server
+5174|tcp|vite-dev-alt|web||n|Vite dev server (alternate)
+8090|tcp|http-alt-8090|web||n|HTTP alternate (Confluence)
+9080|tcp|websphere-http|web||n|IBM WebSphere / HTTP alternate
+9081|tcp|http-alt-9081|web||n|HTTP alternate
+8005|tcp|tomcat-shutdown|web||n|Apache Tomcat shutdown port
+7001|tcp|weblogic|web||n|Oracle WebLogic Server
+7002|tcp|weblogic-ssl|web||n|Oracle WebLogic Server SSL
+4848|tcp|glassfish-admin|web||n|GlassFish / Payara admin
+9990|tcp|wildfly-admin|web||n|WildFly / JBoss admin console
+8161|tcp|activemq-web|messaging||n|ActiveMQ web console
+2082|tcp|cpanel|web||n|cPanel (HTTP)
+2086|tcp|whm|web||n|WebHost Manager (HTTP)
+2087|tcp|whm-ssl|web||n|WebHost Manager (HTTPS)
+2095|tcp|webmail-cpanel|email||n|cPanel webmail (HTTP)
+2096|tcp|webmail-cpanel-ssl|email||n|cPanel webmail (HTTPS)
+10000|udp|webmin-udp|web||n|Webmin (UDP broadcast)
+#
+# ── DevOps / developer tools ─────────────────────────────────────────────────
+2424|tcp|orientdb|database||n|OrientDB binary
+50000|tcp|jenkins-agent|devops||n|Jenkins inbound agent (JNLP) / IBM Db2
+8111|tcp|teamcity|devops||n|JetBrains TeamCity
+9418|tcp|git|devops||y|Git native protocol
+8153|tcp|gocd|devops||n|GoCD server
+8065|tcp|mattermost|messaging||n|Mattermost
+3690|tcp|svn|devops||y|Subversion
+8201|tcp|vault-cluster|security||n|HashiCorp Vault cluster
+8300|tcp|consul-server|devops||n|Consul server RPC
+8600|tcp|consul-dns|devops||n|Consul DNS
+8600|udp|consul-dns|devops||n|Consul DNS
+8301|udp|consul-lan|devops||n|Consul LAN gossip
+8302|udp|consul-wan|devops||n|Consul WAN gossip
+4648|udp|nomad-serf|devops||n|Nomad serf gossip
+2888|tcp|zookeeper-peer|messaging||n|ZooKeeper peer
+3888|tcp|zookeeper-election|messaging||n|ZooKeeper leader election
+6123|tcp|flink-rpc|devops||n|Apache Flink JobManager RPC
+7077|tcp|spark-master|devops||n|Apache Spark master
+7860|tcp|gradio|devops||n|Gradio / Stable Diffusion web UI
+8188|tcp|comfyui|devops||n|ComfyUI
+3080|tcp|librechat|devops||n|LibreChat / Open WebUI (alternate)
+1234|tcp|lm-studio|devops||n|LM Studio local server
+5678|tcp|n8n|devops||n|n8n workflow automation
+#
+# ── Databases / caches ───────────────────────────────────────────────────────
+1522|tcp|oracle-alt|database||n|Oracle listener (alternate)
+2483|tcp|oracle-ttc|database||y|Oracle TTC
+2484|tcp|oracle-ttc-ssl|database||y|Oracle TTC over TLS
+5433|tcp|postgresql-alt|database||n|PostgreSQL (alternate / second cluster)
+6432|tcp|pgbouncer|database||n|PgBouncer
+5434|tcp|postgresql-alt2|database||n|PostgreSQL (alternate)
+3307|tcp|mysql-alt|database||n|MySQL / MariaDB (alternate)
+33060|tcp|mysqlx|database||n|MySQL X Protocol
+4567|udp|galera|database||n|Galera cluster replication (multicast)
+4568|tcp|galera-ist|database||n|Galera incremental state transfer
+8087|tcp|riak|database||n|Riak protocol buffers
+8098|tcp|riak-http|database||n|Riak HTTP
+5984|tcp|couchdb|database||n|Apache CouchDB
+11210|tcp|couchbase-data|database||n|Couchbase data service
+7199|tcp|cassandra-jmx|database||n|Cassandra JMX
+9160|tcp|cassandra-thrift|database||n|Cassandra Thrift
+28015|tcp|rethinkdb|database||n|RethinkDB client driver
+29015|tcp|rethinkdb-cluster|database||n|RethinkDB cluster
+3351|tcp|pervasive|database||n|Pervasive SQL
+5480|tcp|vami|virtualization||n|VMware appliance management (VAMI)
+7700|tcp|meilisearch|database||n|Meilisearch
+8108|tcp|typesense|database||n|Typesense
+8983|tcp|solr|database||n|Apache Solr
+16379|tcp|redis-cluster-bus|database||n|Redis cluster bus
+26379|tcp|redis-sentinel|database||n|Redis Sentinel
+11211|udp|memcached|database||n|Memcached (UDP — amplification risk)
+6334|tcp|qdrant-grpc|database||n|Qdrant gRPC
+9004|tcp|clickhouse-mysql|database||n|ClickHouse MySQL protocol
+9005|tcp|clickhouse-pg|database||n|ClickHouse PostgreSQL protocol
+1972|tcp|intersystems-cache|database||y|InterSystems Caché
+1583|tcp|pervasive-btrieve|database||n|Pervasive / Btrieve
+#
+# ── Messaging / chat / VoIP ──────────────────────────────────────────────────
+5552|tcp|rabbitmq-stream|messaging||n|RabbitMQ streams
+25672|tcp|rabbitmq-dist|messaging||n|RabbitMQ inter-node (Erlang distribution)
+61613|tcp|stomp|messaging||n|STOMP (ActiveMQ / Artemis)
+61614|tcp|stomp-ws|messaging||n|STOMP over WebSocket
+1883|udp|mqtt-sn|iot||n|MQTT-SN (sensor networks)
+29092|tcp|kafka-external|messaging||n|Kafka external listener (container convention)
+4150|tcp|nsqd|messaging||n|NSQ daemon
+4161|tcp|nsqlookupd|messaging||n|NSQ lookup daemon
+6667|tcp|irc|messaging||y|Internet Relay Chat
+6697|tcp|ircs|messaging||y|IRC over TLS
+194|tcp|irc|messaging||y|Internet Relay Chat (registered)
+5281|tcp|xmpp-bosh-tls|messaging||n|XMPP BOSH over TLS
+8448|tcp|matrix-federation|messaging||n|Matrix federation
+64738|tcp|mumble|voip||n|Mumble voice chat
+64738|udp|mumble|voip||n|Mumble voice chat
+9987|udp|teamspeak|voip||n|TeamSpeak 3 voice
+10011|tcp|teamspeak-query|voip||n|TeamSpeak 3 ServerQuery
+30033|tcp|teamspeak-files|voip||n|TeamSpeak 3 file transfer
+5060|udp|sip|voip||y|Session Initiation Protocol
+4569|udp|iax2|voip||y|Inter-Asterisk eXchange v2
+1720|tcp|h323|voip||y|H.323 call signalling
+1719|udp|h323-ras|voip||y|H.323 gatekeeper RAS
+5038|tcp|asterisk-ami|voip||n|Asterisk Manager Interface
+8088|tcp|asterisk-ari|voip||n|Asterisk REST interface / HTTP alternate
+5080|tcp|freeswitch-sip|voip||n|FreeSWITCH external SIP profile
+8021|tcp|freeswitch-esl|voip||n|FreeSWITCH Event Socket
+#
+# ── Email ────────────────────────────────────────────────────────────────────
+4190|tcp|sieve|email||y|ManageSieve
+11334|tcp|rspamd|email||n|Rspamd web UI
+11332|tcp|rspamd-proxy|email||n|Rspamd proxy
+783|tcp|spamassassin|email||y|SpamAssassin spamd
+10024|tcp|amavis|email||n|Amavis content filter
+10025|tcp|postfix-reinject|email||n|Postfix re-injection
+3310|tcp|clamav|security||n|ClamAV daemon
+#
+# ── Games ────────────────────────────────────────────────────────────────────
+25565|tcp|minecraft|gaming||n|Minecraft Java Edition server
+25565|udp|minecraft-query|gaming||n|Minecraft query
+19132|udp|minecraft-bedrock|gaming||n|Minecraft Bedrock server
+25575|tcp|minecraft-rcon|gaming||n|Minecraft RCON
+27015|tcp|srcds-rcon|gaming||n|Source engine RCON (Steam games)
+27015|udp|srcds|gaming||n|Source engine game server (Steam)
+27016|udp|steam-query|gaming||n|Steam server query
+27036|udp|steam-discovery|gaming||n|Steam in-home streaming discovery
+27036|tcp|steam-streaming|gaming||n|Steam in-home streaming
+27037|tcp|steam-streaming-2|gaming||n|Steam in-home streaming
+7777|udp|unreal|gaming||n|Unreal Engine / ARK / Terraria game server
+7777|tcp|terraria|gaming||n|Terraria / Unreal game server
+2456|udp|valheim|gaming||n|Valheim server
+16261|udp|zomboid|gaming||n|Project Zomboid server
+34197|udp|factorio|gaming||n|Factorio server
+28015|udp|rust-game|gaming||n|Rust game server
+3074|udp|xbox-live|gaming||y|Xbox Live
+3074|tcp|xbox-live|gaming||y|Xbox Live
+3659|udp|ea-games|gaming||n|EA online games
+9295|tcp|playstation-remote|gaming||n|PlayStation Remote Play
+9296|udp|playstation-remote-udp|gaming||n|PlayStation Remote Play
+987|udp|ps-discovery|gaming||n|PlayStation device discovery
+6112|tcp|battlenet|gaming||n|Blizzard Battle.net
+1119|tcp|battlenet-2|gaming||n|Blizzard Battle.net
+#
+# ── Security / identity ──────────────────────────────────────────────────────
+8834|tcp|nessus|security||n|Tenable Nessus web UI
+9390|tcp|openvas-omp|security||n|OpenVAS management (OMP)
+9392|tcp|gsad|security||n|Greenbone security assistant
+1080|udp|socks-udp|proxy||n|SOCKS (UDP associate)
+9050|tcp|tor-socks|proxy||n|Tor SOCKS proxy
+9051|tcp|tor-control|proxy||n|Tor control
+3129|tcp|squid-intercept|proxy||n|Squid intercept
+8404|tcp|haproxy-stats-alt|proxy||n|HAProxy stats (alternate)
+2019|tcp|caddy-admin|proxy||n|Caddy admin API
+#
+# ── Virtualization / hardware management ─────────────────────────────────────
+902|tcp|vmware-authd|virtualization||n|VMware ESXi authentication daemon
+902|udp|vmware-authd|virtualization||n|VMware ESXi heartbeat
+903|tcp|vmware-console|virtualization||n|VMware remote console (legacy)
+8697|tcp|vmware-vmrc|virtualization||n|VMware remote console
+8007|tcp|proxmox-backup|virtualization||n|Proxmox Backup Server web UI
+5404|udp|corosync-mcast|virtualization||n|Corosync multicast
+5406|udp|corosync-alt|virtualization||n|Corosync (alternate)
+16509|tcp|libvirt|virtualization||n|libvirt (TCP)
+16514|tcp|libvirt-tls|virtualization||n|libvirt over TLS
+5930|tcp|spice|virtualization||n|SPICE remote display
+6080|tcp|novnc|virtualization||n|noVNC websockify
+4243|tcp|docker-alt|container||n|Docker daemon (legacy alternate)
+#
+# ── File transfer / sync ─────────────────────────────────────────────────────
+989|tcp|ftps-data|transfer||y|FTP data over TLS
+990|tcp|ftps|transfer||y|FTP control over TLS
+115|tcp|sftp-legacy|transfer||y|Simple File Transfer Protocol (legacy)
+2121|tcp|ftp-alt|transfer||n|FTP alternate
+4567|tcp|galera|database||n|Galera cluster replication
