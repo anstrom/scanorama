@@ -10,6 +10,7 @@ import {
   useScanResults,
   useStopScan,
   useDeleteScan,
+  useScanActivity,
 } from "./use-scans";
 
 vi.mock("../client", () => ({
@@ -612,3 +613,49 @@ describe("useDeleteScan", () => {
     );
   });
 });
+
+describe("useScanActivity", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("is loading before the request resolves", () => {
+    mockGet.mockReturnValue(new Promise(() => {}));
+    const { result } = renderHookWithQuery(() => useScanActivity());
+    expect(result.current.isLoading).toBe(true);
+    expect(result.current.data).toEqual([]);
+  });
+
+  it("requests a 7-day window and labels the days", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-14T12:00:00Z"));
+    mockGet.mockResolvedValue(
+      ok([
+        { date: "2026-12-12", completed: 3, failed: 1, running: 0 },
+        { date: "2026-12-13", completed: 0, failed: 0, running: 0 },
+        { date: "2026-12-14", completed: 5, failed: 2, running: 1 },
+      ]),
+    );
+
+    const { result } = renderHookWithQuery(() => useScanActivity());
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    expect(mockGet).toHaveBeenCalledWith("/scans/activity", {
+      params: { query: { days: 7 } },
+    });
+    expect(result.current.data).toEqual([
+      { date: "Sat", completed: 3, failed: 1, running: 0 },
+      { date: "Sun", completed: 0, failed: 0, running: 0 },
+      { date: "Today", completed: 5, failed: 2, running: 1 },
+    ]);
+    vi.useRealTimers();
+  });
+
+  it("returns no days on error", async () => {
+    mockGet.mockResolvedValue(fail("boom"));
+    const { result } = renderHookWithQuery(() => useScanActivity());
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.data).toEqual([]);
+  });
+});
+
