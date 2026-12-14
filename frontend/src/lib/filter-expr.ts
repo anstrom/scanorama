@@ -118,6 +118,14 @@ export function serializeFilter(expr: FilterExpr | null): string | undefined {
   } catch { return undefined; }
 }
 
+/** Encoded Hosts-page `?filter=` value matching hosts with `port` open (any protocol). */
+export function openPortHostsFilter(port: number): string | undefined {
+  return serializeFilter({
+    op: "AND",
+    conditions: [{ field: "open_port", cmp: "is", value: String(port) }],
+  });
+}
+
 export function deserializeFilter(encoded: string | undefined): FilterExpr | null {
   if (!encoded) return null;
   try {
