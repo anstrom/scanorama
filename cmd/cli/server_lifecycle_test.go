@@ -50,7 +50,7 @@ func (f *fakeServer) Start(ctx context.Context) error {
 func runServe(srv serverStarter, sigChan <-chan os.Signal) <-chan error {
 	done := make(chan error, 1)
 	go func() {
-		done <- serveUntilSignal(srv, "127.0.0.1:0", sigChan, logging.Default())
+		done <- serveUntilSignal(srv, sigChan, logging.Default(), func() error { return nil })
 	}()
 	return done
 }
@@ -166,4 +166,30 @@ func TestServeUntilSignal_ServerClosedIsCleanStop(t *testing.T) {
 	case <-time.After(serveTestTimeout):
 		t.Fatal("did not return after SIGTERM")
 	}
+}
+
+// If the onStarted hook fails (e.g. dropping privileges), the server that is
+// already up must be stopped and the hook's error returned.
+func TestServeUntilSignal_OnStartedErrorStopsServer(t *testing.T) {
+	srv := newFakeServer()
+	done := make(chan error, 1)
+	go func() {
+		done <- serveUntilSignal(srv, make(chan os.Signal), logging.Default(), func() error {
+			return errors.New("failed to drop privileges: no such user")
+		})
+	}()
+
+	select {
+	case err := <-done:
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to drop privileges")
+	case <-time.After(serveTestTimeout):
+		t.Fatal("did not return when onStarted failed")
+	}
+	select {
+	case <-srv.stopped:
+	default:
+		t.Fatal("server was left running after onStarted failed")
+	}
+	assert.Equal(t, int32(1), srv.starts.Load())
 }
