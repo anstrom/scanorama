@@ -81,10 +81,9 @@ func (hm *HandlerManager) LogsWebSocket(w http.ResponseWriter, r *http.Request) 
 }
 
 // SetScanQueue configures the scan execution queue and propagates it to the
-// scan handler (for API-triggered scans) and the health handler (for status
-// reporting). Pass nil to revert to the default fire-and-forget behavior.
+// health, admin and discovery handlers. Pass nil to revert to the default
+// fire-and-forget behavior.
 func (hm *HandlerManager) SetScanQueue(q *scanning.ScanQueue) {
-	hm.scan.SetScanQueue(q)
 	hm.health.SetScanQueue(q)
 	hm.admin = hm.admin.WithScanQueue(q)
 	hm.discovery = hm.discovery.WithScanQueue(q)

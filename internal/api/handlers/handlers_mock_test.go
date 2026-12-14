@@ -5,11 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -447,7 +447,7 @@ func TestScanHandler_StartScan_Mock(t *testing.T) {
 		w := httptest.NewRecorder()
 		router.ServeHTTP(w, req)
 
-		assert.Equal(t, http.StatusOK, w.Code)
+		assert.Equal(t, http.StatusAccepted, w.Code)
 	})
 
 	t.Run("returns 409 when scan is already running", func(t *testing.T) {
@@ -2482,206 +2482,116 @@ func TestNetworkHandler_StartNetworkScan_Mock(t *testing.T) {
 var _ = context.Background
 
 // ──────────────────────────────────────────────────────────────────────────────
-// submitToQueue — ScanID and database propagation
-//
-// These tests catch the two bugs fixed in the scan-results PR:
-//   1. Database was nil in the queue request, so results were never stored.
-//   2. ScanID was not set, so storeScanResults created a fresh UUID that
-//      didn't match the scan ID returned to the API client.
+// StartScan with a dispatcher — scans wait as pending, never fail on a full queue
 // ──────────────────────────────────────────────────────────────────────────────
 
-func TestScanHandler_SubmitToQueue_ScanIDPropagatedToConfig(t *testing.T) {
-	// Arrange: inject a scanRunner that captures the ScanConfig it receives.
-	var capturedConfig atomic.Pointer[scanning.ScanConfig]
-
-	q := scanning.NewScanQueue(1, 10)
-	q.Start(context.Background())
-	defer q.Stop()
-
-	h, store, ctrl := newScanHandlerWithMock(t)
-	defer ctrl.Finish()
-	h.SetScanQueue(q)
-	h.scanRunner = func(_ context.Context, cfg *scanning.ScanConfig, _ *db.DB) (*scanning.ScanResult, error) {
-		capturedConfig.Store(cfg)
-		return &scanning.ScanResult{}, nil
-	}
-
-	scanID := uuid.New()
-	scan := makeScan(scanID, "Queue Test", "pending", "connect")
-
-	store.EXPECT().CompleteScan(gomock.Any(), scanID).AnyTimes().Return(nil)
-
-	code, err := h.submitToQueue(scanID, scan)
-	require.NoError(t, err)
-	assert.Equal(t, 0, code)
-
-	assert.Eventually(t, func() bool {
-		return capturedConfig.Load() != nil
-	}, 2*time.Second, 10*time.Millisecond, "queue worker did not execute the scan in time")
-
-	cfg := capturedConfig.Load()
-	require.NotNil(t, cfg.ScanID,
-		"ScanConfig.ScanID must be set so storeScanResults links port_scans to the correct job_id")
-	assert.Equal(t, scanID, *cfg.ScanID,
-		"ScanConfig.ScanID must equal the scan's UUID")
+type fakeScanEnqueuer struct {
+	enqueueFn func(ctx context.Context, id uuid.UUID) (*db.Scan, error)
 }
 
-func TestScanHandler_SubmitToQueue_DatabasePropagatedToRequest(t *testing.T) {
-	// Arrange: inject a scanRunner that captures the config and db it receives.
-	type captured struct {
-		cfg *scanning.ScanConfig
-		db  *db.DB
-	}
-	var capPtr atomic.Pointer[captured]
-
-	q := scanning.NewScanQueue(1, 10)
-	q.Start(context.Background())
-	defer q.Stop()
-
-	h, store, ctrl := newScanHandlerWithMock(t)
-	defer ctrl.Finish()
-	h.SetScanQueue(q)
-	h.scanRunner = func(_ context.Context, cfg *scanning.ScanConfig, database *db.DB) (*scanning.ScanResult, error) {
-		capPtr.Store(&captured{cfg: cfg, db: database})
-		return &scanning.ScanResult{}, nil
-	}
-
-	scanID := uuid.New()
-	scan := makeScan(scanID, "DB Propagation Test", "pending", "connect")
-
-	store.EXPECT().CompleteScan(gomock.Any(), scanID).AnyTimes().Return(nil)
-
-	code, err := h.submitToQueue(scanID, scan)
-	require.NoError(t, err)
-	assert.Equal(t, 0, code)
-
-	assert.Eventually(t, func() bool {
-		return capPtr.Load() != nil
-	}, 2*time.Second, 10*time.Millisecond, "queue worker did not execute the scan in time")
-
-	c := capPtr.Load()
-	require.NotNil(t, c)
-	require.NotNil(t, c.cfg, "ScanConfig must reach the worker")
-	assert.Equal(t, scanID.String(), c.cfg.ScanID.String(),
-		"ScanID must be propagated to the config")
+func (f *fakeScanEnqueuer) Enqueue(ctx context.Context, id uuid.UUID) (*db.Scan, error) {
+	return f.enqueueFn(ctx, id)
 }
 
-func TestScanHandler_SubmitToQueue_CompleteScanCalledOnSuccess(t *testing.T) {
-	// After a successful queued scan the onDone callback must call CompleteScan.
-	q := scanning.NewScanQueue(1, 10)
-	q.Start(context.Background())
-	defer q.Stop()
-
-	h, store, ctrl := newScanHandlerWithMock(t)
-	defer ctrl.Finish()
-	h.SetScanQueue(q)
-	h.scanRunner = func(_ context.Context, _ *scanning.ScanConfig, _ *db.DB) (*scanning.ScanResult, error) {
-		return &scanning.ScanResult{}, nil
-	}
-
-	scanID := uuid.New()
-	scan := makeScan(scanID, "Complete Test", "pending", "connect")
-
-	done := make(chan struct{})
-	store.EXPECT().
-		CompleteScan(gomock.Any(), scanID).
-		DoAndReturn(func(_ context.Context, _ uuid.UUID) error {
-			close(done)
-			return nil
-		})
-
-	code, err := h.submitToQueue(scanID, scan)
-	require.NoError(t, err)
-	assert.Equal(t, 0, code)
-
-	select {
-	case <-done:
-		// pass — CompleteScan was called
-	case <-time.After(3 * time.Second):
-		t.Fatal("timed out waiting for CompleteScan to be called after queued scan succeeded")
-	}
+// queueFullRepo is the repository behind a real ScanDispatcher in the
+// queue-full test. Any transition out of pending fails the test.
+type queueFullRepo struct {
+	t      *testing.T
+	queued []uuid.UUID
 }
 
-func TestScanHandler_SubmitToQueue_StopScanCalledOnFailure(t *testing.T) {
-	// When the queued scan runner returns an error, StopScan must be called
-	// (and CompleteScan must NOT be called).
-	q := scanning.NewScanQueue(1, 10)
-	q.Start(context.Background())
-	defer q.Stop()
-
-	h, store, ctrl := newScanHandlerWithMock(t)
-	defer ctrl.Finish()
-	h.SetScanQueue(q)
-	h.scanRunner = func(_ context.Context, _ *scanning.ScanConfig, _ *db.DB) (*scanning.ScanResult, error) {
-		return nil, fmt.Errorf("nmap: binary not found")
-	}
-
-	scanID := uuid.New()
-	scan := makeScan(scanID, "Failure Test", "pending", "connect")
-
-	done := make(chan struct{})
-	store.EXPECT().
-		StopScan(gomock.Any(), scanID, gomock.Any()).
-		DoAndReturn(func(_ context.Context, _ uuid.UUID, _ ...string) error {
-			close(done)
-			return nil
-		})
-	// CompleteScan must NOT be called; gomock will fail the test if it is.
-
-	code, err := h.submitToQueue(scanID, scan)
-	require.NoError(t, err)
-	assert.Equal(t, 0, code)
-
-	select {
-	case <-done:
-		// pass — StopScan was called
-	case <-time.After(3 * time.Second):
-		t.Fatal("timed out waiting for StopScan to be called after queued scan failed")
-	}
+func (r *queueFullRepo) QueueScan(_ context.Context, id uuid.UUID) error {
+	r.queued = append(r.queued, id)
+	return nil
+}
+func (r *queueFullRepo) ListQueuedScanIDs(_ context.Context, _ int) ([]uuid.UUID, error) {
+	return r.queued, nil
+}
+func (r *queueFullRepo) GetScan(_ context.Context, id uuid.UUID) (*db.Scan, error) {
+	return makeScan(id, "Waiting", "pending", "connect"), nil
+}
+func (r *queueFullRepo) StartScan(_ context.Context, id uuid.UUID) error {
+	r.t.Errorf("StartScan(%s) called: the scan must wait for a worker", id)
+	return nil
+}
+func (r *queueFullRepo) CompleteScan(_ context.Context, id uuid.UUID) error {
+	r.t.Errorf("CompleteScan(%s) called unexpectedly", id)
+	return nil
+}
+func (r *queueFullRepo) StopScan(_ context.Context, id uuid.UUID, _ ...string) error {
+	r.t.Errorf("StopScan(%s) called: a full queue must not fail the scan", id)
+	return nil
 }
 
-func TestScanHandler_SubmitToQueue_QueueFull_Returns429(t *testing.T) {
-	// A full queue must be surfaced as 429 Too Many Requests, not a panic or
-	// silent drop.
+type noopJob struct{}
+
+func (noopJob) ID() string                      { return "filler" }
+func (noopJob) Type() string                    { return "scan" }
+func (noopJob) Target() string                  { return "" }
+func (noopJob) Execute(_ context.Context) error { return nil }
+
+func TestScanHandler_StartScan_QueueFull_Returns202Pending(t *testing.T) {
+	// A queue with one slot, already taken and never drained (not started).
 	q := scanning.NewScanQueue(1, 1)
-	// Block the single worker indefinitely so the queue fills up.
-	started := make(chan struct{})
-	block := make(chan struct{})
-	var startOnce sync.Once
-	q.Start(context.Background())
-	defer func() {
-		close(block)
-		q.Stop()
-	}()
+	require.NoError(t, q.Submit(noopJob{}))
+	require.ErrorIs(t, q.Submit(noopJob{}), scanning.ErrQueueFull)
 
-	h, store, ctrl := newScanHandlerWithMock(t)
+	repo := &queueFullRepo{t: t}
+	dispatcher := services.NewScanDispatcher(repo, q, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+
+	h, _, ctrl := newScanHandlerWithMock(t) // service.StartScan must not be called
 	defer ctrl.Finish()
-	h.SetScanQueue(q)
-	h.scanRunner = func(_ context.Context, _ *scanning.ScanConfig, _ *db.DB) (*scanning.ScanResult, error) {
-		startOnce.Do(func() { close(started) })
-		<-block
-		return &scanning.ScanResult{}, nil
+	h.SetScanDispatcher(dispatcher)
+
+	id := uuid.New()
+	router, _ := routerWithID(http.MethodPost, "/api/v1/scans/{id}/start", h.StartScan)
+	req := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/v1/scans/%s/start", id), nil)
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+
+	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
+	var raw map[string]any
+	require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
+	assert.Equal(t, "pending", raw["status"])
+	assert.Equal(t, id.String(), raw["id"])
+	assert.Equal(t, []uuid.UUID{id}, repo.queued, "the scan is recorded as waiting")
+}
+
+func TestScanHandler_StartScan_Dispatcher(t *testing.T) {
+	cases := []struct {
+		name       string
+		err        error
+		wantStatus int
+	}{
+		{"queued scan returns 202", nil, http.StatusAccepted},
+		{"missing scan returns 404", notFoundErr("scan", "x"), http.StatusNotFound},
+		{"already queued returns 409", conflictErr("scan", "scan is already queued"), http.StatusConflict},
+		{"repository error returns 500", fmt.Errorf("connection reset"), http.StatusInternalServerError},
 	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h, _, ctrl := newScanHandlerWithMock(t)
+			defer ctrl.Finish()
 
-	// The two scans that do get queued will each call CompleteScan once the
-	// worker unblocks (during defer q.Stop()).  Allow those calls so the mock
-	// controller does not fail after the test body has finished.
-	store.EXPECT().CompleteScan(gomock.Any(), gomock.Any()).AnyTimes().Return(nil)
-	store.EXPECT().StopScan(gomock.Any(), gomock.Any(), gomock.Any()).AnyTimes().Return(nil)
+			id := uuid.New()
+			h.SetScanDispatcher(&fakeScanEnqueuer{
+				enqueueFn: func(_ context.Context, got uuid.UUID) (*db.Scan, error) {
+					assert.Equal(t, id, got)
+					if tc.err != nil {
+						return nil, tc.err
+					}
+					return makeScan(id, "Queued", "pending", "connect"), nil
+				},
+			})
 
-	scan := makeScan(uuid.New(), "Filler", "pending", "connect")
+			router, _ := routerWithID(http.MethodPost, "/api/v1/scans/{id}/start", h.StartScan)
+			req := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/v1/scans/%s/start", id), nil)
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, req)
 
-	// Fill the worker slot.
-	_, _ = h.submitToQueue(uuid.New(), scan)
-	// Wait until the worker has started so the queue slot is occupied.
-	<-started
-	// Fill the queue buffer.
-	_, _ = h.submitToQueue(uuid.New(), scan)
-
-	// This one should be rejected.
-	code, err := h.submitToQueue(uuid.New(), scan)
-	assert.Equal(t, http.StatusTooManyRequests, code)
-	assert.Error(t, err)
+			assert.Equal(t, tc.wantStatus, w.Code, w.Body.String())
+		})
+	}
 }
 
 func TestScanHandler_ExecuteScanAsync_ScanIDSetOnConfig(t *testing.T) {

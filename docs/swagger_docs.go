@@ -1133,11 +1133,11 @@ func GetScanResults(_ http.ResponseWriter, _ *http.Request) {}
 
 // StartScan godoc
 // @Summary Start scan
-// @Description Start a pending scan
+// @Description Submit a pending scan for execution. The scan stays pending until a worker picks it up, also when the scan queue is full; it then runs automatically.
 // @Tags Scans
 // @Produce json
 // @Param scanId path string true "Scan ID" format(uuid)
-// @Success 200 {object} ScanResponse
+// @Success 202 {object} ScanResponse
 // @Failure 400 {object} ErrorResponse
 // @Failure 401 {object} ErrorResponse
 // @Failure 404 {object} ErrorResponse
@@ -1150,7 +1150,7 @@ func StartScan(_ http.ResponseWriter, _ *http.Request) {}
 
 // StopScan godoc
 // @Summary Stop scan
-// @Description Stop a running scan
+// @Description Stop a running scan, or cancel a scan that is waiting for a worker (it is marked failed with "cancelled before it started")
 // @Tags Scans
 // @Produce json
 // @Param scanId path string true "Scan ID" format(uuid)
@@ -1535,7 +1535,6 @@ func EvaluateHostStage(_ http.ResponseWriter, _ *http.Request) {}
 // @Failure 400 {object} ErrorResponse
 // @Failure 401 {object} ErrorResponse
 // @Failure 404 {object} ErrorResponse
-// @Failure 429 {object} ErrorResponse
 // @Failure 500 {object} ErrorResponse
 // @Security ApiKeyAuth
 // @Router /smart-scan/hosts/{id}/trigger [post]
@@ -1552,7 +1551,6 @@ func TriggerSmartScan(_ http.ResponseWriter, _ *http.Request) {}
 // @Failure 400 {object} ErrorResponse
 // @Failure 401 {object} ErrorResponse
 // @Failure 404 {object} ErrorResponse
-// @Failure 429 {object} ErrorResponse
 // @Failure 500 {object} ErrorResponse
 // @Security ApiKeyAuth
 // @Router /smart-scan/hosts/{id}/refresh-identity [post]
