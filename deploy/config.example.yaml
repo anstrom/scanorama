@@ -9,7 +9,6 @@
 daemon:
   pid_file: /run/scanorama/scanorama.pid   # matches the unit's RuntimeDirectory
   work_dir: /var/lib/scanorama
-  daemonize: false                         # systemd runs the daemon in the foreground
   shutdown_timeout: 30s
   # Leave user/group empty: the systemd unit drops privileges via User=/Group=.
   user: ""

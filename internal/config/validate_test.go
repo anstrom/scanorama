@@ -825,14 +825,17 @@ func TestValidateDaemonConfig_DirectoryTraversalWorkDir(t *testing.T) {
 	assertHasError(t, result, "work_dir")
 }
 
-func TestValidateDaemonConfig_DaemonizeNoPIDWarning(t *testing.T) {
+func TestValidateDaemonConfig_DaemonizeIsIgnoredWithWarning(t *testing.T) {
 	cfg := &DaemonConfig{
 		Daemonize:       true,
 		PIDFile:         "",
 		ShutdownTimeout: 30 * time.Second,
 	}
 	result := ValidateDaemonConfig(cfg)
-	assertHasWarning(t, result, "pid_file")
+	assertHasWarning(t, result, "daemonize")
+	if result.HasErrors() {
+		t.Errorf("daemonize must not fail validation, got: %s", result.Error())
+	}
 }
 
 func TestValidateDaemonConfig_Nil(t *testing.T) {

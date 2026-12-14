@@ -12,10 +12,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/anstrom/scanorama/internal/config"
-	"github.com/anstrom/scanorama/internal/db"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/anstrom/scanorama/internal/config"
+	"github.com/anstrom/scanorama/internal/db"
 )
 
 // =============================================================================
@@ -152,49 +153,6 @@ func TestSignalHandling(t *testing.T) {
 
 	// Wait for handler to process signal
 	<-done
-}
-
-func TestDaemonize(t *testing.T) {
-	if os.Getenv("GO_TEST_DAEMONIZE") == "1" {
-		// Child process: attempt to start the daemon and exit.
-		cfg := &config.Config{
-			Daemon: config.DaemonConfig{
-				PIDFile: filepath.Join(os.TempDir(), "test.pid"),
-			},
-		}
-		d := New(cfg)
-		if err := d.Start(); err != nil {
-			os.Exit(1)
-		}
-		os.Exit(0)
-	}
-
-	// Parent process: run the child and wait for it to finish.
-	cmd := os.Args[0]
-	env := append(os.Environ(), "GO_TEST_DAEMONIZE=1")
-	proc, err := os.StartProcess(cmd,
-		[]string{cmd, "-test.run=TestDaemonize", "-test.v=false"},
-		&os.ProcAttr{Env: env},
-	)
-	require.NoError(t, err, "failed to start daemon subprocess")
-
-	// Wait for the subprocess to exit (with a timeout via a goroutine).
-	done := make(chan *os.ProcessState, 1)
-	go func() {
-		state, _ := proc.Wait()
-		done <- state
-	}()
-
-	select {
-	case state := <-done:
-		// We expect exit code 0 (Start may fail due to missing config,
-		// which the child handles by calling os.Exit(1), so we just
-		// assert the process exited cleanly and did not hang).
-		_ = state // exit code 1 is acceptable here (no real config)
-	case <-time.After(5 * time.Second):
-		proc.Kill()
-		t.Fatal("daemon subprocess did not exit within 5 seconds")
-	}
 }
 
 func TestWorkingDirectoryChange(t *testing.T) {

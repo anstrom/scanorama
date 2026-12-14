@@ -13,10 +13,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/anstrom/scanorama/internal/config"
-	"github.com/anstrom/scanorama/internal/db"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/anstrom/scanorama/internal/config"
+	"github.com/anstrom/scanorama/internal/db"
 )
 
 // -----------------------------------------------------------------------------
@@ -73,8 +74,7 @@ func minimalDaemonCfg(t *testing.T) *config.Config {
 	cfg.Database = dbCfg
 	cfg.API.Enabled = false
 	cfg.Daemon.PIDFile = filepath.Join(t.TempDir(), "daemon.pid")
-	cfg.Daemon.WorkDir = ""      // skip chdir
-	cfg.Daemon.Daemonize = false // no fork
+	cfg.Daemon.WorkDir = "" // skip chdir
 	cfg.Daemon.ShutdownTimeout = 3 * time.Second
 	return cfg
 }

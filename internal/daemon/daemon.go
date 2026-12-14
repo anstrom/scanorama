@@ -29,21 +29,12 @@ const (
 	// Health check interval in seconds.
 	healthCheckIntervalSeconds = 10
 
-	// daemonChildEnv marks the process fork re-executes, so it runs instead
-	// of forking again.
-	daemonChildEnv = "SCANORAMA_DAEMON_CHILD"
-
 	// signalBufferSize is how many signals may queue before the handler
 	// goroutine picks them up.
 	signalBufferSize = 8
 
 	// defaultReconnectBaseDelay is the first backoff step of reconnectDatabase.
 	defaultReconnectBaseDelay = 2 * time.Second
-
-	// childStartupWindow is how long the launching process watches a forked
-	// daemon before reporting success: a child that exits within it (bad
-	// config, unreachable database, port in use) fails the start instead.
-	childStartupWindow = 3 * time.Second
 )
 
 // File permission constants.
@@ -63,15 +54,9 @@ type connectFunc func(ctx context.Context, cfg *db.Config) (*db.DB, error)
 type Daemon struct {
 	pidFile string
 	logger  *log.Logger
-	// logFile, when set, receives the daemon's log and a forked child's
-	// stdout and stderr; nil means stdout, and a detached child's output is
-	// discarded.
-	logFile *os.File
-	// startupWindow is how long fork watches the child; see childStartupWindow.
-	startupWindow time.Duration
-	ctx           context.Context
-	cancel        context.CancelFunc
-	connect       connectFunc
+	ctx     context.Context
+	cancel  context.CancelFunc
+	connect connectFunc
 	// reconnectBaseDelay is the first backoff step of reconnectDatabase.
 	reconnectBaseDelay time.Duration
 	// configPath is the file SIGHUP reloads; empty disables reload.
@@ -132,16 +117,12 @@ func New(cfg *config.Config) *Daemon {
 		connect: db.ConnectAndMigrate,
 
 		reconnectBaseDelay: defaultReconnectBaseDelay,
-		startupWindow:      childStartupWindow,
 		done:               make(chan struct{}),
 	}
 }
 
-// SetLogFile sends the daemon's log to f. With --background, the forked
-// child also gets f as stdout and stderr, so its output, panics included,
-// is kept. Call it before Start.
+// SetLogFile sends the daemon's log to f. Call it before Start.
 func (d *Daemon) SetLogFile(f *os.File) {
-	d.logFile = f
 	if f != nil {
 		d.logger.SetOutput(f)
 	}
@@ -303,16 +284,6 @@ func (d *Daemon) Start() error {
 		return fmt.Errorf("configuration validation failed: %w", err)
 	}
 
-	// Fork to background if daemon mode is enabled. This comes before the
-	// change to the working directory: the child re-runs the original command
-	// line from the original directory, so relative paths such as --config
-	// resolve the same way, and then changes directory itself.
-	if cfg.Daemon.Daemonize {
-		if err := d.fork(); err != nil {
-			return fmt.Errorf("failed to fork daemon: %w", err)
-		}
-	}
-
 	// Create working directory if needed
 	if cfg.Daemon.WorkDir != "" {
 		if err := os.MkdirAll(cfg.Daemon.WorkDir, DefaultDirPermissions); err != nil {
@@ -379,99 +350,6 @@ func (d *Daemon) Stop() error {
 
 	d.cleanup()
 	return nil
-}
-
-// fork creates a background process.
-func (d *Daemon) fork() error {
-	// The re-executed child carries daemonChildEnv and must not fork again.
-	// (A ppid == 1 check is not enough: under a subreaper such as a systemd
-	// user session or tmux the child's parent is not PID 1.)
-	if os.Getenv(daemonChildEnv) == "1" || os.Getppid() == 1 {
-		return nil // Already a daemon
-	}
-
-	// Fork the process
-	executable, err := os.Executable()
-	if err != nil {
-		return fmt.Errorf("failed to get executable path: %w", err)
-	}
-
-	// Prepare arguments (exclude daemon flag to prevent infinite forking)
-	args := []string{executable}
-	for _, arg := range os.Args[1:] {
-		if arg != "--daemon" && arg != "-d" {
-			args = append(args, arg)
-		}
-	}
-
-	// Create process attributes
-	// The child inherits the current directory (see Start) and gets its own
-	// session, so the terminal's Ctrl-C or hangup no longer reaches it.
-	procAttr := childProcAttr(d.logFile)
-
-	// Start the child process
-	//nolint:gosec // G702: executable comes from os.Executable(), not user input
-	process, err := os.StartProcess(executable, args, procAttr)
-	if err != nil {
-		return fmt.Errorf("failed to start daemon process: %w", err)
-	}
-
-	d.logger.Printf("Daemon forked with PID %d", process.Pid)
-
-	// Startup failures after this point happen in the detached child, so
-	// watch it briefly rather than reporting success unseen.
-	if err := waitForChildStartup(process.Wait, d.startupWindow); err != nil {
-		return withLogHint(err, d.logFile)
-	}
-
-	// Exit parent process
-	os.Exit(0)
-	return nil
-}
-
-// childProcAttr describes the re-executed daemon: detached from the
-// terminal in its own session, marked with daemonChildEnv, and with stdout
-// and stderr on logFile when there is one (a nil entry closes the fd).
-func childProcAttr(logFile *os.File) *os.ProcAttr {
-	return &os.ProcAttr{
-		Env:   append(os.Environ(), daemonChildEnv+"=1"),
-		Files: []*os.File{nil, logFile, logFile},
-		Sys:   &syscall.SysProcAttr{Setsid: true},
-	}
-}
-
-// withLogHint tells the user where a failed background start left its
-// output, or how to keep it next time.
-func withLogHint(err error, logFile *os.File) error {
-	if logFile != nil {
-		return fmt.Errorf("%w; see %s", err, logFile.Name())
-	}
-	return fmt.Errorf("%w; start with --log-file to keep its output", err)
-}
-
-// waitForChildStartup waits up to window for a forked daemon to exit. An
-// exit within the window means the daemon failed to start; a child still
-// running when the window ends is taken as started.
-func waitForChildStartup(wait func() (*os.ProcessState, error), window time.Duration) error {
-	exited := make(chan string, 1)
-	go func() {
-		state, err := wait()
-		switch {
-		case err != nil:
-			exited <- err.Error()
-		case state != nil:
-			exited <- state.String()
-		default:
-			exited <- "unknown status"
-		}
-	}()
-
-	select {
-	case status := <-exited:
-		return fmt.Errorf("daemon exited during startup (%s)", status)
-	case <-time.After(window):
-		return nil
-	}
 }
 
 // dropPrivileges drops root privileges if configured.

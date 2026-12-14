@@ -25,10 +25,6 @@ daemon:
   # Group to run the daemon as (leave empty for current group)
   group: "scanorama"
 
-  # Fork to background (daemon mode)
-  # Set to true for production deployments
-  daemonize: true
-
   # Graceful shutdown timeout
   # Maximum time to wait for ongoing operations to complete during shutdown
   shutdown_timeout: "30s"

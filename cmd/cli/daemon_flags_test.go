@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"bytes"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -64,41 +66,50 @@ func TestResolveDaemonPIDFile_EmptyConfigKeepsFlagDefault(t *testing.T) {
 	assert.Equal(t, "/tmp/scanorama.pid", daemonPidFile)
 }
 
-func TestApplyDaemonStartFlags_Background(t *testing.T) {
+func TestCheckForegroundOnly(t *testing.T) {
+	var warn bytes.Buffer
+
+	err := checkForegroundOnly(true, false, &warn)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "--background is no longer supported")
+
+	warn.Reset()
+	require.NoError(t, checkForegroundOnly(false, true, &warn))
+	assert.Contains(t, warn.String(), "daemon.daemonize is ignored")
+
+	warn.Reset()
+	require.NoError(t, checkForegroundOnly(false, false, &warn))
+	assert.Empty(t, warn.String())
+}
+
+// Service definitions written for earlier releases pass --background=false;
+// it must parse and start, while --background=true must be refused. The flag
+// set is the real command's, so dropping the flag or its check fails here.
+func TestDaemonStart_BackgroundFlag(t *testing.T) {
 	orig := daemonBackground
-	t.Cleanup(func() { daemonBackground = orig })
-	newCmd := func() *cobra.Command {
-		cmd := newDaemonFlagCmd(t)
-		cmd.Flags().BoolVar(&daemonBackground, "background", false, "")
-		return cmd
+	t.Cleanup(func() {
+		daemonBackground = orig
+		require.NoError(t, daemonStartCmd.Flags().Set("background", "false"))
+	})
+
+	flag := daemonStartCmd.Flags().Lookup("background")
+	require.NotNil(t, flag)
+	assert.True(t, flag.Hidden)
+
+	require.NoError(t, daemonStartCmd.ParseFlags([]string{"--background=false"}))
+	assert.NoError(t, checkForegroundOnly(daemonBackground, false, io.Discard))
+
+	require.NoError(t, daemonStartCmd.ParseFlags([]string{"--background=true"}))
+	assert.Error(t, checkForegroundOnly(daemonBackground, false, io.Discard))
+}
+
+func TestDaemon_HasNoRestartCommand(t *testing.T) {
+	for _, c := range daemonCmd.Commands() {
+		assert.NotEqual(t, "restart", c.Name())
 	}
-
-	cfg := config.Default()
-	cfg.Daemon.Daemonize = true
-	applyDaemonStartFlags(newCmd(), cfg)
-	assert.True(t, cfg.Daemon.Daemonize, "without --background the config's daemonize stays in effect")
-
-	cmd := newCmd()
-	require.NoError(t, cmd.Flags().Set("background", "true"))
-	cfg = config.Default()
-	applyDaemonStartFlags(cmd, cfg)
-	assert.True(t, cfg.Daemon.Daemonize, "--background must actually daemonize")
-
-	cmd = newCmd()
-	require.NoError(t, cmd.Flags().Set("background", "false"))
-	cfg = config.Default()
-	cfg.Daemon.Daemonize = true
-	applyDaemonStartFlags(cmd, cfg)
-	assert.False(t, cfg.Daemon.Daemonize, "--background=false must override daemonize in the config")
 }
 
-func TestDaemonStartBackgroundDefaultsToForeground(t *testing.T) {
-	assert.Equal(t, "false", daemonStartCmd.Flags().Lookup("background").DefValue,
-		"plain 'daemon start' runs in the foreground, as systemd expects")
-	assert.Equal(t, "false", daemonRestartCmd.Flags().Lookup("background").DefValue)
-}
-
-// stop/status/restart read the PID file from the config the CLI was pointed
+// stop and status read the PID file from the config the CLI was pointed
 // at, when --pid-file is not given.
 func TestResolvePIDFileFromConfig_UsesConfigPIDFile(t *testing.T) {
 	cmd := newDaemonFlagCmd(t)

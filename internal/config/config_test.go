@@ -447,7 +447,7 @@ scanning:
 }
 
 // TestLoad_WarningsAreSilent verifies that configurations that produce
-// validation warnings (e.g. daemonize enabled without a pid_file) are
+// validation warnings (e.g. the ignored daemonize key) are
 // still loaded successfully — warnings must not abort loading.
 func TestLoad_WarningsAreSilent(t *testing.T) {
 	content := `
@@ -460,7 +460,7 @@ database:
   ssl_mode: disable
 daemon:
   daemonize: true
-  # no pid_file — triggers a warning from ValidateDaemonConfig
+  # ignored since the daemon stopped forking — triggers a warning
 scanning:
   worker_pool_size: 4
 `

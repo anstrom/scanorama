@@ -18,9 +18,6 @@ daemon:
   # Can also be set via SCANORAMA_GROUP
   group: ""
 
-  # Fork to background (daemon mode)
-  daemonize: false
-
   # Graceful shutdown timeout
   shutdown_timeout: "30s"
 
@@ -158,13 +155,12 @@ logging:
 # Development Configuration:
 # - Use local PostgreSQL
 # - Enable debug logging
-# - Disable daemon mode
 # - API on localhost only
 
 # Production Configuration:
 # - Use external PostgreSQL with SSL
 # - Log to files with rotation
-# - Enable daemon mode
+# - Run under systemd (deploy/scanorama.service)
 # - Configure TLS for API
 # - Set proper user/group
 
