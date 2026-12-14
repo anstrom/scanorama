@@ -5,6 +5,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -89,7 +90,10 @@ type WebSocketHandler struct {
 	register           chan *clientRegistration
 	unregister         chan *websocket.Conn
 	shutdown           chan struct{}
-	mutex              sync.RWMutex
+	shutdownOnce       sync.Once
+	// done is closed when run() has returned and every client is closed.
+	done  chan struct{}
+	mutex sync.RWMutex
 }
 
 // clientRegistration represents a new client registration.
@@ -166,6 +170,7 @@ func NewWebSocketHandler(logger *slog.Logger, metricsManager *metrics.Registry) 
 		register:           make(chan *clientRegistration),
 		unregister:         make(chan *websocket.Conn),
 		shutdown:           make(chan struct{}),
+		done:               make(chan struct{}),
 	}
 
 	// Start the hub goroutine
@@ -222,8 +227,14 @@ func (h *WebSocketHandler) GeneralWebSocket(w http.ResponseWriter, r *http.Reque
 // setupConnection configures a WebSocket connection for the specified connection types and starts read/write pumps.
 func (h *WebSocketHandler) setupConnection(conn *websocket.Conn, connTypes []string, requestID string) {
 	defer func() {
-		h.unregister <- conn
-		if err := conn.Close(); err != nil {
+		// After Shutdown nothing receives on h.unregister, so a plain send
+		// would block this goroutine, and the connection, forever.
+		select {
+		case h.unregister <- conn:
+		case <-h.shutdown:
+		}
+		// The hub may have closed the connection already (shutdown, dead peer).
+		if err := conn.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
 			h.logger.Error("Error closing WebSocket connection", "request_id", requestID, "error", err)
 		}
 	}()
@@ -245,7 +256,11 @@ func (h *WebSocketHandler) setupConnection(conn *websocket.Conn, connTypes []str
 
 	// Register client for all specified connection types
 	for _, connType := range connTypes {
-		h.register <- &clientRegistration{conn: conn, connType: connType}
+		select {
+		case h.register <- &clientRegistration{conn: conn, connType: connType}:
+		case <-h.shutdown:
+			return
+		}
 	}
 
 	// Determine connection type label for logging
@@ -263,15 +278,20 @@ func (h *WebSocketHandler) setupConnection(conn *websocket.Conn, connTypes []str
 	h.readPump(conn, requestID)
 }
 
-// run manages client connections and broadcasts.
+// run manages client connections and broadcasts. It is the only goroutine
+// that adds clients, so closing them here on shutdown leaves none behind: a
+// registration accepted in the same instant is in the maps by the time the
+// shutdown case runs.
 func (h *WebSocketHandler) run() {
 	ticker := time.NewTicker(pingPeriod)
 	defer ticker.Stop()
+	defer close(h.done)
 
 	for {
 		select {
 		case <-h.shutdown:
 			h.logger.Debug("WebSocket handler shutting down")
+			h.closeClients()
 			return
 		case registration := <-h.register:
 			h.mutex.Lock()
@@ -305,9 +325,12 @@ func (h *WebSocketHandler) run() {
 	}
 }
 
-// Shutdown gracefully stops the WebSocket handler.
+// Shutdown stops the hub, closes every connected client and ends log
+// streams. It returns once the hub goroutine has exited, and is safe to call
+// more than once and from several goroutines.
 func (h *WebSocketHandler) Shutdown() {
-	close(h.shutdown)
+	h.shutdownOnce.Do(func() { close(h.shutdown) })
+	<-h.done
 }
 
 // readPump pumps messages from the WebSocket connection to the hub.
@@ -331,7 +354,7 @@ func (h *WebSocketHandler) writePump(conn *websocket.Conn, _, requestID string) 
 	ticker := time.NewTicker(pingPeriod)
 	defer func() {
 		ticker.Stop()
-		if err := conn.Close(); err != nil {
+		if err := conn.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
 			h.logger.Error("Error closing connection in writePump", "request_id", requestID, "error", err)
 		}
 	}()
@@ -469,6 +492,13 @@ func (h *WebSocketHandler) broadcast(ch chan []byte, msgType string, data any, t
 	}
 
 	select {
+	case <-h.shutdown:
+		// A stopped hub has no clients; "channel full" stays a back-pressure signal.
+		return nil
+	default:
+	}
+
+	select {
 	case ch <- payload:
 		return nil
 	default:
@@ -490,6 +520,12 @@ func (h *WebSocketHandler) BroadcastSystemMessage(messageType, content string) e
 	data, err := json.Marshal(message)
 	if err != nil {
 		return fmt.Errorf("failed to marshal system message: %w", err)
+	}
+
+	select {
+	case <-h.shutdown:
+		return nil
+	default:
 	}
 
 	// Send to both scan and discovery clients
@@ -520,31 +556,29 @@ func (h *WebSocketHandler) GetConnectedClients() map[string]int {
 	}
 }
 
-// Close gracefully shuts down the WebSocket handler.
+// Close disconnects every client. The hub keeps running and accepts new
+// connections; use Shutdown to stop it.
 func (h *WebSocketHandler) Close() error {
+	h.closeClients()
+	h.logger.Info("WebSocket clients closed")
+	return nil
+}
+
+// closeClients closes and forgets every registered client. The maps are
+// cleared in place: run() reads the map fields without the lock, so they must
+// never be reassigned.
+func (h *WebSocketHandler) closeClients() {
 	h.mutex.Lock()
 	defer h.mutex.Unlock()
 
-	// Close all scan client connections
-	for conn := range h.scanClients {
-		if err := conn.Close(); err != nil {
-			h.logger.Error("Error closing scan client connection", "error", err)
+	for _, clients := range []map[*websocket.Conn]bool{h.scanClients, h.discoveryClients} {
+		for conn := range clients {
+			if err := conn.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+				h.logger.Error("Error closing client connection", "error", err)
+			}
 		}
+		clear(clients)
 	}
-
-	// Close all discovery client connections
-	for conn := range h.discoveryClients {
-		if err := conn.Close(); err != nil {
-			h.logger.Error("Error closing discovery client connection", "error", err)
-		}
-	}
-
-	// Clear client maps
-	h.scanClients = make(map[*websocket.Conn]bool)
-	h.discoveryClients = make(map[*websocket.Conn]bool)
-
-	h.logger.Info("WebSocket handler closed")
-	return nil
 }
 
 // WithRingBuffer sets the ring buffer used for log streaming and returns the
@@ -579,7 +613,7 @@ func (h *WebSocketHandler) sendLogsHistory(conn *websocket.Conn) {
 }
 
 // runLogsWriteLoop runs the ping/write select loop until the client
-// disconnects or the subscription channel closes.
+// disconnects, the subscription channel closes or the handler shuts down.
 func (h *WebSocketHandler) runLogsWriteLoop(
 	conn *websocket.Conn,
 	done <-chan struct{},
@@ -592,6 +626,8 @@ func (h *WebSocketHandler) runLogsWriteLoop(
 	for {
 		select {
 		case <-done:
+			return
+		case <-h.shutdown:
 			return
 		case <-pingTicker.C:
 			if err := conn.SetWriteDeadline(time.Now().Add(writeWait)); err != nil {
