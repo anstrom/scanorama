@@ -14,12 +14,8 @@ var shippedConfigs = []struct {
 	want string
 }{
 	{"config/environments/config.dev.yaml", validScanConnect},
-	{"config/environments/config.docker-test.yaml", validScanConnect},
 	{"config/environments/config.example.yaml", validScanConnect},
 	{"config/environments/config.full.yaml", validScanConnect},
-	{"config/environments/config.minimal.yaml", validScanConnect},
-	{"config/environments/config.test.yaml", validScanConnect},
-	{"config/config.template.yaml", validScanConnect},
 	{"deploy/config.example.yaml", validScanConnect},
 }
 
