@@ -55,7 +55,7 @@ jobs:
           cache: npm
 
       - name: Install dependencies
-        run: npm install
+        run: npm ci
 
       - name: Validate OpenAPI syntax
         run: npm run docs:validate
@@ -96,7 +96,7 @@ jobs:
         run: go mod download
 
       - name: Install Node dependencies
-        run: npm install
+        run: npm ci
 
       - name: Generate API documentation
         run: make docs
