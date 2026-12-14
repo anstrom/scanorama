@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
 
 	"github.com/lib/pq"
 
@@ -204,6 +205,64 @@ func (r *PortRepository) LookupPort(ctx context.Context, port int, protocol stri
 		return ""
 	}
 	return service
+}
+
+// portKey identifies a port_definitions row.
+type portKey struct {
+	port     int
+	protocol string
+}
+
+// PortCatalog is a read-only, in-memory port → service-name map built from
+// port_definitions. The table is loaded on the first lookup and kept for the
+// life of the catalog, so a banner pass costs one query however many ports it
+// names. Create one per pass to pick up catalog changes.
+type PortCatalog struct {
+	db       *DB
+	once     sync.Once
+	services map[portKey]string
+}
+
+// NewPortCatalog creates a PortCatalog backed by database. Nothing is read until
+// the first ServiceName call.
+func NewPortCatalog(database *DB) *PortCatalog {
+	return &PortCatalog{db: database}
+}
+
+// ServiceName returns the catalog's service name for port/protocol, or "" when
+// the port is not in the catalog. A failed load is logged and leaves the
+// catalog empty for its lifetime: callers treat the name as a best-effort hint.
+func (c *PortCatalog) ServiceName(ctx context.Context, port int, protocol string) string {
+	c.once.Do(func() { c.services = c.load(ctx) })
+	return c.services[portKey{port: port, protocol: protocol}]
+}
+
+func (c *PortCatalog) load(ctx context.Context) map[portKey]string {
+	services := make(map[portKey]string)
+	rows, err := c.db.QueryContext(ctx, "SELECT port, protocol, service FROM port_definitions")
+	if err != nil {
+		slog.Warn("port catalog load failed, service-name fallback disabled", "error", err)
+		return services
+	}
+	defer func() {
+		if err := rows.Close(); err != nil {
+			slog.Warn("error closing rows", "error", err)
+		}
+	}()
+	for rows.Next() {
+		var k portKey
+		var service string
+		if err := rows.Scan(&k.port, &k.protocol, &service); err != nil {
+			slog.Warn("port catalog row scan failed, service-name fallback disabled", "error", err)
+			return make(map[portKey]string)
+		}
+		services[k] = service
+	}
+	if err := rows.Err(); err != nil {
+		slog.Warn("port catalog load failed, service-name fallback disabled", "error", err)
+		return make(map[portKey]string)
+	}
+	return services
 }
 
 // PortHostCount holds the number of distinct hosts observed with an open port.
