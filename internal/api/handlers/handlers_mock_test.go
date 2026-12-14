@@ -2347,6 +2347,39 @@ func TestNetworkHandler_StartNetworkScan_Mock(t *testing.T) {
 		assert.Equal(t, http.StatusNotFound, w.Code)
 	})
 
+	for _, tc := range []struct {
+		name           string
+		active, scanOn bool
+	}{
+		{name: "returns 409 when the network is disabled", active: false, scanOn: false},
+		{name: "returns 409 when only is_active is off", active: false, scanOn: true},
+		{name: "returns 409 when scanning is disabled", active: true, scanOn: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, netSvc, ctrl := newNetworkHandlerWithMock(t)
+			defer ctrl.Finish()
+			// Host and scan services get no expectations: nothing may be listed or created.
+			h.WithHostService(mocks.NewMockHostServicer(ctrl)).WithScanService(mocks.NewMockScanServicer(ctrl))
+
+			netID := uuid.New()
+			network := makeNetwork(netID, "Lab", "10.0.0.0/24")
+			network.IsActive = tc.active
+			network.ScanEnabled = tc.scanOn
+			netSvc.EXPECT().GetNetworkByID(gomock.Any(), netID).
+				Return(&services.NetworkWithExclusions{Network: network}, nil)
+
+			router, _ := routerWithID(http.MethodPost, "/api/v1/networks/{id}/scan", h.StartNetworkScan)
+			req := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/v1/networks/%s/scan", netID), nil)
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, req)
+
+			require.Equal(t, http.StatusConflict, w.Code)
+			var resp map[string]any
+			require.NoError(t, json.NewDecoder(w.Body).Decode(&resp))
+			assert.Contains(t, resp["message"], "scanning disabled")
+		})
+	}
+
 	t.Run("returns 400 when no active hosts", func(t *testing.T) {
 		h, netSvc, ctrl := newNetworkHandlerWithMock(t)
 		defer ctrl.Finish()
