@@ -1,5 +1,7 @@
-import { render, screen, fireEvent } from "@testing-library/react";
+import { screen, fireEvent } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { renderWithRouter } from "../test/utils";
+import { deserializeFilter, openPortHostsFilter } from "../lib/filter-expr";
 import { PortsPage } from "./ports";
 
 vi.mock("../api/hooks/use-ports", () => ({
@@ -69,8 +71,8 @@ describe("PortsPage", () => {
     setupDefaultMocks();
   });
 
-  it("renders port rows with service, description and host count", () => {
-    render(<PortsPage />);
+  it("renders port rows with service, description and host count", async () => {
+    await renderWithRouter(<PortsPage />);
     expect(screen.getByText("ssh")).toBeInTheDocument();
     expect(screen.getByText("Secure Shell")).toBeInTheDocument();
     expect(screen.getByText("linux, macos")).toBeInTheDocument();
@@ -79,8 +81,8 @@ describe("PortsPage", () => {
     expect(screen.getByText("1,973 entries")).toBeInTheDocument();
   });
 
-  it("renders all column headers", () => {
-    render(<PortsPage />);
+  it("renders all column headers", async () => {
+    await renderWithRouter(<PortsPage />);
     for (const name of [
       "Port",
       "Proto",
@@ -94,34 +96,34 @@ describe("PortsPage", () => {
     }
   });
 
-  it("shows skeleton rows while loading", () => {
+  it("shows skeleton rows while loading", async () => {
     mockUsePorts.mockReturnValue(
       portsResult({ data: undefined, isLoading: true }),
     );
-    const { container } = render(<PortsPage />);
+    const { container } = await renderWithRouter(<PortsPage />);
     expect(container.querySelectorAll(".animate-pulse").length).toBeGreaterThan(
       0,
     );
     expect(screen.queryByText("ssh")).not.toBeInTheDocument();
   });
 
-  it("shows the empty state when there are no ports", () => {
+  it("shows the empty state when there are no ports", async () => {
     mockUsePorts.mockReturnValue(
       portsResult({
         data: { ports: null, total: 0, page: 1, page_size: 50, total_pages: 1 },
       }),
     );
-    render(<PortsPage />);
+    await renderWithRouter(<PortsPage />);
     expect(screen.getByText("No port definitions found.")).toBeInTheDocument();
   });
 
-  it("shows the filtered empty state and clears filters", () => {
+  it("shows the filtered empty state and clears filters", async () => {
     mockUsePorts.mockReturnValue(
       portsResult({
         data: { ports: [], total: 0, page: 1, page_size: 50, total_pages: 1 },
       }),
     );
-    render(<PortsPage />);
+    await renderWithRouter(<PortsPage />);
     fireEvent.change(screen.getByLabelText("Filter by protocol"), {
       target: { value: "udp" },
     });
@@ -138,8 +140,8 @@ describe("PortsPage", () => {
     );
   });
 
-  it("pages forward and back with the pagination bar", () => {
-    render(<PortsPage />);
+  it("pages forward and back with the pagination bar", async () => {
+    await renderWithRouter(<PortsPage />);
     expect(screen.getByText("Page 1 of 4")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Previous page" })).toBeDisabled();
 
@@ -149,39 +151,63 @@ describe("PortsPage", () => {
     );
   });
 
-  it("hides pagination when there is a single page", () => {
+  it("hides pagination when there is a single page", async () => {
     mockUsePorts.mockReturnValue(
       portsResult({
         data: { ports: PORTS, total: 2, page: 1, page_size: 50, total_pages: 1 },
       }),
     );
-    render(<PortsPage />);
+    await renderWithRouter(<PortsPage />);
     expect(
       screen.queryByRole("button", { name: "Next page" }),
     ).not.toBeInTheDocument();
   });
 
-  it("explains what the catalog is used for", () => {
-    render(<PortsPage />);
+  it("explains what the catalog is used for", async () => {
+    await renderWithRouter(<PortsPage />);
     expect(
       screen.getByText(/name services when a banner is not recognized/),
     ).toBeInTheDocument();
     expect(screen.getByText(/OS-typical ports to smart scans/)).toBeInTheDocument();
   });
 
-  it("lists new categories in the filter", () => {
-    render(<PortsPage />);
+  it("lists new categories in the filter", async () => {
+    await renderWithRouter(<PortsPage />);
     expect(screen.getByRole("option", { name: "Smart-home" })).toBeInTheDocument();
     expect(screen.getByRole("option", { name: "Camera" })).toBeInTheDocument();
   });
 
-  it("shows an error state when the catalog fails to load", () => {
+  it("shows an error state when the catalog fails to load", async () => {
     mockUsePorts.mockReturnValue(
       portsResult({ data: undefined, isError: true }),
     );
-    render(<PortsPage />);
+    await renderWithRouter(<PortsPage />);
     expect(
       screen.getByText("Failed to load port definitions."),
     ).toBeInTheDocument();
+  });
+
+  it("links a non-zero host count to a hosts query for that port", async () => {
+    await renderWithRouter(<PortsPage />);
+    const href = screen.getByRole("link", { name: "5" }).getAttribute("href") ?? "";
+    expect(href).toContain("/hosts");
+    const encoded = new URL(href, "http://x").searchParams.get("filter") ?? "";
+    expect(deserializeFilter(encoded)).toEqual({
+      op: "AND",
+      conditions: [{ field: "open_port", cmp: "is", value: "22" }],
+    });
+  });
+
+  it("does not link a zero host count", async () => {
+    await renderWithRouter(<PortsPage />);
+    // Only 22/tcp has hosts; 53/udp renders a dash, not a link.
+    expect(screen.getAllByRole("link")).toHaveLength(1);
+  });
+
+  it("builds a filter that round-trips through the hosts page decoder", () => {
+    expect(deserializeFilter(openPortHostsFilter(554))).toEqual({
+      op: "AND",
+      conditions: [{ field: "open_port", cmp: "is", value: "554" }],
+    });
   });
 });

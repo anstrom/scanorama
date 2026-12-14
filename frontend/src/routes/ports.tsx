@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { Link } from "@tanstack/react-router";
 import { Search, X } from "lucide-react";
 import { usePorts, usePortCategories, usePortHostCounts } from "../api/hooks/use-ports";
 import type { PortDefinition, PortHostCount } from "../api/hooks/use-ports";
@@ -11,6 +12,7 @@ import {
   Td,
   Th,
 } from "../components/data-table";
+import { openPortHostsFilter } from "../lib/filter-expr";
 import { controlStyles, tableStyles } from "../lib/table-styles";
 import { cn } from "../lib/utils";
 
@@ -114,6 +116,29 @@ function CategoryBadge({ category }: { category?: string }) {
   );
 }
 
+// ── Host-count link ───────────────────────────────────────────────────────────
+
+function HostCountLink({ port, count }: { port: PortDefinition; count: number }) {
+  // The open_port filter matches the port number on any protocol, so a UDP
+  // row's link can also list hosts where only the TCP port is open.
+  const title =
+    port.protocol === "udp"
+      ? `Show hosts with port ${port.port} open (the hosts filter matches any protocol)`
+      : `Show hosts with port ${port.port} open`;
+  return (
+    <Link
+      to="/hosts"
+      search={{ filter: openPortHostsFilter(port.port) }}
+      title={title}
+      className="rounded-full focus:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+    >
+      <span className="inline-flex items-center rounded-full bg-success/15 px-2 py-0.5 text-success font-medium tabular-nums hover:underline">
+        {count}
+      </span>
+    </Link>
+  );
+}
+
 // ── Row ───────────────────────────────────────────────────────────────────────
 
 function PortRow({ port, hostCount }: { port: PortDefinition; hostCount: number }) {
@@ -137,9 +162,7 @@ function PortRow({ port, hostCount }: { port: PortDefinition; hostCount: number 
       </Td>
       <Td>
         {hostCount > 0 ? (
-          <span className="inline-flex items-center rounded-full bg-success/15 px-2 py-0.5 text-success font-medium tabular-nums">
-            {hostCount}
-          </span>
+          <HostCountLink port={port} count={hostCount} />
         ) : (
           <span className="text-text-muted">—</span>
         )}
@@ -223,7 +246,7 @@ export function PortsPage() {
           "to name services when a banner is not recognized, to add " +
           "OS-typical ports to smart scans once a host's OS is known, and for " +
           "browsing here. \u201cIn your network\u201d counts hosts that have " +
-          "been seen with that port open."}
+          "been seen with that port open; click a count to list them."}
       </p>
 
       {/* Filters */}
