@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -409,4 +410,48 @@ func TestScanDispatcher_RunPicksUpBacklogAndStops(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("Run did not return after cancel")
 	}
+}
+
+// waitRecorder records ScanWaiting calls.
+type waitRecorder struct {
+	mu    sync.Mutex
+	calls []string
+}
+
+func (w *waitRecorder) ScanWaiting(scanID, target string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.calls = append(w.calls, scanID+"|"+target)
+}
+
+func TestScanDispatcher_WaitObserverHearsOnlyWaitingScans(t *testing.T) {
+	d, repo, _, _ := newTestDispatcher(1)
+	rec := &waitRecorder{}
+	d.WithWaitObserver(rec)
+	running, waiting := uuid.New(), uuid.New()
+	repo.add(running)
+	repo.add(waiting)
+
+	_, err := d.Enqueue(context.Background(), running)
+	require.NoError(t, err)
+	assert.Empty(t, rec.calls, "a scan that went straight into the queue is not waiting")
+
+	scan, err := d.Enqueue(context.Background(), waiting)
+	require.NoError(t, err)
+	assert.Equal(t, []string{waiting.String() + "|" + strings.Join(scan.Targets, ", ")}, rec.calls)
+}
+
+// TestDispatchedJob_IsAScanJobWithResult pins what the activity feed relies
+// on to report dispatched scans: the scan job type and a Result method.
+func TestDispatchedJob_IsAScanJobWithResult(t *testing.T) {
+	d, repo, _, _ := newTestDispatcher(1)
+	id := uuid.New()
+	repo.add(id)
+	scan, err := repo.GetScan(context.Background(), id)
+	require.NoError(t, err)
+
+	var job scanning.Job = d.buildJob(scan)
+	assert.Equal(t, "scan", job.Type())
+	_, ok := job.(interface{ Result() *scanning.ScanResult })
+	assert.True(t, ok)
 }
