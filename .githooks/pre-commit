@@ -9,7 +9,7 @@ cd "$(git rev-parse --show-toplevel)"
 echo "🔍 Pre-commit checks..."
 
 echo "  fmt..."
-UNFORMATTED=$(gofmt -l .)
+UNFORMATTED=$(gofmt -s -l .)
 if [ -n "$UNFORMATTED" ]; then
     echo "❌ Unformatted files:"
     echo "$UNFORMATTED"
