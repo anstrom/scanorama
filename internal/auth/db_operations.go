@@ -125,15 +125,17 @@ func (r *APIKeyRepository) ListAPIKeys(showExpired, showInactive bool) ([]APIKey
 	for rows.Next() {
 		var key APIKeyInfo
 		var permissionsJSON []byte
+		var notes sql.NullString
 
 		err := rows.Scan(
 			&key.ID, &key.Name, &key.KeyPrefix, &key.CreatedAt, &key.UpdatedAt,
 			&key.LastUsedAt, &key.ExpiresAt, &key.IsActive, &key.UsageCount,
-			&permissionsJSON, &key.CreatedBy, &key.Notes,
+			&permissionsJSON, &key.CreatedBy, &notes,
 		)
 		if err != nil {
 			return nil, fmt.Errorf("failed to scan API key row: %w", err)
 		}
+		key.Notes = notes.String
 
 		// Unmarshal permissions
 		if len(permissionsJSON) > 0 {
@@ -185,11 +187,12 @@ func (r *APIKeyRepository) FindAPIKeyByIdentifier(identifier string) (*APIKeyInf
 
 	var key APIKeyInfo
 	var permissionsJSON []byte
+	var notes sql.NullString
 
 	err = r.db.QueryRow(query, args...).Scan(
 		&key.ID, &key.Name, &key.KeyPrefix, &key.CreatedAt, &key.UpdatedAt,
 		&key.LastUsedAt, &key.ExpiresAt, &key.IsActive, &key.UsageCount,
-		&permissionsJSON, &key.CreatedBy, &key.Notes,
+		&permissionsJSON, &key.CreatedBy, &notes,
 	)
 
 	if err == sql.ErrNoRows {
@@ -198,6 +201,7 @@ func (r *APIKeyRepository) FindAPIKeyByIdentifier(identifier string) (*APIKeyInf
 	if err != nil {
 		return nil, fmt.Errorf("failed to query API key: %w", err)
 	}
+	key.Notes = notes.String
 
 	// Unmarshal permissions
 	if len(permissionsJSON) > 0 {
@@ -321,16 +325,18 @@ func (r *APIKeyRepository) ValidateAPIKey(apiKey string) (*APIKeyInfo, error) {
 		var key APIKeyInfo
 		var keyHash string
 		var permissionsJSON []byte
+		var notes sql.NullString
 
 		err := rows.Scan(
 			&key.ID, &key.Name, &key.KeyPrefix, &keyHash,
 			&key.CreatedAt, &key.UpdatedAt, &key.LastUsedAt,
 			&key.ExpiresAt, &key.IsActive, &key.UsageCount,
-			&permissionsJSON, &key.CreatedBy, &key.Notes,
+			&permissionsJSON, &key.CreatedBy, &notes,
 		)
 		if err != nil {
 			return nil, fmt.Errorf("failed to scan API key for validation: %w", err)
 		}
+		key.Notes = notes.String
 
 		// Check if this key matches the provided API key
 		if ValidateAPIKey(apiKey, keyHash) {
