@@ -124,7 +124,9 @@ func (r *PortRepository) ListPortDefinitions(
 			if strings.EqualFold(filters.SortOrder, sortOrderDESC) {
 				dir = sortOrderDESC
 			}
-			orderBy = fmt.Sprintf("ORDER BY %s %s", col, dir)
+			// port, protocol is the primary key: a total order keeps LIMIT/OFFSET
+			// pages stable when many rows share a category or service name.
+			orderBy = fmt.Sprintf("ORDER BY %s %s, port ASC, protocol ASC", col, dir)
 		}
 	}
 

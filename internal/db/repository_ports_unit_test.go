@@ -153,6 +153,26 @@ func TestPortRepository_ListPortDefinitions_SortByService(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
+func TestPortRepository_ListPortDefinitions_SortHasPrimaryKeyTieBreak(t *testing.T) {
+	db, mock := newMockDB(t)
+
+	mock.ExpectQuery("SELECT COUNT").
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
+	// Many rows share a category, so the order must fall back to the primary key
+	// or LIMIT/OFFSET pages can repeat or skip rows.
+	mock.ExpectQuery(`ORDER BY category DESC, port ASC, protocol ASC LIMIT \$2 OFFSET \$3`).
+		WithArgs("other", 100, 200).
+		WillReturnRows(sqlmock.NewRows(portCols).AddRow(7, "tcp", "echo", "Echo", "other", nil, true))
+
+	repo := NewPortRepository(db)
+	filters := PortFilters{Category: "other", SortBy: "category", SortOrder: "desc"}
+	ports, _, err := repo.ListPortDefinitions(context.Background(), filters, 200, 100)
+
+	require.NoError(t, err)
+	require.Len(t, ports, 1)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
 func TestPortRepository_ListPortDefinitions_CountError(t *testing.T) {
 	db, mock := newMockDB(t)
 
