@@ -198,3 +198,24 @@ func TestHostHandler_ExportHosts_DeviceTypeFilter(t *testing.T) {
 	h.ExportHosts(w, req)
 	assert.Equal(t, http.StatusOK, w.Code)
 }
+
+func TestHostHandler_ExportHosts_IncludesDeviceType(t *testing.T) {
+	h, store, ctrl := newHostHandlerWithMock(t)
+	defer ctrl.Finish()
+
+	printer := "printer"
+	host := &db.Host{
+		ID: uuid.New(), IPAddress: db.IPAddr{IP: net.ParseIP("10.0.0.7")}, Status: "up", DeviceType: &printer,
+	}
+	store.EXPECT().ListHosts(gomock.Any(), gomock.Any(), 0, exportPageSize).Return([]*db.Host{host}, int64(1), nil)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/hosts/export?format=json", nil)
+	w := httptest.NewRecorder()
+	h.ExportHosts(w, req)
+
+	require.Equal(t, http.StatusOK, w.Code)
+	var rows []map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &rows))
+	require.Len(t, rows, 1)
+	assert.Equal(t, "printer", rows[0]["device_type"])
+}

@@ -80,12 +80,14 @@ func TestHostHandler_ExportHosts_CSVFormat(t *testing.T) {
 	assert.Equal(t, "ip", header[0])
 	assert.Equal(t, "hostname", header[1])
 	assert.Equal(t, "open_port_count", header[8])
+	assert.Equal(t, "device_type", header[9])
 
 	data := rows[1]
 	assert.Equal(t, "192.168.1.1", data[0])
 	assert.Equal(t, "testhost.local", data[1])
 	assert.Equal(t, "up", data[5])
 	assert.Equal(t, "3", data[8]) // open_port_count field (TotalPorts)
+	assert.Equal(t, "unknown", data[9], "unclassified hosts export as unknown")
 }
 
 func TestHostHandler_ExportHosts_JSONFormat(t *testing.T) {
@@ -116,6 +118,7 @@ func TestHostHandler_ExportHosts_JSONFormat(t *testing.T) {
 	assert.Equal(t, "testhost.local", rows[0]["hostname"])
 	assert.Equal(t, "up", rows[0]["status"])
 	assert.Equal(t, float64(3), rows[0]["open_port_count"])
+	assert.Equal(t, "unknown", rows[0]["device_type"])
 }
 
 func TestHostHandler_ExportHosts_InvalidFormatDefaultsToCSV(t *testing.T) {

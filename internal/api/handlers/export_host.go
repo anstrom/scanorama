@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/devicetype"
 )
 
 const (
@@ -58,7 +59,7 @@ func (h *HostHandler) exportHostsCSV(w http.ResponseWriter, ctx context.Context,
 	// Write header row.
 	header := []string{
 		"ip", exportColHostname, "mac", "vendor", "os",
-		responseKeyStatus, "first_seen", "last_seen", "open_port_count",
+		responseKeyStatus, "first_seen", "last_seen", "open_port_count", deviceTypeKey,
 	}
 	if err := cw.Write(header); err != nil {
 		return
@@ -138,6 +139,7 @@ type hostExportRow struct {
 	FirstSeen     string `json:"first_seen"`
 	LastSeen      string `json:"last_seen"`
 	OpenPortCount int    `json:"open_port_count"`
+	DeviceType    string `json:"device_type"`
 }
 
 func hostToExportJSON(host *db.Host) hostExportRow {
@@ -147,6 +149,7 @@ func hostToExportJSON(host *db.Host) hostExportRow {
 		FirstSeen:     host.FirstSeen.UTC().Format(time.RFC3339),
 		LastSeen:      host.LastSeen.UTC().Format(time.RFC3339),
 		OpenPortCount: host.TotalPorts,
+		DeviceType:    exportDeviceType(host),
 	}
 	if host.Hostname != nil {
 		row.Hostname = *host.Hostname
@@ -190,5 +193,14 @@ func hostToCSVRow(host *db.Host) []string {
 		host.FirstSeen.UTC().Format(time.RFC3339),
 		host.LastSeen.UTC().Format(time.RFC3339),
 		strconv.Itoa(host.TotalPorts),
+		exportDeviceType(host),
 	}
+}
+
+// exportDeviceType returns the host's device type, "unknown" when unclassified.
+func exportDeviceType(host *db.Host) string {
+	if host.DeviceType != nil && *host.DeviceType != "" {
+		return *host.DeviceType
+	}
+	return string(devicetype.Unknown)
 }
