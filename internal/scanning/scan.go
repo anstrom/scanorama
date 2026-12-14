@@ -63,6 +63,7 @@ const (
 
 	// Nmap timing template names.
 	timingParanoid = "paranoid"
+	timingSneaky   = "sneaky"
 	timingPolite   = "polite"
 	timingNormal   = "normal"
 	timingInsane   = "insane"
@@ -398,8 +399,10 @@ func buildTimingOption(timing string) nmap.Option {
 	switch timing {
 	case timingParanoid:
 		return nmap.WithTimingTemplate(nmap.TimingSlowest)
-	case timingPolite:
+	case timingSneaky:
 		return nmap.WithTimingTemplate(nmap.TimingSneaky)
+	case timingPolite:
+		return nmap.WithTimingTemplate(nmap.TimingPolite)
 	case timingNormal:
 		return nmap.WithTimingTemplate(nmap.TimingNormal)
 	case scanTypeAggressive:
