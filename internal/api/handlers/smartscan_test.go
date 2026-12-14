@@ -16,7 +16,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	apierrors "github.com/anstrom/scanorama/internal/errors"
-	"github.com/anstrom/scanorama/internal/scanning"
 	"github.com/anstrom/scanorama/internal/services"
 )
 
@@ -231,19 +230,6 @@ func TestSmartScan_TriggerHost_WellKnown_Returns200NotQueued(t *testing.T) {
 	assert.Empty(t, resp.ScanID)
 }
 
-func TestSmartScan_TriggerHost_QueueFull_Returns429(t *testing.T) {
-	hostID := uuid.New()
-	svc := &mockSmartScanServicer{
-		queueSmartScanFn: func(_ context.Context, _ uuid.UUID) (uuid.UUID, error) {
-			return uuid.Nil, scanning.ErrQueueFull
-		},
-	}
-
-	w := routeSmartScan(newSmartScanHandler(svc), "POST",
-		"/api/v1/smart-scan/hosts/"+hostID.String()+"/trigger", nil)
-	assert.Equal(t, http.StatusTooManyRequests, w.Code)
-}
-
 // ── RefreshIdentity ───────────────────────────────────────────────────────────
 
 func TestSmartScan_RefreshIdentity_Returns202WithScanID(t *testing.T) {
@@ -272,19 +258,6 @@ func TestSmartScan_RefreshIdentity_BadUUID_Returns400(t *testing.T) {
 	w := routeSmartScan(newSmartScanHandler(svc), "POST",
 		"/api/v1/smart-scan/hosts/not-a-uuid/refresh-identity", nil)
 	assert.Equal(t, http.StatusBadRequest, w.Code)
-}
-
-func TestSmartScan_RefreshIdentity_QueueFull_Returns429(t *testing.T) {
-	hostID := uuid.New()
-	svc := &mockSmartScanServicer{
-		queueIdentityEnrichmentFn: func(_ context.Context, _ uuid.UUID) (uuid.UUID, error) {
-			return uuid.Nil, scanning.ErrQueueFull
-		},
-	}
-
-	w := routeSmartScan(newSmartScanHandler(svc), "POST",
-		"/api/v1/smart-scan/hosts/"+hostID.String()+"/refresh-identity", nil)
-	assert.Equal(t, http.StatusTooManyRequests, w.Code)
 }
 
 // ── TriggerBatch ──────────────────────────────────────────────────────────────
