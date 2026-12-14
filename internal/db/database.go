@@ -137,18 +137,21 @@ func DefaultConfig() Config {
 	}
 }
 
+// dsn builds the lib/pq connection string. Never log it: it holds the password.
+func (config *Config) dsn() string {
+	return fmt.Sprintf(
+		"host=%s port=%d dbname=%s user=%s password=%s sslmode=%s",
+		config.Host, config.Port, config.Database,
+		config.Username, config.Password, config.SSLMode,
+	)
+}
+
 // Connect establishes a connection to PostgreSQL.
 // Returns sanitized errors that don't leak credentials or DSN details.
 func Connect(ctx context.Context, config *Config) (*DB, error) {
 	// Build DSN - PostgreSQL lib/pq handles special characters in values correctly
 	// when using key=value format (values with spaces/special chars are auto-escaped).
-	dsn := fmt.Sprintf(
-		"host=%s port=%d dbname=%s user=%s password=%s sslmode=%s",
-		config.Host, config.Port, config.Database,
-		config.Username, config.Password, config.SSLMode,
-	)
-
-	db, err := sqlx.ConnectContext(ctx, "postgres", dsn)
+	db, err := sqlx.ConnectContext(ctx, "postgres", config.dsn())
 	if err != nil {
 		// Return sanitized error without DSN to prevent credential leakage in logs.
 		return nil, errors.ErrDatabaseConnection(err)
