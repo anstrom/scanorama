@@ -18,7 +18,7 @@ if [ -n "$UNFORMATTED" ]; then
 fi
 
 echo "  vet..."
-if ! go vet ./...; then
+if ! make --no-print-directory vet; then
     echo "❌ go vet failed. Fix the issues above before committing."
     exit 1
 fi
