@@ -18,6 +18,7 @@ import (
 	"github.com/anstrom/scanorama/internal/db"
 	apierrors "github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/metrics"
+	"github.com/anstrom/scanorama/internal/services"
 )
 
 // ── mock ─────────────────────────────────────────────────────────────────────
@@ -429,18 +430,76 @@ func TestTestWebhook_Success(t *testing.T) {
 }
 
 func TestTestWebhook_DeliveryFailure(t *testing.T) {
-	id := uuid.New()
+	tests := []struct {
+		name       string
+		err        error
+		wantMsg    string
+		wantStatus any // decoded JSON value of status_code, nil when omitted
+	}{
+		{
+			name: "non-2xx response",
+			err: &services.WebhookDeliveryError{
+				StatusCode: http.StatusServiceUnavailable, Err: fmt.Errorf("non-2xx response: 503"),
+			},
+			wantMsg:    "non-2xx response: 503",
+			wantStatus: float64(http.StatusServiceUnavailable),
+		},
+		{
+			name: "unreachable",
+			err: fmt.Errorf("wrapped: %w", &services.WebhookDeliveryError{
+				Err: fmt.Errorf("http post: dial tcp 127.0.0.1:18099: connect: connection refused"),
+			}),
+			wantMsg:    "http post: dial tcp 127.0.0.1:18099: connect: connection refused",
+			wantStatus: nil,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := &mockWebhookServicer{
+				testFn: func(_ context.Context, _ uuid.UUID) error { return tt.err },
+			}
+			r := newWebhookRouter(newWebhookHandler(svc))
+			req := httptest.NewRequest(http.MethodPost, "/webhooks/"+uuid.NewString()+"/test", nil)
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, req)
+
+			assert.Equal(t, http.StatusBadGateway, w.Code)
+			var raw map[string]any
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
+			assert.Equal(t, "Bad Gateway", raw["error"])
+			assert.Equal(t, tt.wantMsg, raw["message"])
+			assert.Equal(t, tt.wantStatus, raw["status_code"])
+		})
+	}
+}
+
+func TestTestWebhook_InternalError(t *testing.T) {
 	svc := &mockWebhookServicer{
 		testFn: func(_ context.Context, _ uuid.UUID) error {
-			return fmt.Errorf("endpoint returned 500")
+			return fmt.Errorf("get webhook for test: connection reset")
 		},
 	}
 	r := newWebhookRouter(newWebhookHandler(svc))
-	req := httptest.NewRequest(http.MethodPost, "/webhooks/"+id.String()+"/test", nil)
+	req := httptest.NewRequest(http.MethodPost, "/webhooks/"+uuid.NewString()+"/test", nil)
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
 
 	assert.Equal(t, http.StatusInternalServerError, w.Code)
+}
+
+func TestTestWebhook_InvalidID(t *testing.T) {
+	svc := &mockWebhookServicer{
+		testFn: func(_ context.Context, _ uuid.UUID) error {
+			t.Fatal("service must not be called for an invalid ID")
+			return nil
+		},
+	}
+	r := newWebhookRouter(newWebhookHandler(svc))
+	req := httptest.NewRequest(http.MethodPost, "/webhooks/not-a-uuid/test", nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusBadRequest, w.Code)
 }
 
 func TestTestWebhook_NotFound(t *testing.T) {

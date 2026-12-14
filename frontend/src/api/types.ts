@@ -1470,7 +1470,9 @@ export interface paths {
         put?: never;
         /**
          * Send test delivery
-         * @description Fires a synchronous test event to the webhook endpoint.
+         * @description Sends a sample webhook.test event to the endpoint URL and records the attempt in the
+         *     delivery log. When the endpoint is unreachable or does not answer 2xx, responds 502 with
+         *     the delivery error and the endpoint's HTTP status (omitted when there was no response).
          */
         post: operations["testWebhook"];
         delete?: never;
@@ -2605,6 +2607,17 @@ export interface components {
             updated_at?: string;
             /** @example https://example.com/webhook */
             url?: string;
+        };
+        "docs.WebhookTestFailureResponse": {
+            /** @example Bad Gateway */
+            error?: string;
+            /** @example non-2xx response: 503 */
+            message?: string;
+            /** @example req-123 */
+            request_id?: string;
+            /** @example 503 */
+            status_code?: number;
+            timestamp?: string;
         };
     };
     responses: never;
@@ -7880,6 +7893,15 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["docs.ErrorResponse"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["docs.WebhookTestFailureResponse"];
                 };
             };
         };

@@ -2,15 +2,25 @@
 package handlers
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/metrics"
 	"github.com/anstrom/scanorama/internal/services"
 )
+
+// webhookTestFailure is the 502 body for POST /api/v1/webhooks/{id}/test when
+// the endpoint could not be reached or did not answer 2xx. StatusCode is the
+// endpoint's HTTP status, omitted when no response was received.
+type webhookTestFailure struct {
+	ErrorResponse
+	StatusCode int `json:"status_code,omitempty"`
+}
 
 const (
 	entityTypeWebhook = "webhook"
@@ -219,6 +229,7 @@ func (h *WebhookHandler) DeleteWebhook(w http.ResponseWriter, r *http.Request) {
 //	@Failure     400  {object}  map[string]any
 //	@Failure     404  {object}  map[string]any
 //	@Failure     500  {object}  map[string]any
+//	@Failure     502  {object}  map[string]any
 //	@Router      /webhooks/{id}/test [post]
 func (h *WebhookHandler) TestWebhook(w http.ResponseWriter, r *http.Request) {
 	id, err := extractUUIDFromPath(r)
@@ -227,10 +238,33 @@ func (h *WebhookHandler) TestWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.svc.SendTestDelivery(r.Context(), id); err != nil {
+		var deliveryErr *services.WebhookDeliveryError
+		if errors.As(err, &deliveryErr) {
+			h.writeTestFailure(w, r, id.String(), deliveryErr)
+			return
+		}
 		handleDatabaseError(w, r, err, "test", entityTypeWebhook, h.logger)
 		return
 	}
 	writeJSON(w, r, http.StatusOK, map[string]any{responseKeyStatus: statusDelivered})
+}
+
+// writeTestFailure reports a failed test delivery as 502 Bad Gateway: the
+// request was valid, the upstream webhook endpoint is what failed.
+func (h *WebhookHandler) writeTestFailure(
+	w http.ResponseWriter, r *http.Request, id string, deliveryErr *services.WebhookDeliveryError,
+) {
+	h.logger.Info("webhook test delivery failed",
+		"webhook_id", id, "status_code", deliveryErr.StatusCode, "error", deliveryErr)
+	writeJSON(w, r, http.StatusBadGateway, webhookTestFailure{
+		ErrorResponse: ErrorResponse{
+			Error:     http.StatusText(http.StatusBadGateway),
+			Message:   deliveryErr.Error(),
+			Timestamp: time.Now().UTC(),
+			RequestID: getRequestIDFromContext(r.Context()),
+		},
+		StatusCode: deliveryErr.StatusCode,
+	})
 }
 
 // ListDeliveryLogs handles GET /api/v1/webhooks/{id}/logs.

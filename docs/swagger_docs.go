@@ -88,6 +88,16 @@ type ErrorResponse struct {
 	RequestID string    `json:"request_id,omitempty" example:"req-123"`
 }
 
+// WebhookTestFailureResponse is returned when a test delivery reaches the
+// endpoint stage and fails (unreachable, timeout, TLS, or a non-2xx answer).
+type WebhookTestFailureResponse struct {
+	Error      string    `json:"error" example:"Bad Gateway"`
+	Message    string    `json:"message" example:"non-2xx response: 503"`
+	StatusCode int       `json:"status_code,omitempty" example:"503"`
+	Timestamp  time.Time `json:"timestamp"`
+	RequestID  string    `json:"request_id,omitempty" example:"req-123"`
+}
+
 // AdminStatusResponse represents administrative status
 type AdminStatusResponse struct {
 	AdminStatus string                 `json:"admin_status" example:"active"`
@@ -2125,13 +2135,16 @@ func DeleteWebhook(_ http.ResponseWriter, _ *http.Request) {}
 
 // TestWebhook godoc
 // @Summary      Send test delivery
-// @Description  Fires a synchronous test event to the webhook endpoint.
+// @Description  Sends a sample webhook.test event to the endpoint URL and records the attempt in the
+// @Description  delivery log. When the endpoint is unreachable or does not answer 2xx, responds 502 with
+// @Description  the delivery error and the endpoint's HTTP status (omitted when there was no response).
 // @Tags         Webhooks
 // @Param        id  path  string  true  "Webhook UUID" format(uuid)
 // @Success      200 {object}  map[string]any
 // @Failure      400 {object}  ErrorResponse
 // @Failure      404 {object}  ErrorResponse
 // @Failure      500 {object}  ErrorResponse
+// @Failure      502 {object}  WebhookTestFailureResponse
 // @Security     ApiKeyAuth
 // @Router       /webhooks/{id}/test [post]
 // @ID           testWebhook
