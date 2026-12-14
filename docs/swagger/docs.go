@@ -1582,6 +1582,33 @@ const docTemplate = `{
                         "description": "Filter by status",
                         "name": "status",
                         "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "router",
+                            "switch",
+                            "access_point",
+                            "firewall",
+                            "server",
+                            "workstation",
+                            "laptop",
+                            "hypervisor",
+                            "nas",
+                            "printer",
+                            "camera",
+                            "phone",
+                            "tablet",
+                            "tv_media",
+                            "iot",
+                            "smart_home",
+                            "game_console",
+                            "voip",
+                            "unknown"
+                        ],
+                        "type": "string",
+                        "description": "Filter by device type; unknown includes unclassified hosts",
+                        "name": "device_type",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -2172,6 +2199,78 @@ const docTemplate = `{
                         "required": true,
                         "schema": {
                             "$ref": "#/definitions/docs.CustomNameRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/docs.HostResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/docs.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/docs.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/docs.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/docs.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/hosts/{id}/device-type": {
+            "put": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Set a manual device type, which automatic classification never overwrites.\nPass {\"device_type\": null} to clear the override and re-run classification.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Hosts"
+                ],
+                "summary": "Set or clear a host's manual device type",
+                "operationId": "setHostDeviceType",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Host UUID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Device type payload",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/docs.DeviceTypeRequest"
                         }
                     }
                 ],
@@ -6420,6 +6519,36 @@ const docTemplate = `{
                 }
             }
         },
+        "docs.DeviceTypeRequest": {
+            "type": "object",
+            "properties": {
+                "device_type": {
+                    "type": "string",
+                    "enum": [
+                        "router",
+                        "switch",
+                        "access_point",
+                        "firewall",
+                        "server",
+                        "workstation",
+                        "laptop",
+                        "hypervisor",
+                        "nas",
+                        "printer",
+                        "camera",
+                        "phone",
+                        "tablet",
+                        "tv_media",
+                        "iot",
+                        "smart_home",
+                        "game_console",
+                        "voip",
+                        "unknown"
+                    ],
+                    "example": "printer"
+                }
+            }
+        },
         "docs.DiscoveryJobResponse": {
             "type": "object",
             "properties": {
@@ -6665,6 +6794,46 @@ const docTemplate = `{
                     "description": "DeviceName is the canonical name of the attached device, populated by JOIN in GetHost.",
                     "type": "string",
                     "example": "Andreas's iPhone"
+                },
+                "device_type": {
+                    "description": "DeviceType is the kind of device. Always set; \"unknown\" when the host has\nnot been classified or no type scored high enough.",
+                    "type": "string",
+                    "enum": [
+                        "router",
+                        "switch",
+                        "access_point",
+                        "firewall",
+                        "server",
+                        "workstation",
+                        "laptop",
+                        "hypervisor",
+                        "nas",
+                        "printer",
+                        "camera",
+                        "phone",
+                        "tablet",
+                        "tv_media",
+                        "iot",
+                        "smart_home",
+                        "game_console",
+                        "voip",
+                        "unknown"
+                    ],
+                    "example": "printer"
+                },
+                "device_type_confidence": {
+                    "description": "DeviceTypeConfidence is the classifier's 0-100 score; omitted for manual types.",
+                    "type": "integer",
+                    "example": 85
+                },
+                "device_type_source": {
+                    "description": "DeviceTypeSource is \"inferred\" (classifier) or \"manual\" (user override);\nomitted for hosts that have not been classified yet.",
+                    "type": "string",
+                    "enum": [
+                        "inferred",
+                        "manual"
+                    ],
+                    "example": "inferred"
                 },
                 "display_name": {
                     "description": "DisplayName is the winning display name chosen by the identity resolver.\nAlways set; falls back to IPAddress when no source produced a usable name.",

@@ -1,0 +1,200 @@
+package handlers
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/gorilla/mux"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
+
+	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/devicetype"
+)
+
+func deviceTypeRequest(t *testing.T, hostID, body string) *http.Request {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPut,
+		"/api/v1/hosts/"+hostID+"/device-type", bytes.NewReader([]byte(body)))
+	req.Header.Set("Content-Type", "application/json")
+	return mux.SetURLVars(req, map[string]string{"id": hostID})
+}
+
+func TestHostHandler_SetDeviceType_Success(t *testing.T) {
+	h, store, ctrl := newHostHandlerWithMock(t)
+	defer ctrl.Finish()
+
+	hostID := uuid.New()
+	typ, source := "printer", "manual"
+	store.EXPECT().
+		SetDeviceType(gomock.Any(), hostID, gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ uuid.UUID, got *devicetype.Type) (*db.Host, error) {
+			require.NotNil(t, got)
+			assert.Equal(t, devicetype.Printer, *got)
+			return &db.Host{
+				ID: hostID, IPAddress: db.IPAddr{IP: net.ParseIP("192.168.1.20")}, Status: db.HostStatusUp,
+				DeviceType: &typ, DeviceTypeSource: &source,
+			}, nil
+		})
+
+	w := httptest.NewRecorder()
+	h.SetDeviceType(w, deviceTypeRequest(t, hostID.String(), `{"device_type":"printer"}`))
+
+	require.Equal(t, http.StatusOK, w.Code)
+	var raw map[string]any
+	require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
+	assert.Equal(t, "printer", raw["device_type"])
+	assert.Equal(t, "manual", raw["device_type_source"])
+	assert.NotContains(t, raw, "device_type_confidence", "manual types carry no confidence")
+}
+
+func TestHostHandler_SetDeviceType_NullClearsOverride(t *testing.T) {
+	h, store, ctrl := newHostHandlerWithMock(t)
+	defer ctrl.Finish()
+
+	hostID := uuid.New()
+	typ, source, conf := "nas", "inferred", 70
+	store.EXPECT().
+		SetDeviceType(gomock.Any(), hostID, gomock.Nil()).
+		Return(&db.Host{
+			ID: hostID, IPAddress: db.IPAddr{IP: net.ParseIP("192.168.1.21")},
+			DeviceType: &typ, DeviceTypeSource: &source, DeviceTypeConfidence: &conf,
+		}, nil)
+
+	w := httptest.NewRecorder()
+	h.SetDeviceType(w, deviceTypeRequest(t, hostID.String(), `{"device_type":null}`))
+
+	require.Equal(t, http.StatusOK, w.Code)
+	var raw map[string]any
+	require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
+	assert.Equal(t, "nas", raw["device_type"])
+	assert.Equal(t, "inferred", raw["device_type_source"])
+	assert.InDelta(t, 70, raw["device_type_confidence"], 0)
+}
+
+func TestHostHandler_SetDeviceType_BadRequest(t *testing.T) {
+	tests := []struct {
+		name   string
+		hostID string
+		body   string
+	}{
+		{"invalid uuid", "not-a-uuid", `{"device_type":"nas"}`},
+		{"unknown type", uuid.NewString(), `{"device_type":"toaster"}`},
+		{"wrong case", uuid.NewString(), `{"device_type":"Printer"}`},
+		{"malformed json", uuid.NewString(), `{"device_type":`},
+		// An empty body must not be read as "clear the override".
+		{"missing key", uuid.NewString(), `{}`},
+		{"wrong json type", uuid.NewString(), `{"device_type":5}`},
+		{"unknown field", uuid.NewString(), `{"device_type":"nas","extra":1}`},
+		{"not an object", uuid.NewString(), `["nas"]`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h, _, ctrl := newHostHandlerWithMock(t)
+			defer ctrl.Finish()
+
+			w := httptest.NewRecorder()
+			h.SetDeviceType(w, deviceTypeRequest(t, tt.hostID, tt.body))
+			assert.Equal(t, http.StatusBadRequest, w.Code)
+			assert.NotContains(t, w.Body.String(), "DeviceTypeRequest", "no Go type names in errors")
+		})
+	}
+}
+
+func TestHostHandler_SetDeviceType_NotFound(t *testing.T) {
+	h, store, ctrl := newHostHandlerWithMock(t)
+	defer ctrl.Finish()
+
+	hostID := uuid.New()
+	store.EXPECT().SetDeviceType(gomock.Any(), hostID, gomock.Any()).
+		Return(nil, notFoundErr("host", hostID.String()))
+
+	w := httptest.NewRecorder()
+	h.SetDeviceType(w, deviceTypeRequest(t, hostID.String(), `{"device_type":"camera"}`))
+	assert.Equal(t, http.StatusNotFound, w.Code)
+}
+
+func TestHostHandler_SetDeviceType_ServiceError(t *testing.T) {
+	h, store, ctrl := newHostHandlerWithMock(t)
+	defer ctrl.Finish()
+
+	hostID := uuid.New()
+	store.EXPECT().SetDeviceType(gomock.Any(), hostID, gomock.Any()).
+		Return(nil, fmt.Errorf("db down"))
+
+	w := httptest.NewRecorder()
+	h.SetDeviceType(w, deviceTypeRequest(t, hostID.String(), `{"device_type":"camera"}`))
+	assert.Equal(t, http.StatusInternalServerError, w.Code)
+}
+
+func TestHostHandler_ListHosts_DeviceTypeFilter(t *testing.T) {
+	h, store, ctrl := newHostHandlerWithMock(t)
+	defer ctrl.Finish()
+
+	store.EXPECT().
+		ListHosts(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+		DoAndReturn(func(_ context.Context, f *db.HostFilters, _, _ int) ([]*db.Host, int64, error) {
+			assert.Equal(t, "unknown", f.DeviceType)
+			// An unclassified host (NULL device_type) is reported as unknown.
+			return []*db.Host{{ID: uuid.New(), IPAddress: db.IPAddr{IP: net.ParseIP("10.0.0.5")}}}, 1, nil
+		})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/hosts?device_type=unknown", nil)
+	w := httptest.NewRecorder()
+	h.ListHosts(w, req)
+
+	require.Equal(t, http.StatusOK, w.Code)
+	var raw map[string]any
+	require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
+	data, ok := raw["data"].([]any)
+	require.True(t, ok)
+	require.Len(t, data, 1)
+	host := data[0].(map[string]any)
+	assert.Equal(t, "unknown", host["device_type"])
+	assert.NotContains(t, host, "device_type_source")
+}
+
+func TestHostHandler_ListHosts_InvalidDeviceType(t *testing.T) {
+	h, _, ctrl := newHostHandlerWithMock(t)
+	defer ctrl.Finish()
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/hosts?device_type=toaster", nil)
+	w := httptest.NewRecorder()
+	h.ListHosts(w, req)
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+}
+
+func TestHostHandler_ExportHosts_InvalidDeviceType(t *testing.T) {
+	h, _, ctrl := newHostHandlerWithMock(t)
+	defer ctrl.Finish()
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/hosts/export?device_type=toaster", nil)
+	w := httptest.NewRecorder()
+	h.ExportHosts(w, req)
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+}
+
+func TestHostHandler_ExportHosts_DeviceTypeFilter(t *testing.T) {
+	h, store, ctrl := newHostHandlerWithMock(t)
+	defer ctrl.Finish()
+
+	store.EXPECT().
+		ListHosts(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+		DoAndReturn(func(_ context.Context, f *db.HostFilters, _, _ int) ([]*db.Host, int64, error) {
+			assert.Equal(t, "printer", f.DeviceType)
+			return []*db.Host{}, 0, nil
+		}).AnyTimes()
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/hosts/export?format=json&device_type=printer", nil)
+	w := httptest.NewRecorder()
+	h.ExportHosts(w, req)
+	assert.Equal(t, http.StatusOK, w.Code)
+}

@@ -19,6 +19,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/devicetype"
 	apierrors "github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/metrics"
 )
@@ -160,6 +161,9 @@ func (nilHostServicer) UpdateHost(_ context.Context, _ uuid.UUID, _ db.UpdateHos
 }
 func (nilHostServicer) UpdateCustomName(_ context.Context, _ uuid.UUID, _ *string) (*db.Host, error) {
 	panic("nilHostServicer: UpdateCustomName called unexpectedly")
+}
+func (nilHostServicer) SetDeviceType(_ context.Context, _ uuid.UUID, _ *devicetype.Type) (*db.Host, error) {
+	panic("nilHostServicer: SetDeviceType called unexpectedly")
 }
 func (nilHostServicer) DeleteHost(_ context.Context, _ uuid.UUID) error {
 	panic("nilHostServicer: DeleteHost called unexpectedly")

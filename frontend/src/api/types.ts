@@ -568,6 +568,27 @@ export interface paths {
         patch: operations["updateHostCustomName"];
         trace?: never;
     };
+    "/hosts/{id}/device-type": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set or clear a host's manual device type
+         * @description Set a manual device type, which automatic classification never overwrites.
+         *     Pass {"device_type": null} to clear the override and re-run classification.
+         */
+        put: operations["setHostDeviceType"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/liveness": {
         parameters: {
             query?: never;
@@ -1840,6 +1861,13 @@ export interface components {
             /** @example Living Room Router */
             name?: string;
         };
+        "docs.DeviceTypeRequest": {
+            /**
+             * @example printer
+             * @enum {string}
+             */
+            device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
+        };
         "docs.DiscoveryJobResponse": {
             completed_at?: string;
             created_at?: string;
@@ -1960,6 +1988,25 @@ export interface components {
              * @example Andreas's iPhone
              */
             device_name?: string;
+            /**
+             * @description DeviceType is the kind of device. Always set; "unknown" when the host has
+             *     not been classified or no type scored high enough.
+             * @example printer
+             * @enum {string}
+             */
+            device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
+            /**
+             * @description DeviceTypeConfidence is the classifier's 0-100 score; omitted for manual types.
+             * @example 85
+             */
+            device_type_confidence?: number;
+            /**
+             * @description DeviceTypeSource is "inferred" (classifier) or "manual" (user override);
+             *     omitted for hosts that have not been classified yet.
+             * @example inferred
+             * @enum {string}
+             */
+            device_type_source?: "inferred" | "manual";
             /**
              * @description DisplayName is the winning display name chosen by the identity resolver.
              *     Always set; falls back to IPAddress when no source produced a usable name.
@@ -4213,6 +4260,8 @@ export interface operations {
                 hostname?: string;
                 /** @description Filter by status */
                 status?: "up" | "down" | "unknown";
+                /** @description Filter by device type; unknown includes unclassified hosts */
+                device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
             };
             header?: never;
             path?: never;
@@ -4740,6 +4789,70 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["docs.CustomNameRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["docs.HostResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                };
+            };
+        };
+    };
+    setHostDeviceType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Host UUID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Device type payload */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["docs.DeviceTypeRequest"];
             };
         };
         responses: {

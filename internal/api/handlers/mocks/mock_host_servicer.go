@@ -14,6 +14,7 @@ import (
 	reflect "reflect"
 
 	db "github.com/anstrom/scanorama/internal/db"
+	devicetype "github.com/anstrom/scanorama/internal/devicetype"
 	uuid "github.com/google/uuid"
 	gomock "go.uber.org/mock/gomock"
 )
@@ -504,6 +505,45 @@ func (c *MockHostServicerRemoveHostTagsCall) Do(f func(context.Context, uuid.UUI
 
 // DoAndReturn rewrite *gomock.Call.DoAndReturn
 func (c *MockHostServicerRemoveHostTagsCall) DoAndReturn(f func(context.Context, uuid.UUID, []string) error) *MockHostServicerRemoveHostTagsCall {
+	c.Call = c.Call.DoAndReturn(f)
+	return c
+}
+
+// SetDeviceType mocks base method.
+func (m *MockHostServicer) SetDeviceType(ctx context.Context, id uuid.UUID, t *devicetype.Type) (*db.Host, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SetDeviceType", ctx, id, t)
+	ret0, _ := ret[0].(*db.Host)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// SetDeviceType indicates an expected call of SetDeviceType.
+func (mr *MockHostServicerMockRecorder) SetDeviceType(ctx, id, t any) *MockHostServicerSetDeviceTypeCall {
+	mr.mock.ctrl.T.Helper()
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetDeviceType", reflect.TypeOf((*MockHostServicer)(nil).SetDeviceType), ctx, id, t)
+	return &MockHostServicerSetDeviceTypeCall{Call: call}
+}
+
+// MockHostServicerSetDeviceTypeCall wrap *gomock.Call
+type MockHostServicerSetDeviceTypeCall struct {
+	*gomock.Call
+}
+
+// Return rewrite *gomock.Call.Return
+func (c *MockHostServicerSetDeviceTypeCall) Return(arg0 *db.Host, arg1 error) *MockHostServicerSetDeviceTypeCall {
+	c.Call = c.Call.Return(arg0, arg1)
+	return c
+}
+
+// Do rewrite *gomock.Call.Do
+func (c *MockHostServicerSetDeviceTypeCall) Do(f func(context.Context, uuid.UUID, *devicetype.Type) (*db.Host, error)) *MockHostServicerSetDeviceTypeCall {
+	c.Call = c.Call.Do(f)
+	return c
+}
+
+// DoAndReturn rewrite *gomock.Call.DoAndReturn
+func (c *MockHostServicerSetDeviceTypeCall) DoAndReturn(f func(context.Context, uuid.UUID, *devicetype.Type) (*db.Host, error)) *MockHostServicerSetDeviceTypeCall {
 	c.Call = c.Call.DoAndReturn(f)
 	return c
 }
