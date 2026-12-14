@@ -1,6 +1,8 @@
 // Filter expression types for the advanced filter builder.
 // These mirror the FilterExpr types accepted by the backend's ?filter= query param.
 
+import { generateId } from "./utils";
+
 // -- Core types ----------------------------------------------------------------
 
 export type FilterCmp =
@@ -142,7 +144,7 @@ export function loadFilterPresets(): FilterPreset[] {
 }
 
 export function saveFilterPreset(name: string, expr: FilterExpr): FilterPreset {
-  const preset: FilterPreset = { id: crypto.randomUUID(), name: name.trim(), expr, createdAt: new Date().toISOString() };
+  const preset: FilterPreset = { id: generateId(), name: name.trim(), expr, createdAt: new Date().toISOString() };
   const all = loadFilterPresets();
   all.unshift(preset);
   localStorage.setItem(PRESETS_KEY, JSON.stringify(all.slice(0, 20)));

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { formatRelativeTime, formatAbsoluteTime, describeCron } from "./utils";
+import { formatRelativeTime, formatAbsoluteTime, describeCron, generateId } from "./utils";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -166,5 +166,28 @@ describe("describeCron", () => {
 
   it("returns the raw expression when input has fewer than 5 parts", () => {
     expect(describeCron("0 2 * *")).toBe("0 2 * *");
+  });
+});
+
+// ── generateId ────────────────────────────────────────────────────────────────
+
+const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+describe("generateId", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("uses crypto.randomUUID when available", () => {
+    expect(generateId()).toMatch(UUID_V4);
+  });
+
+  it("falls back to getRandomValues outside a secure context", () => {
+    vi.stubGlobal("crypto", { getRandomValues: crypto.getRandomValues.bind(crypto) });
+    const a = generateId();
+    const b = generateId();
+    expect(a).toMatch(UUID_V4);
+    expect(b).toMatch(UUID_V4);
+    expect(a).not.toBe(b);
   });
 });
