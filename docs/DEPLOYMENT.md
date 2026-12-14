@@ -279,7 +279,7 @@ password, and `database.ssl_mode` to `require` in `/etc/scanorama/config.yaml`.
 
 ### Migrations
 
-**Migrations run automatically at startup.** There is no separate migration step. When the daemon (or `server start`) connects to PostgreSQL, it runs all pending SQL migrations in order before accepting requests.
+**Migrations run automatically at startup.** There is no separate migration step. When the daemon (or `scanorama api`) connects to PostgreSQL, it runs all pending SQL migrations in order before accepting requests.
 
 Migrations are embedded in the binary and tracked in the `schema_migrations` table:
 
@@ -303,7 +303,7 @@ If a migration has already been applied (identified by name and SHA-256 checksum
 Start just the API server in the foreground:
 
 ```sh
-./scanorama server start --foreground --config config.yaml
+./scanorama api --config config.yaml
 ```
 
 Start the full daemon (API server + scheduler) in the foreground:
@@ -336,13 +336,11 @@ The daemon writes a PID file (default `/var/run/scanorama.pid`, overridden by `d
 
 ### API Server Only
 
-Use `server` subcommands when you want only the REST API without the cron scheduler:
+`scanorama api` runs the API server in the foreground without the daemon's PID file, reload
+signals and database health checks. Stop it with Ctrl-C or SIGTERM:
 
 ```sh
-./scanorama server start [--foreground] [--host 0.0.0.0] [--port 8080]
-./scanorama server stop
-./scanorama server status
-./scanorama server logs [--follow]
+./scanorama api [--host 0.0.0.0] [--port 8080]
 ```
 
 ### Installing as a systemd Service (Recommended for Production)

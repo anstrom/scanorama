@@ -183,7 +183,7 @@ logging:
 #
 # Complete setup example:
 # 1. Create/configure API keys (this file or via CLI)
-# 2. Start server: scanorama server start
+# 2. Start server: scanorama daemon start
 # 3. Configure client: export SCANORAMA_API_KEY=your-api-key-here
 # 4. Use CLI: scanorama scan list
 
