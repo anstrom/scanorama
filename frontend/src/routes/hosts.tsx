@@ -68,6 +68,14 @@ import {
 } from "../api/hooks/use-smart-scan";
 import { HostSmartScanPreviewModal } from "../components/smart-scan-preview-modal";
 import { InlineEditText } from "../components/inline-edit-text";
+import { DeviceTypeBadge } from "../components/device-type-badge";
+import { DeviceTypeEditor } from "../components/device-type-editor";
+import {
+  DEVICE_TYPES,
+  DEVICE_TYPE_META,
+  isDeviceType,
+  type DeviceType,
+} from "../lib/device-types";
 import {
   useHostAlertRules,
   useCreateAlertRule,
@@ -643,6 +651,23 @@ function HostDetailPanel({
           )}
 
           {detailTab === "overview" && <>
+
+          {/* Device type */}
+          <section>
+            <h3 className="text-xs font-medium text-text-primary mb-3">
+              Device type
+            </h3>
+            {isLoading ? (
+              <Skeleton className="h-6 w-40" />
+            ) : (
+              <DeviceTypeEditor
+                hostId={h.id ?? ""}
+                type={h.device_type}
+                source={h.device_type_source}
+                confidence={h.device_type_confidence}
+              />
+            )}
+          </section>
 
           {/* OS Detection */}
           {(isLoading || h.os_family || h.os_name || h.os_version_detail) && (
@@ -1727,6 +1752,11 @@ function SkeletonRows({
           <Td>
             <Skeleton className="h-4 w-14" />
           </Td>
+          {colVis.device_type && (
+            <Td>
+              <Skeleton className="h-4 w-20" />
+            </Td>
+          )}
           {colVis.os && (
             <Td>
               <Skeleton className="h-3 w-20" />
@@ -1776,6 +1806,7 @@ const HOST_COLUMNS: ColumnDef[] = [
   { key: "ip", label: "IP Address", alwaysVisible: true },
   { key: "hostname", label: "Hostname" },
   { key: "status", label: "Status", alwaysVisible: true },
+  { key: "device_type", label: "Type" },
   { key: "os", label: "OS" },
   { key: "mac", label: "MAC Address" },
   { key: "vendor", label: "Vendor" },
@@ -1799,6 +1830,7 @@ export function HostsPage() {
   const [sortBy, setSortBy] = useState("last_seen");
   const [sortOrder, setSortOrder] = useState<SortOrder>("desc");
   const [osFilter, setOsFilter] = useState("");
+  const [deviceTypeFilter, setDeviceTypeFilter] = useState<DeviceType | "">("");
   const [vendorFilter, setVendorFilter] = useState("");
   const [scanIP, setScanIP] = useState<string | null>(null);
   const [selectedHost, setSelectedHost] = useState<HostResponse | null>(null);
@@ -1884,6 +1916,7 @@ export function HostsPage() {
     ...(statusFilter !== "all" ? { status: statusFilter } : {}),
     ...(debouncedSearch ? { search: debouncedSearch } : {}),
     ...(osFilter ? { os: osFilter } : {}),
+    ...(deviceTypeFilter ? { device_type: deviceTypeFilter } : {}),
     ...(vendorFilter ? { vendor: vendorFilter } : {}),
     // Advanced filter — send the raw JSON expression to the backend
     ...(activeFilter ? { filter: JSON.stringify(activeFilter) } : {}),
@@ -1933,6 +1966,7 @@ export function HostsPage() {
     sortBy,
     sortOrder,
     osFilter,
+    deviceTypeFilter,
     vendorFilter,
     setFocusedIndex,
   ]);
@@ -2042,6 +2076,25 @@ export function HostsPage() {
             ))}
           </select>
 
+          {/* Device type select */}
+          <select
+            value={deviceTypeFilter}
+            onChange={(e) => {
+              const v = e.target.value;
+              setDeviceTypeFilter(isDeviceType(v) ? v : "");
+              setPage(1);
+            }}
+            className={controlStyles.field}
+            aria-label="Filter by device type"
+          >
+            <option value="">All types</option>
+            {DEVICE_TYPES.map((t) => (
+              <option key={t} value={t}>
+                {DEVICE_TYPE_META[t].label}
+              </option>
+            ))}
+          </select>
+
           {/* Vendor filter */}
           <input
             type="text"
@@ -2092,6 +2145,7 @@ export function HostsPage() {
                 ...(statusFilter !== "all" ? { status: statusFilter } : {}),
                 ...(debouncedSearch ? { search: debouncedSearch } : {}),
                 ...(osFilter ? { os: osFilter } : {}),
+                ...(deviceTypeFilter ? { device_type: deviceTypeFilter } : {}),
                 ...(vendorFilter ? { vendor: vendorFilter } : {}),
                 ...(activeFilter
                   ? { filter: JSON.stringify(activeFilter) }
@@ -2263,6 +2317,15 @@ export function HostsPage() {
                   sortOrder={sortOrder}
                   onSort={handleSort}
                 />
+                {colVis.device_type && (
+                  <SortTh
+                    label="Type"
+                    column="device_type"
+                    sortBy={sortBy}
+                    sortOrder={sortOrder}
+                    onSort={handleSort}
+                  />
+                )}
                 {colVis.os && (
                   <SortTh
                     label="OS"
@@ -2382,6 +2445,15 @@ export function HostsPage() {
                         <Td>
                           <StatusBadge status={host.status ?? "unknown"} />
                         </Td>
+                        {colVis.device_type && (
+                          <Td>
+                            <DeviceTypeBadge
+                              type={host.device_type}
+                              source={host.device_type_source}
+                              confidence={host.device_type_confidence}
+                            />
+                          </Td>
+                        )}
                         {colVis.os && (
                           <Td className="text-text-secondary whitespace-nowrap">
                             {(host as HostWithDetails).os_family ? (

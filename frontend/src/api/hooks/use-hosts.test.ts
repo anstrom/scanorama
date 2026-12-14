@@ -10,6 +10,7 @@ import {
   useDeleteHost,
   useUpdateCustomName,
   useRefreshIdentity,
+  useSetDeviceType,
 } from "./use-hosts";
 
 vi.mock("../client", () => ({
@@ -696,6 +697,96 @@ describe("useRefreshIdentity", () => {
     await expect(
       actHook(async () => {
         await result.current.mutateAsync("host-missing");
+      }),
+    ).rejects.toThrow();
+  });
+});
+
+// ── useSetDeviceType ─────────────────────────────────────────────────────────
+
+// ok() is typed for GET responses; PUT mocks need their own response type.
+const putOk = (data: unknown) =>
+  ({ data, error: undefined, response: new Response() }) as unknown as Awaited<
+    ReturnType<typeof mockPut>
+  >;
+
+describe("useSetDeviceType", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("starts in idle state", () => {
+    const { result } = renderHookWithQuery(() => useSetDeviceType());
+    expect(result.current.isPending).toBe(false);
+  });
+
+  it("calls PUT /hosts/{id}/device-type with the chosen type", async () => {
+    mockPut.mockResolvedValue(
+      putOk({ ...mockHost, device_type: "printer", device_type_source: "manual" }),
+    );
+    const { result, actHook } = renderHookWithQuery(() => useSetDeviceType());
+
+    let returned: unknown;
+    await actHook(async () => {
+      returned = await result.current.mutateAsync({
+        hostId: "host-1",
+        deviceType: "printer",
+      });
+    });
+
+    expect(mockPut).toHaveBeenCalledWith(
+      "/hosts/{id}/device-type",
+      expect.objectContaining({
+        params: { path: { id: "host-1" } },
+        body: { device_type: "printer" },
+      }),
+    );
+    expect(returned).toMatchObject({ device_type: "printer", device_type_source: "manual" });
+  });
+
+  it("sends an explicit null to clear the override", async () => {
+    mockPut.mockResolvedValue(putOk(mockHost));
+    const { result, actHook } = renderHookWithQuery(() => useSetDeviceType());
+
+    await actHook(async () => {
+      await result.current.mutateAsync({ hostId: "host-1", deviceType: null });
+    });
+
+    expect(mockPut).toHaveBeenCalledWith(
+      "/hosts/{id}/device-type",
+      expect.objectContaining({ body: { device_type: null } }),
+    );
+  });
+
+  it("invalidates hosts, stats and devices queries on success", async () => {
+    mockPut.mockResolvedValue(putOk(mockHost));
+    const { result, actHook, queryClient } = renderHookWithQuery(() =>
+      useSetDeviceType(),
+    );
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
+
+    await actHook(async () => {
+      await result.current.mutateAsync({ hostId: "host-1", deviceType: "nas" });
+    });
+
+    for (const key of [["hosts"], ["stats"], ["devices"]]) {
+      expect(invalidateSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ queryKey: key }),
+      );
+    }
+  });
+
+  it("throws ApiError when the PUT request fails", async () => {
+    mockPut.mockResolvedValue({
+      data: undefined,
+      error: { message: "unknown device_type" },
+      response: new Response(null, { status: 400 }),
+    } as unknown as Awaited<ReturnType<typeof mockPut>>);
+    const { result, actHook } = renderHookWithQuery(() => useSetDeviceType());
+
+    await expect(
+      actHook(async () => {
+        await result.current.mutateAsync({ hostId: "host-1", deviceType: "camera" });
       }),
     ).rejects.toThrow();
   });

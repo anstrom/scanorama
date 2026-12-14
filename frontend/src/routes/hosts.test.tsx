@@ -21,6 +21,10 @@ vi.mock("../api/hooks/use-hosts", () => ({
     mutateAsync: vi.fn(),
     isPending: false,
   })),
+  useSetDeviceType: vi.fn(() => ({
+    mutateAsync: vi.fn(),
+    isPending: false,
+  })),
 }));
 
 vi.mock("../api/hooks/use-host-networks", () => ({
@@ -82,6 +86,7 @@ import {
   useHost,
   useHostScans,
   useUpdateHost,
+  useSetDeviceType,
   useDeleteHost,
   useBulkDeleteHosts,
 } from "../api/hooks/use-hosts";
@@ -102,6 +107,7 @@ const mockUseSearch = vi.mocked(useSearch);
 const mockUseHost = vi.mocked(useHost);
 const mockUseHostScans = vi.mocked(useHostScans);
 const mockUseUpdateHost = vi.mocked(useUpdateHost);
+const mockUseSetDeviceType = vi.mocked(useSetDeviceType);
 const mockUseDeleteHost = vi.mocked(useDeleteHost);
 const mockUseBulkDeleteHosts = vi.mocked(useBulkDeleteHosts);
 
@@ -222,6 +228,8 @@ const mockHosts = [
     mac_address: "AA:BB:CC:DD:EE:FF",
     os_family: "Linux",
     os_name: "Linux 5.4",
+    device_type: "router" as const,
+    device_type_source: "manual" as const,
     total_ports: 3,
     ports: [
       {
@@ -335,6 +343,9 @@ const mockFullHost = {
   os_name: "Linux 5.4",
   os_version_detail: "5.4",
   os_confidence: 95,
+  device_type: "router" as const,
+  device_type_source: "inferred" as const,
+  device_type_confidence: 80,
   ports: [
     {
       port: 22,
@@ -425,6 +436,9 @@ beforeEach(async () => {
   mockUseHost.mockReturnValue(makeUseHostResult());
   mockUseHostScans.mockReturnValue(makeUseHostScansResult());
   mockUseUpdateHost.mockReturnValue(makeMutationResult());
+  mockUseSetDeviceType.mockReturnValue(
+    makeMutationResult() as unknown as ReturnType<typeof useSetDeviceType>,
+  );
   mockUseDeleteHost.mockReturnValue(makeDeleteMutationResult());
   mockUseBulkDeleteHosts.mockReturnValue(makeBulkDeleteMutationResult());
   mockUseDetachHost.mockReturnValue({
@@ -575,15 +589,15 @@ describe("HostsPage", () => {
   });
 
   // ── Open port count ───────────────────────────────────────────
-  // Column order: checkbox=0, IP=1, Hostname=2, Status=3, OS=4, MAC=5,
-  //               Vendor=6, Open Ports=7, Last Seen=8, Scans=9, action=10
+  // Column order: checkbox=0, IP=1, Hostname=2, Status=3, Type=4, OS=5, MAC=6,
+  //               Vendor=7, Open Ports=8, Last Seen=9, Scans=10, action=11
 
   it("shows open port count when total_ports is set", () => {
     render(<HostsPage />);
     const rows = screen.getAllByRole("row");
-    // host-1 has total_ports: 3 — Open Ports column is index 7
+    // host-1 has total_ports: 3 — Open Ports column is index 8
     const cells = within(rows[1]).getAllByRole("cell");
-    expect(cells[7]).toHaveTextContent("3");
+    expect(cells[8]).toHaveTextContent("3");
   });
 
   it("shows em-dash for open ports when total_ports is missing", () => {
@@ -591,12 +605,12 @@ describe("HostsPage", () => {
     const rows = screen.getAllByRole("row");
     // host-3 has no total_ports
     const cells = within(rows[3]).getAllByRole("cell");
-    expect(cells[7]).toHaveTextContent("—");
+    expect(cells[8]).toHaveTextContent("—");
   });
 
   // ── OS column ─────────────────────────────────────────────────
-  // Column order: checkbox=0, IP=1, Hostname=2, Status=3, OS=4, MAC=5,
-  //               Vendor=6, Open Ports=7, Last Seen=8, Scans=9, action=10
+  // Column order: checkbox=0, IP=1, Hostname=2, Status=3, Type=4, OS=5, MAC=6,
+  //               Vendor=7, Open Ports=8, Last Seen=9, Scans=10, action=11
 
   it("renders os_family when present", () => {
     render(<HostsPage />);
@@ -609,8 +623,37 @@ describe("HostsPage", () => {
     render(<HostsPage />);
     const rows = screen.getAllByRole("row");
     const cells = within(rows[3]).getAllByRole("cell");
-    // host-3 has no os_family — OS column is index 4
-    expect(cells[4]).toHaveTextContent("—");
+    // host-3 has no os_family — OS column is index 5
+    expect(cells[5]).toHaveTextContent("—");
+  });
+
+  // ── Device type column ────────────────────────────────────────
+
+  it("renders the device type label in the Type column", () => {
+    render(<HostsPage />);
+    const rows = screen.getAllByRole("row");
+    const cells = within(rows[1]).getAllByRole("cell");
+    // host-1 is a manually set router
+    expect(cells[4]).toHaveTextContent("Router");
+    expect(cells[4]).toHaveTextContent("manual");
+  });
+
+  it("labels hosts without a device type as Unknown", () => {
+    render(<HostsPage />);
+    const rows = screen.getAllByRole("row");
+    const cells = within(rows[3]).getAllByRole("cell");
+    expect(cells[4]).toHaveTextContent("Unknown");
+  });
+
+  it("passes the device type filter to useHosts", async () => {
+    render(<HostsPage />);
+    await userEvent.selectOptions(
+      screen.getByRole("combobox", { name: /filter by device type/i }),
+      "printer",
+    );
+    expect(mockUseHosts).toHaveBeenLastCalledWith(
+      expect.objectContaining({ device_type: "printer", page: 1 }),
+    );
   });
 
   // ── Em-dash for missing fields ────────────────────────────────
@@ -915,6 +958,60 @@ describe("HostsPage", () => {
       expect(
         screen.queryByRole("dialog", { name: /host details/i }),
       ).not.toBeInTheDocument();
+    });
+
+    it("shows the inferred device type with its confidence", async () => {
+      const panel = await openPanel();
+      expect(
+        within(panel).getByRole("heading", { name: "Device type" }),
+      ).toBeInTheDocument();
+      expect(
+        within(panel).getByText("Detected automatically (80% confidence)"),
+      ).toBeInTheDocument();
+      // Inferred, so the editor sits on "Automatic".
+      expect(
+        within(panel).getByRole("combobox", { name: /device type/i }),
+      ).toHaveValue("");
+    });
+
+    it("sets a manual device type from the editor", async () => {
+      const mutateAsync = vi.fn().mockResolvedValue({});
+      mockUseSetDeviceType.mockReturnValue(
+        makeMutationResult({ mutateAsync }) as unknown as ReturnType<
+          typeof useSetDeviceType
+        >,
+      );
+      const panel = await openPanel();
+      await userEvent.selectOptions(
+        within(panel).getByRole("combobox", { name: /device type/i }),
+        "printer",
+      );
+      expect(mutateAsync).toHaveBeenCalledWith({
+        hostId: "host-1",
+        deviceType: "printer",
+      });
+    });
+
+    it("clears a manual device type when Automatic is chosen", async () => {
+      const mutateAsync = vi.fn().mockResolvedValue({});
+      mockUseSetDeviceType.mockReturnValue(
+        makeMutationResult({ mutateAsync }) as unknown as ReturnType<
+          typeof useSetDeviceType
+        >,
+      );
+      mockUseHost.mockReturnValue(
+        makeUseHostResult({
+          data: { ...mockFullHost, device_type_source: "manual" },
+        }),
+      );
+      const panel = await openPanel();
+      const select = within(panel).getByRole("combobox", { name: /device type/i });
+      expect(select).toHaveValue("router");
+      await userEvent.selectOptions(select, "");
+      expect(mutateAsync).toHaveBeenCalledWith({
+        hostId: "host-1",
+        deviceType: null,
+      });
     });
 
     it("displays OS family and name from the full host response", async () => {
