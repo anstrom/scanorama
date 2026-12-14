@@ -649,6 +649,136 @@ describe("NetworksPage — scan network modal", () => {
     ).toBeInTheDocument();
   });
 
+  it("disables Discover, Scan hosts and Smart Scan for an inactive network", async () => {
+    render(<NetworksPage />);
+    await userEvent.click(screen.getByText("DMZ").closest("tr")!);
+    const panel = screen.getByRole("dialog", { name: /network details/i });
+    const discover = within(panel).getByRole("button", { name: /^discover$/i });
+    expect(discover).toBeDisabled();
+    expect(discover).toHaveAttribute(
+      "title",
+      "Enable this network to run discovery",
+    );
+    expect(
+      within(panel).getByRole("button", { name: /scan hosts/i }),
+    ).toBeDisabled();
+    expect(
+      within(panel).getByRole("button", { name: /smart scan/i }),
+    ).toBeDisabled();
+  });
+
+  it("disables 'Run new' discovery for an inactive network", async () => {
+    render(<NetworksPage />);
+    await userEvent.click(screen.getByText("DMZ").closest("tr")!);
+    const panel = screen.getByRole("dialog", { name: /network details/i });
+    await userEvent.click(
+      within(panel).getByRole("button", { name: /^discoveries$/i }),
+    );
+    expect(
+      within(panel).getByRole("button", { name: /run new/i }),
+    ).toBeDisabled();
+  });
+
+  it("disables 'Run again' on past discoveries for an inactive network", async () => {
+    mockUseNetworkDiscoveryJobs.mockReturnValue(
+      makeUseNetworkDiscoveryJobsResult({
+        data: {
+          data: [
+            {
+              id: "job-1",
+              status: "completed",
+              networks: ["10.0.0.0/8"],
+              method: "tcp",
+              created_at: "2024-06-01T00:00:00Z",
+            },
+          ],
+          pagination: { page: 1, page_size: 10, total_items: 1, total_pages: 1 },
+        },
+      }),
+    );
+    render(<NetworksPage />);
+    await userEvent.click(screen.getByText("DMZ").closest("tr")!);
+    const panel = screen.getByRole("dialog", { name: /network details/i });
+    await userEvent.click(
+      within(panel).getByRole("button", { name: /^discoveries$/i }),
+    );
+    expect(
+      within(panel).getByRole("button", { name: /run again/i }),
+    ).toBeDisabled();
+  });
+
+  it("re-enables the buttons once the open network is enabled", async () => {
+    const { rerender } = render(<NetworksPage />);
+    await userEvent.click(screen.getByText("DMZ").closest("tr")!);
+    expect(
+      within(
+        screen.getByRole("dialog", { name: /network details/i }),
+      ).getByRole("button", { name: /^discover$/i }),
+    ).toBeDisabled();
+
+    // Enabling refetches the list; the open panel must follow the new row.
+    mockUseNetworks.mockReturnValue(
+      makeUseNetworksResult({
+        data: {
+          data: mockNetworks.map((n) =>
+            n.id === "net-2" ? { ...n, is_active: true, scan_enabled: true } : n,
+          ),
+          pagination: mockPagination,
+        },
+      }),
+    );
+    rerender(<NetworksPage />);
+
+    const panel = screen.getByRole("dialog", { name: /network details/i });
+    expect(
+      within(panel).getByRole("button", { name: /^discover$/i }),
+    ).toBeEnabled();
+    expect(
+      within(panel).getByRole("button", { name: /scan hosts/i }),
+    ).toBeEnabled();
+  });
+
+  it("allows discovery but not scans when only scanning is disabled", async () => {
+    mockUseNetworks.mockReturnValue(
+      makeUseNetworksResult({
+        data: {
+          data: [{ ...mockNetworks[0], scan_enabled: false }],
+          pagination: mockPagination,
+        },
+      }),
+    );
+    render(<NetworksPage />);
+    await userEvent.click(screen.getByText("Office LAN").closest("tr")!);
+    const panel = screen.getByRole("dialog", { name: /network details/i });
+    expect(
+      within(panel).getByRole("button", { name: /^discover$/i }),
+    ).toBeEnabled();
+    const scan = within(panel).getByRole("button", { name: /scan hosts/i });
+    expect(scan).toBeDisabled();
+    expect(scan).toHaveAttribute(
+      "title",
+      "Enable this network and its scanning to scan hosts",
+    );
+    expect(
+      within(panel).getByRole("button", { name: /smart scan/i }),
+    ).toBeDisabled();
+  });
+
+  it("enables Discover, Scan hosts and Smart Scan for an enabled network", async () => {
+    render(<NetworksPage />);
+    await userEvent.click(screen.getByText("Office LAN").closest("tr")!);
+    const panel = screen.getByRole("dialog", { name: /network details/i });
+    expect(
+      within(panel).getByRole("button", { name: /^discover$/i }),
+    ).toBeEnabled();
+    expect(
+      within(panel).getByRole("button", { name: /scan hosts/i }),
+    ).toBeEnabled();
+    expect(
+      within(panel).getByRole("button", { name: /smart scan/i }),
+    ).toBeEnabled();
+  });
+
   it("closes ScanNetworkModal when its onClose fires", async () => {
     render(<NetworksPage />);
     await userEvent.click(screen.getByText("Office LAN").closest("tr")!);
