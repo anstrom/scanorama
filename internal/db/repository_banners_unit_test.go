@@ -57,11 +57,27 @@ func TestBannerRepository_UpsertPortBanner_OK(t *testing.T) {
 	}
 
 	mock.ExpectExec("INSERT INTO port_banners").
-		WithArgs(b.ID, b.HostID, b.Port, b.Protocol, b.RawBanner, b.Service, b.Version, sqlmock.AnyArg()).
+		WithArgs(b.ID, b.HostID, b.Port, b.Protocol, b.RawBanner, b.Service, false, b.Version, sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
 	err := repo.UpsertPortBanner(context.Background(), b)
 	require.NoError(t, err)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestBannerRepository_UpsertPortBanner_StoresGuessedFlag(t *testing.T) {
+	db, mock := newMockDB(t)
+	repo := NewBannerRepository(db)
+
+	svc := "home-assistant"
+	b := &PortBanner{ID: uuid.New(), HostID: uuid.New(), Port: 8123, Protocol: ProtocolTCP,
+		Service: &svc, ServiceGuessed: true}
+
+	mock.ExpectExec(`INSERT INTO port_banners.*service_guessed = EXCLUDED.service_guessed`).
+		WithArgs(b.ID, b.HostID, b.Port, b.Protocol, b.RawBanner, b.Service, true, b.Version, sqlmock.AnyArg()).
+		WillReturnResult(sqlmock.NewResult(1, 1))
+
+	require.NoError(t, repo.UpsertPortBanner(context.Background(), b))
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -79,7 +95,7 @@ func TestBannerRepository_UpsertPortBanner_AssignsID(t *testing.T) {
 
 	mock.ExpectExec("INSERT INTO port_banners").
 		WithArgs(sqlmock.AnyArg(), b.HostID, b.Port, b.Protocol,
-			b.RawBanner, b.Service, b.Version, sqlmock.AnyArg()).
+			b.RawBanner, b.Service, false, b.Version, sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
 	err := repo.UpsertPortBanner(context.Background(), b)

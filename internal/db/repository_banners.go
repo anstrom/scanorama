@@ -31,14 +31,16 @@ func (r *BannerRepository) UpsertPortBanner(ctx context.Context, b *PortBanner) 
 	b.ScannedAt = time.Now().UTC()
 
 	_, err := r.db.ExecContext(ctx, `
-		INSERT INTO port_banners (id, host_id, port, protocol, raw_banner, service, version, scanned_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+		INSERT INTO port_banners
+			(id, host_id, port, protocol, raw_banner, service, service_guessed, version, scanned_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 		ON CONFLICT (host_id, port, protocol) DO UPDATE SET
-			raw_banner = EXCLUDED.raw_banner,
-			service    = EXCLUDED.service,
-			version    = EXCLUDED.version,
-			scanned_at = EXCLUDED.scanned_at`,
-		b.ID, b.HostID, b.Port, b.Protocol, b.RawBanner, b.Service, b.Version, b.ScannedAt)
+			raw_banner      = EXCLUDED.raw_banner,
+			service         = EXCLUDED.service,
+			service_guessed = EXCLUDED.service_guessed,
+			version         = EXCLUDED.version,
+			scanned_at      = EXCLUDED.scanned_at`,
+		b.ID, b.HostID, b.Port, b.Protocol, b.RawBanner, b.Service, b.ServiceGuessed, b.Version, b.ScannedAt)
 	if err != nil {
 		return sanitizeDBError("upsert port banner", err)
 	}
@@ -72,7 +74,8 @@ func (r *BannerRepository) UpsertNSEPortData(ctx context.Context, b *PortBanner)
 }
 
 // UpsertHTTPPortData writes HTTP-specific banner fields (status code, redirect,
-// response headers, raw banner, service, version) for a port. On conflict it
+// response headers, raw banner, service, version) for a port. The service is
+// identified from the response, so service_guessed is cleared. On conflict it
 // overwrites all HTTP-related columns but leaves http_title and
 // ssh_key_fingerprint untouched (those are owned by NSE storage).
 func (r *BannerRepository) UpsertHTTPPortData(ctx context.Context, b *PortBanner) error {
@@ -89,6 +92,7 @@ func (r *BannerRepository) UpsertHTTPPortData(ctx context.Context, b *PortBanner
 		ON CONFLICT (host_id, port, protocol) DO UPDATE SET
 			raw_banner            = EXCLUDED.raw_banner,
 			service               = EXCLUDED.service,
+			service_guessed       = FALSE,
 			version               = EXCLUDED.version,
 			http_status_code      = EXCLUDED.http_status_code,
 			http_redirect         = EXCLUDED.http_redirect,
@@ -103,7 +107,8 @@ func (r *BannerRepository) UpsertHTTPPortData(ctx context.Context, b *PortBanner
 }
 
 // UpsertSSHPortData writes SSH-specific banner fields (server version and host
-// key fingerprint) for a port. On conflict it overwrites these columns but
+// key fingerprint) for a port. The service is identified from the handshake, so
+// service_guessed is cleared. On conflict it overwrites these columns but
 // leaves http_* columns untouched.
 func (r *BannerRepository) UpsertSSHPortData(ctx context.Context, b *PortBanner) error {
 	if b.ID == uuid.Nil {
@@ -119,6 +124,7 @@ func (r *BannerRepository) UpsertSSHPortData(ctx context.Context, b *PortBanner)
 		ON CONFLICT (host_id, port, protocol) DO UPDATE SET
 			raw_banner          = EXCLUDED.raw_banner,
 			service             = EXCLUDED.service,
+			service_guessed     = FALSE,
 			version             = EXCLUDED.version,
 			ssh_key_fingerprint = EXCLUDED.ssh_key_fingerprint,
 			scanned_at          = EXCLUDED.scanned_at`,

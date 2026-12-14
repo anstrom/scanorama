@@ -958,7 +958,8 @@ func runBannerEnrichment(database *db.DB, hosts []Host) {
 
 	hostRepo := db.NewHostRepository(database)
 	bannerRepo := db.NewBannerRepository(database)
-	grabber := enrichment.NewBannerGrabber(bannerRepo, slog.Default(), "")
+	grabber := enrichment.NewBannerGrabber(bannerRepo, slog.Default(), "").
+		WithServiceCatalog(db.NewPortCatalog(database))
 
 	var targets []enrichment.BannerTarget
 	for i := range hosts {
