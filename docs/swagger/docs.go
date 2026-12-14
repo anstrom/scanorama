@@ -5605,7 +5605,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Fires a synchronous test event to the webhook endpoint.",
+                "description": "Sends a sample webhook.test event to the endpoint URL and records the attempt in the\ndelivery log. When the endpoint is unreachable or does not answer 2xx, responds 502 with\nthe delivery error and the endpoint's HTTP status (omitted when there was no response).",
                 "tags": [
                     "Webhooks"
                 ],
@@ -5645,6 +5645,12 @@ const docTemplate = `{
                         "description": "Internal Server Error",
                         "schema": {
                             "$ref": "#/definitions/docs.ErrorResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "Bad Gateway",
+                        "schema": {
+                            "$ref": "#/definitions/docs.WebhookTestFailureResponse"
                         }
                     }
                 }
@@ -8149,6 +8155,30 @@ const docTemplate = `{
                 "url": {
                     "type": "string",
                     "example": "https://example.com/webhook"
+                }
+            }
+        },
+        "docs.WebhookTestFailureResponse": {
+            "type": "object",
+            "properties": {
+                "error": {
+                    "type": "string",
+                    "example": "Bad Gateway"
+                },
+                "message": {
+                    "type": "string",
+                    "example": "non-2xx response: 503"
+                },
+                "request_id": {
+                    "type": "string",
+                    "example": "req-123"
+                },
+                "status_code": {
+                    "type": "integer",
+                    "example": 503
+                },
+                "timestamp": {
+                    "type": "string"
                 }
             }
         }

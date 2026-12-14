@@ -1805,6 +1805,23 @@ definitions:
         example: https://example.com/webhook
         type: string
     type: object
+  docs.WebhookTestFailureResponse:
+    properties:
+      error:
+        example: Bad Gateway
+        type: string
+      message:
+        example: 'non-2xx response: 503'
+        type: string
+      request_id:
+        example: req-123
+        type: string
+      status_code:
+        example: 503
+        type: integer
+      timestamp:
+        type: string
+    type: object
 host: localhost:8080
 info:
   contact:
@@ -5517,7 +5534,10 @@ paths:
       - Webhooks
   /webhooks/{id}/test:
     post:
-      description: Fires a synchronous test event to the webhook endpoint.
+      description: |-
+        Sends a sample webhook.test event to the endpoint URL and records the attempt in the
+        delivery log. When the endpoint is unreachable or does not answer 2xx, responds 502 with
+        the delivery error and the endpoint's HTTP status (omitted when there was no response).
       operationId: testWebhook
       parameters:
       - description: Webhook UUID
@@ -5544,6 +5564,10 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/docs.ErrorResponse'
+        "502":
+          description: Bad Gateway
+          schema:
+            $ref: '#/definitions/docs.WebhookTestFailureResponse'
       security:
       - ApiKeyAuth: []
       summary: Send test delivery
