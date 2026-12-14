@@ -8,7 +8,7 @@
 package devicetype
 
 // Type is a host device type. The set is fixed and mirrored by the CHECK
-// constraint in migration 038_host_device_type.sql.
+// constraint in migration 040_host_device_type.sql.
 type Type string
 
 // The device types. Unknown is assigned when no type scores above Threshold.

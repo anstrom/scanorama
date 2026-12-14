@@ -1,4 +1,4 @@
--- Migration 038: Host device type
+-- Migration 040: Host device type
 --
 -- What kind of device a host is (router, printer, camera, ...). Inferred by the
 -- device type classifier (internal/devicetype) after scans and enrichment, or
