@@ -5,6 +5,7 @@ import { DiscoveryPage } from "./discovery";
 
 vi.mock("../api/hooks/use-discovery", () => ({
   useDiscoveryJobs: vi.fn(),
+  useDiscoveryJob: vi.fn(),
   useStartDiscovery: vi.fn(),
   useStopDiscovery: vi.fn(),
   useDiscoveryDiff: vi.fn(),
@@ -38,8 +39,10 @@ vi.mock("../components/create-discovery-modal", () => ({
   ),
 }));
 
+import { useSearch } from "@tanstack/react-router";
 import {
   useDiscoveryJobs,
+  useDiscoveryJob,
   useStartDiscovery,
   useStopDiscovery,
   useDiscoveryDiff,
@@ -57,6 +60,8 @@ const mockUseAcceptSuggestion = vi.mocked(useAcceptSuggestion);
 const mockUseDismissSuggestion = vi.mocked(useDismissSuggestion);
 
 const mockUseDiscoveryJobs = vi.mocked(useDiscoveryJobs);
+const mockUseDiscoveryJob = vi.mocked(useDiscoveryJob);
+const mockUseSearch = vi.mocked(useSearch);
 const mockUseStartDiscovery = vi.mocked(useStartDiscovery);
 const mockUseStopDiscovery = vi.mocked(useStopDiscovery);
 const mockUseDiscoveryDiff = vi.mocked(useDiscoveryDiff);
@@ -132,6 +137,11 @@ beforeEach(() => {
   startMutateMock.mockReset();
   stopMutateMock.mockReset();
   mockUseDiscoveryJobs.mockReturnValue(makeUseDiscoveryJobsResult());
+  mockUseSearch.mockReturnValue({});
+  mockUseDiscoveryJob.mockReturnValue({
+    data: undefined,
+    isLoading: false,
+  } as unknown as ReturnType<typeof useDiscoveryJob>);
   mockUseStartDiscovery.mockReturnValue(makeStartMutationResult());
   mockUseStopDiscovery.mockReturnValue(makeStopMutationResult());
   mockUseDiscoveryDiff.mockReturnValue({
@@ -874,5 +884,40 @@ describe("DiscoveryPage", () => {
     const card = within(dialog).getByTestId("suggestion-card");
     await userEvent.click(within(card).getByRole("button", { name: /dismiss/i }));
     expect(mockToastError).toHaveBeenCalledWith("Failed to dismiss suggestion.");
+  });
+});
+
+// ── ?job= deep link ───────────────────────────────────────────────────────────
+
+describe("DiscoveryPage — ?job= deep link", () => {
+  it("opens the details of a job on the loaded page without fetching it", () => {
+    const id = mockJobs[0].id as string;
+    mockUseSearch.mockReturnValue({ job: id });
+    render(<DiscoveryPage />);
+    expect(
+      screen.getByRole("dialog", { name: "Discovery job details" }),
+    ).toBeInTheDocument();
+    expect(mockUseDiscoveryJob).toHaveBeenLastCalledWith("");
+  });
+
+  it("fetches and opens a job that is not on the loaded page", () => {
+    const older = { ...mockJobs[0], id: "older-job", name: "Old sweep" };
+    mockUseSearch.mockReturnValue({ job: "older-job" });
+    mockUseDiscoveryJob.mockReturnValue({
+      data: older,
+      isLoading: false,
+    } as unknown as ReturnType<typeof useDiscoveryJob>);
+    render(<DiscoveryPage />);
+    expect(mockUseDiscoveryJob).toHaveBeenLastCalledWith("older-job");
+    const panel = screen.getByRole("dialog", { name: "Discovery job details" });
+    expect(within(panel).getByText("Old sweep")).toBeInTheDocument();
+  });
+
+  it("shows no details while the linked job has not loaded", () => {
+    mockUseSearch.mockReturnValue({ job: "older-job" });
+    render(<DiscoveryPage />);
+    expect(
+      screen.queryByRole("dialog", { name: "Discovery job details" }),
+    ).not.toBeInTheDocument();
   });
 });

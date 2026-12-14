@@ -5,6 +5,7 @@ import { useToast } from "../components/toast-provider";
 import { Button } from "../components/button";
 import {
   useDiscoveryJobs,
+  useDiscoveryJob,
   useDiscoveryDiff,
   useDiscoveryCompare,
   useStartDiscovery,
@@ -662,8 +663,15 @@ export function DiscoveryPage() {
   const { mutate: startDiscovery } = useStartDiscovery();
   const { mutate: stopDiscovery } = useStopDiscovery();
 
+  // A job linked via ?job= may be older than the loaded page; fetch it by id.
+  const jobInPage = selectedJobId
+    ? jobs.find((j) => j.id === selectedJobId)
+    : undefined;
+  const { data: fetchedJob } = useDiscoveryJob(
+    selectedJobId && !jobInPage && !isLoading ? selectedJobId : "",
+  );
   const selectedJob = selectedJobId
-    ? (jobs.find((j) => j.id === selectedJobId) ?? null)
+    ? (jobInPage ?? (fetchedJob?.id === selectedJobId ? fetchedJob : null))
     : null;
 
   const compareEnabled = showCompare && !!compareRunA && !!compareRunB;
