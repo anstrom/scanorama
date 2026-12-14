@@ -938,6 +938,13 @@ func runDNSEnrichment(database *db.DB, hosts []*db.Host) {
 	hostRepo := db.NewHostRepository(database)
 	enricher := enrichment.NewDNSEnricher(resolver, dnsRepo, hostRepo)
 	enricher.EnrichHosts(ctx, hosts)
+
+	// Hostnames feed the device type classifier.
+	ids := make([]uuid.UUID, 0, len(hosts))
+	for _, h := range hosts {
+		ids = append(ids, h.ID)
+	}
+	refreshDeviceTypes(ctx, hostRepo, ids...)
 }
 
 // bannerEnrichmentTimeout is the maximum wall-clock time allowed for a full
@@ -1007,6 +1014,7 @@ func runBannerEnrichment(database *db.DB, hosts []Host) {
 				logging.Warn("knowledge score update failed after banner enrichment",
 					"host_id", t.HostID, "error", err)
 			}
+			refreshDeviceTypes(ctx, hostRepo2, t.HostID)
 		}
 	}
 }
@@ -1073,6 +1081,7 @@ func runSNMPEnrichment(database *db.DB, hosts []Host, config *ScanConfig) {
 			slog.Default().Warn("knowledge score update failed after SNMP enrichment",
 				"host_id", dbHost.ID, "err", err)
 		}
+		refreshDeviceTypes(ctx, hostRepo, dbHost.ID)
 	}
 }
 
@@ -1092,6 +1101,30 @@ func runKnowledgeScoreUpdate(database *db.DB, hostIDs []uuid.UUID) {
 	for _, id := range hostIDs {
 		if err := hostRepo.RecalculateKnowledgeScore(ctx, id); err != nil {
 			logging.Warn("knowledge score update failed", "host_id", id, "error", err)
+		}
+	}
+	refreshDeviceTypes(ctx, hostRepo, hostIDs...)
+}
+
+// deviceTypeRefresher is the part of db.HostRepository that re-runs the
+// device type classifier for one host.
+type deviceTypeRefresher interface {
+	RefreshDeviceType(ctx context.Context, hostID uuid.UUID) error
+}
+
+// refreshDeviceTypes re-classifies hosts whose scan or enrichment data just
+// changed. Manual types are left alone (RefreshDeviceType enforces that).
+// Failures are logged, never returned: classification must not fail a scan.
+// It stops once ctx is done rather than logging a failure per remaining host.
+func refreshDeviceTypes(ctx context.Context, repo deviceTypeRefresher, hostIDs ...uuid.UUID) {
+	for i, id := range hostIDs {
+		if ctx.Err() != nil {
+			logging.Warn("device type classification stopped early",
+				"remaining", len(hostIDs)-i, "error", ctx.Err())
+			return
+		}
+		if err := repo.RefreshDeviceType(ctx, id); err != nil {
+			logging.Warn("device type classification failed", "host_id", id, "error", err)
 		}
 	}
 }
