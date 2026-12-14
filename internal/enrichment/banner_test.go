@@ -2,6 +2,7 @@
 package enrichment
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -9,6 +10,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"fmt"
+	"net"
 	"testing"
 	"time"
 
@@ -242,6 +244,63 @@ func TestPopulateCertFromParsed_EmptyCN_NoSubjectSet(t *testing.T) {
 	populateCertFromParsed(cert, parsed)
 	assert.Nil(t, cert.SubjectCN)
 	assert.Nil(t, cert.Issuer)
+}
+
+// ── refuseHostnameDials ─────────────────────────────────────────────────────
+
+// recordingDialerGroup returns a dialer group whose L4 dialer records the
+// addresses it was asked to dial and returns one end of a net.Pipe.
+func recordingDialerGroup(dialed *[]string) *zgrab2.DialerGroup {
+	return &zgrab2.DialerGroup{
+		L4Dialer: func(_ *zgrab2.ScanTarget) func(context.Context, string, string) (net.Conn, error) {
+			return func(_ context.Context, _, addr string) (net.Conn, error) {
+				*dialed = append(*dialed, addr)
+				client, server := net.Pipe()
+				_ = server.Close()
+				return client, nil
+			}
+		},
+	}
+}
+
+func TestRefuseHostnameDials_RejectsHostname(t *testing.T) {
+	var dialed []string
+	dg := recordingDialerGroup(&dialed)
+	refuseHostnameDials(dg)
+
+	conn, err := dg.L4Dialer(&zgrab2.ScanTarget{})(context.Background(), "tcp", "example.com:443")
+	require.ErrorIs(t, err, errZGrabHostnameDial)
+	assert.Nil(t, conn)
+	assert.Empty(t, dialed, "the wrapped dialer must not be called for a hostname")
+}
+
+func TestRefuseHostnameDials_AllowsIPs(t *testing.T) {
+	var dialed []string
+	dg := recordingDialerGroup(&dialed)
+	refuseHostnameDials(dg)
+
+	for _, addr := range []string{"192.0.2.10:80", "[2001:db8::1]:443"} {
+		conn, err := dg.L4Dialer(&zgrab2.ScanTarget{})(context.Background(), "tcp", addr)
+		require.NoError(t, err, addr)
+		require.NoError(t, conn.Close())
+	}
+	assert.Equal(t, []string{"192.0.2.10:80", "[2001:db8::1]:443"}, dialed)
+}
+
+func TestRefuseHostnameDials_RejectsMalformedAddress(t *testing.T) {
+	var dialed []string
+	dg := recordingDialerGroup(&dialed)
+	refuseHostnameDials(dg)
+
+	_, err := dg.L4Dialer(&zgrab2.ScanTarget{})(context.Background(), "tcp", "no-port")
+	require.Error(t, err)
+	assert.Empty(t, dialed)
+}
+
+func TestRefuseHostnameDials_NilL4Dialer(t *testing.T) {
+	dg := &zgrab2.DialerGroup{}
+	refuseHostnameDials(dg)
+	assert.Nil(t, dg.L4Dialer)
 }
 
 // ── keepLastRedirectResponse ────────────────────────────────────────────────

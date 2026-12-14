@@ -269,6 +269,67 @@ func TestGrabZGrabHTTP_UnreachableHost(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
+// startRedirectServer starts a test server that answers every request with a
+// 302 to a hostname URL. Following it makes zgrab2 resolve a domain name, the
+// path that panicked on an uninitialized DNS rate limiter.
+func startRedirectServer(t *testing.T, useTLS bool) string {
+	t.Helper()
+	srv := httptest.NewUnstartedServer(nil)
+	srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		scheme := "http"
+		if useTLS {
+			scheme = "https"
+		}
+		_, port, _ := net.SplitHostPort(srv.Listener.Addr().String())
+		w.Header().Set("Server", "TestRedirectD/1.0")
+		http.Redirect(w, r, scheme+"://localhost:"+port+"/next", http.StatusFound)
+	})
+	if useTLS {
+		srv.StartTLS()
+	} else {
+		srv.Start()
+	}
+	t.Cleanup(srv.Close)
+	return srv.Listener.Addr().String()
+}
+
+func TestGrabZGrabHTTP_RedirectToHostname(t *testing.T) {
+	addr := startRedirectServer(t, false)
+	host, portStr, err := net.SplitHostPort(addr)
+	require.NoError(t, err)
+	var port int
+	parsePort(portStr, &port)
+
+	database, mock := newBannerMockDB(t)
+	repo := db.NewBannerRepository(database)
+	g := NewBannerGrabber(repo, newTestLogger(), "")
+
+	// The grab stores the 302 itself, pointing at the hostname it refused to follow.
+	svc := "http"
+	version := "TestRedirectD/1.0"
+	sc := int16(http.StatusFound)
+	redirect := "http://localhost:" + portStr + "/next"
+	mock.ExpectExec("INSERT INTO port_banners").
+		WithArgs(
+			sqlmock.AnyArg(), // id
+			sqlmock.AnyArg(), // host_id
+			port,             // port
+			"tcp",            // protocol
+			sqlmock.AnyArg(), // raw_banner
+			&svc,             // service
+			&version,         // version: Server header
+			&sc,              // http_status_code: 302
+			&redirect,        // http_redirect: the Location target
+			sqlmock.AnyArg(), // http_response_headers
+			sqlmock.AnyArg(), // scanned_at
+		).WillReturnResult(sqlmock.NewResult(1, 1))
+
+	target := BannerTarget{HostID: uuid.New(), IP: host, Ports: []PortInfo{{Number: port, Service: "http"}}}
+	err = g.grabZGrabHTTP(context.Background(), target, port)
+	require.NoError(t, err)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
 // ── grabZGrabHTTPS ────────────────────────────────────────────────────────────
 
 func TestGrabZGrabHTTPS_StoresCertAndBanner(t *testing.T) {
@@ -304,6 +365,28 @@ func TestGrabZGrabHTTPS_UnreachableHost(t *testing.T) {
 	target := BannerTarget{HostID: uuid.New(), IP: "127.0.0.1"}
 	err := g.grabZGrabHTTPS(ctx, target, 19996)
 	require.Error(t, err)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestGrabZGrabHTTPS_RedirectToHostname(t *testing.T) {
+	addr := startRedirectServer(t, true)
+	host, portStr, err := net.SplitHostPort(addr)
+	require.NoError(t, err)
+	var port int
+	parsePort(portStr, &port)
+
+	database, mock := newBannerMockDB(t)
+	repo := db.NewBannerRepository(database)
+	g := NewBannerGrabber(repo, newTestLogger(), "")
+
+	mock.ExpectExec("INSERT INTO certificates").
+		WillReturnResult(sqlmock.NewResult(1, 1))
+	mock.ExpectExec("INSERT INTO port_banners").
+		WillReturnResult(sqlmock.NewResult(1, 1))
+
+	target := BannerTarget{HostID: uuid.New(), IP: host, Ports: []PortInfo{{Number: port}}}
+	err = g.grabZGrabHTTPS(context.Background(), target, port)
+	require.NoError(t, err)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
