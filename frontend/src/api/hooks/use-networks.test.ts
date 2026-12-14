@@ -953,7 +953,7 @@ describe("useStartNetworkScan", () => {
     );
   });
 
-  it("sends os_detection: false by default", async () => {
+  it("sends an empty body when no settings are given", async () => {
     mockFetch.mockResolvedValue(okFetch(mockScan));
     const { result, actHook } = renderHookWithQuery(() =>
       useStartNetworkScan(),
@@ -962,7 +962,28 @@ describe("useStartNetworkScan", () => {
       await result.current.mutateAsync({ networkId: "net-1" });
     });
     const [, init] = mockFetch.mock.calls[0] as [string, RequestInit];
-    expect(JSON.parse(init.body as string)).toEqual({ os_detection: false });
+    expect(JSON.parse(init.body as string)).toEqual({});
+  });
+
+  it("sends the profile and only the given overrides", async () => {
+    mockFetch.mockResolvedValue(okFetch(mockScan));
+    const { result, actHook } = renderHookWithQuery(() =>
+      useStartNetworkScan(),
+    );
+    await actHook(async () => {
+      await result.current.mutateAsync({
+        networkId: "net-1",
+        profileId: "linux-server",
+        ports: "22",
+        osDetection: false,
+      });
+    });
+    const [, init] = mockFetch.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(init.body as string)).toEqual({
+      profile_id: "linux-server",
+      ports: "22",
+      os_detection: false,
+    });
   });
 
   it("sends os_detection: true when requested", async () => {
