@@ -19,6 +19,12 @@ const portResolverTimeout = 3 * time.Second
 // defaultTopPortsLimit is used when the settings key is 0 or missing.
 const defaultTopPortsLimit = 256
 
+// osPortsShareDivisor caps the OS-catalog source at limit/osPortsShareDivisor
+// ports, so OS-tagged catalog rows can take at most half of the augmentation
+// slots and never crowd out the ports actually seen open on the fleet. At the
+// default limit of 256 the cap (128) still holds every Linux-tagged TCP port.
+const osPortsShareDivisor = 2
+
 // maxPortNumber is the highest valid TCP/UDP port number.
 const maxPortNumber = 65535
 
@@ -83,7 +89,7 @@ func (r *PortListResolver) Resolve(ctx context.Context, stage string, host *db.H
 
 	var augPorts []int
 	if host.OSFamily != nil && *host.OSFamily != "" {
-		augPorts = append(augPorts, r.queryOSPorts(ctx, *host.OSFamily, limit)...)
+		augPorts = append(augPorts, r.queryOSPorts(ctx, *host.OSFamily, osPortsLimit(limit))...)
 	}
 	augPorts = append(augPorts, r.queryFleetTopPorts(ctx, limit)...)
 
@@ -128,6 +134,11 @@ func (r *PortListResolver) readLimit(ctx context.Context) int {
 		return defaultTopPortsLimit
 	}
 	return n
+}
+
+// osPortsLimit returns how many OS-catalog ports may join a port list capped at limit.
+func osPortsLimit(limit int) int {
+	return max(1, limit/osPortsShareDivisor)
 }
 
 // queryOSPorts returns TCP ports from port_definitions associated with the
