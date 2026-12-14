@@ -45,6 +45,15 @@ type StatsSummaryResponse struct {
 	AvgScanDurationS           float64                    `json:"avg_scan_duration_s"`
 	AvgKnowledgeScore          float64                    `json:"avg_knowledge_score"`
 	KnowledgeScoreDistribution KnowledgeScoreDistribution `json:"knowledge_score_distribution"`
+	// HostsByDeviceType counts hosts per device type, largest first.
+	// Unclassified hosts count as "unknown".
+	HostsByDeviceType []DeviceTypeCount `json:"hosts_by_device_type"`
+}
+
+// DeviceTypeCount holds a count for a given device type.
+type DeviceTypeCount struct {
+	DeviceType string `json:"device_type"`
+	Count      int    `json:"count"`
 }
 
 // OSFamilyCount holds a count for a given OS family.
@@ -62,9 +71,9 @@ type PortCount struct {
 // GetStatsSummary handles GET /api/v1/stats/summary.
 //
 //	@Summary		Get statistics summary
-//	@Description	Returns aggregated statistics including host counts by status and OS family,
-//	@Description	top open ports, stale host count, average scan duration, average knowledge
-//	@Description	score, and the distribution of knowledge scores across four bands.
+//	@Description	Returns aggregated statistics including host counts by status, OS family and
+//	@Description	device type, top open ports, stale host count, average scan duration, average
+//	@Description	knowledge score, and the distribution of knowledge scores across four bands.
 //	@Tags			stats
 //	@Produce		json
 //	@Success		200	{object}	StatsSummaryResponse
@@ -72,9 +81,10 @@ type PortCount struct {
 //	@Router			/stats/summary [get]
 func (h *StatsHandler) GetStatsSummary(w http.ResponseWriter, r *http.Request) {
 	response := StatsSummaryResponse{
-		HostsByStatus:   make(map[string]int),
-		HostsByOSFamily: []OSFamilyCount{},
-		TopPorts:        []PortCount{},
+		HostsByStatus:     make(map[string]int),
+		HostsByOSFamily:   []OSFamilyCount{},
+		TopPorts:          []PortCount{},
+		HostsByDeviceType: []DeviceTypeCount{},
 	}
 
 	if err := h.fillHostsByStatus(r.Context(), response.HostsByStatus); err != nil {
@@ -116,6 +126,13 @@ func (h *StatsHandler) GetStatsSummary(w http.ResponseWriter, r *http.Request) {
 	}
 	response.AvgKnowledgeScore = avgScore
 	response.KnowledgeScoreDistribution = dist
+
+	deviceTypes, err := h.queryDeviceTypes(r.Context())
+	if err != nil {
+		writeError(w, r, http.StatusInternalServerError, err)
+		return
+	}
+	response.HostsByDeviceType = deviceTypes
 
 	writeJSON(w, r, http.StatusOK, response)
 }
@@ -169,6 +186,29 @@ func (h *StatsHandler) queryOSFamilies(ctx context.Context) ([]OSFamilyCount, er
 		result = []OSFamilyCount{}
 	}
 	return result, nil
+}
+
+func (h *StatsHandler) queryDeviceTypes(ctx context.Context) ([]DeviceTypeCount, error) {
+	ctx, cancel := context.WithTimeout(ctx, statsQueryTimeout)
+	defer cancel()
+
+	rows, err := h.db.QueryContext(ctx,
+		`SELECT COALESCE(device_type, 'unknown') AS device_type, COUNT(*) AS cnt FROM hosts
+		GROUP BY 1 ORDER BY cnt DESC, device_type`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	result := make([]DeviceTypeCount, 0)
+	for rows.Next() {
+		var entry DeviceTypeCount
+		if err := rows.Scan(&entry.DeviceType, &entry.Count); err != nil {
+			return nil, err
+		}
+		result = append(result, entry)
+	}
+	return result, rows.Err()
 }
 
 func (h *StatsHandler) queryTopPorts(ctx context.Context) ([]PortCount, error) {
