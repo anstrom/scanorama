@@ -32,31 +32,30 @@ func (s *Server) setupRoutes() {
 
 	s.setupSystemRoutes(api)
 
-	scanHandler := apihandlers.NewScanHandler(
-		services.NewScanService(db.NewScanRepository(s.database), s.logger), s.logger, s.metrics).
+	d := s.deps
+	scanHandler := apihandlers.NewScanHandler(d.scanSvc, s.logger, s.metrics).
 		WithScanMode(s.config.Scanning.ScanMode)
 	scanHandler.SetScanDispatcher(s.scanEnqueuer())
-	hostHandler := apihandlers.NewHostHandler(
-		services.NewHostService(db.NewHostRepository(s.database), s.logger), s.logger, s.metrics).
-		WithBannerRepository(db.NewBannerRepository(s.database)).
+	hostHandler := apihandlers.NewHostHandler(d.hostSvc, s.logger, s.metrics).
+		WithBannerRepository(d.bannerRepo).
 		WithSNMPRepository(db.NewSNMPRepository(s.database)).
 		WithDNSRepository(db.NewDNSRepository(s.database))
-	discoveryHandler := apihandlers.NewDiscoveryHandler(db.NewDiscoveryRepository(s.database), s.logger, s.metrics).
+	discoveryHandler := apihandlers.NewDiscoveryHandler(d.discoveryRepo, s.logger, s.metrics).
 		WithEngine(s.discoveryEngine)
 	profileHandler := apihandlers.NewProfileHandler(
-		services.NewProfileService(db.NewProfileRepository(s.database), s.logger), s.logger, s.metrics)
+		services.NewProfileService(d.profileRepo, s.logger), s.logger, s.metrics)
 	scheduleHandler := apihandlers.NewScheduleHandler(
 		services.NewScheduleService(db.NewScheduleRepository(s.database), s.logger), s.logger, s.metrics)
-	networkHandler := apihandlers.NewNetworkHandler(services.NewNetworkService(s.database), s.logger, s.metrics).
-		WithDiscovery(db.NewDiscoveryRepository(s.database), s.discoveryEngine).
-		WithHostService(services.NewHostService(db.NewHostRepository(s.database), s.logger)).
-		WithScanService(services.NewScanService(db.NewScanRepository(s.database), s.logger))
+	networkHandler := apihandlers.NewNetworkHandler(d.networkSvc, s.logger, s.metrics).
+		WithDiscovery(d.discoveryRepo, s.discoveryEngine).
+		WithHostService(d.hostSvc).
+		WithScanService(d.scanSvc)
 	groupHandler := apihandlers.NewGroupHandler(
 		services.NewGroupService(db.NewGroupRepository(s.database), s.logger), s.logger, s.metrics)
 	deviceHandler := apihandlers.NewDeviceHandler(
 		services.NewDeviceService(db.NewDeviceRepository(s.database), s.logger), s.logger, s.metrics)
 	portHandler := apihandlers.NewPortHandler(db.NewPortRepository(s.database), s.logger, s.metrics)
-	certHandler := apihandlers.NewCertificateHandler(db.NewBannerRepository(s.database), s.logger, s.metrics)
+	certHandler := apihandlers.NewCertificateHandler(d.bannerRepo, s.logger, s.metrics)
 	profileManager := profiles.NewManager(s.database)
 	smartScanSvc := services.NewSmartScanService(s.database, profileManager, s.scanEnqueuer(), s.logger).
 		WithAutoProgression(
@@ -78,15 +77,8 @@ func (s *Server) setupRoutes() {
 		networkHandler = networkHandler.WithScanQueue(s.scanQueue)
 	}
 
-	networkSvc := services.NewNetworkService(s.database)
 	searchHandler := apihandlers.NewSearchHandler(
-		services.NewSearchService(
-			db.NewHostRepository(s.database),
-			db.NewScanRepository(s.database),
-			db.NewProfileRepository(s.database),
-			networkSvc,
-			s.logger,
-		),
+		services.NewSearchService(d.hostRepo, d.scanRepo, d.profileRepo, d.networkSvc, s.logger),
 		s.logger,
 		s.metrics,
 	)
