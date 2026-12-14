@@ -42,7 +42,8 @@ func (e *ExecError) Unwrap() error {
 type ScanConfig struct {
 	// Targets is a list of targets to scan (IPs, hostnames, CIDR ranges)
 	Targets []string
-	// Ports specifies which ports to scan (e.g., "80,443" or "1-1000")
+	// Ports specifies which ports to scan (e.g., "80,443" or "1-1000").
+	// Empty means nmap's default: the 1000 most common TCP ports.
 	Ports string
 	// ScanType determines the type of scan: "connect", "syn", "ack", "udp", "aggressive", or "comprehensive"
 	ScanType string
@@ -67,15 +68,25 @@ type ScanConfig struct {
 	// SNMPCommunity is the SNMPv2c community string used during post-scan SNMP
 	// enrichment. When empty the enricher falls back to "public".
 	SNMPCommunity string
+	// Scripts are NSE script names or categories passed to --script.
+	Scripts []string
+	// ServiceDetection adds -sV for scan types that don't already include it.
+	ServiceDetection bool
+	// DefaultScripts adds -sC for scan types that don't already include it.
+	DefaultScripts bool
+	// MaxRetries caps port-probe retransmissions (--max-retries); nil leaves
+	// nmap's default.
+	MaxRetries *int
+	// MaxRatePPS caps packets per second (--max-rate); 0 means no cap.
+	MaxRatePPS int
+	// ScanDelay waits between probes (--scan-delay); 0 means none.
+	ScanDelay time.Duration
 }
 
 // Validate checks if the scan configuration is valid.
 func (c *ScanConfig) Validate() error {
 	if len(c.Targets) == 0 {
 		return &ExecError{Op: opValidateConfig, Err: fmt.Errorf("no targets specified")}
-	}
-	if c.Ports == "" {
-		return &ExecError{Op: opValidateConfig, Err: fmt.Errorf("no ports specified")}
 	}
 	validScanTypes := map[string]bool{
 		scanTypeConnect:       true,
@@ -91,6 +102,9 @@ func (c *ScanConfig) Validate() error {
 
 	if err := c.validateTargets(); err != nil {
 		return err
+	}
+	if c.Ports == "" {
+		return nil // nmap's default port set
 	}
 	return c.validatePorts()
 }

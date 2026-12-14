@@ -27,7 +27,8 @@ import (
 // Constants for scan configuration validation.
 const (
 	minTimeoutSeconds           = 60
-	minTimeoutSecondsScripted   = 300 // aggressive/comprehensive run NSE scripts
+	nmapDefaultPortCount        = 1000 // ports nmap scans when -p is not given
+	minTimeoutSecondsScripted   = 300  // aggressive/comprehensive run NSE scripts
 	mediumTimeoutSeconds        = 300
 	maxConcurrency              = 20
 	ipv6CIDRBits                = 128
@@ -78,7 +79,7 @@ const (
 func CalculateTimeout(ports string, targetCount int, scanType string) int {
 	portCount := countPorts(ports)
 	if portCount <= 0 {
-		portCount = 1000 // nmap default
+		portCount = nmapDefaultPortCount
 	}
 	if targetCount <= 0 {
 		targetCount = 1
@@ -316,9 +317,10 @@ func normalizePortSpec(config *ScanConfig) (hasUDP bool) {
 func buildScanOptions(config *ScanConfig) []nmap.Option {
 	hasUDP := normalizePortSpec(config)
 
-	options := []nmap.Option{
-		nmap.WithTargets(config.Targets...),
-		nmap.WithPorts(config.Ports),
+	options := []nmap.Option{nmap.WithTargets(config.Targets...)}
+	// Without -p nmap scans its 1000 most common TCP ports.
+	if config.Ports != "" {
+		options = append(options, nmap.WithPorts(config.Ports))
 	}
 
 	if hasUDP {
@@ -355,6 +357,8 @@ func buildScanOptions(config *ScanConfig) []nmap.Option {
 		options = append(options, nmap.WithOSDetection())
 	}
 
+	options = append(options, profileTuningOptions(config)...)
+
 	// Tell nmap to assume it is fully privileged when the scan requires raw
 	// sockets (SYN/ACK/UDP/OS-detection). This is necessary when the nmap
 	// binary runs via SUID root or Linux capabilities (CAP_NET_RAW): without
@@ -389,6 +393,34 @@ func buildScanOptions(config *ScanConfig) []nmap.Option {
 		nmap.WithVerbosity(1),        // Basic verbosity for better debugging
 	)
 
+	return options
+}
+
+// profileTuningOptions returns the nmap options for the tuning a scan takes
+// from its profile: service detection, NSE scripts, retries, rate and delay.
+// -sV and -sC are skipped for scan types whose own flags already include them.
+func profileTuningOptions(config *ScanConfig) []nmap.Option {
+	var options []nmap.Option
+	includesServiceInfo := config.ScanType == scanTypeAggressive || config.ScanType == scanTypeComprehensive
+	if config.ServiceDetection && !includesServiceInfo {
+		options = append(options, nmap.WithServiceInfo())
+	}
+	// -A (aggressive) and the comprehensive type both run the default scripts.
+	if config.DefaultScripts && !includesServiceInfo {
+		options = append(options, nmap.WithDefaultScript())
+	}
+	if len(config.Scripts) > 0 {
+		options = append(options, nmap.WithScripts(config.Scripts...))
+	}
+	if config.MaxRetries != nil && *config.MaxRetries >= 0 {
+		options = append(options, nmap.WithMaxRetries(*config.MaxRetries))
+	}
+	if config.MaxRatePPS > 0 {
+		options = append(options, nmap.WithMaxRate(config.MaxRatePPS))
+	}
+	if config.ScanDelay > 0 {
+		options = append(options, nmap.WithScanDelay(config.ScanDelay))
+	}
 	return options
 }
 
