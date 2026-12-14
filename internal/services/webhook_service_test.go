@@ -377,12 +377,14 @@ func TestWebhookService_SendTestDelivery_Non2xx(t *testing.T) {
 	defer ts.Close()
 
 	endpointID := uuid.New()
+	var logged db.WebhookDeliveryLog
 
 	repo := &mockWebhookRepo{
 		getWebhookFn: func(_ context.Context, _ uuid.UUID) (*db.WebhookEndpoint, error) {
 			return &db.WebhookEndpoint{ID: endpointID, URL: ts.URL, Secret: "secret"}, nil
 		},
-		createDeliveryLogFn: func(_ context.Context, _ db.WebhookDeliveryLog) error {
+		createDeliveryLogFn: func(_ context.Context, log db.WebhookDeliveryLog) error {
+			logged = log
 			return nil
 		},
 	}
@@ -391,6 +393,76 @@ func TestWebhookService_SendTestDelivery_Non2xx(t *testing.T) {
 	err := svc.SendTestDelivery(context.Background(), endpointID)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "non-2xx")
+	require.NotNil(t, logged.StatusCode, "delivery log keeps the endpoint's non-2xx status")
+	assert.Equal(t, http.StatusInternalServerError, *logged.StatusCode)
+	assert.Nil(t, logged.DeliveredAt)
+	var deliveryErr *WebhookDeliveryError
+	require.ErrorAs(t, err, &deliveryErr)
+	assert.Equal(t, http.StatusInternalServerError, deliveryErr.StatusCode)
+}
+
+func TestWebhookService_SendTestDelivery_Unreachable(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {}))
+	url := ts.URL
+	ts.Close() // nothing listens on url any more
+
+	endpointID := uuid.New()
+	var loggedErr *string
+	repo := &mockWebhookRepo{
+		getWebhookFn: func(_ context.Context, _ uuid.UUID) (*db.WebhookEndpoint, error) {
+			return &db.WebhookEndpoint{ID: endpointID, URL: url}, nil
+		},
+		createDeliveryLogFn: func(_ context.Context, log db.WebhookDeliveryLog) error {
+			loggedErr = log.LastError
+			return nil
+		},
+	}
+	svc := NewWebhookService(repo, webhookDiscardLogger())
+
+	err := svc.SendTestDelivery(context.Background(), endpointID)
+	var deliveryErr *WebhookDeliveryError
+	require.ErrorAs(t, err, &deliveryErr)
+	assert.Zero(t, deliveryErr.StatusCode)
+	require.NotNil(t, loggedErr)
+	assert.Equal(t, *loggedErr, err.Error())
+}
+
+func TestWebhookService_SendTestDelivery_TimesOutBeforeServerWriteDeadline(t *testing.T) {
+	release := make(chan struct{})
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		<-release // hang until the test is done
+	}))
+	defer ts.Close()
+	defer close(release)
+
+	repo := &mockWebhookRepo{
+		getWebhookFn: func(_ context.Context, _ uuid.UUID) (*db.WebhookEndpoint, error) {
+			return &db.WebhookEndpoint{URL: ts.URL}, nil
+		},
+		createDeliveryLogFn: func(_ context.Context, _ db.WebhookDeliveryLog) error { return nil },
+	}
+	svc := NewWebhookService(repo, webhookDiscardLogger())
+	assert.Less(t, svc.testTimeout, webhookClientTimeout, "test deliveries must give up before the API write timeout")
+	svc.testTimeout = 50 * time.Millisecond
+
+	err := svc.SendTestDelivery(context.Background(), uuid.New())
+	var deliveryErr *WebhookDeliveryError
+	require.ErrorAs(t, err, &deliveryErr)
+	assert.ErrorIs(t, err, context.DeadlineExceeded)
+}
+
+func TestWebhookService_SendTestDelivery_LookupErrorIsNotDeliveryError(t *testing.T) {
+	repo := &mockWebhookRepo{
+		getWebhookFn: func(_ context.Context, _ uuid.UUID) (*db.WebhookEndpoint, error) {
+			return nil, newSentinelError("db down")
+		},
+	}
+	svc := NewWebhookService(repo, webhookDiscardLogger())
+
+	err := svc.SendTestDelivery(context.Background(), uuid.New())
+	require.Error(t, err)
+	var deliveryErr *WebhookDeliveryError
+	assert.NotErrorAs(t, err, &deliveryErr)
 }
 
 // ---------------------------------------------------------------------------

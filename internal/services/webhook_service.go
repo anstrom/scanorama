@@ -42,8 +42,12 @@ const (
 	webhookMaxRetries    = 3
 	webhookFirstAttempt  = 1
 	webhookClientTimeout = 10 * time.Second
-	webhookSigHeader     = "X-Scanorama-Signature"
-	webhookSigPrefix     = "sha256="
+	// webhookTestTimeout bounds a synchronous test delivery. It must stay below
+	// the API server's write timeout (10s by default) so the 502 explaining a
+	// hung endpoint can still be written back to the caller.
+	webhookTestTimeout = 5 * time.Second
+	webhookSigHeader   = "X-Scanorama-Signature"
+	webhookSigPrefix   = "sha256="
 )
 
 // WebhookEvent represents a fired event to be delivered to subscribers.
@@ -69,17 +73,19 @@ type webhookRepository interface {
 
 // WebhookService handles webhook management and event delivery.
 type WebhookService struct {
-	repo   webhookRepository
-	client *http.Client
-	logger *slog.Logger
+	repo        webhookRepository
+	client      *http.Client
+	logger      *slog.Logger
+	testTimeout time.Duration
 }
 
 // NewWebhookService creates a new WebhookService with a 10-second HTTP timeout.
 func NewWebhookService(repo webhookRepository, logger *slog.Logger) *WebhookService {
 	return &WebhookService{
-		repo:   repo,
-		client: &http.Client{Timeout: webhookClientTimeout},
-		logger: logger.With("service", "webhook"),
+		repo:        repo,
+		client:      &http.Client{Timeout: webhookClientTimeout},
+		logger:      logger.With("service", "webhook"),
+		testTimeout: webhookTestTimeout,
 	}
 }
 
@@ -120,8 +126,21 @@ func (s *WebhookService) DeleteWebhook(ctx context.Context, id uuid.UUID) error 
 	return s.repo.DeleteWebhook(ctx, id)
 }
 
+// WebhookDeliveryError reports that a delivery reached the transport stage and
+// failed: the endpoint was unreachable, timed out, failed TLS, or answered with
+// a non-2xx status. StatusCode is 0 when no HTTP response was received.
+type WebhookDeliveryError struct {
+	StatusCode int
+	Err        error
+}
+
+func (e *WebhookDeliveryError) Error() string { return e.Err.Error() }
+
+func (e *WebhookDeliveryError) Unwrap() error { return e.Err }
+
 // SendTestDelivery fires a synchronous test event to the given endpoint.
-// Returns an error if the endpoint responds with a non-2xx status.
+// A failed delivery is returned as *WebhookDeliveryError; any other error
+// (endpoint lookup, marshaling) is returned as-is.
 func (s *WebhookService) SendTestDelivery(ctx context.Context, id uuid.UUID) error {
 	ep, err := s.repo.GetWebhook(ctx, id)
 	if err != nil {
@@ -139,7 +158,9 @@ func (s *WebhookService) SendTestDelivery(ctx context.Context, id uuid.UUID) err
 		return fmt.Errorf("marshal test event: %w", err)
 	}
 
-	code, deliveryErr := s.deliver(ctx, ep.URL, ep.Secret, payload)
+	deliverCtx, cancel := context.WithTimeout(ctx, s.testTimeout)
+	code, deliveryErr := s.deliver(deliverCtx, ep.URL, ep.Secret, payload)
+	cancel()
 	now := time.Now().UTC()
 
 	log := db.WebhookDeliveryLog{
@@ -149,16 +170,21 @@ func (s *WebhookService) SendTestDelivery(ctx context.Context, id uuid.UUID) err
 		AttemptCount: webhookFirstAttempt,
 		CreatedAt:    now,
 	}
+	if code != 0 {
+		log.StatusCode = &code // also kept for non-2xx answers
+	}
 	if deliveryErr != nil {
 		errMsg := deliveryErr.Error()
 		log.LastError = &errMsg
 	} else {
-		log.StatusCode = &code
 		log.DeliveredAt = &now
 	}
 	_ = s.repo.CreateDeliveryLog(ctx, log)
 
-	return deliveryErr
+	if deliveryErr != nil {
+		return &WebhookDeliveryError{StatusCode: code, Err: deliveryErr}
+	}
+	return nil
 }
 
 // ListDeliveryLogs returns delivery logs for a webhook endpoint.
