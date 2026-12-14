@@ -77,6 +77,24 @@ const categoryColors: Record<string, string> = {
     "bg-lime-100 text-lime-700 dark:bg-lime-900/30 dark:text-lime-300",
   proxy:
     "bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-300",
+  storage:
+    "bg-stone-100 text-stone-700 dark:bg-stone-800 dark:text-stone-300",
+  devops:
+    "bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300",
+  virtualization:
+    "bg-fuchsia-100 text-fuchsia-700 dark:bg-fuchsia-900/30 dark:text-fuchsia-300",
+  "smart-home":
+    "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300",
+  media:
+    "bg-pink-100 text-pink-700 dark:bg-pink-900/30 dark:text-pink-300",
+  camera:
+    "bg-orange-100 text-orange-800 dark:bg-orange-900/40 dark:text-orange-200",
+  printing:
+    "bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300",
+  voip: "bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-200",
+  gaming:
+    "bg-purple-100 text-purple-800 dark:bg-purple-900/40 dark:text-purple-200",
+  other: "bg-text-muted/15 text-text-muted",
 };
 
 function CategoryBadge({ category }: { category?: string }) {
@@ -146,7 +164,7 @@ export function PortsPage() {
 
   const { data: categories } = usePortCategories();
   const { data: hostCountData } = usePortHostCounts();
-  const { data, isLoading } = usePorts({
+  const { data, isLoading, isError } = usePorts({
     search: debouncedSearch,
     category,
     protocol,
@@ -198,6 +216,16 @@ export function PortsPage() {
 
   return (
     <div className="space-y-3">
+      {/* What the catalog is for */}
+      <p className="text-xs text-text-secondary">
+        {"A reference catalog of well-known ports: IANA system ports plus " +
+          "curated entries for common real-world services. Scanorama uses it " +
+          "to name services when a banner is not recognized, to add " +
+          "OS-typical ports to smart scans once a host's OS is known, and for " +
+          "browsing here. \u201cIn your network\u201d counts hosts that have " +
+          "been seen with that port open."}
+      </p>
+
       {/* Filters */}
       <div className={controlStyles.bar}>
         {/* Search input */}
@@ -285,6 +313,10 @@ export function PortsPage() {
           <tbody>
             {isLoading ? (
               <SkeletonRows />
+            ) : isError ? (
+              <TableMessage colSpan={7} tone="danger">
+                Failed to load port definitions.
+              </TableMessage>
             ) : ports.length === 0 ? (
               <TableMessage colSpan={7}>
                 {hasFilters
