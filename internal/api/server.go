@@ -80,6 +80,7 @@ type Server struct {
 	// activity publishes live events to the dashboard Activity panel;
 	// hostStatusCancel stops its database listener for host status changes.
 	activity         *apihandlers.ActivityPublisher
+	websocket        *apihandlers.WebSocketHandler
 	hostStatusCancel context.CancelFunc
 
 	// scheduler runs cron-based discovery, scan, and smart-scan jobs.
@@ -312,6 +313,7 @@ func (s *Server) Start(ctx context.Context) error {
 		// The HTTP server is gone (listen failure, serve error, or a Stop
 		// already under way); do not leave the workers it started running.
 		s.stopWorkers()
+		s.closeWebSockets()
 		return err
 	}
 }
@@ -406,6 +408,7 @@ func (s *Server) Stop() error {
 		// The HTTP server may have exited on its own (listen or serve
 		// failure) while the workers Start launched are still running.
 		s.stopWorkers()
+		s.closeWebSockets()
 		return nil // Already stopped
 	}
 	s.running = false
@@ -420,13 +423,26 @@ func (s *Server) Stop() error {
 	ctx, cancel := context.WithTimeout(context.Background(), serverShutdownTimeout)
 	defer cancel()
 
-	if err := s.httpServer.Shutdown(ctx); err != nil {
-		s.logger.Error("API server shutdown error", "error", err)
-		return fmt.Errorf("server shutdown failed: %w", err)
+	// http.Server.Shutdown leaves hijacked connections alone, so WebSocket
+	// clients and the hub goroutine are stopped here.
+	shutdownErr := s.httpServer.Shutdown(ctx)
+	s.closeWebSockets()
+	if shutdownErr != nil {
+		s.logger.Error("API server shutdown error", "error", shutdownErr)
+		return fmt.Errorf("server shutdown failed: %w", shutdownErr)
 	}
 
 	s.logger.Info("API server stopped successfully")
 	return nil
+}
+
+// closeWebSockets drops the connected WebSocket clients and stops the hub.
+// A stopped server is not restarted; the daemon builds a new one.
+func (s *Server) closeWebSockets() {
+	if s.websocket == nil {
+		return
+	}
+	s.websocket.Shutdown()
 }
 
 // GetRouter returns the configured router.

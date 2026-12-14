@@ -131,7 +131,8 @@ func (s *Server) setupLiveRoutes(api *mux.Router, hm *apihandlers.HandlerManager
 	api.HandleFunc("/ws/scans", hm.ScanWebSocket).Methods("GET")
 	api.HandleFunc("/ws/logs", hm.LogsWebSocket).Methods("GET")
 
-	s.activity = apihandlers.NewActivityPublisher(hm.WebSocket(), s.logger)
+	s.websocket = hm.WebSocket()
+	s.activity = apihandlers.NewActivityPublisher(s.websocket, s.logger)
 	if s.scanQueue != nil {
 		s.scanQueue.SetObserver(s.activity)
 	}
