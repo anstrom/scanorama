@@ -3,7 +3,7 @@
 # This file contains ALL available configuration options with detailed explanations.
 # Copy and modify this file to create your own configuration.
 #
-# For a minimal example, see config.minimal.yaml
+# For a production layout, see deploy/config.example.yaml
 # For environment-specific examples, see config.example.yaml
 
 # ===========================================
