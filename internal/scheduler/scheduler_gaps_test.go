@@ -20,6 +20,7 @@ package scheduler
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -217,6 +218,10 @@ func TestExecuteDiscoveryJob_AlreadyRunning_SkipsExecution(t *testing.T) {
 func TestExecuteDiscoveryJob_NilDiscovery_RunsAndCleansUp(t *testing.T) {
 	database, mock := newMockDB(t)
 
+	// 192.168.0.0/24 is not a registered network, so discovery may run.
+	mock.ExpectQuery(`SELECT is_active, scan_enabled FROM networks WHERE cidr = network`).
+		WithArgs("192.168.0.0/24").
+		WillReturnError(sql.ErrNoRows)
 	// Expect the UPDATE scheduled_jobs SET last_run … call.
 	mock.ExpectExec("UPDATE scheduled_jobs SET last_run").
 		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).
@@ -1337,8 +1342,15 @@ func TestExecuteSmartScanJob_PassesCorrectBatchFilter(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
+	// 10.0.0.0/8 is not a registered network, so the batch is allowed.
+	database, mock := newMockDB(t)
+	mock.ExpectQuery(`SELECT is_active, scan_enabled FROM networks WHERE cidr = network\(\$1::inet\)`).
+		WithArgs("10.0.0.0/8").
+		WillReturnError(sql.ErrNoRows)
+
 	batcher := &mockSmartScanBatcher{}
 	s := &Scheduler{
+		db:        database,
 		jobs:      make(map[uuid.UUID]*ScheduledJob),
 		mu:        sync.RWMutex{},
 		ctx:       ctx,
@@ -1370,6 +1382,7 @@ func TestExecuteSmartScanJob_PassesCorrectBatchFilter(t *testing.T) {
 	assert.Equal(t, 48, batcher.lastFilter.MaxStalenessHours)
 	assert.Equal(t, "10.0.0.0/8", batcher.lastFilter.NetworkCIDR)
 	assert.Equal(t, 25, batcher.lastFilter.Limit)
+	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
 func TestExecuteSmartScanJob_QueueBatchError_IsLogged(t *testing.T) {

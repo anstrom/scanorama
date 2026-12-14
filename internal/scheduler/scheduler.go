@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"strings"
@@ -92,7 +93,7 @@ type DiscoveryJobConfig struct {
 type ScanJobConfig struct {
 	NetworkID     string   `json:"network_id"` // UUID string stored by the API handler
 	LiveHostsOnly bool     `json:"live_hosts_only"`
-	Networks      []string `json:"networks,omitempty"` // populated at runtime if nil
+	Networks      []string `json:"networks,omitempty"` // empty: resolved from NetworkID per run
 	ProfileID     string   `json:"profile_id,omitempty"`
 	MaxAge        int      `json:"max_age_hours"`
 	OSFamily      []string `json:"os_family,omitempty"`
@@ -481,21 +482,9 @@ func (s *Scheduler) executeDiscoveryJob(jobID uuid.UUID, config DiscoveryJobConf
 
 	// Resolve network CIDR and discovery method from the database when the
 	// stored config only carries a network UUID (as written by buildScheduleJobConfig).
-	network := config.Network
-	method := config.Method
-	if network == "" && config.NetworkID != "" {
-		var cidr, discoveryMethod string
-		err := s.db.QueryRowContext(
-			context.Background(),
-			`SELECT cidr::text, discovery_method FROM networks WHERE id = $1`,
-			config.NetworkID,
-		).Scan(&cidr, &discoveryMethod)
-		if err != nil {
-			log.Printf("executeDiscoveryJob: failed to resolve network %s: %v", config.NetworkID, err)
-			return
-		}
-		network = cidr
-		method = discoveryMethod
+	network, method, ok := s.resolveDiscoveryTarget(job.Config.Name, config)
+	if !ok {
+		return
 	}
 
 	// Create discovery config
@@ -558,23 +547,20 @@ func (s *Scheduler) executeScanJob(jobID uuid.UUID, config *ScanJobConfig) {
 
 	// Resolve network CIDR from the database when the stored config only carries a
 	// network UUID (as written by buildScheduleJobConfig).  Without this, Networks
-	// stays nil and getHostsToScan scans every host in the database.
-	if len(config.Networks) == 0 && config.NetworkID != "" {
-		var cidr string
-		err := s.db.QueryRowContext(
-			context.Background(),
-			`SELECT cidr::text FROM networks WHERE id = $1`,
-			config.NetworkID,
-		).Scan(&cidr)
-		if err != nil {
-			log.Printf("executeScanJob: failed to resolve network %s: %v", config.NetworkID, err)
+	// stays nil and getHostsToScan scans every host in the database. The cron
+	// entry passes the same config on every tick, so resolve into a per-run
+	// copy: each run must look the network up, and re-check its flags, again.
+	runCfg := *config
+	if len(runCfg.Networks) == 0 && runCfg.NetworkID != "" {
+		cidr, ok := s.resolveScanNetwork(job.Config.Name, runCfg.NetworkID)
+		if !ok {
 			return
 		}
-		config.Networks = []string{cidr}
+		runCfg.Networks = []string{cidr}
 	}
 
 	// Get hosts to scan based on configuration
-	hosts, err := s.getHostsToScan(ctx, config)
+	hosts, err := s.getHostsToScan(ctx, &runCfg)
 	if err != nil {
 		log.Printf("Scan job '%s' failed to get hosts: %v", job.Config.Name, err)
 		return
@@ -588,7 +574,7 @@ func (s *Scheduler) executeScanJob(jobID uuid.UUID, config *ScanJobConfig) {
 	log.Printf("Scan job '%s' found %d hosts to scan", job.Config.Name, len(hosts))
 
 	// Process hosts for scanning (bounded concurrency, results persisted by RunScanWithContext).
-	s.processHostsForScanning(ctx, hosts, config)
+	s.processHostsForScanning(ctx, hosts, &runCfg)
 
 	log.Printf("Scan job '%s' completed in %s",
 		job.Config.Name, time.Since(startTime).Round(time.Millisecond))
@@ -1093,6 +1079,19 @@ func (s *Scheduler) executeSmartScanJob(jobID uuid.UUID, config SmartScanJobConf
 	ctx, cancel := context.WithTimeout(s.ctx, smartScanJobTimeout)
 	defer cancel()
 
+	if config.NetworkCIDR != "" {
+		allowed, err := s.cidrScanAllowed(ctx, config.NetworkCIDR)
+		if err != nil {
+			log.Printf("Smart scan job %s skipped: checking network %s: %v", jobID, config.NetworkCIDR, err)
+			return
+		}
+		if !allowed {
+			log.Printf("Smart scan job %s skipped: network %s is disabled or has scanning disabled",
+				jobID, config.NetworkCIDR)
+			return
+		}
+	}
+
 	filter := services.BatchFilter{
 		NetworkCIDR:       config.NetworkCIDR,
 		Limit:             config.Limit,
@@ -1107,6 +1106,112 @@ func (s *Scheduler) executeSmartScanJob(jobID uuid.UUID, config SmartScanJobConf
 		return
 	}
 	log.Printf("Smart scan job %s queued %d scans, skipped %d", jobID, result.Queued, result.Skipped)
+}
+
+// resolveDiscoveryTarget returns the CIDR and method a discovery job should
+// run with, or ok=false (after logging why) when it must not run: its network
+// cannot be resolved, or the registered network it targets — by id or by
+// CIDR — has discovery disabled.
+func (s *Scheduler) resolveDiscoveryTarget(
+	jobName string, config DiscoveryJobConfig,
+) (network, method string, ok bool) {
+	if config.Network == "" && config.NetworkID != "" {
+		return s.resolveDiscoveryNetwork(jobName, config.NetworkID)
+	}
+	if config.Network != "" {
+		allowed, err := s.cidrDiscoveryAllowed(context.Background(), config.Network)
+		if err != nil {
+			log.Printf("Discovery job '%s' skipped: checking network %s: %v", jobName, config.Network, err)
+			return "", "", false
+		}
+		if !allowed {
+			log.Printf("Discovery job '%s' skipped: network %s has discovery disabled", jobName, config.Network)
+			return "", "", false
+		}
+	}
+	return config.Network, config.Method, true
+}
+
+// resolveDiscoveryNetwork looks up a discovery job's network by id. It
+// returns ok=false, after logging why, when the lookup fails or the network
+// has discovery disabled (is_active is its "enabled for discovery" switch).
+func (s *Scheduler) resolveDiscoveryNetwork(jobName, networkID string) (cidr, method string, ok bool) {
+	var isActive bool
+	err := s.db.QueryRowContext(
+		context.Background(),
+		`SELECT cidr::text, discovery_method, is_active FROM networks WHERE id = $1`,
+		networkID,
+	).Scan(&cidr, &method, &isActive)
+	if err != nil {
+		log.Printf("executeDiscoveryJob: failed to resolve network %s: %v", networkID, err)
+		return "", "", false
+	}
+	if !isActive {
+		log.Printf("Discovery job '%s' skipped: network %s has discovery disabled", jobName, networkID)
+		return "", "", false
+	}
+	return cidr, method, true
+}
+
+// resolveScanNetwork looks up a scan job's network by id. It returns
+// ok=false, after logging why, when the lookup fails or the network is not a
+// scan target: a scan needs it active with scanning enabled.
+func (s *Scheduler) resolveScanNetwork(jobName, networkID string) (cidr string, ok bool) {
+	var scanAllowed bool
+	err := s.db.QueryRowContext(
+		context.Background(),
+		`SELECT cidr::text, is_active AND scan_enabled FROM networks WHERE id = $1`,
+		networkID,
+	).Scan(&cidr, &scanAllowed)
+	if err != nil {
+		log.Printf("executeScanJob: failed to resolve network %s: %v", networkID, err)
+		return "", false
+	}
+	if !scanAllowed {
+		log.Printf("Scan job '%s' skipped: network %s is disabled or has scanning disabled", jobName, networkID)
+		return "", false
+	}
+	return cidr, true
+}
+
+// registeredNetworkFlags looks up the registered network whose CIDR is cidr
+// (normalised, so host bits are ignored) and returns its flags. found is
+// false when no registered network has that CIDR.
+func (s *Scheduler) registeredNetworkFlags(
+	ctx context.Context, cidr string,
+) (found, isActive, scanEnabled bool, err error) {
+	err = s.db.QueryRowContext(ctx,
+		`SELECT is_active, scan_enabled FROM networks WHERE cidr = network($1::inet)`,
+		cidr,
+	).Scan(&isActive, &scanEnabled)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, false, false, nil
+	}
+	if err != nil {
+		return false, false, false, err
+	}
+	return true, isActive, scanEnabled, nil
+}
+
+// cidrScanAllowed reports whether scans may target cidr. A CIDR that is not a
+// registered network is allowed; a registered one must be active with
+// scanning enabled.
+func (s *Scheduler) cidrScanAllowed(ctx context.Context, cidr string) (bool, error) {
+	found, isActive, scanEnabled, err := s.registeredNetworkFlags(ctx, cidr)
+	if err != nil {
+		return false, err
+	}
+	return !found || (isActive && scanEnabled), nil
+}
+
+// cidrDiscoveryAllowed reports whether discovery may target cidr. A CIDR that
+// is not a registered network is allowed; a registered one must be active.
+func (s *Scheduler) cidrDiscoveryAllowed(ctx context.Context, cidr string) (bool, error) {
+	found, isActive, _, err := s.registeredNetworkFlags(ctx, cidr)
+	if err != nil {
+		return false, err
+	}
+	return !found || isActive, nil
 }
 
 // storeJobInMemory stores the job in the scheduler's memory.
