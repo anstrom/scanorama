@@ -135,8 +135,20 @@ func TestBuildScanOptions_TimingParanoid(t *testing.T) {
 	assert.True(t, hasArg(args, "-T0"), "paranoid timing should produce -T0; args=%v", args)
 }
 
+func TestBuildScanOptions_TimingSneaky(t *testing.T) {
+	// "sneaky" → nmap T1 (-T1)
+	cfg := &ScanConfig{
+		Targets:  []string{"127.0.0.1"},
+		Ports:    "80",
+		ScanType: scanTypeConnect,
+		Timing:   "sneaky",
+	}
+	args := scanArgs(t, buildScanOptions(cfg))
+	assert.True(t, hasArg(args, "-T1"), "sneaky timing should produce -T1; args=%v", args)
+}
+
 func TestBuildScanOptions_TimingPolite(t *testing.T) {
-	// "polite" → nmap T1 (-T1)
+	// "polite" → nmap T2 (-T2)
 	cfg := &ScanConfig{
 		Targets:  []string{"127.0.0.1"},
 		Ports:    "80",
@@ -144,7 +156,7 @@ func TestBuildScanOptions_TimingPolite(t *testing.T) {
 		Timing:   "polite",
 	}
 	args := scanArgs(t, buildScanOptions(cfg))
-	assert.True(t, hasArg(args, "-T1"), "polite timing should produce -T1; args=%v", args)
+	assert.True(t, hasArg(args, "-T2"), "polite timing should produce -T2; args=%v", args)
 }
 
 func TestBuildScanOptions_TimingNormal(t *testing.T) {
@@ -225,7 +237,7 @@ func TestBuildScanOptions_TimingTakesPrecedenceOverConcurrency(t *testing.T) {
 		Concurrency: maxConcurrency + 1,
 	}
 	args := scanArgs(t, buildScanOptions(cfg))
-	assert.True(t, hasArg(args, "-T1"), "explicit Timing=polite should produce -T1; args=%v", args)
+	assert.True(t, hasArg(args, "-T2"), "explicit Timing=polite should produce -T2; args=%v", args)
 	assert.False(t, hasArg(args, "-T4"), "explicit Timing should prevent concurrency fallback to -T4; args=%v", args)
 }
 

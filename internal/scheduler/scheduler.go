@@ -27,7 +27,7 @@ import (
 const (
 	// Scan timeout constants in seconds, keyed to nmap timing templates.
 	scanTimeoutParanoid   = 3600 // 1 hour  - matches nmap T0 (paranoid)
-	scanTimeoutPolite     = 1800 // 30 min  - matches nmap T1 (polite)
+	scanTimeoutPolite     = 1800 // 30 min  - matches nmap T2 (polite)
 	scanTimeoutNormal     = 900  // 15 min  - matches nmap T3 (normal)
 	scanTimeoutAggressive = 600  // 10 min  - matches nmap T4 (aggressive)
 	scanTimeoutInsane     = 300  // 5 min   - matches nmap T5 (insane)
