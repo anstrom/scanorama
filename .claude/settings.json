@@ -24,9 +24,7 @@
       "Bash(make dev *)",
       "Bash(git tag *)",
       "Bash(git push origin v*)",
-      "Bash(git push --force*)",
       "Bash(git push -f*)",
-      "Bash(git push * --force*)",
       "Bash(git push origin main*)",
       "Bash(gh api -X DELETE*)",
       "Bash(gh api --method DELETE*)",
@@ -48,7 +46,13 @@
       "Bash(git branch -D*)",
       "Bash(git push * --delete*)",
       "Bash(git push * +*)",
-      "Bash(git push * HEAD:main*)"
+      "Bash(git push * HEAD:main*)",
+      "Bash(git push --force)",
+      "Bash(git push --force *)",
+      "Bash(git push * --force)",
+      "Bash(git push * --force *)",
+      "Bash(git push * main)",
+      "Bash(git push * main:*)"
     ]
   },
   "hooks": {
