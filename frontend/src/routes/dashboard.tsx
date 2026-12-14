@@ -32,6 +32,7 @@ import {
 } from "lucide-react";
 import { Button } from "../components/button";
 import { RunScanModal } from "../components";
+import { DeviceTypeDistribution } from "../components/device-type-distribution";
 import { serializeFilter } from "../lib/filter-expr";
 import { formatRelativeTime, cn } from "../lib/utils";
 import type { components } from "../api/types";
@@ -647,10 +648,16 @@ export function DashboardPage() {
           data={summary?.hosts_by_status}
           loading={summaryLoading}
         />
-        <OSDistribution
-          data={summary?.hosts_by_os_family}
-          loading={summaryLoading}
-        />
+        <div className="flex flex-col gap-4">
+          <OSDistribution
+            data={summary?.hosts_by_os_family}
+            loading={summaryLoading}
+          />
+          <DeviceTypeDistribution
+            data={summary?.hosts_by_device_type}
+            loading={summaryLoading}
+          />
+        </div>
         <div className="flex flex-col gap-4">
           <TopPorts data={summary?.top_ports} loading={summaryLoading} />
           <AvgDurationCard

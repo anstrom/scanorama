@@ -407,4 +407,29 @@ describe("DashboardPage", () => {
     const skeletons = container.querySelectorAll(".animate-pulse");
     expect(skeletons.length).toBeGreaterThan(0);
   });
+
+  // ── Hosts by device type ─────────────────────────────────────────────────
+
+  it("shows the hosts-by-device-type widget with counts", async () => {
+    mockUseStatsSummary.mockReturnValue({
+      data: {
+        hosts_by_status: { up: 3 },
+        hosts_by_os_family: [{ family: "Linux", count: 2 }],
+        top_ports: [],
+        stale_host_count: 0,
+        avg_scan_duration_s: 0,
+        avg_knowledge_score: 0,
+        knowledge_score_distribution: { "0_25": 0, "25_50": 0, "50_75": 0, "75_100": 0 },
+        hosts_by_device_type: [
+          { device_type: "printer", count: 2 },
+          { device_type: "unknown", count: 1 },
+        ],
+      },
+      isLoading: false,
+    } as unknown as ReturnType<typeof useStatsSummary>);
+    await renderWithRouter(<DashboardPage />);
+    expect(screen.getByText("Hosts by Device Type")).toBeInTheDocument();
+    expect(screen.getByText("Printer")).toBeInTheDocument();
+    expect(screen.getByText("Unknown")).toBeInTheDocument();
+  });
 });

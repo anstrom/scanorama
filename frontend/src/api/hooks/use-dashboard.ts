@@ -19,6 +19,11 @@ export interface OSFamilyCount {
   count: number;
 }
 
+export interface DeviceTypeCount {
+  device_type: string;
+  count: number;
+}
+
 export interface PortCount {
   port: number;
   count: number;
@@ -39,6 +44,8 @@ export interface StatsSummary {
   avg_scan_duration_s: number;
   avg_knowledge_score: number;
   knowledge_score_distribution: KnowledgeScoreDistribution;
+  /** Host counts per device type, largest first; unclassified hosts count as "unknown". */
+  hosts_by_device_type: DeviceTypeCount[];
 }
 
 export function useStatsSummary() {
