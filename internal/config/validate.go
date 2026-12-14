@@ -787,11 +787,14 @@ func validateAPIAuth(
 	section string,
 	result *ValidationResult,
 ) {
+	// Keys created with `scanorama apikeys create` live in the database, so
+	// auth works without config keys; an empty list only needs a reminder.
 	if cfg.AuthEnabled && len(cfg.APIKeys) == 0 {
-		result.addError(
+		result.addWarning(
 			section, "api_keys",
-			"at least one API key must be provided"+
-				" when authentication is enabled",
+			"authentication is enabled with no config API keys;"+
+				" requests need a key from"+
+				" `scanorama apikeys create`",
 		)
 	}
 	if !cfg.AuthEnabled && !cfg.TLS.Enabled {
