@@ -189,7 +189,8 @@ func (r *DeviceRepository) listKnownNames(ctx context.Context, deviceID uuid.UUI
 // listAttachedHosts returns all hosts with device_id = deviceID.
 func (r *DeviceRepository) listAttachedHosts(ctx context.Context, deviceID uuid.UUID) ([]AttachedHostSummary, error) {
 	q := `SELECT id, ip_address, mac_address, hostname, status, os_family,
-	             vendor, first_seen, last_seen
+	             vendor, first_seen, last_seen,
+	             COALESCE(device_type, 'unknown'), device_type_source
 	      FROM hosts WHERE device_id = $1 ORDER BY ip_address`
 	rows, err := r.db.QueryContext(ctx, q, deviceID)
 	if err != nil {
@@ -203,6 +204,7 @@ func (r *DeviceRepository) listAttachedHosts(ctx context.Context, deviceID uuid.
 		if err := rows.Scan(
 			&h.ID, &h.IPAddress, &h.MACAddress, &h.Hostname, &h.Status,
 			&h.OSFamily, &h.Vendor, &h.FirstSeen, &h.LastSeen,
+			&h.DeviceType, &h.DeviceTypeSource,
 		); err != nil {
 			return nil, fmt.Errorf("scan attached host: %w", err)
 		}

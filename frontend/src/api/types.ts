@@ -1614,6 +1614,18 @@ export interface components {
             updated_at?: string;
         };
         "docs.AttachedHostResponse": {
+            /**
+             * @description DeviceType is the host's device type; "unknown" when unclassified.
+             * @example router
+             * @enum {string}
+             */
+            device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
+            /**
+             * @description DeviceTypeSource is "inferred" or "manual"; omitted when unclassified.
+             * @example inferred
+             * @enum {string}
+             */
+            device_type_source?: "inferred" | "manual";
             first_seen?: string;
             /** @example router.local */
             hostname?: string;

@@ -1929,6 +1929,10 @@ type AttachedHostResponse struct {
 	Vendor     *string `json:"vendor,omitempty" example:"Netgear"`
 	FirstSeen  string  `json:"first_seen"`
 	LastSeen   string  `json:"last_seen"`
+	// DeviceType is the host's device type; "unknown" when unclassified.
+	DeviceType string `json:"device_type" example:"router" enums:"router,switch,access_point,firewall,server,workstation,laptop,hypervisor,nas,printer,camera,phone,tablet,tv_media,iot,smart_home,game_console,voip,unknown"`
+	// DeviceTypeSource is "inferred" or "manual"; omitted when unclassified.
+	DeviceTypeSource *string `json:"device_type_source,omitempty" example:"inferred" enums:"inferred,manual"`
 }
 
 // CreateDeviceRequest holds the fields for POST /devices.

@@ -5956,6 +5956,41 @@
         "docs.AttachedHostResponse": {
             "type": "object",
             "properties": {
+                "device_type": {
+                    "description": "DeviceType is the host's device type; \"unknown\" when unclassified.",
+                    "type": "string",
+                    "enum": [
+                        "router",
+                        "switch",
+                        "access_point",
+                        "firewall",
+                        "server",
+                        "workstation",
+                        "laptop",
+                        "hypervisor",
+                        "nas",
+                        "printer",
+                        "camera",
+                        "phone",
+                        "tablet",
+                        "tv_media",
+                        "iot",
+                        "smart_home",
+                        "game_console",
+                        "voip",
+                        "unknown"
+                    ],
+                    "example": "router"
+                },
+                "device_type_source": {
+                    "description": "DeviceTypeSource is \"inferred\" or \"manual\"; omitted when unclassified.",
+                    "type": "string",
+                    "enum": [
+                        "inferred",
+                        "manual"
+                    ],
+                    "example": "inferred"
+                },
                 "first_seen": {
                     "type": "string"
                 },
