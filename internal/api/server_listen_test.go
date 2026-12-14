@@ -10,6 +10,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/anstrom/scanorama/internal/scanning"
 )
 
 func newListenTestServer(t *testing.T, port int) *Server {
@@ -117,4 +119,51 @@ func TestStop_ConcurrentWithCancelledStart_KeepsServing(t *testing.T) {
 			t.Fatal("Start did not return")
 		}
 	}
+}
+
+// When Start cannot listen (the port is taken), it must not leave the scan
+// queue, scheduler or metrics updater it already launched running.
+func TestStart_ListenFailure_StopsWorkers(t *testing.T) {
+	taken, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = taken.Close() })
+
+	srv := newListenTestServer(t, taken.Addr().(*net.TCPAddr).Port)
+	require.NotNil(t, srv.scanQueue)
+
+	err = srv.Start(context.Background())
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "address already in use")
+	assert.False(t, srv.IsRunning())
+
+	assert.ErrorIs(t, srv.scanQueue.Submit(nil), scanning.ErrQueueClosed,
+		"the scan queue must be stopped after a failed Start")
+	srv.mu.RLock()
+	assert.False(t, srv.workersRunning)
+	assert.Nil(t, srv.metricsCancel, "the metrics updater must be cancelled")
+	srv.mu.RUnlock()
+
+	assert.NoError(t, srv.Stop(), "Stop after a failed Start is a no-op")
+}
+
+// If the HTTP server has already exited (so running is false) but Start has
+// not yet torn its workers down, Stop must still stop them.
+func TestStop_AfterHTTPServerExited_StopsWorkers(t *testing.T) {
+	srv := newListenTestServer(t, 0)
+	require.NotNil(t, srv.scanQueue)
+
+	// The state Start leaves behind once the serve goroutine has returned.
+	srv.scanQueue.Start(context.Background())
+	srv.mu.Lock()
+	srv.workersRunning = true
+	srv.mu.Unlock()
+	require.False(t, srv.IsRunning())
+
+	require.NoError(t, srv.Stop())
+
+	assert.ErrorIs(t, srv.scanQueue.Submit(nil), scanning.ErrQueueClosed,
+		"Stop must stop the scan queue even when the HTTP server is gone")
+	srv.mu.RLock()
+	assert.False(t, srv.workersRunning)
+	srv.mu.RUnlock()
 }
