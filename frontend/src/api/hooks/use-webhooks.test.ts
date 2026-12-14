@@ -9,6 +9,7 @@ import {
   useDeleteWebhook,
   useTestWebhook,
   useDeliveryLogs,
+  describeTestFailure,
   type WebhookEndpoint,
   type WebhookDeliveryLog,
 } from "./use-webhooks";
@@ -23,6 +24,7 @@ vi.mock("../client", () => ({
 }));
 
 import { api } from "../client";
+import { ApiError } from "../errors";
 const mockGet = vi.mocked(api.GET);
 const mockPost = vi.mocked(api.POST);
 const mockPatch = vi.mocked(api.PATCH);
@@ -244,15 +246,78 @@ describe("useTestWebhook", () => {
     );
   });
 
-  it("throws on delivery failure", async () => {
-    mockPost.mockResolvedValue(failMut("endpoint returned 500"));
+  it("throws an ApiError carrying the 502 status and delivery message", async () => {
+    mockPost.mockResolvedValue({
+      data: undefined,
+      error: { error: "Bad Gateway", message: "non-2xx response: 503", status_code: 503 },
+      response: new Response(null, { status: 502 }),
+    } as Awaited<ReturnType<typeof mockPost>>);
 
     const { result, actHook } = renderHookWithQuery(() => useTestWebhook());
-    await expect(
-      actHook(async () => {
-        await result.current.mutateAsync("ep-1");
-      }),
-    ).rejects.toThrow();
+    let caught: unknown;
+    await actHook(async () => {
+      await result.current.mutateAsync("ep-1").catch((e: unknown) => {
+        caught = e;
+      });
+    });
+
+    expect(caught).toBeInstanceOf(ApiError);
+    expect((caught as ApiError).status).toBe(502);
+    expect((caught as ApiError).message).toBe("non-2xx response: 503");
+  });
+
+  it("refetches the delivery logs after a successful test", async () => {
+    mockPost.mockResolvedValue(okMut({ status: "delivered" }));
+
+    const { result, actHook, queryClient } = renderHookWithQuery(() => useTestWebhook());
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+    await actHook(async () => {
+      await result.current.mutateAsync("ep-1");
+    });
+
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["webhooks", "ep-1", "logs"] });
+  });
+
+  it("refetches the delivery logs after a failed test", async () => {
+    mockPost.mockResolvedValue(failMut("non-2xx response: 503"));
+
+    const { result, actHook, queryClient } = renderHookWithQuery(() => useTestWebhook());
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+    await actHook(async () => {
+      await result.current.mutateAsync("ep-1").catch(() => undefined);
+    });
+
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["webhooks", "ep-1", "logs"] });
+  });
+});
+
+// ── describeTestFailure ───────────────────────────────────────────────────────
+
+describe("describeTestFailure", () => {
+  it("shows the endpoint's delivery error for a 502", () => {
+    const err = new ApiError(502, {
+      error: "Bad Gateway",
+      message: "http post: dial tcp 127.0.0.1:18099: connect: connection refused",
+    });
+    expect(describeTestFailure(err)).toBe(
+      "Test delivery failed: http post: dial tcp 127.0.0.1:18099: connect: connection refused",
+    );
+  });
+
+  it("does not blame the endpoint for a proxy 502 without a JSON message", () => {
+    expect(describeTestFailure(new ApiError(502, null))).toBe(
+      "Test failed: Request failed with status 502",
+    );
+  });
+
+  it("says the webhook is gone for a 404", () => {
+    const err = new ApiError(404, { error: "Not Found", message: "webhook not found" });
+    expect(describeTestFailure(err)).toBe("Test failed: this webhook no longer exists.");
+  });
+
+  it("falls back to the error message for anything else", () => {
+    expect(describeTestFailure(new ApiError(500, { message: "db down" }))).toBe("Test failed: db down");
+    expect(describeTestFailure(new Error("network"))).toBe("Test failed: network");
   });
 });
 
