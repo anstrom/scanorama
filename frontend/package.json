@@ -42,7 +42,6 @@
     "eslint-plugin-react-refresh": "0.5.8",
     "globals": "17.15.0",
     "jsdom": "28.1.0",
-    "msw": "2.15.0",
     "openapi-typescript": "7.13.0",
     "swagger2openapi": "7.0.8",
     "tailwindcss": "4.3.3",
