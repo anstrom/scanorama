@@ -1,4 +1,4 @@
-// Package db provides additional unit tests for host database operations.
+// Unit tests for host repository operations.
 package db
 
 import (
