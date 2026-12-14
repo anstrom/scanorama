@@ -409,3 +409,36 @@ func TestPortRepository_ListPortHostCounts_ScanError(t *testing.T) {
 	require.Error(t, err)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
+
+// ── PortCatalog ───────────────────────────────────────────────────────────────
+
+func TestPortCatalog_ServiceName_LoadsOnceAndMatchesProtocol(t *testing.T) {
+	db, mock := newMockDB(t)
+
+	// One query serves every lookup.
+	mock.ExpectQuery("SELECT port, protocol, service FROM port_definitions").
+		WillReturnRows(sqlmock.NewRows([]string{"port", "protocol", "service"}).
+			AddRow(8123, "tcp", "home-assistant").
+			AddRow(3702, "udp", "ws-discovery"))
+
+	c := NewPortCatalog(db)
+	ctx := context.Background()
+	assert.Equal(t, "home-assistant", c.ServiceName(ctx, 8123, "tcp"))
+	assert.Equal(t, "ws-discovery", c.ServiceName(ctx, 3702, "udp"))
+	assert.Equal(t, "", c.ServiceName(ctx, 3702, "tcp"), "protocol must match")
+	assert.Equal(t, "", c.ServiceName(ctx, 1, "tcp"), "unknown port")
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestPortCatalog_ServiceName_LoadErrorLeavesCatalogEmpty(t *testing.T) {
+	db, mock := newMockDB(t)
+
+	mock.ExpectQuery("SELECT port, protocol, service FROM port_definitions").
+		WillReturnError(fmt.Errorf("connection refused"))
+
+	c := NewPortCatalog(db)
+	assert.Equal(t, "", c.ServiceName(context.Background(), 22, "tcp"))
+	// No second query: a failed load is not retried within the catalog's lifetime.
+	assert.Equal(t, "", c.ServiceName(context.Background(), 22, "tcp"))
+	require.NoError(t, mock.ExpectationsWereMet())
+}
