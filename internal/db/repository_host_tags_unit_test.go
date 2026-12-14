@@ -372,6 +372,7 @@ func TestHostRepository_GetHost_PopulatesTags(t *testing.T) {
 				0,                             // knowledge_score
 				nil, nil, nil,                 // device_id, mdns_name, device_name
 				nil, nil, nil, // custom_name, hostname_source, notes
+				nil, nil, nil, // device_type, device_type_source, device_type_confidence
 			))
 
 	// fetchHostPorts — no ports.
@@ -417,6 +418,7 @@ func TestHostRepository_GetHost_EmptyTags(t *testing.T) {
 				0,             // knowledge_score
 				nil, nil, nil, // device_id, mdns_name, device_name
 				nil, nil, nil, // custom_name, hostname_source, notes
+				nil, nil, nil, // device_type, device_type_source, device_type_confidence
 			))
 
 	mock.ExpectQuery("SELECT DISTINCT").
@@ -447,7 +449,9 @@ func TestHostRepository_ScanHostRows_PopulatesTags(t *testing.T) {
 
 	// The listHosts query selects aggregate columns between the standard host
 	// columns and the trailing device/identity columns shared with GetHost.
-	const trailingCols = 6 // device_id, mdns_name, device_name, custom_name, hostname_source, notes
+	// device_id, mdns_name, device_name, custom_name, hostname_source, notes,
+	// device_type, device_type_source, device_type_confidence
+	const trailingCols = 9
 	hostBaseCols := getHostColumns[:len(getHostColumns)-trailingCols]
 	listCols := append(append([]string{}, hostBaseCols...),
 		"open_ports", "total_ports_scanned", "scan_count",
@@ -477,6 +481,7 @@ func TestHostRepository_ScanHostRows_PopulatesTags(t *testing.T) {
 				sql.NullInt64{Int64: 1, Valid: true}, // scan_count
 				nil, nil, nil,                        // device_id, mdns_name, device_name
 				nil, nil, nil, // custom_name, hostname_source, notes
+				nil, nil, nil, // device_type, device_type_source, device_type_confidence
 			))
 
 	filters := &HostFilters{}

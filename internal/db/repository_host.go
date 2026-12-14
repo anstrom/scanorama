@@ -255,11 +255,13 @@ type HostFilters struct {
 	Status    string
 	OSFamily  string
 	Network   string
-	Search    string      // searches ip_address and hostname
-	SortBy    string      // column to sort by: ip_address, hostname, os_family, status, last_seen, first_seen
-	SortOrder string      // asc or desc
-	Vendor    string      // filter by vendor name (partial match)
-	Expr      *FilterExpr // structured JSON filter expression (optional)
+	Search    string // searches ip_address and hostname
+	SortBy    string // column to sort by: ip_address, hostname, os_family, status, last_seen, first_seen
+	SortOrder string // asc or desc
+	Vendor    string // filter by vendor name (partial match)
+	// DeviceType filters by device type; "unknown" also matches unclassified hosts.
+	DeviceType string
+	Expr       *FilterExpr // structured JSON filter expression (optional)
 }
 
 const (
@@ -272,13 +274,14 @@ const (
 
 // validHostSortColumns is the allowlist of columns that may be used in ORDER BY.
 var validHostSortColumns = map[string]string{
-	sortColIPAddress:     "h.ip_address",
-	filterFieldHostname:  filterColHostname,
-	filterFieldOSFamily:  filterColOSFamily,
-	filterFieldStatus:    filterColStatus,
-	filterFieldLastSeen:  filterColLastSeen,
-	filterFieldFirstSeen: filterColFirstSeen,
-	filterFieldVendor:    filterColVendor,
+	sortColIPAddress:      "h.ip_address",
+	filterFieldHostname:   filterColHostname,
+	filterFieldOSFamily:   filterColOSFamily,
+	filterFieldStatus:     filterColStatus,
+	filterFieldLastSeen:   filterColLastSeen,
+	filterFieldFirstSeen:  filterColFirstSeen,
+	filterFieldVendor:     filterColVendor,
+	filterFieldDeviceType: filterColDeviceType,
 	// Aggregate aliases from the SELECT clause — valid in PostgreSQL ORDER BY.
 	// These return NULL for unscanned hosts (see CASE WHEN below), so NULLS LAST
 	// naturally pushes them to the bottom without any workaround.
@@ -288,12 +291,9 @@ var validHostSortColumns = map[string]string{
 	sortColResponseTimeAvgMS:  filterColResponseTimeAvgMS,
 }
 
-// ListHosts retrieves hosts with filtering and pagination.
-func (r *HostRepository) ListHosts(
-	ctx context.Context, filters *HostFilters, offset, limit int,
-) ([]*Host, int64, error) {
-	// Build the base query with joins.
-	baseQuery := `
+// listHostsBaseQuery is the SELECT ... FROM part of ListHosts; the WHERE,
+// GROUP BY, ORDER BY and LIMIT clauses are appended at run time.
+const listHostsBaseQuery = `
 		SELECT
 			h.id,
 			h.ip_address,
@@ -333,13 +333,35 @@ func (r *HostRepository) ListHosts(
 			dv.name AS device_name,
 			h.custom_name,
 			h.hostname_source,
-			h.notes
+			h.notes,
+			h.device_type,
+			h.device_type_source,
+			h.device_type_confidence
 		FROM hosts h
 		LEFT JOIN port_scans ps ON h.id = ps.host_id
 		LEFT JOIN port_scans ps2 ON h.id = ps2.host_id
 		LEFT JOIN scan_jobs sj2 ON sj2.id = ps2.job_id
 		LEFT JOIN devices dv ON dv.id = h.device_id
 	`
+
+// listHostsGroupBy groups the aggregate port/scan counts per host.
+const listHostsGroupBy = `
+		GROUP BY h.id, h.ip_address, h.hostname, h.mac_address, h.vendor, h.os_family,
+			h.os_name, h.os_version, h.os_confidence, h.os_detected_at, h.os_method,
+			h.os_details, h.discovery_method,
+			h.response_time_ms, h.response_time_min_ms, h.response_time_max_ms, h.response_time_avg_ms,
+			h.ignore_scanning, h.first_seen, h.last_seen, h.status,
+			h.status_changed_at, h.previous_status, h.timeout_count, h.tags, h.knowledge_score,
+			h.device_id, h.mdns_name, dv.name, h.custom_name, h.hostname_source, h.notes,
+			h.device_type, h.device_type_source, h.device_type_confidence
+	`
+
+// ListHosts retrieves hosts with filtering and pagination.
+func (r *HostRepository) ListHosts(
+	ctx context.Context, filters *HostFilters, offset, limit int,
+) ([]*Host, int64, error) {
+	// Build the base query with joins.
+	baseQuery := listHostsBaseQuery
 
 	// Build WHERE clause and arguments.
 	whereClause, args := buildHostFilters(filters)
@@ -351,15 +373,7 @@ func (r *HostRepository) ListHosts(
 	}
 
 	// Add GROUP BY clause.
-	groupByClause := `
-		GROUP BY h.id, h.ip_address, h.hostname, h.mac_address, h.vendor, h.os_family,
-			h.os_name, h.os_version, h.os_confidence, h.os_detected_at, h.os_method,
-			h.os_details, h.discovery_method,
-			h.response_time_ms, h.response_time_min_ms, h.response_time_max_ms, h.response_time_avg_ms,
-			h.ignore_scanning, h.first_seen, h.last_seen, h.status,
-			h.status_changed_at, h.previous_status, h.timeout_count, h.tags, h.knowledge_score,
-			h.device_id, h.mdns_name, dv.name, h.custom_name, h.hostname_source, h.notes
-	`
+	groupByClause := listHostsGroupBy
 
 	// Resolve ORDER BY clause from validated sort parameters.
 	orderCol := "h.last_seen"
@@ -520,58 +534,8 @@ func (r *HostRepository) fetchHostScanCount(ctx context.Context, hostID uuid.UUI
 	}
 }
 
-// GetHost retrieves a host by ID.
-// hostScanVars holds the nullable scan variables for a single hosts row.
-// Grouping them in a struct keeps GetHost under the funlen limit and allows
-// the field-assignment logic to live in the applyHostScanVars helper.
-type hostScanVars struct {
-	ipAddress                             string
-	hostname, macAddressStr, vendor       *string
-	osFamily, osName, osVersion, osMethod *string
-	osConfidence                          *int
-	responseTimeMS                        *int
-	responseTimeMinMS, responseTimeMaxMS  *int
-	responseTimeAvgMS                     *int
-	osDetectedAt, statusChangedAt         *time.Time
-	osDetails                             JSONB
-	discoveryMethod                       *string
-	ignoreScanning                        *bool
-	previousStatus                        *string
-	timeoutCount                          int
-	customName                            *string
-	hostnameSource                        *string
-	notes                                 *string
-}
-
-// applyHostScanVars copies the scanned nullable fields from vars into host,
-// calling the appropriate helper for each type.
-func applyHostScanVars(host *Host, vars hostScanVars) {
-	assignStringPtr(&host.Hostname, vars.hostname)
-	assignMACAddress(&host.MACAddress, vars.macAddressStr)
-	assignStringPtr(&host.Vendor, vars.vendor)
-	assignStringPtr(&host.OSFamily, vars.osFamily)
-	assignStringPtr(&host.OSName, vars.osName)
-	assignStringPtr(&host.OSVersion, vars.osVersion)
-	assignIntPtr(&host.OSConfidence, vars.osConfidence)
-	host.OSDetectedAt = vars.osDetectedAt
-	assignStringPtr(&host.OSMethod, vars.osMethod)
-	host.OSDetails = vars.osDetails
-	assignStringPtr(&host.DiscoveryMethod, vars.discoveryMethod)
-	assignIntPtr(&host.ResponseTimeMS, vars.responseTimeMS)
-	assignIntPtr(&host.ResponseTimeMinMS, vars.responseTimeMinMS)
-	assignIntPtr(&host.ResponseTimeMaxMS, vars.responseTimeMaxMS)
-	assignIntPtr(&host.ResponseTimeAvgMS, vars.responseTimeAvgMS)
-	assignBoolFromPtr(&host.IgnoreScanning, vars.ignoreScanning)
-	host.StatusChangedAt = vars.statusChangedAt
-	assignStringPtr(&host.PreviousStatus, vars.previousStatus)
-	host.TimeoutCount = vars.timeoutCount
-	assignStringPtr(&host.CustomName, vars.customName)
-	assignStringPtr(&host.HostnameSource, vars.hostnameSource)
-	assignStringPtr(&host.Notes, vars.notes)
-}
-
-func (r *HostRepository) GetHost(ctx context.Context, id uuid.UUID) (*Host, error) {
-	query := `
+// getHostQuery selects one host row; columns match hostScanVars in GetHost.
+const getHostQuery = `
 		SELECT
 			h.id,
 			h.ip_address,
@@ -604,11 +568,72 @@ func (r *HostRepository) GetHost(ctx context.Context, id uuid.UUID) (*Host, erro
 			dv.name AS device_name,
 			h.custom_name,
 			h.hostname_source,
-			h.notes
+			h.notes,
+			h.device_type,
+			h.device_type_source,
+			h.device_type_confidence
 		FROM hosts h
 		LEFT JOIN devices dv ON dv.id = h.device_id
 		WHERE h.id = $1
 	`
+
+// GetHost retrieves a host by ID.
+// hostScanVars holds the nullable scan variables for a single hosts row.
+// Grouping them in a struct keeps GetHost under the funlen limit and allows
+// the field-assignment logic to live in the applyHostScanVars helper.
+type hostScanVars struct {
+	ipAddress                             string
+	hostname, macAddressStr, vendor       *string
+	osFamily, osName, osVersion, osMethod *string
+	osConfidence                          *int
+	responseTimeMS                        *int
+	responseTimeMinMS, responseTimeMaxMS  *int
+	responseTimeAvgMS                     *int
+	osDetectedAt, statusChangedAt         *time.Time
+	osDetails                             JSONB
+	discoveryMethod                       *string
+	ignoreScanning                        *bool
+	previousStatus                        *string
+	timeoutCount                          int
+	customName                            *string
+	hostnameSource                        *string
+	notes                                 *string
+	deviceType, deviceTypeSource          *string
+	deviceTypeConfidence                  *int
+}
+
+// applyHostScanVars copies the scanned nullable fields from vars into host,
+// calling the appropriate helper for each type.
+func applyHostScanVars(host *Host, vars hostScanVars) {
+	assignStringPtr(&host.Hostname, vars.hostname)
+	assignMACAddress(&host.MACAddress, vars.macAddressStr)
+	assignStringPtr(&host.Vendor, vars.vendor)
+	assignStringPtr(&host.OSFamily, vars.osFamily)
+	assignStringPtr(&host.OSName, vars.osName)
+	assignStringPtr(&host.OSVersion, vars.osVersion)
+	assignIntPtr(&host.OSConfidence, vars.osConfidence)
+	host.OSDetectedAt = vars.osDetectedAt
+	assignStringPtr(&host.OSMethod, vars.osMethod)
+	host.OSDetails = vars.osDetails
+	assignStringPtr(&host.DiscoveryMethod, vars.discoveryMethod)
+	assignIntPtr(&host.ResponseTimeMS, vars.responseTimeMS)
+	assignIntPtr(&host.ResponseTimeMinMS, vars.responseTimeMinMS)
+	assignIntPtr(&host.ResponseTimeMaxMS, vars.responseTimeMaxMS)
+	assignIntPtr(&host.ResponseTimeAvgMS, vars.responseTimeAvgMS)
+	assignBoolFromPtr(&host.IgnoreScanning, vars.ignoreScanning)
+	host.StatusChangedAt = vars.statusChangedAt
+	assignStringPtr(&host.PreviousStatus, vars.previousStatus)
+	host.TimeoutCount = vars.timeoutCount
+	assignStringPtr(&host.CustomName, vars.customName)
+	assignStringPtr(&host.HostnameSource, vars.hostnameSource)
+	assignStringPtr(&host.Notes, vars.notes)
+	assignStringPtr(&host.DeviceType, vars.deviceType)
+	assignStringPtr(&host.DeviceTypeSource, vars.deviceTypeSource)
+	assignIntPtr(&host.DeviceTypeConfidence, vars.deviceTypeConfidence)
+}
+
+func (r *HostRepository) GetHost(ctx context.Context, id uuid.UUID) (*Host, error) {
+	query := getHostQuery
 
 	host := &Host{}
 	var vars hostScanVars
@@ -646,6 +671,9 @@ func (r *HostRepository) GetHost(ctx context.Context, id uuid.UUID) (*Host, erro
 		&vars.customName,
 		&vars.hostnameSource,
 		&vars.notes,
+		&vars.deviceType,
+		&vars.deviceTypeSource,
+		&vars.deviceTypeConfidence,
 	)
 	if err != nil {
 		if stderrors.Is(err, sql.ErrNoRows) {
@@ -1053,6 +1081,9 @@ func buildHostFilters(filters *HostFilters) (whereClause string, args []interfac
 	if filters.OSFamily != "" {
 		conditions = append(conditions, filterCondition{filterColOSFamily, filters.OSFamily})
 	}
+	if filters.DeviceType != "" {
+		conditions = append(conditions, filterCondition{filterColDeviceType, filters.DeviceType})
+	}
 	whereClause, args = buildWhereClause(conditions)
 
 	if filters.Network != "" {
@@ -1179,6 +1210,9 @@ func scanSingleHostRow(rows *sql.Rows) (*Host, error) {
 		&vars.customName,
 		&vars.hostnameSource,
 		&vars.notes,
+		&vars.deviceType,
+		&vars.deviceTypeSource,
+		&vars.deviceTypeConfidence,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to scan host row: %w", err)
