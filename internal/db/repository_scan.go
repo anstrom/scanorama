@@ -1117,3 +1117,36 @@ func (r *ScanRepository) StopScan(ctx context.Context, id uuid.UUID, errMsg ...s
 
 	return nil
 }
+
+// GetScanActivity counts scans per UTC day and status, bucketed by
+// started_at (or created_at for scans that never started), for scans on or
+// after since. Days without scans are omitted; callers fill the gaps. The
+// WHERE clause is the index-friendly form of COALESCE(started_at, created_at) >= $1.
+func (r *ScanRepository) GetScanActivity(ctx context.Context, since time.Time) ([]ScanActivityDay, error) {
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT to_char(COALESCE(started_at, created_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day,
+		       COUNT(*) FILTER (WHERE status = 'completed')             AS completed,
+		       COUNT(*) FILTER (WHERE status = 'failed')                AS failed,
+		       COUNT(*) FILTER (WHERE status IN ('running', 'pending')) AS running
+		FROM scan_jobs
+		WHERE started_at >= $1 OR (started_at IS NULL AND created_at >= $1)
+		GROUP BY day
+		ORDER BY day`, since)
+	if err != nil {
+		return nil, sanitizeDBError("get scan activity", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	days := make([]ScanActivityDay, 0)
+	for rows.Next() {
+		var d ScanActivityDay
+		if err := rows.Scan(&d.Date, &d.Completed, &d.Failed, &d.Running); err != nil {
+			return nil, fmt.Errorf("scan activity row: %w", err)
+		}
+		days = append(days, d)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate scan activity rows: %w", err)
+	}
+	return days, nil
+}
