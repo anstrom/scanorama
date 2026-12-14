@@ -1,15 +1,23 @@
-import { useState, useId } from "react";
+import { useId, useState } from "react";
 import { X, Loader2 } from "lucide-react";
 import { Button } from "./button";
-import { useProfiles } from "../api/hooks/use-profiles";
 import { useStartNetworkScan } from "../api/hooks/use-networks";
 import { useStartScan } from "../api/hooks/use-scans";
 import { useHosts } from "../api/hooks/use-hosts";
+import {
+  useSmartScanSuggestions,
+  useTriggerSmartScanBatch,
+} from "../api/hooks/use-smart-scan";
 import { useToast } from "./toast-provider";
 import { cn } from "../lib/utils";
+import { smartBlocker, useScanHow, type SmartScope } from "./scan-how";
+import { ScanHowFields, SmartPanel } from "./scan-how-fields";
 import type { components } from "../api/types";
 
 type NetworkResponse = components["schemas"]["docs.NetworkResponse"];
+
+/** The server's default ports for a network scan without a profile. */
+const DEFAULT_NETWORK_PORTS = "1-1024";
 
 export interface ScanNetworkModalProps {
   network: NetworkResponse;
@@ -24,9 +32,11 @@ export function ScanNetworkModal({
 }: ScanNetworkModalProps) {
   const id = useId();
   const { toast } = useToast();
-
-  const [profileId, setProfileId] = useState("");
-  const [osDetection, setOsDetection] = useState(false);
+  // Custom with the server's defaults keeps the one-click "scan these hosts".
+  const scanHow = useScanHow({
+    defaultHow: "custom",
+    defaultCustomPorts: DEFAULT_NETWORK_PORTS,
+  });
   const [error, setError] = useState<string | null>(null);
 
   // Pre-fetch active host count for the network
@@ -38,45 +48,87 @@ export function ScanNetworkModal({
   });
   const activeHostCount = hostsData?.pagination?.total_items ?? 0;
 
-  const { data: profilesData, isLoading: profilesLoading } = useProfiles({
-    page: 1,
-    page_size: 100,
-  });
-  const profiles = profilesData?.data ?? [];
+  const smartScope: SmartScope = network.cidr
+    ? { cidr: network.cidr }
+    : { problem: "This network has no CIDR configured." };
+  const smartQuery = useSmartScanSuggestions(
+    scanHow.how === "smart" && !!network.cidr,
+    network.cidr ?? undefined,
+  );
+  const smartBlocked = smartBlocker(smartScope, smartQuery.data);
 
   const { mutateAsync: createNetworkScan, isPending: isCreating } =
     useStartNetworkScan();
   const { mutateAsync: startScan, isPending: isStarting } = useStartScan();
-  const isPending = isCreating || isStarting;
+  const { mutateAsync: triggerBatch, isPending: isTriggering } =
+    useTriggerSmartScanBatch();
+  const isPending = isCreating || isStarting || isTriggering;
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    setError(null);
+  async function submitSmart() {
+    if (smartBlocked || !network.cidr) {
+      setError(smartBlocked);
+      return;
+    }
+    const result = await triggerBatch({ network_cidr: network.cidr });
+    toast.success(
+      result.queued
+        ? `Smart scan queued for ${result.queued} host${result.queued === 1 ? "" : "s"}`
+        : "No hosts needed scanning.",
+    );
+    onSubmitted?.();
+    onClose();
+  }
 
+  async function submitScan() {
     if (activeHostCount === 0) {
       setError("No active hosts found in this network.");
       return;
     }
+    const settingsError = scanHow.validate();
+    if (settingsError) {
+      setError(settingsError);
+      return;
+    }
+    const s = scanHow.settings();
+    const scan = await createNetworkScan({
+      networkId: network.id ?? "",
+      profileId: s.profile_id,
+      scanType: s.scan_type,
+      ports: s.ports,
+      osDetection: s.os_detection,
+    });
+    if (scan?.id) {
+      await startScan(scan.id);
+    }
+    toast.success(
+      `Scan queued for ${activeHostCount} active host${activeHostCount !== 1 ? "s" : ""}`,
+    );
+    onSubmitted?.();
+    onClose();
+  }
 
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
     try {
-      const scan = await createNetworkScan({
-        networkId: network.id ?? "",
-        osDetection,
-      });
-      if (scan?.id) {
-        await startScan(scan.id);
-      }
-      toast.success(
-        `Scan queued for ${activeHostCount} active host${activeHostCount !== 1 ? "s" : ""}`,
-      );
-      onSubmitted?.();
-      onClose();
+      if (scanHow.how === "smart") await submitSmart();
+      else await submitScan();
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Failed to start scan.";
       setError(msg);
       toast.error(msg);
     }
   }
+
+  const submitDisabled =
+    scanHow.how === "smart"
+      ? smartBlocked !== null
+      : hostsLoading || activeHostCount === 0;
+  const submitLabel = isPending
+    ? "Starting…"
+    : scanHow.how === "smart"
+      ? "Run Smart scan"
+      : `Scan ${activeHostCount > 0 ? activeHostCount + " " : ""}host${activeHostCount !== 1 ? "s" : ""}`;
 
   return (
     <>
@@ -91,7 +143,7 @@ export function ScanNetworkModal({
         aria-labelledby={`${id}-title`}
         className={cn(
           "fixed z-50 inset-0 m-auto",
-          "w-full max-w-md h-fit",
+          "w-full max-w-md h-fit max-h-[90vh] overflow-y-auto",
           "bg-surface border border-border rounded-lg shadow-xl",
           "flex flex-col",
         )}
@@ -134,69 +186,24 @@ export function ScanNetworkModal({
                 >
                   {activeHostCount}
                 </span>{" "}
-                active host{activeHostCount !== 1 ? "s" : ""} will be scanned
+                active host{activeHostCount !== 1 ? "s" : ""}
+                {scanHow.how === "smart" ? " in this network" : " will be scanned"}
               </p>
             )}
           </div>
 
-          <div className="space-y-1.5">
-            <label
-              htmlFor={`${id}-profile`}
-              className="block text-xs font-medium text-text-primary"
-            >
-              Profile{" "}
-              <span className="text-text-muted font-normal">
-                (optional — defaults to connect scan, ports 1-1024)
-              </span>
-            </label>
-            {profilesLoading ? (
-              <div className="flex items-center gap-2 text-xs text-text-muted py-1">
-                <Loader2 className="h-3 w-3 animate-spin" />
-                Loading profiles…
-              </div>
-            ) : (
-              <select
-                id={`${id}-profile`}
-                value={profileId}
-                onChange={(e) => setProfileId(e.target.value)}
-                aria-label="Select profile"
-                className={cn(
-                  "w-full px-3 py-1.5 text-xs rounded border border-border",
-                  "bg-surface text-text-primary",
-                  "focus:outline-none focus:ring-1 focus:ring-border",
-                )}
-              >
-                <option value="">
-                  — Default (connect scan, ports 1–1024) —
-                </option>
-                {profiles.map((p) => (
-                  <option key={p.id} value={p.id ?? ""}>
-                    {p.name ?? p.id}
-                  </option>
-                ))}
-              </select>
-            )}
-          </div>
-
-          {/* OS detection */}
-          <div className="flex items-center gap-2">
-            <input
-              id={`${id}-os-detection`}
-              type="checkbox"
-              checked={osDetection}
-              onChange={(e) => setOsDetection(e.target.checked)}
-              className="h-3.5 w-3.5 rounded border-border accent-accent"
-            />
-            <label
-              htmlFor={`${id}-os-detection`}
-              className="text-xs text-text-primary"
-            >
-              OS fingerprinting{" "}
-              <span className="text-text-muted font-normal">
-                (-O, requires root)
-              </span>
-            </label>
-          </div>
+          <ScanHowFields
+            id={id}
+            state={scanHow}
+            smartPanel={
+              <SmartPanel
+                scope={smartScope}
+                summary={smartQuery.data}
+                isLoading={smartQuery.isLoading}
+                error={smartQuery.error}
+              />
+            }
+          />
 
           {error && (
             <p role="alert" className="text-xs text-danger">
@@ -208,14 +215,8 @@ export function ScanNetworkModal({
             <Button variant="secondary" type="button" onClick={onClose}>
               Cancel
             </Button>
-            <Button
-              type="submit"
-              loading={isPending}
-              disabled={hostsLoading || activeHostCount === 0}
-            >
-              {isPending
-                ? "Starting…"
-                : `Scan ${activeHostCount > 0 ? activeHostCount + " " : ""}host${activeHostCount !== 1 ? "s" : ""}`}
+            <Button type="submit" loading={isPending} disabled={submitDisabled}>
+              {submitLabel}
             </Button>
           </div>
         </form>

@@ -16,19 +16,69 @@ vi.mock("../api/hooks/use-networks", () => ({
   useNetworks: vi.fn(),
 }));
 
+vi.mock("../api/hooks/use-smart-scan", () => ({
+  useSmartScanSuggestions: vi.fn(),
+  useTriggerSmartScanBatch: vi.fn(),
+}));
+
+const mockToastSuccess = vi.fn();
+vi.mock("./toast-provider", () => ({
+  useToast: () => ({ toast: { success: mockToastSuccess, error: vi.fn() } }),
+}));
+
 import { useProfiles } from "../api/hooks/use-profiles";
 import { useCreateScan, useStartScan } from "../api/hooks/use-scans";
 import { useNetworks } from "../api/hooks/use-networks";
+import {
+  useSmartScanSuggestions,
+  useTriggerSmartScanBatch,
+} from "../api/hooks/use-smart-scan";
 
 const mockUseProfiles = vi.mocked(useProfiles);
 const mockUseCreateScan = vi.mocked(useCreateScan);
 const mockUseStartScan = vi.mocked(useStartScan);
 const mockUseNetworks = vi.mocked(useNetworks);
+const mockUseSuggestions = vi.mocked(useSmartScanSuggestions);
+const mockUseTriggerBatch = vi.mocked(useTriggerSmartScanBatch);
 
 const mockProfiles = [
-  { id: "p1", name: "Quick scan", scan_type: "connect", ports: "22,80,443" },
+  {
+    id: "p1",
+    name: "Quick scan",
+    scan_type: "connect",
+    ports: "22,80,443",
+    timing: { template: "aggressive" },
+    os_detection: false,
+  },
   { id: "p2", name: "Full scan", scan_type: "syn", ports: undefined },
+  {
+    id: "p3",
+    name: "Deep",
+    scan_type: "comprehensive",
+    ports: "1-1024",
+    os_detection: true,
+  },
 ];
+
+const smartSummary = {
+  no_os_info: { count: 2, action: "os_detection" },
+  no_ports: { count: 1, action: "port_expansion" },
+  no_services: { count: 0, action: "service_scan" },
+  stale: { count: 0, action: "refresh" },
+  well_known: { count: 4, action: "skip" },
+  total_hosts: 7,
+};
+
+function mockSuggestions(
+  value: Partial<ReturnType<typeof useSmartScanSuggestions>>,
+) {
+  mockUseSuggestions.mockReturnValue({
+    data: undefined,
+    isLoading: false,
+    error: null,
+    ...value,
+  } as unknown as ReturnType<typeof useSmartScanSuggestions>);
+}
 
 function setupDefaultMocks() {
   mockUseProfiles.mockReturnValue({
@@ -48,6 +98,12 @@ function setupDefaultMocks() {
     mutateAsync: vi.fn().mockResolvedValue(undefined),
     isPending: false,
   } as unknown as ReturnType<typeof useStartScan>);
+
+  mockSuggestions({ data: smartSummary });
+  mockUseTriggerBatch.mockReturnValue({
+    mutateAsync: vi.fn().mockResolvedValue({ queued: 3 }),
+    isPending: false,
+  } as unknown as ReturnType<typeof useTriggerSmartScanBatch>);
 }
 
 beforeEach(() => {
@@ -120,16 +176,18 @@ describe("RunScanModal", () => {
     expect(screen.getByLabelText("Select profile")).toBeInTheDocument();
   });
 
-  it("does not show ports input in profile mode", () => {
+  it("shows scan mode and ports override fields in profile mode", () => {
     render(<RunScanModal onClose={vi.fn()} />);
-    expect(screen.queryByLabelText(/Ports/)).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Scan mode")).toHaveValue("");
+    expect(screen.getByLabelText("Ports override")).toHaveValue("");
+    expect(screen.queryByLabelText("Select scan type")).not.toBeInTheDocument();
   });
 
   it("switches to custom mode when Custom ports is clicked", async () => {
     const user = userEvent.setup();
     render(<RunScanModal onClose={vi.fn()} />);
-    await user.click(screen.getByRole("radio", { name: "Custom ports" }));
-    expect(screen.getByRole("radio", { name: "Custom ports" })).toHaveAttribute(
+    await user.click(screen.getByRole("radio", { name: "Custom" }));
+    expect(screen.getByRole("radio", { name: "Custom" })).toHaveAttribute(
       "aria-checked",
       "true",
     );
@@ -138,7 +196,7 @@ describe("RunScanModal", () => {
   it("shows ports and scan type inputs in custom mode", async () => {
     const user = userEvent.setup();
     render(<RunScanModal onClose={vi.fn()} />);
-    await user.click(screen.getByRole("radio", { name: "Custom ports" }));
+    await user.click(screen.getByRole("radio", { name: "Custom" }));
     expect(screen.getByLabelText(/Ports/)).toBeInTheDocument();
     expect(screen.getByLabelText("Select scan type")).toBeInTheDocument();
   });
@@ -146,7 +204,7 @@ describe("RunScanModal", () => {
   it("hides the profile selector in custom mode", async () => {
     const user = userEvent.setup();
     render(<RunScanModal onClose={vi.fn()} />);
-    await user.click(screen.getByRole("radio", { name: "Custom ports" }));
+    await user.click(screen.getByRole("radio", { name: "Custom" }));
     expect(screen.queryByLabelText("Select profile")).not.toBeInTheDocument();
   });
 
@@ -289,13 +347,13 @@ describe("RunScanModal", () => {
     await user.click(screen.getByRole("button", { name: "Run scan" }));
 
     expect(createScan).toHaveBeenCalledTimes(1);
-    expect(createScan).toHaveBeenCalledWith(
-      expect.objectContaining({
-        targets: ["10.0.0.1"],
-        scan_type: "connect",
-        ports: "22,80,443",
-      }),
-    );
+    // Only the profile is sent: the server fills in its scan type, ports,
+    // timing and options.
+    expect(createScan).toHaveBeenCalledWith({
+      name: "Ad-hoc scan: 10.0.0.1",
+      targets: ["10.0.0.1"],
+      profile_id: "p1",
+    });
     expect(startScan).toHaveBeenCalledWith("scan-99");
   });
 
@@ -361,7 +419,7 @@ describe("RunScanModal", () => {
     } as unknown as ReturnType<typeof useCreateScan>);
 
     render(<RunScanModal onClose={vi.fn()} />);
-    await user.click(screen.getByRole("radio", { name: "Custom ports" }));
+    await user.click(screen.getByRole("radio", { name: "Custom" }));
     await user.type(screen.getByLabelText("Target"), "172.16.0.1");
     await user.type(screen.getByLabelText(/Ports/), "80");
     await user.selectOptions(screen.getByLabelText("Select scan type"), "syn");
@@ -381,7 +439,7 @@ describe("RunScanModal", () => {
     } as unknown as ReturnType<typeof useCreateScan>);
 
     render(<RunScanModal onClose={vi.fn()} />);
-    await user.click(screen.getByRole("radio", { name: "Custom ports" }));
+    await user.click(screen.getByRole("radio", { name: "Custom" }));
     await user.type(screen.getByLabelText("Target"), "10.0.0.1");
     await user.type(screen.getByLabelText(/Ports/), "80,443");
     await user.click(screen.getByRole("button", { name: "Run scan" }));
@@ -400,7 +458,7 @@ describe("RunScanModal", () => {
     } as unknown as ReturnType<typeof useCreateScan>);
 
     render(<RunScanModal onClose={vi.fn()} />);
-    await user.click(screen.getByRole("radio", { name: "Custom ports" }));
+    await user.click(screen.getByRole("radio", { name: "Custom" }));
     await user.type(
       screen.getByLabelText("Target"),
       "10.0.0.1, 10.0.0.2, 10.0.0.3",
@@ -425,7 +483,7 @@ describe("RunScanModal", () => {
     } as unknown as ReturnType<typeof useCreateScan>);
 
     render(<RunScanModal onClose={vi.fn()} />);
-    await user.click(screen.getByRole("radio", { name: "Custom ports" }));
+    await user.click(screen.getByRole("radio", { name: "Custom" }));
     await user.type(screen.getByLabelText("Target"), "10.0.0.1");
     await user.type(screen.getByLabelText(/Ports/), "80");
     await user.click(screen.getByRole("button", { name: "Run scan" }));
@@ -441,7 +499,7 @@ describe("RunScanModal", () => {
     } as unknown as ReturnType<typeof useCreateScan>);
 
     render(<RunScanModal onClose={vi.fn()} />);
-    await user.click(screen.getByRole("radio", { name: "Custom ports" }));
+    await user.click(screen.getByRole("radio", { name: "Custom" }));
     await user.type(screen.getByLabelText("Target"), "10.0.0.1");
     await user.type(screen.getByLabelText(/Ports/), "80");
     await user.click(screen.getByRole("button", { name: "Run scan" }));
@@ -507,7 +565,7 @@ describe("RunScanModal", () => {
     } as unknown as ReturnType<typeof useCreateScan>);
 
     render(<RunScanModal onClose={vi.fn()} />);
-    await user.click(screen.getByRole("radio", { name: "Custom ports" }));
+    await user.click(screen.getByRole("radio", { name: "Custom" }));
     await user.type(screen.getByLabelText("Target"), "10.0.0.1");
     // Port 99999 is > 65535 — invalid.
     await user.type(screen.getByLabelText(/Ports/), "99999");
@@ -526,7 +584,7 @@ describe("RunScanModal", () => {
     } as unknown as ReturnType<typeof useCreateScan>);
 
     render(<RunScanModal onClose={vi.fn()} />);
-    await user.click(screen.getByRole("radio", { name: "Custom ports" }));
+    await user.click(screen.getByRole("radio", { name: "Custom" }));
     await user.type(screen.getByLabelText("Target"), "10.0.0.1");
     // Valid comma-separated list.
     await user.type(screen.getByLabelText(/Ports/), "22,80,443");
@@ -626,5 +684,262 @@ describe("RunScanModal", () => {
   it("treats an empty initialTargets array the same as no prop (shows target input)", () => {
     render(<RunScanModal onClose={vi.fn()} initialTargets={[]} />);
     expect(screen.getByLabelText("Target")).toBeInTheDocument();
+  });
+});
+
+// ── profile overrides ────────────────────────────────────────────────────────
+
+describe("RunScanModal profile overrides", () => {
+  function captureCreate() {
+    const createScan = vi.fn().mockResolvedValue({ id: "scan-o" });
+    mockUseCreateScan.mockReturnValue({
+      mutateAsync: createScan,
+      isPending: false,
+    } as unknown as ReturnType<typeof useCreateScan>);
+    return createScan;
+  }
+
+  it("sends the scan mode and ports overrides with the profile", async () => {
+    const user = userEvent.setup();
+    const createScan = captureCreate();
+    render(<RunScanModal onClose={vi.fn()} />);
+    await user.type(screen.getByLabelText("Target"), "10.0.0.1");
+    await user.selectOptions(screen.getByLabelText("Select profile"), "p1");
+    await user.selectOptions(screen.getByLabelText("Scan mode"), "syn");
+    await user.type(screen.getByLabelText("Ports override"), "8080");
+    await user.click(screen.getByRole("button", { name: "Run scan" }));
+
+    expect(createScan).toHaveBeenCalledWith({
+      name: "Ad-hoc scan: 10.0.0.1",
+      targets: ["10.0.0.1"],
+      profile_id: "p1",
+      scan_type: "syn",
+      ports: "8080",
+    });
+  });
+
+  it("shows the profile's scan type in the default scan mode option", async () => {
+    const user = userEvent.setup();
+    render(<RunScanModal onClose={vi.fn()} />);
+    await user.selectOptions(screen.getByLabelText("Select profile"), "p2");
+    expect(
+      within(screen.getByLabelText("Scan mode")).getByRole("option", {
+        name: "Default: SYN stealth",
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it("shows the effective settings for a profile", async () => {
+    const user = userEvent.setup();
+    render(<RunScanModal onClose={vi.fn()} />);
+    expect(screen.queryByTestId("effective-settings")).not.toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText("Select profile"), "p1");
+    expect(screen.getByTestId("effective-settings")).toHaveTextContent(
+      'TCP connect · ports from "Quick scan" (22,80,443) · timing T4',
+    );
+
+    await user.selectOptions(screen.getByLabelText("Scan mode"), "syn");
+    await user.click(screen.getByLabelText(/OS fingerprint/i));
+    expect(screen.getByTestId("effective-settings")).toHaveTextContent(
+      'SYN stealth · ports from "Quick scan" (22,80,443) · timing T4 · OS detection',
+    );
+  });
+
+  it("says nmap's top 1000 ports are used for a profile without ports", async () => {
+    const user = userEvent.setup();
+    render(<RunScanModal onClose={vi.fn()} />);
+    await user.selectOptions(screen.getByLabelText("Select profile"), "p2");
+    expect(screen.getByTestId("effective-settings")).toHaveTextContent(
+      "SYN stealth · nmap top 1000 ports",
+    );
+  });
+
+  it("never falls back to 1-65535 for a profile without ports", async () => {
+    const user = userEvent.setup();
+    const createScan = captureCreate();
+    render(<RunScanModal onClose={vi.fn()} />);
+    await user.type(screen.getByLabelText("Target"), "10.0.0.1");
+    await user.selectOptions(screen.getByLabelText("Select profile"), "p2");
+    await user.click(screen.getByRole("button", { name: "Run scan" }));
+    expect(createScan).toHaveBeenCalledWith(
+      expect.not.objectContaining({ ports: expect.anything() }),
+    );
+  });
+
+  it("starts OS detection from the profile and sends only a change", async () => {
+    const user = userEvent.setup();
+    const createScan = captureCreate();
+    render(<RunScanModal onClose={vi.fn()} />);
+    await user.type(screen.getByLabelText("Target"), "10.0.0.1");
+    await user.selectOptions(screen.getByLabelText("Select profile"), "p3");
+    const os = screen.getByLabelText(/OS fingerprint/i);
+    expect(os).toBeChecked();
+
+    await user.click(os);
+    await user.click(screen.getByRole("button", { name: "Run scan" }));
+    expect(createScan).toHaveBeenCalledWith(
+      expect.objectContaining({ profile_id: "p3", os_detection: false }),
+    );
+  });
+
+  it("rejects an invalid ports override before calling the API", async () => {
+    const user = userEvent.setup();
+    const createScan = captureCreate();
+    render(<RunScanModal onClose={vi.fn()} />);
+    await user.type(screen.getByLabelText("Target"), "10.0.0.1");
+    await user.selectOptions(screen.getByLabelText("Select profile"), "p1");
+    await user.type(screen.getByLabelText("Ports override"), "99999");
+    await user.click(screen.getByRole("button", { name: "Run scan" }));
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    expect(createScan).not.toHaveBeenCalled();
+  });
+
+  it("shows the server's error, e.g. an unknown profile", async () => {
+    const user = userEvent.setup();
+    mockUseCreateScan.mockReturnValue({
+      mutateAsync: vi.fn().mockRejectedValue(new Error('profile "p1" not found')),
+      isPending: false,
+    } as unknown as ReturnType<typeof useCreateScan>);
+    render(<RunScanModal onClose={vi.fn()} />);
+    await user.type(screen.getByLabelText("Target"), "10.0.0.1");
+    await user.selectOptions(screen.getByLabelText("Select profile"), "p1");
+    await user.click(screen.getByRole("button", { name: "Run scan" }));
+    expect(screen.getByRole("alert")).toHaveTextContent('profile "p1" not found');
+  });
+});
+
+// ── Smart ────────────────────────────────────────────────────────────────────
+
+describe("RunScanModal Smart", () => {
+  it("previews what Smart scan would queue for one CIDR and runs trigger-batch", async () => {
+    const user = userEvent.setup();
+    const triggerBatch = vi.fn().mockResolvedValue({ queued: 3 });
+    mockUseTriggerBatch.mockReturnValue({
+      mutateAsync: triggerBatch,
+      isPending: false,
+    } as unknown as ReturnType<typeof useTriggerSmartScanBatch>);
+    const onClose = vi.fn();
+    const onSubmitted = vi.fn();
+    const createScan = vi.fn();
+    mockUseCreateScan.mockReturnValue({
+      mutateAsync: createScan,
+      isPending: false,
+    } as unknown as ReturnType<typeof useCreateScan>);
+
+    render(<RunScanModal onClose={onClose} onSubmitted={onSubmitted} />);
+    await user.type(screen.getByLabelText("Target"), "10.0.0.0/24");
+    await user.click(screen.getByRole("radio", { name: "Smart" }));
+
+    expect(mockUseSuggestions).toHaveBeenLastCalledWith(true, "10.0.0.0/24");
+    expect(screen.getByText("No OS info")).toBeInTheDocument();
+    expect(screen.getByText(/hosts will be queued/)).toHaveTextContent("Up to 3");
+    expect(screen.queryByLabelText("Select profile")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/OS fingerprint/i)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Run Smart scan" }));
+    expect(triggerBatch).toHaveBeenCalledWith({ network_cidr: "10.0.0.0/24" });
+    expect(createScan).not.toHaveBeenCalled();
+    expect(mockToastSuccess).toHaveBeenCalledWith("Smart scan queued for 3 hosts.");
+    expect(onSubmitted).toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it("uses the selected network's CIDR", async () => {
+    const user = userEvent.setup();
+    mockUseNetworks.mockReturnValue({
+      data: {
+        data: [{ id: "n1", name: "Office", cidr: "192.168.1.0/24" }],
+        pagination: { page: 1, page_size: 200, total_items: 1, total_pages: 1 },
+      },
+      isLoading: false,
+    } as unknown as ReturnType<typeof useNetworks>);
+    render(<RunScanModal onClose={vi.fn()} />);
+    await user.click(screen.getByRole("radio", { name: "Network" }));
+    await user.selectOptions(screen.getByLabelText("Select network"), "n1");
+    await user.click(screen.getByRole("radio", { name: "Smart" }));
+    expect(mockUseSuggestions).toHaveBeenLastCalledWith(true, "192.168.1.0/24");
+  });
+
+  it("explains and disables Smart for several targets", async () => {
+    const user = userEvent.setup();
+    render(<RunScanModal onClose={vi.fn()} initialTargets={["10.0.0.1", "10.0.0.2"]} />);
+    await user.click(screen.getByRole("radio", { name: "Smart" }));
+    expect(screen.getByText(/one network or host at a time/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Run Smart scan" })).toBeDisabled();
+    expect(mockUseSuggestions).toHaveBeenLastCalledWith(false, undefined);
+  });
+
+  it("explains and disables Smart for a hostname", async () => {
+    const user = userEvent.setup();
+    render(<RunScanModal onClose={vi.fn()} initialTarget="nas.local" />);
+    await user.click(screen.getByRole("radio", { name: "Smart" }));
+    expect(screen.getByText(/single IP or CIDR range/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Run Smart scan" })).toBeDisabled();
+  });
+
+  it("asks for discovery first when no hosts are known", async () => {
+    const user = userEvent.setup();
+    mockSuggestions({
+      data: {
+        ...smartSummary,
+        no_os_info: { count: 0 },
+        no_ports: { count: 0 },
+        well_known: { count: 0 },
+        total_hosts: 0,
+      },
+    });
+    render(<RunScanModal onClose={vi.fn()} initialTarget="10.9.0.0/24" />);
+    await user.click(screen.getByRole("radio", { name: "Smart" }));
+    expect(screen.getByText(/No known hosts in 10.9.0.0\/24 yet/)).toHaveTextContent(
+      "run discovery on it first",
+    );
+    expect(screen.getByRole("button", { name: "Run Smart scan" })).toBeDisabled();
+  });
+
+  it("says when every known host is well covered", async () => {
+    const user = userEvent.setup();
+    mockSuggestions({
+      data: {
+        ...smartSummary,
+        no_os_info: { count: 0 },
+        no_ports: { count: 0 },
+        total_hosts: 4,
+      },
+    });
+    render(<RunScanModal onClose={vi.fn()} initialTarget="10.0.0.0/24" />);
+    await user.click(screen.getByRole("radio", { name: "Smart" }));
+    expect(screen.getByText(/already well covered/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Run Smart scan" })).toBeDisabled();
+  });
+
+  it("shows a loading state while the preview loads", async () => {
+    const user = userEvent.setup();
+    mockSuggestions({ isLoading: true });
+    render(<RunScanModal onClose={vi.fn()} initialTarget="10.0.0.0/24" />);
+    await user.click(screen.getByRole("radio", { name: "Smart" }));
+    expect(screen.getByText(/Checking what is known about 10.0.0.0\/24/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Run Smart scan" })).toBeDisabled();
+  });
+
+  it("shows a preview error", async () => {
+    const user = userEvent.setup();
+    mockSuggestions({ error: new Error("db down") });
+    render(<RunScanModal onClose={vi.fn()} initialTarget="10.0.0.0/24" />);
+    await user.click(screen.getByRole("radio", { name: "Smart" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("db down");
+  });
+
+  it("keeps the modal open and shows the error when trigger-batch fails", async () => {
+    const user = userEvent.setup();
+    mockUseTriggerBatch.mockReturnValue({
+      mutateAsync: vi.fn().mockRejectedValue(new Error("queue closed")),
+      isPending: false,
+    } as unknown as ReturnType<typeof useTriggerSmartScanBatch>);
+    const onClose = vi.fn();
+    render(<RunScanModal onClose={onClose} initialTarget="10.0.0.0/24" />);
+    await user.click(screen.getByRole("radio", { name: "Smart" }));
+    await user.click(screen.getByRole("button", { name: "Run Smart scan" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("queue closed");
+    expect(onClose).not.toHaveBeenCalled();
   });
 });
