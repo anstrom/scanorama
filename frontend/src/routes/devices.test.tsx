@@ -34,7 +34,7 @@ const mockDevice = {
     { id: "n1", name: "lab-pi.local", source: "mdns", first_seen: "2024-01-01T00:00:00Z", last_seen: "2024-06-01T00:00:00Z" },
   ],
   hosts: [
-    { id: "h1", ip_address: "192.168.1.50", hostname: "lab-pi", status: "up", mac_address: undefined, os_family: "Linux", vendor: "Raspberry Pi Foundation", first_seen: "2024-01-01T00:00:00Z", last_seen: "2024-06-01T00:00:00Z" },
+    { id: "h1", ip_address: "192.168.1.50", hostname: "lab-pi", status: "up", mac_address: undefined, os_family: "Linux", vendor: "Raspberry Pi Foundation", first_seen: "2024-01-01T00:00:00Z", last_seen: "2024-06-01T00:00:00Z", device_type: "iot" as const, device_type_source: "inferred" as const },
   ],
 };
 
@@ -97,6 +97,24 @@ describe("DeviceDetailPage", () => {
     render(<DeviceDetailPage id="d1" />);
     expect(screen.getByText("192.168.1.50")).toBeInTheDocument();
     expect(screen.getByText("lab-pi")).toBeInTheDocument();
+  });
+
+  it("labels attached hosts and the device with their device type", () => {
+    render(<DeviceDetailPage id="d1" />);
+    // One badge on the device header, one on the attached host row.
+    const badges = document.querySelectorAll("[data-device-type='iot']");
+    expect(badges).toHaveLength(2);
+    expect(screen.getAllByText("IoT")).toHaveLength(2);
+  });
+
+  it("labels a device without classified hosts as Unknown", () => {
+    mockUseDevice.mockReturnValue({
+      data: { ...mockDevice, hosts: [] },
+      isLoading: false,
+      isError: false,
+    } as unknown as ReturnType<typeof useDevice>);
+    render(<DeviceDetailPage id="d1" />);
+    expect(screen.getByText("Unknown")).toBeInTheDocument();
   });
 
   it("shows empty states when lists are empty", () => {
