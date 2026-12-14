@@ -12,6 +12,7 @@ import (
 	stderrors "errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -64,10 +65,19 @@ type ScanDispatcher struct {
 	interval        time.Duration
 	logger          *slog.Logger
 
+	// waitObserver, when set, is told about scans that have to wait.
+	waitObserver ScanWaitObserver
+
 	mu       sync.Mutex
 	inFlight map[uuid.UUID]struct{}
 
 	wake chan struct{}
+}
+
+// ScanWaitObserver is told when a submitted scan cannot go into the queue
+// right away and waits for a free worker. It must not block.
+type ScanWaitObserver interface {
+	ScanWaiting(scanID, target string)
 }
 
 // NewScanDispatcher creates a dispatcher that submits waiting scans to queue.
@@ -107,6 +117,13 @@ func (d *ScanDispatcher) WithDefaultScanType(scanType string) *ScanDispatcher {
 	return d
 }
 
+// WithWaitObserver registers o to hear about scans that wait for a worker.
+// Call it before Run.
+func (d *ScanDispatcher) WithWaitObserver(o ScanWaitObserver) *ScanDispatcher {
+	d.waitObserver = o
+	return d
+}
+
 // WithInterval sets how often the dispatcher polls for waiting scans.
 func (d *ScanDispatcher) WithInterval(interval time.Duration) *ScanDispatcher {
 	if interval > 0 {
@@ -130,8 +147,10 @@ func (d *ScanDispatcher) Enqueue(ctx context.Context, id uuid.UUID) (*db.Scan, e
 		d.Notify()
 		return nil, fmt.Errorf("failed to read queued scan: %w", err)
 	}
-	if d.freeSlots() > 0 {
-		d.submit(scan)
+	if d.freeSlots() <= 0 || d.submit(scan) == submitRefused {
+		if d.waitObserver != nil {
+			d.waitObserver.ScanWaiting(scan.ID.String(), strings.Join(scan.Targets, ", "))
+		}
 	}
 	return scan, nil
 }
