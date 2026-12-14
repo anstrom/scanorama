@@ -219,8 +219,8 @@ export function useScanActivity(): {
   const { data, isLoading } = useQuery({
     queryKey: ["scans", "activity"],
     queryFn: async () => {
-      const { data, error, response } = await api.GET("/scans", {
-        params: { query: { page: 1, page_size: 200 } },
+      const { data, error, response } = await api.GET("/scans/activity", {
+        params: { query: { days: 7 } },
       });
       if (error) throw new ApiError(response.status, error);
       return data;
@@ -228,34 +228,22 @@ export function useScanActivity(): {
     staleTime: 5 * 60 * 1000,
   });
 
+  // The server returns one entry per UTC day, oldest first, ending today.
+  // Days are labelled in UTC to match the server's buckets.
   const activity: ScanActivityDay[] = useMemo(() => {
-    const scans = data?.data ?? [];
-    const days: ScanActivityDay[] = [];
-    const now = new Date();
-
-    for (let i = 6; i >= 0; i--) {
-      const d = new Date(now);
-      d.setDate(d.getDate() - i);
-      const dayStr = d.toISOString().slice(0, 10); // YYYY-MM-DD
-
-      const label =
-        i === 0 ? "Today" : d.toLocaleDateString("en-US", { weekday: "short" });
-
-      const dayScans = scans.filter((s) => {
-        const ts = s.started_at ?? s.created_at ?? "";
-        return ts.slice(0, 10) === dayStr;
-      });
-
-      days.push({
-        date: label,
-        completed: dayScans.filter((s) => s.status === "completed").length,
-        failed: dayScans.filter((s) => s.status === "failed").length,
-        running: dayScans.filter(
-          (s) => s.status === "running" || s.status === "pending",
-        ).length,
-      });
-    }
-    return days;
+    const todayUTC = new Date().toISOString().slice(0, 10);
+    return (data ?? []).map((d) => ({
+      date:
+        d.date === todayUTC
+          ? "Today"
+          : new Date(`${d.date}T00:00:00Z`).toLocaleDateString("en-US", {
+              weekday: "short",
+              timeZone: "UTC",
+            }),
+      completed: d.completed ?? 0,
+      failed: d.failed ?? 0,
+      running: d.running ?? 0,
+    }));
   }, [data]);
 
   return { data: activity, isLoading };
