@@ -22,6 +22,9 @@ type CreateScanInput struct {
 	OSDetection bool
 	NetworkID   *uuid.UUID // optional: caller-supplied FK to an existing networks row
 	Source      *string    // optional: ScanSourceAPI / ScanSourceAuto / ScanSourceScheduled
+	// RunOptions holds the nmap tuning taken from the scan's profile. It is
+	// snapshotted at creation so later profile edits don't change the scan.
+	RunOptions *ScanRunOptions
 }
 
 // UpdateScanInput holds the optional fields that may be changed on an existing

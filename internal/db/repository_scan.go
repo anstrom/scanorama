@@ -37,6 +37,7 @@ const (
 	colDescription    = "description"
 	colScanType       = "scan_type"
 	colOSDetection    = "os_detection"
+	detailsRunOptions = "run_options"
 	colEnabled        = "enabled"
 	colCronExpression = "cron_expression"
 	colNextRun        = "next_run"
@@ -102,7 +103,7 @@ func buildScanFilters(filters ScanFilters) (whereClause string, args []interface
 		conditions = append(conditions, filterCondition{"sj.status", filters.Status})
 	}
 	if filters.ScanType != "" {
-		scanTypeExpr := "COALESCE(sp.scan_type, sj.execution_details->>'scan_type', n.scan_type)"
+		scanTypeExpr := "COALESCE(sj.execution_details->>'scan_type', sp.scan_type, n.scan_type)"
 		conditions = append(conditions, filterCondition{scanTypeExpr, filters.ScanType})
 	}
 	if filters.ProfileID != nil {
@@ -203,7 +204,7 @@ var validScanSortColumns = map[string]string{
 	colCreatedAt:   "sj.created_at",
 	colStartedAt:   "sj.started_at",
 	colCompletedAt: "sj.completed_at",
-	colScanType:    "COALESCE(sp.scan_type, sj.execution_details->>'scan_type', n.scan_type, '')",
+	colScanType:    "COALESCE(sj.execution_details->>'scan_type', sp.scan_type, n.scan_type, '')",
 }
 
 func (r *ScanRepository) ListScans(
@@ -215,7 +216,7 @@ func (r *ScanRepository) ListScans(
 			COALESCE(sj.execution_details->>'name', n.name, '')           AS name,
 			COALESCE(sj.execution_details->>'description', n.description) AS description,
 			n.cidr::text                                                   AS network_cidr,
-			COALESCE(sp.scan_type, sj.execution_details->>'scan_type', n.scan_type, '') AS scan_type,
+			COALESCE(sj.execution_details->>'scan_type', sp.scan_type, n.scan_type, '') AS scan_type,
 			COALESCE(sj.execution_details->>'ports', n.scan_ports, '')    AS ports,
 			sj.profile_id,
 			sj.status,
@@ -347,35 +348,39 @@ func insertNetwork(ctx context.Context, tx *sql.Tx,
 
 // createScanJob inserts a single scan_jobs row.
 //
-// networkID may be nil for host-targeted scans (all targets are /32 or /128).
-// When networkID is nil, the full scan metadata (name, description, ports,
-// scan_type) is stored in execution_details so GetScan can reconstruct the
-// complete record without a networks JOIN.
+// The scan's own ports, scan_type and run options are always stored in
+// execution_details, so a scan keeps the settings it was created with even
+// when it is linked to an existing networks row or a profile.
 //
-// When networkID is non-nil and allTargets contains more than one entry, the
-// full list is stored in execution_details["scan_targets"] so that GetScan
-// returns every target instead of only the primary network CIDR.
+// networkID may be nil for host-targeted scans (all targets are /32 or /128).
+// When networkID is nil, name and description are stored in execution_details
+// as well so GetScan can reconstruct the record without a networks JOIN.
+//
+// When networkID is non-nil and the input has more than one target, the full
+// list is stored in execution_details["scan_targets"] so that GetScan returns
+// every target instead of only the primary network CIDR.
 func createScanJob(ctx context.Context, tx *sql.Tx, jobID uuid.UUID, networkID *uuid.UUID,
-	profileID *string, now time.Time, osDetection bool, allTargets []string,
-	name, description, ports, scanType string, source *string) error {
+	now time.Time, input *CreateScanInput) error {
 	details := map[string]interface{}{
-		colOSDetection: osDetection,
+		colOSDetection: input.OSDetection,
+		"ports":        input.Ports,
+		colScanType:    input.ScanType,
 	}
 
 	// Always persist the target list for host-only scans; also persist when
 	// there are multiple network targets (single-network scans don't need it
 	// because GetScan can read the CIDR directly from the networks JOIN).
-	if networkID == nil || len(allTargets) > 1 {
-		details["scan_targets"] = allTargets
+	if networkID == nil || len(input.Targets) > 1 {
+		details["scan_targets"] = input.Targets
 	}
 
-	// For host-only scans there is no networks row, so embed all scan metadata
-	// in execution_details so it is available to GetScan and ListScans.
 	if networkID == nil {
-		details["name"] = name
-		details[colDescription] = description
-		details["ports"] = ports
-		details["scan_type"] = scanType
+		details["name"] = input.Name
+		details[colDescription] = input.Description
+	}
+
+	if input.RunOptions != nil && !input.RunOptions.IsZero() {
+		details[detailsRunOptions] = input.RunOptions
 	}
 
 	execDetailsJSON, err := json.Marshal(details)
@@ -393,7 +398,7 @@ func createScanJob(ctx context.Context, tx *sql.Tx, jobID uuid.UUID, networkID *
 	_, err = tx.ExecContext(ctx, `
 		INSERT INTO scan_jobs (id, network_id, profile_id, status, created_at, execution_details, source)
 		VALUES ($1, $2, $3, 'pending', $4, $5, $6)
-	`, jobID, networkIDArg, profileID, now, string(execDetailsJSON), source)
+	`, jobID, networkIDArg, input.ProfileID, now, string(execDetailsJSON), input.Source)
 	if err != nil {
 		return sanitizeDBError("create scan job", err)
 	}
@@ -463,9 +468,7 @@ func (r *ScanRepository) CreateScan(ctx context.Context, input CreateScanInput) 
 		networkID = &nid
 	}
 
-	if err := createScanJob(ctx, tx, jobID, networkID, input.ProfileID, now,
-		input.OSDetection, input.Targets,
-		input.Name, input.Description, input.Ports, input.ScanType, input.Source); err != nil {
+	if err := createScanJob(ctx, tx, jobID, networkID, now, &input); err != nil {
 		return nil, err
 	}
 
@@ -502,6 +505,28 @@ func scanTargetsFromExecDetails(execDetailsJSON, networkCIDR string) []string {
 	return storedTargets
 }
 
+// runOptionsFromExecDetails returns the run options stored in the
+// execution_details JSON by createScanJob, or nil when there are none.
+func runOptionsFromExecDetails(execDetailsJSON string) *ScanRunOptions {
+	if execDetailsJSON == "" {
+		return nil
+	}
+	var execDetails map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(execDetailsJSON), &execDetails); err != nil {
+		return nil
+	}
+	raw, ok := execDetails[detailsRunOptions]
+	if !ok {
+		return nil
+	}
+	var opts ScanRunOptions
+	if err := json.Unmarshal(raw, &opts); err != nil {
+		slog.Warn("ignoring malformed scan run options", "error", err)
+		return nil
+	}
+	return &opts
+}
+
 // GetScan retrieves a scan by ID.
 func (r *ScanRepository) GetScan(ctx context.Context, id uuid.UUID) (*Scan, error) {
 	query := `
@@ -510,7 +535,7 @@ func (r *ScanRepository) GetScan(ctx context.Context, id uuid.UUID) (*Scan, erro
 			COALESCE(sj.execution_details->>'name', n.name, '')                           AS name,
 			COALESCE(sj.execution_details->>'description', n.description)                 AS description,
 			n.cidr::text                                                                   AS network_cidr,
-			COALESCE(sp.scan_type, sj.execution_details->>'scan_type', n.scan_type, '')   AS scan_type,
+			COALESCE(sj.execution_details->>'scan_type', sp.scan_type, n.scan_type, '')   AS scan_type,
 			COALESCE(sj.execution_details->>'ports', n.scan_ports, '')                    AS ports,
 			sj.profile_id,
 			sj.status,
@@ -570,6 +595,7 @@ func (r *ScanRepository) GetScan(ctx context.Context, id uuid.UUID) (*Scan, erro
 	scan.Ports = ports.String
 	scan.Targets = scanTargetsFromExecDetails(execDetailsStr.String, networkCIDR.String)
 	scan.Options = map[string]interface{}{colOSDetection: osDetection}
+	scan.RunOptions = runOptionsFromExecDetails(execDetailsStr.String)
 
 	if profileID != nil {
 		scan.ProfileID = profileID
@@ -597,12 +623,14 @@ func (r *ScanRepository) GetScan(ctx context.Context, id uuid.UUID) (*Scan, erro
 }
 
 // updateScanNetwork updates the networks row linked to a scan job within a transaction.
-// updateHostOnlyScanDetails patches the execution_details JSON column of a
-// scan_job that has no linked network row (network_id IS NULL).  It is
-// automatically a no-op for network-backed scans because of the WHERE clause.
+// updateScanJobDetails patches the execution_details JSON column of a
+// scan_job. ports and scan_type are always patched, since every scan stores
+// its own copy (see createScanJob). name and description are patched only for
+// scans with no linked network row; network-backed scans read those from the
+// networks row, which updateScanNetwork updates.
 // When none of the editable metadata fields are present in input it returns
 // immediately without touching the database.
-func updateHostOnlyScanDetails(ctx context.Context, tx interface {
+func updateScanJobDetails(ctx context.Context, tx interface {
 	ExecContext(context.Context, string, ...interface{}) (sql.Result, error)
 }, id uuid.UUID, input UpdateScanInput) error {
 	if input.Name == nil && input.Description == nil && input.Ports == nil && input.ScanType == nil {
@@ -621,17 +649,19 @@ func updateHostOnlyScanDetails(ctx context.Context, tx interface {
 
 	_, err := tx.ExecContext(ctx, `
 		UPDATE scan_jobs
-		SET execution_details = execution_details || jsonb_strip_nulls(jsonb_build_object(
-			'name',        $1::text,
-			'description', $2::text,
-			'ports',       $3::text,
-			'scan_type',   $4::text
-		))
+		SET execution_details = execution_details
+			|| jsonb_strip_nulls(jsonb_build_object(
+				'ports',     $3::text,
+				'scan_type', $4::text
+			))
+			|| CASE WHEN network_id IS NULL THEN jsonb_strip_nulls(jsonb_build_object(
+				'name',        $1::text,
+				'description', $2::text
+			)) ELSE '{}'::jsonb END
 		WHERE id = $5
-		  AND network_id IS NULL
 	`, val(input.Name), val(input.Description), val(input.Ports), val(input.ScanType), id)
 	if err != nil {
-		return sanitizeDBError("update host-only scan details", err)
+		return sanitizeDBError("update scan job details", err)
 	}
 	return nil
 }
@@ -740,7 +770,7 @@ func (r *ScanRepository) UpdateScan(ctx context.Context, id uuid.UUID, input Upd
 	if err := updateScanNetwork(ctx, tx, id, input); err != nil {
 		return nil, err
 	}
-	if err := updateHostOnlyScanDetails(ctx, tx, id, input); err != nil {
+	if err := updateScanJobDetails(ctx, tx, id, input); err != nil {
 		return nil, err
 	}
 	if err := updateScanJob(ctx, tx, id, input); err != nil {

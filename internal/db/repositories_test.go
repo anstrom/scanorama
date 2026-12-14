@@ -1300,3 +1300,73 @@ func TestMigrator_Reset(t *testing.T) {
 	require.NoError(t, err)
 	assert.Greater(t, count, 0, "schema_migrations should be populated after Reset")
 }
+
+// A scan on a CIDR whose networks row already exists keeps its own ports and
+// scan type instead of reading the network's (#1202).
+func TestScanRepository_CreateScan_ExistingNetworkKeepsScanSettings(t *testing.T) {
+	db := connectTestDB(t)
+	defer db.Close()
+
+	ctx := context.Background()
+	repo := NewScanRepository(db)
+	t.Cleanup(func() {
+		_, _ = db.ExecContext(ctx, "DELETE FROM networks WHERE cidr = '10.204.0.0/24'")
+	})
+
+	first, err := repo.CreateScan(ctx, CreateScanInput{
+		Name: "settings-first", Targets: []string{"10.204.0.0/24"}, ScanType: "connect", Ports: "80",
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = repo.DeleteScan(ctx, first.ID) })
+
+	second, err := repo.CreateScan(ctx, CreateScanInput{
+		Name: "settings-second", Targets: []string{"10.204.0.0/24"}, ScanType: "syn", Ports: "22,443",
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = repo.DeleteScan(ctx, second.ID) })
+
+	got, err := repo.GetScan(ctx, second.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "syn", got.ScanType)
+	assert.Equal(t, "22,443", got.Ports)
+
+	// Updating ports on a network-backed scan is visible through GetScan.
+	newPorts := "8080"
+	updated, err := repo.UpdateScan(ctx, second.ID, UpdateScanInput{Ports: &newPorts})
+	require.NoError(t, err)
+	assert.Equal(t, "8080", updated.Ports)
+}
+
+// A scan's own scan type wins over its profile's, and the profile's run
+// options round-trip through execution_details (#1202).
+func TestScanRepository_CreateScan_ProfileOverrideAndRunOptions(t *testing.T) {
+	db := connectTestDB(t)
+	defer db.Close()
+
+	ctx := context.Background()
+	repo := NewScanRepository(db)
+	profileID := "linux-server" // built-in, scan_type syn
+
+	retries := 2
+	scan, err := repo.CreateScan(ctx, CreateScanInput{
+		Name:      "profile-override-test",
+		Targets:   []string{"10.205.0.1"},
+		ScanType:  "connect",
+		Ports:     "22",
+		ProfileID: &profileID,
+		RunOptions: &ScanRunOptions{
+			Timing: "polite", Scripts: []string{"banner"}, MaxRetries: &retries,
+		},
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = repo.DeleteScan(ctx, scan.ID) })
+
+	got, err := repo.GetScan(ctx, scan.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "connect", got.ScanType, "the scan's own scan_type must win over the profile's")
+	require.NotNil(t, got.RunOptions)
+	assert.Equal(t, "polite", got.RunOptions.Timing)
+	assert.Equal(t, []string{"banner"}, got.RunOptions.Scripts)
+	require.NotNil(t, got.RunOptions.MaxRetries)
+	assert.Equal(t, 2, *got.RunOptions.MaxRetries)
+}
