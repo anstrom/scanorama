@@ -43,7 +43,7 @@ function portsResult(overrides: Record<string, unknown> = {}) {
   return {
     data: {
       ports: PORTS,
-      total: 194,
+      total: 1973,
       page: 1,
       page_size: 50,
       total_pages: 4,
@@ -56,7 +56,7 @@ function portsResult(overrides: Record<string, unknown> = {}) {
 function setupDefaultMocks() {
   mockUsePorts.mockReturnValue(portsResult());
   mockUsePortCategories.mockReturnValue({
-    data: ["network", "remote"],
+    data: ["camera", "network", "remote", "smart-home"],
   } as unknown as ReturnType<typeof usePortCategories>);
   mockUsePortHostCounts.mockReturnValue({
     data: [{ port: 22, protocol: "tcp", count: 5 }],
@@ -76,7 +76,7 @@ describe("PortsPage", () => {
     expect(screen.getByText("linux, macos")).toBeInTheDocument();
     expect(screen.getByText("dns")).toBeInTheDocument();
     expect(screen.getByText("5")).toBeInTheDocument();
-    expect(screen.getByText("194 entries")).toBeInTheDocument();
+    expect(screen.getByText("1,973 entries")).toBeInTheDocument();
   });
 
   it("renders all column headers", () => {
@@ -159,5 +159,29 @@ describe("PortsPage", () => {
     expect(
       screen.queryByRole("button", { name: "Next page" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("explains what the catalog is used for", () => {
+    render(<PortsPage />);
+    expect(
+      screen.getByText(/name services when a banner is not recognized/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/OS-typical ports to smart scans/)).toBeInTheDocument();
+  });
+
+  it("lists new categories in the filter", () => {
+    render(<PortsPage />);
+    expect(screen.getByRole("option", { name: "Smart-home" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Camera" })).toBeInTheDocument();
+  });
+
+  it("shows an error state when the catalog fails to load", () => {
+    mockUsePorts.mockReturnValue(
+      portsResult({ data: undefined, isError: true }),
+    );
+    render(<PortsPage />);
+    expect(
+      screen.getByText("Failed to load port definitions."),
+    ).toBeInTheDocument();
   });
 });
