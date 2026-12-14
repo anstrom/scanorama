@@ -377,8 +377,11 @@ func (g *BannerGrabber) grabTLS(ctx context.Context, t BannerTarget, port int, a
 // ── ZGrab2 scanners ──────────────────────────────────────────────────────────
 
 // zgrabHTTPScanner builds a configured zgrab2 HTTP scanner and its dialer group.
-// useHTTPS controls whether TLS is used for the initial connection.
-func zgrabHTTPScanner(port int, useHTTPS bool) (*zgrabhttp.Scanner, *zgrab2.DialerGroup, error) {
+// useHTTPS controls whether TLS is used for the initial connection. The dialer
+// group only dials targetIP (see pinDialsToTarget).
+func zgrabHTTPScanner(
+	targetIP net.IP, port int, useHTTPS bool,
+) (*zgrabhttp.Scanner, *zgrab2.DialerGroup, error) {
 	flags := &zgrabhttp.Flags{
 		BaseFlags: zgrab2.BaseFlags{
 			Port:           uint(port),
@@ -405,25 +408,34 @@ func zgrabHTTPScanner(port int, useHTTPS bool) (*zgrabhttp.Scanner, *zgrab2.Dial
 	if err != nil {
 		return nil, nil, fmt.Errorf("get dialer group: %w", err)
 	}
-	refuseHostnameDials(dialGroup)
+	pinDialsToTarget(dialGroup, targetIP)
 	return scanner, dialGroup, nil
 }
 
-// errZGrabHostnameDial is returned when zgrab2 tries to dial a hostname, which
-// happens when an HTTP server redirects to a URL with a domain name in it.
-var errZGrabHostnameDial = errors.New("refusing to dial hostname during banner grab")
+// errZGrabOffTargetDial is returned when zgrab2 tries to dial anything other
+// than the scanned IP, which happens when an HTTP server redirects elsewhere.
+var errZGrabOffTargetDial = errors.New("refusing to dial outside the scanned host during banner grab")
 
-// refuseHostnameDials wraps the dialer group's L4 dialer (which the TLS dialer
-// also goes through) so it rejects hostname addresses and only dials IPs.
+// pinDialsToTarget wraps the dialer group's L4 dialer (which the TLS dialer
+// also goes through) so it only dials targetIP. Redirects can still change the
+// path, scheme or port on the scanned host, but not leave it.
 //
-// zgrab2 v1.0.0 resolves hostnames through a package-level DNS rate limiter
-// that only its CLI initializes (ValidateAndHandleFrameworkConfiguration). As a
-// library caller, scanorama never initializes it, so a redirect to a hostname
-// dereferences a nil *rate.Limiter in a goroutine of the HTTP transport, where
-// no recover in scanorama can catch it, and the panic takes down the daemon.
-// That function can't be called here instead: by default it reads a blocklist
-// from $HOME/.config/zgrab2 and calls log.Fatal when the file is missing.
-func refuseHostnameDials(dg *zgrab2.DialerGroup) {
+// Other IPs are refused so a scanned host can't make the daemon connect to an
+// address outside the scan's targets (a cloud metadata endpoint, say) and have
+// that host's response stored as its own banner.
+//
+// Hostnames are refused too, and must be: zgrab2 v1.0.0 resolves them through
+// a package-level DNS rate limiter that only its CLI initializes
+// (ValidateAndHandleFrameworkConfiguration). As a library caller, scanorama
+// never initializes it, so dialing a hostname dereferences a nil *rate.Limiter
+// in a goroutine of the HTTP transport, where no recover in scanorama can catch
+// it, and the panic takes down the daemon. That function can't be called here
+// instead: by default it reads a blocklist from $HOME/.config/zgrab2 and calls
+// log.Fatal when the file is missing.
+//
+// targetIP is captured here because zgrab2 clears the ScanTarget's IP when it
+// follows a redirect.
+func pinDialsToTarget(dg *zgrab2.DialerGroup, targetIP net.IP) {
 	if dg.L4Dialer == nil {
 		return
 	}
@@ -435,8 +447,8 @@ func refuseHostnameDials(dg *zgrab2.DialerGroup) {
 			if err != nil {
 				return nil, fmt.Errorf("split address %q: %w", addr, err)
 			}
-			if net.ParseIP(host) == nil {
-				return nil, fmt.Errorf("%w: %s", errZGrabHostnameDial, host)
+			if ip := net.ParseIP(host); ip == nil || !ip.Equal(targetIP) {
+				return nil, fmt.Errorf("%w: %s", errZGrabOffTargetDial, host)
 			}
 			return dial(ctx, network, addr)
 		}
@@ -446,14 +458,13 @@ func refuseHostnameDials(dg *zgrab2.DialerGroup) {
 // grabZGrabHTTPS scans a TLS port using the zgrab2 HTTP module with TLS enabled.
 // Stores TLS certificate data (including cipher suite) and HTTP response fields.
 func (g *BannerGrabber) grabZGrabHTTPS(ctx context.Context, t BannerTarget, port int) error {
-	scanner, dialGroup, err := zgrabHTTPScanner(port, true)
-	if err != nil {
-		return fmt.Errorf("build scanner: %w", err)
-	}
-
 	ip := net.ParseIP(t.IP)
 	if ip == nil {
 		return fmt.Errorf("invalid IP: %s", t.IP)
+	}
+	scanner, dialGroup, err := zgrabHTTPScanner(ip, port, true)
+	if err != nil {
+		return fmt.Errorf("build scanner: %w", err)
 	}
 	target := &zgrab2.ScanTarget{IP: ip, Port: uint(port)}
 
@@ -485,14 +496,13 @@ func (g *BannerGrabber) grabZGrabHTTPS(ctx context.Context, t BannerTarget, port
 
 // grabZGrabHTTP scans a plain-HTTP port using the zgrab2 HTTP module.
 func (g *BannerGrabber) grabZGrabHTTP(ctx context.Context, t BannerTarget, port int) error {
-	scanner, dialGroup, err := zgrabHTTPScanner(port, false)
-	if err != nil {
-		return fmt.Errorf("build scanner: %w", err)
-	}
-
 	ip := net.ParseIP(t.IP)
 	if ip == nil {
 		return fmt.Errorf("invalid IP: %s", t.IP)
+	}
+	scanner, dialGroup, err := zgrabHTTPScanner(ip, port, false)
+	if err != nil {
+		return fmt.Errorf("build scanner: %w", err)
 	}
 	target := &zgrab2.ScanTarget{IP: ip, Port: uint(port)}
 

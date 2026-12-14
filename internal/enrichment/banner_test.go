@@ -246,7 +246,7 @@ func TestPopulateCertFromParsed_EmptyCN_NoSubjectSet(t *testing.T) {
 	assert.Nil(t, cert.Issuer)
 }
 
-// ── refuseHostnameDials ─────────────────────────────────────────────────────
+// ── pinDialsToTarget ────────────────────────────────────────────────────────
 
 // recordingDialerGroup returns a dialer group whose L4 dialer records the
 // addresses it was asked to dial and returns one end of a net.Pipe.
@@ -263,43 +263,58 @@ func recordingDialerGroup(dialed *[]string) *zgrab2.DialerGroup {
 	}
 }
 
-func TestRefuseHostnameDials_RejectsHostname(t *testing.T) {
+// dialPinned dials addr through a dialer group pinned to target, as zgrab2
+// does after a redirect: by then it has cleared the ScanTarget's IP.
+func dialPinned(t *testing.T, target, addr string) ([]string, error) {
+	t.Helper()
 	var dialed []string
 	dg := recordingDialerGroup(&dialed)
-	refuseHostnameDials(dg)
+	pinDialsToTarget(dg, net.ParseIP(target))
 
-	conn, err := dg.L4Dialer(&zgrab2.ScanTarget{})(context.Background(), "tcp", "example.com:443")
-	require.ErrorIs(t, err, errZGrabHostnameDial)
-	assert.Nil(t, conn)
+	conn, err := dg.L4Dialer(&zgrab2.ScanTarget{})(context.Background(), "tcp", addr)
+	if conn != nil {
+		require.NoError(t, conn.Close())
+	}
+	return dialed, err
+}
+
+func TestPinDialsToTarget_AllowsTargetIP(t *testing.T) {
+	for _, tc := range []struct{ target, addr string }{
+		{"192.0.2.10", "192.0.2.10:80"},
+		{"192.0.2.10", "192.0.2.10:8443"}, // another port on the same host
+		{"2001:db8::1", "[2001:db8::1]:443"},
+		{"192.0.2.10", "[::ffff:192.0.2.10]:80"}, // IPv4-mapped form of the target
+	} {
+		dialed, err := dialPinned(t, tc.target, tc.addr)
+		require.NoError(t, err, tc.addr)
+		assert.Equal(t, []string{tc.addr}, dialed)
+	}
+}
+
+func TestPinDialsToTarget_RejectsOtherIP(t *testing.T) {
+	for _, addr := range []string{"169.254.169.254:80", "192.0.2.11:80", "[2001:db8::2]:443"} {
+		dialed, err := dialPinned(t, "192.0.2.10", addr)
+		require.ErrorIs(t, err, errZGrabOffTargetDial, addr)
+		assert.Empty(t, dialed, "the wrapped dialer must not be called for %s", addr)
+	}
+}
+
+func TestPinDialsToTarget_RejectsHostname(t *testing.T) {
+	dialed, err := dialPinned(t, "192.0.2.10", "example.com:443")
+	require.ErrorIs(t, err, errZGrabOffTargetDial)
 	assert.Empty(t, dialed, "the wrapped dialer must not be called for a hostname")
 }
 
-func TestRefuseHostnameDials_AllowsIPs(t *testing.T) {
-	var dialed []string
-	dg := recordingDialerGroup(&dialed)
-	refuseHostnameDials(dg)
-
-	for _, addr := range []string{"192.0.2.10:80", "[2001:db8::1]:443"} {
-		conn, err := dg.L4Dialer(&zgrab2.ScanTarget{})(context.Background(), "tcp", addr)
-		require.NoError(t, err, addr)
-		require.NoError(t, conn.Close())
-	}
-	assert.Equal(t, []string{"192.0.2.10:80", "[2001:db8::1]:443"}, dialed)
-}
-
-func TestRefuseHostnameDials_RejectsMalformedAddress(t *testing.T) {
-	var dialed []string
-	dg := recordingDialerGroup(&dialed)
-	refuseHostnameDials(dg)
-
-	_, err := dg.L4Dialer(&zgrab2.ScanTarget{})(context.Background(), "tcp", "no-port")
+func TestPinDialsToTarget_RejectsMalformedAddress(t *testing.T) {
+	dialed, err := dialPinned(t, "192.0.2.10", "no-port")
 	require.Error(t, err)
+	assert.NotErrorIs(t, err, errZGrabOffTargetDial)
 	assert.Empty(t, dialed)
 }
 
-func TestRefuseHostnameDials_NilL4Dialer(t *testing.T) {
+func TestPinDialsToTarget_NilL4Dialer(t *testing.T) {
 	dg := &zgrab2.DialerGroup{}
-	refuseHostnameDials(dg)
+	pinDialsToTarget(dg, net.ParseIP("192.0.2.10"))
 	assert.Nil(t, dg.L4Dialer)
 }
 
