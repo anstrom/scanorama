@@ -8,6 +8,7 @@
 package enrichment
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -16,6 +17,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"log/slog"
 	"math/big"
 	"net"
 	"net/http"
@@ -329,7 +331,8 @@ func TestGrabZGrabHTTP_RedirectToOtherIP(t *testing.T) {
 
 	database, mock := newBannerMockDB(t)
 	repo := db.NewBannerRepository(database)
-	g := NewBannerGrabber(repo, newTestLogger(), "")
+	var logs bytes.Buffer
+	g := NewBannerGrabber(repo, slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})), "")
 
 	svc := "http"
 	sc := int16(http.StatusFound)
@@ -353,6 +356,8 @@ func TestGrabZGrabHTTP_RedirectToOtherIP(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, mock.ExpectationsWereMet())
 	assert.Zero(t, otherHits.Load(), "the grab must not connect to the redirect's IP")
+	assert.Contains(t, logs.String(), "zgrab scan ended early", "the refused redirect must be logged")
+	assert.Contains(t, logs.String(), "refusing to dial outside the scanned host")
 }
 
 // TestGrabZGrabHTTP_RedirectToSameIP verifies a redirect that stays on the
@@ -373,7 +378,8 @@ func TestGrabZGrabHTTP_RedirectToSameIP(t *testing.T) {
 
 	database, mock := newBannerMockDB(t)
 	repo := db.NewBannerRepository(database)
-	g := NewBannerGrabber(repo, newTestLogger(), "")
+	var logs bytes.Buffer
+	g := NewBannerGrabber(repo, slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})), "")
 
 	svc := "http"
 	sc := int16(http.StatusOK)
@@ -397,6 +403,7 @@ func TestGrabZGrabHTTP_RedirectToSameIP(t *testing.T) {
 	err = g.grabZGrabHTTP(context.Background(), target, port)
 	require.NoError(t, err)
 	require.NoError(t, mock.ExpectationsWereMet())
+	assert.NotContains(t, logs.String(), "zgrab scan ended early")
 }
 
 func TestGrabZGrabHTTP_RedirectToHostname(t *testing.T) {
@@ -408,7 +415,8 @@ func TestGrabZGrabHTTP_RedirectToHostname(t *testing.T) {
 
 	database, mock := newBannerMockDB(t)
 	repo := db.NewBannerRepository(database)
-	g := NewBannerGrabber(repo, newTestLogger(), "")
+	var logs bytes.Buffer
+	g := NewBannerGrabber(repo, slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})), "")
 
 	// The grab stores the 302 itself, pointing at the hostname it refused to follow.
 	svc := "http"
@@ -434,6 +442,7 @@ func TestGrabZGrabHTTP_RedirectToHostname(t *testing.T) {
 	err = g.grabZGrabHTTP(context.Background(), target, port)
 	require.NoError(t, err)
 	require.NoError(t, mock.ExpectationsWereMet())
+	assert.Contains(t, logs.String(), "zgrab scan ended early", "the refused redirect must be logged")
 }
 
 // ── grabZGrabHTTPS ────────────────────────────────────────────────────────────
@@ -483,7 +492,8 @@ func TestGrabZGrabHTTPS_RedirectToHostname(t *testing.T) {
 
 	database, mock := newBannerMockDB(t)
 	repo := db.NewBannerRepository(database)
-	g := NewBannerGrabber(repo, newTestLogger(), "")
+	var logs bytes.Buffer
+	g := NewBannerGrabber(repo, slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})), "")
 
 	mock.ExpectExec("INSERT INTO certificates").
 		WillReturnResult(sqlmock.NewResult(1, 1))
@@ -494,6 +504,7 @@ func TestGrabZGrabHTTPS_RedirectToHostname(t *testing.T) {
 	err = g.grabZGrabHTTPS(context.Background(), target, port)
 	require.NoError(t, err)
 	require.NoError(t, mock.ExpectationsWereMet())
+	assert.Contains(t, logs.String(), "zgrab scan ended early", "the refused redirect must be logged")
 }
 
 // ── grabZGrabSSH ──────────────────────────────────────────────────────────────
