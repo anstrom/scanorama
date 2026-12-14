@@ -69,7 +69,7 @@ func (s *Server) setupRoutes() {
 	smartScanHandler := apihandlers.NewSmartScanHandler(smartScanSvc, s.logger)
 
 	s.scheduler = s.buildScheduler(profileManager, smartScanSvc)
-	handlerManager := apihandlers.New(s.database, s.logger, s.metrics).
+	handlerManager := apihandlers.New(s.logger, s.metrics).
 		WithRingBuffer(s.ringBuffer)
 	s.setupLiveRoutes(api, handlerManager)
 	if s.scanQueue != nil {
