@@ -67,7 +67,7 @@ export function ScanNetworkModal({
         await startScan(scan.id);
       }
       toast.success(
-        `Scan started for ${activeHostCount} active host${activeHostCount !== 1 ? "s" : ""}`,
+        `Scan queued for ${activeHostCount} active host${activeHostCount !== 1 ? "s" : ""}`,
       );
       onSubmitted?.();
       onClose();
