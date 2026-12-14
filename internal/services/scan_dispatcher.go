@@ -1,0 +1,336 @@
+// Package services — scan dispatcher.
+//
+// The in-memory ScanQueue is bounded: when it is full, Submit returns
+// ErrQueueFull. Scans therefore wait in the database instead: a scan that has
+// been submitted stays 'pending' with scan_jobs.queued_at set, and the
+// dispatcher hands it to the queue once a slot frees up. The backlog lives in
+// the database, so it survives a restart.
+package services
+
+import (
+	"context"
+	stderrors "errors"
+	"fmt"
+	"log/slog"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/errors"
+	"github.com/anstrom/scanorama/internal/scanning"
+)
+
+// DefaultDispatchInterval is how often the dispatcher checks for waiting
+// scans when no worker has signaled a free slot.
+const DefaultDispatchInterval = 5 * time.Second
+
+// defaultDispatchScanType is used when neither the scan nor the dispatcher
+// names a scan type.
+const defaultDispatchScanType = "connect"
+
+// ScanEnqueuer submits a persisted pending scan for execution. A scan that
+// cannot run right away waits as pending; it is never failed for lack of room.
+type ScanEnqueuer interface {
+	Enqueue(ctx context.Context, id uuid.UUID) (*db.Scan, error)
+}
+
+// dispatcherRepository is the slice of the scan repository the dispatcher uses.
+type dispatcherRepository interface {
+	QueueScan(ctx context.Context, id uuid.UUID) error
+	ListQueuedScanIDs(ctx context.Context, limit int) ([]uuid.UUID, error)
+	GetScan(ctx context.Context, id uuid.UUID) (*db.Scan, error)
+	StartScan(ctx context.Context, id uuid.UUID) error
+	CompleteScan(ctx context.Context, id uuid.UUID) error
+	StopScan(ctx context.Context, id uuid.UUID, errMsg ...string) error
+}
+
+// jobQueue is the slice of scanning.ScanQueue the dispatcher uses.
+type jobQueue interface {
+	Submit(job scanning.Job) error
+	Stats() scanning.QueueStats
+}
+
+// ScanDispatcher moves scans that are waiting in the database into the
+// bounded scan queue as capacity allows. All submissions of persisted scans go
+// through it, so a scan is never in the queue twice.
+type ScanDispatcher struct {
+	repo            dispatcherRepository
+	queue           jobQueue
+	database        *db.DB
+	runner          scanning.ScanJobExecutor
+	defaultScanType string
+	interval        time.Duration
+	logger          *slog.Logger
+
+	mu       sync.Mutex
+	inFlight map[uuid.UUID]struct{}
+
+	wake chan struct{}
+}
+
+// NewScanDispatcher creates a dispatcher that submits waiting scans to queue.
+// database is passed to the scan runner for host and port persistence.
+func NewScanDispatcher(
+	repo dispatcherRepository,
+	queue jobQueue,
+	database *db.DB,
+	logger *slog.Logger,
+) *ScanDispatcher {
+	return &ScanDispatcher{
+		repo:            repo,
+		queue:           queue,
+		database:        database,
+		runner:          scanning.RunScanWithContext,
+		defaultScanType: defaultDispatchScanType,
+		interval:        DefaultDispatchInterval,
+		logger:          logger.With("component", "scan_dispatcher"),
+		inFlight:        make(map[uuid.UUID]struct{}),
+		wake:            make(chan struct{}, 1),
+	}
+}
+
+// WithRunner replaces the scan executor (used by tests and the API handler).
+func (d *ScanDispatcher) WithRunner(runner scanning.ScanJobExecutor) *ScanDispatcher {
+	if runner != nil {
+		d.runner = runner
+	}
+	return d
+}
+
+// WithDefaultScanType sets the scan type used when a scan row has none.
+func (d *ScanDispatcher) WithDefaultScanType(scanType string) *ScanDispatcher {
+	if scanType != "" {
+		d.defaultScanType = scanType
+	}
+	return d
+}
+
+// WithInterval sets how often the dispatcher polls for waiting scans.
+func (d *ScanDispatcher) WithInterval(interval time.Duration) *ScanDispatcher {
+	if interval > 0 {
+		d.interval = interval
+	}
+	return d
+}
+
+// Enqueue marks a pending scan as waiting and tries to submit it right away.
+// When the queue is full the scan stays pending and runs once a worker is
+// free. It returns the scan as stored, or the error from QueueScan (not
+// found, or conflict when the scan is not pending or already queued).
+func (d *ScanDispatcher) Enqueue(ctx context.Context, id uuid.UUID) (*db.Scan, error) {
+	if err := d.repo.QueueScan(ctx, id); err != nil {
+		return nil, err
+	}
+	scan, err := d.repo.GetScan(ctx, id)
+	if err != nil {
+		// The scan is queued in the database; the next dispatch round
+		// picks it up even though this read failed.
+		d.Notify()
+		return nil, fmt.Errorf("failed to read queued scan: %w", err)
+	}
+	if d.freeSlots() > 0 {
+		d.submit(scan)
+	}
+	return scan, nil
+}
+
+// freeSlots is how many more scans the dispatcher may put in the queue now.
+// It keeps the queue topped up to one waiting job per worker, so workers never
+// idle, and leaves the rest of the queue's capacity to discovery and
+// scheduler jobs, which fail rather than wait when the queue is full.
+func (d *ScanDispatcher) freeSlots() int {
+	stats := d.queue.Stats()
+	target := min(stats.MaxConcurrent, stats.MaxQueueSize)
+	return target - stats.QueueDepth
+}
+
+// Notify asks the dispatcher to look for waiting scans without waiting for
+// the next tick. It never blocks.
+func (d *ScanDispatcher) Notify() {
+	select {
+	case d.wake <- struct{}{}:
+	default:
+	}
+}
+
+// Run dispatches waiting scans until ctx is cancelled: once at start (to pick
+// up a backlog left by a restart), on every tick, and whenever a job finishes.
+func (d *ScanDispatcher) Run(ctx context.Context) {
+	ticker := time.NewTicker(d.interval)
+	defer ticker.Stop()
+
+	d.DispatchPending(ctx)
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		case <-d.wake:
+		}
+		d.DispatchPending(ctx)
+	}
+}
+
+// DispatchPending submits as many waiting scans as the queue has room for,
+// oldest first, and returns how many it submitted.
+func (d *ScanDispatcher) DispatchPending(ctx context.Context) int {
+	free := d.freeSlots()
+	if free <= 0 {
+		return 0
+	}
+
+	// Scans already in the channel are still pending, so they come back from
+	// the query; ask for enough rows to see past them.
+	d.mu.Lock()
+	limit := free + len(d.inFlight)
+	d.mu.Unlock()
+
+	ids, err := d.repo.ListQueuedScanIDs(ctx, limit)
+	if err != nil {
+		d.logger.Error("Failed to list waiting scans", "error", err)
+		return 0
+	}
+
+	submitted := 0
+	for _, id := range ids {
+		if submitted >= free || ctx.Err() != nil {
+			break
+		}
+		if d.isInFlight(id) {
+			continue
+		}
+		scan, err := d.repo.GetScan(ctx, id)
+		if err != nil {
+			d.logger.Warn("Failed to load waiting scan", "scan_id", id, "error", err)
+			continue
+		}
+		switch d.submit(scan) {
+		case submitRefused:
+			// Queue filled up (or closed) since Stats; try again later.
+			return d.logDispatched(submitted)
+		case submitAlreadyInFlight:
+			continue
+		case submitOK:
+			submitted++
+		}
+	}
+	return d.logDispatched(submitted)
+}
+
+func (d *ScanDispatcher) logDispatched(n int) int {
+	if n > 0 {
+		d.logger.Info("Dispatched waiting scans", "count", n)
+	}
+	return n
+}
+
+// submitResult is the outcome of ScanDispatcher.submit.
+type submitResult int
+
+const (
+	submitOK              submitResult = iota // job is in the queue
+	submitAlreadyInFlight                     // another path already queued it
+	submitRefused                             // queue full or closed; scan stays waiting
+)
+
+// submit hands scan to the queue unless it is already there. When the queue
+// refuses the job the scan stays waiting in the database.
+func (d *ScanDispatcher) submit(scan *db.Scan) submitResult {
+	d.mu.Lock()
+	if _, ok := d.inFlight[scan.ID]; ok {
+		d.mu.Unlock()
+		return submitAlreadyInFlight
+	}
+	d.inFlight[scan.ID] = struct{}{}
+	d.mu.Unlock()
+
+	if err := d.queue.Submit(d.buildJob(scan)); err != nil {
+		d.release(scan.ID)
+		if stderrors.Is(err, scanning.ErrQueueFull) || stderrors.Is(err, scanning.ErrQueueClosed) {
+			d.logger.Info("Scan queue has no room, scan stays pending",
+				"scan_id", scan.ID, "reason", err)
+		} else {
+			d.logger.Error("Failed to submit scan to queue", "scan_id", scan.ID, "error", err)
+		}
+		return submitRefused
+	}
+	return submitOK
+}
+
+func (d *ScanDispatcher) isInFlight(id uuid.UUID) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	_, ok := d.inFlight[id]
+	return ok
+}
+
+func (d *ScanDispatcher) release(id uuid.UUID) {
+	d.mu.Lock()
+	delete(d.inFlight, id)
+	d.mu.Unlock()
+}
+
+// buildJob turns a stored scan into a queue job. The job marks the scan
+// running when a worker picks it up, and completed or failed when it ends.
+func (d *ScanDispatcher) buildJob(scan *db.Scan) *dispatchedJob {
+	scanID := scan.ID
+	scanType := scan.ScanType
+	if scanType == "" {
+		scanType = d.defaultScanType
+	}
+	osDetection, _ := scan.Options["os_detection"].(bool)
+	cfg := &scanning.ScanConfig{
+		Targets:     scan.Targets,
+		Ports:       scan.Ports,
+		ScanType:    scanType,
+		TimeoutSec:  scanning.CalculateTimeout(scan.Ports, len(scan.Targets), scanType),
+		OSDetection: osDetection,
+		ScanID:      &scanID,
+	}
+
+	inner := scanning.NewScanJob(scanID.String(), cfg, d.database, d.runner,
+		func(_ *scanning.ScanResult, err error) {
+			ctx := context.Background()
+			if err != nil {
+				d.logger.Error("Scan execution failed", "scan_id", scanID, "error", err)
+				if stopErr := d.repo.StopScan(ctx, scanID, err.Error()); stopErr != nil {
+					d.logger.Error("Failed to mark scan failed", "scan_id", scanID, "error", stopErr)
+				}
+				return
+			}
+			d.logger.Info("Scan execution completed", "scan_id", scanID)
+			if completeErr := d.repo.CompleteScan(ctx, scanID); completeErr != nil {
+				d.logger.Error("Failed to mark scan completed", "scan_id", scanID, "error", completeErr)
+			}
+		})
+	return &dispatchedJob{ScanJob: inner, scanID: scanID, d: d}
+}
+
+// dispatchedJob wraps a ScanJob with the pending→running transition and the
+// dispatcher's in-flight bookkeeping.
+type dispatchedJob struct {
+	*scanning.ScanJob
+	scanID uuid.UUID
+	d      *ScanDispatcher
+}
+
+// Execute marks the scan running and runs it. A scan that is no longer
+// pending (cancelled or deleted while waiting) is skipped.
+func (j *dispatchedJob) Execute(ctx context.Context) error {
+	defer func() {
+		j.d.release(j.scanID)
+		j.d.Notify()
+	}()
+
+	if err := j.d.repo.StartScan(ctx, j.scanID); err != nil {
+		if errors.IsConflict(err) || errors.IsNotFound(err) {
+			j.d.logger.Info("Scan is no longer waiting, skipping", "scan_id", j.scanID, "reason", err)
+			return nil
+		}
+		// Left pending and queued: the next dispatch round retries it.
+		return fmt.Errorf("failed to mark scan %s running: %w", j.scanID, err)
+	}
+	return j.ScanJob.Execute(ctx)
+}

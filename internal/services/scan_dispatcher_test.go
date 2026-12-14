@@ -1,0 +1,412 @@
+package services
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"log/slog"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/errors"
+	"github.com/anstrom/scanorama/internal/scanning"
+)
+
+// fakeDispatchRepo keeps scan state in memory and mirrors the repository's
+// conditional transitions.
+type fakeDispatchRepo struct {
+	mu       sync.Mutex
+	status   map[uuid.UUID]string
+	queuedAt map[uuid.UUID]time.Time
+	errMsg   map[uuid.UUID]string
+	order    []uuid.UUID // queue order
+
+	startErr error
+	listErr  error
+}
+
+func newFakeDispatchRepo() *fakeDispatchRepo {
+	return &fakeDispatchRepo{
+		status:   map[uuid.UUID]string{},
+		queuedAt: map[uuid.UUID]time.Time{},
+		errMsg:   map[uuid.UUID]string{},
+	}
+}
+
+func (r *fakeDispatchRepo) add(id uuid.UUID) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.status[id] = db.ScanJobStatusPending
+}
+
+func (r *fakeDispatchRepo) get(id uuid.UUID) (status string, queued bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	_, queued = r.queuedAt[id]
+	return r.status[id], queued
+}
+
+func (r *fakeDispatchRepo) QueueScan(_ context.Context, id uuid.UUID) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	st, ok := r.status[id]
+	if !ok {
+		return errors.ErrNotFoundWithID("scan", id.String())
+	}
+	if _, queued := r.queuedAt[id]; st != db.ScanJobStatusPending || queued {
+		return errors.ErrConflictWithReason("scan", "not startable")
+	}
+	r.queuedAt[id] = time.Now()
+	r.order = append(r.order, id)
+	return nil
+}
+
+func (r *fakeDispatchRepo) ListQueuedScanIDs(_ context.Context, limit int) ([]uuid.UUID, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.listErr != nil {
+		return nil, r.listErr
+	}
+	ids := make([]uuid.UUID, 0)
+	for _, id := range r.order {
+		if len(ids) >= limit {
+			break
+		}
+		if r.status[id] == db.ScanJobStatusPending {
+			ids = append(ids, id)
+		}
+	}
+	return ids, nil
+}
+
+func (r *fakeDispatchRepo) GetScan(_ context.Context, id uuid.UUID) (*db.Scan, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	st, ok := r.status[id]
+	if !ok {
+		return nil, errors.ErrNotFoundWithID("scan", id.String())
+	}
+	return &db.Scan{
+		ID: id, Status: st, Targets: []string{"10.0.0.1"}, Ports: "22",
+		Options: map[string]any{"os_detection": true},
+	}, nil
+}
+
+func (r *fakeDispatchRepo) transition(id uuid.UUID, from, to string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	st, ok := r.status[id]
+	if !ok {
+		return errors.ErrNotFoundWithID("scan", id.String())
+	}
+	if st != from {
+		return errors.ErrConflictWithReason("scan", fmt.Sprintf("in state %q", st))
+	}
+	r.status[id] = to
+	return nil
+}
+
+func (r *fakeDispatchRepo) StartScan(_ context.Context, id uuid.UUID) error {
+	if r.startErr != nil {
+		return r.startErr
+	}
+	return r.transition(id, db.ScanJobStatusPending, db.ScanJobStatusRunning)
+}
+
+func (r *fakeDispatchRepo) CompleteScan(_ context.Context, id uuid.UUID) error {
+	return r.transition(id, db.ScanJobStatusRunning, db.ScanJobStatusCompleted)
+}
+
+func (r *fakeDispatchRepo) StopScan(_ context.Context, id uuid.UUID, errMsg ...string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(errMsg) > 0 {
+		r.errMsg[id] = errMsg[0]
+	}
+	r.status[id] = db.ScanJobStatusFailed
+	return nil
+}
+
+// fakeJobQueue accepts up to capacity jobs and runs them on demand.
+type fakeJobQueue struct {
+	mu       sync.Mutex
+	capacity int
+	workers  int // MaxConcurrent; defaults to capacity
+	jobs     []scanning.Job
+	err      error // returned by Submit when set
+}
+
+func (q *fakeJobQueue) Submit(job scanning.Job) error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.err != nil {
+		return q.err
+	}
+	if len(q.jobs) >= q.capacity {
+		return scanning.ErrQueueFull
+	}
+	q.jobs = append(q.jobs, job)
+	return nil
+}
+
+func (q *fakeJobQueue) Stats() scanning.QueueStats {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	workers := q.workers
+	if workers == 0 {
+		workers = q.capacity
+	}
+	return scanning.QueueStats{QueueDepth: len(q.jobs), MaxQueueSize: q.capacity, MaxConcurrent: workers}
+}
+
+// runNext pops the oldest job and executes it, like a worker would.
+func (q *fakeJobQueue) runNext(t *testing.T) error {
+	t.Helper()
+	q.mu.Lock()
+	require.NotEmpty(t, q.jobs, "no job to run")
+	job := q.jobs[0]
+	q.jobs = q.jobs[1:]
+	q.mu.Unlock()
+	return job.Execute(context.Background())
+}
+
+func (q *fakeJobQueue) ids() []string {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	out := make([]string, 0, len(q.jobs))
+	for _, j := range q.jobs {
+		out = append(out, j.ID())
+	}
+	return out
+}
+
+type runnerSpy struct {
+	mu    sync.Mutex
+	calls []*scanning.ScanConfig
+	err   error
+}
+
+func (s *runnerSpy) run(_ context.Context, cfg *scanning.ScanConfig, _ *db.DB) (*scanning.ScanResult, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.calls = append(s.calls, cfg)
+	if s.err != nil {
+		return nil, s.err
+	}
+	return &scanning.ScanResult{}, nil
+}
+
+func (s *runnerSpy) count() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.calls)
+}
+
+func newTestDispatcher(capacity int) (*ScanDispatcher, *fakeDispatchRepo, *fakeJobQueue, *runnerSpy) {
+	repo := newFakeDispatchRepo()
+	queue := &fakeJobQueue{capacity: capacity}
+	spy := &runnerSpy{}
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	d := NewScanDispatcher(repo, queue, nil, logger).WithRunner(spy.run).WithDefaultScanType("syn")
+	return d, repo, queue, spy
+}
+
+func TestScanDispatcher_EnqueueRunsScanThroughLifecycle(t *testing.T) {
+	d, repo, queue, spy := newTestDispatcher(2)
+	id := uuid.New()
+	repo.add(id)
+
+	scan, err := d.Enqueue(context.Background(), id)
+	require.NoError(t, err)
+	assert.Equal(t, db.ScanJobStatusPending, scan.Status, "a submitted scan is pending until a worker takes it")
+	assert.Equal(t, []string{id.String()}, queue.ids())
+
+	require.NoError(t, queue.runNext(t))
+
+	status, _ := repo.get(id)
+	assert.Equal(t, db.ScanJobStatusCompleted, status)
+	require.Equal(t, 1, spy.count())
+	cfg := spy.calls[0]
+	assert.Equal(t, "syn", cfg.ScanType, "empty scan type falls back to the default")
+	assert.True(t, cfg.OSDetection)
+	assert.Equal(t, &id, cfg.ScanID)
+	assert.False(t, d.isInFlight(id), "finished scan leaves the in-flight set")
+}
+
+func TestScanDispatcher_EnqueueOnFullQueueLeavesScanPending(t *testing.T) {
+	d, repo, queue, spy := newTestDispatcher(1)
+	busy, waiting := uuid.New(), uuid.New()
+	repo.add(busy)
+	repo.add(waiting)
+
+	_, err := d.Enqueue(context.Background(), busy)
+	require.NoError(t, err)
+
+	scan, err := d.Enqueue(context.Background(), waiting)
+	require.NoError(t, err, "a full queue is not an error")
+	assert.Equal(t, db.ScanJobStatusPending, scan.Status)
+
+	status, queued := repo.get(waiting)
+	assert.Equal(t, db.ScanJobStatusPending, status, "never marked failed")
+	assert.True(t, queued)
+	assert.Equal(t, []string{busy.String()}, queue.ids())
+	assert.False(t, d.isInFlight(waiting))
+
+	// The busy scan finishes; the next dispatch round picks up the waiting one.
+	require.NoError(t, queue.runNext(t))
+	assert.Equal(t, 1, d.DispatchPending(context.Background()))
+	require.NoError(t, queue.runNext(t))
+
+	status, _ = repo.get(waiting)
+	assert.Equal(t, db.ScanJobStatusCompleted, status)
+	assert.Equal(t, 2, spy.count())
+}
+
+func TestScanDispatcher_EnqueuePropagatesQueueScanErrors(t *testing.T) {
+	d, repo, queue, _ := newTestDispatcher(1)
+
+	_, err := d.Enqueue(context.Background(), uuid.New())
+	assert.True(t, errors.IsNotFound(err), "got %v", err)
+
+	id := uuid.New()
+	repo.add(id)
+	_, err = d.Enqueue(context.Background(), id)
+	require.NoError(t, err)
+	_, err = d.Enqueue(context.Background(), id)
+	assert.True(t, errors.IsConflict(err), "second enqueue conflicts, got %v", err)
+	assert.Len(t, queue.ids(), 1)
+}
+
+func TestScanDispatcher_DispatchPendingFillsFreeSlotsOldestFirst(t *testing.T) {
+	d, repo, queue, _ := newTestDispatcher(2)
+	queue.err = scanning.ErrQueueFull // reject while enqueuing
+	ids := []uuid.UUID{uuid.New(), uuid.New(), uuid.New()}
+	for _, id := range ids {
+		repo.add(id)
+		_, err := d.Enqueue(context.Background(), id)
+		require.NoError(t, err)
+	}
+	queue.err = nil
+
+	assert.Equal(t, 2, d.DispatchPending(context.Background()))
+	assert.Equal(t, []string{ids[0].String(), ids[1].String()}, queue.ids())
+
+	// The two in the channel are still pending; they must not be submitted again.
+	assert.Equal(t, 0, d.DispatchPending(context.Background()))
+	require.NoError(t, queue.runNext(t))
+	assert.Equal(t, 1, d.DispatchPending(context.Background()))
+	assert.Equal(t, []string{ids[1].String(), ids[2].String()}, queue.ids())
+}
+
+// TestScanDispatcher_LeavesQueueHeadroom verifies that a backlog fills the
+// queue only to one waiting job per worker, so discovery and scheduler jobs
+// sharing the queue still find room.
+func TestScanDispatcher_LeavesQueueHeadroom(t *testing.T) {
+	d, repo, queue, _ := newTestDispatcher(10)
+	queue.workers = 2
+	ids := make([]uuid.UUID, 5)
+	for i := range ids {
+		ids[i] = uuid.New()
+		repo.add(ids[i])
+		require.NoError(t, repo.QueueScan(context.Background(), ids[i]))
+	}
+
+	assert.Equal(t, 2, d.DispatchPending(context.Background()))
+	assert.Equal(t, []string{ids[0].String(), ids[1].String()}, queue.ids())
+
+	// Enqueue respects the same limit: the scan waits in the database.
+	extra := uuid.New()
+	repo.add(extra)
+	_, err := d.Enqueue(context.Background(), extra)
+	require.NoError(t, err)
+	assert.Len(t, queue.ids(), 2)
+	status, queued := repo.get(extra)
+	assert.Equal(t, db.ScanJobStatusPending, status)
+	assert.True(t, queued)
+}
+
+func TestScanDispatcher_SkipsScanCancelledWhileWaiting(t *testing.T) {
+	d, repo, queue, spy := newTestDispatcher(1)
+	id := uuid.New()
+	repo.add(id)
+	_, err := d.Enqueue(context.Background(), id)
+	require.NoError(t, err)
+
+	require.NoError(t, repo.StopScan(context.Background(), id))
+	require.NoError(t, queue.runNext(t))
+
+	assert.Equal(t, 0, spy.count(), "a cancelled scan does not run")
+	status, _ := repo.get(id)
+	assert.Equal(t, db.ScanJobStatusFailed, status)
+	assert.False(t, d.isInFlight(id))
+}
+
+func TestScanDispatcher_RunnerErrorMarksScanFailed(t *testing.T) {
+	d, repo, queue, spy := newTestDispatcher(1)
+	spy.err = fmt.Errorf("nmap exploded")
+	id := uuid.New()
+	repo.add(id)
+	_, err := d.Enqueue(context.Background(), id)
+	require.NoError(t, err)
+
+	require.Error(t, queue.runNext(t))
+
+	status, _ := repo.get(id)
+	assert.Equal(t, db.ScanJobStatusFailed, status)
+	assert.Equal(t, "nmap exploded", repo.errMsg[id])
+}
+
+func TestScanDispatcher_StartScanDBErrorLeavesScanWaiting(t *testing.T) {
+	d, repo, queue, spy := newTestDispatcher(1)
+	id := uuid.New()
+	repo.add(id)
+	_, err := d.Enqueue(context.Background(), id)
+	require.NoError(t, err)
+
+	repo.startErr = fmt.Errorf("connection reset")
+	require.Error(t, queue.runNext(t))
+	assert.Equal(t, 0, spy.count())
+	assert.False(t, d.isInFlight(id))
+
+	repo.startErr = nil
+	assert.Equal(t, 1, d.DispatchPending(context.Background()), "retried on the next round")
+	require.NoError(t, queue.runNext(t))
+	status, _ := repo.get(id)
+	assert.Equal(t, db.ScanJobStatusCompleted, status)
+}
+
+func TestScanDispatcher_DispatchPendingListError(t *testing.T) {
+	d, repo, _, _ := newTestDispatcher(1)
+	repo.listErr = fmt.Errorf("db down")
+	assert.Equal(t, 0, d.DispatchPending(context.Background()))
+}
+
+func TestScanDispatcher_RunPicksUpBacklogAndStops(t *testing.T) {
+	d, repo, queue, _ := newTestDispatcher(1)
+	d.WithInterval(time.Hour)
+	id := uuid.New()
+	repo.add(id)
+	// Simulate a scan left waiting by a previous process.
+	require.NoError(t, repo.QueueScan(context.Background(), id))
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		d.Run(ctx)
+		close(done)
+	}()
+
+	require.Eventually(t, func() bool { return len(queue.ids()) == 1 }, time.Second, 5*time.Millisecond)
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("Run did not return after cancel")
+	}
+}
