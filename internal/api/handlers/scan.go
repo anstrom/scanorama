@@ -775,3 +775,29 @@ func (h *ScanHandler) GetScanDiff(w http.ResponseWriter, r *http.Request) {
 }
 
 // Helper functions for response utilities
+
+// defaultScanActivityDays is the window GetScanActivity uses when ?days is absent.
+const defaultScanActivityDays = 7
+
+// GetScanActivity handles GET /api/v1/scans/activity — per-day scan counts
+// by status for the last N UTC days (default 7), oldest first.
+func (h *ScanHandler) GetScanActivity(w http.ResponseWriter, r *http.Request) {
+	days, err := getQueryParamInt(r, "days", defaultScanActivityDays)
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, fmt.Errorf("invalid days: must be an integer"))
+		return
+	}
+
+	activity, err := h.service.GetScanActivity(r.Context(), days)
+	if err != nil {
+		if errors.IsCode(err, errors.CodeValidation) {
+			writeError(w, r, http.StatusBadRequest, err)
+			return
+		}
+		h.logger.Error("Failed to get scan activity", "error", err)
+		writeError(w, r, http.StatusInternalServerError, fmt.Errorf("failed to get scan activity"))
+		return
+	}
+
+	writeJSON(w, r, http.StatusOK, activity)
+}

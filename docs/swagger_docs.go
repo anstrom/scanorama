@@ -532,6 +532,14 @@ type ScanDiffResponse struct {
 	UnchangedCount int                     `json:"unchanged_count" example:"47"`
 }
 
+// ScanActivityDayResponse holds scan counts by status for one UTC day.
+type ScanActivityDayResponse struct {
+	Date      string `json:"date" example:"2026-12-14"`
+	Completed int    `json:"completed" example:"12"`
+	Failed    int    `json:"failed" example:"1"`
+	Running   int    `json:"running" example:"2"`
+}
+
 // UpdateScanRequest represents a request to update an existing scan
 type UpdateScanRequest struct {
 	Name        string            `json:"name" example:"Updated scan name"`
@@ -1194,6 +1202,23 @@ func UpdateScan(_ http.ResponseWriter, _ *http.Request) {}
 // @Router /scans/diff [get]
 // @ID getScanDiff
 func GetScanDiff(_ http.ResponseWriter, _ *http.Request) {}
+
+// GetScanActivity godoc
+// @Summary Scan activity per day
+// @Description Count scans per UTC day and status for the last N days, oldest first, ending today.
+// @Description Scans are bucketed by started_at, or created_at if they never started.
+// @Description Days without scans are included with zero counts. "running" includes pending scans.
+// @Tags Scans
+// @Produce json
+// @Param days query int false "Number of days (1-90)" default(7) minimum(1) maximum(90)
+// @Success 200 {array} ScanActivityDayResponse
+// @Failure 400 {object} ErrorResponse
+// @Failure 401 {object} ErrorResponse
+// @Failure 500 {object} ErrorResponse
+// @Security ApiKeyAuth
+// @Router /scans/activity [get]
+// @ID getScanActivity
+func GetScanActivity(_ http.ResponseWriter, _ *http.Request) {}
 
 // Liveness godoc
 // @Summary Liveness check

@@ -3788,6 +3788,64 @@ const docTemplate = `{
                 }
             }
         },
+        "/scans/activity": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Count scans per UTC day and status for the last N days, oldest first, ending today.\nScans are bucketed by started_at, or created_at if they never started.\nDays without scans are included with zero counts. \"running\" includes pending scans.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Scans"
+                ],
+                "summary": "Scan activity per day",
+                "operationId": "getScanActivity",
+                "parameters": [
+                    {
+                        "maximum": 90,
+                        "minimum": 1,
+                        "type": "integer",
+                        "default": 7,
+                        "description": "Number of days (1-90)",
+                        "name": "days",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/docs.ScanActivityDayResponse"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/docs.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/docs.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/docs.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/scans/diff": {
             "get": {
                 "security": [
@@ -7252,6 +7310,27 @@ const docTemplate = `{
                 "tx_bytes": {
                     "type": "integer",
                     "example": 524288
+                }
+            }
+        },
+        "docs.ScanActivityDayResponse": {
+            "type": "object",
+            "properties": {
+                "completed": {
+                    "type": "integer",
+                    "example": 12
+                },
+                "date": {
+                    "type": "string",
+                    "example": "2026-12-14"
+                },
+                "failed": {
+                    "type": "integer",
+                    "example": 1
+                },
+                "running": {
+                    "type": "integer",
+                    "example": 2
                 }
             }
         },

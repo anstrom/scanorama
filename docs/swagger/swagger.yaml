@@ -1227,6 +1227,21 @@ definitions:
         example: 524288
         type: integer
     type: object
+  docs.ScanActivityDayResponse:
+    properties:
+      completed:
+        example: 12
+        type: integer
+      date:
+        example: "2026-12-14"
+        type: string
+      failed:
+        example: 1
+        type: integer
+      running:
+        example: 2
+        type: integer
+    type: object
   docs.ScanDiffEntryResponse:
     properties:
       port:
@@ -4475,6 +4490,47 @@ paths:
       security:
       - ApiKeyAuth: []
       summary: Stop scan
+      tags:
+      - Scans
+  /scans/activity:
+    get:
+      description: |-
+        Count scans per UTC day and status for the last N days, oldest first, ending today.
+        Scans are bucketed by started_at, or created_at if they never started.
+        Days without scans are included with zero counts. "running" includes pending scans.
+      operationId: getScanActivity
+      parameters:
+      - default: 7
+        description: Number of days (1-90)
+        in: query
+        maximum: 90
+        minimum: 1
+        name: days
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/docs.ScanActivityDayResponse'
+            type: array
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/docs.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/docs.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/docs.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Scan activity per day
       tags:
       - Scans
   /scans/diff:
