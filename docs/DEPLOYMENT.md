@@ -488,7 +488,15 @@ api:
     - "sk_yourapikey"
 ```
 
-API keys can also be managed at runtime via the CLI and are stored in the database as bcrypt hashes. Clients must send the key in the `X-API-Key` request header.
+API keys can also be managed at runtime via the CLI and are stored in the database as bcrypt hashes. With `auth_enabled` on, the server accepts these database keys as well as the `api_keys` listed in the config. A fresh install has no keys in the database, so create the first one on the host before turning `auth_enabled` on. The key is printed once:
+
+```sh
+sudo -u scanorama scanorama --config /etc/scanorama/config.yaml apikeys create --name "admin"
+```
+
+Clients must send the key in the `X-API-Key` request header.
+
+> Older installs had an "Initial Admin Key (CHANGE IMMEDIATELY)" seeded by the first migration. Migration 035 deletes it. If it had ever been used, it is deactivated instead and still appears in `scanorama apikeys list --show-inactive`; it can no longer authenticate, but its recorded use means someone held the key, so review what it accessed.
 
 ### TLS
 
