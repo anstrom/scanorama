@@ -1,0 +1,450 @@
+package devicetype
+
+// Rule tables for the classifier. Each entry adds points to one or more types
+// when its signal is present. Weights are tuned so that one strong signal
+// (a printer-only port, a camera vendor, a RouterOS banner) clears Threshold
+// alone, while weak or ambiguous signals (Linux, SSH, an Apple MAC) need
+// corroboration from another source.
+
+// weights maps a device type to the points a matching rule adds.
+type weights map[Type]int
+
+// keywordRule fires when any of its keywords occurs in the signal text as a
+// whole word (case-insensitive).
+type keywordRule struct {
+	keywords []string
+	add      weights
+}
+
+// vendorRules match the MAC OUI vendor name (e.g. "Hangzhou Hikvision Digital
+// Technology Co.,Ltd.").
+var vendorRules = []keywordRule{
+	// Cameras.
+	{[]string{"hikvision", "dahua", "axis communications", "reolink", "foscam", "vivotek", "mobotix"},
+		weights{Camera: 50}},
+	{[]string{"hanwha", "amcrest", "uniview", "wyze"}, weights{Camera: 45}},
+	// Printers.
+	{[]string{"lexmark", "xerox", "kyocera"}, weights{Printer: 50}},
+	{[]string{"brother", "ricoh", "konica minolta", "zebra technologies"}, weights{Printer: 45}},
+	{[]string{"seiko epson", "epson"}, weights{Printer: 40}},
+	{[]string{"canon"}, weights{Printer: 35}},
+	{[]string{"hp inc", "hewlett packard", "hewlett-packard"}, weights{Printer: 20, Workstation: 10, Server: 10}},
+	// NAS.
+	{[]string{"synology", "qnap", "asustor"}, weights{NAS: 50}},
+	{[]string{"terramaster", "drobo"}, weights{NAS: 45}},
+	{[]string{"buffalo"}, weights{NAS: 25, Router: 10}},
+	{[]string{"western digital"}, weights{NAS: 20}},
+	// Routers and gateways.
+	{[]string{"mikrotik", "routerboard", "draytek", "avm audiovisuelles"}, weights{Router: 45}},
+	{[]string{"arris", "technicolor", "sagemcom"}, weights{Router: 35}},
+	{[]string{"juniper"}, weights{Router: 30, Switch: 10}},
+	{[]string{"netgear", "zyxel"}, weights{Router: 25, Switch: 10}},
+	{[]string{"tp-link"}, weights{Router: 20, AccessPoint: 10, SmartHome: 10}},
+	{[]string{"cisco"}, weights{Router: 20, Switch: 20}},
+	{[]string{"asustek"}, weights{Router: 10, Workstation: 15}},
+	// Access points.
+	{[]string{"ruckus"}, weights{AccessPoint: 45}},
+	{[]string{"aruba", "cambium"}, weights{AccessPoint: 40}},
+	{[]string{"meraki", "eero"}, weights{AccessPoint: 35, Router: 15}},
+	{[]string{"ubiquiti"}, weights{AccessPoint: 30, Router: 15, Switch: 10}},
+	// Firewalls.
+	{[]string{"fortinet", "palo alto", "sonicwall", "watchguard", "netgate"}, weights{Firewall: 50}},
+	{[]string{"check point", "sophos"}, weights{Firewall: 40}},
+	// Virtual NICs: the host is a VM guest, which is a server more often than not.
+	{[]string{"vmware", "proxmox server solutions"}, weights{Server: 25}},
+	{[]string{"xensource"}, weights{Server: 20}},
+	{[]string{"parallels"}, weights{Workstation: 15}},
+	// Servers and PCs.
+	{[]string{"super micro", "supermicro"}, weights{Server: 35}},
+	{[]string{"dell"}, weights{Workstation: 15, Server: 10}},
+	{[]string{"lenovo"}, weights{Workstation: 20, Laptop: 10}},
+	{[]string{"intel corporate"}, weights{Workstation: 15, Laptop: 10}},
+	// Phones and tablets.
+	{[]string{"oneplus", "oppo", "vivo mobile", "motorola mobility"}, weights{Phone: 40}},
+	{[]string{"htc"}, weights{Phone: 30}},
+	{[]string{"xiaomi"}, weights{Phone: 25, SmartHome: 15}},
+	{[]string{"samsung electronics"}, weights{Phone: 20, TVMedia: 15, Tablet: 10}},
+	{[]string{"huawei"}, weights{Phone: 15, Router: 15}},
+	{[]string{"apple"}, weights{Phone: 15, Tablet: 10, Workstation: 10, Laptop: 10}},
+	{[]string{"google"}, weights{Phone: 15, TVMedia: 15, SmartHome: 15}},
+	// TV and media.
+	{[]string{"sonos", "roku"}, weights{TVMedia: 55}},
+	{[]string{"vizio"}, weights{TVMedia: 50}},
+	{[]string{"bose"}, weights{TVMedia: 45}},
+	{[]string{"hisense", "denon", "sound united"}, weights{TVMedia: 40}},
+	{[]string{"lg electronics", "tcl"}, weights{TVMedia: 30}},
+	{[]string{"yamaha"}, weights{TVMedia: 25}},
+	{[]string{"nvidia"}, weights{TVMedia: 20, Workstation: 10}},
+	// Game consoles.
+	{[]string{"nintendo", "sony interactive"}, weights{GameConsole: 55}},
+	{[]string{"valve"}, weights{GameConsole: 40}},
+	// Smart home.
+	{[]string{"signify", "philips lighting", "lifx", "ecobee", "nest labs", "allterco", "shelly", "athom"},
+		weights{SmartHome: 50}},
+	{[]string{"tuya", "itead", "lumi united", "aqara"}, weights{SmartHome: 45}},
+	{[]string{"ikea"}, weights{SmartHome: 40}},
+	{[]string{"belkin"}, weights{SmartHome: 25, Router: 10}},
+	{[]string{"amazon technologies"}, weights{SmartHome: 25, TVMedia: 20}},
+	// Generic IoT.
+	{[]string{"espressif"}, weights{IoT: 40, SmartHome: 10}},
+	{[]string{"american power conversion", "schneider electric"}, weights{IoT: 35}},
+	{[]string{"texas instruments", "silicon labs", "silicon laboratories"}, weights{IoT: 25}},
+	{[]string{"murata"}, weights{IoT: 20}},
+	{[]string{"raspberry pi"}, weights{IoT: 20, Server: 15}},
+	// VoIP.
+	{[]string{"polycom", "yealink", "grandstream", "snom"}, weights{VoIP: 55}},
+	{[]string{"fanvil"}, weights{VoIP: 50}},
+	{[]string{"avaya", "mitel", "gigaset"}, weights{VoIP: 45}},
+}
+
+// textRules match free text describing the host: nmap OS family and name,
+// SNMP sysDescr and service banners.
+var textRules = []keywordRule{
+	// Routers.
+	// MikroTik RouterOS, not a misspelling of "routers".
+	{[]string{"routeros", "openwrt", "dd-wrt", "edgerouter", "fritz!os", "fritz!box"}, //nolint:misspell
+		weights{Router: 50}},
+	{[]string{"mikrotik", "edgeos", "vyos"}, weights{Router: 45}},
+	{[]string{"junos"}, weights{Router: 40}},
+	{[]string{"cisco ios"}, weights{Router: 30, Switch: 25}},
+	{[]string{"dropbear"}, weights{Router: 10, IoT: 10}},
+	// Switches.
+	{[]string{"catalyst", "procurve"}, weights{Switch: 50}},
+	{[]string{"extremexos", "comware"}, weights{Switch: 45}},
+	{[]string{"switch", "nexus"}, weights{Switch: 35}},
+	// Access points.
+	{[]string{"aironet"}, weights{AccessPoint: 50}},
+	{[]string{"access point", "wireless ap", "unifi ap"}, weights{AccessPoint: 45}},
+	{[]string{"airos", "unifi"}, weights{AccessPoint: 30}},
+	// Firewalls.
+	{[]string{"fortigate", "fortios", "pan-os", "pfsense", "opnsense", "sonicwall"}, weights{Firewall: 60}},
+	{[]string{"cisco asa", "cisco adaptive security", "watchguard"}, weights{Firewall: 55}},
+	{[]string{"palo alto"}, weights{Firewall: 50}},
+	{[]string{"check point", "checkpoint", "sophos"}, weights{Firewall: 40}},
+	// Hypervisors.
+	{[]string{"esxi", "vmware esx", "vmware authentication daemon"}, weights{Hypervisor: 60}},
+	{[]string{"proxmox", "pve-manager", "pve-api-daemon"}, weights{Hypervisor: 55}},
+	{[]string{"xenserver", "xcp-ng", "citrix hypervisor"}, weights{Hypervisor: 50}},
+	{[]string{"hyper-v", "oracle vm server"}, weights{Hypervisor: 45}},
+	// NAS.
+	{[]string{"synology", "diskstation", "qnap", "truenas", "freenas", "readynas", "asustor", "terramaster"},
+		weights{NAS: 55}},
+	{[]string{"unraid", "openmediavault"}, weights{NAS: 50}},
+	{[]string{"samba"}, weights{NAS: 10, Server: 10}},
+	// Printers.
+	{[]string{"laserjet", "officejet", "jetdirect", "bizhub", "imagerunner"}, weights{Printer: 60}},
+	{[]string{"deskjet", "pagewide"}, weights{Printer: 55}},
+	{[]string{"kyocera", "lexmark", "xerox"}, weights{Printer: 50}},
+	{[]string{"printer", "ricoh", "konica minolta"}, weights{Printer: 45}},
+	{[]string{"epson"}, weights{Printer: 35}},
+	{[]string{"brother"}, weights{Printer: 30}},
+	{[]string{"cups"}, weights{Printer: 20}},
+	// Cameras.
+	{[]string{"hikvision", "ip camera", "network camera"}, weights{Camera: 55}},
+	{[]string{"dahua", "dnvrs-webs", "reolink", "amcrest", "foscam"}, weights{Camera: 50}},
+	{[]string{"webcam", "app-webs"}, weights{Camera: 45}},
+	{[]string{"camera"}, weights{Camera: 40}},
+	{[]string{"nvr", "dvr"}, weights{Camera: 30}},
+	{[]string{"goahead"}, weights{Camera: 15, IoT: 15}},
+	// Phones and tablets.
+	{[]string{"iphone"}, weights{Phone: 55}},
+	{[]string{"ipad", "ipados"}, weights{Tablet: 55}},
+	{[]string{"android"}, weights{Phone: 35, Tablet: 10}},
+	// TV and media.
+	{[]string{"apple tv", "tvos", "chromecast", "android tv", "google tv", "sonos"}, weights{TVMedia: 55}},
+	{[]string{"roku", "bravia", "fire tv", "firetv"}, weights{TVMedia: 50}},
+	{[]string{"webos"}, weights{TVMedia: 40}},
+	{[]string{"tizen", "kodi", "roonserver", "roon labs"}, weights{TVMedia: 35}},
+	// Game consoles.
+	{[]string{"playstation", "xbox", "nintendo"}, weights{GameConsole: 60}},
+	{[]string{"steamos"}, weights{GameConsole: 40}},
+	// Smart home.
+	{[]string{"philips hue", "hue bridge", "shelly", "tasmota"}, weights{SmartHome: 55}},
+	{[]string{"home assistant", "homeassistant", "esphome", "smartthings", "sonoff"}, weights{SmartHome: 50}},
+	{[]string{"openhab", "homey", "tuya"}, weights{SmartHome: 45}},
+	{[]string{"zigbee2mqtt"}, weights{SmartHome: 40}},
+	// IoT.
+	{[]string{"esp8266", "esp32"}, weights{IoT: 50}},
+	{[]string{"espressif"}, weights{IoT: 45}},
+	{[]string{"contiki", "network management card"}, weights{IoT: 40}},
+	{[]string{"freertos"}, weights{IoT: 35}},
+	{[]string{"lwip"}, weights{IoT: 25}},
+	{[]string{"embedded"}, weights{IoT: 15}},
+	// VoIP.
+	{[]string{"polycom", "yealink", "grandstream", "cisco ip phone"}, weights{VoIP: 55}},
+	{[]string{"snom", "ip phone", "sip phone"}, weights{VoIP: 50}},
+	{[]string{"avaya", "mitel"}, weights{VoIP: 45}},
+	{[]string{"asterisk", "freepbx", "3cx"}, weights{VoIP: 40}},
+	// Servers.
+	{[]string{"windows server"}, weights{Server: 45}},
+	{[]string{"microsoft sql server"}, weights{Server: 25}},
+	{[]string{"microsoft-iis"}, weights{Server: 25}},
+	{[]string{"postgresql", "mysql", "mariadb"}, weights{Server: 15}},
+	{[]string{"freebsd", "openbsd", "netbsd", "solaris"}, weights{Server: 15}},
+	{[]string{"linux", "nginx", "apache"}, weights{Server: 10}},
+	// Workstations.
+	{[]string{"windows"}, weights{Workstation: 30}},
+	{[]string{"mac os x", "macos"}, weights{Workstation: 30, Laptop: 10}},
+	{[]string{"darwin"}, weights{Workstation: 15}},
+}
+
+// osFamilyRules match the exact nmap os_family (lower-cased). They cover
+// families that free-text matching cannot tell apart: nmap reports both
+// Apple's iOS and Cisco's IOS as "iOS"/"IOS", so the Apple rule is applied
+// only when the OS name does not mention Cisco (see scoreOS).
+var osFamilyRules = map[string]weights{
+	"ios":    {Phone: 30, Tablet: 15},
+	"ipados": {Tablet: 50},
+}
+
+// portRules match an open port, keyed "port/protocol".
+var portRules = map[string]weights{
+	// Printers. 9100 is JetDirect raw printing but also Prometheus
+	// node_exporter (the port catalog lists it as such), so on its own it
+	// stays below Threshold and needs a second printer signal.
+	"9100/tcp": {Printer: 25},
+	"631/tcp":  {Printer: 25},
+	"515/tcp":  {Printer: 25},
+	"631/udp":  {Printer: 15},
+	// Cameras.
+	"37777/tcp": {Camera: 40},
+	"34567/tcp": {Camera: 35},
+	"554/tcp":   {Camera: 25},
+	"8554/tcp":  {Camera: 15},
+	// VoIP.
+	"5060/tcp": {VoIP: 35},
+	"5060/udp": {VoIP: 35},
+	"5061/tcp": {VoIP: 35},
+	// NAS and file service.
+	"3260/tcp": {NAS: 25},
+	"548/tcp":  {NAS: 15, Workstation: 5},
+	"2049/tcp": {NAS: 15, Server: 10},
+	"873/tcp":  {NAS: 10, Server: 5},
+	// Hypervisors.
+	"8006/tcp": {Hypervisor: 50},
+	"902/tcp":  {Hypervisor: 45},
+	// Windows hosts.
+	"3389/tcp": {Workstation: 20, Server: 10},
+	"445/tcp":  {Workstation: 10, Server: 5, NAS: 5},
+	"139/tcp":  {Workstation: 5},
+	"135/tcp":  {Workstation: 5},
+	"5900/tcp": {Workstation: 10},
+	"5985/tcp": {Server: 10},
+	// Servers.
+	"22/tcp":    {Server: 10},
+	"88/tcp":    {Server: 25},
+	"389/tcp":   {Server: 20},
+	"636/tcp":   {Server: 20},
+	"25/tcp":    {Server: 20},
+	"587/tcp":   {Server: 15},
+	"993/tcp":   {Server: 15},
+	"3306/tcp":  {Server: 20},
+	"5432/tcp":  {Server: 20},
+	"1433/tcp":  {Server: 20},
+	"27017/tcp": {Server: 20},
+	"6379/tcp":  {Server: 20},
+	"53/tcp":    {Server: 10, Router: 10},
+	"53/udp":    {Server: 10, Router: 10},
+	// Routers, switches and firewalls.
+	"8291/tcp": {Router: 55},
+	"179/tcp":  {Router: 45},
+	"8728/tcp": {Router: 40},
+	"8729/tcp": {Router: 40},
+	"67/udp":   {Router: 15},
+	"23/tcp":   {Router: 10, Switch: 10, IoT: 5},
+	"1900/udp": {Router: 10, TVMedia: 5},
+	"161/udp":  {Router: 5, Switch: 5, Printer: 5},
+	"500/udp":  {Firewall: 20, Router: 10},
+	"4500/udp": {Firewall: 15, Router: 5},
+	"1194/udp": {Firewall: 15, Router: 10},
+	// TV and media.
+	"8060/tcp":  {TVMedia: 45},
+	"1400/tcp":  {TVMedia: 40},
+	"8009/tcp":  {TVMedia: 35},
+	"8008/tcp":  {TVMedia: 30},
+	"7000/tcp":  {TVMedia: 20},
+	"7100/tcp":  {TVMedia: 15},
+	"3689/tcp":  {TVMedia: 15},
+	"32400/tcp": {TVMedia: 15, Server: 15, NAS: 5},
+	// Smart home and IoT.
+	"8123/tcp":  {SmartHome: 45},
+	"6053/tcp":  {SmartHome: 45},
+	"6668/tcp":  {SmartHome: 40},
+	"51826/tcp": {SmartHome: 35},
+	"21064/tcp": {SmartHome: 30},
+	"5683/udp":  {IoT: 35},
+	"1883/tcp":  {IoT: 20, SmartHome: 10, Server: 5},
+	"8883/tcp":  {IoT: 20, SmartHome: 10, Server: 5},
+	// Phones (Apple lockdownd / iTunes Wi-Fi sync).
+	"62078/tcp": {Phone: 45, Tablet: 20},
+	// Game consoles.
+	"3074/tcp": {GameConsole: 35},
+	"3074/udp": {GameConsole: 35},
+	"9295/tcp": {GameConsole: 30},
+}
+
+// categoryRules match the port_definitions.category of open ports. Each
+// distinct category counts once per host. Categories are normalised to
+// lower-case with '-' and ' ' replaced by '_'; unknown categories are
+// ignored, so new catalog categories cost nothing until a rule names them.
+var categoryRules = map[string]weights{
+	"database":        {Server: 15},
+	"email":           {Server: 15},
+	"container":       {Server: 15},
+	"devops":          {Server: 10},
+	"monitoring":      {Server: 5},
+	"windows":         {Workstation: 5, Server: 5},
+	"virtualization":  {Hypervisor: 20},
+	"storage":         {NAS: 20},
+	"nas":             {NAS: 15},
+	"file_sharing":    {NAS: 15},
+	"iot":             {IoT: 20},
+	"printing":        {Printer: 25},
+	"printer":         {Printer: 25},
+	"print":           {Printer: 25},
+	"camera":          {Camera: 25},
+	"surveillance":    {Camera: 25},
+	"cctv":            {Camera: 25},
+	"video":           {Camera: 15, TVMedia: 10},
+	"media":           {TVMedia: 20},
+	"streaming":       {TVMedia: 20},
+	"multimedia":      {TVMedia: 20},
+	"smart_home":      {SmartHome: 25},
+	"smarthome":       {SmartHome: 25},
+	"home_automation": {SmartHome: 25},
+	"voip":            {VoIP: 25},
+	"telephony":       {VoIP: 25},
+	"gaming":          {GameConsole: 20},
+	"game":            {GameConsole: 20},
+	"routing":         {Router: 20},
+	"vpn":             {Firewall: 10, Router: 5},
+}
+
+// mdnsRules match DNS-SD service types a host advertises over mDNS, in
+// normalised form ("_ipp._tcp").
+var mdnsRules = map[string]weights{
+	"_ipp._tcp":              {Printer: 50},
+	"_ipps._tcp":             {Printer: 50},
+	"_printer._tcp":          {Printer: 50},
+	"_pdl-datastream._tcp":   {Printer: 50},
+	"_scanner._tcp":          {Printer: 40},
+	"_uscan._tcp":            {Printer: 40},
+	"_axis-video._tcp":       {Camera: 55},
+	"_rtsp._tcp":             {Camera: 20},
+	"_googlecast._tcp":       {TVMedia: 45},
+	"_androidtvremote2._tcp": {TVMedia: 50},
+	"_sonos._tcp":            {TVMedia: 50},
+	"_airplay._tcp":          {TVMedia: 40},
+	"_amzn-wplay._tcp":       {TVMedia: 35},
+	"_raop._tcp":             {TVMedia: 30},
+	"_spotify-connect._tcp":  {TVMedia: 25},
+	"_hap._tcp":              {SmartHome: 45},
+	"_hap._udp":              {SmartHome: 45},
+	"_matter._tcp":           {SmartHome: 45},
+	"_matterc._udp":          {SmartHome: 45},
+	"_hue._tcp":              {SmartHome: 45},
+	"_esphomelib._tcp":       {SmartHome: 45},
+	"_homekit._tcp":          {SmartHome: 40},
+	"_home-assistant._tcp":   {SmartHome: 40},
+	"_apple-mobdev2._tcp":    {Phone: 35, Tablet: 15},
+	"_companion-link._tcp":   {Phone: 20, Tablet: 10},
+	"_rdlink._tcp":           {Phone: 15},
+	"_adisk._tcp":            {NAS: 30},
+	"_smb._tcp":              {NAS: 15, Workstation: 5},
+	"_afpovertcp._tcp":       {NAS: 15, Workstation: 5},
+	"_workstation._tcp":      {Workstation: 30},
+	"_rfb._tcp":              {Workstation: 15},
+	"_nvstream._tcp":         {Workstation: 15},
+	"_sip._udp":              {VoIP: 35},
+}
+
+// oidRule matches an SNMP sysObjectID under an enterprise OID prefix. Only
+// the longest matching prefix applies, so a product-line prefix (HP
+// printers, 1.3.6.1.4.1.11.2.3.9) overrides its vendor prefix (HP, .11).
+type oidRule struct {
+	prefix string
+	add    weights
+}
+
+var oidRules = []oidRule{
+	{"1.3.6.1.4.1.9", weights{Router: 25, Switch: 25}},        // Cisco
+	{"1.3.6.1.4.1.14988", weights{Router: 55}},                // MikroTik
+	{"1.3.6.1.4.1.2636", weights{Router: 45}},                 // Juniper
+	{"1.3.6.1.4.1.41112", weights{AccessPoint: 40}},           // Ubiquiti
+	{"1.3.6.1.4.1.14823", weights{AccessPoint: 45}},           // Aruba
+	{"1.3.6.1.4.1.25053", weights{AccessPoint: 50}},           // Ruckus
+	{"1.3.6.1.4.1.29671", weights{AccessPoint: 40}},           // Meraki
+	{"1.3.6.1.4.1.4413", weights{Switch: 40}},                 // Broadcom FASTPATH (EdgeSwitch, ...)
+	{"1.3.6.1.4.1.4526", weights{Switch: 30}},                 // Netgear
+	{"1.3.6.1.4.1.11863", weights{Switch: 25, Router: 15}},    // TP-Link
+	{"1.3.6.1.4.1.890", weights{Switch: 25, Router: 20}},      // Zyxel
+	{"1.3.6.1.4.1.12356", weights{Firewall: 60}},              // Fortinet
+	{"1.3.6.1.4.1.25461", weights{Firewall: 60}},              // Palo Alto
+	{"1.3.6.1.4.1.8741", weights{Firewall: 60}},               // SonicWall
+	{"1.3.6.1.4.1.12325", weights{Firewall: 40}},              // pfSense / bsnmpd
+	{"1.3.6.1.4.1.6574", weights{NAS: 60}},                    // Synology
+	{"1.3.6.1.4.1.24681", weights{NAS: 60}},                   // QNAP
+	{"1.3.6.1.4.1.6876", weights{Hypervisor: 55}},             // VMware
+	{"1.3.6.1.4.1.11.2.3.9", weights{Printer: 60}},            // HP printers
+	{"1.3.6.1.4.1.11", weights{Printer: 15, Switch: 15}},      // HP
+	{"1.3.6.1.4.1.2435", weights{Printer: 60}},                // Brother
+	{"1.3.6.1.4.1.1602", weights{Printer: 60}},                // Canon
+	{"1.3.6.1.4.1.1248", weights{Printer: 60}},                // Epson
+	{"1.3.6.1.4.1.253", weights{Printer: 60}},                 // Xerox
+	{"1.3.6.1.4.1.367", weights{Printer: 60}},                 // Ricoh
+	{"1.3.6.1.4.1.641", weights{Printer: 60}},                 // Lexmark
+	{"1.3.6.1.4.1.1347", weights{Printer: 60}},                // Kyocera
+	{"1.3.6.1.4.1.39165", weights{Camera: 60}},                // Hikvision
+	{"1.3.6.1.4.1.368", weights{Camera: 60}},                  // Axis
+	{"1.3.6.1.4.1.318", weights{IoT: 45}},                     // APC (UPS management cards)
+	{"1.3.6.1.4.1.311", weights{Workstation: 25, Server: 20}}, // Microsoft
+	{"1.3.6.1.4.1.674", weights{Server: 25, Switch: 10}},      // Dell
+	{"1.3.6.1.4.1.8072", weights{Server: 10}},                 // Net-SNMP (Linux/BSD)
+}
+
+// hostnameRule matches a host name (DNS, mDNS, SNMP sysName or the user's
+// custom name) against a regular expression. Patterns are compiled
+// case-insensitively; most anchor on a non-letter boundary so that "sw01"
+// matches but "answer" does not.
+type hostnameRule struct {
+	pattern string
+	add     weights
+}
+
+// b is the left boundary shared by hostname patterns: start of name or a
+// non-letter. e is the right boundary: end of name or a non-letter (digits
+// count, so "cam01" and "ds920" match).
+const (
+	b = `(?:^|[^a-z])`
+	e = `(?:[^a-z]|$)`
+)
+
+var hostnameRules = []hostnameRule{
+	{`iphone`, weights{Phone: 55}},
+	{`ipad`, weights{Tablet: 55}},
+	{`macbook`, weights{Laptop: 55}},
+	{b + `(?:imac|mac-?mini|mac-?pro|mac-?studio)` + e, weights{Workstation: 45}},
+	{b + `laptop`, weights{Laptop: 50}},
+	{`thinkpad|` + b + `xps` + e + `|surface-?(?:pro|laptop|book)`, weights{Laptop: 40}},
+	{b + `(?:desktop|workstation)` + e, weights{Workstation: 45}}, // Windows default: DESKTOP-XXXXXXX
+	{b + `pc` + e, weights{Workstation: 35}},
+	{b + `(?:android|galaxy|pixel|oneplus|redmi)`, weights{Phone: 40}},
+	{b + `(?:brw|npi)[0-9a-f]{6,}`, weights{Printer: 50}},
+	{`laserjet|officejet|deskjet|` + b + `(?:printer|epson|canon|mfc)`, weights{Printer: 45}},
+	{b + `(?:cam|ipcam|camera|nvr|dvr|doorbell)` + e, weights{Camera: 45}},
+	{`diskstation|synology|` + b + `(?:nas|qnap|truenas|freenas)` + e, weights{NAS: 50}},
+	{b + `ds[0-9]{3,4}`, weights{NAS: 40}},
+	{b + `(?:fw|firewall|pfsense|opnsense|fortigate|sonicwall)` + e, weights{Firewall: 45}},
+	{b + `(?:router|gateway|gw|edgerouter|mikrotik|fritz)` + e, weights{Router: 40}},
+	{b + `(?:ap|uap|wap|access-?point)` + e, weights{AccessPoint: 35}},
+	{b + `(?:sw|switch|usw)` + e, weights{Switch: 35}},
+	{b + `(?:esxi?|pve|proxmox|hyper-?v|xenserver|xcp-ng)` + e, weights{Hypervisor: 45}},
+	{b + `(?:srv|server|db|sql|web|www|mail|smtp|ns|dc|ldap|k8s|kube|docker)` + e, weights{Server: 30}},
+	{`playstation|nintendo|steamdeck|xbox|` + b + `(?:ps4|ps5)` + e, weights{GameConsole: 55}},
+	{`chromecast|appletv|apple-tv|firetv|fire-tv|lgwebos|bravia|` +
+		b + `(?:roku|shield|sonos|webos|tv|plex|kodi|htpc|roon)` + e, weights{TVMedia: 45}},
+	{`homeassistant|home-assistant|google-?home|shelly|tasmota|esphome|smartthings|` +
+		b + `(?:echo|alexa|nest|hue|hass|tuya|sonoff|wemo|homey)` + e, weights{SmartHome: 45}},
+	{b + `(?:esp|espressif|iot|sensor|zigbee|mqtt)` + e, weights{IoT: 35}},
+	{b + `(?:voip|sip|polycom|yealink|grandstream|snom|phone)` + e, weights{VoIP: 40}},
+}
