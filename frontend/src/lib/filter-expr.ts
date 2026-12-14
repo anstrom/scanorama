@@ -2,6 +2,7 @@
 // These mirror the FilterExpr types accepted by the backend's ?filter= query param.
 
 import { generateId } from "./utils";
+import { DEVICE_TYPES } from "./device-types";
 
 // -- Core types ----------------------------------------------------------------
 
@@ -61,6 +62,7 @@ export interface FilterFieldMeta {
 export const FILTER_FIELDS: FilterFieldMeta[] = [
   { field: "status", label: "Status", type: "enum", values: ["up", "down", "unknown", "gone"] },
   { field: "os_family", label: "OS Family", type: "text" },
+  { field: "device_type", label: "Device Type", type: "enum", values: DEVICE_TYPES },
   { field: "vendor", label: "Vendor", type: "text" },
   { field: "hostname", label: "Hostname", type: "text" },
   { field: "response_time_ms", label: "Response Time (ms)", type: "number" },

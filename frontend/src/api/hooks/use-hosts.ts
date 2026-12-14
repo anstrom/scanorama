@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../client";
 import { ApiError } from "../errors";
+import type { DeviceType } from "../../lib/device-types";
 
 interface HostListParams {
   page?: number;
@@ -10,6 +11,7 @@ interface HostListParams {
   search?: string;
   os?: string;
   vendor?: string;
+  device_type?: DeviceType;
   sort_by?: string;
   sort_order?: "asc" | "desc";
   filter?: string; // structured JSON filter expression (advanced filter)
@@ -147,6 +149,42 @@ export function useUpdateCustomName() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["hosts"] });
+    },
+  });
+}
+
+// useSetDeviceType sets a manual device type for a host via
+// PUT /hosts/{id}/device-type, or clears the override when deviceType is null
+// (the backend then re-runs classification). Invalidates host and dashboard
+// stats queries so labels and the device-type widget refresh.
+export function useSetDeviceType() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      hostId,
+      deviceType,
+    }: {
+      hostId: string;
+      deviceType: DeviceType | null;
+    }) => {
+      const { data, error, response } = await api.PUT(
+        "/hosts/{id}/device-type",
+        {
+          params: { path: { id: hostId } },
+          // Send an explicit null to clear: the generated type cannot say
+          // "nullable", but the API reads null as "clear the override".
+          body: { device_type: deviceType } as unknown as {
+            device_type?: DeviceType;
+          },
+        },
+      );
+      if (error) throw new ApiError(response.status, error);
+      return data;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["hosts"] });
+      queryClient.invalidateQueries({ queryKey: ["stats"] });
+      queryClient.invalidateQueries({ queryKey: ["devices"] });
     },
   });
 }
