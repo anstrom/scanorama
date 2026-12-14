@@ -80,12 +80,15 @@ func (h *ScanHandler) SetScanDispatcher(d ScanEnqueuer) {
 }
 
 // ScanRequest represents a scan creation/update request.
+//
+// With ProfileID set, ScanType, Ports and OSDetection are optional overrides;
+// omitted ones take the profile's values (see services.ScanService.CreateScan).
 type ScanRequest struct {
 	Name        string            `json:"name" validate:"required,min=1,max=255"`
 	Description string            `json:"description,omitempty"`
 	Targets     []string          `json:"targets" validate:"required,min=1"`
-	ScanType    string            `json:"scan_type" validate:"required,oneof=connect syn ack udp aggressive comprehensive"` //nolint:lll
-	OSDetection bool              `json:"os_detection,omitempty"`
+	ScanType    string            `json:"scan_type,omitempty" validate:"omitempty,oneof=connect syn ack udp aggressive comprehensive"` //nolint:lll
+	OSDetection *bool             `json:"os_detection,omitempty"`
 	Ports       string            `json:"ports,omitempty"`
 	ProfileID   *string           `json:"profile_id,omitempty"`
 	Options     map[string]string `json:"options,omitempty"`
@@ -188,6 +191,10 @@ func (h *ScanHandler) CreateScan(w http.ResponseWriter, r *http.Request) {
 			writeError(w, r, http.StatusBadRequest, err)
 			return
 		}
+		if errors.IsNotFound(err) {
+			writeError(w, r, http.StatusNotFound, err)
+			return
+		}
 		h.logger.Error("Failed to create scan", "request_id", requestID, "error", err)
 		writeError(w, r, http.StatusInternalServerError,
 			fmt.Errorf("failed to create scan: %w", err))
@@ -205,7 +212,7 @@ func (h *ScanHandler) CreateScan(w http.ResponseWriter, r *http.Request) {
 
 	if h.metrics != nil {
 		h.metrics.Counter("api_scans_created_total", map[string]string{
-			labelScanType: req.ScanType,
+			labelScanType: scan.ScanType,
 		})
 	}
 }
@@ -407,15 +414,7 @@ func (h *ScanHandler) StartScan(w http.ResponseWriter, r *http.Request) {
 func (h *ScanHandler) executeScanAsync(scanID uuid.UUID, scan *db.Scan) {
 	h.logger.Info("Starting async scan execution", "scan_id", scanID, "scan_name", scan.Name)
 
-	scanType := firstNonEmpty(scan.ScanType, h.scanMode, scanTypeConnect)
-	scanConfig := &scanning.ScanConfig{
-		Targets:     scan.Targets,
-		Ports:       scan.Ports,
-		ScanType:    scanType,
-		TimeoutSec:  scanning.CalculateTimeout(scan.Ports, len(scan.Targets), scanType),
-		OSDetection: getOptionBool(scan.Options, "os_detection"),
-		ScanID:      &scanID,
-	}
+	scanConfig := scanning.ConfigFromScan(scan, firstNonEmpty(h.scanMode, scanTypeConnect))
 
 	// Type-assert to *services.ScanService to reach the underlying DB connection
 	// for host/port persistence. A test double will yield nil here, which
@@ -486,11 +485,14 @@ func (h *ScanHandler) validateScanRequest(req *ScanRequest) error {
 		return fmt.Errorf("too many targets (max %d)", services.MaxTargetCount)
 	}
 
+	hasProfile := req.ProfileID != nil && *req.ProfileID != ""
 	validScanTypes := map[string]bool{
 		scanTypeConnect: true, scanTypeSYN: true, scanTypeACK: true,
 		scanTypeUDP: true, scanTypeAggressive: true, scanTypeComprehensive: true,
 	}
-	if !validScanTypes[req.ScanType] {
+	// With a profile, an empty scan type means "use the profile's".
+	useProfileType := hasProfile && req.ScanType == ""
+	if !useProfileType && !validScanTypes[req.ScanType] {
 		return fmt.Errorf("invalid scan type: %s", req.ScanType)
 	}
 
@@ -507,6 +509,10 @@ func (h *ScanHandler) validateScanRequest(req *ScanRequest) error {
 	}
 
 	if req.Ports == "" {
+		// With a profile, empty ports mean "use the profile's".
+		if hasProfile {
+			return nil
+		}
 		return fmt.Errorf("ports is required")
 	}
 	return services.ParsePortSpec(req.Ports)
@@ -546,16 +552,20 @@ func (h *ScanHandler) getScanFilters(r *http.Request) db.ScanFilters {
 // requestToCreateScan converts a ScanRequest to a typed CreateScanInput for the DB layer.
 func (h *ScanHandler) requestToCreateScan(req *ScanRequest) db.CreateScanInput {
 	src := db.ScanSourceAPI
-	return db.CreateScanInput{
+	input := db.CreateScanInput{
 		Name:        req.Name,
 		Description: req.Description,
 		Targets:     req.Targets,
 		ScanType:    req.ScanType,
 		Ports:       req.Ports,
 		ProfileID:   req.ProfileID,
-		OSDetection: req.OSDetection,
 		Source:      &src,
 	}
+	if req.OSDetection != nil {
+		input.OSDetection = *req.OSDetection
+		input.OSDetectionSet = true
+	}
+	return input
 }
 
 // requestToUpdateScan converts a ScanRequest to a typed UpdateScanInput for the DB layer.
@@ -637,18 +647,6 @@ func (h *ScanHandler) scanToResponse(scan *db.Scan) ScanResponse {
 }
 
 // resultToResponse converts a database scan result to response format.
-func getOptionBool(options map[string]interface{}, key string) bool {
-	if options == nil {
-		return false
-	}
-	v, ok := options[key]
-	if !ok {
-		return false
-	}
-	b, _ := v.(bool)
-	return b
-}
-
 func (h *ScanHandler) resultToResponse(result *db.ScanResult) ScanResult {
 	return ScanResult{
 		ID:           result.ID,

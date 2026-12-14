@@ -3771,7 +3771,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Create a new network scan job",
+                "description": "Create a new network scan job. With profile_id, scan_type, ports and os_detection\nare optional overrides of the profile's values; without it, scan_type and ports are required.",
                 "consumes": [
                     "application/json"
                 ],
@@ -3809,6 +3809,12 @@
                     },
                     "401": {
                         "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/docs.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Profile not found",
                         "schema": {
                             "$ref": "#/definitions/docs.ErrorResponse"
                         }
@@ -6134,7 +6140,7 @@
                 },
                 "profile_id": {
                     "type": "string",
-                    "example": "550e8400-e29b-41d4-a716-446655440001"
+                    "example": "linux-server"
                 },
                 "scan_type": {
                     "type": "string",

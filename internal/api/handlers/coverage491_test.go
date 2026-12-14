@@ -72,13 +72,13 @@ func TestScanHandler_CreateScan_ProfilePreflight(t *testing.T) {
 	// The handler mock now receives a single CreateScan call whose return value
 	// controls the HTTP response; GetProfile is no longer called at the handler layer.
 
-	t.Run("returns 400 when profile_id not found", func(t *testing.T) {
+	t.Run("returns 404 when profile_id not found", func(t *testing.T) {
 		h, store, ctrl := newScanHandlerWithMock(t)
 		defer ctrl.Finish()
 
 		store.EXPECT().
 			CreateScan(gomock.Any(), gomock.Any()).
-			Return(nil, errors.NewScanError(errors.CodeValidation, `profile "no-such-profile" not found`))
+			Return(nil, errors.NewScanError(errors.CodeNotFound, `profile "no-such-profile" not found`))
 
 		body := `{"name":"S","targets":["10.0.0.1"],"scan_type":"connect","ports":"80","profile_id":"no-such-profile"}`
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/scans", bytes.NewBufferString(body))
@@ -86,7 +86,7 @@ func TestScanHandler_CreateScan_ProfilePreflight(t *testing.T) {
 		w := httptest.NewRecorder()
 		h.CreateScan(w, req)
 
-		assert.Equal(t, http.StatusBadRequest, w.Code)
+		assert.Equal(t, http.StatusNotFound, w.Code)
 		var resp map[string]interface{}
 		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
 		assert.Contains(t, resp["message"], "no-such-profile")
