@@ -25,24 +25,8 @@ func connectTestDB(t *testing.T) *DB {
 		t.Skip("skipping database test in short mode")
 	}
 
-	host := dbEnvOrDefault("TEST_DB_HOST", "localhost")
-	port := dbEnvIntOrDefault("TEST_DB_PORT", 5433)
-	name := dbEnvOrDefault("TEST_DB_NAME", "scanorama_test")
-	user := dbEnvOrDefault("TEST_DB_USER", "test_user")
-	pass := dbEnvOrDefault("TEST_DB_PASSWORD", "test_password")
-
-	cfg := &Config{
-		Host:            host,
-		Port:            port,
-		Database:        name,
-		Username:        user,
-		Password:        pass,
-		SSLMode:         "disable",
-		MaxOpenConns:    2,
-		MaxIdleConns:    2,
-		ConnMaxLifetime: time.Minute,
-		ConnMaxIdleTime: time.Minute,
-	}
+	cfg := testDBConfig()
+	host, port, name := cfg.Host, cfg.Port, cfg.Database
 
 	// Try ConnectAndMigrate first (fresh DB). If migrations fail because the
 	// schema was already applied by another package's test run in the same
@@ -57,6 +41,28 @@ func connectTestDB(t *testing.T) *DB {
 		}
 	}
 	return db
+}
+
+// testDBConfig returns the test database config, from TEST_DB_* or defaults.
+func testDBConfig() *Config {
+	host := dbEnvOrDefault("TEST_DB_HOST", "localhost")
+	port := dbEnvIntOrDefault("TEST_DB_PORT", 5433)
+	name := dbEnvOrDefault("TEST_DB_NAME", "scanorama_test")
+	user := dbEnvOrDefault("TEST_DB_USER", "test_user")
+	pass := dbEnvOrDefault("TEST_DB_PASSWORD", "test_password")
+
+	return &Config{
+		Host:            host,
+		Port:            port,
+		Database:        name,
+		Username:        user,
+		Password:        pass,
+		SSLMode:         "disable",
+		MaxOpenConns:    2,
+		MaxIdleConns:    2,
+		ConnMaxLifetime: time.Minute,
+		ConnMaxIdleTime: time.Minute,
+	}
 }
 
 func dbEnvOrDefault(key, def string) string {
