@@ -432,6 +432,12 @@ function NetworkDiscoveriesTab({ network }: NetworkDiscoveriesTabProps) {
             size="sm"
             className="h-6 px-2 text-[11px]"
             onClick={() => startDiscovery(network.id ?? "")}
+            disabled={!(network.is_active ?? false)}
+            title={
+              network.is_active
+                ? undefined
+                : "Enable this network to run discovery"
+            }
           >
             <Play className="h-3 w-3 mr-1" />
             Run new
@@ -496,9 +502,13 @@ function NetworkDiscoveriesTab({ network }: NetworkDiscoveriesTabProps) {
                 <button
                   type="button"
                   onClick={() => handleRerun(job)}
-                  disabled={isRerunning}
+                  disabled={isRerunning || !(network.is_active ?? false)}
                   className="shrink-0 flex items-center gap-1 text-[11px] text-text-muted hover:text-accent transition-colors disabled:opacity-50"
-                  title="Run again"
+                  title={
+                    network.is_active
+                      ? "Run again"
+                      : "Enable this network to run discovery"
+                  }
                 >
                   <RefreshCw className="h-3 w-3" />
                   Run again
@@ -576,6 +586,10 @@ function NetworkDetailPanel({
 
   const isTogglingActive = isEnabling || isDisabling;
   const n = initialNetwork;
+  // The API refuses discovery on an inactive network and scans unless the
+  // network is active with scanning enabled; disable the buttons to match.
+  const discoveryAllowed = n.is_active ?? false;
+  const scanAllowed = discoveryAllowed && (n.scan_enabled ?? true);
 
   async function handleToggleActive() {
     setActionError(null);
@@ -699,6 +713,12 @@ function NetworkDetailPanel({
             variant="secondary"
             onClick={() => void handleDiscover()}
             loading={isDiscovering}
+            disabled={!discoveryAllowed}
+            title={
+              discoveryAllowed
+                ? undefined
+                : "Enable this network to run discovery"
+            }
             className="text-xs h-7 px-3"
           >
             <Play className="h-3 w-3 mr-1" />
@@ -708,6 +728,12 @@ function NetworkDetailPanel({
           <Button
             variant="secondary"
             onClick={() => setShowScanModal(true)}
+            disabled={!scanAllowed}
+            title={
+              scanAllowed
+                ? undefined
+                : "Enable this network and its scanning to scan hosts"
+            }
             className="text-xs h-7 px-3"
           >
             <Radar className="h-3 w-3 mr-1" />
@@ -717,8 +743,12 @@ function NetworkDetailPanel({
           <Button
             variant="secondary"
             onClick={() => setShowSmartScanPreview(true)}
-            disabled={isSuggestionsLoading}
-            title="Queue the next recommended scan for all eligible hosts"
+            disabled={isSuggestionsLoading || !scanAllowed}
+            title={
+              scanAllowed
+                ? "Queue the next recommended scan for all eligible hosts"
+                : "Enable this network and its scanning to use Smart Scan"
+            }
             className="text-xs h-7 px-3"
           >
             <Zap className="h-3 w-3 mr-1" />
@@ -1329,7 +1359,12 @@ export function NetworksPage() {
       {/* Network detail panel */}
       {selectedNetwork && (
         <NetworkDetailPanel
-          network={selectedNetwork}
+          // Prefer the live row: enable/disable and edits refetch the list, and
+          // the panel's buttons depend on the network's current flags.
+          network={
+            data?.data?.find((row) => row.id === selectedNetwork.id) ??
+            selectedNetwork
+          }
           onClose={() => setSelectedNetwork(null)}
         />
       )}
