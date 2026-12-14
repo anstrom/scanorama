@@ -626,12 +626,14 @@ func (h *NetworkHandler) CreateGlobalExclusion(w http.ResponseWriter, r *http.Re
 //	@Summary		Start a discovery run for a network
 //	@Description	Creates a discovery job linked to the network, immediately transitions it to running,
 //	@Description	and returns the job. If a discovery engine is configured the scan executes asynchronously.
+//	@Description	Returns 409 when the network has discovery disabled (is_active=false).
 //	@Tags			networks
 //	@Produce		json
 //	@Param			id	path		string	true	"Network UUID"
 //	@Success		202	{object}	DiscoveryResponse
 //	@Failure		400	{object}	ErrorResponse
 //	@Failure		404	{object}	ErrorResponse
+//	@Failure		409	{object}	ErrorResponse
 //	@Failure		500	{object}	ErrorResponse
 //	@Failure		503	{object}	ErrorResponse
 //	@Router			/networks/{id}/discover [post]
@@ -657,6 +659,13 @@ func (h *NetworkHandler) StartNetworkDiscovery(w http.ResponseWriter, r *http.Re
 		return
 	}
 	network := nwe.Network
+
+	// is_active is the network's "enabled for discovery" switch.
+	if !network.IsActive {
+		writeError(w, r, http.StatusConflict,
+			fmt.Errorf("network %q has discovery disabled; enable it before starting discovery", network.Name))
+		return
+	}
 
 	cidr := network.CIDR.String()
 	method := network.DiscoveryMethod
@@ -851,6 +860,7 @@ type networkScanRequest struct {
 //
 //	@Summary		Scan all active hosts in a network
 //	@Description	Creates a pending scan targeting every active host discovered in the network's CIDR.
+//	@Description	Returns 409 unless the network is active and has scanning enabled.
 //	@Tags			networks
 //	@Accept			json
 //	@Produce		json
@@ -859,6 +869,7 @@ type networkScanRequest struct {
 //	@Success		201		{object}	ScanResponse
 //	@Failure		400		{object}	ErrorResponse
 //	@Failure		404		{object}	ErrorResponse
+//	@Failure		409		{object}	ErrorResponse
 //	@Failure		503		{object}	ErrorResponse
 //	@Router			/networks/{id}/scan [post]
 func (h *NetworkHandler) StartNetworkScan(w http.ResponseWriter, r *http.Request) {
@@ -892,6 +903,13 @@ func (h *NetworkHandler) StartNetworkScan(w http.ResponseWriter, r *http.Request
 		return
 	}
 	network := nwe.Network
+	// A scan target must be active with scanning enabled (as in the
+	// network_summary view); POST /networks/{id}/disable clears both.
+	if !network.IsActive || !network.ScanEnabled {
+		writeError(w, r, http.StatusConflict,
+			fmt.Errorf("network %q is disabled or has scanning disabled; enable it before scanning", network.Name))
+		return
+	}
 	cidr := network.CIDR.String()
 
 	const maxScanTargets = 500

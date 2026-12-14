@@ -127,6 +127,31 @@ func TestNetworkHandler_StartNetworkDiscovery(t *testing.T) {
 		assert.Equal(t, http.StatusNotFound, w.Code)
 	})
 
+	t.Run("returns 409 when the network has discovery disabled", func(t *testing.T) {
+		h, svc, _, ctrl := newNetworkHandlerWithDiscovery(t)
+		defer ctrl.Finish()
+
+		networkID := uuid.New()
+		network := testNetwork(networkID, "Lab", "10.0.0.0/8", "tcp")
+		network.IsActive = false
+
+		svc.EXPECT().
+			GetNetworkByID(gomock.Any(), networkID).
+			Return(&services.NetworkWithExclusions{Network: network}, nil)
+		// No store expectations: no discovery job may be created.
+
+		r := mux.NewRouter()
+		r.HandleFunc("/networks/{id}/discover", h.StartNetworkDiscovery).Methods("POST")
+		req := httptest.NewRequest("POST", "/networks/"+networkID.String()+"/discover", nil)
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+
+		require.Equal(t, http.StatusConflict, w.Code)
+		var resp map[string]any
+		require.NoError(t, json.NewDecoder(w.Body).Decode(&resp))
+		assert.Contains(t, resp["message"], "discovery disabled")
+	})
+
 	t.Run("returns 500 when CreateDiscoveryJob fails", func(t *testing.T) {
 		h, svc, store, ctrl := newNetworkHandlerWithDiscovery(t)
 		defer ctrl.Finish()
@@ -216,6 +241,8 @@ func TestNetworkHandler_StartNetworkDiscovery(t *testing.T) {
 		networkID := uuid.New()
 		jobID := uuid.New()
 		network := testNetwork(networkID, "Production", "192.168.0.0/16", "tcp")
+		// Discovery is gated by is_active only: scan_enabled=false must not block it.
+		network.ScanEnabled = false
 		pendingJob := testDiscoveryJob(jobID, "192.168.0.0/16", "tcp", "pending", now)
 		runningJob := testDiscoveryJob(jobID, "192.168.0.0/16", "tcp", "running", now)
 
