@@ -1035,6 +1035,77 @@ func (r *ScanRepository) StartScan(ctx context.Context, id uuid.UUID) error {
 	return nil
 }
 
+// QueueScan marks a pending scan as waiting for a worker by stamping
+// queued_at. The scan stays pending until a worker picks it up and calls
+// StartScan. A scan that is already waiting, or not pending, is a conflict.
+func (r *ScanRepository) QueueScan(ctx context.Context, id uuid.UUID) error {
+	result, err := r.db.ExecContext(ctx, `
+		UPDATE scan_jobs
+		SET queued_at = NOW()
+		WHERE id = $1 AND status = 'pending' AND queued_at IS NULL
+	`, id)
+	if err != nil {
+		return sanitizeDBError("queue scan", err)
+	}
+
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("failed to get rows affected: %w", err)
+	}
+	if rowsAffected > 0 {
+		return nil
+	}
+
+	var currentStatus string
+	var queued bool
+	queryErr := r.db.QueryRowContext(ctx,
+		`SELECT status, queued_at IS NOT NULL FROM scan_jobs WHERE id = $1`, id,
+	).Scan(&currentStatus, &queued)
+	if queryErr != nil {
+		if stderrors.Is(queryErr, sql.ErrNoRows) {
+			return errors.ErrNotFoundWithID("scan", id.String())
+		}
+		return sanitizeDBError("check scan status", queryErr)
+	}
+	if currentStatus == ScanJobStatusPending && queued {
+		return errors.ErrConflictWithReason("scan", "scan is already queued")
+	}
+	return errors.ErrConflictWithReason("scan",
+		fmt.Sprintf("scan is in state %q, expected %q", currentStatus, ScanJobStatusPending))
+}
+
+// ListQueuedScanIDs returns up to limit scans waiting for a worker, oldest
+// submission first.
+func (r *ScanRepository) ListQueuedScanIDs(ctx context.Context, limit int) ([]uuid.UUID, error) {
+	ids := make([]uuid.UUID, 0)
+	if limit <= 0 {
+		return ids, nil
+	}
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT id
+		FROM scan_jobs
+		WHERE status = 'pending' AND queued_at IS NOT NULL
+		ORDER BY queued_at, id
+		LIMIT $1
+	`, limit)
+	if err != nil {
+		return nil, sanitizeDBError("list queued scans", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("failed to scan queued scan id: %w", err)
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, sanitizeDBError("list queued scans", err)
+	}
+	return ids, nil
+}
+
 // CompleteScan marks a scan as successfully completed.
 func (r *ScanRepository) CompleteScan(ctx context.Context, id uuid.UUID) error {
 	result, err := r.db.ExecContext(ctx, `
@@ -1068,7 +1139,14 @@ func (r *ScanRepository) CompleteScan(ctx context.Context, id uuid.UUID) error {
 	return nil
 }
 
-// StopScan stops scan execution and marks it as failed.
+// scanCancelledMessage is recorded when a scan is stopped while it is still
+// waiting for a worker.
+const scanCancelledMessage = "cancelled before it started"
+
+// StopScan marks a running scan, or a pending scan waiting for a worker, as
+// failed. A waiting scan has no started_at yet; it is stamped so the row
+// satisfies check_status_timing, and the worker that later dequeues it finds
+// it no longer pending and skips it.
 func (r *ScanRepository) StopScan(ctx context.Context, id uuid.UUID, errMsg ...string) error {
 	var msg *string
 	if len(errMsg) > 0 && errMsg[0] != "" {
@@ -1077,9 +1155,14 @@ func (r *ScanRepository) StopScan(ctx context.Context, id uuid.UUID, errMsg ...s
 
 	result, err := r.db.ExecContext(ctx, `
 		UPDATE scan_jobs
-		SET status = 'failed', completed_at = NOW(), error_message = COALESCE($2, error_message)
-		WHERE id = $1 AND status = 'running'
-	`, id, msg)
+		SET status        = 'failed',
+		    started_at    = COALESCE(started_at, NOW()),
+		    completed_at  = NOW(),
+		    error_message = COALESCE($2, error_message,
+		                             CASE WHEN status = 'pending' THEN $3::text END)
+		WHERE id = $1
+		  AND (status = 'running' OR (status = 'pending' AND queued_at IS NOT NULL))
+	`, id, msg, scanCancelledMessage)
 	if err != nil {
 		return sanitizeDBError("stop scan", err)
 	}

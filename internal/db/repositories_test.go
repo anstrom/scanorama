@@ -238,6 +238,72 @@ func TestScanRepository_StopScan(t *testing.T) {
 	assert.Equal(t, "failed", stopped.Status)
 }
 
+// TestScanRepository_QueueLifecycle exercises the waiting state against the
+// real schema: a queued scan stays pending, is listed for dispatch, and can be
+// cancelled without violating check_status_timing.
+func TestScanRepository_QueueLifecycle(t *testing.T) {
+	db := connectTestDB(t)
+	t.Cleanup(func() { _ = db.Close() }) // registered first, so it runs after the DeleteScan cleanups
+
+	ctx := context.Background()
+	repo := NewScanRepository(db)
+
+	newScan := func(name string) *Scan {
+		scan, err := repo.CreateScan(ctx, CreateScanInput{
+			Name:     name,
+			Targets:  []string{"127.0.0.6"},
+			ScanType: "connect",
+			Ports:    "22",
+		})
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = repo.DeleteScan(ctx, scan.ID) })
+		return scan
+	}
+
+	t.Run("queued scan stays pending and is listed", func(t *testing.T) {
+		scan := newScan("test-scan-queue-list")
+		require.NoError(t, repo.QueueScan(ctx, scan.ID))
+
+		got, err := repo.GetScan(ctx, scan.ID)
+		require.NoError(t, err)
+		assert.Equal(t, ScanJobStatusPending, got.Status)
+
+		err = repo.QueueScan(ctx, scan.ID)
+		assert.True(t, errors.IsConflict(err), "second queue should conflict, got: %v", err)
+
+		ids, err := repo.ListQueuedScanIDs(ctx, 1000)
+		require.NoError(t, err)
+		assert.Contains(t, ids, scan.ID)
+
+		require.NoError(t, repo.StartScan(ctx, scan.ID))
+		ids, err = repo.ListQueuedScanIDs(ctx, 1000)
+		require.NoError(t, err)
+		assert.NotContains(t, ids, scan.ID, "running scans are not waiting")
+		require.NoError(t, repo.CompleteScan(ctx, scan.ID))
+	})
+
+	t.Run("stopping a queued scan cancels it", func(t *testing.T) {
+		scan := newScan("test-scan-queue-cancel")
+		require.NoError(t, repo.QueueScan(ctx, scan.ID))
+		require.NoError(t, repo.StopScan(ctx, scan.ID))
+
+		got, err := repo.GetScan(ctx, scan.ID)
+		require.NoError(t, err)
+		assert.Equal(t, "failed", got.Status)
+		require.NotNil(t, got.ErrorMessage)
+		assert.Equal(t, scanCancelledMessage, *got.ErrorMessage)
+
+		err = repo.StartScan(ctx, scan.ID)
+		assert.True(t, errors.IsConflict(err), "a cancelled scan must not start, got: %v", err)
+	})
+
+	t.Run("stopping a scan that was never queued conflicts", func(t *testing.T) {
+		scan := newScan("test-scan-queue-unqueued")
+		err := repo.StopScan(ctx, scan.ID)
+		assert.True(t, errors.IsConflict(err), "got: %v", err)
+	})
+}
+
 func TestScanRepository_GetScanResults(t *testing.T) {
 	db := connectTestDB(t)
 	defer db.Close()
