@@ -8,8 +8,11 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/google/uuid"
+
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/discovery"
+	"github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/metrics"
 	"github.com/anstrom/scanorama/internal/scanning"
 	"github.com/anstrom/scanorama/internal/services"
@@ -848,10 +851,48 @@ func (h *NetworkHandler) ListNetworkDiscoveryJobs(w http.ResponseWriter, r *http
 }
 
 // networkScanRequest is the optional JSON body accepted by StartNetworkScan.
+//
+// Without ProfileID the scan is a connect scan of ports 1-1024 unless
+// ScanType or Ports say otherwise. With ProfileID, omitted fields take the
+// profile's values, as for POST /scans.
 type networkScanRequest struct {
 	// OSDetection enables nmap OS fingerprinting (-O) on every target.
 	// Requires the scanner to run with elevated privileges.
-	OSDetection bool `json:"os_detection"`
+	OSDetection *bool `json:"os_detection,omitempty"`
+	// ProfileID names a scan profile whose settings the scan uses.
+	ProfileID *string `json:"profile_id,omitempty"`
+	// ScanType overrides the profile's or the default scan type.
+	ScanType string `json:"scan_type,omitempty" enums:"connect,syn,ack,udp,aggressive,comprehensive"`
+	// Ports overrides the profile's or the default ports.
+	Ports string `json:"ports,omitempty"`
+}
+
+// toCreateScanInput builds the scan input for a network scan of targets.
+func (req *networkScanRequest) toCreateScanInput(
+	name string, targets []string, networkID *uuid.UUID,
+) db.CreateScanInput {
+	input := db.CreateScanInput{
+		Name:      name,
+		Targets:   targets,
+		ScanType:  req.ScanType,
+		Ports:     req.Ports,
+		ProfileID: req.ProfileID,
+		NetworkID: networkID,
+	}
+	if req.ProfileID == nil || *req.ProfileID == "" {
+		input.ProfileID = nil
+		if input.ScanType == "" {
+			input.ScanType = defaultScanConnect
+		}
+		if input.Ports == "" {
+			input.Ports = defaultPortRange
+		}
+	}
+	if req.OSDetection != nil {
+		input.OSDetection = *req.OSDetection
+		input.OSDetectionSet = true
+	}
+	return input
 }
 
 // StartNetworkScan handles POST /api/v1/networks/{id}/scan.
@@ -860,6 +901,7 @@ type networkScanRequest struct {
 //
 //	@Summary		Scan all active hosts in a network
 //	@Description	Creates a pending scan targeting every active host discovered in the network's CIDR.
+//	@Description	With profile_id, scan_type, ports and os_detection are optional overrides of the profile.
 //	@Description	Returns 409 unless the network is active and has scanning enabled.
 //	@Tags			networks
 //	@Accept			json
@@ -937,15 +979,16 @@ func (h *NetworkHandler) StartNetworkScan(w http.ResponseWriter, r *http.Request
 	}
 
 	scanName := fmt.Sprintf("Network scan: %s (%d hosts)", network.Name, len(targets))
-	scan, err := h.scanService.CreateScan(r.Context(), db.CreateScanInput{
-		Name:        scanName,
-		Targets:     targets,
-		ScanType:    defaultScanConnect,
-		Ports:       defaultPortRange,
-		OSDetection: req.OSDetection,
-		NetworkID:   &networkID,
-	})
+	scan, err := h.scanService.CreateScan(r.Context(), req.toCreateScanInput(scanName, targets, &networkID))
 	if err != nil {
+		if errors.IsCode(err, errors.CodeValidation) {
+			writeError(w, r, http.StatusBadRequest, err)
+			return
+		}
+		if errors.IsNotFound(err) {
+			writeError(w, r, http.StatusNotFound, err)
+			return
+		}
 		h.logger.Error("Failed to create network scan",
 			"request_id", requestID, "network_id", networkID, "error", err)
 		writeError(w, r, http.StatusInternalServerError,
@@ -958,7 +1001,7 @@ func (h *NetworkHandler) StartNetworkScan(w http.ResponseWriter, r *http.Request
 		"network_id", networkID,
 		"scan_id", scan.ID,
 		"target_count", len(targets),
-		"os_detection", req.OSDetection)
+		"profile_id", req.ProfileID)
 
 	type networkScanResponse struct {
 		ID      string   `json:"id"`
