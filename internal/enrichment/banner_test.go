@@ -10,6 +10,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"fmt"
+	"log/slog"
 	"net"
 	"testing"
 	"time"
@@ -29,57 +30,43 @@ import (
 
 func TestParseBannerText_SSH(t *testing.T) {
 	raw := "SSH-2.0-OpenSSH_8.9"
-	svc, _ := parseBannerText("ssh-2.0-openssh_8.9", raw, 0)
+	svc, _ := parseBannerText("ssh-2.0-openssh_8.9", raw)
 	assert.Equal(t, "ssh", svc)
 }
 
 func TestParseBannerText_FTP(t *testing.T) {
 	raw := "220 FTP Server ready"
-	svc, _ := parseBannerText("220 ftp server ready", raw, 0)
+	svc, _ := parseBannerText("220 ftp server ready", raw)
 	assert.Equal(t, "ftp", svc)
 }
 
 func TestParseBannerText_SMTP(t *testing.T) {
 	raw := "220 mail.example.com ESMTP"
-	svc, _ := parseBannerText("220 mail.example.com esmtp", raw, 0)
+	svc, _ := parseBannerText("220 mail.example.com esmtp", raw)
 	assert.Equal(t, "smtp", svc)
 }
 
 func TestParseBannerText_POP3(t *testing.T) {
 	raw := "+OK POP3 ready"
-	svc, _ := parseBannerText("+ok pop3 ready", raw, 0)
+	svc, _ := parseBannerText("+ok pop3 ready", raw)
 	assert.Equal(t, "pop3", svc)
 }
 
 func TestParseBannerText_IMAP(t *testing.T) {
 	raw := "* OK Dovecot ready"
-	svc, _ := parseBannerText("* ok dovecot ready", raw, 0)
+	svc, _ := parseBannerText("* ok dovecot ready", raw)
 	assert.Equal(t, "imap", svc)
 }
 
 func TestParseBannerText_HTTP(t *testing.T) {
 	raw := "HTTP/1.1 200 OK"
-	svc, _ := parseBannerText("http/1.1 200 ok", raw, 0)
+	svc, _ := parseBannerText("http/1.1 200 ok", raw)
 	assert.Equal(t, "http", svc)
-}
-
-func TestParseBannerText_Hint_FTP_Port21(t *testing.T) {
-	raw := "welcome to the server"
-	svc, _ := parseBannerText("welcome to the server", raw, 21)
-	assert.Equal(t, portServiceHints[21], svc)
-	assert.Equal(t, "ftp", svc)
-}
-
-func TestParseBannerText_Hint_SSH_Port22(t *testing.T) {
-	raw := "some unrecognized banner"
-	svc, _ := parseBannerText("some unrecognized banner", raw, 22)
-	assert.Equal(t, portServiceHints[22], svc)
-	assert.Equal(t, "ssh", svc)
 }
 
 func TestParseBannerText_Unknown(t *testing.T) {
 	raw := "XYZ/3.0 custom protocol"
-	svc, _ := parseBannerText("xyz/3.0 custom protocol", raw, 9999)
+	svc, _ := parseBannerText("xyz/3.0 custom protocol", raw)
 	assert.Equal(t, "", svc)
 }
 
@@ -346,4 +333,83 @@ func TestKeepLastRedirectResponse_NoRedirects(t *testing.T) {
 	assert.Nil(t, results.Response)
 
 	keepLastRedirectResponse(nil) // must not panic
+}
+
+// ── identifyPlainService (port-catalog fallback) ────────────────────────────
+
+// fakeCatalog is a ServiceCatalog backed by a map that records its lookups.
+type fakeCatalog struct {
+	services map[int]string
+	lookups  []int
+}
+
+func (f *fakeCatalog) ServiceName(_ context.Context, port int, protocol string) string {
+	f.lookups = append(f.lookups, port)
+	if protocol != "tcp" {
+		return ""
+	}
+	return f.services[port]
+}
+
+func TestIdentifyPlainService_CatalogFallback(t *testing.T) {
+	const unruledPort = 48123 // no built-in fingerprint rule for this port
+	banner := func(s string) *string { return &s }
+
+	tests := []struct {
+		name        string
+		banner      *string
+		catalog     map[int]string
+		wantService string
+		wantGuessed bool
+		wantLookups int
+	}{
+		{
+			name:        "banner heuristics win over the catalog",
+			banner:      banner("SSH-2.0-OpenSSH_9.6"),
+			catalog:     map[int]string{unruledPort: "home-assistant"},
+			wantService: "ssh",
+			wantLookups: 0,
+		},
+		{
+			name:        "unrecognized banner falls back to the catalog",
+			banner:      banner("\x00\x01binary greeting"),
+			catalog:     map[int]string{unruledPort: "home-assistant"},
+			wantService: "home-assistant",
+			wantGuessed: true,
+			wantLookups: 1,
+		},
+		{
+			name:        "port missing from the catalog stays unnamed",
+			banner:      banner("\x00\x01binary greeting"),
+			catalog:     map[int]string{},
+			wantService: "",
+			wantLookups: 1,
+		},
+		{
+			name:        "no banner means no catalog guess",
+			banner:      nil,
+			catalog:     map[int]string{unruledPort: "home-assistant"},
+			wantService: "",
+			wantLookups: 0,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cat := &fakeCatalog{services: tc.catalog}
+			g := NewBannerGrabber(nil, slog.New(slog.DiscardHandler), "").WithServiceCatalog(cat)
+
+			svc, _, guessed := g.identifyPlainService(context.Background(), unruledPort, tc.banner)
+			assert.Equal(t, tc.wantService, svc)
+			assert.Equal(t, tc.wantGuessed, guessed, "only catalog names are guesses")
+			assert.Len(t, cat.lookups, tc.wantLookups)
+		})
+	}
+}
+
+func TestIdentifyPlainService_NoCatalog(t *testing.T) {
+	g := NewBannerGrabber(nil, slog.New(slog.DiscardHandler), "")
+	banner := "\x00\x01binary greeting"
+	svc, _, guessed := g.identifyPlainService(context.Background(), 48123, &banner)
+	assert.Equal(t, "", svc)
+	assert.False(t, guessed)
 }

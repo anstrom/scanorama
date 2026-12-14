@@ -1426,7 +1426,8 @@ func (r *HostRepository) RecalculateKnowledgeScore(ctx context.Context, hostID u
 				SELECT 1 FROM port_scans ps WHERE ps.host_id = h.id AND ps.state = 'open'
 			) THEN 20 ELSE 0 END +
 			CASE WHEN EXISTS(
-				SELECT 1 FROM port_banners pb WHERE pb.host_id = h.id AND pb.service IS NOT NULL
+				SELECT 1 FROM port_banners pb
+				WHERE pb.host_id = h.id AND pb.service IS NOT NULL AND NOT pb.service_guessed
 			) THEN 20 ELSE 0 END +
 			CASE WHEN h.last_seen > NOW() - INTERVAL '7 days' THEN 20 ELSE 0 END +
 			CASE WHEN (

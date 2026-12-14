@@ -128,12 +128,12 @@ func startTLSServer(t *testing.T) (string, *x509.Certificate) {
 // ── parseServiceFromBanner ───────────────────────────────────────────────────
 
 func TestParseServiceFromBanner_SSH(t *testing.T) {
-	svc, _ := parseServiceFromBanner("SSH-2.0-OpenSSH_8.9", 22)
+	svc, _ := parseServiceFromBanner("SSH-2.0-OpenSSH_8.9")
 	assert.Equal(t, "ssh", svc)
 }
 
 func TestParseServiceFromBanner_Unknown(t *testing.T) {
-	svc, _ := parseServiceFromBanner("garbled data", 9999)
+	svc, _ := parseServiceFromBanner("garbled data")
 	assert.Equal(t, "", svc)
 }
 

@@ -91,11 +91,19 @@ type BannerTarget struct {
 	Ports  []PortInfo
 }
 
+// ServiceCatalog names the service conventionally found on a port. It backs the
+// service name when neither fingerprint rules nor banner heuristics identify one.
+// db.PortCatalog implements it from the port_definitions table.
+type ServiceCatalog interface {
+	ServiceName(ctx context.Context, port int, protocol string) string
+}
+
 // BannerGrabber grabs TCP/TLS banners from open ports and stores the results.
 type BannerGrabber struct {
 	repo        *db.BannerRepository
 	logger      *slog.Logger
 	fingerprint *Fingerprinter
+	catalog     ServiceCatalog // optional; nil disables the port-catalog fallback
 }
 
 // NewBannerGrabber creates a new BannerGrabber.
@@ -107,6 +115,13 @@ func NewBannerGrabber(repo *db.BannerRepository, logger *slog.Logger, extraFinge
 		logger:      logger,
 		fingerprint: NewFingerprinter(extraFingerprintPath),
 	}
+}
+
+// WithServiceCatalog sets the port catalog used to name services whose banner
+// is not recognized, and returns g for chaining.
+func (g *BannerGrabber) WithServiceCatalog(c ServiceCatalog) *BannerGrabber {
+	g.catalog = c
+	return g
 }
 
 // EnrichHosts grabs banners for all targets concurrently.
@@ -258,16 +273,10 @@ func (g *BannerGrabber) grabPlain(ctx context.Context, t BannerTarget, port int,
 
 	// Always attempt fingerprint matching: port-only rules (Pattern="") fire even
 	// when no banner was received (binary protocols that wait for the client to speak).
-	bannerText := ""
-	if rawBanner != nil {
-		bannerText = *rawBanner
-	}
-	svc, ver := g.fingerprint.Match(port, bannerText)
-	if svc == "" && rawBanner != nil {
-		svc, ver = parseServiceFromBanner(*rawBanner, port)
-	}
+	svc, ver, guessed := g.identifyPlainService(ctx, port, rawBanner)
 	if svc != "" {
 		banner.Service = &svc
+		banner.ServiceGuessed = guessed
 	}
 	if ver != "" {
 		banner.Version = &ver
@@ -281,6 +290,30 @@ func (g *BannerGrabber) grabPlain(ctx context.Context, t BannerTarget, port int,
 		g.logger.Warn("failed to store port banner",
 			"host", t.IP, "port", port, "error", err)
 	}
+}
+
+// identifyPlainService names the service behind a plain TCP banner. Fingerprint
+// rules run first (port-only rules fire even with no banner), then banner-text
+// heuristics, then — only when a banner was received — the port catalog.
+// guessed is true when the name comes from the catalog: it says what usually
+// listens on the port, not what the banner showed.
+func (g *BannerGrabber) identifyPlainService(
+	ctx context.Context, port int, rawBanner *string,
+) (svc, ver string, guessed bool) {
+	bannerText := ""
+	if rawBanner != nil {
+		bannerText = *rawBanner
+	}
+	svc, ver = g.fingerprint.Match(port, bannerText)
+	if svc != "" || rawBanner == nil {
+		return svc, ver, false
+	}
+	svc, ver = parseServiceFromBanner(*rawBanner)
+	if svc == "" && g.catalog != nil {
+		svc = g.catalog.ServiceName(ctx, port, db.ProtocolTCP)
+		return svc, "", svc != ""
+	}
+	return svc, ver, false
 }
 
 // grabTLS performs a TLS handshake using the stdlib, extracts certificate info,
@@ -813,25 +846,17 @@ func buildTLSSummary(c *db.Certificate) string {
 
 // ── Legacy / fallback helpers ────────────────────────────────────────────────
 
-// portServiceHints maps well-known port numbers to their service names for
-// use when banner text doesn't provide enough signal.
-var portServiceHints = map[int]string{
-	21: serviceFTP, 22: serviceSSH,
-	25: serviceSMTP, 110: servicePOP3, 143: serviceIMAP,
-	465: serviceSMTP, 587: serviceSMTP,
-	993: serviceIMAP, 995: servicePOP3,
-}
-
 // parseServiceFromBanner applies simple heuristics to identify the service and
-// version from a raw TCP banner string.
-func parseServiceFromBanner(banner string, port int) (service, version string) {
+// version from a raw TCP banner string. It returns "" when the text is not
+// recognized; the caller falls back to the port catalog.
+func parseServiceFromBanner(banner string) (service, version string) {
 	b := strings.ToLower(banner)
-	return parseBannerText(b, banner, port)
+	return parseBannerText(b, banner)
 }
 
 // parseBannerText contains the actual parsing logic, split out to keep cyclomatic
 // complexity below the project limit.
-func parseBannerText(lower, raw string, port int) (service, version string) {
+func parseBannerText(lower, raw string) (service, version string) {
 	switch {
 	case strings.HasPrefix(lower, "ssh-"):
 		parts := strings.SplitN(raw, " ", 2)
@@ -850,8 +875,6 @@ func parseBannerText(lower, raw string, port int) (service, version string) {
 		service = serviceIMAP
 	case strings.HasPrefix(lower, "http/") || strings.HasPrefix(lower, "http "):
 		service = serviceHTTP
-	default:
-		service = portServiceHints[port]
 	}
 	return service, version
 }

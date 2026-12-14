@@ -723,6 +723,7 @@ type PortBanner struct {
 	Protocol            string    `db:"protocol"               json:"protocol"`
 	RawBanner           *string   `db:"raw_banner"             json:"raw_banner,omitempty"`
 	Service             *string   `db:"service"                json:"service,omitempty"`
+	ServiceGuessed      bool      `db:"service_guessed"        json:"-"` // Service is a port-catalog guess
 	Version             *string   `db:"version"                json:"version,omitempty"`
 	HTTPTitle           *string   `db:"http_title"             json:"http_title,omitempty"`
 	SSHKeyFingerprint   *string   `db:"ssh_key_fingerprint"    json:"ssh_key_fingerprint,omitempty"`

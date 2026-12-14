@@ -251,7 +251,8 @@ func (s *SmartScanService) GetSuggestions(ctx context.Context, networkCIDR strin
 			                       SELECT 1 FROM port_banners pb
 			                       WHERE pb.host_id = h.id
 			                         AND pb.service IS NOT NULL
-			                         AND pb.service != ''))                               AS no_services,
+			                         AND pb.service != ''
+			                         AND NOT pb.service_guessed))                         AS no_services,
 			COUNT(*) FILTER (WHERE last_seen < $1 AND status <> 'gone')                              AS stale,
 			COUNT(*) FILTER (WHERE knowledge_score >= 80)                                            AS well_known,
 			COUNT(*)                                                                                  AS total
@@ -710,7 +711,7 @@ func (s *SmartScanService) queryHasOpenPorts(ctx context.Context, hostID uuid.UU
 }
 
 // queryHasServices returns true if the host has at least one port_banners row
-// with a non-empty service name.
+// with a non-empty service name that was identified, not guessed from the port catalog.
 func (s *SmartScanService) queryHasServices(ctx context.Context, hostID uuid.UUID) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, hostHasServicesQueryTimeout)
 	defer cancel()
@@ -720,6 +721,7 @@ func (s *SmartScanService) queryHasServices(ctx context.Context, hostID uuid.UUI
 		`SELECT EXISTS(
 			SELECT 1 FROM port_banners
 			WHERE host_id = $1 AND service IS NOT NULL AND service != ''
+			  AND NOT service_guessed
 		)`, hostID,
 	).Scan(&exists)
 	return exists, err
