@@ -8,7 +8,6 @@ package handlers
 
 import (
 	"context"
-	stderrors "errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -37,7 +36,7 @@ type ScanHandler struct {
 	service    ScanServicer
 	logger     *slog.Logger
 	metrics    *metrics.Registry
-	scanQueue  *scanning.ScanQueue
+	dispatcher ScanEnqueuer
 	scanRunner scanning.ScanJobExecutor
 	scanMode   string
 }
@@ -73,12 +72,11 @@ func firstNonEmpty(values ...string) string {
 	return ""
 }
 
-// SetScanQueue configures an optional scan execution queue. When set, StartScan
-// submits work to the queue instead of spawning an unbounded goroutine.
-// SetScanQueue injects an execution queue for API-triggered scans.
-// Pass nil to revert to fire-and-forget goroutine mode.
-func (h *ScanHandler) SetScanQueue(q *scanning.ScanQueue) {
-	h.scanQueue = q
+// SetScanDispatcher configures the dispatcher that queues API-started scans.
+// With one set, a started scan stays pending until a worker is free. Pass nil
+// to run scans in an unbounded fire-and-forget goroutine instead.
+func (h *ScanHandler) SetScanDispatcher(d ScanEnqueuer) {
+	h.dispatcher = d
 }
 
 // ScanRequest represents a scan creation/update request.
@@ -356,9 +354,10 @@ func (h *ScanHandler) GetScanResults(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// StartScan handles POST /api/v1/scans/{id}/start — start scan execution.
-// State-machine checks (already running / already completed) are enforced by
-// the service; this handler is responsible only for queue submission.
+// StartScan handles POST /api/v1/scans/{id}/start — submit a scan for execution.
+// With a dispatcher the scan stays pending until a worker picks it up, also
+// when the queue is full; the response is 202 either way. State-machine checks
+// (already queued, running or finished) are enforced below the handler.
 func (h *ScanHandler) StartScan(w http.ResponseWriter, r *http.Request) {
 	requestID := getRequestIDFromContext(r.Context())
 	scanID, err := extractUUIDFromPath(r)
@@ -369,8 +368,12 @@ func (h *ScanHandler) StartScan(w http.ResponseWriter, r *http.Request) {
 
 	h.logger.Info("Starting scan execution", "request_id", requestID, "scan_id", scanID)
 
-	// Service validates state-machine constraints and returns the updated scan.
-	scan, err := h.service.StartScan(r.Context(), scanID)
+	var scan *db.Scan
+	if h.dispatcher != nil {
+		scan, err = h.dispatcher.Enqueue(r.Context(), scanID)
+	} else {
+		scan, err = h.service.StartScan(r.Context(), scanID)
+	}
 	if err != nil {
 		if errors.IsNotFound(err) {
 			writeError(w, r, http.StatusNotFound, fmt.Errorf("scan not found"))
@@ -385,22 +388,11 @@ func (h *ScanHandler) StartScan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Submit to the execution queue or fall back to a fire-and-forget goroutine.
-	if h.scanQueue != nil {
-		if code, qErr := h.submitToQueue(scanID, scan); qErr != nil {
-			// Revert scan status since we couldn't queue it.
-			if stopErr := h.service.StopScan(r.Context(), scanID); stopErr != nil {
-				h.logger.Error("Failed to revert scan status after queue rejection",
-					"request_id", requestID, "scan_id", scanID, "error", stopErr)
-			}
-			writeError(w, r, code, qErr)
-			return
-		}
-	} else {
+	if h.dispatcher == nil {
 		go h.executeScanAsync(scanID, scan)
 	}
 
-	writeJSON(w, r, http.StatusOK, h.scanToResponse(scan))
+	writeJSON(w, r, http.StatusAccepted, h.scanToResponse(scan))
 
 	if h.metrics != nil {
 		h.metrics.Counter("api_scans_started_total", map[string]string{
@@ -408,65 +400,7 @@ func (h *ScanHandler) StartScan(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
-	h.logger.Info("Scan started successfully", "request_id", requestID, "scan_id", scanID)
-}
-
-// submitToQueue enqueues the scan for execution via the bounded scan queue.
-// It returns the HTTP status code and error to write back, or 0/nil on success.
-func (h *ScanHandler) submitToQueue(scanID uuid.UUID, scan *db.Scan) (int, error) {
-	var concreteDB *db.DB
-	if svc, ok := h.service.(*services.ScanService); ok {
-		concreteDB = svc.DB()
-	}
-
-	scanType := firstNonEmpty(scan.ScanType, h.scanMode, scanTypeConnect)
-	scanConfig := &scanning.ScanConfig{
-		Targets:     scan.Targets,
-		Ports:       scan.Ports,
-		ScanType:    scanType,
-		TimeoutSec:  scanning.CalculateTimeout(scan.Ports, len(scan.Targets), scanType),
-		OSDetection: getOptionBool(scan.Options, "os_detection"),
-		ScanID:      &scanID,
-	}
-
-	job := scanning.NewScanJob(
-		scanID.String(),
-		scanConfig,
-		concreteDB,
-		h.scanRunner,
-		func(_ *scanning.ScanResult, err error) {
-			ctx := context.Background()
-			if err != nil {
-				h.logger.Error("Queued scan execution failed",
-					"scan_id", scanID, "error", err)
-				if stopErr := h.service.StopScan(ctx, scanID, err.Error()); stopErr != nil {
-					h.logger.Error("Failed to mark scan as stopped after queue execution",
-						"scan_id", scanID, "error", stopErr)
-				}
-			} else {
-				h.logger.Info("Queued scan execution completed", "scan_id", scanID)
-				if completeErr := h.service.CompleteScan(ctx, scanID); completeErr != nil {
-					h.logger.Error("Failed to mark scan as completed after queue execution",
-						"scan_id", scanID, "error", completeErr)
-				}
-			}
-		},
-	)
-
-	if err := h.scanQueue.Submit(job); err != nil {
-		if stderrors.Is(err, scanning.ErrQueueFull) {
-			h.logger.Warn("Scan queue is full, rejecting request", "scan_id", scanID)
-			return http.StatusTooManyRequests, fmt.Errorf("scan queue is full, please try again later")
-		}
-		if stderrors.Is(err, scanning.ErrQueueClosed) {
-			h.logger.Error("Scan queue is closed", "scan_id", scanID)
-			return http.StatusServiceUnavailable, fmt.Errorf("scan queue is unavailable")
-		}
-		h.logger.Error("Failed to submit scan to queue", "scan_id", scanID, "error", err)
-		return http.StatusInternalServerError, fmt.Errorf("failed to submit scan: %w", err)
-	}
-
-	return 0, nil
+	h.logger.Info("Scan submitted", "request_id", requestID, "scan_id", scanID, "status", scan.Status)
 }
 
 // executeScanAsync executes a scan asynchronously and stores results.

@@ -35,9 +35,7 @@ func (s *Server) setupRoutes() {
 	scanHandler := apihandlers.NewScanHandler(
 		services.NewScanService(db.NewScanRepository(s.database), s.logger), s.logger, s.metrics).
 		WithScanMode(s.config.Scanning.ScanMode)
-	if s.scanQueue != nil {
-		scanHandler.SetScanQueue(s.scanQueue)
-	}
+	scanHandler.SetScanDispatcher(s.scanEnqueuer())
 	hostHandler := apihandlers.NewHostHandler(
 		services.NewHostService(db.NewHostRepository(s.database), s.logger), s.logger, s.metrics).
 		WithBannerRepository(db.NewBannerRepository(s.database)).

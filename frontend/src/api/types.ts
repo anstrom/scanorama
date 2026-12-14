@@ -1084,7 +1084,7 @@ export interface paths {
         put?: never;
         /**
          * Start scan
-         * @description Start a pending scan
+         * @description Submit a pending scan for execution. The scan stays pending until a worker picks it up, also when the scan queue is full; it then runs automatically.
          */
         post: operations["startScan"];
         delete?: never;
@@ -1104,7 +1104,7 @@ export interface paths {
         put?: never;
         /**
          * Stop scan
-         * @description Stop a running scan
+         * @description Stop a running scan, or cancel a scan that is waiting for a worker (it is marked failed with "cancelled before it started")
          */
         post: operations["stopScan"];
         delete?: never;
@@ -6580,8 +6580,8 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description OK */
-            200: {
+            /** @description Accepted */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -7217,15 +7217,6 @@ export interface operations {
                     "application/json": components["schemas"]["docs.ErrorResponse"];
                 };
             };
-            /** @description Too Many Requests */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
-                };
-            };
             /** @description Internal Server Error */
             500: {
                 headers: {
@@ -7346,15 +7337,6 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
-                };
-            };
-            /** @description Too Many Requests */
-            429: {
                 headers: {
                     [name: string]: unknown;
                 };

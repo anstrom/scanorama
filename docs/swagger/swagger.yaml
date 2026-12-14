@@ -4408,7 +4408,8 @@ paths:
       - Scans
   /scans/{scanId}/start:
     post:
-      description: Start a pending scan
+      description: Submit a pending scan for execution. The scan stays pending until
+        a worker picks it up, also when the scan queue is full; it then runs automatically.
       operationId: startScan
       parameters:
       - description: Scan ID
@@ -4420,8 +4421,8 @@ paths:
       produces:
       - application/json
       responses:
-        "200":
-          description: OK
+        "202":
+          description: Accepted
           schema:
             $ref: '#/definitions/docs.ScanResponse'
         "400":
@@ -4451,7 +4452,8 @@ paths:
       - Scans
   /scans/{scanId}/stop:
     post:
-      description: Stop a running scan
+      description: Stop a running scan, or cancel a scan that is waiting for a worker
+        (it is marked failed with "cancelled before it started")
       operationId: stopScan
       parameters:
       - description: Scan ID
@@ -4983,10 +4985,6 @@ paths:
           description: Not Found
           schema:
             $ref: '#/definitions/docs.ErrorResponse'
-        "429":
-          description: Too Many Requests
-          schema:
-            $ref: '#/definitions/docs.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
@@ -5068,10 +5066,6 @@ paths:
             $ref: '#/definitions/docs.ErrorResponse'
         "404":
           description: Not Found
-          schema:
-            $ref: '#/definitions/docs.ErrorResponse'
-        "429":
-          description: Too Many Requests
           schema:
             $ref: '#/definitions/docs.ErrorResponse'
         "500":

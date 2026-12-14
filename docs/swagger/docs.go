@@ -4248,7 +4248,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Start a pending scan",
+                "description": "Submit a pending scan for execution. The scan stays pending until a worker picks it up, also when the scan queue is full; it then runs automatically.",
                 "produces": [
                     "application/json"
                 ],
@@ -4268,8 +4268,8 @@ const docTemplate = `{
                     }
                 ],
                 "responses": {
-                    "200": {
-                        "description": "OK",
+                    "202": {
+                        "description": "Accepted",
                         "schema": {
                             "$ref": "#/definitions/docs.ScanResponse"
                         }
@@ -4314,7 +4314,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Stop a running scan",
+                "description": "Stop a running scan, or cancel a scan that is waiting for a worker (it is marked failed with \"cancelled before it started\")",
                 "produces": [
                     "application/json"
                 ],
@@ -4913,12 +4913,6 @@ const docTemplate = `{
                             "$ref": "#/definitions/docs.ErrorResponse"
                         }
                     },
-                    "429": {
-                        "description": "Too Many Requests",
-                        "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
-                        }
-                    },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
@@ -5041,12 +5035,6 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Not Found",
-                        "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
-                        }
-                    },
-                    "429": {
-                        "description": "Too Many Requests",
                         "schema": {
                             "$ref": "#/definitions/docs.ErrorResponse"
                         }

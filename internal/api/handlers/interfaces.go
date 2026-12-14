@@ -38,6 +38,12 @@ type ScanServicer interface {
 	GetScanActivity(ctx context.Context, days int) ([]db.ScanActivityDay, error)
 }
 
+// ScanEnqueuer submits a pending scan for execution. The scan stays pending
+// until a worker picks it up; a full queue is not an error.
+type ScanEnqueuer interface {
+	Enqueue(ctx context.Context, id uuid.UUID) (*db.Scan, error)
+}
+
 // ScheduleServicer is the service-level interface consumed by ScheduleHandler.
 // It adds cron-expression validation (enforced inside CreateSchedule/UpdateSchedule)
 // and a NextRun helper on top of the standard CRUD operations.
