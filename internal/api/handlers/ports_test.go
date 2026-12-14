@@ -83,6 +83,51 @@ func TestPortHandler_ListPorts_OK(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
+func TestPortHandler_ListPorts_PaginatesLargeCatalog(t *testing.T) {
+	h, mock := newPortHandlerWithMock(t)
+
+	const catalogRows = 1973
+	mock.ExpectQuery("SELECT COUNT").
+		WithArgs("%cam%", "%cam%", "cam", "camera").
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(catalogRows))
+	// page 3 at 100 per page → OFFSET 200.
+	mock.ExpectQuery("SELECT port").
+		WithArgs("%cam%", "%cam%", "cam", "camera", 100, 200).
+		WillReturnRows(sqlmock.NewRows(portHandlerCols).
+			AddRow(554, "tcp", "rtsp", "Real Time Streaming Protocol", "camera", nil, true))
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/ports?search=cam&category=camera&page=3&page_size=100", nil)
+	rr := httptest.NewRecorder()
+	h.ListPorts(rr, withRequestID(req))
+
+	require.Equal(t, http.StatusOK, rr.Code)
+	var raw map[string]any
+	require.NoError(t, json.NewDecoder(rr.Body).Decode(&raw))
+	assert.EqualValues(t, catalogRows, raw["total"])
+	assert.EqualValues(t, 3, raw["page"])
+	assert.EqualValues(t, 100, raw["page_size"])
+	assert.EqualValues(t, 20, raw["total_pages"])
+	ports, ok := raw["ports"].([]any)
+	require.True(t, ok)
+	require.Len(t, ports, 1)
+	assert.Equal(t, "camera", ports[0].(map[string]any)["category"])
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestPortHandler_ListPorts_BadInput(t *testing.T) {
+	for _, query := range []string{"page=abc", "page_size=x", "protocol=icmp"} {
+		t.Run(query, func(t *testing.T) {
+			h, mock := newPortHandlerWithMock(t)
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/ports?"+query, nil)
+			rr := httptest.NewRecorder()
+			h.ListPorts(rr, withRequestID(req))
+
+			assert.Equal(t, http.StatusBadRequest, rr.Code)
+			require.NoError(t, mock.ExpectationsWereMet(), "no query on bad input")
+		})
+	}
+}
+
 func TestPortHandler_ListPorts_DBError(t *testing.T) {
 	h, mock := newPortHandlerWithMock(t)
 
