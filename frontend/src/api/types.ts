@@ -2274,6 +2274,8 @@ export interface components {
         };
         "docs.ProfileResponse": {
             created_at?: string;
+            /** @example true */
+            default?: boolean;
             /** @example Fast TCP connect scan */
             description?: string;
             /** @example 550e8400-e29b-41d4-a716-446655440003 */
@@ -2283,6 +2285,8 @@ export interface components {
             options?: {
                 [key: string]: string;
             };
+            /** @example false */
+            os_detection?: boolean;
             /** @example 22,80,443 */
             ports?: string;
             /**
@@ -2290,6 +2294,14 @@ export interface components {
              * @enum {string}
              */
             scan_type?: "connect" | "syn" | "ack" | "udp" | "aggressive" | "comprehensive";
+            /** @example false */
+            script_scan?: boolean;
+            /** @example false */
+            service_detection?: boolean;
+            /** @description Timing is the profile's nmap timing. */
+            timing?: components["schemas"]["docs.ProfileTimingResponse"];
+            /** @example false */
+            udp_scan?: boolean;
             updated_at?: string;
         };
         "docs.ProfileStatsResponse": {
@@ -2302,6 +2314,13 @@ export interface components {
             total_scans?: number;
             /** @example 7 */
             unique_hosts?: number;
+        };
+        "docs.ProfileTimingResponse": {
+            /**
+             * @example aggressive
+             * @enum {string}
+             */
+            template?: "paranoid" | "sneaky" | "polite" | "normal" | "aggressive" | "insane";
         };
         "docs.RefreshIdentityResponse": {
             /** @example 550e8400-e29b-41d4-a716-446655440002 */

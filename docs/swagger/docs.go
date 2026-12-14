@@ -7299,6 +7299,10 @@ const docTemplate = `{
                 "created_at": {
                     "type": "string"
                 },
+                "default": {
+                    "type": "boolean",
+                    "example": true
+                },
                 "description": {
                     "type": "string",
                     "example": "Fast TCP connect scan"
@@ -7317,6 +7321,10 @@ const docTemplate = `{
                         "type": "string"
                     }
                 },
+                "os_detection": {
+                    "type": "boolean",
+                    "example": false
+                },
                 "ports": {
                     "type": "string",
                     "example": "22,80,443"
@@ -7332,6 +7340,26 @@ const docTemplate = `{
                         "comprehensive"
                     ],
                     "example": "connect"
+                },
+                "script_scan": {
+                    "type": "boolean",
+                    "example": false
+                },
+                "service_detection": {
+                    "type": "boolean",
+                    "example": false
+                },
+                "timing": {
+                    "description": "Timing is the profile's nmap timing.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/docs.ProfileTimingResponse"
+                        }
+                    ]
+                },
+                "udp_scan": {
+                    "type": "boolean",
+                    "example": false
                 },
                 "updated_at": {
                     "type": "string"
@@ -7359,6 +7387,23 @@ const docTemplate = `{
                 "unique_hosts": {
                     "type": "integer",
                     "example": 7
+                }
+            }
+        },
+        "docs.ProfileTimingResponse": {
+            "type": "object",
+            "properties": {
+                "template": {
+                    "type": "string",
+                    "enum": [
+                        "paranoid",
+                        "sneaky",
+                        "polite",
+                        "normal",
+                        "aggressive",
+                        "insane"
+                    ],
+                    "example": "aggressive"
                 }
             }
         },
