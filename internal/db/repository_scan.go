@@ -438,11 +438,7 @@ func (r *ScanRepository) CreateScan(ctx context.Context, input CreateScanInput) 
 	if err != nil {
 		return nil, fmt.Errorf("failed to begin transaction: %w", err)
 	}
-	defer func() {
-		if err := tx.Rollback(); err != nil {
-			slog.Warn("error rolling back transaction", "error", err)
-		}
-	}()
+	defer rollbackTx(tx)
 
 	now := time.Now().UTC()
 	jobID := uuid.New()
@@ -730,11 +726,7 @@ func (r *ScanRepository) UpdateScan(ctx context.Context, id uuid.UUID, input Upd
 	if err != nil {
 		return nil, fmt.Errorf("failed to begin transaction: %w", err)
 	}
-	defer func() {
-		if err := tx.Rollback(); err != nil {
-			slog.Warn("error rolling back transaction", "error", err)
-		}
-	}()
+	defer rollbackTx(tx)
 
 	var exists bool
 	if err = tx.QueryRowContext(ctx,
@@ -768,11 +760,7 @@ func (r *ScanRepository) DeleteScan(ctx context.Context, id uuid.UUID) error {
 	if err != nil {
 		return fmt.Errorf("failed to begin transaction: %w", err)
 	}
-	defer func() {
-		if err := tx.Rollback(); err != nil {
-			slog.Warn("error rolling back transaction", "error", err)
-		}
-	}()
+	defer rollbackTx(tx)
 
 	var exists bool
 	if err = tx.QueryRowContext(ctx,

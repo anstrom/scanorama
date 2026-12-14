@@ -297,11 +297,7 @@ func (r *ProfileRepository) UpdateProfile(
 	if err != nil {
 		return nil, fmt.Errorf("failed to begin transaction: %w", err)
 	}
-	defer func() {
-		if err := tx.Rollback(); err != nil {
-			slog.Warn("error rolling back transaction", "error", err)
-		}
-	}()
+	defer rollbackTx(tx)
 
 	// Check if the profile exists and is not built-in.
 	// This query always returns exactly one row, avoiding sql.ErrNoRows when
@@ -413,11 +409,7 @@ func (r *ProfileRepository) DeleteProfile(ctx context.Context, id string) error 
 	if err != nil {
 		return fmt.Errorf("failed to begin transaction: %w", err)
 	}
-	defer func() {
-		if err := tx.Rollback(); err != nil {
-			slog.Warn("error rolling back transaction", "error", err)
-		}
-	}()
+	defer rollbackTx(tx)
 
 	// Check if the profile exists and is not built-in.
 	// This query always returns exactly one row, avoiding sql.ErrNoRows when
