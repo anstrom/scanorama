@@ -7,8 +7,6 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus/promhttp"
-
-	apihandlers "github.com/anstrom/scanorama/internal/api/handlers"
 )
 
 // Build information - set via SetBuildInfo, which should be called during server startup.
@@ -23,9 +21,6 @@ func SetBuildInfo(version, commit, buildTime string) {
 	buildVersion = version
 	buildCommit = commit
 	buildTimestamp = buildTime
-	// The handlers package reports build info from its own status endpoints;
-	// keep it in sync so every endpoint shows the same version.
-	apihandlers.SetBuildInfo(version, commit, buildTime)
 }
 
 func getVersion() string {
@@ -69,8 +64,8 @@ func (s *Server) livenessHandler(w http.ResponseWriter, r *http.Request) {
 // @Description Returns service health status
 // @Tags System
 // @Produce json
-// @Success 200 {object} handlers.HealthResponse
-// @Success 503 {object} handlers.HealthResponse
+// @Success 200 {object} map[string]interface{}
+// @Success 503 {object} map[string]interface{}
 // @Router /health [get]
 func (s *Server) healthHandler(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), healthCheckTimeout)
@@ -113,7 +108,7 @@ func (s *Server) healthHandler(w http.ResponseWriter, r *http.Request) {
 // @Description Returns detailed system status
 // @Tags System
 // @Produce json
-// @Success 200 {object} handlers.StatusResponse
+// @Success 200 {object} map[string]interface{}
 // @Router /status [get]
 func (s *Server) statusHandler(w http.ResponseWriter, r *http.Request) {
 	response := map[string]interface{}{
@@ -133,7 +128,7 @@ func (s *Server) statusHandler(w http.ResponseWriter, r *http.Request) {
 // @Description Returns version and build info
 // @Tags System
 // @Produce json
-// @Success 200 {object} handlers.VersionResponse
+// @Success 200 {object} map[string]interface{}
 // @Router /version [get]
 func (s *Server) versionHandler(w http.ResponseWriter, r *http.Request) {
 	response := map[string]interface{}{
