@@ -9,6 +9,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -404,7 +405,42 @@ func zgrabHTTPScanner(port int, useHTTPS bool) (*zgrabhttp.Scanner, *zgrab2.Dial
 	if err != nil {
 		return nil, nil, fmt.Errorf("get dialer group: %w", err)
 	}
+	refuseHostnameDials(dialGroup)
 	return scanner, dialGroup, nil
+}
+
+// errZGrabHostnameDial is returned when zgrab2 tries to dial a hostname, which
+// happens when an HTTP server redirects to a URL with a domain name in it.
+var errZGrabHostnameDial = errors.New("refusing to dial hostname during banner grab")
+
+// refuseHostnameDials wraps the dialer group's L4 dialer (which the TLS dialer
+// also goes through) so it rejects hostname addresses and only dials IPs.
+//
+// zgrab2 v1.0.0 resolves hostnames through a package-level DNS rate limiter
+// that only its CLI initializes (ValidateAndHandleFrameworkConfiguration). As a
+// library caller, scanorama never initializes it, so a redirect to a hostname
+// dereferences a nil *rate.Limiter in a goroutine of the HTTP transport, where
+// no recover in scanorama can catch it, and the panic takes down the daemon.
+// That function can't be called here instead: by default it reads a blocklist
+// from $HOME/.config/zgrab2 and calls log.Fatal when the file is missing.
+func refuseHostnameDials(dg *zgrab2.DialerGroup) {
+	if dg.L4Dialer == nil {
+		return
+	}
+	l4 := dg.L4Dialer
+	dg.L4Dialer = func(t *zgrab2.ScanTarget) func(ctx context.Context, network, addr string) (net.Conn, error) {
+		dial := l4(t)
+		return func(ctx context.Context, network, addr string) (net.Conn, error) {
+			host, _, err := net.SplitHostPort(addr)
+			if err != nil {
+				return nil, fmt.Errorf("split address %q: %w", addr, err)
+			}
+			if net.ParseIP(host) == nil {
+				return nil, fmt.Errorf("%w: %s", errZGrabHostnameDial, host)
+			}
+			return dial(ctx, network, addr)
+		}
+	}
 }
 
 // grabZGrabHTTPS scans a TLS port using the zgrab2 HTTP module with TLS enabled.
