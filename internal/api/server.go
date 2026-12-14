@@ -14,6 +14,7 @@ import (
 
 	"github.com/gorilla/mux"
 
+	apihandlers "github.com/anstrom/scanorama/internal/api/handlers"
 	"github.com/anstrom/scanorama/internal/auth"
 	"github.com/anstrom/scanorama/internal/config"
 	"github.com/anstrom/scanorama/internal/db"
@@ -75,6 +76,11 @@ type Server struct {
 
 	// background metrics updater
 	metricsCancel context.CancelFunc
+
+	// activity publishes live events to the dashboard Activity panel;
+	// hostStatusCancel stops its database listener for host status changes.
+	activity         *apihandlers.ActivityPublisher
+	hostStatusCancel context.CancelFunc
 
 	// scheduler runs cron-based discovery, scan, and smart-scan jobs.
 	scheduler *scheduler.Scheduler
@@ -256,11 +262,14 @@ func (s *Server) Start(ctx context.Context) error {
 		go s.prom.StartPeriodicUpdates(mctx, prometheusUpdateInterval)
 	}
 
+	hostStatusCancel := s.startHostStatusListener()
+
 	s.mu.Lock()
 	s.running = true
 	s.workersRunning = true
 	s.metricsCancel = metricsCancel
 	s.dispatchCancel = dispatchCancel
+	s.hostStatusCancel = hostStatusCancel
 	s.mu.Unlock()
 
 	s.logger.Info("Starting API server",
@@ -319,7 +328,13 @@ func (s *Server) stopWorkers() {
 	s.metricsCancel = nil
 	dispatchCancel := s.dispatchCancel
 	s.dispatchCancel = nil
+	hostStatusCancel := s.hostStatusCancel
+	s.hostStatusCancel = nil
 	s.mu.Unlock()
+
+	if hostStatusCancel != nil {
+		hostStatusCancel()
+	}
 
 	// Kill nmap first. Some discovery and scan jobs run under contexts that
 	// shutdown never cancels, and the queue below waits for its jobs to
@@ -345,6 +360,23 @@ func (s *Server) stopWorkers() {
 	if metricsCancel != nil {
 		metricsCancel()
 	}
+}
+
+// startHostStatusListener listens for host status changes in the database
+// and pushes each to the Activity panel, until the returned cancel is called.
+// It returns nil when there is no database or publisher.
+func (s *Server) startHostStatusListener() context.CancelFunc {
+	if s.database == nil || s.activity == nil || s.config == nil {
+		return nil
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		err := db.ListenHostStatusChanges(ctx, &s.config.Database, s.logger, s.activity.PublishHostStatusChange)
+		if err != nil {
+			s.logger.Warn("Host status changes will not be pushed live", "error", err)
+		}
+	}()
+	return cancel
 }
 
 // haltNmap kills all running nmap processes, waits for them to exit and

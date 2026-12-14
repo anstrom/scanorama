@@ -1,0 +1,248 @@
+// Package handlers provides HTTP request handlers for the Scanorama API.
+// This file feeds the dashboard Activity panel: ActivityPublisher pushes scan
+// and discovery lifecycle events over the WebSocket as the scan queue runs
+// jobs, and ActivityHandler serves recent history so the panel is not empty
+// on page load. Both produce the same message shapes.
+package handlers
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"time"
+
+	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/scanning"
+)
+
+const (
+	defaultActivityLimit = 50
+	maxActivityLimit     = 200
+	activityDiffTimeout  = 10 * time.Second
+	scanJobType          = "scan"
+	// scanStatusQueued is a scan accepted but waiting for a free worker.
+	scanStatusQueued = "queued"
+	progressComplete = 100
+)
+
+// activityBroadcaster is the subset of WebSocketHandler the activity feed uses.
+type activityBroadcaster interface {
+	BroadcastScanUpdate(update *ScanUpdateMessage) error
+	BroadcastDiscoveryUpdate(update *DiscoveryUpdateMessage) error
+	BroadcastHostStatusChange(change *HostStatusMessage) error
+}
+
+// ActivityPublisher implements scanning.JobObserver. Every scan and
+// discovery job that runs through the scan queue (API scans, smart scans,
+// scheduled per-host scans, API and network discoveries) produces a
+// "running" update when a worker starts it and a "completed" or "failed"
+// update when it returns.
+type ActivityPublisher struct {
+	ws     activityBroadcaster
+	logger *slog.Logger
+	// spawn runs slow work off the queue's worker goroutine; tests make it synchronous.
+	spawn func(func())
+}
+
+// NewActivityPublisher creates an ActivityPublisher broadcasting through ws.
+func NewActivityPublisher(ws activityBroadcaster, logger *slog.Logger) *ActivityPublisher {
+	return &ActivityPublisher{
+		ws:     ws,
+		logger: logger.With("component", "activity"),
+		spawn:  func(f func()) { go f() },
+	}
+}
+
+var _ scanning.JobObserver = (*ActivityPublisher)(nil)
+
+// scanResulter is any scan job that reports its result: *scanning.ScanJob
+// and the jobs that wrap it, such as the scan dispatcher's.
+type scanResulter interface {
+	scanning.Job
+	Result() *scanning.ScanResult
+}
+
+// asScanJob returns job as a scan job, or false for other job types.
+func asScanJob(job scanning.Job) (scanResulter, bool) {
+	if job.Type() != scanJobType {
+		return nil, false
+	}
+	j, ok := job.(scanResulter)
+	return j, ok
+}
+
+// ScanWaiting implements services.ScanWaitObserver: the scan was accepted
+// but every worker is busy.
+func (p *ActivityPublisher) ScanWaiting(scanID, target string) {
+	p.logErr(p.ws.BroadcastScanUpdate(&ScanUpdateMessage{ScanID: scanID, Target: target, Status: scanStatusQueued}))
+}
+
+// JobStarted implements scanning.JobObserver.
+func (p *ActivityPublisher) JobStarted(job scanning.Job) {
+	if j, ok := job.(*discoveryJob); ok {
+		p.logErr(p.ws.BroadcastDiscoveryUpdate(&DiscoveryUpdateMessage{
+			JobID: j.jobID.String(), Network: j.network, Status: db.DiscoveryJobStatusRunning,
+		}))
+		return
+	}
+	if j, ok := asScanJob(job); ok {
+		p.logErr(p.ws.BroadcastScanUpdate(&ScanUpdateMessage{
+			ScanID: j.ID(), Target: j.Target(), Status: db.ScanJobStatusRunning,
+		}))
+	}
+}
+
+// JobFinished implements scanning.JobObserver.
+func (p *ActivityPublisher) JobFinished(job scanning.Job, err error) {
+	switch j := job.(type) {
+	case *discoveryJob:
+		// Reading the diff takes several queries; JobObserver must not block
+		// the worker, so build and send the update in the background.
+		p.spawn(func() { p.logErr(p.ws.BroadcastDiscoveryUpdate(p.discoveryFinished(j, err))) })
+	default:
+		if sj, ok := asScanJob(job); ok {
+			if msg := scanFinished(sj, err); msg != nil {
+				p.logErr(p.ws.BroadcastScanUpdate(msg))
+			}
+		}
+	}
+}
+
+// scanFinished builds the completed or failed update for a scan job. It
+// returns nil for a job that ended without error or result: the dispatcher
+// skips a scan that was cancelled or deleted while it waited.
+func scanFinished(j scanResulter, err error) *ScanUpdateMessage {
+	msg := &ScanUpdateMessage{ScanID: j.ID(), Target: j.Target(), Status: db.ScanJobStatusCompleted}
+	if err != nil {
+		msg.Status = db.ScanJobStatusFailed
+		msg.Error = err.Error()
+		return msg
+	}
+	res := j.Result()
+	if res == nil {
+		return nil
+	}
+	msg.Progress = progressComplete
+	msg.ResultsCount = len(res.Hosts)
+	return msg
+}
+
+// discoveryFinished builds the completed or failed update for a discovery
+// job. A completed update carries the job's diff counts; if the diff cannot
+// be read the update is still sent, without them.
+func (p *ActivityPublisher) discoveryFinished(j *discoveryJob, err error) *DiscoveryUpdateMessage {
+	msg := &DiscoveryUpdateMessage{JobID: j.jobID.String(), Network: j.network}
+	if err != nil {
+		msg.Status = db.DiscoveryJobStatusFailed
+		msg.Error = err.Error()
+		return msg
+	}
+	msg.Status = db.DiscoveryJobStatusCompleted
+	msg.Progress = progressComplete
+	msg.HostsFound = j.hostsFound
+
+	ctx, cancel := context.WithTimeout(context.Background(), activityDiffTimeout)
+	defer cancel()
+	diff, diffErr := j.database.GetDiscoveryDiff(ctx, j.jobID)
+	if diffErr != nil {
+		p.logger.Warn("Could not read discovery diff for activity update",
+			"job_id", j.jobID, "error", diffErr)
+		return msg
+	}
+	msg.NewHosts = len(diff.NewHosts)
+	msg.GoneHosts = len(diff.GoneHosts)
+	msg.ChangedHosts = len(diff.ChangedHosts)
+	return msg
+}
+
+// PublishHostStatusChange broadcasts a host status transition reported by
+// the database (see db.ListenHostStatusChanges). ChangedAt is sent in UTC,
+// as GET /activity does, so the UI can match the two by timestamp: the
+// trigger's JSON carries the database session's time zone offset.
+func (p *ActivityPublisher) PublishHostStatusChange(c db.HostStatusChange) {
+	p.logErr(p.ws.BroadcastHostStatusChange(&HostStatusMessage{
+		HostID: c.HostID, IPAddress: c.IPAddress,
+		OldStatus: c.OldStatus, NewStatus: c.NewStatus, ChangedAt: c.ChangedAt.UTC(),
+	}))
+}
+
+func (p *ActivityPublisher) logErr(err error) {
+	if err != nil {
+		p.logger.Debug("Activity update not sent", "error", err)
+	}
+}
+
+// ActivityStore reads recent activity history.
+type ActivityStore interface {
+	ListRecentActivity(ctx context.Context, limit int) ([]db.ActivityEvent, error)
+}
+
+// ActivityHandler serves GET /api/v1/activity.
+type ActivityHandler struct {
+	store  ActivityStore
+	logger *slog.Logger
+}
+
+// NewActivityHandler creates an ActivityHandler.
+func NewActivityHandler(store ActivityStore, logger *slog.Logger) *ActivityHandler {
+	return &ActivityHandler{store: store, logger: logger.With("handler", "activity")}
+}
+
+// ActivityResponse is the body of GET /api/v1/activity.
+type ActivityResponse struct {
+	// Events are newest first, in the same envelope and data shapes as the
+	// /ws messages: scan_update, discovery_update and host_status_change.
+	Events []WebSocketMessage `json:"events"`
+}
+
+// ListActivity handles GET /api/v1/activity (documented in docs/swagger_docs.go).
+func (h *ActivityHandler) ListActivity(w http.ResponseWriter, r *http.Request) {
+	limit, err := getQueryParamInt(r, queryParamLimit, defaultActivityLimit)
+	if err != nil || limit < 1 {
+		writeError(w, r, http.StatusBadRequest, fmt.Errorf("limit must be a positive integer"))
+		return
+	}
+	limit = min(limit, maxActivityLimit)
+
+	events, err := h.store.ListRecentActivity(r.Context(), limit)
+	if err != nil {
+		h.logger.Error("Failed to list recent activity", "error", err)
+		writeError(w, r, http.StatusInternalServerError, fmt.Errorf("failed to list recent activity"))
+		return
+	}
+
+	resp := ActivityResponse{Events: make([]WebSocketMessage, 0, len(events))}
+	for i := range events {
+		if msg, ok := activityEventToMessage(&events[i]); ok {
+			resp.Events = append(resp.Events, msg)
+		}
+	}
+	writeJSON(w, r, http.StatusOK, resp)
+}
+
+// activityEventToMessage converts a history row into the WebSocket message
+// the live feed would have sent for it. Unknown kinds are skipped.
+func activityEventToMessage(ev *db.ActivityEvent) (WebSocketMessage, bool) {
+	msg := WebSocketMessage{Timestamp: ev.At.UTC()}
+	switch ev.Kind {
+	case db.ActivityKindScan:
+		msg.Type = wsTypeScanUpdate
+		msg.Data = &ScanUpdateMessage{ScanID: ev.ID, Target: ev.Target, Status: ev.Status, Error: ev.Error}
+	case db.ActivityKindDiscovery:
+		msg.Type = wsTypeDiscoveryUpdate
+		msg.Data = &DiscoveryUpdateMessage{
+			JobID: ev.ID, Network: ev.Target, Status: ev.Status,
+			HostsFound: ev.HostsFound, NewHosts: ev.NewHosts, GoneHosts: ev.GoneHosts,
+		}
+	case db.ActivityKindHostStatus:
+		msg.Type = wsTypeHostStatusChange
+		msg.Data = &HostStatusMessage{
+			HostID: ev.ID, IPAddress: ev.Target,
+			OldStatus: ev.OldStatus, NewStatus: ev.NewStatus, ChangedAt: ev.At.UTC(),
+		}
+	default:
+		return WebSocketMessage{}, false
+	}
+	return msg, true
+}

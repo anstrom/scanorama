@@ -1,5 +1,83 @@
 basePath: /api/v1
 definitions:
+  docs.ActivityEvent:
+    properties:
+      data:
+        $ref: '#/definitions/docs.ActivityEventData'
+      timestamp:
+        type: string
+      type:
+        enum:
+        - scan_update
+        - discovery_update
+        - host_status_change
+        example: scan_update
+        type: string
+    type: object
+  docs.ActivityEventData:
+    properties:
+      changed_at:
+        type: string
+      changed_hosts:
+        example: 0
+        type: integer
+      error:
+        type: string
+      gone_hosts:
+        example: 1
+        type: integer
+      host_id:
+        example: 9c1e2d3f-4a5b-4c6d-8e7f-0a1b2c3d4e55
+        type: string
+      hosts_found:
+        example: 12
+        type: integer
+      ip_address:
+        example: 192.168.1.9
+        type: string
+      job_id:
+        example: 5b8f7c2a-2e4d-4f61-8a0b-7d9e3c1f4a22
+        type: string
+      network:
+        example: 192.168.1.0/24
+        type: string
+      new_hosts:
+        example: 2
+        type: integer
+      new_status:
+        example: down
+        type: string
+      old_status:
+        example: up
+        type: string
+      progress:
+        example: 100
+        type: number
+      results_count:
+        example: 3
+        type: integer
+      scan_id:
+        example: 0d5f6a3e-6f0e-4b8e-9a43-0c1c7f2d9b11
+        type: string
+      status:
+        enum:
+        - queued
+        - running
+        - completed
+        - failed
+        example: completed
+        type: string
+      target:
+        example: 10.0.0.0/24
+        type: string
+    type: object
+  docs.ActivityResponse:
+    properties:
+      events:
+        items:
+          $ref: '#/definitions/docs.ActivityEvent'
+        type: array
+    type: object
   docs.AdminStatusResponse:
     properties:
       admin_status:
@@ -1761,6 +1839,39 @@ info:
   title: Scanorama API
   version: 0.7.0
 paths:
+  /activity:
+    get:
+      description: |-
+        Returns the most recent scan, discovery and host status events, newest first,
+        so the dashboard Activity panel has history on page load. Each event has the
+        same shape as the matching /ws message. Scans and discoveries appear once,
+        in their latest state.
+      operationId: listActivity
+      parameters:
+      - description: Maximum events (default 50, max 200)
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/docs.ActivityResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/docs.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/docs.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: List recent activity
+      tags:
+      - Activity
   /admin/status:
     get:
       description: Returns administrative status information

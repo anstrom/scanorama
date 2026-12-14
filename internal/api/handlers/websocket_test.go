@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -186,7 +187,7 @@ func TestWebSocketMessage_Serialization(t *testing.T) {
 				Type:      "scan_update",
 				Timestamp: time.Now().UTC(),
 				Data: ScanUpdateMessage{
-					ScanID:   123,
+					ScanID:   "123",
 					Status:   "running",
 					Progress: 50.0,
 					Message:  "Test message",
@@ -253,7 +254,7 @@ func TestScanUpdateMessage_Validation(t *testing.T) {
 		{
 			name: "valid complete message",
 			message: ScanUpdateMessage{
-				ScanID:       123,
+				ScanID:       "123",
 				Status:       "running",
 				Progress:     50.0,
 				Message:      "Scan in progress",
@@ -264,7 +265,7 @@ func TestScanUpdateMessage_Validation(t *testing.T) {
 		{
 			name: "valid minimal message",
 			message: ScanUpdateMessage{
-				ScanID:   456,
+				ScanID:   "456",
 				Status:   "pending",
 				Progress: 0.0,
 			},
@@ -273,7 +274,7 @@ func TestScanUpdateMessage_Validation(t *testing.T) {
 		{
 			name: "message with error",
 			message: ScanUpdateMessage{
-				ScanID:   789,
+				ScanID:   "789",
 				Status:   "failed",
 				Progress: 25.0,
 				Error:    "Connection timeout",
@@ -453,7 +454,7 @@ func TestWebSocketHandler_BroadcastChannelCapacity(t *testing.T) {
 
 	// Create valid messages
 	scanUpdate := &ScanUpdateMessage{
-		ScanID:   1,
+		ScanID:   "1",
 		Status:   "running",
 		Progress: 0.0,
 	}
@@ -523,7 +524,7 @@ func TestWebSocketHandler_BroadcastSuccessfulCases(t *testing.T) {
 	// Test multiple successful scan broadcasts
 	for i := 0; i < 10; i++ {
 		update := &ScanUpdateMessage{
-			ScanID:       int64(i),
+			ScanID:       strconv.Itoa(i),
 			Status:       "running",
 			Progress:     float64(i * 10),
 			Message:      "Test message",
@@ -561,7 +562,7 @@ func TestWebSocketHandler_BroadcastEdgeCases(t *testing.T) {
 	t.Run("scan update with all fields", func(t *testing.T) {
 		now := time.Now()
 		update := &ScanUpdateMessage{
-			ScanID:       999,
+			ScanID:       "999",
 			Status:       "completed",
 			Progress:     100.0,
 			Message:      "Scan completed successfully",
@@ -633,7 +634,7 @@ func TestWebSocketHandler_ScanWebSocket(t *testing.T) {
 
 	// Test that we can broadcast to the client
 	update := &ScanUpdateMessage{
-		ScanID:   123,
+		ScanID:   "123",
 		Status:   "running",
 		Progress: 50.0,
 		Message:  "Test scan update",
@@ -728,7 +729,7 @@ func TestWebSocketHandler_GeneralWebSocket(t *testing.T) {
 
 	// Test broadcast scan update
 	scanUpdate := &ScanUpdateMessage{
-		ScanID:   789,
+		ScanID:   "789",
 		Status:   "completed",
 		Progress: 100.0,
 	}
@@ -782,7 +783,7 @@ func TestWebSocketHandler_MultipleClients(t *testing.T) {
 
 	// Broadcast a message
 	update := &ScanUpdateMessage{
-		ScanID:   555,
+		ScanID:   "555",
 		Status:   "running",
 		Progress: 25.0,
 		Message:  "Broadcast to all clients",
@@ -858,7 +859,7 @@ func TestWebSocketHandler_BroadcastWithNoClients(t *testing.T) {
 
 	// Test broadcasting with no clients connected
 	scanUpdate := &ScanUpdateMessage{
-		ScanID:   111,
+		ScanID:   "111",
 		Status:   "running",
 		Progress: 10.0,
 	}
@@ -892,7 +893,7 @@ func TestWebSocketHandler_ConcurrentBroadcasts(t *testing.T) {
 		go func(idx int) {
 			defer wg.Done()
 			update := &ScanUpdateMessage{
-				ScanID:   int64(idx),
+				ScanID:   strconv.Itoa(idx),
 				Status:   "running",
 				Progress: float64(idx * 5),
 			}
@@ -968,7 +969,7 @@ func TestWebSocketHandler_ChannelFullBehavior(t *testing.T) {
 	// The buffer size is 256, so we'll try to send more
 	for i := 0; i < bufferSize+10; i++ {
 		update := &ScanUpdateMessage{
-			ScanID:   int64(i),
+			ScanID:   strconv.Itoa(i),
 			Status:   "running",
 			Progress: 0.0,
 		}
@@ -1063,7 +1064,7 @@ func TestWebSocketHandler_MixedClientTypes(t *testing.T) {
 
 	// Broadcast to scan clients
 	scanUpdate := &ScanUpdateMessage{
-		ScanID:   777,
+		ScanID:   "777",
 		Status:   "running",
 		Progress: 50.0,
 	}
@@ -1239,7 +1240,7 @@ func TestWebSocketHandler_BroadcastToMultipleClients(t *testing.T) {
 	// Send multiple broadcasts
 	for i := 0; i < 5; i++ {
 		update := &ScanUpdateMessage{
-			ScanID:   int64(i + 1),
+			ScanID:   strconv.Itoa(i + 1),
 			Status:   "running",
 			Progress: float64(i * 20),
 			Message:  "Broadcast test",
@@ -1335,7 +1336,7 @@ func TestWebSocketHandler_BroadcastErrorHandling(t *testing.T) {
 
 	// Try to broadcast - should handle closed connection gracefully
 	update := &ScanUpdateMessage{
-		ScanID:   999,
+		ScanID:   "999",
 		Status:   "running",
 		Progress: 50.0,
 	}
@@ -1405,7 +1406,7 @@ func TestWebSocketHandler_BroadcastTimeoutBehavior(t *testing.T) {
 	// Send many messages without reading
 	for i := 0; i < 10; i++ {
 		update := &ScanUpdateMessage{
-			ScanID:   int64(i),
+			ScanID:   strconv.Itoa(i),
 			Status:   "running",
 			Progress: float64(i * 10),
 		}
@@ -1440,7 +1441,7 @@ func TestWebSocketHandler_MixedBroadcastTypes(t *testing.T) {
 
 	// Broadcast different types of messages
 	scanUpdate := &ScanUpdateMessage{
-		ScanID:   123,
+		ScanID:   "123",
 		Status:   "running",
 		Progress: 25.0,
 	}

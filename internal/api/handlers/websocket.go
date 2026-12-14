@@ -36,6 +36,12 @@ const (
 	wsConnTypeGeneral   = "general"
 	wsLabelType         = "type"
 	wsLabelMessage      = "message"
+
+	// WebSocket message types the web UI listens for. The activity feed
+	// (frontend/src/hooks/use-activity-feed.ts) subscribes to these names.
+	wsTypeScanUpdate       = "scan_update"
+	wsTypeDiscoveryUpdate  = "discovery_update"
+	wsTypeHostStatusChange = "host_status_change"
 )
 
 // checkOrigin returns true if the WebSocket upgrade request should be accepted.
@@ -100,9 +106,12 @@ type WebSocketMessage struct {
 	RequestID string      `json:"request_id,omitempty"`
 }
 
-// ScanUpdateMessage represents a scan status update.
+// ScanUpdateMessage represents a scan status update, sent as the data of a
+// "scan_update" message. Status is one of running, completed or failed.
 type ScanUpdateMessage struct {
-	ScanID       int64      `json:"scan_id"`
+	// ScanID is the scan's UUID, or the queue job ID for scheduled per-host scans.
+	ScanID       string     `json:"scan_id"`
+	Target       string     `json:"target,omitempty"`
 	Status       string     `json:"status"`
 	Progress     float64    `json:"progress"`
 	Message      string     `json:"message,omitempty"`
@@ -112,9 +121,12 @@ type ScanUpdateMessage struct {
 	ResultsCount int        `json:"results_count,omitempty"`
 }
 
-// DiscoveryUpdateMessage represents a discovery job status update.
+// DiscoveryUpdateMessage represents a discovery job status update, sent as
+// the data of a "discovery_update" message. Status is one of running,
+// completed or failed. The host counts summarize the job's diff.
 type DiscoveryUpdateMessage struct {
 	JobID        string  `json:"job_id"`
+	Network      string  `json:"network,omitempty"`
 	Status       string  `json:"status"`
 	Progress     float64 `json:"progress"`
 	Message      string  `json:"message,omitempty"`
@@ -123,6 +135,16 @@ type DiscoveryUpdateMessage struct {
 	NewHosts     int     `json:"new_hosts,omitempty"`
 	GoneHosts    int     `json:"gone_hosts,omitempty"`
 	ChangedHosts int     `json:"changed_hosts,omitempty"`
+}
+
+// HostStatusMessage reports a host status transition, sent as the data of a
+// "host_status_change" message. Statuses are up, down, unknown or gone.
+type HostStatusMessage struct {
+	HostID    string    `json:"host_id"`
+	IPAddress string    `json:"ip_address"`
+	OldStatus string    `json:"old_status"`
+	NewStatus string    `json:"new_status"`
+	ChangedAt time.Time `json:"changed_at"`
 }
 
 // NewWebSocketHandler creates a new WebSocket handler.
@@ -423,44 +445,34 @@ func (h *WebSocketHandler) getTotalClients() int {
 
 // BroadcastScanUpdate sends a scan update to all connected scan clients.
 func (h *WebSocketHandler) BroadcastScanUpdate(update *ScanUpdateMessage) error {
-	message := WebSocketMessage{
-		Type:      "scan_update",
-		Timestamp: time.Now().UTC(),
-		Data:      update,
-	}
-
-	data, err := json.Marshal(message)
-	if err != nil {
-		return fmt.Errorf("failed to marshal scan update: %w", err)
-	}
-
-	select {
-	case h.scanBroadcast <- data:
-		return nil
-	default:
-		h.logger.Warn("Scan broadcast channel full, dropping message")
-		return fmt.Errorf("broadcast channel full")
-	}
+	return h.broadcast(h.scanBroadcast, wsTypeScanUpdate, update, time.Now().UTC())
 }
 
 // BroadcastDiscoveryUpdate sends a discovery update to all connected discovery clients.
 func (h *WebSocketHandler) BroadcastDiscoveryUpdate(update *DiscoveryUpdateMessage) error {
-	message := WebSocketMessage{
-		Type:      "discovery_update",
-		Timestamp: time.Now().UTC(),
-		Data:      update,
-	}
+	return h.broadcast(h.discoveryBroadcast, wsTypeDiscoveryUpdate, update, time.Now().UTC())
+}
 
-	data, err := json.Marshal(message)
+// BroadcastHostStatusChange sends a host status transition to all connected
+// discovery clients (which includes every client of the general /ws socket).
+// The message timestamp is the time of the transition, not of the send.
+func (h *WebSocketHandler) BroadcastHostStatusChange(change *HostStatusMessage) error {
+	return h.broadcast(h.discoveryBroadcast, wsTypeHostStatusChange, change, change.ChangedAt.UTC())
+}
+
+// broadcast wraps data in a WebSocketMessage and queues it on ch without
+// blocking; a full channel drops the message.
+func (h *WebSocketHandler) broadcast(ch chan []byte, msgType string, data any, ts time.Time) error {
+	payload, err := json.Marshal(WebSocketMessage{Type: msgType, Timestamp: ts, Data: data})
 	if err != nil {
-		return fmt.Errorf("failed to marshal discovery update: %w", err)
+		return fmt.Errorf("failed to marshal %s: %w", msgType, err)
 	}
 
 	select {
-	case h.discoveryBroadcast <- data:
+	case ch <- payload:
 		return nil
 	default:
-		h.logger.Warn("Discovery broadcast channel full, dropping message")
+		h.logger.Warn("Broadcast channel full, dropping message", "type", msgType)
 		return fmt.Errorf("broadcast channel full")
 	}
 }

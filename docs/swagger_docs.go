@@ -2331,6 +2331,61 @@ type SearchResults struct {
 // @ID           globalSearch
 func GlobalSearch(_ http.ResponseWriter, _ *http.Request) {}
 
+// ActivityEventData is the data of one activity event. Which fields are set
+// depends on the event type: scan_update (scan_id, target, status, progress,
+// error, results_count), discovery_update (job_id, network, status,
+// progress, error, hosts_found, new_hosts, gone_hosts, changed_hosts) or
+// host_status_change (host_id, ip_address, old_status, new_status,
+// changed_at). The /ws socket sends the same shapes.
+type ActivityEventData struct {
+	ScanID       string     `json:"scan_id,omitempty" example:"0d5f6a3e-6f0e-4b8e-9a43-0c1c7f2d9b11"`
+	JobID        string     `json:"job_id,omitempty" example:"5b8f7c2a-2e4d-4f61-8a0b-7d9e3c1f4a22"`
+	Target       string     `json:"target,omitempty" example:"10.0.0.0/24"`
+	Network      string     `json:"network,omitempty" example:"192.168.1.0/24"`
+	Status       string     `json:"status,omitempty" example:"completed" enums:"queued,running,completed,failed"`
+	Progress     float64    `json:"progress,omitempty" example:"100"`
+	Error        string     `json:"error,omitempty"`
+	ResultsCount int        `json:"results_count,omitempty" example:"3"`
+	HostsFound   int        `json:"hosts_found,omitempty" example:"12"`
+	NewHosts     int        `json:"new_hosts,omitempty" example:"2"`
+	GoneHosts    int        `json:"gone_hosts,omitempty" example:"1"`
+	ChangedHosts int        `json:"changed_hosts,omitempty" example:"0"`
+	HostID       string     `json:"host_id,omitempty" example:"9c1e2d3f-4a5b-4c6d-8e7f-0a1b2c3d4e55"`
+	IPAddress    string     `json:"ip_address,omitempty" example:"192.168.1.9"`
+	OldStatus    string     `json:"old_status,omitempty" example:"up"`
+	NewStatus    string     `json:"new_status,omitempty" example:"down"`
+	ChangedAt    *time.Time `json:"changed_at,omitempty"`
+}
+
+// ActivityEvent is one recent activity event, in the /ws message envelope.
+type ActivityEvent struct {
+	Type      string            `json:"type" example:"scan_update" enums:"scan_update,discovery_update,host_status_change"`
+	Timestamp time.Time         `json:"timestamp"`
+	Data      ActivityEventData `json:"data"`
+}
+
+// ActivityResponse lists recent activity, newest first.
+type ActivityResponse struct {
+	Events []ActivityEvent `json:"events"`
+}
+
+// ListActivity godoc
+// @Summary      List recent activity
+// @Description  Returns the most recent scan, discovery and host status events, newest first,
+// @Description  so the dashboard Activity panel has history on page load. Each event has the
+// @Description  same shape as the matching /ws message. Scans and discoveries appear once,
+// @Description  in their latest state.
+// @Tags         Activity
+// @Produce      json
+// @Param        limit  query    int  false  "Maximum events (default 50, max 200)"
+// @Success      200    {object} ActivityResponse
+// @Failure      400    {object} ErrorResponse
+// @Failure      500    {object} ErrorResponse
+// @Security     ApiKeyAuth
+// @Router       /activity [get]
+// @ID           listActivity
+func ListActivity(_ http.ResponseWriter, _ *http.Request) {}
+
 // AuthSessionResponse describes the caller's web UI session.
 type AuthSessionResponse struct {
 	AuthEnabled   bool `json:"auth_enabled" example:"true"`
