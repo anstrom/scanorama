@@ -10,7 +10,6 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
-	"time"
 
 	"github.com/spf13/cobra"
 
@@ -19,12 +18,6 @@ import (
 	"github.com/anstrom/scanorama/internal/daemon"
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/logging"
-)
-
-const (
-	// API server operation constants.
-	apiServerStartupDelay = 500 // milliseconds to wait for server startup
-	apiShutdownTimeout    = 30  // seconds to wait for graceful shutdown
 )
 
 var (
@@ -110,30 +103,6 @@ func setupDatabase(cfg *config.Config, logger *slog.Logger) (*db.DB, error) {
 	return database, nil
 }
 
-// startAPIServer starts the API server and checks if it started successfully.
-func startAPIServer(ctx context.Context, apiServer *api.Server, serverErrChan chan error) error {
-	go func() {
-		if err := apiServer.Start(ctx); err != nil {
-			serverErrChan <- err
-		}
-	}()
-
-	// Wait for startup
-	time.Sleep(apiServerStartupDelay * time.Millisecond)
-
-	// Check if server started successfully
-	if !apiServer.IsRunning() {
-		select {
-		case err := <-serverErrChan:
-			return fmt.Errorf("API server failed to start: %w", err)
-		default:
-			return fmt.Errorf("API server failed to start (unknown error)")
-		}
-	}
-
-	return nil
-}
-
 // printStartupInfo prints verbose startup information.
 func printStartupInfo(cfg *config.Config) {
 	if verbose {
@@ -164,29 +133,6 @@ func printAPIEndpoints() {
 		fmt.Printf("  GET  /api/v1/metrics      - Prometheus metrics\n")
 		fmt.Printf("  GET  /api/v1/ws/scans     - WebSocket: scan updates\n")
 		fmt.Printf("  GET  /api/v1/ws/discovery - WebSocket: discovery updates\n")
-	}
-}
-
-// gracefulShutdown handles graceful shutdown of the API server.
-func gracefulShutdown(apiServer *api.Server) error {
-	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), apiShutdownTimeout*time.Second)
-	defer shutdownCancel()
-
-	shutdownComplete := make(chan error, 1)
-	go func() {
-		shutdownComplete <- apiServer.Stop()
-	}()
-
-	select {
-	case err := <-shutdownComplete:
-		if err != nil {
-			return fmt.Errorf("error during API server shutdown: %w", err)
-		}
-		fmt.Println("API server stopped gracefully")
-		return nil
-
-	case <-shutdownCtx.Done():
-		return fmt.Errorf("shutdown timeout exceeded")
 	}
 }
 
@@ -224,21 +170,29 @@ func runAPIServer(_ *cobra.Command, _ []string) error {
 	if err != nil {
 		return fmt.Errorf("failed to create API server: %w", err)
 	}
-
-	// Setup graceful shutdown
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
-	// Setup signal handling for graceful shutdown
-	sigChan := make(chan os.Signal, 1)
-	signal.Notify(sigChan, syscall.SIGINT, syscall.SIGTERM)
-
-	// Start API server
-	serverErrChan := make(chan error, 1)
-	if err := startAPIServer(ctx, apiServer, serverErrChan); err != nil {
-		return err
+	// Bind now, while still privileged and before any worker starts, so a
+	// port conflict is reported here and privileges are dropped only after
+	// the socket is bound.
+	if err := apiServer.Listen(); err != nil {
+		_ = apiServer.Stop()
+		return fmt.Errorf("failed to start API server: %w", err)
 	}
 
+	sigChan := make(chan os.Signal, 1)
+	signal.Notify(sigChan, syscall.SIGINT, syscall.SIGTERM)
+	defer signal.Stop(sigChan)
+
+	return serveUntilSignal(apiServer, sigChan, logger, func() error {
+		return announceAPIServer(cfg, logger)
+	})
+}
+
+// announceAPIServer reports a started API server, then drops root privileges
+// if daemon.user / daemon.group are configured. That must happen after the
+// server is bound and all privileged initialisation is complete. Once
+// dropped, the process cannot reclaim root: callers that need nmap
+// SYN/OS-detection scans should leave both fields empty.
+func announceAPIServer(cfg *config.Config, logger *logging.Logger) error {
 	fmt.Printf("API server started successfully on %s\n", cfg.GetAPIAddress())
 	fmt.Printf("Health check: http://%s/api/v1/health\n", cfg.GetAPIAddress())
 	fmt.Printf("API documentation: http://%s/\n", cfg.GetAPIAddress())
@@ -247,11 +201,6 @@ func runAPIServer(_ *cobra.Command, _ []string) error {
 
 	logger.Info("API server started", "address", cfg.GetAPIAddress())
 
-	// Drop root privileges if daemon.user / daemon.group are configured.
-	// This must happen after the API server is bound and all privileged
-	// initialisation is complete. Once dropped, the process cannot reclaim
-	// root — callers that need nmap SYN/OS-detection scans should leave
-	// both fields empty so the process retains the privileges nmap needs.
 	if err := daemon.DropPrivileges(
 		cfg.Daemon.User,
 		cfg.Daemon.Group,
@@ -259,21 +208,5 @@ func runAPIServer(_ *cobra.Command, _ []string) error {
 	); err != nil {
 		return fmt.Errorf("failed to drop privileges: %w", err)
 	}
-
-	// Wait for shutdown signal or server error
-	select {
-	case sig := <-sigChan:
-		logger.Info("Received shutdown signal", "signal", sig.String())
-		fmt.Printf("\nReceived %s signal, shutting down gracefully...\n", sig.String())
-
-	case err := <-serverErrChan:
-		logger.Error("API server error", "error", err)
-		fmt.Fprintf(os.Stderr, "API server error: %v\n", err)
-	}
-
-	// Cancel context to signal shutdown
-	cancel()
-
-	// Perform graceful shutdown
-	return gracefulShutdown(apiServer)
+	return nil
 }

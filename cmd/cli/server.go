@@ -27,8 +27,13 @@ import (
 
 // Timeout constants.
 const (
-	serverStartupTimeout     = 30 * time.Second
-	serverShutdownTimeout    = 10 * time.Second
+	// serverShutdownTimeout bounds the wait for Start to return after cancel.
+	// It exceeds api.Server's own 30s HTTP shutdown so that result is seen;
+	// draining in-flight scans can still take longer.
+	serverShutdownTimeout = 40 * time.Second
+	// serverStopWait is how long `server stop` waits before SIGKILL: longer
+	// than the server's own shutdown wait, so a graceful stop can finish.
+	serverStopWait           = serverShutdownTimeout + 5*time.Second
 	serverHealthCheckRetries = 5
 	serverHealthCheckDelay   = 1 * time.Second
 	defaultLogLines          = 50
@@ -405,12 +410,20 @@ func runServerInForeground() error {
 	if err != nil {
 		return err
 	}
+	// Bind before any worker starts, so a port conflict is reported here.
+	if err := apiServer.Listen(); err != nil {
+		_ = apiServer.Stop()
+		return fmt.Errorf("failed to start API server: %w", err)
+	}
 
 	sigChan := make(chan os.Signal, 1)
 	signal.Notify(sigChan, syscall.SIGINT, syscall.SIGTERM)
 	defer signal.Stop(sigChan)
 
-	return serveUntilSignal(apiServer, cfg.GetAPIAddress(), sigChan, logger)
+	return serveUntilSignal(apiServer, sigChan, logger, func() error {
+		printServerStarted(cfg.GetAPIAddress())
+		return nil
+	})
 }
 
 // setupServerEnvironment loads config, validates settings, and connects to database.
@@ -497,8 +510,11 @@ type serverStarter interface {
 // it fails, then cancels its context and waits for it to stop. Start must be
 // called only here: it stops the server when its context ends, and an
 // http.Server cannot be started again once it has been shut down.
+//
+// onStarted runs once the server has survived the startup window; if it
+// returns an error the server is stopped and that error returned.
 func serveUntilSignal(
-	srv serverStarter, addr string, sigChan <-chan os.Signal, logger *logging.Logger,
+	srv serverStarter, sigChan <-chan os.Signal, logger *logging.Logger, onStarted func() error,
 ) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -515,7 +531,13 @@ func serveUntilSignal(
 		return unexpectedServerStop(err, logger)
 	case <-time.After(startupSleep):
 	}
-	printServerStarted(addr)
+	if err := onStarted(); err != nil {
+		cancel()
+		if stopErr := awaitServerStop(serverDone, logger); stopErr != nil {
+			logger.Error("Server stop after startup failure", "error", stopErr)
+		}
+		return err
+	}
 
 	select {
 	case sig := <-sigChan:
@@ -594,7 +616,7 @@ func runServerStop(_ *cobra.Command, _ []string) error {
 
 	// Wait for graceful shutdown
 	fmt.Print("Waiting for graceful shutdown...")
-	for i := 0; i < 30; i++ { // Wait up to 30 seconds
+	for deadline := time.Now().Add(serverStopWait); time.Now().Before(deadline); {
 		if _, running := pidFileExists(serverPIDFile); !running {
 			break
 		}
