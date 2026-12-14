@@ -723,3 +723,35 @@ func TestIntegration_RemoveJob_DeletesFromDB(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 0, count)
 }
+
+// A CIDR with host bits set (the schedule API accepts 127.10.13.5/24) must
+// still match its registered network, rather than error because the cidr type
+// rejects host bits.
+func TestIntegration_CIDRScanAllowed_NormalisesHostBits(t *testing.T) {
+	database := connectIntegrationDB(t)
+	s := newIntegrationScheduler(t, database)
+	ctx := context.Background()
+
+	_, err := database.ExecContext(ctx, `DELETE FROM networks WHERE cidr = '127.10.13.0/24'`)
+	require.NoError(t, err)
+	var id uuid.UUID
+	require.NoError(t, database.QueryRowContext(ctx,
+		`INSERT INTO networks (name, cidr, discovery_method, is_active, scan_enabled)
+		 VALUES ('integ-gate-host-bits', '127.10.13.0/24', 'tcp', true, false) RETURNING id`,
+	).Scan(&id))
+	t.Cleanup(func() {
+		_, _ = database.ExecContext(context.Background(), `DELETE FROM networks WHERE id = $1`, id)
+	})
+
+	allowed, err := s.cidrScanAllowed(ctx, "127.10.13.5/24")
+	require.NoError(t, err)
+	assert.False(t, allowed, "host bits must not hide the registered network's scan_enabled=false")
+
+	allowed, err = s.cidrDiscoveryAllowed(ctx, "127.10.13.5/24")
+	require.NoError(t, err)
+	assert.True(t, allowed, "the network is active, so discovery is allowed")
+
+	allowed, err = s.cidrScanAllowed(ctx, "127.10.14.7/24")
+	require.NoError(t, err)
+	assert.True(t, allowed, "an unregistered CIDR is allowed")
+}
