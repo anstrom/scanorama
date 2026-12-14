@@ -1,0 +1,115 @@
+import { waitFor } from "@testing-library/react";
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { renderHookWithQuery } from "../../test/utils";
+import {
+  useSmartScanSuggestions,
+  useTriggerSmartScanBatch,
+} from "./use-smart-scan";
+
+vi.mock("../client", () => ({
+  api: { GET: vi.fn(), POST: vi.fn() },
+}));
+
+import { api } from "../client";
+const mockGet = vi.mocked(api.GET);
+const mockPost = vi.mocked(api.POST);
+
+const ok = (data: unknown) =>
+  Promise.resolve({
+    data,
+    error: undefined,
+    response: new Response(),
+  }) as unknown as ReturnType<typeof mockGet>;
+const fail = (message = "error") =>
+  Promise.resolve({
+    data: undefined,
+    error: { message },
+    response: new Response(null, { status: 500 }),
+  }) as unknown as ReturnType<typeof mockGet>;
+
+const summary = {
+  no_os_info: { count: 2, action: "os_detection" },
+  no_ports: { count: 1, action: "port_expansion" },
+  no_services: { count: 0, action: "service_scan" },
+  stale: { count: 0, action: "refresh" },
+  well_known: { count: 4, action: "skip" },
+  total_hosts: 7,
+};
+
+beforeEach(() => {
+  vi.clearAllMocks();
+});
+
+describe("useSmartScanSuggestions", () => {
+  it("is loading before the response arrives", () => {
+    mockGet.mockReturnValue(new Promise(() => {}) as ReturnType<typeof mockGet>);
+    const { result } = renderHookWithQuery(() => useSmartScanSuggestions());
+    expect(result.current.isLoading).toBe(true);
+  });
+
+  it("fetches fleet-wide counts without a CIDR", async () => {
+    mockGet.mockReturnValue(ok(summary));
+    const { result } = renderHookWithQuery(() => useSmartScanSuggestions());
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.data?.total_hosts).toBe(7);
+    expect(mockGet).toHaveBeenCalledWith("/smart-scan/suggestions", undefined);
+  });
+
+  it("passes network_cidr when given", async () => {
+    mockGet.mockReturnValue(ok(summary));
+    const { result } = renderHookWithQuery(() =>
+      useSmartScanSuggestions(true, "10.0.0.0/24"),
+    );
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(mockGet).toHaveBeenCalledWith("/smart-scan/suggestions", {
+      params: { query: { network_cidr: "10.0.0.0/24" } },
+    });
+  });
+
+  it("does not fetch when disabled", () => {
+    renderHookWithQuery(() => useSmartScanSuggestions(false, "10.0.0.0/24"));
+    expect(mockGet).not.toHaveBeenCalled();
+  });
+
+  it("surfaces errors", async () => {
+    mockGet.mockReturnValue(fail("db down"));
+    const { result } = renderHookWithQuery(() => useSmartScanSuggestions());
+    await waitFor(() => expect(result.current.isError).toBe(true));
+  });
+});
+
+describe("useTriggerSmartScanBatch", () => {
+  it("posts the batch filter and returns the result", async () => {
+    mockPost.mockReturnValue(
+      ok({ queued: 3, skipped: 1 }) as unknown as ReturnType<typeof mockPost>,
+    );
+    const { result, actHook } = renderHookWithQuery(() =>
+      useTriggerSmartScanBatch(),
+    );
+    let queued: number | undefined;
+    await actHook(async () => {
+      const res = await result.current.mutateAsync({
+        network_cidr: "10.0.0.0/24",
+      });
+      queued = res.queued;
+    });
+    expect(queued).toBe(3);
+    expect(mockPost).toHaveBeenCalledWith("/smart-scan/trigger-batch", {
+      body: { network_cidr: "10.0.0.0/24" },
+    });
+  });
+
+  it("throws on an API error", async () => {
+    mockPost.mockReturnValue(
+      fail("boom") as unknown as ReturnType<typeof mockPost>,
+    );
+    const { result, actHook } = renderHookWithQuery(() =>
+      useTriggerSmartScanBatch(),
+    );
+    await actHook(async () => {
+      await expect(
+        result.current.mutateAsync({ network_cidr: "10.0.0.0/24" }),
+      ).rejects.toThrow();
+    });
+  });
+});

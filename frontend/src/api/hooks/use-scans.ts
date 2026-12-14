@@ -154,10 +154,15 @@ export type ScanType =
 export function useCreateScan() {
   const queryClient = useQueryClient();
   return useMutation({
+    /**
+     * Without profile_id, scan_type and ports are required. With it, they and
+     * os_detection are optional overrides of the profile's values.
+     */
     mutationFn: async (body: {
       name: string;
       targets: string[];
-      scan_type: ScanType;
+      profile_id?: string;
+      scan_type?: ScanType;
       ports?: string;
       os_detection?: boolean;
       description?: string;

@@ -348,22 +348,40 @@ export function useNetworkDiscoveryJobs(
   });
 }
 
+/**
+ * Settings for POST /networks/{id}/scan. Omitted fields take the profile's
+ * values when profileId is set, otherwise the server defaults (connect scan,
+ * ports 1-1024, no OS detection).
+ */
+export interface NetworkScanSettings {
+  profileId?: string;
+  scanType?: string;
+  ports?: string;
+  osDetection?: boolean;
+}
+
+function networkScanBody(s: NetworkScanSettings): Record<string, unknown> {
+  const body: Record<string, unknown> = {};
+  if (s.profileId) body.profile_id = s.profileId;
+  if (s.scanType) body.scan_type = s.scanType;
+  if (s.ports) body.ports = s.ports;
+  if (s.osDetection !== undefined) body.os_detection = s.osDetection;
+  return body;
+}
+
 export function useStartNetworkScan() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async ({
       networkId,
-      osDetection = false,
-    }: {
-      networkId: string;
-      osDetection?: boolean;
-    }) => {
+      ...settings
+    }: { networkId: string } & NetworkScanSettings) => {
       const base =
         (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? "/api/v1";
       const resp = await apiFetch(`${base}/networks/${networkId}/scan`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ os_detection: osDetection }),
+        body: JSON.stringify(networkScanBody(settings)),
       });
       if (!resp.ok) {
         const body = (await resp.json().catch(() => ({}))) as {

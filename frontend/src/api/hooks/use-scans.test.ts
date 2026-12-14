@@ -413,6 +413,21 @@ describe("useCreateScan", () => {
     expect(data).toMatchObject({ id: "new-scan-1", status: "pending" });
   });
 
+  it("sends a profile with only the overrides given", async () => {
+    mockPost.mockResolvedValue(ok({ id: "new-scan-p", status: "pending" }));
+    const { result, actHook } = renderHookWithQuery(() => useCreateScan());
+    const body = {
+      name: "Profile scan",
+      targets: ["10.0.0.1"],
+      profile_id: "linux-server",
+      ports: "22",
+    };
+    await actHook(async () => {
+      await result.current.mutateAsync(body);
+    });
+    expect(mockPost).toHaveBeenCalledWith("/scans", { body });
+  });
+
   it("calls api.POST with the /scans path and request body", async () => {
     mockPost.mockResolvedValue(ok({ id: "new-scan-2", status: "pending" }));
 

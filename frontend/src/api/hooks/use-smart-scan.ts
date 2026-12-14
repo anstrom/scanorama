@@ -24,12 +24,19 @@ export function useSmartScanStage(hostId: string) {
   });
 }
 
-export function useSmartScanSuggestions(enabled = true) {
+/**
+ * Knowledge-gap counts for Smart scan, fleet-wide or, with networkCidr, for
+ * hosts inside that CIDR (a bare IP matches one host).
+ */
+export function useSmartScanSuggestions(enabled = true, networkCidr?: string) {
   return useQuery({
-    queryKey: ["smart-scan", "suggestions"],
+    queryKey: ["smart-scan", "suggestions", networkCidr ?? ""],
     queryFn: async () => {
       const { data, error, response } = await api.GET(
         "/smart-scan/suggestions",
+        networkCidr
+          ? { params: { query: { network_cidr: networkCidr } } }
+          : undefined,
       );
       if (error) throw new ApiError(response.status, error);
       return data as SuggestionSummary;
