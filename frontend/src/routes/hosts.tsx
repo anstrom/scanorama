@@ -18,7 +18,16 @@ import {
   ShieldCheck,
   Zap,
 } from "lucide-react";
-import { SortHeader } from "../components/sort-header";
+import {
+  DataTable,
+  SortTh,
+  TableCard,
+  TableHead,
+  TableMessage,
+  Td,
+  Th,
+} from "../components/data-table";
+import { controlStyles, tableStyles } from "../lib/table-styles";
 import type { SortOrder } from "../components/sort-header";
 import { Button } from "../components/button";
 import { HostIdentityPanel } from "../components/host-identity-panel";
@@ -1703,55 +1712,55 @@ function SkeletonRows({
   return (
     <>
       {Array.from({ length: count }).map((_, i) => (
-        <tr key={i} className="border-b border-border/50">
-          <td className="py-3 pl-4 pr-2 w-8">
+        <tr key={i} className={tableStyles.row}>
+          <Td className={tableStyles.checkCell}>
             <Skeleton className="h-3 w-3 rounded" />
-          </td>
-          <td className="py-3 pr-4">
-            <Skeleton className="h-3.5 w-28" />
-          </td>
+          </Td>
+          <Td>
+            <Skeleton className="h-3 w-28" />
+          </Td>
           {colVis.hostname && (
-            <td className="py-3 pr-4">
-              <Skeleton className="h-3.5 w-36" />
-            </td>
+            <Td>
+              <Skeleton className="h-3 w-36" />
+            </Td>
           )}
-          <td className="py-3 pr-4">
-            <Skeleton className="h-5 w-14" />
-          </td>
+          <Td>
+            <Skeleton className="h-4 w-14" />
+          </Td>
           {colVis.os && (
-            <td className="py-3 pr-4">
-              <Skeleton className="h-3.5 w-20" />
-            </td>
+            <Td>
+              <Skeleton className="h-3 w-20" />
+            </Td>
           )}
           {colVis.mac && (
-            <td className="py-3 pr-4">
-              <Skeleton className="h-3.5 w-32" />
-            </td>
+            <Td>
+              <Skeleton className="h-3 w-32" />
+            </Td>
           )}
           {colVis.vendor && (
-            <td className="py-3 pr-4">
-              <Skeleton className="h-3.5 w-24" />
-            </td>
+            <Td>
+              <Skeleton className="h-3 w-24" />
+            </Td>
           )}
           {colVis.ports && (
-            <td className="py-3 pr-4">
-              <Skeleton className="h-3.5 w-20" />
-            </td>
+            <Td>
+              <Skeleton className="h-3 w-20" />
+            </Td>
           )}
           {colVis.tags && (
-            <td className="py-3 pr-4">
-              <Skeleton className="h-3.5 w-24" />
-            </td>
+            <Td>
+              <Skeleton className="h-3 w-24" />
+            </Td>
           )}
           {colVis.last_seen && (
-            <td className="py-3 pr-4">
-              <Skeleton className="h-3.5 w-8" />
-            </td>
+            <Td>
+              <Skeleton className="h-3 w-8" />
+            </Td>
           )}
           {colVis.scans && (
-            <td className="py-3">
-              <Skeleton className="h-3.5 w-8" />
-            </td>
+            <Td>
+              <Skeleton className="h-3 w-8" />
+            </Td>
           )}
         </tr>
       ))}
@@ -1986,9 +1995,9 @@ export function HostsPage() {
 
   return (
     <>
-      <div className="space-y-4">
+      <div className="space-y-3">
         {/* Filter bar */}
-        <div className="flex flex-col sm:flex-row gap-3 flex-wrap">
+        <div className={controlStyles.bar}>
           {/* Search input */}
           <div className="relative flex-1 min-w-40 max-w-sm">
             <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-text-muted pointer-events-none" />
@@ -1997,11 +2006,7 @@ export function HostsPage() {
               placeholder="Search by IP or hostname…"
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
-              className={cn(
-                "w-full pl-8 pr-3 py-1.5 text-xs rounded border border-border",
-                "bg-surface text-text-primary placeholder:text-text-muted",
-                "focus:outline-none focus:ring-1 focus:ring-border focus:border-border",
-              )}
+              className={cn(controlStyles.field, "w-full pl-8")}
               aria-label="Search hosts"
             />
           </div>
@@ -2010,11 +2015,7 @@ export function HostsPage() {
           <select
             value={statusFilter}
             onChange={(e) => handleStatusChange(e.target.value as HostStatus)}
-            className={cn(
-              "px-3 py-1.5 text-xs rounded border border-border",
-              "bg-surface text-text-primary",
-              "focus:outline-none focus:ring-1 focus:ring-border",
-            )}
+            className={controlStyles.field}
             aria-label="Filter by status"
           >
             <option value="all">All statuses</option>
@@ -2030,11 +2031,7 @@ export function HostsPage() {
               setOsFilter(e.target.value);
               setPage(1);
             }}
-            className={cn(
-              "px-3 py-1.5 text-xs rounded border border-border",
-              "bg-surface text-text-primary",
-              "focus:outline-none focus:ring-1 focus:ring-border",
-            )}
+            className={controlStyles.field}
             aria-label="Filter by OS"
           >
             <option value="">All OS</option>
@@ -2054,12 +2051,7 @@ export function HostsPage() {
               setVendorFilter(e.target.value);
               setPage(1);
             }}
-            className={cn(
-              "px-3 py-1.5 text-xs rounded border border-border",
-              "bg-surface text-text-primary placeholder:text-text-muted",
-              "focus:outline-none focus:ring-1 focus:ring-border",
-              "min-w-36",
-            )}
+            className={cn(controlStyles.field, "min-w-36")}
             aria-label="Filter by vendor"
           />
 
@@ -2071,7 +2063,7 @@ export function HostsPage() {
               aria-pressed={showFilterBuilder}
               onClick={() => setShowFilterBuilder((s) => !s)}
               className={cn(
-                "flex items-center gap-1 px-2 py-1.5 rounded border text-xs transition-colors",
+                "flex items-center gap-1 h-7 px-2 rounded border text-xs transition-colors",
                 showFilterBuilder || activeFilter
                   ? "border-accent text-accent bg-accent/10"
                   : "border-border text-text-muted hover:text-text-primary hover:bg-surface-raised",
@@ -2208,138 +2200,135 @@ export function HostsPage() {
         )}
 
         {/* Table card */}
-        <div className="bg-surface rounded-lg border border-border overflow-hidden">
+        <TableCard
+          footer={
+            !isLoading &&
+            hosts.length > 0 && (
+              <PaginationBar
+                page={page}
+                totalPages={totalPages}
+                onPrev={() => setPage((p) => Math.max(1, p - 1))}
+                onNext={() => setPage((p) => Math.min(totalPages, p + 1))}
+                className="pt-2"
+              />
+            )
+          }
+        >
           {/* Keyboard-navigable container */}
           <div
             {...containerProps}
             role="region"
-            className="focus:outline-none"
+            className={tableStyles.region}
             aria-label="Hosts table"
           >
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs">
-                <thead>
-                  <tr className="border-b border-border bg-surface">
-                    <th className="py-3 pl-4 pr-2 w-8">
-                      <input
-                        type="checkbox"
-                        aria-label="Select all hosts"
-                        checked={
-                          hosts.length > 0 && selectedIds.size === hosts.length
-                        }
-                        ref={(el) => {
-                          if (el)
-                            el.indeterminate =
-                              selectedIds.size > 0 &&
-                              selectedIds.size < hosts.length;
-                        }}
-                        onChange={toggleSelectAll}
-                        className="rounded border-border cursor-pointer accent-accent"
-                      />
-                    </th>
-                    <SortHeader
-                      label="IP Address"
-                      column="ip_address"
-                      sortBy={sortBy}
-                      sortOrder={sortOrder}
-                      onSort={handleSort}
-                      className="px-4"
-                    />
-                    {colVis.hostname && (
-                      <SortHeader
-                        label="Hostname"
-                        column="hostname"
-                        sortBy={sortBy}
-                        sortOrder={sortOrder}
-                        onSort={handleSort}
-                      />
-                    )}
-                    <SortHeader
-                      label="Status"
-                      column="status"
-                      sortBy={sortBy}
-                      sortOrder={sortOrder}
-                      onSort={handleSort}
-                    />
-                    {colVis.os && (
-                      <SortHeader
-                        label="OS"
-                        column="os_family"
-                        sortBy={sortBy}
-                        sortOrder={sortOrder}
-                        onSort={handleSort}
-                      />
-                    )}
-                    {colVis.mac && (
-                      <th className="text-left font-medium text-text-muted py-3 pr-4 whitespace-nowrap">
-                        MAC Address
-                      </th>
-                    )}
-                    {colVis.vendor && (
-                      <SortHeader
-                        label="Vendor"
-                        column="vendor"
-                        sortBy={sortBy}
-                        sortOrder={sortOrder}
-                        onSort={handleSort}
-                      />
-                    )}
-                    {colVis.ports && (
-                      <SortHeader
-                        label="Open Ports"
-                        column="open_ports"
-                        sortBy={sortBy}
-                        sortOrder={sortOrder}
-                        onSort={handleSort}
-                      />
-                    )}
-                    {colVis.tags && (
-                      <th className="text-left font-medium text-text-muted py-3 pr-4 whitespace-nowrap">
-                        Tags
-                      </th>
-                    )}
-                    {colVis.last_seen && (
-                      <SortHeader
-                        label="Last Seen"
-                        column="last_seen"
-                        sortBy={sortBy}
-                        sortOrder={sortOrder}
-                        onSort={handleSort}
-                      />
-                    )}
-                    {colVis.scans && (
-                      <SortHeader
-                        label="Scans"
-                        column="scan_count"
-                        sortBy={sortBy}
-                        sortOrder={sortOrder}
-                        onSort={handleSort}
-                      />
-                    )}
-                    <th className="py-3" />
-                  </tr>
-                </thead>
+            <DataTable>
+              <TableHead>
+                <Th className={tableStyles.checkCell}>
+                  <input
+                    type="checkbox"
+                    aria-label="Select all hosts"
+                    checked={
+                      hosts.length > 0 && selectedIds.size === hosts.length
+                    }
+                    ref={(el) => {
+                      if (el)
+                        el.indeterminate =
+                          selectedIds.size > 0 &&
+                          selectedIds.size < hosts.length;
+                    }}
+                    onChange={toggleSelectAll}
+                    className="rounded border-border cursor-pointer accent-accent"
+                  />
+                </Th>
+                <SortTh
+                  label="IP Address"
+                  column="ip_address"
+                  sortBy={sortBy}
+                  sortOrder={sortOrder}
+                  onSort={handleSort}
+                />
+                {colVis.hostname && (
+                  <SortTh
+                    label="Hostname"
+                    column="hostname"
+                    sortBy={sortBy}
+                    sortOrder={sortOrder}
+                    onSort={handleSort}
+                  />
+                )}
+                <SortTh
+                  label="Status"
+                  column="status"
+                  sortBy={sortBy}
+                  sortOrder={sortOrder}
+                  onSort={handleSort}
+                />
+                {colVis.os && (
+                  <SortTh
+                    label="OS"
+                    column="os_family"
+                    sortBy={sortBy}
+                    sortOrder={sortOrder}
+                    onSort={handleSort}
+                  />
+                )}
+                {colVis.mac && (
+                  <Th>MAC Address</Th>
+                )}
+                {colVis.vendor && (
+                  <SortTh
+                    label="Vendor"
+                    column="vendor"
+                    sortBy={sortBy}
+                    sortOrder={sortOrder}
+                    onSort={handleSort}
+                  />
+                )}
+                {colVis.ports && (
+                  <SortTh
+                    label="Open Ports"
+                    column="open_ports"
+                    sortBy={sortBy}
+                    sortOrder={sortOrder}
+                    onSort={handleSort}
+                  />
+                )}
+                {colVis.tags && (
+                  <Th>Tags</Th>
+                )}
+                {colVis.last_seen && (
+                  <SortTh
+                    label="Last Seen"
+                    column="last_seen"
+                    sortBy={sortBy}
+                    sortOrder={sortOrder}
+                    onSort={handleSort}
+                  />
+                )}
+                {colVis.scans && (
+                  <SortTh
+                    label="Scans"
+                    column="scan_count"
+                    sortBy={sortBy}
+                    sortOrder={sortOrder}
+                    onSort={handleSort}
+                  />
+                )}
+                <Th>
+                  <span className="sr-only">Actions</span>
+                </Th>
+              </TableHead>
                 <tbody>
                   {isError ? (
-                    <tr>
-                      <td
-                        colSpan={visibleColCount}
-                        className="py-10 text-center text-xs text-danger"
-                      >
-                        Failed to load hosts.
-                      </td>
-                    </tr>
+                    <TableMessage colSpan={visibleColCount} tone="danger">
+                      Failed to load hosts.
+                    </TableMessage>
                   ) : isLoading ? (
                     <SkeletonRows count={8} colVis={colVis} />
                   ) : hosts.length === 0 ? (
-                    <tr>
-                      <td
-                        colSpan={visibleColCount}
-                        className="py-10 text-center text-xs text-text-muted"
-                      >
-                        No hosts found.
-                      </td>
-                    </tr>
+                    <TableMessage colSpan={visibleColCount}>
+                      No hosts found.
+                    </TableMessage>
                   ) : (
                     hosts.map((host, idx) => (
                       <tr
@@ -2349,13 +2338,13 @@ export function HostsPage() {
                           setFocusedIndex(idx);
                         }}
                         className={cn(
-                          "border-b border-border/50 last:border-0 hover:bg-surface-raised/50 transition-colors cursor-pointer",
-                          isFocused(idx) &&
-                            "ring-1 ring-inset ring-accent/60 bg-surface-raised/40",
+                          tableStyles.row,
+                          tableStyles.rowInteractive,
+                          isFocused(idx) && tableStyles.rowFocused,
                         )}
                       >
-                        <td
-                          className="py-3 pl-4 pr-2"
+                        <Td
+                          className={tableStyles.checkCell}
                           onClick={(e) => e.stopPropagation()}
                         >
                           <input
@@ -2367,13 +2356,12 @@ export function HostsPage() {
                             }
                             className="rounded border-border cursor-pointer accent-accent"
                           />
-                        </td>
-                        <td className="py-3 px-4 pr-4 font-mono text-text-primary whitespace-nowrap">
+                        </Td>
+                        <Td className="font-mono text-text-primary whitespace-nowrap">
                           {host.ip_address ?? "—"}
-                        </td>
+                        </Td>
                         {colVis.hostname && (
-                          <td
-                            className="py-3 pr-4"
+                          <Td
                             onClick={(e) => e.stopPropagation()}
                           >
                             <InlineEditText
@@ -2389,13 +2377,13 @@ export function HostsPage() {
                                 toast.success("Hostname updated.");
                               }}
                             />
-                          </td>
+                          </Td>
                         )}
-                        <td className="py-3 pr-4">
+                        <Td>
                           <StatusBadge status={host.status ?? "unknown"} />
-                        </td>
+                        </Td>
                         {colVis.os && (
-                          <td className="py-3 pr-4 text-text-secondary whitespace-nowrap">
+                          <Td className="text-text-secondary whitespace-nowrap">
                             {(host as HostWithDetails).os_family ? (
                               <span
                                 title={
@@ -2407,20 +2395,20 @@ export function HostsPage() {
                             ) : (
                               <span className="text-text-muted">—</span>
                             )}
-                          </td>
+                          </Td>
                         )}
                         {colVis.mac && (
-                          <td className="py-3 pr-4 font-mono text-text-muted whitespace-nowrap">
+                          <Td className="font-mono text-text-muted whitespace-nowrap">
                             {host.mac_address ?? "—"}
-                          </td>
+                          </Td>
                         )}
                         {colVis.vendor && (
-                          <td className="py-3 pr-4 text-text-muted whitespace-nowrap">
+                          <Td className="text-text-muted whitespace-nowrap">
                             {(host as HostWithDetails).vendor ?? "—"}
-                          </td>
+                          </Td>
                         )}
                         {colVis.ports && (
-                          <td className="py-3 pr-4 tabular-nums text-text-secondary">
+                          <Td className="tabular-nums text-text-secondary">
                             {(() => {
                               const count = (host as HostWithDetails)
                                 .total_ports;
@@ -2430,11 +2418,10 @@ export function HostsPage() {
                                 <span className="text-text-muted">—</span>
                               );
                             })()}
-                          </td>
+                          </Td>
                         )}
                         {colVis.tags && (
-                          <td
-                            className="py-3 pr-4"
+                          <Td
                             onClick={(e) => e.stopPropagation()}
                           >
                             <div className="flex flex-wrap gap-1">
@@ -2464,21 +2451,21 @@ export function HostsPage() {
                                 ))
                               )}
                             </div>
-                          </td>
+                          </Td>
                         )}
                         {colVis.last_seen && (
-                          <td className="py-3 pr-4 text-text-muted whitespace-nowrap">
+                          <Td className="text-text-muted whitespace-nowrap">
                             {host.last_seen
                               ? formatRelativeTime(host.last_seen)
                               : "—"}
-                          </td>
+                          </Td>
                         )}
                         {colVis.scans && (
-                          <td className="py-3 pr-4 text-text-secondary tabular-nums">
+                          <Td className="text-text-secondary tabular-nums">
                             {host.scan_count ?? "—"}
-                          </td>
+                          </Td>
                         )}
-                        <td className="py-3">
+                        <Td>
                           <button
                             type="button"
                             onClick={(e) => {
@@ -2496,27 +2483,14 @@ export function HostsPage() {
                             <ScanLine className="h-3 w-3" />
                             Scan
                           </button>
-                        </td>
+                        </Td>
                       </tr>
                     ))
                   )}
                 </tbody>
-              </table>
-            </div>
+            </DataTable>
           </div>
-
-          {/* Pagination */}
-          {!isLoading && hosts.length > 0 && (
-            <div className="px-4 pb-3">
-              <PaginationBar
-                page={page}
-                totalPages={totalPages}
-                onPrev={() => setPage((p) => Math.max(1, p - 1))}
-                onNext={() => setPage((p) => Math.min(totalPages, p + 1))}
-              />
-            </div>
-          )}
-        </div>
+        </TableCard>
       </div>
 
       {scanIP !== null && (
