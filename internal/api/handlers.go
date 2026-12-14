@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+
+	apihandlers "github.com/anstrom/scanorama/internal/api/handlers"
 )
 
 // Build information - set via SetBuildInfo, which should be called during server startup.
@@ -21,6 +23,9 @@ func SetBuildInfo(version, commit, buildTime string) {
 	buildVersion = version
 	buildCommit = commit
 	buildTimestamp = buildTime
+	// The handlers package reports build info from its own status endpoints;
+	// keep it in sync so every endpoint shows the same version.
+	apihandlers.SetBuildInfo(version, commit, buildTime)
 }
 
 func getVersion() string {
