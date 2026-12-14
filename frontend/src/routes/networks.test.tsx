@@ -5,6 +5,12 @@ import { NetworksPage } from "./networks";
 
 // ── Mock hooks ────────────────────────────────────────────────────────────────
 
+const mockNavigate = vi.fn();
+vi.mock("@tanstack/react-router", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@tanstack/react-router")>();
+  return { ...actual, useNavigate: () => mockNavigate };
+});
+
 vi.mock("../api/hooks/use-networks", () => ({
   useNetworks: vi.fn(),
   useNetworkExclusions: vi.fn(),
@@ -832,5 +838,96 @@ describe("NetworksPage — add network modal", () => {
     expect(
       screen.queryByRole("dialog", { name: /add network/i }),
     ).not.toBeInTheDocument();
+  });
+});
+
+// ── Discovery job detail navigation ───────────────────────────────────────────
+
+const completedJob = {
+  id: "job-7",
+  name: "Nightly sweep",
+  status: "completed",
+  networks: ["192.168.1.0/24"],
+  method: "tcp",
+  created_at: "2024-06-01T00:00:00Z",
+};
+const onePage = { page: 1, page_size: 10, total_items: 1, total_pages: 1 };
+
+describe("NetworksPage — discovery job links", () => {
+  const toJob7 = { to: "/discovery", search: { job: "job-7" } };
+
+  function withAllNetworksJob() {
+    mockUseDiscoveryJobs.mockReturnValue(
+      makeUseDiscoveryJobsResult({
+        data: { data: [completedJob], pagination: onePage },
+      }),
+    );
+  }
+
+  async function openNetworkDiscoveriesTab() {
+    mockUseNetworkDiscoveryJobs.mockReturnValue(
+      makeUseNetworkDiscoveryJobsResult({
+        data: { data: [completedJob], pagination: onePage },
+      }),
+    );
+    render(<NetworksPage />);
+    await userEvent.click(screen.getByText("Office LAN").closest("tr")!);
+    const panel = screen.getByRole("dialog", { name: /network details/i });
+    await userEvent.click(
+      within(panel).getByRole("button", { name: /^discoveries$/i }),
+    );
+    return panel;
+  }
+
+  function spyOnRerun() {
+    const rerun = vi.fn();
+    mockUseRerunDiscovery.mockReturnValue({
+      ...idleMutation,
+      mutate: rerun,
+    } as unknown as ReturnType<typeof useRerunDiscovery>);
+    return rerun;
+  }
+
+  it("opens the job's details when a Discovery Jobs row is clicked", async () => {
+    withAllNetworksJob();
+    render(<NetworksPage />);
+    await userEvent.click(screen.getByText("Nightly sweep"));
+    expect(mockNavigate).toHaveBeenCalledWith(toJob7);
+  });
+
+  it("opens the job's details from the row's Details button with the keyboard", async () => {
+    withAllNetworksJob();
+    render(<NetworksPage />);
+    screen.getByRole("button", { name: "View details for Nightly sweep" }).focus();
+    await userEvent.keyboard("{Enter}");
+    expect(mockNavigate).toHaveBeenCalledTimes(1);
+    expect(mockNavigate).toHaveBeenCalledWith(toJob7);
+  });
+
+  it("does not navigate when a row's 'Run again' is used", async () => {
+    withAllNetworksJob();
+    const rerun = spyOnRerun();
+    render(<NetworksPage />);
+    const row = screen.getByText("Nightly sweep").closest("tr")!;
+    await userEvent.click(within(row).getByRole("button", { name: /run again/i }));
+    expect(rerun).toHaveBeenCalled();
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it("opens the job's details from a network's Discoveries tab", async () => {
+    const panel = await openNetworkDiscoveriesTab();
+    await userEvent.click(
+      within(panel).getByRole("button", { name: "View details for Nightly sweep" }),
+    );
+    expect(mockNavigate).toHaveBeenCalledTimes(1);
+    expect(mockNavigate).toHaveBeenCalledWith(toJob7);
+  });
+
+  it("does not navigate when 'Run again' is used in a network's Discoveries tab", async () => {
+    const rerun = spyOnRerun();
+    const panel = await openNetworkDiscoveriesTab();
+    await userEvent.click(within(panel).getByRole("button", { name: /run again/i }));
+    expect(rerun).toHaveBeenCalled();
+    expect(mockNavigate).not.toHaveBeenCalled();
   });
 });

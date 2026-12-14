@@ -1,4 +1,5 @@
 import { useState, useCallback, useRef, useMemo } from "react";
+import { useNavigate } from "@tanstack/react-router";
 import {
   Network,
   Plus,
@@ -9,6 +10,7 @@ import {
   Ban,
   Play,
   RefreshCw,
+  ArrowRight,
   ScanSearch,
   Radar,
   TrendingUp,
@@ -378,6 +380,7 @@ interface NetworkDiscoveriesTabProps {
 }
 
 function NetworkDiscoveriesTab({ network }: NetworkDiscoveriesTabProps) {
+  const openJob = useOpenDiscoveryJob();
   const [page, setPage] = useState(1);
   const { toast } = useToast();
 
@@ -459,7 +462,8 @@ function NetworkDiscoveriesTab({ network }: NetworkDiscoveriesTabProps) {
             {jobs.map((job) => (
               <div
                 key={job.id}
-                className="flex items-center justify-between gap-2 px-3 py-2 rounded bg-surface-raised border border-border/50"
+                onClick={() => openJob(job.id)}
+                className="flex items-center justify-between gap-2 px-3 py-2 rounded bg-surface-raised border border-border/50 cursor-pointer hover:border-accent/50 transition-colors"
               >
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
@@ -499,9 +503,14 @@ function NetworkDiscoveriesTab({ network }: NetworkDiscoveriesTabProps) {
                     )}
                   </div>
                 </div>
+                <div className="shrink-0 flex items-center gap-3">
+                <DiscoveryJobDetailsButton job={job} onOpen={openJob} />
                 <button
                   type="button"
-                  onClick={() => handleRerun(job)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleRerun(job);
+                  }}
                   disabled={isRerunning || !(network.is_active ?? false)}
                   className="shrink-0 flex items-center gap-1 text-[11px] text-text-muted hover:text-accent transition-colors disabled:opacity-50"
                   title={
@@ -513,6 +522,7 @@ function NetworkDiscoveriesTab({ network }: NetworkDiscoveriesTabProps) {
                   <RefreshCw className="h-3 w-3" />
                   Run again
                 </button>
+                </div>
               </div>
             ))}
           </div>
@@ -923,9 +933,51 @@ function NetworkDetailPanel({
   );
 }
 
+// Opens a discovery job's detail view (diff, progress) on the Discovery page.
+function useOpenDiscoveryJob() {
+  const navigate = useNavigate();
+  return useCallback(
+    (jobId: string | undefined) => {
+      if (!jobId) return;
+      void navigate({ to: "/discovery", search: { job: jobId } });
+    },
+    [navigate],
+  );
+}
+
+function discoveryJobLabel(job: DiscoveryJobResponse): string {
+  return job.name || job.networks?.join(", ") || job.id || "discovery job";
+}
+
+// Keyboard and screen-reader entry point to a job's details; the row or card
+// around it is also clickable with the mouse.
+function DiscoveryJobDetailsButton({
+  job,
+  onOpen,
+}: {
+  job: DiscoveryJobResponse;
+  onOpen: (jobId: string | undefined) => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        onOpen(job.id);
+      }}
+      aria-label={`View details for ${discoveryJobLabel(job)}`}
+      className="flex items-center gap-1 text-[11px] text-text-muted hover:text-accent transition-colors whitespace-nowrap"
+    >
+      <ArrowRight className="h-3 w-3" />
+      Details
+    </button>
+  );
+}
+
 // ── All-networks discovery jobs section ───────────────────────────────────────
 
 function DiscoverySection() {
+  const openJob = useOpenDiscoveryJob();
   const [page, setPage] = useState(1);
   const [showCreate, setShowCreate] = useState(false);
   const { toast } = useToast();
@@ -1019,8 +1071,9 @@ function DiscoverySection() {
                   jobs.map((job) => (
                     <tr
                       key={job.id}
+                      onClick={() => openJob(job.id)}
                       className={cn(
-                        "border-b border-border/50 last:border-0",
+                        "border-b border-border/50 last:border-0 cursor-pointer",
                         "hover:bg-surface-raised/50 transition-colors",
                       )}
                     >
@@ -1070,6 +1123,10 @@ function DiscoverySection() {
                         onClick={(e) => e.stopPropagation()}
                       >
                         <div className="flex items-center gap-2">
+                          <DiscoveryJobDetailsButton
+                            job={job}
+                            onOpen={openJob}
+                          />
                           {job.status === "pending" && (
                             <Button
                               variant="secondary"
