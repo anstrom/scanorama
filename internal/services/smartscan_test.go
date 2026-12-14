@@ -106,6 +106,9 @@ func (m *mockSmartScanRepo) GetHostForScan(_ context.Context, _ uuid.UUID) (uuid
 func (m *mockSmartScanRepo) GetProfile(_ context.Context, _ string) (*db.ScanProfile, error) {
 	return nil, nil
 }
+func (m *mockSmartScanRepo) GetScanActivity(_ context.Context, _ time.Time) ([]db.ScanActivityDay, error) {
+	return make([]db.ScanActivityDay, 0), nil
+}
 
 // ── test helpers ──────────────────────────────────────────────────────────────
 

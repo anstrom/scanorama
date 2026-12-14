@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -93,6 +94,7 @@ type scanRepository interface {
 	GetHostForScan(ctx context.Context, scanID uuid.UUID) (uuid.UUID, error)
 	GetScanSummary(ctx context.Context, scanID uuid.UUID) (*db.ScanSummary, error)
 	GetProfile(ctx context.Context, id string) (*db.ScanProfile, error)
+	GetScanActivity(ctx context.Context, since time.Time) ([]db.ScanActivityDay, error)
 }
 
 // -- Service --
@@ -552,4 +554,49 @@ func validatePortNumber(s string) error {
 		return fmt.Errorf("invalid port %d: must be between 1 and 65535", portNum)
 	}
 	return nil
+}
+
+// Bounds for the scan activity window, in days.
+const (
+	MinScanActivityDays = 1
+	MaxScanActivityDays = 90
+)
+
+// GetScanActivity returns per-status scan counts for each of the last days
+// UTC calendar days, oldest first and ending today. Days without scans are
+// included with zero counts.
+func (s *ScanService) GetScanActivity(ctx context.Context, days int) ([]db.ScanActivityDay, error) {
+	if days < MinScanActivityDays || days > MaxScanActivityDays {
+		return nil, errors.NewScanError(errors.CodeValidation,
+			fmt.Sprintf("days must be between %d and %d", MinScanActivityDays, MaxScanActivityDays))
+	}
+	today := time.Now().UTC().Truncate(hoursPerDay * time.Hour)
+	since := today.AddDate(0, 0, -(days - 1))
+
+	rows, err := s.repo.GetScanActivity(ctx, since)
+	if err != nil {
+		return nil, fmt.Errorf("get scan activity: %w", err)
+	}
+	return fillScanActivityDays(rows, since, days), nil
+}
+
+const hoursPerDay = 24
+
+// fillScanActivityDays returns one entry per day starting at since, taking
+// counts from rows and zeros for days rows does not mention.
+func fillScanActivityDays(rows []db.ScanActivityDay, since time.Time, days int) []db.ScanActivityDay {
+	byDate := make(map[string]db.ScanActivityDay, len(rows))
+	for _, r := range rows {
+		byDate[r.Date] = r
+	}
+	out := make([]db.ScanActivityDay, 0, days)
+	for i := 0; i < days; i++ {
+		date := since.AddDate(0, 0, i).Format(time.DateOnly)
+		day, ok := byDate[date]
+		if !ok {
+			day = db.ScanActivityDay{Date: date}
+		}
+		out = append(out, day)
+	}
+	return out
 }
