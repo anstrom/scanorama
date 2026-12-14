@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/logging"
 	"github.com/google/uuid"
 )
 
@@ -321,6 +322,9 @@ func (r *APIKeyRepository) ValidateAPIKey(apiKey string) (*APIKeyInfo, error) {
 	}
 	defer func() { _ = rows.Close() }()
 
+	// A row that fails to scan is skipped rather than aborting validation:
+	// one malformed key must not lock out every other API client.
+	var scanErr error
 	for rows.Next() {
 		var key APIKeyInfo
 		var keyHash string
@@ -334,7 +338,11 @@ func (r *APIKeyRepository) ValidateAPIKey(apiKey string) (*APIKeyInfo, error) {
 			&permissionsJSON, &key.CreatedBy, &notes,
 		)
 		if err != nil {
-			return nil, fmt.Errorf("failed to scan API key for validation: %w", err)
+			logging.Warn("skipping API key row that failed to scan during validation", "error", err)
+			if scanErr == nil {
+				scanErr = err
+			}
+			continue
 		}
 		key.Notes = notes.String
 
@@ -358,6 +366,12 @@ func (r *APIKeyRepository) ValidateAPIKey(apiKey string) (*APIKeyInfo, error) {
 
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("error during API key validation: %w", err)
+	}
+
+	// No key matched. If rows were skipped, the key may have been one of them,
+	// so report the scan failure instead of a plain mismatch.
+	if scanErr != nil {
+		return nil, fmt.Errorf("failed to scan API key for validation: %w", scanErr)
 	}
 
 	return nil, fmt.Errorf("invalid API key")

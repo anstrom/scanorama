@@ -715,6 +715,57 @@ func TestMockValidateAPIKey_NullNotes(t *testing.T) {
 	time.Sleep(50 * time.Millisecond)
 }
 
+func TestMockValidateAPIKey_SkipsUnscannableRow(t *testing.T) {
+	sqlDB, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer func() { _ = sqlDB.Close() }()
+	mock.MatchExpectationsInOrder(false)
+	repo := NewAPIKeyRepository(&db.DB{DB: sqlx.NewDb(sqlDB, "sqlmock")})
+
+	gen, err := GenerateAPIKey("Good Key")
+	require.NoError(t, err)
+	hash, err := HashAPIKey(gen.Key)
+	require.NoError(t, err)
+
+	// A usage_count that cannot convert to int makes the first row fail to scan.
+	bad := validationRow("bad-id", "Bad Key", "sk_bad12345", "$2a$12$notamatch", "")
+	bad[9] = "not-a-number"
+	keyID := "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+	rows := sqlmock.NewRows(apiKeyColumnsWithHash).
+		AddRow(bad...).
+		AddRow(validationRow(keyID, "Good Key", gen.KeyPrefix, hash, "")...)
+
+	mock.ExpectQuery("SELECT").WillReturnRows(rows)
+	mock.ExpectExec("UPDATE").WillReturnResult(sqlmock.NewResult(0, 1))
+
+	result, err := repo.ValidateAPIKey(gen.Key)
+
+	require.NoError(t, err, "a bad row must not block validation of other keys")
+	require.NotNil(t, result)
+	assert.Equal(t, keyID, result.ID)
+
+	time.Sleep(50 * time.Millisecond)
+}
+
+func TestMockValidateAPIKey_NoMatchReportsScanError(t *testing.T) {
+	repo, mock, cleanup := newMockRepo(t)
+	defer cleanup()
+
+	gen, err := GenerateAPIKey("Unmatched Key")
+	require.NoError(t, err)
+
+	bad := validationRow("bad-id", "Bad Key", "sk_bad12345", "$2a$12$notamatch", "")
+	bad[9] = "not-a-number"
+	mock.ExpectQuery("SELECT").WillReturnRows(sqlmock.NewRows(apiKeyColumnsWithHash).AddRow(bad...))
+
+	result, err := repo.ValidateAPIKey(gen.Key)
+
+	require.Error(t, err)
+	assert.Nil(t, result)
+	assert.Contains(t, err.Error(), "failed to scan API key for validation")
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
 // ---------------------------------------------------------------------------
 // TestMockCleanupExpiredKeys
 // ---------------------------------------------------------------------------
