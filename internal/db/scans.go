@@ -313,3 +313,11 @@ type ScanDiff struct {
 	ChangedCount   int `json:"changed_count"`
 	UnchangedCount int `json:"unchanged_count"`
 }
+
+// ScanActivityDay holds per-status scan counts for one UTC calendar day.
+type ScanActivityDay struct {
+	Date      string `json:"date"` // YYYY-MM-DD, UTC
+	Completed int    `json:"completed"`
+	Failed    int    `json:"failed"`
+	Running   int    `json:"running"` // running or pending
+}
