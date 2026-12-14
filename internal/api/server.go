@@ -21,6 +21,7 @@ import (
 	internaldns "github.com/anstrom/scanorama/internal/dns"
 	"github.com/anstrom/scanorama/internal/logging"
 	"github.com/anstrom/scanorama/internal/metrics"
+	"github.com/anstrom/scanorama/internal/nmapexec"
 	"github.com/anstrom/scanorama/internal/scanning"
 	"github.com/anstrom/scanorama/internal/scheduler"
 )
@@ -28,6 +29,7 @@ import (
 // Server timeout constants.
 const (
 	serverShutdownTimeout    = 30 * time.Second
+	nmapHaltTimeout          = 10 * time.Second
 	prometheusUpdateInterval = 5 * time.Second
 )
 
@@ -199,6 +201,10 @@ func (s *Server) Start(ctx context.Context) error {
 		return fmt.Errorf("listener for %s was released before Start", s.httpServer.Addr)
 	}
 
+	// Lift the nmap halt a previously stopped server left, e.g. before a
+	// daemon restart: this server's jobs may run nmap.
+	nmapexec.Resume()
+
 	// Start the scan queue worker pool before marking the server as running.
 	// This ensures all workers have called wg.Add(1) before any concurrent
 	// Stop() call reaches wg.Wait(), avoiding a wg.Add/wg.Wait data race.
@@ -275,8 +281,9 @@ func (s *Server) Start(ctx context.Context) error {
 	}
 }
 
-// stopWorkers stops the scheduler, the scan queue and the metrics updater
-// that Start launched. Only the first call after a Start does anything.
+// stopWorkers kills running nmap processes and stops the scheduler, the
+// scan queue and the metrics updater that Start launched. Only the first
+// call after a Start does anything.
 func (s *Server) stopWorkers() {
 	s.mu.Lock()
 	if !s.workersRunning {
@@ -287,6 +294,14 @@ func (s *Server) stopWorkers() {
 	metricsCancel := s.metricsCancel
 	s.metricsCancel = nil
 	s.mu.Unlock()
+
+	// Kill nmap first. Some discovery and scan jobs run under contexts that
+	// shutdown never cancels, and the queue below waits for its jobs to
+	// return, so without this a slow sweep holds shutdown until the caller
+	// gives up and exits, leaving nmap behind. nmap stays refused until a
+	// server is started again, so neither a job queued behind a killed one
+	// nor a discovery goroutine a cron job left running can start one.
+	s.haltNmap()
 
 	// Stop the scheduler first so no new jobs are fired while the queue drains.
 	if s.scheduler != nil {
@@ -299,6 +314,16 @@ func (s *Server) stopWorkers() {
 	}
 	if metricsCancel != nil {
 		metricsCancel()
+	}
+}
+
+// haltNmap kills all running nmap processes, waits for them to exit and
+// stops new ones from starting until the next Start.
+func (s *Server) haltNmap() {
+	ctx, cancel := context.WithTimeout(context.Background(), nmapHaltTimeout)
+	defer cancel()
+	if err := nmapexec.Halt(ctx); err != nil {
+		s.logger.Warn("nmap processes did not exit in time", "error", err)
 	}
 }
 
@@ -324,8 +349,8 @@ func (s *Server) Stop() error {
 
 	s.logger.Info("Stopping API server")
 
-	// Stop the workers before the HTTP server so no new jobs are fired and
-	// in-flight scans can finish while requests are still being served.
+	// Stop the workers before the HTTP server so no new jobs are fired while
+	// requests are still being served. In-flight scans are cancelled.
 	s.stopWorkers()
 
 	ctx, cancel := context.WithTimeout(context.Background(), serverShutdownTimeout)
