@@ -19,6 +19,7 @@ const routeTitles: Record<string, string> = {
   "/networks": "Networks",
   "/profiles": "Profiles",
   "/schedules": "Schedules",
+  "/ports": "Port Database",
   "/admin": "Admin",
 };
 
