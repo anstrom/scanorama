@@ -1712,7 +1712,7 @@ definitions:
         example: 2h30m45s
         type: string
       version:
-        example: 0.7.0
+        example: 1.2.3
         type: string
     type: object
   docs.StringListResponse:
@@ -1882,7 +1882,7 @@ definitions:
       timestamp:
         type: string
       version:
-        example: 0.7.0
+        example: 1.2.3
         type: string
     type: object
   docs.WebhookCreateEndpointResponse:
@@ -1957,23 +1957,12 @@ info:
     name: Scanorama Support
     url: https://github.com/anstrom/scanorama
   description: |-
-    Enterprise-grade network scanning and discovery service with automated reconnaissance capabilities
+    REST API for Scanorama, a self-hosted network scanning and asset inventory service.
 
-    ## Features
-    - **Advanced Scanning Engine**: Multiple scan types (connect, SYN, version, comprehensive, aggressive, stealth)
-    - **Enterprise Reliability**: Race condition-free worker pools with graceful shutdown
-    - **Database Integration**: PostgreSQL persistence with automatic migrations and transaction support
-    - **Real-time Updates**: WebSocket support for live scan progress and results
-    - **Comprehensive API**: RESTful endpoints with full CRUD operations
-    - **Monitoring & Observability**: Built-in metrics, structured logging, and health checks
-    - **Security**: Vulnerability scanning integration and secure error handling
-    - **Scheduling**: Automated scan jobs with cron-like scheduling
-    - **High Performance**: Concurrent processing with configurable rate limiting
-
-    ## Quality Assurance
-    - **Test Coverage**: >90% coverage on core packages with comprehensive integration tests
-    - **Security**: Zero known vulnerabilities with automated security scanning
-    - **Code Quality**: Zero linting issues with automated quality checks
+    It covers host discovery, port scanning with nmap, scan profiles and schedules, networks
+    and exclusions, devices, alerts and webhooks. Live scan and discovery progress is
+    delivered over WebSocket. The version above is the API version served under `/api/v1`;
+    `GET /version` reports the version of the running build.
 
     ## Authentication
     Most endpoints require API key authentication. Include your API key in the `X-API-Key` header.
@@ -1983,7 +1972,7 @@ info:
     name: MIT
     url: https://github.com/anstrom/scanorama/blob/main/LICENSE
   title: Scanorama API
-  version: 0.7.0
+  version: "1.0"
 paths:
   /activity:
     get:
