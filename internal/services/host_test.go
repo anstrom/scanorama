@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/devicetype"
 	"github.com/anstrom/scanorama/internal/errors"
 )
 
@@ -25,6 +26,7 @@ type mockHostRepo struct {
 	getHostFn          func(ctx context.Context, id uuid.UUID) (*db.Host, error)
 	updateHostFn       func(ctx context.Context, id uuid.UUID, input db.UpdateHostInput) (*db.Host, error)
 	updateCustomNameFn func(ctx context.Context, id uuid.UUID, name *string) (*db.Host, error)
+	setDeviceTypeFn    func(ctx context.Context, id uuid.UUID, t *devicetype.Type) (*db.Host, error)
 	deleteHostFn       func(ctx context.Context, id uuid.UUID) error
 	bulkDeleteHostsFn  func(ctx context.Context, ids []uuid.UUID) (int64, error)
 	getHostScansFn     func(ctx context.Context, hostID uuid.UUID, offset, limit int) ([]*db.Scan, int64, error)
@@ -60,6 +62,12 @@ func (m *mockHostRepo) GetHost(ctx context.Context, id uuid.UUID) (*db.Host, err
 
 func (m *mockHostRepo) UpdateHost(ctx context.Context, id uuid.UUID, input db.UpdateHostInput) (*db.Host, error) {
 	return m.updateHostFn(ctx, id, input)
+}
+
+func (m *mockHostRepo) SetManualDeviceType(
+	ctx context.Context, id uuid.UUID, t *devicetype.Type,
+) (*db.Host, error) {
+	return m.setDeviceTypeFn(ctx, id, t)
 }
 
 func (m *mockHostRepo) UpdateCustomName(ctx context.Context, id uuid.UUID, name *string) (*db.Host, error) {
@@ -655,4 +663,57 @@ func TestGetHostNetworks_PropagatesRepositoryError(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Nil(t, got)
+}
+
+func TestHostService_SetDeviceType(t *testing.T) {
+	id := uuid.New()
+
+	t.Run("sets a valid type", func(t *testing.T) {
+		var got *devicetype.Type
+		repo := &mockHostRepo{setDeviceTypeFn: func(
+			_ context.Context, _ uuid.UUID, typ *devicetype.Type,
+		) (*db.Host, error) {
+			got = typ
+			return &db.Host{ID: id}, nil
+		}}
+		typ := devicetype.Printer
+		host, err := NewHostService(repo, slog.Default()).SetDeviceType(context.Background(), id, &typ)
+		require.NoError(t, err)
+		assert.Equal(t, id, host.ID)
+		require.NotNil(t, got)
+		assert.Equal(t, devicetype.Printer, *got)
+	})
+
+	t.Run("nil clears the override", func(t *testing.T) {
+		called := false
+		repo := &mockHostRepo{setDeviceTypeFn: func(
+			_ context.Context, _ uuid.UUID, typ *devicetype.Type,
+		) (*db.Host, error) {
+			called = true
+			assert.Nil(t, typ)
+			return &db.Host{ID: id}, nil
+		}}
+		_, err := NewHostService(repo, slog.Default()).SetDeviceType(context.Background(), id, nil)
+		require.NoError(t, err)
+		assert.True(t, called)
+	})
+
+	t.Run("rejects an unknown type without touching the repo", func(t *testing.T) {
+		repo := &mockHostRepo{}
+		typ := devicetype.Type("toaster")
+		_, err := NewHostService(repo, slog.Default()).SetDeviceType(context.Background(), id, &typ)
+		require.Error(t, err)
+		assert.True(t, errors.IsCode(err, errors.CodeValidation))
+	})
+
+	t.Run("passes through not found", func(t *testing.T) {
+		repo := &mockHostRepo{setDeviceTypeFn: func(
+			_ context.Context, _ uuid.UUID, _ *devicetype.Type,
+		) (*db.Host, error) {
+			return nil, errors.ErrNotFoundWithID("host", id.String())
+		}}
+		typ := devicetype.NAS
+		_, err := NewHostService(repo, slog.Default()).SetDeviceType(context.Background(), id, &typ)
+		assert.True(t, errors.IsNotFound(err))
+	})
 }
