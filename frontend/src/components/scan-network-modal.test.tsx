@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { ScanNetworkModal } from "./scan-network-modal";
@@ -29,6 +29,15 @@ vi.mock("../api/hooks/use-scans", () => ({
   useStartScan: vi.fn(),
 }));
 
+vi.mock("../api/hooks/use-smart-scan", () => ({
+  useSmartScanSuggestions: vi.fn(),
+  useTriggerSmartScanBatch: vi.fn(),
+}));
+
+import {
+  useSmartScanSuggestions,
+  useTriggerSmartScanBatch,
+} from "../api/hooks/use-smart-scan";
 import { useHosts } from "../api/hooks/use-hosts";
 import { useProfiles } from "../api/hooks/use-profiles";
 import { useStartNetworkScan } from "../api/hooks/use-networks";
@@ -38,6 +47,17 @@ const mockUseHosts = vi.mocked(useHosts);
 const mockUseProfiles = vi.mocked(useProfiles);
 const mockUseStartNetworkScan = vi.mocked(useStartNetworkScan);
 const mockUseStartScan = vi.mocked(useStartScan);
+const mockUseSuggestions = vi.mocked(useSmartScanSuggestions);
+const mockUseTriggerBatch = vi.mocked(useTriggerSmartScanBatch);
+
+const smartSummary = {
+  no_os_info: { count: 2, action: "os_detection" },
+  no_ports: { count: 0, action: "port_expansion" },
+  no_services: { count: 1, action: "service_scan" },
+  stale: { count: 0, action: "refresh" },
+  well_known: { count: 0, action: "skip" },
+  total_hosts: 3,
+};
 
 const mockNetwork = {
   id: "net-1",
@@ -46,7 +66,13 @@ const mockNetwork = {
 };
 
 const mockProfiles = [
-  { id: "p1", name: "Quick scan", scan_type: "connect", ports: "22,80,443" },
+  {
+    id: "p1",
+    name: "Quick scan",
+    scan_type: "connect",
+    ports: "22,80,443",
+    timing: { template: "polite" },
+  },
   { id: "p2", name: "Full scan", scan_type: "syn", ports: undefined },
 ];
 
@@ -76,6 +102,16 @@ function setupDefaultMocks() {
     mutateAsync: vi.fn().mockResolvedValue(undefined),
     isPending: false,
   } as unknown as ReturnType<typeof useStartScan>);
+
+  mockUseSuggestions.mockReturnValue({
+    data: smartSummary,
+    isLoading: false,
+    error: null,
+  } as unknown as ReturnType<typeof useSmartScanSuggestions>);
+  mockUseTriggerBatch.mockReturnValue({
+    mutateAsync: vi.fn().mockResolvedValue({ queued: 3 }),
+    isPending: false,
+  } as unknown as ReturnType<typeof useTriggerSmartScanBatch>);
 }
 
 beforeEach(() => {
@@ -120,6 +156,7 @@ describe("ScanNetworkModal", () => {
 
   it("renders the profile selector", () => {
     render(<ScanNetworkModal network={mockNetwork} onClose={vi.fn()} />);
+    fireEvent.click(screen.getByRole("radio", { name: "Profile" }));
     expect(screen.getByLabelText("Select profile")).toBeInTheDocument();
   });
 
@@ -129,11 +166,13 @@ describe("ScanNetworkModal", () => {
       isLoading: true,
     } as unknown as ReturnType<typeof useProfiles>);
     render(<ScanNetworkModal network={mockNetwork} onClose={vi.fn()} />);
+    fireEvent.click(screen.getByRole("radio", { name: "Profile" }));
     expect(screen.getByText(/loading profiles/i)).toBeInTheDocument();
   });
 
   it("lists all profiles in the selector", () => {
     render(<ScanNetworkModal network={mockNetwork} onClose={vi.fn()} />);
+    fireEvent.click(screen.getByRole("radio", { name: "Profile" }));
     const select = screen.getByLabelText("Select profile");
     expect(select).toHaveTextContent("Quick scan");
     expect(select).toHaveTextContent("Full scan");
@@ -259,9 +298,13 @@ describe("ScanNetworkModal", () => {
     render(<ScanNetworkModal network={mockNetwork} onClose={vi.fn()} />);
     await user.click(screen.getByRole("button", { name: "Scan 3 hosts" }));
 
+    // The default is a connect scan of ports 1-1024, as the server does.
     expect(createNetworkScan).toHaveBeenCalledWith({
       networkId: "net-1",
-      osDetection: false,
+      profileId: undefined,
+      scanType: "connect",
+      ports: "1-1024",
+      osDetection: undefined,
     });
     expect(startScan).toHaveBeenCalledWith("scan-42");
   });
@@ -378,5 +421,105 @@ describe("ScanNetworkModal", () => {
     const btn = screen.getByRole("button", { name: "Scan hosts" });
     expect(btn).toBeDisabled();
     expect(startScan).not.toHaveBeenCalled();
+  });
+});
+
+describe("ScanNetworkModal How options", () => {
+  it("defaults to Custom with the server's connect scan of ports 1-1024", () => {
+    render(<ScanNetworkModal network={mockNetwork} onClose={vi.fn()} />);
+    expect(screen.getByRole("radio", { name: "Custom" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    expect(screen.getByTestId("effective-settings")).toHaveTextContent(
+      "TCP connect · ports 1-1024",
+    );
+  });
+
+  it("sends the profile and overrides for the active hosts", async () => {
+    const user = userEvent.setup();
+    const createNetworkScan = vi.fn().mockResolvedValue({ id: "scan-p" });
+    mockUseStartNetworkScan.mockReturnValue({
+      mutateAsync: createNetworkScan,
+      isPending: false,
+    } as unknown as ReturnType<typeof useStartNetworkScan>);
+
+    render(<ScanNetworkModal network={mockNetwork} onClose={vi.fn()} />);
+    await user.click(screen.getByRole("radio", { name: "Profile" }));
+    await user.selectOptions(screen.getByLabelText("Select profile"), "p1");
+    expect(screen.getByTestId("effective-settings")).toHaveTextContent(
+      'TCP connect · ports from "Quick scan" (22,80,443) · timing T2',
+    );
+    await user.selectOptions(screen.getByLabelText("Scan mode"), "syn");
+    await user.click(screen.getByRole("button", { name: "Scan 3 hosts" }));
+
+    expect(createNetworkScan).toHaveBeenCalledWith({
+      networkId: "net-1",
+      profileId: "p1",
+      scanType: "syn",
+      ports: undefined,
+      osDetection: undefined,
+    });
+  });
+
+  it("requires a profile in Profile mode", async () => {
+    const user = userEvent.setup();
+    const createNetworkScan = vi.fn();
+    mockUseStartNetworkScan.mockReturnValue({
+      mutateAsync: createNetworkScan,
+      isPending: false,
+    } as unknown as ReturnType<typeof useStartNetworkScan>);
+    render(<ScanNetworkModal network={mockNetwork} onClose={vi.fn()} />);
+    await user.click(screen.getByRole("radio", { name: "Profile" }));
+    await user.click(screen.getByRole("button", { name: "Scan 3 hosts" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Please select a profile.");
+    expect(createNetworkScan).not.toHaveBeenCalled();
+  });
+
+  it("previews the network's Smart scan and runs trigger-batch", async () => {
+    const user = userEvent.setup();
+    const triggerBatch = vi.fn().mockResolvedValue({ queued: 2 });
+    mockUseTriggerBatch.mockReturnValue({
+      mutateAsync: triggerBatch,
+      isPending: false,
+    } as unknown as ReturnType<typeof useTriggerSmartScanBatch>);
+    const onClose = vi.fn();
+
+    render(<ScanNetworkModal network={mockNetwork} onClose={onClose} />);
+    await user.click(screen.getByRole("radio", { name: "Smart" }));
+    expect(mockUseSuggestions).toHaveBeenLastCalledWith(true, "192.168.1.0/24");
+    const list = screen.getByText("No OS info").closest("div.rounded-md") as HTMLElement;
+    expect(within(list).getByText("No service banners")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Run Smart scan" }));
+    expect(triggerBatch).toHaveBeenCalledWith({ network_cidr: "192.168.1.0/24" });
+    expect(mockToastSuccess).toHaveBeenCalledWith("Smart scan queued for 2 hosts");
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it("disables Smart and asks for discovery when no hosts are known", async () => {
+    const user = userEvent.setup();
+    mockUseSuggestions.mockReturnValue({
+      data: { ...smartSummary, no_os_info: { count: 0 }, no_services: { count: 0 }, total_hosts: 0 },
+      isLoading: false,
+      error: null,
+    } as unknown as ReturnType<typeof useSmartScanSuggestions>);
+    render(<ScanNetworkModal network={mockNetwork} onClose={vi.fn()} />);
+    await user.click(screen.getByRole("radio", { name: "Smart" }));
+    expect(screen.getByText(/run discovery on it first/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Run Smart scan" })).toBeDisabled();
+  });
+
+  it("shows the error when trigger-batch fails", async () => {
+    const user = userEvent.setup();
+    mockUseTriggerBatch.mockReturnValue({
+      mutateAsync: vi.fn().mockRejectedValue(new Error("queue closed")),
+      isPending: false,
+    } as unknown as ReturnType<typeof useTriggerSmartScanBatch>);
+    render(<ScanNetworkModal network={mockNetwork} onClose={vi.fn()} />);
+    await user.click(screen.getByRole("radio", { name: "Smart" }));
+    await user.click(screen.getByRole("button", { name: "Run Smart scan" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("queue closed");
+    expect(mockToastError).toHaveBeenCalledWith("queue closed");
   });
 });

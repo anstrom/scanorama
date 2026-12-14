@@ -1,30 +1,26 @@
 import { useState, useId } from "react";
 import { X, Loader2, Network } from "lucide-react";
 import { Button } from "./button";
-import { useProfiles } from "../api/hooks/use-profiles";
 import { useNetworks } from "../api/hooks/use-networks";
 import { useCreateScan, useStartScan } from "../api/hooks/use-scans";
-import { cn, validatePortSpec } from "../lib/utils";
+import {
+  useSmartScanSuggestions,
+  useTriggerSmartScanBatch,
+} from "../api/hooks/use-smart-scan";
+import { useToast } from "./toast-provider";
+import { cn } from "../lib/utils";
+import { smartBlocker, smartScopeFor, useScanHow } from "./scan-how";
+import { ScanHowFields, SmartPanel } from "./scan-how-fields";
 
 type Source = "manual" | "network";
-type Mode = "profile" | "custom";
 
-type ScanType =
-  | "connect"
-  | "syn"
-  | "ack"
-  | "udp"
-  | "aggressive"
-  | "comprehensive";
-
-const SCAN_TYPES: { value: ScanType; label: string }[] = [
-  { value: "connect", label: "Connect (-sT)" },
-  { value: "syn", label: "SYN stealth (-sS)" },
-  { value: "ack", label: "ACK (-sA)" },
-  { value: "udp", label: "UDP (-sU)" },
-  { value: "aggressive", label: "Aggressive (-sS -sV -A)" },
-  { value: "comprehensive", label: "Comprehensive (-sS -sV --script=default)" },
-] as const;
+/** Splits free-text targets on commas and whitespace. */
+function parseTargets(text: string): string[] {
+  return text
+    .split(/[\s,]+/)
+    .map((t) => t.trim())
+    .filter(Boolean);
+}
 
 export interface RunScanModalProps {
   /** Pre-fill the target field (e.g. a host IP from the Hosts page). */
@@ -59,21 +55,10 @@ export function RunScanModal({
   // Manual target text
   const [target, setTarget] = useState(initialTarget);
 
-  // Scan configuration
-  const [mode, setMode] = useState<Mode>("profile");
-  const [profileId, setProfileId] = useState("");
-  const [ports, setPorts] = useState("");
-  const [scanType, setScanType] = useState<ScanType>("connect");
-  const [osDetection, setOsDetection] = useState(false);
+  // How the scan runs: Smart, a profile with overrides, or custom settings.
+  const scanHow = useScanHow();
   const [error, setError] = useState<string | null>(null);
-
-  // Data
-  const { data: profilesData, isLoading: profilesLoading } = useProfiles({
-    page: 1,
-    page_size: 100,
-  });
-  const profiles = profilesData?.data ?? [];
-  const selectedProfile = profiles.find((p) => p.id === profileId) ?? null;
+  const { toast } = useToast();
 
   const { data: networksData, isLoading: networksLoading } = useNetworks({
     page: 1,
@@ -83,10 +68,27 @@ export function RunScanModal({
   const selectedNetwork =
     networks.find((n) => n.id === selectedNetworkId) ?? null;
 
+  // Smart scan runs on one network or host, previewed before queuing.
+  const smartScope = smartScopeFor(
+    lockedTargets ??
+      (source === "network"
+        ? selectedNetwork?.cidr
+          ? [selectedNetwork.cidr]
+          : []
+        : parseTargets(target)),
+  );
+  const smartCidr = "cidr" in smartScope ? smartScope.cidr : undefined;
+  const smartQuery = useSmartScanSuggestions(
+    scanHow.how === "smart" && !!smartCidr,
+    smartCidr,
+  );
+
   // Mutations
   const { mutateAsync: createScan, isPending: isCreating } = useCreateScan();
   const { mutateAsync: startScan, isPending: isStarting } = useStartScan();
-  const isPending = isCreating || isStarting;
+  const { mutateAsync: triggerBatch, isPending: isTriggering } =
+    useTriggerSmartScanBatch();
+  const isPending = isCreating || isStarting || isTriggering;
 
   function handleSourceChange(s: Source) {
     setSource(s);
@@ -96,9 +98,35 @@ export function RunScanModal({
     }
   }
 
+  async function handleSmartSubmit() {
+    const blocker = smartBlocker(smartScope, smartQuery.data);
+    if (blocker || !smartCidr) {
+      setError(blocker);
+      return;
+    }
+    try {
+      const result = await triggerBatch({ network_cidr: smartCidr });
+      toast.success(
+        result.queued
+          ? `Smart scan queued for ${result.queued} host${result.queued === 1 ? "" : "s"}.`
+          : "No hosts needed scanning.",
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to queue Smart scan.");
+      return;
+    }
+    onSubmitted?.();
+    onClose();
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+
+    if (scanHow.how === "smart") {
+      await handleSmartSubmit();
+      return;
+    }
 
     // Resolve targets and auto-generated name based on source mode
     let effectiveTargets: string[];
@@ -132,10 +160,7 @@ export function RunScanModal({
         setError("Please enter at least one target.");
         return;
       }
-      effectiveTargets = trimmedTarget
-        .split(/[\s,]+/)
-        .map((t) => t.trim())
-        .filter(Boolean);
+      effectiveTargets = parseTargets(trimmedTarget);
       if (effectiveTargets.length > 100) {
         setError(
           "Too many targets (" + effectiveTargets.length + "). Maximum is 100.",
@@ -150,47 +175,19 @@ export function RunScanModal({
           : "");
     }
 
-    if (mode === "profile" && !profileId) {
-      setError("Please select a profile.");
+    const settingsError = scanHow.validate();
+    if (settingsError) {
+      setError(settingsError);
       return;
-    }
-
-    if (mode === "custom" && !ports.trim()) {
-      setError(
-        "Ports are required. Enter a port number, range, or list (e.g. 22,80,443 or 1-1024).",
-      );
-      return;
-    }
-
-    if (mode === "custom" && ports.trim()) {
-      const portError = validatePortSpec(ports.trim());
-      if (portError) {
-        setError(portError);
-        return;
-      }
     }
 
     let result: Awaited<ReturnType<typeof createScan>> | undefined;
     try {
-      if (mode === "profile") {
-        // Expand profile settings — backend expects scan_type at the top level.
-        // Fall back to "1-65535" when the profile has no ports set.
-        result = await createScan({
-          name: scanName,
-          targets: effectiveTargets,
-          scan_type: (selectedProfile?.scan_type ?? "connect") as ScanType,
-          ports: selectedProfile?.ports || "1-65535",
-          ...(osDetection ? { os_detection: true } : {}),
-        });
-      } else {
-        result = await createScan({
-          name: scanName,
-          targets: effectiveTargets,
-          scan_type: scanType,
-          ports: ports.trim(),
-          ...(osDetection ? { os_detection: true } : {}),
-        });
-      }
+      result = await createScan({
+        name: scanName,
+        targets: effectiveTargets,
+        ...scanHow.settings(),
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to create scan.");
       return;
@@ -416,151 +413,18 @@ export function RunScanModal({
             </>
           )}
 
-          {/* Scan configuration toggle */}
-          <div className="space-y-1.5">
-            <span className="block text-xs font-medium text-text-primary">
-              Scan configuration
-            </span>
-            <div
-              role="radiogroup"
-              aria-label="Scan configuration mode"
-              className="flex rounded border border-border overflow-hidden text-xs"
-            >
-              {(["profile", "custom"] as Mode[]).map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  role="radio"
-                  aria-checked={mode === m}
-                  onClick={() => setMode(m)}
-                  className={cn(
-                    "flex-1 py-1.5 text-center transition-colors",
-                    mode === m
-                      ? "bg-accent text-white font-medium"
-                      : "text-text-secondary hover:bg-surface-raised",
-                  )}
-                >
-                  {m === "profile" ? "Profile" : "Custom ports"}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Profile selector */}
-          {mode === "profile" && (
-            <div className="space-y-1.5">
-              <label
-                htmlFor={`${id}-profile`}
-                className="block text-xs font-medium text-text-primary"
-              >
-                Profile
-              </label>
-              {profilesLoading ? (
-                <div className="flex items-center gap-2 text-xs text-text-muted py-1">
-                  <Loader2 className="h-3 w-3 animate-spin" />
-                  Loading profiles…
-                </div>
-              ) : profiles.length === 0 ? (
-                <p className="text-xs text-text-muted py-1">
-                  No profiles found. Create one under Profiles first.
-                </p>
-              ) : (
-                <select
-                  id={`${id}-profile`}
-                  value={profileId}
-                  onChange={(e) => setProfileId(e.target.value)}
-                  aria-label="Select profile"
-                  className={cn(
-                    "w-full px-3 py-1.5 text-xs rounded border border-border",
-                    "bg-surface text-text-primary",
-                    "focus:outline-none focus:ring-1 focus:ring-border",
-                  )}
-                >
-                  <option value="">— Select a profile —</option>
-                  {profiles.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name ?? p.id}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </div>
-          )}
-
-          {/* OS fingerprinting */}
-          <div className="flex items-center gap-2">
-            <input
-              id={`${id}-os-detection`}
-              type="checkbox"
-              checked={osDetection}
-              onChange={(e) => setOsDetection(e.target.checked)}
-              className="h-3.5 w-3.5 rounded border-border accent-accent"
-            />
-            <label
-              htmlFor={`${id}-os-detection`}
-              className="text-xs text-text-primary"
-            >
-              OS fingerprinting{" "}
-              <span className="text-text-muted font-normal">
-                (-O, requires root)
-              </span>
-            </label>
-          </div>
-
-          {/* Custom ports */}
-          {mode === "custom" && (
-            <div className="space-y-4">
-              <div className="space-y-1.5">
-                <label
-                  htmlFor={`${id}-ports`}
-                  className="block text-xs font-medium text-text-primary"
-                >
-                  Ports
-                  <span className="text-text-muted font-normal ml-1">
-                    (required — e.g. 22,80,443 or 1-1024)
-                  </span>
-                </label>
-                <input
-                  id={`${id}-ports`}
-                  type="text"
-                  value={ports}
-                  onChange={(e) => setPorts(e.target.value)}
-                  placeholder="22,80,443,8080-8090"
-                  className={cn(
-                    "w-full px-3 py-1.5 text-xs rounded border border-border font-mono",
-                    "bg-surface text-text-primary placeholder:text-text-muted",
-                    "focus:outline-none focus:ring-1 focus:ring-border",
-                  )}
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <label
-                  htmlFor={`${id}-scan-type`}
-                  className="block text-xs font-medium text-text-primary"
-                >
-                  Scan type
-                </label>
-                <select
-                  id={`${id}-scan-type`}
-                  value={scanType}
-                  onChange={(e) => setScanType(e.target.value as ScanType)}
-                  aria-label="Select scan type"
-                  className={cn(
-                    "w-full px-3 py-1.5 text-xs rounded border border-border",
-                    "bg-surface text-text-primary",
-                    "focus:outline-none focus:ring-1 focus:ring-border",
-                  )}
-                >
-                  {SCAN_TYPES.map((t) => (
-                    <option key={t.value} value={t.value}>
-                      {t.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-          )}
+          <ScanHowFields
+            id={id}
+            state={scanHow}
+            smartPanel={
+              <SmartPanel
+                scope={smartScope}
+                summary={smartQuery.data}
+                isLoading={smartQuery.isLoading}
+                error={smartQuery.error}
+              />
+            }
+          />
 
           {/* Inline error */}
           {error && (
@@ -574,8 +438,19 @@ export function RunScanModal({
             <Button variant="secondary" type="button" onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit" loading={isPending}>
-              {isPending ? "Starting\u2026" : "Run scan"}
+            <Button
+              type="submit"
+              loading={isPending}
+              disabled={
+                scanHow.how === "smart" &&
+                smartBlocker(smartScope, smartQuery.data) !== null
+              }
+            >
+              {isPending
+                ? "Starting\u2026"
+                : scanHow.how === "smart"
+                  ? "Run Smart scan"
+                  : "Run scan"}
             </Button>
           </div>
         </form>

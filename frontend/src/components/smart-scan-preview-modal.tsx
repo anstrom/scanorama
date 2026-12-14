@@ -2,6 +2,7 @@ import { X, Zap, Loader2 } from "lucide-react";
 import { Button } from "./button";
 import { cn } from "../lib/utils";
 import type { ScanStage, SuggestionSummary } from "../api/hooks/use-smart-scan";
+import { smartEligibleCount, smartSuggestionGroups } from "./scan-how";
 
 // ── Host-level preview ────────────────────────────────────────────────────────
 
@@ -154,6 +155,21 @@ function SuggestionRow({ label, count, action }: SuggestionRowProps) {
   );
 }
 
+/** The knowledge-gap groups Smart scan acts on, with their host counts. */
+export function SmartSuggestionList({ summary }: { summary: SuggestionSummary }) {
+  return (
+    <div className="rounded-md border border-border bg-surface-raised divide-y divide-border/50">
+      {smartSuggestionGroups(summary).map((g) => (
+        <div key={g.label} className="px-3">
+          <div className={cn(!g.count && "opacity-40")}>
+            <SuggestionRow label={g.label} count={g.count ?? 0} action={g.action} />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function BatchSmartScanPreviewModal({
   networkName,
   summary,
@@ -161,13 +177,7 @@ export function BatchSmartScanPreviewModal({
   onConfirm,
   onClose,
 }: BatchSmartScanPreviewProps) {
-  const groups = [
-    { label: "No OS info", ...summary.no_os_info },
-    { label: "No open ports", ...summary.no_ports },
-    { label: "No service banners", ...summary.no_services },
-    { label: "Stale (>30 days)", ...summary.stale },
-  ];
-  const eligibleCount = groups.reduce((n, g) => n + (g.count ?? 0), 0);
+  const eligibleCount = smartEligibleCount(summary);
 
   return (
     <div
@@ -199,19 +209,7 @@ export function BatchSmartScanPreviewModal({
 
         <div className="text-xs text-text-muted">{networkName}</div>
 
-        <div className="rounded-md border border-border bg-surface-raised divide-y divide-border/50">
-          {groups.map((g) => (
-            <div key={g.label} className="px-3">
-              <div className={cn(!g.count && "opacity-40")}>
-                <SuggestionRow
-                  label={g.label}
-                  count={g.count ?? 0}
-                  action={g.action}
-                />
-              </div>
-            </div>
-          ))}
-        </div>
+        <SmartSuggestionList summary={summary} />
 
         {eligibleCount === 0 ? (
           <p className="text-xs text-text-muted text-center">
