@@ -65,3 +65,21 @@ describe("Sidebar sign-out", () => {
     expect(clear).not.toHaveBeenCalled();
   });
 });
+
+describe("Sidebar navigation", () => {
+  beforeEach(() => {
+    resetAuthForTests();
+  });
+
+  it("links the main pages", () => {
+    renderSidebar();
+    expect(screen.getByText("Networks").closest("a")).toHaveAttribute("href", "#/networks");
+    expect(screen.getByText("Hosts").closest("a")).toHaveAttribute("href", "#/hosts");
+  });
+
+  it("has no Discovery entry", () => {
+    renderSidebar();
+    expect(screen.queryByText("Discovery")).not.toBeInTheDocument();
+    expect(document.querySelector('a[href="#/discovery"]')).toBeNull();
+  });
+});
