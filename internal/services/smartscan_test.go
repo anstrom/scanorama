@@ -804,6 +804,28 @@ func TestReEvaluateHosts_AutoProgressionQueuesLowScoreHost(t *testing.T) {
 	assert.Equal(t, 1, queued, "low-score host below threshold must be re-queued")
 }
 
+// ── GetSuggestions ────────────────────────────────────────────────────────────
+
+func TestGetSuggestions_PassesNetworkCIDRFilter(t *testing.T) {
+	for _, cidr := range []string{"", "192.168.1.0/24"} {
+		t.Run("cidr="+cidr, func(t *testing.T) {
+			database, mock := newSmartScanMockDB(t)
+			mock.ExpectQuery(`FROM hosts h\s+WHERE NULLIF\(\$2::text, ''\) IS NULL OR h.ip_address <<=`).
+				WithArgs(sqlmock.AnyArg(), cidr).
+				WillReturnRows(sqlmock.NewRows(
+					[]string{"no_os_info", "no_ports", "no_services", "stale", "well_known", "total"},
+				).AddRow(1, 2, 3, 4, 5, 15))
+
+			svc := &SmartScanService{database: database}
+			got, err := svc.GetSuggestions(context.Background(), cidr)
+			require.NoError(t, err)
+			assert.Equal(t, 1, got.NoOSInfo.Count)
+			assert.Equal(t, 15, got.TotalHosts)
+			assert.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
+}
+
 // ── exceedsAutoQueueLimit ─────────────────────────────────────────────────────
 
 // newSmartScanMockDB returns a *db.DB backed by sqlmock for exceedsAutoQueueLimit tests.

@@ -5239,8 +5239,15 @@ paths:
       - smart-scan
   /smart-scan/suggestions:
     get:
-      description: Returns fleet-wide counts of hosts in each knowledge-gap category.
+      description: |-
+        Returns counts of hosts in each knowledge-gap category, fleet-wide or, with
+        network_cidr, for hosts within that CIDR (a bare IP matches one host).
       operationId: getSmartScanSuggestions
+      parameters:
+      - description: Only count hosts within this CIDR or IP, e.g. 192.168.1.0/24
+        in: query
+        name: network_cidr
+        type: string
       produces:
       - application/json
       responses:
@@ -5248,6 +5255,10 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/docs.SuggestionSummaryResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/docs.ErrorResponse'
         "401":
           description: Unauthorized
           schema:

@@ -1515,10 +1515,13 @@ func ListNetworkDiscoveryJobs(_ http.ResponseWriter, _ *http.Request) {}
 
 // GetSmartScanSuggestions godoc
 // @Summary Get Smart Scan suggestions
-// @Description Returns fleet-wide counts of hosts in each knowledge-gap category.
+// @Description Returns counts of hosts in each knowledge-gap category, fleet-wide or, with
+// @Description network_cidr, for hosts within that CIDR (a bare IP matches one host).
 // @Tags Smart Scan
 // @Produce json
+// @Param network_cidr query string false "Only count hosts within this CIDR or IP, e.g. 192.168.1.0/24"
 // @Success 200 {object} SuggestionSummaryResponse
+// @Failure 400 {object} ErrorResponse
 // @Failure 401 {object} ErrorResponse
 // @Failure 500 {object} ErrorResponse
 // @Security ApiKeyAuth

@@ -1340,7 +1340,8 @@ export interface paths {
         };
         /**
          * Get Smart Scan suggestions
-         * @description Returns fleet-wide counts of hosts in each knowledge-gap category.
+         * @description Returns counts of hosts in each knowledge-gap category, fleet-wide or, with
+         *     network_cidr, for hosts within that CIDR (a bare IP matches one host).
          */
         get: operations["getSmartScanSuggestions"];
         put?: never;
@@ -7531,7 +7532,10 @@ export interface operations {
     };
     getSmartScanSuggestions: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Only count hosts within this CIDR or IP, e.g. 192.168.1.0/24 */
+                network_cidr?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -7545,6 +7549,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["docs.SuggestionSummaryResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["docs.ErrorResponse"];
                 };
             };
             /** @description Unauthorized */
