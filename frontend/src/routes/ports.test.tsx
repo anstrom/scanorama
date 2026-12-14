@@ -1,0 +1,163 @@
+import { render, screen, fireEvent } from "@testing-library/react";
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { PortsPage } from "./ports";
+
+vi.mock("../api/hooks/use-ports", () => ({
+  usePorts: vi.fn(),
+  usePortCategories: vi.fn(),
+  usePortHostCounts: vi.fn(),
+}));
+
+import {
+  usePorts,
+  usePortCategories,
+  usePortHostCounts,
+} from "../api/hooks/use-ports";
+
+const mockUsePorts = vi.mocked(usePorts);
+const mockUsePortCategories = vi.mocked(usePortCategories);
+const mockUsePortHostCounts = vi.mocked(usePortHostCounts);
+
+const PORTS = [
+  {
+    port: 22,
+    protocol: "tcp",
+    service: "ssh",
+    description: "Secure Shell",
+    category: "remote",
+    os_families: ["linux", "macos"],
+    is_standard: true,
+  },
+  {
+    port: 53,
+    protocol: "udp",
+    service: "dns",
+    description: "Domain Name System",
+    category: "network",
+    os_families: [],
+    is_standard: true,
+  },
+];
+
+function portsResult(overrides: Record<string, unknown> = {}) {
+  return {
+    data: {
+      ports: PORTS,
+      total: 194,
+      page: 1,
+      page_size: 50,
+      total_pages: 4,
+    },
+    isLoading: false,
+    ...overrides,
+  } as unknown as ReturnType<typeof usePorts>;
+}
+
+function setupDefaultMocks() {
+  mockUsePorts.mockReturnValue(portsResult());
+  mockUsePortCategories.mockReturnValue({
+    data: ["network", "remote"],
+  } as unknown as ReturnType<typeof usePortCategories>);
+  mockUsePortHostCounts.mockReturnValue({
+    data: [{ port: 22, protocol: "tcp", count: 5 }],
+  } as unknown as ReturnType<typeof usePortHostCounts>);
+}
+
+describe("PortsPage", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    setupDefaultMocks();
+  });
+
+  it("renders port rows with service, description and host count", () => {
+    render(<PortsPage />);
+    expect(screen.getByText("ssh")).toBeInTheDocument();
+    expect(screen.getByText("Secure Shell")).toBeInTheDocument();
+    expect(screen.getByText("linux, macos")).toBeInTheDocument();
+    expect(screen.getByText("dns")).toBeInTheDocument();
+    expect(screen.getByText("5")).toBeInTheDocument();
+    expect(screen.getByText("194 entries")).toBeInTheDocument();
+  });
+
+  it("renders all column headers", () => {
+    render(<PortsPage />);
+    for (const name of [
+      "Port",
+      "Proto",
+      "Service",
+      "Description",
+      "Category",
+      "OS Families",
+      "In your network",
+    ]) {
+      expect(screen.getByRole("columnheader", { name })).toBeInTheDocument();
+    }
+  });
+
+  it("shows skeleton rows while loading", () => {
+    mockUsePorts.mockReturnValue(
+      portsResult({ data: undefined, isLoading: true }),
+    );
+    const { container } = render(<PortsPage />);
+    expect(container.querySelectorAll(".animate-pulse").length).toBeGreaterThan(
+      0,
+    );
+    expect(screen.queryByText("ssh")).not.toBeInTheDocument();
+  });
+
+  it("shows the empty state when there are no ports", () => {
+    mockUsePorts.mockReturnValue(
+      portsResult({
+        data: { ports: null, total: 0, page: 1, page_size: 50, total_pages: 1 },
+      }),
+    );
+    render(<PortsPage />);
+    expect(screen.getByText("No port definitions found.")).toBeInTheDocument();
+  });
+
+  it("shows the filtered empty state and clears filters", () => {
+    mockUsePorts.mockReturnValue(
+      portsResult({
+        data: { ports: [], total: 0, page: 1, page_size: 50, total_pages: 1 },
+      }),
+    );
+    render(<PortsPage />);
+    fireEvent.change(screen.getByLabelText("Filter by protocol"), {
+      target: { value: "udp" },
+    });
+    expect(
+      screen.getByText("No ports match the current filters."),
+    ).toBeInTheDocument();
+    expect(mockUsePorts).toHaveBeenLastCalledWith(
+      expect.objectContaining({ protocol: "udp", page: 1 }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /clear filters/i }));
+    expect(mockUsePorts).toHaveBeenLastCalledWith(
+      expect.objectContaining({ protocol: "", category: "", search: "" }),
+    );
+  });
+
+  it("pages forward and back with the pagination bar", () => {
+    render(<PortsPage />);
+    expect(screen.getByText("Page 1 of 4")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Previous page" })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+    expect(mockUsePorts).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: 2, page_size: 50 }),
+    );
+  });
+
+  it("hides pagination when there is a single page", () => {
+    mockUsePorts.mockReturnValue(
+      portsResult({
+        data: { ports: PORTS, total: 2, page: 1, page_size: 50, total_pages: 1 },
+      }),
+    );
+    render(<PortsPage />);
+    expect(
+      screen.queryByRole("button", { name: "Next page" }),
+    ).not.toBeInTheDocument();
+  });
+});

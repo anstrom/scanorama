@@ -1,8 +1,17 @@
 import { useMemo, useState } from "react";
-import { Database, Search, X } from "lucide-react";
+import { Search, X } from "lucide-react";
 import { usePorts, usePortCategories, usePortHostCounts } from "../api/hooks/use-ports";
 import type { PortDefinition, PortHostCount } from "../api/hooks/use-ports";
-import { Skeleton } from "../components";
+import { PaginationBar, Skeleton } from "../components";
+import {
+  DataTable,
+  TableCard,
+  TableHead,
+  TableMessage,
+  Td,
+  Th,
+} from "../components/data-table";
+import { controlStyles, tableStyles } from "../lib/table-styles";
 import { cn } from "../lib/utils";
 
 // ── Skeleton rows ─────────────────────────────────────────────────────────────
@@ -11,28 +20,28 @@ function SkeletonRows() {
   return (
     <>
       {Array.from({ length: 10 }).map((_, i) => (
-        <tr key={i} className="border-b border-border">
-          <td className="px-4 py-2.5">
-            <Skeleton className="h-3 w-12 font-mono" />
-          </td>
-          <td className="px-4 py-2.5">
+        <tr key={i} className={tableStyles.row}>
+          <Td>
+            <Skeleton className="h-3 w-12" />
+          </Td>
+          <Td>
             <Skeleton className="h-3 w-10" />
-          </td>
-          <td className="px-4 py-2.5">
+          </Td>
+          <Td>
             <Skeleton className="h-3 w-24" />
-          </td>
-          <td className="px-4 py-2.5">
+          </Td>
+          <Td>
             <Skeleton className="h-3 w-48" />
-          </td>
-          <td className="px-4 py-2.5">
+          </Td>
+          <Td>
             <Skeleton className="h-3 w-20" />
-          </td>
-          <td className="px-4 py-2.5">
+          </Td>
+          <Td>
             <Skeleton className="h-3 w-16" />
-          </td>
-          <td className="px-4 py-2.5">
+          </Td>
+          <Td>
             <Skeleton className="h-3 w-10" />
-          </td>
+          </Td>
         </tr>
       ))}
     </>
@@ -74,7 +83,7 @@ function CategoryBadge({ category }: { category?: string }) {
   if (!category) return null;
   const cls =
     categoryColors[category] ??
-    "bg-muted text-muted-foreground";
+    "bg-text-muted/15 text-text-muted";
   return (
     <span
       className={cn(
@@ -91,36 +100,32 @@ function CategoryBadge({ category }: { category?: string }) {
 
 function PortRow({ port, hostCount }: { port: PortDefinition; hostCount: number }) {
   return (
-    <tr className="border-b border-border hover:bg-muted/30 transition-colors">
-      <td className="px-4 py-2.5 font-mono text-sm font-semibold text-foreground">
+    <tr className={tableStyles.row}>
+      <Td className="font-mono font-medium text-text-primary tabular-nums">
         {port.port}
-      </td>
-      <td className="px-4 py-2.5 text-xs text-muted-foreground uppercase">
-        {port.protocol}
-      </td>
-      <td className="px-4 py-2.5 text-sm font-medium text-foreground">
-        {port.service}
-      </td>
-      <td className="px-4 py-2.5 text-sm text-muted-foreground max-w-xs">
+      </Td>
+      <Td className="text-text-muted uppercase">{port.protocol}</Td>
+      <Td className="font-medium text-text-primary">{port.service}</Td>
+      <Td className="text-text-secondary max-w-xs">
         {port.description ?? "—"}
-      </td>
-      <td className="px-4 py-2.5">
+      </Td>
+      <Td>
         <CategoryBadge category={port.category} />
-      </td>
-      <td className="px-4 py-2.5 text-xs text-muted-foreground">
+      </Td>
+      <Td className="text-text-muted">
         {port.os_families && port.os_families.length > 0
           ? port.os_families.join(", ")
           : "—"}
-      </td>
-      <td className="px-4 py-2.5 text-xs">
+      </Td>
+      <Td>
         {hostCount > 0 ? (
-          <span className="inline-flex items-center rounded-full bg-emerald-100 px-2 py-0.5 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300 font-medium">
+          <span className="inline-flex items-center rounded-full bg-success/15 px-2 py-0.5 text-success font-medium tabular-nums">
             {hostCount}
           </span>
         ) : (
-          <span className="text-muted-foreground">—</span>
+          <span className="text-text-muted">—</span>
         )}
-      </td>
+      </Td>
     </tr>
   );
 }
@@ -192,31 +197,19 @@ export function PortsPage() {
   const totalPages = data?.total_pages ?? 1;
 
   return (
-    <div className="flex flex-col h-full">
-      {/* Header */}
-      <div className="flex items-center justify-between px-6 py-4 border-b border-border">
-        <div className="flex items-center gap-2">
-          <Database className="h-5 w-5 text-muted-foreground" />
-          <h1 className="text-lg font-semibold">Port Database</h1>
-          {total > 0 && (
-            <span className="text-sm text-muted-foreground ml-1">
-              ({total.toLocaleString()} entries)
-            </span>
-          )}
-        </div>
-      </div>
-
+    <div className="space-y-3">
       {/* Filters */}
-      <div className="flex items-center gap-3 px-6 py-3 border-b border-border flex-wrap">
+      <div className={controlStyles.bar}>
         {/* Search input */}
-        <div className="relative flex-1 min-w-48 max-w-xs">
-          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
+        <div className="relative flex-1 min-w-40 max-w-sm">
+          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-text-muted pointer-events-none" />
           <input
             type="text"
             placeholder="Search port or service…"
             value={search}
             onChange={(e) => handleSearchChange(e.target.value)}
-            className="w-full pl-8 pr-3 py-1.5 text-sm rounded border border-input bg-background focus:outline-none focus:ring-1 focus:ring-ring"
+            className={cn(controlStyles.field, "w-full pl-8")}
+            aria-label="Search ports"
           />
         </div>
 
@@ -224,7 +217,8 @@ export function PortsPage() {
         <select
           value={category}
           onChange={(e) => handleCategoryChange(e.target.value)}
-          className="text-sm rounded border border-input bg-background px-2.5 py-1.5 focus:outline-none focus:ring-1 focus:ring-ring"
+          className={controlStyles.field}
+          aria-label="Filter by category"
         >
           <option value="">All categories</option>
           {(categories ?? []).map((c) => (
@@ -238,7 +232,8 @@ export function PortsPage() {
         <select
           value={protocol}
           onChange={(e) => handleProtocolChange(e.target.value)}
-          className="text-sm rounded border border-input bg-background px-2.5 py-1.5 focus:outline-none focus:ring-1 focus:ring-ring"
+          className={controlStyles.field}
+          aria-label="Filter by protocol"
         >
           <option value="">TCP + UDP</option>
           <option value="tcp">TCP only</option>
@@ -247,57 +242,55 @@ export function PortsPage() {
 
         {hasFilters && (
           <button
+            type="button"
             onClick={clearFilters}
-            className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors"
+            className="flex items-center gap-1 h-7 px-2 rounded text-xs text-text-muted hover:text-text-primary hover:bg-surface-raised transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-accent"
           >
             <X className="h-3 w-3" />
             Clear filters
           </button>
         )}
+
+        {total > 0 && (
+          <span className="sm:ml-auto text-xs text-text-muted tabular-nums">
+            {total.toLocaleString()} entries
+          </span>
+        )}
       </div>
 
       {/* Table */}
-      <div className="flex-1 overflow-auto">
-        <table className="w-full text-sm">
-          <thead className="sticky top-0 bg-background border-b border-border">
-            <tr>
-              <th className="text-left px-4 py-2.5 font-medium text-muted-foreground text-xs uppercase tracking-wide w-20">
-                Port
-              </th>
-              <th className="text-left px-4 py-2.5 font-medium text-muted-foreground text-xs uppercase tracking-wide w-16">
-                Proto
-              </th>
-              <th className="text-left px-4 py-2.5 font-medium text-muted-foreground text-xs uppercase tracking-wide w-36">
-                Service
-              </th>
-              <th className="text-left px-4 py-2.5 font-medium text-muted-foreground text-xs uppercase tracking-wide">
-                Description
-              </th>
-              <th className="text-left px-4 py-2.5 font-medium text-muted-foreground text-xs uppercase tracking-wide w-28">
-                Category
-              </th>
-              <th className="text-left px-4 py-2.5 font-medium text-muted-foreground text-xs uppercase tracking-wide w-32">
-                OS Families
-              </th>
-              <th className="text-left px-4 py-2.5 font-medium text-muted-foreground text-xs uppercase tracking-wide w-28">
-                In your network
-              </th>
-            </tr>
-          </thead>
+      <TableCard
+        footer={
+          totalPages > 1 && (
+            <PaginationBar
+              page={page}
+              totalPages={totalPages}
+              onPrev={() => setPage((p) => Math.max(1, p - 1))}
+              onNext={() => setPage((p) => Math.min(totalPages, p + 1))}
+              className="pt-2"
+            />
+          )
+        }
+      >
+        <DataTable aria-label="Port definitions">
+          <TableHead>
+            <Th className="w-20">Port</Th>
+            <Th className="w-16">Proto</Th>
+            <Th className="w-36">Service</Th>
+            <Th>Description</Th>
+            <Th className="w-28">Category</Th>
+            <Th className="w-32">OS Families</Th>
+            <Th className="w-28">In your network</Th>
+          </TableHead>
           <tbody>
             {isLoading ? (
               <SkeletonRows />
             ) : ports.length === 0 ? (
-              <tr>
-                <td
-                  colSpan={7}
-                  className="px-4 py-12 text-center text-muted-foreground"
-                >
-                  {hasFilters
-                    ? "No ports match the current filters."
-                    : "No port definitions found."}
-                </td>
-              </tr>
+              <TableMessage colSpan={7}>
+                {hasFilters
+                  ? "No ports match the current filters."
+                  : "No port definitions found."}
+              </TableMessage>
             ) : (
               ports.map((p) => (
                 <PortRow
@@ -308,33 +301,8 @@ export function PortsPage() {
               ))
             )}
           </tbody>
-        </table>
-      </div>
-
-      {/* Pagination */}
-      {totalPages > 1 && (
-        <div className="flex items-center justify-between px-6 py-3 border-t border-border text-sm">
-          <span className="text-muted-foreground">
-            Page {page} of {totalPages}
-          </span>
-          <div className="flex gap-2">
-            <button
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-              disabled={page === 1}
-              className="px-3 py-1 rounded border border-input disabled:opacity-40 hover:bg-muted transition-colors"
-            >
-              Previous
-            </button>
-            <button
-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              disabled={page >= totalPages}
-              className="px-3 py-1 rounded border border-input disabled:opacity-40 hover:bg-muted transition-colors"
-            >
-              Next
-            </button>
-          </div>
-        </div>
-      )}
+        </DataTable>
+      </TableCard>
     </div>
   );
 }
