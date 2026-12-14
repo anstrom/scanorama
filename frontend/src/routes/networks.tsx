@@ -564,7 +564,7 @@ function NetworkDetailPanel({
   const { mutateAsync: discoverNetwork, isPending: isDiscovering } =
     useStartNetworkDiscovery();
   const { data: smartScanSuggestions, isLoading: isSuggestionsLoading } =
-    useSmartScanSuggestions(showSmartScanPreview);
+    useSmartScanSuggestions(showSmartScanPreview, initialNetwork.cidr ?? undefined);
   const { mutateAsync: triggerBatch, isPending: isBatchPending } =
     useTriggerSmartScanBatch();
 
