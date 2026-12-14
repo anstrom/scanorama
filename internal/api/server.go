@@ -54,6 +54,11 @@ type Server struct {
 	// State management
 	mu      sync.RWMutex
 	running bool
+	// workersRunning tracks the scan queue, scheduler and metrics updater
+	// that Start launches. It is separate from running, which the serve
+	// goroutine clears when the HTTP server exits: workers must still be
+	// stopped after a listen or serve failure.
+	workersRunning bool
 	// listener is bound by Listen ahead of Start, which takes it over;
 	// listened records that Listen was used, so Start never silently rebinds
 	// after Stop released the listener; boundAddr is what Listen bound.
@@ -214,23 +219,24 @@ func (s *Server) Start(ctx context.Context) error {
 		}
 	}
 
+	// Start background Prometheus system metrics updates
+	var metricsCancel context.CancelFunc
+	if s.prom != nil {
+		var mctx context.Context
+		mctx, metricsCancel = context.WithCancel(context.Background())
+		go s.prom.StartPeriodicUpdates(mctx, prometheusUpdateInterval)
+	}
+
 	s.mu.Lock()
 	s.running = true
+	s.workersRunning = true
+	s.metricsCancel = metricsCancel
 	s.mu.Unlock()
 
 	s.logger.Info("Starting API server",
 		"address", s.httpServer.Addr,
 		"read_timeout", s.httpServer.ReadTimeout,
 		"write_timeout", s.httpServer.WriteTimeout)
-
-	// Start background Prometheus system metrics updates
-	if s.prom != nil {
-		mctx, cancel := context.WithCancel(context.Background())
-		s.mu.Lock()
-		s.metricsCancel = cancel
-		s.mu.Unlock()
-		go s.prom.StartPeriodicUpdates(mctx, prometheusUpdateInterval)
-	}
 
 	// Start server in goroutine
 	errChan := make(chan error, 1)
@@ -262,7 +268,37 @@ func (s *Server) Start(ctx context.Context) error {
 	case <-ctx.Done():
 		return s.Stop()
 	case err := <-errChan:
+		// The HTTP server is gone (listen failure, serve error, or a Stop
+		// already under way); do not leave the workers it started running.
+		s.stopWorkers()
 		return err
+	}
+}
+
+// stopWorkers stops the scheduler, the scan queue and the metrics updater
+// that Start launched. Only the first call after a Start does anything.
+func (s *Server) stopWorkers() {
+	s.mu.Lock()
+	if !s.workersRunning {
+		s.mu.Unlock()
+		return
+	}
+	s.workersRunning = false
+	metricsCancel := s.metricsCancel
+	s.metricsCancel = nil
+	s.mu.Unlock()
+
+	// Stop the scheduler first so no new jobs are fired while the queue drains.
+	if s.scheduler != nil {
+		s.scheduler.Stop()
+		s.logger.Info("Scheduler stopped")
+	}
+	if s.scanQueue != nil {
+		s.scanQueue.Stop()
+		s.logger.Info("Scan queue stopped")
+	}
+	if metricsCancel != nil {
+		metricsCancel()
 	}
 }
 
@@ -278,6 +314,9 @@ func (s *Server) Stop() error {
 		if ln != nil {
 			_ = ln.Close()
 		}
+		// The HTTP server may have exited on its own (listen or serve
+		// failure) while the workers Start launched are still running.
+		s.stopWorkers()
 		return nil // Already stopped
 	}
 	s.running = false
@@ -285,28 +324,9 @@ func (s *Server) Stop() error {
 
 	s.logger.Info("Stopping API server")
 
-	// Stop the scheduler before the HTTP server so no new jobs are fired
-	// while requests are still being served.
-	if s.scheduler != nil {
-		s.scheduler.Stop()
-		s.logger.Info("Scheduler stopped")
-	}
-
-	// Stop the scan queue first so in-flight scans can finish before the
-	// HTTP server stops accepting new requests.
-	if s.scanQueue != nil {
-		s.scanQueue.Stop()
-		s.logger.Info("Scan queue stopped")
-	}
-
-	// Stop background metrics updates if running (guarded by mutex)
-	s.mu.Lock()
-	cancel := s.metricsCancel
-	s.metricsCancel = nil
-	s.mu.Unlock()
-	if cancel != nil {
-		cancel()
-	}
+	// Stop the workers before the HTTP server so no new jobs are fired and
+	// in-flight scans can finish while requests are still being served.
+	s.stopWorkers()
 
 	ctx, cancel := context.WithTimeout(context.Background(), serverShutdownTimeout)
 	defer cancel()
