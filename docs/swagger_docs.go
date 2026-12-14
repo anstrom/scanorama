@@ -18,24 +18,13 @@ import (
 )
 
 // @title Scanorama API
-// @version 0.7.0
-// @description Enterprise-grade network scanning and discovery service with automated reconnaissance capabilities
+// @version 1.0
+// @description REST API for Scanorama, a self-hosted network scanning and asset inventory service.
 // @description
-// @description ## Features
-// @description - **Advanced Scanning Engine**: Multiple scan types (connect, SYN, version, comprehensive, aggressive, stealth)
-// @description - **Enterprise Reliability**: Race condition-free worker pools with graceful shutdown
-// @description - **Database Integration**: PostgreSQL persistence with automatic migrations and transaction support
-// @description - **Real-time Updates**: WebSocket support for live scan progress and results
-// @description - **Comprehensive API**: RESTful endpoints with full CRUD operations
-// @description - **Monitoring & Observability**: Built-in metrics, structured logging, and health checks
-// @description - **Security**: Vulnerability scanning integration and secure error handling
-// @description - **Scheduling**: Automated scan jobs with cron-like scheduling
-// @description - **High Performance**: Concurrent processing with configurable rate limiting
-// @description
-// @description ## Quality Assurance
-// @description - **Test Coverage**: >90% coverage on core packages with comprehensive integration tests
-// @description - **Security**: Zero known vulnerabilities with automated security scanning
-// @description - **Code Quality**: Zero linting issues with automated quality checks
+// @description It covers host discovery, port scanning with nmap, scan profiles and schedules, networks
+// @description and exclusions, devices, alerts and webhooks. Live scan and discovery progress is
+// @description delivered over WebSocket. The version above is the API version served under `/api/v1`;
+// @description `GET /version` reports the version of the running build.
 // @description
 // @description ## Authentication
 // @description Most endpoints require API key authentication. Include your API key in the `X-API-Key` header.
@@ -69,14 +58,14 @@ type HealthResponse struct {
 // StatusResponse represents system status response
 type StatusResponse struct {
 	Service   string    `json:"service" example:"scanorama-api"`
-	Version   string    `json:"version" example:"0.7.0"`
+	Version   string    `json:"version" example:"1.2.3"`
 	Timestamp time.Time `json:"timestamp"`
 	Uptime    string    `json:"uptime" example:"2h30m45s"`
 }
 
 // VersionResponse represents version information
 type VersionResponse struct {
-	Version   string    `json:"version" example:"0.7.0"`
+	Version   string    `json:"version" example:"1.2.3"`
 	Service   string    `json:"service" example:"scanorama"`
 	Timestamp time.Time `json:"timestamp"`
 }

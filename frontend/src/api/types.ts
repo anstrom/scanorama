@@ -2608,7 +2608,7 @@ export interface components {
             timestamp?: string;
             /** @example 2h30m45s */
             uptime?: string;
-            /** @example 0.7.0 */
+            /** @example 1.2.3 */
             version?: string;
         };
         "docs.StringListResponse": {
@@ -2721,7 +2721,7 @@ export interface components {
             /** @example scanorama */
             service?: string;
             timestamp?: string;
-            /** @example 0.7.0 */
+            /** @example 1.2.3 */
             version?: string;
         };
         "docs.WebhookCreateEndpointResponse": {

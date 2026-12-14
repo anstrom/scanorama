@@ -8114,7 +8114,7 @@ const docTemplate = `{
                 },
                 "version": {
                     "type": "string",
-                    "example": "0.7.0"
+                    "example": "1.2.3"
                 }
             }
         },
@@ -8353,7 +8353,7 @@ const docTemplate = `{
                 },
                 "version": {
                     "type": "string",
-                    "example": "0.7.0"
+                    "example": "1.2.3"
                 }
             }
         },
@@ -8469,12 +8469,12 @@ const docTemplate = `{
 
 // SwaggerInfo holds exported Swagger Info so clients can modify it
 var SwaggerInfo = &swag.Spec{
-	Version:          "0.7.0",
+	Version:          "1.0",
 	Host:             "localhost:8080",
 	BasePath:         "/api/v1",
 	Schemes:          []string{},
 	Title:            "Scanorama API",
-	Description:      "Enterprise-grade network scanning and discovery service with automated reconnaissance capabilities\n\n## Features\n- **Advanced Scanning Engine**: Multiple scan types (connect, SYN, version, comprehensive, aggressive, stealth)\n- **Enterprise Reliability**: Race condition-free worker pools with graceful shutdown\n- **Database Integration**: PostgreSQL persistence with automatic migrations and transaction support\n- **Real-time Updates**: WebSocket support for live scan progress and results\n- **Comprehensive API**: RESTful endpoints with full CRUD operations\n- **Monitoring & Observability**: Built-in metrics, structured logging, and health checks\n- **Security**: Vulnerability scanning integration and secure error handling\n- **Scheduling**: Automated scan jobs with cron-like scheduling\n- **High Performance**: Concurrent processing with configurable rate limiting\n\n## Quality Assurance\n- **Test Coverage**: >90% coverage on core packages with comprehensive integration tests\n- **Security**: Zero known vulnerabilities with automated security scanning\n- **Code Quality**: Zero linting issues with automated quality checks\n\n## Authentication\nMost endpoints require API key authentication. Include your API key in the `X-API-Key` header.\nThe web UI instead signs in via `POST /auth/session` and authenticates with a session cookie.\nPublic endpoints (health, status, version, metrics) do not require authentication.",
+	Description:      "REST API for Scanorama, a self-hosted network scanning and asset inventory service.\n\nIt covers host discovery, port scanning with nmap, scan profiles and schedules, networks\nand exclusions, devices, alerts and webhooks. Live scan and discovery progress is\ndelivered over WebSocket. The version above is the API version served under `/api/v1`;\n`GET /version` reports the version of the running build.\n\n## Authentication\nMost endpoints require API key authentication. Include your API key in the `X-API-Key` header.\nThe web UI instead signs in via `POST /auth/session` and authenticates with a session cookie.\nPublic endpoints (health, status, version, metrics) do not require authentication.",
 	InfoInstanceName: "swagger",
 	SwaggerTemplate:  docTemplate,
 	LeftDelim:        "{{",
