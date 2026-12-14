@@ -679,11 +679,7 @@ func (r *HostRepository) UpdateHost(ctx context.Context, id uuid.UUID, input Upd
 	if err != nil {
 		return nil, fmt.Errorf("failed to begin transaction: %w", err)
 	}
-	defer func() {
-		if err := tx.Rollback(); err != nil {
-			slog.Warn("error rolling back transaction", "error", err)
-		}
-	}()
+	defer rollbackTx(tx)
 
 	// Check if the host exists.
 	var exists bool
@@ -808,11 +804,7 @@ func (r *HostRepository) DeleteHost(ctx context.Context, id uuid.UUID) error {
 	if err != nil {
 		return fmt.Errorf("failed to begin transaction: %w", err)
 	}
-	defer func() {
-		if err := tx.Rollback(); err != nil {
-			slog.Warn("error rolling back transaction", "error", err)
-		}
-	}()
+	defer rollbackTx(tx)
 
 	// Check if the host exists.
 	var exists bool

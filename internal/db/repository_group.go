@@ -161,11 +161,7 @@ func (r *GroupRepository) UpdateGroup(ctx context.Context, id uuid.UUID, input U
 	if err != nil {
 		return nil, fmt.Errorf("begin transaction: %w", err)
 	}
-	defer func() {
-		if rbErr := tx.Rollback(); rbErr != nil {
-			slog.Warn("rollback error", "error", rbErr)
-		}
-	}()
+	defer rollbackTx(tx)
 
 	var exists bool
 	const existsQ = "SELECT EXISTS(SELECT 1 FROM host_groups WHERE id = $1)"
