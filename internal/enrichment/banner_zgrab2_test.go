@@ -20,6 +20,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"sync"
 	"testing"
 	"time"
@@ -753,6 +754,72 @@ func TestStoreZGrabHTTPBanner_HTTP200(t *testing.T) {
 	g.storeZGrabHTTPBanner(context.Background(), BannerTarget{HostID: uuid.New(), IP: "127.0.0.1"}, 80, results)
 
 	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+// TestStoreZGrabHTTPBanner_UnfollowedRedirect verifies that when the stored
+// response is a redirect that wasn't followed, http_redirect holds where the
+// Location header points, not the URL that sent the redirect.
+func TestStoreZGrabHTTPBanner_UnfollowedRedirect(t *testing.T) {
+	database, mock := newBannerMockDB(t)
+	repo := db.NewBannerRepository(database)
+	g := NewBannerGrabber(repo, newTestLogger(), "")
+
+	svc := "http"
+	sc := int16(http.StatusFound)
+	redirect := "https://router.local/login"
+	mock.ExpectExec("INSERT INTO port_banners").
+		WithArgs(
+			sqlmock.AnyArg(), // id
+			sqlmock.AnyArg(), // host_id
+			80,               // port
+			"tcp",            // protocol
+			sqlmock.AnyArg(), // raw_banner
+			&svc,             // service
+			(*string)(nil),   // version
+			&sc,              // http_status_code: 302
+			&redirect,        // http_redirect: the Location target
+			sqlmock.AnyArg(), // http_response_headers
+			sqlmock.AnyArg(), // scanned_at
+		).WillReturnResult(sqlmock.NewResult(1, 1))
+
+	reqURL, err := url.Parse("http://10.0.0.5:80/")
+	require.NoError(t, err)
+	resp := &zgrabhttp_lib.Response{
+		StatusCode: http.StatusFound,
+		Header:     zgrabhttp_lib.Header{"Location": []string{"https://router.local/login"}},
+		Request:    &zgrabhttp_lib.Request{URL: reqURL},
+	}
+	results := &zgrabhttp.Results{RedirectResponseChain: []*zgrabhttp_lib.Response{resp}}
+	keepLastRedirectResponse(results)
+	g.storeZGrabHTTPBanner(context.Background(), BannerTarget{HostID: uuid.New(), IP: "10.0.0.5"}, 80, results)
+
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+// TestRedirectTarget_RelativeLocation verifies a relative Location header is
+// resolved against the request URL.
+func TestRedirectTarget_RelativeLocation(t *testing.T) {
+	reqURL, err := url.Parse("http://10.0.0.5:8080/admin/")
+	require.NoError(t, err)
+	resp := &zgrabhttp_lib.Response{
+		StatusCode: http.StatusMovedPermanently,
+		Header:     zgrabhttp_lib.Header{"Location": []string{"login"}},
+		Request:    &zgrabhttp_lib.Request{URL: reqURL},
+	}
+	require.Equal(t, "http://10.0.0.5:8080/admin/login", redirectTarget(resp))
+}
+
+// TestRedirectTarget_FinalResponse verifies a non-redirect response yields the
+// URL of its own request, ignoring any Location header.
+func TestRedirectTarget_FinalResponse(t *testing.T) {
+	reqURL, err := url.Parse("https://10.0.0.5/home")
+	require.NoError(t, err)
+	resp := &zgrabhttp_lib.Response{
+		StatusCode: http.StatusOK,
+		Header:     zgrabhttp_lib.Header{"Location": []string{"/elsewhere"}},
+		Request:    &zgrabhttp_lib.Request{URL: reqURL},
+	}
+	require.Equal(t, "https://10.0.0.5/home", redirectTarget(resp))
 }
 
 // TestStoreZGrabHTTPBanner_HTTPS verifies that service="https" is stored when
