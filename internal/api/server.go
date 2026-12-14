@@ -81,6 +81,7 @@ type Server struct {
 	// hostStatusCancel stops its database listener for host status changes.
 	activity         *apihandlers.ActivityPublisher
 	websocket        *apihandlers.WebSocketHandler
+	deps             *wiring
 	hostStatusCancel context.CancelFunc
 
 	// scheduler runs cron-based discovery, scan, and smart-scan jobs.
@@ -163,6 +164,7 @@ func New(cfg *config.Config, database *db.DB) (*Server, error) {
 		ringBuffer:      rb,
 		scanQueue:       scanQueue,
 		authenticator:   auth.NewAuthenticator(apiConfig.AuthEnabled, apiConfig.APIKeys, database),
+		deps:            newWiring(database, logger),
 	}
 
 	// Scans wait in the database while the queue is full; the dispatcher
@@ -170,7 +172,7 @@ func New(cfg *config.Config, database *db.DB) (*Server, error) {
 	// to dispatch.
 	if database != nil {
 		server.scanDispatcher = services.NewScanDispatcher(
-			db.NewScanRepository(database), scanQueue, database, logger,
+			server.deps.scanRepo, scanQueue, database, logger,
 		).WithDefaultScanType(cfg.Scanning.ScanMode)
 	}
 
@@ -528,7 +530,7 @@ func (s *Server) startDeviceTypeBackfill(ctx context.Context) {
 // backfillDeviceTypes runs the one-off device type backfill and logs the
 // outcome. Errors never stop the server.
 func (s *Server) backfillDeviceTypes(ctx context.Context) {
-	n, err := services.BackfillDeviceTypes(ctx, db.NewHostRepository(s.database), s.logger)
+	n, err := services.BackfillDeviceTypes(ctx, s.deps.hostRepo, s.logger)
 	if err != nil {
 		s.logger.Warn("Device type backfill stopped early", "classified", n, "error", err)
 		return
