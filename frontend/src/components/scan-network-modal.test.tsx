@@ -287,8 +287,10 @@ describe("ScanNetworkModal", () => {
     const user = userEvent.setup();
     render(<ScanNetworkModal network={mockNetwork} onClose={vi.fn()} />);
     await user.click(screen.getByRole("button", { name: "Scan 3 hosts" }));
+    // The scan waits as pending when the queue is full, so the toast says
+    // "queued" rather than "started".
     expect(mockToastSuccess).toHaveBeenCalledWith(
-      expect.stringMatching(/3 active host/),
+      "Scan queued for 3 active hosts",
     );
   });
 
