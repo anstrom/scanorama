@@ -1252,6 +1252,128 @@ func TestStopScan_Unit(t *testing.T) {
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "stop scan")
 	})
+
+	t.Run("cancels a queued pending scan and stamps started_at", func(t *testing.T) {
+		db, mock := newMockDB(t)
+		mock.ExpectExec(`(?s)UPDATE scan_jobs.*started_at\s+= COALESCE\(started_at, NOW\(\)\).*`+
+			`status = 'pending' AND queued_at IS NOT NULL`).
+			WithArgs(id, nil, scanCancelledMessage).
+			WillReturnResult(sqlmock.NewResult(0, 1))
+
+		require.NoError(t, NewScanRepository(db).StopScan(context.Background(), id))
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+}
+
+// ── QueueScan ─────────────────────────────────────────────────────────────────
+
+func TestQueueScan_Unit(t *testing.T) {
+	id := uuid.New()
+	const queueUpdate = `UPDATE scan_jobs\s+SET queued_at = NOW\(\)\s+` +
+		`WHERE id = \$1 AND status = 'pending' AND queued_at IS NULL`
+	const stateQuery = `SELECT status, queued_at IS NOT NULL FROM scan_jobs WHERE id`
+
+	t.Run("success", func(t *testing.T) {
+		db, mock := newMockDB(t)
+		mock.ExpectExec(queueUpdate).WithArgs(id).WillReturnResult(sqlmock.NewResult(0, 1))
+
+		require.NoError(t, NewScanRepository(db).QueueScan(context.Background(), id))
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("already queued returns CodeConflict", func(t *testing.T) {
+		db, mock := newMockDB(t)
+		mock.ExpectExec(queueUpdate).WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectQuery(stateQuery).
+			WillReturnRows(sqlmock.NewRows([]string{"status", "queued"}).AddRow("pending", true))
+
+		err := NewScanRepository(db).QueueScan(context.Background(), id)
+		require.Error(t, err)
+		assert.True(t, errors.IsConflict(err))
+		assert.Contains(t, err.Error(), "already queued")
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("running scan returns CodeConflict", func(t *testing.T) {
+		db, mock := newMockDB(t)
+		mock.ExpectExec(queueUpdate).WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectQuery(stateQuery).
+			WillReturnRows(sqlmock.NewRows([]string{"status", "queued"}).AddRow("running", true))
+
+		err := NewScanRepository(db).QueueScan(context.Background(), id)
+		require.Error(t, err)
+		assert.True(t, errors.IsConflict(err))
+		assert.Contains(t, err.Error(), `"running"`)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("missing scan returns CodeNotFound", func(t *testing.T) {
+		db, mock := newMockDB(t)
+		mock.ExpectExec(queueUpdate).WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectQuery(stateQuery).WillReturnError(sql.ErrNoRows)
+
+		err := NewScanRepository(db).QueueScan(context.Background(), id)
+		require.Error(t, err)
+		assert.True(t, errors.IsNotFound(err))
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("db error is wrapped", func(t *testing.T) {
+		db, mock := newMockDB(t)
+		mock.ExpectExec(queueUpdate).WillReturnError(fmt.Errorf("db error"))
+
+		err := NewScanRepository(db).QueueScan(context.Background(), id)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "queue scan")
+	})
+}
+
+// ── ListQueuedScanIDs ─────────────────────────────────────────────────────────
+
+func TestListQueuedScanIDs_Unit(t *testing.T) {
+	const listQuery = `(?s)SELECT id\s+FROM scan_jobs\s+` +
+		`WHERE status = 'pending' AND queued_at IS NOT NULL\s+ORDER BY queued_at, id\s+LIMIT \$1`
+
+	t.Run("returns ids oldest first", func(t *testing.T) {
+		db, mock := newMockDB(t)
+		a, b := uuid.New(), uuid.New()
+		mock.ExpectQuery(listQuery).WithArgs(2).
+			WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(a).AddRow(b))
+
+		ids, err := NewScanRepository(db).ListQueuedScanIDs(context.Background(), 2)
+		require.NoError(t, err)
+		assert.Equal(t, []uuid.UUID{a, b}, ids)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("empty result is an empty slice", func(t *testing.T) {
+		db, mock := newMockDB(t)
+		mock.ExpectQuery(listQuery).WithArgs(5).WillReturnRows(sqlmock.NewRows([]string{"id"}))
+
+		ids, err := NewScanRepository(db).ListQueuedScanIDs(context.Background(), 5)
+		require.NoError(t, err)
+		assert.NotNil(t, ids)
+		assert.Empty(t, ids)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("non-positive limit skips the query", func(t *testing.T) {
+		db, mock := newMockDB(t)
+
+		ids, err := NewScanRepository(db).ListQueuedScanIDs(context.Background(), 0)
+		require.NoError(t, err)
+		assert.Empty(t, ids)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("db error is wrapped", func(t *testing.T) {
+		db, mock := newMockDB(t)
+		mock.ExpectQuery(listQuery).WillReturnError(fmt.Errorf("db error"))
+
+		_, err := NewScanRepository(db).ListQueuedScanIDs(context.Background(), 1)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "list queued scans")
+	})
 }
 
 // ── UpdateScan ────────────────────────────────────────────────────────────────
