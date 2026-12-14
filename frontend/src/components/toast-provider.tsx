@@ -8,7 +8,7 @@ import React, {
   useState,
 } from "react";
 import { CheckCircle2, X, XCircle } from "lucide-react";
-import { cn } from "../lib/utils";
+import { cn, generateId } from "../lib/utils";
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -132,7 +132,7 @@ export function ToastProvider({
       const duration =
         variant === "success" ? SUCCESS_DURATION : ERROR_DURATION;
       const newToast: ToastItem = {
-        id: crypto.randomUUID(),
+        id: generateId(),
         message,
         variant,
         duration,

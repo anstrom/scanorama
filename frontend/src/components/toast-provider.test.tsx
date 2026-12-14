@@ -47,6 +47,18 @@ describe("ToastProvider + useToast", () => {
     expect(screen.getByText("Operation successful")).toBeInTheDocument();
   });
 
+  it("renders a toast when crypto.randomUUID is unavailable (plain HTTP)", async () => {
+    vi.stubGlobal("crypto", { getRandomValues: crypto.getRandomValues.bind(crypto) });
+    try {
+      const user = userEvent.setup();
+      renderToast("success", "Created over http");
+      await user.click(screen.getByRole("button", { name: "Trigger" }));
+      expect(screen.getByText("Created over http")).toBeInTheDocument();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("renders error toast message in the DOM", async () => {
     const user = userEvent.setup();
     renderToast("error", "Something went wrong");
