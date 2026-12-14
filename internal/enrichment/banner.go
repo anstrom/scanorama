@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/http"
 	"strings"
 	"sync"
 	"time"
@@ -20,6 +21,7 @@ import (
 
 	zcrypto_x509 "github.com/zmap/zcrypto/x509"
 	"github.com/zmap/zgrab2"
+	zgrabhttp_lib "github.com/zmap/zgrab2/lib/http"
 	zgrabSSH "github.com/zmap/zgrab2/lib/ssh"
 	zgrabhttp "github.com/zmap/zgrab2/modules/http"
 
@@ -421,6 +423,7 @@ func (g *BannerGrabber) grabZGrabHTTPS(ctx context.Context, t BannerTarget, port
 
 	_, result, scanErr := scanner.Scan(ctx, dialGroup, target)
 	httpResults, ok := result.(*zgrabhttp.Results)
+	keepLastRedirectResponse(httpResults)
 	if !ok || httpResults == nil || httpResults.Response == nil {
 		if scanErr != nil {
 			return fmt.Errorf("scan: %w", scanErr)
@@ -459,6 +462,7 @@ func (g *BannerGrabber) grabZGrabHTTP(ctx context.Context, t BannerTarget, port 
 
 	_, result, scanErr := scanner.Scan(ctx, dialGroup, target)
 	httpResults, ok := result.(*zgrabhttp.Results)
+	keepLastRedirectResponse(httpResults)
 	if !ok || httpResults == nil || httpResults.Response == nil {
 		if scanErr != nil {
 			return fmt.Errorf("scan: %w", scanErr)
@@ -544,6 +548,30 @@ func (g *BannerGrabber) grabZGrabSSH(ctx context.Context, t BannerTarget, port i
 }
 
 // ── ZGrab2 result extraction helpers ────────────────────────────────────────
+
+// keepLastRedirectResponse makes the last redirect response the result's
+// response when following a redirect failed and left Response nil, so the
+// banner of a server that only redirects is still stored.
+func keepLastRedirectResponse(results *zgrabhttp.Results) {
+	if results == nil || results.Response != nil || len(results.RedirectResponseChain) == 0 {
+		return
+	}
+	results.Response = results.RedirectResponseChain[len(results.RedirectResponseChain)-1]
+}
+
+// redirectTarget returns the URL a redirect chain ended at. That is the URL of
+// the final request, unless the response is itself a redirect that wasn't
+// followed (see keepLastRedirectResponse): then it is where its Location
+// header points, resolved against the request URL. resp.Request.URL must be set.
+func redirectTarget(resp *zgrabhttp_lib.Response) string {
+	isRedirect := resp.StatusCode >= http.StatusMultipleChoices && resp.StatusCode < http.StatusBadRequest
+	if loc := resp.Header.Get("Location"); isRedirect && loc != "" {
+		if u, err := resp.Request.URL.Parse(loc); err == nil {
+			return u.String()
+		}
+	}
+	return resp.Request.URL.String()
+}
 
 // findTLSLog returns the first non-nil TLSLog from an HTTP scan result,
 // checking the redirect chain before the final response so that the certificate
@@ -645,7 +673,7 @@ func (g *BannerGrabber) storeZGrabHTTPBanner(
 
 	// Final URL after redirects.
 	if len(results.RedirectResponseChain) > 0 && resp.Request != nil && resp.Request.URL != nil {
-		u := resp.Request.URL.String()
+		u := redirectTarget(resp)
 		banner.HTTPRedirect = &u
 	}
 

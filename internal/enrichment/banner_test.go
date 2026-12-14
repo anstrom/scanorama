@@ -243,3 +243,33 @@ func TestPopulateCertFromParsed_EmptyCN_NoSubjectSet(t *testing.T) {
 	assert.Nil(t, cert.SubjectCN)
 	assert.Nil(t, cert.Issuer)
 }
+
+// ── keepLastRedirectResponse ────────────────────────────────────────────────
+
+func TestKeepLastRedirectResponse_UsesLastRedirect(t *testing.T) {
+	first := &zgrabhttp_lib.Response{StatusCode: 301}
+	last := &zgrabhttp_lib.Response{StatusCode: 302}
+	results := &zgrabhttp.Results{RedirectResponseChain: []*zgrabhttp_lib.Response{first, last}}
+
+	keepLastRedirectResponse(results)
+	assert.Same(t, last, results.Response)
+}
+
+func TestKeepLastRedirectResponse_KeepsFinalResponse(t *testing.T) {
+	final := &zgrabhttp_lib.Response{StatusCode: 200}
+	results := &zgrabhttp.Results{
+		Response:              final,
+		RedirectResponseChain: []*zgrabhttp_lib.Response{{StatusCode: 302}},
+	}
+
+	keepLastRedirectResponse(results)
+	assert.Same(t, final, results.Response)
+}
+
+func TestKeepLastRedirectResponse_NoRedirects(t *testing.T) {
+	results := &zgrabhttp.Results{}
+	keepLastRedirectResponse(results)
+	assert.Nil(t, results.Response)
+
+	keepLastRedirectResponse(nil) // must not panic
+}
