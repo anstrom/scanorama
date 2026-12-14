@@ -960,6 +960,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/scans/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Scan activity per day
+         * @description Count scans per UTC day and status for the last N days, oldest first, ending today.
+         *     Scans are bucketed by started_at, or created_at if they never started.
+         *     Days without scans are included with zero counts. "running" includes pending scans.
+         */
+        get: operations["getScanActivity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/scans/diff": {
         parameters: {
             query?: never;
@@ -2256,6 +2278,16 @@ export interface components {
             status?: "up" | "down" | "testing" | "unknown" | "dormant" | "notPresent" | "lowerLayerDown";
             /** @example 524288 */
             tx_bytes?: number;
+        };
+        "docs.ScanActivityDayResponse": {
+            /** @example 12 */
+            completed?: number;
+            /** @example 2026-12-14 */
+            date?: string;
+            /** @example 1 */
+            failed?: number;
+            /** @example 2 */
+            running?: number;
         };
         "docs.ScanDiffEntryResponse": {
             /** @example 443 */
@@ -6107,6 +6139,56 @@ export interface operations {
             };
             /** @description Unprocessable Entity */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                };
+            };
+        };
+    };
+    getScanActivity: {
+        parameters: {
+            query?: {
+                /** @description Number of days (1-90) */
+                days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["docs.ScanActivityDayResponse"][];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

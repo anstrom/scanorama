@@ -67,6 +67,9 @@ func (nilScanServicer) GetProfile(_ context.Context, _ string) (*db.ScanProfile,
 func (nilScanServicer) GetScanDiff(_ context.Context, _, _ uuid.UUID) (*db.ScanDiff, error) {
 	panic("nilScanServicer: GetScanDiff called unexpectedly")
 }
+func (nilScanServicer) GetScanActivity(_ context.Context, _ int) ([]db.ScanActivityDay, error) {
+	panic("nilScanServicer: GetScanActivity called unexpectedly")
+}
 
 // nilScheduleServicer is a ScheduleServicer that panics if any method is called.
 type nilScheduleServicer struct{}
