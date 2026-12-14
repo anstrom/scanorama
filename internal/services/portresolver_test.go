@@ -397,3 +397,37 @@ func TestPortListResolver_SkipsFleetPortsOnIterationError(t *testing.T) {
 	assert.Equal(t, "22", result)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
+
+func TestPortListResolver_OSPortsCappedAtShareOfLimit(t *testing.T) {
+	tests := []struct {
+		name    string
+		limit   string
+		wantArg int
+	}{
+		{name: "default limit", limit: "256", wantArg: 128},
+		{name: "small limit", limit: "40", wantArg: 20},
+		{name: "tiny limit keeps one slot", limit: "2", wantArg: 1},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			database, mock := newResolverMockDB(t)
+			r := NewPortListResolver(database, discardLogger())
+
+			mock.ExpectQuery(`SELECT key`).
+				WithArgs("smartscan.os_detection.ports").
+				WillReturnRows(settingRow("smartscan.os_detection.ports", `"22"`))
+			mock.ExpectQuery(`SELECT key`).
+				WithArgs("smartscan.top_ports_limit").
+				WillReturnRows(settingRow("smartscan.top_ports_limit", tc.limit))
+			mock.ExpectQuery(`SELECT port FROM port_definitions`).
+				WithArgs("linux", tc.wantArg).
+				WillReturnRows(sqlmock.NewRows([]string{"port"}).AddRow(111))
+			mock.ExpectQuery(`SELECT port FROM port_scans`).
+				WillReturnRows(sqlmock.NewRows([]string{"port"}).AddRow(80))
+
+			result := r.Resolve(context.Background(), "os_detection", resolverHost(osPtr("linux")))
+			assert.Contains(t, result, "111")
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
+}
