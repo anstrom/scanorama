@@ -2,6 +2,8 @@ import { X, Cpu, Wifi, Tag, Pencil, Trash2, Link2Off } from "lucide-react";
 import { useState } from "react";
 import { Button } from "../components/button";
 import { StatusBadge, Skeleton } from "../components";
+import { DeviceTypeBadge } from "../components/device-type-badge";
+import { deviceTypeForHosts } from "../lib/device-types";
 import { formatRelativeTime, cn } from "../lib/utils";
 import { useToast } from "../components/toast-provider";
 import { getErrorMessage } from "../api/errors";
@@ -156,6 +158,7 @@ export function DeviceDetailPage({ id, onClose }: DeviceDetailPageProps) {
   const knownMacs = device.known_macs ?? [];
   const knownNames = device.known_names ?? [];
   const hosts = device.hosts ?? [];
+  const deviceType = deviceTypeForHosts(hosts);
 
   return (
     <>
@@ -165,6 +168,7 @@ export function DeviceDetailPage({ id, onClose }: DeviceDetailPageProps) {
           <div className="flex items-center gap-2 min-w-0">
             <Cpu className="h-4 w-4 text-text-muted shrink-0" />
             <h1 className="text-sm font-semibold text-text-primary truncate">{device.name}</h1>
+            <DeviceTypeBadge type={deviceType.type} source={deviceType.source} />
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
             <button
@@ -261,6 +265,7 @@ export function DeviceDetailPage({ id, onClose }: DeviceDetailPageProps) {
                     )}
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
+                    <DeviceTypeBadge type={h.device_type} source={h.device_type_source} />
                     <StatusBadge status={h.status ?? "unknown"} />
                     <button
                       type="button"
