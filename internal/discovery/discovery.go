@@ -28,6 +28,9 @@ const (
 	retryInterval         = 5 * time.Second
 	ciConsistencyDelay    = 1 * time.Second
 	nullValue             = "NULL"
+	// maxTimeout is a hard ceiling on one nmap discovery run; nmap is killed
+	// and the job fails when it is reached. At T3/T4 a /16 ping sweep fits well
+	// inside it, but very large TCP or OS-detection sweeps may not.
 	maxTimeout            = 300 * time.Second
 	minTimeout            = 30 * time.Second
 	timeoutMultiplierBase = 6.0
@@ -54,6 +57,7 @@ type Engine struct {
 	concurrency int
 	timeout     time.Duration
 	dnsResolver *internaldns.Resolver
+	nmapBinary  string // overrides the nmap binary looked up on PATH; tests only
 }
 
 // Config holds discovery configuration parameters.
@@ -420,15 +424,29 @@ func (e *Engine) nmapDiscoveryWithTargets(ctx context.Context, targets []string,
 
 	// Build nmap options using the library
 	options := e.buildNmapLibraryOptions(targets, config, timeout)
+	if e.nmapBinary != "" {
+		options = append(options, nmap.WithBinaryPath(e.nmapBinary))
+	}
 
-	// Create scanner with context
-	scanner, err := nmap.NewScanner(ctx, options...)
+	// Bound the whole run by the computed timeout. The nmap library kills
+	// the process when the context expires and reports nmap.ErrScanTimeout.
+	scanCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	scanner, err := nmap.NewScanner(scanCtx, options...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create nmap scanner: %w", err)
 	}
 
 	// Execute nmap scan
 	result, warnings, err := scanner.Run()
+	if stderrors.Is(err, nmap.ErrScanTimeout) {
+		if ctx.Err() != nil {
+			// The caller's own deadline fired before ours.
+			return nil, fmt.Errorf("nmap discovery of %d targets: caller deadline exceeded: %w", len(targets), err)
+		}
+		return nil, fmt.Errorf("nmap discovery of %d targets timed out after %s: %w", len(targets), timeout, err)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("nmap scan failed: %w", err)
 	}
