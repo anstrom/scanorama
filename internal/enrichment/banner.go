@@ -491,6 +491,7 @@ func (g *BannerGrabber) grabZGrabHTTPS(ctx context.Context, t BannerTarget, port
 	if scanErr != nil && tlsLog == nil {
 		return fmt.Errorf("scan: %w", scanErr)
 	}
+	g.logPartialZGrabScan(t, port, scanErr)
 	return nil
 }
 
@@ -517,7 +518,19 @@ func (g *BannerGrabber) grabZGrabHTTP(ctx context.Context, t BannerTarget, port 
 	}
 
 	g.storeZGrabHTTPBanner(ctx, t, port, httpResults)
+	g.logPartialZGrabScan(t, port, scanErr)
 	return nil
+}
+
+// logPartialZGrabScan logs, at debug level, a scan error that a zgrab HTTP(S)
+// grab got past by storing what it had, typically a redirect it refused to
+// follow (see pinDialsToTarget). It is a no-op when scanErr is nil.
+func (g *BannerGrabber) logPartialZGrabScan(t BannerTarget, port int, scanErr error) {
+	if scanErr == nil {
+		return
+	}
+	g.logger.Debug("zgrab scan ended early, stored the last response",
+		"host", t.IP, "port", port, "error", scanErr)
 }
 
 // grabZGrabSSH probes an SSH port using zgrab2's SSH library.
