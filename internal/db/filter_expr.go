@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/anstrom/scanorama/internal/devicetype"
 )
 
 // FilterExpr is a discriminated union representing a structured filter expression.
@@ -30,6 +32,7 @@ var filterFieldSQL = map[string]string{
 	filterFieldResponseTimeMS: filterColResponseTimeMS,
 	filterFieldFirstSeen:      filterColFirstSeen,
 	filterFieldLastSeen:       filterColLastSeen,
+	filterFieldDeviceType:     filterColDeviceType,
 }
 
 // filterTextFields are simple-column fields that support the "contains" (ILIKE) operator.
@@ -72,6 +75,7 @@ const (
 	filterFieldResponseTimeMS = "response_time_ms"
 	filterFieldFirstSeen      = "first_seen"
 	filterFieldLastSeen       = "last_seen"
+	filterFieldDeviceType     = "device_type"
 )
 
 const (
@@ -82,6 +86,9 @@ const (
 	filterColResponseTimeMS = "h.response_time_ms"
 	filterColFirstSeen      = "h.first_seen"
 	filterColLastSeen       = "h.last_seen"
+	// filterColDeviceType maps unclassified (NULL) hosts to "unknown" so that
+	// filtering on unknown also finds hosts the classifier has not seen yet.
+	filterColDeviceType = "COALESCE(h.device_type, 'unknown')"
 )
 
 const (
@@ -169,6 +176,9 @@ func validateLeafExpr(expr *FilterExpr) error {
 
 	if expr.Value == "" {
 		return fmt.Errorf("filter leaf for field %q must have a non-empty value", expr.Field)
+	}
+	if expr.Field == filterFieldDeviceType && !devicetype.Valid(expr.Value) {
+		return fmt.Errorf("unknown device type %q", expr.Value)
 	}
 
 	return validateLeafOperator(expr)

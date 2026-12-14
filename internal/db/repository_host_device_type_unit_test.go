@@ -1,0 +1,241 @@
+package db
+
+import (
+	"context"
+	"database/sql"
+	"testing"
+	"time"
+
+	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/google/uuid"
+	"github.com/lib/pq"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/anstrom/scanorama/internal/devicetype"
+	"github.com/anstrom/scanorama/internal/errors"
+)
+
+var deviceTypeHostCols = []string{
+	"vendor", "os_family", "os_name", "device_type_source",
+	"hostname", "mdns_name", "custom_name", "sys_descr", "sys_name",
+}
+
+// expectSignals queues the three signal queries for one host.
+func expectSignals(mock sqlmock.Sqlmock, id uuid.UUID, source string) {
+	mock.ExpectQuery(`FROM hosts h\s+LEFT JOIN host_snmp_data`).
+		WithArgs(id).
+		WillReturnRows(sqlmock.NewRows(deviceTypeHostCols).AddRow(
+			"HP Inc.", "embedded", "HP LaserJet", source,
+			"npi1a2b3c", "", "Office printer", "HP ETHERNET MULTI-ENVIRONMENT", "",
+		))
+	mock.ExpectQuery(`FROM port_scans`).
+		WithArgs(id).
+		WillReturnRows(sqlmock.NewRows([]string{"port", "protocol", "category"}).
+			AddRow(9100, "tcp", "").
+			AddRow(631, "tcp", "printing"))
+	mock.ExpectQuery(`FROM port_banners`).
+		WithArgs(id, maxBannerChars).
+		WillReturnRows(sqlmock.NewRows([]string{"text"}).AddRow("http HP HTTP Server").AddRow(""))
+}
+
+func TestLoadDeviceTypeSignals_Success(t *testing.T) {
+	db, mock := newMockDB(t)
+	id := uuid.New()
+	expectSignals(mock, id, "inferred")
+
+	sig, source, err := NewHostRepository(db).LoadDeviceTypeSignals(context.Background(), id)
+	require.NoError(t, err)
+	assert.Equal(t, "inferred", source)
+	assert.Equal(t, "HP Inc.", sig.Vendor)
+	assert.Equal(t, "embedded", sig.OSFamily)
+	assert.Equal(t, "HP LaserJet", sig.OSName)
+	assert.Equal(t, "HP ETHERNET MULTI-ENVIRONMENT", sig.SNMPSysDescr)
+	// Empty names are dropped.
+	assert.Equal(t, []string{"npi1a2b3c", "Office printer"}, sig.Hostnames)
+	assert.Equal(t, []devicetype.Port{
+		{Number: 9100, Protocol: "tcp"},
+		{Number: 631, Protocol: "tcp", Category: "printing"},
+	}, sig.OpenPorts)
+	// Empty banners are dropped.
+	assert.Equal(t, []string{"http HP HTTP Server"}, sig.Banners)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestLoadDeviceTypeSignals_NotFound(t *testing.T) {
+	db, mock := newMockDB(t)
+	id := uuid.New()
+	mock.ExpectQuery(`FROM hosts h`).WithArgs(id).WillReturnError(sql.ErrNoRows)
+
+	_, _, err := NewHostRepository(db).LoadDeviceTypeSignals(context.Background(), id)
+	require.Error(t, err)
+	assert.True(t, errors.IsNotFound(err))
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestLoadDeviceTypeSignals_PortQueryError(t *testing.T) {
+	db, mock := newMockDB(t)
+	id := uuid.New()
+	mock.ExpectQuery(`FROM hosts h`).WithArgs(id).
+		WillReturnRows(sqlmock.NewRows(deviceTypeHostCols).AddRow("", "", "", "", "", "", "", "", ""))
+	mock.ExpectQuery(`FROM port_scans`).WithArgs(id).WillReturnError(sql.ErrConnDone)
+
+	_, _, err := NewHostRepository(db).LoadDeviceTypeSignals(context.Background(), id)
+	require.Error(t, err)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestRefreshDeviceType_WritesInferredType(t *testing.T) {
+	db, mock := newMockDB(t)
+	id := uuid.New()
+	expectSignals(mock, id, "")
+	mock.ExpectExec(`UPDATE hosts\s+SET device_type = \$2,\s+device_type_source = 'inferred'.*`+
+		`device_type_source IS DISTINCT FROM 'manual'`).
+		WithArgs(id, "printer", sqlmock.AnyArg()).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+
+	require.NoError(t, NewHostRepository(db).RefreshDeviceType(context.Background(), id))
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestRefreshDeviceType_SkipsManual(t *testing.T) {
+	db, mock := newMockDB(t)
+	id := uuid.New()
+	expectSignals(mock, id, "manual")
+	// No UPDATE expected: a manual type is never overwritten.
+
+	require.NoError(t, NewHostRepository(db).RefreshDeviceType(context.Background(), id))
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestRefreshDeviceType_UpdateError(t *testing.T) {
+	db, mock := newMockDB(t)
+	id := uuid.New()
+	expectSignals(mock, id, "inferred")
+	mock.ExpectExec(`UPDATE hosts`).WillReturnError(sql.ErrConnDone)
+
+	require.Error(t, NewHostRepository(db).RefreshDeviceType(context.Background(), id))
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestSetManualDeviceType_NotFound(t *testing.T) {
+	db, mock := newMockDB(t)
+	id := uuid.New()
+	typ := devicetype.NAS
+	mock.ExpectExec(`device_type_source = 'manual'`).
+		WithArgs(id, "nas").
+		WillReturnResult(sqlmock.NewResult(0, 0))
+
+	_, err := NewHostRepository(db).SetManualDeviceType(context.Background(), id, &typ)
+	require.Error(t, err)
+	assert.True(t, errors.IsNotFound(err))
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestSetManualDeviceType_DBError(t *testing.T) {
+	db, mock := newMockDB(t)
+	id := uuid.New()
+	mock.ExpectExec(`device_type = NULL`).WithArgs(id).WillReturnError(sql.ErrConnDone)
+
+	_, err := NewHostRepository(db).SetManualDeviceType(context.Background(), id, nil)
+	require.Error(t, err)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestListUnclassifiedHostIDs_EmptyIsNotNil(t *testing.T) {
+	db, mock := newMockDB(t)
+	mock.ExpectQuery(`WHERE device_type_source IS NULL`).
+		WithArgs(10).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}))
+
+	ids, err := NewHostRepository(db).ListUnclassifiedHostIDs(context.Background(), 10)
+	require.NoError(t, err)
+	assert.NotNil(t, ids)
+	assert.Empty(t, ids)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestBuildHostFilters_DeviceType(t *testing.T) {
+	where, args := buildHostFilters(&HostFilters{DeviceType: "unknown"})
+	assert.Equal(t, "WHERE COALESCE(h.device_type, 'unknown') = $1", where)
+	assert.Equal(t, []interface{}{"unknown"}, args)
+}
+
+// expectGetHost queues GetHost's queries, returning a host row with the
+// given device type columns.
+func expectGetHost(mock sqlmock.Sqlmock, id uuid.UUID, deviceType, source, confidence any) {
+	now := time.Now().UTC()
+	mock.ExpectQuery(`FROM hosts h\s+LEFT JOIN devices dv`).
+		WithArgs(id).
+		WillReturnRows(sqlmock.NewRows(getHostColumns).AddRow(
+			id, "10.0.0.9", nil, nil, nil,
+			nil, nil, nil, nil,
+			nil, nil, nil,
+			nil,
+			nil, nil, nil, nil,
+			false,
+			now, now, "up",
+			nil, nil, 0,
+			pq.StringArray{},
+			0,
+			nil, nil, nil,
+			nil, nil, nil,
+			deviceType, source, confidence,
+		))
+	mock.ExpectQuery(`SELECT DISTINCT`).
+		WillReturnRows(sqlmock.NewRows([]string{"port", "protocol", "state", "service_name", "scanned_at"}))
+	mock.ExpectQuery(`SELECT COUNT`).WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
+	mock.ExpectQuery(`SELECT hg.id`).WillReturnRows(sqlmock.NewRows([]string{"id", "name", "color"}))
+}
+
+func TestSetManualDeviceType_SetsManual(t *testing.T) {
+	db, mock := newMockDB(t)
+	id := uuid.New()
+	typ := devicetype.Camera
+	mock.ExpectExec(`SET device_type = \$2, device_type_source = 'manual', device_type_confidence = NULL`).
+		WithArgs(id, "camera").
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	expectGetHost(mock, id, "camera", "manual", nil)
+
+	host, err := NewHostRepository(db).SetManualDeviceType(context.Background(), id, &typ)
+	require.NoError(t, err)
+	require.NotNil(t, host.DeviceType)
+	assert.Equal(t, "camera", *host.DeviceType)
+	assert.Equal(t, "manual", *host.DeviceTypeSource)
+	assert.Nil(t, host.DeviceTypeConfidence)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestSetManualDeviceType_ClearReinfers(t *testing.T) {
+	db, mock := newMockDB(t)
+	id := uuid.New()
+	mock.ExpectExec(`SET device_type = NULL, device_type_source = NULL`).
+		WithArgs(id).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	expectSignals(mock, id, "")
+	mock.ExpectExec(`device_type_source = 'inferred'`).
+		WithArgs(id, "printer", sqlmock.AnyArg()).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	expectGetHost(mock, id, "printer", "inferred", 60)
+
+	host, err := NewHostRepository(db).SetManualDeviceType(context.Background(), id, nil)
+	require.NoError(t, err)
+	assert.Equal(t, "printer", *host.DeviceType)
+	assert.Equal(t, "inferred", *host.DeviceTypeSource)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestSetManualDeviceType_ClearSucceedsWhenReinferenceFails(t *testing.T) {
+	db, mock := newMockDB(t)
+	id := uuid.New()
+	mock.ExpectExec(`SET device_type = NULL, device_type_source = NULL`).
+		WithArgs(id).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectQuery(`FROM hosts h\s+LEFT JOIN host_snmp_data`).WithArgs(id).WillReturnError(sql.ErrConnDone)
+	expectGetHost(mock, id, nil, nil, nil)
+
+	host, err := NewHostRepository(db).SetManualDeviceType(context.Background(), id, nil)
+	require.NoError(t, err, "the clear was saved, so the caller must not see a failure")
+	assert.Nil(t, host.DeviceType)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}

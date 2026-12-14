@@ -571,6 +571,7 @@ var getHostColumns = []string{
 	"knowledge_score",
 	"device_id", "mdns_name", "device_name",
 	"custom_name", "hostname_source", "notes",
+	"device_type", "device_type_source", "device_type_confidence",
 }
 
 func TestGetHost_Success(t *testing.T) {
@@ -607,13 +608,14 @@ func TestGetHost_Success(t *testing.T) {
 			now, now, "up",
 			&now, &prevStatus, 3,
 			pq.StringArray{},
-			60,     // knowledge_score
-			nil,    // device_id
-			nil,    // mdns_name
-			nil,    // device_name
-			nil,    // custom_name
-			nil,    // hostname_source
-			&notes, // notes
+			60,                        // knowledge_score
+			nil,                       // device_id
+			nil,                       // mdns_name
+			nil,                       // device_name
+			nil,                       // custom_name
+			nil,                       // hostname_source
+			&notes,                    // notes
+			"printer", "inferred", 85, // device_type, device_type_source, device_type_confidence
 		))
 
 	// fetchHostPorts — return empty result set (no ports for this host).
@@ -651,5 +653,11 @@ func TestGetHost_Success(t *testing.T) {
 	assert.Equal(t, 5, host.ScanCount)
 	require.NotNil(t, host.Notes)
 	assert.Equal(t, notes, *host.Notes)
+	require.NotNil(t, host.DeviceType)
+	assert.Equal(t, "printer", *host.DeviceType)
+	require.NotNil(t, host.DeviceTypeSource)
+	assert.Equal(t, "inferred", *host.DeviceTypeSource)
+	require.NotNil(t, host.DeviceTypeConfidence)
+	assert.Equal(t, 85, *host.DeviceTypeConfidence)
 	require.NoError(t, mock.ExpectationsWereMet())
 }

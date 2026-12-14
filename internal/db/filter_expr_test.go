@@ -919,3 +919,33 @@ func TestParseDateTimeValue(t *testing.T) {
 		assert.Contains(t, err.Error(), "invalid date/time value")
 	})
 }
+
+func TestFilterExpr_DeviceTypeField(t *testing.T) {
+	t.Run("is translates with unknown fallback", func(t *testing.T) {
+		expr, err := ParseFilterExpr([]byte(`{"field":"device_type","cmp":"is","value":"printer"}`))
+		require.NoError(t, err)
+		sql, args, err := TranslateFilterExpr(expr, 3)
+		require.NoError(t, err)
+		assert.Equal(t, "COALESCE(h.device_type, 'unknown') = $3", sql)
+		assert.Equal(t, []interface{}{"printer"}, args)
+	})
+
+	t.Run("is_not", func(t *testing.T) {
+		expr, err := ParseFilterExpr([]byte(`{"field":"device_type","cmp":"is_not","value":"unknown"}`))
+		require.NoError(t, err)
+		sql, _, err := TranslateFilterExpr(expr, 1)
+		require.NoError(t, err)
+		assert.Equal(t, "COALESCE(h.device_type, 'unknown') != $1", sql)
+	})
+
+	t.Run("rejects unknown type", func(t *testing.T) {
+		_, err := ParseFilterExpr([]byte(`{"field":"device_type","cmp":"is","value":"toaster"}`))
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "unknown device type")
+	})
+
+	t.Run("rejects contains", func(t *testing.T) {
+		_, err := ParseFilterExpr([]byte(`{"field":"device_type","cmp":"contains","value":"nas"}`))
+		require.Error(t, err)
+	})
+}
