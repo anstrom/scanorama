@@ -61,6 +61,10 @@ type AttachedHostSummary struct {
 	Vendor     *string   `json:"vendor,omitempty"`
 	FirstSeen  time.Time `json:"first_seen"`
 	LastSeen   time.Time `json:"last_seen"`
+	// DeviceType is the host's device type; "unknown" when unclassified.
+	DeviceType string `json:"device_type"`
+	// DeviceTypeSource is "inferred" or "manual"; omitted when unclassified.
+	DeviceTypeSource *string `json:"device_type_source,omitempty"`
 }
 
 // DeviceDetail is the full device view returned by GET /api/v1/devices/{id}.

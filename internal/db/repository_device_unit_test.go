@@ -453,3 +453,38 @@ func TestDeviceRepository_GetSuggestionsForDiscovery_DBError(t *testing.T) {
 	require.Error(t, err)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
+
+// ── GetDeviceDetail ──────────────────────────────────────────────────────────
+
+func TestDeviceRepository_GetDeviceDetail_HostDeviceTypes(t *testing.T) {
+	db, mock := newMockDB(t)
+	id := uuid.New()
+	now := time.Now().UTC()
+	manual := "manual"
+
+	mock.ExpectQuery(`SELECT id, name, notes, created_at, updated_at FROM devices WHERE id`).
+		WithArgs(id).
+		WillReturnRows(makeDeviceRow(id, "Printer"))
+	mock.ExpectQuery(`FROM device_known_macs`).WithArgs(id).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "device_id", "mac_address", "first_seen", "last_seen"}))
+	mock.ExpectQuery(`FROM device_known_names`).WithArgs(id).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "device_id", "name", "source", "first_seen", "last_seen"}))
+	mock.ExpectQuery(`COALESCE\(device_type, 'unknown'\), device_type_source\s+FROM hosts WHERE device_id`).
+		WithArgs(id).
+		WillReturnRows(sqlmock.NewRows([]string{
+			"id", "ip_address", "mac_address", "hostname", "status", "os_family",
+			"vendor", "first_seen", "last_seen", "device_type", "device_type_source",
+		}).
+			AddRow(uuid.New(), "10.0.0.5", nil, nil, "up", nil, nil, now, now, "printer", &manual).
+			AddRow(uuid.New(), "10.0.0.6", nil, nil, "up", nil, nil, now, now, "unknown", nil))
+
+	detail, err := NewDeviceRepository(db).GetDeviceDetail(context.Background(), id)
+	require.NoError(t, err)
+	require.Len(t, detail.Hosts, 2)
+	assert.Equal(t, "printer", detail.Hosts[0].DeviceType)
+	require.NotNil(t, detail.Hosts[0].DeviceTypeSource)
+	assert.Equal(t, "manual", *detail.Hosts[0].DeviceTypeSource)
+	assert.Equal(t, "unknown", detail.Hosts[1].DeviceType)
+	assert.Nil(t, detail.Hosts[1].DeviceTypeSource)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
