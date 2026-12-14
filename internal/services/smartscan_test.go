@@ -31,6 +31,8 @@ func discardLogger() *slog.Logger {
 type mockSmartHostRepo struct {
 	getHostFn   func(ctx context.Context, id uuid.UUID) (*db.Host, error)
 	listHostsFn func(ctx context.Context, filters *db.HostFilters, offset, limit int) ([]*db.Host, int64, error)
+	// refreshedDeviceTypes records RefreshDeviceType calls.
+	refreshedDeviceTypes []uuid.UUID
 }
 
 func (m *mockSmartHostRepo) GetHost(ctx context.Context, id uuid.UUID) (*db.Host, error) {
@@ -50,6 +52,11 @@ func (m *mockSmartHostRepo) ListHosts(
 }
 
 func (m *mockSmartHostRepo) RecalculateKnowledgeScore(_ context.Context, _ uuid.UUID) error {
+	return nil
+}
+
+func (m *mockSmartHostRepo) RefreshDeviceType(_ context.Context, id uuid.UUID) error {
+	m.refreshedDeviceTypes = append(m.refreshedDeviceTypes, id)
 	return nil
 }
 
@@ -742,6 +749,7 @@ func TestReEvaluateHosts_AutoProgressionDisabled(t *testing.T) {
 
 	svc.ReEvaluateHosts(nil, []uuid.UUID{host.ID})
 	assert.Equal(t, 0, queued, "no scan should be created when auto-progression is disabled")
+	assert.Equal(t, []uuid.UUID{host.ID}, hostRepo.refreshedDeviceTypes, "post-scan hook re-classifies device types")
 }
 
 func TestReEvaluateHosts_AutoProgressionSkipsHighScoreHost(t *testing.T) {

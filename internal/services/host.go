@@ -5,11 +5,13 @@ package services
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 
 	"github.com/google/uuid"
 
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/devicetype"
 	"github.com/anstrom/scanorama/internal/errors"
 )
 
@@ -22,6 +24,7 @@ type hostRepository interface {
 	GetHost(ctx context.Context, id uuid.UUID) (*db.Host, error)
 	UpdateHost(ctx context.Context, id uuid.UUID, input db.UpdateHostInput) (*db.Host, error)
 	UpdateCustomName(ctx context.Context, id uuid.UUID, name *string) (*db.Host, error)
+	SetManualDeviceType(ctx context.Context, id uuid.UUID, t *devicetype.Type) (*db.Host, error)
 	DeleteHost(ctx context.Context, id uuid.UUID) error
 	BulkDeleteHosts(ctx context.Context, ids []uuid.UUID) (int64, error)
 	GetHostScans(ctx context.Context, hostID uuid.UUID, offset, limit int) ([]*db.Scan, int64, error)
@@ -81,6 +84,17 @@ func (s *HostService) UpdateCustomName(
 	ctx context.Context, id uuid.UUID, name *string,
 ) (*db.Host, error) {
 	return s.repo.UpdateCustomName(ctx, id, name)
+}
+
+// SetDeviceType sets a manual device type for a host, or clears the manual
+// override when t is nil so the classifier takes over again.
+func (s *HostService) SetDeviceType(
+	ctx context.Context, id uuid.UUID, t *devicetype.Type,
+) (*db.Host, error) {
+	if t != nil && !devicetype.Valid(string(*t)) {
+		return nil, errors.NewScanError(errors.CodeValidation, fmt.Sprintf("unknown device type %q", *t))
+	}
+	return s.repo.SetManualDeviceType(ctx, id, t)
 }
 
 // DeleteHost removes a host record by its UUID.

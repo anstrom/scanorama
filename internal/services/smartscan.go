@@ -102,6 +102,7 @@ type smartHostRepository interface {
 	GetHost(ctx context.Context, id uuid.UUID) (*db.Host, error)
 	ListHosts(ctx context.Context, filters *db.HostFilters, offset, limit int) ([]*db.Host, int64, error)
 	RecalculateKnowledgeScore(ctx context.Context, hostID uuid.UUID) error
+	RefreshDeviceType(ctx context.Context, hostID uuid.UUID) error
 }
 
 // stageSkip is the Stage value returned when no scan action is recommended.
@@ -631,7 +632,7 @@ func (s *SmartScanService) QueueBatch(ctx context.Context, filter BatchFilter) (
 }
 
 // ReEvaluateHosts is the PostScanHook callback. It recalculates knowledge
-// scores for the given hosts, then evaluates their next scan stage and logs
+// scores and device types for the given hosts, then evaluates their next scan stage and logs
 // the recommendation. It does not auto-queue further scans.
 func (s *SmartScanService) ReEvaluateHosts(_ *db.DB, hostIDs []uuid.UUID) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
@@ -640,6 +641,9 @@ func (s *SmartScanService) ReEvaluateHosts(_ *db.DB, hostIDs []uuid.UUID) {
 	for _, id := range hostIDs {
 		if err := s.hostRepo.RecalculateKnowledgeScore(ctx, id); err != nil {
 			s.logger.Warn("Post-scan knowledge score update failed", "host_id", id, "error", err)
+		}
+		if err := s.hostRepo.RefreshDeviceType(ctx, id); err != nil {
+			s.logger.Warn("Post-scan device type classification failed", "host_id", id, "error", err)
 		}
 		host, err := s.hostRepo.GetHost(ctx, id)
 		if err != nil {
