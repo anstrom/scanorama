@@ -49,6 +49,7 @@ linters:
     - nestif
     - predeclared
     - nolintlint
+    - forbidigo
 
     # Documentation and style (lenient)
 
@@ -115,6 +116,30 @@ linters:
         - "1024"
         - "8080"
 
+    forbidigo:
+      # All database access goes through internal/db. analyze-types resolves
+      # what a method is called on, so unrelated Query/Exec/Get methods (HTTP
+      # clients, url.Values, SNMP) are not matched.
+      #
+      # Not caught: a call made through a local interface or a struct that
+      # embeds *db.DB, unless the method is one of the *Context names in the
+      # last pattern. Do not introduce such an indirection outside internal/db.
+      analyze-types: true
+      forbid:
+        # Calls on database/sql and sqlx types (DB, Tx, Conn, Stmt, the Ext
+        # interfaces) and the sqlx package functions.
+        - pattern: '(^|\.)(Query|QueryRow|Exec|Get|Select|NamedExec|NamedQuery|Prepare|Begin|MustExec|MustBegin)\w*$'
+          pkg: '^(database/sql|github\.com/jmoiron/sqlx)$'
+          msg: "SQL belongs in internal/db: add a repository method and call that"
+        # The same calls made through the *db.DB wrapper, which the linter
+        # attributes to the wrapper's package, not to database/sql or sqlx.
+        - pattern: '(^|\.)DB\.(Query|QueryRow|Exec|Get|Select|Named|Prepare|Begin|Must)\w*$'
+          pkg: '^github\.com/anstrom/scanorama/internal/db$'
+          msg: "SQL belongs in internal/db: add a repository method and call that"
+        # The context variants by name alone, whatever they are called on, so
+        # a local interface wrapping the database is caught too.
+        - pattern: '(^|\.)(Query|QueryRow|Exec|Get|Select|NamedExec|NamedQuery|Queryx|QueryRowx|Prepare|Preparex)Context$'
+          msg: "SQL belongs in internal/db: add a repository method and call that"
     nestif:
       min-complexity: 5
 
@@ -162,6 +187,23 @@ linters:
         linters:
           - staticcheck
         text: "SA5011"
+
+      # ========================
+      # RAW SQL BOUNDARY (forbidigo)
+      # ========================
+      # All database access goes through internal/db. Tests may query directly.
+      - path: (^|/)internal/db/
+        linters:
+          - forbidigo
+      - path: _test\.go
+        linters:
+          - forbidigo
+      # Files that predate the rule. Remove an entry once its SQL has moved
+      # into a repository; do not add entries. The exemption is per file, so
+      # review must still catch new SQL added to a file listed here.
+      - path: ^(cmd/cli/(discover|hosts|networks_complete|networks_handlers|networks_helpers|profiles|scan|schedule)\.go|internal/api/handlers/stats\.go|internal/auth/(db_operations|session)\.go|internal/discovery/discovery\.go|internal/dns/resolver\.go|internal/profiles/profiles\.go|internal/scanning/(find_containing_network|scan)\.go|internal/scheduler/scheduler\.go|internal/services/(networks|portresolver|smartscan)\.go)$
+        linters:
+          - forbidigo
 
       # ========================
       # SWAGGER/API DOCUMENTATION EXCLUSIONS

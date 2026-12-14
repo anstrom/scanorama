@@ -133,6 +133,7 @@ Key rules enforced by `.golangci.yml`:
 | `goconst` | Strings appearing 3+ times must be named constants |
 | `funlen` | Functions ≤ 100 lines and ≤ 50 statements |
 | `gocyclo` | Cyclomatic complexity ≤ 15 |
+| `forbidigo` | No SQL calls (`QueryContext`, `ExecContext`, `GetContext`, ...) outside `internal/db`; the allowlist of older files in `.golangci.yml` only shrinks |
 
 Fix lint violations with `git commit --fixup` + autosquash — never standalone fix commits.
 
