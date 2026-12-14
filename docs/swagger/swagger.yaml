@@ -528,6 +528,32 @@ definitions:
         example: Living Room Router
         type: string
     type: object
+  docs.DeviceTypeRequest:
+    properties:
+      device_type:
+        enum:
+        - router
+        - switch
+        - access_point
+        - firewall
+        - server
+        - workstation
+        - laptop
+        - hypervisor
+        - nas
+        - printer
+        - camera
+        - phone
+        - tablet
+        - tv_media
+        - iot
+        - smart_home
+        - game_console
+        - voip
+        - unknown
+        example: printer
+        type: string
+    type: object
   docs.DiscoveryJobResponse:
     properties:
       completed_at:
@@ -706,6 +732,46 @@ definitions:
         description: DeviceName is the canonical name of the attached device, populated
           by JOIN in GetHost.
         example: Andreas's iPhone
+        type: string
+      device_type:
+        description: |-
+          DeviceType is the kind of device. Always set; "unknown" when the host has
+          not been classified or no type scored high enough.
+        enum:
+        - router
+        - switch
+        - access_point
+        - firewall
+        - server
+        - workstation
+        - laptop
+        - hypervisor
+        - nas
+        - printer
+        - camera
+        - phone
+        - tablet
+        - tv_media
+        - iot
+        - smart_home
+        - game_console
+        - voip
+        - unknown
+        example: printer
+        type: string
+      device_type_confidence:
+        description: DeviceTypeConfidence is the classifier's 0-100 score; omitted
+          for manual types.
+        example: 85
+        type: integer
+      device_type_source:
+        description: |-
+          DeviceTypeSource is "inferred" (classifier) or "manual" (user override);
+          omitted for hosts that have not been classified yet.
+        enum:
+        - inferred
+        - manual
+        example: inferred
         type: string
       display_name:
         description: |-
@@ -2912,6 +2978,30 @@ paths:
         in: query
         name: status
         type: string
+      - description: Filter by device type; unknown includes unclassified hosts
+        enum:
+        - router
+        - switch
+        - access_point
+        - firewall
+        - server
+        - workstation
+        - laptop
+        - hypervisor
+        - nas
+        - printer
+        - camera
+        - phone
+        - tablet
+        - tv_media
+        - iot
+        - smart_home
+        - game_console
+        - voip
+        - unknown
+        in: query
+        name: device_type
+        type: string
       produces:
       - application/json
       responses:
@@ -3272,6 +3362,55 @@ paths:
       security:
       - ApiKeyAuth: []
       summary: Set or clear a host's custom display name
+      tags:
+      - Hosts
+  /hosts/{id}/device-type:
+    put:
+      consumes:
+      - application/json
+      description: |-
+        Set a manual device type, which automatic classification never overwrites.
+        Pass {"device_type": null} to clear the override and re-run classification.
+      operationId: setHostDeviceType
+      parameters:
+      - description: Host UUID
+        format: uuid
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Device type payload
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/docs.DeviceTypeRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/docs.HostResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/docs.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/docs.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/docs.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/docs.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Set or clear a host's manual device type
       tags:
       - Hosts
   /hosts/export:

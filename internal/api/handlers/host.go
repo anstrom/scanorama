@@ -4,6 +4,7 @@
 package handlers
 
 import (
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net"
@@ -15,6 +16,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/devicetype"
 	"github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/metrics"
 	"github.com/anstrom/scanorama/internal/services"
@@ -171,6 +173,15 @@ type HostResponse struct {
 	HostnameSource *string `json:"hostname_source,omitempty"`
 	// Notes is the free-form user notes for the host; omitted when unset.
 	Notes string `json:"notes,omitempty"`
+	// DeviceType is the kind of device. Always set; "unknown" when the host
+	// has not been classified or no type scored high enough.
+	DeviceType string `json:"device_type" enums:"router,switch,access_point,firewall,server,workstation,laptop,hypervisor,nas,printer,camera,phone,tablet,tv_media,iot,smart_home,game_console,voip,unknown"` //nolint:lll // swagger enum list
+	// DeviceTypeSource is "inferred" (classifier) or "manual" (user override);
+	// omitted for hosts that have not been classified yet.
+	DeviceTypeSource string `json:"device_type_source,omitempty" enums:"inferred,manual"`
+	// DeviceTypeConfidence is the classifier's 0-100 score for inferred types;
+	// omitted for manual types.
+	DeviceTypeConfidence *int `json:"device_type_confidence,omitempty"`
 	// NameCandidates is every automatic name candidate (usable or not) observed
 	// for this host. Always present — make([]..., 0) rather than nil so it
 	// serializes as [] not null. Empty on list responses (computed only on
@@ -206,6 +217,10 @@ type HostScanResponse struct {
 
 // ListHosts handles GET /api/v1/hosts - list all hosts with pagination.
 func (h *HostHandler) ListHosts(w http.ResponseWriter, r *http.Request) {
+	if err := validateDeviceTypeParam(r); err != nil {
+		writeError(w, r, http.StatusBadRequest, err)
+		return
+	}
 	listOp := &ListOperation[*db.Host, *db.HostFilters]{
 		EntityType: entityTypeHosts,
 		MetricName: "api_hosts_listed_total",
@@ -411,6 +426,122 @@ func (h *HostHandler) UpdateCustomName(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, r, http.StatusOK, h.hostToResponse(host))
+}
+
+// DeviceTypeRequest is the body of PUT /hosts/{id}/device-type.
+// A device type sets a manual override; null clears it, handing the host
+// back to the classifier.
+type DeviceTypeRequest struct {
+	DeviceType *string `json:"device_type" enums:"router,switch,access_point,firewall,server,workstation,laptop,hypervisor,nas,printer,camera,phone,tablet,tv_media,iot,smart_home,game_console,voip,unknown"` //nolint:lll // swagger enum list
+	// present records whether the body had a device_type key at all, so an
+	// empty body is rejected rather than read as "clear the override".
+	present bool
+}
+
+// UnmarshalJSON requires the device_type key and accepts a string or null.
+// It also rejects unknown keys, matching parseJSON's strict decoding.
+func (d *DeviceTypeRequest) UnmarshalJSON(b []byte) error {
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return fmt.Errorf("request body must be a JSON object")
+	}
+	for k := range raw {
+		if k != deviceTypeKey {
+			return fmt.Errorf("unknown field %q", k)
+		}
+	}
+	v, ok := raw[deviceTypeKey]
+	if !ok {
+		return fmt.Errorf("device_type is required (use null to clear the override)")
+	}
+	d.present = true
+	if string(v) == "null" {
+		d.DeviceType = nil
+		return nil
+	}
+	var t string
+	if err := json.Unmarshal(v, &t); err != nil {
+		return fmt.Errorf("device_type must be a string or null")
+	}
+	d.DeviceType = &t
+	return nil
+}
+
+// deviceTypeKey is the JSON key and query parameter for a host's device type.
+const deviceTypeKey = "device_type"
+
+// validateDeviceTypeParam rejects an unknown ?device_type= value. Shared by
+// ListHosts and ExportHosts, which both read the param via getHostFilters.
+func validateDeviceTypeParam(r *http.Request) error {
+	if dt := r.URL.Query().Get(deviceTypeKey); dt != "" && !devicetype.Valid(dt) {
+		return fmt.Errorf("unknown device_type %q", dt)
+	}
+	return nil
+}
+
+// SetDeviceType handles PUT /api/v1/hosts/{id}/device-type.
+//
+//	@Summary		Set or clear a host's manual device type
+//	@Description	Set a manual device type, which automatic classification never overwrites.
+//	@Description	Pass {"device_type": null} to clear the override and re-run classification.
+//	@Tags			hosts
+//	@Accept			json
+//	@Produce		json
+//	@Param			id		path		string				true	"Host UUID"
+//	@Param			body	body		DeviceTypeRequest	true	"Device type payload"
+//	@Success		200		{object}	HostResponse
+//	@Failure		400		{object}	ErrorResponse
+//	@Failure		404		{object}	ErrorResponse
+//	@Failure		500		{object}	ErrorResponse
+//	@Router			/hosts/{id}/device-type [put]
+func (h *HostHandler) SetDeviceType(w http.ResponseWriter, r *http.Request) {
+	hostID, err := extractUUIDFromPath(r)
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, err)
+		return
+	}
+
+	var req DeviceTypeRequest
+	if parseErr := parseJSON(r, &req); parseErr != nil {
+		writeError(w, r, http.StatusBadRequest, parseErr)
+		return
+	}
+
+	var typ *devicetype.Type
+	if req.DeviceType != nil {
+		if !devicetype.Valid(*req.DeviceType) {
+			writeError(w, r, http.StatusBadRequest, fmt.Errorf("unknown device_type %q", *req.DeviceType))
+			return
+		}
+		t := devicetype.Type(*req.DeviceType)
+		typ = &t
+	}
+
+	host, err := h.service.SetDeviceType(r.Context(), hostID, typ)
+	if err != nil {
+		if errors.IsNotFound(err) {
+			writeError(w, r, http.StatusNotFound, err)
+			return
+		}
+		h.logger.Error("Failed to set device type", "host_id", hostID, "error", err)
+		writeError(w, r, http.StatusInternalServerError, err)
+		return
+	}
+
+	writeJSON(w, r, http.StatusOK, h.hostToResponse(host))
+}
+
+// populateDeviceTypeFields copies the device type columns into the response,
+// mapping an unclassified host (NULL) to "unknown".
+func populateDeviceTypeFields(r *HostResponse, host *db.Host) {
+	r.DeviceType = string(devicetype.Unknown)
+	if host.DeviceType != nil && *host.DeviceType != "" {
+		r.DeviceType = *host.DeviceType
+	}
+	if host.DeviceTypeSource != nil {
+		r.DeviceTypeSource = *host.DeviceTypeSource
+	}
+	r.DeviceTypeConfidence = host.DeviceTypeConfidence
 }
 
 // DeleteHost handles DELETE /api/v1/hosts/{id} - delete a host.
@@ -671,6 +802,9 @@ func (h *HostHandler) getHostFilters(r *http.Request) *db.HostFilters {
 		filters.Vendor = vendor
 	}
 
+	// Callers validate it first with validateDeviceTypeParam.
+	filters.DeviceType = r.URL.Query().Get(deviceTypeKey)
+
 	if filterJSON := r.URL.Query().Get("filter"); filterJSON != "" {
 		if expr, err := db.ParseFilterExpr([]byte(filterJSON)); err == nil {
 			filters.Expr = expr
@@ -846,6 +980,7 @@ func (h *HostHandler) hostToResponse(host *db.Host) HostResponse {
 	if host.Notes != nil {
 		response.Notes = *host.Notes
 	}
+	populateDeviceTypeFields(&response, host)
 
 	// Populate all OS fields individually so the frontend can display each one.
 	populateOSFields(&response, host)

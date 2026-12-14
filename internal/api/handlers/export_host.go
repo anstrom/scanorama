@@ -33,6 +33,11 @@ func (h *HostHandler) ExportHosts(w http.ResponseWriter, r *http.Request) {
 		format = exportDefaultFormat
 	}
 
+	if err := validateDeviceTypeParam(r); err != nil {
+		writeError(w, r, http.StatusBadRequest, err)
+		return
+	}
+
 	filters := h.getHostFilters(r)
 	filename := fmt.Sprintf("hosts-%s.%s", time.Now().Format("2006-01-02"), format)
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", filename))

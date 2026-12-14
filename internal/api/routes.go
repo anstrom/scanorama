@@ -168,6 +168,8 @@ func (s *Server) setupSmartScanRoutes(api *mux.Router, h *apihandlers.SmartScanH
 }
 
 // setupScanRoutes registers scan CRUD and action endpoints.
+//
+//nolint:dupl // route tables look alike by design; see setupHostRoutes
 func (s *Server) setupScanRoutes(api *mux.Router, h *apihandlers.ScanHandler) {
 	// Fixed-path routes must be registered before /scans/{id} to avoid mux ambiguity.
 	api.HandleFunc("/scans/diff", h.GetScanDiff).Methods("GET")
@@ -184,6 +186,8 @@ func (s *Server) setupScanRoutes(api *mux.Router, h *apihandlers.ScanHandler) {
 }
 
 // setupHostRoutes registers host CRUD endpoints.
+//
+//nolint:dupl // route tables look alike by design; see setupScanRoutes
 func (s *Server) setupHostRoutes(api *mux.Router, h *apihandlers.HostHandler) {
 	// Fixed-path routes must be registered before /hosts/{id} to avoid mux ambiguity.
 	api.HandleFunc("/hosts/export", h.ExportHosts).Methods("GET")
@@ -194,6 +198,7 @@ func (s *Server) setupHostRoutes(api *mux.Router, h *apihandlers.HostHandler) {
 	api.HandleFunc("/hosts/{id}", h.UpdateHost).Methods("PUT")
 	api.HandleFunc("/hosts/{id}", h.DeleteHost).Methods("DELETE")
 	api.HandleFunc("/hosts/{id}/custom-name", h.UpdateCustomName).Methods("PATCH")
+	api.HandleFunc("/hosts/{id}/device-type", h.SetDeviceType).Methods("PUT")
 	api.HandleFunc("/hosts/{id}/scans", h.GetHostScans).Methods("GET")
 	api.HandleFunc("/hosts/{id}/networks", h.GetHostNetworks).Methods("GET")
 }

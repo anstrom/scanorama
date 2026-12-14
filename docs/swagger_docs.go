@@ -278,6 +278,14 @@ type HostResponse struct {
 	HostnameSource *string `json:"hostname_source,omitempty" example:"ptr" enums:"manual,ptr,mdns,snmp,cert"`
 	// Notes holds the free-form user notes for the host; omitted when unset.
 	Notes *string `json:"notes,omitempty" example:"Rack 4, owned by infra"`
+	// DeviceType is the kind of device. Always set; "unknown" when the host has
+	// not been classified or no type scored high enough.
+	DeviceType string `json:"device_type" example:"printer" enums:"router,switch,access_point,firewall,server,workstation,laptop,hypervisor,nas,printer,camera,phone,tablet,tv_media,iot,smart_home,game_console,voip,unknown"`
+	// DeviceTypeSource is "inferred" (classifier) or "manual" (user override);
+	// omitted for hosts that have not been classified yet.
+	DeviceTypeSource *string `json:"device_type_source,omitempty" example:"inferred" enums:"inferred,manual"`
+	// DeviceTypeConfidence is the classifier's 0-100 score; omitted for manual types.
+	DeviceTypeConfidence *int `json:"device_type_confidence,omitempty" example:"85"`
 	// NameCandidates enumerates every automatic name candidate observed for this
 	// host (usable or not). Only populated on GET /hosts/{id}; list responses
 	// leave it as an empty array.
@@ -303,6 +311,13 @@ type NameCandidateResponse struct {
 // or an empty/whitespace-only string to clear the override.
 type CustomNameRequest struct {
 	CustomName *string `json:"custom_name" example:"office-router"`
+}
+
+// DeviceTypeRequest is the body of PUT /hosts/{id}/device-type. A device type
+// sets a manual override that classification never overwrites; null clears
+// it and re-runs classification.
+type DeviceTypeRequest struct {
+	DeviceType *string `json:"device_type" example:"printer" enums:"router,switch,access_point,firewall,server,workstation,laptop,hypervisor,nas,printer,camera,phone,tablet,tv_media,iot,smart_home,game_console,voip,unknown"`
 }
 
 // RefreshIdentityResponse is the 202 response body for
@@ -723,6 +738,7 @@ func DeleteScan(_ http.ResponseWriter, _ *http.Request) {}
 // @Param ip_address query string false "Filter by IP address"
 // @Param hostname query string false "Filter by hostname"
 // @Param status query string false "Filter by status" Enums(up,down,unknown)
+// @Param device_type query string false "Filter by device type; unknown includes unclassified hosts" Enums(router,switch,access_point,firewall,server,workstation,laptop,hypervisor,nas,printer,camera,phone,tablet,tv_media,iot,smart_home,game_console,voip,unknown)
 // @Success 200 {object} PaginatedHostsResponse
 // @Failure 400 {object} ErrorResponse
 // @Failure 401 {object} ErrorResponse
@@ -1607,6 +1623,25 @@ func RefreshHostIdentity(_ http.ResponseWriter, _ *http.Request) {}
 // @Router /hosts/{id}/custom-name [patch]
 // @ID updateHostCustomName
 func UpdateHostCustomName(_ http.ResponseWriter, _ *http.Request) {}
+
+// SetHostDeviceType godoc
+// @Summary Set or clear a host's manual device type
+// @Description Set a manual device type, which automatic classification never overwrites.
+// @Description Pass {"device_type": null} to clear the override and re-run classification.
+// @Tags Hosts
+// @Accept json
+// @Produce json
+// @Param id path string true "Host UUID" format(uuid)
+// @Param body body DeviceTypeRequest true "Device type payload"
+// @Success 200 {object} HostResponse
+// @Failure 400 {object} ErrorResponse
+// @Failure 401 {object} ErrorResponse
+// @Failure 404 {object} ErrorResponse
+// @Failure 500 {object} ErrorResponse
+// @Security ApiKeyAuth
+// @Router /hosts/{id}/device-type [put]
+// @ID setHostDeviceType
+func SetHostDeviceType(_ http.ResponseWriter, _ *http.Request) {}
 
 // TriggerSmartScanBatch godoc
 // @Summary Batch trigger Smart Scan
