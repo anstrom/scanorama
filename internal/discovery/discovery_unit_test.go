@@ -3,6 +3,7 @@ package discovery
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"net"
 	"testing"
@@ -983,5 +984,51 @@ func TestDnsScan_WithResolver_ReturnsDiscoveredHosts(t *testing.T) {
 		assert.Equal(t, "up", r.Status)
 		assert.Equal(t, "dns", r.Method)
 	}
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+// ─── classifyDiscoveredHosts ──────────────────────────────────────────────────
+
+func TestClassifyDiscoveredHosts_SkipsHostsWithoutVendor(t *testing.T) {
+	engine, mock := newEngine(t)
+
+	engine.classifyDiscoveredHosts(context.Background(), []Result{
+		{IPAddress: net.ParseIP("192.168.1.50"), Status: "up"},
+	})
+	// No vendor, nothing new for the classifier: no DB calls.
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestClassifyDiscoveredHosts_HostNotFound(t *testing.T) {
+	engine, mock := newEngine(t)
+	mock.ExpectQuery(`SELECT \*\s+FROM hosts`).WillReturnError(sql.ErrNoRows)
+
+	engine.classifyDiscoveredHosts(context.Background(), []Result{
+		{IPAddress: net.ParseIP("192.168.1.50"), Vendor: "Synology Incorporated"},
+	})
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestClassifyDiscoveredHosts_ClassifiesVendorHost(t *testing.T) {
+	engine, mock := newEngine(t)
+	id := uuid.New()
+
+	mock.ExpectQuery(`SELECT \*\s+FROM hosts`).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(id))
+	mock.ExpectQuery(`FROM hosts h\s+LEFT JOIN host_snmp_data`).
+		WithArgs(id).
+		WillReturnRows(sqlmock.NewRows([]string{"a", "b", "c", "d", "e", "f", "g", "h", "i"}).
+			AddRow("Synology Incorporated", "", "", "", "", "", "", "", ""))
+	mock.ExpectQuery(`FROM port_scans`).WithArgs(id).
+		WillReturnRows(sqlmock.NewRows([]string{"port", "protocol", "category"}))
+	mock.ExpectQuery(`FROM port_banners`).
+		WillReturnRows(sqlmock.NewRows([]string{"text"}))
+	mock.ExpectExec(`UPDATE hosts`).
+		WithArgs(id, "nas", sqlmock.AnyArg()).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+
+	engine.classifyDiscoveredHosts(context.Background(), []Result{
+		{IPAddress: net.ParseIP("192.168.1.50"), Vendor: "Synology Incorporated"},
+	})
 	assert.NoError(t, mock.ExpectationsWereMet())
 }

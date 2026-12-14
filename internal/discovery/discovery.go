@@ -208,6 +208,7 @@ func (e *Engine) ScanNetwork(ctx context.Context, cfg *Config) (int, error) {
 		} else {
 			slog.Info("saved discovered hosts to database", "count", len(discovered))
 		}
+		e.classifyDiscoveredHosts(ctx, discovered)
 	}
 
 	slog.Info("discovery completed", "hosts_discovered", len(discovered))
@@ -299,6 +300,7 @@ func (e *Engine) runDiscovery(ctx context.Context, job *db.DiscoveryJob, config 
 		} else {
 			slog.Info("saved discovered hosts to database", "count", len(discoveredHosts))
 		}
+		e.classifyDiscoveredHosts(ctx, discoveredHosts)
 	}
 
 	// Update job with results.
@@ -665,6 +667,26 @@ func (e *Engine) WaitForCompletion(ctx context.Context, jobID uuid.UUID, timeout
 	}
 
 	return fmt.Errorf("discovery job did not complete within %v", timeout)
+}
+
+// classifyDiscoveredHosts re-runs the device type classifier for discovered
+// hosts that reported a MAC vendor, the one classifier signal discovery adds.
+// Errors are logged: classification must not fail a discovery run.
+func (e *Engine) classifyDiscoveredHosts(ctx context.Context, results []Result) {
+	repo := db.NewHostRepository(e.db)
+	for i := range results {
+		if results[i].Vendor == "" {
+			continue
+		}
+		host, err := repo.GetByIP(ctx, db.IPAddr{IP: results[i].IPAddress})
+		if err != nil {
+			slog.Debug("device type: discovered host not found", "ip", results[i].IPAddress, "error", err)
+			continue
+		}
+		if err := repo.RefreshDeviceType(ctx, host.ID); err != nil {
+			slog.Warn("device type classification failed", "ip", results[i].IPAddress, "error", err)
+		}
+	}
 }
 
 // saveDiscoveredHosts saves discovery results to the hosts table.
