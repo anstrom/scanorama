@@ -21,6 +21,7 @@ import (
 	"github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/logging"
 	"github.com/anstrom/scanorama/internal/metrics"
+	"github.com/anstrom/scanorama/internal/nmapexec"
 )
 
 // Constants for scan configuration validation.
@@ -275,19 +276,14 @@ func RunScanWithContext(ctx context.Context, config *ScanConfig, database *db.DB
 func createAndRunScanner(ctx context.Context, config *ScanConfig) (*nmap.Run, error) {
 	options := buildScanOptions(config)
 
-	scanner, err := nmap.NewScanner(ctx, options...)
-	if err != nil {
-		return nil, &ExecError{Op: "create scanner", Err: err}
-	}
-
-	// Run the scan
-	result, warnings, err := scanner.Run()
+	// Run the scan; canceling ctx kills the nmap process
+	result, warnings, err := nmapexec.Run(ctx, options...)
 	if err != nil {
 		return nil, &ExecError{Op: "run scan", Err: err}
 	}
 
-	if warnings != nil && len(*warnings) > 0 {
-		logging.Warn("Scan completed with warnings", "warnings", *warnings)
+	if len(warnings) > 0 {
+		logging.Warn("Scan completed with warnings", "warnings", warnings)
 	}
 
 	return result, nil
