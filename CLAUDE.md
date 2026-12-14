@@ -13,8 +13,8 @@ gh api repos/anstrom/scanorama/milestones \
 gh issue list --state open --milestone "<title>"  # issues in a milestone
 ```
 
-- Local planning docs (`docs/planning/`) may be stale — always cross-check against GitHub milestones and open issues
-- The next work items come from open issues on the active milestone, not from local docs
+- There is no roadmap file in the repo — milestones and issues are the plan
+- The next work items come from open issues on the active milestone
 - When starting a new feature, check `gh issue view <NNN>` for the canonical spec
 
 ## Release
@@ -112,7 +112,7 @@ If either test suite is red, fix before pushing — CI round-trip is 2–3 min.
 
 Test plans are for **live/manual verification only** — things CI cannot check.
 
-Never list `go test`, lint, build steps, or swagger checks as manual checkboxes. If behaviour can be tested automatically, write the test — a checkbox is not a substitute.
+Never list `go test`, lint, build steps, or swagger checks as manual checkboxes. If behavior can be tested automatically, write the test — a checkbox is not a substitute.
 
 ## Linting
 
@@ -149,7 +149,7 @@ The pre-push hook catches this locally. A CI failure here means the hook was ski
 
 ## Testing
 
-Tests are not optional. Every PR that adds or changes behaviour must include tests. "We'll add tests later" is not accepted.
+Tests are not optional. Every PR that adds or changes behavior must include tests. "We'll add tests later" is not accepted.
 
 ### Backend (Go)
 

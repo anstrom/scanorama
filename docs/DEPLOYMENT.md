@@ -566,7 +566,7 @@ scrape_configs:
     metrics_path: /metrics
 ```
 
-Key metric families include scan durations, job counts, worker pool utilisation, and database query counts.
+Key metric families include scan durations, job counts, worker pool utilization, and database query counts.
 
 ### Logging
 

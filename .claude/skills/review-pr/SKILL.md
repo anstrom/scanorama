@@ -70,7 +70,7 @@ Read the PR diff and test plan, then for each new exported function/method/handl
 2. Does a test exist for the primary error path? Required.
 3. For handlers: does a test exist for bad input (400)? Required.
 4. Are there edge cases handled in the code (nil guard, empty slice, zero count) with no corresponding test? Flag as gap.
-5. For each test plan item that describes automatable behaviour ("endpoint X returns Y", "function handles Z"), is there a test in the diff? If not, **blocker**.
+5. For each test plan item that describes automatable behavior ("endpoint X returns Y", "function handles Z"), is there a test in the diff? If not, **blocker**.
 
 Report coverage gaps here, before agents launch, so the user sees them immediately.
 
@@ -229,7 +229,7 @@ Prompt must include:
 - Live API responses match the expected shape (status codes, response body fields)
 - New routes are reachable (catches missing routes.go registration)
 - Any cross-layer contract: does the frontend hook's query key and params match what the backend expects?
-- Note explicitly which frontend behaviours cannot be verified without a browser (empty state rendering, loading skeleton) so the gap is visible in the report
+- Note explicitly which frontend behaviors cannot be verified without a browser (empty state rendering, loading skeleton) so the gap is visible in the report
 
 For re-reviews: skip re-testing subsystems that passed in round 1 and have no new commits. Focus on previously-flagged blockers and changed subsystems only.
 

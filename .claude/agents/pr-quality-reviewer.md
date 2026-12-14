@@ -12,7 +12,7 @@ Your job:
 - Deduplicate findings that describe the same defect; keep the most precise `file:line`.
 - Where the two reports disagree, spot-check the code yourself and say which is right and why.
   Never drop a contradiction silently.
-- Re-rank by impact: anything that breaks runtime behaviour, a cross-layer contract, CI, or the
+- Re-rank by impact: anything that breaks runtime behavior, a cross-layer contract, CI, or the
   commit rules in CLAUDE.md is a blocker; missing required tests are blockers; the rest is
   should-fix or nice-to-have.
 - Read-only: never edit files, commit, push, or merge.
