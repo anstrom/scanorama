@@ -22,11 +22,13 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	sqlmock "github.com/DATA-DOG/go-sqlmock"
 	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	zcrypto_tls "github.com/zmap/zcrypto/tls"
 	zgrabhttp_lib "github.com/zmap/zgrab2/lib/http"
@@ -293,6 +295,110 @@ func startRedirectServer(t *testing.T, useTLS bool) string {
 	return srv.Listener.Addr().String()
 }
 
+// TestGrabZGrabHTTP_RedirectToOtherIP verifies a redirect to a different IP is
+// not followed: the other server sees no request, and the grab stores the 302
+// pointing at it.
+func TestGrabZGrabHTTP_RedirectToOtherIP(t *testing.T) {
+	otherLn, err := net.Listen("tcp", "[::1]:0")
+	if err != nil {
+		t.Skipf("IPv6 loopback unavailable: %v", err)
+	}
+	var otherHits atomic.Int32
+	other := &httptest.Server{
+		Listener: otherLn,
+		Config: &http.Server{
+			Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				otherHits.Add(1)
+				w.WriteHeader(http.StatusOK)
+			}),
+			ReadHeaderTimeout: bannerReadTimeout,
+		},
+	}
+	other.Start()
+	t.Cleanup(other.Close)
+	otherURL := "http://" + otherLn.Addr().String() + "/"
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, otherURL, http.StatusFound)
+	}))
+	t.Cleanup(srv.Close)
+	host, portStr, err := net.SplitHostPort(srv.Listener.Addr().String())
+	require.NoError(t, err)
+	var port int
+	parsePort(portStr, &port)
+
+	database, mock := newBannerMockDB(t)
+	repo := db.NewBannerRepository(database)
+	g := NewBannerGrabber(repo, newTestLogger(), "")
+
+	svc := "http"
+	sc := int16(http.StatusFound)
+	mock.ExpectExec("INSERT INTO port_banners").
+		WithArgs(
+			sqlmock.AnyArg(), // id
+			sqlmock.AnyArg(), // host_id
+			port,             // port
+			"tcp",            // protocol
+			sqlmock.AnyArg(), // raw_banner
+			&svc,             // service
+			sqlmock.AnyArg(), // version
+			&sc,              // http_status_code: 302
+			&otherURL,        // http_redirect: the refused target
+			sqlmock.AnyArg(), // http_response_headers
+			sqlmock.AnyArg(), // scanned_at
+		).WillReturnResult(sqlmock.NewResult(1, 1))
+
+	target := BannerTarget{HostID: uuid.New(), IP: host, Ports: []PortInfo{{Number: port, Service: "http"}}}
+	err = g.grabZGrabHTTP(context.Background(), target, port)
+	require.NoError(t, err)
+	require.NoError(t, mock.ExpectationsWereMet())
+	assert.Zero(t, otherHits.Load(), "the grab must not connect to the redirect's IP")
+}
+
+// TestGrabZGrabHTTP_RedirectToSameIP verifies a redirect that stays on the
+// scanned IP is still followed.
+func TestGrabZGrabHTTP_RedirectToSameIP(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/" {
+			http.Redirect(w, r, "/login", http.StatusFound)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+	host, portStr, err := net.SplitHostPort(srv.Listener.Addr().String())
+	require.NoError(t, err)
+	var port int
+	parsePort(portStr, &port)
+
+	database, mock := newBannerMockDB(t)
+	repo := db.NewBannerRepository(database)
+	g := NewBannerGrabber(repo, newTestLogger(), "")
+
+	svc := "http"
+	sc := int16(http.StatusOK)
+	final := "http://" + net.JoinHostPort(host, portStr) + "/login"
+	mock.ExpectExec("INSERT INTO port_banners").
+		WithArgs(
+			sqlmock.AnyArg(), // id
+			sqlmock.AnyArg(), // host_id
+			port,             // port
+			"tcp",            // protocol
+			sqlmock.AnyArg(), // raw_banner
+			&svc,             // service
+			sqlmock.AnyArg(), // version
+			&sc,              // http_status_code: 200 from the followed redirect
+			&final,           // http_redirect: the final URL
+			sqlmock.AnyArg(), // http_response_headers
+			sqlmock.AnyArg(), // scanned_at
+		).WillReturnResult(sqlmock.NewResult(1, 1))
+
+	target := BannerTarget{HostID: uuid.New(), IP: host, Ports: []PortInfo{{Number: port, Service: "http"}}}
+	err = g.grabZGrabHTTP(context.Background(), target, port)
+	require.NoError(t, err)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
 func TestGrabZGrabHTTP_RedirectToHostname(t *testing.T) {
 	addr := startRedirectServer(t, false)
 	host, portStr, err := net.SplitHostPort(addr)
@@ -529,7 +635,7 @@ func TestGrabZGrabHTTPS_InvalidIP(t *testing.T) {
 
 	target := BannerTarget{HostID: uuid.New(), IP: "not-an-ip"}
 	err := g.grabZGrabHTTPS(context.Background(), target, 8443)
-	require.Error(t, err)
+	require.ErrorContains(t, err, "invalid IP")
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -542,7 +648,7 @@ func TestGrabZGrabHTTP_InvalidIP(t *testing.T) {
 
 	target := BannerTarget{HostID: uuid.New(), IP: "not-an-ip"}
 	err := g.grabZGrabHTTP(context.Background(), target, 8080)
-	require.Error(t, err)
+	require.ErrorContains(t, err, "invalid IP")
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
