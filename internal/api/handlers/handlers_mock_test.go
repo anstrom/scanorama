@@ -2827,7 +2827,7 @@ func TestScheduleHandler_GetScheduleNextRun_Mock(t *testing.T) {
 }
 
 // ── ProfileHandler (CloneProfile + DeleteProfile invalid-ID) ─────────────────
-// Note: TestProfileHandler_UpdateProfile_Mock already lives in coverage491_test.go
+// Note: TestProfileHandler_UpdateProfile_Mock lives in profile_validation_test.go
 // and covers success, 404, 403, 500 and invalid-JSON-body (400).  The function
 // below adds only the one subtest that is absent there: calling the handler
 // without mux routing so that extractStringFromPath returns "id not provided".
