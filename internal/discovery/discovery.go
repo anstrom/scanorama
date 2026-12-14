@@ -42,6 +42,13 @@ const (
 	singleHostNetworkSize = 32
 	minNmapOutputFields   = 5
 
+	// hostTimeout bounds how long nmap spends on a single host. A -sn probe
+	// set completes in a few RTTs, so this only cuts off pathological hosts;
+	// it is independent of how many targets are in the sweep.
+	hostTimeout = 15 * time.Second
+	// hostTimeoutOSDetect allows for the extra probes OS detection sends.
+	hostTimeoutOSDetect = 60 * time.Second
+
 	methodDNS        = "dns"
 	methodTCPConnect = "tcp_connect"
 	methodTCP        = "tcp"
@@ -486,24 +493,40 @@ func (e *Engine) buildNmapLibraryOptions(targets []string, config *Config, timeo
 		options = append(options, nmap.WithOSDetection())
 	}
 
-	// Add timing template based on timeout
-	if timeout <= 30*time.Second {
-		options = append(options, nmap.WithTimingTemplate(nmap.TimingAggressive)) // T4
-	} else if timeout <= 120*time.Second {
-		options = append(options, nmap.WithTimingTemplate(nmap.TimingNormal)) // T3
-	} else {
-		options = append(options, nmap.WithTimingTemplate(nmap.TimingPolite)) // T2
-	}
-
-	// Add host timeout
-	hostTimeout := timeout / time.Duration(len(targets))
-	if hostTimeout < time.Second {
-		hostTimeout = time.Second
-	}
-	// Use library's host timeout option
-	options = append(options, nmap.WithHostTimeout(hostTimeout))
+	options = append(options,
+		nmap.WithTimingTemplate(discoveryTiming(config.Method)),
+		nmap.WithHostTimeout(discoveryHostTimeout(config.DetectOS, timeout)))
 
 	return options
+}
+
+// discoveryTiming picks the nmap timing template for a host-discovery sweep.
+// It depends only on the probe type, never on network size: the slower
+// templates serialize probes, so tying them to larger networks made big
+// sweeps take minutes. ICMP and ARP sweeps send one tiny probe per host and
+// run at T4; TCP SYN pings touch service ports, so they stay at T3.
+func discoveryTiming(method string) nmap.Timing {
+	switch method {
+	case methodPing, methodICMP, methodARP:
+		return nmap.TimingAggressive // T4
+	default:
+		return nmap.TimingNormal // T3
+	}
+}
+
+// discoveryHostTimeout returns the per-host nmap timeout. nmap probes hosts
+// in parallel, so dividing the overall timeout by the target count gives a
+// meaningless value; a fixed per-host bound is used instead, never longer
+// than the overall scan timeout.
+func discoveryHostTimeout(detectOS bool, scanTimeout time.Duration) time.Duration {
+	perHost := hostTimeout
+	if detectOS {
+		perHost = hostTimeoutOSDetect
+	}
+	if scanTimeout > 0 && scanTimeout < perHost {
+		return scanTimeout
+	}
+	return perHost
 }
 
 // convertNmapResultsToDiscovery converts nmap library results to discovery results.
