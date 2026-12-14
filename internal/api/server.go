@@ -254,6 +254,8 @@ func (s *Server) Start(ctx context.Context) error {
 		}
 	}
 
+	s.startDeviceTypeBackfill(ctx)
+
 	// Start background Prometheus system metrics updates
 	var metricsCancel context.CancelFunc
 	if s.prom != nil {
@@ -496,4 +498,26 @@ func getAPIConfigFromConfig(cfg *config.Config) Config {
 	apiConfig.RateLimitWindow = cfg.API.RateLimitWindow
 
 	return apiConfig
+}
+
+// startDeviceTypeBackfill classifies, in the background, hosts stored before
+// device type classification existed (or left unclassified by a failed run).
+// Later scans keep types current.
+func (s *Server) startDeviceTypeBackfill(ctx context.Context) {
+	if s.database != nil {
+		go s.backfillDeviceTypes(ctx)
+	}
+}
+
+// backfillDeviceTypes runs the one-off device type backfill and logs the
+// outcome. Errors never stop the server.
+func (s *Server) backfillDeviceTypes(ctx context.Context) {
+	n, err := services.BackfillDeviceTypes(ctx, db.NewHostRepository(s.database), s.logger)
+	if err != nil {
+		s.logger.Warn("Device type backfill stopped early", "classified", n, "error", err)
+		return
+	}
+	if n > 0 {
+		s.logger.Info("Device type backfill complete", "classified", n)
+	}
 }
