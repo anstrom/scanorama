@@ -19,6 +19,7 @@ import (
 
 	"github.com/anstrom/scanorama/internal/db"
 	internaldns "github.com/anstrom/scanorama/internal/dns"
+	"github.com/anstrom/scanorama/internal/nmapexec"
 )
 
 const (
@@ -431,22 +432,15 @@ func (e *Engine) nmapDiscoveryWithTargets(ctx context.Context, targets []string,
 
 	// Build nmap options using the library
 	options := e.buildNmapLibraryOptions(targets, config, timeout)
-	if e.nmapBinary != "" {
-		options = append(options, nmap.WithBinaryPath(e.nmapBinary))
-	}
 
-	// Bound the whole run by the computed timeout. The nmap library kills
-	// the process when the context expires and reports nmap.ErrScanTimeout.
+	// Bound the whole run by the computed timeout. nmapexec kills the
+	// process when the context expires (or on cancel) and reports
+	// nmap.ErrScanTimeout.
 	scanCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	scanner, err := nmap.NewScanner(scanCtx, options...)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create nmap scanner: %w", err)
-	}
-
-	// Execute nmap scan
-	result, warnings, err := scanner.Run()
+	// Execute nmap scan; e.nmapBinary is "" (nmap from PATH) outside tests
+	result, warnings, err := nmapexec.RunBinary(scanCtx, e.nmapBinary, options...)
 	if stderrors.Is(err, nmap.ErrScanTimeout) {
 		if ctx.Err() != nil {
 			// The caller's own deadline fired before ours.
@@ -458,8 +452,8 @@ func (e *Engine) nmapDiscoveryWithTargets(ctx context.Context, targets []string,
 		return nil, fmt.Errorf("nmap scan failed: %w", err)
 	}
 
-	if warnings != nil && len(*warnings) > 0 {
-		slog.Warn("discovery scan completed with warnings", "warnings", *warnings)
+	if len(warnings) > 0 {
+		slog.Warn("discovery scan completed with warnings", "warnings", warnings)
 	}
 
 	// Convert nmap results to discovery results
