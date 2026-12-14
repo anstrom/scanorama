@@ -683,7 +683,9 @@ func TestValidateAPIConfig_AuthEnabledNoKeys(t *testing.T) {
 	cfg.AuthEnabled = true
 	cfg.APIKeys = []string{}
 	result := ValidateAPIConfig(cfg)
-	assertHasError(t, result, "api_keys")
+	// Database keys are accepted, so no config keys is a warning, not an error.
+	assertNoError(t, result, "api_keys")
+	assertHasWarning(t, result, "api_keys")
 }
 
 func TestValidateAPIConfig_AuthEnabledWithKeys(t *testing.T) {
