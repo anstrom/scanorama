@@ -35,7 +35,7 @@ Scanorama is a self-hosted network scanning and discovery tool. It discovers hos
 - **Diff view** — after every discovery run, see exactly which hosts are new, gone, or changed (status change, new ports, etc.)
 - **"Gone" host retention** — hosts that stop responding are marked `gone` with a last-seen timestamp, not deleted
 - **History comparison** — compare any two completed discovery runs side by side: what appeared between run A and run B, what disappeared, what changed; edge cases handled (same-run short-circuits, different-network returns a clear error)
-- **Discovery notifications** — WebSocket notification fires when a scheduled discovery completes; a clickable toast summarises new/gone/changed counts and links to the diff view
+- **Discovery notifications** — WebSocket notification fires when a scheduled discovery completes; a clickable toast summarizes new/gone/changed counts and links to the diff view
 - **Dashboard widget** — Recent Discovery Changes card shows the diff from the latest completed run
 
 ### Advanced Filtering
@@ -45,7 +45,7 @@ Scanorama is a self-hosted network scanning and discovery tool. It discovers hos
 - **Operators**: is, is not, contains (text), >, <, between (numeric/date)
 - **Sub-groups** — one level of nesting for complex expressions like `(status is up AND os_family is Linux) OR open_port is 443`
 - **Server-side SQL translation** — filters are translated to parameterised SQL; port-based filtering uses a correlated `EXISTS` subquery against scan results
-- **URL persistence** — active filter serialised as base64url in `?filter=` for shareable links
+- **URL persistence** — active filter serialized as base64url in `?filter=` for shareable links
 - **Saved presets** — named filter presets stored in localStorage, loaded from a dropdown; up to 20 presets
 
 ### Table Power-Ups (all list views)
@@ -76,7 +76,7 @@ Scanorama is a self-hosted network scanning and discovery tool. It discovers hos
 
 | Dependency | Version | Notes |
 |---|---|---|
-| **Go** | 1.26+ | Backend build |
+| **Go** | 1.27+ | Backend build (exact toolchain pinned in `go.mod`) |
 | **PostgreSQL** | 14+ | Persistence |
 | **nmap** | 7.0+ | Required at runtime |
 | **Node.js** | see `.nvmrc` | Builds the embedded web UI |
@@ -118,10 +118,11 @@ make dev
 Other useful targets:
 
 ```bash
-make test          # Run all Go tests
+make test          # All Go tests, including integration (starts the test DB on port 5433)
 make test-unit     # Unit tests only (no DB required)
 make lint          # golangci-lint
-make check         # lint + tests in one pass
+make ci            # Local mirror of CI: fmt, vet, lint, tidy, unit tests, frontend, swagger drift
+make docs          # Regenerate the OpenAPI spec and frontend API types
 make dev-db-shell  # psql shell to the dev database
 make dev-nuke      # Tear down the dev DB and delete all data
 ```
@@ -134,7 +135,7 @@ The frontend is a React 19 + Vite 6 + TypeScript 5 single-page app, styled with 
 cd frontend
 npm install
 npm run dev      # Dev server at http://localhost:5173
-npm test         # Vitest unit tests (835 tests)
+npm test         # Vitest unit tests
 npm run build    # Production build to frontend/dist/
 ```
 
@@ -151,7 +152,7 @@ npm run build    # Production build to frontend/dist/
 | Charts | Recharts 3 |
 | Icons | Lucide React |
 | Validation | Zod 4 |
-| Testing | Vitest 4 + Testing Library + MSW 2 |
+| Testing | Vitest 4 + Testing Library |
 
 The design direction is dark-first and information-dense — built for people who stare at IP addresses all day.
 
@@ -536,28 +537,31 @@ curl -s "http://localhost:8080/api/v1/hosts?filter=$(python3 -c "import urllib.p
 
 ## Docker
 
-Docker is used for development and testing only: `docker/` holds the Compose stacks for the dev
-database, scan targets and the integration-test database (see [docker/README.md](docker/README.md)).
-To deploy scanorama, use the [Quick Start](#quick-start) install.
+Docker is used for development and testing only. Scanorama itself runs on the host; the Compose
+stacks in `docker/` provide the services around it. To deploy scanorama, use the
+[Quick Start](#quick-start) install.
+
+| Stack | Service | Port | Notes |
+|---|---|---|---|
+| `docker-compose.dev.yml` | `postgres` | 5432 | Dev database `scanorama_dev`; matches `config/environments/config.dev.yaml` |
+| `docker-compose.dev.yml` | `pgadmin` (profile `tools`) | 5050 | pgAdmin UI |
+| `docker-compose.dev.yml` | `nginx-test`, `ssh-test` (profile `targets`) | 8081, 2222 | Scan targets, started with `make dev-targets` |
+| `docker-compose.test.yml` | `postgres` | 5433 | Integration-test database on tmpfs; `make test` starts and stops it |
+
+A host PostgreSQL already listening on 5432 (e.g. Homebrew) captures `localhost` connections and
+causes `role "scanorama_dev" does not exist`.
 
 Releases also publish `ghcr.io/anstrom/scanorama` images. They run nmap without raw-socket access,
-so SYN and OS-detection scans don't work in them, and they are not a supported deployment.
+so SYN and OS-detection scans don't work in them, and they are not a supported deployment
+([#554](https://github.com/anstrom/scanorama/issues/554)).
 
 ---
 
 ## Database Migrations
 
-Migrations run automatically on startup. The schema is managed via numbered SQL files in `internal/db/`.
-
-| Migration | Description |
-|---|---|
-| `001_initial_schema.sql` | Base schema (hosts, scans, networks, profiles, schedules, exclusions) |
-| `002_host_targets.sql` | Host target associations for scan jobs |
-| `003_discovery_network_link.sql` | Link between discovery jobs and networks |
-| `004_host_status_model.sql` | `gone` status, `host_status_events` trigger for transition tracking |
-| `005_response_time.sql` | `response_time_min_ms`, `response_time_max_ms`, `response_time_avg_ms` on hosts |
-| `006_scan_duration.sql` | `scan_duration_ms` on `port_scans` |
-| `007_timeout_events.sql` | `host_timeout_events` table for timeout frequency tracking |
+Migrations run automatically on startup. The schema is a sequence of numbered SQL files in
+`internal/db/` (`001_initial_schema.sql` onwards), embedded in the binary and applied in order.
+Each number may be used once; applied migrations are recorded by name in `schema_migrations`.
 
 ---
 
@@ -566,33 +570,44 @@ Migrations run automatically on startup. The schema is managed via numbered SQL 
 ```
 scanorama/
 ├── cmd/
-│   └── scanorama/          Entry point; Cobra CLI commands
+│   ├── scanorama/          Entry point
+│   └── cli/                Cobra commands (api, daemon, scan, discover, schedule, ...)
 ├── internal/
-│   ├── api/
-│   │   ├── handlers/       HTTP handlers, request/response types, mocks
-│   │   └── routes.go       Route registration
-│   ├── db/                 Repository layer, models, migrations, filter expression engine
-│   ├── scanning/           nmap integration, scan worker pool, result parsing
-│   ├── discovery/          Discovery engine (ping/TCP/ARP, diff calculation)
-│   ├── scheduler/          Cron-based job scheduler (robfig/cron)
-│   ├── services/           Business logic layer between handlers and repositories
-│   ├── metrics/            Prometheus metrics definitions
-│   ├── logging/            slog wrapper
-│   └── ws/                 WebSocket hub and broadcast logic
-├── frontend/
-│   ├── src/
-│   │   ├── api/            Type-safe fetch client, TanStack Query hooks
-│   │   ├── components/     Shared UI components (FilterBuilder, StatusBadge, etc.)
-│   │   ├── lib/            Utilities (filter-expr, date formatting, WebSocket)
-│   │   └── routes/         Page components, one file per route
-│   └── package.json
-├── config/environments/    Example and environment-specific config files
+│   ├── api/                Server, route registration, handlers/, middleware/
+│   ├── services/           Business logic between handlers and repositories
+│   ├── db/                 Repositories, models, embedded SQL migrations, filter expressions
+│   ├── scanning/           Scan queue and nmap execution
+│   ├── discovery/          Host discovery and DNS sweep
+│   ├── enrichment/         Banner grabbing, DNS, mDNS, SNMP, fingerprints
+│   ├── devicetype/         Rule-based device type classifier
+│   ├── scheduler/          Cron-driven scans and discovery
+│   ├── profiles/           Scan profile management
+│   ├── daemon/             Daemon lifecycle and privilege handling
+│   ├── auth/, crypto/      API keys, sessions, AES-GCM secrets
+│   ├── frontend/           Serves the web UI embedded in the binary
+│   └── config/, dns/, errors/, logging/, metrics/, nmapexec/
+├── frontend/src/
+│   ├── api/                Type-safe fetch client, generated types, TanStack Query hooks
+│   ├── components/         Shared UI components
+│   ├── lib/                Utilities (filter expressions, auth, WebSocket)
+│   └── routes/             Page components, one file per route
+├── config/environments/    Dev, example and full-reference config files
+├── deploy/                 systemd unit, install script, production config, package scripts
 ├── docker/                 Dev and test Docker Compose stacks
-├── docs/
-│   ├── planning/           ROADMAP.md
-│   └── swagger/            Generated OpenAPI spec
-└── test/                   Integration test helpers
+├── docs/                   CONFIGURATION.md, DEPLOYMENT.md, swagger/ (generated OpenAPI spec)
+└── test/                   End-to-end tests (skipped under -short) and their fixtures
 ```
+
+---
+
+## Documentation
+
+| Document | Contents |
+|---|---|
+| [docs/CONFIGURATION.md](docs/CONFIGURATION.md) | Every setting, environment variable and validation rule |
+| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Building, systemd service, database setup, hardening, monitoring, upgrades |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Development workflow, commit format, tests and pull requests |
+| Swagger UI at `/swagger/` | The API reference, served by a running instance |
 
 ---
 

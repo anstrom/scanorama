@@ -61,7 +61,7 @@ body:
     attributes:
       label: Specific File/URL
       description: Provide the specific file path, URL, or section where the issue is located
-      placeholder: "e.g., docs/api/README.md, https://github.com/anstrom/scanorama#installation, Line 45 in config.go"
+      placeholder: "e.g., docs/DEPLOYMENT.md, https://github.com/anstrom/scanorama#installation, Line 45 in config.go"
 
   - type: textarea
     id: issue-description

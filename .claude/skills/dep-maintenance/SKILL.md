@@ -176,7 +176,7 @@ they only update lock files, not package versions. Treat them the same as any ot
 **Grouped Renovate PRs** (multiple packages in one PR) are still safe to merge if all checks
 pass — Renovate groups minor/patch updates that are low risk.
 
-**Dependabot security updates** (labelled `security`) should be prioritised — merge these first
+**Dependabot security updates** (labeled `security`) should be prioritized — merge these first
 even if regular dep updates are waiting.
 
 **PRs with `UNKNOWN` mergeable status** — GitHub returns UNKNOWN immediately after a merge while

@@ -23,5 +23,5 @@ if any(re.search(p, prompt) for p in PATTERNS):
     print(json.dumps({"hookSpecificOutput": {
         "hookEventName": "UserPromptSubmit",
         "additionalContext": "The user message indicates a milestone may be complete. Use the "
-        "product-manager skill to review milestone status, update the roadmap, and plan the next milestone.",
+        "product-manager skill to review milestone status, close it out, and plan the next milestone.",
     }}))

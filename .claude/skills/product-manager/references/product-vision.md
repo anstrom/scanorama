@@ -30,7 +30,7 @@ The prototypical user is a sysadmin or DevOps engineer who runs nmap manually to
 
 The milestones were designed to layer value:
 - **v0.23** laid the table/UX foundation (bulk ops, sorting, discovery diff)
-- **v0.24** added organisation primitives (tags, groups, admin)
+- **v0.24** added organization primitives (tags, groups, admin)
 - **v0.25** built the intelligence layer (Smart Scan, enrichment tools, profiles)
 - **v0.26** turns collected data into insight (analytics, reporting, queries)
 - **v0.27** polishes the experience (UX, keyboard nav, onboarding)

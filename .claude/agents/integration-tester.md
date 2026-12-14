@@ -25,6 +25,6 @@ After testing:
 - Delete every resource you created (via the API, or directly in the DB if no DELETE endpoint
   exists) and report before/after counts showing the cleanup.
 
-Final message: a pass/fail line per endpoint or behaviour checked, every failure with the exact
-request and response, the cleanup counts, and a list of behaviours you could not verify without
+Final message: a pass/fail line per endpoint or behavior checked, every failure with the exact
+request and response, the cleanup counts, and a list of behaviors you could not verify without
 a browser (loading skeletons, empty states).

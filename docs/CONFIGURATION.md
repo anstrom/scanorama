@@ -31,7 +31,7 @@ Scanorama uses a layered configuration system. Settings are defined as Go struct
 
 The configuration is loaded at startup via `config.Load(path)`, which:
 
-1. Initialises hardcoded defaults (including environment variable overrides).
+1. Initializes hardcoded defaults (including environment variable overrides).
 2. Reads and merges the config file on top.
 3. Validates the final merged configuration.
 
@@ -103,7 +103,7 @@ All environment variables use the `SCANORAMA_` prefix. They are read during cons
 
 Top-level key: `daemon`
 
-Controls process lifecycle settings: PID file, working directory, privilege dropping, and shutdown behaviour.
+Controls process lifecycle settings: PID file, working directory, privilege dropping, and shutdown behavior.
 
 | Setting | YAML Key | Type | Default | Description |
 |---------|----------|------|---------|-------------|
@@ -830,5 +830,4 @@ logging:
 ## See Also
 
 - [DEPLOYMENT.md](DEPLOYMENT.md) — Building, running, systemd setup, database migrations, CLI usage, security, and monitoring.
-- [API Documentation](api/) — REST API endpoint reference.
-- [Technical Documentation](technical/) — Architecture and internals.
+- Swagger UI at `/swagger/` on a running instance — REST API endpoint reference.

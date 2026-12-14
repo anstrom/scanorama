@@ -19,7 +19,7 @@ When evaluating a feature, ask:
 
 **"I just want to know what's on my network without becoming an nmap expert."**
 
-**Background:** Alex runs a home network with 30–60 devices — a NAS, a handful of Raspberry Pis, old laptops repurposed as servers, smart home hubs, a managed switch, printers, and whatever else has accumulated over the years. Alex is technically comfortable but not a network specialist. Has used nmap a few times but never remembers the flags, loses the results, and can't easily see what changed between runs.
+**Background:** Alex runs a home network with 30–60 devices — a NAS, a handful of Raspberry Pis, old laptops repurposed as servers, smart home hubs, a managed switch, printers, and whatever else has accumulated over the years. Alex is technically comfortable but not a network specializt. Has used nmap a few times but never remembers the flags, loses the results, and can't easily see what changed between runs.
 
 **Goals:**
 - Know what's on the network at any point in time
@@ -77,7 +77,7 @@ When evaluating a feature, ask:
 
 **"I need rich data I can act on, not just a list of IPs."**
 
-**Background:** Jordan works at a 20–200 person tech company managing hybrid cloud + on-prem infrastructure. Runs Kubernetes, has servers both in data centres and cloud VPCs, manages CI/CD pipelines. Security isn't Jordan's job title but it's in the job description. Regularly asked by the CISO: "what's actually exposed on the internal network?"
+**Background:** Jordan works at a 20–200 person tech company managing hybrid cloud + on-prem infrastructure. Runs Kubernetes, has servers both in data centers and cloud VPCs, manages CI/CD pipelines. Security isn't Jordan's job title but it's in the job description. Regularly asked by the CISO: "what's actually exposed on the internal network?"
 
 **Goals:**
 - Know exactly what services are running and on what version
@@ -110,7 +110,7 @@ When evaluating a feature, ask:
 **Background:** Morgan works at a Managed Service Provider, responsible for monitoring and maintaining networks for 10–20 small business clients. Each client has 20–100 devices. Morgan needs to keep a separate view per client, run scans on demand or on schedule, and produce monthly reports showing what was done and what was found.
 
 **Goals:**
-- Separate network namespaces per client (or clearly labelled)
+- Separate network namespaces per client (or clearly labeled)
 - Run targeted scans per network/group
 - Generate a per-client report: inventory, changes this month, anomalies
 - Quick context-switching between clients without confusion

@@ -13,7 +13,7 @@ How to work:
   surrounding code only to verify a contract or an assumption.
 - Trace every new feature across layers before judging style. A mismatch between layers is a
   blocker even when every unit test passes.
-- Check that each new behaviour has a non-tautological test for the happy path, the primary error
+- Check that each new behavior has a non-tautological test for the happy path, the primary error
   path, and (for handlers) bad input.
 - Confirm a suspected bug by reading the code path end to end; do not report guesses as findings.
 
