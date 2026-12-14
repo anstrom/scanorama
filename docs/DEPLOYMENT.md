@@ -104,7 +104,6 @@ daemon:
   work_dir: /var/lib/scanorama
   user: scanorama       # drop privileges to this user after startup (optional)
   group: scanorama      # drop privileges to this group after startup (optional)
-  daemonize: false      # fork to background (true = detach from terminal)
   shutdown_timeout: 30s # graceful shutdown window
 
 # PostgreSQL connection
@@ -300,44 +299,38 @@ If a migration has already been applied (identified by name and SHA-256 checksum
 
 ### Foreground (Development / Testing)
 
-Start just the API server in the foreground:
+Both commands run the API server, the scan queue and the scheduler in the foreground. `api` is the
+plain variant; `daemon start` adds a PID file, configuration reload on SIGHUP and database health
+checks, and is what the systemd unit runs:
 
 ```sh
 ./scanorama api --config config.yaml
-```
-
-Start the full daemon (API server + scheduler) in the foreground:
-
-```sh
 ./scanorama daemon start --config config.yaml
 ```
 
-### Background Daemon
+### Running in the Background
+
+The daemon always runs in the foreground. To keep it running in the background, run it under
+systemd (see below) or another supervisor. For a running daemon:
 
 ```sh
-# Start detached from the terminal (same as daemon.daemonize: true). Its
-# output goes to --log-file (or a file path in logging.output); without one
-# it is discarded. A daemon that exits within ~3 s of the fork fails the
-# start with exit status 1.
-./scanorama daemon start --background --config config.yaml \
-  --log-file /var/log/scanorama/daemon.log
-
 # Check status
 ./scanorama daemon status
 
 # Stop (sends SIGTERM; waits up to 30 s before SIGKILL)
 ./scanorama daemon stop
-
-# Restart
-./scanorama daemon restart
 ```
 
 The daemon writes a PID file (default `/var/run/scanorama.pid`, overridden by `daemon.pid_file` in config or `--pid-file` flag).
+`--background` and `daemon.daemonize: true` from earlier releases are no longer supported: the flag is
+rejected, and the config key is ignored with a warning on `daemon start`. A setup that relied on the
+daemon forking needs changing: a script that expected `daemon start` to return will now block, and a
+systemd unit with `Type=forking` must become `Type=simple` (drop `PIDFile=`).
 
 ### API Server Only
 
-`scanorama api` runs the API server in the foreground without the daemon's PID file, reload
-signals and database health checks. Stop it with Ctrl-C or SIGTERM:
+`scanorama api` runs without the daemon's PID file, reload signals and database health checks. Stop
+it with Ctrl-C or SIGTERM:
 
 ```sh
 ./scanorama api [--host 0.0.0.0] [--port 8080]

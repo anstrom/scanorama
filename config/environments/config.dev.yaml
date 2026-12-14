@@ -13,9 +13,6 @@ daemon:
   user: ""
   group: ""
 
-  # Don't fork to background in development
-  daemonize: false
-
   # Graceful shutdown timeout
   shutdown_timeout: "10s"
 

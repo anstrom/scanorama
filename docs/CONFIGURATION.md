@@ -111,7 +111,7 @@ Controls process lifecycle settings: PID file, working directory, privilege drop
 | Working Directory | `work_dir` | string | `/var/lib/scanorama` | Directory the daemon `chdir`s into. Env: `SCANORAMA_WORK_DIR`. |
 | User | `user` | string | *(empty)* | Drop privileges to this OS user after startup. Env: `SCANORAMA_USER`. |
 | Group | `group` | string | *(empty)* | Drop privileges to this OS group after startup. Env: `SCANORAMA_GROUP`. |
-| Daemonize | `daemonize` | bool | `false` | Fork to background (detach from terminal). |
+| Daemonize | `daemonize` | bool | `false` | Ignored. The daemon runs in the foreground; `true` prints a warning on `daemon start`. |
 | Shutdown Timeout | `shutdown_timeout` | duration | `30s` | Graceful shutdown window. After this duration, in-flight work is abandoned. |
 
 ```yaml
@@ -120,7 +120,6 @@ daemon:
   work_dir: /var/lib/scanorama
   user: scanorama
   group: scanorama
-  daemonize: false
   shutdown_timeout: 30s
 ```
 
@@ -589,7 +588,6 @@ The following sections and fields are available for hot-reload:
 | `work_dir` | string | 1–255 chars |
 | `user` | string | 1–32 chars |
 | `group` | string | 1–32 chars |
-| `daemonize` | bool | — |
 | `shutdown_timeout` | string (duration) | — |
 
 > **Important:** Hot-reloaded changes are held in memory only. They are **not** written back to the config file. A daemon restart will revert to the values in the config file (plus env vars). To make changes permanent, update the config file.
@@ -626,7 +624,6 @@ daemon:
   work_dir: /var/lib/scanorama
   user: scanorama
   group: scanorama
-  daemonize: false          # Let systemd manage the process
   shutdown_timeout: 60s
 
 database:
@@ -740,7 +737,6 @@ A permissive configuration for local development and testing.
 daemon:
   pid_file: /tmp/scanorama.pid
   work_dir: /tmp/scanorama
-  daemonize: false
   shutdown_timeout: 5s
 
 database:

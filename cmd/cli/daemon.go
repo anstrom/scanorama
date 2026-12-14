@@ -4,7 +4,9 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -14,12 +16,13 @@ import (
 
 	"context"
 
+	"github.com/spf13/cobra"
+
 	"github.com/anstrom/scanorama/internal/api"
 	"github.com/anstrom/scanorama/internal/config"
 	"github.com/anstrom/scanorama/internal/daemon"
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/logging"
-	"github.com/spf13/cobra"
 )
 
 const (
@@ -45,24 +48,24 @@ var (
 // daemonCmd represents the daemon command.
 var daemonCmd = &cobra.Command{
 	Use:   "daemon",
-	Short: "Run scanorama as a background daemon",
-	Long: `Run scanorama as a background daemon service that can execute
-scheduled jobs, provide API endpoints, and perform continuous monitoring.
-The daemon can be started, stopped, and monitored using subcommands.`,
+	Short: "Run scanorama as a long-running service",
+	Long: `Run scanorama as a long-running service that executes scheduled jobs,
+serves the API and web UI, and reloads its configuration on SIGHUP.
+
+The daemon runs in the foreground. Use systemd or another supervisor to keep
+it running in the background and to restart it.`,
 	Example: `  scanorama daemon start
   scanorama daemon stop
-  scanorama daemon status
-  scanorama daemon restart`,
+  scanorama daemon status`,
 }
 
 // daemonStartCmd represents the daemon start command.
 var daemonStartCmd = &cobra.Command{
 	Use:   cmdStart,
 	Short: "Start the scanorama daemon",
-	Long: `Start the scanorama daemon service in the background.
-The daemon will process scheduled jobs and provide API endpoints.`,
+	Long: `Start the scanorama daemon in the foreground. It processes scheduled
+jobs and serves the API until it receives SIGINT or SIGTERM.`,
 	Example: `  scanorama daemon start
-  scanorama daemon start --background
   scanorama daemon start --port 8080 --log-file /var/log/scanorama.log`,
 	Run: runDaemonStart,
 }
@@ -89,42 +92,27 @@ and display information about its status and configuration.`,
 	Run: runDaemonStatus,
 }
 
-// daemonRestartCmd represents the daemon restart command.
-var daemonRestartCmd = &cobra.Command{
-	Use:   "restart",
-	Short: "Restart the scanorama daemon",
-	Long: `Stop the currently running daemon (if any) and start a new instance.
-This is equivalent to running 'daemon stop' followed by 'daemon start'.`,
-	Example: `  scanorama daemon restart
-  scanorama daemon restart --background`,
-	Run: runDaemonRestart,
-}
-
 func init() {
 	rootCmd.AddCommand(daemonCmd)
 	daemonCmd.AddCommand(daemonStartCmd)
 	daemonCmd.AddCommand(daemonStopCmd)
 	daemonCmd.AddCommand(daemonStatusCmd)
-	daemonCmd.AddCommand(daemonRestartCmd)
 
 	// Persistent flags for all daemon commands
 	daemonCmd.PersistentFlags().StringVar(&daemonPidFile, "pid-file", "/tmp/scanorama.pid", "Path to PID file")
 
 	// Flags for start command
 	daemonStartCmd.Flags().StringVar(&daemonLogFile, "log-file", "", "Path to log file (default: stdout)")
-	daemonStartCmd.Flags().BoolVar(&daemonBackground, "background", false, "Run in background (detach from terminal)")
+	// --background is accepted so service definitions that pass
+	// --background=false keep working; true is rejected in runDaemonStart.
+	daemonStartCmd.Flags().BoolVar(&daemonBackground, "background", false,
+		"No longer supported: the daemon runs in the foreground")
+	_ = daemonStartCmd.Flags().MarkHidden("background")
 	daemonStartCmd.Flags().IntVar(&daemonPort, "port", 8080, "Port for API server")
-
-	// Flags for restart command (inherit from start)
-	daemonRestartCmd.Flags().StringVar(&daemonLogFile, "log-file", "", "Path to log file (default: stdout)")
-	daemonRestartCmd.Flags().BoolVar(&daemonBackground, "background", false, "Run in background (detach from terminal)")
-	daemonRestartCmd.Flags().IntVar(&daemonPort, "port", 8080, "Port for API server")
 
 	// Add detailed descriptions
 	daemonCmd.PersistentFlags().Lookup("pid-file").Usage = "File to store daemon process ID"
 	daemonStartCmd.Flags().Lookup("log-file").Usage = "File to write daemon logs (empty = stdout)"
-	daemonStartCmd.Flags().Lookup("background").Usage =
-		"Detach from the terminal and run in the background (same as daemon.daemonize: true)"
 	daemonStartCmd.Flags().Lookup("port").Usage = "Port number for daemon API server"
 }
 
@@ -136,11 +124,15 @@ func runDaemonStart(cmd *cobra.Command, _ []string) {
 		os.Exit(1)
 	}
 	applyDaemonStartFlags(cmd, cfg)
+	if err := checkForegroundOnly(daemonBackground, cfg.Daemon.Daemonize, os.Stderr); err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		os.Exit(1)
+	}
 
 	// Check if daemon is already running
 	if isDaemonRunning() {
 		fmt.Fprintf(os.Stderr, "Daemon is already running (PID file: %s)\n", daemonPidFile)
-		fmt.Fprintf(os.Stderr, "Use 'scanorama daemon stop' to stop it first, or 'daemon restart' to restart\n")
+		fmt.Fprintf(os.Stderr, "Use 'scanorama daemon stop' to stop it first\n")
 		os.Exit(1)
 	}
 
@@ -168,7 +160,6 @@ func runDaemonStart(cmd *cobra.Command, _ []string) {
 		fmt.Printf("Starting daemon with configuration:\n")
 		fmt.Printf("  PID file: %s\n", daemonPidFile)
 		fmt.Printf("  Log file: %s\n", daemonLogDesc(cfg))
-		fmt.Printf("  Background: %t\n", cfg.Daemon.Daemonize)
 		fmt.Printf("  API port: %d\n", cfg.API.Port)
 	}
 
@@ -191,15 +182,6 @@ func runDaemonStart(cmd *cobra.Command, _ []string) {
 	d.SetConfigOverride(func(c *config.Config) { applyDaemonStartFlags(cmd, c) })
 
 	fmt.Printf("Starting scanorama daemon...\n")
-	if cfg.Daemon.Daemonize {
-		fmt.Printf("Daemon will run in background (PID file: %s)\n", daemonPidFile)
-		if logPath := daemonLogPath(cfg); logPath != "" {
-			fmt.Printf("Logging to %s\n", logPath)
-		} else {
-			fmt.Println("Its console output is discarded once detached; use --log-file to keep it")
-		}
-	}
-
 	// Start blocks until the daemon shuts down (SIGTERM/SIGINT) and has
 	// cleaned up, PID file included, so there is nothing left to check here.
 	err = d.Start()
@@ -324,22 +306,17 @@ func runDaemonStatus(cmd *cobra.Command, _ []string) {
 	fmt.Printf("To stop daemon: scanorama daemon stop\n")
 }
 
-func runDaemonRestart(cmd *cobra.Command, args []string) {
-	fmt.Println("Restarting scanorama daemon...")
-	resolvePIDFileFromConfig(cmd)
-
-	// Stop existing daemon if running
-	if isDaemonRunning() {
-		fmt.Println("Stopping existing daemon...")
-		runDaemonStop(cmd, args)
-
-		// Wait a moment for clean shutdown
-		time.Sleep(1 * time.Second)
+// checkForegroundOnly rejects --background and warns about daemonize: true in
+// the config. The daemon no longer detaches itself; a supervisor does that.
+func checkForegroundOnly(backgroundFlag, daemonize bool, warn io.Writer) error {
+	if backgroundFlag {
+		return errors.New("--background is no longer supported: the daemon runs in the foreground; " +
+			"use systemd or another supervisor to run it in the background")
 	}
-
-	// Start new daemon
-	fmt.Println("Starting new daemon...")
-	runDaemonStart(cmd, args)
+	if daemonize {
+		_, _ = fmt.Fprintln(warn, "Warning: daemon.daemonize is ignored; the daemon runs in the foreground")
+	}
+	return nil
 }
 
 // applyDaemonStartFlags lets explicitly given start flags override the config
@@ -347,9 +324,6 @@ func runDaemonRestart(cmd *cobra.Command, args []string) {
 func applyDaemonStartFlags(cmd *cobra.Command, cfg *config.Config) {
 	if cmd.Flags().Changed("port") {
 		cfg.API.Port = daemonPort
-	}
-	if cmd.Flags().Changed("background") {
-		cfg.Daemon.Daemonize = daemonBackground
 	}
 	if f := cmd.Flag("log-file"); f != nil && f.Changed {
 		cfg.Logging.Output = daemonLogFile

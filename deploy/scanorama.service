@@ -8,7 +8,7 @@ Wants=network-online.target
 Type=simple
 User=scanorama
 Group=scanorama
-ExecStart=/usr/bin/scanorama daemon start --background=false --config /etc/scanorama/config.yaml
+ExecStart=/usr/bin/scanorama daemon start --config /etc/scanorama/config.yaml
 Restart=on-failure
 RestartSec=5s
 TimeoutStopSec=35s

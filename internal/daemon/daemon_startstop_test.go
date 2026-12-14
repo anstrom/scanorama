@@ -31,7 +31,6 @@ func newStartableDaemon(t *testing.T, shutdownTimeout time.Duration) *Daemon {
 	cfg.API.Enabled = false
 	cfg.Daemon.PIDFile = filepath.Join(t.TempDir(), "daemon.pid")
 	cfg.Daemon.WorkDir = ""
-	cfg.Daemon.Daemonize = false
 	cfg.Daemon.ShutdownTimeout = shutdownTimeout
 	d := New(cfg)
 	d.logger = log.New(io.Discard, "", 0)

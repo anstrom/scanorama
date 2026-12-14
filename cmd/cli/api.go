@@ -29,9 +29,11 @@ var (
 var apiCmd = &cobra.Command{
 	Use:   "api",
 	Short: "Run scanorama API server",
-	Long: `Run the scanorama REST API server as a standalone service.
-This provides HTTP endpoints for managing scans, hosts, discovery jobs,
-and accessing scan results without running the full daemon service.
+	Long: `Run the scanorama API server, scan queue and scheduler in the foreground.
+
+It serves the same endpoints and runs the same jobs as 'scanorama daemon
+start', without the daemon's PID file, SIGHUP reload and database health
+checks.
 
 The API server provides:
   - REST endpoints for CRUD operations
@@ -74,7 +76,7 @@ func loadAndValidateConfig() (*config.Config, error) {
 	// Validate that API is enabled
 	if !cfg.API.Enabled {
 		return nil, fmt.Errorf("API server is disabled in configuration\n" +
-			"Enable it by setting 'api.enabled: true' in config or use daemon mode")
+			"Enable it by setting 'api.enabled: true' in config")
 	}
 
 	// Validate configuration

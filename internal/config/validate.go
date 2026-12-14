@@ -353,12 +353,11 @@ func ValidateDaemonConfig(cfg *DaemonConfig) *ValidationResult {
 	}
 
 	if cfg.Daemonize {
-		if cfg.PIDFile == "" {
-			result.addWarning(
-				section, "pid_file",
-				"PID file not set while daemonize is enabled",
-			)
-		}
+		result.addWarning(
+			section, "daemonize",
+			"daemonize is ignored: the daemon runs in the foreground; "+
+				"use systemd or another supervisor to run it in the background",
+		)
 	}
 
 	return result

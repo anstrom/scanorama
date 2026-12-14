@@ -111,7 +111,8 @@ type DaemonConfig struct {
 	// Group to run as
 	Group string `yaml:"group" json:"group"`
 
-	// Enable daemon mode (fork to background)
+	// Daemonize is ignored: the daemon no longer forks to the background. The key is
+	// still read so existing configs load; true only produces a warning.
 	Daemonize bool `yaml:"daemonize" json:"daemonize"`
 
 	// Graceful shutdown timeout
