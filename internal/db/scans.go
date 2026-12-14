@@ -234,6 +234,34 @@ type Scan struct {
 	ErrorMessage *string                `json:"error_message,omitempty" db:"error_message"`
 	DurationStr  *string                `json:"duration,omitempty" db:"-"`
 	PortsScanned *string                `json:"ports_scanned,omitempty" db:"-"`
+	// RunOptions is the nmap tuning snapshotted from the scan's profile.
+	// Only GetScan fills it; nil means the scan has none.
+	RunOptions *ScanRunOptions `json:"-" db:"-"`
+}
+
+// ScanRunOptions is the nmap tuning a scan inherits from its profile, beyond
+// scan type, ports and OS detection.
+type ScanRunOptions struct {
+	// Timing is the nmap timing template name (paranoid … insane).
+	Timing string `json:"timing,omitempty"`
+	// Scripts are NSE script names or categories passed to --script.
+	Scripts []string `json:"scripts,omitempty"`
+	// ServiceDetection adds -sV.
+	ServiceDetection bool `json:"service_detection,omitempty"`
+	// DefaultScripts adds -sC.
+	DefaultScripts bool `json:"script_scan,omitempty"`
+	// MaxRetries caps port-probe retransmissions; nil leaves nmap's default.
+	MaxRetries *int `json:"max_retries,omitempty"`
+	// MaxRatePPS caps packets per second; 0 means no cap.
+	MaxRatePPS int `json:"max_rate_pps,omitempty"`
+	// ScanDelay is a Go duration string for --scan-delay; empty means none.
+	ScanDelay string `json:"scan_delay,omitempty"`
+}
+
+// IsZero reports whether o carries no settings.
+func (o *ScanRunOptions) IsZero() bool {
+	return o.Timing == "" && len(o.Scripts) == 0 && !o.ServiceDetection && !o.DefaultScripts &&
+		o.MaxRetries == nil && o.MaxRatePPS == 0 && o.ScanDelay == ""
 }
 
 // ScanFilters represents filters for listing scans.

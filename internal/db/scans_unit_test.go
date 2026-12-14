@@ -1742,3 +1742,23 @@ func TestGetHostScans_Unit(t *testing.T) {
 		assert.Equal(t, "HostScan", scans[0].Name)
 	})
 }
+
+func TestRunOptionsFromExecDetails(t *testing.T) {
+	assert.Nil(t, runOptionsFromExecDetails(""))
+	assert.Nil(t, runOptionsFromExecDetails(`{"ports":"80"}`))
+	assert.Nil(t, runOptionsFromExecDetails(`not json`))
+	assert.Nil(t, runOptionsFromExecDetails(`{"run_options":"oops"}`))
+
+	got := runOptionsFromExecDetails(`{"run_options":{"timing":"aggressive","scripts":["banner"],"max_rate_pps":50}}`)
+	require.NotNil(t, got)
+	assert.Equal(t, "aggressive", got.Timing)
+	assert.Equal(t, []string{"banner"}, got.Scripts)
+	assert.Equal(t, 50, got.MaxRatePPS)
+}
+
+func TestScanRunOptions_IsZero(t *testing.T) {
+	assert.True(t, (&ScanRunOptions{}).IsZero())
+	zero := 0
+	assert.False(t, (&ScanRunOptions{MaxRetries: &zero}).IsZero(), "an explicit zero retry count is a setting")
+	assert.False(t, (&ScanRunOptions{Timing: "normal"}).IsZero())
+}

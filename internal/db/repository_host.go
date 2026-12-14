@@ -962,7 +962,7 @@ func (r *HostRepository) GetHostScans(
 			COALESCE(sj.execution_details->>'name', n.name, '')           AS name,
 			COALESCE(sj.execution_details->>'description', n.description) AS description,
 			COALESCE(n.cidr::text, sj.execution_details->'scan_targets'->>0, '') AS targets,
-			COALESCE(sp.scan_type, sj.execution_details->>'scan_type', n.scan_type, 'connect') AS scan_type,
+			COALESCE(sj.execution_details->>'scan_type', sp.scan_type, n.scan_type, 'connect') AS scan_type,
 			COALESCE(sj.execution_details->>'ports', n.scan_ports, '')    AS ports,
 			sj.profile_id,
 			sj.status,
