@@ -5,8 +5,11 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/gorilla/mux"
@@ -17,7 +20,7 @@ import (
 
 // smartScanServicer is the service interface consumed by SmartScanHandler.
 type smartScanServicer interface {
-	GetSuggestions(ctx context.Context) (*services.SuggestionSummary, error)
+	GetSuggestions(ctx context.Context, networkCIDR string) (*services.SuggestionSummary, error)
 	GetProfileRecommendations(ctx context.Context) ([]services.ProfileRecommendation, error)
 	EvaluateHostByID(ctx context.Context, hostID uuid.UUID) (*services.ScanStage, error)
 	QueueSmartScan(ctx context.Context, hostID uuid.UUID) (uuid.UUID, error)
@@ -42,14 +45,22 @@ func NewSmartScanHandler(svc *services.SmartScanService, logger *slog.Logger) *S
 // GetSuggestions handles GET /api/v1/smart-scan/suggestions.
 //
 //	@Summary		Get Smart Scan suggestions
-//	@Description	Returns fleet-wide counts of hosts in each knowledge-gap category.
+//	@Description	Returns counts of hosts in each knowledge-gap category, fleet-wide or within network_cidr.
 //	@Tags			smart-scan
 //	@Produce		json
+//	@Param			network_cidr	query		string	false	"Only count hosts within this CIDR or IP"
 //	@Success		200	{object}	services.SuggestionSummary
+//	@Failure		400	{object}	ErrorResponse
 //	@Failure		500	{object}	ErrorResponse
 //	@Router			/smart-scan/suggestions [get]
 func (h *SmartScanHandler) GetSuggestions(w http.ResponseWriter, r *http.Request) {
-	summary, err := h.service.GetSuggestions(r.Context())
+	networkCIDR := strings.TrimSpace(r.URL.Query().Get("network_cidr"))
+	if networkCIDR != "" && !isIPOrCIDR(networkCIDR) {
+		writeError(w, r, http.StatusBadRequest,
+			fmt.Errorf("network_cidr %q is not an IP address or CIDR range", networkCIDR))
+		return
+	}
+	summary, err := h.service.GetSuggestions(r.Context(), networkCIDR)
 	if err != nil {
 		h.logger.Error("Failed to get smart scan suggestions", "error", err)
 		writeError(w, r, http.StatusInternalServerError, err)
@@ -269,4 +280,13 @@ func parseHostID(r *http.Request) (uuid.UUID, error) {
 		return uuid.Nil, errors.NewScanError(errors.CodeValidation, "invalid host id")
 	}
 	return id, nil
+}
+
+// isIPOrCIDR reports whether s is an IP address or a CIDR range.
+func isIPOrCIDR(s string) bool {
+	if net.ParseIP(s) != nil {
+		return true
+	}
+	_, _, err := net.ParseCIDR(s)
+	return err == nil
 }

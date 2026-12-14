@@ -22,7 +22,7 @@ import (
 // ── mock ──────────────────────────────────────────────────────────────────────
 
 type mockSmartScanServicer struct {
-	getSuggestionsFn            func(ctx context.Context) (*services.SuggestionSummary, error)
+	getSuggestionsFn            func(ctx context.Context, networkCIDR string) (*services.SuggestionSummary, error)
 	getProfileRecommendationsFn func(ctx context.Context) ([]services.ProfileRecommendation, error)
 	evaluateHostByIDFn          func(ctx context.Context, id uuid.UUID) (*services.ScanStage, error)
 	queueSmartScanFn            func(ctx context.Context, id uuid.UUID) (uuid.UUID, error)
@@ -30,8 +30,10 @@ type mockSmartScanServicer struct {
 	queueBatchFn                func(ctx context.Context, f services.BatchFilter) (*services.BatchResult, error)
 }
 
-func (m *mockSmartScanServicer) GetSuggestions(ctx context.Context) (*services.SuggestionSummary, error) {
-	return m.getSuggestionsFn(ctx)
+func (m *mockSmartScanServicer) GetSuggestions(
+	ctx context.Context, networkCIDR string,
+) (*services.SuggestionSummary, error) {
+	return m.getSuggestionsFn(ctx, networkCIDR)
 }
 
 func (m *mockSmartScanServicer) GetProfileRecommendations(
@@ -100,7 +102,7 @@ func routeSmartScan(h *SmartScanHandler, method, path string, body []byte) *http
 
 func TestSmartScan_GetSuggestions_ReturnsNonNegativeCounts(t *testing.T) {
 	svc := &mockSmartScanServicer{
-		getSuggestionsFn: func(_ context.Context) (*services.SuggestionSummary, error) {
+		getSuggestionsFn: func(_ context.Context, _ string) (*services.SuggestionSummary, error) {
 			return &services.SuggestionSummary{
 				NoOSInfo:    services.SuggestionGroup{Count: 3, Action: "os_detection"},
 				NoPorts:     services.SuggestionGroup{Count: 1, Action: "port_expansion"},
@@ -128,13 +130,49 @@ func TestSmartScan_GetSuggestions_ReturnsNonNegativeCounts(t *testing.T) {
 
 func TestSmartScan_GetSuggestions_ServiceError_Returns500(t *testing.T) {
 	svc := &mockSmartScanServicer{
-		getSuggestionsFn: func(_ context.Context) (*services.SuggestionSummary, error) {
+		getSuggestionsFn: func(_ context.Context, _ string) (*services.SuggestionSummary, error) {
 			return nil, apierrors.NewScanError(apierrors.CodeUnknown, "db unavailable")
 		},
 	}
 
 	w := routeSmartScan(newSmartScanHandler(svc), "GET", "/api/v1/smart-scan/suggestions", nil)
 	assert.Equal(t, http.StatusInternalServerError, w.Code)
+}
+
+func TestSmartScan_GetSuggestions_NetworkCIDRFilter(t *testing.T) {
+	var gotCIDR string
+	svc := &mockSmartScanServicer{
+		getSuggestionsFn: func(_ context.Context, cidr string) (*services.SuggestionSummary, error) {
+			gotCIDR = cidr
+			return &services.SuggestionSummary{TotalHosts: 4}, nil
+		},
+	}
+
+	w := routeSmartScan(newSmartScanHandler(svc), "GET",
+		"/api/v1/smart-scan/suggestions?network_cidr=192.168.1.0/24", nil)
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.Equal(t, "192.168.1.0/24", gotCIDR)
+
+	var raw map[string]any
+	require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
+	assert.EqualValues(t, 4, raw["total_hosts"])
+
+	w = routeSmartScan(newSmartScanHandler(svc), "GET",
+		"/api/v1/smart-scan/suggestions?network_cidr=10.0.0.5", nil)
+	require.Equal(t, http.StatusOK, w.Code, "a bare IP is accepted")
+	assert.Equal(t, "10.0.0.5", gotCIDR)
+}
+
+func TestSmartScan_GetSuggestions_InvalidNetworkCIDR_Returns400(t *testing.T) {
+	svc := &mockSmartScanServicer{
+		getSuggestionsFn: func(_ context.Context, _ string) (*services.SuggestionSummary, error) {
+			t.Fatal("service must not be called for an invalid CIDR")
+			return nil, nil
+		},
+	}
+	w := routeSmartScan(newSmartScanHandler(svc), "GET",
+		"/api/v1/smart-scan/suggestions?network_cidr=not-a-cidr", nil)
+	assert.Equal(t, http.StatusBadRequest, w.Code)
 }
 
 // ── EvaluateHost (GET /stage) ─────────────────────────────────────────────────

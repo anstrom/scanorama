@@ -227,9 +227,11 @@ func NewSmartScanService(
 	return svc
 }
 
-// GetSuggestions aggregates host gap counts fleet-wide. Results are computed
-// on-demand from the existing hosts table — no separate suggestions table needed.
-func (s *SmartScanService) GetSuggestions(ctx context.Context) (*SuggestionSummary, error) {
+// GetSuggestions aggregates host gap counts, fleet-wide or, when networkCIDR
+// is non-empty, for hosts whose IP falls within it (a bare IP matches only
+// that host). Results are computed on-demand from the existing hosts table —
+// no separate suggestions table needed.
+func (s *SmartScanService) GetSuggestions(ctx context.Context, networkCIDR string) (*SuggestionSummary, error) {
 	ctx, cancel := context.WithTimeout(ctx, smartScanQueryTimeout)
 	defer cancel()
 
@@ -254,7 +256,8 @@ func (s *SmartScanService) GetSuggestions(ctx context.Context) (*SuggestionSumma
 			COUNT(*) FILTER (WHERE knowledge_score >= 80)                                            AS well_known,
 			COUNT(*)                                                                                  AS total
 		FROM hosts h
-	`, staleTime)
+		WHERE NULLIF($2::text, '') IS NULL OR h.ip_address <<= NULLIF($2::text, '')::inet
+	`, staleTime, networkCIDR)
 
 	var noOS, noPorts, noServices, stale, wellKnown, total int
 	if err := row.Scan(&noOS, &noPorts, &noServices, &stale, &wellKnown, &total); err != nil {
