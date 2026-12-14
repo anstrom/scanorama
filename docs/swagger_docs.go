@@ -128,16 +128,22 @@ type ScanResponse struct {
 	CreatedBy    string            `json:"created_by,omitempty"`
 }
 
-// CreateScanRequest represents a request to create a new scan
+// CreateScanRequest represents a request to create a new scan.
+//
+// Without profile_id, scan_type and ports are required. With profile_id,
+// scan_type, ports and os_detection are optional overrides: an omitted field
+// takes the profile's value, and the scan runs with the profile's timing,
+// scripts and nmap options. A profile without ports scans nmap's default top
+// 1000 TCP ports.
 type CreateScanRequest struct {
 	Name        string            `json:"name" example:"Weekly security scan"`
 	Targets     []string          `json:"targets" example:"192.168.1.0/24"`
-	ScanType    string            `json:"scan_type" example:"connect" enums:"connect,syn,ack,udp,aggressive,comprehensive"`
-	ProfileID   *string           `json:"profile_id,omitempty" example:"550e8400-e29b-41d4-a716-446655440001"`
+	ScanType    string            `json:"scan_type,omitempty" example:"connect" enums:"connect,syn,ack,udp,aggressive,comprehensive"`
+	ProfileID   *string           `json:"profile_id,omitempty" example:"linux-server"`
 	Description string            `json:"description,omitempty" example:"Regular security assessment"`
 	Ports       string            `json:"ports,omitempty" example:"22,80,443"`
 	Options     map[string]string `json:"options,omitempty"`
-	OSDetection bool              `json:"os_detection,omitempty" example:"false"`
+	OSDetection *bool             `json:"os_detection,omitempty" example:"false"`
 	Tags        []string          `json:"tags,omitempty"`
 }
 
@@ -646,7 +652,8 @@ func ListScans(_ http.ResponseWriter, _ *http.Request) {}
 
 // CreateScan godoc
 // @Summary Create scan
-// @Description Create a new network scan job
+// @Description Create a new network scan job. With profile_id, scan_type, ports and os_detection
+// @Description are optional overrides of the profile's values; without it, scan_type and ports are required.
 // @Tags Scans
 // @Accept json
 // @Produce json
@@ -654,6 +661,7 @@ func ListScans(_ http.ResponseWriter, _ *http.Request) {}
 // @Success 201 {object} ScanResponse
 // @Failure 400 {object} ErrorResponse
 // @Failure 401 {object} ErrorResponse
+// @Failure 404 {object} ErrorResponse "Profile not found"
 // @Failure 422 {object} ErrorResponse
 // @Failure 500 {object} ErrorResponse
 // @Security ApiKeyAuth

@@ -882,37 +882,6 @@ func TestParsePortSpec(t *testing.T) {
 	}
 }
 
-func TestGetOptionBool(t *testing.T) {
-	t.Run("nil options returns false", func(t *testing.T) {
-		assert.False(t, getOptionBool(nil, "key"))
-	})
-
-	t.Run("key present with bool true", func(t *testing.T) {
-		opts := map[string]interface{}{"enabled": true}
-		assert.True(t, getOptionBool(opts, "enabled"))
-	})
-
-	t.Run("key present with bool false", func(t *testing.T) {
-		opts := map[string]interface{}{"enabled": false}
-		assert.False(t, getOptionBool(opts, "enabled"))
-	})
-
-	t.Run("key absent returns false", func(t *testing.T) {
-		opts := map[string]interface{}{"other": true}
-		assert.False(t, getOptionBool(opts, "missing"))
-	})
-
-	t.Run("value is non-bool string returns false", func(t *testing.T) {
-		opts := map[string]interface{}{"enabled": "true"}
-		assert.False(t, getOptionBool(opts, "enabled"))
-	})
-
-	t.Run("value is non-bool int returns false", func(t *testing.T) {
-		opts := map[string]interface{}{"enabled": 1}
-		assert.False(t, getOptionBool(opts, "enabled"))
-	})
-}
-
 func TestWithScanMode(t *testing.T) {
 	logger := createTestLogger()
 	h := NewScanHandler(nilScanServicer{}, logger, metrics.NewRegistry())

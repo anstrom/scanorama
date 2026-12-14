@@ -344,7 +344,7 @@ definitions:
         example: 22,80,443
         type: string
       profile_id:
-        example: 550e8400-e29b-41d4-a716-446655440001
+        example: linux-server
         type: string
       scan_type:
         enum:
@@ -4330,7 +4330,9 @@ paths:
     post:
       consumes:
       - application/json
-      description: Create a new network scan job
+      description: |-
+        Create a new network scan job. With profile_id, scan_type, ports and os_detection
+        are optional overrides of the profile's values; without it, scan_type and ports are required.
       operationId: createScan
       parameters:
       - description: Scan configuration
@@ -4352,6 +4354,10 @@ paths:
             $ref: '#/definitions/docs.ErrorResponse'
         "401":
           description: Unauthorized
+          schema:
+            $ref: '#/definitions/docs.ErrorResponse'
+        "404":
+          description: Profile not found
           schema:
             $ref: '#/definitions/docs.ErrorResponse'
         "422":

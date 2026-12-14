@@ -974,7 +974,8 @@ export interface paths {
         put?: never;
         /**
          * Create scan
-         * @description Create a new network scan job
+         * @description Create a new network scan job. With profile_id, scan_type, ports and os_detection
+         *     are optional overrides of the profile's values; without it, scan_type and ports are required.
          */
         post: operations["createScan"];
         delete?: never;
@@ -1729,7 +1730,7 @@ export interface components {
             os_detection?: boolean;
             /** @example 22,80,443 */
             ports?: string;
-            /** @example 550e8400-e29b-41d4-a716-446655440001 */
+            /** @example linux-server */
             profile_id?: string;
             /**
              * @example connect
@@ -6256,6 +6257,15 @@ export interface operations {
             };
             /** @description Unauthorized */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                };
+            };
+            /** @description Profile not found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
