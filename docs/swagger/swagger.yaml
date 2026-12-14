@@ -1171,6 +1171,9 @@ definitions:
     properties:
       created_at:
         type: string
+      default:
+        example: true
+        type: boolean
       description:
         example: Fast TCP connect scan
         type: string
@@ -1184,6 +1187,9 @@ definitions:
         additionalProperties:
           type: string
         type: object
+      os_detection:
+        example: false
+        type: boolean
       ports:
         example: 22,80,443
         type: string
@@ -1197,6 +1203,19 @@ definitions:
         - comprehensive
         example: connect
         type: string
+      script_scan:
+        example: false
+        type: boolean
+      service_detection:
+        example: false
+        type: boolean
+      timing:
+        allOf:
+        - $ref: '#/definitions/docs.ProfileTimingResponse'
+        description: Timing is the profile's nmap timing.
+      udp_scan:
+        example: false
+        type: boolean
       updated_at:
         type: string
     type: object
@@ -1216,6 +1235,19 @@ definitions:
       unique_hosts:
         example: 7
         type: integer
+    type: object
+  docs.ProfileTimingResponse:
+    properties:
+      template:
+        enum:
+        - paranoid
+        - sneaky
+        - polite
+        - normal
+        - aggressive
+        - insane
+        example: aggressive
+        type: string
     type: object
   docs.RefreshIdentityResponse:
     properties:

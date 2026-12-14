@@ -323,8 +323,20 @@ type ProfileResponse struct {
 	ScanType    string            `json:"scan_type" example:"connect" enums:"connect,syn,ack,udp,aggressive,comprehensive"`
 	Ports       string            `json:"ports,omitempty" example:"22,80,443"`
 	Options     map[string]string `json:"options,omitempty"`
-	CreatedAt   time.Time         `json:"created_at"`
-	UpdatedAt   time.Time         `json:"updated_at"`
+	// Timing is the profile's nmap timing.
+	Timing           ProfileTimingResponse `json:"timing,omitempty"`
+	ServiceDetection bool                  `json:"service_detection" example:"false"`
+	OSDetection      bool                  `json:"os_detection" example:"false"`
+	ScriptScan       bool                  `json:"script_scan" example:"false"`
+	UDPScan          bool                  `json:"udp_scan" example:"false"`
+	Default          bool                  `json:"default" example:"true"`
+	CreatedAt        time.Time             `json:"created_at"`
+	UpdatedAt        time.Time             `json:"updated_at"`
+}
+
+// ProfileTimingResponse is a profile's nmap timing.
+type ProfileTimingResponse struct {
+	Template string `json:"template,omitempty" example:"aggressive" enums:"paranoid,sneaky,polite,normal,aggressive,insane"`
 }
 
 // CreateProfileRequest represents a request to create a scan profile
