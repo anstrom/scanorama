@@ -21,6 +21,7 @@ function eventIcon(kind: ActivityEventKind) {
     case "scan_completed":
       return CheckCircle2;
     case "scan_failed":
+    case "discovery_failed":
       return XCircle;
     case "discovery_started":
     case "discovery_completed":
@@ -42,6 +43,8 @@ function eventColorClass(kind: ActivityEventKind): string {
       return "text-accent";
     case "discovery_completed":
       return "text-success";
+    case "discovery_failed":
+      return "text-danger";
     case "host_status_change":
       return "text-warning";
   }

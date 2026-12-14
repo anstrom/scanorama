@@ -1,6 +1,7 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 import { useWs } from "../lib/use-ws";
 import type { WsMessage } from "../lib/ws";
+import { useRecentActivity } from "../api/hooks/use-activity";
 
 // ── Event model ───────────────────────────────────────────────────────────────
 
@@ -10,6 +11,7 @@ export type ActivityEventKind =
   | "scan_failed"
   | "discovery_started"
   | "discovery_completed"
+  | "discovery_failed"
   | "host_status_change";
 
 export interface ActivityEvent {
@@ -24,90 +26,139 @@ export interface ActivityEvent {
 const MAX_EVENTS = 100;
 
 // ── Parsers ───────────────────────────────────────────────────────────────────
+//
+// The keys read here are the backend's ScanUpdateMessage,
+// DiscoveryUpdateMessage and HostStatusMessage (internal/api/handlers).
+// use-activity-feed.test.ts replays the messages the backend produces, from
+// src/test/fixtures/activity-messages.json, so a renamed key fails a test.
 
-function parseScanUpdate(msg: WsMessage): ActivityEvent | null {
-  const d = msg.data as Record<string, unknown>;
-  const scanId = String(d.scan_id ?? "");
-  const status = String(d.status ?? "");
-  const ts = (msg.timestamp as string) ?? new Date().toISOString();
+type Data = Record<string, unknown>;
 
-  if (status === "running" || status === "queued") {
+function str(v: unknown): string {
+  return v == null ? "" : String(v);
+}
+
+function num(v: unknown): number {
+  return typeof v === "number" ? v : 0;
+}
+
+function timestampOf(msg: WsMessage): string {
+  return msg.timestamp ?? new Date().toISOString();
+}
+
+function plural(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? "" : "s"}`;
+}
+
+export function parseScanUpdate(msg: WsMessage): ActivityEvent | null {
+  const d = (msg.data ?? {}) as Data;
+  const scanId = str(d.scan_id);
+  const status = str(d.status);
+  const target = str(d.target);
+  const ts = timestampOf(msg);
+  const label = target || (scanId ? `Scan ${scanId.slice(0, 8)}` : "Scan");
+  const base = { timestamp: ts, href: "/scans" };
+
+  if (status === "queued") {
+    // Accepted, but every worker is busy.
     return {
+      ...base,
+      id: `scan-${scanId}-queued-${ts}`,
+      kind: "scan_started",
+      title: "Scan queued",
+      detail: `${label} · waiting for a worker`,
+    };
+  }
+  if (status === "running") {
+    return {
+      ...base,
       id: `scan-${scanId}-started-${ts}`,
       kind: "scan_started",
       title: "Scan started",
-      detail: scanId ? `Scan #${scanId}` : "Scan",
-      timestamp: ts,
-      href: scanId ? `/scans` : undefined,
+      detail: label,
     };
   }
   if (status === "completed") {
-    const count = d.results_count as number | undefined;
+    const count = d.results_count;
     return {
+      ...base,
       id: `scan-${scanId}-completed-${ts}`,
       kind: "scan_completed",
       title: "Scan completed",
-      detail: `${count != null ? `${count} results` : ""}${scanId ? ` · #${scanId}` : ""}`.trim(),
-      timestamp: ts,
-      href: `/scans`,
+      detail:
+        typeof count === "number" && count > 0
+          ? `${label} · ${plural(count, "host")}`
+          : label,
     };
   }
   if (status === "failed" || status === "error") {
-    const errMsg = d.error ? String(d.error) : "Unknown error";
+    const errMsg = d.error ? str(d.error) : "Unknown error";
     return {
+      ...base,
       id: `scan-${scanId}-failed-${ts}`,
       kind: "scan_failed",
       title: "Scan failed",
-      detail: errMsg.slice(0, 80),
-      timestamp: ts,
-      href: `/scans`,
+      detail: `${target ? `${target}: ` : ""}${errMsg}`.slice(0, 80),
     };
   }
   return null;
 }
 
-function parseDiscoveryUpdate(msg: WsMessage): ActivityEvent | null {
-  const d = msg.data as Record<string, unknown>;
-  const jobId = String(d.job_id ?? "");
-  const status = String(d.status ?? "");
-  const ts = (msg.timestamp as string) ?? new Date().toISOString();
+export function parseDiscoveryUpdate(msg: WsMessage): ActivityEvent | null {
+  const d = (msg.data ?? {}) as Data;
+  const jobId = str(d.job_id);
+  const status = str(d.status);
+  const network = str(d.network);
+  const ts = timestampOf(msg);
+  const label = network || (jobId ? `Job ${jobId.slice(0, 8)}` : "Discovery");
+  const base = { timestamp: ts, href: "/discovery" };
 
   if (status === "running") {
     return {
+      ...base,
       id: `disc-${jobId}-started-${ts}`,
       kind: "discovery_started",
       title: "Discovery started",
-      detail: jobId ? `Job ${jobId.slice(0, 8)}` : "Discovery",
-      timestamp: ts,
-      href: `/discovery`,
+      detail: label,
     };
   }
   if (status === "completed") {
-    const newH = (d.new_hosts_count as number | undefined) ?? 0;
-    const goneH = (d.gone_hosts_count as number | undefined) ?? 0;
-    const detail = [
+    const newH = num(d.new_hosts);
+    const goneH = num(d.gone_hosts);
+    const changes = [
       newH > 0 ? `+${newH} new` : "",
       goneH > 0 ? `-${goneH} gone` : "",
     ]
       .filter(Boolean)
       .join(", ");
     return {
+      ...base,
       id: `disc-${jobId}-completed-${ts}`,
       kind: "discovery_completed",
       title: "Discovery completed",
-      detail: detail || "No changes",
-      timestamp: ts,
-      href: `/discovery`,
+      detail: `${network ? `${network} · ` : ""}${changes || "No changes"}`,
+    };
+  }
+  if (status === "failed") {
+    const errMsg = d.error ? str(d.error) : "Unknown error";
+    return {
+      ...base,
+      id: `disc-${jobId}-failed-${ts}`,
+      kind: "discovery_failed",
+      title: "Discovery failed",
+      detail: `${network ? `${network}: ` : ""}${errMsg}`.slice(0, 80),
     };
   }
   return null;
 }
 
-function parseHostStatusChange(msg: WsMessage): ActivityEvent | null {
-  const d = msg.data as Record<string, unknown>;
-  const ip = String(d.ip_address ?? "");
-  const newStatus = String(d.new_status ?? d.status ?? "");
-  const ts = (msg.timestamp as string) ?? new Date().toISOString();
+export function parseHostStatusChange(msg: WsMessage): ActivityEvent | null {
+  const d = (msg.data ?? {}) as Data;
+  const ip = str(d.ip_address);
+  const newStatus = str(d.new_status ?? d.status);
+  // changed_at is the database time of the transition, the same in history
+  // and live messages, so the two dedupe against each other.
+  const ts = str(d.changed_at) || timestampOf(msg);
 
   if (!ip || !newStatus) return null;
 
@@ -126,15 +177,34 @@ function parseHostStatusChange(msg: WsMessage): ActivityEvent | null {
     title,
     detail: ip,
     timestamp: ts,
-    href: `/hosts`,
+    href: "/hosts",
   };
+}
+
+/** Converts any activity message (live or from GET /activity) to a feed event. */
+export function parseActivityMessage(msg: WsMessage): ActivityEvent | null {
+  switch (msg.type) {
+    case "scan_update":
+      return parseScanUpdate(msg);
+    case "discovery_update":
+      return parseDiscoveryUpdate(msg);
+    case "host_status_change":
+      return parseHostStatusChange(msg);
+    default:
+      return null;
+  }
 }
 
 // ── Hook ──────────────────────────────────────────────────────────────────────
 
+/**
+ * Activity feed events, newest first: the recent history from GET /activity
+ * followed by live WebSocket events as they arrive.
+ */
 export function useActivityFeed(): ActivityEvent[] {
-  const [events, setEvents] = useState<ActivityEvent[]>([]);
+  const [live, setLive] = useState<ActivityEvent[]>([]);
   const { manager } = useWs();
+  const { data: history } = useRecentActivity();
   // Track last-seen scan/discovery state to suppress duplicate progress ticks
   const lastScanStatus = useRef<Record<string, string>>({});
   const lastDiscStatus = useRef<Record<string, string>>({});
@@ -144,7 +214,7 @@ export function useActivityFeed(): ActivityEvent[] {
 
     function addEvent(ev: ActivityEvent | null) {
       if (!ev) return;
-      setEvents((prev) => {
+      setLive((prev) => {
         // Deduplicate by id
         if (prev.some((e) => e.id === ev.id)) return prev;
         return [ev, ...prev].slice(0, MAX_EVENTS);
@@ -152,9 +222,9 @@ export function useActivityFeed(): ActivityEvent[] {
     }
 
     const unsubScan = manager.on("scan_update", (msg: WsMessage) => {
-      const d = msg.data as Record<string, unknown>;
-      const scanId = String(d.scan_id ?? "");
-      const status = String(d.status ?? "");
+      const d = (msg.data ?? {}) as Data;
+      const scanId = str(d.scan_id);
+      const status = str(d.status);
       // Only fire on state transitions, not repeated progress ticks
       if (lastScanStatus.current[scanId] === status) return;
       lastScanStatus.current[scanId] = status;
@@ -162,9 +232,9 @@ export function useActivityFeed(): ActivityEvent[] {
     });
 
     const unsubDisc = manager.on("discovery_update", (msg: WsMessage) => {
-      const d = msg.data as Record<string, unknown>;
-      const jobId = String(d.job_id ?? "");
-      const status = String(d.status ?? "");
+      const d = (msg.data ?? {}) as Data;
+      const jobId = str(d.job_id);
+      const status = str(d.status);
       if (lastDiscStatus.current[jobId] === status) return;
       lastDiscStatus.current[jobId] = status;
       addEvent(parseDiscoveryUpdate(msg));
@@ -181,5 +251,13 @@ export function useActivityFeed(): ActivityEvent[] {
     };
   }, [manager]);
 
-  return events;
+  return useMemo(() => {
+    const past = (history ?? [])
+      .map((m) => parseActivityMessage(m as WsMessage))
+      .filter((e): e is ActivityEvent => e !== null);
+    const seen = new Set(live.map((e) => e.id));
+    const merged = [...live, ...past.filter((e) => !seen.has(e.id))];
+    merged.sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));
+    return merged.slice(0, MAX_EVENTS);
+  }, [live, history]);
 }
