@@ -14,6 +14,7 @@ import (
 
 	"context"
 
+	"github.com/anstrom/scanorama/internal/api"
 	"github.com/anstrom/scanorama/internal/config"
 	"github.com/anstrom/scanorama/internal/daemon"
 	"github.com/anstrom/scanorama/internal/db"
@@ -170,6 +171,9 @@ func runDaemonStart(cmd *cobra.Command, _ []string) {
 		fmt.Printf("  Background: %t\n", cfg.Daemon.Daemonize)
 		fmt.Printf("  API port: %d\n", cfg.API.Port)
 	}
+
+	// Pass build info through to the API server so handlers can report it correctly.
+	api.SetBuildInfo(version, commit, buildTime)
 
 	// Create and start daemon
 	d := daemon.New(cfg)
