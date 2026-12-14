@@ -17,6 +17,15 @@ import (
 	"github.com/anstrom/scanorama/internal/services"
 )
 
+// scanEnqueuer returns the scan dispatcher as an interface value, or a true
+// nil when there is none (a nil *ScanDispatcher in an interface is non-nil).
+func (s *Server) scanEnqueuer() services.ScanEnqueuer {
+	if s.scanDispatcher == nil {
+		return nil
+	}
+	return s.scanDispatcher
+}
+
 // setupRoutes registers all HTTP routes on the server's router.
 func (s *Server) setupRoutes() {
 	api := s.router.PathPrefix("/api/v1").Subrouter()
@@ -51,7 +60,7 @@ func (s *Server) setupRoutes() {
 	portHandler := apihandlers.NewPortHandler(db.NewPortRepository(s.database), s.logger, s.metrics)
 	certHandler := apihandlers.NewCertificateHandler(db.NewBannerRepository(s.database), s.logger, s.metrics)
 	profileManager := profiles.NewManager(s.database)
-	smartScanSvc := services.NewSmartScanService(s.database, profileManager, s.scanQueue, s.logger).
+	smartScanSvc := services.NewSmartScanService(s.database, profileManager, s.scanEnqueuer(), s.logger).
 		WithAutoProgression(
 			services.AutoProgressDefaultThreshold,
 			services.AutoProgressDefaultMaxPerWindow,

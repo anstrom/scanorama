@@ -1020,3 +1020,72 @@ func TestEvaluateHost_Refresh_FallsBackOnEmptyResolver(t *testing.T) {
 	assert.Equal(t, "refresh", stage.Stage)
 	assert.Equal(t, "1-1024", stage.Ports)
 }
+
+// ── queue-full handling ───────────────────────────────────────────────────────
+
+// TestQueueBatch_FullQueueLeavesScansPending verifies that a batch larger than
+// the scan queue queues every host: scans that do not fit wait as pending and
+// are never stopped (which would mark them failed).
+func TestQueueBatch_FullQueueLeavesScansPending(t *testing.T) {
+	d, dispatchRepo, queue, _ := newTestDispatcher(1)
+	stopCalls := 0
+	scanRepo := &mockSmartScanRepo{
+		createScanFn: func(_ context.Context, _ db.CreateScanInput) (*db.Scan, error) {
+			id := uuid.New()
+			dispatchRepo.add(id)
+			return &db.Scan{ID: id}, nil
+		},
+		startScanFn: func(_ context.Context, _ uuid.UUID) error {
+			t.Fatal("StartScan must not be called at submit time; the worker does it")
+			return nil
+		},
+		stopScanFn: func(_ context.Context, _ uuid.UUID, _ ...string) error {
+			stopCalls++
+			return nil
+		},
+	}
+
+	hosts := []*db.Host{hostUp("10.0.0.1"), hostUp("10.0.0.2"), hostUp("10.0.0.3")}
+	svc := &SmartScanService{
+		hostRepo: &mockSmartHostRepo{
+			listHostsFn: func(_ context.Context, _ *db.HostFilters, _, _ int) ([]*db.Host, int64, error) {
+				return hosts, int64(len(hosts)), nil
+			},
+		},
+		scanRepo:       scanRepo,
+		dispatcher:     d,
+		logger:         discardLogger(),
+		hasOpenPortsFn: func(_ context.Context, _ uuid.UUID) (bool, error) { return false, nil },
+		hasServicesFn:  func(_ context.Context, _ uuid.UUID) (bool, error) { return false, nil },
+	}
+
+	result, err := svc.QueueBatch(context.Background(), BatchFilter{Limit: 10})
+	require.NoError(t, err)
+	assert.Equal(t, 3, result.Queued, "hosts beyond queue capacity are still queued")
+	assert.Equal(t, 0, result.Skipped)
+	assert.Equal(t, 0, stopCalls, "no scan is stopped because the queue is full")
+	assert.Len(t, queue.ids(), 1, "only one scan fits in the queue right now")
+
+	for _, entry := range result.Details {
+		id := uuid.MustParse(entry.ScanID)
+		status, queued := dispatchRepo.get(id)
+		assert.Equal(t, db.ScanJobStatusPending, status)
+		assert.True(t, queued)
+	}
+}
+
+func TestCreateAndQueueScan_EnqueueErrorIsReturned(t *testing.T) {
+	d, _, _, _ := newTestDispatcher(1)
+	scanRepo := &mockSmartScanRepo{
+		createScanFn: func(_ context.Context, _ db.CreateScanInput) (*db.Scan, error) {
+			// Not registered with the dispatcher's repo → QueueScan reports not found.
+			return &db.Scan{ID: uuid.New()}, nil
+		},
+	}
+	svc := &SmartScanService{scanRepo: scanRepo, dispatcher: d, logger: discardLogger()}
+
+	_, err := svc.createAndQueueScan(context.Background(), hostUp("10.0.0.9"),
+		&ScanStage{Stage: "os_detection", ScanType: "connect", Ports: "22"}, db.ScanSourceAPI)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "failed to queue smart scan")
+}

@@ -158,7 +158,7 @@ type SmartScanService struct {
 	hostRepo       smartHostRepository
 	profileManager *profiles.Manager
 	scanRepo       scanRepository
-	scanQueue      *scanning.ScanQueue
+	dispatcher     ScanEnqueuer
 	logger         *slog.Logger
 
 	// portListResolver augments stage port lists from settings, OS hints, and
@@ -211,7 +211,7 @@ func (s *SmartScanService) WithPortListResolver(r *PortListResolver) *SmartScanS
 func NewSmartScanService(
 	database *db.DB,
 	profileManager *profiles.Manager,
-	scanQueue *scanning.ScanQueue,
+	dispatcher ScanEnqueuer,
 	logger *slog.Logger,
 ) *SmartScanService {
 	svc := &SmartScanService{
@@ -219,7 +219,7 @@ func NewSmartScanService(
 		hostRepo:       db.NewHostRepository(database),
 		profileManager: profileManager,
 		scanRepo:       db.NewScanRepository(database),
-		scanQueue:      scanQueue,
+		dispatcher:     dispatcher,
 		logger:         logger.With("service", "smart_scan"),
 	}
 	svc.hasOpenPortsFn = svc.queryHasOpenPorts
@@ -819,6 +819,15 @@ func (s *SmartScanService) createAndQueueScan(
 		return uuid.Nil, fmt.Errorf("failed to create smart scan record: %w", err)
 	}
 
+	// With a dispatcher the scan waits as pending until a worker is free;
+	// a full queue is not an error.
+	if s.dispatcher != nil {
+		if _, err := s.dispatcher.Enqueue(ctx, scan.ID); err != nil {
+			return uuid.Nil, fmt.Errorf("failed to queue smart scan: %w", err)
+		}
+		return scan.ID, nil
+	}
+
 	if err := s.scanRepo.StartScan(ctx, scan.ID); err != nil {
 		return uuid.Nil, fmt.Errorf("failed to start smart scan: %w", err)
 	}
@@ -836,47 +845,15 @@ func (s *SmartScanService) createAndQueueScan(
 	repo := s.scanRepo
 	logger := s.logger
 	database := s.database
-
-	job := scanning.NewScanJob(
-		scan.ID.String(),
-		scanConfig,
-		database,
-		scanning.ScanJobExecutor(scanning.RunScanWithContext),
-		func(_ *scanning.ScanResult, err error) {
-			bgCtx := context.Background()
-			if err != nil {
-				logger.Error("Smart scan execution failed", "scan_id", scanID, "error", err)
-				if stopErr := repo.StopScan(bgCtx, scanID, err.Error()); stopErr != nil {
-					logger.Error("Failed to mark smart scan as stopped", "scan_id", scanID, "error", stopErr)
-				}
-			} else {
-				logger.Info("Smart scan completed", "scan_id", scanID)
-				if completeErr := repo.CompleteScan(bgCtx, scanID); completeErr != nil {
-					logger.Error("Failed to mark smart scan as completed", "scan_id", scanID, "error", completeErr)
-				}
-			}
-		},
-	)
-
-	if s.scanQueue != nil {
-		if err := s.scanQueue.Submit(job); err != nil {
-			// Revert scan to stopped state — use a background context because the
-			// caller's context may already be cancelled at this point.
-			bgCtx := context.Background()
-			_ = s.scanRepo.StopScan(bgCtx, scan.ID, err.Error())
-			return uuid.Nil, fmt.Errorf("queue rejected smart scan: %w", err)
+	go func() {
+		bgCtx := context.Background()
+		if _, execErr := scanning.RunScanWithContext(bgCtx, scanConfig, database); execErr != nil {
+			logger.Error("Async smart scan failed", "scan_id", scanID, "error", execErr)
+			_ = repo.StopScan(bgCtx, scanID, execErr.Error())
+		} else {
+			_ = repo.CompleteScan(bgCtx, scanID)
 		}
-	} else {
-		go func() {
-			bgCtx := context.Background()
-			if _, execErr := scanning.RunScanWithContext(bgCtx, scanConfig, database); execErr != nil {
-				logger.Error("Async smart scan failed", "scan_id", scanID, "error", execErr)
-				_ = repo.StopScan(bgCtx, scanID, execErr.Error())
-			} else {
-				_ = repo.CompleteScan(bgCtx, scanID)
-			}
-		}()
-	}
+	}()
 
 	return scan.ID, nil
 }

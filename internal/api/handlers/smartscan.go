@@ -5,7 +5,6 @@ package handlers
 import (
 	"context"
 	"encoding/json"
-	stderrors "errors"
 	"log/slog"
 	"net/http"
 
@@ -13,7 +12,6 @@ import (
 	"github.com/gorilla/mux"
 
 	"github.com/anstrom/scanorama/internal/errors"
-	"github.com/anstrom/scanorama/internal/scanning"
 	"github.com/anstrom/scanorama/internal/services"
 )
 
@@ -103,7 +101,6 @@ func (h *SmartScanHandler) EvaluateHost(w http.ResponseWriter, r *http.Request) 
 //	@Success		202	{object}	triggerHostResponse
 //	@Success		200	{object}	triggerHostResponse	"No action needed"
 //	@Failure		400	{object}	ErrorResponse
-//	@Failure		429	{object}	ErrorResponse
 //	@Failure		500	{object}	ErrorResponse
 //	@Router			/smart-scan/hosts/{id}/trigger [post]
 func (h *SmartScanHandler) TriggerHost(w http.ResponseWriter, r *http.Request) {
@@ -117,10 +114,6 @@ func (h *SmartScanHandler) TriggerHost(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		if errors.IsNotFound(err) {
 			writeError(w, r, http.StatusNotFound, err)
-			return
-		}
-		if stderrors.Is(err, scanning.ErrQueueFull) {
-			writeError(w, r, http.StatusTooManyRequests, err)
 			return
 		}
 		h.logger.Error("Failed to trigger smart scan", "host_id", hostID, "error", err)
@@ -161,7 +154,6 @@ type triggerHostResponse struct {
 //	@Success		202	{object}	triggerHostResponse
 //	@Failure		400	{object}	ErrorResponse
 //	@Failure		404	{object}	ErrorResponse
-//	@Failure		429	{object}	ErrorResponse
 //	@Failure		500	{object}	ErrorResponse
 //	@Router			/smart-scan/hosts/{id}/refresh-identity [post]
 func (h *SmartScanHandler) RefreshIdentity(w http.ResponseWriter, r *http.Request) {
@@ -175,10 +167,6 @@ func (h *SmartScanHandler) RefreshIdentity(w http.ResponseWriter, r *http.Reques
 	if err != nil {
 		if errors.IsNotFound(err) {
 			writeError(w, r, http.StatusNotFound, err)
-			return
-		}
-		if stderrors.Is(err, scanning.ErrQueueFull) {
-			writeError(w, r, http.StatusTooManyRequests, err)
 			return
 		}
 		h.logger.Error("Failed to refresh host identity", "host_id", hostID, "error", err)

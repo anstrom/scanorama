@@ -24,6 +24,7 @@ import (
 	"github.com/anstrom/scanorama/internal/nmapexec"
 	"github.com/anstrom/scanorama/internal/scanning"
 	"github.com/anstrom/scanorama/internal/scheduler"
+	"github.com/anstrom/scanorama/internal/services"
 )
 
 // Server timeout constants.
@@ -52,6 +53,10 @@ type Server struct {
 
 	// scanQueue manages the bounded worker pool for scan execution.
 	scanQueue *scanning.ScanQueue
+	// scanDispatcher feeds scans waiting in the database into scanQueue as
+	// workers free up; dispatchCancel stops it.
+	scanDispatcher *services.ScanDispatcher
+	dispatchCancel context.CancelFunc
 
 	// State management
 	mu      sync.RWMutex
@@ -153,6 +158,15 @@ func New(cfg *config.Config, database *db.DB) (*Server, error) {
 		authenticator:   auth.NewAuthenticator(apiConfig.AuthEnabled, apiConfig.APIKeys, database),
 	}
 
+	// Scans wait in the database while the queue is full; the dispatcher
+	// feeds them in as workers free up. Without a database there is nothing
+	// to dispatch.
+	if database != nil {
+		server.scanDispatcher = services.NewScanDispatcher(
+			db.NewScanRepository(database), scanQueue, database, logger,
+		).WithDefaultScanType(cfg.Scanning.ScanMode)
+	}
+
 	// Setup routes
 	server.setupRoutes()
 
@@ -215,6 +229,15 @@ func (s *Server) Start(ctx context.Context) error {
 			"queue_depth", s.config.Scanning.MaxConcurrentTargets)
 	}
 
+	// Feed scans waiting in the database (including a backlog left by a
+	// previous run) into the queue as workers free up.
+	var dispatchCancel context.CancelFunc
+	if s.scanDispatcher != nil {
+		var dctx context.Context
+		dctx, dispatchCancel = context.WithCancel(ctx)
+		go s.scanDispatcher.Run(dctx)
+	}
+
 	// Start the cron scheduler, which loads enabled jobs from the DB and fires
 	// them on their configured cron schedule.
 	if s.scheduler != nil {
@@ -237,6 +260,7 @@ func (s *Server) Start(ctx context.Context) error {
 	s.running = true
 	s.workersRunning = true
 	s.metricsCancel = metricsCancel
+	s.dispatchCancel = dispatchCancel
 	s.mu.Unlock()
 
 	s.logger.Info("Starting API server",
@@ -293,6 +317,8 @@ func (s *Server) stopWorkers() {
 	s.workersRunning = false
 	metricsCancel := s.metricsCancel
 	s.metricsCancel = nil
+	dispatchCancel := s.dispatchCancel
+	s.dispatchCancel = nil
 	s.mu.Unlock()
 
 	// Kill nmap first. Some discovery and scan jobs run under contexts that
@@ -303,7 +329,11 @@ func (s *Server) stopWorkers() {
 	// nor a discovery goroutine a cron job left running can start one.
 	s.haltNmap()
 
-	// Stop the scheduler first so no new jobs are fired while the queue drains.
+	// Stop the dispatcher and scheduler so no new jobs are fired while the
+	// queue drains. Scans still waiting stay pending in the database.
+	if dispatchCancel != nil {
+		dispatchCancel()
+	}
 	if s.scheduler != nil {
 		s.scheduler.Stop()
 		s.logger.Info("Scheduler stopped")
