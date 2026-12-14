@@ -1,8 +1,17 @@
 import { useState, useCallback, useEffect } from "react";
 import { ScanLine, GitCompare } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
-import { SortHeader } from "../components/sort-header";
 import type { SortOrder } from "../components/sort-header";
+import {
+  DataTable,
+  SortTh,
+  TableCard,
+  TableHead,
+  TableMessage,
+  Td,
+  Th,
+} from "../components/data-table";
+import { controlStyles, tableStyles } from "../lib/table-styles";
 import { Button } from "../components/button";
 import { useScans } from "../api/hooks/use-scans";
 import {
@@ -41,28 +50,28 @@ function SkeletonRows({
   return (
     <>
       {Array.from({ length: count }).map((_, i) => (
-        <tr key={i} className="border-b border-border/50">
-          <td className="py-3 px-4 w-8" />
-          <td className="py-3 pr-4">
-            <Skeleton className="h-3.5 w-40" />
-          </td>
-          <td className="py-3 pr-4">
-            <Skeleton className="h-5 w-20" />
-          </td>
+        <tr key={i} className={tableStyles.row}>
+          <Td className={tableStyles.checkCell} />
+          <Td>
+            <Skeleton className="h-3 w-40" />
+          </Td>
+          <Td>
+            <Skeleton className="h-4 w-20" />
+          </Td>
           {colVis.ports && (
-            <td className="py-3 pr-4">
-              <Skeleton className="h-3.5 w-12" />
-            </td>
+            <Td>
+              <Skeleton className="h-3 w-12" />
+            </Td>
           )}
           {colVis.duration && (
-            <td className="py-3 pr-4">
-              <Skeleton className="h-3.5 w-16" />
-            </td>
+            <Td>
+              <Skeleton className="h-3 w-16" />
+            </Td>
           )}
           {colVis.started && (
-            <td className="py-3">
-              <Skeleton className="h-3.5 w-20" />
-            </td>
+            <Td>
+              <Skeleton className="h-3 w-20" />
+            </Td>
           )}
         </tr>
       ))}
@@ -183,17 +192,13 @@ export function ScansPage() {
 
   return (
     <>
-      <div className="space-y-4">
+      <div className="space-y-3">
         {/* Filter bar */}
-        <div className="flex flex-col sm:flex-row gap-3">
+        <div className={controlStyles.bar}>
           <select
             value={statusFilter}
             onChange={(e) => handleStatusChange(e.target.value as ScanStatus)}
-            className={cn(
-              "px-3 py-1.5 text-xs rounded border border-border",
-              "bg-surface text-text-primary",
-              "focus:outline-none focus:ring-1 focus:ring-border",
-            )}
+            className={controlStyles.field}
             aria-label="Filter by status"
           >
             <option value="all">All statuses</option>
@@ -236,80 +241,74 @@ export function ScansPage() {
         </div>
 
         {/* Table card */}
-        <div className="bg-surface rounded-lg border border-border overflow-hidden">
+        <TableCard
+          footer={
+            !isLoading &&
+            scans.length > 0 &&
+            totalPages > 1 && (
+              <PaginationBar
+                page={page}
+                totalPages={totalPages}
+                onPrev={() => setPage((p) => Math.max(1, p - 1))}
+                onNext={() => setPage((p) => Math.min(totalPages, p + 1))}
+                className="pt-2"
+              />
+            )
+          }
+        >
           {/* Keyboard-navigable container */}
           <div
             {...containerProps}
             role="region"
-            className="focus:outline-none"
+            className={tableStyles.region}
             aria-label="Scans table"
           >
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs">
-                <thead>
-                  <tr className="border-b border-border bg-surface">
-                    <th className="py-3 px-4 w-8" aria-label="Select for comparison" />
-                    <th className="text-left font-medium text-text-muted py-3 pr-4">
-                      Targets
-                    </th>
-                    <SortHeader
-                      label="Status"
-                      column="status"
-                      sortBy={sortBy}
-                      sortOrder={sortOrder}
-                      onSort={handleSort}
-                    />
-                    {colVis.ports && (
-                      <th className="text-left font-medium text-text-muted py-3 pr-4">
-                        Ports
-                      </th>
-                    )}
-                    {colVis.duration && (
-                      <th className="text-left font-medium text-text-muted py-3 pr-4">
-                        Duration
-                      </th>
-                    )}
-                    {colVis.started && (
-                      <SortHeader
-                        label="Started"
-                        column="started_at"
-                        sortBy={sortBy}
-                        sortOrder={sortOrder}
-                        onSort={handleSort}
-                      />
-                    )}
-                  </tr>
-                </thead>
-                <tbody>
-                  {isError ? (
-                    <tr>
-                      <td
-                        colSpan={visibleColCount}
-                        className="py-10 text-center text-xs text-danger"
-                      >
-                        Failed to load scans.
-                      </td>
-                    </tr>
-                  ) : isLoading ? (
-                    <SkeletonRows count={8} colVis={colVis} />
-                  ) : scans.length === 0 ? (
-                    <tr>
-                      <td
-                        colSpan={visibleColCount}
-                        className="py-10 text-center text-xs text-text-muted"
-                      >
-                        No scans found.
-                      </td>
-                    </tr>
-                  ) : (
-                    scans.map((scan, idx) => {
-                      const id = scan.id ?? "";
-                      const isCompleted = scan.status === "completed";
-                      const isChecked = compareIds.has(id);
-                      const isDisabled =
-                        !isCompleted ||
-                        (!isChecked && compareIds.size >= MAX_COMPARE);
-                      return (
+            <DataTable>
+              <TableHead>
+                <Th
+                  className={tableStyles.checkCell}
+                  aria-label="Select for comparison"
+                />
+                <Th>Targets</Th>
+                <SortTh
+                  label="Status"
+                  column="status"
+                  sortBy={sortBy}
+                  sortOrder={sortOrder}
+                  onSort={handleSort}
+                />
+                {colVis.ports && <Th>Ports</Th>}
+                {colVis.duration && <Th>Duration</Th>}
+                {colVis.started && (
+                  <SortTh
+                    label="Started"
+                    column="started_at"
+                    sortBy={sortBy}
+                    sortOrder={sortOrder}
+                    onSort={handleSort}
+                  />
+                )}
+              </TableHead>
+              <tbody>
+                {isError ? (
+                  <TableMessage colSpan={visibleColCount} tone="danger">
+                    Failed to load scans.
+                  </TableMessage>
+                ) : isLoading ? (
+                  <SkeletonRows count={8} colVis={colVis} />
+                ) : scans.length === 0 ? (
+                  <TableMessage colSpan={visibleColCount}>
+                    No scans found.
+                  </TableMessage>
+                ) : (
+                  scans.map((scan, idx) => {
+                    const id = scan.id ?? "";
+                    const isCompleted = scan.status === "completed";
+                    const isChecked = compareIds.has(id);
+                    const isDisabled =
+                      !isCompleted ||
+                      (!isChecked && compareIds.size >= MAX_COMPARE);
+                    return (
                       <tr
                         key={scan.id}
                         onClick={() => {
@@ -317,14 +316,13 @@ export function ScansPage() {
                           setFocusedIndex(idx);
                         }}
                         className={cn(
-                          "border-b border-border/50 last:border-0",
-                          "hover:bg-surface-raised/50 transition-colors cursor-pointer",
-                          isFocused(idx) &&
-                            "ring-1 ring-inset ring-accent/60 bg-surface-raised/40",
+                          tableStyles.row,
+                          tableStyles.rowInteractive,
+                          isFocused(idx) && tableStyles.rowFocused,
                         )}
                       >
-                        <td
-                          className="py-3 px-4 w-8"
+                        <Td
+                          className={tableStyles.checkCell}
                           onClick={(e) => e.stopPropagation()}
                         >
                           <input
@@ -335,51 +333,41 @@ export function ScansPage() {
                             aria-label={`Select scan ${id} for comparison`}
                             className="cursor-pointer disabled:cursor-not-allowed"
                           />
-                        </td>
-                        <td className="py-3 pr-4 font-mono text-text-secondary max-w-50 truncate">
+                        </Td>
+                        <Td className="font-mono text-text-secondary max-w-50 truncate">
                           {scan.targets?.join(", ") ?? "—"}
-                        </td>
-                        <td className="py-3 pr-4">
+                        </Td>
+                        <Td>
                           <StatusBadge status={scan.status ?? "unknown"} />
-                        </td>
+                        </Td>
                         {colVis.ports && (
-                          <td className="py-3 pr-4 text-text-secondary tabular-nums">
+                          <Td
+                            className="text-text-secondary tabular-nums max-w-64 truncate"
+                            title={scan.ports_scanned ?? undefined}
+                          >
                             {scan.ports_scanned ?? "—"}
-                          </td>
+                          </Td>
                         )}
                         {colVis.duration && (
-                          <td className="py-3 pr-4 text-text-muted">
+                          <Td className="text-text-muted">
                             {scan.duration ?? "—"}
-                          </td>
+                          </Td>
                         )}
                         {colVis.started && (
-                          <td className="py-3 text-text-muted whitespace-nowrap">
+                          <Td className="text-text-muted whitespace-nowrap">
                             {scan.started_at
                               ? formatRelativeTime(scan.started_at)
                               : "—"}
-                          </td>
+                          </Td>
                         )}
                       </tr>
                     );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
+                  })
+                )}
+              </tbody>
+            </DataTable>
           </div>
-
-          {/* Pagination */}
-          {!isLoading && scans.length > 0 && totalPages > 1 && (
-            <div className="px-4 pb-3">
-              <PaginationBar
-                page={page}
-                totalPages={totalPages}
-                onPrev={() => setPage((p) => Math.max(1, p - 1))}
-                onNext={() => setPage((p) => Math.min(totalPages, p + 1))}
-              />
-            </div>
-          )}
-        </div>
+        </TableCard>
       </div>
 
       {/* Detail panel */}
