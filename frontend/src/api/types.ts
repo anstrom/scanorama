@@ -4,6 +4,29 @@
  */
 
 export interface paths {
+    "/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List recent activity
+         * @description Returns the most recent scan, discovery and host status events, newest first,
+         *     so the dashboard Activity panel has history on page load. Each event has the
+         *     same shape as the matching /ws message. Scans and discoveries appear once,
+         *     in their latest state.
+         */
+        get: operations["listActivity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/status": {
         parameters: {
             query?: never;
@@ -1483,6 +1506,55 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        "docs.ActivityEvent": {
+            data?: components["schemas"]["docs.ActivityEventData"];
+            timestamp?: string;
+            /**
+             * @example scan_update
+             * @enum {string}
+             */
+            type?: "scan_update" | "discovery_update" | "host_status_change";
+        };
+        "docs.ActivityEventData": {
+            changed_at?: string;
+            /** @example 0 */
+            changed_hosts?: number;
+            error?: string;
+            /** @example 1 */
+            gone_hosts?: number;
+            /** @example 9c1e2d3f-4a5b-4c6d-8e7f-0a1b2c3d4e55 */
+            host_id?: string;
+            /** @example 12 */
+            hosts_found?: number;
+            /** @example 192.168.1.9 */
+            ip_address?: string;
+            /** @example 5b8f7c2a-2e4d-4f61-8a0b-7d9e3c1f4a22 */
+            job_id?: string;
+            /** @example 192.168.1.0/24 */
+            network?: string;
+            /** @example 2 */
+            new_hosts?: number;
+            /** @example down */
+            new_status?: string;
+            /** @example up */
+            old_status?: string;
+            /** @example 100 */
+            progress?: number;
+            /** @example 3 */
+            results_count?: number;
+            /** @example 0d5f6a3e-6f0e-4b8e-9a43-0c1c7f2d9b11 */
+            scan_id?: string;
+            /**
+             * @example completed
+             * @enum {string}
+             */
+            status?: "queued" | "running" | "completed" | "failed";
+            /** @example 10.0.0.0/24 */
+            target?: string;
+        };
+        "docs.ActivityResponse": {
+            events?: components["schemas"]["docs.ActivityEvent"][];
+        };
         "docs.AdminStatusResponse": {
             /** @example active */
             admin_status?: string;
@@ -2622,6 +2694,47 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    listActivity: {
+        parameters: {
+            query?: {
+                /** @description Maximum events (default 50, max 200) */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["docs.ActivityResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                };
+            };
+        };
+    };
     getAdminStatus: {
         parameters: {
             query?: never;

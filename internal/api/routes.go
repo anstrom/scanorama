@@ -71,6 +71,7 @@ func (s *Server) setupRoutes() {
 	s.scheduler = s.buildScheduler(profileManager, smartScanSvc)
 	handlerManager := apihandlers.New(s.database, s.logger, s.metrics).
 		WithRingBuffer(s.ringBuffer)
+	s.setupLiveRoutes(api, handlerManager)
 	if s.scanQueue != nil {
 		handlerManager.SetScanQueue(s.scanQueue)
 		discoveryHandler = discoveryHandler.WithScanQueue(s.scanQueue)
@@ -104,9 +105,6 @@ func (s *Server) setupRoutes() {
 	s.setupCertificateRoutes(api, certHandler)
 	api.HandleFunc("/search", searchHandler.Search).Methods("GET")
 
-	api.HandleFunc("/ws", handlerManager.GeneralWebSocket).Methods("GET")
-	api.HandleFunc("/ws/scans", handlerManager.ScanWebSocket).Methods("GET")
-	api.HandleFunc("/ws/logs", handlerManager.LogsWebSocket).Methods("GET")
 	api.HandleFunc("/admin/logs", handlerManager.GetLogs).Methods("GET")
 	api.HandleFunc("/admin/status", s.adminStatusHandler).Methods("GET")
 	api.HandleFunc("/admin/workers", handlerManager.GetWorkerStatus).Methods("GET")
@@ -122,6 +120,26 @@ func (s *Server) setupRoutes() {
 	// limiting do not apply, and route-less request logging would label metrics
 	// by raw path. Security headers are applied explicitly.
 	s.router.NotFoundHandler = middleware.SecurityHeaders()(frontend.Handler())
+}
+
+// setupLiveRoutes registers the WebSocket endpoints and feeds the dashboard
+// Activity panel: job lifecycle events from the scan queue, host status
+// changes from the database (listened to from Start), and GET /activity for
+// the history shown on page load.
+func (s *Server) setupLiveRoutes(api *mux.Router, hm *apihandlers.HandlerManager) {
+	api.HandleFunc("/ws", hm.GeneralWebSocket).Methods("GET")
+	api.HandleFunc("/ws/scans", hm.ScanWebSocket).Methods("GET")
+	api.HandleFunc("/ws/logs", hm.LogsWebSocket).Methods("GET")
+
+	s.activity = apihandlers.NewActivityPublisher(hm.WebSocket(), s.logger)
+	if s.scanQueue != nil {
+		s.scanQueue.SetObserver(s.activity)
+	}
+	if s.scanDispatcher != nil {
+		s.scanDispatcher.WithWaitObserver(s.activity)
+	}
+	api.HandleFunc("/activity",
+		apihandlers.NewActivityHandler(db.NewActivityRepository(s.database), s.logger).ListActivity).Methods("GET")
 }
 
 // setupSystemRoutes registers health, status, and metrics endpoints.

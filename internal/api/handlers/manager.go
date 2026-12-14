@@ -65,6 +65,11 @@ func (hm *HandlerManager) WithRingBuffer(rb *logging.RingBuffer) *HandlerManager
 	return hm
 }
 
+// WebSocket returns the shared WebSocket hub that live updates are broadcast through.
+func (hm *HandlerManager) WebSocket() *WebSocketHandler {
+	return hm.websocket
+}
+
 // ScanWebSocket handles WebSocket connections for scan updates.
 func (hm *HandlerManager) ScanWebSocket(w http.ResponseWriter, r *http.Request) {
 	hm.websocket.ScanWebSocket(w, r)
