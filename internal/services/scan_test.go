@@ -330,8 +330,7 @@ func TestScanService_CreateScan_ProfileNotFound(t *testing.T) {
 	_, err := newTestScanService(mock).CreateScan(ctx, input)
 
 	require.Error(t, err)
-	assert.True(t, errors.IsCode(err, errors.CodeValidation),
-		"a not-found profile should surface as a validation error")
+	assert.True(t, errors.IsNotFound(err), "a missing profile should surface as not found")
 	assert.Contains(t, err.Error(), "not found")
 }
 

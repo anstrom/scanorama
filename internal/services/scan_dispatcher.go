@@ -295,19 +295,7 @@ func (d *ScanDispatcher) release(id uuid.UUID) {
 // running when a worker picks it up, and completed or failed when it ends.
 func (d *ScanDispatcher) buildJob(scan *db.Scan) *dispatchedJob {
 	scanID := scan.ID
-	scanType := scan.ScanType
-	if scanType == "" {
-		scanType = d.defaultScanType
-	}
-	osDetection, _ := scan.Options["os_detection"].(bool)
-	cfg := &scanning.ScanConfig{
-		Targets:     scan.Targets,
-		Ports:       scan.Ports,
-		ScanType:    scanType,
-		TimeoutSec:  scanning.CalculateTimeout(scan.Ports, len(scan.Targets), scanType),
-		OSDetection: osDetection,
-		ScanID:      &scanID,
-	}
+	cfg := scanning.ConfigFromScan(scan, d.defaultScanType)
 
 	inner := scanning.NewScanJob(scanID.String(), cfg, d.database, d.runner,
 		func(_ *scanning.ScanResult, err error) {

@@ -28,8 +28,9 @@ type fakeDispatchRepo struct {
 	errMsg   map[uuid.UUID]string
 	order    []uuid.UUID // queue order
 
-	startErr error
-	listErr  error
+	startErr   error
+	listErr    error
+	runOptions *db.ScanRunOptions // returned on every GetScan
 }
 
 func newFakeDispatchRepo() *fakeDispatchRepo {
@@ -95,7 +96,8 @@ func (r *fakeDispatchRepo) GetScan(_ context.Context, id uuid.UUID) (*db.Scan, e
 	}
 	return &db.Scan{
 		ID: id, Status: st, Targets: []string{"10.0.0.1"}, Ports: "22",
-		Options: map[string]any{"os_detection": true},
+		Options:    map[string]any{"os_detection": true},
+		RunOptions: r.runOptions,
 	}, nil
 }
 
@@ -238,6 +240,23 @@ func TestScanDispatcher_EnqueueRunsScanThroughLifecycle(t *testing.T) {
 	assert.True(t, cfg.OSDetection)
 	assert.Equal(t, &id, cfg.ScanID)
 	assert.False(t, d.isInFlight(id), "finished scan leaves the in-flight set")
+}
+
+func TestScanDispatcher_AppliesProfileRunOptions(t *testing.T) {
+	d, repo, queue, spy := newTestDispatcher(1)
+	repo.runOptions = &db.ScanRunOptions{Timing: "polite", Scripts: []string{"banner"}, MaxRatePPS: 100}
+	id := uuid.New()
+	repo.add(id)
+
+	_, err := d.Enqueue(context.Background(), id)
+	require.NoError(t, err)
+	require.NoError(t, queue.runNext(t))
+
+	require.Equal(t, 1, spy.count())
+	cfg := spy.calls[0]
+	assert.Equal(t, "polite", cfg.Timing)
+	assert.Equal(t, []string{"banner"}, cfg.Scripts)
+	assert.Equal(t, 100, cfg.MaxRatePPS)
 }
 
 func TestScanDispatcher_EnqueueOnFullQueueLeavesScanPending(t *testing.T) {

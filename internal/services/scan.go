@@ -133,24 +133,31 @@ func (s *ScanService) ListScans(
 	return s.repo.ListScans(ctx, filters, offset, limit)
 }
 
-// CreateScan validates the input, optionally verifies the referenced profile,
-// and delegates creation to the repository.
+// CreateScan creates a scan. When input.ProfileID names a profile, the
+// profile fills in what the input leaves out: scan type, ports, and OS
+// detection unless OSDetectionSet. Its timing, scripts and nmap options are
+// snapshotted onto the scan as run options. A profile with no ports leaves
+// ports empty, which runs nmap's default top 1000 TCP ports.
+//
+// An unknown profile returns a CodeNotFound error; invalid input returns
+// CodeValidation.
 func (s *ScanService) CreateScan(ctx context.Context, input db.CreateScanInput) (*db.Scan, error) {
-	if err := validateScanInput(input); err != nil {
-		return nil, err
-	}
-
 	if input.ProfileID != nil && *input.ProfileID != "" {
-		_, err := s.repo.GetProfile(ctx, *input.ProfileID)
+		profile, err := s.repo.GetProfile(ctx, *input.ProfileID)
 		if err != nil {
 			if errors.IsNotFound(err) {
 				return nil, errors.NewScanError(
-					errors.CodeValidation,
+					errors.CodeNotFound,
 					fmt.Sprintf("profile %q not found", *input.ProfileID),
 				)
 			}
 			return nil, fmt.Errorf("failed to verify profile: %w", err)
 		}
+		input = applyProfileDefaults(input, profile)
+	}
+
+	if err := validateScanInput(input); err != nil {
+		return nil, err
 	}
 
 	return s.repo.CreateScan(ctx, input)
@@ -475,6 +482,10 @@ func validateScanInput(input db.CreateScanInput) error {
 	}
 
 	if input.Ports == "" {
+		// A profile without ports runs nmap's default port set.
+		if hasProfile(input) {
+			return nil
+		}
 		return errors.NewScanError(errors.CodeValidation, "ports is required")
 	}
 	if err := ParsePortSpec(input.Ports); err != nil {
