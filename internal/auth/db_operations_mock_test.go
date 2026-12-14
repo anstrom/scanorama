@@ -5,6 +5,7 @@
 package auth
 
 import (
+	"database/sql/driver"
 	"errors"
 	"testing"
 	"time"
@@ -231,6 +232,45 @@ func TestMockListAPIKeys_NullPermissions(t *testing.T) {
 // ---------------------------------------------------------------------------
 // TestMockFindAPIKeyByIdentifier
 // ---------------------------------------------------------------------------
+
+func TestMockListAPIKeys_NullNotes(t *testing.T) {
+	repo, mock, cleanup := newMockRepo(t)
+	defer cleanup()
+
+	now := time.Date(2024, 6, 1, 12, 0, 0, 0, time.UTC)
+	rows := sqlmock.NewRows(apiKeyColumns).
+		AddRow("id-1", "Null Notes", "sk_aaaaaaaa...", now, now, nil, nil, true, 0, []byte(`{}`), nil, nil).
+		AddRow("id-2", "With Notes", "sk_bbbbbbbb...", now, now, nil, nil, true, 0, []byte(`{}`), nil, "hello")
+
+	mock.ExpectQuery("SELECT").WillReturnRows(rows)
+
+	keys, err := repo.ListAPIKeys(true, true)
+
+	require.NoError(t, err)
+	require.Len(t, keys, 2)
+	assert.Empty(t, keys[0].Notes)
+	assert.Equal(t, "hello", keys[1].Notes)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestMockFindAPIKeyByIdentifier_NullNotes(t *testing.T) {
+	repo, mock, cleanup := newMockRepo(t)
+	defer cleanup()
+
+	id := "12345678-1234-1234-1234-123456789abc"
+	now := time.Date(2024, 6, 1, 12, 0, 0, 0, time.UTC)
+	rows := sqlmock.NewRows(apiKeyColumns).
+		AddRow(id, "Null Notes", "sk_aaaaaaaa...", now, now, nil, nil, true, 0, []byte(`{}`), nil, nil)
+
+	mock.ExpectQuery("SELECT").WillReturnRows(rows)
+
+	key, err := repo.FindAPIKeyByIdentifier(id)
+
+	require.NoError(t, err)
+	require.NotNil(t, key)
+	assert.Empty(t, key.Notes)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
 
 func TestMockFindAPIKeyByIdentifier_ByUUID_Found(t *testing.T) {
 	repo, mock, cleanup := newMockRepo(t)
@@ -624,6 +664,54 @@ func TestMockValidateAPIKey_Match(t *testing.T) {
 	assert.Equal(t, "Validated Key", result.Name)
 
 	// Give the goroutine a moment to fire before the mock DB is closed.
+	time.Sleep(50 * time.Millisecond)
+}
+
+// validationRow builds a ValidateAPIKey result row whose notes column is given
+// verbatim, so callers can pass nil to simulate a NULL notes value.
+func validationRow(id, name, prefix, hash string, notes any) []driver.Value {
+	now := time.Date(2024, 6, 1, 12, 0, 0, 0, time.UTC)
+	return []driver.Value{
+		id, name, prefix, hash,
+		now, now, // created_at, updated_at
+		nil, nil, // last_used_at, expires_at
+		true, 0, // is_active, usage_count
+		[]byte(`{}`),
+		nil, // created_by
+		notes,
+	}
+}
+
+func TestMockValidateAPIKey_NullNotes(t *testing.T) {
+	sqlDB, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer func() { _ = sqlDB.Close() }()
+	mock.MatchExpectationsInOrder(false)
+	repo := NewAPIKeyRepository(&db.DB{DB: sqlx.NewDb(sqlDB, "sqlmock")})
+
+	gen, err := GenerateAPIKey("Null Notes Key")
+	require.NoError(t, err)
+	hash, err := HashAPIKey(gen.Key)
+	require.NoError(t, err)
+
+	keyID := "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+	// Another active key with NULL notes is listed first, then the matching
+	// key, which also has NULL notes.
+	rows := sqlmock.NewRows(apiKeyColumnsWithHash).
+		AddRow(validationRow("other-id", "Other Key", "sk_other123", "$2a$12$notamatch", nil)...).
+		AddRow(validationRow(keyID, "Null Notes Key", gen.KeyPrefix, hash, nil)...)
+
+	mock.ExpectQuery("SELECT").WillReturnRows(rows)
+	mock.ExpectExec("UPDATE").WillReturnResult(sqlmock.NewResult(0, 1))
+
+	result, err := repo.ValidateAPIKey(gen.Key)
+
+	require.NoError(t, err)
+	require.NotNil(t, result)
+	assert.Equal(t, keyID, result.ID)
+	assert.Empty(t, result.Notes)
+
+	// Give the background updateLastUsed goroutine a moment before closing.
 	time.Sleep(50 * time.Millisecond)
 }
 

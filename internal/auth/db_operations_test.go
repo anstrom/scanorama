@@ -670,6 +670,45 @@ func TestAPIKeyRepository_ConcurrentValidation(t *testing.T) {
 	}
 }
 
+func TestAPIKeyRepository_NullNotes(t *testing.T) {
+	repo, cleanup := setupTestRepository(t)
+	if repo == nil {
+		return
+	}
+	defer cleanup()
+
+	generatedKey, err := GenerateAPIKey("Test Null Notes Key")
+	require.NoError(t, err)
+	stored, err := repo.CreateAPIKey(generatedKey)
+	require.NoError(t, err)
+
+	// Rows written outside CreateAPIKey (manual SQL, restores) can leave notes NULL.
+	_, err = repo.db.Exec("UPDATE api_keys SET notes = NULL WHERE id = $1", stored.ID)
+	require.NoError(t, err)
+
+	validated, err := repo.ValidateAPIKey(generatedKey.Key)
+	require.NoError(t, err)
+	assert.Equal(t, stored.ID, validated.ID)
+	assert.Empty(t, validated.Notes)
+
+	found, err := repo.FindAPIKeyByIdentifier(stored.ID)
+	require.NoError(t, err)
+	assert.Empty(t, found.Notes)
+
+	keys, err := repo.ListAPIKeys(true, true)
+	require.NoError(t, err)
+	assert.True(t, containsKeyID(keys, stored.ID), "NULL-notes key should be listed")
+}
+
+func containsKeyID(keys []APIKeyInfo, id string) bool {
+	for i := range keys {
+		if keys[i].ID == id {
+			return true
+		}
+	}
+	return false
+}
+
 // Benchmark tests
 func BenchmarkAPIKeyRepository_CreateAPIKey(b *testing.B) {
 	ctx := context.Background()
