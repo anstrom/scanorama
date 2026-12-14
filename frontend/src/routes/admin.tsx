@@ -37,6 +37,8 @@ import {
   useUpdateWebhook,
   useDeleteWebhook,
   useTestWebhook,
+  describeTestFailure,
+  WEBHOOK_TEST_HINT,
   useDeliveryLogs,
   type WebhookEndpoint,
   type WebhookDeliveryLog,
@@ -677,6 +679,7 @@ function WebhookRow({
   const { mutateAsync: updateWebhook, isPending: updatePending } = useUpdateWebhook();
   const { mutateAsync: deleteWebhook, isPending: deletePending } = useDeleteWebhook();
   const { mutateAsync: testWebhook, isPending: testPending } = useTestWebhook();
+  const [testError, setTestError] = useState<string | null>(null);
 
   async function handleToggleEnabled() {
     try {
@@ -699,9 +702,12 @@ function WebhookRow({
   async function handleTest() {
     try {
       await testWebhook(endpoint.id);
+      setTestError(null);
       toast.success("Test delivery sent successfully.");
-    } catch {
-      toast.error("Test delivery failed. Check delivery logs for details.");
+    } catch (err) {
+      const msg = describeTestFailure(err);
+      setTestError(msg);
+      toast.error(msg);
     }
   }
 
@@ -766,6 +772,7 @@ function WebhookRow({
               loading={testPending}
               icon={<FlaskConical className="h-3 w-3" />}
               className="text-[10px] h-6 px-2"
+              title={WEBHOOK_TEST_HINT}
             >
               Test
             </Button>
@@ -778,6 +785,11 @@ function WebhookRow({
               Delete
             </Button>
           </div>
+          {testError && (
+            <p role="alert" className="mt-1 max-w-xs break-words text-[10px] text-danger">
+              {testError}
+            </p>
+          )}
         </td>
       </tr>
       {expanded && (

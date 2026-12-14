@@ -1,7 +1,9 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { AdminPage } from "./admin";
+import { ApiError } from "../api/errors";
 
 // Mock WsManager so LogViewer doesn't try to open a real WebSocket.
 // The class is defined inline inside the factory to avoid hoisting issues
@@ -34,7 +36,9 @@ vi.mock("../api/hooks/use-dashboard", () => ({
   useUpdateSetting: vi.fn(),
 }));
 
-vi.mock("../api/hooks/use-webhooks", () => ({
+vi.mock("../api/hooks/use-webhooks", async (importOriginal) => ({
+  // Keep the pure helpers (describeTestFailure, WEBHOOK_TEST_HINT) real.
+  ...(await importOriginal<typeof import("../api/hooks/use-webhooks")>()),
   useWebhooks: vi.fn(),
   useCreateWebhook: vi.fn(),
   useUpdateWebhook: vi.fn(),
@@ -171,5 +175,63 @@ describe("AdminPage", () => {
     } as any);
     render(<AdminPage />);
     expect(screen.getByText(/failed to load webhooks/i)).toBeInTheDocument();
+  });
+
+  describe("webhook Test button", () => {
+    const endpoint = {
+      id: "ep-1",
+      url: "http://127.0.0.1:18099/hook",
+      secret: "",
+      events: ["scan.completed"],
+      enabled: true,
+      created_at: "2026-12-14T17:55:44Z",
+      updated_at: "2026-12-14T17:55:44Z",
+    };
+
+    beforeEach(() => {
+      mockUseWebhooks.mockReturnValue({ data: [endpoint], isLoading: false, isError: false } as any);
+    });
+
+    it("explains what Test does in its tooltip", () => {
+      render(<AdminPage />);
+      expect(screen.getByRole("button", { name: /^test$/i })).toHaveAttribute(
+        "title",
+        expect.stringMatching(/sample webhook\.test event/),
+      );
+    });
+
+    it("shows the delivery error next to the button when the endpoint fails", async () => {
+      const mutateAsync = vi.fn().mockRejectedValue(
+        new ApiError(502, {
+          error: "Bad Gateway",
+          message: "http post: dial tcp 127.0.0.1:18099: connect: connection refused",
+        }),
+      );
+      mockUseTestWebhook.mockReturnValue({ mutateAsync, isPending: false } as any);
+
+      render(<AdminPage />);
+      await userEvent.click(screen.getByRole("button", { name: /^test$/i }));
+
+      expect(mutateAsync).toHaveBeenCalledWith("ep-1");
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "Test delivery failed: http post: dial tcp 127.0.0.1:18099: connect: connection refused",
+      );
+    });
+
+    it("clears the error after a later test succeeds", async () => {
+      const mutateAsync = vi
+        .fn()
+        .mockRejectedValueOnce(new ApiError(502, { message: "non-2xx response: 503" }))
+        .mockResolvedValueOnce(undefined);
+      mockUseTestWebhook.mockReturnValue({ mutateAsync, isPending: false } as any);
+
+      render(<AdminPage />);
+      const button = screen.getByRole("button", { name: /^test$/i });
+      await userEvent.click(button);
+      expect(await screen.findByRole("alert")).toHaveTextContent("non-2xx response: 503");
+
+      await userEvent.click(button);
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
   });
 });

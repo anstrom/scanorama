@@ -1,6 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../client";
-import { ApiError } from "../errors";
+import { ApiError, getErrorMessage } from "../errors";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -123,13 +123,36 @@ export function useDeleteWebhook() {
   });
 }
 
+/** Tooltip for the Test button: what a test delivery does. */
+export const WEBHOOK_TEST_HINT =
+  "Sends a sample webhook.test event to this URL and records it in the delivery log.";
+
+/**
+ * Turns a failed test delivery into a message naming the cause. A 502 carries
+ * the delivery error from the endpoint (unreachable, timeout, TLS, non-2xx).
+ */
+export function describeTestFailure(err: unknown): string {
+  if (err instanceof ApiError) {
+    if (err.status === 404) return "Test failed: this webhook no longer exists.";
+    // A bare 502 from a reverse proxy has no JSON message: not the endpoint's fault.
+    const fromScanorama = typeof (err.body as { message?: unknown } | null)?.message === "string";
+    if (err.status === 502 && fromScanorama) return `Test delivery failed: ${err.message}`;
+  }
+  return `Test failed: ${getErrorMessage(err)}`;
+}
+
 export function useTestWebhook() {
+  const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (id: string) => {
       const { error, response } = await api.POST("/webhooks/{id}/test", {
         params: { path: { id } },
       });
       if (error) throw new ApiError(response.status, error);
+    },
+    // Every attempt, failed or not, adds a delivery log row.
+    onSettled: (_data, _err, id) => {
+      queryClient.invalidateQueries({ queryKey: logsKey(id) });
     },
   });
 }
