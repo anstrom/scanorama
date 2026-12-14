@@ -10,10 +10,7 @@ cd "$(git rev-parse --show-toplevel)"
 echo "Pre-push checks..."
 
 echo "  backend tests..."
-# Exclude frontend/node_modules: some npm packages ship Go sources that
-# ./... would pick up locally but CI (which has no node_modules) never sees.
-# shellcheck disable=SC2046 # word splitting the package list is intended
-if ! go test -short -race $(go list ./... | grep -v /frontend/node_modules/); then
+if ! make --no-print-directory test-unit; then
     echo "Backend tests failed."
     exit 1
 fi

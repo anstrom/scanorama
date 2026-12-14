@@ -21,6 +21,10 @@ GO      := go
 GOTEST  := $(GO) test -race
 GOBUILD := $(GO) build
 
+# Packages to test and vet. `./...` also matches Go sources that some npm
+# packages ship under frontend/node_modules, which CI (no node_modules) never sees.
+GO_PKGS = $(shell $(GO) list ./... | grep -v /frontend/node_modules/)
+
 # golangci-lint version pinned in CI (Renovate bumps it there); `dev-setup` installs the same one
 GOLANGCI_LINT_VERSION := $(shell sed -n '/golangci-lint-action/,/version:/s/^ *version: *\(v[0-9.]*\).*/\1/p' \
 	.github/workflows/main.yml)
@@ -268,13 +272,13 @@ test-db-shell: ## Open psql shell to test database
 .PHONY: test-unit
 test-unit: ## Run unit tests (no database needed)
 	@echo "Running unit tests..."
-	@$(GOTEST) -short ./...
+	@$(GOTEST) -short $(GO_PKGS)
 	@echo "✓ Unit tests passed"
 
 .PHONY: test
 test: test-db-up ## Run all tests (starts test DB automatically)
 	@echo "Running all tests..."
-	@$(GOTEST) -v -count=1 -tags=integration ./... || ($(MAKE) test-db-down; exit 1)
+	@$(GOTEST) -v -count=1 -tags=integration $(GO_PKGS) || ($(MAKE) test-db-down; exit 1)
 	@echo "✓ All tests passed"
 	@$(MAKE) test-db-down
 
@@ -283,7 +287,7 @@ test: test-db-up ## Run all tests (starts test DB automatically)
 .PHONY: coverage
 coverage: test-db-up ## Generate coverage report
 	@echo "Running tests with coverage..."
-	@$(GOTEST) -tags=integration -coverprofile=$(COVERAGE_FILE) -covermode=atomic ./... \
+	@$(GOTEST) -tags=integration -coverprofile=$(COVERAGE_FILE) -covermode=atomic $(GO_PKGS) \
 		|| ($(MAKE) test-db-down; exit 1)
 	@$(MAKE) test-db-down
 	@$(GO) tool cover -html=$(COVERAGE_FILE) -o $(COVERAGE_FILE).html
@@ -323,7 +327,7 @@ fmt: ## Format Go code
 
 .PHONY: vet
 vet: ## Run go vet
-	@$(GO) vet ./...
+	@$(GO) vet $(GO_PKGS)
 	@echo "✓ Vet passed"
 
 .PHONY: lint
