@@ -661,7 +661,15 @@ func (d *Daemon) initAPIServer() error {
 		return fmt.Errorf("API server creation failed: %w", err)
 	}
 
+	// Bind now, as startAPIServerWith does on reload: a port that is in use
+	// fails Start instead of leaving a daemon running without its API.
+	if err := apiServer.Listen(); err != nil {
+		_ = apiServer.Stop()
+		return fmt.Errorf("API server failed to bind: %w", err)
+	}
+
 	if err := d.setAPIServer(apiServer); err != nil {
+		_ = apiServer.Stop() // releases the bound listener
 		return err
 	}
 	d.logger.Println("API server initialized")

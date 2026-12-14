@@ -223,7 +223,8 @@ func TestInitAPIServer_EnabledValidConfig(t *testing.T) {
 	if err != nil {
 		t.Skipf("api.New failed in this environment: %v", err)
 	}
-	assert.NotNil(t, d.apiServer, "apiServer must be set on success")
+	require.NotNil(t, d.apiServer, "apiServer must be set on success")
+	t.Cleanup(func() { _ = d.apiServer.Stop() }) // release the bound port
 }
 
 // -----------------------------------------------------------------------------
