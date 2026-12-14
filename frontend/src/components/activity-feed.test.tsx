@@ -95,6 +95,20 @@ describe("ActivityFeed", () => {
     expect(screen.getByText("Discovery completed")).toBeInTheDocument();
   });
 
+  it("renders a failed discovery with the danger color", () => {
+    mockUseActivityFeed.mockReturnValue([
+      makeEvent({
+        kind: "discovery_failed",
+        title: "Discovery failed",
+        detail: "192.168.1.0/24: context canceled",
+      }),
+    ]);
+    const { container } = render(<ActivityFeed />);
+    expect(screen.getByText("Discovery failed")).toBeInTheDocument();
+    expect(screen.getByText("192.168.1.0/24: context canceled")).toBeInTheDocument();
+    expect(container.querySelector("svg.text-danger")).not.toBeNull();
+  });
+
   it("renders event with href as a link", () => {
     mockUseActivityFeed.mockReturnValue([
       makeEvent({ href: "/scans" }),
