@@ -231,6 +231,9 @@ scanorama discover 192.168.1.0/24 --detect-os
 
 ### Scanning
 
+`scan` submits the scan to the server and waits for the result, so it needs a
+running server and `SCANORAMA_API_KEY`.
+
 ```bash
 # Scan a specific target
 scanorama scan --targets 192.168.1.1
@@ -249,8 +252,7 @@ scanorama scan --targets 192.168.1.1 --profile linux-server
 
 # Scan types
 scanorama scan --targets 192.168.1.1 --type connect       # TCP connect (default, no root)
-scanorama scan --targets 192.168.1.1 --type syn           # SYN stealth (requires root)
-scanorama scan --targets 192.168.1.1 --type version       # Service version detection
+scanorama scan --targets 192.168.1.1 --type syn           # SYN stealth (the server's nmap needs raw-socket rights)
 scanorama scan --targets 192.168.1.1 --type aggressive    # OS + version + scripts
 scanorama scan --targets 192.168.1.1 --type comprehensive # Full 65535-port range
 ```

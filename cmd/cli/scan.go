@@ -4,24 +4,30 @@
 package cli
 
 import (
-	"context"
 	"fmt"
+	"io"
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
-	"github.com/anstrom/scanorama/internal/config"
-	"github.com/anstrom/scanorama/internal/db"
-	"github.com/anstrom/scanorama/internal/logging"
-	"github.com/anstrom/scanorama/internal/scanning"
 	"github.com/spf13/cobra"
 )
 
 const (
 	// Scan operation constants.
 	defaultScanTimeout = 300 // default scan timeout in seconds
-	scanTypeVersion    = "version"
+
+	// maxScanTargets is the most targets the API accepts in one scan.
+	maxScanTargets = 100
+
+	cliScanTypeList = "connect, syn, ack, udp, aggressive, comprehensive"
 )
+
+// validCLIScanTypes are the scan types the API accepts.
+var validCLIScanTypes = map[string]bool{
+	scanTypeConnect: true, "syn": true, "ack": true, "udp": true, "aggressive": true, "comprehensive": true,
+}
 
 var (
 	scanTargets   string
@@ -42,13 +48,17 @@ running services, and other network information.
 
 You can either scan specific targets using --targets, or scan all
 discovered live hosts using --live-hosts. Various scan types are
-available depending on your needs and privileges.`,
+available depending on your needs and privileges.
+
+The scan runs on the Scanorama server, with the server's nmap and
+privileges, and appears in the scan list like any other. This command
+waits for it and prints the result.`,
 	Example: `  scanorama scan --live-hosts
   scanorama scan --targets 192.168.1.10-20
   scanorama scan --targets "192.168.1.1,192.168.1.10" --ports "22,80,443"
-  scanorama scan --targets localhost --type version
+  scanorama scan --targets 192.168.1.10 --profile linux-server
   scanorama scan --live-hosts --type aggressive
-  scanorama scan --os-family windows --type aggressive`,
+  scanorama scan --live-hosts --os-family windows --type aggressive`,
 	Run: runScan,
 }
 
@@ -60,7 +70,7 @@ func init() {
 	scanCmd.Flags().BoolVar(&scanLiveHosts, "live-hosts", false, "Scan only discovered live hosts")
 	scanCmd.Flags().StringVar(&scanPorts, "ports", "22,80,443,8080,8443", "Ports to scan (comma-separated)")
 	scanCmd.Flags().StringVar(&scanType, "type", scanTypeConnect,
-		"Scan type: connect, syn, version, aggressive, stealth")
+		"Scan type: "+cliScanTypeList)
 	scanCmd.Flags().StringVar(&scanProfile, "profile", "", "Scan profile to use (overrides scan type)")
 	scanCmd.Flags().IntVar(&scanTimeout, "timeout", defaultScanTimeout, "Scan timeout in seconds")
 	scanCmd.Flags().StringVar(&scanOSFamily, "os-family", "",
@@ -73,223 +83,147 @@ func init() {
 	scanCmd.Flags().Lookup("targets").Usage = "Specific targets to scan " +
 		"(e.g., '192.168.1.1,192.168.1.10' or '192.168.1.1-10')"
 	scanCmd.Flags().Lookup("live-hosts").Usage = "Scan all hosts discovered as 'up' in previous discovery"
-	scanCmd.Flags().Lookup("ports").Usage = "Port specification: '80,443' or '1-1000' or 'T:' for top ports"
-	scanCmd.Flags().Lookup("type").Usage = "Scan type: connect (default), syn (requires root), " +
-		"version, comprehensive, aggressive, stealth"
+	scanCmd.Flags().Lookup("ports").Usage = "Port specification: '80,443' or '1-1000'"
+	scanCmd.Flags().Lookup("type").Usage = "Scan type: connect (default), syn (the server's nmap needs " +
+		"raw-socket rights), ack, udp, aggressive, comprehensive"
 	scanCmd.Flags().Lookup("profile").Usage = "Use predefined scan profile (windows-server, linux-server, etc.)"
-	scanCmd.Flags().Lookup("timeout").Usage = "Maximum time to wait for scan completion"
+	scanCmd.Flags().Lookup("timeout").Usage = "Seconds to wait for the scan; it keeps running on the server after that"
 	scanCmd.Flags().Lookup("os-family").Usage = "Filter targets by OS family when using --live-hosts"
 }
 
 func runScan(cmd *cobra.Command, _ []string) {
-	// Validate arguments
+	opts, err := buildScanOptions(cmd.Flags().Changed("ports"), cmd.Flags().Changed("type"))
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		os.Exit(1)
+	}
+	client := mustCreateAPIClient()
+	wait := scanWait{interval: profileTestPollInterval, timeout: time.Duration(scanTimeout) * time.Second}
+	if err := scanRun(client, cmd.OutOrStdout(), opts, wait); err != nil {
+		reportCommandError(cmd.ErrOrStderr(), "run scan", err)
+		os.Exit(1)
+	}
+}
+
+// scanOptions is what the scan flags ask for. An empty ScanType or Ports means
+// "let the profile decide".
+type scanOptions struct {
+	Targets   []string
+	LiveHosts bool
+	OSFamily  string
+	Ports     string
+	ScanType  string
+	Profile   string
+}
+
+// buildScanOptions validates the scan flags. With a profile, ports and scan
+// type are sent only when the user set them explicitly.
+func buildScanOptions(portsSet, typeSet bool) (*scanOptions, error) {
 	if !scanLiveHosts && scanTargets == "" {
-		logging.Error("Either --targets or --live-hosts must be specified")
-		if helpErr := cmd.Help(); helpErr != nil {
-			logging.Warn("Failed to display help", "error", helpErr)
-		}
-		os.Exit(1)
+		return nil, fmt.Errorf("either --targets or --live-hosts must be specified")
 	}
-
-	// Validate scan type
-	validTypes := map[string]bool{
-		scanTypeConnect: true,
-		"syn":           true,
-		scanTypeVersion: true,
-		"comprehensive": true,
-		"aggressive":    true,
-		"stealth":       true,
+	if !validCLIScanTypes[scanType] {
+		return nil, fmt.Errorf("invalid scan type '%s'. Valid types: %s", scanType, cliScanTypeList)
 	}
-	if !validTypes[scanType] {
-		logging.Error("Invalid scan type specified",
-			"scan_type", scanType,
-			"valid_types", "connect, syn, version, comprehensive, aggressive, stealth")
-		os.Exit(1)
-	}
-
-	// Validate ports
 	if err := validatePorts(scanPorts); err != nil {
-		logging.Error("Invalid port specification", "ports", scanPorts, "error", err)
-		os.Exit(1)
+		return nil, fmt.Errorf("invalid port specification '%s': %w", scanPorts, err)
+	}
+	if scanTimeout <= 0 {
+		return nil, fmt.Errorf("--timeout must be positive")
 	}
 
-	// Setup database connection
-	cfg, err := config.Load(getConfigFilePath())
-	if err != nil {
-		logging.Error("Failed to load configuration", "error", err)
-		os.Exit(1)
+	opts := &scanOptions{
+		LiveHosts: scanLiveHosts, OSFamily: scanOSFamily, Profile: scanProfile,
+		Ports: scanPorts, ScanType: scanType,
 	}
-
-	database, err := db.Connect(context.Background(), &cfg.Database)
-	if err != nil {
-		logging.ErrorDatabase("Failed to connect to database", err)
-		os.Exit(1)
-	}
-	defer func() {
-		if closeErr := database.Close(); closeErr != nil {
-			logging.Warn("Failed to close database connection", "error", closeErr)
+	if scanProfile != "" {
+		if !portsSet {
+			opts.Ports = ""
 		}
-	}()
-
-	// Create scan configuration; if no --type flag was provided, fall back to
-	// the global default scan mode from config.
-	effectiveScanType := scanType
-	if effectiveScanType == "" {
-		effectiveScanType = cfg.Scanning.ScanMode
+		if !typeSet {
+			opts.ScanType = ""
+		}
 	}
-	scanConfig := scanning.ScanConfig{
-		Targets:    []string{},
-		Ports:      scanPorts,
-		ScanType:   effectiveScanType,
-		TimeoutSec: scanTimeout,
+	if !scanLiveHosts {
+		opts.Targets = parseTargets(scanTargets)
+		if len(opts.Targets) == 0 {
+			return nil, fmt.Errorf("no valid targets found in '%s'", scanTargets)
+		}
 	}
-
-	// Log scan configuration
-	logging.Info("Starting scan operation",
-		"scan_type", scanType,
-		"ports", scanPorts,
-		"timeout", scanTimeout,
-		"live_hosts", scanLiveHosts)
-
-	// Create scanner - using internal scan functionality
-	// Note: This will need to be adapted to match the actual internal API
-
-	// Run scan based on mode
-	if scanLiveHosts {
-		logging.Info("Scanning all live hosts")
-		runLiveHostsScan(database, &scanConfig)
-	} else {
-		logging.InfoScan("Scanning specific targets", scanTargets)
-		runTargetsScan(database, &scanConfig, scanTargets)
-	}
+	return opts, nil
 }
 
-func runLiveHostsScan(database *db.DB, scanConfig *scanning.ScanConfig) {
-	fmt.Println("Scanning discovered live hosts...")
-
-	// Query for live hosts
-	var liveHosts []struct {
-		IPAddress string `db:"ip_address"`
-		OSFamily  string `db:"os_family"`
+// scanRun creates a scan on the server, starts it, waits for it and prints
+// what it found.
+func scanRun(client *APIClient, out io.Writer, opts *scanOptions, wait scanWait) error {
+	targets := opts.Targets
+	if opts.LiveHosts {
+		var err error
+		targets, err = liveHostTargets(client, opts.OSFamily)
+		if err != nil {
+			return err
+		}
 	}
-
-	query := `SELECT ip_address, COALESCE(os_family, 'unknown') as os_family
-	          FROM hosts
-	          WHERE status = 'up' AND (ignore_scanning IS NULL OR ignore_scanning = false)`
-	args := []interface{}{}
-
-	// Add OS family filter if specified
-	if scanOSFamily != "" {
-		fmt.Printf("Filtering by OS family: %s\n", scanOSFamily)
-		query += " AND LOWER(COALESCE(os_family, '')) = LOWER($1)"
-		args = append(args, scanOSFamily)
-	}
-
-	query += " ORDER BY last_seen DESC"
-
-	err := database.SelectContext(context.Background(), &liveHosts, query, args...)
-	if err != nil {
-		logging.ErrorDatabase("Failed to query live hosts", err)
-		fmt.Printf("Error: Failed to query live hosts: %v\n", err)
-		os.Exit(1)
-	}
-
-	if len(liveHosts) == 0 {
-		if scanOSFamily != "" {
-			fmt.Printf("No live hosts found with OS family '%s'\n", scanOSFamily)
+	if len(targets) == 0 {
+		if opts.OSFamily != "" {
+			outf(out, "No live hosts found with OS family '%s'\n", opts.OSFamily)
 		} else {
-			fmt.Println("No live hosts found to scan")
+			outln(out, "No live hosts found. Run discovery first.")
 		}
-		return
+		return nil
+	}
+	if len(targets) > maxScanTargets {
+		return fmt.Errorf("%d targets is more than one scan accepts (%d); narrow the selection or use a CIDR",
+			len(targets), maxScanTargets)
 	}
 
-	fmt.Printf("Found %d live host(s) to scan\n", len(liveHosts))
-
-	// Convert live hosts to target strings
-	targets := make([]string, len(liveHosts))
-	for i, host := range liveHosts {
-		targets[i] = host.IPAddress
+	body := map[string]interface{}{
+		payloadKeyName: fmt.Sprintf("CLI scan of %d target(s)", len(targets)),
+		"targets":      targets,
+	}
+	if opts.Ports != "" {
+		body["ports"] = opts.Ports
+	}
+	if opts.ScanType != "" {
+		body["scan_type"] = opts.ScanType
+	}
+	if opts.Profile != "" {
+		body["profile_id"] = opts.Profile
 	}
 
-	// Set targets in scan config
-	scanConfig.Targets = targets
-
-	// Run the scan using internal package
-	result, err := scanning.RunScanWithDB(scanConfig, database)
+	outf(out, "Starting scan of %d target(s)...\n", len(targets))
+	scanID, err := createAndStartScan(client, body)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Scan failed: %v\n", err)
-		os.Exit(1)
+		return err
+	}
+	outf(out, "Scan %s started; waiting for it to finish...\n", scanID)
+	if err := waitForScan(client, scanID, wait); err != nil {
+		return err
 	}
 
-	// Calculate total ports
-	totalPorts := 0
-	for i := range result.Hosts {
-		totalPorts += len(result.Hosts[i].Ports)
+	results, err := fetchScanResults(client, scanID)
+	if err != nil {
+		return err
 	}
-
-	// Display results
-	fmt.Printf("\nScan completed successfully!\n")
-	fmt.Printf("Hosts scanned: %d\n", len(result.Hosts))
-	fmt.Printf("Total ports found: %d\n", totalPorts)
-
-	// Show summary of open ports found
-	openPorts := 0
-	for i := range result.Hosts {
-		for _, port := range result.Hosts[i].Ports {
-			if port.State == "open" {
-				openPorts++
-			}
-		}
-	}
-	fmt.Printf("Open ports found: %d\n", openPorts)
+	outln(out, "\nScan completed successfully!")
+	displayScanResults(out, results)
+	return nil
 }
 
-func runTargetsScan(database *db.DB, scanConfig *scanning.ScanConfig, targets string) {
-	fmt.Printf("Scanning targets: %s\n", targets)
-
-	// Parse targets
-	targetList := parseTargets(targets)
-	if len(targetList) == 0 {
-		fmt.Fprintf(os.Stderr, "Error: no valid targets found in '%s'\n", targets)
-		os.Exit(1)
-	}
-
-	if verbose {
-		fmt.Printf("Parsed %d targets: %v\n", len(targetList), targetList)
-	}
-
-	// Set targets in scan config
-	scanConfig.Targets = targetList
-
-	// Run the scan using internal package
-	fmt.Printf("Starting scan of %d target(s)...\n", len(targetList))
-	result, err := scanning.RunScanWithDB(scanConfig, database)
+// liveHostTargets returns the addresses of the hosts that are up and not
+// ignored, optionally of one OS family.
+func liveHostTargets(client *APIClient, osFamily string) ([]string, error) {
+	filters := HostFilters{Status: hostStatusUp, OSFamily: osFamily}
+	hosts, err := fetchHosts(client, filters)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Scan failed: %v\n", err)
-		os.Exit(1)
+		return nil, err
 	}
-
-	// Calculate total ports
-	totalPorts := 0
-	for i := range result.Hosts {
-		totalPorts += len(result.Hosts[i].Ports)
+	live := filterHosts(hosts, filters, time.Now())
+	targets := make([]string, len(live))
+	for i := range live {
+		targets[i] = live[i].IP
 	}
-
-	// Display results
-	fmt.Printf("\nScan completed successfully!\n")
-	fmt.Printf("Targets scanned: %d\n", len(result.Hosts))
-	fmt.Printf("Total ports found: %d\n", totalPorts)
-
-	// Show summary of open ports found
-	openPorts := 0
-	for i := range result.Hosts {
-		for _, port := range result.Hosts[i].Ports {
-			if port.State == "open" {
-				openPorts++
-			}
-		}
-	}
-	fmt.Printf("Open ports found: %d\n", openPorts)
+	return targets, nil
 }
 
 func validatePorts(ports string) error {
