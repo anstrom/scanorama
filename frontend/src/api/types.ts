@@ -3240,6 +3240,8 @@ export interface components {
         };
         "services.BatchResult": {
             details?: components["schemas"]["services.BatchDetailEntry"][];
+            /** @description Excluded counts the skipped hosts that a network exclusion covers. */
+            excluded?: number;
             queued?: number;
             skipped?: number;
         };

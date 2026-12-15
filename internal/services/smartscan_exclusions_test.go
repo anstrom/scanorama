@@ -78,6 +78,11 @@ func TestQueueBatch_SkipsExcludedHosts(t *testing.T) {
 	assert.Equal(t, 1, result.Skipped)
 	assert.Equal(t, []string{"10.0.1.5"}, created, "no smart scan may target an excluded host")
 	assert.Equal(t, 1, lookups, "a batch loads its exclusions once")
+	assert.Equal(t, 1, result.Excluded)
+	require.Len(t, result.Details, 2)
+	assert.Equal(t, hosts[1].ID.String(), result.Details[1].HostID)
+	assert.Equal(t, stageSkip, result.Details[1].Stage)
+	assert.Equal(t, reasonHostExcluded, result.Details[1].Reason)
 }
 
 func TestQueueBatch_ExclusionLookupFails(t *testing.T) {

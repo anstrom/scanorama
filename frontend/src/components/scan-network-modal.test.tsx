@@ -337,6 +337,21 @@ describe("ScanNetworkModal", () => {
     );
   });
 
+  it("says how many excluded hosts Smart scan skipped", async () => {
+    const user = userEvent.setup();
+    mockUseTriggerBatch.mockReturnValue({
+      mutateAsync: vi.fn().mockResolvedValue({ queued: 2, skipped: 1, excluded: 1 }),
+      isPending: false,
+    } as unknown as ReturnType<typeof useTriggerSmartScanBatch>);
+
+    render(<ScanNetworkModal network={mockNetwork} onClose={vi.fn()} />);
+    await user.click(screen.getByRole("radio", { name: "Smart" }));
+    await user.click(screen.getByRole("button", { name: "Run Smart scan" }));
+    expect(mockToastSuccess).toHaveBeenCalledWith(
+      "Smart scan queued for 2 hosts. Skipped 1 excluded host.",
+    );
+  });
+
   it("calls onSubmitted and onClose after a successful scan", async () => {
     const user = userEvent.setup();
     const onSubmitted = vi.fn();
@@ -493,7 +508,7 @@ describe("ScanNetworkModal How options", () => {
 
     await user.click(screen.getByRole("button", { name: "Run Smart scan" }));
     expect(triggerBatch).toHaveBeenCalledWith({ network_cidr: "192.168.1.0/24" });
-    expect(mockToastSuccess).toHaveBeenCalledWith("Smart scan queued for 2 hosts");
+    expect(mockToastSuccess).toHaveBeenCalledWith("Smart scan queued for 2 hosts.");
     expect(onClose).toHaveBeenCalled();
   });
 

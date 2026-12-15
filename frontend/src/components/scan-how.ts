@@ -5,7 +5,10 @@ import { useState } from "react";
 import { useProfiles } from "../api/hooks/use-profiles";
 import { validatePortSpec } from "../lib/utils";
 import type { components } from "../api/types";
-import type { SuggestionSummary } from "../api/hooks/use-smart-scan";
+import type {
+  BatchResult,
+  SuggestionSummary,
+} from "../api/hooks/use-smart-scan";
 
 export type Profile = components["schemas"]["handlers.ProfileResponse"];
 
@@ -162,6 +165,19 @@ export function smartSuggestionGroups(summary: SuggestionSummary) {
 /** Hosts Smart scan would queue, at most: groups can overlap. */
 export function smartEligibleCount(summary: SuggestionSummary): number {
   return smartSuggestionGroups(summary).reduce((n, g) => n + (g.count ?? 0), 0);
+}
+
+/** The toast text for a Smart scan batch: what it queued and what it skipped as excluded. */
+export function smartBatchMessage(result: BatchResult): string {
+  const plural = (n: number) => (n === 1 ? "" : "s");
+  const queued = result.queued ?? 0;
+  const excluded = result.excluded ?? 0;
+  const message = queued
+    ? `Smart scan queued for ${queued} host${plural(queued)}.`
+    : "No hosts needed scanning.";
+  return excluded
+    ? `${message} Skipped ${excluded} excluded host${plural(excluded)}.`
+    : message;
 }
 
 /**

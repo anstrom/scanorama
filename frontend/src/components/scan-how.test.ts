@@ -4,6 +4,7 @@ import {
   isIPOrCIDR,
   profileSettings,
   profileSummary,
+  smartBatchMessage,
   smartBlocker,
   smartScopeFor,
   type ProfileChoice,
@@ -107,5 +108,22 @@ describe("smartBlocker", () => {
     expect(
       smartBlocker({ cidr: "10.0.0.0/24" }, { ...summary, no_os_info: { count: 0 } }),
     ).toMatch(/well covered/);
+  });
+});
+
+describe("smartBatchMessage", () => {
+  it("says what was queued", () => {
+    expect(smartBatchMessage({ queued: 1, skipped: 0, excluded: 0, details: [] })).toBe(
+      "Smart scan queued for 1 host.",
+    );
+    expect(smartBatchMessage({ queued: 0, skipped: 2, excluded: 0, details: [] })).toBe(
+      "No hosts needed scanning.",
+    );
+  });
+
+  it("adds the excluded hosts it skipped", () => {
+    expect(smartBatchMessage({ queued: 0, skipped: 3, excluded: 3, details: [] })).toBe(
+      "No hosts needed scanning. Skipped 3 excluded hosts.",
+    );
   });
 });
