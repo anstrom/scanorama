@@ -10,14 +10,16 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/anstrom/scanorama/internal/errors"
+	"github.com/anstrom/scanorama/internal/nmapexec"
 )
 
-// installFakeNmap puts an executable "nmap" shell script first in PATH.
+// installFakeNmap makes nmapexec run an executable shell script in place of
+// nmap until the test ends.
 func installFakeNmap(t *testing.T, body string) {
 	t.Helper()
-	dir := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "nmap"), []byte("#!/bin/sh\n"+body), 0o755))
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	binary := filepath.Join(t.TempDir(), "nmap")
+	require.NoError(t, os.WriteFile(binary, []byte("#!/bin/sh\n"+body), 0o755))
+	nmapexec.SetForTest(t, nmapexec.BinaryRunner(binary))
 }
 
 func fakeScanConfig(scanType string, timeoutSec int) *ScanConfig {
