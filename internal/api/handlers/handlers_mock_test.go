@@ -2576,6 +2576,9 @@ func TestNetworkHandler_CreateNetworkExclusion_Mock(t *testing.T) {
 	})
 }
 
+// apiSource is the scan_jobs.source a scan started through the API records.
+var apiSource = db.ScanSourceAPI
+
 func TestNetworkHandler_StartNetworkScan_Mock(t *testing.T) {
 	makeNWE := func(id uuid.UUID, name, cidr string) *services.NetworkWithExclusions {
 		return &services.NetworkWithExclusions{
@@ -2607,6 +2610,7 @@ func TestNetworkHandler_StartNetworkScan_Mock(t *testing.T) {
 			Ports:       "1-1024",
 			OSDetection: false,
 			NetworkID:   &netID,
+			Source:      &apiSource,
 		}).Return(scan, nil)
 
 		router, _ := routerWithID(http.MethodPost, "/api/v1/networks/{id}/scan", h.StartNetworkScan)
@@ -2725,6 +2729,7 @@ func TestNetworkHandler_StartNetworkScan_Mock(t *testing.T) {
 			ScanType:  "connect",
 			Ports:     "1-1024",
 			NetworkID: &netID,
+			Source:    &apiSource,
 		}).Return(&db.Scan{ID: uuid.New(), Name: "Network scan: Office (1 hosts)",
 			Targets: []string{"10.0.1.5"}, Status: "pending"}, nil)
 
@@ -2850,6 +2855,7 @@ func TestNetworkHandler_StartNetworkScan_Mock(t *testing.T) {
 			Ports:       "1-1024",
 			OSDetection: false,
 			NetworkID:   &netID,
+			Source:      &apiSource,
 		}).Return(scan, nil)
 
 		router, _ := routerWithID(http.MethodPost, "/api/v1/networks/{id}/scan", h.StartNetworkScan)
