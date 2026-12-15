@@ -10334,7 +10334,7 @@
                     ]
                 },
                 "schedule_id": {
-                    "type": "integer"
+                    "type": "string"
                 },
                 "tags": {
                     "type": "array",
@@ -10408,7 +10408,7 @@
                     ]
                 },
                 "schedule_id": {
-                    "type": "integer"
+                    "type": "string"
                 },
                 "started_at": {
                     "type": "string"

@@ -93,7 +93,7 @@ type ScanRequest struct {
 	Ports       string            `json:"ports,omitempty"`
 	ProfileID   *string           `json:"profile_id,omitempty"`
 	Options     map[string]string `json:"options,omitempty"`
-	ScheduleID  *int64            `json:"schedule_id,omitempty"`
+	ScheduleID  *uuid.UUID        `json:"schedule_id,omitempty"`
 	Tags        []string          `json:"tags,omitempty"`
 }
 
@@ -107,7 +107,7 @@ type ScanResponse struct {
 	Ports        string            `json:"ports,omitempty"`
 	ProfileID    *string           `json:"profile_id,omitempty"`
 	Options      map[string]string `json:"options,omitempty"`
-	ScheduleID   *int64            `json:"schedule_id,omitempty"`
+	ScheduleID   *uuid.UUID        `json:"schedule_id,omitempty"`
 	Tags         []string          `json:"tags,omitempty"`
 	Status       string            `json:"status" enums:"pending,running,completed,failed"`
 	Progress     float64           `json:"progress"`

@@ -2812,7 +2812,7 @@ export interface components {
             profile_id?: string;
             /** @enum {string} */
             scan_type?: "connect" | "syn" | "ack" | "udp" | "aggressive" | "comprehensive";
-            schedule_id?: number;
+            schedule_id?: string;
             tags?: string[];
             targets?: string[];
         };
@@ -2834,7 +2834,7 @@ export interface components {
             progress?: number;
             /** @enum {string} */
             scan_type?: "connect" | "syn" | "ack" | "udp" | "aggressive" | "comprehensive";
-            schedule_id?: number;
+            schedule_id?: string;
             started_at?: string;
             /** @enum {string} */
             status?: "pending" | "running" | "completed" | "failed";

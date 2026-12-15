@@ -10340,7 +10340,7 @@ const docTemplate = `{
                     ]
                 },
                 "schedule_id": {
-                    "type": "integer"
+                    "type": "string"
                 },
                 "tags": {
                     "type": "array",
@@ -10414,7 +10414,7 @@ const docTemplate = `{
                     ]
                 },
                 "schedule_id": {
-                    "type": "integer"
+                    "type": "string"
                 },
                 "started_at": {
                     "type": "string"

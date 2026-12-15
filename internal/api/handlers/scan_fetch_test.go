@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -781,7 +782,7 @@ func TestScanHandler_RequestToDBScan_Unit(t *testing.T) {
 	handler := NewScanHandler(nil, logger, nil)
 
 	profileID := "linux-server"
-	scheduleID := int64(456)
+	scheduleID := uuid.New()
 
 	req := &ScanRequest{
 		Name:        "Test Scan",
@@ -1045,4 +1046,17 @@ func TestScanHandler_ListScans_WithComplexFilters(t *testing.T) {
 			assert.NotNil(t, response.Data)
 		})
 	}
+}
+
+// TestScanRequest_ScheduleIDIsUUID checks that a client can send back the
+// schedule_id a scan response gave it.
+func TestScanRequest_ScheduleIDIsUUID(t *testing.T) {
+	scheduleID := uuid.New()
+	body := fmt.Sprintf(`{"name":"Echo","targets":["10.0.0.1"],"schedule_id":%q}`, scheduleID)
+	r := httptest.NewRequest(http.MethodPost, "/api/v1/scans", strings.NewReader(body))
+
+	var req ScanRequest
+	require.NoError(t, parseJSON(r, &req))
+	require.NotNil(t, req.ScheduleID)
+	assert.Equal(t, scheduleID, *req.ScheduleID)
 }

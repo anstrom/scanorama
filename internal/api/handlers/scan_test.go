@@ -315,7 +315,7 @@ func TestScanHandler_RequestToDBScan(t *testing.T) {
 		Ports:       "1-1000",
 		ProfileID:   func() *string { id := "123"; return &id }(),
 		Options:     map[string]string{"timeout": "30"},
-		ScheduleID:  func() *int64 { id := int64(456); return &id }(),
+		ScheduleID:  func() *uuid.UUID { id := uuid.New(); return &id }(),
 		Tags:        []string{"test", "api"},
 	}
 
@@ -717,7 +717,7 @@ func TestScanHandler_RequestValidation_Comprehensive(t *testing.T) {
 			Ports:       "1-65535",
 			ProfileID:   func() *string { id := "linux-server"; return &id }(),
 			Options:     map[string]string{"key": "value"},
-			ScheduleID:  func() *int64 { id := int64(1); return &id }(),
+			ScheduleID:  func() *uuid.UUID { id := uuid.New(); return &id }(),
 			Tags:        []string{"tag1", "tag2"},
 		}
 
