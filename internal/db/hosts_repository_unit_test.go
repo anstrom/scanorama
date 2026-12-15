@@ -104,6 +104,48 @@ func TestUpsertForScan_Unit(t *testing.T) {
 	})
 }
 
+// ── MarkDownForScan ───────────────────────────────────────────────────────────
+
+func TestMarkDownForScan_Unit(t *testing.T) {
+	ip := IPAddr{IP: net.ParseIP("10.0.0.7")}
+	const query = `^UPDATE hosts SET status = \$2 WHERE ip_address = \$1 AND status IS DISTINCT FROM \$2$`
+
+	t.Run("existing host — status updated, last_seen untouched", func(t *testing.T) {
+		db, mock := newMockDB(t)
+		mock.ExpectExec(query).
+			WithArgs("10.0.0.7", HostStatusDown).
+			WillReturnResult(sqlmock.NewResult(0, 1))
+
+		err := NewHostRepository(db).MarkDownForScan(context.Background(), ip)
+
+		require.NoError(t, err)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("unknown or already down address — no row matched, no error", func(t *testing.T) {
+		db, mock := newMockDB(t)
+		mock.ExpectExec(query).
+			WithArgs("10.0.0.7", HostStatusDown).
+			WillReturnResult(sqlmock.NewResult(0, 0))
+
+		err := NewHostRepository(db).MarkDownForScan(context.Background(), ip)
+
+		require.NoError(t, err)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("db error is propagated", func(t *testing.T) {
+		db, mock := newMockDB(t)
+		mock.ExpectExec(`UPDATE hosts`).
+			WillReturnError(fmt.Errorf("connection reset by peer"))
+
+		err := NewHostRepository(db).MarkDownForScan(context.Background(), ip)
+
+		require.Error(t, err)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+}
+
 // ── GetHost ───────────────────────────────────────────────────────────────────
 
 func TestGetHost_Unit(t *testing.T) {
