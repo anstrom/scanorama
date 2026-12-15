@@ -6,6 +6,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -24,6 +25,7 @@ const (
 	StatusUnauthorized        = 401
 	StatusForbidden           = 403
 	StatusNotFound            = 404
+	StatusConflict            = 409
 	StatusTooManyRequests     = 429
 	StatusInternalServerError = 500
 )
@@ -43,6 +45,10 @@ type APIResponse struct {
 	Message   string      `json:"message,omitempty"`
 	RequestID string      `json:"request_id,omitempty"`
 	Timestamp time.Time   `json:"timestamp,omitempty"`
+
+	// Raw is the response body as received, for callers that decode it into
+	// their own types (for example a paginated list with its page counts).
+	Raw json.RawMessage `json:"-"`
 }
 
 // APIError represents an API error response
@@ -205,6 +211,7 @@ func (c *APIClient) request(method, endpoint string, payload interface{}) (*APIR
 
 	// Parse JSON response
 	apiResp := parseAPIResponse(bodyBytes)
+	apiResp.Raw = bodyBytes
 
 	// Handle HTTP error status codes
 	if resp.StatusCode >= StatusBadRequest {
@@ -246,6 +253,20 @@ func parseAPIResponse(bodyBytes []byte) APIResponse {
 		apiResp.Data = json.RawMessage(bodyBytes)
 	}
 	return apiResp
+}
+
+// decodeBody unmarshals the whole response body into v.
+func decodeBody(resp *APIResponse, v interface{}) error {
+	if err := json.Unmarshal(resp.Raw, v); err != nil {
+		return fmt.Errorf("failed to decode API response: %w", err)
+	}
+	return nil
+}
+
+// isAPIStatus reports whether err is an API error with the given HTTP status.
+func isAPIStatus(err error, status int) bool {
+	var apiErr *APIError
+	return errors.As(err, &apiErr) && apiErr.StatusCode == status
 }
 
 // Helper functions for common CLI operations

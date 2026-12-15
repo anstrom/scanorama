@@ -1,496 +1,395 @@
 // Package cli provides command-line interface commands for the Scanorama network scanner.
 // This file contains the command run functions for the networks subcommands.
+// Every command talks to the API server; none opens the database.
 package cli
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"net"
+	"net/url"
 	"os"
-	"strings"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/spf13/cobra"
-
-	"github.com/anstrom/scanorama/internal/db"
 )
 
-func runNetworksList(cmd *cobra.Command, args []string) {
-	withDatabaseOrExit(func(database *db.DB) {
-		networks, err := queryNetworks(database, networksShowInactive)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error querying networks: %v\n", err)
-			os.Exit(1)
-		}
+// The API's enable and disable actions, which are also its path segments.
+const (
+	networkActionEnable  = "enable"
+	networkActionDisable = "disable"
+)
 
-		displayNetworks(networks)
+// networkDiscoveryMethods are the discovery methods the API accepts.
+var networkDiscoveryMethods = []string{methodTCP, defaultDiscoveryMethod, methodARP, methodICMP}
+
+// runNetworksCommand runs fn with an API client and the command's output,
+// and exits non-zero with a user-facing message when it fails.
+func runNetworksCommand(cmd *cobra.Command, operation string, fn func(*APIClient, io.Writer) error) {
+	client := mustCreateAPIClient()
+	if err := fn(client, cmd.OutOrStdout()); err != nil {
+		reportCommandError(cmd.ErrOrStderr(), operation, err)
+		os.Exit(1)
+	}
+}
+
+// reportCommandError prints err for the user. An error the command produced
+// itself (an unknown name, a mapped conflict) is already a full sentence and
+// is printed as is; an API error goes through the shared status-code hints.
+func reportCommandError(errOut io.Writer, operation string, err error) {
+	var apiErr *APIError
+	if errors.As(err, &apiErr) {
+		handleAPIError(err, operation)
+		return
+	}
+	outf(errOut, "Error: %v\n", err)
+}
+
+func runNetworksList(cmd *cobra.Command, _ []string) {
+	runNetworksCommand(cmd, "list networks", func(client *APIClient, out io.Writer) error {
+		return networksList(client, out, networksShowInactive)
 	})
 }
 
-func runNetworksAdd(cmd *cobra.Command, args []string) {
-	// Validate CIDR
-	_, ipnet, err := net.ParseCIDR(networksCIDR)
+func networksList(client *APIClient, out io.Writer, showInactive bool) error {
+	networks, err := fetchNetworks(client, showInactive, "")
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error: invalid CIDR '%s': %v\n", networksCIDR, err)
+		return err
+	}
+	displayNetworks(out, networks)
+	return nil
+}
+
+// networkAddOptions are the inputs of `networks add`.
+type networkAddOptions struct {
+	Name        string
+	CIDR        string
+	Method      string
+	Description string
+	Active      bool
+	ScanEnabled bool
+	Verbose     bool
+}
+
+func runNetworksAdd(cmd *cobra.Command, _ []string) {
+	opts := networkAddOptions{
+		Name:        networksName,
+		CIDR:        networksCIDR,
+		Method:      networksMethod,
+		Description: networksDescription,
+		Active:      networksActive,
+		ScanEnabled: networksScanEnabled,
+		Verbose:     verbose,
+	}
+	if err := validateNetworkAdd(&opts); err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(1)
 	}
-
-	// Validate discovery method
-	validMethods := map[string]bool{
-		methodTCP:              true,
-		defaultDiscoveryMethod: true,
-		methodARP:              true,
-		methodICMP:             true,
-	}
-	if !validMethods[networksMethod] {
-		fmt.Fprintf(os.Stderr, "Error: invalid discovery method '%s'. Valid methods: tcp, ping, arp, icmp\n",
-			networksMethod)
-		os.Exit(1)
-	}
-
-	withDatabaseOrExit(func(database *db.DB) {
-		// Check if network with same name or CIDR already exists
-		var existingCount int
-		checkQuery := `SELECT COUNT(*) FROM networks WHERE name = $1 OR cidr = $2`
-		err := database.QueryRow(checkQuery, networksName, ipnet.String()).Scan(&existingCount)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error checking existing networks: %v\n", err)
-			os.Exit(1)
-		}
-
-		if existingCount > 0 {
-			fmt.Fprintf(os.Stderr, "Error: network with name '%s' or CIDR '%s' already exists\n",
-				networksName, ipnet.String())
-			os.Exit(1)
-		}
-
-		// Create network
-		network := &db.Network{
-			ID:              uuid.New(),
-			Name:            networksName,
-			CIDR:            db.NetworkAddr{IPNet: *ipnet},
-			DiscoveryMethod: networksMethod,
-			IsActive:        networksActive,
-			ScanEnabled:     networksScanEnabled,
-			CreatedAt:       time.Now(),
-			UpdatedAt:       time.Now(),
-		}
-
-		if networksDescription != "" {
-			network.Description = &networksDescription
-		}
-
-		// Insert network
-		insertQuery := `
-			INSERT INTO networks (id, name, cidr, description, discovery_method,
-				is_active, scan_enabled, created_at, updated_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`
-
-		_, err = database.Exec(insertQuery,
-			network.ID,
-			network.Name,
-			network.CIDR.String(),
-			network.Description,
-			network.DiscoveryMethod,
-			network.IsActive,
-			network.ScanEnabled,
-			network.CreatedAt,
-			network.UpdatedAt,
-		)
-
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error adding network: %v\n", err)
-			os.Exit(1)
-		}
-
-		fmt.Printf("Network '%s' (%s) added successfully\n", networksName, ipnet.String())
-		if verbose {
-			fmt.Printf("Network ID: %s\n", network.ID)
-			fmt.Printf("Discovery method: %s\n", networksMethod)
-			fmt.Printf("Active: %t, Scan enabled: %t\n", networksActive, networksScanEnabled)
-		}
+	runNetworksCommand(cmd, "add network", func(client *APIClient, out io.Writer) error {
+		return networksAdd(client, out, &opts)
 	})
+}
+
+// validateNetworkAdd checks the CIDR and discovery method before any request
+// is made, and normalizes the CIDR to its network address.
+func validateNetworkAdd(opts *networkAddOptions) error {
+	_, ipnet, err := net.ParseCIDR(opts.CIDR)
+	if err != nil {
+		return fmt.Errorf("invalid CIDR '%s': %w", opts.CIDR, err)
+	}
+	if ones, bits := ipnet.Mask.Size(); ones == bits {
+		return fmt.Errorf("'%s' is a single host, not a network: use a broader prefix", opts.CIDR)
+	}
+	opts.CIDR = ipnet.String()
+
+	for _, method := range networkDiscoveryMethods {
+		if opts.Method == method {
+			return nil
+		}
+	}
+	return fmt.Errorf("invalid discovery method '%s'. Valid methods: tcp, ping, arp, icmp", opts.Method)
+}
+
+func networksAdd(client *APIClient, out io.Writer, opts *networkAddOptions) error {
+	payload := map[string]interface{}{
+		"name":             opts.Name,
+		"cidr":             opts.CIDR,
+		"discovery_method": opts.Method,
+		"is_active":        opts.Active,
+		"scan_enabled":     opts.ScanEnabled,
+	}
+	if opts.Description != "" {
+		payload["description"] = opts.Description
+	}
+
+	resp, err := client.Post(networksEndpoint, payload)
+	if err != nil {
+		if isAPIStatus(err, StatusConflict) {
+			return fmt.Errorf("network with name '%s' or CIDR '%s' already exists", opts.Name, opts.CIDR)
+		}
+		return err
+	}
+	var created apiNetwork
+	if err := decodeBody(resp, &created); err != nil {
+		return err
+	}
+
+	outf(out, "Network '%s' (%s) added successfully\n", created.Name, created.CIDR)
+	if opts.Verbose {
+		outf(out, "Network ID: %s\n", created.ID)
+		outf(out, "Discovery method: %s\n", created.DiscoveryMethod)
+		outf(out, "Active: %t, Scan enabled: %t\n", created.IsActive, created.ScanEnabled)
+	}
+	return nil
 }
 
 func runNetworksRemove(cmd *cobra.Command, args []string) {
-	networkName := args[0]
-
-	withDatabaseOrExit(func(database *db.DB) {
-		// Check if network exists
-		var networkID uuid.UUID
-		var cidr string
-		checkQuery := `SELECT id, cidr FROM networks WHERE name = $1`
-		err := database.QueryRow(checkQuery, networkName).Scan(&networkID, &cidr)
-		if err != nil {
-			if err.Error() == sqlNoRowsError {
-				fmt.Fprintf(os.Stderr, "Error: network '%s' not found\n", networkName)
-			} else {
-				fmt.Fprintf(os.Stderr, "Error querying network: %v\n", err)
-			}
-			os.Exit(1)
-		}
-
-		// Remove network
-		deleteQuery := `DELETE FROM networks WHERE id = $1`
-		result, err := database.Exec(deleteQuery, networkID)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error removing network: %v\n", err)
-			os.Exit(1)
-		}
-
-		rowsAffected, err := result.RowsAffected()
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error checking deletion result: %v\n", err)
-			os.Exit(1)
-		}
-
-		if rowsAffected == 0 {
-			fmt.Fprintf(os.Stderr, "Error: network '%s' was not removed\n", networkName)
-			os.Exit(1)
-		}
-
-		fmt.Printf("Network '%s' (%s) removed successfully\n", networkName, cidr)
+	runNetworksCommand(cmd, "remove network", func(client *APIClient, out io.Writer) error {
+		return networksRemove(client, out, args[0])
 	})
+}
+
+func networksRemove(client *APIClient, out io.Writer, name string) error {
+	network, err := findNetworkByName(client, name)
+	if err != nil {
+		return err
+	}
+	if _, err := client.Delete(networkEndpoint(network.ID)); err != nil {
+		return err
+	}
+	outf(out, "Network '%s' (%s) removed successfully\n", network.Name, network.CIDR)
+	return nil
 }
 
 func runNetworksShow(cmd *cobra.Command, args []string) {
-	networkName := args[0]
-
-	withDatabaseOrExit(func(database *db.DB) {
-		network, err := getNetworkByName(database, networkName)
-		if err != nil {
-			if err.Error() == sqlNoRowsError {
-				fmt.Fprintf(os.Stderr, "Error: network '%s' not found\n", networkName)
-			} else {
-				fmt.Fprintf(os.Stderr, "Error querying network: %v\n", err)
-			}
-			os.Exit(1)
-		}
-
-		displayNetworkDetails(network)
+	runNetworksCommand(cmd, "show network", func(client *APIClient, out io.Writer) error {
+		return networksShow(client, out, args[0])
 	})
+}
+
+func networksShow(client *APIClient, out io.Writer, name string) error {
+	network, err := findNetworkByName(client, name)
+	if err != nil {
+		return err
+	}
+	displayNetworkDetails(out, network)
+	return nil
 }
 
 func runNetworksEnable(cmd *cobra.Command, args []string) {
-	networkName := args[0]
-	updateNetworkStatus(networkName, true, true)
+	runNetworksCommand(cmd, "enable network", func(client *APIClient, out io.Writer) error {
+		return networksSetEnabled(client, out, args[0], true)
+	})
 }
 
 func runNetworksDisable(cmd *cobra.Command, args []string) {
-	networkName := args[0]
-	updateNetworkStatus(networkName, false, false)
+	runNetworksCommand(cmd, "disable network", func(client *APIClient, out io.Writer) error {
+		return networksSetEnabled(client, out, args[0], false)
+	})
 }
 
-func updateNetworkStatus(networkName string, active, scanEnabled bool) {
-	withDatabaseOrExit(func(database *db.DB) {
-		updateQuery := `
-			UPDATE networks
-			SET is_active = $1, scan_enabled = $2, updated_at = NOW()
-			WHERE name = $3`
-
-		result, err := database.Exec(updateQuery, active, scanEnabled, networkName)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error updating network: %v\n", err)
-			os.Exit(1)
-		}
-
-		rowsAffected, err := result.RowsAffected()
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error checking update result: %v\n", err)
-			os.Exit(1)
-		}
-
-		if rowsAffected == 0 {
-			fmt.Fprintf(os.Stderr, "Error: network '%s' not found\n", networkName)
-			os.Exit(1)
-		}
-
-		status := "disabled"
-		if active {
-			status = "enabled"
-		}
-		fmt.Printf("Network '%s' %s successfully\n", networkName, status)
-	})
+// networksSetEnabled enables or disables a network for both discovery and
+// scanning.
+func networksSetEnabled(client *APIClient, out io.Writer, name string, enabled bool) error {
+	network, err := findNetworkByName(client, name)
+	if err != nil {
+		return err
+	}
+	action := networkActionDisable
+	if enabled {
+		action = networkActionEnable
+	}
+	if _, err := client.Post(networkEndpoint(network.ID)+"/"+action, nil); err != nil {
+		return err
+	}
+	outf(out, "Network '%s' %sd successfully\n", name, action)
+	return nil
 }
 
 func runNetworksRename(cmd *cobra.Command, args []string) {
-	currentName := args[0]
-	newName := args[1]
-
-	withDatabaseOrExit(func(database *db.DB) {
-		// Check if current network exists
-		var networkID uuid.UUID
-		var cidr string
-		checkQuery := `SELECT id, cidr FROM networks WHERE name = $1`
-		err := database.QueryRow(checkQuery, currentName).Scan(&networkID, &cidr)
-		if err != nil {
-			if err.Error() == sqlNoRowsError {
-				fmt.Fprintf(os.Stderr, "Error: network '%s' not found\n", currentName)
-			} else {
-				fmt.Fprintf(os.Stderr, "Error querying network: %v\n", err)
-			}
-			os.Exit(1)
-		}
-
-		// Check if new name already exists
-		var existingCount int
-		nameCheckQuery := `SELECT COUNT(*) FROM networks WHERE name = $1 AND id != $2`
-		err = database.QueryRow(nameCheckQuery, newName, networkID).Scan(&existingCount)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error checking new name: %v\n", err)
-			os.Exit(1)
-		}
-
-		if existingCount > 0 {
-			fmt.Fprintf(os.Stderr, "Error: network with name '%s' already exists\n", newName)
-			os.Exit(1)
-		}
-
-		// Rename the network
-		updateQuery := `UPDATE networks SET name = $1, updated_at = NOW() WHERE id = $2`
-		result, err := database.Exec(updateQuery, newName, networkID)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error renaming network: %v\n", err)
-			os.Exit(1)
-		}
-
-		rowsAffected, err := result.RowsAffected()
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error checking rename result: %v\n", err)
-			os.Exit(1)
-		}
-
-		if rowsAffected == 0 {
-			fmt.Fprintf(os.Stderr, "Error: network was not renamed\n")
-			os.Exit(1)
-		}
-
-		fmt.Printf("Network '%s' renamed to '%s' successfully\n", currentName, newName)
-		fmt.Printf("Network ID: %s, CIDR: %s\n", networkID, cidr)
+	runNetworksCommand(cmd, "rename network", func(client *APIClient, out io.Writer) error {
+		return networksRename(client, out, args[0], args[1])
 	})
 }
 
-func runNetworkExclusionsList(cmd *cobra.Command, args []string) {
-	withDatabaseOrExit(func(database *db.DB) {
-		exclusions, err := queryNetworkExclusions(database, exclusionsNetworkName, exclusionsGlobal)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error querying exclusions: %v\n", err)
-			os.Exit(1)
-		}
-
-		displayNetworkExclusions(exclusions)
-	})
-}
-
-func runNetworkExclusionsAdd(cmd *cobra.Command, args []string) {
-	// Validate and normalize CIDR
-	normalizedCIDR, err := validateAndNormalizeCIDR(exclusionsCIDR)
+func networksRename(client *APIClient, out io.Writer, currentName, newName string) error {
+	network, err := findNetworkByName(client, currentName)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error: %s '%s'\n", err.Error(), exclusionsCIDR)
-		os.Exit(1)
+		return err
 	}
-	exclusionsCIDR = normalizedCIDR
-
-	// Validate mutual exclusivity of network and global flags
-	if exclusionsNetworkName != "" && exclusionsGlobal {
-		fmt.Fprintf(os.Stderr, "Error: cannot specify both --network and --global flags\n")
-		os.Exit(1)
+	payload := map[string]string{"new_name": newName}
+	if _, err := client.Put(networkEndpoint(network.ID)+"/rename", payload); err != nil {
+		if isAPIStatus(err, StatusConflict) {
+			return fmt.Errorf("network with name '%s' already exists", newName)
+		}
+		return err
 	}
+	outf(out, "Network '%s' renamed to '%s' successfully\n", currentName, newName)
+	outf(out, "Network ID: %s, CIDR: %s\n", network.ID, network.CIDR)
+	return nil
+}
 
-	withDatabaseOrExit(func(database *db.DB) {
-		var networkID *uuid.UUID
-
-		// Get network ID if network name is specified
-		if exclusionsNetworkName != "" {
-			network, err := getNetworkByName(database, exclusionsNetworkName)
-			if err != nil {
-				if err.Error() == sqlNoRowsError {
-					fmt.Fprintf(os.Stderr, "Error: network '%s' not found\n", exclusionsNetworkName)
-				} else {
-					fmt.Fprintf(os.Stderr, "Error querying network: %v\n", err)
-				}
-				os.Exit(1)
-			}
-			networkID = &network.ID
-		}
-
-		// Create exclusion
-		exclusion := &db.NetworkExclusion{
-			ID:           uuid.New(),
-			NetworkID:    networkID,
-			ExcludedCIDR: exclusionsCIDR,
-			Enabled:      true,
-			CreatedAt:    time.Now(),
-			UpdatedAt:    time.Now(),
-		}
-
-		if exclusionsReason != "" {
-			exclusion.Reason = &exclusionsReason
-		}
-
-		// Insert into database
-		insertQuery := `
-			INSERT INTO network_exclusions (id, network_id, excluded_cidr, reason, enabled, created_at, updated_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7)`
-
-		_, err := database.Exec(insertQuery,
-			exclusion.ID,
-			exclusion.NetworkID,
-			exclusion.ExcludedCIDR,
-			exclusion.Reason,
-			exclusion.Enabled,
-			exclusion.CreatedAt,
-			exclusion.UpdatedAt,
-		)
-
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error adding exclusion: %v\n", err)
-			os.Exit(1)
-		}
-
-		scope := "global"
-		if exclusionsNetworkName != "" {
-			scope = fmt.Sprintf("network '%s'", exclusionsNetworkName)
-		}
-
-		fmt.Printf("Exclusion added successfully\n")
-		fmt.Printf("CIDR: %s\n", exclusionsCIDR)
-		fmt.Printf("Scope: %s\n", scope)
-		if exclusionsReason != "" {
-			fmt.Printf("Reason: %s\n", exclusionsReason)
-		}
-		if verbose {
-			fmt.Printf("Exclusion ID: %s\n", exclusion.ID)
-		}
+func runNetworkExclusionsList(cmd *cobra.Command, _ []string) {
+	runNetworksCommand(cmd, "list exclusions", func(client *APIClient, out io.Writer) error {
+		return networkExclusionsList(client, out, exclusionsNetworkName, exclusionsGlobal)
 	})
+}
+
+// networkExclusionsList shows the global exclusions, one network's, or, with
+// neither selected, the global ones and every network's.
+func networkExclusionsList(client *APIClient, out io.Writer, networkName string, globalOnly bool) error {
+	var exclusions []apiExclusion
+	var err error
+	switch {
+	case globalOnly:
+		exclusions, err = fetchExclusions(client, exclusionsEndpoint)
+	case networkName != "":
+		var network *apiNetwork
+		if network, err = findNetworkByName(client, networkName); err == nil {
+			exclusions, err = fetchExclusions(client, networkExclusionsEndpoint(network.ID))
+		}
+	default:
+		exclusions, err = fetchAllExclusions(client)
+	}
+	if err != nil {
+		return err
+	}
+	displayNetworkExclusions(out, exclusions)
+	return nil
+}
+
+func fetchAllExclusions(client *APIClient) ([]apiExclusion, error) {
+	all, err := fetchExclusions(client, exclusionsEndpoint)
+	if err != nil {
+		return nil, err
+	}
+	networks, err := fetchNetworks(client, true, "")
+	if err != nil {
+		return nil, err
+	}
+	for i := range networks {
+		scoped, err := fetchExclusions(client, networkExclusionsEndpoint(networks[i].ID))
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, scoped...)
+	}
+	return all, nil
+}
+
+// exclusionAddOptions are the inputs of `networks exclusions add`.
+type exclusionAddOptions struct {
+	NetworkName string
+	Global      bool
+	CIDR        string
+	Reason      string
+	Verbose     bool
+}
+
+func runNetworkExclusionsAdd(cmd *cobra.Command, _ []string) {
+	opts := exclusionAddOptions{
+		NetworkName: exclusionsNetworkName,
+		Global:      exclusionsGlobal,
+		CIDR:        exclusionsCIDR,
+		Reason:      exclusionsReason,
+		Verbose:     verbose,
+	}
+	if err := validateExclusionAdd(&opts); err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		os.Exit(1)
+	}
+	runNetworksCommand(cmd, "add exclusion", func(client *APIClient, out io.Writer) error {
+		return networkExclusionsAdd(client, out, &opts)
+	})
+}
+
+func validateExclusionAdd(opts *exclusionAddOptions) error {
+	normalized, err := validateAndNormalizeCIDR(opts.CIDR)
+	if err != nil {
+		return fmt.Errorf("%w '%s'", err, opts.CIDR)
+	}
+	opts.CIDR = normalized
+
+	if opts.NetworkName != "" && opts.Global {
+		return fmt.Errorf("cannot specify both --network and --global flags")
+	}
+	return nil
+}
+
+func networkExclusionsAdd(client *APIClient, out io.Writer, opts *exclusionAddOptions) error {
+	endpoint, scope := exclusionsEndpoint, "global"
+	if opts.NetworkName != "" {
+		network, err := findNetworkByName(client, opts.NetworkName)
+		if err != nil {
+			return err
+		}
+		endpoint, scope = networkExclusionsEndpoint(network.ID), fmt.Sprintf("network '%s'", opts.NetworkName)
+	}
+
+	payload := map[string]string{"excluded_cidr": opts.CIDR}
+	if opts.Reason != "" {
+		payload["reason"] = opts.Reason
+	}
+	resp, err := client.Post(endpoint, payload)
+	if err != nil {
+		return err
+	}
+	var created apiExclusion
+	if err := decodeBody(resp, &created); err != nil {
+		return err
+	}
+
+	outf(out, "Exclusion added successfully\n")
+	outf(out, "CIDR: %s\n", created.ExcludedCIDR)
+	outf(out, "Scope: %s\n", scope)
+	if opts.Reason != "" {
+		outf(out, "Reason: %s\n", opts.Reason)
+	}
+	if opts.Verbose {
+		outf(out, "Exclusion ID: %s\n", created.ID)
+	}
+	return nil
 }
 
 func runNetworkExclusionsRemove(cmd *cobra.Command, args []string) {
-	exclusionIDStr := args[0]
-
-	// Validate UUID
-	exclusionID, err := uuid.Parse(exclusionIDStr)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error: invalid exclusion ID '%s': %v\n", exclusionIDStr, err)
+	if _, err := uuid.Parse(args[0]); err != nil {
+		fmt.Fprintf(os.Stderr, "Error: invalid exclusion ID '%s': %v\n", args[0], err)
 		os.Exit(1)
 	}
-
-	withDatabaseOrExit(func(database *db.DB) {
-		// Check if exclusion exists and get details
-		var cidr, reason string
-		var networkID *uuid.UUID
-		checkQuery := `SELECT excluded_cidr, reason, network_id FROM network_exclusions WHERE id = $1`
-		err := database.QueryRow(checkQuery, exclusionID).Scan(&cidr, &reason, &networkID)
-		if err != nil {
-			if err.Error() == sqlNoRowsError {
-				fmt.Fprintf(os.Stderr, "Error: exclusion with ID '%s' not found\n", exclusionIDStr)
-			} else {
-				fmt.Fprintf(os.Stderr, "Error querying exclusion: %v\n", err)
-			}
-			os.Exit(1)
-		}
-
-		// Remove exclusion
-		deleteQuery := `DELETE FROM network_exclusions WHERE id = $1`
-		result, err := database.Exec(deleteQuery, exclusionID)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error removing exclusion: %v\n", err)
-			os.Exit(1)
-		}
-
-		rowsAffected, err := result.RowsAffected()
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error checking deletion result: %v\n", err)
-			os.Exit(1)
-		}
-
-		if rowsAffected == 0 {
-			fmt.Fprintf(os.Stderr, "Error: exclusion was not removed\n")
-			os.Exit(1)
-		}
-
-		scope := "global"
-		if networkID != nil {
-			scope = "network-specific"
-		}
-
-		fmt.Printf("Exclusion removed successfully\n")
-		fmt.Printf("CIDR: %s\n", cidr)
-		fmt.Printf("Scope: %s\n", scope)
-		if reason != "" {
-			fmt.Printf("Reason: %s\n", reason)
-		}
+	runNetworksCommand(cmd, "remove exclusion", func(client *APIClient, out io.Writer) error {
+		return networkExclusionsRemove(client, out, args[0])
 	})
 }
 
-// runNetworksStats displays comprehensive network statistics.
-func runNetworksStats(cmd *cobra.Command, args []string) {
-	withDatabaseOrExit(func(database *db.DB) {
-		// Get network statistics
-		var stats struct {
-			TotalNetworks       int `db:"total_networks"`
-			ActiveNetworks      int `db:"active_networks"`
-			ScanEnabledNetworks int `db:"scan_enabled_networks"`
-			TotalHosts          int `db:"total_hosts"`
-			TotalActiveHosts    int `db:"total_active_hosts"`
+func networkExclusionsRemove(client *APIClient, out io.Writer, exclusionID string) error {
+	if _, err := client.Delete(exclusionsEndpoint + "/" + url.PathEscape(exclusionID)); err != nil {
+		if isAPIStatus(err, StatusNotFound) {
+			return fmt.Errorf("exclusion with ID '%s' not found", exclusionID)
 		}
+		return err
+	}
+	outf(out, "Exclusion %s removed successfully\n", exclusionID)
+	return nil
+}
 
-		statsQuery := `
-			SELECT
-				COUNT(*) as total_networks,
-				COUNT(*) FILTER (WHERE is_active = true) as active_networks,
-				COUNT(*) FILTER (WHERE scan_enabled = true) as scan_enabled_networks,
-				COALESCE(SUM(host_count), 0) as total_hosts,
-				COALESCE(SUM(active_host_count), 0) as total_active_hosts
-			FROM networks`
+func runNetworksStats(cmd *cobra.Command, _ []string) {
+	runNetworksCommand(cmd, "get network statistics", networksStats)
+}
 
-		err := database.Get(&stats, statsQuery)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error: Failed to get network statistics: %v\n", err)
-			os.Exit(1)
-		}
+func networksStats(client *APIClient, out io.Writer) error {
+	resp, err := client.Get(networksEndpoint + "/stats")
+	if err != nil {
+		return err
+	}
+	var stats apiNetworkStats
+	if err := decodeBody(resp, &stats); err != nil {
+		return err
+	}
+	displayNetworkStats(out, &stats)
+	return nil
+}
 
-		// Get exclusion statistics
-		var exclusionStats struct {
-			TotalExclusions   int `db:"total_exclusions"`
-			GlobalExclusions  int `db:"global_exclusions"`
-			NetworkExclusions int `db:"network_exclusions"`
-		}
-
-		exclusionQuery := `
-			SELECT
-				COUNT(*) as total_exclusions,
-				COUNT(*) FILTER (WHERE network_id IS NULL) as global_exclusions,
-				COUNT(*) FILTER (WHERE network_id IS NOT NULL) as network_exclusions
-			FROM network_exclusions
-			WHERE enabled = true`
-
-		err = database.Get(&exclusionStats, exclusionQuery)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error: Failed to get exclusion statistics: %v\n", err)
-			os.Exit(1)
-		}
-
-		// Display statistics
-		fmt.Println("Network Statistics")
-		fmt.Println(strings.Repeat("=", statsHeaderLength))
-		fmt.Printf("Total Networks:        %d\n", stats.TotalNetworks)
-		fmt.Printf("Active Networks:       %d\n", stats.ActiveNetworks)
-		fmt.Printf("Scan Enabled:          %d\n", stats.ScanEnabledNetworks)
-		fmt.Printf("Inactive Networks:     %d\n", stats.TotalNetworks-stats.ActiveNetworks)
-		fmt.Println()
-
-		fmt.Println("Host Statistics")
-		fmt.Println(strings.Repeat("=", statsHeaderLength))
-		fmt.Printf("Total Hosts:           %d\n", stats.TotalHosts)
-		fmt.Printf("Active Hosts:          %d\n", stats.TotalActiveHosts)
-		fmt.Printf("Inactive Hosts:        %d\n", stats.TotalHosts-stats.TotalActiveHosts)
-		fmt.Println()
-
-		fmt.Println("Exclusion Statistics")
-		fmt.Println(strings.Repeat("=", statsHeaderLength))
-		fmt.Printf("Total Exclusions:      %d\n", exclusionStats.TotalExclusions)
-		fmt.Printf("Global Exclusions:     %d\n", exclusionStats.GlobalExclusions)
-		fmt.Printf("Network Exclusions:    %d\n", exclusionStats.NetworkExclusions)
-	})
+func networkEndpoint(networkID string) string {
+	return networksEndpoint + "/" + url.PathEscape(networkID)
 }

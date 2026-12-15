@@ -43,7 +43,10 @@ var networksCmd = &cobra.Command{
 	Short: "Manage network discovery targets",
 	Long: `View and manage network discovery targets. Networks define CIDR ranges
 that can be automatically discovered and scanned. You can configure discovery
-methods, enable/disable networks, and view network statistics.`,
+methods, enable/disable networks, and view network statistics.
+
+These commands talk to the running scanorama server over its API: the server
+must be up and SCANORAMA_API_KEY must be set.`,
 	Example: `  scanorama networks list
   scanorama networks add --name "corp-lan" --cidr 192.168.1.0/24
   scanorama networks remove corp-lan
@@ -66,7 +69,7 @@ var networksAddCmd = &cobra.Command{
 	Use:   "add",
 	Short: "Add a new network discovery target",
 	Long: `Add a new network CIDR range for discovery and scanning.
-The network will be validated and added to the database with the
+The network is validated and registered with the server using the
 specified configuration.`,
 	Example: `  scanorama networks add --name "corp-lan" --cidr 192.168.1.0/24
   scanorama networks add --name "dmz-servers" --cidr 10.0.1.0/24 --method tcp --description "DMZ servers"

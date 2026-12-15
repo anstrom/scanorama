@@ -2,6 +2,9 @@
 package cli
 
 const (
+	// neverText is shown for a timestamp that has no value yet.
+	neverText = "Never"
+
 	cmdList   = "list"
 	cmdStart  = "start"
 	cmdStatus = "status"
