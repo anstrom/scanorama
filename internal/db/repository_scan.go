@@ -618,7 +618,6 @@ func (r *ScanRepository) GetScan(ctx context.Context, id uuid.UUID) (*Scan, erro
 	return scan, nil
 }
 
-// updateScanNetwork updates the networks row linked to a scan job within a transaction.
 // updateScanJobDetails patches the execution_details JSON column of a
 // scan_job. Every scan stores its own name, description, ports and scan_type
 // (see createScanJob), so all four are patched there regardless of whether
@@ -655,54 +654,6 @@ func updateScanJobDetails(ctx context.Context, tx interface {
 	`, val(input.Name), val(input.Description), val(input.Ports), val(input.ScanType), id)
 	if err != nil {
 		return sanitizeDBError("update scan job details", err)
-	}
-	return nil
-}
-
-func updateScanNetwork(ctx context.Context, tx interface {
-	ExecContext(context.Context, string, ...interface{}) (sql.Result, error)
-}, id uuid.UUID, input UpdateScanInput) error {
-	var setParts []string
-	var args []interface{}
-	argIndex := 1
-
-	if input.Name != nil {
-		setParts = append(setParts, fmt.Sprintf("name = $%d", argIndex))
-		args = append(args, *input.Name)
-		argIndex++
-	}
-	if input.Description != nil {
-		setParts = append(setParts, fmt.Sprintf("description = $%d", argIndex))
-		args = append(args, *input.Description)
-		argIndex++
-	}
-	if input.ScanType != nil {
-		setParts = append(setParts, fmt.Sprintf("scan_type = $%d", argIndex))
-		args = append(args, *input.ScanType)
-		argIndex++
-	}
-	if input.Ports != nil {
-		setParts = append(setParts, fmt.Sprintf("scan_ports = $%d", argIndex))
-		args = append(args, *input.Ports)
-		argIndex++
-	}
-
-	if len(setParts) == 0 {
-		return nil
-	}
-
-	setParts = append(setParts, "updated_at = NOW()")
-
-	var queryBuilder strings.Builder
-	queryBuilder.WriteString("UPDATE networks SET ")
-	queryBuilder.WriteString(strings.Join(setParts, ", "))
-	queryBuilder.WriteString(" WHERE id = (SELECT network_id FROM scan_jobs WHERE id = $")
-	queryBuilder.WriteString(strconv.Itoa(argIndex))
-	queryBuilder.WriteString(")")
-
-	args = append(args, id)
-	if _, err := tx.ExecContext(ctx, queryBuilder.String(), args...); err != nil {
-		return sanitizeDBError("update scan network", err)
 	}
 	return nil
 }
@@ -760,9 +711,6 @@ func (r *ScanRepository) UpdateScan(ctx context.Context, id uuid.UUID, input Upd
 		return nil, errors.ErrNotFoundWithID("scan", id.String())
 	}
 
-	if err := updateScanNetwork(ctx, tx, id, input); err != nil {
-		return nil, err
-	}
 	if err := updateScanJobDetails(ctx, tx, id, input); err != nil {
 		return nil, err
 	}
