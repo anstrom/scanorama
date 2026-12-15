@@ -440,6 +440,23 @@ func (h *ProfileHandler) GetProfileStats(w http.ResponseWriter, r *http.Request)
 
 // CloneProfile handles POST /api/v1/profiles/{id}/clone — create a copy of an existing profile.
 // The JSON body must contain {"name": "<new name>"}.
+//
+//	@Summary	Clone a scan profile
+//	@Description	Creates a copy of the profile under a new name. POST /profiles/{id}/fork does the same.
+//	@Tags	Profiles
+//	@Accept	json
+//	@Produce	json
+//	@Param	profileId path string true "Profile ID"
+//	@Param	body body CloneProfileRequest true "Name of the copy"
+//	@Success	201 {object} ProfileResponse
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	409 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/profiles/{profileId}/clone [post]
+//	@ID	cloneProfile
 func (h *ProfileHandler) CloneProfile(w http.ResponseWriter, r *http.Request) {
 	profileID, err := extractStringFromPath(r)
 	if err != nil {
@@ -450,9 +467,7 @@ func (h *ProfileHandler) CloneProfile(w http.ResponseWriter, r *http.Request) {
 	requestID := getRequestIDFromContext(r.Context())
 	h.logger.Info("Cloning profile", "request_id", requestID, "profile_id", profileID)
 
-	var body struct {
-		Name string `json:"name"`
-	}
+	var body CloneProfileRequest
 	if err := parseJSON(r, &body); err != nil {
 		writeError(w, r, http.StatusBadRequest, err)
 		return
@@ -811,4 +826,9 @@ func (h *ProfileHandler) profileToResponse(profile *db.ScanProfile) ProfileRespo
 	response.UsageCount = 0
 
 	return response
+}
+
+// CloneProfileRequest names the copy made by POST /profiles/{id}/clone.
+type CloneProfileRequest struct {
+	Name string `json:"name" validate:"required"`
 }

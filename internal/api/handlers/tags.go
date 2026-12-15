@@ -13,8 +13,6 @@ import (
 	"github.com/anstrom/scanorama/internal/errors"
 )
 
-const responseKeyTags = "tags"
-
 // tagModifyRequest is the body for PUT/POST/DELETE /api/v1/hosts/{id}/tags.
 type tagModifyRequest struct {
 	Tags []string `json:"tags"`
@@ -22,13 +20,24 @@ type tagModifyRequest struct {
 
 // bulkTagRequest is the body for POST /api/v1/hosts/bulk/tags.
 type bulkTagRequest struct {
-	HostIDs []string `json:"host_ids"`
+	HostIDs []string `json:"host_ids" validate:"required,min=1"`
 	Tags    []string `json:"tags"`
-	Action  string   `json:"action"` // "add", "remove", "set"
+	Action  string   `json:"action" validate:"required" enums:"add,remove,set"`
 }
 
 // ListTags handles GET /api/v1/tags.
 // Returns a deduplicated, sorted list of all tags in use across all hosts.
+//
+//	@Summary	List tags
+//	@Description	Returns every distinct tag in use on hosts.
+//	@Tags	Tags
+//	@Produce	json
+//	@Success	200 {object} TagListResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/tags [get]
+//	@ID	listTags
 func (h *HostHandler) ListTags(w http.ResponseWriter, r *http.Request) {
 	tags, err := h.service.ListTags(r.Context())
 	if err != nil {
@@ -38,7 +47,7 @@ func (h *HostHandler) ListTags(w http.ResponseWriter, r *http.Request) {
 	if tags == nil {
 		tags = []string{}
 	}
-	writeJSON(w, r, http.StatusOK, map[string]interface{}{responseKeyTags: tags})
+	writeJSON(w, r, http.StatusOK, TagListResponse{Tags: tags})
 }
 
 // applyTagsOp is a shared helper for tag-mutation endpoints that parse the
@@ -83,18 +92,63 @@ func (h *HostHandler) applyTagsOp(
 
 // ReplaceHostTags handles PUT /api/v1/hosts/{id}/tags.
 // Replaces the host's entire tag list.
+//
+//	@Summary	Replace a host's tags
+//	@Tags	Tags
+//	@Accept	json
+//	@Produce	json
+//	@Param	hostId path string true "Host ID" format(uuid)
+//	@Param	body body tagModifyRequest true "Tags"
+//	@Success	200 {object} HostResponse
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/hosts/{hostId}/tags [put]
+//	@ID	replaceHostTags
 func (h *HostHandler) ReplaceHostTags(w http.ResponseWriter, r *http.Request) {
 	h.applyTagsOp(w, r, "update", h.service.UpdateHostTags)
 }
 
 // AddHostTags handles POST /api/v1/hosts/{id}/tags.
 // Appends tags to the host's tag list (deduplicating the result).
+//
+//	@Summary	Add tags to a host
+//	@Tags	Tags
+//	@Accept	json
+//	@Produce	json
+//	@Param	hostId path string true "Host ID" format(uuid)
+//	@Param	body body tagModifyRequest true "Tags"
+//	@Success	200 {object} HostResponse
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/hosts/{hostId}/tags [post]
+//	@ID	addHostTags
 func (h *HostHandler) AddHostTags(w http.ResponseWriter, r *http.Request) {
 	h.applyTagsOp(w, r, "add", h.service.AddHostTags)
 }
 
 // DeleteHostTags handles DELETE /api/v1/hosts/{id}/tags.
 // Removes the specified tags from the host's tag list.
+//
+//	@Summary	Remove tags from a host
+//	@Tags	Tags
+//	@Accept	json
+//	@Produce	json
+//	@Param	hostId path string true "Host ID" format(uuid)
+//	@Param	body body tagModifyRequest true "Tags"
+//	@Success	200 {object} HostResponse
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/hosts/{hostId}/tags [delete]
+//	@ID	deleteHostTags
 func (h *HostHandler) DeleteHostTags(w http.ResponseWriter, r *http.Request) {
 	id, err := extractUUIDFromPath(r)
 	if err != nil {
@@ -123,6 +177,20 @@ func (h *HostHandler) DeleteHostTags(w http.ResponseWriter, r *http.Request) {
 
 // BulkUpdateTags handles POST /api/v1/hosts/bulk/tags.
 // Applies an add/remove/set tag operation to multiple hosts at once.
+//
+//	@Summary	Change tags on several hosts
+//	@Description	Adds, removes or sets the given tags on every listed host.
+//	@Tags	Tags
+//	@Accept	json
+//	@Produce	json
+//	@Param	body body bulkTagRequest true "Hosts, tags and action"
+//	@Success	200 {object} BulkTagResponse
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/hosts/bulk/tags [post]
+//	@ID	bulkUpdateTags
 func (h *HostHandler) BulkUpdateTags(w http.ResponseWriter, r *http.Request) {
 	var req bulkTagRequest
 	if err := parseJSON(r, &req); err != nil {
@@ -162,10 +230,7 @@ func (h *HostHandler) BulkUpdateTags(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, r, http.StatusOK, map[string]interface{}{
-		"updated": len(ids),
-		"action":  req.Action,
-	})
+	writeJSON(w, r, http.StatusOK, BulkTagResponse{Updated: len(ids), Action: req.Action})
 }
 
 // normaliseTags trims whitespace and filters empty strings.
@@ -200,4 +265,15 @@ func validateTagList(tags []string) error {
 		seen[tag] = struct{}{}
 	}
 	return nil
+}
+
+// TagListResponse lists every distinct tag in use.
+type TagListResponse struct {
+	Tags []string `json:"tags"`
+}
+
+// BulkTagResponse reports how many hosts a bulk tag update touched.
+type BulkTagResponse struct {
+	Updated int    `json:"updated"`
+	Action  string `json:"action" enums:"add,remove,set"`
 }

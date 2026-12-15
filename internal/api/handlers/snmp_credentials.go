@@ -28,15 +28,16 @@ func NewSNMPCredentialsHandler(repo *db.SNMPCredentialsRepository, logger *slog.
 
 // snmpCredUpsertRequest is the body for PUT /admin/snmp/credentials.
 type snmpCredUpsertRequest struct {
-	NetworkID *uuid.UUID     `json:"network_id,omitempty"`
-	Version   db.SNMPVersion `json:"version"`
-	// v2c
+	NetworkID *uuid.UUID `json:"network_id,omitempty"`
+	// Version defaults to v2c.
+	Version db.SNMPVersion `json:"version" enums:"v2c,v3"`
+	// Community is required for v2c.
 	Community string `json:"community,omitempty"`
-	// v3
+	// Username is required for v3.
 	Username  string `json:"username,omitempty"`
-	AuthProto string `json:"auth_proto,omitempty"`
+	AuthProto string `json:"auth_proto,omitempty" enums:"MD5,SHA"`
 	AuthPass  string `json:"auth_pass,omitempty"`
-	PrivProto string `json:"priv_proto,omitempty"`
+	PrivProto string `json:"priv_proto,omitempty" enums:"DES,AES"`
 	PrivPass  string `json:"priv_pass,omitempty"`
 }
 
@@ -58,6 +59,17 @@ func (req *snmpCredUpsertRequest) validate() error {
 
 // ListSNMPCredentials handles GET /api/v1/admin/snmp/credentials.
 // Secrets are redacted in the response.
+//
+//	@Summary	List SNMP credentials
+//	@Description	Returns the stored SNMP credential sets without their secrets.
+//	@Tags	Admin
+//	@Produce	json
+//	@Success	200 {object} SNMPCredentialListResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/admin/snmp/credentials [get]
+//	@ID	listSNMPCredentials
 func (h *SNMPCredentialsHandler) ListSNMPCredentials(w http.ResponseWriter, r *http.Request) {
 	creds, err := h.repo.ListSNMPCredentials(r.Context())
 	if err != nil {
@@ -66,11 +78,25 @@ func (h *SNMPCredentialsHandler) ListSNMPCredentials(w http.ResponseWriter, r *h
 		return
 	}
 
-	writeJSON(w, r, http.StatusOK, map[string]any{"credentials": creds})
+	writeJSON(w, r, http.StatusOK, SNMPCredentialListResponse{Credentials: creds})
 }
 
 // UpsertSNMPCredential handles PUT /api/v1/admin/snmp/credentials.
 // Creates or replaces the credential set for the given network/version scope.
+//
+//	@Summary	Create or replace an SNMP credential
+//	@Description	Creates or replaces the credential set for a network and SNMP version.
+//	@Tags	Admin
+//	@Accept	json
+//	@Produce	json
+//	@Param	body body snmpCredUpsertRequest true "Credential set"
+//	@Success	200 {object} db.SNMPCredentialSafe
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/admin/snmp/credentials [put]
+//	@ID	upsertSNMPCredential
 func (h *SNMPCredentialsHandler) UpsertSNMPCredential(w http.ResponseWriter, r *http.Request) {
 	var req snmpCredUpsertRequest
 	if err := parseJSON(r, &req); err != nil {
@@ -103,6 +129,18 @@ func (h *SNMPCredentialsHandler) UpsertSNMPCredential(w http.ResponseWriter, r *
 }
 
 // DeleteSNMPCredential handles DELETE /api/v1/admin/snmp/credentials/{id}.
+//
+//	@Summary	Delete an SNMP credential
+//	@Tags	Admin
+//	@Param	id path string true "Credential ID" format(uuid)
+//	@Success	204 "Successfully deleted"
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/admin/snmp/credentials/{id} [delete]
+//	@ID	deleteSNMPCredential
 func (h *SNMPCredentialsHandler) DeleteSNMPCredential(w http.ResponseWriter, r *http.Request) {
 	id, err := extractUUIDFromPath(r)
 	if err != nil {
@@ -121,4 +159,10 @@ func (h *SNMPCredentialsHandler) DeleteSNMPCredential(w http.ResponseWriter, r *
 	}
 
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// SNMPCredentialListResponse is the body of GET /admin/snmp/credentials.
+// Community strings and passphrases are never included.
+type SNMPCredentialListResponse struct {
+	Credentials []db.SNMPCredentialSafe `json:"credentials"`
 }

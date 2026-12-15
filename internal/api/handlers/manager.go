@@ -29,11 +29,39 @@ func New(logger *slog.Logger, metricsManager *metrics.Registry) *HandlerManager 
 }
 
 // GetWorkerStatus retrieves the status of workers.
+//
+//	@Summary	Get worker status
+//	@Description	Returns the scan queue workers and what each is doing.
+//	@Tags	Admin
+//	@Produce	json
+//	@Success	200 {object} WorkerStatusResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/admin/workers [get]
+//	@ID	getAdminWorkers
 func (hm *HandlerManager) GetWorkerStatus(w http.ResponseWriter, r *http.Request) {
 	hm.admin.GetWorkerStatus(w, r)
 }
 
 // GetLogs retrieves system logs.
+//
+//	@Summary	List recent log entries
+//	@Description	Returns entries from the in-memory log buffer, newest first.
+//	@Tags	Admin
+//	@Produce	json
+//	@Param	page query int false "Page number" default(1)
+//	@Param	page_size query int false "Items per page" default(50) maximum(100)
+//	@Param	level query string false "Only entries at this level or above" Enums(debug,info,warn,error)
+//	@Param	component query string false "Only entries from this component"
+//	@Param	search query string false "Only entries whose message contains this text"
+//	@Param	since query string false "Only entries at or after this time; ignored when malformed" format(date-time)
+//	@Param	until query string false "Only entries at or before this time; ignored when malformed" format(date-time)
+//	@Success	200 {object} LogsResponse
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/admin/logs [get]
+//	@ID	getAdminLogs
 func (hm *HandlerManager) GetLogs(w http.ResponseWriter, r *http.Request) {
 	hm.admin.GetLogs(w, r)
 }

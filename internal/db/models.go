@@ -604,7 +604,7 @@ type HostGroup struct {
 	ID          uuid.UUID `json:"id"                    db:"id"`
 	Name        string    `json:"name"                  db:"name"`
 	Description string    `json:"description"           db:"description"`
-	FilterRule  JSONB     `json:"filter_rule,omitempty" db:"filter_rule"`
+	FilterRule  JSONB     `json:"filter_rule,omitempty" db:"filter_rule" swaggertype:"object"`
 	Color       string    `json:"color,omitempty"       db:"color"`
 	MemberCount int       `json:"member_count"          db:"-"` // computed via COUNT JOIN
 	CreatedAt   time.Time `json:"created_at"            db:"created_at"`

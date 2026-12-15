@@ -347,6 +347,21 @@ func (h *DiscoveryHandler) GetDiscoveryJob(w http.ResponseWriter, r *http.Reques
 }
 
 // GetDiscoveryDiff handles GET /api/v1/discovery/{id}/diff
+//
+//	@Summary	List what a discovery run changed
+//	@Description	Returns the hosts that appeared, disappeared or changed since the previous run on the same
+//	@Description	network.
+//	@Tags	Discovery
+//	@Produce	json
+//	@Param	discoveryId path string true "Discovery job ID" format(uuid)
+//	@Success	200 {object} db.DiscoveryDiff
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/discovery/{discoveryId}/diff [get]
+//	@ID	getDiscoveryDiff
 func (h *DiscoveryHandler) GetDiscoveryDiff(w http.ResponseWriter, r *http.Request) {
 	jobID, err := extractUUIDFromPath(r)
 	if err != nil {
@@ -363,6 +378,23 @@ func (h *DiscoveryHandler) GetDiscoveryDiff(w http.ResponseWriter, r *http.Reque
 
 // GetDiscoveryCompare handles GET /api/v1/discovery/compare?run_a={id}&run_b={id}
 // It compares two discovery runs and returns which hosts are new, gone, or changed.
+//
+//	@Summary	Compare two discovery runs
+//	@Description	Returns the hosts that differ between two runs. Returns 422 when the runs are for
+//	@Description	different networks.
+//	@Tags	Discovery
+//	@Produce	json
+//	@Param	run_a query string true "First discovery job ID" format(uuid)
+//	@Param	run_b query string true "Second discovery job ID" format(uuid)
+//	@Success	200 {object} db.DiscoveryCompareDiff
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	422 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/discovery/compare [get]
+//	@ID	compareDiscoveryRuns
 func (h *DiscoveryHandler) GetDiscoveryCompare(w http.ResponseWriter, r *http.Request) {
 	runAStr := r.URL.Query().Get("run_a")
 	runBStr := r.URL.Query().Get("run_b")
