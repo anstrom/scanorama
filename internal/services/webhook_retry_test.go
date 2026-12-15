@@ -3,8 +3,10 @@ package services
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -118,7 +120,8 @@ func TestSleepContext(t *testing.T) {
 func TestWebhookService_DeliverToEndpoint_BacksOffBetweenAttempts(t *testing.T) {
 	ts, hits := failingEndpoint(t, -1)
 	repo, logs := deliveryLogRepo()
-	svc := NewWebhookService(repo, webhookDiscardLogger())
+	var logBuf safeBuffer
+	svc := NewWebhookService(repo, slog.New(slog.NewTextHandler(&logBuf, nil)))
 	delays := recordBackoff(svc)
 
 	ep := &db.WebhookEndpoint{ID: uuid.New(), URL: ts.URL}
@@ -129,12 +132,19 @@ func TestWebhookService_DeliverToEndpoint_BacksOffBetweenAttempts(t *testing.T) 
 	require.Len(t, logs(), 1)
 	assert.Equal(t, webhookMaxRetries, logs()[0].AttemptCount)
 	assert.Nil(t, logs()[0].DeliveredAt)
+
+	out := logBuf.String()
+	assert.Equal(t, 1, strings.Count(out, "level=WARN"), "one warning per failed delivery, got:\n%s", out)
+	assert.Contains(t, out, `msg="webhook delivery failed"`)
+	assert.Contains(t, out, "attempts=3")
+	assert.NotContains(t, out, "webhook delivery attempt failed", "per-attempt failures log at debug")
 }
 
 func TestWebhookService_DeliverToEndpoint_SucceedsOnRetry(t *testing.T) {
 	ts, hits := failingEndpoint(t, 1)
 	repo, logs := deliveryLogRepo()
-	svc := NewWebhookService(repo, webhookDiscardLogger())
+	var logBuf safeBuffer
+	svc := NewWebhookService(repo, slog.New(slog.NewTextHandler(&logBuf, nil)))
 	delays := recordBackoff(svc)
 
 	ep := &db.WebhookEndpoint{ID: uuid.New(), URL: ts.URL}
@@ -149,6 +159,7 @@ func TestWebhookService_DeliverToEndpoint_SucceedsOnRetry(t *testing.T) {
 	assert.Nil(t, logged.LastError)
 	require.NotNil(t, logged.StatusCode)
 	assert.Equal(t, http.StatusNoContent, *logged.StatusCode)
+	assert.NotContains(t, logBuf.String(), "level=WARN")
 }
 
 func TestWebhookService_DeliverToEndpoint_StopsWhenCancelledDuringBackoff(t *testing.T) {
