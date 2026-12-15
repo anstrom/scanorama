@@ -18,6 +18,7 @@ import (
 
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/metrics"
+	"github.com/anstrom/scanorama/internal/scanning"
 	"github.com/anstrom/scanorama/internal/services"
 	"github.com/anstrom/scanorama/test/helpers"
 )
@@ -1279,6 +1280,11 @@ func TestScanHandler_StartScan_Integration(t *testing.T) {
 	createdScan, err := db.NewScanRepository(database).CreateScan(ctx, scanData)
 	require.NoError(t, err)
 
+	// StartScan runs the scan in the background; it must not reach nmap.
+	handler.scanRunner = func(_ context.Context, _ *scanning.ScanConfig, _ *db.DB) (*scanning.ScanResult, error) {
+		return &scanning.ScanResult{}, nil
+	}
+
 	// Start the scan
 	req := httptest.NewRequest("POST", fmt.Sprintf("/api/v1/scans/%s/start", createdScan.ID), http.NoBody)
 	req = mux.SetURLVars(req, map[string]string{"id": createdScan.ID.String()})
@@ -1288,6 +1294,12 @@ func TestScanHandler_StartScan_Integration(t *testing.T) {
 
 	// Should return OK
 	assert.True(t, w.Code == http.StatusOK || w.Code == http.StatusAccepted, "Expected 200 or 202, got %d", w.Code)
+
+	// Wait for the background scan to finish before the database is cleaned up.
+	require.Eventually(t, func() bool {
+		scan, err := db.NewScanRepository(database).GetScan(ctx, createdScan.ID)
+		return err == nil && scan.Status == "completed"
+	}, 5*time.Second, 20*time.Millisecond, "the background scan was never completed")
 }
 
 func TestScanHandler_StopScan_Integration(t *testing.T) {
