@@ -58,6 +58,15 @@ const (
 	portStateFiltered = "filtered"
 	portStateUnknown  = "unknown"
 
+	// portStateUnfiltered is nmap's ACK-scan state for a port that answered
+	// with a RST. It is never stored (normalizePortState maps it to unknown)
+	// but it still proves the host replied.
+	portStateUnfiltered = "unfiltered"
+
+	// nmapReasonUserSet is the status reason nmap gives a host it was told to
+	// treat as up (-Pn) rather than one that answered a probe.
+	nmapReasonUserSet = "user-set"
+
 	// Nmap hostname type constants.
 	hostnameTypeUser = "user"
 	hostnameTypePTR  = "PTR"
@@ -510,13 +519,102 @@ func convertNmapResults(result *nmap.Run, scanResult *ScanResult) {
 		Total: result.Stats.Hosts.Total,
 	}
 
-	// Convert hosts
+	// Convert hosts. A host nmap counted as up only because of -Pn is not
+	// counted as up here either (see hostStatusFromNmap).
 	scanResult.Hosts = make([]Host, 0, len(result.Hosts))
 	for i := range result.Hosts {
-		if host := convertNmapHost(&result.Hosts[i]); host != nil {
-			scanResult.Hosts = append(scanResult.Hosts, *host)
+		host := convertNmapHost(&result.Hosts[i])
+		if host == nil {
+			continue
+		}
+		// A host downgraded to unknown leaves hosts_up but is deliberately
+		// not added to hosts_down: nothing showed it is down either.
+		if result.Hosts[i].Status.State == db.HostStatusUp && host.Status != db.HostStatusUp &&
+			scanResult.Stats.Up > 0 {
+			scanResult.Stats.Up--
+		}
+		scanResult.Hosts = append(scanResult.Hosts, *host)
+	}
+}
+
+// hostStatusFromNmap returns the status a scan has evidence for. Scans run
+// nmap with -Pn, so nmap reports every target as up with reason "user-set",
+// whether or not anything answered. Such a host counts as up only when
+// hostAnswered finds a reply from it; otherwise its status is unknown, which
+// storage treats as "no information": no new row, no status change, no
+// post-scan follow-up. Any other reason (syn-ack, arp-response, echo-reply,
+// ...) is a real reply and nmap's state is kept.
+func hostStatusFromNmap(h *nmap.Host) string {
+	if h.Status.State != db.HostStatusUp || h.Status.Reason != nmapReasonUserSet {
+		return h.Status.State
+	}
+	if hostAnswered(h) {
+		return db.HostStatusUp
+	}
+	return db.HostStatusUnknown
+}
+
+// hostAnswered reports whether any port result proves the target replied:
+//   - a listed port that is open, closed or unfiltered (ACK scan RST);
+//   - a filtered port whose ICMP reject (port-unreach, admin-, host- or
+//     net-prohibited) came from the target itself, as iptables/firewalld
+//     REJECT rules send; nmap sets reason_ip only when another address
+//     (a router) sent the ICMP, so an empty reason_ip means the target;
+//   - nmap's <extraports> summary of collapsed ports (more than ~25 in one
+//     state) with closed or unfiltered ports.
+//
+// Filtered and open|filtered ports otherwise prove nothing: an unused address
+// gives exactly that. Collapsed filtered extraports are not counted even when
+// their reason is an ICMP reject, because the summary does not say who sent it.
+//
+// Known limits:
+//   - The ICMP-reject rule applies to SYN and other raw scans. Under a
+//     connect scan (-sT) Linux maps ICMP codes 10/13 (e.g. firewalld's
+//     icmp-host-prohibited) to EHOSTUNREACH, which nmap reports as
+//     host-unreach with no reason_ip, so such a host stays unknown.
+//   - An upstream firewall that answers for an unused address with
+//     "REJECT --reject-with tcp-reset" (or similar) produces closed ports
+//     that look like they come from the target, so that address counts as
+//     up. ICMP rejects a router forwards carry its reason_ip and are excluded.
+func hostAnswered(h *nmap.Host) bool {
+	for i := range h.Ports {
+		st := &h.Ports[i].State
+		switch st.State {
+		case portStateOpen, portStateClosed, portStateUnfiltered:
+			return true
+		case portStateFiltered:
+			if targetRejectReasons[st.Reason] && (st.ReasonIP == "" || isTargetAddress(h, st.ReasonIP)) {
+				return true
+			}
 		}
 	}
+	for _, ep := range h.ExtraPorts {
+		if ep.Count > 0 && (ep.State == portStateClosed || ep.State == portStateUnfiltered) {
+			return true
+		}
+	}
+	return false
+}
+
+// targetRejectReasons are the nmap port reasons for an ICMP reject that a
+// firewall on the host itself sends. host-unreach and net-unreach are left
+// out: the local kernel reports host-unreach for an address nothing answers
+// ARP for, and routers send both for unused addresses.
+var targetRejectReasons = map[string]bool{
+	"port-unreach":     true,
+	"admin-prohibited": true,
+	"host-prohibited":  true,
+	"net-prohibited":   true,
+}
+
+// isTargetAddress reports whether ip is one of the host's own addresses.
+func isTargetAddress(h *nmap.Host, ip string) bool {
+	for _, a := range h.Addresses {
+		if a.Addr == ip {
+			return true
+		}
+	}
+	return false
 }
 
 // convertNmapHost converts a single nmap host to our format.
@@ -527,7 +625,7 @@ func convertNmapHost(h *nmap.Host) *Host {
 
 	host := &Host{
 		Address: h.Addresses[0].Addr,
-		Status:  h.Status.State,
+		Status:  hostStatusFromNmap(h),
 		Ports:   make([]Port, 0, len(h.Ports)),
 	}
 
@@ -854,8 +952,9 @@ func normaliseToCIDR(target string) string {
 //
 // Only an up host is stored. For a down host, an existing row gets its status
 // set to down and nothing else, and an unknown address gets no row. Any other
-// nmap state (unknown, skipped) says nothing about the host, so nothing is
-// written. In all of these cases it returns a nil host and no port scans.
+// state (unknown, skipped, or an -Pn host with no answering port, see
+// hostStatusFromNmap) says nothing about the host, so nothing is written.
+// In all of these cases it returns a nil host and no port scans.
 func processHostForScan(ctx context.Context, database *db.DB, hostRepo *db.HostRepository,
 	host *Host, jobID uuid.UUID) (*db.Host, []*db.PortScan, error) {
 	ipAddr := db.IPAddr{IP: net.ParseIP(host.Address)}
