@@ -142,6 +142,9 @@ func (r *fakeDispatchRepo) CompleteScan(_ context.Context, id uuid.UUID) error {
 func (r *fakeDispatchRepo) StopScan(_ context.Context, id uuid.UUID, errMsg ...string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.status[id] == db.ScanJobStatusFailed {
+		return errors.ErrConflictWithReason("scan", "already failed") // as the repository's WHERE status
+	}
 	if len(errMsg) > 0 {
 		r.errMsg[id] = errMsg[0]
 	}
@@ -477,6 +480,28 @@ func TestScanDispatcher_RunnerFinishedButNotCompleted(t *testing.T) {
 			assert.NotEqual(t, db.ScanJobStatusCompleted, status)
 		})
 	}
+}
+
+// TestScanDispatcher_RunnerErrorAfterStopKeepsStopReason covers a runner that
+// fails after the scan was stopped: the scan keeps its stop reason and the
+// job reports the stop, not the runner's error.
+func TestScanDispatcher_RunnerErrorAfterStopKeepsStopReason(t *testing.T) {
+	d, repo, queue, spy := newTestDispatcher(1)
+	spy.err = fmt.Errorf("nmap exited with status 1")
+	id := uuid.New()
+	repo.add(id)
+	spy.during = func() {
+		require.NoError(t, repo.StopScan(context.Background(), id, "stopped by user"))
+	}
+	_, err := d.Enqueue(context.Background(), id)
+	require.NoError(t, err)
+
+	err = queue.runNext(t)
+	require.ErrorIs(t, err, ErrScanStopped)
+	assert.Equal(t, "scan stopped: stopped by user", err.Error())
+	status, _ := repo.get(id)
+	assert.Equal(t, db.ScanJobStatusFailed, status)
+	assert.Equal(t, "stopped by user", repo.errMsg[id])
 }
 
 func TestScanDispatcher_StartScanDBErrorLeavesScanWaiting(t *testing.T) {
