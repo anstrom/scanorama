@@ -68,7 +68,15 @@ func Run(ctx context.Context, options ...nmap.Option) (*nmap.Run, []string, erro
 
 // RunBinary is Run with the nmap executable at binary, or the one in PATH
 // when binary is "".
+//
+// A test can replace what it runs with SetForTest.
 func RunBinary(ctx context.Context, binary string, options ...nmap.Option) (*nmap.Run, []string, error) {
+	return (*current.Load())(ctx, binary, options...)
+}
+
+// execNmap runs the nmap executable at binary, or the one in PATH when
+// binary is "".
+func execNmap(ctx context.Context, binary string, options ...nmap.Option) (*nmap.Run, []string, error) {
 	if binary != "" {
 		// Keeps NewScanner from requiring an nmap in PATH.
 		options = append(slices.Clip(options), nmap.WithBinaryPath(binary))
