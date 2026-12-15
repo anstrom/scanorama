@@ -131,6 +131,53 @@ func TestSmartScanRepository_AutoQueuedScanCount(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
+const wantStageTakenSQL = `
+	SELECT EXISTS( SELECT 1 FROM scan_jobs sj WHERE sj.execution_details->>'name' = $1
+	AND (sj.status = 'running' OR (sj.status = 'pending' AND sj.queued_at IS NOT NULL)
+	OR (sj.source = $2 AND sj.created_at >= $3 AND (sj.status = 'completed'
+	OR (sj.status = 'failed' AND COALESCE(sj.error_message, '') NOT IN ($4, $5))))) )`
+
+func TestSmartScanRepository_SmartScanStageTaken(t *testing.T) {
+	database, mock := newMockDB(t)
+	repo := NewSmartScanRepository(database)
+	since := time.Now().Add(-24 * time.Hour)
+	name := "Smart Scan: 10.0.0.5 [os_detection]"
+	dbErr := errors.New("connection reset")
+
+	for _, want := range []bool{true, false} {
+		mock.ExpectQuery(exactSQL(wantStageTakenSQL)).
+			WithArgs(name, ScanSourceAuto, since, staleJobMessage, UnqueuedSmartScanMessage).
+			WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(want))
+		got, err := repo.SmartScanStageTaken(context.Background(), name, since)
+		require.NoError(t, err)
+		assert.Equal(t, want, got)
+	}
+
+	mock.ExpectQuery("FROM scan_jobs sj").WillReturnError(dbErr)
+	_, err := repo.SmartScanStageTaken(context.Background(), name, since)
+	require.ErrorIs(t, err, dbErr)
+
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestSmartScanRepository_FailUnqueuedScan(t *testing.T) {
+	database, mock := newMockDB(t)
+	repo := NewSmartScanRepository(database)
+	id := uuid.New()
+	dbErr := errors.New("connection reset")
+
+	mock.ExpectExec(`UPDATE scan_jobs\s+SET status = 'failed'.*`+
+		`WHERE id = \$1 AND status = 'pending' AND queued_at IS NULL`).
+		WithArgs(id, UnqueuedSmartScanMessage).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	require.NoError(t, repo.FailUnqueuedScan(context.Background(), id))
+
+	mock.ExpectExec("UPDATE scan_jobs").WillReturnError(dbErr)
+	require.ErrorIs(t, repo.FailUnqueuedScan(context.Background(), id), dbErr)
+
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
 func TestSmartScanRepository_HostChecks(t *testing.T) {
 	database, mock := newMockDB(t)
 	repo := NewSmartScanRepository(database)
