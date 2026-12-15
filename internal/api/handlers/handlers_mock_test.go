@@ -15,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/gorilla/mux"
+	"github.com/lib/pq"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
@@ -1586,6 +1587,36 @@ func TestProfileHandler_GetProfile_Mock(t *testing.T) {
 		var resp map[string]interface{}
 		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
 		assert.Equal(t, "ssh-scan", resp["id"])
+		// A profile for any OS, without scripts, sends empty arrays, not null.
+		assert.Equal(t, []any{}, resp["os_family"])
+		assert.Equal(t, []any{}, resp["scripts"])
+		assert.Equal(t, float64(0), resp["priority"])
+		assert.NotContains(t, resp, "os_pattern", "no patterns means the key is left out")
+	})
+
+	t.Run("includes what the profile targets and runs", func(t *testing.T) {
+		h, store, ctrl := newProfileHandlerWithMock(t)
+		defer ctrl.Finish()
+
+		profile := makeProfile("linux-server", "Linux Server")
+		profile.OSFamily = pq.StringArray{"linux"}
+		profile.OSPattern = pq.StringArray{".*Ubuntu.*"}
+		profile.Priority = 80
+		profile.Scripts = pq.StringArray{"ssh-hostkey", "banner"}
+		store.EXPECT().GetProfile(gomock.Any(), "linux-server").Return(profile, nil)
+
+		router := mux.NewRouter()
+		router.HandleFunc("/api/v1/profiles/{id}", h.GetProfile).Methods(http.MethodGet)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/profiles/linux-server", nil))
+
+		require.Equal(t, http.StatusOK, w.Code)
+		var resp map[string]any
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+		assert.Equal(t, []any{"linux"}, resp["os_family"])
+		assert.Equal(t, []any{".*Ubuntu.*"}, resp["os_pattern"])
+		assert.Equal(t, float64(80), resp["priority"])
+		assert.Equal(t, []any{"ssh-hostkey", "banner"}, resp["scripts"])
 	})
 
 	t.Run("returns 404 when not found", func(t *testing.T) {

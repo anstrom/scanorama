@@ -149,12 +149,19 @@ type ProfileResponse struct {
 	MaxHostGroupSize int               `json:"max_host_group_size,omitempty"`
 	MinHostGroupSize int               `json:"min_host_group_size,omitempty"`
 	Tags             []string          `json:"tags,omitempty"`
-	Default          bool              `json:"default"`
-	UsageCount       int               `json:"usage_count"`
-	LastUsed         *time.Time        `json:"last_used,omitempty"`
-	CreatedAt        time.Time         `json:"created_at"`
-	UpdatedAt        time.Time         `json:"updated_at"`
-	CreatedBy        string            `json:"created_by,omitempty"`
+	// OSFamily and OSPattern say which hosts the profile suits; empty means any.
+	OSFamily  []string `json:"os_family"`
+	OSPattern []string `json:"os_pattern,omitempty"`
+	// Priority orders profiles that match the same host; higher wins.
+	Priority int `json:"priority"`
+	// Scripts are the NSE scripts the profile runs.
+	Scripts    []string   `json:"scripts"`
+	Default    bool       `json:"default"`
+	UsageCount int        `json:"usage_count"`
+	LastUsed   *time.Time `json:"last_used,omitempty"`
+	CreatedAt  time.Time  `json:"created_at"`
+	UpdatedAt  time.Time  `json:"updated_at"`
+	CreatedBy  string     `json:"created_by,omitempty"`
 }
 
 // ListProfiles handles GET /api/v1/profiles - list all profiles with pagination.
@@ -798,6 +805,10 @@ func (h *ProfileHandler) profileToResponse(profile *db.ScanProfile) ProfileRespo
 		Default:     profile.BuiltIn,
 		CreatedAt:   profile.CreatedAt,
 		UpdatedAt:   profile.UpdatedAt,
+		OSFamily:    append(make([]string, 0, len(profile.OSFamily)), profile.OSFamily...),
+		OSPattern:   []string(profile.OSPattern),
+		Priority:    profile.Priority,
+		Scripts:     append(make([]string, 0, len(profile.Scripts)), profile.Scripts...),
 	}
 
 	// Parse options using helper function
