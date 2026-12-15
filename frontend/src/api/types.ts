@@ -2875,9 +2875,22 @@ export interface components {
         "handlers.ScheduleRequest": {
             cron_expr: string;
             description?: string;
+            detect_os?: boolean;
             enabled?: boolean;
+            /**
+             * @description LiveHostsOnly, ProfileID, OSFamily and MaxAgeHours apply to scan
+             *     schedules: which of the network's hosts to scan, and with which profile.
+             */
+            live_hosts_only?: boolean;
+            max_age_hours?: number;
             max_retries?: number;
             max_run_time?: number;
+            /**
+             * @description Method and DetectOS apply to discovery schedules. An empty method uses
+             *     the network's own discovery method.
+             * @enum {string}
+             */
+            method?: "tcp" | "ping" | "arp" | "icmp";
             name: string;
             network_id: string;
             notify_emails?: string[];
@@ -2885,6 +2898,8 @@ export interface components {
             options?: {
                 [key: string]: string;
             };
+            os_family?: string[];
+            profile_id?: string;
             retry_delay?: number;
             retry_on_error?: boolean;
             tags?: string[];
@@ -2897,14 +2912,27 @@ export interface components {
             created_by?: string;
             cron_expr?: string;
             description?: string;
+            detect_os?: boolean;
             enabled?: boolean;
             error_count?: number;
             id?: string;
             last_duration?: number;
             last_error?: string;
             last_run?: string;
+            /**
+             * @description LiveHostsOnly, ProfileID, OSFamily and MaxAgeHours apply to scan
+             *     schedules: which of the network's hosts to scan, and with which profile.
+             */
+            live_hosts_only?: boolean;
+            max_age_hours?: number;
             max_retries?: number;
             max_run_time?: number;
+            /**
+             * @description Method and DetectOS apply to discovery schedules. An empty method uses
+             *     the network's own discovery method.
+             * @enum {string}
+             */
+            method?: "tcp" | "ping" | "arp" | "icmp";
             name?: string;
             network_id?: string;
             network_name?: string;
@@ -2914,6 +2942,8 @@ export interface components {
             options?: {
                 [key: string]: string;
             };
+            os_family?: string[];
+            profile_id?: string;
             retry_delay?: number;
             retry_on_error?: boolean;
             run_count?: number;

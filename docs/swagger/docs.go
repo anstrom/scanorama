@@ -10550,14 +10550,34 @@ const docTemplate = `{
                 "description": {
                     "type": "string"
                 },
+                "detect_os": {
+                    "type": "boolean"
+                },
                 "enabled": {
                     "type": "boolean"
+                },
+                "live_hosts_only": {
+                    "description": "LiveHostsOnly, ProfileID, OSFamily and MaxAgeHours apply to scan\nschedules: which of the network's hosts to scan, and with which profile.",
+                    "type": "boolean"
+                },
+                "max_age_hours": {
+                    "type": "integer"
                 },
                 "max_retries": {
                     "type": "integer"
                 },
                 "max_run_time": {
                     "type": "integer"
+                },
+                "method": {
+                    "description": "Method and DetectOS apply to discovery schedules. An empty method uses\nthe network's own discovery method.",
+                    "type": "string",
+                    "enum": [
+                        "tcp",
+                        "ping",
+                        "arp",
+                        "icmp"
+                    ]
                 },
                 "name": {
                     "type": "string",
@@ -10581,6 +10601,15 @@ const docTemplate = `{
                     "additionalProperties": {
                         "type": "string"
                     }
+                },
+                "os_family": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "profile_id": {
+                    "type": "string"
                 },
                 "retry_delay": {
                     "type": "integer"
@@ -10621,6 +10650,9 @@ const docTemplate = `{
                 "description": {
                     "type": "string"
                 },
+                "detect_os": {
+                    "type": "boolean"
+                },
                 "enabled": {
                     "type": "boolean"
                 },
@@ -10639,11 +10671,28 @@ const docTemplate = `{
                 "last_run": {
                     "type": "string"
                 },
+                "live_hosts_only": {
+                    "description": "LiveHostsOnly, ProfileID, OSFamily and MaxAgeHours apply to scan\nschedules: which of the network's hosts to scan, and with which profile.",
+                    "type": "boolean"
+                },
+                "max_age_hours": {
+                    "type": "integer"
+                },
                 "max_retries": {
                     "type": "integer"
                 },
                 "max_run_time": {
                     "type": "integer"
+                },
+                "method": {
+                    "description": "Method and DetectOS apply to discovery schedules. An empty method uses\nthe network's own discovery method.",
+                    "type": "string",
+                    "enum": [
+                        "tcp",
+                        "ping",
+                        "arp",
+                        "icmp"
+                    ]
                 },
                 "name": {
                     "type": "string"
@@ -10671,6 +10720,15 @@ const docTemplate = `{
                     "additionalProperties": {
                         "type": "string"
                     }
+                },
+                "os_family": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "profile_id": {
+                    "type": "string"
                 },
                 "retry_delay": {
                     "type": "integer"

@@ -22,25 +22,32 @@ import (
 
 // Schedule validation constants.
 const (
-	maxScheduleNameLength     = 255
-	maxScheduleDescLength     = 1000
-	maxScheduleTagLength      = 50
-	maxScheduleRetries        = 10
-	scheduleStatusActive      = "active"
-	scheduleStatusEnabled     = "enabled"
-	scheduleStatusDisabled    = "disabled"
-	scheduleStatusPending     = "pending"
-	scheduleTypeKey           = "scan"
-	scheduleDiscoveryKey      = "discovery"
-	scheduleJobConfigKeyID    = "schedule_id"
-	scheduleJobConfigNetID    = "network_id"
-	scheduleJobConfigRetry    = "retry_on_error"
-	scheduleJobConfigNotify   = "notify_on_fail"
-	scheduleJobConfigMaxRetry = "max_retries"
-	scheduleJobConfigEmails   = "notify_emails"
-	scheduleJobConfigTags     = "tags"
-	scheduleJobConfigOptions  = "options"
-	scheduleJobConfigLimit    = "limit"
+	maxScheduleNameLength  = 255
+	maxScheduleDescLength  = 1000
+	maxScheduleTagLength   = 50
+	maxScheduleRetries     = 10
+	scheduleStatusActive   = "active"
+	scheduleStatusEnabled  = "enabled"
+	scheduleStatusDisabled = "disabled"
+	scheduleStatusPending  = "pending"
+	scheduleTypeKey        = "scan"
+	scheduleDiscoveryKey   = "discovery"
+	scheduleJobConfigKeyID = "schedule_id"
+	scheduleJobConfigNetID = "network_id"
+	// Keys of scheduler.DiscoveryJobConfig and scheduler.ScanJobConfig.
+	scheduleJobConfigMethod    = "method"
+	scheduleJobConfigDetectOS  = "detect_os"
+	scheduleJobConfigLiveHosts = "live_hosts_only"
+	scheduleJobConfigProfileID = "profile_id"
+	scheduleJobConfigOSFamily  = "os_family"
+	scheduleJobConfigMaxAge    = "max_age_hours"
+	scheduleJobConfigRetry     = "retry_on_error"
+	scheduleJobConfigNotify    = "notify_on_fail"
+	scheduleJobConfigMaxRetry  = "max_retries"
+	scheduleJobConfigEmails    = "notify_emails"
+	scheduleJobConfigTags      = "tags"
+	scheduleJobConfigOptions   = "options"
+	scheduleJobConfigLimit     = "limit"
 )
 
 // ScheduleHandler handles schedule-related API endpoints.
@@ -77,6 +84,16 @@ type ScheduleRequest struct {
 	Tags         []string          `json:"tags,omitempty"`
 	NotifyOnFail bool              `json:"notify_on_fail"`
 	NotifyEmails []string          `json:"notify_emails,omitempty"`
+	// Method and DetectOS apply to discovery schedules. An empty method uses
+	// the network's own discovery method.
+	Method   string `json:"method,omitempty" enums:"tcp,ping,arp,icmp"`
+	DetectOS bool   `json:"detect_os,omitempty"`
+	// LiveHostsOnly, ProfileID, OSFamily and MaxAgeHours apply to scan
+	// schedules: which of the network's hosts to scan, and with which profile.
+	LiveHostsOnly bool     `json:"live_hosts_only,omitempty"`
+	ProfileID     string   `json:"profile_id,omitempty"`
+	OSFamily      []string `json:"os_family,omitempty"`
+	MaxAgeHours   int      `json:"max_age_hours,omitempty"`
 }
 
 // ScheduleResponse represents a schedule response.
@@ -97,18 +114,28 @@ type ScheduleResponse struct {
 	Tags         []string          `json:"tags,omitempty"`
 	NotifyOnFail bool              `json:"notify_on_fail"`
 	NotifyEmails []string          `json:"notify_emails,omitempty"`
-	Status       string            `json:"status"`
-	LastRun      *time.Time        `json:"last_run,omitempty"`
-	NextRun      *time.Time        `json:"next_run,omitempty"`
-	RunCount     int               `json:"run_count"`
-	SuccessCount int               `json:"success_count"`
-	ErrorCount   int               `json:"error_count"`
-	LastError    string            `json:"last_error,omitempty"`
-	LastDuration *time.Duration    `json:"last_duration,omitempty"`
-	AvgDuration  *time.Duration    `json:"avg_duration,omitempty"`
-	CreatedAt    time.Time         `json:"created_at"`
-	UpdatedAt    time.Time         `json:"updated_at"`
-	CreatedBy    string            `json:"created_by,omitempty"`
+	// Method and DetectOS apply to discovery schedules. An empty method uses
+	// the network's own discovery method.
+	Method   string `json:"method,omitempty" enums:"tcp,ping,arp,icmp"`
+	DetectOS bool   `json:"detect_os,omitempty"`
+	// LiveHostsOnly, ProfileID, OSFamily and MaxAgeHours apply to scan
+	// schedules: which of the network's hosts to scan, and with which profile.
+	LiveHostsOnly bool           `json:"live_hosts_only,omitempty"`
+	ProfileID     string         `json:"profile_id,omitempty"`
+	OSFamily      []string       `json:"os_family,omitempty"`
+	MaxAgeHours   int            `json:"max_age_hours,omitempty"`
+	Status        string         `json:"status"`
+	LastRun       *time.Time     `json:"last_run,omitempty"`
+	NextRun       *time.Time     `json:"next_run,omitempty"`
+	RunCount      int            `json:"run_count"`
+	SuccessCount  int            `json:"success_count"`
+	ErrorCount    int            `json:"error_count"`
+	LastError     string         `json:"last_error,omitempty"`
+	LastDuration  *time.Duration `json:"last_duration,omitempty"`
+	AvgDuration   *time.Duration `json:"avg_duration,omitempty"`
+	CreatedAt     time.Time      `json:"created_at"`
+	UpdatedAt     time.Time      `json:"updated_at"`
+	CreatedBy     string         `json:"created_by,omitempty"`
 }
 
 // ListSchedules handles GET /api/v1/schedules - list all schedules with pagination.
@@ -173,6 +200,10 @@ func (h *ScheduleHandler) CreateSchedule(w http.ResponseWriter, r *http.Request)
 	if err != nil {
 		if errors.IsCode(err, errors.CodeValidation) {
 			writeError(w, r, http.StatusBadRequest, err)
+			return
+		}
+		if errors.IsConflict(err) {
+			writeError(w, r, http.StatusConflict, fmt.Errorf("a schedule named %q already exists", req.Name))
 			return
 		}
 		h.logger.Error("Failed to create schedule", "request_id", getRequestIDFromContext(r.Context()), "error", err)
@@ -261,6 +292,10 @@ func (h *ScheduleHandler) UpdateSchedule(w http.ResponseWriter, r *http.Request)
 		}
 		if errors.IsNotFound(err) {
 			writeError(w, r, http.StatusNotFound, fmt.Errorf("schedule not found"))
+			return
+		}
+		if errors.IsConflict(err) {
+			writeError(w, r, http.StatusConflict, fmt.Errorf("a schedule named %q already exists", req.Name))
 			return
 		}
 		h.logger.Error("Failed to update schedule", "request_id", getRequestIDFromContext(r.Context()), "error", err)
@@ -585,6 +620,9 @@ func (h *ScheduleHandler) validateScheduleRequest(req *ScheduleRequest) error {
 	if err := h.validateScheduleOptions(req); err != nil {
 		return err
 	}
+	if err := validateScheduleTargeting(req); err != nil {
+		return err
+	}
 	return h.validateScheduleTags(req.Tags)
 }
 
@@ -608,6 +646,18 @@ func (h *ScheduleHandler) validateScheduleType(scheduleType string) error {
 	}
 	if !validTypes[scheduleType] {
 		return fmt.Errorf("invalid schedule type: %s", scheduleType)
+	}
+	return nil
+}
+
+// validateScheduleTargeting checks the settings that say what a discovery or
+// scan job runs against.
+func validateScheduleTargeting(req *ScheduleRequest) error {
+	if req.Method != "" && !validDiscoveryMethods[req.Method] {
+		return fmt.Errorf("invalid method %q: must be one of ping, tcp, arp, icmp", req.Method)
+	}
+	if req.MaxAgeHours < 0 {
+		return fmt.Errorf("max_age_hours cannot be negative")
 	}
 	return nil
 }
@@ -707,6 +757,25 @@ func buildScheduleJobConfig(req *ScheduleRequest) map[string]interface{} {
 	}
 	if req.Options != nil {
 		jobConfig[scheduleJobConfigOptions] = req.Options
+	}
+	// The keys the scheduler reads for each job type.
+	switch req.Type {
+	case scheduleDiscoveryKey:
+		if req.Method != "" {
+			jobConfig[scheduleJobConfigMethod] = req.Method
+		}
+		jobConfig[scheduleJobConfigDetectOS] = req.DetectOS
+	case scheduleTypeKey:
+		jobConfig[scheduleJobConfigLiveHosts] = req.LiveHostsOnly
+		if req.ProfileID != "" {
+			jobConfig[scheduleJobConfigProfileID] = req.ProfileID
+		}
+		if len(req.OSFamily) > 0 {
+			jobConfig[scheduleJobConfigOSFamily] = req.OSFamily
+		}
+		if req.MaxAgeHours > 0 {
+			jobConfig[scheduleJobConfigMaxAge] = req.MaxAgeHours
+		}
 	}
 	return jobConfig
 }
@@ -809,6 +878,34 @@ func applyJobConfigToScheduleResponse(cfg map[string]interface{}, resp *Schedule
 		resp.Options = make(map[string]string, len(opts))
 		for k, v := range opts {
 			resp.Options[k] = fmt.Sprintf("%v", v)
+		}
+	}
+	applyJobTargetingToScheduleResponse(cfg, resp)
+}
+
+// applyJobTargetingToScheduleResponse copies the settings the scheduler reads
+// for a discovery or scan job back onto the response.
+func applyJobTargetingToScheduleResponse(cfg map[string]interface{}, resp *ScheduleResponse) {
+	if v, ok := cfg[scheduleJobConfigMethod].(string); ok {
+		resp.Method = v
+	}
+	if v, ok := cfg[scheduleJobConfigDetectOS].(bool); ok {
+		resp.DetectOS = v
+	}
+	if v, ok := cfg[scheduleJobConfigLiveHosts].(bool); ok {
+		resp.LiveHostsOnly = v
+	}
+	if v, ok := cfg[scheduleJobConfigProfileID].(string); ok {
+		resp.ProfileID = v
+	}
+	if v, ok := cfg[scheduleJobConfigMaxAge].(float64); ok {
+		resp.MaxAgeHours = int(v)
+	}
+	if families, ok := cfg[scheduleJobConfigOSFamily].([]interface{}); ok {
+		for _, f := range families {
+			if name, ok := f.(string); ok {
+				resp.OSFamily = append(resp.OSFamily, name)
+			}
 		}
 	}
 }

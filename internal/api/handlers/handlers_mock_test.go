@@ -25,6 +25,7 @@ import (
 	"github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/metrics"
 	"github.com/anstrom/scanorama/internal/scanning"
+	"github.com/anstrom/scanorama/internal/scheduler"
 	"github.com/anstrom/scanorama/internal/services"
 )
 
@@ -825,6 +826,97 @@ func TestScheduleHandler_CreateSchedule_Mock(t *testing.T) {
 		h.CreateSchedule(w, req)
 
 		assert.Equal(t, http.StatusCreated, w.Code)
+	})
+
+	t.Run("stores the settings the scheduler reads and returns them", func(t *testing.T) {
+		h, store, ctrl := newScheduleHandlerWithMock(t)
+		defer ctrl.Finish()
+
+		var stored db.CreateScheduleInput
+		store.EXPECT().
+			CreateSchedule(gomock.Any(), gomock.Any()).
+			DoAndReturn(func(_ context.Context, in db.CreateScheduleInput) (*db.Schedule, error) {
+				stored = in
+				// Round-trip through JSON, as the JSONB column does.
+				raw, err := json.Marshal(in.JobConfig)
+				require.NoError(t, err)
+				var cfg map[string]interface{}
+				require.NoError(t, json.Unmarshal(raw, &cfg))
+				return &db.Schedule{
+					ID: uuid.New(), Name: in.Name, JobType: in.JobType,
+					CronExpression: in.CronExpression, JobConfig: cfg, Enabled: in.Enabled,
+				}, nil
+			})
+
+		body := `{"name":"Nightly","cron_expr":"0 2 * * *","type":"scan","enabled":true,` +
+			`"network_id":"550e8400-e29b-41d4-a716-446655440000",` +
+			`"live_hosts_only":true,"profile_id":"linux-server","os_family":["linux"],"max_age_hours":48}`
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/schedules", bytes.NewBufferString(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		h.CreateSchedule(w, req)
+
+		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+		assert.Equal(t, true, stored.JobConfig["live_hosts_only"])
+		assert.Equal(t, "linux-server", stored.JobConfig["profile_id"])
+		assert.Equal(t, []string{"linux"}, stored.JobConfig["os_family"])
+		assert.Equal(t, 48, stored.JobConfig["max_age_hours"])
+		assert.NotContains(t, stored.JobConfig, "method", "discovery settings are not written for a scan")
+
+		var raw map[string]any
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
+		assert.Equal(t, true, raw["live_hosts_only"])
+		assert.Equal(t, "linux-server", raw["profile_id"])
+		assert.Equal(t, []any{"linux"}, raw["os_family"])
+		assert.Equal(t, float64(48), raw["max_age_hours"])
+	})
+
+	t.Run("returns 409 for a name that is taken", func(t *testing.T) {
+		h, store, ctrl := newScheduleHandlerWithMock(t)
+		defer ctrl.Finish()
+		store.EXPECT().
+			CreateSchedule(gomock.Any(), gomock.Any()).
+			Return(nil, conflictErr("schedule", "name already in use"))
+
+		body := `{"name":"Nightly","cron_expr":"0 2 * * *","type":"scan",` +
+			`"network_id":"550e8400-e29b-41d4-a716-446655440000"}`
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/schedules", bytes.NewBufferString(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		h.CreateSchedule(w, req)
+
+		require.Equal(t, http.StatusConflict, w.Code)
+		var raw map[string]any
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
+		assert.Equal(t, `a schedule named "Nightly" already exists`, raw["message"])
+	})
+
+	t.Run("returns 400 for a negative max_age_hours", func(t *testing.T) {
+		h, _, ctrl := newScheduleHandlerWithMock(t)
+		defer ctrl.Finish()
+
+		body := `{"name":"Nightly","cron_expr":"0 2 * * *","type":"scan",` +
+			`"network_id":"550e8400-e29b-41d4-a716-446655440000","max_age_hours":-1}`
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/schedules", bytes.NewBufferString(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		h.CreateSchedule(w, req)
+
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+	})
+
+	t.Run("returns 400 for an unknown discovery method", func(t *testing.T) {
+		h, _, ctrl := newScheduleHandlerWithMock(t)
+		defer ctrl.Finish()
+
+		body := `{"name":"Sweep","cron_expr":"0 2 * * *","type":"discovery",` +
+			`"network_id":"550e8400-e29b-41d4-a716-446655440000","method":"smoke-signals"}`
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/schedules", bytes.NewBufferString(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		h.CreateSchedule(w, req)
+
+		assert.Equal(t, http.StatusBadRequest, w.Code)
 	})
 
 	t.Run("returns 400 for missing name", func(t *testing.T) {
@@ -3054,5 +3146,50 @@ func TestProfileHandler_DeleteProfile_InvalidID_Mock(t *testing.T) {
 		h.DeleteProfile(w, req)
 
 		assert.Equal(t, http.StatusBadRequest, w.Code)
+	})
+}
+
+// The job config the API stores is what the scheduler unmarshals on every
+// run, so the keys and value types must be the scheduler's own.
+func TestBuildScheduleJobConfig_IsWhatTheSchedulerReads(t *testing.T) {
+	networkID := uuid.New()
+	roundTrip := func(t *testing.T, req *ScheduleRequest, into any) {
+		t.Helper()
+		raw, err := json.Marshal(buildScheduleJobConfig(req))
+		require.NoError(t, err)
+		require.NoError(t, json.Unmarshal(raw, into))
+	}
+
+	t.Run("discovery", func(t *testing.T) {
+		var cfg scheduler.DiscoveryJobConfig
+		roundTrip(t, &ScheduleRequest{
+			Type: scheduleDiscoveryKey, NetworkID: networkID, Method: "arp", DetectOS: true,
+		}, &cfg)
+		assert.Equal(t, scheduler.DiscoveryJobConfig{NetworkID: networkID.String(), Method: "arp", DetectOS: true}, cfg)
+	})
+
+	t.Run("scan", func(t *testing.T) {
+		var cfg scheduler.ScanJobConfig
+		roundTrip(t, &ScheduleRequest{
+			Type: scheduleTypeKey, NetworkID: networkID, LiveHostsOnly: true,
+			ProfileID: "linux-server", OSFamily: []string{"linux"}, MaxAgeHours: 48,
+		}, &cfg)
+		assert.Equal(t, scheduler.ScanJobConfig{
+			NetworkID: networkID.String(), LiveHostsOnly: true,
+			ProfileID: "linux-server", OSFamily: []string{"linux"}, MaxAge: 48,
+		}, cfg)
+	})
+
+	// A row written by the old CLI: targeting settings come back where they
+	// exist, and a differently typed value is skipped rather than panicking.
+	t.Run("legacy config is read without panicking", func(t *testing.T) {
+		resp := ScheduleResponse{}
+		applyJobConfigToScheduleResponse(map[string]interface{}{
+			"network": "10.0.0.0/8", "method": "tcp", "detect_os": true, "os_family": "linux",
+		}, &resp)
+		assert.Equal(t, "tcp", resp.Method)
+		assert.True(t, resp.DetectOS)
+		assert.Empty(t, resp.OSFamily)
+		assert.Empty(t, resp.NetworkID)
 	})
 }
