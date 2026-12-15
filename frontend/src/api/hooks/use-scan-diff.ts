@@ -3,8 +3,8 @@ import { api } from "../client";
 import { ApiError } from "../errors";
 import type { components } from "../types";
 
-export type ScanDiffEntry = components["schemas"]["docs.ScanDiffEntryResponse"];
-export type ScanDiff = components["schemas"]["docs.ScanDiffResponse"];
+export type ScanDiffEntry = components["schemas"]["db.ScanDiffEntry"];
+export type ScanDiff = components["schemas"]["db.ScanDiff"];
 
 /**
  * useScanDiff fetches a diff between two scans of the same host.

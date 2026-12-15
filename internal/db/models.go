@@ -691,7 +691,7 @@ const (
 type DNSRecord struct {
 	ID         uuid.UUID `db:"id"          json:"id"`
 	HostID     uuid.UUID `db:"host_id"     json:"host_id"`
-	RecordType string    `db:"record_type" json:"record_type"`
+	RecordType string    `db:"record_type" json:"record_type" enums:"A,AAAA,PTR,CNAME,MX,TXT,SRV"`
 	Value      string    `db:"value"       json:"value"`
 	TTL        *int      `db:"ttl"         json:"ttl,omitempty"`
 	ResolvedAt time.Time `db:"resolved_at" json:"resolved_at"`
@@ -745,19 +745,21 @@ type Certificate struct {
 
 // PortBanner is a raw service banner captured from a host/port.
 type PortBanner struct {
-	ID                  uuid.UUID `db:"id"                     json:"id"`
-	HostID              uuid.UUID `db:"host_id"                json:"host_id"`
-	Port                int       `db:"port"                   json:"port"`
-	Protocol            string    `db:"protocol"               json:"protocol"`
-	RawBanner           *string   `db:"raw_banner"             json:"raw_banner,omitempty"`
-	Service             *string   `db:"service"                json:"service,omitempty"`
-	ServiceGuessed      bool      `db:"service_guessed"        json:"-"` // Service is a port-catalog guess
-	Version             *string   `db:"version"                json:"version,omitempty"`
-	HTTPTitle           *string   `db:"http_title"             json:"http_title,omitempty"`
-	SSHKeyFingerprint   *string   `db:"ssh_key_fingerprint"    json:"ssh_key_fingerprint,omitempty"`
-	HTTPStatusCode      *int16    `db:"http_status_code"       json:"http_status_code,omitempty"`
-	HTTPRedirect        *string   `db:"http_redirect"          json:"http_redirect,omitempty"`
-	HTTPResponseHeaders JSONB     `db:"http_response_headers"  json:"http_response_headers,omitempty"`
+	ID                uuid.UUID `db:"id"                     json:"id"`
+	HostID            uuid.UUID `db:"host_id"                json:"host_id"`
+	Port              int       `db:"port"                   json:"port"`
+	Protocol          string    `db:"protocol"               json:"protocol" enums:"tcp,udp"`
+	RawBanner         *string   `db:"raw_banner"             json:"raw_banner,omitempty"`
+	Service           *string   `db:"service"                json:"service,omitempty"`
+	ServiceGuessed    bool      `db:"service_guessed"        json:"-"` // Service is a port-catalog guess
+	Version           *string   `db:"version"                json:"version,omitempty"`
+	HTTPTitle         *string   `db:"http_title"             json:"http_title,omitempty"`
+	SSHKeyFingerprint *string   `db:"ssh_key_fingerprint"    json:"ssh_key_fingerprint,omitempty"`
+	HTTPStatusCode    *int16    `db:"http_status_code"       json:"http_status_code,omitempty"`
+	HTTPRedirect      *string   `db:"http_redirect"          json:"http_redirect,omitempty"`
+	// HTTPResponseHeaders is a JSON object of header name to value.
+	//nolint:lll // struct tags
+	HTTPResponseHeaders JSONB     `db:"http_response_headers"  json:"http_response_headers,omitempty" swaggertype:"object"`
 	ScannedAt           time.Time `db:"scanned_at"             json:"scanned_at"`
 	ExtendedProbeDone   bool      `db:"extended_probe_done"    json:"-"`
 }
@@ -782,7 +784,8 @@ type HostSNMPData struct {
 	SysContact  *string   `db:"sys_contact"  json:"sys_contact,omitempty"`
 	SysUptime   *int64    `db:"sys_uptime"   json:"sys_uptime_cs,omitempty"`
 	IfCount     *int      `db:"if_count"     json:"if_count,omitempty"`
-	Interfaces  JSONB     `db:"interfaces"   json:"interfaces,omitempty"`
+	// Interfaces is a JSON array of SNMPInterface.
+	Interfaces  JSONB     `db:"interfaces"   json:"interfaces,omitempty" swaggertype:"array,object"`
 	Community   *string   `db:"community"    json:"-"`
 	CollectedAt time.Time `db:"collected_at" json:"collected_at"`
 }

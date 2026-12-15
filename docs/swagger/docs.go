@@ -1585,29 +1585,19 @@ const docTemplate = `{
                         "in": "query"
                     },
                     {
+                        "maximum": 100,
                         "type": "integer",
-                        "default": 20,
+                        "default": 50,
                         "description": "Items per page",
                         "name": "page_size",
-                        "in": "query"
-                    },
-                    {
-                        "type": "string",
-                        "description": "Filter by IP address",
-                        "name": "ip_address",
-                        "in": "query"
-                    },
-                    {
-                        "type": "string",
-                        "description": "Filter by hostname",
-                        "name": "hostname",
                         "in": "query"
                     },
                     {
                         "enum": [
                             "up",
                             "down",
-                            "unknown"
+                            "unknown",
+                            "gone"
                         ],
                         "type": "string",
                         "description": "Filter by status",
@@ -1640,31 +1630,92 @@ const docTemplate = `{
                         "description": "Filter by device type; unknown includes unclassified hosts",
                         "name": "device_type",
                         "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Filter by OS family",
+                        "name": "os",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Filter by network CIDR",
+                        "name": "network",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Filter by vendor",
+                        "name": "vendor",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Search IP address and hostname",
+                        "name": "search",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Sort column",
+                        "name": "sort_by",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "asc",
+                            "desc"
+                        ],
+                        "type": "string",
+                        "description": "Sort direction",
+                        "name": "sort_order",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Structured filter expression, JSON-encoded",
+                        "name": "filter",
+                        "in": "query"
                     }
                 ],
                 "responses": {
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/docs.PaginatedHostsResponse"
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/handlers.PaginatedResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/handlers.HostResponse"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -1694,7 +1745,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/docs.HostCreateRequest"
+                            "$ref": "#/definitions/handlers.HostRequest"
                         }
                     }
                 ],
@@ -1702,37 +1753,31 @@ const docTemplate = `{
                     "201": {
                         "description": "Created",
                         "schema": {
-                            "$ref": "#/definitions/docs.HostResponse"
+                            "$ref": "#/definitions/handlers.HostResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "409": {
                         "description": "Conflict",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
-                        }
-                    },
-                    "422": {
-                        "description": "Unprocessable Entity",
-                        "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -1807,16 +1852,34 @@ const docTemplate = `{
                         "description": "Sort direction: asc or desc",
                         "name": "sort_order",
                         "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Filter by device type",
+                        "name": "device_type",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Structured filter expression, JSON-encoded",
+                        "name": "filter",
+                        "in": "query"
                     }
                 ],
                 "responses": {
                     "200": {
                         "description": "CSV or JSON file download"
                     },
-                    "500": {
-                        "description": "Internal Server Error",
+                    "400": {
+                        "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -1852,31 +1915,58 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/docs.HostResponse"
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/handlers.HostResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "snmp_data": {
+                                            "allOf": [
+                                                {
+                                                    "$ref": "#/definitions/db.HostSNMPData"
+                                                },
+                                                {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "interfaces": {
+                                                            "type": "array",
+                                                            "items": {
+                                                                "$ref": "#/definitions/db.SNMPInterface"
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            ]
+                                        }
+                                    }
+                                }
+                            ]
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -1887,7 +1977,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Partially update a host. Only fields present in the body are changed; send an empty hostname or notes to clear it.",
+                "description": "Partially update a host. Only fields present in the body are changed; send an empty hostname or\nnotes to clear it.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1914,7 +2004,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/docs.HostUpdateRequest"
+                            "$ref": "#/definitions/handlers.HostUpdateRequest"
                         }
                     }
                 ],
@@ -1922,37 +2012,31 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/docs.HostResponse"
+                            "$ref": "#/definitions/handlers.HostResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
-                        }
-                    },
-                    "422": {
-                        "description": "Unprocessable Entity",
-                        "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -1986,25 +2070,25 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -2042,32 +2126,32 @@ const docTemplate = `{
                         "schema": {
                             "type": "array",
                             "items": {
-                                "$ref": "#/definitions/docs.NetworkResponse"
+                                "$ref": "#/definitions/db.Network"
                             }
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -2106,8 +2190,9 @@ const docTemplate = `{
                         "in": "query"
                     },
                     {
+                        "maximum": 100,
                         "type": "integer",
-                        "default": 20,
+                        "default": 50,
                         "description": "Items per page",
                         "name": "page_size",
                         "in": "query"
@@ -2117,31 +2202,46 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/docs.PaginatedScansResponse"
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/handlers.PaginatedResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/handlers.HostScanResponse"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -2229,7 +2329,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/docs.CustomNameRequest"
+                            "$ref": "#/definitions/handlers.CustomNameRequest"
                         }
                     }
                 ],
@@ -2237,31 +2337,31 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/docs.HostResponse"
+                            "$ref": "#/definitions/handlers.HostResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -2301,7 +2401,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/docs.DeviceTypeRequest"
+                            "$ref": "#/definitions/handlers.DeviceTypeRequest"
                         }
                     }
                 ],
@@ -2309,31 +2409,31 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/docs.HostResponse"
+                            "$ref": "#/definitions/handlers.HostResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -3962,8 +4062,9 @@ const docTemplate = `{
                         "in": "query"
                     },
                     {
+                        "maximum": 100,
                         "type": "integer",
-                        "default": 20,
+                        "default": 50,
                         "description": "Items per page",
                         "name": "page_size",
                         "in": "query"
@@ -3973,8 +4074,7 @@ const docTemplate = `{
                             "pending",
                             "running",
                             "completed",
-                            "failed",
-                            "cancelled"
+                            "failed"
                         ],
                         "type": "string",
                         "description": "Filter by status",
@@ -3983,8 +4083,30 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Filter by target",
-                        "name": "target",
+                        "description": "Filter by scan type",
+                        "name": "scan_type",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Filter by profile ID",
+                        "name": "profile_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Sort column",
+                        "name": "sort_by",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "asc",
+                            "desc"
+                        ],
+                        "type": "string",
+                        "description": "Sort direction",
+                        "name": "sort_order",
                         "in": "query"
                     }
                 ],
@@ -3992,25 +4114,40 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/docs.PaginatedScansResponse"
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/handlers.PaginatedResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/handlers.ScanResponse"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -4040,7 +4177,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/docs.CreateScanRequest"
+                            "$ref": "#/definitions/handlers.ScanRequest"
                         }
                     }
                 ],
@@ -4048,37 +4185,31 @@ const docTemplate = `{
                     "201": {
                         "description": "Created",
                         "schema": {
-                            "$ref": "#/definitions/docs.ScanResponse"
+                            "$ref": "#/definitions/handlers.ScanResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Profile not found",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
-                        }
-                    },
-                    "422": {
-                        "description": "Unprocessable Entity",
-                        "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -4117,26 +4248,26 @@ const docTemplate = `{
                         "schema": {
                             "type": "array",
                             "items": {
-                                "$ref": "#/definitions/docs.ScanActivityDayResponse"
+                                "$ref": "#/definitions/db.ScanActivityDay"
                             }
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -4180,31 +4311,31 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/docs.ScanDiffResponse"
+                            "$ref": "#/definitions/db.ScanDiff"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -4273,10 +4404,10 @@ const docTemplate = `{
                     "200": {
                         "description": "CSV or JSON file download"
                     },
-                    "500": {
-                        "description": "Internal Server Error",
+                    "401": {
+                        "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -4312,31 +4443,31 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/docs.ScanResponse"
+                            "$ref": "#/definitions/handlers.ScanResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -4374,7 +4505,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/docs.UpdateScanRequest"
+                            "$ref": "#/definitions/handlers.ScanRequest"
                         }
                     }
                 ],
@@ -4382,37 +4513,31 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/docs.ScanResponse"
+                            "$ref": "#/definitions/handlers.ScanResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
-                        }
-                    },
-                    "422": {
-                        "description": "Unprocessable Entity",
-                        "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -4446,31 +4571,31 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "409": {
                         "description": "Conflict",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -4500,38 +4625,52 @@ const docTemplate = `{
                         "name": "scanId",
                         "in": "path",
                         "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "default": 1,
+                        "description": "Page number",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "maximum": 100,
+                        "type": "integer",
+                        "default": 50,
+                        "description": "Items per page",
+                        "name": "page_size",
+                        "in": "query"
                     }
                 ],
                 "responses": {
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "type": "object",
-                            "additionalProperties": true
+                            "$ref": "#/definitions/handlers.ScanResultsResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -4544,7 +4683,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Submit a pending scan for execution. The scan stays pending until a worker picks it up, also when the scan queue is full; it then runs automatically.",
+                "description": "Submit a pending scan for execution. The scan stays pending until a worker picks it up, also\nwhen the scan queue is full; it then runs automatically.",
                 "produces": [
                     "application/json"
                 ],
@@ -4567,37 +4706,37 @@ const docTemplate = `{
                     "202": {
                         "description": "Accepted",
                         "schema": {
-                            "$ref": "#/definitions/docs.ScanResponse"
+                            "$ref": "#/definitions/handlers.ScanResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "409": {
                         "description": "Conflict",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -4610,7 +4749,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Stop a running scan, or cancel a scan that is waiting for a worker (it is marked failed with \"cancelled before it started\")",
+                "description": "Stop a running scan, or cancel a scan that is waiting for a worker (it is marked failed with\n\"cancelled before it started\")",
                 "produces": [
                     "application/json"
                 ],
@@ -4633,37 +4772,37 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/docs.ScanResponse"
+                            "$ref": "#/definitions/handlers.JobStoppedResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "409": {
                         "description": "Conflict",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -6238,6 +6377,53 @@ const docTemplate = `{
                 }
             }
         },
+        "db.Certificate": {
+            "type": "object",
+            "properties": {
+                "cipher_suite": {
+                    "type": "string"
+                },
+                "host_id": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "issuer": {
+                    "type": "string"
+                },
+                "key_type": {
+                    "type": "string"
+                },
+                "not_after": {
+                    "type": "string"
+                },
+                "not_before": {
+                    "type": "string"
+                },
+                "port": {
+                    "type": "integer"
+                },
+                "raw_banner": {
+                    "type": "string"
+                },
+                "sans": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "scanned_at": {
+                    "type": "string"
+                },
+                "subject_cn": {
+                    "type": "string"
+                },
+                "tls_version": {
+                    "type": "string"
+                }
+            }
+        },
         "db.CreateDeviceInput": {
             "type": "object",
             "properties": {
@@ -6245,6 +6431,38 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "notes": {
+                    "type": "string"
+                }
+            }
+        },
+        "db.DNSRecord": {
+            "type": "object",
+            "properties": {
+                "host_id": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "record_type": {
+                    "type": "string",
+                    "enum": [
+                        "A",
+                        "AAAA",
+                        "PTR",
+                        "CNAME",
+                        "MX",
+                        "TXT",
+                        "SRV"
+                    ]
+                },
+                "resolved_at": {
+                    "type": "string"
+                },
+                "ttl": {
+                    "type": "integer"
+                },
+                "value": {
                     "type": "string"
                 }
             }
@@ -6417,6 +6635,56 @@ const docTemplate = `{
                 }
             }
         },
+        "db.HostGroupSummary": {
+            "type": "object",
+            "properties": {
+                "color": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                }
+            }
+        },
+        "db.HostSNMPData": {
+            "type": "object",
+            "properties": {
+                "collected_at": {
+                    "type": "string"
+                },
+                "host_id": {
+                    "type": "string"
+                },
+                "if_count": {
+                    "type": "integer"
+                },
+                "interfaces": {
+                    "description": "Interfaces is a JSON array of SNMPInterface.",
+                    "type": "array",
+                    "items": {
+                        "type": "object"
+                    }
+                },
+                "sys_contact": {
+                    "type": "string"
+                },
+                "sys_descr": {
+                    "type": "string"
+                },
+                "sys_location": {
+                    "type": "string"
+                },
+                "sys_name": {
+                    "type": "string"
+                },
+                "sys_uptime_cs": {
+                    "type": "integer"
+                }
+            }
+        },
         "db.Network": {
             "type": "object",
             "properties": {
@@ -6513,6 +6781,55 @@ const docTemplate = `{
                 }
             }
         },
+        "db.PortBanner": {
+            "type": "object",
+            "properties": {
+                "host_id": {
+                    "type": "string"
+                },
+                "http_redirect": {
+                    "type": "string"
+                },
+                "http_response_headers": {
+                    "description": "HTTPResponseHeaders is a JSON object of header name to value.",
+                    "type": "object"
+                },
+                "http_status_code": {
+                    "type": "integer"
+                },
+                "http_title": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "port": {
+                    "type": "integer"
+                },
+                "protocol": {
+                    "type": "string",
+                    "enum": [
+                        "tcp",
+                        "udp"
+                    ]
+                },
+                "raw_banner": {
+                    "type": "string"
+                },
+                "scanned_at": {
+                    "type": "string"
+                },
+                "service": {
+                    "type": "string"
+                },
+                "ssh_key_fingerprint": {
+                    "type": "string"
+                },
+                "version": {
+                    "type": "string"
+                }
+            }
+        },
         "db.PortDefinition": {
             "type": "object",
             "properties": {
@@ -6553,6 +6870,177 @@ const docTemplate = `{
                 },
                 "protocol": {
                     "type": "string"
+                }
+            }
+        },
+        "db.PortInfo": {
+            "type": "object",
+            "properties": {
+                "last_seen": {
+                    "type": "string"
+                },
+                "port": {
+                    "type": "integer"
+                },
+                "protocol": {
+                    "type": "string"
+                },
+                "service": {
+                    "type": "string"
+                },
+                "state": {
+                    "type": "string"
+                }
+            }
+        },
+        "db.SNMPInterface": {
+            "type": "object",
+            "properties": {
+                "admin_status": {
+                    "type": "string"
+                },
+                "mac": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "rx_bytes": {
+                    "type": "integer"
+                },
+                "speed_mbps": {
+                    "type": "integer"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "tx_bytes": {
+                    "type": "integer"
+                }
+            }
+        },
+        "db.ScanActivityDay": {
+            "type": "object",
+            "properties": {
+                "completed": {
+                    "type": "integer"
+                },
+                "date": {
+                    "description": "YYYY-MM-DD, UTC",
+                    "type": "string"
+                },
+                "failed": {
+                    "type": "integer"
+                },
+                "running": {
+                    "description": "running or pending",
+                    "type": "integer"
+                }
+            }
+        },
+        "db.ScanDiff": {
+            "type": "object",
+            "properties": {
+                "changed_count": {
+                    "type": "integer"
+                },
+                "closed_count": {
+                    "type": "integer"
+                },
+                "curr_os_name": {
+                    "type": "string"
+                },
+                "host_id": {
+                    "type": "string"
+                },
+                "new_count": {
+                    "description": "Summary counts",
+                    "type": "integer"
+                },
+                "os_changed": {
+                    "description": "OS change between scans",
+                    "type": "boolean"
+                },
+                "ports": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/db.ScanDiffEntry"
+                    }
+                },
+                "prev_os_name": {
+                    "type": "string"
+                },
+                "scan_a_id": {
+                    "type": "string"
+                },
+                "scan_b_id": {
+                    "type": "string"
+                },
+                "unchanged_count": {
+                    "type": "integer"
+                }
+            }
+        },
+        "db.ScanDiffEntry": {
+            "type": "object",
+            "properties": {
+                "port": {
+                    "type": "integer"
+                },
+                "prev_service_name": {
+                    "type": "string"
+                },
+                "prev_service_version": {
+                    "type": "string"
+                },
+                "prev_state": {
+                    "description": "Previous values — only set when Status == \"changed\" or Status == \"closed\"",
+                    "type": "string"
+                },
+                "protocol": {
+                    "type": "string"
+                },
+                "service_name": {
+                    "type": "string"
+                },
+                "service_version": {
+                    "type": "string"
+                },
+                "state": {
+                    "type": "string"
+                },
+                "status": {
+                    "description": "Status is \"new\" | \"closed\" | \"changed\" | \"unchanged\"",
+                    "type": "string",
+                    "enum": [
+                        "new",
+                        "closed",
+                        "changed",
+                        "unchanged"
+                    ]
+                }
+            }
+        },
+        "db.ScanSummary": {
+            "type": "object",
+            "properties": {
+                "closed_ports": {
+                    "type": "integer"
+                },
+                "duration_ms": {
+                    "type": "integer"
+                },
+                "open_ports": {
+                    "type": "integer"
+                },
+                "scan_id": {
+                    "type": "string"
+                },
+                "total_hosts": {
+                    "type": "integer"
+                },
+                "total_ports": {
+                    "type": "integer"
                 }
             }
         },
@@ -6695,56 +7183,6 @@ const docTemplate = `{
                 }
             }
         },
-        "docs.CertificateResponse": {
-            "type": "object",
-            "properties": {
-                "host_id": {
-                    "type": "string"
-                },
-                "id": {
-                    "type": "string"
-                },
-                "issuer": {
-                    "type": "string",
-                    "example": "Let's Encrypt Authority X3"
-                },
-                "key_type": {
-                    "type": "string",
-                    "example": "RSA-2048"
-                },
-                "not_after": {
-                    "type": "string"
-                },
-                "not_before": {
-                    "type": "string"
-                },
-                "port": {
-                    "type": "integer",
-                    "example": 443
-                },
-                "sans": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    },
-                    "example": [
-                        "server01.local",
-                        "www.server01.local"
-                    ]
-                },
-                "scanned_at": {
-                    "type": "string"
-                },
-                "subject_cn": {
-                    "type": "string",
-                    "example": "server01.local"
-                },
-                "tls_version": {
-                    "type": "string",
-                    "example": "TLS 1.3"
-                }
-            }
-        },
         "docs.CreateProfileRequest": {
             "type": "object",
             "properties": {
@@ -6780,64 +7218,6 @@ const docTemplate = `{
                 }
             }
         },
-        "docs.CreateScanRequest": {
-            "type": "object",
-            "properties": {
-                "description": {
-                    "type": "string",
-                    "example": "Regular security assessment"
-                },
-                "name": {
-                    "type": "string",
-                    "example": "Weekly security scan"
-                },
-                "options": {
-                    "type": "object",
-                    "additionalProperties": {
-                        "type": "string"
-                    }
-                },
-                "os_detection": {
-                    "type": "boolean",
-                    "example": false
-                },
-                "ports": {
-                    "type": "string",
-                    "example": "22,80,443"
-                },
-                "profile_id": {
-                    "type": "string",
-                    "example": "linux-server"
-                },
-                "scan_type": {
-                    "type": "string",
-                    "enum": [
-                        "connect",
-                        "syn",
-                        "ack",
-                        "udp",
-                        "aggressive",
-                        "comprehensive"
-                    ],
-                    "example": "connect"
-                },
-                "tags": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    }
-                },
-                "targets": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    },
-                    "example": [
-                        "192.168.1.0/24"
-                    ]
-                }
-            }
-        },
         "docs.CreateScheduleRequest": {
             "type": "object",
             "properties": {
@@ -6867,80 +7247,6 @@ const docTemplate = `{
                 }
             }
         },
-        "docs.CustomNameRequest": {
-            "type": "object",
-            "properties": {
-                "custom_name": {
-                    "type": "string",
-                    "example": "office-router"
-                }
-            }
-        },
-        "docs.DNSRecordResponse": {
-            "type": "object",
-            "properties": {
-                "host_id": {
-                    "type": "string"
-                },
-                "id": {
-                    "type": "string"
-                },
-                "record_type": {
-                    "type": "string",
-                    "enum": [
-                        "A",
-                        "AAAA",
-                        "PTR",
-                        "CNAME",
-                        "MX",
-                        "TXT",
-                        "SRV"
-                    ],
-                    "example": "PTR"
-                },
-                "resolved_at": {
-                    "type": "string"
-                },
-                "ttl": {
-                    "type": "integer",
-                    "example": 300
-                },
-                "value": {
-                    "type": "string",
-                    "example": "server01.local"
-                }
-            }
-        },
-        "docs.DeviceTypeRequest": {
-            "type": "object",
-            "properties": {
-                "device_type": {
-                    "type": "string",
-                    "enum": [
-                        "router",
-                        "switch",
-                        "access_point",
-                        "firewall",
-                        "server",
-                        "workstation",
-                        "laptop",
-                        "hypervisor",
-                        "nas",
-                        "printer",
-                        "camera",
-                        "phone",
-                        "tablet",
-                        "tv_media",
-                        "iot",
-                        "smart_home",
-                        "game_console",
-                        "voip",
-                        "unknown"
-                    ],
-                    "example": "printer"
-                }
-            }
-        },
         "docs.ErrorResponse": {
             "type": "object",
             "properties": {
@@ -6957,443 +7263,6 @@ const docTemplate = `{
                 }
             }
         },
-        "docs.HostCreateRequest": {
-            "type": "object",
-            "required": [
-                "ip_address"
-            ],
-            "properties": {
-                "active": {
-                    "description": "Active controls scanning; omitted or null means the host is scanned.",
-                    "type": "boolean",
-                    "example": true
-                },
-                "hostname": {
-                    "type": "string",
-                    "example": "web-01.local"
-                },
-                "ip_address": {
-                    "type": "string",
-                    "example": "192.168.1.100"
-                },
-                "os": {
-                    "type": "string",
-                    "example": "Linux"
-                },
-                "os_version": {
-                    "type": "string",
-                    "example": "Ubuntu 22.04"
-                },
-                "tags": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    },
-                    "example": [
-                        "web",
-                        "production"
-                    ]
-                }
-            }
-        },
-        "docs.HostResponse": {
-            "type": "object",
-            "properties": {
-                "banners": {
-                    "description": "Banners are populated when banner grabbing has run for this host.",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/docs.PortBannerResponse"
-                    }
-                },
-                "certificates": {
-                    "description": "Certificates are populated when TLS banner grabbing has run for this host.",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/docs.CertificateResponse"
-                    }
-                },
-                "custom_name": {
-                    "description": "CustomName is the user-defined display-name override (null when unset).",
-                    "type": "string",
-                    "example": "office-router"
-                },
-                "description": {
-                    "type": "string",
-                    "example": "Primary web server"
-                },
-                "device_id": {
-                    "description": "DeviceID is the stable device this host is attached to, if any.",
-                    "type": "string",
-                    "example": "550e8400-e29b-41d4-a716-446655440001"
-                },
-                "device_name": {
-                    "description": "DeviceName is the canonical name of the attached device, populated by JOIN in GetHost.",
-                    "type": "string",
-                    "example": "Andreas's iPhone"
-                },
-                "device_type": {
-                    "description": "DeviceType is the kind of device. Always set; \"unknown\" when the host has\nnot been classified or no type scored high enough.",
-                    "type": "string",
-                    "enum": [
-                        "router",
-                        "switch",
-                        "access_point",
-                        "firewall",
-                        "server",
-                        "workstation",
-                        "laptop",
-                        "hypervisor",
-                        "nas",
-                        "printer",
-                        "camera",
-                        "phone",
-                        "tablet",
-                        "tv_media",
-                        "iot",
-                        "smart_home",
-                        "game_console",
-                        "voip",
-                        "unknown"
-                    ],
-                    "example": "printer"
-                },
-                "device_type_confidence": {
-                    "description": "DeviceTypeConfidence is the classifier's 0-100 score; omitted for manual types.",
-                    "type": "integer",
-                    "example": 85
-                },
-                "device_type_source": {
-                    "description": "DeviceTypeSource is \"inferred\" (classifier) or \"manual\" (user override);\nomitted for hosts that have not been classified yet.",
-                    "type": "string",
-                    "enum": [
-                        "inferred",
-                        "manual"
-                    ],
-                    "example": "inferred"
-                },
-                "display_name": {
-                    "description": "DisplayName is the winning display name chosen by the identity resolver.\nAlways set; falls back to IPAddress when no source produced a usable name.",
-                    "type": "string",
-                    "example": "sams-macbook.local"
-                },
-                "display_name_source": {
-                    "description": "DisplayNameSource tags where DisplayName came from: custom|mdns|snmp|ptr|cert|ip.",
-                    "type": "string",
-                    "enum": [
-                        "custom",
-                        "mdns",
-                        "snmp",
-                        "ptr",
-                        "cert",
-                        "ip"
-                    ],
-                    "example": "mdns"
-                },
-                "dns_records": {
-                    "description": "DNSRecords are populated when DNS enrichment has run for this host.",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/docs.DNSRecordResponse"
-                    }
-                },
-                "first_seen": {
-                    "type": "string"
-                },
-                "hostname": {
-                    "type": "string",
-                    "example": "server01.local"
-                },
-                "hostname_source": {
-                    "description": "HostnameSource is the provenance tag for Hostname: manual|ptr|mdns|snmp|cert.",
-                    "type": "string",
-                    "enum": [
-                        "manual",
-                        "ptr",
-                        "mdns",
-                        "snmp",
-                        "cert"
-                    ],
-                    "example": "ptr"
-                },
-                "id": {
-                    "type": "string",
-                    "example": "550e8400-e29b-41d4-a716-446655440002"
-                },
-                "ip_address": {
-                    "type": "string",
-                    "example": "192.168.1.100"
-                },
-                "knowledge_score": {
-                    "description": "KnowledgeScore is a 0-100 integer indicating how much is known about this host.",
-                    "type": "integer",
-                    "example": 60
-                },
-                "last_seen": {
-                    "type": "string"
-                },
-                "mac_address": {
-                    "type": "string",
-                    "example": "00:1B:44:11:3A:B7"
-                },
-                "name_candidates": {
-                    "description": "NameCandidates enumerates every automatic name candidate observed for this\nhost (usable or not). Only populated on GET /hosts/{id}; list responses\nleave it as an empty array.",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/docs.NameCandidateResponse"
-                    }
-                },
-                "network_id": {
-                    "description": "NetworkID is the network this host belongs to, if any.",
-                    "type": "string"
-                },
-                "notes": {
-                    "description": "Notes holds the free-form user notes for the host; omitted when unset.",
-                    "type": "string",
-                    "example": "Rack 4, owned by infra"
-                },
-                "open_ports": {
-                    "type": "array",
-                    "items": {
-                        "type": "integer"
-                    },
-                    "example": [
-                        22,
-                        80,
-                        443
-                    ]
-                },
-                "os_family": {
-                    "description": "OSFamily is the broad OS family detected by nmap (e.g. \"Linux\", \"Windows\").",
-                    "type": "string",
-                    "example": "Linux"
-                },
-                "os_name": {
-                    "description": "OSName is the full OS name returned by nmap (e.g. \"Linux 5.15\").",
-                    "type": "string",
-                    "example": "Ubuntu 22.04"
-                },
-                "os_version": {
-                    "type": "string",
-                    "example": "22.04"
-                },
-                "response_time_avg_ms": {
-                    "type": "number",
-                    "example": 1.5
-                },
-                "response_time_ms": {
-                    "type": "number",
-                    "example": 1.23
-                },
-                "scan_count": {
-                    "type": "integer",
-                    "example": 5
-                },
-                "snmp_data": {
-                    "description": "SNMPData is populated when SNMP enrichment has run for this host.",
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/docs.SNMPDataResponse"
-                        }
-                    ]
-                },
-                "status": {
-                    "type": "string",
-                    "enum": [
-                        "up",
-                        "down",
-                        "unknown"
-                    ],
-                    "example": "up"
-                },
-                "tags": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    },
-                    "example": [
-                        "web",
-                        "production"
-                    ]
-                },
-                "vendor": {
-                    "type": "string",
-                    "example": "Dell Inc."
-                }
-            }
-        },
-        "docs.HostUpdateRequest": {
-            "type": "object",
-            "properties": {
-                "active": {
-                    "description": "Active toggles scanning for the host.",
-                    "type": "boolean",
-                    "example": true
-                },
-                "hostname": {
-                    "description": "Hostname sets the hostname; an empty string clears it.",
-                    "type": "string",
-                    "example": "web-01.local"
-                },
-                "notes": {
-                    "description": "Notes sets the free-form host notes; an empty string clears them.",
-                    "type": "string",
-                    "maxLength": 10000,
-                    "example": "Rack 4, owned by infra"
-                },
-                "os": {
-                    "type": "string",
-                    "example": "Linux"
-                },
-                "os_version": {
-                    "type": "string",
-                    "example": "Ubuntu 22.04"
-                },
-                "tags": {
-                    "description": "Tags replaces the tag list; an empty list clears it.",
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    },
-                    "example": [
-                        "web",
-                        "production"
-                    ]
-                }
-            }
-        },
-        "docs.NameCandidateResponse": {
-            "type": "object",
-            "properties": {
-                "name": {
-                    "type": "string",
-                    "example": "sams-macbook.local"
-                },
-                "not_usable_reason": {
-                    "type": "string",
-                    "example": "filtered: unusable PTR pattern"
-                },
-                "observed_at": {
-                    "type": "string"
-                },
-                "source": {
-                    "type": "string",
-                    "enum": [
-                        "custom",
-                        "mdns",
-                        "snmp",
-                        "ptr",
-                        "cert"
-                    ],
-                    "example": "mdns"
-                },
-                "usable": {
-                    "type": "boolean",
-                    "example": true
-                }
-            }
-        },
-        "docs.NetworkResponse": {
-            "type": "object",
-            "properties": {
-                "active_host_count": {
-                    "type": "integer",
-                    "example": 20
-                },
-                "cidr": {
-                    "type": "string",
-                    "example": "192.168.1.0/24"
-                },
-                "created_at": {
-                    "type": "string"
-                },
-                "created_by": {
-                    "type": "string",
-                    "example": "admin"
-                },
-                "description": {
-                    "type": "string",
-                    "example": "Main office network"
-                },
-                "discovery_method": {
-                    "type": "string",
-                    "enum": [
-                        "ping",
-                        "tcp",
-                        "arp",
-                        "icmp"
-                    ],
-                    "example": "ping"
-                },
-                "host_count": {
-                    "type": "integer",
-                    "example": 25
-                },
-                "id": {
-                    "type": "string",
-                    "example": "550e8400-e29b-41d4-a716-446655440010"
-                },
-                "is_active": {
-                    "type": "boolean",
-                    "example": true
-                },
-                "last_discovery": {
-                    "type": "string"
-                },
-                "last_scan": {
-                    "type": "string"
-                },
-                "modified_by": {
-                    "type": "string",
-                    "example": "admin"
-                },
-                "name": {
-                    "type": "string",
-                    "example": "Office Network"
-                },
-                "scan_enabled": {
-                    "type": "boolean",
-                    "example": true
-                },
-                "scan_interval_seconds": {
-                    "type": "integer",
-                    "example": 3600
-                },
-                "scan_ports": {
-                    "type": "string",
-                    "example": "22,80,443,8080"
-                },
-                "scan_type": {
-                    "type": "string",
-                    "enum": [
-                        "connect",
-                        "syn",
-                        "ack",
-                        "udp",
-                        "aggressive",
-                        "comprehensive"
-                    ],
-                    "example": "connect"
-                },
-                "updated_at": {
-                    "type": "string"
-                }
-            }
-        },
-        "docs.PaginatedHostsResponse": {
-            "type": "object",
-            "properties": {
-                "data": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/docs.HostResponse"
-                    }
-                },
-                "pagination": {
-                    "$ref": "#/definitions/docs.PaginationInfo"
-                }
-            }
-        },
         "docs.PaginatedProfilesResponse": {
             "type": "object",
             "properties": {
@@ -7401,20 +7270,6 @@ const docTemplate = `{
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/docs.ProfileResponse"
-                    }
-                },
-                "pagination": {
-                    "$ref": "#/definitions/docs.PaginationInfo"
-                }
-            }
-        },
-        "docs.PaginatedScansResponse": {
-            "type": "object",
-            "properties": {
-                "data": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/docs.ScanResponse"
                     }
                 },
                 "pagination": {
@@ -7454,44 +7309,6 @@ const docTemplate = `{
                 "total_pages": {
                     "type": "integer",
                     "example": 8
-                }
-            }
-        },
-        "docs.PortBannerResponse": {
-            "type": "object",
-            "properties": {
-                "host_id": {
-                    "type": "string"
-                },
-                "id": {
-                    "type": "string"
-                },
-                "port": {
-                    "type": "integer",
-                    "example": 80
-                },
-                "protocol": {
-                    "type": "string",
-                    "enum": [
-                        "tcp",
-                        "udp"
-                    ],
-                    "example": "tcp"
-                },
-                "raw_banner": {
-                    "type": "string",
-                    "example": "HTTP/1.1 200 OK"
-                },
-                "scanned_at": {
-                    "type": "string"
-                },
-                "service": {
-                    "type": "string",
-                    "example": "nginx"
-                },
-                "version": {
-                    "type": "string",
-                    "example": "1.24.0"
                 }
             }
         },
@@ -7609,316 +7426,6 @@ const docTemplate = `{
                 }
             }
         },
-        "docs.SNMPDataResponse": {
-            "type": "object",
-            "properties": {
-                "collected_at": {
-                    "type": "string"
-                },
-                "if_count": {
-                    "type": "integer",
-                    "example": 4
-                },
-                "interfaces": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/docs.SNMPInterfaceResponse"
-                    }
-                },
-                "sys_contact": {
-                    "type": "string",
-                    "example": "admin@example.com"
-                },
-                "sys_descr": {
-                    "type": "string",
-                    "example": "Cisco IOS XE"
-                },
-                "sys_location": {
-                    "type": "string",
-                    "example": "Server Room A"
-                },
-                "sys_name": {
-                    "type": "string",
-                    "example": "router01"
-                },
-                "sys_uptime_cs": {
-                    "type": "integer",
-                    "example": 123456789
-                }
-            }
-        },
-        "docs.SNMPInterfaceResponse": {
-            "type": "object",
-            "properties": {
-                "admin_status": {
-                    "type": "string",
-                    "enum": [
-                        "up",
-                        "down",
-                        "testing",
-                        "unknown",
-                        "dormant",
-                        "notPresent",
-                        "lowerLayerDown"
-                    ],
-                    "example": "up"
-                },
-                "index": {
-                    "type": "integer",
-                    "example": 1
-                },
-                "mac": {
-                    "type": "string",
-                    "example": "00:1B:44:11:3A:B7"
-                },
-                "name": {
-                    "type": "string",
-                    "example": "eth0"
-                },
-                "rx_bytes": {
-                    "type": "integer",
-                    "example": 1048576
-                },
-                "speed_mbps": {
-                    "type": "number",
-                    "example": 1000
-                },
-                "status": {
-                    "type": "string",
-                    "enum": [
-                        "up",
-                        "down",
-                        "testing",
-                        "unknown",
-                        "dormant",
-                        "notPresent",
-                        "lowerLayerDown"
-                    ],
-                    "example": "up"
-                },
-                "tx_bytes": {
-                    "type": "integer",
-                    "example": 524288
-                }
-            }
-        },
-        "docs.ScanActivityDayResponse": {
-            "type": "object",
-            "properties": {
-                "completed": {
-                    "type": "integer",
-                    "example": 12
-                },
-                "date": {
-                    "type": "string",
-                    "example": "2026-12-14"
-                },
-                "failed": {
-                    "type": "integer",
-                    "example": 1
-                },
-                "running": {
-                    "type": "integer",
-                    "example": 2
-                }
-            }
-        },
-        "docs.ScanDiffEntryResponse": {
-            "type": "object",
-            "properties": {
-                "port": {
-                    "type": "integer",
-                    "example": 443
-                },
-                "prev_service_name": {
-                    "type": "string",
-                    "example": "http"
-                },
-                "prev_service_version": {
-                    "type": "string"
-                },
-                "prev_state": {
-                    "type": "string",
-                    "example": "filtered"
-                },
-                "protocol": {
-                    "type": "string",
-                    "example": "tcp"
-                },
-                "service_name": {
-                    "type": "string",
-                    "example": "https"
-                },
-                "service_version": {
-                    "type": "string",
-                    "example": "nginx/1.24.0"
-                },
-                "state": {
-                    "type": "string",
-                    "example": "open"
-                },
-                "status": {
-                    "description": "Status is \"new\" | \"closed\" | \"changed\" | \"unchanged\"",
-                    "type": "string",
-                    "enum": [
-                        "new",
-                        "closed",
-                        "changed",
-                        "unchanged"
-                    ],
-                    "example": "new"
-                }
-            }
-        },
-        "docs.ScanDiffResponse": {
-            "type": "object",
-            "properties": {
-                "changed_count": {
-                    "type": "integer",
-                    "example": 2
-                },
-                "closed_count": {
-                    "type": "integer",
-                    "example": 1
-                },
-                "curr_os_name": {
-                    "type": "string",
-                    "example": "Ubuntu 22.04"
-                },
-                "host_id": {
-                    "type": "string",
-                    "example": "550e8400-e29b-41d4-a716-446655440002"
-                },
-                "new_count": {
-                    "type": "integer",
-                    "example": 3
-                },
-                "os_changed": {
-                    "type": "boolean",
-                    "example": false
-                },
-                "ports": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/docs.ScanDiffEntryResponse"
-                    }
-                },
-                "prev_os_name": {
-                    "type": "string",
-                    "example": "Ubuntu 20.04"
-                },
-                "scan_a_id": {
-                    "type": "string",
-                    "example": "550e8400-e29b-41d4-a716-446655440000"
-                },
-                "scan_b_id": {
-                    "type": "string",
-                    "example": "550e8400-e29b-41d4-a716-446655440001"
-                },
-                "unchanged_count": {
-                    "type": "integer",
-                    "example": 47
-                }
-            }
-        },
-        "docs.ScanResponse": {
-            "type": "object",
-            "properties": {
-                "completed_at": {
-                    "type": "string"
-                },
-                "created_at": {
-                    "type": "string"
-                },
-                "created_by": {
-                    "type": "string"
-                },
-                "description": {
-                    "type": "string"
-                },
-                "duration": {
-                    "type": "string",
-                    "example": "14m30s"
-                },
-                "error_message": {
-                    "type": "string"
-                },
-                "id": {
-                    "type": "string",
-                    "example": "550e8400-e29b-41d4-a716-446655440000"
-                },
-                "name": {
-                    "type": "string",
-                    "example": "Ad-hoc scan: 192.168.1.0/24"
-                },
-                "options": {
-                    "type": "object",
-                    "additionalProperties": {
-                        "type": "string"
-                    }
-                },
-                "ports": {
-                    "type": "string",
-                    "example": "22,80,443"
-                },
-                "ports_scanned": {
-                    "type": "string",
-                    "example": "443 open / 1200 total"
-                },
-                "profile_id": {
-                    "type": "string",
-                    "example": "550e8400-e29b-41d4-a716-446655440001"
-                },
-                "progress": {
-                    "type": "number",
-                    "example": 65.5
-                },
-                "scan_type": {
-                    "type": "string",
-                    "enum": [
-                        "connect",
-                        "syn",
-                        "ack",
-                        "udp",
-                        "aggressive",
-                        "comprehensive"
-                    ],
-                    "example": "connect"
-                },
-                "started_at": {
-                    "type": "string"
-                },
-                "status": {
-                    "type": "string",
-                    "enum": [
-                        "pending",
-                        "running",
-                        "completed",
-                        "failed"
-                    ],
-                    "example": "running"
-                },
-                "tags": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    }
-                },
-                "targets": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    },
-                    "example": [
-                        "192.168.1.0/24",
-                        "myserver.local"
-                    ]
-                },
-                "updated_at": {
-                    "type": "string"
-                }
-            }
-        },
         "docs.ScheduleResponse": {
             "type": "object",
             "properties": {
@@ -7986,63 +7493,6 @@ const docTemplate = `{
                 },
                 "updated_at": {
                     "type": "string"
-                }
-            }
-        },
-        "docs.UpdateScanRequest": {
-            "type": "object",
-            "properties": {
-                "description": {
-                    "type": "string",
-                    "example": "Updated description"
-                },
-                "name": {
-                    "type": "string",
-                    "example": "Updated scan name"
-                },
-                "options": {
-                    "type": "object",
-                    "additionalProperties": {
-                        "type": "string"
-                    }
-                },
-                "os_detection": {
-                    "type": "boolean",
-                    "example": false
-                },
-                "ports": {
-                    "type": "string",
-                    "example": "22,80,443"
-                },
-                "profile_id": {
-                    "type": "string"
-                },
-                "scan_type": {
-                    "type": "string",
-                    "enum": [
-                        "connect",
-                        "syn",
-                        "ack",
-                        "udp",
-                        "aggressive",
-                        "comprehensive"
-                    ],
-                    "example": "connect"
-                },
-                "tags": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    }
-                },
-                "targets": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    },
-                    "example": [
-                        "192.168.1.0/24"
-                    ]
                 }
             }
         },
@@ -8240,6 +7690,14 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.CustomNameRequest": {
+            "type": "object",
+            "properties": {
+                "custom_name": {
+                    "type": "string"
+                }
+            }
+        },
         "handlers.DeviceListResponse": {
             "type": "object",
             "properties": {
@@ -8259,6 +7717,35 @@ const docTemplate = `{
                 },
                 "device_type": {
                     "type": "string"
+                }
+            }
+        },
+        "handlers.DeviceTypeRequest": {
+            "type": "object",
+            "properties": {
+                "device_type": {
+                    "type": "string",
+                    "enum": [
+                        "router",
+                        "switch",
+                        "access_point",
+                        "firewall",
+                        "server",
+                        "workstation",
+                        "laptop",
+                        "hypervisor",
+                        "nas",
+                        "printer",
+                        "camera",
+                        "phone",
+                        "tablet",
+                        "tv_media",
+                        "iot",
+                        "smart_home",
+                        "game_console",
+                        "voip",
+                        "unknown"
+                    ]
                 }
             }
         },
@@ -8440,6 +7927,372 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.HostRequest": {
+            "type": "object",
+            "required": [
+                "ip_address"
+            ],
+            "properties": {
+                "active": {
+                    "description": "Active controls scanning (ignore_scanning = !active). Omitted or null\nmeans active: a created host is scanned unless the client opts out.",
+                    "type": "boolean"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "hostname": {
+                    "type": "string"
+                },
+                "ip_address": {
+                    "type": "string"
+                },
+                "metadata": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "os": {
+                    "type": "string"
+                },
+                "os_version": {
+                    "type": "string"
+                },
+                "tags": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "handlers.HostResponse": {
+            "type": "object",
+            "properties": {
+                "banners": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/db.PortBanner"
+                    }
+                },
+                "certificates": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/db.Certificate"
+                    }
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "custom_name": {
+                    "description": "CustomName is the user-defined override (nil when unset).",
+                    "type": "string"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "device_type": {
+                    "description": "DeviceType is the kind of device. Always set; \"unknown\" when the host\nhas not been classified or no type scored high enough.",
+                    "type": "string",
+                    "enum": [
+                        "router",
+                        "switch",
+                        "access_point",
+                        "firewall",
+                        "server",
+                        "workstation",
+                        "laptop",
+                        "hypervisor",
+                        "nas",
+                        "printer",
+                        "camera",
+                        "phone",
+                        "tablet",
+                        "tv_media",
+                        "iot",
+                        "smart_home",
+                        "game_console",
+                        "voip",
+                        "unknown"
+                    ]
+                },
+                "device_type_confidence": {
+                    "description": "DeviceTypeConfidence is the classifier's 0-100 score for inferred types;\nomitted for manual types.",
+                    "type": "integer"
+                },
+                "device_type_source": {
+                    "description": "DeviceTypeSource is \"inferred\" (classifier) or \"manual\" (user override);\nomitted for hosts that have not been classified yet.",
+                    "type": "string",
+                    "enum": [
+                        "inferred",
+                        "manual"
+                    ]
+                },
+                "discovered_by": {
+                    "type": "string"
+                },
+                "display_name": {
+                    "description": "DisplayName is the winning name chosen by the identity resolver.\nAlways set — falls back to IPAddress when no source produced a usable name.",
+                    "type": "string"
+                },
+                "display_name_source": {
+                    "description": "DisplayNameSource tags where DisplayName came from:\ncustom|mdns|snmp|ptr|cert|ip.",
+                    "type": "string",
+                    "enum": [
+                        "custom",
+                        "mdns",
+                        "snmp",
+                        "ptr",
+                        "cert",
+                        "ip"
+                    ]
+                },
+                "dns_records": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/db.DNSRecord"
+                    }
+                },
+                "first_seen": {
+                    "type": "string"
+                },
+                "groups": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/db.HostGroupSummary"
+                    }
+                },
+                "hostname": {
+                    "type": "string"
+                },
+                "hostname_source": {
+                    "description": "HostnameSource is the provenance tag for Hostname: manual|ptr|mdns|snmp|cert.",
+                    "type": "string",
+                    "enum": [
+                        "manual",
+                        "ptr",
+                        "mdns",
+                        "snmp",
+                        "cert"
+                    ]
+                },
+                "id": {
+                    "type": "string"
+                },
+                "ip_address": {
+                    "type": "string"
+                },
+                "knowledge_score": {
+                    "type": "integer"
+                },
+                "last_scan_id": {
+                    "type": "integer"
+                },
+                "last_seen": {
+                    "type": "string"
+                },
+                "mac_address": {
+                    "type": "string"
+                },
+                "metadata": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "name_candidates": {
+                    "description": "NameCandidates is every automatic name candidate (usable or not) observed\nfor this host. Always present — make([]..., 0) rather than nil so it\nserializes as [] not null. Empty on list responses (computed only on\nGET /hosts/{id} where the related tables are joined).",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.NameCandidateResponse"
+                    }
+                },
+                "notes": {
+                    "description": "Notes is the free-form user notes for the host; omitted when unset.",
+                    "type": "string"
+                },
+                "os": {
+                    "description": "Deprecated: use OSFamily instead.",
+                    "type": "string"
+                },
+                "os_confidence": {
+                    "description": "OSConfidence is the nmap detection confidence percentage (0–100).",
+                    "type": "integer"
+                },
+                "os_family": {
+                    "description": "OSFamily is the broad OS family detected by nmap (e.g. \"Linux\", \"Windows\").",
+                    "type": "string"
+                },
+                "os_name": {
+                    "description": "OSName is the full OS name returned by nmap (e.g. \"Linux 5.15\").",
+                    "type": "string"
+                },
+                "os_version": {
+                    "description": "Deprecated: use OSName / OSVersion instead.",
+                    "type": "string"
+                },
+                "os_version_detail": {
+                    "description": "OSVersion is the OS generation / version string returned by nmap.",
+                    "type": "string"
+                },
+                "ports": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/db.PortInfo"
+                    }
+                },
+                "previous_status": {
+                    "type": "string"
+                },
+                "response_time_avg_ms": {
+                    "type": "integer"
+                },
+                "response_time_max_ms": {
+                    "type": "integer"
+                },
+                "response_time_min_ms": {
+                    "type": "integer"
+                },
+                "response_time_ms": {
+                    "type": "integer"
+                },
+                "scan_count": {
+                    "type": "integer"
+                },
+                "snmp_data": {
+                    "$ref": "#/definitions/db.HostSNMPData"
+                },
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "up",
+                        "down",
+                        "unknown",
+                        "gone"
+                    ]
+                },
+                "status_changed_at": {
+                    "type": "string"
+                },
+                "tags": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "timeout_count": {
+                    "type": "integer"
+                },
+                "total_ports": {
+                    "type": "integer"
+                },
+                "updated_at": {
+                    "type": "string"
+                },
+                "vendor": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.HostScanResponse": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "duration": {
+                    "type": "string"
+                },
+                "end_time": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "ports": {
+                    "type": "string"
+                },
+                "progress": {
+                    "type": "number"
+                },
+                "scan_type": {
+                    "type": "string",
+                    "enum": [
+                        "connect",
+                        "syn",
+                        "ack",
+                        "udp",
+                        "aggressive",
+                        "comprehensive"
+                    ]
+                },
+                "start_time": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "pending",
+                        "running",
+                        "completed",
+                        "failed"
+                    ]
+                },
+                "targets": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "handlers.HostUpdateRequest": {
+            "type": "object",
+            "properties": {
+                "active": {
+                    "description": "Active toggles scanning (ignore_scanning = !active).",
+                    "type": "boolean"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "hostname": {
+                    "description": "Hostname sets the hostname; an empty string clears it.",
+                    "type": "string"
+                },
+                "ip_address": {
+                    "description": "Accepted for compatibility with clients that send the full HostRequest\nshape; hosts have no stored description (notes replace it) and the IP\nis immutable.",
+                    "type": "string"
+                },
+                "metadata": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "notes": {
+                    "description": "Notes sets the free-form host notes; an empty string clears them.",
+                    "type": "string",
+                    "maxLength": 10000
+                },
+                "os": {
+                    "type": "string"
+                },
+                "os_version": {
+                    "type": "string"
+                },
+                "tags": {
+                    "description": "Tags replaces the tag list; an empty list clears it.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
         "handlers.JobStoppedResponse": {
             "type": "object",
             "properties": {
@@ -8475,6 +8328,33 @@ const docTemplate = `{
                 },
                 "75_100": {
                     "type": "integer"
+                }
+            }
+        },
+        "handlers.NameCandidateResponse": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string"
+                },
+                "not_usable_reason": {
+                    "type": "string"
+                },
+                "observed_at": {
+                    "type": "string"
+                },
+                "source": {
+                    "type": "string",
+                    "enum": [
+                        "custom",
+                        "mdns",
+                        "snmp",
+                        "ptr",
+                        "cert"
+                    ]
+                },
+                "usable": {
+                    "type": "boolean"
                 }
             }
         },
@@ -8567,6 +8447,229 @@ const docTemplate = `{
                     "type": "string",
                     "maxLength": 100,
                     "minLength": 1
+                }
+            }
+        },
+        "handlers.ScanRequest": {
+            "type": "object",
+            "properties": {
+                "description": {
+                    "type": "string"
+                },
+                "name": {
+                    "description": "Name and Targets are required on create; an update may omit them.",
+                    "type": "string",
+                    "maxLength": 255,
+                    "minLength": 1
+                },
+                "options": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "os_detection": {
+                    "type": "boolean"
+                },
+                "ports": {
+                    "type": "string"
+                },
+                "profile_id": {
+                    "type": "string"
+                },
+                "scan_type": {
+                    "type": "string",
+                    "enum": [
+                        "connect",
+                        "syn",
+                        "ack",
+                        "udp",
+                        "aggressive",
+                        "comprehensive"
+                    ]
+                },
+                "schedule_id": {
+                    "type": "integer"
+                },
+                "tags": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "targets": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "handlers.ScanResponse": {
+            "type": "object",
+            "properties": {
+                "completed_at": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "created_by": {
+                    "type": "string"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "duration": {
+                    "type": "string"
+                },
+                "error_message": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "options": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "ports": {
+                    "type": "string"
+                },
+                "ports_scanned": {
+                    "type": "string"
+                },
+                "profile_id": {
+                    "type": "string"
+                },
+                "progress": {
+                    "type": "number"
+                },
+                "scan_type": {
+                    "type": "string",
+                    "enum": [
+                        "connect",
+                        "syn",
+                        "ack",
+                        "udp",
+                        "aggressive",
+                        "comprehensive"
+                    ]
+                },
+                "schedule_id": {
+                    "type": "integer"
+                },
+                "started_at": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "pending",
+                        "running",
+                        "completed",
+                        "failed"
+                    ]
+                },
+                "tags": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "targets": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.ScanResult": {
+            "type": "object",
+            "properties": {
+                "banner": {
+                    "type": "string"
+                },
+                "host_ip": {
+                    "type": "string"
+                },
+                "hostname": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "os_confidence": {
+                    "type": "integer"
+                },
+                "os_family": {
+                    "type": "string"
+                },
+                "os_name": {
+                    "type": "string"
+                },
+                "os_version": {
+                    "type": "string"
+                },
+                "port": {
+                    "type": "integer"
+                },
+                "protocol": {
+                    "type": "string"
+                },
+                "scan_time": {
+                    "type": "string"
+                },
+                "service": {
+                    "type": "string"
+                },
+                "state": {
+                    "type": "string"
+                },
+                "version": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.ScanResultsResponse": {
+            "type": "object",
+            "properties": {
+                "closed_ports": {
+                    "type": "integer"
+                },
+                "generated_at": {
+                    "type": "string"
+                },
+                "open_ports": {
+                    "type": "integer"
+                },
+                "results": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.ScanResult"
+                    }
+                },
+                "scan_id": {
+                    "type": "string"
+                },
+                "summary": {
+                    "$ref": "#/definitions/db.ScanSummary"
+                },
+                "total_hosts": {
+                    "type": "integer"
+                },
+                "total_ports": {
+                    "type": "integer"
                 }
             }
         },

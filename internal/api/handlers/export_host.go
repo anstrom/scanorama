@@ -28,6 +28,28 @@ const (
 // ExportHosts handles GET /api/v1/hosts/export?format=csv|json
 // Streams all hosts matching the active filters without pagination.
 // Uses chunked reads (exportPageSize rows per page) to avoid buffering all rows.
+//
+//	@Summary	Export hosts as CSV or JSON
+//	@Description	Streams all hosts matching the active filters as a file download.
+//	@Description	Uses chunked DB reads so large exports do not buffer in memory.
+//	@Tags	Hosts
+//	@Produce	text/csv,application/json
+//	@Param	format      query  string  false  "Output format: csv (default) or json"  Enums(csv,json)
+//	@Param	status      query  string  false  "Filter by host status"
+//	@Param	os          query  string  false  "Filter by OS family"
+//	@Param	network     query  string  false  "Filter by network CIDR"
+//	@Param	vendor      query  string  false  "Filter by vendor"
+//	@Param	search      query  string  false  "Full-text search"
+//	@Param	sort_by     query  string  false  "Sort column"
+//	@Param	sort_order  query  string  false  "Sort direction: asc or desc"
+//	@Param	device_type query string false "Filter by device type"
+//	@Param	filter query string false "Structured filter expression, JSON-encoded"
+//	@Success	200  "CSV or JSON file download"
+//	@Security	ApiKeyAuth
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Router	/hosts/export [get]
+//	@ID	exportHosts
 func (h *HostHandler) ExportHosts(w http.ResponseWriter, r *http.Request) {
 	format := r.URL.Query().Get("format")
 	if format != exportFormatCSV && format != exportFormatJSON {
