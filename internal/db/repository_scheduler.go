@@ -179,8 +179,14 @@ func addScheduledScanFilters(
 
 	if len(f.OSFamily) > 0 {
 		argCount++
-		query += fmt.Sprintf(" AND os_family = ANY($%d)", argCount)
-		args = append(args, f.OSFamily)
+		// Hosts store the family as nmap reports it ("Linux"); a schedule
+		// may say "linux".
+		query += fmt.Sprintf(" AND LOWER(os_family) = ANY($%d)", argCount)
+		families := make([]string, len(f.OSFamily))
+		for i, family := range f.OSFamily {
+			families[i] = strings.ToLower(family)
+		}
+		args = append(args, families)
 	}
 
 	if len(f.Networks) > 0 {
