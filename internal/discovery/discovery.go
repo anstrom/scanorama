@@ -66,6 +66,8 @@ type Engine struct {
 	timeout     time.Duration
 	dnsResolver *internaldns.Resolver
 	observer    JobObserver
+	// exclusions overrides the exclusion lookup; tests only
+	exclusions func(ctx context.Context, targets []string) (db.ExclusionList, error)
 }
 
 // JobObserver is told when a discovery run by Discover starts and ends.
@@ -212,13 +214,7 @@ func (e *Engine) ScanNetwork(ctx context.Context, cfg *Config) (int, error) {
 		maxHosts = 10000
 	}
 
-	var discovered []Result
-	var scanErr error
-	if cfg.Method == methodDNS {
-		discovered, scanErr = e.dnsScan(ctx, *ipnet, maxHosts)
-	} else {
-		discovered, scanErr = e.nmapScan(ctx, *ipnet, maxHosts, cfg)
-	}
+	discovered, _, scanErr := e.discoverHosts(ctx, *ipnet, maxHosts, cfg)
 	if scanErr != nil {
 		return 0, scanErr
 	}
@@ -251,15 +247,53 @@ func (e *Engine) validateNetworkSize(ipnet net.IPNet) error {
 	return nil
 }
 
+// loadExclusions returns the enabled exclusions that apply to ipnet: the
+// global ones and those of every registered network overlapping it.
+func (e *Engine) loadExclusions(ctx context.Context, ipnet net.IPNet) (db.ExclusionList, error) {
+	targets := []string{ipnet.String()}
+	if e.exclusions != nil {
+		return e.exclusions(ctx, targets)
+	}
+	if e.db == nil {
+		return nil, nil
+	}
+	return db.NewNetworkRepository(e.db).ApplicableExclusions(ctx, targets)
+}
+
+// discoverHosts sweeps ipnet with the configured method, skipping excluded
+// addresses, and returns the hosts found and the exclusions applied. A nil
+// result means there was nothing to do.
+func (e *Engine) discoverHosts(
+	ctx context.Context, ipnet net.IPNet, maxHosts int, cfg *Config,
+) ([]Result, db.ExclusionList, error) {
+	// Fail closed: without the exclusions the sweep could probe hosts the
+	// user asked never to touch.
+	excluded, err := e.loadExclusions(ctx, ipnet)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to load exclusions: %w", err)
+	}
+
+	var results []Result
+	if cfg.Method == methodDNS {
+		results, err = e.dnsScan(ctx, ipnet, maxHosts, excluded)
+	} else {
+		results, err = e.nmapScan(ctx, ipnet, maxHosts, cfg, excluded)
+	}
+	return results, excluded, err
+}
+
 // dnsScan runs a DNS PTR sweep over ipnet and returns the discovered hosts. It
 // returns (nil, error) on configuration problems, and (nil, nil) if no hosts
-// respond — the caller interprets a nil slice as "nothing to do".
-func (e *Engine) dnsScan(ctx context.Context, ipnet net.IPNet, maxHosts int) ([]Result, error) {
+// respond — the caller interprets a nil slice as "nothing to do". Excluded
+// addresses are not looked up.
+func (e *Engine) dnsScan(
+	ctx context.Context, ipnet net.IPNet, maxHosts int, excluded db.ExclusionList,
+) ([]Result, error) {
 	if e.dnsResolver == nil {
 		return nil, fmt.Errorf("dns sweep: no DNS resolver configured on engine")
 	}
 	slog.Info("starting DNS PTR sweep", "network", ipnet.String())
-	results := dnsSweep(ctx, ipnet, e.dnsResolver, maxHosts)
+	results := dnsSweep(ctx, ipnet, e.dnsResolver, maxHosts, excluded)
 	if len(results) == 0 {
 		return nil, nil
 	}
@@ -268,12 +302,16 @@ func (e *Engine) dnsScan(ctx context.Context, ipnet net.IPNet, maxHosts int) ([]
 
 // nmapScan generates targets from ipnet, runs nmap, and returns discovered
 // hosts. It returns (nil, nil) when the network contains no targets to scan
-// (e.g. a /32 with no usable host addresses).
-func (e *Engine) nmapScan(ctx context.Context, ipnet net.IPNet, maxHosts int, cfg *Config) ([]Result, error) {
+// (e.g. a /32 with no usable host addresses, or one whose addresses are all
+// excluded). Excluded addresses are removed from the targets before nmap runs.
+func (e *Engine) nmapScan(
+	ctx context.Context, ipnet net.IPNet, maxHosts int, cfg *Config, excluded db.ExclusionList,
+) ([]Result, error) {
 	targets, err := e.generateTargetsFromCIDR(ipnet, maxHosts)
 	if err != nil {
 		return nil, fmt.Errorf("failed to generate targets: %w", err)
 	}
+	targets = dropExcludedTargets(targets, excluded)
 	if len(targets) == 0 {
 		slog.Info("no targets to discover")
 		return nil, nil
@@ -308,13 +346,7 @@ func (e *Engine) runDiscovery(ctx context.Context, job *db.DiscoveryJob, config 
 		maxHosts = 10000
 	}
 
-	var discoveredHosts []Result
-	var scanErr error
-	if config.Method == methodDNS {
-		discoveredHosts, scanErr = e.dnsScan(ctx, job.Network.IPNet, maxHosts)
-	} else {
-		discoveredHosts, scanErr = e.nmapScan(ctx, job.Network.IPNet, maxHosts, config)
-	}
+	discoveredHosts, excluded, scanErr := e.discoverHosts(ctx, job.Network.IPNet, maxHosts, config)
 	if scanErr != nil {
 		job.Status = db.DiscoveryJobStatusFailed
 		runErr = scanErr
@@ -348,7 +380,7 @@ func (e *Engine) runDiscovery(ctx context.Context, job *db.DiscoveryJob, config 
 		}
 
 		hostRepo := db.NewHostRepository(e.db)
-		goneCount, gErr := hostRepo.MarkGoneHosts(ctx, job.Network.String(), discoveredIPs, job.ID)
+		goneCount, gErr := hostRepo.MarkGoneHosts(ctx, job.Network.String(), discoveredIPs, excluded.Strings(), job.ID)
 		if gErr != nil {
 			slog.Warn("failed to mark gone hosts",
 				"network", job.Network.String(), "error", gErr)
@@ -440,6 +472,23 @@ func (e *Engine) generateTargetsFromCIDR(ipnet net.IPNet, maxHosts int) ([]strin
 	}
 
 	return targets, nil
+}
+
+// dropExcludedTargets returns the target addresses that no exclusion covers.
+func dropExcludedTargets(targets []string, excluded db.ExclusionList) []string {
+	if len(excluded) == 0 {
+		return targets
+	}
+	kept := make([]string, 0, len(targets))
+	for _, target := range targets {
+		if !excluded.Contains(net.ParseIP(target)) {
+			kept = append(kept, target)
+		}
+	}
+	if skipped := len(targets) - len(kept); skipped > 0 {
+		slog.Info("skipping excluded discovery targets", "excluded", skipped, "remaining", len(kept))
+	}
+	return kept
 }
 
 // nextIP returns the next IP address.
