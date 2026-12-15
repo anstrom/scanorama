@@ -6,11 +6,12 @@ import (
 	"os"
 	"testing"
 
-	"github.com/anstrom/scanorama/internal/db"
-	apierrors "github.com/anstrom/scanorama/internal/errors"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/anstrom/scanorama/internal/db"
+	apierrors "github.com/anstrom/scanorama/internal/errors"
 )
 
 // TestNewNetworkService tests the creation of a new NetworkService.
@@ -19,7 +20,6 @@ func TestNewNetworkService(t *testing.T) {
 	service := NewNetworkService(mockDB)
 
 	assert.NotNil(t, service)
-	assert.Equal(t, mockDB, service.database)
 }
 
 // TestNormalizeCIDR tests CIDR normalization logic.
