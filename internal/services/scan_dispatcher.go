@@ -294,7 +294,8 @@ func (d *ScanDispatcher) release(id uuid.UUID) {
 // ErrScanStopped is returned by a dispatched job whose scan was stopped while
 // it ran: the scan stays failed and the job reports it so instead of as
 // completed. The error text carries the stored reason when it can be read.
-var ErrScanStopped = stderrors.New("scan stopped")
+// It is scanning.ErrScanStopped, so the scan queue logs it as a stop.
+var ErrScanStopped = scanning.ErrScanStopped
 
 // defaultStoppedReason is reported when a stopped scan's reason cannot be read.
 const defaultStoppedReason = "stopped"

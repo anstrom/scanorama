@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -418,7 +419,8 @@ func (q *ScanQueue) executeJob(ctx context.Context, workerID int, job Job) {
 
 	if err != nil {
 		q.totalFailed.Add(1)
-		logging.Error("Job failed",
+		level, msg := jobFailureLog(err)
+		logging.Default().Log(context.Background(), level, msg,
 			"worker_id", workerID,
 			"job_id", job.ID(),
 			"job_type", job.Type(),
@@ -434,6 +436,15 @@ func (q *ScanQueue) executeJob(ctx context.Context, workerID int, job Job) {
 	}
 
 	q.updateMetrics()
+}
+
+// jobFailureLog is the level and message for a job that returned err: a
+// stopped scan is expected and logged at info, any other failure at error.
+func jobFailureLog(err error) (level slog.Level, msg string) {
+	if errors.Is(err, ErrScanStopped) {
+		return slog.LevelInfo, "Job stopped"
+	}
+	return slog.LevelError, "Job failed"
 }
 
 // updateMetrics pushes current active-scan count to Prometheus metrics.
