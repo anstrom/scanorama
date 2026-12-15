@@ -2,7 +2,8 @@
 // This file feeds the dashboard Activity panel: ActivityPublisher pushes scan
 // and discovery lifecycle events over the WebSocket as the scan queue runs
 // jobs, and ActivityHandler serves recent history so the panel is not empty
-// on page load. Both produce the same message shapes.
+// on page load. Both produce the same message shapes. The publisher also
+// hands the same events to webhook subscribers.
 package handlers
 
 import (
@@ -14,6 +15,7 @@ import (
 
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/scanning"
+	"github.com/anstrom/scanorama/internal/services"
 )
 
 const (
@@ -33,14 +35,27 @@ type activityBroadcaster interface {
 	BroadcastHostStatusChange(change *HostStatusMessage) error
 }
 
+// WebhookPublisher queues events for webhook subscribers without blocking;
+// *services.WebhookService implements it.
+type WebhookPublisher interface {
+	Publish(event services.WebhookEvent)
+}
+
 // ActivityPublisher implements scanning.JobObserver. Every scan and
 // discovery job that runs through the scan queue (API scans, smart scans,
 // scheduled per-host scans, API and network discoveries) produces a
 // "running" update when a worker starts it and a "completed" or "failed"
 // update when it returns.
+//
+// With WithWebhooks, the same events go to webhook subscribers: scan.started
+// when a scan starts, scan.completed and discovery.completed when a job
+// ends (Status says whether it completed or failed), and host.online or
+// host.offline when a host's status changes. The payload is the WebSocket
+// message for the event.
 type ActivityPublisher struct {
-	ws     activityBroadcaster
-	logger *slog.Logger
+	ws       activityBroadcaster
+	webhooks WebhookPublisher
+	logger   *slog.Logger
 	// spawn runs slow work off the queue's worker goroutine; tests make it synchronous.
 	spawn func(func())
 }
@@ -55,6 +70,22 @@ func NewActivityPublisher(ws activityBroadcaster, logger *slog.Logger) *Activity
 }
 
 var _ scanning.JobObserver = (*ActivityPublisher)(nil)
+
+// WithWebhooks makes the publisher also deliver its events to webhook
+// subscribers through w; a nil w leaves webhooks off. Call it before the
+// scan queue starts.
+func (p *ActivityPublisher) WithWebhooks(w WebhookPublisher) *ActivityPublisher {
+	p.webhooks = w
+	return p
+}
+
+// publishWebhook queues a webhook event when webhooks are configured.
+func (p *ActivityPublisher) publishWebhook(eventType string, payload any) {
+	if p.webhooks == nil {
+		return
+	}
+	p.webhooks.Publish(services.WebhookEvent{Type: eventType, Payload: payload, FiredAt: time.Now().UTC()})
+}
 
 // scanResulter is any scan job that reports its result: *scanning.ScanJob
 // and the jobs that wrap it, such as the scan dispatcher's.
@@ -87,9 +118,9 @@ func (p *ActivityPublisher) JobStarted(job scanning.Job) {
 		return
 	}
 	if j, ok := asScanJob(job); ok {
-		p.logErr(p.ws.BroadcastScanUpdate(&ScanUpdateMessage{
-			ScanID: j.ID(), Target: j.Target(), Status: db.ScanJobStatusRunning,
-		}))
+		msg := &ScanUpdateMessage{ScanID: j.ID(), Target: j.Target(), Status: db.ScanJobStatusRunning}
+		p.logErr(p.ws.BroadcastScanUpdate(msg))
+		p.publishWebhook(services.EventScanStarted, msg)
 	}
 }
 
@@ -98,12 +129,20 @@ func (p *ActivityPublisher) JobFinished(job scanning.Job, err error) {
 	switch j := job.(type) {
 	case *discoveryJob:
 		// Reading the diff takes several queries; JobObserver must not block
-		// the worker, so build and send the update in the background.
-		p.spawn(func() { p.logErr(p.ws.BroadcastDiscoveryUpdate(p.discoveryFinished(j, err))) })
+		// the worker, so build and send the update in the background. This
+		// goroutine is not tracked: a discovery that ends during shutdown may
+		// publish after the webhook service has closed, and that webhook is
+		// dropped (logged). The job's row still records the outcome.
+		p.spawn(func() {
+			msg := p.discoveryFinished(j, err)
+			p.logErr(p.ws.BroadcastDiscoveryUpdate(msg))
+			p.publishWebhook(services.EventDiscoveryCompleted, msg)
+		})
 	default:
 		if sj, ok := asScanJob(job); ok {
 			if msg := scanFinished(sj, err); msg != nil {
 				p.logErr(p.ws.BroadcastScanUpdate(msg))
+				p.publishWebhook(services.EventScanCompleted, msg)
 			}
 		}
 	}
@@ -161,10 +200,30 @@ func (p *ActivityPublisher) discoveryFinished(j *discoveryJob, err error) *Disco
 // as GET /activity does, so the UI can match the two by timestamp: the
 // trigger's JSON carries the database session's time zone offset.
 func (p *ActivityPublisher) PublishHostStatusChange(c db.HostStatusChange) {
-	p.logErr(p.ws.BroadcastHostStatusChange(&HostStatusMessage{
+	msg := &HostStatusMessage{
 		HostID: c.HostID, IPAddress: c.IPAddress,
 		OldStatus: c.OldStatus, NewStatus: c.NewStatus, ChangedAt: c.ChangedAt.UTC(),
-	}))
+	}
+	p.logErr(p.ws.BroadcastHostStatusChange(msg))
+	if eventType, ok := hostStatusWebhookEvent(c.OldStatus, c.NewStatus); ok {
+		p.publishWebhook(eventType, msg)
+	}
+}
+
+// hostStatusWebhookEvent maps a host status transition to a webhook event:
+// host.online when a host comes up, host.offline when an online (or
+// unknown) host goes down or gone. down to gone is not a new outage, and
+// transitions to unknown have no event.
+func hostStatusWebhookEvent(oldStatus, newStatus string) (string, bool) {
+	switch newStatus {
+	case db.HostStatusUp:
+		return services.EventHostOnline, oldStatus != db.HostStatusUp
+	case db.HostStatusDown, db.HostStatusGone:
+		offline := oldStatus == db.HostStatusDown || oldStatus == db.HostStatusGone
+		return services.EventHostOffline, !offline
+	default:
+		return "", false
+	}
 }
 
 func (p *ActivityPublisher) logErr(err error) {

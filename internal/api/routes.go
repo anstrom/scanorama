@@ -17,6 +17,15 @@ import (
 	"github.com/anstrom/scanorama/internal/services"
 )
 
+// webhookPublisher returns the webhook service as an interface value, or a
+// true nil when event delivery is off (see scanEnqueuer).
+func (s *Server) webhookPublisher() apihandlers.WebhookPublisher {
+	if s.webhooks == nil {
+		return nil
+	}
+	return s.webhooks
+}
+
 // scanEnqueuer returns the scan dispatcher as an interface value, or a true
 // nil when there is none (a nil *ScanDispatcher in an interface is non-nil).
 func (s *Server) scanEnqueuer() services.ScanEnqueuer {
@@ -70,6 +79,11 @@ func (s *Server) setupRoutes() {
 	s.scheduler = s.buildScheduler(profileManager, smartScanSvc)
 	handlerManager := apihandlers.New(s.logger, s.metrics).
 		WithRingBuffer(s.ringBuffer)
+	webhookSvc := services.NewWebhookService(db.NewWebhookRepository(s.database), s.logger)
+	if s.database != nil {
+		// Without a database there are no subscribers to deliver events to.
+		s.webhooks = webhookSvc
+	}
 	s.setupLiveRoutes(api, handlerManager)
 	if s.scanQueue != nil {
 		handlerManager.SetScanQueue(s.scanQueue)
@@ -103,7 +117,7 @@ func (s *Server) setupRoutes() {
 
 	s.setupStatsSettingsRoutes(api)
 	s.setupAdminSNMPRoutes(api)
-	s.setupWebhookAlertRoutes(api)
+	s.setupWebhookAlertRoutes(api, webhookSvc)
 	s.setupDocRoutes()
 	// The web UI answers what no route claimed. mux calls NotFoundHandler only
 	// when no route matched and no method mismatched, so every API status code
@@ -117,14 +131,14 @@ func (s *Server) setupRoutes() {
 // setupLiveRoutes registers the WebSocket endpoints and feeds the dashboard
 // Activity panel: job lifecycle events from the scan queue, host status
 // changes from the database (listened to from Start), and GET /activity for
-// the history shown on page load.
+// the history shown on page load. The same events go to webhook subscribers.
 func (s *Server) setupLiveRoutes(api *mux.Router, hm *apihandlers.HandlerManager) {
 	api.HandleFunc("/ws", hm.GeneralWebSocket).Methods("GET")
 	api.HandleFunc("/ws/scans", hm.ScanWebSocket).Methods("GET")
 	api.HandleFunc("/ws/logs", hm.LogsWebSocket).Methods("GET")
 
 	s.websocket = hm.WebSocket()
-	s.activity = apihandlers.NewActivityPublisher(s.websocket, s.logger)
+	s.activity = apihandlers.NewActivityPublisher(s.websocket, s.logger).WithWebhooks(s.webhookPublisher())
 	if s.scanQueue != nil {
 		s.scanQueue.SetObserver(s.activity)
 	}
@@ -299,9 +313,9 @@ func (s *Server) setupPortRoutes(api *mux.Router, h *apihandlers.PortHandler) {
 	api.HandleFunc("/ports/{port}", h.GetPort).Methods("GET")
 }
 
-// setupWebhookAlertRoutes wires the webhook and alert services and registers their routes.
-func (s *Server) setupWebhookAlertRoutes(api *mux.Router) {
-	webhookSvc := services.NewWebhookService(db.NewWebhookRepository(s.database), s.logger)
+// setupWebhookAlertRoutes wires the webhook and alert services and registers
+// their routes. webhookSvc is the service that also delivers activity events.
+func (s *Server) setupWebhookAlertRoutes(api *mux.Router, webhookSvc *services.WebhookService) {
 	s.setupWebhookRoutes(api, apihandlers.NewWebhookHandler(webhookSvc, s.logger, s.metrics))
 	alertSvc := services.NewAlertService(db.NewAlertRepository(s.database), webhookSvc, s.logger)
 	s.setupAlertRoutes(api, apihandlers.NewAlertHandler(alertSvc, s.logger, s.metrics))
