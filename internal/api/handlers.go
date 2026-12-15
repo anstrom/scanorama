@@ -32,6 +32,7 @@ func getVersion() string {
 // System handler constants.
 const (
 	healthCheckTimeout = 5 * time.Second
+	adminDBPingTimeout = 2 * time.Second
 	apiServiceNameFull = "scanorama-api"
 	apiServiceName     = "scanorama"
 )
@@ -182,7 +183,7 @@ func (s *Server) metricsHandler(w http.ResponseWriter, r *http.Request) {
 // adminStatusHandler godoc
 //
 //	@Summary	Admin status
-//	@Description	Returns administrative status information
+//	@Description	Returns administrative status information, including database connectivity
 //	@Tags	Admin
 //	@Produce	json
 //	@Security	ApiKeyAuth
@@ -200,9 +201,36 @@ func (s *Server) adminStatusHandler(w http.ResponseWriter, r *http.Request) {
 			ReadTimeout:  s.httpServer.ReadTimeout,
 			WriteTimeout: s.httpServer.WriteTimeout,
 		},
+		Database: s.adminDatabaseInfo(r.Context()),
 	}
 
 	s.WriteJSON(w, r, http.StatusOK, response)
+}
+
+// adminDatabaseInfo pings the database with a short timeout and reports
+// whether it answered, plus the connection pool's current numbers.
+func (s *Server) adminDatabaseInfo(ctx context.Context) AdminDatabaseInfo {
+	if s.database == nil {
+		return AdminDatabaseInfo{}
+	}
+
+	stats := s.database.Stats()
+	info := AdminDatabaseInfo{
+		Configured:         true,
+		OpenConnections:    stats.OpenConnections,
+		InUse:              stats.InUse,
+		Idle:               stats.Idle,
+		MaxOpenConnections: stats.MaxOpenConnections,
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, adminDBPingTimeout)
+	defer cancel()
+	if err := s.database.Ping(ctx); err != nil {
+		info.Error = err.Error()
+		return info
+	}
+	info.Connected = true
+	return info
 }
 
 // redirectToSwagger redirects to the Swagger UI.
@@ -247,9 +275,23 @@ type VersionResponse struct {
 
 // AdminStatusResponse is the body of GET /admin/status.
 type AdminStatusResponse struct {
-	AdminStatus string          `json:"admin_status" example:"active"`
-	Timestamp   time.Time       `json:"timestamp"`
-	ServerInfo  AdminServerInfo `json:"server_info"`
+	AdminStatus string            `json:"admin_status" example:"active"`
+	Timestamp   time.Time         `json:"timestamp"`
+	ServerInfo  AdminServerInfo   `json:"server_info"`
+	Database    AdminDatabaseInfo `json:"database"`
+}
+
+// AdminDatabaseInfo reports whether the database answers a ping and the
+// connection pool's numbers. Configured is false when the server runs
+// without a database.
+type AdminDatabaseInfo struct {
+	Configured         bool   `json:"configured"`
+	Connected          bool   `json:"connected"`
+	Error              string `json:"error,omitempty" example:"dial tcp 127.0.0.1:5432: connect: connection refused"`
+	OpenConnections    int    `json:"open_connections"`
+	InUse              int    `json:"in_use"`
+	Idle               int    `json:"idle"`
+	MaxOpenConnections int    `json:"max_open_connections"`
 }
 
 // AdminServerInfo describes the HTTP listener. Timeouts are in nanoseconds.

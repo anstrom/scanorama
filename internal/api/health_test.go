@@ -65,3 +65,44 @@ func TestHealthHandler_NoDatabase(t *testing.T) {
 	assert.Equal(t, "healthy", body["status"])
 	assert.Equal(t, "not configured", body["checks"].(map[string]any)["database"])
 }
+
+func getAdminStatusDatabase(t *testing.T, s *Server) map[string]any {
+	t.Helper()
+	s.httpServer = &http.Server{Addr: "127.0.0.1:8080"}
+	rec := httptest.NewRecorder()
+	s.adminStatusHandler(rec, httptest.NewRequest(http.MethodGet, "/api/v1/admin/status", http.NoBody))
+	require.Equal(t, http.StatusOK, rec.Code)
+	var body map[string]any
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+	database, ok := body["database"].(map[string]any)
+	require.True(t, ok, "admin status must carry a database object")
+	return database
+}
+
+func TestAdminStatus_DatabaseUp(t *testing.T) {
+	s, mock := healthServer(t)
+	mock.ExpectPing()
+
+	database := getAdminStatusDatabase(t, s)
+
+	assert.Equal(t, true, database["configured"])
+	assert.Equal(t, true, database["connected"])
+	assert.NotContains(t, database, "error")
+	assert.Contains(t, database, "open_connections")
+	assert.Contains(t, database, "in_use")
+	assert.Contains(t, database, "idle")
+	assert.Contains(t, database, "max_open_connections")
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestAdminStatus_DatabaseUnreachable(t *testing.T) {
+	s, mock := healthServer(t)
+	mock.ExpectPing().WillReturnError(errors.New("connection refused"))
+
+	database := getAdminStatusDatabase(t, s)
+
+	assert.Equal(t, true, database["configured"])
+	assert.Equal(t, false, database["connected"])
+	assert.Equal(t, "connection refused", database["error"])
+	assert.NoError(t, mock.ExpectationsWereMet())
+}

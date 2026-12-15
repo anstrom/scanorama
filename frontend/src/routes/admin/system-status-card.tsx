@@ -29,8 +29,14 @@ export function SystemStatusCard() {
   const healthStatus =
     (status?.admin_status as string | undefined) ?? "unknown";
   const serverAddress = (serverInfo.address as string | undefined) ?? "—";
-  const dbConnected = (status as Record<string, unknown> | undefined)
-    ?.database as { connected?: boolean } | undefined;
+  const database = adminStatus?.database;
+  const dbStatus = !database
+    ? null
+    : database.configured === false
+      ? "not configured"
+      : database.connected
+        ? "connected"
+        : "disconnected";
 
   const versionStr = (ver?.version as string | undefined) ?? "—";
   const commitStr = (ver?.commit as string | undefined) ?? null;
@@ -87,14 +93,14 @@ export function SystemStatusCard() {
       <div className="grid grid-cols-2 md:grid-cols-3 gap-x-6 gap-y-4 mb-4">
         <InfoRow icon={Server} label="API address" value={serverAddress} mono />
 
-        {dbConnected !== undefined ? (
+        {dbStatus ? (
           <InfoRow
             icon={Database}
             label="Database"
             value={
-              <StatusBadge
-                status={dbConnected.connected ? "connected" : "disconnected"}
-              />
+              <span title={database?.error}>
+                <StatusBadge status={dbStatus} />
+              </span>
             }
           />
         ) : (

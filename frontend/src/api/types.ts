@@ -121,7 +121,7 @@ export interface paths {
         };
         /**
          * Admin status
-         * @description Returns administrative status information
+         * @description Returns administrative status information, including database connectivity
          */
         get: operations["getAdminStatus"];
         put?: never;
@@ -1907,6 +1907,16 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        "api.AdminDatabaseInfo": {
+            configured?: boolean;
+            connected?: boolean;
+            /** @example dial tcp 127.0.0.1:5432: connect: connection refused */
+            error?: string;
+            idle?: number;
+            in_use?: number;
+            max_open_connections?: number;
+            open_connections?: number;
+        };
         "api.AdminServerInfo": {
             /** @example 127.0.0.1:8080 */
             address?: string;
@@ -1916,6 +1926,7 @@ export interface components {
         "api.AdminStatusResponse": {
             /** @example active */
             admin_status?: string;
+            database?: components["schemas"]["api.AdminDatabaseInfo"];
             server_info?: components["schemas"]["api.AdminServerInfo"];
             timestamp?: string;
         };
