@@ -1128,6 +1128,8 @@ type networkScanResponse struct {
 func (req *networkScanRequest) toCreateScanInput(
 	name string, targets []string, networkID *uuid.UUID,
 ) db.CreateScanInput {
+	// A network scan is started by a user through the API, like POST /scans.
+	src := db.ScanSourceAPI
 	input := db.CreateScanInput{
 		Name:      name,
 		Targets:   targets,
@@ -1135,6 +1137,7 @@ func (req *networkScanRequest) toCreateScanInput(
 		Ports:     req.Ports,
 		ProfileID: req.ProfileID,
 		NetworkID: networkID,
+		Source:    &src,
 	}
 	if req.ProfileID == nil || *req.ProfileID == "" {
 		input.ProfileID = nil
