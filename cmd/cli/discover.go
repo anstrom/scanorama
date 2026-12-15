@@ -66,7 +66,9 @@ Discovery can be performed on:
 - Configured networks (--configured-networks or --network)
 - Auto-discovered local networks (--all-networks)
 
-Network exclusions are automatically applied during discovery.
+The server skips every address covered by a global exclusion or by an
+exclusion of a registered network that overlaps the target (see
+"scanorama networks exclusions").
 
 Discovery runs on the Scanorama server; this command starts the job, waits
 for it and prints what it found. A configured network is discovered with its
