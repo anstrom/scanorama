@@ -2878,6 +2878,7 @@ export interface components {
             closed_ports?: number;
             generated_at?: string;
             open_ports?: number;
+            pagination?: components["schemas"]["handlers.PaginationInfo"];
             results?: components["schemas"]["handlers.ScanResult"][];
             scan_id?: string;
             summary?: components["schemas"]["db.ScanSummary"];

@@ -38,6 +38,12 @@ export interface ScanResultsData {
   generated_at?: string;
   results?: ScanResultEntry[];
   summary?: ScanResultsSummary;
+  pagination?: {
+    page?: number;
+    page_size?: number;
+    total_items?: number;
+    total_pages?: number;
+  };
 }
 
 type ScanStatus =

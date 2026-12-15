@@ -306,6 +306,77 @@ func TestScanHandler_GetScanResults_MockStore(t *testing.T) {
 		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
 		assert.Equal(t, float64(0), resp["total_hosts"])
 	})
+
+	t.Run("reports the full result count and the page's position", func(t *testing.T) {
+		h, store, ctrl := newScanHandlerWithMock(t)
+		defer ctrl.Finish()
+
+		scanID := uuid.New()
+		page := []*db.ScanResult{
+			{ID: uuid.New(), ScanID: scanID, Port: 22, Protocol: "tcp", State: "open"},
+			{ID: uuid.New(), ScanID: scanID, Port: 80, Protocol: "tcp", State: "open"},
+		}
+		store.EXPECT().
+			GetScan(gomock.Any(), scanID).
+			Return(makeScan(scanID, "T", "completed", "connect"), nil)
+		store.EXPECT().
+			GetScanResults(gomock.Any(), scanID, 2, 2).
+			Return(page, int64(5), nil)
+		store.EXPECT().
+			GetScanSummary(gomock.Any(), scanID).
+			Return(&db.ScanSummary{ScanID: scanID, TotalHosts: 1, OpenPorts: 5}, nil)
+
+		router, _ := routerWithID(http.MethodGet, "/api/v1/scans/{id}/results", h.GetScanResults)
+		req := httptest.NewRequest(http.MethodGet,
+			fmt.Sprintf("/api/v1/scans/%s/results?page=2&page_size=2", scanID), nil)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+
+		require.Equal(t, http.StatusOK, w.Code)
+		var resp map[string]any
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+		assert.Equal(t, float64(5), resp["total_ports"])
+		assert.Len(t, resp["results"], 2)
+		pagination, ok := resp["pagination"].(map[string]any)
+		require.True(t, ok, "pagination object missing: %v", resp)
+		assert.Equal(t, float64(2), pagination["page"])
+		assert.Equal(t, float64(2), pagination["page_size"])
+		assert.Equal(t, float64(5), pagination["total_items"])
+		assert.Equal(t, float64(3), pagination["total_pages"])
+	})
+
+	t.Run("returns 400 for a non-numeric page", func(t *testing.T) {
+		h, _, ctrl := newScanHandlerWithMock(t)
+		defer ctrl.Finish()
+
+		router, _ := routerWithID(http.MethodGet, "/api/v1/scans/{id}/results", h.GetScanResults)
+		req := httptest.NewRequest(http.MethodGet,
+			fmt.Sprintf("/api/v1/scans/%s/results?page=abc", uuid.New()), nil)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+	})
+
+	t.Run("returns 500 when GetScanResults fails", func(t *testing.T) {
+		h, store, ctrl := newScanHandlerWithMock(t)
+		defer ctrl.Finish()
+
+		scanID := uuid.New()
+		store.EXPECT().
+			GetScan(gomock.Any(), scanID).
+			Return(makeScan(scanID, "T", "completed", "connect"), nil)
+		store.EXPECT().
+			GetScanResults(gomock.Any(), scanID, 0, 50).
+			Return(nil, int64(0), fmt.Errorf("db down"))
+
+		router, _ := routerWithID(http.MethodGet, "/api/v1/scans/{id}/results", h.GetScanResults)
+		req := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/v1/scans/%s/results", scanID), nil)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusInternalServerError, w.Code)
+	})
 }
 
 // ── MockScanServicer satisfies ScanServicer interface (compile-time check) ──────────
