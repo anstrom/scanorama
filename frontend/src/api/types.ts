@@ -27,6 +27,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List recent log entries
+         * @description Returns entries from the in-memory log buffer, newest first.
+         */
+        get: operations["getAdminLogs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List settings
+         * @description Returns every runtime setting with its current value.
+         */
+        get: operations["getAdminSettings"];
+        /**
+         * Update a setting
+         * @description Sets one runtime setting. Returns 404 for an unknown key.
+         */
+        put: operations["updateAdminSetting"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/snmp/credentials": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List SNMP credentials
+         * @description Returns the stored SNMP credential sets without their secrets.
+         */
+        get: operations["listSNMPCredentials"];
+        /**
+         * Create or replace an SNMP credential
+         * @description Creates or replaces the credential set for a network and SNMP version.
+         */
+        put: operations["upsertSNMPCredential"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/snmp/credentials/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete an SNMP credential */
+        delete: operations["deleteSNMPCredential"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/status": {
         parameters: {
             query?: never;
@@ -39,6 +124,26 @@ export interface paths {
          * @description Returns administrative status information
          */
         get: operations["getAdminStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/workers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get worker status
+         * @description Returns the scan queue workers and what each is doing.
+         */
+        get: operations["getAdminWorkers"];
         put?: never;
         post?: never;
         delete?: never;
@@ -291,6 +396,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/discovery/compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Compare two discovery runs
+         * @description Returns the hosts that differ between two runs. Returns 422 when the runs are for
+         *     different networks.
+         */
+        get: operations["compareDiscoveryRuns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/discovery/{discoveryId}": {
         parameters: {
             query?: never;
@@ -303,6 +429,27 @@ export interface paths {
          * @description Get discovery job details by ID
          */
         get: operations["getDiscoveryJob"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/discovery/{discoveryId}/diff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List what a discovery run changed
+         * @description Returns the hosts that appeared, disappeared or changed since the previous run on the same
+         *     network.
+         */
+        get: operations["getDiscoveryDiff"];
         put?: never;
         post?: never;
         delete?: never;
@@ -395,6 +542,65 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List host groups */
+        get: operations["listGroups"];
+        put?: never;
+        /** Create a host group */
+        post: operations["createGroup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/groups/{groupId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get a host group */
+        get: operations["getGroup"];
+        /** Update a host group */
+        put: operations["updateGroup"];
+        post?: never;
+        /**
+         * Delete a host group
+         * @description Deletes the group. Its hosts are kept.
+         */
+        delete: operations["deleteGroup"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/groups/{groupId}/hosts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the hosts in a group */
+        get: operations["listGroupMembers"];
+        put?: never;
+        /** Add hosts to a group */
+        post: operations["addGroupMembers"];
+        /** Remove hosts from a group */
+        delete: operations["removeGroupMembers"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -433,6 +639,30 @@ export interface paths {
          * @description Manually add a host to the inventory
          */
         post: operations["createHost"];
+        /**
+         * Delete several hosts
+         * @description Deletes the listed hosts and reports how many were removed.
+         */
+        delete: operations["bulkDeleteHosts"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hosts/bulk/tags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change tags on several hosts
+         * @description Adds, removes or sets the given tags on every listed host.
+         */
+        post: operations["bulkUpdateTags"];
         delete?: never;
         options?: never;
         head?: never;
@@ -524,6 +754,25 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hosts/{hostId}/tags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Replace a host's tags */
+        put: operations["replaceHostTags"];
+        /** Add tags to a host */
+        post: operations["addHostTags"];
+        /** Remove tags from a host */
+        delete: operations["deleteHostTags"];
         options?: never;
         head?: never;
         patch?: never;
@@ -985,6 +1234,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/profiles/{profileId}/clone": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Clone a scan profile
+         * @description Creates a copy of the profile under a new name. POST /profiles/{id}/fork does the same.
+         */
+        post: operations["cloneProfile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/profiles/{profileId}/stats": {
         parameters: {
             query?: never;
@@ -1297,6 +1566,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/schedules/{scheduleId}/next-run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get when a schedule runs next */
+        get: operations["getScheduleNextRun"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/search": {
         parameters: {
             query?: never;
@@ -1475,6 +1761,26 @@ export interface paths {
          * @description Returns detailed system status information
          */
         get: operations["getStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List tags
+         * @description Returns every distinct tag in use on hosts.
+         */
+        get: operations["listTags"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1746,11 +2052,51 @@ export interface components {
             /** @enum {string} */
             source?: "mdns" | "dns" | "snmp" | "netbios" | "user";
         };
+        "db.DeviceSuggestion": {
+            confidence_reason?: string;
+            confidence_score?: number;
+            created_at?: string;
+            device_id?: string;
+            dismissed?: boolean;
+            host_id?: string;
+            id?: string;
+        };
         "db.DeviceSummary": {
             host_count?: number;
             id?: string;
             mac_count?: number;
             name?: string;
+        };
+        "db.DiffHost": {
+            first_seen?: string;
+            hostname?: string;
+            id?: string;
+            ip_address?: string;
+            last_seen?: string;
+            mac_address?: string;
+            previous_status?: string;
+            status?: string;
+            vendor?: string;
+        };
+        "db.DiscoveryCompareDiff": {
+            changed_hosts?: components["schemas"]["db.DiffHost"][];
+            gone_hosts?: components["schemas"]["db.DiffHost"][];
+            new_hosts?: components["schemas"]["db.DiffHost"][];
+            run_a_id?: string;
+            run_b_id?: string;
+            unchanged_count?: number;
+        };
+        "db.DiscoveryDiff": {
+            changed_hosts?: components["schemas"]["db.DiffHost"][];
+            gone_hosts?: components["schemas"]["db.DiffHost"][];
+            job_id?: string;
+            new_hosts?: components["schemas"]["db.DiffHost"][];
+            /**
+             * @description Suggestions are non-dismissed device match candidates for new and
+             *     changed hosts in this diff, ordered by confidence_score DESC.
+             */
+            suggestions?: components["schemas"]["db.DeviceSuggestion"][];
+            unchanged_count?: number;
         };
         "db.ExpiringCertificate": {
             days_left?: number;
@@ -1765,6 +2111,17 @@ export interface components {
         "db.ExpiringCertificatesResponse": {
             certificates?: components["schemas"]["db.ExpiringCertificate"][];
             days?: number;
+        };
+        "db.HostGroup": {
+            color?: string;
+            created_at?: string;
+            description?: string;
+            filter_rule?: Record<string, never>;
+            id?: string;
+            /** @description computed via COUNT JOIN */
+            member_count?: number;
+            name?: string;
+            updated_at?: string;
         };
         "db.HostGroupSummary": {
             color?: string;
@@ -1854,6 +2211,22 @@ export interface components {
             service?: string;
             state?: string;
         };
+        "db.SNMPCredentialSafe": {
+            /** @description redactedSecret if set */
+            auth_pass?: string;
+            auth_proto?: string;
+            /** @description redactedSecret if set */
+            community?: string;
+            created_at?: string;
+            id?: string;
+            network_id?: string;
+            /** @description redactedSecret if set */
+            priv_pass?: string;
+            priv_proto?: string;
+            updated_at?: string;
+            username?: string;
+            version?: string;
+        };
         "db.SNMPInterface": {
             admin_status?: string;
             mac?: string;
@@ -1922,6 +2295,14 @@ export interface components {
                 [key: string]: components["schemas"]["db.SearchResult"][];
             };
             total?: number;
+        };
+        "db.Setting": {
+            description?: string;
+            key?: string;
+            type?: string;
+            updated_at?: string;
+            /** @description raw JSON string */
+            value?: string;
         };
         "db.UpdateDeviceInput": {
             name?: string;
@@ -2008,6 +2389,20 @@ export interface components {
             /** @description Authenticated is true when the request carries a valid session cookie. */
             authenticated?: boolean;
         };
+        "handlers.BulkDeleteHostsRequest": {
+            ids: string[];
+        };
+        "handlers.BulkDeleteHostsResponse": {
+            deleted?: number;
+        };
+        "handlers.BulkTagResponse": {
+            /** @enum {string} */
+            action?: "add" | "remove" | "set";
+            updated?: number;
+        };
+        "handlers.CloneProfileRequest": {
+            name: string;
+        };
         "handlers.CreateExclusionRequest": {
             excluded_cidr: string;
             reason?: string;
@@ -2091,6 +2486,22 @@ export interface components {
             message?: string;
             request_id?: string;
             timestamp?: string;
+        };
+        "handlers.GroupListResponse": {
+            groups?: components["schemas"]["db.HostGroup"][];
+            total?: number;
+        };
+        "handlers.GroupMembershipRequest": {
+            host_ids: string[];
+        };
+        "handlers.GroupMembershipResponse": {
+            added?: number;
+            removed?: number;
+        };
+        "handlers.GroupRequest": {
+            color?: string;
+            description?: string;
+            name?: string;
         };
         "handlers.HostRequest": {
             /**
@@ -2240,6 +2651,14 @@ export interface components {
             /** @description Tags replaces the tag list; an empty list clears it. */
             tags?: string[];
         };
+        "handlers.JobInfo": {
+            duration?: number;
+            id?: string;
+            progress?: number;
+            start_time?: string;
+            target?: string;
+            type?: string;
+        };
         "handlers.JobStoppedResponse": {
             id?: string;
             message?: string;
@@ -2253,6 +2672,10 @@ export interface components {
             "25_50"?: number;
             "50_75"?: number;
             "75_100"?: number;
+        };
+        "handlers.LogsResponse": {
+            data?: components["schemas"]["logging.LogEntry"][];
+            pagination?: components["schemas"]["handlers.PaginationMeta"];
         };
         "handlers.NameCandidateResponse": {
             name?: string;
@@ -2278,6 +2701,12 @@ export interface components {
             /** @example 150 */
             total_items?: number;
             /** @example 3 */
+            total_pages?: number;
+        };
+        "handlers.PaginationMeta": {
+            page?: number;
+            page_size?: number;
+            total_items?: number;
             total_pages?: number;
         };
         "handlers.PortCategoriesResponse": {
@@ -2357,6 +2786,9 @@ export interface components {
         "handlers.RenameNetworkRequest": {
             new_name: string;
         };
+        "handlers.SNMPCredentialListResponse": {
+            credentials?: components["schemas"]["db.SNMPCredentialSafe"][];
+        };
         "handlers.ScanRequest": {
             description?: string;
             /** @description Name and Targets are required on create; an update may omit them. */
@@ -2424,6 +2856,10 @@ export interface components {
             summary?: components["schemas"]["db.ScanSummary"];
             total_hosts?: number;
             total_ports?: number;
+        };
+        "handlers.ScheduleNextRunResponse": {
+            next_run?: string;
+            schedule_id?: string;
         };
         "handlers.ScheduleRequest": {
             cron_expr: string;
@@ -2511,6 +2947,9 @@ export interface components {
             stale_host_count?: number;
             top_ports?: components["schemas"]["handlers.PortCount"][];
         };
+        "handlers.TagListResponse": {
+            tags?: string[];
+        };
         "handlers.TimingProfile": {
             host_timeout?: string;
             initial_rtt_timeout?: string;
@@ -2549,6 +2988,42 @@ export interface components {
         "handlers.WebhookTestResponse": {
             status?: string;
         };
+        "handlers.WorkerInfo": {
+            cpu_usage_percent?: number;
+            current_job?: components["schemas"]["handlers.JobInfo"];
+            error_rate?: number;
+            id?: string;
+            jobs_failed?: number;
+            jobs_processed?: number;
+            last_job_time?: string;
+            memory_usage_bytes?: number;
+            metrics?: {
+                [key: string]: number;
+            };
+            start_time?: string;
+            status?: string;
+            uptime?: number;
+        };
+        "handlers.WorkerStatusResponse": {
+            active_workers?: number;
+            avg_job_duration?: number;
+            failed_jobs?: number;
+            idle_workers?: number;
+            processed_jobs?: number;
+            queue_size?: number;
+            summary?: {
+                [key: string]: unknown;
+            };
+            timestamp?: string;
+            total_workers?: number;
+            workers?: components["schemas"]["handlers.WorkerInfo"][];
+        };
+        "handlers.bulkTagRequest": {
+            /** @enum {string} */
+            action: "add" | "remove" | "set";
+            host_ids: string[];
+            tags?: string[];
+        };
         "handlers.createAlertRuleRequest": {
             channel_url?: string;
             group_id?: string;
@@ -2561,6 +3036,14 @@ export interface components {
             events?: string[];
             secret?: string;
             url?: string;
+        };
+        "handlers.groupMemberResponse": {
+            hostname?: string;
+            id?: string;
+            ip_address?: string;
+            last_seen?: string;
+            status?: string;
+            tags?: string[];
         };
         "handlers.networkScanRequest": {
             /**
@@ -2583,6 +3066,39 @@ export interface components {
             name?: string;
             status?: string;
             targets?: string[];
+        };
+        "handlers.settingsListResponse": {
+            settings?: components["schemas"]["db.Setting"][];
+        };
+        "handlers.settingsUpdateRequest": {
+            key: string;
+            /** @description Value is the new value as JSON text, such as "5" or "\"fast\"". */
+            value: string;
+        };
+        "handlers.settingsUpdateResponse": {
+            key?: string;
+            updated?: boolean;
+        };
+        "handlers.snmpCredUpsertRequest": {
+            auth_pass?: string;
+            /** @enum {string} */
+            auth_proto?: "MD5" | "SHA";
+            /** @description Community is required for v2c. */
+            community?: string;
+            network_id?: string;
+            priv_pass?: string;
+            /** @enum {string} */
+            priv_proto?: "DES" | "AES";
+            /** @description Username is required for v3. */
+            username?: string;
+            /**
+             * @description Version defaults to v2c.
+             * @enum {string}
+             */
+            version?: "v2c" | "v3";
+        };
+        "handlers.tagModifyRequest": {
+            tags?: string[];
         };
         "handlers.triggerBatchRequest": {
             host_ids?: string[];
@@ -2619,6 +3135,15 @@ export interface components {
             request_id?: string;
             status_code?: number;
             timestamp?: string;
+        };
+        "logging.LogEntry": {
+            attrs?: {
+                [key: string]: string;
+            };
+            component?: string;
+            level?: string;
+            message?: string;
+            time?: string;
         };
         "services.BatchDetailEntry": {
             host_id?: string;
@@ -2700,6 +3225,12 @@ export interface components {
                 "application/json": components["schemas"]["handlers.CreateExclusionRequest"];
             };
         };
+        /** @description Tags */
+        "handlers.tagModifyRequest": {
+            content: {
+                "application/json": components["schemas"]["handlers.tagModifyRequest"];
+            };
+        };
     };
     headers: never;
     pathItems: never;
@@ -2749,6 +3280,305 @@ export interface operations {
             };
         };
     };
+    getAdminLogs: {
+        parameters: {
+            query?: {
+                /** @description Page number */
+                page?: number;
+                /** @description Items per page */
+                page_size?: number;
+                /** @description Only entries at this level or above */
+                level?: "debug" | "info" | "warn" | "error";
+                /** @description Only entries from this component */
+                component?: string;
+                /** @description Only entries whose message contains this text */
+                search?: string;
+                /** @description Only entries at or after this time; ignored when malformed */
+                since?: string;
+                /** @description Only entries at or before this time; ignored when malformed */
+                until?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.LogsResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    getAdminSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.settingsListResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateAdminSetting: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Setting key and its new value as JSON text */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["handlers.settingsUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.settingsUpdateResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    listSNMPCredentials: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.SNMPCredentialListResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    upsertSNMPCredential: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Credential set */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["handlers.snmpCredUpsertRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["db.SNMPCredentialSafe"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteSNMPCredential: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Credential ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successfully deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
     getAdminStatus: {
         parameters: {
             query?: never;
@@ -2778,6 +3608,35 @@ export interface operations {
             };
             /** @description Internal Server Error */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    getAdminWorkers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.WorkerStatusResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3791,6 +4650,76 @@ export interface operations {
             };
         };
     };
+    compareDiscoveryRuns: {
+        parameters: {
+            query: {
+                /** @description First discovery job ID */
+                run_a: string;
+                /** @description Second discovery job ID */
+                run_b: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["db.DiscoveryCompareDiff"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
     getDiscoveryJob: {
         parameters: {
             query?: never;
@@ -3810,6 +4739,65 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["handlers.DiscoveryResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    getDiscoveryDiff: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Discovery job ID */
+                discoveryId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["db.DiscoveryDiff"];
                 };
             };
             /** @description Bad Request */
@@ -4128,6 +5116,461 @@ export interface operations {
             };
         };
     };
+    listGroups: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.GroupListResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    createGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Group; name is required */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["handlers.GroupRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["db.HostGroup"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    getGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Group ID */
+                groupId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["db.HostGroup"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Group ID */
+                groupId: string;
+            };
+            cookie?: never;
+        };
+        /** @description Fields to change; omitted fields are kept */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["handlers.GroupRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["db.HostGroup"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Group ID */
+                groupId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successfully deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    listGroupMembers: {
+        parameters: {
+            query?: {
+                /** @description Page number */
+                page?: number;
+                /** @description Items per page */
+                page_size?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Group ID */
+                groupId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.PaginatedResponse"] & {
+                        data?: components["schemas"]["handlers.groupMemberResponse"][];
+                    };
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    addGroupMembers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Group ID */
+                groupId: string;
+            };
+            cookie?: never;
+        };
+        /** @description Hosts to add */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["handlers.GroupMembershipRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.GroupMembershipResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    removeGroupMembers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Group ID */
+                groupId: string;
+            };
+            cookie?: never;
+        };
+        /** @description Hosts to remove */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["handlers.GroupMembershipRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.GroupMembershipResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
     getHealth: {
         parameters: {
             query?: never;
@@ -4290,6 +5733,110 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    bulkDeleteHosts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Hosts to delete */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["handlers.BulkDeleteHostsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.BulkDeleteHostsResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    bulkUpdateTags: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Hosts, tags and action */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["handlers.bulkTagRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.BulkTagResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4636,6 +6183,183 @@ export interface operations {
                     "application/json": components["schemas"]["handlers.PaginatedResponse"] & {
                         data?: components["schemas"]["handlers.HostScanResponse"][];
                     };
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    replaceHostTags: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Host ID */
+                hostId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["handlers.tagModifyRequest"];
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.HostResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    addHostTags: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Host ID */
+                hostId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["handlers.tagModifyRequest"];
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.HostResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteHostTags: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Host ID */
+                hostId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["handlers.tagModifyRequest"];
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.HostResponse"];
                 };
             };
             /** @description Bad Request */
@@ -6266,6 +7990,79 @@ export interface operations {
             };
         };
     };
+    cloneProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Profile ID */
+                profileId: string;
+            };
+            cookie?: never;
+        };
+        /** @description Name of the copy */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["handlers.CloneProfileRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ProfileResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
     getProfileStats: {
         parameters: {
             query?: never;
@@ -7453,6 +9250,65 @@ export interface operations {
             };
         };
     };
+    getScheduleNextRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Schedule ID */
+                scheduleId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ScheduleNextRunResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
     globalSearch: {
         parameters: {
             query: {
@@ -7889,6 +9745,44 @@ export interface operations {
             };
             /** @description Too Many Requests */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    listTags: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.TagListResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

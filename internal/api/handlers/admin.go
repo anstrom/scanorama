@@ -71,8 +71,9 @@ type settingsListResponse struct {
 
 // settingsUpdateRequest is the body for PUT /admin/settings.
 type settingsUpdateRequest struct {
-	Key   string `json:"key"`
-	Value string `json:"value"`
+	Key string `json:"key" validate:"required"`
+	// Value is the new value as JSON text, such as "5" or "\"fast\"".
+	Value string `json:"value" validate:"required"`
 }
 
 // settingsUpdateResponse is the response body for PUT /admin/settings.
@@ -82,6 +83,17 @@ type settingsUpdateResponse struct {
 }
 
 // GetSettings handles GET /api/v1/admin/settings.
+//
+//	@Summary	List settings
+//	@Description	Returns every runtime setting with its current value.
+//	@Tags	Admin
+//	@Produce	json
+//	@Success	200 {object} settingsListResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/admin/settings [get]
+//	@ID	getAdminSettings
 func (h *SettingsHandler) GetSettings(w http.ResponseWriter, r *http.Request) {
 	requestID := getRequestIDFromContext(r.Context())
 	h.logger.Info("Listing settings", "request_id", requestID)
@@ -97,6 +109,21 @@ func (h *SettingsHandler) GetSettings(w http.ResponseWriter, r *http.Request) {
 }
 
 // UpdateSettings handles PUT /api/v1/admin/settings.
+//
+//	@Summary	Update a setting
+//	@Description	Sets one runtime setting. Returns 404 for an unknown key.
+//	@Tags	Admin
+//	@Accept	json
+//	@Produce	json
+//	@Param	body body settingsUpdateRequest true "Setting key and its new value as JSON text"
+//	@Success	200 {object} settingsUpdateResponse
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/admin/settings [put]
+//	@ID	updateAdminSetting
 func (h *SettingsHandler) UpdateSettings(w http.ResponseWriter, r *http.Request) {
 	requestID := getRequestIDFromContext(r.Context())
 	h.logger.Info("Updating setting", "request_id", requestID)

@@ -654,7 +654,7 @@ func (h *HostHandler) DeleteHost(w http.ResponseWriter, r *http.Request) {
 
 // BulkDeleteHostsRequest is the body for the bulk-delete endpoint.
 type BulkDeleteHostsRequest struct {
-	IDs []string `json:"ids"`
+	IDs []string `json:"ids" validate:"required,min=1,max=500"`
 }
 
 // BulkDeleteHostsResponse reports how many hosts were removed.
@@ -665,6 +665,20 @@ type BulkDeleteHostsResponse struct {
 // BulkDeleteHosts handles DELETE /api/v1/hosts - delete multiple hosts in one call.
 // The request body must contain a JSON object with an "ids" array of UUID strings.
 // IDs that do not exist are silently skipped; only genuine DB errors are returned.
+//
+//	@Summary	Delete several hosts
+//	@Description	Deletes the listed hosts and reports how many were removed.
+//	@Tags	Hosts
+//	@Accept	json
+//	@Produce	json
+//	@Param	body body BulkDeleteHostsRequest true "Hosts to delete"
+//	@Success	200 {object} BulkDeleteHostsResponse
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/hosts [delete]
+//	@ID	bulkDeleteHosts
 func (h *HostHandler) BulkDeleteHosts(w http.ResponseWriter, r *http.Request) {
 	requestID := getRequestIDFromContext(r.Context())
 

@@ -287,6 +287,23 @@ definitions:
         - user
         type: string
     type: object
+  db.DeviceSuggestion:
+    properties:
+      confidence_reason:
+        type: string
+      confidence_score:
+        type: integer
+      created_at:
+        type: string
+      device_id:
+        type: string
+      dismissed:
+        type: boolean
+      host_id:
+        type: string
+      id:
+        type: string
+    type: object
   db.DeviceSummary:
     properties:
       host_count:
@@ -297,6 +314,74 @@ definitions:
         type: integer
       name:
         type: string
+    type: object
+  db.DiffHost:
+    properties:
+      first_seen:
+        type: string
+      hostname:
+        type: string
+      id:
+        type: string
+      ip_address:
+        type: string
+      last_seen:
+        type: string
+      mac_address:
+        type: string
+      previous_status:
+        type: string
+      status:
+        type: string
+      vendor:
+        type: string
+    type: object
+  db.DiscoveryCompareDiff:
+    properties:
+      changed_hosts:
+        items:
+          $ref: '#/definitions/db.DiffHost'
+        type: array
+      gone_hosts:
+        items:
+          $ref: '#/definitions/db.DiffHost'
+        type: array
+      new_hosts:
+        items:
+          $ref: '#/definitions/db.DiffHost'
+        type: array
+      run_a_id:
+        type: string
+      run_b_id:
+        type: string
+      unchanged_count:
+        type: integer
+    type: object
+  db.DiscoveryDiff:
+    properties:
+      changed_hosts:
+        items:
+          $ref: '#/definitions/db.DiffHost'
+        type: array
+      gone_hosts:
+        items:
+          $ref: '#/definitions/db.DiffHost'
+        type: array
+      job_id:
+        type: string
+      new_hosts:
+        items:
+          $ref: '#/definitions/db.DiffHost'
+        type: array
+      suggestions:
+        description: |-
+          Suggestions are non-dismissed device match candidates for new and
+          changed hosts in this diff, ordered by confidence_score DESC.
+        items:
+          $ref: '#/definitions/db.DeviceSuggestion'
+        type: array
+      unchanged_count:
+        type: integer
     type: object
   db.ExpiringCertificate:
     properties:
@@ -325,6 +410,26 @@ definitions:
         type: array
       days:
         type: integer
+    type: object
+  db.HostGroup:
+    properties:
+      color:
+        type: string
+      created_at:
+        type: string
+      description:
+        type: string
+      filter_rule:
+        type: object
+      id:
+        type: string
+      member_count:
+        description: computed via COUNT JOIN
+        type: integer
+      name:
+        type: string
+      updated_at:
+        type: string
     type: object
   db.HostGroupSummary:
     properties:
@@ -498,6 +603,34 @@ definitions:
       state:
         type: string
     type: object
+  db.SNMPCredentialSafe:
+    properties:
+      auth_pass:
+        description: redactedSecret if set
+        type: string
+      auth_proto:
+        type: string
+      community:
+        description: redactedSecret if set
+        type: string
+      created_at:
+        type: string
+      id:
+        type: string
+      network_id:
+        type: string
+      priv_pass:
+        description: redactedSecret if set
+        type: string
+      priv_proto:
+        type: string
+      updated_at:
+        type: string
+      username:
+        type: string
+      version:
+        type: string
+    type: object
   db.SNMPInterface:
     properties:
       admin_status:
@@ -627,6 +760,20 @@ definitions:
         type: object
       total:
         type: integer
+    type: object
+  db.Setting:
+    properties:
+      description:
+        type: string
+      key:
+        type: string
+      type:
+        type: string
+      updated_at:
+        type: string
+      value:
+        description: raw JSON string
+        type: string
     type: object
   db.UpdateDeviceInput:
     properties:
@@ -786,6 +933,40 @@ definitions:
         description: Authenticated is true when the request carries a valid session
           cookie.
         type: boolean
+    type: object
+  handlers.BulkDeleteHostsRequest:
+    properties:
+      ids:
+        items:
+          type: string
+        maxItems: 500
+        minItems: 1
+        type: array
+    required:
+    - ids
+    type: object
+  handlers.BulkDeleteHostsResponse:
+    properties:
+      deleted:
+        type: integer
+    type: object
+  handlers.BulkTagResponse:
+    properties:
+      action:
+        enum:
+        - add
+        - remove
+        - set
+        type: string
+      updated:
+        type: integer
+    type: object
+  handlers.CloneProfileRequest:
+    properties:
+      name:
+        type: string
+    required:
+    - name
     type: object
   handlers.CreateExclusionRequest:
     properties:
@@ -994,6 +1175,41 @@ definitions:
       request_id:
         type: string
       timestamp:
+        type: string
+    type: object
+  handlers.GroupListResponse:
+    properties:
+      groups:
+        items:
+          $ref: '#/definitions/db.HostGroup'
+        type: array
+      total:
+        type: integer
+    type: object
+  handlers.GroupMembershipRequest:
+    properties:
+      host_ids:
+        items:
+          type: string
+        minItems: 1
+        type: array
+    required:
+    - host_ids
+    type: object
+  handlers.GroupMembershipResponse:
+    properties:
+      added:
+        type: integer
+      removed:
+        type: integer
+    type: object
+  handlers.GroupRequest:
+    properties:
+      color:
+        type: string
+      description:
+        type: string
+      name:
         type: string
     type: object
   handlers.HostRequest:
@@ -1286,6 +1502,21 @@ definitions:
           type: string
         type: array
     type: object
+  handlers.JobInfo:
+    properties:
+      duration:
+        type: integer
+      id:
+        type: string
+      progress:
+        type: number
+      start_time:
+        type: string
+      target:
+        type: string
+      type:
+        type: string
+    type: object
   handlers.JobStoppedResponse:
     properties:
       id:
@@ -1310,6 +1541,15 @@ definitions:
         type: integer
       "75_100":
         type: integer
+    type: object
+  handlers.LogsResponse:
+    properties:
+      data:
+        items:
+          $ref: '#/definitions/logging.LogEntry'
+        type: array
+      pagination:
+        $ref: '#/definitions/handlers.PaginationMeta'
     type: object
   handlers.NameCandidateResponse:
     properties:
@@ -1356,6 +1596,17 @@ definitions:
         type: integer
       total_pages:
         example: 3
+        type: integer
+    type: object
+  handlers.PaginationMeta:
+    properties:
+      page:
+        type: integer
+      page_size:
+        type: integer
+      total_items:
+        type: integer
+      total_pages:
         type: integer
     type: object
   handlers.PortCategoriesResponse:
@@ -1524,6 +1775,13 @@ definitions:
     required:
     - new_name
     type: object
+  handlers.SNMPCredentialListResponse:
+    properties:
+      credentials:
+        items:
+          $ref: '#/definitions/db.SNMPCredentialSafe'
+        type: array
+    type: object
   handlers.ScanRequest:
     properties:
       description:
@@ -1676,6 +1934,13 @@ definitions:
         type: integer
       total_ports:
         type: integer
+    type: object
+  handlers.ScheduleNextRunResponse:
+    properties:
+      next_run:
+        type: string
+      schedule_id:
+        type: string
     type: object
   handlers.ScheduleRequest:
     properties:
@@ -1858,6 +2123,13 @@ definitions:
           $ref: '#/definitions/handlers.PortCount'
         type: array
     type: object
+  handlers.TagListResponse:
+    properties:
+      tags:
+        items:
+          type: string
+        type: array
+    type: object
   handlers.TimingProfile:
     properties:
       host_timeout:
@@ -1936,6 +2208,82 @@ definitions:
       status:
         type: string
     type: object
+  handlers.WorkerInfo:
+    properties:
+      cpu_usage_percent:
+        type: number
+      current_job:
+        $ref: '#/definitions/handlers.JobInfo'
+      error_rate:
+        type: number
+      id:
+        type: string
+      jobs_failed:
+        type: integer
+      jobs_processed:
+        type: integer
+      last_job_time:
+        type: string
+      memory_usage_bytes:
+        type: integer
+      metrics:
+        additionalProperties:
+          type: integer
+        type: object
+      start_time:
+        type: string
+      status:
+        type: string
+      uptime:
+        type: integer
+    type: object
+  handlers.WorkerStatusResponse:
+    properties:
+      active_workers:
+        type: integer
+      avg_job_duration:
+        type: integer
+      failed_jobs:
+        type: integer
+      idle_workers:
+        type: integer
+      processed_jobs:
+        type: integer
+      queue_size:
+        type: integer
+      summary:
+        additionalProperties: true
+        type: object
+      timestamp:
+        type: string
+      total_workers:
+        type: integer
+      workers:
+        items:
+          $ref: '#/definitions/handlers.WorkerInfo'
+        type: array
+    type: object
+  handlers.bulkTagRequest:
+    properties:
+      action:
+        enum:
+        - add
+        - remove
+        - set
+        type: string
+      host_ids:
+        items:
+          type: string
+        minItems: 1
+        type: array
+      tags:
+        items:
+          type: string
+        type: array
+    required:
+    - action
+    - host_ids
+    type: object
   handlers.createAlertRuleRequest:
     properties:
       channel_url:
@@ -1963,6 +2311,23 @@ definitions:
         type: string
       url:
         type: string
+    type: object
+  handlers.groupMemberResponse:
+    properties:
+      hostname:
+        type: string
+      id:
+        type: string
+      ip_address:
+        type: string
+      last_seen:
+        type: string
+      status:
+        type: string
+      tags:
+        items:
+          type: string
+        type: array
     type: object
   handlers.networkScanRequest:
     properties:
@@ -1997,6 +2362,69 @@ definitions:
       status:
         type: string
       targets:
+        items:
+          type: string
+        type: array
+    type: object
+  handlers.settingsListResponse:
+    properties:
+      settings:
+        items:
+          $ref: '#/definitions/db.Setting'
+        type: array
+    type: object
+  handlers.settingsUpdateRequest:
+    properties:
+      key:
+        type: string
+      value:
+        description: Value is the new value as JSON text, such as "5" or "\"fast\"".
+        type: string
+    required:
+    - key
+    - value
+    type: object
+  handlers.settingsUpdateResponse:
+    properties:
+      key:
+        type: string
+      updated:
+        type: boolean
+    type: object
+  handlers.snmpCredUpsertRequest:
+    properties:
+      auth_pass:
+        type: string
+      auth_proto:
+        enum:
+        - MD5
+        - SHA
+        type: string
+      community:
+        description: Community is required for v2c.
+        type: string
+      network_id:
+        type: string
+      priv_pass:
+        type: string
+      priv_proto:
+        enum:
+        - DES
+        - AES
+        type: string
+      username:
+        description: Username is required for v3.
+        type: string
+      version:
+        description: Version defaults to v2c.
+        enum:
+        - v2c
+        - v3
+        type: string
+    type: object
+  handlers.tagModifyRequest:
+    properties:
+      tags:
         items:
           type: string
         type: array
@@ -2072,6 +2500,21 @@ definitions:
       status_code:
         type: integer
       timestamp:
+        type: string
+    type: object
+  logging.LogEntry:
+    properties:
+      attrs:
+        additionalProperties:
+          type: string
+        type: object
+      component:
+        type: string
+      level:
+        type: string
+      message:
+        type: string
+      time:
         type: string
     type: object
   services.BatchDetailEntry:
@@ -2262,6 +2705,227 @@ paths:
       summary: List recent activity
       tags:
       - Activity
+  /admin/logs:
+    get:
+      description: Returns entries from the in-memory log buffer, newest first.
+      operationId: getAdminLogs
+      parameters:
+      - default: 1
+        description: Page number
+        in: query
+        name: page
+        type: integer
+      - default: 50
+        description: Items per page
+        in: query
+        maximum: 100
+        name: page_size
+        type: integer
+      - description: Only entries at this level or above
+        enum:
+        - debug
+        - info
+        - warn
+        - error
+        in: query
+        name: level
+        type: string
+      - description: Only entries from this component
+        in: query
+        name: component
+        type: string
+      - description: Only entries whose message contains this text
+        in: query
+        name: search
+        type: string
+      - description: Only entries at or after this time; ignored when malformed
+        format: date-time
+        in: query
+        name: since
+        type: string
+      - description: Only entries at or before this time; ignored when malformed
+        format: date-time
+        in: query
+        name: until
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.LogsResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: List recent log entries
+      tags:
+      - Admin
+  /admin/settings:
+    get:
+      description: Returns every runtime setting with its current value.
+      operationId: getAdminSettings
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.settingsListResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: List settings
+      tags:
+      - Admin
+    put:
+      consumes:
+      - application/json
+      description: Sets one runtime setting. Returns 404 for an unknown key.
+      operationId: updateAdminSetting
+      parameters:
+      - description: Setting key and its new value as JSON text
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.settingsUpdateRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.settingsUpdateResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Update a setting
+      tags:
+      - Admin
+  /admin/snmp/credentials:
+    get:
+      description: Returns the stored SNMP credential sets without their secrets.
+      operationId: listSNMPCredentials
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.SNMPCredentialListResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: List SNMP credentials
+      tags:
+      - Admin
+    put:
+      consumes:
+      - application/json
+      description: Creates or replaces the credential set for a network and SNMP version.
+      operationId: upsertSNMPCredential
+      parameters:
+      - description: Credential set
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.snmpCredUpsertRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/db.SNMPCredentialSafe'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Create or replace an SNMP credential
+      tags:
+      - Admin
+  /admin/snmp/credentials/{id}:
+    delete:
+      operationId: deleteSNMPCredential
+      parameters:
+      - description: Credential ID
+        format: uuid
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "204":
+          description: Successfully deleted
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Delete an SNMP credential
+      tags:
+      - Admin
   /admin/status:
     get:
       description: Returns administrative status information
@@ -2284,6 +2948,26 @@ paths:
       security:
       - ApiKeyAuth: []
       summary: Admin status
+      tags:
+      - Admin
+  /admin/workers:
+    get:
+      description: Returns the scan queue workers and what each is doing.
+      operationId: getAdminWorkers
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.WorkerStatusResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get worker status
       tags:
       - Admin
   /alerts:
@@ -3021,6 +3705,47 @@ paths:
       summary: Get discovery job
       tags:
       - Discovery
+  /discovery/{discoveryId}/diff:
+    get:
+      description: |-
+        Returns the hosts that appeared, disappeared or changed since the previous run on the same
+        network.
+      operationId: getDiscoveryDiff
+      parameters:
+      - description: Discovery job ID
+        format: uuid
+        in: path
+        name: discoveryId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/db.DiscoveryDiff'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: List what a discovery run changed
+      tags:
+      - Discovery
   /discovery/{discoveryId}/start:
     post:
       description: Start a discovery job
@@ -3105,6 +3830,57 @@ paths:
       security:
       - ApiKeyAuth: []
       summary: Stop discovery
+      tags:
+      - Discovery
+  /discovery/compare:
+    get:
+      description: |-
+        Returns the hosts that differ between two runs. Returns 422 when the runs are for
+        different networks.
+      operationId: compareDiscoveryRuns
+      parameters:
+      - description: First discovery job ID
+        format: uuid
+        in: query
+        name: run_a
+        required: true
+        type: string
+      - description: Second discovery job ID
+        format: uuid
+        in: query
+        name: run_b
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/db.DiscoveryCompareDiff'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Compare two discovery runs
       tags:
       - Discovery
   /exclusions:
@@ -3204,6 +3980,323 @@ paths:
       summary: Delete exclusion
       tags:
       - Exclusions
+  /groups:
+    get:
+      operationId: listGroups
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.GroupListResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: List host groups
+      tags:
+      - Groups
+    post:
+      consumes:
+      - application/json
+      operationId: createGroup
+      parameters:
+      - description: Group; name is required
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.GroupRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/db.HostGroup'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Create a host group
+      tags:
+      - Groups
+  /groups/{groupId}:
+    delete:
+      description: Deletes the group. Its hosts are kept.
+      operationId: deleteGroup
+      parameters:
+      - description: Group ID
+        format: uuid
+        in: path
+        name: groupId
+        required: true
+        type: string
+      responses:
+        "204":
+          description: Successfully deleted
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Delete a host group
+      tags:
+      - Groups
+    get:
+      operationId: getGroup
+      parameters:
+      - description: Group ID
+        format: uuid
+        in: path
+        name: groupId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/db.HostGroup'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get a host group
+      tags:
+      - Groups
+    put:
+      consumes:
+      - application/json
+      operationId: updateGroup
+      parameters:
+      - description: Group ID
+        format: uuid
+        in: path
+        name: groupId
+        required: true
+        type: string
+      - description: Fields to change; omitted fields are kept
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.GroupRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/db.HostGroup'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Update a host group
+      tags:
+      - Groups
+  /groups/{groupId}/hosts:
+    delete:
+      consumes:
+      - application/json
+      operationId: removeGroupMembers
+      parameters:
+      - description: Group ID
+        format: uuid
+        in: path
+        name: groupId
+        required: true
+        type: string
+      - description: Hosts to remove
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.GroupMembershipRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.GroupMembershipResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Remove hosts from a group
+      tags:
+      - Groups
+    get:
+      operationId: listGroupMembers
+      parameters:
+      - description: Group ID
+        format: uuid
+        in: path
+        name: groupId
+        required: true
+        type: string
+      - default: 1
+        description: Page number
+        in: query
+        name: page
+        type: integer
+      - default: 50
+        description: Items per page
+        in: query
+        maximum: 100
+        name: page_size
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/handlers.PaginatedResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/handlers.groupMemberResponse'
+                  type: array
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: List the hosts in a group
+      tags:
+      - Groups
+    post:
+      consumes:
+      - application/json
+      operationId: addGroupMembers
+      parameters:
+      - description: Group ID
+        format: uuid
+        in: path
+        name: groupId
+        required: true
+        type: string
+      - description: Hosts to add
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.GroupMembershipRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.GroupMembershipResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Add hosts to a group
+      tags:
+      - Groups
   /health:
     get:
       description: Returns service health status including database connectivity
@@ -3231,6 +4324,42 @@ paths:
       tags:
       - System
   /hosts:
+    delete:
+      consumes:
+      - application/json
+      description: Deletes the listed hosts and reports how many were removed.
+      operationId: bulkDeleteHosts
+      parameters:
+      - description: Hosts to delete
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.BulkDeleteHostsRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.BulkDeleteHostsResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Delete several hosts
+      tags:
+      - Hosts
     get:
       description: Get paginated list of discovered hosts with optional filtering
       operationId: listHosts
@@ -3613,6 +4742,142 @@ paths:
       summary: Get host scans
       tags:
       - Hosts
+  /hosts/{hostId}/tags:
+    delete:
+      consumes:
+      - application/json
+      operationId: deleteHostTags
+      parameters:
+      - description: Host ID
+        format: uuid
+        in: path
+        name: hostId
+        required: true
+        type: string
+      - description: Tags
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.tagModifyRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.HostResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Remove tags from a host
+      tags:
+      - Tags
+    post:
+      consumes:
+      - application/json
+      operationId: addHostTags
+      parameters:
+      - description: Host ID
+        format: uuid
+        in: path
+        name: hostId
+        required: true
+        type: string
+      - description: Tags
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.tagModifyRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.HostResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Add tags to a host
+      tags:
+      - Tags
+    put:
+      consumes:
+      - application/json
+      operationId: replaceHostTags
+      parameters:
+      - description: Host ID
+        format: uuid
+        in: path
+        name: hostId
+        required: true
+        type: string
+      - description: Tags
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.tagModifyRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.HostResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Replace a host's tags
+      tags:
+      - Tags
   /hosts/{id}/alerts:
     get:
       description: Returns alert rules that target a specific host directly.
@@ -3741,6 +5006,43 @@ paths:
       summary: Set or clear a host's manual device type
       tags:
       - Hosts
+  /hosts/bulk/tags:
+    post:
+      consumes:
+      - application/json
+      description: Adds, removes or sets the given tags on every listed host.
+      operationId: bulkUpdateTags
+      parameters:
+      - description: Hosts, tags and action
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.bulkTagRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.BulkTagResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Change tags on several hosts
+      tags:
+      - Tags
   /hosts/export:
     get:
       description: |-
@@ -4832,6 +6134,57 @@ paths:
       summary: Update profile
       tags:
       - Profiles
+  /profiles/{profileId}/clone:
+    post:
+      consumes:
+      - application/json
+      description: Creates a copy of the profile under a new name. POST /profiles/{id}/fork
+        does the same.
+      operationId: cloneProfile
+      parameters:
+      - description: Profile ID
+        in: path
+        name: profileId
+        required: true
+        type: string
+      - description: Name of the copy
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.CloneProfileRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/handlers.ProfileResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Clone a scan profile
+      tags:
+      - Profiles
   /profiles/{profileId}/stats:
     get:
       description: Get scan effectiveness statistics for a profile
@@ -5687,6 +7040,44 @@ paths:
       summary: Enable schedule
       tags:
       - Schedules
+  /schedules/{scheduleId}/next-run:
+    get:
+      operationId: getScheduleNextRun
+      parameters:
+      - description: Schedule ID
+        format: uuid
+        in: path
+        name: scheduleId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.ScheduleNextRunResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get when a schedule runs next
+      tags:
+      - Schedules
   /schedules/smart-scan:
     post:
       consumes:
@@ -6035,6 +7426,30 @@ paths:
       summary: System status
       tags:
       - System
+  /tags:
+    get:
+      description: Returns every distinct tag in use on hosts.
+      operationId: listTags
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.TagListResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: List tags
+      tags:
+      - Tags
   /version:
     get:
       description: Returns version and build information

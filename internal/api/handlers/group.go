@@ -39,7 +39,7 @@ type GroupRequest struct {
 
 // GroupMembershipRequest is the body for add/remove hosts from group endpoints.
 type GroupMembershipRequest struct {
-	HostIDs []string `json:"host_ids"`
+	HostIDs []string `json:"host_ids" validate:"required,min=1"`
 }
 
 // groupMemberResponse is a lightweight host representation for group membership listings.
@@ -54,6 +54,16 @@ type groupMemberResponse struct {
 
 // ListGroups handles GET /api/v1/groups.
 // Returns all host groups with a total count.
+//
+//	@Summary	List host groups
+//	@Tags	Groups
+//	@Produce	json
+//	@Success	200 {object} GroupListResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/groups [get]
+//	@ID	listGroups
 func (h *GroupHandler) ListGroups(w http.ResponseWriter, r *http.Request) {
 	groups, err := h.service.ListGroups(r.Context())
 	if err != nil {
@@ -64,14 +74,25 @@ func (h *GroupHandler) ListGroups(w http.ResponseWriter, r *http.Request) {
 	if groups == nil {
 		groups = []*db.HostGroup{}
 	}
-	writeJSON(w, r, http.StatusOK, map[string]interface{}{
-		"groups":         groups,
-		responseKeyTotal: len(groups),
-	})
+	writeJSON(w, r, http.StatusOK, GroupListResponse{Groups: groups, Total: len(groups)})
 }
 
 // CreateGroup handles POST /api/v1/groups.
 // Creates a new host group and returns 201 with the created group.
+//
+//	@Summary	Create a host group
+//	@Tags	Groups
+//	@Accept	json
+//	@Produce	json
+//	@Param	body body GroupRequest true "Group; name is required"
+//	@Success	201 {object} db.HostGroup
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	409 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/groups [post]
+//	@ID	createGroup
 func (h *GroupHandler) CreateGroup(w http.ResponseWriter, r *http.Request) {
 	var req GroupRequest
 	if err := parseJSON(r, &req); err != nil {
@@ -101,6 +122,19 @@ func (h *GroupHandler) CreateGroup(w http.ResponseWriter, r *http.Request) {
 
 // GetGroup handles GET /api/v1/groups/{id}.
 // Returns a single group by its UUID.
+//
+//	@Summary	Get a host group
+//	@Tags	Groups
+//	@Produce	json
+//	@Param	groupId path string true "Group ID" format(uuid)
+//	@Success	200 {object} db.HostGroup
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/groups/{groupId} [get]
+//	@ID	getGroup
 func (h *GroupHandler) GetGroup(w http.ResponseWriter, r *http.Request) {
 	id, err := extractUUIDFromPath(r)
 	if err != nil {
@@ -119,6 +153,22 @@ func (h *GroupHandler) GetGroup(w http.ResponseWriter, r *http.Request) {
 
 // UpdateGroup handles PUT /api/v1/groups/{id}.
 // Applies a partial update to an existing group.
+//
+//	@Summary	Update a host group
+//	@Tags	Groups
+//	@Accept	json
+//	@Produce	json
+//	@Param	groupId path string true "Group ID" format(uuid)
+//	@Param	body body GroupRequest true "Fields to change; omitted fields are kept"
+//	@Success	200 {object} db.HostGroup
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	409 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/groups/{groupId} [put]
+//	@ID	updateGroup
 func (h *GroupHandler) UpdateGroup(w http.ResponseWriter, r *http.Request) {
 	id, err := extractUUIDFromPath(r)
 	if err != nil {
@@ -154,6 +204,19 @@ func (h *GroupHandler) UpdateGroup(w http.ResponseWriter, r *http.Request) {
 
 // DeleteGroup handles DELETE /api/v1/groups/{id}.
 // Removes a host group and returns 204 No Content.
+//
+//	@Summary	Delete a host group
+//	@Description	Deletes the group. Its hosts are kept.
+//	@Tags	Groups
+//	@Param	groupId path string true "Group ID" format(uuid)
+//	@Success	204 "Successfully deleted"
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/groups/{groupId} [delete]
+//	@ID	deleteGroup
 func (h *GroupHandler) DeleteGroup(w http.ResponseWriter, r *http.Request) {
 	id, err := extractUUIDFromPath(r)
 	if err != nil {
@@ -171,6 +234,20 @@ func (h *GroupHandler) DeleteGroup(w http.ResponseWriter, r *http.Request) {
 
 // ListGroupMembers handles GET /api/v1/groups/{id}/hosts.
 // Returns a paginated list of hosts belonging to the group.
+//
+//	@Summary	List the hosts in a group
+//	@Tags	Groups
+//	@Produce	json
+//	@Param	groupId path string true "Group ID" format(uuid)
+//	@Param	page query int false "Page number" default(1)
+//	@Param	page_size query int false "Items per page" default(50) maximum(100)
+//	@Success	200 {object} PaginatedResponse{data=[]groupMemberResponse}
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/groups/{groupId}/hosts [get]
+//	@ID	listGroupMembers
 func (h *GroupHandler) ListGroupMembers(w http.ResponseWriter, r *http.Request) {
 	id, err := extractUUIDFromPath(r)
 	if err != nil {
@@ -246,21 +323,54 @@ func (h *GroupHandler) modifyGroupMembers(
 		return
 	}
 
-	writeJSON(w, r, http.StatusOK, map[string]interface{}{
-		resultKey: len(hostIDs),
-	})
+	count := len(hostIDs)
+	response := GroupMembershipResponse{}
+	if resultKey == groupResultAdded {
+		response.Added = &count
+	} else {
+		response.Removed = &count
+	}
+	writeJSON(w, r, http.StatusOK, response)
 }
 
 // AddGroupMembers handles POST /api/v1/groups/{id}/hosts.
 // Adds one or more hosts to the group.
+//
+//	@Summary	Add hosts to a group
+//	@Tags	Groups
+//	@Accept	json
+//	@Produce	json
+//	@Param	groupId path string true "Group ID" format(uuid)
+//	@Param	body body GroupMembershipRequest true "Hosts to add"
+//	@Success	200 {object} GroupMembershipResponse
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/groups/{groupId}/hosts [post]
+//	@ID	addGroupMembers
 func (h *GroupHandler) AddGroupMembers(w http.ResponseWriter, r *http.Request) {
-	h.modifyGroupMembers(w, r, "add", "added", h.service.AddHostsToGroup)
+	h.modifyGroupMembers(w, r, "add", groupResultAdded, h.service.AddHostsToGroup)
 }
 
 // RemoveGroupMembers handles DELETE /api/v1/groups/{id}/hosts.
 // Removes one or more hosts from the group.
+//
+//	@Summary	Remove hosts from a group
+//	@Tags	Groups
+//	@Accept	json
+//	@Produce	json
+//	@Param	groupId path string true "Group ID" format(uuid)
+//	@Param	body body GroupMembershipRequest true "Hosts to remove"
+//	@Success	200 {object} GroupMembershipResponse
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/groups/{groupId}/hosts [delete]
+//	@ID	removeGroupMembers
 func (h *GroupHandler) RemoveGroupMembers(w http.ResponseWriter, r *http.Request) {
-	h.modifyGroupMembers(w, r, "remove", "removed", h.service.RemoveHostsFromGroup)
+	h.modifyGroupMembers(w, r, "remove", groupResultRemoved, h.service.RemoveHostsFromGroup)
 }
 
 // parseHostIDs converts a slice of raw UUID strings into []uuid.UUID.
@@ -275,4 +385,23 @@ func parseHostIDs(raw []string) ([]uuid.UUID, error) {
 		ids = append(ids, id)
 	}
 	return ids, nil
+}
+
+// The two outcomes modifyGroupMembers reports.
+const (
+	groupResultAdded   = "added"
+	groupResultRemoved = "removed"
+)
+
+// GroupListResponse is the body of GET /groups.
+type GroupListResponse struct {
+	Groups []*db.HostGroup `json:"groups"`
+	Total  int             `json:"total"`
+}
+
+// GroupMembershipResponse reports how many hosts were added to or removed
+// from a group; only the field for the operation performed is present.
+type GroupMembershipResponse struct {
+	Added   *int `json:"added,omitempty"`
+	Removed *int `json:"removed,omitempty"`
 }

@@ -2830,6 +2830,7 @@ func TestScheduleHandler_GetScheduleNextRun_Mock(t *testing.T) {
 		var resp map[string]interface{}
 		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
 		assert.Contains(t, resp, "next_run")
+		assert.Contains(t, resp, "schedule_id")
 	})
 
 	t.Run("returns 404 when not found", func(t *testing.T) {

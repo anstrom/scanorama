@@ -84,6 +84,7 @@ func TestListGroups_ReturnsGroups(t *testing.T) {
 	groups, ok := resp["groups"].([]interface{})
 	require.True(t, ok, "expected 'groups' key with a JSON array value")
 	require.Len(t, groups, 2)
+	assert.Equal(t, float64(2), resp["total"])
 
 	names := []string{
 		groups[0].(map[string]interface{})["name"].(string),
@@ -413,6 +414,7 @@ func TestAddGroupMembers_Valid(t *testing.T) {
 	r.ServeHTTP(w, req)
 
 	assert.Equal(t, http.StatusOK, w.Code)
+	assert.JSONEq(t, `{"added":2}`, w.Body.String())
 }
 
 func TestAddGroupMembers_InvalidHostUUID(t *testing.T) {
@@ -470,6 +472,7 @@ func TestRemoveGroupMembers_Valid(t *testing.T) {
 	r.ServeHTTP(w, req)
 
 	assert.Equal(t, http.StatusOK, w.Code)
+	assert.JSONEq(t, `{"removed":1}`, w.Body.String())
 }
 
 func TestRemoveGroupMembers_InvalidUUID(t *testing.T) {

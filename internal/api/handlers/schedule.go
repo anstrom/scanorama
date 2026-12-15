@@ -440,6 +440,19 @@ func (h *ScheduleHandler) DisableSchedule(w http.ResponseWriter, r *http.Request
 }
 
 // GetScheduleNextRun handles GET /api/v1/schedules/{id}/next-run — return the next scheduled execution time.
+//
+//	@Summary	Get when a schedule runs next
+//	@Tags	Schedules
+//	@Produce	json
+//	@Param	scheduleId path string true "Schedule ID" format(uuid)
+//	@Success	200 {object} ScheduleNextRunResponse
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/schedules/{scheduleId}/next-run [get]
+//	@ID	getScheduleNextRun
 func (h *ScheduleHandler) GetScheduleNextRun(w http.ResponseWriter, r *http.Request) {
 	scheduleID, err := extractUUIDFromPath(r)
 	if err != nil {
@@ -461,10 +474,7 @@ func (h *ScheduleHandler) GetScheduleNextRun(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	writeJSON(w, r, http.StatusOK, map[string]interface{}{
-		scheduleJobConfigKeyID: scheduleID,
-		"next_run":             nextRun,
-	})
+	writeJSON(w, r, http.StatusOK, ScheduleNextRunResponse{ScheduleID: scheduleID, NextRun: nextRun})
 }
 
 // SmartScanScheduleRequest is the request body for POST /schedules/smart-scan.
@@ -812,4 +822,10 @@ type ScheduleStateResponse struct {
 	Timestamp  time.Time         `json:"timestamp"`
 	RequestID  string            `json:"request_id"`
 	Schedule   *ScheduleResponse `json:"schedule,omitempty"`
+}
+
+// ScheduleNextRunResponse is when a schedule fires next.
+type ScheduleNextRunResponse struct {
+	ScheduleID uuid.UUID `json:"schedule_id"`
+	NextRun    time.Time `json:"next_run"`
 }
