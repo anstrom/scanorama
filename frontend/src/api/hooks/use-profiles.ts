@@ -3,7 +3,7 @@ import { api, apiFetch } from "../client";
 import { ApiError } from "../errors";
 import type { components } from "../types";
 
-type CreateProfileRequest = components["schemas"]["docs.CreateProfileRequest"];
+type CreateProfileRequest = components["schemas"]["handlers.ProfileRequest"];
 
 // ProfileStats is fetched from the stats endpoint which is not yet in the
 // auto-generated types (regenerated after `make docs`).
@@ -136,7 +136,7 @@ export function useCloneProfile() {
         const body = await res.json().catch(() => ({}));
         throw new ApiError(res.status, body);
       }
-      return res.json() as Promise<components["schemas"]["docs.ProfileResponse"]>;
+      return res.json() as Promise<components["schemas"]["handlers.ProfileResponse"]>;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["profiles"] });

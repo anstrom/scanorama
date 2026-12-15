@@ -6,7 +6,7 @@ import { useToast } from "./toast-provider";
 import { cn } from "../lib/utils";
 import type { components } from "../api/types";
 
-type CreateProfileRequest = components["schemas"]["docs.CreateProfileRequest"];
+type CreateProfileRequest = components["schemas"]["handlers.ProfileRequest"];
 
 const SCAN_TYPES = [
   { value: "connect", label: "Connect (-sT)" },

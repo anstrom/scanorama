@@ -905,6 +905,14 @@ func TestScheduleHandler_EnableDisableSchedule_Mock(t *testing.T) {
 		router.ServeHTTP(w, req)
 
 		assert.Equal(t, http.StatusOK, w.Code)
+		var raw map[string]any
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
+		assert.Equal(t, id.String(), raw["schedule_id"])
+		assert.Equal(t, "enabled", raw["status"])
+		assert.Equal(t, "Schedule has been enabled", raw["message"])
+		assert.Contains(t, raw, "timestamp")
+		assert.Contains(t, raw, "request_id")
+		assert.Contains(t, raw, "schedule", "enabling returns the updated schedule")
 	})
 
 	t.Run("disable returns 200 with updated schedule", func(t *testing.T) {
@@ -921,6 +929,13 @@ func TestScheduleHandler_EnableDisableSchedule_Mock(t *testing.T) {
 		router.ServeHTTP(w, req)
 
 		assert.Equal(t, http.StatusOK, w.Code)
+		var raw map[string]any
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
+		assert.Equal(t, id.String(), raw["schedule_id"])
+		assert.Equal(t, "disabled", raw["status"])
+		assert.Contains(t, raw, "timestamp")
+		assert.Contains(t, raw, "request_id")
+		assert.NotContains(t, raw, "schedule", "disabling does not return the schedule")
 	})
 
 	t.Run("enable returns 404 when not found", func(t *testing.T) {

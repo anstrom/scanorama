@@ -95,10 +95,10 @@ func NewProfileHandler(service ProfileServicer, logger *slog.Logger, metricsMana
 
 // ProfileRequest represents a profile creation/update request.
 type ProfileRequest struct {
-	Name        string `json:"name" validate:"required,min=1,max=255"`
-	Description string `json:"description,omitempty"`
-	// ScanType supports: connect, syn, ack, aggressive, comprehensive
-	ScanType         string            `json:"scan_type" validate:"required"`
+	// Name and ScanType are required on create; an update may omit them.
+	Name             string            `json:"name" validate:"omitempty,min=1,max=255"`
+	Description      string            `json:"description,omitempty"`
+	ScanType         string            `json:"scan_type" enums:"connect,syn,ack,aggressive,comprehensive"`
 	Ports            string            `json:"ports,omitempty"`
 	Options          map[string]string `json:"options,omitempty"`
 	Timing           TimingProfile     `json:"timing,omitempty"`
@@ -118,7 +118,8 @@ type ProfileRequest struct {
 
 // TimingProfile represents timing configuration for scans.
 type TimingProfile struct {
-	Template          string   `json:"template,omitempty"` // paranoid, sneaky, polite, normal, aggressive, insane
+	// Template is the nmap timing template.
+	Template          string   `json:"template,omitempty" enums:"paranoid,sneaky,polite,normal,aggressive,insane"`
 	MinRTTTimeout     Duration `json:"min_rtt_timeout,omitempty"`
 	MaxRTTTimeout     Duration `json:"max_rtt_timeout,omitempty"`
 	InitialRTTTimeout Duration `json:"initial_rtt_timeout,omitempty"`
@@ -133,7 +134,7 @@ type ProfileResponse struct {
 	ID               string            `json:"id"`
 	Name             string            `json:"name"`
 	Description      string            `json:"description,omitempty"`
-	ScanType         string            `json:"scan_type"`
+	ScanType         string            `json:"scan_type" enums:"connect,syn,ack,udp,aggressive,comprehensive"`
 	Ports            string            `json:"ports,omitempty"`
 	Options          map[string]string `json:"options,omitempty"`
 	Timing           TimingProfile     `json:"timing,omitempty"`
@@ -157,6 +158,23 @@ type ProfileResponse struct {
 }
 
 // ListProfiles handles GET /api/v1/profiles - list all profiles with pagination.
+//
+//	@Summary	List profiles
+//	@Description	Get paginated list of scan profiles
+//	@Tags	Profiles
+//	@Produce	json
+//	@Param	page query int false "Page number" default(1)
+//	@Param	page_size query int false "Items per page" default(50) maximum(100)
+//	@Param	scan_type query string false "Filter by scan type"
+//	@Param	sort_by query string false "Sort column"
+//	@Param	sort_order query string false "Sort direction" Enums(asc,desc)
+//	@Success	200 {object} PaginatedResponse{data=[]ProfileResponse}
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/profiles [get]
+//	@ID	listProfiles
 func (h *ProfileHandler) ListProfiles(w http.ResponseWriter, r *http.Request) {
 	listOp := &ListOperation[*db.ScanProfile, db.ProfileFilters]{
 		EntityType: entityTypeProfiles,
@@ -173,6 +191,21 @@ func (h *ProfileHandler) ListProfiles(w http.ResponseWriter, r *http.Request) {
 }
 
 // CreateProfile handles POST /api/v1/profiles - create a new profile.
+//
+//	@Summary	Create profile
+//	@Description	Create a new scan profile
+//	@Tags	Profiles
+//	@Accept	json
+//	@Produce	json
+//	@Param	profile body ProfileRequest true "Profile configuration"
+//	@Success	201 {object} ProfileResponse
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	409 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/profiles [post]
+//	@ID	createProfile
 func (h *ProfileHandler) CreateProfile(w http.ResponseWriter, r *http.Request) {
 	CreateEntity[db.ScanProfile, db.CreateProfileInput](
 		w, r,
@@ -197,6 +230,20 @@ func (h *ProfileHandler) CreateProfile(w http.ResponseWriter, r *http.Request) {
 }
 
 // GetProfile handles GET /api/v1/profiles/{id} - get a specific profile.
+//
+//	@Summary	Get profile
+//	@Description	Get scan profile details by ID
+//	@Tags	Profiles
+//	@Produce	json
+//	@Param	profileId path string true "Profile ID"
+//	@Success	200 {object} ProfileResponse
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/profiles/{profileId} [get]
+//	@ID	getProfile
 func (h *ProfileHandler) GetProfile(w http.ResponseWriter, r *http.Request) {
 	profileID, err := extractStringFromPath(r)
 	if err != nil {
@@ -229,6 +276,23 @@ func (h *ProfileHandler) GetProfile(w http.ResponseWriter, r *http.Request) {
 }
 
 // UpdateProfile handles PUT /api/v1/profiles/{id} - update a profile.
+//
+//	@Summary	Update profile
+//	@Description	Update scan profile configuration
+//	@Tags	Profiles
+//	@Accept	json
+//	@Produce	json
+//	@Param	profileId path string true "Profile ID"
+//	@Param	profile body ProfileRequest true "Updated profile configuration"
+//	@Success	200 {object} ProfileResponse
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	403 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/profiles/{profileId} [put]
+//	@ID	updateProfile
 func (h *ProfileHandler) UpdateProfile(w http.ResponseWriter, r *http.Request) {
 	profileID, err := extractStringFromPath(r)
 	if err != nil {
@@ -272,6 +336,20 @@ func (h *ProfileHandler) UpdateProfile(w http.ResponseWriter, r *http.Request) {
 }
 
 // DeleteProfile handles DELETE /api/v1/profiles/{id} - delete a profile.
+//
+//	@Summary	Delete profile
+//	@Description	Delete scan profile
+//	@Tags	Profiles
+//	@Param	profileId path string true "Profile ID"
+//	@Success	204 "Successfully deleted"
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	403 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/profiles/{profileId} [delete]
+//	@ID	deleteProfile
 func (h *ProfileHandler) DeleteProfile(w http.ResponseWriter, r *http.Request) {
 	profileID, err := extractStringFromPath(r)
 	if err != nil {
@@ -316,6 +394,20 @@ type ProfileStatsResponse struct {
 }
 
 // GetProfileStats handles GET /api/v1/profiles/{id}/stats — scan effectiveness stats.
+//
+//	@Summary	Get profile stats
+//	@Description	Get scan effectiveness statistics for a profile
+//	@Tags	Profiles
+//	@Produce	json
+//	@Param	profileId path string true "Profile ID"
+//	@Success	200 {object} ProfileStatsResponse
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/profiles/{profileId}/stats [get]
+//	@ID	getProfileStats
 func (h *ProfileHandler) GetProfileStats(w http.ResponseWriter, r *http.Request) {
 	profileID, err := extractStringFromPath(r)
 	if err != nil {

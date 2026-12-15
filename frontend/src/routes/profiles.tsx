@@ -12,7 +12,7 @@ import type { components } from "../api/types";
 import { ColumnToggle } from "../components/column-toggle";
 import type { ColumnDef } from "../components/column-toggle";
 
-type ProfileResponse = components["schemas"]["docs.ProfileResponse"] & {
+type ProfileResponse = components["schemas"]["handlers.ProfileResponse"] & {
   /** true when this is a built-in template profile (read-only, cannot be edited or deleted) */
   default?: boolean;
 };

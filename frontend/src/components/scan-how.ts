@@ -7,7 +7,7 @@ import { validatePortSpec } from "../lib/utils";
 import type { components } from "../api/types";
 import type { SuggestionSummary } from "../api/hooks/use-smart-scan";
 
-export type Profile = components["schemas"]["docs.ProfileResponse"];
+export type Profile = components["schemas"]["handlers.ProfileResponse"];
 
 export type ScanHow = "smart" | "profile" | "custom";
 

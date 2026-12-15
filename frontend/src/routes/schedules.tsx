@@ -22,7 +22,7 @@ import type { components } from "../api/types";
 import { ColumnToggle } from "../components/column-toggle";
 import type { ColumnDef } from "../components/column-toggle";
 
-type ScheduleResponse = components["schemas"]["docs.ScheduleResponse"];
+type ScheduleResponse = components["schemas"]["handlers.ScheduleResponse"];
 
 const PAGE_SIZE = 25;
 

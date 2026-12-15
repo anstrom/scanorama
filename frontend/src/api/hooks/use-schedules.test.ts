@@ -123,6 +123,14 @@ const mockPagination = {
 
 const mockSchedule = mockSchedules[0];
 
+// The API requires all four on create and on update.
+const validBody = {
+  name: "Nightly",
+  cron_expr: "0 2 * * *",
+  type: "scan",
+  network_id: "550e8400-e29b-41d4-a716-446655440010",
+} as const;
+
 // ── useSchedules ──────────────────────────────────────────────────────────────
 
 describe("useSchedules", () => {
@@ -270,6 +278,7 @@ describe("useCreateSchedule", () => {
     const { result, actHook } = renderHookWithQuery(() => useCreateSchedule());
     await actHook(async () => {
       await result.current.mutateAsync({
+        ...validBody,
         name: "Daily Security Scan",
         cron_expr: "0 2 * * *",
         enabled: true,
@@ -288,7 +297,7 @@ describe("useCreateSchedule", () => {
     const { result, actHook } = renderHookWithQuery(() => useCreateSchedule());
     await actHook(async () => {
       await expect(
-        result.current.mutateAsync({ name: "Bad Schedule" }),
+        result.current.mutateAsync({ ...validBody, name: "Bad Schedule" }),
       ).rejects.toThrow("cron expression invalid");
     });
   });
@@ -304,8 +313,8 @@ describe("useCreateSchedule", () => {
     const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
     await actHook(async () => {
       await result.current.mutateAsync({
+        ...validBody,
         name: "New Schedule",
-        cron_expr: "0 2 * * *",
       });
     });
     expect(invalidateSpy).toHaveBeenCalledWith(
@@ -328,7 +337,7 @@ describe("useUpdateSchedule", () => {
     await actHook(async () => {
       await result.current.mutateAsync({
         id: "sched-1",
-        body: { name: "Renamed Schedule" },
+        body: { ...validBody, name: "Renamed Schedule" },
       });
     });
     expect(mockPut).toHaveBeenCalledWith(
@@ -345,7 +354,7 @@ describe("useUpdateSchedule", () => {
     const { result, actHook } = renderHookWithQuery(() => useUpdateSchedule());
     await actHook(async () => {
       await expect(
-        result.current.mutateAsync({ id: "nonexistent", body: {} }),
+        result.current.mutateAsync({ id: "nonexistent", body: validBody }),
       ).rejects.toThrow("not found");
     });
   });
