@@ -246,7 +246,8 @@ func (s *WebhookService) DeliverToURL(ctx context.Context, url string, event Web
 // delivery log. Each attempt gets up to webhookClientTimeout; all attempts and
 // waits together get webhookDeliveryBudget. It stops early, without another
 // attempt, when ctx ends (service shutdown) or the budget has no room left for
-// the next wait and a useful attempt after it.
+// the next wait and a useful attempt after it. A delivery that fails logs one
+// warning, not one per attempt.
 func (s *WebhookService) deliverToEndpoint(
 	ctx context.Context, ep *db.WebhookEndpoint, payload []byte, eventType string,
 ) {
@@ -273,7 +274,7 @@ func (s *WebhookService) deliverToEndpoint(
 			break
 		}
 		lastErr = err
-		s.logger.Warn("webhook delivery attempt failed",
+		s.logger.Debug("webhook delivery attempt failed",
 			"endpoint_id", ep.ID, "url", ep.URL, "event", eventType, "attempt", attempts, "error", err)
 		if attempts >= webhookMaxRetries || !s.backoff(ctx, attempts) {
 			break
@@ -291,6 +292,11 @@ func (s *WebhookService) deliverToEndpoint(
 	if lastErr != nil {
 		msg := lastErr.Error()
 		log.LastError = &msg
+		s.logger.Warn("webhook delivery failed",
+			"endpoint_id", ep.ID, "url", ep.URL, "event", eventType, "attempts", attempts, "error", lastErr)
+	} else if attempts > webhookFirstAttempt {
+		s.logger.Info("webhook delivered after retrying",
+			"endpoint_id", ep.ID, "event", eventType, "attempts", attempts)
 	}
 
 	logCtx, logCancel := context.WithTimeout(context.Background(), webhookClientTimeout)
