@@ -136,6 +136,7 @@ type NetworkServicer interface {
 	RemoveExclusion(ctx context.Context, exclusionID uuid.UUID) error
 	GetNetworkExclusions(ctx context.Context, networkID uuid.UUID) ([]*db.NetworkExclusion, error)
 	GetGlobalExclusions(ctx context.Context) ([]*db.NetworkExclusion, error)
+	ApplicableExclusions(ctx context.Context, targets []string) (db.ExclusionList, error)
 	GetNetworkStats(ctx context.Context) (*services.NetworkStatsSummary, error)
 }
 

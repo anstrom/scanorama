@@ -78,6 +78,12 @@ func (s *NetworkService) getNetworkExclusions(
 	return s.repo.ListExclusions(ctx, networkID)
 }
 
+// ApplicableExclusions returns the enabled exclusions that apply to a scan
+// of targets: the global ones and those of every network overlapping a target.
+func (s *NetworkService) ApplicableExclusions(ctx context.Context, targets []string) (db.ExclusionList, error) {
+	return s.repo.ApplicableExclusions(ctx, targets)
+}
+
 // AddExclusion adds a new exclusion rule.
 func (s *NetworkService) AddExclusion(
 	ctx context.Context,

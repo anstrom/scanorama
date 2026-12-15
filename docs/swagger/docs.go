@@ -4700,7 +4700,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Creates a pending scan targeting every active host discovered in the network's CIDR.\nWith profile_id, scan_type, ports and os_detection are optional overrides of the profile.\nReturns 409 unless the network is active and has scanning enabled.",
+                "description": "Creates a pending scan targeting every active host discovered in the network's CIDR,\nexcept hosts covered by an enabled global or network exclusion (400 if none remain).\nWith profile_id, scan_type, ports and os_detection are optional overrides of the profile.\nReturns 409 unless the network is active and has scanning enabled.",
                 "consumes": [
                     "application/json"
                 ],

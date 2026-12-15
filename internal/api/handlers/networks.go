@@ -1095,11 +1095,13 @@ func (req *networkScanRequest) toCreateScanInput(
 }
 
 // StartNetworkScan handles POST /api/v1/networks/{id}/scan.
-// Lists all active (status=up) hosts in the network's CIDR, creates a pending
-// scan job targeting those hosts, and returns it ready to be started.
+// Lists all active (status=up) hosts in the network's CIDR, drops those an
+// enabled exclusion covers, creates a pending scan job targeting the rest,
+// and returns it ready to be started.
 //
 //	@Summary		Scan all active hosts in a network
-//	@Description	Creates a pending scan targeting every active host discovered in the network's CIDR.
+//	@Description	Creates a pending scan targeting every active host discovered in the network's CIDR,
+//	@Description	except hosts covered by an enabled global or network exclusion (400 if none remain).
 //	@Description	With profile_id, scan_type, ports and os_detection are optional overrides of the profile.
 //	@Description	Returns 409 unless the network is active and has scanning enabled.
 //	@Tags			Networks
@@ -1157,28 +1159,14 @@ func (h *NetworkHandler) StartNetworkScan(w http.ResponseWriter, r *http.Request
 	}
 	cidr := network.CIDR.String()
 
-	const maxScanTargets = 500
-	hosts, _, err := h.hostService.ListHosts(r.Context(), &db.HostFilters{
-		Status:  "up",
-		Network: cidr,
-	}, 0, maxScanTargets)
+	targets, status, err := h.networkScanTargets(r.Context(), cidr)
 	if err != nil {
-		h.logger.Error("Failed to list hosts for network scan",
-			"request_id", requestID, "network_id", networkID, "error", err)
-		writeError(w, r, http.StatusInternalServerError,
-			fmt.Errorf("failed to list hosts: %w", err))
+		if status == http.StatusInternalServerError {
+			h.logger.Error("Failed to collect network scan targets",
+				"request_id", requestID, "network_id", networkID, "error", err)
+		}
+		writeError(w, r, status, err)
 		return
-	}
-
-	if len(hosts) == 0 {
-		writeError(w, r, http.StatusBadRequest,
-			fmt.Errorf("no active hosts found in network %s", cidr))
-		return
-	}
-
-	targets := make([]string, len(hosts))
-	for i, host := range hosts {
-		targets[i] = host.IPAddress.String()
 	}
 
 	scanName := fmt.Sprintf("Network scan: %s (%d hosts)", network.Name, len(targets))
@@ -1214,6 +1202,56 @@ func (h *NetworkHandler) StartNetworkScan(w http.ResponseWriter, r *http.Request
 	})
 
 	recordCRUDMetric(h.metrics, "api_network_scan_created_total", nil)
+}
+
+// maxNetworkScanTargets caps how many active hosts a network scan lists.
+const maxNetworkScanTargets = 500
+
+// networkScanTargets returns the addresses of the active hosts in cidr that
+// no exclusion covers. On failure it also returns the HTTP status to answer.
+func (h *NetworkHandler) networkScanTargets(
+	ctx context.Context, cidr string,
+) (targets []string, status int, err error) {
+	hosts, _, err := h.hostService.ListHosts(ctx, &db.HostFilters{
+		Status:  "up",
+		Network: cidr,
+	}, 0, maxNetworkScanTargets)
+	if err != nil {
+		return nil, http.StatusInternalServerError, fmt.Errorf("failed to list hosts: %w", err)
+	}
+	if len(hosts) == 0 {
+		return nil, http.StatusBadRequest, fmt.Errorf("no active hosts found in network %s", cidr)
+	}
+
+	targets, err = h.unexcludedTargets(ctx, hosts)
+	if err != nil {
+		return nil, http.StatusInternalServerError, fmt.Errorf("failed to load exclusions: %w", err)
+	}
+	if len(targets) == 0 {
+		return nil, http.StatusBadRequest,
+			fmt.Errorf("every active host in network %s is excluded from scanning", cidr)
+	}
+	return targets, http.StatusOK, nil
+}
+
+// unexcludedTargets returns the addresses of hosts that no enabled global
+// or network exclusion covers.
+func (h *NetworkHandler) unexcludedTargets(ctx context.Context, hosts []*db.Host) ([]string, error) {
+	addresses := make([]string, len(hosts))
+	for i, host := range hosts {
+		addresses[i] = host.IPAddress.String()
+	}
+	excluded, err := h.service.ApplicableExclusions(ctx, addresses)
+	if err != nil {
+		return nil, err
+	}
+	targets := make([]string, 0, len(addresses))
+	for _, address := range addresses {
+		if !excluded.CoversTarget(address) {
+			targets = append(targets, address)
+		}
+	}
+	return targets, nil
 }
 
 // DeleteExclusion serves DELETE /exclusions/{exclusionId}.
