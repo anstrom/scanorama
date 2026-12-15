@@ -1726,6 +1726,13 @@ func TestListScans_Sorting(t *testing.T) {
 	})
 }
 
+// hostScansCountQuery and hostScansListQuery tell GetHostScans' two queries
+// apart.
+const (
+	hostScansCountQuery = `^\s*SELECT COUNT\(\*\)\s+FROM scan_jobs sj`
+	hostScansListQuery  = `^\s*SELECT\s+sj\.id,(?s:.*)ORDER BY sj\.created_at DESC, sj\.id`
+)
+
 func TestGetHostScans_Unit(t *testing.T) {
 	now := time.Now().UTC()
 	hostID := uuid.New()
@@ -1733,42 +1740,45 @@ func TestGetHostScans_Unit(t *testing.T) {
 
 	t.Run("count error is propagated", func(t *testing.T) {
 		db, mock := newMockDB(t)
-		mock.ExpectQuery(`SELECT COUNT`).WillReturnError(fmt.Errorf("count error"))
+		mock.ExpectQuery(hostScansCountQuery).WillReturnError(fmt.Errorf("count error"))
 
 		_, _, err := NewHostRepository(db).GetHostScans(context.Background(), hostID, 0, 10)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "get host scans count")
+		require.NoError(t, mock.ExpectationsWereMet())
 	})
 
 	t.Run("list query error is propagated", func(t *testing.T) {
 		db, mock := newMockDB(t)
-		mock.ExpectQuery(`SELECT COUNT`).
+		mock.ExpectQuery(hostScansCountQuery).
 			WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
-		mock.ExpectQuery(`SELECT DISTINCT`).WillReturnError(fmt.Errorf("list error"))
+		mock.ExpectQuery(hostScansListQuery).WillReturnError(fmt.Errorf("list error"))
 
 		_, _, err := NewHostRepository(db).GetHostScans(context.Background(), hostID, 0, 10)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "get host scans")
+		require.NoError(t, mock.ExpectationsWereMet())
 	})
 
 	t.Run("empty result", func(t *testing.T) {
 		db, mock := newMockDB(t)
-		mock.ExpectQuery(`SELECT COUNT`).
+		mock.ExpectQuery(hostScansCountQuery).
 			WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
-		mock.ExpectQuery(`SELECT DISTINCT`).
+		mock.ExpectQuery(hostScansListQuery).
 			WillReturnRows(sqlmock.NewRows(hostScanColumns))
 
 		scans, total, err := NewHostRepository(db).GetHostScans(context.Background(), hostID, 0, 10)
 		require.NoError(t, err)
 		assert.Equal(t, int64(0), total)
 		assert.Empty(t, scans)
+		require.NoError(t, mock.ExpectationsWereMet())
 	})
 
 	t.Run("returns rows correctly", func(t *testing.T) {
 		db, mock := newMockDB(t)
-		mock.ExpectQuery(`SELECT COUNT`).
+		mock.ExpectQuery(hostScansCountQuery).
 			WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
-		mock.ExpectQuery(`SELECT DISTINCT`).WillReturnRows(
+		mock.ExpectQuery(hostScansListQuery).WillReturnRows(
 			sqlmock.NewRows(hostScanColumns).AddRow(
 				scanID, "HostScan", sql.NullString{Valid: false},
 				"10.0.0.0/8", "connect", "22",
@@ -1783,6 +1793,28 @@ func TestGetHostScans_Unit(t *testing.T) {
 		require.Len(t, scans, 1)
 		assert.Equal(t, scanID, scans[0].ID)
 		assert.Equal(t, "HostScan", scans[0].Name)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("a scan on a network with schedules is read once, with no schedule", func(t *testing.T) {
+		db, mock := newMockDB(t)
+		mock.ExpectQuery(hostScansCountQuery).
+			WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
+		mock.ExpectQuery(`NULL::uuid AS schedule_id(?s:.*)ORDER BY sj\.created_at DESC`).WillReturnRows(
+			sqlmock.NewRows(hostScanColumns).AddRow(
+				scanID, "Network scan", sql.NullString{Valid: false},
+				"10.0.0.0/24", "connect", "22",
+				sql.NullString{Valid: false}, "completed",
+				sql.NullTime{Valid: false}, sql.NullTime{Valid: false}, now,
+				nil, []byte("[]"), "{}",
+			))
+
+		scans, total, err := NewHostRepository(db).GetHostScans(context.Background(), hostID, 0, 10)
+		require.NoError(t, err)
+		assert.Equal(t, int64(1), total)
+		require.Len(t, scans, 1)
+		assert.Nil(t, scans[0].ScheduleID)
+		require.NoError(t, mock.ExpectationsWereMet())
 	})
 }
 

@@ -898,19 +898,57 @@ func (r *HostRepository) BulkDeleteHosts(ctx context.Context, ids []uuid.UUID) (
 	return n, nil
 }
 
-// getHostScansCount gets total count of scans for a specific host.
-func (r *HostRepository) getHostScansCount(ctx context.Context, hostID uuid.UUID) (int64, error) {
-	countQuery := `
-		SELECT COUNT(DISTINCT sj.id)
+// hostScansFromWhere is the FROM and WHERE shared by GetHostScans and
+// getHostScansCount: the scan jobs that included host $1. A job included the
+// host when either
+//
+//   - it stored port results for the host, or
+//   - the host's IP is in its targets, so a scan that found the host down is
+//     still part of its history. Targets are the job's scan_targets list,
+//     which createScanJob always stores. A job made by CreateScan before
+//     that (execution_details set, no list) falls back to its network's
+//     CIDR. Ad-hoc jobs (scheduler and CLI runs) leave execution_details
+//     NULL and point network_id at the containing network of whatever they
+//     scanned, which may be a different host, so only their port results
+//     count.
+//
+// Targets were validated by the API as an IP, a CIDR or a hostname, and a
+// hostname never contains "/" or ":". So a target with either is a CIDR or
+// an IPv6 address and is safe to cast and compare as inet, which also
+// matches non-canonical IPv6 spellings. Any other target is an IPv4 address,
+// compared as text with the host's canonical address, or a hostname, which
+// never matches: casting it would fail the whole query, and a scan of a
+// hostname shows up only through its port results.
+const hostScansFromWhere = `
 		FROM scan_jobs sj
+		CROSS JOIN (SELECT ip_address FROM hosts WHERE id = $1) h
 		LEFT JOIN networks n ON sj.network_id = n.id
-		WHERE (n.cidr IS NOT NULL AND n.cidr >>= (SELECT ip_address FROM hosts WHERE id = $1))
-		   OR sj.id IN (
-			   SELECT DISTINCT ps.job_id
-			   FROM port_scans ps
-			   WHERE ps.host_id = $1
-		   )
-	`
+		LEFT JOIN scan_profiles sp ON sj.profile_id = sp.id
+		WHERE EXISTS (
+			SELECT 1 FROM port_scans ps WHERE ps.job_id = sj.id AND ps.host_id = $1
+		)
+		OR EXISTS (
+			SELECT 1
+			FROM jsonb_array_elements_text(
+				CASE WHEN jsonb_typeof(sj.execution_details->'scan_targets') = 'array'
+					THEN sj.execution_details->'scan_targets'
+					ELSE '[]'::jsonb
+				END
+			) AS t(target)
+			WHERE CASE WHEN t.target ~ '[/:]'
+				THEN t.target::inet >>= h.ip_address
+				ELSE t.target = host(h.ip_address)
+			END
+		)
+		OR (
+			sj.execution_details IS NOT NULL
+			AND sj.execution_details->'scan_targets' IS NULL
+			AND n.cidr >>= h.ip_address
+		)`
+
+// getHostScansCount gets total count of scans that included a specific host.
+func (r *HostRepository) getHostScansCount(ctx context.Context, hostID uuid.UUID) (int64, error) {
+	countQuery := `SELECT COUNT(*)` + hostScansFromWhere
 
 	var total int64
 	err := r.db.QueryRowContext(ctx, countQuery, hostID).Scan(&total)
@@ -987,7 +1025,8 @@ func processHostScanRow(rows *sql.Rows) (*Scan, error) {
 	return scan, nil
 }
 
-// GetHostScans retrieves scans for a specific host with pagination.
+// GetHostScans retrieves the scans that included a specific host, newest
+// first, with pagination. See hostScansFromWhere for what "included" means.
 func (r *HostRepository) GetHostScans(
 	ctx context.Context, hostID uuid.UUID, offset, limit int,
 ) ([]*Scan, int64, error) {
@@ -999,7 +1038,7 @@ func (r *HostRepository) GetHostScans(
 
 	// Get the actual scans with pagination.
 	query := `
-		SELECT DISTINCT
+		SELECT
 			sj.id,
 			COALESCE(sj.execution_details->>'name', n.name, '')           AS name,
 			COALESCE(sj.execution_details->>'description', n.description) AS description,
@@ -1014,17 +1053,8 @@ func (r *HostRepository) GetHostScans(
 			-- scan_jobs records no schedule, so there is none to report.
 			NULL::uuid AS schedule_id,
 			'[]'::jsonb AS tags,
-			'{}' AS options
-		FROM scan_jobs sj
-		LEFT JOIN networks n ON sj.network_id = n.id
-		LEFT JOIN scan_profiles sp ON sj.profile_id = sp.id
-		WHERE (n.cidr IS NOT NULL AND n.cidr >>= (SELECT ip_address FROM hosts WHERE id = $1))
-		   OR sj.id IN (
-			   SELECT DISTINCT ps.job_id
-			   FROM port_scans ps
-			   WHERE ps.host_id = $1
-		   )
-		ORDER BY sj.created_at DESC
+			'{}' AS options` + hostScansFromWhere + `
+		ORDER BY sj.created_at DESC, sj.id
 		OFFSET $2 LIMIT $3
 	`
 
