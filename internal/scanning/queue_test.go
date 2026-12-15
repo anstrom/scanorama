@@ -2,7 +2,9 @@ package scanning
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log/slog"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -870,4 +872,14 @@ func TestScanQueue_Observer_NilRemovesObserver(t *testing.T) {
 		t.Fatal("job did not complete in time")
 	}
 	assert.Empty(t, obs.snapshot())
+}
+
+func TestJobFailureLog(t *testing.T) {
+	level, msg := jobFailureLog(fmt.Errorf("%w: stopped by user", ErrScanStopped))
+	assert.Equal(t, slog.LevelInfo, level, "a stopped scan is not an error")
+	assert.Equal(t, "Job stopped", msg)
+
+	level, msg = jobFailureLog(errors.New("nmap exited with status 1"))
+	assert.Equal(t, slog.LevelError, level)
+	assert.Equal(t, "Job failed", msg)
 }
