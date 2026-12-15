@@ -90,3 +90,58 @@ func TestBinaryRunner_ExecutesGivenBinaryWhateverIsAsked(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, viaBinary.Hosts, 1)
 }
+
+func TestRun_RefusesNmapInTestsByDefault(t *testing.T) {
+	pidFile := installFakeNmap(t, `echo $$ > "$`+pidFileEnv+`"
+cat <<'EOF'
+`+minimalXML+`EOF
+`)
+	t.Setenv(RealNmapEnv, "")
+
+	result, warnings, err := Run(context.Background(), nmap.WithTargets("127.0.0.1"))
+
+	assert.ErrorIs(t, err, ErrDisabledInTests)
+	assert.Nil(t, result)
+	assert.Nil(t, warnings)
+	_, statErr := os.Stat(pidFile)
+	assert.True(t, os.IsNotExist(statErr), "nmap was executed without the opt-in")
+}
+
+func TestRunBinary_RefusesNmapInTestsByDefault(t *testing.T) {
+	t.Setenv(RealNmapEnv, "0")
+
+	_, _, err := RunBinary(context.Background(), "/nonexistent/nmap", nmap.WithTargets("127.0.0.1"))
+
+	assert.ErrorIs(t, err, ErrDisabledInTests)
+}
+
+func TestExecDisabled(t *testing.T) {
+	for _, tc := range []struct {
+		value    string
+		disabled bool
+	}{
+		{"", true},
+		{"0", true},
+		{"true", true},
+		{"1", false},
+	} {
+		t.Run("env="+tc.value, func(t *testing.T) {
+			t.Setenv(RealNmapEnv, tc.value)
+			assert.Equal(t, tc.disabled, execDisabled())
+		})
+	}
+}
+
+func TestRun_OptInExecutesNmap(t *testing.T) {
+	pidFile := installFakeNmap(t, `echo $$ > "$`+pidFileEnv+`"
+cat <<'EOF'
+`+minimalXML+`EOF
+`)
+
+	result, _, err := Run(context.Background(), nmap.WithTargets("127.0.0.1"))
+
+	require.NoError(t, err)
+	require.Len(t, result.Hosts, 1)
+	_, statErr := os.Stat(pidFile)
+	assert.NoError(t, statErr, "nmap was not executed with the opt-in")
+}
