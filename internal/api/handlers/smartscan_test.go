@@ -415,3 +415,37 @@ func TestSmartScan_TriggerBatch_OSFamily_PassedToFilter(t *testing.T) {
 	require.NoError(t, json.NewDecoder(w.Body).Decode(&result))
 	assert.Equal(t, 3, result.Queued)
 }
+
+// ── hosts that may not be scanned ─────────────────────────────────────────────
+
+func TestSmartScan_UnscannableHost_Returns409WithReason(t *testing.T) {
+	const reason = "host address is covered by a network exclusion"
+	conflict := func(context.Context, uuid.UUID) (uuid.UUID, error) {
+		return uuid.Nil, apierrors.NewScanError(apierrors.CodeConflict, reason)
+	}
+	svc := &mockSmartScanServicer{queueSmartScanFn: conflict, queueIdentityEnrichmentFn: conflict}
+	hostID := uuid.New()
+
+	for _, action := range []string{"trigger", "refresh-identity"} {
+		t.Run(action, func(t *testing.T) {
+			w := routeSmartScan(newSmartScanHandler(svc), "POST",
+				"/api/v1/smart-scan/hosts/"+hostID.String()+"/"+action, nil)
+			require.Equal(t, http.StatusConflict, w.Code)
+
+			var resp map[string]any
+			require.NoError(t, json.NewDecoder(w.Body).Decode(&resp))
+			assert.Contains(t, resp["message"], reason)
+		})
+	}
+}
+
+func TestSmartScan_TriggerHost_ServiceError_Returns500(t *testing.T) {
+	svc := &mockSmartScanServicer{
+		queueSmartScanFn: func(context.Context, uuid.UUID) (uuid.UUID, error) {
+			return uuid.Nil, fmt.Errorf("failed to load exclusions: connection reset")
+		},
+	}
+	w := routeSmartScan(newSmartScanHandler(svc), "POST",
+		"/api/v1/smart-scan/hosts/"+uuid.New().String()+"/trigger", nil)
+	assert.Equal(t, http.StatusInternalServerError, w.Code)
+}

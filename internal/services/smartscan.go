@@ -13,6 +13,7 @@ import (
 
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/enrichment"
+	apierrors "github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/profiles"
 	"github.com/anstrom/scanorama/internal/scanning"
 )
@@ -509,7 +510,8 @@ func safeStr(s *string) string {
 
 // QueueSmartScan evaluates a single host and queues the recommended scan.
 // Returns the created scan UUID and an error. If the stage is "skip" a nil
-// UUID is returned with no error.
+// UUID is returned with no error, unless the host may not be scanned at all
+// (gone, ignored or excluded): that is a conflict error carrying the reason.
 func (s *SmartScanService) QueueSmartScan(ctx context.Context, hostID uuid.UUID) (uuid.UUID, error) {
 	host, err := s.hostRepo.GetHost(ctx, hostID)
 	if err != nil {
@@ -521,6 +523,9 @@ func (s *SmartScanService) QueueSmartScan(ctx context.Context, hostID uuid.UUID)
 		return uuid.Nil, fmt.Errorf("failed to evaluate host: %w", err)
 	}
 	if stage.Stage == stageSkip {
+		if stage.Reason == reasonHostIgnored || stage.Reason == reasonHostExcluded {
+			return uuid.Nil, apierrors.NewScanError(apierrors.CodeConflict, stage.Reason)
+		}
 		return uuid.Nil, nil
 	}
 
@@ -531,7 +536,8 @@ func (s *SmartScanService) QueueSmartScan(ctx context.Context, hostID uuid.UUID)
 // unconditionally — bypassing EvaluateHost's usability check. Used by the
 // "Refresh identity now" button in the Identity tab; the user has asked
 // explicitly, so the fact that the host may already have a usable name is
-// irrelevant. Returns the created scan UUID.
+// irrelevant. Returns the created scan UUID, or a conflict error when the
+// host may not be scanned (gone, ignored or excluded).
 func (s *SmartScanService) QueueIdentityEnrichment(ctx context.Context, hostID uuid.UUID) (uuid.UUID, error) {
 	host, err := s.hostRepo.GetHost(ctx, hostID)
 	if err != nil {
@@ -542,7 +548,7 @@ func (s *SmartScanService) QueueIdentityEnrichment(ctx context.Context, hostID u
 		return uuid.Nil, err
 	}
 	if reason := skipReason(host, excluded); reason != "" {
-		return uuid.Nil, fmt.Errorf("%s", reason)
+		return uuid.Nil, apierrors.NewScanError(apierrors.CodeConflict, reason)
 	}
 	stage := s.stageIdentityEnrichment(ctx, host)
 	return s.createAndQueueScan(ctx, host, stage, db.ScanSourceAPI)

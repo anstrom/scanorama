@@ -1639,6 +1639,7 @@ export interface paths {
          * Refresh host identity
          * @description Queues an identity_enrichment scan for a host, probing mDNS/SNMP/DNS/TLS surfaces so post-scan
          *     enrichment can fill in name signals. Runs even when the host already has a usable name.
+         *     Returns 409 when the host is gone, ignored or covered by a network exclusion.
          */
         post: operations["refreshHostIdentity"];
         delete?: never;
@@ -1679,6 +1680,7 @@ export interface paths {
         /**
          * Trigger Smart Scan for a host
          * @description Evaluates the host's knowledge gaps and queues the appropriate scan.
+         *     Returns 409 when the host is gone, ignored or covered by a network exclusion.
          */
         post: operations["triggerSmartScan"];
         delete?: never;
@@ -9572,6 +9574,15 @@ export interface operations {
                     "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
             /** @description Internal Server Error */
             500: {
                 headers: {
@@ -9692,6 +9703,15 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

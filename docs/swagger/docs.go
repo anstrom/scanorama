@@ -6957,7 +6957,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Queues an identity_enrichment scan for a host, probing mDNS/SNMP/DNS/TLS surfaces so post-scan\nenrichment can fill in name signals. Runs even when the host already has a usable name.",
+                "description": "Queues an identity_enrichment scan for a host, probing mDNS/SNMP/DNS/TLS surfaces so post-scan\nenrichment can fill in name signals. Runs even when the host already has a usable name.\nReturns 409 when the host is gone, ignored or covered by a network exclusion.",
                 "produces": [
                     "application/json"
                 ],
@@ -6997,6 +6997,12 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -7077,7 +7083,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Evaluates the host's knowledge gaps and queues the appropriate scan.",
+                "description": "Evaluates the host's knowledge gaps and queues the appropriate scan.\nReturns 409 when the host is gone, ignored or covered by a network exclusion.",
                 "produces": [
                     "application/json"
                 ],
@@ -7123,6 +7129,12 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
