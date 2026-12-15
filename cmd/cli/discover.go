@@ -40,11 +40,6 @@ const (
 	ipv4Bits           = 32
 )
 
-// validCLIDiscoveryMethods are the values --method accepts.
-var validCLIDiscoveryMethods = map[string]bool{
-	methodTCP: true, defaultDiscoveryMethod: true, methodARP: true, methodICMP: true,
-}
-
 var (
 	discoverAllNetworks    bool
 	discoverConfiguredNets bool
@@ -123,7 +118,7 @@ func init() {
 	discoverCmd.Flags().BoolVar(&discoverConfiguredNets, "configured-networks", false,
 		"Discover all configured networks")
 	discoverCmd.Flags().StringVar(&discoverNetworkName, "network", "", "Discover specific configured network by name")
-	discoverCmd.Flags().StringVar(&discoverMethod, "method", "ping", "Discovery method: tcp, ping, arp, or icmp")
+	discoverCmd.Flags().StringVar(&discoverMethod, "method", "ping", "Discovery method: ping, tcp, arp, icmp or dns")
 	discoverCmd.Flags().IntVar(&discoverTimeout, "timeout", defaultDiscoveryTimeout, "Discovery timeout in seconds")
 	discoverCmd.Flags().BoolVar(&discoverAdd, "add", false, "Add the discovered network to configured networks")
 	discoverCmd.Flags().StringVar(&discoverAddName, "name", "",
@@ -134,8 +129,7 @@ func init() {
 		"(the machine running the command, not the server)"
 	discoverCmd.Flags().Lookup("configured-networks").Usage = "Discover all active configured networks"
 	discoverCmd.Flags().Lookup("network").Usage = "Discover specific configured network by name"
-	discoverCmd.Flags().Lookup("method").Usage = "Discovery method: ping (ICMP), tcp (TCP connect), " +
-		"arp (ARP scan), or icmp (alias for ping)"
+	discoverCmd.Flags().Lookup("method").Usage = discoveryMethodUsage
 	discoverCmd.Flags().Lookup("timeout").Usage = "Base seconds to wait for a job, scaled up with the size " +
 		"of the network; the job keeps running on the server after that"
 	discoverCmd.Flags().Lookup("add").Usage = "Add the discovered network to configured networks after discovery"
@@ -303,14 +297,14 @@ func discoverLocalNetworks() ([]string, error) {
 }
 
 func runDiscovery(cmd *cobra.Command, args []string) {
-	if !validCLIDiscoveryMethods[discoverMethod] {
-		fmt.Fprintf(os.Stderr, "Error: invalid discovery method '%s'. Valid methods: tcp, ping, arp, icmp\n",
-			discoverMethod)
+	method, err := normalizeDiscoveryMethod(discoverMethod)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(1)
 	}
 	opts := &discoverOptions{
 		AllNetworks: discoverAllNetworks, Configured: discoverConfiguredNets, NetworkName: discoverNetworkName,
-		Method: discoverMethod, MethodSet: cmd.Flags().Changed("method"),
+		Method: method, MethodSet: cmd.Flags().Changed("method"),
 		TimeoutSeconds: discoverTimeout, Add: discoverAdd, AddName: discoverAddName,
 	}
 	if len(args) > 0 {
@@ -572,7 +566,7 @@ func startDiscovery(
 
 	outf(out, "Discovering hosts on %s using %s method...\n", target.CIDR, opts.Method)
 	resp, err := client.Post(discoveryEndpoint, map[string]interface{}{
-		"networks": []string{target.CIDR}, payloadKeyMethod: apiDiscoveryMethod(opts.Method),
+		"networks": []string{target.CIDR}, payloadKeyMethod: opts.Method,
 	})
 	if err != nil {
 		return nil, err
@@ -584,14 +578,6 @@ func startDiscovery(
 		return nil, fmt.Errorf("discovery job %s was created but could not be started: %w", job.ID, err)
 	}
 	return &job, nil
-}
-
-// apiDiscoveryMethod maps the CLI's method names onto the discovery API's.
-func apiDiscoveryMethod(method string) string {
-	if method == methodTCP {
-		return "tcp_connect"
-	}
-	return method
 }
 
 // waitForDiscovery polls the job until it completes, fails or the wait ends.

@@ -237,7 +237,7 @@ func init() {
 	}
 
 	// Add flag descriptions
-	networksAddCmd.Flags().Lookup("method").Usage = "Discovery method: tcp, ping, arp, icmp (default: ping)"
+	networksAddCmd.Flags().Lookup("method").Usage = discoveryMethodUsage + " (default: ping)"
 	networksAddCmd.Flags().Lookup("active").Usage = "Enable network for discovery operations"
 	networksAddCmd.Flags().Lookup(cmdScan).Usage = "Enable network for detailed scanning"
 

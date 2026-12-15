@@ -10,10 +10,6 @@ const (
 	cmdStatus = "status"
 	cmdScan   = "scan"
 
-	methodTCP  = "tcp"
-	methodARP  = "arp"
-	methodICMP = "icmp"
-
 	scanTypeConnect = "connect"
 )
 

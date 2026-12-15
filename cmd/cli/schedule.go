@@ -155,7 +155,7 @@ func init() {
 	// Flags for add-discovery command
 	scheduleAddDiscoveryCmd.Flags().BoolVar(&scheduleDetectOS, "detect-os", false, "Enable OS detection")
 	scheduleAddDiscoveryCmd.Flags().StringVar(&scheduleMethod, "method", "",
-		"Discovery method: tcp, ping, arp or icmp (default: the network's own method)")
+		discoveryMethodUsage+" (default: the network's own method)")
 
 	// Output format flags
 	scheduleListCmd.Flags().StringVarP(&scheduleListOutput, "output", "o", "table", "Output format (table, json)")

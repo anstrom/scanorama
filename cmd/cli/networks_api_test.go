@@ -220,12 +220,17 @@ func TestValidateNetworkAdd(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "invalid CIDR 'not-a-cidr'")
 
-	for _, method := range []string{"tcp", "ping", "arp", "icmp"} {
-		require.NoError(t, validateNetworkAdd(&networkAddOptions{CIDR: "10.0.0.0/24", Method: method}), method)
+	// #1282: the CLI takes the API's method names, and tcp_connect as tcp.
+	for method, want := range map[string]string{
+		"ping": "ping", "tcp": "tcp", "arp": "arp", "icmp": "icmp", "dns": "dns", "tcp_connect": "tcp",
+	} {
+		opts := networkAddOptions{CIDR: "10.0.0.0/24", Method: method}
+		require.NoError(t, validateNetworkAdd(&opts), method)
+		assert.Equal(t, want, opts.Method, method)
 	}
 	err = validateNetworkAdd(&networkAddOptions{CIDR: "10.0.0.0/24", Method: "udp"})
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "invalid discovery method 'udp'")
+	assert.Contains(t, err.Error(), "invalid discovery method 'udp'. Valid methods: ping, tcp, arp, icmp, dns")
 
 	// The server refuses a single host as a network; say so before asking it.
 	for _, cidr := range []string{"10.0.0.7/32", "2001:db8::1/128"} {
@@ -658,4 +663,22 @@ func TestReportCommandError(t *testing.T) {
 
 	assert.Equal(t, "Error: network 'lab' not found\n", errOut.String(),
 		"an error the command produced is printed without an operation prefix")
+}
+
+// #1282: discover --method and the completions offer the API's method names.
+func TestNormalizeDiscoveryMethod(t *testing.T) {
+	got, err := normalizeDiscoveryMethod("dns")
+	require.NoError(t, err)
+	assert.Equal(t, "dns", got)
+
+	got, err = normalizeDiscoveryMethod("tcp_connect")
+	require.NoError(t, err)
+	assert.Equal(t, "tcp", got)
+
+	_, err = normalizeDiscoveryMethod("syn")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "Valid methods: ping, tcp, arp, icmp, dns")
+
+	completions, _ := completeDiscoveryMethods(nil, nil, "")
+	assert.Equal(t, []string{"ping", "tcp", "arp", "icmp", "dns"}, completions)
 }
