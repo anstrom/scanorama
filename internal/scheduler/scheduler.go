@@ -972,7 +972,12 @@ func (s *Scheduler) resolveDiscoveryTarget(
 	jobName string, config DiscoveryJobConfig,
 ) (network, method string, ok bool) {
 	if config.Network == "" && config.NetworkID != "" {
-		return s.resolveDiscoveryNetwork(jobName, config.NetworkID)
+		network, method, ok = s.resolveDiscoveryNetwork(jobName, config.NetworkID)
+		// The job's own method wins; the network's is the default.
+		if ok && config.Method != "" {
+			method = config.Method
+		}
+		return network, method, ok
 	}
 	if config.Network != "" {
 		allowed, err := s.cidrDiscoveryAllowed(context.Background(), config.Network)

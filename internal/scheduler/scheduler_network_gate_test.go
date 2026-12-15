@@ -188,3 +188,29 @@ func TestCIDRScanAndDiscoveryAllowed(t *testing.T) {
 		}
 	}
 }
+
+// A discovery schedule targets a registered network by id. Its own method
+// must win over the network's; without one the network's is used.
+func TestResolveDiscoveryTarget_JobMethodOverridesNetworkMethod(t *testing.T) {
+	networkID := uuid.New().String()
+	const targetQuery = `SELECT cidr::text, discovery_method, is_active FROM networks WHERE id = \$1`
+	rows := func() *sqlmock.Rows {
+		return sqlmock.NewRows([]string{"cidr", "discovery_method", "is_active"}).AddRow("10.20.0.0/24", "tcp", true)
+	}
+
+	database, mock := newMockDB(t)
+	mock.ExpectQuery(targetQuery).WithArgs(networkID).WillReturnRows(rows())
+	mock.ExpectQuery(targetQuery).WithArgs(networkID).WillReturnRows(rows())
+	s, _ := schedulerWithJob(t, true)
+	s.db = database
+
+	cidr, method, ok := s.resolveDiscoveryTarget("job", DiscoveryJobConfig{NetworkID: networkID, Method: "arp"})
+	require.True(t, ok)
+	assert.Equal(t, "10.20.0.0/24", cidr)
+	assert.Equal(t, "arp", method)
+
+	_, method, ok = s.resolveDiscoveryTarget("job", DiscoveryJobConfig{NetworkID: networkID})
+	require.True(t, ok)
+	assert.Equal(t, "tcp", method, "no method on the job means the network's")
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
