@@ -1723,8 +1723,21 @@ definitions:
         type: object
       os_detection:
         type: boolean
+      os_family:
+        description: OSFamily and OSPattern say which hosts the profile suits; empty
+          means any.
+        items:
+          type: string
+        type: array
+      os_pattern:
+        items:
+          type: string
+        type: array
       ports:
         type: string
+      priority:
+        description: Priority orders profiles that match the same host; higher wins.
+        type: integer
       scan_delay:
         type: integer
       scan_type:
@@ -1738,6 +1751,11 @@ definitions:
         type: string
       script_scan:
         type: boolean
+      scripts:
+        description: Scripts are the NSE scripts the profile runs.
+        items:
+          type: string
+        type: array
       service_detection:
         type: boolean
       tags:

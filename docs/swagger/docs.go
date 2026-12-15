@@ -10182,8 +10182,25 @@ const docTemplate = `{
                 "os_detection": {
                     "type": "boolean"
                 },
+                "os_family": {
+                    "description": "OSFamily and OSPattern say which hosts the profile suits; empty means any.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "os_pattern": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "ports": {
                     "type": "string"
+                },
+                "priority": {
+                    "description": "Priority orders profiles that match the same host; higher wins.",
+                    "type": "integer"
                 },
                 "scan_delay": {
                     "type": "integer"
@@ -10201,6 +10218,13 @@ const docTemplate = `{
                 },
                 "script_scan": {
                     "type": "boolean"
+                },
+                "scripts": {
+                    "description": "Scripts are the NSE scripts the profile runs.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "service_detection": {
                     "type": "boolean"

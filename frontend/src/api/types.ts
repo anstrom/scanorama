@@ -2764,11 +2764,18 @@ export interface components {
                 [key: string]: string;
             };
             os_detection?: boolean;
+            /** @description OSFamily and OSPattern say which hosts the profile suits; empty means any. */
+            os_family?: string[];
+            os_pattern?: string[];
             ports?: string;
+            /** @description Priority orders profiles that match the same host; higher wins. */
+            priority?: number;
             scan_delay?: number;
             /** @enum {string} */
             scan_type?: "connect" | "syn" | "ack" | "udp" | "aggressive" | "comprehensive";
             script_scan?: boolean;
+            /** @description Scripts are the NSE scripts the profile runs. */
+            scripts?: string[];
             service_detection?: boolean;
             tags?: string[];
             timing?: components["schemas"]["handlers.TimingProfile"];
