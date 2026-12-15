@@ -2115,6 +2115,9 @@ export interface components {
             /** @description CustomName is the user-defined override (nil when unset). */
             custom_name?: string;
             description?: string;
+            /** @description DeviceID and DeviceName identify the device the host is attached to. */
+            device_id?: string;
+            device_name?: string;
             /**
              * @description DeviceType is the kind of device. Always set; "unknown" when the host
              *     has not been classified or no type scored high enough.
