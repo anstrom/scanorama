@@ -712,8 +712,17 @@ func (h *DiscoveryHandler) getDiscoveryFilters(r *http.Request) db.DiscoveryFilt
 
 // requestToCreateDiscovery converts a DiscoveryRequest to a typed CreateDiscoveryJobInput for the DB layer.
 func (h *DiscoveryHandler) requestToCreateDiscovery(req *DiscoveryRequest) db.CreateDiscoveryJobInput {
+	// The network column rejects a CIDR with host bits (192.168.1.37/24), so
+	// store the network address. Validation has already parsed each entry.
+	networks := make([]string, len(req.Networks))
+	for i, network := range req.Networks {
+		networks[i] = network
+		if _, ipnet, err := net.ParseCIDR(network); err == nil {
+			networks[i] = ipnet.String()
+		}
+	}
 	return db.CreateDiscoveryJobInput{
-		Networks:  req.Networks,
+		Networks:  networks,
 		Method:    req.Method,
 		NetworkID: req.NetworkID,
 	}
