@@ -126,8 +126,17 @@ export function ScanDetailPanel({ scan, onClose }: DetailPanelProps) {
     allResults.map((r) => r.host_ip).filter(Boolean),
   ).size;
 
-  // OS info — take from the first result that has it (same host across all rows).
-  const osInfo = allResults.find((r) => r.os_name || r.os_family);
+  // Hosts with results across the whole scan, not just this page.
+  const scanHostCount =
+    resultsData?.summary?.total_hosts ?? resultsData?.total_hosts;
+
+  // OS info belongs to a single host, so it is only shown when the scan
+  // covered exactly one host; for a multi-host scan any one row's OS would
+  // describe whichever host happens to be on the current page.
+  const osInfo =
+    scanHostCount === 1
+      ? allResults.find((r) => r.os_name || r.os_family)
+      : undefined;
   const osLabel = osInfo
     ? [
         osInfo.os_name,
