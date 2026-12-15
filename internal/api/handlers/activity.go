@@ -177,7 +177,7 @@ func scanFinished(j scanResulter, err error) *ScanUpdateMessage {
 		return nil
 	}
 	msg.Progress = progressComplete
-	msg.ResultsCount = len(res.Hosts)
+	msg.ResultsCount = res.Stats.Up
 	return msg
 }
 
