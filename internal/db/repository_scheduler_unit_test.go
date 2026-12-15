@@ -204,6 +204,11 @@ func TestSchedulerRepository_JobWrites(t *testing.T) {
 			args:    []driver.Value{last, next, id},
 			call:    func(r *SchedulerRepository) error { return r.UpdateScheduledJobRun(ctx, id, last, next) },
 		},
+		"record run without a next run": {
+			pattern: exactSQL("UPDATE scheduled_jobs SET last_run = $1, next_run = $2 WHERE id = $3"),
+			args:    []driver.Value{last, nil, id},
+			call:    func(r *SchedulerRepository) error { return r.UpdateScheduledJobRun(ctx, id, last, time.Time{}) },
+		},
 	}
 
 	for name, w := range writes {
