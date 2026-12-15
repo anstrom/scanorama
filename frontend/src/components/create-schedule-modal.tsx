@@ -18,6 +18,18 @@ export interface ScheduleFormModalProps {
     network_id?: string;
     type?: "scan" | "discovery";
     enabled?: boolean;
+    /**
+     * Settings the form has no fields for. An update replaces the whole
+     * schedule, so they are sent back unchanged.
+     */
+    preserved?: {
+      method?: "tcp" | "ping" | "arp" | "icmp";
+      detect_os?: boolean;
+      live_hosts_only?: boolean;
+      profile_id?: string;
+      os_family?: string[];
+      max_age_hours?: number;
+    };
   };
   onClose: () => void;
   onSaved?: () => void;
@@ -73,6 +85,7 @@ export function ScheduleFormModal({
     }
 
     const body = {
+      ...initial?.preserved,
       name: trimmedName,
       cron_expr: trimmedCron,
       type,

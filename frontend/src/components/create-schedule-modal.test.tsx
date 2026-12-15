@@ -95,6 +95,40 @@ describe("ScheduleFormModal — edit mode", () => {
     expect(screen.getByDisplayValue("My Schedule")).toBeInTheDocument();
   });
 
+  it("sends back the settings the form has no fields for", async () => {
+    const user = userEvent.setup();
+    const mockUpdateAsync = vi.fn().mockResolvedValue({});
+    mockUseUpdateSchedule.mockReturnValue({
+      mutateAsync: mockUpdateAsync,
+      isPending: false,
+    } as unknown as ReturnType<typeof useUpdateSchedule>);
+
+    render(
+      <ScheduleFormModal
+        mode="edit"
+        initial={{
+          ...editInitial,
+          preserved: { live_hosts_only: true, profile_id: "linux-server" },
+        }}
+        onClose={vi.fn()}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => {
+      expect(mockUpdateAsync).toHaveBeenCalledWith(
+        expect.objectContaining({
+          body: expect.objectContaining({
+            name: "My Schedule",
+            live_hosts_only: true,
+            profile_id: "linux-server",
+          }),
+        }),
+      );
+    });
+  });
+
   it("calls useUpdateSchedule (not useCreateSchedule) on submit", async () => {
     const user = userEvent.setup();
     const mockUpdateAsync = vi.fn().mockResolvedValue({});

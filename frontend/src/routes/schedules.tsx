@@ -366,6 +366,14 @@ function ScheduleDetailPanel({
             network_id: s.network_id,
             type: s.type as "scan" | "discovery",
             enabled: s.enabled,
+            preserved: {
+              method: s.method,
+              detect_os: s.detect_os,
+              live_hosts_only: s.live_hosts_only,
+              profile_id: s.profile_id,
+              os_family: s.os_family,
+              max_age_hours: s.max_age_hours,
+            },
           }}
           onClose={() => setShowEditModal(false)}
           onSaved={() => setShowEditModal(false)}
