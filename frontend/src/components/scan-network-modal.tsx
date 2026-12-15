@@ -14,7 +14,7 @@ import { smartBlocker, useScanHow, type SmartScope } from "./scan-how";
 import { ScanHowFields, SmartPanel } from "./scan-how-fields";
 import type { components } from "../api/types";
 
-type NetworkResponse = components["schemas"]["docs.NetworkResponse"];
+type NetworkResponse = components["schemas"]["db.Network"];
 
 /** The server's default ports for a network scan without a profile. */
 const DEFAULT_NETWORK_PORTS = "1-1024";

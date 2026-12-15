@@ -6,7 +6,7 @@ const BASE = import.meta.env.VITE_API_BASE_URL ?? "/api/v1";
 import type { components } from "../types";
 
 type CreateDiscoveryJobRequest =
-  components["schemas"]["docs.CreateDiscoveryJobRequest"];
+  components["schemas"]["handlers.DiscoveryRequest"];
 
 interface DiscoveryListParams {
   page?: number;

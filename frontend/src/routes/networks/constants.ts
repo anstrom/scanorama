@@ -1,9 +1,9 @@
 import type { components } from "../../api/types";
 
-export type NetworkResponse = components["schemas"]["docs.NetworkResponse"];
+export type NetworkResponse = components["schemas"]["db.Network"];
 export type NetworkExclusionResponse =
-  components["schemas"]["docs.NetworkExclusionResponse"];
-export type DiscoveryJobResponse = components["schemas"]["docs.DiscoveryJobResponse"];
+  components["schemas"]["db.NetworkExclusion"];
+export type DiscoveryJobResponse = components["schemas"]["handlers.DiscoveryResponse"];
 
 export const PAGE_SIZE = 25;
 export const DISCOVERY_PAGE_SIZE = 10;

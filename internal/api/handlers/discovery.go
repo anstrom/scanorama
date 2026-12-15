@@ -179,18 +179,20 @@ func (j *discoveryJob) Execute(workerCtx context.Context) error {
 
 // DiscoveryRequest represents a discovery job creation/update request.
 type DiscoveryRequest struct {
-	Name        string            `json:"name" validate:"required,min=1,max=255"`
-	Description string            `json:"description,omitempty"`
-	Networks    []string          `json:"networks" validate:"required,min=1"`
-	Method      string            `json:"method" validate:"required,oneof=ping arp icmp tcp_connect dns"`
-	Ports       string            `json:"ports,omitempty"`
-	Timeout     time.Duration     `json:"timeout,omitempty"`
-	Retries     int               `json:"retries,omitempty"`
-	Options     map[string]string `json:"options,omitempty"`
-	ScheduleID  *int64            `json:"schedule_id,omitempty"`
-	Tags        []string          `json:"tags,omitempty"`
-	Enabled     bool              `json:"enabled"`
-	NetworkID   *uuid.UUID        `json:"network_id,omitempty"`
+	// Name is accepted and ignored: discovery jobs have no name.
+	Name        string   `json:"name,omitempty" validate:"max=255"`
+	Description string   `json:"description,omitempty"`
+	Networks    []string `json:"networks" validate:"required,min=1"`
+	//nolint:lll // struct tags
+	Method     string            `json:"method" validate:"required,oneof=ping arp icmp tcp_connect dns" enums:"ping,arp,icmp,tcp_connect,dns"`
+	Ports      string            `json:"ports,omitempty"`
+	Timeout    time.Duration     `json:"timeout,omitempty"`
+	Retries    int               `json:"retries,omitempty"`
+	Options    map[string]string `json:"options,omitempty"`
+	ScheduleID *int64            `json:"schedule_id,omitempty"`
+	Tags       []string          `json:"tags,omitempty"`
+	Enabled    bool              `json:"enabled"`
+	NetworkID  *uuid.UUID        `json:"network_id,omitempty"`
 }
 
 // DiscoveryResponse represents a discovery job response.
@@ -199,7 +201,7 @@ type DiscoveryResponse struct {
 	Name        string            `json:"name"`
 	Description string            `json:"description,omitempty"`
 	Networks    []string          `json:"networks"`
-	Method      string            `json:"method"`
+	Method      string            `json:"method" enums:"ping,arp,icmp,tcp,tcp_connect,dns"`
 	Ports       string            `json:"ports,omitempty"`
 	Timeout     time.Duration     `json:"timeout,omitempty"`
 	Retries     int               `json:"retries,omitempty"`
@@ -207,7 +209,7 @@ type DiscoveryResponse struct {
 	ScheduleID  *int64            `json:"schedule_id,omitempty"`
 	Tags        []string          `json:"tags,omitempty"`
 	Enabled     bool              `json:"enabled"`
-	Status      string            `json:"status"`
+	Status      string            `json:"status" enums:"pending,running,completed,failed"`
 	Progress    float64           `json:"progress"`
 	HostsFound  int               `json:"hosts_found"`
 	StartedAt   *time.Time        `json:"started_at,omitempty"`
@@ -221,6 +223,22 @@ type DiscoveryResponse struct {
 }
 
 // ListDiscoveryJobs handles GET /api/v1/discovery - list discovery jobs with filtering and pagination.
+//
+//	@Summary	List discovery jobs
+//	@Description	Get paginated list of discovery jobs
+//	@Tags	Discovery
+//	@Produce	json
+//	@Param	page query int false "Page number" default(1)
+//	@Param	page_size query int false "Items per page" default(50) maximum(100)
+//	@Param	status query string false "Filter by status" Enums(pending,running,completed,failed)
+//	@Param	method query string false "Filter by discovery method"
+//	@Success	200 {object} PaginatedResponse{data=[]DiscoveryResponse}
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/discovery [get]
+//	@ID	listDiscoveryJobs
 func (h *DiscoveryHandler) ListDiscoveryJobs(w http.ResponseWriter, r *http.Request) {
 	listOp := &ListOperation[*db.DiscoveryJob, db.DiscoveryFilters]{
 		EntityType: "discovery jobs",
@@ -237,6 +255,20 @@ func (h *DiscoveryHandler) ListDiscoveryJobs(w http.ResponseWriter, r *http.Requ
 }
 
 // CreateDiscoveryJob handles POST /api/v1/discovery - create a new discovery job.
+//
+//	@Summary	Create discovery job
+//	@Description	Create a new network discovery job
+//	@Tags	Discovery
+//	@Accept	json
+//	@Produce	json
+//	@Param	discovery body DiscoveryRequest true "Discovery job configuration"
+//	@Success	201 {object} DiscoveryResponse
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/discovery [post]
+//	@ID	createDiscoveryJob
 func (h *DiscoveryHandler) CreateDiscoveryJob(w http.ResponseWriter, r *http.Request) {
 	requestID := getRequestIDFromContext(r.Context())
 	h.logger.Info("Creating discovery job", "request_id", requestID)
@@ -279,6 +311,20 @@ func (h *DiscoveryHandler) CreateDiscoveryJob(w http.ResponseWriter, r *http.Req
 }
 
 // GetDiscoveryJob handles GET /api/v1/discovery/{id} - get a discovery job.
+//
+//	@Summary	Get discovery job
+//	@Description	Get discovery job details by ID
+//	@Tags	Discovery
+//	@Produce	json
+//	@Param	discoveryId path string true "Discovery Job ID" format(uuid)
+//	@Success	200 {object} DiscoveryResponse
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/discovery/{discoveryId} [get]
+//	@ID	getDiscoveryJob
 func (h *DiscoveryHandler) GetDiscoveryJob(w http.ResponseWriter, r *http.Request) {
 	jobID, err := extractUUIDFromPath(r)
 	if err != nil {
@@ -347,6 +393,22 @@ func (h *DiscoveryHandler) GetDiscoveryCompare(w http.ResponseWriter, r *http.Re
 }
 
 // StartDiscovery handles POST /api/v1/discovery/{id}/start - start a discovery job.
+//
+//	@Summary	Start discovery
+//	@Description	Start a discovery job
+//	@Tags	Discovery
+//	@Produce	json
+//	@Param	discoveryId path string true "Discovery Job ID" format(uuid)
+//	@Success	200 {object} DiscoveryResponse
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	409 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Failure	503 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/discovery/{discoveryId}/start [post]
+//	@ID	startDiscovery
 func (h *DiscoveryHandler) StartDiscovery(w http.ResponseWriter, r *http.Request) {
 	requestID := getRequestIDFromContext(r.Context())
 
@@ -456,6 +518,20 @@ func (h *DiscoveryHandler) submitDiscoveryJob(ctx context.Context, djob *discove
 }
 
 // StopDiscovery handles POST /api/v1/discovery/{id}/stop - stop a running discovery job.
+//
+//	@Summary	Stop discovery
+//	@Description	Stop a running discovery job
+//	@Tags	Discovery
+//	@Produce	json
+//	@Param	discoveryId path string true "Discovery Job ID" format(uuid)
+//	@Success	200 {object} JobStoppedResponse
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/discovery/{discoveryId}/stop [post]
+//	@ID	stopDiscovery
 func (h *DiscoveryHandler) StopDiscovery(w http.ResponseWriter, r *http.Request) {
 	requestID := getRequestIDFromContext(r.Context())
 
@@ -481,12 +557,12 @@ func (h *DiscoveryHandler) StopDiscovery(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	response := map[string]interface{}{
-		responseKeyID:      jobID,
-		responseKeyStatus:  statusStopped,
-		responseKeyMessage: "discovery job has been stopped",
-		responseKeyTS:      time.Now().UTC(),
-		responseKeyReqID:   requestID,
+	response := JobStoppedResponse{
+		ID:        jobID,
+		Status:    statusStopped,
+		Message:   "discovery job has been stopped",
+		Timestamp: time.Now().UTC(),
+		RequestID: requestID,
 	}
 
 	writeJSON(w, r, http.StatusOK, response)

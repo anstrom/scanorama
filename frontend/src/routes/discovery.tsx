@@ -27,7 +27,7 @@ import { formatRelativeTime } from "../lib/utils";
 import { cn } from "../lib/utils";
 import type { components } from "../api/types";
 
-type DiscoveryJobResponse = components["schemas"]["docs.DiscoveryJobResponse"];
+type DiscoveryJobResponse = components["schemas"]["handlers.DiscoveryResponse"];
 
 const PAGE_SIZE = 20;
 

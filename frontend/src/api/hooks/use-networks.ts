@@ -2,10 +2,10 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, apiFetch } from "../client";
 import type { components } from "../types";
 
-type CreateNetworkRequest = components["schemas"]["docs.CreateNetworkRequest"];
-type UpdateNetworkRequest = components["schemas"]["docs.UpdateNetworkRequest"];
+type CreateNetworkRequest = components["schemas"]["handlers.CreateNetworkRequest"];
+type UpdateNetworkRequest = components["schemas"]["handlers.UpdateNetworkRequest"];
 type CreateExclusionRequest =
-  components["schemas"]["docs.CreateExclusionRequest"];
+  components["schemas"]["handlers.CreateExclusionRequest"];
 
 interface NetworkListParams {
   page?: number;
@@ -339,7 +339,7 @@ export function useNetworkDiscoveryJobs(
       const resp = await apiFetch(url.toString());
       if (!resp.ok) throw new Error("Failed to fetch network discovery jobs");
       return resp.json() as Promise<{
-        data?: components["schemas"]["docs.DiscoveryJobResponse"][];
+        data?: components["schemas"]["handlers.DiscoveryResponse"][];
         pagination?: components["schemas"]["docs.PaginationInfo"];
       }>;
     },

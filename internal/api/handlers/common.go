@@ -56,6 +56,15 @@ type PaginatedResponse struct {
 	} `json:"pagination"`
 }
 
+// JobStoppedResponse confirms that a scan or discovery job was stopped.
+type JobStoppedResponse struct {
+	ID        uuid.UUID `json:"id"`
+	Status    string    `json:"status" example:"stopped"`
+	Message   string    `json:"message"`
+	Timestamp time.Time `json:"timestamp"`
+	RequestID string    `json:"request_id"`
+}
+
 // ErrorResponse represents an API error response.
 type ErrorResponse struct {
 	Error     string    `json:"error"`
@@ -507,12 +516,12 @@ func (op *JobControlOperation) ExecuteStop(
 		return
 	}
 
-	response := map[string]interface{}{
-		responseKeyID:      id,
-		responseKeyStatus:  statusStopped,
-		responseKeyMessage: fmt.Sprintf("%s has been stopped", op.EntityType),
-		responseKeyTS:      time.Now().UTC(),
-		responseKeyReqID:   requestID,
+	response := JobStoppedResponse{
+		ID:        id,
+		Status:    statusStopped,
+		Message:   fmt.Sprintf("%s has been stopped", op.EntityType),
+		Timestamp: time.Now().UTC(),
+		RequestID: requestID,
 	}
 
 	op.Logger.Info(fmt.Sprintf("%s stopped successfully", op.EntityType),

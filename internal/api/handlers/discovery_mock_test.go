@@ -250,5 +250,9 @@ func TestDiscoveryHandler_StopDiscovery(t *testing.T) {
 		var resp map[string]interface{}
 		require.NoError(t, json.NewDecoder(w.Body).Decode(&resp))
 		assert.Equal(t, "stopped", resp["status"])
+		assert.Equal(t, jobID.String(), resp["id"])
+		assert.Equal(t, "discovery job has been stopped", resp["message"])
+		assert.Contains(t, resp, "timestamp")
+		assert.Contains(t, resp, "request_id")
 	})
 }
