@@ -1,0 +1,276 @@
+package cli
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+var hostsNow = time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+
+func hostSeen(ip, status string, ago time.Duration) hostRecord {
+	seen := hostsNow.Add(-ago)
+	return hostRecord{ID: "id-" + ip, IP: ip, Status: status, LastSeen: &seen}
+}
+
+// fakeHostsAPI serves GET /hosts (with the status filter and paging the real
+// API applies) and records PUT /hosts/{id}.
+type fakeHostsAPI struct {
+	hosts    []hostRecord
+	pageSize int
+	queries  []string
+	puts     map[string]map[string]any
+	putFail  int
+}
+
+func (f *fakeHostsAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	switch {
+	case r.Method == http.MethodGet && r.URL.Path == "/hosts":
+		f.queries = append(f.queries, r.URL.RawQuery)
+		matched := make([]hostRecord, 0)
+		for _, h := range f.hosts {
+			if s := r.URL.Query().Get("status"); s != "" && h.Status != s {
+				continue
+			}
+			// A bare address is a /32, as in the real network filter.
+			if n := r.URL.Query().Get("network"); n != "" && h.IP != n {
+				continue
+			}
+			matched = append(matched, h)
+		}
+		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+		if page < 1 {
+			page = 1
+		}
+		size := f.pageSize
+		if size == 0 {
+			size = len(matched) + 1
+		}
+		start, end := (page-1)*size, page*size
+		if start > len(matched) {
+			start = len(matched)
+		}
+		if end > len(matched) {
+			end = len(matched)
+		}
+		writeTestJSON(w, http.StatusOK, map[string]any{
+			"data":       matched[start:end],
+			"pagination": map[string]any{"total_pages": (len(matched) + size - 1) / size},
+		})
+	case r.Method == http.MethodPut:
+		if f.putFail != 0 {
+			writeTestError(w, f.putFail, "update rejected")
+			return
+		}
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		f.puts[r.URL.Path] = body
+		writeTestJSON(w, http.StatusOK, map[string]any{})
+	default:
+		writeTestError(w, http.StatusNotFound, "no such route")
+	}
+}
+
+func newFakeHostsAPI(t *testing.T, hosts ...hostRecord) (*fakeHostsAPI, *APIClient) {
+	t.Helper()
+	api := &fakeHostsAPI{hosts: hosts, puts: map[string]map[string]any{}}
+	server := httptest.NewServer(api)
+	t.Cleanup(server.Close)
+	return api, &APIClient{baseURL: server.URL, apiKey: "test-key", httpClient: server.Client(), userAgent: "test"}
+}
+
+func TestHostsList_TableAndSummary(t *testing.T) {
+	up := hostSeen("192.168.1.10", "up", 2*time.Hour)
+	up.OSFamily, up.OSName, up.OpenPorts, up.DiscoveryMethod = "linux", "Ubuntu 24.04 LTS with a long name", 5, "arp"
+	down := hostSeen("192.168.1.11", "down", 30*time.Hour)
+	ignored := hostSeen("192.168.1.12", "up", time.Hour)
+	ignored.IsIgnored = true
+	_, client := newFakeHostsAPI(t, up, down, ignored)
+
+	var out bytes.Buffer
+	require.NoError(t, hostsList(client, &out, HostFilters{ShowIgnored: true}, hostsNow))
+
+	got := out.String()
+	assert.Contains(t, got, "Found 3 host(s)")
+	assert.Contains(t, got, "192.168.1.10")
+	assert.Contains(t, got, "arp")
+	assert.Contains(t, got, "unknown", "a host without an OS family is listed as unknown")
+	assert.NotContains(t, got, "with a long name", "long OS names are cut")
+	assert.Contains(t, got, "YES")
+	assert.Contains(t, got, "Summary: 2 up, 1 down, 1 ignored")
+}
+
+func TestHostsList_HidesIgnoredByDefault(t *testing.T) {
+	ignored := hostSeen("192.168.1.12", "up", time.Hour)
+	ignored.IsIgnored = true
+	_, client := newFakeHostsAPI(t, hostSeen("192.168.1.10", "up", time.Hour), ignored)
+
+	var out bytes.Buffer
+	require.NoError(t, hostsList(client, &out, HostFilters{}, hostsNow))
+
+	assert.Contains(t, out.String(), "Found 1 host(s)")
+	assert.NotContains(t, out.String(), "192.168.1.12")
+}
+
+func TestHostsList_Filters(t *testing.T) {
+	linux := hostSeen("10.0.0.1", "up", time.Hour)
+	linux.OSFamily = "Linux"
+	windows := hostSeen("10.0.0.2", "down", 48*time.Hour)
+	windows.OSFamily = "windows"
+	unseen := hostRecord{ID: "id-3", IP: "10.0.0.3", Status: "down"}
+	api, client := newFakeHostsAPI(t, linux, windows, unseen)
+
+	list := func(f HostFilters) string {
+		var out bytes.Buffer
+		require.NoError(t, hostsList(client, &out, f, hostsNow))
+		return out.String()
+	}
+
+	got := list(HostFilters{OSFamily: "linux"})
+	assert.Contains(t, got, "10.0.0.1", "the OS family filter ignores case")
+	assert.NotContains(t, got, "10.0.0.2")
+
+	got = list(HostFilters{OSFamily: "unknown"})
+	assert.Contains(t, got, "10.0.0.3")
+	assert.NotContains(t, got, "10.0.0.1")
+
+	got = list(HostFilters{LastSeenDur: 24 * time.Hour})
+	assert.Contains(t, got, "10.0.0.1")
+	assert.NotContains(t, got, "10.0.0.2", "seen too long ago")
+	assert.NotContains(t, got, "10.0.0.3", "never seen")
+
+	got = list(HostFilters{Status: "down"})
+	assert.NotContains(t, got, "10.0.0.1")
+	assert.Contains(t, api.queries[len(api.queries)-1], "status=down", "the status filter is applied by the server")
+}
+
+func TestHostsList_Empty(t *testing.T) {
+	_, client := newFakeHostsAPI(t)
+
+	var out bytes.Buffer
+	require.NoError(t, hostsList(client, &out, HostFilters{}, hostsNow))
+	assert.Contains(t, out.String(), "No hosts found matching the specified criteria")
+}
+
+func TestFetchHosts_FollowsPagination(t *testing.T) {
+	api, client := newFakeHostsAPI(t, hostSeen("10.0.0.1", "up", time.Hour),
+		hostSeen("10.0.0.2", "up", time.Hour), hostSeen("10.0.0.3", "up", time.Hour))
+	api.pageSize = 2
+
+	hosts, err := fetchHosts(client, HostFilters{})
+	require.NoError(t, err)
+	assert.Len(t, hosts, 3)
+	assert.Len(t, api.queries, 2)
+}
+
+func TestFetchHosts_ServerError(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		writeTestError(w, http.StatusInternalServerError, "database unavailable")
+	}))
+	t.Cleanup(server.Close)
+	client := &APIClient{baseURL: server.URL, apiKey: "k", httpClient: server.Client(), userAgent: "test"}
+
+	_, err := fetchHosts(client, HostFilters{})
+	var apiErr *APIError
+	require.ErrorAs(t, err, &apiErr)
+	assert.Equal(t, "database unavailable", apiErr.Message)
+}
+
+func TestHostsSetIgnored(t *testing.T) {
+	api, client := newFakeHostsAPI(t,
+		hostSeen("192.168.1.1", "up", time.Hour), hostSeen("192.168.1.10", "up", time.Hour))
+
+	var out bytes.Buffer
+	require.NoError(t, hostsSetIgnored(client, &out, "192.168.1.1", true))
+	assert.Equal(t, map[string]any{"active": false}, api.puts["/hosts/id-192.168.1.1"],
+		"the exact address is updated, not 192.168.1.10 which the search also matches")
+	assert.Contains(t, out.String(), "Host 192.168.1.1 has been marked as ignored")
+
+	out.Reset()
+	require.NoError(t, hostsSetIgnored(client, &out, "192.168.1.1", false))
+	assert.Equal(t, map[string]any{"active": true}, api.puts["/hosts/id-192.168.1.1"])
+	assert.Contains(t, out.String(), "Host 192.168.1.1 is no longer ignored")
+}
+
+func TestHostsSetIgnored_LooksUpTheExactAddress(t *testing.T) {
+	api, client := newFakeHostsAPI(t, hostSeen("192.168.1.1", "up", time.Hour))
+
+	var out bytes.Buffer
+	require.NoError(t, hostsSetIgnored(client, &out, "192.168.1.1", true))
+	assert.Contains(t, api.queries[len(api.queries)-1], "network=192.168.1.1")
+	assert.NotContains(t, api.queries[len(api.queries)-1], "search=",
+		"a substring search can bury the host among more than a page of partial matches")
+	assert.Contains(t, api.puts, "/hosts/id-192.168.1.1")
+}
+
+func TestFetchHosts_SortsMostRecentlySeenFirst(t *testing.T) {
+	never := hostRecord{ID: "n", IP: "10.0.0.9", Status: "down"}
+	api, client := newFakeHostsAPI(t, never,
+		hostSeen("10.0.0.2", "up", 3*time.Hour), hostSeen("10.0.0.3", "up", time.Hour),
+		hostSeen("10.0.0.1", "up", 3*time.Hour))
+
+	hosts, err := fetchHosts(client, HostFilters{})
+	require.NoError(t, err)
+
+	ips := make([]string, len(hosts))
+	for i := range hosts {
+		ips[i] = hosts[i].IP
+	}
+	assert.Equal(t, []string{"10.0.0.3", "10.0.0.1", "10.0.0.2", "10.0.0.9"}, ips,
+		"newest first, ties by address, never-seen last")
+	assert.Contains(t, api.queries[0], "sort_by=ip_address", "pages are fetched in an order that cannot shift")
+	assert.Contains(t, api.queries[0], "page_size=100")
+}
+
+func TestHostsSetIgnored_Errors(t *testing.T) {
+	api, client := newFakeHostsAPI(t, hostSeen("192.168.1.1", "up", time.Hour))
+	var out bytes.Buffer
+
+	err := hostsSetIgnored(client, &out, "not-an-ip", true)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "invalid IP address 'not-an-ip'")
+
+	err = hostsSetIgnored(client, &out, "10.9.9.9", true)
+	require.Error(t, err)
+	assert.Equal(t, "host 10.9.9.9 not found", err.Error())
+	assert.Empty(t, api.puts)
+
+	api.putFail = http.StatusInternalServerError
+	err = hostsSetIgnored(client, &out, "192.168.1.1", true)
+	var apiErr *APIError
+	require.ErrorAs(t, err, &apiErr)
+	assert.Equal(t, http.StatusInternalServerError, apiErr.StatusCode)
+}
+
+func TestBuildHostsFilters(t *testing.T) {
+	reset := func() { hostsStatus, hostsOSFamily, hostsLastSeen, hostsShowIgnored = "", "", "", false }
+	t.Cleanup(reset)
+
+	reset()
+	f, err := buildHostsFilters()
+	require.NoError(t, err)
+	assert.Equal(t, HostFilters{}, f)
+
+	hostsStatus, hostsOSFamily, hostsLastSeen, hostsShowIgnored = "up", "linux", "7d", true
+	f, err = buildHostsFilters()
+	require.NoError(t, err)
+	assert.Equal(t, HostFilters{Status: "up", OSFamily: "linux", LastSeenDur: 7 * 24 * time.Hour, ShowIgnored: true}, f)
+
+	for _, bad := range []func(){
+		func() { hostsStatus = "sideways" },
+		func() { hostsOSFamily = "beos" },
+		func() { hostsLastSeen = "soon" },
+	} {
+		reset()
+		bad()
+		_, err = buildHostsFilters()
+		require.Error(t, err)
+	}
+}
