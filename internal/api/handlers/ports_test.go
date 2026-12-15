@@ -312,9 +312,8 @@ func TestPortHandler_ListPortCategories_Empty(t *testing.T) {
 	assert.Equal(t, http.StatusOK, rr.Code)
 	var resp map[string]interface{}
 	require.NoError(t, json.NewDecoder(rr.Body).Decode(&resp))
-	// categories key should exist; nil/null maps to nil in the Go type
-	_, exists := resp["categories"]
-	assert.True(t, exists, "expected categories key in response")
+	// No categories is an empty array on the wire, not null.
+	assert.Equal(t, []any{}, resp["categories"])
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 

@@ -196,7 +196,65 @@ type ActivityResponse struct {
 	Events []WebSocketMessage `json:"events"`
 }
 
-// ListActivity handles GET /api/v1/activity (documented in docs/swagger_docs.go).
+// ActivityEvent documents one event of the activity list for the API spec. The
+// handler writes WebSocketMessage values; this names what their Data holds.
+type ActivityEvent struct {
+	Type      string            `json:"type" enums:"scan_update,discovery_update,host_status_change"`
+	Timestamp time.Time         `json:"timestamp"`
+	Data      ActivityEventData `json:"data"`
+	RequestID string            `json:"request_id,omitempty"`
+}
+
+// ActivityEventData lists every field of the three message types an event's
+// Data can be (ScanUpdateMessage, DiscoveryUpdateMessage, HostStatusMessage).
+// Type says which one, and only that one's fields are set. A test keeps this
+// in step with those types.
+type ActivityEventData struct {
+	// scan_update and discovery_update
+	Status   string  `json:"status,omitempty" enums:"queued,running,completed,failed"`
+	Progress float64 `json:"progress,omitempty"`
+	Message  string  `json:"message,omitempty"`
+	Error    string  `json:"error,omitempty"`
+
+	// scan_update
+	ScanID       string     `json:"scan_id,omitempty"`
+	Target       string     `json:"target,omitempty"`
+	StartTime    *time.Time `json:"start_time,omitempty"`
+	EndTime      *time.Time `json:"end_time,omitempty"`
+	ResultsCount int        `json:"results_count,omitempty"`
+
+	// discovery_update
+	JobID        string `json:"job_id,omitempty"`
+	Network      string `json:"network,omitempty"`
+	HostsFound   int    `json:"hosts_found,omitempty"`
+	NewHosts     int    `json:"new_hosts,omitempty"`
+	GoneHosts    int    `json:"gone_hosts,omitempty"`
+	ChangedHosts int    `json:"changed_hosts,omitempty"`
+
+	// host_status_change
+	HostID    string     `json:"host_id,omitempty"`
+	IPAddress string     `json:"ip_address,omitempty"`
+	OldStatus string     `json:"old_status,omitempty"`
+	NewStatus string     `json:"new_status,omitempty"`
+	ChangedAt *time.Time `json:"changed_at,omitempty"`
+}
+
+// ListActivity handles GET /api/v1/activity.
+//
+//	@Summary	List recent activity
+//	@Description	Returns the most recent scan, discovery and host status events, newest first,
+//	@Description	so the dashboard Activity panel has history on page load. Each event has the
+//	@Description	same shape as the matching /ws message. Scans and discoveries appear once,
+//	@Description	in their latest state.
+//	@Tags	Activity
+//	@Produce	json
+//	@Param	limit  query    int  false  "Maximum events (default 50, max 200)"
+//	@Success	200 {object} ActivityResponse{events=[]ActivityEvent}
+//	@Failure	400    {object} ErrorResponse
+//	@Failure	500    {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/activity [get]
+//	@ID	listActivity
 func (h *ActivityHandler) ListActivity(w http.ResponseWriter, r *http.Request) {
 	limit, err := getQueryParamInt(r, queryParamLimit, defaultActivityLimit)
 	if err != nil || limit < 1 {

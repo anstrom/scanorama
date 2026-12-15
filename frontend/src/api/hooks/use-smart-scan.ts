@@ -3,10 +3,10 @@ import { api } from "../client";
 import { ApiError } from "../errors";
 import type { components } from "../types";
 
-export type ScanStage = components["schemas"]["docs.ScanStageResponse"];
+export type ScanStage = components["schemas"]["services.ScanStage"];
 export type SuggestionSummary =
-  components["schemas"]["docs.SuggestionSummaryResponse"];
-export type BatchResult = components["schemas"]["docs.BatchResultResponse"];
+  components["schemas"]["services.SuggestionSummary"];
+export type BatchResult = components["schemas"]["services.BatchResult"];
 
 export function useSmartScanStage(hostId: string) {
   return useQuery({
@@ -72,7 +72,7 @@ export function useTriggerSmartScan() {
 }
 
 export type ProfileRecommendation =
-  components["schemas"]["docs.ProfileRecommendationResponse"];
+  components["schemas"]["services.ProfileRecommendation"];
 
 export function useProfileRecommendations(enabled = true) {
   return useQuery({
@@ -93,7 +93,7 @@ export function useTriggerSmartScanBatch() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (
-      body: components["schemas"]["docs.TriggerBatchRequest"],
+      body: components["schemas"]["handlers.triggerBatchRequest"],
     ) => {
       const { data, error, response } = await api.POST(
         "/smart-scan/trigger-batch",

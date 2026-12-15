@@ -32,7 +32,8 @@ const maxBatchHostsQuery = 500
 // ScanStage describes what the Smart Scan orchestrator recommends doing next
 // for a specific host.
 type ScanStage struct {
-	Stage       string  `json:"stage"`                // os_detection, port_expansion, service_scan, refresh, skip
+	// Stage is the recommended next step; skip means nothing is needed.
+	Stage       string  `json:"stage" enums:"os_detection,port_expansion,service_scan,identity_enrichment,refresh,skip"`
 	ScanType    string  `json:"scan_type"`            // nmap scan type to use
 	Ports       string  `json:"ports"`                // port specification
 	OSDetection bool    `json:"os_detection"`         // whether to enable OS fingerprinting

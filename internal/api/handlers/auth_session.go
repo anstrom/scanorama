@@ -48,6 +48,15 @@ type CreateSessionRequest struct {
 }
 
 // GetSession handles GET /api/v1/auth/session.
+//
+//	@Summary	Web UI session state
+//	@Description	Reports whether authentication is enabled and whether the request carries a valid
+//	@Description	session cookie. Public: the web UI calls it on load to decide whether to prompt.
+//	@Tags	Auth
+//	@Produce	json
+//	@Success	200 {object} AuthSessionResponse
+//	@Router	/auth/session [get]
+//	@ID	getAuthSession
 func (h *AuthSessionHandler) GetSession(w http.ResponseWriter, r *http.Request) {
 	resp := AuthSessionResponse{AuthEnabled: h.auth.Enabled()}
 	if resp.AuthEnabled {
@@ -60,6 +69,23 @@ func (h *AuthSessionHandler) GetSession(w http.ResponseWriter, r *http.Request) 
 
 // CreateSession handles POST /api/v1/auth/session: it exchanges an API key
 // for an HttpOnly session cookie.
+//
+//	@Summary	Sign in to the web UI
+//	@Description	Validates an API key and sets an HttpOnly, SameSite=Strict session cookie
+//	@Description	(scanorama_session). Sessions last 12h, or 30 days with remember=true, and end
+//	@Description	when the key is revoked.
+//	@Tags	Auth
+//	@Accept	json
+//	@Produce	json
+//	@Param	body body CreateSessionRequest  true  "API key"
+//	@Success	200 {object} AuthSessionResponse
+//	@Failure	400   {object} ErrorResponse
+//	@Failure	401   {object} ErrorResponse
+//	@Failure	403   {object} ErrorResponse
+//	@Failure	500   {object} ErrorResponse
+//	@Failure	503   {object} ErrorResponse
+//	@Router	/auth/session [post]
+//	@ID	createAuthSession
 func (h *AuthSessionHandler) CreateSession(w http.ResponseWriter, r *http.Request) {
 	if !h.auth.Enabled() {
 		writeError(w, r, http.StatusBadRequest, fmt.Errorf("authentication is disabled"))
@@ -123,6 +149,15 @@ func (h *AuthSessionHandler) endPreviousSession(r *http.Request) {
 // DeleteSession handles DELETE /api/v1/auth/session (sign out). The cookie is
 // cleared even when ending the server-side session fails, so this browser is
 // signed out either way; the 500 tells the client the session may outlive it.
+//
+//	@Summary	Sign out of the web UI
+//	@Description	Ends the session named by the session cookie and clears the cookie.
+//	@Tags	Auth
+//	@Success	204
+//	@Failure	403  {object} ErrorResponse
+//	@Failure	500  {object} ErrorResponse
+//	@Router	/auth/session [delete]
+//	@ID	deleteAuthSession
 func (h *AuthSessionHandler) DeleteSession(w http.ResponseWriter, r *http.Request) {
 	cleared := sessionCookie(r, "") //nolint:gosec // Secure set by sessionCookie when served over HTTPS
 	cleared.MaxAge = -1

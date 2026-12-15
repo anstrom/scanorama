@@ -43,6 +43,20 @@ func NewSmartScanHandler(svc *services.SmartScanService, logger *slog.Logger) *S
 }
 
 // GetSuggestions handles GET /api/v1/smart-scan/suggestions.
+//
+//	@Summary	Get Smart Scan suggestions
+//	@Description	Returns counts of hosts in each knowledge-gap category, fleet-wide or, with
+//	@Description	network_cidr, for hosts within that CIDR (a bare IP matches one host).
+//	@Tags	Smart Scan
+//	@Produce	json
+//	@Param	network_cidr query string false "Only count hosts within this CIDR or IP, e.g. 192.168.1.0/24"
+//	@Success	200 {object} services.SuggestionSummary
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/smart-scan/suggestions [get]
+//	@ID	getSmartScanSuggestions
 func (h *SmartScanHandler) GetSuggestions(w http.ResponseWriter, r *http.Request) {
 	networkCIDR := strings.TrimSpace(r.URL.Query().Get("network_cidr"))
 	if networkCIDR != "" && !isIPOrCIDR(networkCIDR) {
@@ -60,6 +74,20 @@ func (h *SmartScanHandler) GetSuggestions(w http.ResponseWriter, r *http.Request
 }
 
 // EvaluateHost handles GET /api/v1/smart-scan/hosts/{id}/stage.
+//
+//	@Summary	Evaluate next scan stage for a host
+//	@Description	Returns the recommended next scan stage for the specified host.
+//	@Tags	Smart Scan
+//	@Produce	json
+//	@Param	id path string true "Host UUID" format(uuid)
+//	@Success	200 {object} services.ScanStage
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/smart-scan/hosts/{id}/stage [get]
+//	@ID	evaluateHostStage
 func (h *SmartScanHandler) EvaluateHost(w http.ResponseWriter, r *http.Request) {
 	hostID, err := parseHostID(r)
 	if err != nil {
@@ -82,6 +110,21 @@ func (h *SmartScanHandler) EvaluateHost(w http.ResponseWriter, r *http.Request) 
 }
 
 // TriggerHost handles POST /api/v1/smart-scan/hosts/{id}/trigger.
+//
+//	@Summary	Trigger Smart Scan for a host
+//	@Description	Evaluates the host's knowledge gaps and queues the appropriate scan.
+//	@Tags	Smart Scan
+//	@Produce	json
+//	@Param	id path string true "Host UUID" format(uuid)
+//	@Success	202 {object} triggerHostResponse
+//	@Success	200 {object} triggerHostResponse "No action needed"
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/smart-scan/hosts/{id}/trigger [post]
+//	@ID	triggerSmartScan
 func (h *SmartScanHandler) TriggerHost(w http.ResponseWriter, r *http.Request) {
 	hostID, err := parseHostID(r)
 	if err != nil {
@@ -123,6 +166,21 @@ type triggerHostResponse struct {
 // It unconditionally queues an identity_enrichment scan for the host —
 // bypassing the usual "does the host need this?" evaluation because the
 // user asked explicitly via the Identity tab's "Refresh identity now" button.
+//
+//	@Summary	Refresh host identity
+//	@Description	Queues an identity_enrichment scan for a host, probing mDNS/SNMP/DNS/TLS surfaces so post-scan
+//	@Description	enrichment can fill in name signals. Runs even when the host already has a usable name.
+//	@Tags	Smart Scan
+//	@Produce	json
+//	@Param	id path string true "Host UUID" format(uuid)
+//	@Success	202 {object} triggerHostResponse
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/smart-scan/hosts/{id}/refresh-identity [post]
+//	@ID	refreshHostIdentity
 func (h *SmartScanHandler) RefreshIdentity(w http.ResponseWriter, r *http.Request) {
 	hostID, err := parseHostID(r)
 	if err != nil {
@@ -149,6 +207,20 @@ func (h *SmartScanHandler) RefreshIdentity(w http.ResponseWriter, r *http.Reques
 }
 
 // TriggerBatch handles POST /api/v1/smart-scan/trigger-batch.
+//
+//	@Summary	Batch trigger Smart Scan
+//	@Description	Queues smart scans for all eligible hosts matching the filter.
+//	@Tags	Smart Scan
+//	@Accept	json
+//	@Produce	json
+//	@Param	body body triggerBatchRequest false "Batch filter"
+//	@Success	202 {object} services.BatchResult
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/smart-scan/trigger-batch [post]
+//	@ID	triggerSmartScanBatch
 func (h *SmartScanHandler) TriggerBatch(w http.ResponseWriter, r *http.Request) {
 	var req triggerBatchRequest
 	if r.ContentLength > 0 {
@@ -184,7 +256,8 @@ func (h *SmartScanHandler) TriggerBatch(w http.ResponseWriter, r *http.Request) 
 }
 
 type triggerBatchRequest struct {
-	Stage       string   `json:"stage"`
+	// Stage limits the batch to one stage; empty means every eligible stage.
+	Stage       string   `json:"stage" enums:"os_detection,port_expansion,service_scan,identity_enrichment,refresh"`
 	HostIDs     []string `json:"host_ids"`
 	NetworkCIDR string   `json:"network_cidr"`
 	OSFamily    string   `json:"os_family"`
@@ -192,6 +265,17 @@ type triggerBatchRequest struct {
 }
 
 // GetProfileRecommendations handles GET /api/v1/smart-scan/profile-recommendations.
+//
+//	@Summary	Get profile recommendations
+//	@Description	Returns profile suggestions grouped by detected OS family.
+//	@Tags	smart-scan
+//	@Produce	json
+//	@Success	200 {array} services.ProfileRecommendation
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/smart-scan/profile-recommendations [get]
+//	@ID	getProfileRecommendations
 func (h *SmartScanHandler) GetProfileRecommendations(w http.ResponseWriter, r *http.Request) {
 	recs, err := h.service.GetProfileRecommendations(r.Context())
 	if err != nil {
