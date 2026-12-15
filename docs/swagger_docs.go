@@ -1,15 +1,9 @@
 // Package docs provides Swagger documentation for the Scanorama API.
 //
-// This file contains all API endpoint documentation using swaggo annotations.
-// Run `swag init` to generate OpenAPI specification files.
-//
-// IMPROVEMENTS:
-// - Added operationId to all endpoints for proper client generation
-// - Applied security definitions consistently
-// - Added comprehensive error responses
-// - Improved response coverage and documentation
-//
-//go:generate swag init -g swagger_docs.go -o ./swagger --parseDependency --parseInternal
+// This file holds the general API info and the endpoint documentation that has
+// not yet moved onto the handlers under internal/api (searched recursively).
+// An endpoint is documented in exactly one place: on its handler, or here.
+// Run `make docs` to generate the OpenAPI specification files.
 package docs
 
 import (

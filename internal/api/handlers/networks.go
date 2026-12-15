@@ -841,6 +841,14 @@ type networkScanRequest struct {
 	Ports string `json:"ports,omitempty"`
 }
 
+// networkScanResponse is the pending scan that POST /networks/{id}/scan created.
+type networkScanResponse struct {
+	ID      string   `json:"id"`
+	Name    string   `json:"name"`
+	Targets []string `json:"targets"`
+	Status  string   `json:"status"`
+}
+
 // toCreateScanInput builds the scan input for a network scan of targets.
 func (req *networkScanRequest) toCreateScanInput(
 	name string, targets []string, networkID *uuid.UUID,
@@ -877,17 +885,21 @@ func (req *networkScanRequest) toCreateScanInput(
 //	@Description	Creates a pending scan targeting every active host discovered in the network's CIDR.
 //	@Description	With profile_id, scan_type, ports and os_detection are optional overrides of the profile.
 //	@Description	Returns 409 unless the network is active and has scanning enabled.
-//	@Tags			networks
+//	@Tags			Networks
 //	@Accept			json
 //	@Produce		json
-//	@Param			id		path		string				true	"Network UUID"
-//	@Param			body	body		networkScanRequest	false	"Scan options"
-//	@Success		201		{object}	ScanResponse
-//	@Failure		400		{object}	ErrorResponse
-//	@Failure		404		{object}	ErrorResponse
-//	@Failure		409		{object}	ErrorResponse
-//	@Failure		503		{object}	ErrorResponse
-//	@Router			/networks/{id}/scan [post]
+//	@Param			networkId	path		string				true	"Network ID"	format(uuid)
+//	@Param			body		body		networkScanRequest	false	"Scan options"
+//	@Success		201			{object}	networkScanResponse
+//	@Failure		400			{object}	ErrorResponse
+//	@Failure		401			{object}	ErrorResponse
+//	@Failure		404			{object}	ErrorResponse
+//	@Failure		409			{object}	ErrorResponse
+//	@Failure		500			{object}	ErrorResponse
+//	@Failure		503			{object}	ErrorResponse
+//	@Security		ApiKeyAuth
+//	@Router			/networks/{networkId}/scan [post]
+//	@ID				startNetworkScan
 func (h *NetworkHandler) StartNetworkScan(w http.ResponseWriter, r *http.Request) {
 	requestID := getRequestIDFromContext(r.Context())
 
@@ -977,12 +989,6 @@ func (h *NetworkHandler) StartNetworkScan(w http.ResponseWriter, r *http.Request
 		"target_count", len(targets),
 		"profile_id", req.ProfileID)
 
-	type networkScanResponse struct {
-		ID      string   `json:"id"`
-		Name    string   `json:"name"`
-		Targets []string `json:"targets"`
-		Status  string   `json:"status"`
-	}
 	writeJSON(w, r, http.StatusCreated, networkScanResponse{
 		ID:      scan.ID.String(),
 		Name:    scan.Name,

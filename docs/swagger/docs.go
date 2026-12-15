@@ -3203,6 +3203,89 @@ const docTemplate = `{
                 }
             }
         },
+        "/networks/{networkId}/scan": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Creates a pending scan targeting every active host discovered in the network's CIDR.\nWith profile_id, scan_type, ports and os_detection are optional overrides of the profile.\nReturns 409 unless the network is active and has scanning enabled.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Networks"
+                ],
+                "summary": "Scan all active hosts in a network",
+                "operationId": "startNetworkScan",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Network ID",
+                        "name": "networkId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Scan options",
+                        "name": "body",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.networkScanRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.networkScanResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/ports": {
             "get": {
                 "security": [
@@ -4652,6 +4735,64 @@ const docTemplate = `{
                 }
             }
         },
+        "/schedules/smart-scan": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Creates a recurring cron job that calls QueueBatch on each fire.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Schedules"
+                ],
+                "summary": "Create a scheduled Smart Scan",
+                "operationId": "createSmartScanSchedule",
+                "parameters": [
+                    {
+                        "description": "Smart scan schedule config",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.SmartScanScheduleRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ScheduleResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/schedules/{scheduleId}": {
             "get": {
                 "security": [
@@ -5344,6 +5485,44 @@ const docTemplate = `{
                         "description": "Internal Server Error",
                         "schema": {
                             "$ref": "#/definitions/docs.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/stats/summary": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Returns aggregated statistics including host counts by status, OS family and\ndevice type, top open ports, stale host count, average scan duration, average\nknowledge score, and the distribution of knowledge scores across four bands.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Stats"
+                ],
+                "summary": "Get statistics summary",
+                "operationId": "getStatsSummary",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.StatsSummaryResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -8448,6 +8627,288 @@ const docTemplate = `{
                 },
                 "timestamp": {
                     "type": "string"
+                }
+            }
+        },
+        "handlers.DeviceTypeCount": {
+            "type": "object",
+            "properties": {
+                "count": {
+                    "type": "integer"
+                },
+                "device_type": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.ErrorResponse": {
+            "type": "object",
+            "properties": {
+                "error": {
+                    "type": "string"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "request_id": {
+                    "type": "string"
+                },
+                "timestamp": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.KnowledgeScoreDistribution": {
+            "type": "object",
+            "properties": {
+                "0_25": {
+                    "type": "integer"
+                },
+                "25_50": {
+                    "type": "integer"
+                },
+                "50_75": {
+                    "type": "integer"
+                },
+                "75_100": {
+                    "type": "integer"
+                }
+            }
+        },
+        "handlers.OSFamilyCount": {
+            "type": "object",
+            "properties": {
+                "count": {
+                    "type": "integer"
+                },
+                "family": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.PortCount": {
+            "type": "object",
+            "properties": {
+                "count": {
+                    "type": "integer"
+                },
+                "port": {
+                    "type": "integer"
+                }
+            }
+        },
+        "handlers.ScheduleResponse": {
+            "type": "object",
+            "properties": {
+                "avg_duration": {
+                    "type": "integer"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "created_by": {
+                    "type": "string"
+                },
+                "cron_expr": {
+                    "type": "string"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "error_count": {
+                    "type": "integer"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "last_duration": {
+                    "type": "integer"
+                },
+                "last_error": {
+                    "type": "string"
+                },
+                "last_run": {
+                    "type": "string"
+                },
+                "max_retries": {
+                    "type": "integer"
+                },
+                "max_run_time": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "network_id": {
+                    "type": "string"
+                },
+                "network_name": {
+                    "type": "string"
+                },
+                "next_run": {
+                    "type": "string"
+                },
+                "notify_emails": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "notify_on_fail": {
+                    "type": "boolean"
+                },
+                "options": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "retry_delay": {
+                    "type": "integer"
+                },
+                "retry_on_error": {
+                    "type": "boolean"
+                },
+                "run_count": {
+                    "type": "integer"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "success_count": {
+                    "type": "integer"
+                },
+                "tags": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "type": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.SmartScanScheduleRequest": {
+            "type": "object",
+            "properties": {
+                "cron_expr": {
+                    "type": "string"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "limit": {
+                    "type": "integer"
+                },
+                "max_staleness_hours": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "network_cidr": {
+                    "type": "string"
+                },
+                "score_threshold": {
+                    "type": "integer"
+                }
+            }
+        },
+        "handlers.StatsSummaryResponse": {
+            "type": "object",
+            "properties": {
+                "avg_knowledge_score": {
+                    "type": "number"
+                },
+                "avg_scan_duration_s": {
+                    "type": "number"
+                },
+                "hosts_by_device_type": {
+                    "description": "HostsByDeviceType counts hosts per device type, largest first.\nUnclassified hosts count as \"unknown\".",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.DeviceTypeCount"
+                    }
+                },
+                "hosts_by_os_family": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.OSFamilyCount"
+                    }
+                },
+                "hosts_by_status": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "integer"
+                    }
+                },
+                "knowledge_score_distribution": {
+                    "$ref": "#/definitions/handlers.KnowledgeScoreDistribution"
+                },
+                "stale_host_count": {
+                    "type": "integer"
+                },
+                "top_ports": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.PortCount"
+                    }
+                }
+            }
+        },
+        "handlers.networkScanRequest": {
+            "type": "object",
+            "properties": {
+                "os_detection": {
+                    "description": "OSDetection enables nmap OS fingerprinting (-O) on every target.\nRequires the scanner to run with elevated privileges.",
+                    "type": "boolean"
+                },
+                "ports": {
+                    "description": "Ports overrides the profile's or the default ports.",
+                    "type": "string"
+                },
+                "profile_id": {
+                    "description": "ProfileID names a scan profile whose settings the scan uses.",
+                    "type": "string"
+                },
+                "scan_type": {
+                    "description": "ScanType overrides the profile's or the default scan type.",
+                    "type": "string",
+                    "enum": [
+                        "connect",
+                        "syn",
+                        "ack",
+                        "udp",
+                        "aggressive",
+                        "comprehensive"
+                    ]
+                }
+            }
+        },
+        "handlers.networkScanResponse": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "targets": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         }

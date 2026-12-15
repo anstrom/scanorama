@@ -368,7 +368,8 @@ docs: frontend-deps ## Generate Swagger/OpenAPI docs and regenerate frontend typ
 # cannot rewrite package-lock.json. Requires frontend/node_modules.
 .PHONY: docs-generate
 docs-generate:
-	@cd docs && go tool -modfile=../tools/go.mod swag init -g swagger_docs.go -o ./swagger --parseDependency --parseInternal
+	@cd docs && go tool -modfile=../tools/go.mod swag init -g swagger_docs.go \
+		-d ./,../internal/api -o ./swagger --parseDependency --parseInternal
 	@echo "✓ Swagger docs generated"
 	@cd frontend && npm run generate-types
 	@echo "✓ Frontend types regenerated (src/api/types.ts)"

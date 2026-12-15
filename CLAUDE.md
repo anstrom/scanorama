@@ -245,7 +245,7 @@ frontend/src/
   components/     — shared UI
 docs/
   swagger/        — generated (never edit manually)
-  swagger_docs.go — source of truth for swagger annotations
+  swagger_docs.go — general API info, plus endpoint stubs not yet moved onto their handlers (#1245)
 test/             — end-to-end tests (skipped under -short); DB tests in internal/ use build tag `integration`
 ```
 

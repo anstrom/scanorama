@@ -1951,6 +1951,198 @@ definitions:
       timestamp:
         type: string
     type: object
+  handlers.DeviceTypeCount:
+    properties:
+      count:
+        type: integer
+      device_type:
+        type: string
+    type: object
+  handlers.ErrorResponse:
+    properties:
+      error:
+        type: string
+      message:
+        type: string
+      request_id:
+        type: string
+      timestamp:
+        type: string
+    type: object
+  handlers.KnowledgeScoreDistribution:
+    properties:
+      "0_25":
+        type: integer
+      "25_50":
+        type: integer
+      "50_75":
+        type: integer
+      "75_100":
+        type: integer
+    type: object
+  handlers.OSFamilyCount:
+    properties:
+      count:
+        type: integer
+      family:
+        type: string
+    type: object
+  handlers.PortCount:
+    properties:
+      count:
+        type: integer
+      port:
+        type: integer
+    type: object
+  handlers.ScheduleResponse:
+    properties:
+      avg_duration:
+        type: integer
+      created_at:
+        type: string
+      created_by:
+        type: string
+      cron_expr:
+        type: string
+      description:
+        type: string
+      enabled:
+        type: boolean
+      error_count:
+        type: integer
+      id:
+        type: string
+      last_duration:
+        type: integer
+      last_error:
+        type: string
+      last_run:
+        type: string
+      max_retries:
+        type: integer
+      max_run_time:
+        type: integer
+      name:
+        type: string
+      network_id:
+        type: string
+      network_name:
+        type: string
+      next_run:
+        type: string
+      notify_emails:
+        items:
+          type: string
+        type: array
+      notify_on_fail:
+        type: boolean
+      options:
+        additionalProperties:
+          type: string
+        type: object
+      retry_delay:
+        type: integer
+      retry_on_error:
+        type: boolean
+      run_count:
+        type: integer
+      status:
+        type: string
+      success_count:
+        type: integer
+      tags:
+        items:
+          type: string
+        type: array
+      type:
+        type: string
+      updated_at:
+        type: string
+    type: object
+  handlers.SmartScanScheduleRequest:
+    properties:
+      cron_expr:
+        type: string
+      enabled:
+        type: boolean
+      limit:
+        type: integer
+      max_staleness_hours:
+        type: integer
+      name:
+        type: string
+      network_cidr:
+        type: string
+      score_threshold:
+        type: integer
+    type: object
+  handlers.StatsSummaryResponse:
+    properties:
+      avg_knowledge_score:
+        type: number
+      avg_scan_duration_s:
+        type: number
+      hosts_by_device_type:
+        description: |-
+          HostsByDeviceType counts hosts per device type, largest first.
+          Unclassified hosts count as "unknown".
+        items:
+          $ref: '#/definitions/handlers.DeviceTypeCount'
+        type: array
+      hosts_by_os_family:
+        items:
+          $ref: '#/definitions/handlers.OSFamilyCount'
+        type: array
+      hosts_by_status:
+        additionalProperties:
+          type: integer
+        type: object
+      knowledge_score_distribution:
+        $ref: '#/definitions/handlers.KnowledgeScoreDistribution'
+      stale_host_count:
+        type: integer
+      top_ports:
+        items:
+          $ref: '#/definitions/handlers.PortCount'
+        type: array
+    type: object
+  handlers.networkScanRequest:
+    properties:
+      os_detection:
+        description: |-
+          OSDetection enables nmap OS fingerprinting (-O) on every target.
+          Requires the scanner to run with elevated privileges.
+        type: boolean
+      ports:
+        description: Ports overrides the profile's or the default ports.
+        type: string
+      profile_id:
+        description: ProfileID names a scan profile whose settings the scan uses.
+        type: string
+      scan_type:
+        description: ScanType overrides the profile's or the default scan type.
+        enum:
+        - connect
+        - syn
+        - ack
+        - udp
+        - aggressive
+        - comprehensive
+        type: string
+    type: object
+  handlers.networkScanResponse:
+    properties:
+      id:
+        type: string
+      name:
+        type: string
+      status:
+        type: string
+      targets:
+        items:
+          type: string
+        type: array
+    type: object
 host: localhost:8080
 info:
   contact:
@@ -4053,6 +4245,63 @@ paths:
       summary: Rename network
       tags:
       - Networks
+  /networks/{networkId}/scan:
+    post:
+      consumes:
+      - application/json
+      description: |-
+        Creates a pending scan targeting every active host discovered in the network's CIDR.
+        With profile_id, scan_type, ports and os_detection are optional overrides of the profile.
+        Returns 409 unless the network is active and has scanning enabled.
+      operationId: startNetworkScan
+      parameters:
+      - description: Network ID
+        format: uuid
+        in: path
+        name: networkId
+        required: true
+        type: string
+      - description: Scan options
+        in: body
+        name: body
+        schema:
+          $ref: '#/definitions/handlers.networkScanRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/handlers.networkScanResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Scan all active hosts in a network
+      tags:
+      - Networks
   /networks/stats:
     get:
       description: Returns aggregate statistics about networks, hosts, and exclusions
@@ -5241,6 +5490,43 @@ paths:
       summary: Enable schedule
       tags:
       - Schedules
+  /schedules/smart-scan:
+    post:
+      consumes:
+      - application/json
+      description: Creates a recurring cron job that calls QueueBatch on each fire.
+      operationId: createSmartScanSchedule
+      parameters:
+      - description: Smart scan schedule config
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.SmartScanScheduleRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/handlers.ScheduleResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Create a scheduled Smart Scan
+      tags:
+      - Schedules
   /search:
     get:
       description: |-
@@ -5499,6 +5785,33 @@ paths:
       summary: Batch trigger Smart Scan
       tags:
       - Smart Scan
+  /stats/summary:
+    get:
+      description: |-
+        Returns aggregated statistics including host counts by status, OS family and
+        device type, top open ports, stale host count, average scan duration, average
+        knowledge score, and the distribution of knowledge scores across four bands.
+      operationId: getStatsSummary
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.StatsSummaryResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get statistics summary
+      tags:
+      - Stats
   /status:
     get:
       description: Returns detailed system status information

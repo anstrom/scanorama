@@ -1,0 +1,3 @@
+// time.Duration is encoded as integer nanoseconds. Without this, swag emits
+// an enum from whichever time constants it happened to parse.
+replace time.Duration int64

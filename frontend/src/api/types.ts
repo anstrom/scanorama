@@ -825,6 +825,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/networks/{networkId}/scan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Scan all active hosts in a network
+         * @description Creates a pending scan targeting every active host discovered in the network's CIDR.
+         *     With profile_id, scan_type, ports and os_detection are optional overrides of the profile.
+         *     Returns 409 unless the network is active and has scanning enabled.
+         */
+        post: operations["startNetworkScan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/ports": {
         parameters: {
             query?: never;
@@ -1182,6 +1204,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/schedules/smart-scan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create a scheduled Smart Scan
+         * @description Creates a recurring cron job that calls QueueBatch on each fire.
+         */
+        post: operations["createSmartScanSchedule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/schedules/{scheduleId}": {
         parameters: {
             query?: never;
@@ -1387,6 +1429,28 @@ export interface paths {
          * @description Queues smart scans for all eligible hosts matching the filter.
          */
         post: operations["triggerSmartScanBatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/stats/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get statistics summary
+         * @description Returns aggregated statistics including host counts by status, OS family and
+         *     device type, top open ports, stale host count, average scan duration, average
+         *     knowledge score, and the distribution of knowledge scores across four bands.
+         */
+        get: operations["getStatsSummary"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2770,6 +2834,109 @@ export interface components {
             /** @example 503 */
             status_code?: number;
             timestamp?: string;
+        };
+        "handlers.DeviceTypeCount": {
+            count?: number;
+            device_type?: string;
+        };
+        "handlers.ErrorResponse": {
+            error?: string;
+            message?: string;
+            request_id?: string;
+            timestamp?: string;
+        };
+        "handlers.KnowledgeScoreDistribution": {
+            "0_25"?: number;
+            "25_50"?: number;
+            "50_75"?: number;
+            "75_100"?: number;
+        };
+        "handlers.OSFamilyCount": {
+            count?: number;
+            family?: string;
+        };
+        "handlers.PortCount": {
+            count?: number;
+            port?: number;
+        };
+        "handlers.ScheduleResponse": {
+            avg_duration?: number;
+            created_at?: string;
+            created_by?: string;
+            cron_expr?: string;
+            description?: string;
+            enabled?: boolean;
+            error_count?: number;
+            id?: string;
+            last_duration?: number;
+            last_error?: string;
+            last_run?: string;
+            max_retries?: number;
+            max_run_time?: number;
+            name?: string;
+            network_id?: string;
+            network_name?: string;
+            next_run?: string;
+            notify_emails?: string[];
+            notify_on_fail?: boolean;
+            options?: {
+                [key: string]: string;
+            };
+            retry_delay?: number;
+            retry_on_error?: boolean;
+            run_count?: number;
+            status?: string;
+            success_count?: number;
+            tags?: string[];
+            type?: string;
+            updated_at?: string;
+        };
+        "handlers.SmartScanScheduleRequest": {
+            cron_expr?: string;
+            enabled?: boolean;
+            limit?: number;
+            max_staleness_hours?: number;
+            name?: string;
+            network_cidr?: string;
+            score_threshold?: number;
+        };
+        "handlers.StatsSummaryResponse": {
+            avg_knowledge_score?: number;
+            avg_scan_duration_s?: number;
+            /**
+             * @description HostsByDeviceType counts hosts per device type, largest first.
+             *     Unclassified hosts count as "unknown".
+             */
+            hosts_by_device_type?: components["schemas"]["handlers.DeviceTypeCount"][];
+            hosts_by_os_family?: components["schemas"]["handlers.OSFamilyCount"][];
+            hosts_by_status?: {
+                [key: string]: number;
+            };
+            knowledge_score_distribution?: components["schemas"]["handlers.KnowledgeScoreDistribution"];
+            stale_host_count?: number;
+            top_ports?: components["schemas"]["handlers.PortCount"][];
+        };
+        "handlers.networkScanRequest": {
+            /**
+             * @description OSDetection enables nmap OS fingerprinting (-O) on every target.
+             *     Requires the scanner to run with elevated privileges.
+             */
+            os_detection?: boolean;
+            /** @description Ports overrides the profile's or the default ports. */
+            ports?: string;
+            /** @description ProfileID names a scan profile whose settings the scan uses. */
+            profile_id?: string;
+            /**
+             * @description ScanType overrides the profile's or the default scan type.
+             * @enum {string}
+             */
+            scan_type?: "connect" | "syn" | "ack" | "udp" | "aggressive" | "comprehensive";
+        };
+        "handlers.networkScanResponse": {
+            id?: string;
+            name?: string;
+            status?: string;
+            targets?: string[];
         };
     };
     responses: never;
@@ -5776,6 +5943,88 @@ export interface operations {
             };
         };
     };
+    startNetworkScan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Network ID */
+                networkId: string;
+            };
+            cookie?: never;
+        };
+        /** @description Scan options */
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["handlers.networkScanRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.networkScanResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
     listPorts: {
         parameters: {
             query?: {
@@ -7100,6 +7349,58 @@ export interface operations {
             };
         };
     };
+    createSmartScanSchedule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Smart scan schedule config */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["handlers.SmartScanScheduleRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ScheduleResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
     getSchedule: {
         parameters: {
             query?: never;
@@ -7772,6 +8073,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["docs.ErrorResponse"];
+                };
+            };
+        };
+    };
+    getStatsSummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.StatsSummaryResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
         };
