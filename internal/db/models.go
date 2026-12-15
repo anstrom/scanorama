@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -564,7 +565,7 @@ type Network struct {
 	Name                string      `db:"name" json:"name"`
 	CIDR                NetworkAddr `db:"cidr" json:"cidr"`
 	Description         *string     `db:"description" json:"description,omitempty"`
-	DiscoveryMethod     string      `db:"discovery_method" json:"discovery_method" enums:"ping,tcp,arp,icmp"`
+	DiscoveryMethod     string      `db:"discovery_method" json:"discovery_method" enums:"ping,tcp,arp,icmp,dns"`
 	IsActive            bool        `db:"is_active" json:"is_active"`
 	ScanEnabled         bool        `db:"scan_enabled" json:"scan_enabled"`
 	ScanIntervalSeconds int         `db:"scan_interval_seconds" json:"scan_interval_seconds"`
@@ -642,10 +643,39 @@ const (
 	ScanSourceScheduled = "scheduled" // triggered by the cron scheduler
 )
 
-// DiscoveryMethod constants.
+// Discovery method names. Networks, discovery jobs, discovery schedules and
+// the discovery engine all use this one set.
 const (
-	DiscoveryMethodTCP = "tcp"
+	DiscoveryMethodPing = "ping"
+	DiscoveryMethodTCP  = "tcp"
+	DiscoveryMethodARP  = "arp"
+	DiscoveryMethodICMP = "icmp"
+	DiscoveryMethodDNS  = "dns"
 )
+
+// DiscoveryMethods lists the canonical discovery method names.
+var DiscoveryMethods = []string{
+	DiscoveryMethodPing, DiscoveryMethodTCP, DiscoveryMethodARP, DiscoveryMethodICMP, DiscoveryMethodDNS,
+}
+
+// discoveryMethodAliases maps older spellings onto canonical names, so stored
+// data and existing clients keep working. The discovery API called tcp
+// "tcp_connect" before the names were unified (#1282).
+var discoveryMethodAliases = map[string]string{
+	"tcp_connect": DiscoveryMethodTCP,
+}
+
+// NormalizeDiscoveryMethod returns the canonical name for method, mapping an
+// alias such as tcp_connect onto tcp. ok is false for an unknown method.
+func NormalizeDiscoveryMethod(method string) (canonical string, ok bool) {
+	if alias, found := discoveryMethodAliases[method]; found {
+		return alias, true
+	}
+	if slices.Contains(DiscoveryMethods, method) {
+		return method, true
+	}
+	return "", false
+}
 
 // ScanTiming constants.
 const (
