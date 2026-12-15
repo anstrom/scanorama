@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"math/big"
 	"net/http"
 	"time"
 
@@ -42,6 +43,23 @@ const (
 	webhookMaxRetries    = 3
 	webhookFirstAttempt  = 1
 	webhookClientTimeout = 10 * time.Second
+	// webhookDeliveryBudget bounds one delivery to one endpoint: every
+	// attempt (each up to webhookClientTimeout) and the backoff between them.
+	// It is how long a dead or hung endpoint can hold up its own queue.
+	webhookDeliveryBudget = 30 * time.Second
+	// webhookBackoffBase is the wait before the first retry; it doubles for
+	// each later retry up to webhookBackoffMax, and up to half as much again
+	// is added at random so endpoints that failed together don't retry in step.
+	// With webhookMaxRetries attempts the waits are 1s and 2s (plus jitter);
+	// the cap only matters if more attempts are allowed.
+	webhookBackoffBase = 1 * time.Second
+	webhookBackoffMax  = 8 * time.Second
+	webhookJitterDiv   = 2
+	// webhookMinAttemptWindow is the least time a retry must have left in the
+	// delivery budget after its wait. A retry with less would most likely end
+	// in "context deadline exceeded" and replace the more useful error of the
+	// attempt before it, so the delivery gives up instead.
+	webhookMinAttemptWindow = 2 * time.Second
 	// webhookTestTimeout bounds a synchronous test delivery. It must stay below
 	// the API server's write timeout (10s by default) so the 502 explaining a
 	// hung endpoint can still be written back to the caller.
@@ -78,6 +96,12 @@ type WebhookService struct {
 	logger      *slog.Logger
 	testTimeout time.Duration
 
+	// sleep waits d between delivery attempts, returning early with ctx's
+	// error when ctx ends; jitter returns a random duration in [0, n).
+	// Tests replace both.
+	sleep  func(ctx context.Context, d time.Duration) error
+	jitter func(n time.Duration) time.Duration
+
 	// Event delivery: see webhook_queue.go.
 	delivery webhookDelivery
 }
@@ -90,6 +114,8 @@ func NewWebhookService(repo webhookRepository, logger *slog.Logger) *WebhookServ
 		client:      &http.Client{Timeout: webhookClientTimeout},
 		logger:      logger.With("service", "webhook"),
 		testTimeout: webhookTestTimeout,
+		sleep:       sleepContext,
+		jitter:      randomJitter,
 	}
 	s.delivery.init()
 	return s
@@ -215,25 +241,28 @@ func (s *WebhookService) DeliverToURL(ctx context.Context, url string, event Web
 	return err
 }
 
-// deliverToEndpoint delivers a payload to one endpoint with retry logic and
-// records the result in the delivery log. All attempts share one
-// webhookClientTimeout and stop early when ctx ends.
+// deliverToEndpoint delivers a payload to one endpoint, retrying a failed
+// attempt after an exponential backoff, and records the result in the
+// delivery log. Each attempt gets up to webhookClientTimeout; all attempts and
+// waits together get webhookDeliveryBudget. It stops early, without another
+// attempt, when ctx ends (service shutdown) or the budget has no room left for
+// the next wait and a useful attempt after it.
 func (s *WebhookService) deliverToEndpoint(
 	ctx context.Context, ep *db.WebhookEndpoint, payload []byte, eventType string,
 ) {
-	ctx, cancel := context.WithTimeout(ctx, webhookClientTimeout)
+	ctx, cancel := context.WithTimeout(ctx, webhookDeliveryBudget)
 	defer cancel()
 
 	var (
 		lastCode  *int
-		lastErr   *string
+		lastErr   error
 		delivered *time.Time
 		attempts  int
 	)
 
 	for {
 		attempts++
-		code, err := s.deliver(ctx, ep.URL, ep.Secret, payload)
+		code, err := s.deliverAttempt(ctx, ep, payload)
 		if code != 0 {
 			lastCode = &code
 		}
@@ -243,15 +272,10 @@ func (s *WebhookService) deliverToEndpoint(
 			lastErr = nil
 			break
 		}
-		msg := err.Error()
-		lastErr = &msg
+		lastErr = err
 		s.logger.Warn("webhook delivery attempt failed",
-			"endpoint_id", ep.ID,
-			"url", ep.URL,
-			"attempt", attempts,
-			"error", err,
-		)
-		if attempts >= webhookMaxRetries || ctx.Err() != nil {
+			"endpoint_id", ep.ID, "url", ep.URL, "event", eventType, "attempt", attempts, "error", err)
+		if attempts >= webhookMaxRetries || !s.backoff(ctx, attempts) {
 			break
 		}
 	}
@@ -262,8 +286,11 @@ func (s *WebhookService) deliverToEndpoint(
 		Payload:      payload,
 		StatusCode:   lastCode,
 		AttemptCount: attempts,
-		LastError:    lastErr,
 		DeliveredAt:  delivered,
+	}
+	if lastErr != nil {
+		msg := lastErr.Error()
+		log.LastError = &msg
 	}
 
 	logCtx, logCancel := context.WithTimeout(context.Background(), webhookClientTimeout)
@@ -274,6 +301,68 @@ func (s *WebhookService) deliverToEndpoint(
 			"error", err,
 		)
 	}
+}
+
+// deliverAttempt makes one delivery attempt, bounded by webhookClientTimeout.
+func (s *WebhookService) deliverAttempt(
+	ctx context.Context, ep *db.WebhookEndpoint, payload []byte,
+) (int, error) {
+	ctx, cancel := context.WithTimeout(ctx, webhookClientTimeout)
+	defer cancel()
+	return s.deliver(ctx, ep.URL, ep.Secret, payload)
+}
+
+// backoff waits before the retry that follows failed attempt number
+// attempt. It returns false, without waiting, when ctx has already ended or
+// its deadline leaves less than webhookMinAttemptWindow for the retry after
+// the wait, and false when ctx ends while it waits.
+func (s *WebhookService) backoff(ctx context.Context, attempt int) bool {
+	if ctx.Err() != nil {
+		return false
+	}
+	delay := webhookRetryDelay(attempt, s.jitter)
+	if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) < delay+webhookMinAttemptWindow {
+		return false
+	}
+	return s.sleep(ctx, delay) == nil
+}
+
+// webhookRetryDelay is the wait after failed attempt number attempt (from
+// 1): webhookBackoffBase doubled per earlier retry, capped at
+// webhookBackoffMax, plus jitter of up to half of that.
+func webhookRetryDelay(attempt int, jitter func(time.Duration) time.Duration) time.Duration {
+	delay := webhookBackoffBase
+	for i := 1; i < attempt && delay < webhookBackoffMax; i++ {
+		delay *= 2
+	}
+	delay = min(delay, webhookBackoffMax)
+	return delay + jitter(delay/webhookJitterDiv)
+}
+
+// sleepContext waits d, or returns ctx's error as soon as ctx ends.
+func sleepContext(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
+}
+
+// randomJitter returns a random duration in [0, n), or 0 when n <= 0 or
+// the random source fails. It draws from crypto/rand only to keep a single
+// random source in the codebase; jitter is not security-sensitive.
+func randomJitter(n time.Duration) time.Duration {
+	if n <= 0 {
+		return 0
+	}
+	v, err := rand.Int(rand.Reader, big.NewInt(int64(n)))
+	if err != nil {
+		return 0
+	}
+	return time.Duration(v.Int64())
 }
 
 // deliver sends a single HTTP POST with HMAC-SHA256 signature to url.
