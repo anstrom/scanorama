@@ -3193,3 +3193,12 @@ func TestBuildScheduleJobConfig_IsWhatTheSchedulerReads(t *testing.T) {
 		assert.Empty(t, resp.NetworkID)
 	})
 }
+
+// discovery_jobs.network is a CIDR column, which rejects host bits.
+func TestRequestToCreateDiscovery_StoresTheNetworkAddress(t *testing.T) {
+	h := &DiscoveryHandler{}
+	in := h.requestToCreateDiscovery(&DiscoveryRequest{
+		Networks: []string{"192.168.1.37/24", "10.0.0.0/24"}, Method: "ping",
+	})
+	assert.Equal(t, []string{"192.168.1.0/24", "10.0.0.0/24"}, in.Networks)
+}
