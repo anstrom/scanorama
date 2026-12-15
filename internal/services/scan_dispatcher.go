@@ -291,13 +291,22 @@ func (d *ScanDispatcher) release(id uuid.UUID) {
 	d.mu.Unlock()
 }
 
+// ErrScanStopped is returned by a dispatched job whose scan was stopped while
+// it ran: the scan stays failed and the job reports it so instead of as
+// completed. The error text carries the stored reason when it can be read.
+var ErrScanStopped = stderrors.New("scan stopped")
+
+// defaultStoppedReason is reported when a stopped scan's reason cannot be read.
+const defaultStoppedReason = "stopped"
+
 // buildJob turns a stored scan into a queue job. The job marks the scan
 // running when a worker picks it up, and completed or failed when it ends.
 func (d *ScanDispatcher) buildJob(scan *db.Scan) *dispatchedJob {
 	scanID := scan.ID
 	cfg := scanning.ConfigFromScan(scan, d.defaultScanType)
 
-	inner := scanning.NewScanJob(scanID.String(), cfg, d.database, d.runner,
+	job := &dispatchedJob{scanID: scanID, d: d}
+	job.ScanJob = scanning.NewScanJob(scanID.String(), cfg, d.database, d.runner,
 		func(_ *scanning.ScanResult, err error) {
 			ctx := context.Background()
 			if err != nil {
@@ -307,12 +316,50 @@ func (d *ScanDispatcher) buildJob(scan *db.Scan) *dispatchedJob {
 				}
 				return
 			}
-			d.logger.Info("Scan execution completed", "scan_id", scanID)
-			if completeErr := d.repo.CompleteScan(ctx, scanID); completeErr != nil {
-				d.logger.Error("Failed to mark scan completed", "scan_id", scanID, "error", completeErr)
+			completeErr := d.repo.CompleteScan(ctx, scanID)
+			if completeErr == nil {
+				d.logger.Info("Scan execution completed", "scan_id", scanID)
+				return
 			}
+			job.finishErr = d.notCompletedError(ctx, scanID, completeErr)
 		})
-	return &dispatchedJob{ScanJob: inner, scanID: scanID, d: d}
+	return job
+}
+
+// notCompletedError is what a job reports when its runner finished but
+// CompleteScan failed. The job marked the scan running when it started, so a
+// conflict means the scan was stopped while it ran, and not found that it was
+// stopped and then deleted (a running scan cannot be deleted): both report
+// ErrScanStopped, with the stored reason when it can be read. Any other error
+// leaves the scan's stored status unknown, and the job reports that error
+// rather than a completion the database does not record.
+func (d *ScanDispatcher) notCompletedError(ctx context.Context, scanID uuid.UUID, completeErr error) error {
+	switch {
+	case errors.IsConflict(completeErr):
+		d.logger.Info("Scan was stopped while it ran, leaving it failed", "scan_id", scanID)
+		return stoppedError(d.stopReason(ctx, scanID))
+	case errors.IsNotFound(completeErr):
+		d.logger.Info("Scan was stopped and deleted while it ran", "scan_id", scanID)
+		return stoppedError(defaultStoppedReason)
+	default:
+		d.logger.Error("Failed to mark scan completed", "scan_id", scanID, "error", completeErr)
+		return fmt.Errorf("failed to mark scan %s completed: %w", scanID, completeErr)
+	}
+}
+
+// stopReason reads why a stopped scan ended, or defaultStoppedReason when
+// the scan or its reason cannot be read.
+func (d *ScanDispatcher) stopReason(ctx context.Context, scanID uuid.UUID) string {
+	scan, err := d.repo.GetScan(ctx, scanID)
+	if err != nil || scan.ErrorMessage == nil || *scan.ErrorMessage == "" {
+		return defaultStoppedReason
+	}
+	return *scan.ErrorMessage
+}
+
+// stoppedError wraps ErrScanStopped with the reason the scan was stopped.
+func stoppedError(reason string) error {
+	return fmt.Errorf("%w: %s", ErrScanStopped, reason)
 }
 
 // dispatchedJob wraps a ScanJob with the pending→running transition and the
@@ -321,10 +368,18 @@ type dispatchedJob struct {
 	*scanning.ScanJob
 	scanID uuid.UUID
 	d      *ScanDispatcher
+	// finishErr is set by the scan's completion callback when the runner
+	// finished but the scan could not be marked completed (it was stopped
+	// while it ran, or the update failed); Execute returns it so the job is
+	// not reported completed. Written and read on the worker goroutine
+	// running the job.
+	finishErr error
 }
 
 // Execute marks the scan running and runs it. A scan that is no longer
-// pending (cancelled or deleted while waiting) is skipped.
+// pending (cancelled or deleted while waiting) is skipped. A scan stopped
+// while it ran returns an ErrScanStopped error even when the runner finished,
+// and a scan that could not be marked completed returns that error.
 func (j *dispatchedJob) Execute(ctx context.Context) error {
 	defer func() {
 		j.d.release(j.scanID)
@@ -339,5 +394,8 @@ func (j *dispatchedJob) Execute(ctx context.Context) error {
 		// Left pending and queued: the next dispatch round retries it.
 		return fmt.Errorf("failed to mark scan %s running: %w", j.scanID, err)
 	}
-	return j.ScanJob.Execute(ctx)
+	if err := j.ScanJob.Execute(ctx); err != nil {
+		return err
+	}
+	return j.finishErr
 }
