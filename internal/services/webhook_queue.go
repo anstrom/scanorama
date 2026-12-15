@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -26,6 +27,10 @@ const (
 	webhookQueueSize = 256
 	// webhookEndpointQueueSize bounds the deliveries waiting for one endpoint.
 	webhookEndpointQueueSize = 64
+	// webhookDropWarnInterval is how often, at most, deliveries dropped for
+	// one endpoint with a full queue are reported; drops in between are
+	// counted and reported together.
+	webhookDropWarnInterval = time.Minute
 )
 
 // webhookDelivery is WebhookService's delivery state.
@@ -43,9 +48,21 @@ type webhookDelivery struct {
 
 	// endpoints is touched only by the dispatcher goroutine, and by Close
 	// after the dispatcher has returned.
-	endpoints  map[uuid.UUID]chan endpointDelivery
+	endpoints map[uuid.UUID]chan endpointDelivery
+	// drops counts, per endpoint, deliveries dropped because its queue was
+	// full and not yet reported. Same access rule as endpoints.
+	drops map[uuid.UUID]*endpointDrops
+	// now is the clock for drop reports; tests replace it.
+	now func() time.Time
+
 	dispatchWG sync.WaitGroup
 	endpointWG sync.WaitGroup
+}
+
+// endpointDrops is the unreported drop count of one endpoint.
+type endpointDrops struct {
+	count      int
+	reportedAt time.Time
 }
 
 // endpointDelivery is one event waiting for one endpoint.
@@ -59,6 +76,8 @@ func (d *webhookDelivery) init() {
 	d.events = make(chan WebhookEvent, webhookQueueSize)
 	d.ctx, d.cancel = context.WithCancel(context.Background())
 	d.endpoints = make(map[uuid.UUID]chan endpointDelivery)
+	d.drops = make(map[uuid.UUID]*endpointDrops)
+	d.now = time.Now
 }
 
 // Start launches event delivery. Calling it again, or after Close, does
@@ -125,6 +144,9 @@ func (s *WebhookService) Close(ctx context.Context) {
 	done := make(chan struct{})
 	go func() {
 		d.dispatchWG.Wait()
+		for id, dr := range d.drops {
+			s.reportDrops(id, dr)
+		}
 		for _, q := range d.endpoints {
 			close(q)
 		}
@@ -175,10 +197,39 @@ func (s *WebhookService) fanOut(event WebhookEvent) {
 		select {
 		case s.endpointQueue(ep.ID) <- endpointDelivery{ep: ep, payload: payload, eventType: event.Type}:
 		default:
-			s.logger.Warn("webhook endpoint queue full, delivery dropped",
-				"endpoint_id", ep.ID, "event", event.Type)
+			s.noteDropped(ep.ID)
 		}
 	}
+}
+
+// noteDropped counts a delivery dropped because endpoint id's queue is
+// full. A dead endpoint's queue fills during a burst of events, so drops are
+// reported in one warning with their count, at most once per
+// webhookDropWarnInterval per endpoint; Close reports what is left. Only the
+// dispatcher calls it.
+func (s *WebhookService) noteDropped(id uuid.UUID) {
+	d := &s.delivery
+	dr, ok := d.drops[id]
+	if !ok {
+		dr = &endpointDrops{}
+		d.drops[id] = dr
+	}
+	dr.count++
+	now := d.now()
+	if !dr.reportedAt.IsZero() && now.Sub(dr.reportedAt) < webhookDropWarnInterval {
+		return
+	}
+	s.reportDrops(id, dr)
+	dr.reportedAt = now
+}
+
+// reportDrops logs endpoint id's unreported drops, if any, and resets the count.
+func (s *WebhookService) reportDrops(id uuid.UUID, dr *endpointDrops) {
+	if dr.count == 0 {
+		return
+	}
+	s.logger.Warn("webhook endpoint queue full, deliveries dropped", "endpoint_id", id, "count", dr.count)
+	dr.count = 0
 }
 
 // endpointQueue returns the delivery queue of endpoint id, starting its
