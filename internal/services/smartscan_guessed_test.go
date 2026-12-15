@@ -31,7 +31,10 @@ func TestQueryHasServices_IgnoresGuessedServices(t *testing.T) {
 		_, _ = database.ExecContext(context.Background(), `DELETE FROM hosts WHERE id = $1`, hostID)
 	}()
 
-	svc := &SmartScanService{database: database}
+	svc := &SmartScanService{
+		database:  database,
+		smartRepo: db.NewSmartScanRepository(database),
+	}
 	banners := db.NewBannerRepository(database)
 	name := "home-assistant"
 

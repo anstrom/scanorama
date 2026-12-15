@@ -824,7 +824,10 @@ func TestGetSuggestions_PassesNetworkCIDRFilter(t *testing.T) {
 					[]string{"no_os_info", "no_ports", "no_services", "stale", "well_known", "total"},
 				).AddRow(1, 2, 3, 4, 5, 15))
 
-			svc := &SmartScanService{database: database}
+			svc := &SmartScanService{
+				database:  database,
+				smartRepo: db.NewSmartScanRepository(database),
+			}
 			got, err := svc.GetSuggestions(context.Background(), cidr)
 			require.NoError(t, err)
 			assert.Equal(t, 1, got.NoOSInfo.Count)
@@ -852,6 +855,7 @@ func TestExceedsAutoQueueLimit_BelowLimit(t *testing.T) {
 
 	svc := &SmartScanService{
 		database:              database,
+		smartRepo:             db.NewSmartScanRepository(database),
 		autoProgressMaxPerWin: 3,
 		autoProgressWindow:    24 * time.Hour,
 	}
@@ -868,6 +872,7 @@ func TestExceedsAutoQueueLimit_AtOrAboveLimit(t *testing.T) {
 
 	svc := &SmartScanService{
 		database:              database,
+		smartRepo:             db.NewSmartScanRepository(database),
 		autoProgressMaxPerWin: 3,
 		autoProgressWindow:    24 * time.Hour,
 	}
@@ -884,6 +889,7 @@ func TestExceedsAutoQueueLimit_DBErrorFailsOpen(t *testing.T) {
 
 	svc := &SmartScanService{
 		database:              database,
+		smartRepo:             db.NewSmartScanRepository(database),
 		autoProgressMaxPerWin: 3,
 		autoProgressWindow:    24 * time.Hour,
 	}
@@ -926,7 +932,11 @@ func TestFilterByOSFamily_EmptyFamilyReturnsNone(t *testing.T) {
 func TestGetProfileRecommendations_NilProfileManager_ReturnsEmpty(t *testing.T) {
 	database, _ := newSmartScanMockDB(t)
 	// nil profileManager causes early return before any DB query.
-	svc := &SmartScanService{database: database, profileManager: nil}
+	svc := &SmartScanService{
+		database:       database,
+		smartRepo:      db.NewSmartScanRepository(database),
+		profileManager: nil,
+	}
 	recs, err := svc.GetProfileRecommendations(context.Background())
 	require.NoError(t, err)
 	assert.NotNil(t, recs, "nil profileManager must return [] not nil")
@@ -939,7 +949,11 @@ func TestGetProfileRecommendations_DBError_ReturnsError(t *testing.T) {
 		WillReturnError(fmt.Errorf("connection reset"))
 
 	// profileManager must be non-nil so the nil guard does not short-circuit.
-	svc := &SmartScanService{database: database, profileManager: &profiles.Manager{}}
+	svc := &SmartScanService{
+		database:       database,
+		smartRepo:      db.NewSmartScanRepository(database),
+		profileManager: &profiles.Manager{},
+	}
 	_, err := svc.GetProfileRecommendations(context.Background())
 	require.Error(t, err)
 	require.NoError(t, mock.ExpectationsWereMet())
@@ -951,7 +965,11 @@ func TestGetProfileRecommendations_NoHosts_ReturnsEmpty(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"os_family", "host_count"}))
 
 	// profileManager must be non-nil so the DB query runs.
-	svc := &SmartScanService{database: database, profileManager: &profiles.Manager{}}
+	svc := &SmartScanService{
+		database:       database,
+		smartRepo:      db.NewSmartScanRepository(database),
+		profileManager: &profiles.Manager{},
+	}
 	recs, err := svc.GetProfileRecommendations(context.Background())
 	require.NoError(t, err)
 	assert.NotNil(t, recs, "no hosts must return [] not nil")
