@@ -563,8 +563,8 @@ func (h *ScanHandler) executeScanAsync(scanID uuid.UUID, scan *db.Scan) {
 // StopScan handles POST /api/v1/scans/{id}/stop — stop scan execution.
 //
 //	@Summary	Stop scan
-//	@Description	Stop a running scan, or cancel a scan that is waiting for a worker (it is marked failed with
-//	@Description	"cancelled before it started")
+//	@Description	Stop a running scan (it is marked failed with "stopped by user"), or cancel a scan that is
+//	@Description	waiting for a worker (it is marked failed with "cancelled before it started")
 //	@Tags	Scans
 //	@Produce	json
 //	@Param	scanId path string true "Scan ID" format(uuid)
