@@ -2644,7 +2644,7 @@
                     },
                     {
                         "type": "string",
-                        "description": "Filter by network CIDR",
+                        "description": "Filter by IP address or CIDR range",
                         "name": "network",
                         "in": "query"
                     },
@@ -2944,7 +2944,7 @@
                     },
                     {
                         "type": "string",
-                        "description": "Filter by network CIDR",
+                        "description": "Filter by IP address or CIDR range",
                         "name": "network",
                         "in": "query"
                     },

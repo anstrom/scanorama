@@ -5745,7 +5745,7 @@ export interface operations {
                 device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
                 /** @description Filter by OS family */
                 os?: string;
-                /** @description Filter by network CIDR */
+                /** @description Filter by IP address or CIDR range */
                 network?: string;
                 /** @description Filter by vendor */
                 vendor?: string;
@@ -5978,7 +5978,7 @@ export interface operations {
                 status?: string;
                 /** @description Filter by OS family */
                 os?: string;
-                /** @description Filter by network CIDR */
+                /** @description Filter by IP address or CIDR range */
                 network?: string;
                 /** @description Filter by vendor */
                 vendor?: string;

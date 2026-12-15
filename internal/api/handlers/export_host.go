@@ -37,7 +37,7 @@ const (
 //	@Param	format      query  string  false  "Output format: csv (default) or json"  Enums(csv,json)
 //	@Param	status      query  string  false  "Filter by host status"
 //	@Param	os          query  string  false  "Filter by OS family"
-//	@Param	network     query  string  false  "Filter by network CIDR"
+//	@Param	network     query  string  false  "Filter by IP address or CIDR range"
 //	@Param	vendor      query  string  false  "Filter by vendor"
 //	@Param	search      query  string  false  "Full-text search"
 //	@Param	sort_by     query  string  false  "Sort column"
@@ -56,7 +56,7 @@ func (h *HostHandler) ExportHosts(w http.ResponseWriter, r *http.Request) {
 		format = exportDefaultFormat
 	}
 
-	if err := validateDeviceTypeParam(r); err != nil {
+	if err := validateHostFilterParams(r); err != nil {
 		writeError(w, r, http.StatusBadRequest, err)
 		return
 	}
