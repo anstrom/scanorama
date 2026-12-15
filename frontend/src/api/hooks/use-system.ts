@@ -2,12 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "../client";
 import type { components } from "../types";
 
-type BaseVersionResponse = components["schemas"]["docs.VersionResponse"];
-
-export type VersionInfo = BaseVersionResponse & {
-  commit?: string;
-  build_time?: string;
-};
+export type VersionInfo = components["schemas"]["api.VersionResponse"];
 
 export function useHealth() {
   return useQuery({

@@ -63,7 +63,7 @@ describe("Topbar", () => {
 
   it("shows 'Unhealthy' when API is not healthy", () => {
     mockUseHealth.mockReturnValue({
-      data: { status: "degraded" },
+      data: { status: "unhealthy" },
       isLoading: false,
       error: null,
     } as ReturnType<typeof useHealth>);

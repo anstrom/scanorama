@@ -41,41 +41,11 @@ import (
 // @name X-API-Key
 // @description API key for authentication
 
-// HealthResponse represents health check response
-type HealthResponse struct {
-	Status    string            `json:"status" example:"healthy"`
-	Timestamp time.Time         `json:"timestamp"`
-	Uptime    string            `json:"uptime" example:"2h30m45s"`
-	Checks    map[string]string `json:"checks"`
-}
-
-// StatusResponse represents system status response
-type StatusResponse struct {
-	Service   string    `json:"service" example:"scanorama-api"`
-	Version   string    `json:"version" example:"1.2.3"`
-	Timestamp time.Time `json:"timestamp"`
-	Uptime    string    `json:"uptime" example:"2h30m45s"`
-}
-
-// VersionResponse represents version information
-type VersionResponse struct {
-	Version   string    `json:"version" example:"1.2.3"`
-	Service   string    `json:"service" example:"scanorama"`
-	Timestamp time.Time `json:"timestamp"`
-}
-
 // ErrorResponse represents an error response
 type ErrorResponse struct {
 	Error     string    `json:"error" example:"Invalid request"`
 	Timestamp time.Time `json:"timestamp"`
 	RequestID string    `json:"request_id,omitempty" example:"req-123"`
-}
-
-// AdminStatusResponse represents administrative status
-type AdminStatusResponse struct {
-	AdminStatus string                 `json:"admin_status" example:"active"`
-	Timestamp   time.Time              `json:"timestamp"`
-	ServerInfo  map[string]interface{} `json:"server_info"`
 }
 
 // ScanResponse represents a scan object
@@ -502,13 +472,6 @@ type PaginatedNetworksResponse struct {
 	Pagination PaginationInfo    `json:"pagination"`
 }
 
-// LivenessResponse represents a liveness check response
-type LivenessResponse struct {
-	Status    string    `json:"status" example:"alive"`
-	Timestamp time.Time `json:"timestamp"`
-	Uptime    string    `json:"uptime" example:"2h30m45s"`
-}
-
 // ScanDiffEntryResponse represents one port's state in a scan diff.
 type ScanDiffEntryResponse struct {
 	Port           int     `json:"port" example:"443"`
@@ -558,69 +521,6 @@ type UpdateScanRequest struct {
 	Tags        []string          `json:"tags,omitempty"`
 	OSDetection bool              `json:"os_detection,omitempty" example:"false"`
 }
-
-// Health godoc
-// @Summary Health check
-// @Description Returns service health status including database connectivity
-// @Tags System
-// @Produce json
-// @Success 200 {object} HealthResponse
-// @Success 503 {object} HealthResponse
-// @Failure 429 {object} ErrorResponse
-// @Failure 500 {object} ErrorResponse
-// @Router /health [get]
-// @ID getHealth
-func Health(_ http.ResponseWriter, _ *http.Request) {}
-
-// Status godoc
-// @Summary System status
-// @Description Returns detailed system status information
-// @Tags System
-// @Produce json
-// @Success 200 {object} StatusResponse
-// @Failure 429 {object} ErrorResponse
-// @Failure 500 {object} ErrorResponse
-// @Router /status [get]
-// @ID getStatus
-func Status(_ http.ResponseWriter, _ *http.Request) {}
-
-// Version godoc
-// @Summary Version information
-// @Description Returns version and build information
-// @Tags System
-// @Produce json
-// @Success 200 {object} VersionResponse
-// @Failure 429 {object} ErrorResponse
-// @Failure 500 {object} ErrorResponse
-// @Router /version [get]
-// @ID getVersion
-func Version(_ http.ResponseWriter, _ *http.Request) {}
-
-// Metrics godoc
-// @Summary Application metrics
-// @Description Returns Prometheus metrics for monitoring
-// @Tags System
-// @Produce text/plain
-// @Success 200 {string} string
-// @Failure 404 {object} ErrorResponse
-// @Failure 500 {object} ErrorResponse
-// @Router /metrics [get]
-// @ID getMetrics
-func Metrics(_ http.ResponseWriter, _ *http.Request) {}
-
-// AdminStatus godoc
-// @Summary Admin status
-// @Description Returns administrative status information
-// @Tags Admin
-// @Produce json
-// @Security ApiKeyAuth
-// @Success 200 {object} AdminStatusResponse
-// @Failure 401 {object} ErrorResponse
-// @Failure 403 {object} ErrorResponse
-// @Failure 500 {object} ErrorResponse
-// @Router /admin/status [get]
-// @ID getAdminStatus
-func AdminStatus(_ http.ResponseWriter, _ *http.Request) {}
 
 // ListScans godoc
 // @Summary List scans
@@ -1228,17 +1128,6 @@ func GetScanDiff(_ http.ResponseWriter, _ *http.Request) {}
 // @Router /scans/activity [get]
 // @ID getScanActivity
 func GetScanActivity(_ http.ResponseWriter, _ *http.Request) {}
-
-// Liveness godoc
-// @Summary Liveness check
-// @Description Returns simple liveness status without dependency checks
-// @Tags System
-// @Produce json
-// @Success 200 {object} LivenessResponse
-// @Failure 500 {object} ErrorResponse
-// @Router /liveness [get]
-// @ID getLiveness
-func Liveness(_ http.ResponseWriter, _ *http.Request) {}
 
 // ListNetworks godoc
 // @Summary List networks

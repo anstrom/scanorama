@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -35,4 +36,44 @@ func TestSetBuildInfo_ReportedByVersionAndStatus(t *testing.T) {
 	var st map[string]any
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &st))
 	assert.Equal(t, "v9.9.9", st["version"])
+	assert.Equal(t, "scanorama-api", st["service"])
+	assert.Contains(t, st, "timestamp")
+	assert.Contains(t, st, "uptime")
+}
+
+func TestAdminStatus_JSONKeys(t *testing.T) {
+	s := &Server{httpServer: &http.Server{
+		Addr:         "127.0.0.1:8080",
+		ReadTimeout:  10 * time.Second,
+		WriteTimeout: 15 * time.Second,
+	}}
+
+	rec := httptest.NewRecorder()
+	s.adminStatusHandler(rec, httptest.NewRequest(http.MethodGet, "/api/v1/admin/status", http.NoBody))
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	var raw map[string]any
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &raw))
+	assert.Equal(t, "active", raw["admin_status"])
+	assert.Contains(t, raw, "timestamp")
+	// Timeouts are integer nanoseconds on the wire.
+	assert.Equal(t, map[string]any{
+		"address":       "127.0.0.1:8080",
+		"read_timeout":  float64(10 * time.Second),
+		"write_timeout": float64(15 * time.Second),
+	}, raw["server_info"])
+}
+
+func TestLiveness_JSONKeys(t *testing.T) {
+	s := &Server{startTime: time.Now()}
+
+	rec := httptest.NewRecorder()
+	s.livenessHandler(rec, httptest.NewRequest(http.MethodGet, "/api/v1/liveness", http.NoBody))
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	var raw map[string]any
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &raw))
+	assert.Equal(t, "alive", raw["status"])
+	assert.Contains(t, raw, "timestamp")
+	assert.Contains(t, raw, "uptime")
 }

@@ -103,25 +103,19 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/docs.AdminStatusResponse"
+                            "$ref": "#/definitions/api.AdminStatusResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
-                        }
-                    },
-                    "403": {
-                        "description": "Forbidden",
-                        "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -436,6 +430,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
@@ -460,6 +460,12 @@ const docTemplate = `{
                 "responses": {
                     "204": {
                         "description": "No Content"
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
                     },
                     "500": {
                         "description": "Internal Server Error",
@@ -1520,25 +1526,25 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/docs.HealthResponse"
+                            "$ref": "#/definitions/api.HealthResponse"
                         }
                     },
                     "429": {
                         "description": "Too Many Requests",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "503": {
                         "description": "Service Unavailable",
                         "schema": {
-                            "$ref": "#/definitions/docs.HealthResponse"
+                            "$ref": "#/definitions/api.HealthResponse"
                         }
                     }
                 }
@@ -2338,13 +2344,13 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/docs.LivenessResponse"
+                            "$ref": "#/definitions/api.LivenessResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -2368,16 +2374,22 @@ const docTemplate = `{
                             "type": "string"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -3496,6 +3508,12 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -5558,19 +5576,25 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/docs.StatusResponse"
+                            "$ref": "#/definitions/api.StatusResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "429": {
                         "description": "Too Many Requests",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -5591,19 +5615,19 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/docs.VersionResponse"
+                            "$ref": "#/definitions/api.VersionResponse"
                         }
                     },
                     "429": {
                         "description": "Too Many Requests",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -5968,6 +5992,118 @@ const docTemplate = `{
         }
     },
     "definitions": {
+        "api.AdminServerInfo": {
+            "type": "object",
+            "properties": {
+                "address": {
+                    "type": "string",
+                    "example": "127.0.0.1:8080"
+                },
+                "read_timeout": {
+                    "type": "integer"
+                },
+                "write_timeout": {
+                    "type": "integer"
+                }
+            }
+        },
+        "api.AdminStatusResponse": {
+            "type": "object",
+            "properties": {
+                "admin_status": {
+                    "type": "string",
+                    "example": "active"
+                },
+                "server_info": {
+                    "$ref": "#/definitions/api.AdminServerInfo"
+                },
+                "timestamp": {
+                    "type": "string"
+                }
+            }
+        },
+        "api.HealthResponse": {
+            "type": "object",
+            "properties": {
+                "checks": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "healthy",
+                        "unhealthy"
+                    ],
+                    "example": "healthy"
+                },
+                "timestamp": {
+                    "type": "string"
+                }
+            }
+        },
+        "api.LivenessResponse": {
+            "type": "object",
+            "properties": {
+                "status": {
+                    "type": "string",
+                    "example": "alive"
+                },
+                "timestamp": {
+                    "type": "string"
+                },
+                "uptime": {
+                    "type": "string",
+                    "example": "2h30m45s"
+                }
+            }
+        },
+        "api.StatusResponse": {
+            "type": "object",
+            "properties": {
+                "service": {
+                    "type": "string",
+                    "example": "scanorama-api"
+                },
+                "timestamp": {
+                    "type": "string"
+                },
+                "uptime": {
+                    "type": "string",
+                    "example": "2h30m45s"
+                },
+                "version": {
+                    "type": "string",
+                    "example": "1.2.3"
+                }
+            }
+        },
+        "api.VersionResponse": {
+            "type": "object",
+            "properties": {
+                "build_time": {
+                    "type": "string",
+                    "example": "2026-01-02T15:04:05Z"
+                },
+                "commit": {
+                    "type": "string",
+                    "example": "abc1234"
+                },
+                "service": {
+                    "type": "string",
+                    "example": "scanorama"
+                },
+                "timestamp": {
+                    "type": "string"
+                },
+                "version": {
+                    "type": "string",
+                    "example": "1.2.3"
+                }
+            }
+        },
         "db.AlertRule": {
             "type": "object",
             "properties": {
@@ -6305,7 +6441,13 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "type": {
-                    "type": "string"
+                    "type": "string",
+                    "enum": [
+                        "host",
+                        "network",
+                        "scan",
+                        "profile"
+                    ]
                 },
                 "url": {
                     "type": "string"
@@ -6424,22 +6566,6 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "url": {
-                    "type": "string"
-                }
-            }
-        },
-        "docs.AdminStatusResponse": {
-            "type": "object",
-            "properties": {
-                "admin_status": {
-                    "type": "string",
-                    "example": "active"
-                },
-                "server_info": {
-                    "type": "object",
-                    "additionalProperties": true
-                },
-                "timestamp": {
                     "type": "string"
                 }
             }
@@ -6872,28 +6998,6 @@ const docTemplate = `{
                 }
             }
         },
-        "docs.HealthResponse": {
-            "type": "object",
-            "properties": {
-                "checks": {
-                    "type": "object",
-                    "additionalProperties": {
-                        "type": "string"
-                    }
-                },
-                "status": {
-                    "type": "string",
-                    "example": "healthy"
-                },
-                "timestamp": {
-                    "type": "string"
-                },
-                "uptime": {
-                    "type": "string",
-                    "example": "2h30m45s"
-                }
-            }
-        },
         "docs.HostCreateRequest": {
             "type": "object",
             "required": [
@@ -7196,22 +7300,6 @@ const docTemplate = `{
                         "web",
                         "production"
                     ]
-                }
-            }
-        },
-        "docs.LivenessResponse": {
-            "type": "object",
-            "properties": {
-                "status": {
-                    "type": "string",
-                    "example": "alive"
-                },
-                "timestamp": {
-                    "type": "string"
-                },
-                "uptime": {
-                    "type": "string",
-                    "example": "2h30m45s"
                 }
             }
         },
@@ -8031,26 +8119,6 @@ const docTemplate = `{
                 }
             }
         },
-        "docs.StatusResponse": {
-            "type": "object",
-            "properties": {
-                "service": {
-                    "type": "string",
-                    "example": "scanorama-api"
-                },
-                "timestamp": {
-                    "type": "string"
-                },
-                "uptime": {
-                    "type": "string",
-                    "example": "2h30m45s"
-                },
-                "version": {
-                    "type": "string",
-                    "example": "1.2.3"
-                }
-            }
-        },
         "docs.UpdateNetworkRequest": {
             "type": "object",
             "properties": {
@@ -8143,22 +8211,6 @@ const docTemplate = `{
                 }
             }
         },
-        "docs.VersionResponse": {
-            "type": "object",
-            "properties": {
-                "service": {
-                    "type": "string",
-                    "example": "scanorama"
-                },
-                "timestamp": {
-                    "type": "string"
-                },
-                "version": {
-                    "type": "string",
-                    "example": "1.2.3"
-                }
-            }
-        },
         "handlers.ActivityEvent": {
             "type": "object",
             "properties": {
@@ -8243,7 +8295,13 @@ const docTemplate = `{
                 },
                 "status": {
                     "description": "scan_update and discovery_update",
-                    "type": "string"
+                    "type": "string",
+                    "enum": [
+                        "queued",
+                        "running",
+                        "completed",
+                        "failed"
+                    ]
                 },
                 "target": {
                     "type": "string"
@@ -8730,7 +8788,15 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "stage": {
-                    "type": "string"
+                    "description": "Stage limits the batch to one stage; empty means every eligible stage.",
+                    "type": "string",
+                    "enum": [
+                        "os_detection",
+                        "port_expansion",
+                        "service_scan",
+                        "identity_enrichment",
+                        "refresh"
+                    ]
                 }
             }
         },
@@ -8889,8 +8955,16 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "stage": {
-                    "description": "os_detection, port_expansion, service_scan, refresh, skip",
-                    "type": "string"
+                    "description": "Stage is the recommended next step; skip means nothing is needed.",
+                    "type": "string",
+                    "enum": [
+                        "os_detection",
+                        "port_expansion",
+                        "service_scan",
+                        "identity_enrichment",
+                        "refresh",
+                        "skip"
+                    ]
                 }
             }
         },

@@ -1,5 +1,82 @@
 basePath: /api/v1
 definitions:
+  api.AdminServerInfo:
+    properties:
+      address:
+        example: 127.0.0.1:8080
+        type: string
+      read_timeout:
+        type: integer
+      write_timeout:
+        type: integer
+    type: object
+  api.AdminStatusResponse:
+    properties:
+      admin_status:
+        example: active
+        type: string
+      server_info:
+        $ref: '#/definitions/api.AdminServerInfo'
+      timestamp:
+        type: string
+    type: object
+  api.HealthResponse:
+    properties:
+      checks:
+        additionalProperties:
+          type: string
+        type: object
+      status:
+        enum:
+        - healthy
+        - unhealthy
+        example: healthy
+        type: string
+      timestamp:
+        type: string
+    type: object
+  api.LivenessResponse:
+    properties:
+      status:
+        example: alive
+        type: string
+      timestamp:
+        type: string
+      uptime:
+        example: 2h30m45s
+        type: string
+    type: object
+  api.StatusResponse:
+    properties:
+      service:
+        example: scanorama-api
+        type: string
+      timestamp:
+        type: string
+      uptime:
+        example: 2h30m45s
+        type: string
+      version:
+        example: 1.2.3
+        type: string
+    type: object
+  api.VersionResponse:
+    properties:
+      build_time:
+        example: "2026-01-02T15:04:05Z"
+        type: string
+      commit:
+        example: abc1234
+        type: string
+      service:
+        example: scanorama
+        type: string
+      timestamp:
+        type: string
+      version:
+        example: 1.2.3
+        type: string
+    type: object
   db.AlertRule:
     properties:
       channel_type:
@@ -230,6 +307,11 @@ definitions:
       label:
         type: string
       type:
+        enum:
+        - host
+        - network
+        - scan
+        - profile
         type: string
       url:
         type: string
@@ -308,17 +390,6 @@ definitions:
       updated_at:
         type: string
       url:
-        type: string
-    type: object
-  docs.AdminStatusResponse:
-    properties:
-      admin_status:
-        example: active
-        type: string
-      server_info:
-        additionalProperties: true
-        type: object
-      timestamp:
         type: string
     type: object
   docs.CertificateResponse:
@@ -634,21 +705,6 @@ definitions:
       timestamp:
         type: string
     type: object
-  docs.HealthResponse:
-    properties:
-      checks:
-        additionalProperties:
-          type: string
-        type: object
-      status:
-        example: healthy
-        type: string
-      timestamp:
-        type: string
-      uptime:
-        example: 2h30m45s
-        type: string
-    type: object
   docs.HostCreateRequest:
     properties:
       active:
@@ -897,17 +953,6 @@ definitions:
         items:
           type: string
         type: array
-    type: object
-  docs.LivenessResponse:
-    properties:
-      status:
-        example: alive
-        type: string
-      timestamp:
-        type: string
-      uptime:
-        example: 2h30m45s
-        type: string
     type: object
   docs.NameCandidateResponse:
     properties:
@@ -1496,20 +1541,6 @@ definitions:
       updated_at:
         type: string
     type: object
-  docs.StatusResponse:
-    properties:
-      service:
-        example: scanorama-api
-        type: string
-      timestamp:
-        type: string
-      uptime:
-        example: 2h30m45s
-        type: string
-      version:
-        example: 1.2.3
-        type: string
-    type: object
   docs.UpdateNetworkRequest:
     properties:
       cidr:
@@ -1577,17 +1608,6 @@ definitions:
           type: string
         type: array
     type: object
-  docs.VersionResponse:
-    properties:
-      service:
-        example: scanorama
-        type: string
-      timestamp:
-        type: string
-      version:
-        example: 1.2.3
-        type: string
-    type: object
   handlers.ActivityEvent:
     properties:
       data:
@@ -1646,6 +1666,11 @@ definitions:
         type: string
       status:
         description: scan_update and discovery_update
+        enum:
+        - queued
+        - running
+        - completed
+        - failed
         type: string
       target:
         type: string
@@ -1975,6 +2000,14 @@ definitions:
       os_family:
         type: string
       stage:
+        description: Stage limits the batch to one stage; empty means every eligible
+          stage.
+        enum:
+        - os_detection
+        - port_expansion
+        - service_scan
+        - identity_enrichment
+        - refresh
         type: string
     type: object
   handlers.triggerHostResponse:
@@ -2081,7 +2114,14 @@ definitions:
         description: nmap scan type to use
         type: string
       stage:
-        description: os_detection, port_expansion, service_scan, refresh, skip
+        description: Stage is the recommended next step; skip means nothing is needed.
+        enum:
+        - os_detection
+        - port_expansion
+        - service_scan
+        - identity_enrichment
+        - refresh
+        - skip
         type: string
     type: object
   services.SuggestionGroup:
@@ -2184,19 +2224,15 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/docs.AdminStatusResponse'
+            $ref: '#/definitions/api.AdminStatusResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
-        "403":
-          description: Forbidden
-          schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Admin status
@@ -2368,6 +2404,10 @@ paths:
       responses:
         "204":
           description: No Content
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
@@ -2418,6 +2458,10 @@ paths:
             $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Forbidden
           schema:
             $ref: '#/definitions/handlers.ErrorResponse'
         "500":
@@ -3118,19 +3162,19 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/docs.HealthResponse'
+            $ref: '#/definitions/api.HealthResponse'
         "429":
           description: Too Many Requests
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "503":
           description: Service Unavailable
           schema:
-            $ref: '#/definitions/docs.HealthResponse'
+            $ref: '#/definitions/api.HealthResponse'
       summary: Health check
       tags:
       - System
@@ -3667,11 +3711,11 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/docs.LivenessResponse'
+            $ref: '#/definitions/api.LivenessResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       summary: Liveness check
       tags:
       - System
@@ -3686,14 +3730,18 @@ paths:
           description: OK
           schema:
             type: string
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       summary: Application metrics
       tags:
       - System
@@ -4385,6 +4433,10 @@ paths:
             $ref: '#/definitions/handlers.ErrorResponse'
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/handlers.ErrorResponse'
       security:
@@ -5797,15 +5849,19 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/docs.StatusResponse'
+            $ref: '#/definitions/api.StatusResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
         "429":
           description: Too Many Requests
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       summary: System status
       tags:
       - System
@@ -5819,15 +5875,15 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/docs.VersionResponse'
+            $ref: '#/definitions/api.VersionResponse'
         "429":
           description: Too Many Requests
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       summary: Version information
       tags:
       - System
