@@ -87,7 +87,13 @@ func (h *WebhookHandler) ListWebhooks(w http.ResponseWriter, r *http.Request) {
 // CreateWebhook handles POST /api/v1/webhooks.
 //
 //	@Summary	Create webhook endpoint
-//	@Description	Registers a new webhook delivery endpoint.
+//	@Description	Registers a new webhook delivery endpoint. Each event is POSTed as JSON
+//	@Description	{"type", "payload", "fired_at"}, signed with HMAC-SHA256 of the body in
+//	@Description	X-Scanorama-Signature ("sha256=<hex>"). Events and payloads (the /ws message data):
+//	@Description	scan.started and scan.completed carry a scan_update (scan_id is the queue job ID
+//	@Description	for scheduled per-host scans); discovery.completed carries a discovery_update;
+//	@Description	host.online and host.offline carry a host_status_change. scan.completed and
+//	@Description	discovery.completed also fire when the job fails, with status "failed" and error.
 //	@Tags	Webhooks
 //	@Accept	json
 //	@Produce	json

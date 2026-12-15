@@ -342,6 +342,12 @@ function AddWebhookForm({ onClose }: { onClose: () => void }) {
               </label>
             ))}
           </div>
+          <p className="mt-1.5 text-[10px] text-text-muted">
+            Each delivery is a signed JSON POST of {"{type, payload, fired_at}"}; the payload matches the
+            live activity message. Scan Completed and Discovery Completed also fire when a job fails
+            (status &quot;failed&quot; with an error). For scheduled per-host scans, scan_id is the queue
+            job ID.
+          </p>
         </div>
 
         {error && (

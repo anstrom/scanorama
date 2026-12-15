@@ -7471,7 +7471,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Registers a new webhook delivery endpoint.",
+                "description": "Registers a new webhook delivery endpoint. Each event is POSTed as JSON\n{\"type\", \"payload\", \"fired_at\"}, signed with HMAC-SHA256 of the body in\nX-Scanorama-Signature (\"sha256=\u003chex\u003e\"). Events and payloads (the /ws message data):\nscan.started and scan.completed carry a scan_update (scan_id is the queue job ID\nfor scheduled per-host scans); discovery.completed carries a discovery_update;\nhost.online and host.offline carry a host_status_change. scan.completed and\ndiscovery.completed also fire when the job fails, with status \"failed\" and error.",
                 "consumes": [
                     "application/json"
                 ],
