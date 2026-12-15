@@ -134,12 +134,18 @@ func (r *SchedulerRepository) SetScheduledJobEnabled(ctx context.Context, jobID 
 	return err
 }
 
-// UpdateScheduledJobRun records when a job last ran and when it runs next.
+// UpdateScheduledJobRun records when a job last ran and when it runs next. A
+// zero nextRun means the job has no next run (it was disabled while it ran)
+// and is stored as NULL.
 func (r *SchedulerRepository) UpdateScheduledJobRun(
 	ctx context.Context, jobID uuid.UUID, lastRun, nextRun time.Time,
 ) error {
+	var next *time.Time
+	if !nextRun.IsZero() {
+		next = &nextRun
+	}
 	query := `UPDATE scheduled_jobs SET last_run = $1, next_run = $2 WHERE id = $3`
-	_, err := r.db.ExecContext(ctx, query, lastRun, nextRun, jobID)
+	_, err := r.db.ExecContext(ctx, query, lastRun, next, jobID)
 	return err
 }
 
