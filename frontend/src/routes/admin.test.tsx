@@ -219,6 +219,15 @@ describe("AdminPage", () => {
     expect(screen.getByText(/failed to load webhooks/i)).toBeInTheDocument();
   });
 
+  it("explains webhook payloads and failure events in the add form", async () => {
+    render(<AdminPage />);
+    await userEvent.click(screen.getAllByRole("button", { name: /add webhook/i })[0]);
+    expect(screen.getByText(/signed JSON POST of \{type, payload, fired_at\}/)).toBeInTheDocument();
+    expect(screen.getByText(/also fire when a job fails/)).toHaveTextContent(
+      /scan_id is the queue job ID/,
+    );
+  });
+
   describe("webhook Test button", () => {
     const endpoint = {
       id: "ep-1",
