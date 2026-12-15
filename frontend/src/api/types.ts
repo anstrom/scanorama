@@ -1312,6 +1312,7 @@ export interface paths {
          * Create scan
          * @description Create a new network scan job. With profile_id, scan_type, ports and os_detection
          *     are optional overrides of the profile's values; without it, scan_type and ports are required.
+         *     Returns 400 when enabled network exclusions cover every target.
          */
         post: operations["createScan"];
         delete?: never;

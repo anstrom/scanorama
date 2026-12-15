@@ -5663,7 +5663,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Create a new network scan job. With profile_id, scan_type, ports and os_detection\nare optional overrides of the profile's values; without it, scan_type and ports are required.",
+                "description": "Create a new network scan job. With profile_id, scan_type, ports and os_detection\nare optional overrides of the profile's values; without it, scan_type and ports are required.\nReturns 400 when enabled network exclusions cover every target.",
                 "consumes": [
                     "application/json"
                 ],
