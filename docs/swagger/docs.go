@@ -10564,6 +10564,9 @@ const docTemplate = `{
                 "open_ports": {
                     "type": "integer"
                 },
+                "pagination": {
+                    "$ref": "#/definitions/handlers.PaginationInfo"
+                },
                 "results": {
                     "type": "array",
                     "items": {

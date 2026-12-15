@@ -219,17 +219,22 @@ func writePaginatedResponse(
 	params PaginationParams,
 	totalItems int64,
 ) {
-	totalPages := int((totalItems + int64(params.PageSize) - 1) / int64(params.PageSize))
-
 	response := PaginatedResponse{
-		Data: data,
+		Data:       data,
+		Pagination: newPaginationInfo(params, totalItems),
 	}
-	response.Pagination.Page = params.Page
-	response.Pagination.PageSize = params.PageSize
-	response.Pagination.TotalItems = totalItems
-	response.Pagination.TotalPages = totalPages
 
 	writeJSON(w, r, http.StatusOK, response)
+}
+
+// newPaginationInfo describes the page params selects out of totalItems.
+func newPaginationInfo(params PaginationParams, totalItems int64) PaginationInfo {
+	return PaginationInfo{
+		Page:       params.Page,
+		PageSize:   params.PageSize,
+		TotalItems: totalItems,
+		TotalPages: int((totalItems + int64(params.PageSize) - 1) / int64(params.PageSize)),
+	}
 }
 
 // Request parsing utilities

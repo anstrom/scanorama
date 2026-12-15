@@ -121,7 +121,9 @@ type ScanResponse struct {
 	PortsScanned *string           `json:"ports_scanned,omitempty"`
 }
 
-// ScanResultsResponse represents scan results.
+// ScanResultsResponse represents one page of a scan's results.
+// TotalPorts counts every result of the scan, not just this page;
+// Pagination locates the page within them.
 type ScanResultsResponse struct {
 	ScanID      uuid.UUID       `json:"scan_id"`
 	TotalHosts  int             `json:"total_hosts"`
@@ -130,6 +132,7 @@ type ScanResultsResponse struct {
 	ClosedPorts int             `json:"closed_ports"`
 	Results     []ScanResult    `json:"results"`
 	Summary     *db.ScanSummary `json:"summary"`
+	Pagination  PaginationInfo  `json:"pagination"`
 	GeneratedAt time.Time       `json:"generated_at"`
 }
 
@@ -404,7 +407,7 @@ func (h *ScanHandler) GetScanResults(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Get scan results from database
-	results, _, err := h.service.GetScanResults(r.Context(), scanID, params.Offset, params.PageSize)
+	results, total, err := h.service.GetScanResults(r.Context(), scanID, params.Offset, params.PageSize)
 	if err != nil {
 		if errors.IsNotFound(err) {
 			writeError(w, r, http.StatusNotFound, fmt.Errorf("scan not found"))
@@ -439,11 +442,12 @@ func (h *ScanHandler) GetScanResults(w http.ResponseWriter, r *http.Request) {
 	response := ScanResultsResponse{
 		ScanID:      scanID,
 		TotalHosts:  summary.TotalHosts,
-		TotalPorts:  len(results),
+		TotalPorts:  int(total),
 		OpenPorts:   summary.OpenPorts,
 		ClosedPorts: summary.ClosedPorts,
 		Results:     scanResults,
 		Summary:     summary,
+		Pagination:  newPaginationInfo(params, total),
 		GeneratedAt: time.Now().UTC(),
 	}
 

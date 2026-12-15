@@ -1980,6 +1980,8 @@ definitions:
         type: string
       open_ports:
         type: integer
+      pagination:
+        $ref: '#/definitions/handlers.PaginationInfo'
       results:
         items:
           $ref: '#/definitions/handlers.ScanResult'
