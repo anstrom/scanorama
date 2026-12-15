@@ -939,7 +939,7 @@ func TestNetworkService_UpdateNetwork_DBError(t *testing.T) {
 		id, "net-1", "10.0.0.0/8", "desc", "ping", true, true,
 	)
 	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "failed to update network")
+	assert.Contains(t, err.Error(), "update network")
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 

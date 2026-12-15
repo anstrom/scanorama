@@ -151,7 +151,7 @@ func (r *NetworkRepository) InsertExclusion(
 	)
 
 	if err != nil {
-		return nil, fmt.Errorf("failed to insert exclusion: %w", err)
+		return nil, sanitizeDBError("insert exclusion", err)
 	}
 
 	return exclusion, nil
@@ -291,7 +291,7 @@ func (r *NetworkRepository) InsertNetwork(
 		if pqErr := pq.As(err); pqErr != nil && pqErr.Code == pqerror.UniqueViolation {
 			return nil, apierrors.ErrConflictWithReason("network", "name or cidr already in use")
 		}
-		return nil, fmt.Errorf("failed to insert network: %w", err)
+		return nil, sanitizeDBError("insert network", err)
 	}
 
 	// Backfill host counts from any pre-existing hosts that fall inside
@@ -380,7 +380,7 @@ func (r *NetworkRepository) UpdateNetwork(
 		if pqErr := pq.As(err); pqErr != nil && pqErr.Code == pqerror.UniqueViolation {
 			return nil, apierrors.ErrConflictWithReason("network", "name or cidr already in use")
 		}
-		return nil, fmt.Errorf("failed to update network: %w", err)
+		return nil, sanitizeDBError("update network", err)
 	}
 
 	return network, nil
