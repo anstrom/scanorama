@@ -356,9 +356,8 @@ func insertNetwork(ctx context.Context, tx *sql.Tx,
 // When networkID is nil, name and description are stored in execution_details
 // as well so GetScan can reconstruct the record without a networks JOIN.
 //
-// When networkID is non-nil and the input has more than one target, the full
-// list is stored in execution_details["scan_targets"] so that GetScan returns
-// every target instead of only the primary network CIDR.
+// The full target list is always stored in execution_details["scan_targets"],
+// so GetScan returns every target instead of only the network CIDR.
 func createScanJob(ctx context.Context, tx *sql.Tx, jobID uuid.UUID, networkID *uuid.UUID,
 	now time.Time, input *CreateScanInput) error {
 	details := map[string]interface{}{
@@ -367,12 +366,10 @@ func createScanJob(ctx context.Context, tx *sql.Tx, jobID uuid.UUID, networkID *
 		colScanType:    input.ScanType,
 	}
 
-	// Always persist the target list for host-only scans; also persist when
-	// there are multiple network targets (single-network scans don't need it
-	// because GetScan can read the CIDR directly from the networks JOIN).
-	if networkID == nil || len(input.Targets) > 1 {
-		details["scan_targets"] = input.Targets
-	}
+	// Always persist the target list: a scan linked to a network need not
+	// target the network's CIDR (StartNetworkScan targets its up hosts), and
+	// host scan history matches hosts against these targets.
+	details["scan_targets"] = input.Targets
 
 	if networkID == nil {
 		details["name"] = input.Name
