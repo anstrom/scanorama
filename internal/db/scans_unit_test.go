@@ -824,7 +824,11 @@ func TestCreateScan_Unit(t *testing.T) {
 		mock.ExpectBegin()
 		mock.ExpectQuery(`SELECT id FROM networks`).
 			WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(networkID))
+		// The scan's own name is stored even though it is linked to a network,
+		// so reads don't fall back to the network's name.
 		mock.ExpectExec(`INSERT INTO scan_jobs`).
+			WithArgs(sqlmock.AnyArg(), networkID, sqlmock.AnyArg(), sqlmock.AnyArg(),
+				execDetailsName{name: "Reuse Scan"}, sqlmock.AnyArg()).
 			WillReturnResult(sqlmock.NewResult(1, 1))
 		mock.ExpectCommit()
 
@@ -1019,15 +1023,18 @@ func TestCreateScan_Unit(t *testing.T) {
 		mock.ExpectBegin()
 		// No SELECT or INSERT into networks — networkID is provided by the caller.
 		mock.ExpectExec(`INSERT INTO scan_jobs`).
+			WithArgs(sqlmock.AnyArg(), netID, sqlmock.AnyArg(), sqlmock.AnyArg(),
+				execDetailsName{name: "Network Scan", description: "ten hosts"}, sqlmock.AnyArg()).
 			WillReturnResult(sqlmock.NewResult(1, 1))
 		mock.ExpectCommit()
 
 		scan, err := NewScanRepository(db).CreateScan(context.Background(), CreateScanInput{
-			Name:      "Network Scan",
-			Targets:   []string{"10.0.0.1", "10.0.0.2"},
-			ScanType:  "connect",
-			Ports:     "1-1024",
-			NetworkID: &netID,
+			Name:        "Network Scan",
+			Description: "ten hosts",
+			Targets:     []string{"10.0.0.1", "10.0.0.2"},
+			ScanType:    "connect",
+			Ports:       "1-1024",
+			NetworkID:   &netID,
 		})
 		require.NoError(t, err)
 		assert.Equal(t, "Network Scan", scan.Name)
@@ -1037,6 +1044,25 @@ func TestCreateScan_Unit(t *testing.T) {
 		// SELECT or INSERT should have been issued.
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
+}
+
+// execDetailsName matches an execution_details JSON argument whose name and
+// description keys hold the expected values.
+type execDetailsName struct {
+	name        string
+	description string
+}
+
+func (m execDetailsName) Match(v driver.Value) bool {
+	raw, ok := v.(string)
+	if !ok {
+		return false
+	}
+	var details map[string]any
+	if err := json.Unmarshal([]byte(raw), &details); err != nil {
+		return false
+	}
+	return details["name"] == m.name && details["description"] == m.description
 }
 
 // ── DeleteScan ────────────────────────────────────────────────────────────────
@@ -1456,10 +1482,11 @@ func TestUpdateScan_Unit(t *testing.T) {
 			WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
 		mock.ExpectExec(`UPDATE networks`).
 			WillReturnResult(sqlmock.NewResult(0, 1))
-		// updateHostOnlyScanDetails is a no-op for network-backed scans
-		// (WHERE network_id IS NULL matches nothing) but the exec is still issued.
-		mock.ExpectExec(`UPDATE scan_jobs`).
-			WillReturnResult(sqlmock.NewResult(0, 0))
+		// The scan's own name is patched into execution_details for
+		// network-backed scans too.
+		mock.ExpectExec(`(?s)UPDATE scan_jobs.*'name'`).
+			WithArgs("Renamed", nil, nil, "syn", id).
+			WillReturnResult(sqlmock.NewResult(0, 1))
 		// updateScanJob is a no-op when Status and ProfileID are both nil.
 		mock.ExpectCommit()
 		// GetScan called after commit.

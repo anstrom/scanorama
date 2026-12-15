@@ -352,9 +352,11 @@ func insertNetwork(ctx context.Context, tx *sql.Tx,
 // execution_details, so a scan keeps the settings it was created with even
 // when it is linked to an existing networks row or a profile.
 //
+// The scan's own name and description are stored there too, so a scan linked
+// to a network keeps its own name instead of showing the network's. Older
+// rows without a stored name still fall back to the networks row on read.
+//
 // networkID may be nil for host-targeted scans (all targets are /32 or /128).
-// When networkID is nil, name and description are stored in execution_details
-// as well so GetScan can reconstruct the record without a networks JOIN.
 //
 // The full target list is always stored in execution_details["scan_targets"],
 // so GetScan returns every target instead of only the network CIDR.
@@ -362,6 +364,8 @@ func createScanJob(ctx context.Context, tx *sql.Tx, jobID uuid.UUID, networkID *
 	now time.Time, input *CreateScanInput) error {
 	details := map[string]interface{}{
 		colOSDetection: input.OSDetection,
+		"name":         input.Name,
+		colDescription: input.Description,
 		"ports":        input.Ports,
 		colScanType:    input.ScanType,
 	}
@@ -370,11 +374,6 @@ func createScanJob(ctx context.Context, tx *sql.Tx, jobID uuid.UUID, networkID *
 	// target the network's CIDR (StartNetworkScan targets its up hosts), and
 	// host scan history matches hosts against these targets.
 	details["scan_targets"] = input.Targets
-
-	if networkID == nil {
-		details["name"] = input.Name
-		details[colDescription] = input.Description
-	}
 
 	if input.RunOptions != nil && !input.RunOptions.IsZero() {
 		details[detailsRunOptions] = input.RunOptions
@@ -621,10 +620,9 @@ func (r *ScanRepository) GetScan(ctx context.Context, id uuid.UUID) (*Scan, erro
 
 // updateScanNetwork updates the networks row linked to a scan job within a transaction.
 // updateScanJobDetails patches the execution_details JSON column of a
-// scan_job. ports and scan_type are always patched, since every scan stores
-// its own copy (see createScanJob). name and description are patched only for
-// scans with no linked network row; network-backed scans read those from the
-// networks row, which updateScanNetwork updates.
+// scan_job. Every scan stores its own name, description, ports and scan_type
+// (see createScanJob), so all four are patched there regardless of whether
+// the scan is linked to a networks row.
 // When none of the editable metadata fields are present in input it returns
 // immediately without touching the database.
 func updateScanJobDetails(ctx context.Context, tx interface {
@@ -648,13 +646,11 @@ func updateScanJobDetails(ctx context.Context, tx interface {
 		UPDATE scan_jobs
 		SET execution_details = execution_details
 			|| jsonb_strip_nulls(jsonb_build_object(
-				'ports',     $3::text,
-				'scan_type', $4::text
-			))
-			|| CASE WHEN network_id IS NULL THEN jsonb_strip_nulls(jsonb_build_object(
 				'name',        $1::text,
-				'description', $2::text
-			)) ELSE '{}'::jsonb END
+				'description', $2::text,
+				'ports',       $3::text,
+				'scan_type',   $4::text
+			))
 		WHERE id = $5
 	`, val(input.Name), val(input.Description), val(input.Ports), val(input.ScanType), id)
 	if err != nil {
