@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -23,6 +24,9 @@ const smartScanQueryTimeout = 5 * time.Second
 
 // staleThreshold is how old last_seen must be before a host is considered stale.
 const staleThreshold = 30 * 24 * time.Hour
+
+// failUnqueuedTimeout caps the update that marks an unqueued smart scan failed.
+const failUnqueuedTimeout = 5 * time.Second
 
 // hostHasServicesQueryTimeout caps per-host existence-check queries.
 const hostHasServicesQueryTimeout = 3 * time.Second
@@ -180,6 +184,23 @@ type SmartScanService struct {
 	// Nil means no exclusions are checked; tests only.
 	exclusionsFn func(ctx context.Context, targets []string) (db.ExclusionList, error)
 
+	// stageTakenFn reports whether the smart scan with the given name (one
+	// host and stage) is pending or running, or was auto-queued since the
+	// given time. Nil means the check is skipped; tests only.
+	stageTakenFn func(ctx context.Context, name string, since time.Time) (bool, error)
+
+	// autoQueueLocks holds one *sync.Mutex per host address. Auto-progression
+	// holds it from the stage check to the scan insert so that post-scan hooks
+	// running at once for the same host cannot both queue the stage. Entries
+	// are never removed; the map grows to one small mutex per address that
+	// has been auto-queued, so it is bounded by the number of hosts.
+	autoQueueLocks sync.Map
+
+	// failUnqueuedFn marks a smart scan failed when its row was created but it
+	// could not be queued or started, so it does not sit pending forever.
+	// Nil means nothing is marked; tests only.
+	failUnqueuedFn func(ctx context.Context, id uuid.UUID) error
+
 	// auto-progression: re-queue hosts whose knowledge score is still below
 	// threshold after a scan completes. Disabled by default (opt-in).
 	autoProgressEnabled   bool
@@ -189,9 +210,10 @@ type SmartScanService struct {
 }
 
 // WithAutoProgression enables the post-scan auto-queuing feature. When enabled,
-// ReEvaluateHosts will call QueueSmartScan for any host whose knowledge score
-// after a scan is still below threshold — up to maxPerWindow times within
-// windowHours. Pass 0 for maxPerWindow or windowHours to use defaults.
+// ReEvaluateHosts queues the next scan stage for any host whose knowledge
+// score after a scan is still below threshold — at most maxPerWindow auto
+// scans per host, and each stage once, within windowHours (see
+// autoQueueStage). Pass 0 for maxPerWindow or windowHours to use defaults.
 func (s *SmartScanService) WithAutoProgression(threshold, maxPerWindow, windowHours int) *SmartScanService {
 	s.autoProgressEnabled = true
 	s.autoProgressThreshold = threshold
@@ -236,6 +258,8 @@ func NewSmartScanService(
 	svc.hasOpenPortsFn = svc.queryHasOpenPorts
 	svc.hasServicesFn = svc.queryHasServices
 	svc.exclusionsFn = db.NewNetworkRepository(database).ApplicableExclusions
+	svc.stageTakenFn = svc.smartRepo.SmartScanStageTaken
+	svc.failUnqueuedFn = svc.smartRepo.FailUnqueuedScan
 	return svc
 }
 
@@ -631,8 +655,9 @@ func (s *SmartScanService) QueueBatch(ctx context.Context, filter BatchFilter) (
 }
 
 // ReEvaluateHosts is the PostScanHook callback. It recalculates knowledge
-// scores and device types for the given hosts, then evaluates their next scan stage and logs
-// the recommendation. It does not auto-queue further scans.
+// scores and device types for the given hosts and evaluates their next scan
+// stage. With auto-progression enabled it queues that stage for hosts still
+// below the knowledge threshold (see autoQueueStage).
 func (s *SmartScanService) ReEvaluateHosts(_ *db.DB, hostIDs []uuid.UUID) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
@@ -669,18 +694,62 @@ func (s *SmartScanService) ReEvaluateHosts(_ *db.DB, hostIDs []uuid.UUID) {
 		if host.KnowledgeScore >= s.autoProgressThreshold {
 			continue
 		}
-		if s.autoProgressMaxPerWin > 0 && s.exceedsAutoQueueLimit(ctx, host.IPAddress.String()) {
-			s.logger.Debug("Auto-progression skipped: loop guard triggered",
-				"host_id", id, "max_per_window", s.autoProgressMaxPerWin)
-			continue
-		}
-		if _, err := s.createAndQueueScan(ctx, host, stage, db.ScanSourceAuto); err != nil {
-			s.logger.Warn("Auto-progression queue failed", "host_id", id, "error", err)
-		} else {
-			s.logger.Info("Auto-progression queued next scan stage",
-				"host_id", id, "stage", stage.Stage, "score", host.KnowledgeScore)
-		}
+		s.autoQueueStage(ctx, host, stage)
 	}
+}
+
+// autoQueueStage queues stage for host as an auto-progression scan unless the
+// loop guard is hit or the same stage needs no new run for this host: one is
+// pending or running, or one was already auto-queued within the window. A
+// stage that ran and left the gap open (an identity scan that found no name,
+// an OS scan that got no fingerprint) would only find the same next time, and
+// its own completion triggers this evaluation again, so without the check a
+// host was queued the same stage up to the loop-guard limit in a row (#1278).
+//
+// The per-host lock makes the check and the insert atomic against other
+// post-scan hooks in this process, which is the only place auto scans are
+// queued from.
+func (s *SmartScanService) autoQueueStage(ctx context.Context, host *db.Host, stage *ScanStage) {
+	id := host.ID
+	ip := host.IPAddress.String()
+
+	mu, _ := s.autoQueueLocks.LoadOrStore(ip, &sync.Mutex{})
+	lock := mu.(*sync.Mutex)
+	lock.Lock()
+	defer lock.Unlock()
+
+	if s.autoProgressMaxPerWin > 0 && s.exceedsAutoQueueLimit(ctx, ip) {
+		s.logger.Debug("Auto-progression skipped: loop guard triggered",
+			"host_id", id, "max_per_window", s.autoProgressMaxPerWin)
+		return
+	}
+	if s.stageTaken(ctx, ip, stage.Stage) {
+		s.logger.Debug("Auto-progression skipped: stage already queued or tried",
+			"host_id", id, "stage", stage.Stage)
+		return
+	}
+	if _, err := s.createAndQueueScan(ctx, host, stage, db.ScanSourceAuto); err != nil {
+		s.logger.Warn("Auto-progression queue failed", "host_id", id, "error", err)
+		return
+	}
+	s.logger.Info("Auto-progression queued next scan stage",
+		"host_id", id, "stage", stage.Stage, "score", host.KnowledgeScore)
+}
+
+// stageTaken reports whether a smart scan of stage for hostIP is pending or
+// running, or was auto-queued within the auto-progression window. On a query
+// error it reports true: skipping one follow-up scan is cheaper than queuing
+// duplicates.
+func (s *SmartScanService) stageTaken(ctx context.Context, hostIP, stage string) bool {
+	if s.stageTakenFn == nil {
+		return false
+	}
+	taken, err := s.stageTakenFn(ctx, smartScanName(hostIP, stage), time.Now().Add(-s.autoProgressWindow))
+	if err != nil {
+		s.logger.Warn("Auto-progression skipped: stage check failed", "host", hostIP, "stage", stage, "error", err)
+		return true
+	}
+	return taken
 }
 
 // exceedsAutoQueueLimit returns true when the host has already been auto-queued
@@ -827,6 +896,25 @@ func applyKnowledgeFilter(hosts []*db.Host, filter BatchFilter) []*db.Host {
 	return out
 }
 
+// failUnqueued marks the scan failed if it never got queued or started. It
+// uses its own context: the caller's may be what just failed.
+func (s *SmartScanService) failUnqueued(id uuid.UUID) {
+	if s.failUnqueuedFn == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), failUnqueuedTimeout)
+	defer cancel()
+	if err := s.failUnqueuedFn(ctx, id); err != nil {
+		s.logger.Warn("Failed to mark unqueued smart scan failed", "scan_id", id, "error", err)
+	}
+}
+
+// smartScanName is the name of a smart scan of stage for the host at ip. It
+// is also how auto-progression finds earlier scans of the same host and stage.
+func smartScanName(ip, stage string) string {
+	return fmt.Sprintf("Smart Scan: %s [%s]", ip, stage)
+}
+
 // createAndQueueScan builds a scan record from the stage recommendation and
 // submits it to the queue. source is one of db.ScanSourceAPI / ScanSourceAuto /
 // ScanSourceScheduled and is stored on the scan_jobs row for audit purposes.
@@ -834,7 +922,7 @@ func (s *SmartScanService) createAndQueueScan(
 	ctx context.Context, host *db.Host, stage *ScanStage, source string,
 ) (uuid.UUID, error) {
 	ip := host.IPAddress.String()
-	scanName := fmt.Sprintf("Smart Scan: %s [%s]", ip, stage.Stage)
+	scanName := smartScanName(ip, stage.Stage)
 	src := source
 
 	input := db.CreateScanInput{
@@ -856,12 +944,14 @@ func (s *SmartScanService) createAndQueueScan(
 	// a full queue is not an error.
 	if s.dispatcher != nil {
 		if _, err := s.dispatcher.Enqueue(ctx, scan.ID); err != nil {
+			s.failUnqueued(scan.ID)
 			return uuid.Nil, fmt.Errorf("failed to queue smart scan: %w", err)
 		}
 		return scan.ID, nil
 	}
 
 	if err := s.scanRepo.StartScan(ctx, scan.ID); err != nil {
+		s.failUnqueued(scan.ID)
 		return uuid.Nil, fmt.Errorf("failed to start smart scan: %w", err)
 	}
 
