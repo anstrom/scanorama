@@ -1,0 +1,380 @@
+package cli
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// fakeProfilesAPI serves the endpoints the profiles commands call.
+type fakeProfilesAPI struct {
+	mu       sync.Mutex
+	profiles []apiProfile
+	// scanStatuses are returned by successive GET /scans/{id} calls; the last
+	// one repeats.
+	scanStatuses []apiScan
+	results      apiScanResults
+	calls        []string
+	bodies       map[string]map[string]any
+	// overrides replace the default handling of "METHOD /path".
+	overrides map[string]http.HandlerFunc
+}
+
+func (f *fakeProfilesAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	key := r.Method + " " + r.URL.Path
+	f.calls = append(f.calls, key)
+	if r.Body != nil && r.Method == http.MethodPost {
+		var body map[string]any
+		if json.NewDecoder(r.Body).Decode(&body) == nil {
+			f.bodies[key] = body
+		}
+	}
+
+	if h, ok := f.overrides[key]; ok {
+		h(w, r)
+		return
+	}
+
+	switch {
+	case key == "GET /profiles":
+		writeTestJSON(w, http.StatusOK, map[string]any{
+			"data":       f.profiles,
+			"pagination": map[string]any{"page": 1, "page_size": 100, "total_items": len(f.profiles), "total_pages": 1},
+		})
+	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/profiles/"):
+		id := strings.TrimPrefix(r.URL.Path, "/profiles/")
+		for i := range f.profiles {
+			if f.profiles[i].ID == id {
+				writeTestJSON(w, http.StatusOK, f.profiles[i])
+				return
+			}
+		}
+		writeTestError(w, http.StatusNotFound, "profile not found")
+	case key == "POST /scans":
+		writeTestJSON(w, http.StatusCreated, apiScan{ID: "scan-1", Status: "pending"})
+	case key == "POST /scans/scan-1/start":
+		writeTestJSON(w, http.StatusAccepted, apiScan{ID: "scan-1", Status: "running"})
+	case key == "GET /scans/scan-1":
+		status := f.scanStatuses[0]
+		if len(f.scanStatuses) > 1 {
+			f.scanStatuses = f.scanStatuses[1:]
+		}
+		writeTestJSON(w, http.StatusOK, status)
+	case key == "GET /scans/scan-1/results":
+		writeTestJSON(w, http.StatusOK, f.results)
+	default:
+		writeTestError(w, http.StatusNotFound, "no such route: "+key)
+	}
+}
+
+func newFakeProfilesAPI(t *testing.T, profiles ...apiProfile) (*fakeProfilesAPI, *APIClient) {
+	t.Helper()
+	api := &fakeProfilesAPI{
+		profiles: profiles, bodies: map[string]map[string]any{}, overrides: map[string]http.HandlerFunc{},
+	}
+	server := httptest.NewServer(api)
+	t.Cleanup(server.Close)
+	return api, &APIClient{baseURL: server.URL, apiKey: "test-key", httpClient: server.Client(), userAgent: "test"}
+}
+
+func testProfile() apiProfile {
+	p := apiProfile{
+		ID:               "linux-server",
+		Name:             "Linux Server",
+		Description:      "Common services on a Linux server, with a description long enough to truncate",
+		ScanType:         "connect",
+		Ports:            "22,80,443",
+		OSFamily:         []string{"linux"},
+		OSPattern:        []string{".*Ubuntu.*"},
+		Priority:         80,
+		Scripts:          []string{"ssh-hostkey"},
+		BuiltIn:          true,
+		ServiceDetection: true,
+		CreatedAt:        time.Date(2026, 1, 2, 15, 4, 5, 0, time.UTC),
+		UpdatedAt:        time.Date(2026, 1, 3, 15, 4, 5, 0, time.UTC),
+	}
+	p.Timing.Template = "normal"
+	return p
+}
+
+var fastScanWait = scanWait{interval: time.Millisecond, timeout: time.Second}
+
+func TestProfilesList(t *testing.T) {
+	custom := apiProfile{ID: "custom", Name: "Custom", ScanType: "syn"}
+	_, client := newFakeProfilesAPI(t, testProfile(), custom)
+
+	var out bytes.Buffer
+	require.NoError(t, profilesList(client, &out))
+
+	got := out.String()
+	assert.Contains(t, got, "Found 2 scan profile(s)")
+	assert.Contains(t, got, "Linux Server")
+	assert.Contains(t, got, "linux")
+	assert.Contains(t, got, "Yes", "a built-in profile is marked")
+	assert.Contains(t, got, "Any", "a profile without an OS family suits any host")
+	assert.NotContains(t, got, "long enough to truncate", "long descriptions are cut")
+	assert.Contains(t, got, "scanorama profiles show <name>")
+}
+
+func TestProfilesList_Empty(t *testing.T) {
+	_, client := newFakeProfilesAPI(t)
+
+	var out bytes.Buffer
+	require.NoError(t, profilesList(client, &out))
+	assert.Contains(t, out.String(), "No scan profiles found")
+}
+
+func TestProfilesShow_ByIDAndByName(t *testing.T) {
+	for _, arg := range []string{"linux-server", "Linux Server"} {
+		t.Run(arg, func(t *testing.T) {
+			_, client := newFakeProfilesAPI(t, testProfile())
+
+			var out bytes.Buffer
+			require.NoError(t, profilesShow(client, &out, arg))
+
+			got := out.String()
+			assert.Contains(t, got, "Profile: Linux Server")
+			assert.Contains(t, got, "ID: linux-server")
+			assert.Contains(t, got, "OS Family: linux")
+			assert.Contains(t, got, "OS Patterns: .*Ubuntu.*")
+			assert.Contains(t, got, "Timing: normal")
+			assert.Contains(t, got, "Priority: 80")
+			assert.Contains(t, got, "Built-in: true")
+			assert.Contains(t, got, "Created: 2026-01-02 15:04:05")
+			assert.Contains(t, got, "Scripts: ssh-hostkey")
+			assert.Contains(t, got, "Service detection: true")
+			assert.Contains(t, got, "OS detection: false")
+			assert.Contains(t, got, "Specific ports: 3 ports specified")
+		})
+	}
+}
+
+func TestProfilesShow_NotFound(t *testing.T) {
+	_, client := newFakeProfilesAPI(t, testProfile())
+
+	var out bytes.Buffer
+	err := profilesShow(client, &out, "nope")
+	require.Error(t, err)
+	assert.Equal(t, "profile 'nope' not found", err.Error())
+}
+
+func TestProfilesTest_DryRunDoesNotScan(t *testing.T) {
+	api, client := newFakeProfilesAPI(t, testProfile())
+
+	var out bytes.Buffer
+	require.NoError(t, profilesTest(client, &out, "linux-server", "192.168.1.50", true, fastScanWait))
+
+	got := out.String()
+	assert.Contains(t, got, "Test Configuration for Profile: Linux Server")
+	assert.Contains(t, got, "Target: 192.168.1.50")
+	assert.Contains(t, got, "Ports: 22,80,443")
+	for _, call := range api.calls {
+		assert.NotContains(t, call, "/scans", "a dry run must not create a scan")
+	}
+}
+
+func TestProfilesTest_RunsScanOnServerAndPrintsResults(t *testing.T) {
+	api, client := newFakeProfilesAPI(t, testProfile())
+	api.scanStatuses = []apiScan{{ID: "scan-1", Status: "running"}, {ID: "scan-1", Status: "completed"}}
+	api.results = apiScanResults{TotalHosts: 1, OpenPorts: 2, Results: []apiScanResult{
+		{HostIP: "192.168.1.50", Port: 22, Protocol: "tcp", State: "open", Service: "ssh"},
+		{HostIP: "192.168.1.50", Port: 443, Protocol: "tcp", State: "open", Service: "https"},
+	}}
+
+	var out bytes.Buffer
+	require.NoError(t, profilesTest(client, &out, "linux-server", "192.168.1.50", false, fastScanWait))
+
+	body := api.bodies["POST /scans"]
+	require.NotNil(t, body, "the scan is created on the server")
+	assert.Equal(t, "linux-server", body["profile_id"])
+	assert.Equal(t, []any{"192.168.1.50"}, body["targets"])
+	assert.Contains(t, api.calls, "POST /scans/scan-1/start")
+
+	got := out.String()
+	assert.Contains(t, got, "Hosts scanned: 1")
+	assert.Contains(t, got, "Open ports found: 2")
+	assert.Contains(t, got, "22/tcp")
+	assert.Contains(t, got, "https")
+	assert.Contains(t, got, "Profile 'Linux Server' test completed")
+}
+
+func TestProfilesTest_FailedScanReportsReason(t *testing.T) {
+	api, client := newFakeProfilesAPI(t, testProfile())
+	reason := "nmap: permission denied"
+	api.scanStatuses = []apiScan{{ID: "scan-1", Status: "failed", ErrorMessage: &reason}}
+
+	var out bytes.Buffer
+	err := profilesTest(client, &out, "linux-server", "192.168.1.50", false, fastScanWait)
+	require.Error(t, err)
+	assert.Equal(t, "scan scan-1 failed: nmap: permission denied", err.Error())
+}
+
+func TestProfilesTest_GivesUpAfterTimeout(t *testing.T) {
+	api, client := newFakeProfilesAPI(t, testProfile())
+	api.scanStatuses = []apiScan{{ID: "scan-1", Status: "running"}}
+
+	var out bytes.Buffer
+	wait := scanWait{interval: time.Millisecond, timeout: 5 * time.Millisecond}
+	err := profilesTest(client, &out, "linux-server", "192.168.1.50", false, wait)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "scan scan-1 is still running")
+}
+
+func TestFetchProfiles_ServerError(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		writeTestError(w, http.StatusInternalServerError, "database unavailable")
+	}))
+	t.Cleanup(server.Close)
+	client := &APIClient{baseURL: server.URL, apiKey: "k", httpClient: server.Client(), userAgent: "test"}
+
+	_, err := fetchProfiles(client)
+	var apiErr *APIError
+	require.ErrorAs(t, err, &apiErr)
+	assert.Equal(t, http.StatusInternalServerError, apiErr.StatusCode)
+	assert.Equal(t, "database unavailable", apiErr.Message)
+}
+
+func TestDisplayPortList(t *testing.T) {
+	cases := map[string]string{
+		"80,443,8080":                "Ports: 80,443,8080",
+		"1,2,3,4,5,6,7,8,9,10,11,12": "Ports: 1,2,3,4,5... (and 7 more)",
+		"1-1024":                     "Port range: 1-1024",
+		"T:100":                      "Top ports: T:100",
+		"443":                        "Port specification: 443",
+	}
+	for ports, want := range cases {
+		var out bytes.Buffer
+		displayPortList(&out, ports)
+		assert.Contains(t, out.String(), want, ports)
+	}
+}
+
+func TestFetchProfiles_FollowsPagination(t *testing.T) {
+	api, client := newFakeProfilesAPI(t)
+	api.overrides["GET /profiles"] = func(w http.ResponseWriter, r *http.Request) {
+		page := r.URL.Query().Get("page")
+		writeTestJSON(w, http.StatusOK, map[string]any{
+			"data":       []apiProfile{{ID: "p" + page, Name: "Profile " + page}},
+			"pagination": map[string]any{"total_pages": 3},
+		})
+	}
+
+	profiles, err := fetchProfiles(client)
+	require.NoError(t, err)
+	require.Len(t, profiles, 3)
+	assert.Equal(t, "p3", profiles[2].ID)
+}
+
+func TestFindProfile_AmbiguousNameListsIDs(t *testing.T) {
+	_, client := newFakeProfilesAPI(t,
+		apiProfile{ID: "a", Name: "Built-in Profile"}, apiProfile{ID: "b", Name: "Built-in Profile"})
+
+	_, err := findProfile(client, "Built-in Profile")
+	require.Error(t, err)
+	assert.Equal(t, "2 profiles are named 'Built-in Profile'; use an ID: a, b", err.Error())
+}
+
+// "." and "x/stats" would reach other routes if sent as an ID.
+func TestFindProfile_OddArgumentsAreOnlyNames(t *testing.T) {
+	for _, arg := range []string{".", "..", "linux-server/stats"} {
+		api, client := newFakeProfilesAPI(t, testProfile())
+
+		_, err := findProfile(client, arg)
+		require.Error(t, err, arg)
+		assert.Contains(t, err.Error(), "not found")
+		assert.Equal(t, []string{"GET /profiles"}, api.calls, "no lookup by ID for %q", arg)
+	}
+}
+
+func TestFindProfile_ServerErrorIsNotTreatedAsMissing(t *testing.T) {
+	api, client := newFakeProfilesAPI(t, testProfile())
+	api.overrides["GET /profiles/linux-server"] = func(w http.ResponseWriter, _ *http.Request) {
+		writeTestError(w, http.StatusInternalServerError, "database unavailable")
+	}
+
+	_, err := findProfile(client, "linux-server")
+	var apiErr *APIError
+	require.ErrorAs(t, err, &apiErr)
+	assert.Equal(t, http.StatusInternalServerError, apiErr.StatusCode)
+	assert.Equal(t, []string{"GET /profiles/linux-server"}, api.calls, "must not fall back to the list")
+}
+
+func TestProfilesTest_CreateScanRejected(t *testing.T) {
+	api, client := newFakeProfilesAPI(t, testProfile())
+	api.overrides["POST /scans"] = func(w http.ResponseWriter, _ *http.Request) {
+		writeTestError(w, http.StatusBadRequest, "invalid target")
+	}
+
+	var out bytes.Buffer
+	err := profilesTest(client, &out, "linux-server", "192.168.1.50", false, fastScanWait)
+	var apiErr *APIError
+	require.ErrorAs(t, err, &apiErr)
+	assert.Equal(t, "invalid target", apiErr.Message)
+	assert.NotContains(t, api.calls, "POST /scans/scan-1/start")
+}
+
+func TestProfilesTest_StartFailureNamesTheScan(t *testing.T) {
+	api, client := newFakeProfilesAPI(t, testProfile())
+	api.overrides["POST /scans/scan-1/start"] = func(w http.ResponseWriter, _ *http.Request) {
+		writeTestError(w, http.StatusConflict, "scan is already running")
+	}
+
+	var out bytes.Buffer
+	err := profilesTest(client, &out, "linux-server", "192.168.1.50", false, fastScanWait)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "scan scan-1 was created but could not be started")
+	var apiErr *APIError
+	require.ErrorAs(t, err, &apiErr, "the API error stays reachable for the status hints")
+	assert.Equal(t, http.StatusConflict, apiErr.StatusCode)
+}
+
+func TestProfilesTest_FailedScanWithoutReason(t *testing.T) {
+	api, client := newFakeProfilesAPI(t, testProfile())
+	api.scanStatuses = []apiScan{{ID: "scan-1", Status: "failed"}}
+
+	var out bytes.Buffer
+	err := profilesTest(client, &out, "linux-server", "192.168.1.50", false, fastScanWait)
+	require.Error(t, err)
+	assert.Equal(t, "scan scan-1 failed: no reason given", err.Error())
+}
+
+func TestProfilesTest_ScanNameFitsTheServerLimit(t *testing.T) {
+	long := testProfile()
+	long.ID = strings.Repeat("x", 200)
+	api, client := newFakeProfilesAPI(t, long)
+	api.scanStatuses = []apiScan{{ID: "scan-1", Status: "completed"}}
+
+	var out bytes.Buffer
+	require.NoError(t, profilesTest(client, &out, long.ID, "192.168.1.50", false, fastScanWait))
+	name, _ := api.bodies["POST /scans"]["name"].(string)
+	assert.LessOrEqual(t, len(name), maxScanNameLen)
+	assert.True(t, strings.HasPrefix(name, "Profile test: "))
+}
+
+func TestFetchScanResults_ReadsEveryPage(t *testing.T) {
+	api, client := newFakeProfilesAPI(t)
+	api.overrides["GET /scans/scan-1/results"] = func(w http.ResponseWriter, r *http.Request) {
+		rows := scanResultsPageSize
+		if r.URL.Query().Get("page") == "2" {
+			rows = 3
+		}
+		writeTestJSON(w, http.StatusOK, apiScanResults{
+			TotalHosts: 1, OpenPorts: 103, Results: make([]apiScanResult, rows),
+		})
+	}
+
+	results, err := fetchScanResults(client, "scan-1")
+	require.NoError(t, err)
+	assert.Len(t, results.Results, scanResultsPageSize+3)
+	assert.Equal(t, 103, results.OpenPorts)
+}

@@ -16,3 +16,6 @@ const (
 
 	scanTypeConnect = "connect"
 )
+
+// timeFormatSeconds is how commands print a timestamp to the second.
+const timeFormatSeconds = "2006-01-02 15:04:05"

@@ -1,27 +1,45 @@
 // Package cli provides command-line interface commands for the Scanorama network scanner.
-// This package implements the Cobra-based CLI structure with commands for scanning,
-// discovery, host management, scheduling, and daemon operations.
+// This file holds the profiles commands, which run against the API.
 package cli
 
 import (
-	"context"
+	"errors"
 	"fmt"
+	"io"
+	"net/http"
+	"net/url"
 	"os"
+	"strconv"
 	"strings"
+	"time"
 
-	"github.com/anstrom/scanorama/internal/config"
-	"github.com/anstrom/scanorama/internal/db"
-	"github.com/anstrom/scanorama/internal/scanning"
 	"github.com/spf13/cobra"
 )
 
 const (
+	profilesEndpoint = "/profiles"
+	scansEndpoint    = "/scans"
+
 	profileDetailSeparator   = 50
-	maxProfilesLimit         = 100
+	profilesPageSize         = 100
 	profileListSeparatorLen  = 100
 	maxOSFamilyDisplayLen    = 15
 	maxDescriptionDisplayLen = 40
 	maxPortsBeforeTruncate   = 5
+	maxPortsListedInFull     = 10
+
+	scanStatusCompleted = "completed"
+	scanStatusFailed    = "failed"
+
+	// profileTestPollInterval is how often a test scan's status is read.
+	profileTestPollInterval = 2 * time.Second
+	// profileTestTimeout bounds how long `profiles test` waits for the scan.
+	profileTestTimeout = 10 * time.Minute
+
+	// maxScanNameLen is the longest scan name the API accepts.
+	maxScanNameLen = 100
+	// scanResultsPageSize is the largest page of results the API serves.
+	scanResultsPageSize = 100
 )
 
 var (
@@ -35,7 +53,9 @@ var profilesCmd = &cobra.Command{
 	Short: "Manage scan profiles",
 	Long: `View and manage scan profiles that define scanning configurations
 for different operating systems and use cases. Profiles contain
-predefined port lists, scan types, and timing configurations.`,
+predefined port lists, scan types, and timing configurations.
+
+These commands talk to the Scanorama API server.`,
 	Example: `  scanorama profiles list
   scanorama profiles show windows-server
   scanorama profiles test linux-server --target 192.168.1.10`,
@@ -52,21 +72,23 @@ basic information including name, description, and target OS family.`,
 
 // profilesShowCmd represents the profiles show command.
 var profilesShowCmd = &cobra.Command{
-	Use:   "show <profile-name>",
+	Use:   "show <profile>",
 	Short: "Show details of a specific scan profile",
 	Long: `Display detailed information about a specific scan profile
-including all configuration options, port specifications, and usage examples.`,
+including all configuration options, port specifications, and usage examples.
+The profile is given by its ID or its name.`,
 	Args: cobra.ExactArgs(1),
 	Run:  runProfilesShow,
 }
 
 // profilesTestCmd represents the profiles test command.
 var profilesTestCmd = &cobra.Command{
-	Use:   "test <profile-name>",
+	Use:   "test <profile>",
 	Short: "Test a scan profile against a target",
-	Long: `Test a scan profile configuration against a specific target host.
-This allows you to verify the profile works as expected before using it
-in production scans or scheduled jobs.`,
+	Long: `Run a scan of one target host with a profile and print what it finds.
+The server runs the scan, so it uses the server's nmap and privileges, and
+the scan appears in the scan list like any other. Use --dry-run to print
+the profile's configuration without scanning.`,
 	Args: cobra.ExactArgs(1),
 	Run:  runProfilesTest,
 }
@@ -77,319 +99,430 @@ func init() {
 	profilesCmd.AddCommand(profilesShowCmd)
 	profilesCmd.AddCommand(profilesTestCmd)
 
-	// Flags for test command
-	profilesTestCmd.Flags().StringVar(&profileTestTarget, "target", "", "Target host to test profile against")
-	profilesTestCmd.Flags().BoolVar(&profileTestDryRun, "dry-run", false, "Show what would be scanned without running")
+	profilesTestCmd.Flags().StringVar(&profileTestTarget, "target", "",
+		"Target host or IP address to test the profile against")
+	profilesTestCmd.Flags().BoolVar(&profileTestDryRun, "dry-run", false,
+		"Show scan configuration without actually running the scan")
 
-	// Mark target as required for test command
 	if err := profilesTestCmd.MarkFlagRequired("target"); err != nil {
 		fmt.Fprintf(os.Stderr, "Warning: failed to mark target flag as required: %v\n", err)
 	}
-
-	// Add detailed descriptions
-	profilesTestCmd.Flags().Lookup("target").Usage = "Target host or IP address to test the profile against"
-	profilesTestCmd.Flags().Lookup("dry-run").Usage = "Show scan configuration without actually running the scan"
 }
 
-func runProfilesList(_ *cobra.Command, _ []string) {
-	withDatabaseOrExit(func(database *db.DB) {
-		ctx := context.Background()
-		profiles, _, err := db.NewProfileRepository(database).ListProfiles(
-			ctx, db.ProfileFilters{}, 0, maxProfilesLimit)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error querying profiles: %v\n", err)
-			os.Exit(1)
-		}
+// apiProfile is a scan profile as the API returns it.
+type apiProfile struct {
+	ID          string            `json:"id"`
+	Name        string            `json:"name"`
+	Description string            `json:"description"`
+	ScanType    string            `json:"scan_type"`
+	Ports       string            `json:"ports"`
+	Options     map[string]string `json:"options"`
+	Timing      struct {
+		Template string `json:"template"`
+	} `json:"timing"`
+	OSFamily         []string  `json:"os_family"`
+	OSPattern        []string  `json:"os_pattern"`
+	Priority         int       `json:"priority"`
+	Scripts          []string  `json:"scripts"`
+	ServiceDetection bool      `json:"service_detection"`
+	OSDetection      bool      `json:"os_detection"`
+	ScriptScan       bool      `json:"script_scan"`
+	MaxRetries       int       `json:"max_retries"`
+	MaxRatePPS       int       `json:"max_rate_pps"`
+	BuiltIn          bool      `json:"default"`
+	CreatedAt        time.Time `json:"created_at"`
+	UpdatedAt        time.Time `json:"updated_at"`
+}
 
-		displayProfiles(profiles)
+// apiScan is the part of a scan the profile test reads.
+type apiScan struct {
+	ID           string  `json:"id"`
+	Status       string  `json:"status"`
+	ErrorMessage *string `json:"error_message"`
+}
+
+// apiScanResults is the outcome of a finished scan.
+type apiScanResults struct {
+	TotalHosts int             `json:"total_hosts"`
+	OpenPorts  int             `json:"open_ports"`
+	Results    []apiScanResult `json:"results"`
+}
+
+// apiScanResult is one port a scan found on one host.
+type apiScanResult struct {
+	HostIP   string `json:"host_ip"`
+	Port     int    `json:"port"`
+	Protocol string `json:"protocol"`
+	State    string `json:"state"`
+	Service  string `json:"service"`
+}
+
+// runProfilesCommand runs fn against the API and exits non-zero on failure.
+func runProfilesCommand(cmd *cobra.Command, operation string, fn func(*APIClient, io.Writer) error) {
+	client := mustCreateAPIClient()
+	if err := fn(client, cmd.OutOrStdout()); err != nil {
+		reportCommandError(cmd.ErrOrStderr(), operation, err)
+		os.Exit(1)
+	}
+}
+
+func runProfilesList(cmd *cobra.Command, _ []string) {
+	runProfilesCommand(cmd, "list profiles", profilesList)
+}
+
+func runProfilesShow(cmd *cobra.Command, args []string) {
+	runProfilesCommand(cmd, "show profile", func(client *APIClient, out io.Writer) error {
+		return profilesShow(client, out, args[0])
 	})
 }
 
-func runProfilesShow(_ *cobra.Command, args []string) {
-	profileName := args[0]
-
-	withDatabaseOrExit(func(database *db.DB) {
-		profile, err := getProfileByName(database, profileName)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error querying profile '%s': %v\n", profileName, err)
-			os.Exit(1)
-		}
-
-		displayProfileDetails(profile)
-	})
-}
-
-func runProfilesTest(_ *cobra.Command, args []string) {
-	profileName := args[0]
-
-	// Validate target IP
+func runProfilesTest(cmd *cobra.Command, args []string) {
 	if err := validateIP(profileTestTarget); err != nil {
 		fmt.Fprintf(os.Stderr, "Error: invalid target IP '%s': %v\n", profileTestTarget, err)
 		os.Exit(1)
 	}
-
-	// Load config so that the global scan mode is available for the test scan.
-	cfg, err := config.Load(getConfigFilePath())
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error loading configuration: %v\n", err)
-		os.Exit(1)
-	}
-
-	withDatabaseOrExit(func(database *db.DB) {
-		profile, err := getProfileByName(database, profileName)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error querying profile '%s': %v\n", profileName, err)
-			os.Exit(1)
-		}
-
-		if profileTestDryRun {
-			displayTestConfiguration(profile, profileTestTarget)
-		} else {
-			runTestScan(database, profile, profileTestTarget, cfg)
-		}
+	runProfilesCommand(cmd, "test profile", func(client *APIClient, out io.Writer) error {
+		wait := scanWait{interval: profileTestPollInterval, timeout: profileTestTimeout}
+		return profilesTest(client, out, args[0], profileTestTarget, profileTestDryRun, wait)
 	})
 }
 
-func getProfileByName(database *db.DB, name string) (*db.ScanProfile, error) {
-	query := `
-		SELECT id, name, description, os_family, ports, scan_type,
-		       timing, scripts, options, priority, built_in,
-		       created_at, updated_at
-		FROM scan_profiles
-		WHERE name = $1`
-
-	profile := &db.ScanProfile{}
-	var osFamily, scripts interface{}
-	var options []byte
-
-	err := database.QueryRow(query, name).Scan(
-		&profile.ID,
-		&profile.Name,
-		&profile.Description,
-		&osFamily,
-		&profile.Ports,
-		&profile.ScanType,
-		&profile.Timing,
-		&scripts,
-		&options,
-		&profile.Priority,
-		&profile.BuiltIn,
-		&profile.CreatedAt,
-		&profile.UpdatedAt,
-	)
+func profilesList(client *APIClient, out io.Writer) error {
+	profiles, err := fetchProfiles(client)
 	if err != nil {
-		return nil, fmt.Errorf("profile '%s' not found: %w", name, err)
+		return err
 	}
-
-	// Handle array fields
-	if osFamily != nil {
-		if arr, ok := osFamily.([]interface{}); ok {
-			for _, item := range arr {
-				if str, ok := item.(string); ok {
-					profile.OSFamily = append(profile.OSFamily, str)
-				}
-			}
-		}
-	}
-
-	if scripts != nil {
-		if arr, ok := scripts.([]interface{}); ok {
-			for _, item := range arr {
-				if str, ok := item.(string); ok {
-					profile.Scripts = append(profile.Scripts, str)
-				}
-			}
-		}
-	}
-
-	// Handle JSONB options
-	if len(options) > 0 {
-		profile.Options = db.JSONB(options)
-	}
-
-	return profile, nil
+	displayProfiles(out, profiles)
+	return nil
 }
 
-func displayProfiles(profiles []*db.ScanProfile) {
+func profilesShow(client *APIClient, out io.Writer, nameOrID string) error {
+	profile, err := findProfile(client, nameOrID)
+	if err != nil {
+		return err
+	}
+	displayProfileDetails(out, profile)
+	return nil
+}
+
+// scanWait says how often and for how long to poll a running scan.
+type scanWait struct {
+	interval time.Duration
+	timeout  time.Duration
+}
+
+func profilesTest(client *APIClient, out io.Writer, nameOrID, target string, dryRun bool, wait scanWait) error {
+	profile, err := findProfile(client, nameOrID)
+	if err != nil {
+		return err
+	}
+	if dryRun {
+		displayTestConfiguration(out, profile, target)
+		return nil
+	}
+
+	outf(out, "Testing profile '%s' against target '%s'...\n", profile.Name, target)
+	outln(out, strings.Repeat("-", profileDetailSeparator))
+	outf(out, "  Scan type: %s\n  Ports: %s\n  Timing: %s\n\n",
+		profile.ScanType, profile.Ports, profile.Timing.Template)
+
+	scanID, err := startProfileTestScan(client, profile, target)
+	if err != nil {
+		return err
+	}
+	outf(out, "Scan %s started; waiting for it to finish...\n", scanID)
+
+	if err := waitForScan(client, scanID, wait); err != nil {
+		return err
+	}
+
+	results, err := fetchScanResults(client, scanID)
+	if err != nil {
+		return err
+	}
+	displayScanResults(out, results)
+	outf(out, "\nProfile '%s' test completed\n", profile.Name)
+	return nil
+}
+
+// startProfileTestScan creates a scan of target with the profile and starts it.
+func startProfileTestScan(client *APIClient, profile *apiProfile, target string) (string, error) {
+	resp, err := client.Post(scansEndpoint, map[string]interface{}{
+		"name":       truncateText(fmt.Sprintf("Profile test: %s on %s", profile.ID, target), maxScanNameLen),
+		"targets":    []string{target},
+		"profile_id": profile.ID,
+	})
+	if err != nil {
+		return "", err
+	}
+	var scan apiScan
+	if err := decodeBody(resp, &scan); err != nil {
+		return "", err
+	}
+	if _, err := client.Post(scansEndpoint+"/"+url.PathEscape(scan.ID)+"/start", nil); err != nil {
+		return "", fmt.Errorf("scan %s was created but could not be started: %w", scan.ID, err)
+	}
+	return scan.ID, nil
+}
+
+// fetchScanResults returns every result row of a scan. The endpoint pages
+// without saying how many pages there are, so a short page ends the read.
+func fetchScanResults(client *APIClient, scanID string) (*apiScanResults, error) {
+	var all apiScanResults
+	for page := 1; ; page++ {
+		query := url.Values{}
+		query.Set("page", strconv.Itoa(page))
+		query.Set("page_size", strconv.Itoa(scanResultsPageSize))
+
+		resp, err := client.Get(scansEndpoint + "/" + url.PathEscape(scanID) + "/results?" + query.Encode())
+		if err != nil {
+			return nil, err
+		}
+		var body apiScanResults
+		if err := decodeBody(resp, &body); err != nil {
+			return nil, err
+		}
+		all.TotalHosts, all.OpenPorts = body.TotalHosts, body.OpenPorts
+		all.Results = append(all.Results, body.Results...)
+		if len(body.Results) < scanResultsPageSize {
+			return &all, nil
+		}
+	}
+}
+
+// waitForScan polls the scan until it completes, fails, or wait.timeout passes.
+func waitForScan(client *APIClient, scanID string, wait scanWait) error {
+	deadline := time.Now().Add(wait.timeout)
+	for {
+		resp, err := client.Get(scansEndpoint + "/" + url.PathEscape(scanID))
+		if err != nil {
+			return err
+		}
+		var scan apiScan
+		if err := decodeBody(resp, &scan); err != nil {
+			return err
+		}
+		switch scan.Status {
+		case scanStatusCompleted:
+			return nil
+		case scanStatusFailed:
+			reason := "no reason given"
+			if scan.ErrorMessage != nil && *scan.ErrorMessage != "" {
+				reason = *scan.ErrorMessage
+			}
+			return fmt.Errorf("scan %s failed: %s", scanID, reason)
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("scan %s is still %s after %s; check it later with the scan list",
+				scanID, scan.Status, wait.timeout)
+		}
+		time.Sleep(wait.interval)
+	}
+}
+
+// fetchProfiles returns every profile, following the API's pagination.
+func fetchProfiles(client *APIClient) ([]apiProfile, error) {
+	profiles := make([]apiProfile, 0)
+	for page := 1; ; page++ {
+		query := url.Values{}
+		query.Set("page", strconv.Itoa(page))
+		query.Set("page_size", strconv.Itoa(profilesPageSize))
+
+		resp, err := client.Get(profilesEndpoint + "?" + query.Encode())
+		if err != nil {
+			return nil, err
+		}
+		var body struct {
+			Data       []apiProfile `json:"data"`
+			Pagination struct {
+				TotalPages int `json:"total_pages"`
+			} `json:"pagination"`
+		}
+		if err := decodeBody(resp, &body); err != nil {
+			return nil, err
+		}
+		profiles = append(profiles, body.Data...)
+		if page >= body.Pagination.TotalPages || len(body.Data) == 0 {
+			return profiles, nil
+		}
+	}
+}
+
+// findProfile returns the profile with the given ID or, failing that, the
+// one profile with the given name.
+func findProfile(client *APIClient, nameOrID string) (*apiProfile, error) {
+	// An argument such as "." or "x/stats" would address another route.
+	if !strings.ContainsAny(nameOrID, "/") && nameOrID != "." && nameOrID != ".." {
+		resp, err := client.Get(profilesEndpoint + "/" + url.PathEscape(nameOrID))
+		switch {
+		case err == nil:
+			var profile apiProfile
+			if err := decodeBody(resp, &profile); err != nil {
+				return nil, err
+			}
+			if profile.ID != "" {
+				return &profile, nil
+			}
+		case !isAPIStatus(err, http.StatusNotFound):
+			return nil, err
+		}
+	}
+
+	profiles, err := fetchProfiles(client)
+	if err != nil {
+		return nil, err
+	}
+	var matches []*apiProfile
+	for i := range profiles {
+		if profiles[i].Name == nameOrID {
+			matches = append(matches, &profiles[i])
+		}
+	}
+	switch len(matches) {
+	case 0:
+		return nil, errors.New("profile '" + nameOrID + "' not found")
+	case 1:
+		return matches[0], nil
+	default:
+		ids := make([]string, len(matches))
+		for i, m := range matches {
+			ids[i] = m.ID
+		}
+		return nil, fmt.Errorf("%d profiles are named '%s'; use an ID: %s",
+			len(matches), nameOrID, strings.Join(ids, ", "))
+	}
+}
+
+func displayProfiles(out io.Writer, profiles []apiProfile) {
 	if len(profiles) == 0 {
-		fmt.Println("No scan profiles found")
+		outln(out, "No scan profiles found")
 		return
 	}
 
-	fmt.Printf("Found %d scan profile(s):\n\n", len(profiles))
+	outf(out, "Found %d scan profile(s):\n\n", len(profiles))
+	outf(out, "%-20s %-12s %-15s %-40s %s\n", "Name", "Scan Type", "OS Family", "Description", "Built-in")
+	outln(out, strings.Repeat("-", profileListSeparatorLen))
 
-	// Header
-	fmt.Printf("%-20s %-12s %-15s %-40s %s\n", "Name", "Scan Type", "OS Family", "Description", "Built-in")
-	fmt.Println(strings.Repeat("-", profileListSeparatorLen))
-
-	// Display each profile
-	for _, profile := range profiles {
+	for i := range profiles {
+		profile := &profiles[i]
 		osFamily := "Any"
 		if len(profile.OSFamily) > 0 {
-			osFamily = strings.Join(profile.OSFamily, ",")
-			if len(osFamily) > maxOSFamilyDisplayLen {
-				osFamily = osFamily[:12] + "..."
-			}
+			osFamily = truncateText(strings.Join(profile.OSFamily, ","), maxOSFamilyDisplayLen)
 		}
-
-		description := profile.Description
-		if len(description) > maxDescriptionDisplayLen {
-			description = description[:37] + "..."
-		}
-
 		builtIn := "No"
 		if profile.BuiltIn {
 			builtIn = "Yes"
 		}
-
-		fmt.Printf("%-20s %-12s %-15s %-40s %s\n",
+		outf(out, "%-20s %-12s %-15s %-40s %s\n",
 			profile.Name,
 			profile.ScanType,
 			osFamily,
-			description,
+			truncateText(profile.Description, maxDescriptionDisplayLen),
 			builtIn)
 	}
 
-	fmt.Printf("\nUse 'scanorama profiles show <name>' to view profile details\n")
-	fmt.Printf("Use 'scanorama profiles test <name> --target <host>' to test a profile\n")
+	outf(out, "\nUse 'scanorama profiles show <name>' to view profile details\n")
+	outf(out, "Use 'scanorama profiles test <name> --target <host>' to test a profile\n")
 }
 
-func displayProfileDetails(profile *db.ScanProfile) {
-	fmt.Printf("Profile: %s\n", profile.Name)
-	fmt.Println(strings.Repeat("=", profileDetailSeparator))
-	fmt.Printf("ID: %s\n", profile.ID)
-	fmt.Printf("Description: %s\n", profile.Description)
+func displayProfileDetails(out io.Writer, profile *apiProfile) {
+	outf(out, "Profile: %s\n", profile.Name)
+	outln(out, strings.Repeat("=", profileDetailSeparator))
+	outf(out, "ID: %s\n", profile.ID)
+	outf(out, "Description: %s\n", profile.Description)
 
 	if len(profile.OSFamily) > 0 {
-		fmt.Printf("OS Family: %s\n", strings.Join(profile.OSFamily, ", "))
+		outf(out, "OS Family: %s\n", strings.Join(profile.OSFamily, ", "))
 	} else {
-		fmt.Printf("OS Family: Any\n")
+		outf(out, "OS Family: Any\n")
 	}
-
 	if len(profile.OSPattern) > 0 {
-		fmt.Printf("OS Patterns: %s\n", strings.Join(profile.OSPattern, ", "))
+		outf(out, "OS Patterns: %s\n", strings.Join(profile.OSPattern, ", "))
 	}
 
-	fmt.Printf("Scan Type: %s\n", profile.ScanType)
-	fmt.Printf("Ports: %s\n", profile.Ports)
-	fmt.Printf("Timing: %s\n", profile.Timing)
-	fmt.Printf("Priority: %d\n", profile.Priority)
-	fmt.Printf("Built-in: %t\n", profile.BuiltIn)
-	fmt.Printf("Created: %s\n", profile.CreatedAt.Format("2006-01-02 15:04:05"))
-	fmt.Printf("Updated: %s\n", profile.UpdatedAt.Format("2006-01-02 15:04:05"))
+	outf(out, "Scan Type: %s\n", profile.ScanType)
+	outf(out, "Ports: %s\n", profile.Ports)
+	outf(out, "Timing: %s\n", profile.Timing.Template)
+	outf(out, "Priority: %d\n", profile.Priority)
+	outf(out, "Built-in: %t\n", profile.BuiltIn)
+	outf(out, "Created: %s\n", profile.CreatedAt.Format(timeFormatSeconds))
+	outf(out, "Updated: %s\n", profile.UpdatedAt.Format(timeFormatSeconds))
 
 	if len(profile.Scripts) > 0 {
-		fmt.Printf("Scripts: %s\n", strings.Join(profile.Scripts, ", "))
+		outf(out, "Scripts: %s\n", strings.Join(profile.Scripts, ", "))
 	}
-
+	outf(out, "Service detection: %t\n", profile.ServiceDetection)
+	outf(out, "OS detection: %t\n", profile.OSDetection)
+	outf(out, "Script scan: %t\n", profile.ScriptScan)
+	if profile.MaxRetries > 0 {
+		outf(out, "Max retries: %d\n", profile.MaxRetries)
+	}
+	if profile.MaxRatePPS > 0 {
+		outf(out, "Max rate: %d packets/s\n", profile.MaxRatePPS)
+	}
 	if len(profile.Options) > 0 {
-		fmt.Printf("Options: %+v\n", profile.Options)
+		outf(out, "Options: %+v\n", profile.Options)
 	}
-
-	// Parse and display port information
 	if profile.Ports != "" {
-		fmt.Println("\nPort Configuration:")
-		displayPortList(profile.Ports)
+		outln(out, "\nPort Configuration:")
+		displayPortList(out, profile.Ports)
 	}
 
-	fmt.Printf("\nTo use this profile:\n")
-	fmt.Printf("  scanorama scan --targets <host> --profile %s\n", profile.Name)
-	fmt.Printf("  scanorama profiles test %s --target <host>\n", profile.Name)
+	outf(out, "\nTo use this profile:\n")
+	outf(out, "  scanorama scan --targets <host> --profile %s\n", profile.Name)
+	outf(out, "  scanorama profiles test %s --target <host>\n", profile.Name)
 }
 
-func displayPortList(ports string) {
-	// Parse port specification and provide helpful information
-	if strings.Contains(ports, ",") {
+func displayPortList(out io.Writer, ports string) {
+	switch {
+	case strings.Contains(ports, ","):
 		portList := strings.Split(ports, ",")
-		fmt.Printf("  Specific ports: %d ports specified\n", len(portList))
-
-		// Show first few ports as example
-		if len(portList) <= 10 {
-			fmt.Printf("  Ports: %s\n", ports)
+		outf(out, "  Specific ports: %d ports specified\n", len(portList))
+		if len(portList) <= maxPortsListedInFull {
+			outf(out, "  Ports: %s\n", ports)
 		} else {
-			first5 := strings.Join(portList[:5], ",")
-			fmt.Printf("  Ports: %s... (and %d more)\n", first5, len(portList)-maxPortsBeforeTruncate)
+			first := strings.Join(portList[:maxPortsBeforeTruncate], ",")
+			outf(out, "  Ports: %s... (and %d more)\n", first, len(portList)-maxPortsBeforeTruncate)
 		}
-		return
+	case strings.Contains(ports, "-"):
+		outf(out, "  Port range: %s\n", ports)
+	case strings.HasPrefix(ports, "T:"):
+		outf(out, "  Top ports: %s\n", ports)
+	default:
+		outf(out, "  Port specification: %s\n", ports)
 	}
-
-	if strings.Contains(ports, "-") {
-		fmt.Printf("  Port range: %s\n", ports)
-		return
-	}
-
-	if strings.HasPrefix(ports, "T:") {
-		fmt.Printf("  Top ports: %s\n", ports)
-		return
-	}
-
-	fmt.Printf("  Port specification: %s\n", ports)
 }
 
-func displayTestConfiguration(profile *db.ScanProfile, target string) {
-	fmt.Printf("Test Configuration for Profile: %s\n", profile.Name)
-	fmt.Println(strings.Repeat("=", profileDetailSeparator))
-	fmt.Printf("Target: %s\n", target)
-	fmt.Printf("Scan Type: %s\n", profile.ScanType)
-	fmt.Printf("Ports: %s\n", profile.Ports)
-	fmt.Printf("Timing: %s\n", profile.Timing)
+func displayTestConfiguration(out io.Writer, profile *apiProfile, target string) {
+	outf(out, "Test Configuration for Profile: %s\n", profile.Name)
+	outln(out, strings.Repeat("=", profileDetailSeparator))
+	outf(out, "Target: %s\n", target)
+	outf(out, "Scan Type: %s\n", profile.ScanType)
+	outf(out, "Ports: %s\n", profile.Ports)
+	outf(out, "Timing: %s\n", profile.Timing.Template)
 
 	if len(profile.Scripts) > 0 {
-		fmt.Printf("Scripts: %s\n", strings.Join(profile.Scripts, ", "))
+		outf(out, "Scripts: %s\n", strings.Join(profile.Scripts, ", "))
 	}
 
-	fmt.Println("\nThis configuration would perform:")
-	displayPortList(profile.Ports)
+	outln(out, "\nThis configuration would perform:")
+	displayPortList(out, profile.Ports)
 
-	fmt.Printf("\nTo actually run this test:\n")
-	fmt.Printf("  scanorama profiles test %s --target %s\n", profile.Name, target)
+	outf(out, "\nTo actually run this test:\n")
+	outf(out, "  scanorama profiles test %s --target %s\n", profile.Name, target)
 }
 
-func runTestScan(database *db.DB, profile *db.ScanProfile, target string, cfg *config.Config) {
-	fmt.Printf("Testing profile '%s' against target '%s'...\n", profile.Name, target)
-	fmt.Println(strings.Repeat("-", profileDetailSeparator))
-
-	fmt.Printf("Scan configuration:\n")
-	fmt.Printf("  Target: %s\n", target)
-	fmt.Printf("  Profile: %s (%s)\n", profile.Name, profile.Description)
-	effectiveScanType := cfg.Scanning.ScanMode
-	fmt.Printf("  Scan type: %s\n", effectiveScanType)
-	fmt.Printf("  Ports: %s\n", profile.Ports)
-	fmt.Printf("  Timing: %s\n", profile.Timing)
-	fmt.Println()
-
-	// Create scan configuration from profile; scan type comes from the global
-	// config rather than the profile so that the operator's configured default
-	// is always honored.
-	scanConfig := &scanning.ScanConfig{
-		Targets:    []string{target},
-		Ports:      profile.Ports,
-		ScanType:   effectiveScanType,
-		TimeoutSec: 300, // Default timeout
+func displayScanResults(out io.Writer, results *apiScanResults) {
+	outf(out, "\nHosts scanned: %d\n", results.TotalHosts)
+	outf(out, "Open ports found: %d\n", results.OpenPorts)
+	if len(results.Results) == 0 {
+		return
 	}
 
-	fmt.Printf("Starting profile test scan...\n")
-	result, err := scanning.RunScanWithDB(scanConfig, database)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Profile test scan failed: %v\n", err)
-		os.Exit(1)
+	outf(out, "\n%-16s %-10s %-10s %s\n", "Host", "Port", "State", "Service")
+	for i := range results.Results {
+		r := &results.Results[i]
+		outf(out, "%-16s %-10s %-10s %s\n",
+			r.HostIP, fmt.Sprintf("%d/%s", r.Port, r.Protocol), r.State, r.Service)
 	}
-
-	// Calculate total ports
-	totalPorts := 0
-	for i := range result.Hosts {
-		totalPorts += len(result.Hosts[i].Ports)
-	}
-
-	fmt.Printf("\nProfile test completed successfully!\n")
-	fmt.Printf("Hosts scanned: %d\n", len(result.Hosts))
-	fmt.Printf("Open ports found: %d\n", totalPorts)
-
-	// Display results
-	if len(result.Hosts) > 0 {
-		fmt.Printf("\nScan Results:\n")
-		scanning.PrintResults(result)
-	}
-
-	fmt.Printf("\nProfile '%s' test completed\n", profile.Name)
 }
