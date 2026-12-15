@@ -82,11 +82,14 @@ type PortCount struct {
 //	@Description	Returns aggregated statistics including host counts by status, OS family and
 //	@Description	device type, top open ports, stale host count, average scan duration, average
 //	@Description	knowledge score, and the distribution of knowledge scores across four bands.
-//	@Tags			stats
+//	@Tags			Stats
 //	@Produce		json
 //	@Success		200	{object}	StatsSummaryResponse
+//	@Failure		401	{object}	ErrorResponse
 //	@Failure		500	{object}	ErrorResponse
+//	@Security		ApiKeyAuth
 //	@Router			/stats/summary [get]
+//	@ID				getStatsSummary
 func (h *StatsHandler) GetStatsSummary(w http.ResponseWriter, r *http.Request) {
 	response, err := h.summary(r.Context())
 	if err != nil {

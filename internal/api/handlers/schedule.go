@@ -381,14 +381,17 @@ type SmartScanScheduleRequest struct {
 //
 //	@Summary		Create a scheduled Smart Scan
 //	@Description	Creates a recurring cron job that calls QueueBatch on each fire.
-//	@Tags			schedules
+//	@Tags			Schedules
 //	@Accept			json
 //	@Produce		json
 //	@Param			body	body		SmartScanScheduleRequest	true	"Smart scan schedule config"
-//	@Success		201	{object}	ScheduleResponse
-//	@Failure		400	{object}	ErrorResponse
-//	@Failure		500	{object}	ErrorResponse
+//	@Success		201		{object}	ScheduleResponse
+//	@Failure		400		{object}	ErrorResponse
+//	@Failure		401		{object}	ErrorResponse
+//	@Failure		500		{object}	ErrorResponse
+//	@Security		ApiKeyAuth
 //	@Router			/schedules/smart-scan [post]
+//	@ID				createSmartScanSchedule
 func (h *ScheduleHandler) CreateSmartScanSchedule(w http.ResponseWriter, r *http.Request) {
 	var req SmartScanScheduleRequest
 	if err := parseJSON(r, &req); err != nil {
