@@ -1175,7 +1175,8 @@ func TestStopScan_Unit(t *testing.T) {
 
 	t.Run("success without error message", func(t *testing.T) {
 		db, mock := newMockDB(t)
-		mock.ExpectExec(`UPDATE scan_jobs`).
+		mock.ExpectExec(`(?s)UPDATE scan_jobs.*CASE WHEN status = 'pending' THEN \$3::text ELSE \$4::text END`).
+			WithArgs(id, nil, scanCancelledMessage, scanStoppedMessage).
 			WillReturnResult(sqlmock.NewResult(0, 1))
 
 		require.NoError(t, NewScanRepository(db).StopScan(context.Background(), id))
@@ -1185,6 +1186,7 @@ func TestStopScan_Unit(t *testing.T) {
 	t.Run("success with error message", func(t *testing.T) {
 		db, mock := newMockDB(t)
 		mock.ExpectExec(`UPDATE scan_jobs`).
+			WithArgs(id, "nmap timed out", scanCancelledMessage, scanStoppedMessage).
 			WillReturnResult(sqlmock.NewResult(0, 1))
 
 		require.NoError(t, NewScanRepository(db).StopScan(context.Background(), id, "nmap timed out"))
@@ -1238,7 +1240,7 @@ func TestStopScan_Unit(t *testing.T) {
 		db, mock := newMockDB(t)
 		mock.ExpectExec(`(?s)UPDATE scan_jobs.*started_at\s+= COALESCE\(started_at, NOW\(\)\).*`+
 			`status = 'pending' AND queued_at IS NOT NULL`).
-			WithArgs(id, nil, scanCancelledMessage).
+			WithArgs(id, nil, scanCancelledMessage, scanStoppedMessage).
 			WillReturnResult(sqlmock.NewResult(0, 1))
 
 		require.NoError(t, NewScanRepository(db).StopScan(context.Background(), id))

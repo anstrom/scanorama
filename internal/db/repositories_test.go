@@ -229,6 +229,15 @@ func TestScanRepository_StopScan(t *testing.T) {
 	stopped, err := NewScanRepository(db).GetScan(ctx, scan.ID)
 	require.NoError(t, err)
 	assert.Equal(t, "failed", stopped.Status)
+	require.NotNil(t, stopped.ErrorMessage, "a stopped scan records why it ended")
+	assert.Equal(t, scanStoppedMessage, *stopped.ErrorMessage)
+
+	// The runner finishing after the stop must not flip the scan to completed.
+	err = NewScanRepository(db).CompleteScan(ctx, scan.ID)
+	assert.True(t, errors.IsConflict(err), "completing a stopped scan should conflict, got: %v", err)
+	after, err := NewScanRepository(db).GetScan(ctx, scan.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "failed", after.Status)
 }
 
 // TestScanRepository_QueueLifecycle exercises the waiting state against the
