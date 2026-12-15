@@ -423,9 +423,9 @@ The `scanorama` binary doubles as a management CLI. All commands accept `--confi
 ./scanorama networks add --name office --cidr 192.168.1.0/24
 ./scanorama networks enable office
 
-# Schedule management
+# Schedule management (also talks to the running server)
 ./scanorama schedule list
-./scanorama schedule create ...
+./scanorama schedule add-discovery weekly-sweep "0 2 * * 0" office
 
 # API key management
 ./scanorama apikeys create --name "ci-system"

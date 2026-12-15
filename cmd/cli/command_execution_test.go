@@ -334,7 +334,6 @@ func TestDisplayScheduledJobs(t *testing.T) {
 				IsActive:  true,
 				CreatedAt: now,
 				NextRun:   now.Add(5 * time.Minute),
-				RunCount:  3,
 			},
 			{
 				ID:        "id-inactive",
@@ -344,7 +343,6 @@ func TestDisplayScheduledJobs(t *testing.T) {
 				IsActive:  false,
 				CreatedAt: now,
 				NextRun:   now.Add(24 * time.Hour),
-				RunCount:  0,
 			},
 		}
 
@@ -409,7 +407,6 @@ func TestDisplayScheduledJobDetails(t *testing.T) {
 			CreatedAt: createdAt,
 			LastRun:   nil, // never run yet
 			NextRun:   createdAt.Add(14 * time.Hour),
-			RunCount:  0,
 		}
 
 		out := captureStdout(t, func() {
@@ -436,7 +433,6 @@ func TestDisplayScheduledJobDetails(t *testing.T) {
 			CreatedAt: createdAt,
 			LastRun:   &lastRun,
 			NextRun:   lastRun.Add(time.Hour),
-			RunCount:  42,
 		}
 
 		out := captureStdout(t, func() {

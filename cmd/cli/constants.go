@@ -17,5 +17,14 @@ const (
 	scanTypeConnect = "connect"
 )
 
+// payloadKeyName is the JSON key of a resource's name in API request bodies.
+const payloadKeyName = "name"
+
+// Keys the scan and schedule request bodies share.
+const (
+	payloadKeyNetworkID = "network_id"
+	payloadKeyProfileID = "profile_id"
+)
+
 // timeFormatSeconds is how commands print a timestamp to the second.
 const timeFormatSeconds = "2006-01-02 15:04:05"

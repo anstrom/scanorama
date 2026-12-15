@@ -248,9 +248,9 @@ func profilesTest(client *APIClient, out io.Writer, nameOrID, target string, dry
 // startProfileTestScan creates a scan of target with the profile and starts it.
 func startProfileTestScan(client *APIClient, profile *apiProfile, target string) (string, error) {
 	resp, err := client.Post(scansEndpoint, map[string]interface{}{
-		"name":       truncateText(fmt.Sprintf("Profile test: %s on %s", profile.ID, target), maxScanNameLen),
-		"targets":    []string{target},
-		"profile_id": profile.ID,
+		payloadKeyName:      truncateText(fmt.Sprintf("Profile test: %s on %s", profile.ID, target), maxScanNameLen),
+		"targets":           []string{target},
+		payloadKeyProfileID: profile.ID,
 	})
 	if err != nil {
 		return "", err

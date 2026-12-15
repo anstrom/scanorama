@@ -257,14 +257,16 @@ scanorama scan --targets 192.168.1.1 --type comprehensive # Full 65535-port rang
 
 ### Scheduling
 
+A scheduled job runs against a registered network, given by name or CIDR.
+
 ```bash
 scanorama schedule list
 
-# Schedule weekly discovery (every Sunday at 02:00)
-scanorama schedule add-discovery "weekly-sweep" "0 2 * * 0" "10.0.0.0/8"
+# Schedule weekly discovery of the "office" network (every Sunday at 02:00)
+scanorama schedule add-discovery "weekly-sweep" "0 2 * * 0" office
 
-# Schedule a scan every 6 hours against live hosts
-scanorama schedule add-scan "frequent-scan" "0 */6 * * *" --live-hosts
+# Scan the live hosts of that network every 6 hours
+scanorama schedule add-scan "frequent-scan" "0 */6 * * *" --network office --live-hosts
 
 scanorama schedule remove weekly-sweep
 ```

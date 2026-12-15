@@ -113,7 +113,7 @@ func validateNetworkAdd(opts *networkAddOptions) error {
 
 func networksAdd(client *APIClient, out io.Writer, opts *networkAddOptions) error {
 	payload := map[string]interface{}{
-		"name":             opts.Name,
+		payloadKeyName:     opts.Name,
 		"cidr":             opts.CIDR,
 		"discovery_method": opts.Method,
 		"is_active":        opts.Active,
