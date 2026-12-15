@@ -486,7 +486,6 @@ func printScheduleCreated(out io.Writer, spec *scheduleSpec, network *apiNetwork
 	if spec.Profile != "" {
 		outf(out, "Profile: %s\n", spec.Profile)
 	}
-	outln(out, "The scheduler loads its jobs when the server starts: restart the server for this job to run.")
 }
 
 func scheduleRemove(client *APIClient, out io.Writer, name string) error {
@@ -498,7 +497,6 @@ func scheduleRemove(client *APIClient, out io.Writer, name string) error {
 		return err
 	}
 	outf(out, "Successfully removed scheduled job '%s'\n", name)
-	outln(out, "A running server keeps the job until it is restarted.")
 	return nil
 }
 
