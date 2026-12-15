@@ -773,9 +773,9 @@ func (s *Scheduler) processHostsViaQueue(ctx context.Context, hosts []*db.Host, 
 					successCount++
 					hostCount := 0
 					if result != nil {
-						hostCount = len(result.Hosts)
+						hostCount = result.Stats.Up
 					}
-					log.Printf("Queued scan %s completed: %d hosts found", jobID, hostCount)
+					log.Printf("Queued scan %s completed: %d hosts up", jobID, hostCount)
 				}
 			},
 		)
