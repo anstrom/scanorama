@@ -2398,6 +2398,44 @@ func TestNetworkHandler_ListNetworkExclusions_Mock(t *testing.T) {
 
 		assert.Equal(t, http.StatusOK, w.Code)
 	})
+
+	t.Run("returns [] for a network without exclusions", func(t *testing.T) {
+		h, svc, ctrl := newNetworkHandlerWithMock(t)
+		defer ctrl.Finish()
+
+		networkID := uuid.New()
+		svc.EXPECT().
+			GetNetworkExclusions(gomock.Any(), networkID).
+			Return(nil, nil)
+
+		router := mux.NewRouter()
+		router.HandleFunc("/api/v1/networks/{id}/exclusions", h.ListNetworkExclusions).Methods(http.MethodGet)
+		req := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/v1/networks/%s/exclusions", networkID), nil)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusOK, w.Code)
+		assert.Equal(t, "[]\n", w.Body.String())
+	})
+
+	t.Run("returns 404 for a network that does not exist", func(t *testing.T) {
+		h, svc, ctrl := newNetworkHandlerWithMock(t)
+		defer ctrl.Finish()
+
+		networkID := uuid.New()
+		svc.EXPECT().
+			GetNetworkExclusions(gomock.Any(), networkID).
+			Return(nil, errors.ErrNotFoundWithID("network", networkID.String()))
+
+		router := mux.NewRouter()
+		router.HandleFunc("/api/v1/networks/{id}/exclusions", h.ListNetworkExclusions).Methods(http.MethodGet)
+		req := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/v1/networks/%s/exclusions", networkID), nil)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusNotFound, w.Code)
+		assert.Contains(t, w.Body.String(), "network not found")
+	})
 }
 
 func TestNetworkHandler_CreateNetworkExclusion_Mock(t *testing.T) {

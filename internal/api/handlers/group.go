@@ -248,6 +248,7 @@ func (h *GroupHandler) DeleteGroup(w http.ResponseWriter, r *http.Request) {
 //	@Param	page_size query int false "Items per page" default(50) maximum(100)
 //	@Success	200 {object} PaginatedResponse{data=[]groupMemberResponse}
 //	@Failure	400 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
 //	@Failure	401 {object} ErrorResponse
 //	@Failure	500 {object} ErrorResponse
 //	@Security	ApiKeyAuth

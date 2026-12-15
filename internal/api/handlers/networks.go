@@ -730,6 +730,7 @@ func (h *NetworkHandler) updateNetworkStatus(
 //	@Param	networkId path string true "Network ID" format(uuid)
 //	@Success	200 {array} db.NetworkExclusion
 //	@Failure	400 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
 //	@Failure	401 {object} ErrorResponse
 //	@Failure	500 {object} ErrorResponse
 //	@Security	ApiKeyAuth
@@ -744,7 +745,7 @@ func (h *NetworkHandler) ListNetworkExclusions(w http.ResponseWriter, r *http.Re
 
 	exclusions, err := h.service.GetNetworkExclusions(r.Context(), id)
 	if err != nil {
-		handleDatabaseError(w, r, err, "list", "network exclusions", h.logger)
+		handleDatabaseError(w, r, err, "list exclusions for", "network", h.logger)
 		return
 	}
 
@@ -1048,6 +1049,7 @@ func discoveryJobToResponse(job *db.DiscoveryJob) DiscoveryResponse {
 //	@Param	page_size query int false "Page size (default 50, max 100)"
 //	@Success	200 {object} PaginatedResponse{data=[]DiscoveryResponse}
 //	@Failure	400 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
 //	@Failure	401 {object} ErrorResponse
 //	@Failure	500 {object} ErrorResponse
 //	@Failure	503 {object} ErrorResponse
@@ -1078,9 +1080,7 @@ func (h *NetworkHandler) ListNetworkDiscoveryJobs(w http.ResponseWriter, r *http
 	jobs, total, err := h.discoveryStore.ListDiscoveryJobsByNetwork(
 		r.Context(), networkID, params.Offset, params.PageSize)
 	if err != nil {
-		h.logger.Error("Failed to list discovery jobs for network",
-			"request_id", requestID, "network_id", networkID, "error", err)
-		handleDatabaseError(w, r, err, "list", "discovery jobs", h.logger)
+		handleDatabaseError(w, r, err, "list discovery jobs for", "network", h.logger)
 		return
 	}
 

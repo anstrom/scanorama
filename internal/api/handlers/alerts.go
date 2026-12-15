@@ -235,6 +235,7 @@ func (h *AlertHandler) DeleteAlertRule(w http.ResponseWriter, r *http.Request) {
 //	@Param	id  path      string  true  "Host UUID" format(uuid)
 //	@Success	200 {object} AlertRuleListResponse
 //	@Failure	400 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
 //	@Failure	500 {object} ErrorResponse
 //	@Security	ApiKeyAuth
 //	@Router	/hosts/{id}/alerts [get]
@@ -247,7 +248,7 @@ func (h *AlertHandler) ListAlertRulesForHost(w http.ResponseWriter, r *http.Requ
 	}
 	rules, err := h.svc.ListAlertRulesForHost(r.Context(), hostID)
 	if err != nil {
-		handleDatabaseError(w, r, err, "list", "host alert rules", h.logger)
+		handleDatabaseError(w, r, err, "list alert rules for", "host", h.logger)
 		return
 	}
 	if rules == nil {

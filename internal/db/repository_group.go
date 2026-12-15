@@ -269,16 +269,7 @@ func (r *GroupRepository) AddHostsToGroup(ctx context.Context, groupID uuid.UUID
 
 // requireGroup returns a not-found error when the group does not exist.
 func (r *GroupRepository) requireGroup(ctx context.Context, groupID uuid.UUID) error {
-	var exists bool
-	if err := r.db.QueryRowContext(ctx,
-		"SELECT EXISTS(SELECT 1 FROM host_groups WHERE id = $1)", groupID,
-	).Scan(&exists); err != nil {
-		return sanitizeDBError("check group existence", err)
-	}
-	if !exists {
-		return errors.ErrNotFoundWithID("group", groupID.String())
-	}
-	return nil
+	return requireRow(ctx, r.db, groupExistsQuery, "group", groupID)
 }
 
 // groupMembersGroupFK is the foreign key from host_group_members.group_id to
@@ -324,6 +315,12 @@ func (r *GroupRepository) GetGroupMembers(
 	).Scan(&total)
 	if err != nil {
 		return nil, 0, sanitizeDBError("count group members", err)
+	}
+	if total == 0 {
+		if err := r.requireGroup(ctx, groupID); err != nil {
+			return nil, 0, err
+		}
+		return make([]*Host, 0), 0, nil
 	}
 
 	const query = `

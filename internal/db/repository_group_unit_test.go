@@ -540,8 +540,8 @@ func TestGroupRepository_GetGroupMembers_Empty(t *testing.T) {
 
 	mock.ExpectQuery("SELECT COUNT").
 		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
-	mock.ExpectQuery("SELECT").
-		WillReturnRows(sqlmock.NewRows(groupMemberCols()))
+	mock.ExpectQuery("SELECT EXISTS").
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
 
 	hosts, total, err := NewGroupRepository(db).GetGroupMembers(context.Background(), uuid.New(), 0, 10)
 

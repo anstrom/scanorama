@@ -94,6 +94,12 @@ func (r *NetworkRepository) ListExclusions(
 		return nil, fmt.Errorf("failed to query exclusions: %w", err)
 	}
 
+	if networkID != nil && len(exclusions) == 0 {
+		if err := requireRow(ctx, r.db, networkExistsQuery, "network", *networkID); err != nil {
+			return nil, err
+		}
+	}
+
 	return exclusions, nil
 }
 
