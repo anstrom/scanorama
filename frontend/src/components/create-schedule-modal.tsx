@@ -23,7 +23,7 @@ export interface ScheduleFormModalProps {
      * schedule, so they are sent back unchanged.
      */
     preserved?: {
-      method?: "tcp" | "ping" | "arp" | "icmp";
+      method?: "ping" | "tcp" | "arp" | "icmp" | "dns";
       detect_os?: boolean;
       live_hosts_only?: boolean;
       profile_id?: string;

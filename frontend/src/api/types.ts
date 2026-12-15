@@ -2188,7 +2188,7 @@ export interface components {
             created_by?: string;
             description?: string;
             /** @enum {string} */
-            discovery_method?: "ping" | "tcp" | "arp" | "icmp";
+            discovery_method?: "ping" | "tcp" | "arp" | "icmp" | "dns";
             host_count?: number;
             id?: string;
             is_active?: boolean;
@@ -2451,8 +2451,12 @@ export interface components {
         "handlers.CreateNetworkRequest": {
             cidr: string;
             description?: string;
-            /** @enum {string} */
-            discovery_method: "ping" | "tcp" | "arp" | "icmp";
+            /**
+             * @description DiscoveryMethod is ping, tcp, arp, icmp or dns. tcp_connect is accepted
+             *     as an alias for tcp and stored as tcp.
+             * @enum {string}
+             */
+            discovery_method: "ping" | "tcp" | "arp" | "icmp" | "dns" | "tcp_connect";
             is_active?: boolean;
             name: string;
             scan_enabled?: boolean;
@@ -2478,8 +2482,12 @@ export interface components {
         "handlers.DiscoveryRequest": {
             description?: string;
             enabled?: boolean;
-            /** @enum {string} */
-            method: "ping" | "arp" | "icmp" | "tcp_connect" | "dns";
+            /**
+             * @description Method is the discovery method: ping, tcp, arp, icmp or dns. tcp_connect
+             *     is accepted as an alias for tcp and stored as tcp.
+             * @enum {string}
+             */
+            method: "ping" | "tcp" | "arp" | "icmp" | "dns" | "tcp_connect";
             /** @description Name is accepted and ignored: discovery jobs have no name. */
             name?: string;
             network_id?: string;
@@ -2503,7 +2511,7 @@ export interface components {
             id?: string;
             last_error?: string;
             /** @enum {string} */
-            method?: "ping" | "arp" | "icmp" | "tcp" | "tcp_connect" | "dns";
+            method?: "ping" | "tcp" | "arp" | "icmp" | "dns";
             name?: string;
             networks?: string[];
             next_run?: string;
@@ -2937,7 +2945,7 @@ export interface components {
              *     the network's own discovery method.
              * @enum {string}
              */
-            method?: "tcp" | "ping" | "arp" | "icmp";
+            method?: "ping" | "tcp" | "arp" | "icmp" | "dns";
             name: string;
             network_id: string;
             notify_emails?: string[];
@@ -2979,7 +2987,7 @@ export interface components {
              *     the network's own discovery method.
              * @enum {string}
              */
-            method?: "tcp" | "ping" | "arp" | "icmp";
+            method?: "ping" | "tcp" | "arp" | "icmp" | "dns";
             name?: string;
             network_id?: string;
             network_name?: string;
@@ -3055,8 +3063,12 @@ export interface components {
         "handlers.UpdateNetworkRequest": {
             cidr?: string;
             description?: string;
-            /** @enum {string} */
-            discovery_method?: "ping" | "tcp" | "arp" | "icmp";
+            /**
+             * @description DiscoveryMethod is ping, tcp, arp, icmp or dns. tcp_connect is accepted
+             *     as an alias for tcp and stored as tcp.
+             * @enum {string}
+             */
+            discovery_method?: "ping" | "tcp" | "arp" | "icmp" | "dns" | "tcp_connect";
             is_active?: boolean;
             name?: string;
             scan_enabled?: boolean;

@@ -131,9 +131,13 @@ func TestNetworkService_CreateNetwork_InvalidMethod(t *testing.T) {
 }
 
 func TestNetworkService_CreateNetwork_ValidMethodsAccepted(t *testing.T) {
-	validMethods := []string{"ping", "tcp", "arp", "icmp"}
+	// method is what the caller sends, stored what reaches the database.
+	validMethods := map[string]string{
+		"ping": "ping", "tcp": "tcp", "arp": "arp", "icmp": "icmp", "dns": "dns",
+		"tcp_connect": "tcp", // alias (#1282)
+	}
 
-	for _, method := range validMethods {
+	for method, stored := range validMethods {
 		t.Run(method, func(t *testing.T) {
 			svc, mock, cleanup := newMockService(t)
 			defer cleanup()
@@ -147,12 +151,12 @@ func TestNetworkService_CreateNetwork_ValidMethodsAccepted(t *testing.T) {
 					"net-1",
 					"10.0.0.0/8",
 					"desc",
-					method,
+					stored,
 					true,
 					true,
 				).
 				WillReturnRows(sqlmock.NewRows(networkColumns).AddRow(
-					id, "net-1", "10.0.0.0/8", "desc", method,
+					id, "net-1", "10.0.0.0/8", "desc", stored,
 					true, true, nil, nil, 0, 0, now, now, nil,
 				))
 

@@ -14,13 +14,6 @@ import (
 	"github.com/anstrom/scanorama/internal/db"
 )
 
-const (
-	discoveryMethodPing = "ping"
-	discoveryMethodTCP  = "tcp"
-	discoveryMethodARP  = "arp"
-	discoveryMethodICMP = "icmp"
-)
-
 // NetworkService manages network configuration and exclusions.
 type NetworkService struct {
 	repo *db.NetworkRepository
@@ -187,19 +180,13 @@ func (s *NetworkService) CreateNetwork(
 		return nil, fmt.Errorf("a /%d address is a single host, not a network — use a broader prefix", ones)
 	}
 
-	// Validate method
-	validMethods := map[string]bool{
-		discoveryMethodPing: true,
-		discoveryMethodTCP:  true,
-		discoveryMethodARP:  true,
-		discoveryMethodICMP: true,
-	}
-	if !validMethods[method] {
+	canonical, ok := db.NormalizeDiscoveryMethod(method)
+	if !ok {
 		return nil, fmt.Errorf("invalid discovery method: %s", method)
 	}
 
 	// Store the network address: the cidr column rejects host bits (10.0.1.7/24).
-	return s.repo.InsertNetwork(ctx, name, ipNet.String(), description, method, isActive, scanEnabled)
+	return s.repo.InsertNetwork(ctx, name, ipNet.String(), description, canonical, isActive, scanEnabled)
 }
 
 // UpdateNetwork updates an existing network.
@@ -218,18 +205,12 @@ func (s *NetworkService) UpdateNetwork(
 		return nil, fmt.Errorf("a /%d address is a single host, not a network — use a broader prefix", ones)
 	}
 
-	// Validate method
-	validMethods := map[string]bool{
-		discoveryMethodPing: true,
-		discoveryMethodTCP:  true,
-		discoveryMethodARP:  true,
-		discoveryMethodICMP: true,
-	}
-	if !validMethods[method] {
+	canonical, ok := db.NormalizeDiscoveryMethod(method)
+	if !ok {
 		return nil, fmt.Errorf("invalid discovery method: %s", method)
 	}
 
-	return s.repo.UpdateNetwork(ctx, id, name, cidr, description, method, active, scanEnabled)
+	return s.repo.UpdateNetwork(ctx, id, name, cidr, description, canonical, active, scanEnabled)
 }
 
 // DeleteNetwork deletes a network and all its exclusions.

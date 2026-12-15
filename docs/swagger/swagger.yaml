@@ -502,6 +502,7 @@ definitions:
         - tcp
         - arp
         - icmp
+        - dns
         type: string
       host_count:
         type: integer
@@ -1004,11 +1005,16 @@ definitions:
       description:
         type: string
       discovery_method:
+        description: |-
+          DiscoveryMethod is ping, tcp, arp, icmp or dns. tcp_connect is accepted
+          as an alias for tcp and stored as tcp.
         enum:
         - ping
         - tcp
         - arp
         - icmp
+        - dns
+        - tcp_connect
         type: string
       is_active:
         type: boolean
@@ -1081,12 +1087,16 @@ definitions:
       enabled:
         type: boolean
       method:
+        description: |-
+          Method is the discovery method: ping, tcp, arp, icmp or dns. tcp_connect
+          is accepted as an alias for tcp and stored as tcp.
         enum:
         - ping
+        - tcp
         - arp
         - icmp
-        - tcp_connect
         - dns
+        - tcp_connect
         type: string
       name:
         description: 'Name is accepted and ignored: discovery jobs have no name.'
@@ -1140,10 +1150,9 @@ definitions:
       method:
         enum:
         - ping
+        - tcp
         - arp
         - icmp
-        - tcp
-        - tcp_connect
         - dns
         type: string
       name:
@@ -2028,10 +2037,11 @@ definitions:
           Method and DetectOS apply to discovery schedules. An empty method uses
           the network's own discovery method.
         enum:
-        - tcp
         - ping
+        - tcp
         - arp
         - icmp
+        - dns
         type: string
       name:
         maxLength: 255
@@ -2116,10 +2126,11 @@ definitions:
           Method and DetectOS apply to discovery schedules. An empty method uses
           the network's own discovery method.
         enum:
-        - tcp
         - ping
+        - tcp
         - arp
         - icmp
+        - dns
         type: string
       name:
         type: string
@@ -2274,11 +2285,16 @@ definitions:
       description:
         type: string
       discovery_method:
+        description: |-
+          DiscoveryMethod is ping, tcp, arp, icmp or dns. tcp_connect is accepted
+          as an alias for tcp and stored as tcp.
         enum:
         - ping
         - tcp
         - arp
         - icmp
+        - dns
+        - tcp_connect
         type: string
       is_active:
         type: boolean
