@@ -79,6 +79,14 @@ func TestSanitizeDBError(t *testing.T) {
 			wantNotContain: "character varying",
 		},
 		{
+			name:           "invalid_text_representation (22P02) returns Validation",
+			operation:      "insert network",
+			inputErr:       &pq.Error{Code: "22P02", Message: `invalid cidr value: "10.123.0.5/24"`},
+			wantCode:       errors.CodeValidation,
+			wantContains:   "Invalid value",
+			wantNotContain: "invalid cidr value",
+		},
+		{
 			name:         "query_canceled (57014) returns Canceled",
 			operation:    "query",
 			inputErr:     &pq.Error{Code: "57014", Message: "canceling statement due to user request"},
