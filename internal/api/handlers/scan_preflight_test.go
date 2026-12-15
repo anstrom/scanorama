@@ -324,7 +324,9 @@ func TestScanHandler_GetScanResults_MockStore(t *testing.T) {
 			Return(page, int64(5), nil)
 		store.EXPECT().
 			GetScanSummary(gomock.Any(), scanID).
-			Return(&db.ScanSummary{ScanID: scanID, TotalHosts: 1, OpenPorts: 5}, nil)
+			Return(&db.ScanSummary{
+				ScanID: scanID, TotalHosts: 1, TotalPorts: 5, OpenPorts: 2, ClosedPorts: 1, FilteredPorts: 2,
+			}, nil)
 
 		router, _ := routerWithID(http.MethodGet, "/api/v1/scans/{id}/results", h.GetScanResults)
 		req := httptest.NewRequest(http.MethodGet,
@@ -343,6 +345,11 @@ func TestScanHandler_GetScanResults_MockStore(t *testing.T) {
 		assert.Equal(t, float64(2), pagination["page_size"])
 		assert.Equal(t, float64(5), pagination["total_items"])
 		assert.Equal(t, float64(3), pagination["total_pages"])
+		summary, ok := resp["summary"].(map[string]any)
+		require.True(t, ok, "summary object missing: %v", resp)
+		assert.Equal(t, float64(2), summary["open_ports"])
+		assert.Equal(t, float64(1), summary["closed_ports"])
+		assert.Equal(t, float64(2), summary["filtered_ports"])
 	})
 
 	t.Run("returns 400 for a non-numeric page", func(t *testing.T) {

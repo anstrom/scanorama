@@ -8909,6 +8909,9 @@ const docTemplate = `{
                 "duration_ms": {
                     "type": "integer"
                 },
+                "filtered_ports": {
+                    "type": "integer"
+                },
                 "open_ports": {
                     "type": "integer"
                 },

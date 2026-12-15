@@ -831,6 +831,7 @@ func (r *ScanRepository) GetScanSummary(ctx context.Context, scanID uuid.UUID) (
 			COUNT(ps.id) as total_ports,
 			COUNT(ps.id) FILTER (WHERE ps.state = 'open') as open_ports,
 			COUNT(ps.id) FILTER (WHERE ps.state = 'closed') as closed_ports,
+			COUNT(ps.id) FILTER (WHERE ps.state = 'filtered') as filtered_ports,
 			EXTRACT(EPOCH FROM (MAX(sj.completed_at) - MIN(sj.started_at)))::integer as duration_seconds
 		FROM port_scans ps
 		JOIN scan_jobs sj ON ps.job_id = sj.id
@@ -846,6 +847,7 @@ func (r *ScanRepository) GetScanSummary(ctx context.Context, scanID uuid.UUID) (
 		&summary.TotalPorts,
 		&summary.OpenPorts,
 		&summary.ClosedPorts,
+		&summary.FilteredPorts,
 		&durationSeconds,
 	)
 	if err != nil {
