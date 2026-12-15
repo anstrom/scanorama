@@ -19,8 +19,6 @@ const (
 	discoveryMethodTCP  = "tcp"
 	discoveryMethodARP  = "arp"
 	discoveryMethodICMP = "icmp"
-
-	statsKeyTotal = "total"
 )
 
 // NetworkService manages network configuration and exclusions.
@@ -99,27 +97,51 @@ func (s *NetworkService) RemoveExclusion(ctx context.Context, exclusionID uuid.U
 	return s.repo.DeleteExclusion(ctx, exclusionID)
 }
 
+// NetworkStatsSummary counts networks, the hosts in them, and exclusions.
+type NetworkStatsSummary struct {
+	Networks   NetworkCounts   `json:"networks"`
+	Hosts      NetworkHosts    `json:"hosts"`
+	Exclusions ExclusionCounts `json:"exclusions"`
+}
+
+// NetworkCounts counts registered networks.
+type NetworkCounts struct {
+	Total       int `json:"total"`
+	Active      int `json:"active"`
+	ScanEnabled int `json:"scan_enabled"`
+}
+
+// NetworkHosts counts the hosts across all networks.
+type NetworkHosts struct {
+	Total  int `json:"total"`
+	Active int `json:"active"`
+}
+
+// ExclusionCounts counts exclusion rules: global ones and those of a network.
+type ExclusionCounts struct {
+	Total   int `json:"total"`
+	Global  int `json:"global"`
+	Network int `json:"network"`
+}
+
 // GetNetworkStats returns statistics about networks and exclusions.
-func (s *NetworkService) GetNetworkStats(ctx context.Context) (map[string]interface{}, error) {
+func (s *NetworkService) GetNetworkStats(ctx context.Context) (*NetworkStatsSummary, error) {
 	stats, err := s.repo.Stats(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	return map[string]interface{}{
-		"networks": map[string]interface{}{
-			statsKeyTotal:  stats.TotalNetworks,
-			"active":       stats.ActiveNetworks,
-			"scan_enabled": stats.ScanEnabledNetworks,
+	return &NetworkStatsSummary{
+		Networks: NetworkCounts{
+			Total:       stats.TotalNetworks,
+			Active:      stats.ActiveNetworks,
+			ScanEnabled: stats.ScanEnabledNetworks,
 		},
-		"hosts": map[string]interface{}{
-			statsKeyTotal: stats.TotalHosts,
-			"active":      stats.ActiveHosts,
-		},
-		"exclusions": map[string]interface{}{
-			statsKeyTotal: stats.TotalExclusions,
-			"global":      stats.GlobalExclusions,
-			"network":     stats.NetworkExclusions,
+		Hosts: NetworkHosts{Total: stats.TotalHosts, Active: stats.ActiveHosts},
+		Exclusions: ExclusionCounts{
+			Total:   stats.TotalExclusions,
+			Global:  stats.GlobalExclusions,
+			Network: stats.NetworkExclusions,
 		},
 	}, nil
 }

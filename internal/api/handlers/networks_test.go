@@ -595,18 +595,18 @@ func TestNetworkHandler_GetNetworkStats(t *testing.T) {
 
 	assert.Equal(t, http.StatusOK, w.Code)
 
-	var response NetworkStatsResponse
+	var response map[string]map[string]any
 	err = json.NewDecoder(w.Body).Decode(&response)
 	require.NoError(t, err)
 
-	// Verify stats structure
-	assert.NotNil(t, response.Networks)
-	assert.NotNil(t, response.Hosts)
-	assert.NotNil(t, response.Exclusions)
-
-	// Check that we have the expected keys
-	assert.Contains(t, response.Networks, "total")
-	assert.Contains(t, response.Networks, "active")
+	assert.Contains(t, response["networks"], "total")
+	assert.Contains(t, response["networks"], "active")
+	assert.Contains(t, response["networks"], "scan_enabled")
+	assert.Contains(t, response["hosts"], "total")
+	assert.Contains(t, response["hosts"], "active")
+	assert.Contains(t, response["exclusions"], "total")
+	assert.Contains(t, response["exclusions"], "global")
+	assert.Contains(t, response["exclusions"], "network")
 }
 
 // Unit tests for helper functions
