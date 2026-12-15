@@ -35,7 +35,6 @@ package dns
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -88,7 +87,7 @@ func (e *entry) fresh() bool {
 
 // Resolver performs cached DNS lookups.
 type Resolver struct {
-	db          *db.DB
+	cache       *db.DNSCacheRepository
 	net         *net.Resolver // injectable for tests
 	logger      *slog.Logger
 	ttl         time.Duration
@@ -153,7 +152,7 @@ func WithLookupHostFn(fn func(ctx context.Context, host string) ([]string, error
 // New creates a Resolver backed by the given database connection.
 func New(database *db.DB, opts ...Option) *Resolver {
 	r := &Resolver{
-		db:          database,
+		cache:       db.NewDNSCacheRepository(database),
 		net:         net.DefaultResolver,
 		logger:      slog.Default(),
 		ttl:         DefaultTTL,
@@ -242,9 +241,7 @@ func (r *Resolver) LookupAddr(ctx context.Context, ip string) (string, error) {
 // This is useful when an external event (e.g. a DHCP lease change or a manual
 // host update) makes the cached value known-stale before its TTL expires.
 func (r *Resolver) Invalidate(ctx context.Context, direction Direction, key string) error {
-	const query = `DELETE FROM dns_cache WHERE direction = $1 AND lookup_key = $2`
-	_, err := r.db.ExecContext(ctx, query, string(direction), key)
-	if err != nil {
+	if err := r.cache.Delete(ctx, string(direction), key); err != nil {
 		return fmt.Errorf("dns: invalidate %s %q: %w", direction, key, err)
 	}
 	r.logger.Debug("dns: invalidated cache entry", "direction", direction, "key", key)
@@ -257,8 +254,7 @@ func (r *Resolver) Invalidate(ctx context.Context, direction Direction, key stri
 // Use with care — this is a heavy operation intended for administrative
 // resets, not routine use.
 func (r *Resolver) InvalidateAll(ctx context.Context) error {
-	const query = `DELETE FROM dns_cache`
-	if _, err := r.db.ExecContext(ctx, query); err != nil {
+	if err := r.cache.DeleteAll(ctx); err != nil {
 		return fmt.Errorf("dns: invalidate all: %w", err)
 	}
 	r.logger.Info("dns: entire cache invalidated")
@@ -269,23 +265,10 @@ func (r *Resolver) InvalidateAll(ctx context.Context) error {
 // re-resolves them.  It is intended to be called from a background goroutine
 // or scheduled job; it respects the supplied context for cancellation.
 func (r *Resolver) RefreshStale(ctx context.Context) error {
-	const query = `
-		SELECT id, direction, lookup_key, resolved_value, resolved_at,
-		       ttl_seconds, last_error
-		FROM dns_cache
-		WHERE resolved_at + (ttl_seconds * interval '1 second') < NOW()
-		ORDER BY resolved_at ASC
-		LIMIT 500`
-
-	rows, err := r.db.QueryContext(ctx, query)
+	stale, err := r.cache.ListStale(ctx)
 	if err != nil {
 		return fmt.Errorf("dns: failed to query stale entries: %w", err)
 	}
-	defer func() {
-		if closeErr := rows.Close(); closeErr != nil {
-			r.logger.Warn("dns: failed to close stale query rows", "error", closeErr)
-		}
-	}()
 
 	// Collect unique (direction, lookup_key) pairs — a single hostname can
 	// have multiple resolved_value rows (one per A record) and we only want
@@ -297,24 +280,14 @@ func (r *Resolver) RefreshStale(ctx context.Context) error {
 	seen := make(map[string]struct{})
 	var work []workItem
 
-	for rows.Next() {
-		var e entry
-		if scanErr := rows.Scan(
-			&e.ID, &e.Direction, &e.LookupKey, &e.ResolvedValue,
-			&e.ResolvedAt, &e.TTLSeconds, &e.LastError,
-		); scanErr != nil {
-			r.logger.Warn("dns: failed to scan stale row", "error", scanErr)
-			continue
-		}
-		dedupeKey := string(e.Direction) + ":" + e.LookupKey
+	for i := range stale {
+		direction, key := Direction(stale[i].Direction), stale[i].LookupKey
+		dedupeKey := stale[i].Direction + ":" + key
 		if _, exists := seen[dedupeKey]; exists {
 			continue
 		}
 		seen[dedupeKey] = struct{}{}
-		work = append(work, workItem{e.Direction, e.LookupKey})
-	}
-	if err = rows.Err(); err != nil {
-		return fmt.Errorf("dns: row iteration error: %w", err)
+		work = append(work, workItem{direction, key})
 	}
 
 	for _, item := range work {
@@ -465,66 +438,39 @@ func (r *Resolver) resolveReverse(ctx context.Context, ip string) ([]string, err
 // getCachedEntries returns all dns_cache rows matching direction + key,
 // sorted by resolved_at descending so the freshest entry is first.
 func (r *Resolver) getCachedEntries(ctx context.Context, dir Direction, key string) ([]*entry, error) {
-	const query = `
-		SELECT id, direction, lookup_key, resolved_value, resolved_at,
-		       ttl_seconds, last_error
-		FROM dns_cache
-		WHERE direction = $1 AND lookup_key = $2
-		ORDER BY resolved_at DESC`
-
-	rows, err := r.db.QueryContext(ctx, query, string(dir), key)
+	rows, err := r.cache.List(ctx, string(dir), key)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, nil
-		}
 		return nil, err
 	}
-	defer func() {
-		if closeErr := rows.Close(); closeErr != nil {
-			r.logger.Warn("dns: failed to close cache query rows", "error", closeErr)
-		}
-	}()
-
 	var entries []*entry
-	for rows.Next() {
-		e := &entry{}
-		if scanErr := rows.Scan(
-			&e.ID, &e.Direction, &e.LookupKey, &e.ResolvedValue,
-			&e.ResolvedAt, &e.TTLSeconds, &e.LastError,
-		); scanErr != nil {
-			return nil, scanErr
-		}
-		entries = append(entries, e)
+	for i := range rows {
+		entries = append(entries, &entry{
+			ID:            rows[i].ID,
+			Direction:     Direction(rows[i].Direction),
+			LookupKey:     rows[i].LookupKey,
+			ResolvedValue: rows[i].ResolvedValue,
+			ResolvedAt:    rows[i].ResolvedAt,
+			TTLSeconds:    rows[i].TTLSeconds,
+			LastError:     rows[i].LastError,
+		})
 	}
-	return entries, rows.Err()
+	return entries, nil
 }
 
 // upsertEntry inserts or updates a single dns_cache row.
 // On conflict (direction, lookup_key, resolved_value) it refreshes
 // resolved_at, ttl_seconds, and last_error in-place.
 func (r *Resolver) upsertEntry(ctx context.Context, e *entry) error {
-	const query = `
-		INSERT INTO dns_cache
-		    (id, direction, lookup_key, resolved_value, resolved_at, ttl_seconds, last_error)
-		VALUES
-		    ($1, $2, $3, $4, NOW(), $5, $6)
-		ON CONFLICT ON CONSTRAINT uq_dns_cache_entry DO UPDATE SET
-		    resolved_at  = EXCLUDED.resolved_at,
-		    ttl_seconds  = EXCLUDED.ttl_seconds,
-		    last_error   = EXCLUDED.last_error`
-
-	if e.ID == uuid.Nil {
-		e.ID = uuid.New()
+	row := db.DNSCacheEntry{
+		ID:            e.ID,
+		Direction:     string(e.Direction),
+		LookupKey:     e.LookupKey,
+		ResolvedValue: e.ResolvedValue,
+		TTLSeconds:    e.TTLSeconds,
+		LastError:     e.LastError,
 	}
-
-	_, err := r.db.ExecContext(ctx, query,
-		e.ID,
-		string(e.Direction),
-		e.LookupKey,
-		e.ResolvedValue,
-		e.TTLSeconds,
-		e.LastError,
-	)
+	err := r.cache.Upsert(ctx, &row)
+	e.ID = row.ID
 	if err != nil {
 		r.logger.Warn("dns: failed to upsert cache entry",
 			"direction", e.Direction,

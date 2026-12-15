@@ -768,7 +768,7 @@ func TestRefreshStale_QueryFailure(t *testing.T) {
 }
 
 // TestRefreshStale_RowScanError verifies that a scan error on an individual
-// row is logged and skipped rather than aborting the entire sweep.
+// row is skipped rather than aborting the entire sweep.
 func TestRefreshStale_RowScanError(t *testing.T) {
 	database, mock := newMockDB(t)
 
@@ -779,7 +779,7 @@ func TestRefreshStale_RowScanError(t *testing.T) {
 	mock.ExpectQuery(stalePattern).WillReturnRows(badRows)
 
 	r := New(database)
-	// Should not return an error — bad rows are skipped with a warning.
+	// Should not return an error — bad rows are skipped.
 	err := r.RefreshStale(context.Background())
 	require.NoError(t, err)
 	require.NoError(t, mock.ExpectationsWereMet())
@@ -799,7 +799,8 @@ func TestRefreshStale_RowsErr(t *testing.T) {
 	r := New(database)
 	err := r.RefreshStale(context.Background())
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "row iteration error")
+	assert.Contains(t, err.Error(), "failed to query stale entries")
+	assert.Contains(t, err.Error(), "network partition")
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
