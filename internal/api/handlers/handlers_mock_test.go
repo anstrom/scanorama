@@ -441,8 +441,19 @@ func TestScanHandler_StartScan_Mock(t *testing.T) {
 
 		id := uuid.New()
 		started := makeScan(id, "Pending Scan", "running", "connect")
+		completed := make(chan struct{})
 
+		// StartScan runs the scan in the background; it must not reach nmap.
+		h.scanRunner = func(_ context.Context, _ *scanning.ScanConfig, _ *db.DB) (*scanning.ScanResult, error) {
+			return &scanning.ScanResult{}, nil
+		}
 		store.EXPECT().StartScan(gomock.Any(), id).Return(started, nil)
+		store.EXPECT().
+			CompleteScan(gomock.Any(), id).
+			DoAndReturn(func(_ context.Context, _ uuid.UUID) error {
+				close(completed)
+				return nil
+			})
 
 		router, _ := routerWithID(http.MethodPost, "/api/v1/scans/{id}/start", h.StartScan)
 		req := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/v1/scans/%s/start", id), nil)
@@ -450,6 +461,11 @@ func TestScanHandler_StartScan_Mock(t *testing.T) {
 		router.ServeHTTP(w, req)
 
 		assert.Equal(t, http.StatusAccepted, w.Code)
+		select {
+		case <-completed:
+		case <-time.After(2 * time.Second):
+			t.Fatal("timed out waiting for the background scan to complete")
+		}
 	})
 
 	t.Run("returns 409 when scan is already running", func(t *testing.T) {
