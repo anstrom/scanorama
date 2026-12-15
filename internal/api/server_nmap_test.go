@@ -14,15 +14,16 @@ import (
 	"github.com/anstrom/scanorama/internal/nmapexec"
 )
 
-// installSlowNmap puts a fake nmap first in PATH that writes its PID to the
-// returned file and then blocks.
+// installSlowNmap makes nmapexec run, in place of nmap, a fake that writes its
+// PID to the returned file and then blocks.
 func installSlowNmap(t *testing.T) (pidFile string) {
 	t.Helper()
 	dir := t.TempDir()
 	pidFile = filepath.Join(dir, "nmap.pid")
 	script := "#!/bin/sh\necho $$ > \"" + pidFile + "\"\nexec sleep 300\n"
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "nmap"), []byte(script), 0o755))
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	binary := filepath.Join(dir, "nmap")
+	require.NoError(t, os.WriteFile(binary, []byte(script), 0o755))
+	nmapexec.SetForTest(t, nmapexec.BinaryRunner(binary))
 	return pidFile
 }
 
