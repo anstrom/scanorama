@@ -1973,12 +1973,31 @@ definitions:
         type: string
       description:
         type: string
+      detect_os:
+        type: boolean
       enabled:
         type: boolean
+      live_hosts_only:
+        description: |-
+          LiveHostsOnly, ProfileID, OSFamily and MaxAgeHours apply to scan
+          schedules: which of the network's hosts to scan, and with which profile.
+        type: boolean
+      max_age_hours:
+        type: integer
       max_retries:
         type: integer
       max_run_time:
         type: integer
+      method:
+        description: |-
+          Method and DetectOS apply to discovery schedules. An empty method uses
+          the network's own discovery method.
+        enum:
+        - tcp
+        - ping
+        - arp
+        - icmp
+        type: string
       name:
         maxLength: 255
         minLength: 1
@@ -1995,6 +2014,12 @@ definitions:
         additionalProperties:
           type: string
         type: object
+      os_family:
+        items:
+          type: string
+        type: array
+      profile_id:
+        type: string
       retry_delay:
         type: integer
       retry_on_error:
@@ -2026,6 +2051,8 @@ definitions:
         type: string
       description:
         type: string
+      detect_os:
+        type: boolean
       enabled:
         type: boolean
       error_count:
@@ -2038,10 +2065,27 @@ definitions:
         type: string
       last_run:
         type: string
+      live_hosts_only:
+        description: |-
+          LiveHostsOnly, ProfileID, OSFamily and MaxAgeHours apply to scan
+          schedules: which of the network's hosts to scan, and with which profile.
+        type: boolean
+      max_age_hours:
+        type: integer
       max_retries:
         type: integer
       max_run_time:
         type: integer
+      method:
+        description: |-
+          Method and DetectOS apply to discovery schedules. An empty method uses
+          the network's own discovery method.
+        enum:
+        - tcp
+        - ping
+        - arp
+        - icmp
+        type: string
       name:
         type: string
       network_id:
@@ -2060,6 +2104,12 @@ definitions:
         additionalProperties:
           type: string
         type: object
+      os_family:
+        items:
+          type: string
+        type: array
+      profile_id:
+        type: string
       retry_delay:
         type: integer
       retry_on_error:
