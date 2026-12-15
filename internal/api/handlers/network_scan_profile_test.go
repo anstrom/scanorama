@@ -39,6 +39,7 @@ func postNetworkScan(
 	}, nil)
 	hostSvc.EXPECT().ListHosts(gomock.Any(), gomock.Any(), 0, 500).
 		Return([]*db.Host{makeHost(uuid.New(), "10.0.0.5")}, int64(1), nil)
+	netSvc.EXPECT().ApplicableExclusions(gomock.Any(), []string{"10.0.0.5"}).Return(nil, nil)
 	scanSvc.EXPECT().CreateScan(gomock.Any(), gomock.Any()).DoAndReturn(createFn)
 
 	router, _ := routerWithID(http.MethodPost, "/api/v1/networks/{id}/scan", h.StartNetworkScan)

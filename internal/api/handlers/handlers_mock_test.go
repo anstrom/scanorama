@@ -2541,6 +2541,7 @@ func TestNetworkHandler_StartNetworkScan_Mock(t *testing.T) {
 
 		netSvc.EXPECT().GetNetworkByID(gomock.Any(), netID).Return(nwe, nil)
 		hostSvc.EXPECT().ListHosts(gomock.Any(), gomock.Any(), 0, 500).Return([]*db.Host{host}, int64(1), nil)
+		netSvc.EXPECT().ApplicableExclusions(gomock.Any(), []string{host.IPAddress.String()}).Return(nil, nil)
 		scanSvc.EXPECT().CreateScan(gomock.Any(), db.CreateScanInput{
 			Name:        "Network scan: Office (1 hosts)",
 			Targets:     []string{"10.0.0.5"},
@@ -2642,6 +2643,89 @@ func TestNetworkHandler_StartNetworkScan_Mock(t *testing.T) {
 		assert.Equal(t, http.StatusBadRequest, w.Code)
 	})
 
+	t.Run("drops hosts an exclusion covers", func(t *testing.T) {
+		h, netSvc, ctrl := newNetworkHandlerWithMock(t)
+		defer ctrl.Finish()
+		hostSvc := mocks.NewMockHostServicer(ctrl)
+		scanSvc := mocks.NewMockScanServicer(ctrl)
+		h.WithHostService(hostSvc).WithScanService(scanSvc)
+
+		netID := uuid.New()
+		nwe := makeNWE(netID, "Office", "10.0.1.0/24")
+		hosts := []*db.Host{
+			makeHost(uuid.New(), "10.0.1.5"),
+			makeHost(uuid.New(), "10.0.1.130"), // inside the excluded /28
+			makeHost(uuid.New(), "10.0.1.250"), // excluded on its own
+		}
+		netSvc.EXPECT().GetNetworkByID(gomock.Any(), netID).Return(nwe, nil)
+		hostSvc.EXPECT().ListHosts(gomock.Any(), gomock.Any(), 0, 500).Return(hosts, int64(3), nil)
+		netSvc.EXPECT().ApplicableExclusions(gomock.Any(), []string{"10.0.1.5", "10.0.1.130", "10.0.1.250"}).
+			Return(db.ParseExclusionList([]string{"10.0.1.128/28", "10.0.1.250/32"}), nil)
+		scanSvc.EXPECT().CreateScan(gomock.Any(), db.CreateScanInput{
+			Name:      "Network scan: Office (1 hosts)",
+			Targets:   []string{"10.0.1.5"},
+			ScanType:  "connect",
+			Ports:     "1-1024",
+			NetworkID: &netID,
+		}).Return(&db.Scan{ID: uuid.New(), Name: "Network scan: Office (1 hosts)",
+			Targets: []string{"10.0.1.5"}, Status: "pending"}, nil)
+
+		router, _ := routerWithID(http.MethodPost, "/api/v1/networks/{id}/scan", h.StartNetworkScan)
+		req := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/v1/networks/%s/scan", netID), nil)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+
+		require.Equal(t, http.StatusCreated, w.Code)
+		var resp map[string]any
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+		assert.Equal(t, []any{"10.0.1.5"}, resp["targets"])
+	})
+
+	t.Run("returns 400 when every active host is excluded", func(t *testing.T) {
+		h, netSvc, ctrl := newNetworkHandlerWithMock(t)
+		defer ctrl.Finish()
+		hostSvc := mocks.NewMockHostServicer(ctrl)
+		// The scan service gets no expectations: no scan may be created.
+		h.WithHostService(hostSvc).WithScanService(mocks.NewMockScanServicer(ctrl))
+
+		netID := uuid.New()
+		netSvc.EXPECT().GetNetworkByID(gomock.Any(), netID).Return(makeNWE(netID, "Office", "10.0.1.0/24"), nil)
+		hostSvc.EXPECT().ListHosts(gomock.Any(), gomock.Any(), 0, 500).
+			Return([]*db.Host{makeHost(uuid.New(), "10.0.1.250")}, int64(1), nil)
+		netSvc.EXPECT().ApplicableExclusions(gomock.Any(), gomock.Any()).
+			Return(db.ParseExclusionList([]string{"10.0.1.250/32"}), nil)
+
+		router, _ := routerWithID(http.MethodPost, "/api/v1/networks/{id}/scan", h.StartNetworkScan)
+		req := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/v1/networks/%s/scan", netID), nil)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+
+		require.Equal(t, http.StatusBadRequest, w.Code)
+		var resp map[string]any
+		require.NoError(t, json.NewDecoder(w.Body).Decode(&resp))
+		assert.Contains(t, resp["message"], "excluded")
+	})
+
+	t.Run("returns 500 when the exclusions cannot be loaded", func(t *testing.T) {
+		h, netSvc, ctrl := newNetworkHandlerWithMock(t)
+		defer ctrl.Finish()
+		hostSvc := mocks.NewMockHostServicer(ctrl)
+		h.WithHostService(hostSvc).WithScanService(mocks.NewMockScanServicer(ctrl))
+
+		netID := uuid.New()
+		netSvc.EXPECT().GetNetworkByID(gomock.Any(), netID).Return(makeNWE(netID, "Office", "10.0.1.0/24"), nil)
+		hostSvc.EXPECT().ListHosts(gomock.Any(), gomock.Any(), 0, 500).
+			Return([]*db.Host{makeHost(uuid.New(), "10.0.1.5")}, int64(1), nil)
+		netSvc.EXPECT().ApplicableExclusions(gomock.Any(), gomock.Any()).Return(nil, fmt.Errorf("db error"))
+
+		router, _ := routerWithID(http.MethodPost, "/api/v1/networks/{id}/scan", h.StartNetworkScan)
+		req := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/v1/networks/%s/scan", netID), nil)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusInternalServerError, w.Code)
+	})
+
 	t.Run("returns 400 for malformed JSON body", func(t *testing.T) {
 		h, _, ctrl := newNetworkHandlerWithMock(t)
 		defer ctrl.Finish()
@@ -2671,6 +2755,7 @@ func TestNetworkHandler_StartNetworkScan_Mock(t *testing.T) {
 		host := makeHost(uuid.New(), "10.2.0.1")
 		netSvc.EXPECT().GetNetworkByID(gomock.Any(), netID).Return(nwe, nil)
 		hostSvc.EXPECT().ListHosts(gomock.Any(), gomock.Any(), 0, 500).Return([]*db.Host{host}, int64(1), nil)
+		netSvc.EXPECT().ApplicableExclusions(gomock.Any(), []string{host.IPAddress.String()}).Return(nil, nil)
 		scanSvc.EXPECT().CreateScan(gomock.Any(), gomock.Any()).Return(nil, fmt.Errorf("db error"))
 
 		router, _ := routerWithID(http.MethodPost, "/api/v1/networks/{id}/scan", h.StartNetworkScan)
@@ -2696,6 +2781,7 @@ func TestNetworkHandler_StartNetworkScan_Mock(t *testing.T) {
 
 		netSvc.EXPECT().GetNetworkByID(gomock.Any(), netID).Return(nwe, nil)
 		hostSvc.EXPECT().ListHosts(gomock.Any(), gomock.Any(), 0, 500).Return([]*db.Host{host}, int64(1), nil)
+		netSvc.EXPECT().ApplicableExclusions(gomock.Any(), []string{host.IPAddress.String()}).Return(nil, nil)
 
 		// The critical assertion: NetworkID must equal the UUID extracted from
 		// the URL path — it must NOT be nil (the bug this change fixes).

@@ -910,3 +910,32 @@ var exclusionColumns = []string{
 	"id", "network_id", "excluded_cidr", "reason", "enabled",
 	"created_at", "updated_at", "created_by",
 }
+
+// =============================================================================
+// ApplicableExclusions
+// =============================================================================
+
+func TestNetworkService_ApplicableExclusions(t *testing.T) {
+	svc, mock, cleanup := newMockService(t)
+	defer cleanup()
+
+	mock.ExpectQuery(`FROM network_exclusions e`).
+		WithArgs(pq.Array([]string{"10.0.1.5/32"}), false).
+		WillReturnRows(sqlmock.NewRows([]string{"excluded_cidr"}).AddRow("10.0.1.0/28"))
+
+	got, err := svc.ApplicableExclusions(context.Background(), []string{"10.0.1.5"})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"10.0.1.0/28"}, got.Strings())
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestNetworkService_ApplicableExclusions_DBError(t *testing.T) {
+	svc, mock, cleanup := newMockService(t)
+	defer cleanup()
+
+	mock.ExpectQuery(`FROM network_exclusions e`).WillReturnError(sql.ErrConnDone)
+
+	_, err := svc.ApplicableExclusions(context.Background(), []string{"10.0.1.5"})
+	require.ErrorIs(t, err, sql.ErrConnDone)
+	require.NoError(t, mock.ExpectationsWereMet())
+}

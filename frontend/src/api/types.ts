@@ -1088,7 +1088,8 @@ export interface paths {
         put?: never;
         /**
          * Scan all active hosts in a network
-         * @description Creates a pending scan targeting every active host discovered in the network's CIDR.
+         * @description Creates a pending scan targeting every active host discovered in the network's CIDR,
+         *     except hosts covered by an enabled global or network exclusion (400 if none remain).
          *     With profile_id, scan_type, ports and os_detection are optional overrides of the profile.
          *     Returns 409 unless the network is active and has scanning enabled.
          */

@@ -82,6 +82,45 @@ func (c *MockNetworkServicerAddExclusionCall) DoAndReturn(f func(context.Context
 	return c
 }
 
+// ApplicableExclusions mocks base method.
+func (m *MockNetworkServicer) ApplicableExclusions(ctx context.Context, targets []string) (db.ExclusionList, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ApplicableExclusions", ctx, targets)
+	ret0, _ := ret[0].(db.ExclusionList)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ApplicableExclusions indicates an expected call of ApplicableExclusions.
+func (mr *MockNetworkServicerMockRecorder) ApplicableExclusions(ctx, targets any) *MockNetworkServicerApplicableExclusionsCall {
+	mr.mock.ctrl.T.Helper()
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ApplicableExclusions", reflect.TypeOf((*MockNetworkServicer)(nil).ApplicableExclusions), ctx, targets)
+	return &MockNetworkServicerApplicableExclusionsCall{Call: call}
+}
+
+// MockNetworkServicerApplicableExclusionsCall wrap *gomock.Call
+type MockNetworkServicerApplicableExclusionsCall struct {
+	*gomock.Call
+}
+
+// Return rewrite *gomock.Call.Return
+func (c *MockNetworkServicerApplicableExclusionsCall) Return(arg0 db.ExclusionList, arg1 error) *MockNetworkServicerApplicableExclusionsCall {
+	c.Call = c.Call.Return(arg0, arg1)
+	return c
+}
+
+// Do rewrite *gomock.Call.Do
+func (c *MockNetworkServicerApplicableExclusionsCall) Do(f func(context.Context, []string) (db.ExclusionList, error)) *MockNetworkServicerApplicableExclusionsCall {
+	c.Call = c.Call.Do(f)
+	return c
+}
+
+// DoAndReturn rewrite *gomock.Call.DoAndReturn
+func (c *MockNetworkServicerApplicableExclusionsCall) DoAndReturn(f func(context.Context, []string) (db.ExclusionList, error)) *MockNetworkServicerApplicableExclusionsCall {
+	c.Call = c.Call.DoAndReturn(f)
+	return c
+}
+
 // CreateNetwork mocks base method.
 func (m *MockNetworkServicer) CreateNetwork(ctx context.Context, name, cidr, description, method string, active, scanEnabled bool) (*db.Network, error) {
 	m.ctrl.T.Helper()
