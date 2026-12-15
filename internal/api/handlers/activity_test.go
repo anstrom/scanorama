@@ -9,6 +9,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -426,4 +428,39 @@ func TestActivityMessages_FrontendFixture(t *testing.T) {
 	require.NoError(t, err, "run with -update-fixtures to create it")
 	assert.Equal(t, string(want), string(got),
 		"backend activity messages changed: rerun with -update-fixtures and update the frontend feed")
+}
+
+// ActivityEventData and ActivityEvent only describe the response for the API
+// spec, so nothing but this test notices when a message type gains a field.
+func TestActivityEventData_CoversEveryMessageField(t *testing.T) {
+	jsonFields := func(typ reflect.Type) map[string]reflect.Type {
+		out := make(map[string]reflect.Type)
+		for i := 0; i < typ.NumField(); i++ {
+			name, _, _ := strings.Cut(typ.Field(i).Tag.Get("json"), ",")
+			ft := typ.Field(i).Type
+			if ft.Kind() == reflect.Pointer {
+				ft = ft.Elem()
+			}
+			out[name] = ft
+		}
+		return out
+	}
+
+	documented := jsonFields(reflect.TypeOf(ActivityEventData{}))
+	for _, msg := range []any{ScanUpdateMessage{}, DiscoveryUpdateMessage{}, HostStatusMessage{}} {
+		typ := reflect.TypeOf(msg)
+		for name, ft := range jsonFields(typ) {
+			got, ok := documented[name]
+			if assert.Truef(t, ok, "%s field %q is missing from ActivityEventData", typ.Name(), name) {
+				assert.Equalf(t, ft, got, "%s field %q has another type in ActivityEventData", typ.Name(), name)
+			}
+		}
+	}
+
+	assert.Equal(t, jsonFields(reflect.TypeOf(WebSocketMessage{}))["type"],
+		jsonFields(reflect.TypeOf(ActivityEvent{}))["type"])
+	envelope := jsonFields(reflect.TypeOf(ActivityEvent{}))
+	for name := range jsonFields(reflect.TypeOf(WebSocketMessage{})) {
+		assert.Containsf(t, envelope, name, "WebSocketMessage field %q is missing from ActivityEvent", name)
+	}
 }

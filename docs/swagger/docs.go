@@ -50,19 +50,34 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/docs.ActivityResponse"
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/handlers.ActivityResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "events": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/handlers.ActivityEvent"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -373,7 +388,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/docs.AuthSessionResponse"
+                            "$ref": "#/definitions/handlers.AuthSessionResponse"
                         }
                     }
                 }
@@ -398,7 +413,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/docs.CreateSessionRequest"
+                            "$ref": "#/definitions/handlers.CreateSessionRequest"
                         }
                     }
                 ],
@@ -406,31 +421,31 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/docs.AuthSessionResponse"
+                            "$ref": "#/definitions/handlers.AuthSessionResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "503": {
                         "description": "Service Unavailable",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -449,7 +464,7 @@ const docTemplate = `{
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -483,19 +498,19 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/docs.ExpiringCertificatesResponse"
+                            "$ref": "#/definitions/db.ExpiringCertificatesResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -3350,19 +3365,19 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/docs.PortListResponse"
+                            "$ref": "#/definitions/handlers.PortListResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -3388,13 +3403,13 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/docs.StringListResponse"
+                            "$ref": "#/definitions/handlers.PortCategoriesResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -3422,14 +3437,14 @@ const docTemplate = `{
                         "schema": {
                             "type": "array",
                             "items": {
-                                "$ref": "#/definitions/docs.PortHostCountResponse"
+                                "$ref": "#/definitions/db.PortHostCount"
                             }
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -3470,19 +3485,19 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/docs.PortDefinitionResponse"
+                            "$ref": "#/definitions/db.PortDefinition"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -5136,19 +5151,19 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/docs.SearchResults"
+                            "$ref": "#/definitions/db.SearchResults"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -5161,7 +5176,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Queues an identity_enrichment scan for a host, probing mDNS/SNMP/DNS/TLS surfaces so post-scan enrichment can fill in name signals. Runs even when the host already has a usable name.",
+                "description": "Queues an identity_enrichment scan for a host, probing mDNS/SNMP/DNS/TLS surfaces so post-scan\nenrichment can fill in name signals. Runs even when the host already has a usable name.",
                 "produces": [
                     "application/json"
                 ],
@@ -5184,31 +5199,31 @@ const docTemplate = `{
                     "202": {
                         "description": "Accepted",
                         "schema": {
-                            "$ref": "#/definitions/docs.RefreshIdentityResponse"
+                            "$ref": "#/definitions/handlers.triggerHostResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -5244,31 +5259,31 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/docs.ScanStageResponse"
+                            "$ref": "#/definitions/services.ScanStage"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -5304,37 +5319,37 @@ const docTemplate = `{
                     "200": {
                         "description": "No action needed",
                         "schema": {
-                            "$ref": "#/definitions/docs.TriggerHostResponse"
+                            "$ref": "#/definitions/handlers.triggerHostResponse"
                         }
                     },
                     "202": {
                         "description": "Accepted",
                         "schema": {
-                            "$ref": "#/definitions/docs.TriggerHostResponse"
+                            "$ref": "#/definitions/handlers.triggerHostResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -5362,20 +5377,20 @@ const docTemplate = `{
                         "schema": {
                             "type": "array",
                             "items": {
-                                "$ref": "#/definitions/docs.ProfileRecommendationResponse"
+                                "$ref": "#/definitions/services.ProfileRecommendation"
                             }
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -5409,25 +5424,25 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/docs.SuggestionSummaryResponse"
+                            "$ref": "#/definitions/services.SuggestionSummary"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -5458,7 +5473,7 @@ const docTemplate = `{
                         "name": "body",
                         "in": "body",
                         "schema": {
-                            "$ref": "#/definitions/docs.TriggerBatchRequest"
+                            "$ref": "#/definitions/handlers.triggerBatchRequest"
                         }
                     }
                 ],
@@ -5466,25 +5481,25 @@ const docTemplate = `{
                     "202": {
                         "description": "Accepted",
                         "schema": {
-                            "$ref": "#/definitions/docs.BatchResultResponse"
+                            "$ref": "#/definitions/services.BatchResult"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -6194,6 +6209,126 @@ const docTemplate = `{
                 }
             }
         },
+        "db.ExpiringCertificate": {
+            "type": "object",
+            "properties": {
+                "days_left": {
+                    "type": "integer"
+                },
+                "host_id": {
+                    "type": "string"
+                },
+                "host_ip": {
+                    "type": "string"
+                },
+                "hostname": {
+                    "type": "string"
+                },
+                "not_after": {
+                    "type": "string"
+                },
+                "port": {
+                    "type": "integer"
+                },
+                "protocol": {
+                    "type": "string"
+                },
+                "subject_cn": {
+                    "type": "string"
+                }
+            }
+        },
+        "db.ExpiringCertificatesResponse": {
+            "type": "object",
+            "properties": {
+                "certificates": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/db.ExpiringCertificate"
+                    }
+                },
+                "days": {
+                    "type": "integer"
+                }
+            }
+        },
+        "db.PortDefinition": {
+            "type": "object",
+            "properties": {
+                "category": {
+                    "type": "string"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "is_standard": {
+                    "type": "boolean"
+                },
+                "os_families": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "port": {
+                    "type": "integer"
+                },
+                "protocol": {
+                    "type": "string"
+                },
+                "service": {
+                    "type": "string"
+                }
+            }
+        },
+        "db.PortHostCount": {
+            "type": "object",
+            "properties": {
+                "count": {
+                    "type": "integer"
+                },
+                "port": {
+                    "type": "integer"
+                },
+                "protocol": {
+                    "type": "string"
+                }
+            }
+        },
+        "db.SearchResult": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string"
+                },
+                "url": {
+                    "type": "string"
+                }
+            }
+        },
+        "db.SearchResults": {
+            "type": "object",
+            "properties": {
+                "results": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/definitions/db.SearchResult"
+                        }
+                    }
+                },
+                "total": {
+                    "type": "integer"
+                }
+            }
+        },
         "db.UpdateDeviceInput": {
             "type": "object",
             "properties": {
@@ -6293,114 +6428,6 @@ const docTemplate = `{
                 }
             }
         },
-        "docs.ActivityEvent": {
-            "type": "object",
-            "properties": {
-                "data": {
-                    "$ref": "#/definitions/docs.ActivityEventData"
-                },
-                "timestamp": {
-                    "type": "string"
-                },
-                "type": {
-                    "type": "string",
-                    "enum": [
-                        "scan_update",
-                        "discovery_update",
-                        "host_status_change"
-                    ],
-                    "example": "scan_update"
-                }
-            }
-        },
-        "docs.ActivityEventData": {
-            "type": "object",
-            "properties": {
-                "changed_at": {
-                    "type": "string"
-                },
-                "changed_hosts": {
-                    "type": "integer",
-                    "example": 0
-                },
-                "error": {
-                    "type": "string"
-                },
-                "gone_hosts": {
-                    "type": "integer",
-                    "example": 1
-                },
-                "host_id": {
-                    "type": "string",
-                    "example": "9c1e2d3f-4a5b-4c6d-8e7f-0a1b2c3d4e55"
-                },
-                "hosts_found": {
-                    "type": "integer",
-                    "example": 12
-                },
-                "ip_address": {
-                    "type": "string",
-                    "example": "192.168.1.9"
-                },
-                "job_id": {
-                    "type": "string",
-                    "example": "5b8f7c2a-2e4d-4f61-8a0b-7d9e3c1f4a22"
-                },
-                "network": {
-                    "type": "string",
-                    "example": "192.168.1.0/24"
-                },
-                "new_hosts": {
-                    "type": "integer",
-                    "example": 2
-                },
-                "new_status": {
-                    "type": "string",
-                    "example": "down"
-                },
-                "old_status": {
-                    "type": "string",
-                    "example": "up"
-                },
-                "progress": {
-                    "type": "number",
-                    "example": 100
-                },
-                "results_count": {
-                    "type": "integer",
-                    "example": 3
-                },
-                "scan_id": {
-                    "type": "string",
-                    "example": "0d5f6a3e-6f0e-4b8e-9a43-0c1c7f2d9b11"
-                },
-                "status": {
-                    "type": "string",
-                    "enum": [
-                        "queued",
-                        "running",
-                        "completed",
-                        "failed"
-                    ],
-                    "example": "completed"
-                },
-                "target": {
-                    "type": "string",
-                    "example": "10.0.0.0/24"
-                }
-            }
-        },
-        "docs.ActivityResponse": {
-            "type": "object",
-            "properties": {
-                "events": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/docs.ActivityEvent"
-                    }
-                }
-            }
-        },
         "docs.AdminStatusResponse": {
             "type": "object",
             "properties": {
@@ -6414,59 +6441,6 @@ const docTemplate = `{
                 },
                 "timestamp": {
                     "type": "string"
-                }
-            }
-        },
-        "docs.AuthSessionResponse": {
-            "type": "object",
-            "properties": {
-                "auth_enabled": {
-                    "type": "boolean",
-                    "example": true
-                },
-                "authenticated": {
-                    "type": "boolean",
-                    "example": false
-                }
-            }
-        },
-        "docs.BatchDetailEntryResponse": {
-            "type": "object",
-            "properties": {
-                "host_id": {
-                    "type": "string",
-                    "example": "550e8400-e29b-41d4-a716-446655440000"
-                },
-                "reason": {
-                    "type": "string",
-                    "example": "skip: host knowledge is sufficient"
-                },
-                "scan_id": {
-                    "type": "string",
-                    "example": "550e8400-e29b-41d4-a716-446655440001"
-                },
-                "stage": {
-                    "type": "string",
-                    "example": "os_detection"
-                }
-            }
-        },
-        "docs.BatchResultResponse": {
-            "type": "object",
-            "properties": {
-                "details": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/docs.BatchDetailEntryResponse"
-                    }
-                },
-                "queued": {
-                    "type": "integer",
-                    "example": 15
-                },
-                "skipped": {
-                    "type": "integer",
-                    "example": 51
                 }
             }
         },
@@ -6726,19 +6700,6 @@ const docTemplate = `{
                 }
             }
         },
-        "docs.CreateSessionRequest": {
-            "type": "object",
-            "properties": {
-                "api_key": {
-                    "type": "string",
-                    "example": "sk_abc123"
-                },
-                "remember": {
-                    "type": "boolean",
-                    "example": false
-                }
-            }
-        },
         "docs.CustomNameRequest": {
             "type": "object",
             "properties": {
@@ -6908,57 +6869,6 @@ const docTemplate = `{
                 },
                 "timestamp": {
                     "type": "string"
-                }
-            }
-        },
-        "docs.ExpiringCertificateResponse": {
-            "type": "object",
-            "properties": {
-                "days_left": {
-                    "type": "integer",
-                    "example": 14
-                },
-                "host_id": {
-                    "type": "string",
-                    "example": "550e8400-e29b-41d4-a716-446655440002"
-                },
-                "host_ip": {
-                    "type": "string",
-                    "example": "192.168.1.100"
-                },
-                "hostname": {
-                    "type": "string",
-                    "example": "server01.local"
-                },
-                "not_after": {
-                    "type": "string"
-                },
-                "port": {
-                    "type": "integer",
-                    "example": 443
-                },
-                "protocol": {
-                    "type": "string",
-                    "example": "tcp"
-                },
-                "subject_cn": {
-                    "type": "string",
-                    "example": "server01.local"
-                }
-            }
-        },
-        "docs.ExpiringCertificatesResponse": {
-            "type": "object",
-            "properties": {
-                "certificates": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/docs.ExpiringCertificateResponse"
-                    }
-                },
-                "days": {
-                    "type": "integer",
-                    "example": 30
                 }
             }
         },
@@ -7618,114 +7528,6 @@ const docTemplate = `{
                 }
             }
         },
-        "docs.PortDefinitionResponse": {
-            "type": "object",
-            "properties": {
-                "category": {
-                    "type": "string",
-                    "example": "web"
-                },
-                "description": {
-                    "type": "string",
-                    "example": "HTTP over TLS/SSL"
-                },
-                "is_standard": {
-                    "type": "boolean",
-                    "example": true
-                },
-                "os_families": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    },
-                    "example": [
-                        "linux",
-                        "windows"
-                    ]
-                },
-                "port": {
-                    "type": "integer",
-                    "example": 443
-                },
-                "protocol": {
-                    "type": "string",
-                    "example": "tcp"
-                },
-                "service": {
-                    "type": "string",
-                    "example": "https"
-                }
-            }
-        },
-        "docs.PortHostCountResponse": {
-            "type": "object",
-            "properties": {
-                "count": {
-                    "type": "integer",
-                    "example": 12
-                },
-                "port": {
-                    "type": "integer",
-                    "example": 443
-                },
-                "protocol": {
-                    "type": "string",
-                    "example": "tcp"
-                }
-            }
-        },
-        "docs.PortListResponse": {
-            "type": "object",
-            "properties": {
-                "page": {
-                    "type": "integer",
-                    "example": 1
-                },
-                "page_size": {
-                    "type": "integer",
-                    "example": 50
-                },
-                "ports": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/docs.PortDefinitionResponse"
-                    }
-                },
-                "total": {
-                    "type": "integer",
-                    "example": 103
-                },
-                "total_pages": {
-                    "type": "integer",
-                    "example": 3
-                }
-            }
-        },
-        "docs.ProfileRecommendationResponse": {
-            "type": "object",
-            "properties": {
-                "action": {
-                    "type": "string",
-                    "example": "port_expansion"
-                },
-                "host_count": {
-                    "type": "integer",
-                    "example": 42
-                },
-                "os_family": {
-                    "type": "string",
-                    "example": "Linux"
-                },
-                "profile_id": {
-                    "type": "string",
-                    "example": "550e8400-e29b-41d4-a716-446655440000"
-                },
-                "profile_name": {
-                    "type": "string",
-                    "example": "Linux Standard"
-                }
-            }
-        },
         "docs.ProfileResponse": {
             "type": "object",
             "properties": {
@@ -7837,23 +7639,6 @@ const docTemplate = `{
                         "insane"
                     ],
                     "example": "aggressive"
-                }
-            }
-        },
-        "docs.RefreshIdentityResponse": {
-            "type": "object",
-            "properties": {
-                "host_id": {
-                    "type": "string",
-                    "example": "550e8400-e29b-41d4-a716-446655440002"
-                },
-                "queued": {
-                    "type": "boolean",
-                    "example": true
-                },
-                "scan_id": {
-                    "type": "string",
-                    "example": "7c9e6679-7425-40de-944b-e07fc1f90ae7"
                 }
             }
         },
@@ -8176,42 +7961,6 @@ const docTemplate = `{
                 }
             }
         },
-        "docs.ScanStageResponse": {
-            "type": "object",
-            "properties": {
-                "os_detection": {
-                    "type": "boolean",
-                    "example": true
-                },
-                "ports": {
-                    "type": "string",
-                    "example": "1-1024"
-                },
-                "profile_id": {
-                    "type": "string",
-                    "example": "linux-common"
-                },
-                "reason": {
-                    "type": "string",
-                    "example": "no OS information recorded"
-                },
-                "scan_type": {
-                    "type": "string",
-                    "example": "syn"
-                },
-                "stage": {
-                    "type": "string",
-                    "enum": [
-                        "os_detection",
-                        "port_expansion",
-                        "service_scan",
-                        "refresh",
-                        "skip"
-                    ],
-                    "example": "os_detection"
-                }
-            }
-        },
         "docs.ScheduleResponse": {
             "type": "object",
             "properties": {
@@ -8282,51 +8031,6 @@ const docTemplate = `{
                 }
             }
         },
-        "docs.SearchResult": {
-            "type": "object",
-            "properties": {
-                "id": {
-                    "type": "string",
-                    "example": "550e8400-e29b-41d4-a716-446655440000"
-                },
-                "label": {
-                    "type": "string",
-                    "example": "192.168.1.1 (myserver)"
-                },
-                "type": {
-                    "type": "string",
-                    "enum": [
-                        "host",
-                        "network",
-                        "scan",
-                        "profile"
-                    ],
-                    "example": "host"
-                },
-                "url": {
-                    "type": "string",
-                    "example": "/hosts/550e8400-e29b-41d4-a716-446655440000"
-                }
-            }
-        },
-        "docs.SearchResults": {
-            "type": "object",
-            "properties": {
-                "results": {
-                    "type": "object",
-                    "additionalProperties": {
-                        "type": "array",
-                        "items": {
-                            "$ref": "#/definitions/docs.SearchResult"
-                        }
-                    }
-                },
-                "total": {
-                    "type": "integer",
-                    "example": 4
-                }
-            }
-        },
         "docs.StatusResponse": {
             "type": "object",
             "properties": {
@@ -8344,124 +8048,6 @@ const docTemplate = `{
                 "version": {
                     "type": "string",
                     "example": "1.2.3"
-                }
-            }
-        },
-        "docs.StringListResponse": {
-            "type": "object",
-            "properties": {
-                "categories": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    },
-                    "example": [
-                        "web",
-                        "database",
-                        "network"
-                    ]
-                }
-            }
-        },
-        "docs.SuggestionGroupResponse": {
-            "type": "object",
-            "properties": {
-                "action": {
-                    "type": "string",
-                    "example": "os_detection"
-                },
-                "count": {
-                    "type": "integer",
-                    "example": 12
-                },
-                "description": {
-                    "type": "string",
-                    "example": "Hosts with no OS information"
-                }
-            }
-        },
-        "docs.SuggestionSummaryResponse": {
-            "type": "object",
-            "properties": {
-                "generated_at": {
-                    "type": "string"
-                },
-                "no_os_info": {
-                    "$ref": "#/definitions/docs.SuggestionGroupResponse"
-                },
-                "no_ports": {
-                    "$ref": "#/definitions/docs.SuggestionGroupResponse"
-                },
-                "no_services": {
-                    "$ref": "#/definitions/docs.SuggestionGroupResponse"
-                },
-                "stale": {
-                    "$ref": "#/definitions/docs.SuggestionGroupResponse"
-                },
-                "total_hosts": {
-                    "type": "integer",
-                    "example": 1082
-                },
-                "well_known": {
-                    "$ref": "#/definitions/docs.SuggestionGroupResponse"
-                }
-            }
-        },
-        "docs.TriggerBatchRequest": {
-            "type": "object",
-            "properties": {
-                "host_ids": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    },
-                    "example": [
-                        "550e8400-e29b-41d4-a716-446655440000"
-                    ]
-                },
-                "limit": {
-                    "type": "integer",
-                    "example": 50
-                },
-                "network_cidr": {
-                    "type": "string",
-                    "example": "192.168.1.0/24"
-                },
-                "os_family": {
-                    "type": "string",
-                    "example": "Linux"
-                },
-                "stage": {
-                    "type": "string",
-                    "enum": [
-                        "os_detection",
-                        "port_expansion",
-                        "service_scan",
-                        "refresh",
-                        "skip"
-                    ],
-                    "example": "os_detection"
-                }
-            }
-        },
-        "docs.TriggerHostResponse": {
-            "type": "object",
-            "properties": {
-                "host_id": {
-                    "type": "string",
-                    "example": "550e8400-e29b-41d4-a716-446655440000"
-                },
-                "message": {
-                    "type": "string",
-                    "example": "no scan needed — host knowledge is sufficient"
-                },
-                "queued": {
-                    "type": "boolean",
-                    "example": true
-                },
-                "scan_id": {
-                    "type": "string",
-                    "example": "550e8400-e29b-41d4-a716-446655440001"
                 }
             }
         },
@@ -8573,6 +8159,109 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.ActivityEvent": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/handlers.ActivityEventData"
+                },
+                "request_id": {
+                    "type": "string"
+                },
+                "timestamp": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string",
+                    "enum": [
+                        "scan_update",
+                        "discovery_update",
+                        "host_status_change"
+                    ]
+                }
+            }
+        },
+        "handlers.ActivityEventData": {
+            "type": "object",
+            "properties": {
+                "changed_at": {
+                    "type": "string"
+                },
+                "changed_hosts": {
+                    "type": "integer"
+                },
+                "end_time": {
+                    "type": "string"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "gone_hosts": {
+                    "type": "integer"
+                },
+                "host_id": {
+                    "description": "host_status_change",
+                    "type": "string"
+                },
+                "hosts_found": {
+                    "type": "integer"
+                },
+                "ip_address": {
+                    "type": "string"
+                },
+                "job_id": {
+                    "description": "discovery_update",
+                    "type": "string"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "network": {
+                    "type": "string"
+                },
+                "new_hosts": {
+                    "type": "integer"
+                },
+                "new_status": {
+                    "type": "string"
+                },
+                "old_status": {
+                    "type": "string"
+                },
+                "progress": {
+                    "type": "number"
+                },
+                "results_count": {
+                    "type": "integer"
+                },
+                "scan_id": {
+                    "description": "scan_update",
+                    "type": "string"
+                },
+                "start_time": {
+                    "type": "string"
+                },
+                "status": {
+                    "description": "scan_update and discovery_update",
+                    "type": "string"
+                },
+                "target": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.ActivityResponse": {
+            "type": "object",
+            "properties": {
+                "events": {
+                    "description": "Events are newest first, in the same envelope and data shapes as the\n/ws messages: scan_update, discovery_update and host_status_change.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.WebSocketMessage"
+                    }
+                }
+            }
+        },
         "handlers.AlertRuleListResponse": {
             "type": "object",
             "properties": {
@@ -8581,6 +8270,30 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/db.AlertRule"
                     }
+                }
+            }
+        },
+        "handlers.AuthSessionResponse": {
+            "type": "object",
+            "properties": {
+                "auth_enabled": {
+                    "description": "AuthEnabled is false when the server does not require authentication.",
+                    "type": "boolean"
+                },
+                "authenticated": {
+                    "description": "Authenticated is true when the request carries a valid session cookie.",
+                    "type": "boolean"
+                }
+            }
+        },
+        "handlers.CreateSessionRequest": {
+            "type": "object",
+            "properties": {
+                "api_key": {
+                    "type": "string"
+                },
+                "remember": {
+                    "type": "boolean"
                 }
             }
         },
@@ -8651,6 +8364,17 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.PortCategoriesResponse": {
+            "type": "object",
+            "properties": {
+                "categories": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
         "handlers.PortCount": {
             "type": "object",
             "properties": {
@@ -8658,6 +8382,29 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "port": {
+                    "type": "integer"
+                }
+            }
+        },
+        "handlers.PortListResponse": {
+            "type": "object",
+            "properties": {
+                "page": {
+                    "type": "integer"
+                },
+                "page_size": {
+                    "type": "integer"
+                },
+                "ports": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/db.PortDefinition"
+                    }
+                },
+                "total": {
+                    "type": "integer"
+                },
+                "total_pages": {
                     "type": "integer"
                 }
             }
@@ -8828,6 +8575,21 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.WebSocketMessage": {
+            "type": "object",
+            "properties": {
+                "data": {},
+                "request_id": {
+                    "type": "string"
+                },
+                "timestamp": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string"
+                }
+            }
+        },
         "handlers.WebhookDeliveryLogListResponse": {
             "type": "object",
             "properties": {
@@ -8949,6 +8711,46 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.triggerBatchRequest": {
+            "type": "object",
+            "properties": {
+                "host_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "limit": {
+                    "type": "integer"
+                },
+                "network_cidr": {
+                    "type": "string"
+                },
+                "os_family": {
+                    "type": "string"
+                },
+                "stage": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.triggerHostResponse": {
+            "type": "object",
+            "properties": {
+                "host_id": {
+                    "type": "string"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "queued": {
+                    "type": "boolean"
+                },
+                "scan_id": {
+                    "type": "string"
+                }
+            }
+        },
         "handlers.updateAlertRuleRequest": {
             "type": "object",
             "properties": {
@@ -9005,6 +8807,131 @@ const docTemplate = `{
                 },
                 "timestamp": {
                     "type": "string"
+                }
+            }
+        },
+        "services.BatchDetailEntry": {
+            "type": "object",
+            "properties": {
+                "host_id": {
+                    "type": "string"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "scan_id": {
+                    "type": "string"
+                },
+                "stage": {
+                    "type": "string"
+                }
+            }
+        },
+        "services.BatchResult": {
+            "type": "object",
+            "properties": {
+                "details": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/services.BatchDetailEntry"
+                    }
+                },
+                "queued": {
+                    "type": "integer"
+                },
+                "skipped": {
+                    "type": "integer"
+                }
+            }
+        },
+        "services.ProfileRecommendation": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "description": "the ScanStage.Stage value to use",
+                    "type": "string"
+                },
+                "host_count": {
+                    "type": "integer"
+                },
+                "os_family": {
+                    "type": "string"
+                },
+                "profile_id": {
+                    "type": "string"
+                },
+                "profile_name": {
+                    "type": "string"
+                }
+            }
+        },
+        "services.ScanStage": {
+            "type": "object",
+            "properties": {
+                "os_detection": {
+                    "description": "whether to enable OS fingerprinting",
+                    "type": "boolean"
+                },
+                "ports": {
+                    "description": "port specification",
+                    "type": "string"
+                },
+                "profile_id": {
+                    "description": "profile to attribute the scan to (may be nil)",
+                    "type": "string"
+                },
+                "reason": {
+                    "description": "human-readable explanation",
+                    "type": "string"
+                },
+                "scan_type": {
+                    "description": "nmap scan type to use",
+                    "type": "string"
+                },
+                "stage": {
+                    "description": "os_detection, port_expansion, service_scan, refresh, skip",
+                    "type": "string"
+                }
+            }
+        },
+        "services.SuggestionGroup": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "description": "matches ScanStage.Stage",
+                    "type": "string"
+                },
+                "count": {
+                    "type": "integer"
+                },
+                "description": {
+                    "type": "string"
+                }
+            }
+        },
+        "services.SuggestionSummary": {
+            "type": "object",
+            "properties": {
+                "generated_at": {
+                    "type": "string"
+                },
+                "no_os_info": {
+                    "$ref": "#/definitions/services.SuggestionGroup"
+                },
+                "no_ports": {
+                    "$ref": "#/definitions/services.SuggestionGroup"
+                },
+                "no_services": {
+                    "$ref": "#/definitions/services.SuggestionGroup"
+                },
+                "stale": {
+                    "$ref": "#/definitions/services.SuggestionGroup"
+                },
+                "total_hosts": {
+                    "type": "integer"
+                },
+                "well_known": {
+                    "$ref": "#/definitions/services.SuggestionGroup"
                 }
             }
         }

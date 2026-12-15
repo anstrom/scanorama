@@ -3,7 +3,7 @@ import { api } from "../client";
 import { ApiError } from "../errors";
 import type { components } from "../types";
 
-export type ActivityHistoryEvent = components["schemas"]["docs.ActivityEvent"];
+export type ActivityHistoryEvent = components["schemas"]["handlers.ActivityEvent"];
 
 const ACTIVITY_HISTORY_LIMIT = 50;
 

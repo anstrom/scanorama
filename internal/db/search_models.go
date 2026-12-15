@@ -6,7 +6,7 @@ type SearchResult struct {
 	ID    string `json:"id"`
 	Label string `json:"label"`
 	URL   string `json:"url"`
-	Type  string `json:"type"`
+	Type  string `json:"type" enums:"host,network,scan,profile"`
 }
 
 // SearchResults is the top-level response returned by the search endpoint.
