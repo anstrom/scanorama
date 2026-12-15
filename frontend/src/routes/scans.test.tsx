@@ -436,6 +436,56 @@ describe("ScansPage", () => {
     expect(within(dialog).getByText("2 responding")).toBeInTheDocument();
   });
 
+  it("hides the OS rows for a scan that covered several hosts", async () => {
+    mockUseScanResults.mockReturnValue(
+      makeUseScanResultsResult({
+        data: {
+          ...mockResultsData,
+          results: mockResultsData.results.map((r) => ({
+            ...r,
+            os_name: "Linux 5.3 - 5.4",
+            os_family: "Linux",
+            os_confidence: 97,
+          })),
+        },
+      }),
+    );
+    render(<ScansPage />);
+    await userEvent.click(screen.getAllByRole("row")[1]);
+    const dialog = screen.getByRole("dialog", { name: /scan details/i });
+    expect(within(dialog).queryByText("OS")).not.toBeInTheDocument();
+    expect(
+      within(dialog).queryByText(/Linux 5\.3 - 5\.4/),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows the OS rows for a single-host scan", async () => {
+    mockUseScanResults.mockReturnValue(
+      makeUseScanResultsResult({
+        data: {
+          ...mockResultsData,
+          total_hosts: 1,
+          summary: { ...mockResultsData.summary, total_hosts: 1 },
+          results: [
+            {
+              ...mockResultsData.results[0],
+              os_name: "Linux 5.3 - 5.4",
+              os_family: "Linux",
+              os_confidence: 97,
+            },
+          ],
+        },
+      }),
+    );
+    render(<ScansPage />);
+    await userEvent.click(screen.getAllByRole("row")[1]);
+    const dialog = screen.getByRole("dialog", { name: /scan details/i });
+    expect(
+      within(dialog).getByText("Linux 5.3 - 5.4 (97% confidence)"),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByText("OS family")).toBeInTheDocument();
+  });
+
   it("shows the profile name in the detail panel when present", async () => {
     render(<ScansPage />);
     const rows = screen.getAllByRole("row");
