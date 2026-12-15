@@ -157,6 +157,12 @@ linters:
 
   exclusions:
     rules:
+      # A swaggo annotation is one line; an enum list or a description can
+      # exceed the limit and cannot be wrapped.
+      - linters:
+          - lll
+        source: "^//\\t@(Param|Success|Failure)\\b"
+
       # ====================
       # TEST FILE EXCLUSIONS
       # ====================
