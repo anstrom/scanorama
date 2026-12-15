@@ -9,6 +9,8 @@ import (
 	"github.com/Ullaakut/nmap/v3"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/anstrom/scanorama/internal/nmapexec"
 )
 
 func TestCalculateDynamicTimeout(t *testing.T) {
@@ -552,25 +554,25 @@ func TestSetTimeout(t *testing.T) {
 }
 
 func TestNmapDiscoveryWithTargetsError(t *testing.T) {
+	// nmapexec reports a scan whose context was canceled as ErrScanInterrupt.
+	var gotCtxErr error
+	nmapexec.SetForTest(t, func(ctx context.Context, _ string, _ ...nmap.Option) (*nmap.Run, []string, error) {
+		gotCtxErr = ctx.Err()
+		return nil, nil, nmap.ErrScanInterrupt
+	})
 	engine := &Engine{}
-	ctx := context.Background()
 
-	// Test with invalid context (cancelled)
-	cancelCtx, cancel := context.WithCancel(ctx)
+	cancelCtx, cancel := context.WithCancel(context.Background())
 	cancel() // Cancel immediately
 
-	targets := []string{"192.168.1.1"}
-	config := &Config{Method: "tcp"}
+	results, err := engine.nmapDiscoveryWithTargets(cancelCtx,
+		[]string{"192.168.1.1"}, &Config{Method: "tcp"}, time.Second)
 
-	// This should handle cancelled context or nmap execution error
-	results, err := engine.nmapDiscoveryWithTargets(cancelCtx, targets, config, 1*time.Second)
-
-	// Either succeeds with empty results or fails with context error
-	if err != nil {
-		t.Logf("Expected error with cancelled context: %v", err)
-	} else {
-		assert.NotNil(t, results)
-	}
+	require.Error(t, err)
+	assert.ErrorIs(t, err, nmap.ErrScanInterrupt)
+	assert.Contains(t, err.Error(), "nmap scan failed")
+	assert.Nil(t, results)
+	assert.ErrorIs(t, gotCtxErr, context.Canceled, "nmap must run under the caller's canceled context")
 }
 
 func TestDiscoverValidation(t *testing.T) {
