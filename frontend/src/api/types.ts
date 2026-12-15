@@ -2514,6 +2514,11 @@ export interface components {
             description?: string;
             name?: string;
         };
+        "handlers.GroupUpdateRequest": {
+            color?: string;
+            description?: string;
+            name?: string;
+        };
         "handlers.HostRequest": {
             /**
              * @description Active controls scanning (ignore_scanning = !active). Omitted or null
@@ -5339,7 +5344,7 @@ export interface operations {
         /** @description Fields to change; omitted fields are kept */
         requestBody: {
             content: {
-                "application/json": components["schemas"]["handlers.GroupRequest"];
+                "application/json": components["schemas"]["handlers.GroupUpdateRequest"];
             };
         };
         responses: {
@@ -5557,6 +5562,15 @@ export interface operations {
                     "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
             /** @description Internal Server Error */
             500: {
                 headers: {
@@ -5605,6 +5619,15 @@ export interface operations {
             };
             /** @description Unauthorized */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

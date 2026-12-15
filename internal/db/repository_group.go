@@ -240,6 +240,12 @@ func (r *GroupRepository) AddHostsToGroup(ctx context.Context, groupID uuid.UUID
 	if len(hostIDs) == 0 {
 		return nil
 	}
+	// Check the group first: when both the group and a host are missing, the
+	// foreign key that fires first is not defined, and the group is what the
+	// caller should hear about.
+	if err := r.requireGroup(ctx, groupID); err != nil {
+		return err
+	}
 	// Build a multi-row INSERT with ON CONFLICT DO NOTHING.
 	placeholders := make([]string, len(hostIDs))
 	args := make([]interface{}, 0, len(hostIDs)*2)
@@ -253,15 +259,48 @@ func (r *GroupRepository) AddHostsToGroup(ctx context.Context, groupID uuid.UUID
 	)
 	_, err := r.db.ExecContext(ctx, query, args...)
 	if err != nil {
+		if pqErr := pq.As(err, pqerror.ForeignKeyViolation); pqErr != nil {
+			return membershipNotFoundError(pqErr, groupID)
+		}
 		return sanitizeDBError("add hosts to group", err)
 	}
 	return nil
+}
+
+// requireGroup returns a not-found error when the group does not exist.
+func (r *GroupRepository) requireGroup(ctx context.Context, groupID uuid.UUID) error {
+	var exists bool
+	if err := r.db.QueryRowContext(ctx,
+		"SELECT EXISTS(SELECT 1 FROM host_groups WHERE id = $1)", groupID,
+	).Scan(&exists); err != nil {
+		return sanitizeDBError("check group existence", err)
+	}
+	if !exists {
+		return errors.ErrNotFoundWithID("group", groupID.String())
+	}
+	return nil
+}
+
+// groupMembersGroupFK is the foreign key from host_group_members.group_id to
+// host_groups (named by PostgreSQL's default <table>_<column>_fkey scheme).
+const groupMembersGroupFK = "host_group_members_group_id_fkey"
+
+// membershipNotFoundError turns a foreign key violation on host_group_members
+// into a not-found error naming the missing side: the group, or a host.
+func membershipNotFoundError(pqErr *pq.Error, groupID uuid.UUID) error {
+	if pqErr.Constraint == groupMembersGroupFK {
+		return errors.ErrNotFoundWithID("group", groupID.String())
+	}
+	return errors.WrapScanError(errors.CodeNotFound, "one or more hosts not found", pqErr)
 }
 
 // RemoveHostsFromGroup removes hosts from a group.
 func (r *GroupRepository) RemoveHostsFromGroup(ctx context.Context, groupID uuid.UUID, hostIDs []uuid.UUID) error {
 	if len(hostIDs) == 0 {
 		return nil
+	}
+	if err := r.requireGroup(ctx, groupID); err != nil {
+		return err
 	}
 	_, err := r.db.ExecContext(ctx,
 		`DELETE FROM host_group_members WHERE group_id = $1 AND host_id = ANY($2::uuid[])`,
