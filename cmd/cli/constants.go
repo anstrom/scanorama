@@ -24,6 +24,7 @@ const payloadKeyName = "name"
 const (
 	payloadKeyNetworkID = "network_id"
 	payloadKeyProfileID = "profile_id"
+	payloadKeyMethod    = "method"
 )
 
 // timeFormatSeconds is how commands print a timestamp to the second.

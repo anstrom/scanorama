@@ -4,25 +4,20 @@
 package cli
 
 import (
-	"context"
+	"encoding/json"
 	"fmt"
+	"io"
 	"net"
+	"net/url"
 	"os"
-	"strings"
 	"time"
 
-	"github.com/anstrom/scanorama/internal/db"
-	"github.com/anstrom/scanorama/internal/discovery"
-	"github.com/google/uuid"
 	"github.com/spf13/cobra"
 )
 
 const (
 	// Discovery operation constants.
 	defaultDiscoveryTimeout = 30 // seconds for discovery timeout
-	defaultConcurrency      = 50 // default concurrency for discovery
-	timeoutBufferSeconds    = 30 // extra timeout buffer for operations
-	tableHeaderSeparatorLen = 70 // length of table header separator
 
 	// Dynamic timeout calculation constants - realistic values for network discovery
 	minTimeoutSeconds      = 10   // minimum timeout: 10 seconds
@@ -34,12 +29,23 @@ const (
 	defaultNetworkSize     = 254  // default network size estimate for /24 network
 	maxBatchBufferSeconds  = 3600 // maximum batch buffer: 1 hour
 
-	// SQL error constants.
-	sqlNoRowsError = "sql: no rows in result set"
+	discoveryEndpoint = "/discovery"
+	// discoveryPollInterval is how often a running job's status is read.
+	discoveryPollInterval = 2 * time.Second
+	// minDiscoveryWait covers the server's own five-minute limit on a
+	// discovery run plus time spent queued.
+	minDiscoveryWait = 6 * time.Minute
+	// maxDiscoveryPrefix is the largest network the server discovers (/16).
+	maxDiscoveryPrefix = 16
+	ipv4Bits           = 32
 )
 
+// validCLIDiscoveryMethods are the values --method accepts.
+var validCLIDiscoveryMethods = map[string]bool{
+	methodTCP: true, defaultDiscoveryMethod: true, methodARP: true, methodICMP: true,
+}
+
 var (
-	discoverDetectOS       bool
 	discoverAllNetworks    bool
 	discoverConfiguredNets bool
 	discoverNetworkName    string
@@ -57,10 +63,14 @@ var discoverCmd = &cobra.Command{
 
 Discovery can be performed on:
 - Specific CIDR networks (e.g., 192.168.1.0/24)
-- Configured networks from the database (--configured-networks or --network)
+- Configured networks (--configured-networks or --network)
 - Auto-discovered local networks (--all-networks)
 
-Network exclusions are automatically applied during discovery.`,
+Network exclusions are automatically applied during discovery.
+
+Discovery runs on the Scanorama server; this command starts the job, waits
+for it and prints what it found. A configured network is discovered with its
+own discovery method.`,
 	Example: `  scanorama discover 192.168.1.0/24
   scanorama discover --configured-networks
   scanorama discover --network corp-lan
@@ -107,7 +117,6 @@ func init() {
 	rootCmd.AddCommand(discoverCmd)
 
 	// Define flags
-	discoverCmd.Flags().BoolVar(&discoverDetectOS, "detect-os", false, "Enable OS detection during discovery")
 	discoverCmd.Flags().BoolVar(&discoverAllNetworks, "all-networks", false, "Discover all local network interfaces")
 	discoverCmd.Flags().BoolVar(&discoverConfiguredNets, "configured-networks", false,
 		"Discover all configured networks")
@@ -119,13 +128,14 @@ func init() {
 		"Name for the network when using --add (defaults to CIDR if not specified)")
 
 	// Add flag descriptions
-	discoverCmd.Flags().Lookup("detect-os").Usage = "Enable OS fingerprinting during host discovery"
-	discoverCmd.Flags().Lookup("all-networks").Usage = "Auto-discover all local network interfaces and scan them"
-	discoverCmd.Flags().Lookup("configured-networks").Usage = "Discover all active configured networks from database"
+	discoverCmd.Flags().Lookup("all-networks").Usage = "Discover the networks of this machine's interfaces " +
+		"(the machine running the command, not the server)"
+	discoverCmd.Flags().Lookup("configured-networks").Usage = "Discover all active configured networks"
 	discoverCmd.Flags().Lookup("network").Usage = "Discover specific configured network by name"
 	discoverCmd.Flags().Lookup("method").Usage = "Discovery method: ping (ICMP), tcp (TCP connect), " +
 		"arp (ARP scan), or icmp (alias for ping)"
-	discoverCmd.Flags().Lookup("timeout").Usage = "Maximum time to wait for discovery completion"
+	discoverCmd.Flags().Lookup("timeout").Usage = "Base seconds to wait for a job, scaled up with the size " +
+		"of the network; the job keeps running on the server after that"
 	discoverCmd.Flags().Lookup("add").Usage = "Add the discovered network to configured networks after discovery"
 	discoverCmd.Flags().Lookup("name").Usage = "Name for the network when using --add (defaults to CIDR)"
 
@@ -136,60 +146,6 @@ func init() {
 	if err := discoverCmd.RegisterFlagCompletionFunc("method", completeDiscoveryMethods); err != nil {
 		fmt.Fprintf(os.Stderr, "Warning: failed to register completion for method flag: %v\n", err)
 	}
-}
-
-// waitForDiscoveryCompletion waits for a discovery job to complete and shows progress.
-func waitForDiscoveryCompletion(ctx context.Context, database *db.DB, jobID interface{}, timeout time.Duration) error {
-	deadline := time.Now().Add(timeout)
-	lastStatus := ""
-
-	for time.Now().Before(deadline) {
-		select {
-		case <-ctx.Done():
-			return fmt.Errorf("discovery canceled")
-		default:
-		}
-
-		var status string
-		var completedAt *time.Time
-		var hostsDiscovered, hostsResponsive int
-
-		query := `SELECT status, completed_at, hosts_discovered, hosts_responsive
-		         FROM discovery_jobs WHERE id = $1`
-		err := database.QueryRowContext(ctx, query, jobID).Scan(
-			&status, &completedAt, &hostsDiscovered, &hostsResponsive)
-
-		if err != nil {
-			return fmt.Errorf("failed to check job status: %w", err)
-		}
-
-		// Show status updates
-		if status != lastStatus {
-			switch status {
-			case db.DiscoveryJobStatusRunning:
-				fmt.Printf("Discovery in progress...\n")
-			case db.DiscoveryJobStatusCompleted:
-				fmt.Printf("Discovery completed successfully!\n")
-				fmt.Printf("Found %d responsive hosts out of %d discovered\n", hostsResponsive, hostsDiscovered)
-				return nil
-			case db.DiscoveryJobStatusFailed:
-				return fmt.Errorf("discovery job failed")
-			}
-			lastStatus = status
-		}
-
-		if status == db.DiscoveryJobStatusCompleted {
-			return nil
-		}
-
-		if status == db.DiscoveryJobStatusFailed {
-			return fmt.Errorf("discovery job failed")
-		}
-
-		time.Sleep(2 * time.Second)
-	}
-
-	return fmt.Errorf("discovery job did not complete within %v", timeout)
 }
 
 // calculateDiscoveryTimeout calculates realistic timeout based on network size and user timeout.
@@ -207,7 +163,7 @@ func waitForDiscoveryCompletion(ctx context.Context, database *db.DB, jobID inte
 //   - Single host (/32): baseTimeout + ~0.5s = ~30s for baseTimeout=30
 //   - Small network (/28): baseTimeout + ~8s = ~38s for baseTimeout=30
 //   - Standard /24: baseTimeout + ~127s = ~157s for baseTimeout=30
-//   - Large network (/16): May reach hours for high user timeouts
+//   - Large network (/16): capped at 30 minutes
 func calculateDiscoveryTimeout(network string, baseTimeoutSeconds int) time.Duration {
 	// Validate input parameters
 	if baseTimeoutSeconds < 0 {
@@ -311,94 +267,6 @@ func estimateNetworkTargets(network string) int {
 	return targetCount
 }
 
-// calculateDynamicTimeout calculates timeout based on network size and base timeout.
-// This mirrors the logic
-
-// showDiscoveryResults displays the results of a completed discovery job.
-func showDiscoveryResults(database *db.DB, jobID interface{}) {
-	// Get job details
-	var hostsDiscovered, hostsResponsive int
-	var completedAt *time.Time
-	var network string
-
-	query := `SELECT hosts_discovered, hosts_responsive, completed_at, network
-	         FROM discovery_jobs WHERE id = $1`
-	err := database.QueryRow(query, jobID).Scan(&hostsDiscovered, &hostsResponsive, &completedAt, &network)
-
-	if err != nil {
-		fmt.Printf("Warning: Could not retrieve discovery results: %v\n", err)
-		return
-	}
-
-	fmt.Println("\n=== Discovery Results ===")
-	fmt.Printf("Network: %s\n", network)
-	fmt.Printf("Total hosts discovered: %d\n", hostsDiscovered)
-	fmt.Printf("Responsive hosts: %d\n", hostsResponsive)
-
-	if completedAt != nil {
-		fmt.Printf("Completed at: %s\n", completedAt.Format(time.RFC3339))
-	}
-
-	// Show recently discovered hosts
-	if hostsResponsive > 0 {
-		fmt.Println("\nRecently discovered hosts:")
-		showRecentHosts(database, network)
-	}
-}
-
-// showRecentHosts displays recently discovered hosts from the network.
-func showRecentHosts(database *db.DB, networkStr string) {
-	// Parse the network to get the CIDR
-	_, _, err := net.ParseCIDR(networkStr)
-	if err != nil {
-		fmt.Printf("Warning: Could not parse network CIDR: %v\n", err)
-		return
-	}
-
-	// Query for hosts in this network discovered recently (last hour)
-	query := `
-		SELECT ip_address, status, COALESCE(os_family, 'unknown') as os_family,
-		       COALESCE(discovery_method, '') as discovery_method, last_seen
-		FROM hosts
-		WHERE ip_address <<= $1
-		  AND last_seen > NOW() - INTERVAL '1 hour'
-		ORDER BY last_seen DESC
-		LIMIT 10`
-
-	rows, err := database.Query(query, networkStr)
-	if err != nil {
-		fmt.Printf("Warning: Could not query discovered hosts: %v\n", err)
-		return
-	}
-	defer func() {
-		if closeErr := rows.Close(); closeErr != nil {
-			fmt.Printf("Warning: failed to close rows: %v\n", closeErr)
-		}
-	}()
-
-	fmt.Printf("%-15s %-8s %-12s %-8s %s\n", "IP Address", "Status", "OS Family", "Method", "Last Seen")
-	fmt.Println(strings.Repeat("-", tableHeaderSeparatorLen))
-
-	count := 0
-	for rows.Next() {
-		var ip, status, osFamily, method string
-		var lastSeen time.Time
-
-		err := rows.Scan(&ip, &status, &osFamily, &method, &lastSeen)
-		if err != nil {
-			continue
-		}
-
-		fmt.Printf("%-15s %-8s %-12s %-8s %s\n",
-			ip, status, osFamily, method, lastSeen.Format("15:04:05"))
-		count++
-	}
-
-	if count == 0 {
-		fmt.Println("No hosts found in database for this network")
-	}
-}
-
 // discoverLocalNetworks discovers local network interfaces for --all-networks option.
 func discoverLocalNetworks() ([]string, error) {
 	var networks []string
@@ -433,274 +301,346 @@ func discoverLocalNetworks() ([]string, error) {
 }
 
 func runDiscovery(cmd *cobra.Command, args []string) {
-	// Validate method
-	validMethods := map[string]bool{
-		methodTCP:              true,
-		defaultDiscoveryMethod: true,
-		methodARP:              true,
-		methodICMP:             true,
-	}
-	if !validMethods[discoverMethod] {
+	if !validCLIDiscoveryMethods[discoverMethod] {
 		fmt.Fprintf(os.Stderr, "Error: invalid discovery method '%s'. Valid methods: tcp, ping, arp, icmp\n",
 			discoverMethod)
 		os.Exit(1)
 	}
+	opts := &discoverOptions{
+		AllNetworks: discoverAllNetworks, Configured: discoverConfiguredNets, NetworkName: discoverNetworkName,
+		Method: discoverMethod, MethodSet: cmd.Flags().Changed("method"),
+		TimeoutSeconds: discoverTimeout, Add: discoverAdd, AddName: discoverAddName,
+	}
+	if len(args) > 0 {
+		opts.CIDR = args[0]
+	}
 
-	// Determine target network(s)
-	networks := determineTargetNetworks(cmd, args)
-
-	withDatabaseOrExit(func(database *db.DB) {
-		// Add network to database if --add flag is specified
-		if discoverAdd && len(args) > 0 {
-			addNetworkFromDiscovery(database, args[0])
-		}
-		// Calculate maximum dynamic timeout across all networks for engine and context setup
-		var maxDynamicTimeout time.Duration
-		for _, network := range networks {
-			networkTimeout := calculateDiscoveryTimeout(network, discoverTimeout)
-			if networkTimeout > maxDynamicTimeout {
-				maxDynamicTimeout = networkTimeout
-			}
-		}
-
-		// Create discovery engine with dynamic timeout
-		engine := discovery.NewEngine(database)
-		engine.SetConcurrency(defaultConcurrency)
-		engine.SetTimeout(maxDynamicTimeout)
-
-		// Create context with dynamic timeout (plus buffer for overhead)
-		ctx, cancel := context.WithTimeout(context.Background(),
-			maxDynamicTimeout+time.Duration(timeoutBufferSeconds)*time.Second)
-		defer cancel()
-
-		// Process each network
-		for i, network := range networks {
-			if len(networks) > 1 {
-				fmt.Printf("\n=== Discovering Network %d/%d: %s ===\n", i+1, len(networks), network)
-			}
-
-			// Calculate dynamic timeout for this specific network
-			networkTimeout := calculateDiscoveryTimeout(network, discoverTimeout)
-			fmt.Printf("Estimated discovery time: %v (based on network size)\n", networkTimeout)
-
-			// Create discovery configuration with dynamic timeout
-			discoverConfig := &discovery.Config{
-				Network:     network,
-				Method:      discoverMethod,
-				DetectOS:    discoverDetectOS,
-				Timeout:     networkTimeout,
-				Concurrency: defaultConcurrency,
-				MaxHosts:    10000,
-			}
-
-			if verbose {
-				fmt.Printf("Starting discovery with config: %+v\n", discoverConfig)
-			}
-
-			// Run discovery
-			fmt.Printf("Discovering hosts on %s using %s method...\n", network, discoverMethod)
-
-			job, err := engine.Discover(ctx, discoverConfig)
-			if err != nil {
-				fmt.Fprintf(os.Stderr, "Error: Failed to start discovery for %s: %v\n", network, err)
-				continue
-			}
-
-			fmt.Printf("Discovery job started (ID: %s)\n", job.ID)
-
-			// Wait for completion with progress updates (using the same dynamic timeout)
-			err = waitForDiscoveryCompletion(ctx, database, job.ID, networkTimeout)
-			if err != nil {
-				fmt.Fprintf(os.Stderr, "Error: Discovery failed for %s: %v\n", network, err)
-				continue
-			}
-
-			// Show final results
-			showDiscoveryResults(database, job.ID)
-		}
-
-		fmt.Println("\nDiscovery complete!")
-		fmt.Println("Use 'scanorama hosts' to view all discovered hosts")
-		fmt.Println("Use 'scanorama networks list' to view network statistics")
-		fmt.Println("Use 'scanorama scan --live-hosts' to scan discovered hosts")
-	})
+	client := mustCreateAPIClient()
+	if err := discoverRun(client, cmd.OutOrStdout(), opts, discoveryPollInterval); err != nil {
+		reportCommandError(cmd.ErrOrStderr(), "run discovery", err)
+		os.Exit(1)
+	}
 }
 
-// determineTargetNetworks determines the target networks based on flags and arguments.
-func determineTargetNetworks(cmd *cobra.Command, args []string) []string {
-	if discoverAllNetworks {
-		return handleAllNetworksDiscovery()
-	}
-	if discoverConfiguredNets {
-		return handleConfiguredNetworksDiscovery()
-	}
-	if discoverNetworkName != "" {
-		return handleSingleConfiguredNetworkDiscovery()
-	}
-	return handleSingleNetworkDiscovery(cmd, args)
+// discoverOptions is what the discover flags ask for.
+type discoverOptions struct {
+	CIDR        string
+	AllNetworks bool
+	Configured  bool
+	NetworkName string
+	Method      string
+	// MethodSet is true when --method was given rather than defaulted.
+	MethodSet      bool
+	TimeoutSeconds int
+	Add            bool
+	AddName        string
 }
 
-// handleAllNetworksDiscovery handles the --all-networks option.
-func handleAllNetworksDiscovery() []string {
-	fmt.Println("Auto-discovering local networks...")
-	localNets, err := discoverLocalNetworks()
+// discoveryTarget is one network to discover. A registered network is
+// discovered through its own endpoint, with its own method.
+type discoveryTarget struct {
+	CIDR      string
+	Name      string
+	NetworkID string
+}
+
+// apiDiscoveryJob is the part of a discovery job the command reads.
+type apiDiscoveryJob struct {
+	ID         string  `json:"id"`
+	Status     string  `json:"status"`
+	Progress   float64 `json:"progress"`
+	HostsFound int     `json:"hosts_found"`
+	LastError  string  `json:"last_error"`
+}
+
+// discoverRun starts a discovery job on the server for each target network,
+// waits for it and prints what it found. One failing network does not stop
+// the others; the error reports how many failed.
+func discoverRun(client *APIClient, out io.Writer, opts *discoverOptions, poll time.Duration) error {
+	targets, err := discoveryTargets(client, out, opts)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error: Failed to discover local networks: %v\n", err)
-		os.Exit(1)
+		return err
 	}
 
-	if len(localNets) == 0 {
-		fmt.Fprintf(os.Stderr, "Error: No local networks found\n")
-		os.Exit(1)
-	}
-
-	fmt.Printf("Discovered %d local networks: %s\n", len(localNets), strings.Join(localNets, ", "))
-	return localNets
-}
-
-// handleSingleNetworkDiscovery handles single network discovery from arguments.
-func handleSingleNetworkDiscovery(cmd *cobra.Command, args []string) []string {
-	if len(args) == 0 {
-		fmt.Fprintf(os.Stderr, "Error: network argument required when --all-networks is not specified\n")
-		if helpErr := cmd.Help(); helpErr != nil {
-			fmt.Fprintf(os.Stderr, "Warning: failed to display help: %v\n", helpErr)
+	failed := 0
+	for i, target := range targets {
+		if len(targets) > 1 {
+			outf(out, "\n=== Discovering Network %d/%d: %s ===\n", i+1, len(targets), target.CIDR)
 		}
-		os.Exit(1)
+		if err := discoverOne(client, out, &target, opts, poll); err != nil {
+			failed++
+			outf(out, "Error: discovery of %s failed: %v\n", target.CIDR, err)
+		}
 	}
-	return []string{args[0]}
+	if failed > 0 {
+		return fmt.Errorf("discovery failed for %d of %d network(s)", failed, len(targets))
+	}
+
+	outln(out, "\nDiscovery complete!")
+	outln(out, "Use 'scanorama hosts' to view all discovered hosts")
+	outln(out, "Use 'scanorama scan --live-hosts' to scan discovered hosts")
+	return nil
 }
 
-// handleConfiguredNetworksDiscovery handles discovery of all configured networks.
-func handleConfiguredNetworksDiscovery() []string {
-	var networks []string
+// discoveryTargets resolves the flags to the networks to discover.
+func discoveryTargets(client *APIClient, out io.Writer, opts *discoverOptions) ([]discoveryTarget, error) {
+	switch {
+	case opts.AllNetworks:
+		return localDiscoveryTargets(out)
 
-	err := withDatabase(func(database *db.DB) error {
-		query := `SELECT cidr FROM networks WHERE is_active = true ORDER BY name`
-		rows, err := database.Query(query)
+	case opts.Configured:
+		networks, err := fetchNetworks(client, false, "")
 		if err != nil {
-			return fmt.Errorf("failed to query configured networks: %w", err)
+			return nil, err
 		}
-		defer func() {
-			if closeErr := rows.Close(); closeErr != nil {
-				fmt.Printf("Warning: failed to close rows: %v\n", closeErr)
-			}
-		}()
-
-		for rows.Next() {
-			var cidr string
-			if err := rows.Scan(&cidr); err != nil {
-				fmt.Printf("Warning: failed to scan network: %v\n", err)
-				continue
-			}
-			networks = append(networks, cidr)
+		if len(networks) == 0 {
+			return nil, fmt.Errorf("no active configured networks; add one with 'scanorama networks add'")
 		}
-		return nil
-	})
+		targets := make([]discoveryTarget, len(networks))
+		for i := range networks {
+			targets[i] = discoveryTarget{CIDR: networks[i].CIDR, Name: networks[i].Name, NetworkID: networks[i].ID}
+		}
+		return targets, nil
 
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
-		os.Exit(1)
-	}
-
-	if len(networks) == 0 {
-		fmt.Fprintf(os.Stderr, "Error: No active configured networks found\n")
-		fmt.Fprintf(os.Stderr, "Use 'scanorama networks add' to configure networks first\n")
-		os.Exit(1)
-	}
-
-	fmt.Printf("Discovering %d configured networks: %s\n", len(networks), strings.Join(networks, ", "))
-	return networks
-}
-
-// handleSingleConfiguredNetworkDiscovery handles discovery of a single configured network by name.
-func handleSingleConfiguredNetworkDiscovery() []string {
-	var cidr string
-
-	err := withDatabase(func(database *db.DB) error {
-		query := `SELECT cidr FROM networks WHERE name = $1 AND is_active = true`
-		err := database.QueryRow(query, discoverNetworkName).Scan(&cidr)
+	case opts.NetworkName != "":
+		network, err := findNetworkByName(client, opts.NetworkName)
 		if err != nil {
-			if err.Error() == sqlNoRowsError {
-				return fmt.Errorf("network '%s' not found or not active", discoverNetworkName)
-			}
-			return fmt.Errorf("failed to query network '%s': %w", discoverNetworkName, err)
+			return nil, err
 		}
-		return nil
-	})
+		return []discoveryTarget{{CIDR: network.CIDR, Name: network.Name, NetworkID: network.ID}}, nil
 
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
-		fmt.Fprintf(os.Stderr, "Use 'scanorama networks list' to see available networks\n")
-		os.Exit(1)
+	case opts.CIDR == "":
+		return nil, fmt.Errorf("a network is required: give a CIDR, --network, --configured-networks or --all-networks")
+
+	case opts.Add:
+		network, err := addDiscoveredNetwork(client, out, opts)
+		if err != nil {
+			return nil, err
+		}
+		return []discoveryTarget{{CIDR: network.CIDR, Name: network.Name, NetworkID: network.ID}}, nil
+
+	default:
+		cidr, err := discoveryCIDR(opts.CIDR)
+		if err != nil {
+			return nil, err
+		}
+		return []discoveryTarget{{CIDR: cidr}}, nil
 	}
-
-	fmt.Printf("Discovering configured network '%s' (%s)\n", discoverNetworkName, cidr)
-	return []string{cidr}
 }
 
-// addNetworkFromDiscovery adds a network to the database during discovery.
-func addNetworkFromDiscovery(database *db.DB, cidrStr string) {
-	// Validate CIDR
-	_, ipnet, err := net.ParseCIDR(cidrStr)
+// localDiscoveryTargets returns the networks of this machine's interfaces.
+func localDiscoveryTargets(out io.Writer) ([]discoveryTarget, error) {
+	outln(out, "Auto-discovering the local networks of this machine...")
+	local, err := discoverLocalNetworks()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error: invalid CIDR format '%s': %v\n", cidrStr, err)
-		os.Exit(1)
+		return nil, fmt.Errorf("failed to discover local networks: %w", err)
 	}
-
-	// Determine network name
-	networkName := discoverAddName
-	if networkName == "" {
-		networkName = cidrStr // Use CIDR as name if no name specified
+	if len(local) == 0 {
+		return nil, fmt.Errorf("no local networks found")
 	}
+	// An interface address is a host inside its network: discover the
+	// network, once.
+	targets := make([]discoveryTarget, 0, len(local))
+	seen := make(map[string]bool, len(local))
+	for _, address := range local {
+		cidr, err := discoveryCIDR(address)
+		if err != nil || seen[cidr] {
+			continue
+		}
+		seen[cidr] = true
+		targets = append(targets, discoveryTarget{CIDR: cidr})
+	}
+	if len(targets) == 0 {
+		return nil, fmt.Errorf("no local networks small enough to discover (the limit is /%d)", maxDiscoveryPrefix)
+	}
+	return targets, nil
+}
 
-	// Check if network with same name or CIDR already exists
-	var existingCount int
-	checkQuery := `SELECT COUNT(*) FROM networks WHERE name = $1 OR cidr = $2`
-	err = database.QueryRow(checkQuery, networkName, ipnet.String()).Scan(&existingCount)
+// discoveryCIDR returns the network address of a CIDR (a bare address is a
+// /32) and rejects a network larger than the server will discover.
+func discoveryCIDR(target string) (string, error) {
+	if ip := net.ParseIP(target); ip != nil && ip.To4() != nil {
+		target += "/32"
+	}
+	_, ipnet, err := net.ParseCIDR(target)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error checking existing networks: %v\n", err)
-		os.Exit(1)
+		return "", fmt.Errorf("invalid network '%s': expected a CIDR such as 192.168.1.0/24", target)
+	}
+	if ones, bits := ipnet.Mask.Size(); bits == ipv4Bits && ones < maxDiscoveryPrefix {
+		return "", fmt.Errorf("network %s is too large to discover: the limit is /%d", ipnet, maxDiscoveryPrefix)
+	}
+	return ipnet.String(), nil
+}
+
+// addDiscoveredNetwork registers the CIDR as a network, or returns the
+// network that already has that name or CIDR.
+func addDiscoveredNetwork(client *APIClient, out io.Writer, opts *discoverOptions) (*apiNetwork, error) {
+	cidr, err := discoveryCIDR(opts.CIDR)
+	if err != nil {
+		return nil, err
+	}
+	name := opts.AddName
+	if name == "" {
+		name = cidr
 	}
 
-	if existingCount > 0 {
-		fmt.Printf("Network '%s' (%s) already exists, skipping addition\n", networkName, ipnet.String())
+	resp, err := client.Post(networksEndpoint, map[string]interface{}{
+		payloadKeyName: name, "cidr": cidr, "discovery_method": opts.Method, "is_active": true,
+	})
+	if err == nil {
+		var network apiNetwork
+		if err := decodeBody(resp, &network); err != nil {
+			return nil, err
+		}
+		outf(out, "Added network '%s' (%s)\n", network.Name, network.CIDR)
+		return &network, nil
+	}
+	if !isAPIStatus(err, StatusConflict) {
+		return nil, err
+	}
+
+	networks, listErr := fetchNetworks(client, true, "")
+	if listErr != nil {
+		return nil, listErr
+	}
+	// Reuse the network only if it is the same network. A different network
+	// that merely has the name must not be discovered in its place.
+	for i := range networks {
+		if networks[i].CIDR == cidr {
+			outf(out, "Network '%s' (%s) is already configured and uses its own discovery method\n",
+				networks[i].Name, networks[i].CIDR)
+			return &networks[i], nil
+		}
+	}
+	for i := range networks {
+		if networks[i].Name == name {
+			return nil, fmt.Errorf("the name '%s' is taken by network %s; choose another with --name",
+				name, networks[i].CIDR)
+		}
+	}
+	return nil, err
+}
+
+// discoverOne runs discovery of one target and prints the outcome.
+func discoverOne(
+	client *APIClient, out io.Writer, target *discoveryTarget, opts *discoverOptions, poll time.Duration,
+) error {
+	// The server gives nmap up to five minutes and may queue the job behind
+	// scans, so a shorter wait would give up on jobs that go on to succeed.
+	timeout := calculateDiscoveryTimeout(target.CIDR, opts.TimeoutSeconds)
+	if timeout < minDiscoveryWait {
+		timeout = minDiscoveryWait
+	}
+	job, err := startDiscovery(client, out, target, opts)
+	if err != nil {
+		return err
+	}
+	outf(out, "Discovery job started (ID: %s); waiting up to %v...\n", job.ID, timeout)
+
+	done, err := waitForDiscovery(client, job.ID, scanWait{interval: poll, timeout: timeout})
+	if err != nil {
+		return err
+	}
+	outf(out, "Discovery of %s completed: %d host(s) found\n", target.CIDR, done.HostsFound)
+	showDiscoveryChanges(client, out, job.ID)
+	return nil
+}
+
+// startDiscovery creates and starts the job. A registered network is
+// discovered with its own method; a bare CIDR with opts.Method.
+func startDiscovery(
+	client *APIClient, out io.Writer, target *discoveryTarget, opts *discoverOptions,
+) (*apiDiscoveryJob, error) {
+	var job apiDiscoveryJob
+	if target.NetworkID != "" {
+		if opts.MethodSet && !opts.Add {
+			outf(out, "Note: --method is ignored for the configured network '%s'; it uses its own method\n",
+				target.Name)
+		}
+		outf(out, "Discovering hosts on %s (%s)...\n", target.Name, target.CIDR)
+		resp, err := client.Post(networksEndpoint+"/"+url.PathEscape(target.NetworkID)+"/discover", nil)
+		if err != nil {
+			return nil, err
+		}
+		if err := decodeBody(resp, &job); err != nil {
+			return nil, err
+		}
+		return &job, nil
+	}
+
+	outf(out, "Discovering hosts on %s using %s method...\n", target.CIDR, opts.Method)
+	resp, err := client.Post(discoveryEndpoint, map[string]interface{}{
+		"networks": []string{target.CIDR}, payloadKeyMethod: apiDiscoveryMethod(opts.Method),
+	})
+	if err != nil {
+		return nil, err
+	}
+	if err := decodeBody(resp, &job); err != nil {
+		return nil, err
+	}
+	if _, err := client.Post(discoveryEndpoint+"/"+url.PathEscape(job.ID)+"/start", nil); err != nil {
+		return nil, fmt.Errorf("discovery job %s was created but could not be started: %w", job.ID, err)
+	}
+	return &job, nil
+}
+
+// apiDiscoveryMethod maps the CLI's method names onto the discovery API's.
+func apiDiscoveryMethod(method string) string {
+	if method == methodTCP {
+		return "tcp_connect"
+	}
+	return method
+}
+
+// waitForDiscovery polls the job until it completes, fails or the wait ends.
+func waitForDiscovery(client *APIClient, jobID string, wait scanWait) (*apiDiscoveryJob, error) {
+	deadline := time.Now().Add(wait.timeout)
+	for {
+		resp, err := client.Get(discoveryEndpoint + "/" + url.PathEscape(jobID))
+		if err != nil {
+			return nil, err
+		}
+		var job apiDiscoveryJob
+		if err := decodeBody(resp, &job); err != nil {
+			return nil, err
+		}
+		switch job.Status {
+		case scanStatusCompleted:
+			return &job, nil
+		case scanStatusFailed:
+			// The API does not report why a job failed.
+			if job.LastError != "" {
+				return nil, fmt.Errorf("job %s failed: %s", jobID, job.LastError)
+			}
+			return nil, fmt.Errorf("job %s failed; the server log has the reason", jobID)
+		}
+		if time.Now().After(deadline) {
+			return nil, fmt.Errorf("job %s is still %s after %v; it keeps running on the server", jobID, job.Status,
+				wait.timeout)
+		}
+		time.Sleep(wait.interval)
+	}
+}
+
+// showDiscoveryChanges prints what the run changed. The summary is extra, so
+// a failure to read it is not an error.
+func showDiscoveryChanges(client *APIClient, out io.Writer, jobID string) {
+	resp, err := client.Get(discoveryEndpoint + "/" + url.PathEscape(jobID) + "/diff")
+	if err != nil {
 		return
 	}
-
-	// Create network
-	network := &db.Network{
-		ID:              uuid.New(),
-		Name:            networkName,
-		CIDR:            db.NetworkAddr{IPNet: *ipnet},
-		DiscoveryMethod: discoverMethod,
-		IsActive:        true,
-		ScanEnabled:     true,
-		CreatedAt:       time.Now(),
-		UpdatedAt:       time.Now(),
+	var diff struct {
+		NewHosts []struct {
+			IP string `json:"ip_address"`
+		} `json:"new_hosts"`
+		GoneHosts    []json.RawMessage `json:"gone_hosts"`
+		ChangedHosts []json.RawMessage `json:"changed_hosts"`
 	}
-
-	// Insert into database
-	insertQuery := `
-		INSERT INTO networks (id, name, cidr, discovery_method, is_active, scan_enabled, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`
-
-	_, err = database.Exec(insertQuery,
-		network.ID,
-		network.Name,
-		network.CIDR.String(),
-		network.DiscoveryMethod,
-		network.IsActive,
-		network.ScanEnabled,
-		network.CreatedAt,
-		network.UpdatedAt,
-	)
-
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error adding network: %v\n", err)
-		os.Exit(1)
+	if err := decodeBody(resp, &diff); err != nil {
+		return
 	}
-
-	fmt.Printf("✅ Network '%s' (%s) added to configured networks\n", networkName, ipnet.String())
-	fmt.Printf("   Discovery method: %s, Active: %t, Scan enabled: %t\n",
-		network.DiscoveryMethod, network.IsActive, network.ScanEnabled)
+	outf(out, "  %d new, %d gone, %d changed\n", len(diff.NewHosts), len(diff.GoneHosts), len(diff.ChangedHosts))
+	for _, host := range diff.NewHosts {
+		outf(out, "  new: %s\n", host.IP)
+	}
 }

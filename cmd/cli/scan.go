@@ -188,7 +188,7 @@ func scanRun(client *APIClient, out io.Writer, opts *scanOptions, wait scanWait)
 		body["scan_type"] = opts.ScanType
 	}
 	if opts.Profile != "" {
-		body["profile_id"] = opts.Profile
+		body[payloadKeyProfileID] = opts.Profile
 	}
 
 	outf(out, "Starting scan of %d target(s)...\n", len(targets))
