@@ -371,19 +371,43 @@ describe("useScanResults", () => {
 
     expect(mockGet).toHaveBeenCalledWith(
       "/scans/{scanId}/results",
-      expect.objectContaining({ params: { path: { scanId: "scan-1" } } }),
+      expect.objectContaining({
+        params: {
+          path: { scanId: "scan-1" },
+          query: { page: 1, page_size: 100 },
+        },
+      }),
     );
   });
 
-  it("caches the result under the ['scans', 'results', scanId] query key", async () => {
+  it("requests the given page", async () => {
     mockGet.mockResolvedValue(ok(mockScanResults));
 
-    const { result, queryClient } = renderHookWithQuery(() =>
-      useScanResults("scan-1", "completed"),
+    const { result } = renderHookWithQuery(() =>
+      useScanResults("scan-1", "completed", 3),
     );
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
-    const cached = queryClient.getQueryData(["scans", "results", "scan-1"]);
+    expect(mockGet).toHaveBeenCalledWith(
+      "/scans/{scanId}/results",
+      expect.objectContaining({
+        params: {
+          path: { scanId: "scan-1" },
+          query: { page: 3, page_size: 100 },
+        },
+      }),
+    );
+  });
+
+  it("caches each page under ['scans', 'results', scanId, page]", async () => {
+    mockGet.mockResolvedValue(ok(mockScanResults));
+
+    const { result, queryClient } = renderHookWithQuery(() =>
+      useScanResults("scan-1", "completed", 2),
+    );
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+    const cached = queryClient.getQueryData(["scans", "results", "scan-1", 2]);
     expect(cached).toBeDefined();
   });
 });

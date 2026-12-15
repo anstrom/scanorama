@@ -2,49 +2,13 @@ import { useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../client";
 import { ApiError } from "../errors";
+import type { components } from "../types";
 
-export interface ScanResultEntry {
-  id?: string;
-  host_ip?: string;
-  hostname?: string;
-  port?: number;
-  protocol?: string;
-  state?: string;
-  service?: string;
-  version?: string;
-  banner?: string;
-  scan_time?: string;
-  os_name?: string;
-  os_family?: string;
-  os_version?: string;
-  os_confidence?: number;
-}
+type ScanResultsResponse =
+  components["schemas"]["handlers.ScanResultsResponse"];
 
-export interface ScanResultsSummary {
-  scan_id?: string;
-  total_hosts?: number;
-  total_ports?: number;
-  open_ports?: number;
-  closed_ports?: number;
-  duration?: string;
-}
-
-export interface ScanResultsData {
-  scan_id?: string;
-  total_hosts?: number;
-  total_ports?: number;
-  open_ports?: number;
-  closed_ports?: number;
-  generated_at?: string;
-  results?: ScanResultEntry[];
-  summary?: ScanResultsSummary;
-  pagination?: {
-    page?: number;
-    page_size?: number;
-    total_items?: number;
-    total_pages?: number;
-  };
-}
+/** Results per page of GET /scans/{scanId}/results; the API's maximum. */
+export const SCAN_RESULTS_PAGE_SIZE = 100;
 
 type ScanStatus =
   | "pending"
@@ -183,18 +147,25 @@ export function useCreateScan() {
   });
 }
 
-export function useScanResults(scanId: string, scanStatus?: string) {
+export function useScanResults(
+  scanId: string,
+  scanStatus?: string,
+  page = 1,
+) {
   return useQuery({
-    queryKey: ["scans", "results", scanId],
+    queryKey: ["scans", "results", scanId, page],
     queryFn: async () => {
       const { data, error, response } = await api.GET(
         "/scans/{scanId}/results",
         {
-          params: { path: { scanId } },
+          params: {
+            path: { scanId },
+            query: { page, page_size: SCAN_RESULTS_PAGE_SIZE },
+          },
         },
       );
       if (error) throw new ApiError(response.status, error);
-      return data as ScanResultsData | undefined;
+      return data as ScanResultsResponse | undefined;
     },
     enabled: !!scanId,
     refetchInterval:

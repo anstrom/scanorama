@@ -10,6 +10,7 @@ import { isNotFound } from "../api/errors";
 import { StatusBadge } from "./status-badge";
 import { Skeleton } from "./skeleton";
 import { Button } from "./button";
+import { PaginationBar } from "./pagination-bar";
 import { useToast } from "./toast-provider";
 import { formatRelativeTime, cn } from "../lib/utils";
 import type { components } from "../api/types";
@@ -63,11 +64,17 @@ export function ScanDetailPanel({ scan, onClose }: DetailPanelProps) {
   const { data: profileData, isLoading: profileLoading } = useProfile(
     scan.profile_id,
   );
+  // The results page belongs to the scan it was chosen for, so switching to
+  // another scan starts again at page 1.
+  const [pageState, setPageState] = useState({ scanId: scan.id, page: 1 });
+  const page = pageState.scanId === scan.id ? pageState.page : 1;
+  const setPage = (next: number) =>
+    setPageState({ scanId: scan.id, page: next });
   const {
     data: resultsData,
     isLoading: resultsLoading,
     isError: resultsError,
-  } = useScanResults(scan.id ?? "", scan.status);
+  } = useScanResults(scan.id ?? "", scan.status, page);
 
   const { toast } = useToast();
   const { mutateAsync: stopScan, isPending: isStopping } = useStopScan();
@@ -100,8 +107,14 @@ export function ScanDetailPanel({ scan, onClose }: DetailPanelProps) {
   }
 
   const allResults = resultsData?.results ?? [];
+  const totalResults =
+    resultsData?.pagination?.total_items ?? allResults.length;
+  const totalPages = resultsData?.pagination?.total_pages ?? 1;
+  const pageSize = resultsData?.pagination?.page_size ?? allResults.length;
+  const firstShown = (page - 1) * pageSize + 1;
+  const lastShown = firstShown + allResults.length - 1;
 
-  // Port state counts derived from the full result set.
+  // Port state counts derived from the results on this page.
   const portCounts = allResults.reduce<Record<string, number>>((acc, r) => {
     const state = r.state ?? "unknown";
     acc[state] = (acc[state] ?? 0) + 1;
@@ -394,6 +407,21 @@ export function ScanDetailPanel({ scan, onClose }: DetailPanelProps) {
                     ))}
                   </tbody>
                 </table>
+              </div>
+            )}
+
+            {!resultsLoading && !resultsError && totalPages > 1 && (
+              <div className="mt-3">
+                <p className="text-xs text-text-muted tabular-nums">
+                  Results {firstShown}–{lastShown} of {totalResults}
+                </p>
+                <PaginationBar
+                  page={page}
+                  totalPages={totalPages}
+                  onPrev={() => setPage(page - 1)}
+                  onNext={() => setPage(page + 1)}
+                  className="mt-2"
+                />
               </div>
             )}
           </section>
