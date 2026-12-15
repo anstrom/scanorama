@@ -58,7 +58,7 @@ export function AddNetworkModal({ onClose, onCreated }: AddNetworkModalProps) {
     }
 
     try {
-      await createNetwork({
+      const created = await createNetwork({
         name: trimmedName,
         cidr: trimmedCidr,
         description: description.trim() || undefined,
@@ -66,7 +66,14 @@ export function AddNetworkModal({ onClose, onCreated }: AddNetworkModalProps) {
         scan_enabled: scanEnabled,
         is_active: true,
       });
-      toast.success("Network created");
+      // The server stores a CIDR with host bits (10.0.0.5/24) as its network
+      // address (10.0.0.0/24); say so rather than leave the user to notice.
+      const storedCidr = created?.cidr;
+      toast.success(
+        storedCidr && storedCidr !== trimmedCidr
+          ? `Network created as ${storedCidr}`
+          : "Network created",
+      );
       onCreated?.();
       onClose();
     } catch (err) {
