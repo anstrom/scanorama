@@ -624,11 +624,14 @@ export function DashboardPage() {
             loading={activeHostsLoading}
             href="/hosts"
           />
+          {/* Global only: the count matches what the Exclusions page lists.
+              Network-scoped exclusions are shown on each network. */}
           <StatCard
-            label="Exclusions"
-            value={(stats?.exclusions?.total as number) ?? "—"}
+            label="Global Exclusions"
+            value={(stats?.exclusions?.global as number) ?? "—"}
             icon={ShieldOff}
             loading={statsLoading}
+            href="/exclusions"
           />
         </div>
       </div>

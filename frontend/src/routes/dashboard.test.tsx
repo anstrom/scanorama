@@ -82,7 +82,7 @@ function setupDefaultMocks() {
     data: {
       networks: { total: 5 },
       hosts: { total: 42, active: 30 },
-      exclusions: { total: 3 },
+      exclusions: { total: 7, global: 3, network: 4 },
     },
     isLoading: false,
   } as unknown as ReturnType<typeof useNetworkStats>);
@@ -236,7 +236,7 @@ describe("DashboardPage", () => {
     expect(screen.getByText("Networks")).toBeInTheDocument();
     expect(screen.getAllByText("Hosts").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText("Active Hosts")).toBeInTheDocument();
-    expect(screen.getByText("Exclusions")).toBeInTheDocument();
+    expect(screen.getByText("Global Exclusions")).toBeInTheDocument();
   });
 
   it("shows network count in stat card", async () => {
@@ -257,10 +257,20 @@ describe("DashboardPage", () => {
     expect(screen.getByText("30")).toBeInTheDocument();
   });
 
-  it("shows exclusion count in stat card", async () => {
+  it("shows the global exclusion count, matching the Exclusions page", async () => {
     await renderWithRouter(<DashboardPage />);
-    expect(screen.getByText("Exclusions")).toBeInTheDocument();
+    expect(screen.getByText("Global Exclusions")).toBeInTheDocument();
     expect(screen.getByText("3")).toBeInTheDocument();
+    // The total includes network-scoped exclusions the page does not list.
+    expect(screen.queryByText("7")).not.toBeInTheDocument();
+  });
+
+  it("links the global exclusions tile to the Exclusions page", async () => {
+    await renderWithRouter(<DashboardPage />);
+    expect(screen.getByText("Global Exclusions").closest("a")).toHaveAttribute(
+      "href",
+      "/exclusions",
+    );
   });
 
   it("shows em-dash when stat data is unavailable", async () => {
