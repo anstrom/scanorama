@@ -4,18 +4,11 @@ import type { components } from "../types";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
-export type AlertRule = components["schemas"]["docs.AlertRuleResponse"];
-
-// The swagger spec reuses AlertRuleResponse for request bodies; these local
-// aliases document the intended subset until the spec is updated.
-export type CreateAlertRuleBody = Pick<
-  AlertRule,
-  "host_id" | "group_id" | "tag" | "trigger" | "channel_url"
->;
-export type UpdateAlertRuleBody = Pick<
-  AlertRule,
-  "trigger" | "channel_url" | "enabled"
->;
+export type AlertRule = components["schemas"]["db.AlertRule"];
+export type CreateAlertRuleBody =
+  components["schemas"]["handlers.createAlertRuleRequest"];
+export type UpdateAlertRuleBody =
+  components["schemas"]["handlers.updateAlertRuleRequest"];
 
 // ── Query keys ────────────────────────────────────────────────────────────────
 

@@ -1,5 +1,237 @@
 basePath: /api/v1
 definitions:
+  db.AlertRule:
+    properties:
+      channel_type:
+        type: string
+      channel_url:
+        type: string
+      created_at:
+        type: string
+      enabled:
+        type: boolean
+      group_id:
+        type: string
+      host_id:
+        type: string
+      id:
+        type: string
+      tag:
+        type: string
+      trigger:
+        enum:
+        - online
+        - offline
+        - both
+        type: string
+      updated_at:
+        type: string
+    type: object
+  db.AttachedHostSummary:
+    properties:
+      device_type:
+        description: DeviceType is the host's device type; "unknown" when unclassified.
+        enum:
+        - router
+        - switch
+        - access_point
+        - firewall
+        - server
+        - workstation
+        - laptop
+        - hypervisor
+        - nas
+        - printer
+        - camera
+        - phone
+        - tablet
+        - tv_media
+        - iot
+        - smart_home
+        - game_console
+        - voip
+        - unknown
+        type: string
+      device_type_source:
+        description: DeviceTypeSource is "inferred" or "manual"; omitted when unclassified.
+        enum:
+        - inferred
+        - manual
+        type: string
+      first_seen:
+        type: string
+      hostname:
+        type: string
+      id:
+        type: string
+      ip_address:
+        type: string
+      last_seen:
+        type: string
+      mac_address:
+        type: string
+      os_family:
+        type: string
+      status:
+        type: string
+      vendor:
+        type: string
+    type: object
+  db.CreateDeviceInput:
+    properties:
+      name:
+        type: string
+      notes:
+        type: string
+    type: object
+  db.Device:
+    properties:
+      created_at:
+        type: string
+      id:
+        type: string
+      name:
+        type: string
+      notes:
+        type: string
+      updated_at:
+        type: string
+    type: object
+  db.DeviceDetail:
+    properties:
+      created_at:
+        type: string
+      hosts:
+        items:
+          $ref: '#/definitions/db.AttachedHostSummary'
+        type: array
+      id:
+        type: string
+      known_macs:
+        items:
+          $ref: '#/definitions/db.DeviceKnownMAC'
+        type: array
+      known_names:
+        items:
+          $ref: '#/definitions/db.DeviceKnownName'
+        type: array
+      name:
+        type: string
+      notes:
+        type: string
+      updated_at:
+        type: string
+    type: object
+  db.DeviceKnownMAC:
+    properties:
+      device_id:
+        type: string
+      first_seen:
+        type: string
+      id:
+        type: string
+      last_seen:
+        type: string
+      mac_address:
+        type: string
+    type: object
+  db.DeviceKnownName:
+    properties:
+      device_id:
+        type: string
+      first_seen:
+        type: string
+      id:
+        type: string
+      last_seen:
+        type: string
+      name:
+        type: string
+      source:
+        enum:
+        - mdns
+        - dns
+        - snmp
+        - netbios
+        - user
+        type: string
+    type: object
+  db.DeviceSummary:
+    properties:
+      host_count:
+        type: integer
+      id:
+        type: string
+      mac_count:
+        type: integer
+      name:
+        type: string
+    type: object
+  db.UpdateDeviceInput:
+    properties:
+      name:
+        type: string
+      notes:
+        type: string
+    type: object
+  db.WebhookCreateResponse:
+    properties:
+      created_at:
+        type: string
+      enabled:
+        type: boolean
+      events:
+        items:
+          type: string
+        type: array
+      id:
+        type: string
+      secret:
+        type: string
+      updated_at:
+        type: string
+      url:
+        type: string
+    type: object
+  db.WebhookDeliveryLog:
+    properties:
+      attempt_count:
+        type: integer
+      created_at:
+        type: string
+      delivered_at:
+        type: string
+      endpoint_id:
+        type: string
+      event_type:
+        type: string
+      id:
+        type: string
+      last_error:
+        type: string
+      payload:
+        description: Payload is the delivered JSON document, embedded as is.
+        type: object
+      status_code:
+        type: integer
+    type: object
+  db.WebhookResponse:
+    properties:
+      created_at:
+        type: string
+      enabled:
+        type: boolean
+      events:
+        items:
+          type: string
+        type: array
+      id:
+        type: string
+      updated_at:
+        type: string
+      url:
+        type: string
+    type: object
   docs.ActivityEvent:
     properties:
       data:
@@ -89,105 +321,6 @@ definitions:
       timestamp:
         type: string
     type: object
-  docs.AlertRuleListResponse:
-    properties:
-      alert_rules:
-        items:
-          $ref: '#/definitions/docs.AlertRuleResponse'
-        type: array
-    type: object
-  docs.AlertRuleResponse:
-    properties:
-      channel_type:
-        example: webhook
-        type: string
-      channel_url:
-        example: https://example.com/hook
-        type: string
-      created_at:
-        type: string
-      enabled:
-        example: true
-        type: boolean
-      group_id:
-        type: string
-      host_id:
-        example: 550e8400-e29b-41d4-a716-446655440001
-        type: string
-      id:
-        example: 550e8400-e29b-41d4-a716-446655440000
-        type: string
-      tag:
-        example: nas
-        type: string
-      trigger:
-        enum:
-        - online
-        - offline
-        - both
-        example: offline
-        type: string
-      updated_at:
-        type: string
-    type: object
-  docs.AttachedHostResponse:
-    properties:
-      device_type:
-        description: DeviceType is the host's device type; "unknown" when unclassified.
-        enum:
-        - router
-        - switch
-        - access_point
-        - firewall
-        - server
-        - workstation
-        - laptop
-        - hypervisor
-        - nas
-        - printer
-        - camera
-        - phone
-        - tablet
-        - tv_media
-        - iot
-        - smart_home
-        - game_console
-        - voip
-        - unknown
-        example: router
-        type: string
-      device_type_source:
-        description: DeviceTypeSource is "inferred" or "manual"; omitted when unclassified.
-        enum:
-        - inferred
-        - manual
-        example: inferred
-        type: string
-      first_seen:
-        type: string
-      hostname:
-        example: router.local
-        type: string
-      id:
-        type: string
-      ip_address:
-        example: 192.168.1.1
-        type: string
-      last_seen:
-        type: string
-      mac_address:
-        example: 00:1B:44:11:3A:B7
-        type: string
-      os_family:
-        example: Linux
-        type: string
-      status:
-        example: up
-        type: string
-      vendor:
-        example: Netgear
-        type: string
-    type: object
   docs.AuthSessionResponse:
     properties:
       auth_enabled:
@@ -258,15 +391,6 @@ definitions:
         type: string
       tls_version:
         example: TLS 1.3
-        type: string
-    type: object
-  docs.CreateDeviceRequest:
-    properties:
-      name:
-        example: Living Room Router
-        type: string
-      notes:
-        example: Primary home router
         type: string
     type: object
   docs.CreateDiscoveryJobRequest:
@@ -458,105 +582,6 @@ definitions:
         type: integer
       value:
         example: server01.local
-        type: string
-    type: object
-  docs.DeviceDetailResponse:
-    properties:
-      created_at:
-        type: string
-      hosts:
-        items:
-          $ref: '#/definitions/docs.AttachedHostResponse'
-        type: array
-      id:
-        example: 550e8400-e29b-41d4-a716-446655440099
-        type: string
-      known_macs:
-        items:
-          $ref: '#/definitions/docs.DeviceKnownMACResponse'
-        type: array
-      known_names:
-        items:
-          $ref: '#/definitions/docs.DeviceKnownNameResponse'
-        type: array
-      name:
-        example: Living Room Router
-        type: string
-      notes:
-        example: Primary home router
-        type: string
-      updated_at:
-        type: string
-    type: object
-  docs.DeviceKnownMACResponse:
-    properties:
-      first_seen:
-        type: string
-      id:
-        type: string
-      last_seen:
-        type: string
-      mac_address:
-        example: 00:1B:44:11:3A:B7
-        type: string
-    type: object
-  docs.DeviceKnownNameResponse:
-    properties:
-      first_seen:
-        type: string
-      id:
-        type: string
-      last_seen:
-        type: string
-      name:
-        example: myrouter.local
-        type: string
-      source:
-        enum:
-        - mdns
-        - dns
-        - snmp
-        - netbios
-        - user
-        example: mdns
-        type: string
-    type: object
-  docs.DeviceListResponse:
-    properties:
-      devices:
-        items:
-          $ref: '#/definitions/docs.DeviceSummaryResponse'
-        type: array
-    type: object
-  docs.DeviceResponse:
-    properties:
-      created_at:
-        type: string
-      id:
-        example: 550e8400-e29b-41d4-a716-446655440099
-        type: string
-      name:
-        example: Living Room Router
-        type: string
-      notes:
-        example: Primary home router
-        type: string
-      updated_at:
-        type: string
-    type: object
-  docs.DeviceSummaryResponse:
-    properties:
-      host_count:
-        example: 1
-        type: integer
-      id:
-        example: 550e8400-e29b-41d4-a716-446655440099
-        type: string
-      mac_count:
-        example: 2
-        type: integer
-      name:
-        example: Living Room Router
         type: string
     type: object
   docs.DeviceTypeRequest:
@@ -1798,15 +1823,6 @@ definitions:
         example: 550e8400-e29b-41d4-a716-446655440001
         type: string
     type: object
-  docs.UpdateDeviceRequest:
-    properties:
-      name:
-        example: Updated Router Name
-        type: string
-      notes:
-        example: Updated notes
-        type: string
-    type: object
   docs.UpdateNetworkRequest:
     properties:
       cidr:
@@ -1885,71 +1901,19 @@ definitions:
         example: 1.2.3
         type: string
     type: object
-  docs.WebhookCreateEndpointResponse:
+  handlers.AlertRuleListResponse:
     properties:
-      created_at:
-        type: string
-      enabled:
-        example: true
-        type: boolean
-      events:
-        example:
-        - host.online
-        - scan.completed
+      alert_rules:
         items:
-          type: string
+          $ref: '#/definitions/db.AlertRule'
         type: array
-      id:
-        example: 550e8400-e29b-41d4-a716-446655440000
-        type: string
-      secret:
-        example: abc123...
-        type: string
-      updated_at:
-        type: string
-      url:
-        example: https://example.com/webhook
-        type: string
     type: object
-  docs.WebhookEndpointResponse:
+  handlers.DeviceListResponse:
     properties:
-      created_at:
-        type: string
-      enabled:
-        example: true
-        type: boolean
-      events:
-        example:
-        - host.online
-        - scan.completed
+      devices:
         items:
-          type: string
+          $ref: '#/definitions/db.DeviceSummary'
         type: array
-      id:
-        example: 550e8400-e29b-41d4-a716-446655440000
-        type: string
-      updated_at:
-        type: string
-      url:
-        example: https://example.com/webhook
-        type: string
-    type: object
-  docs.WebhookTestFailureResponse:
-    properties:
-      error:
-        example: Bad Gateway
-        type: string
-      message:
-        example: 'non-2xx response: 503'
-        type: string
-      request_id:
-        example: req-123
-        type: string
-      status_code:
-        example: 503
-        type: integer
-      timestamp:
-        type: string
     type: object
   handlers.DeviceTypeCount:
     properties:
@@ -2106,6 +2070,53 @@ definitions:
           $ref: '#/definitions/handlers.PortCount'
         type: array
     type: object
+  handlers.WebhookDeliveryLogListResponse:
+    properties:
+      logs:
+        items:
+          $ref: '#/definitions/db.WebhookDeliveryLog'
+        type: array
+    type: object
+  handlers.WebhookListResponse:
+    properties:
+      webhooks:
+        items:
+          $ref: '#/definitions/db.WebhookResponse'
+        type: array
+    type: object
+  handlers.WebhookTestResponse:
+    properties:
+      status:
+        type: string
+    type: object
+  handlers.createAlertRuleRequest:
+    properties:
+      channel_url:
+        type: string
+      group_id:
+        type: string
+      host_id:
+        type: string
+      tag:
+        type: string
+      trigger:
+        enum:
+        - online
+        - offline
+        - both
+        type: string
+    type: object
+  handlers.createWebhookRequest:
+    properties:
+      events:
+        items:
+          type: string
+        type: array
+      secret:
+        type: string
+      url:
+        type: string
+    type: object
   handlers.networkScanRequest:
     properties:
       os_detection:
@@ -2142,6 +2153,45 @@ definitions:
         items:
           type: string
         type: array
+    type: object
+  handlers.updateAlertRuleRequest:
+    properties:
+      channel_url:
+        type: string
+      enabled:
+        type: boolean
+      trigger:
+        enum:
+        - online
+        - offline
+        - both
+        type: string
+    type: object
+  handlers.updateWebhookRequest:
+    properties:
+      enabled:
+        type: boolean
+      events:
+        items:
+          type: string
+        type: array
+      secret:
+        type: string
+      url:
+        type: string
+    type: object
+  handlers.webhookTestFailure:
+    properties:
+      error:
+        type: string
+      message:
+        type: string
+      request_id:
+        type: string
+      status_code:
+        type: integer
+      timestamp:
+        type: string
     type: object
 host: localhost:8080
 info:
@@ -2237,11 +2287,11 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/docs.AlertRuleListResponse'
+            $ref: '#/definitions/handlers.AlertRuleListResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: List all alert rules
@@ -2258,22 +2308,22 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/docs.AlertRuleResponse'
+          $ref: '#/definitions/handlers.createAlertRuleRequest'
       produces:
       - application/json
       responses:
         "201":
           description: Created
           schema:
-            $ref: '#/definitions/docs.AlertRuleResponse'
+            $ref: '#/definitions/db.AlertRule'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Create an alert rule
@@ -2296,15 +2346,15 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Delete an alert rule
@@ -2326,19 +2376,19 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/docs.AlertRuleResponse'
+            $ref: '#/definitions/db.AlertRule'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Get an alert rule
@@ -2361,26 +2411,26 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/docs.AlertRuleResponse'
+          $ref: '#/definitions/handlers.updateAlertRuleRequest'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/docs.AlertRuleResponse'
+            $ref: '#/definitions/db.AlertRule'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Update an alert rule
@@ -2497,15 +2547,15 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/docs.DeviceListResponse'
+            $ref: '#/definitions/handlers.DeviceListResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: List devices
@@ -2522,26 +2572,26 @@ paths:
         name: device
         required: true
         schema:
-          $ref: '#/definitions/docs.CreateDeviceRequest'
+          $ref: '#/definitions/db.CreateDeviceInput'
       produces:
       - application/json
       responses:
         "201":
           description: Created
           schema:
-            $ref: '#/definitions/docs.DeviceResponse'
+            $ref: '#/definitions/db.Device'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Create device
@@ -2564,19 +2614,19 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Delete device
@@ -2599,23 +2649,23 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/docs.DeviceDetailResponse'
+            $ref: '#/definitions/db.DeviceDetail'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Get device
@@ -2638,30 +2688,30 @@ paths:
         name: device
         required: true
         schema:
-          $ref: '#/definitions/docs.UpdateDeviceRequest'
+          $ref: '#/definitions/db.UpdateDeviceInput'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/docs.DeviceResponse'
+            $ref: '#/definitions/db.Device'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Update device
@@ -2690,19 +2740,19 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Detach host from device
@@ -2730,19 +2780,19 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Attach host to device
@@ -2766,19 +2816,19 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Accept device suggestion
@@ -2801,19 +2851,19 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Dismiss device suggestion
@@ -3514,15 +3564,15 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/docs.AlertRuleListResponse'
+            $ref: '#/definitions/handlers.AlertRuleListResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: List alert rules for a host
@@ -5866,12 +5916,11 @@ paths:
         "200":
           description: OK
           schema:
-            additionalProperties: true
-            type: object
+            $ref: '#/definitions/handlers.WebhookListResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: List webhook endpoints
@@ -5888,22 +5937,22 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/docs.WebhookEndpointResponse'
+          $ref: '#/definitions/handlers.createWebhookRequest'
       produces:
       - application/json
       responses:
         "201":
           description: Created
           schema:
-            $ref: '#/definitions/docs.WebhookCreateEndpointResponse'
+            $ref: '#/definitions/db.WebhookCreateResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Create webhook endpoint
@@ -5926,15 +5975,15 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Delete webhook endpoint
@@ -5956,19 +6005,19 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/docs.WebhookEndpointResponse'
+            $ref: '#/definitions/db.WebhookResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Get webhook endpoint
@@ -5991,26 +6040,26 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/docs.WebhookEndpointResponse'
+          $ref: '#/definitions/handlers.updateWebhookRequest'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/docs.WebhookEndpointResponse'
+            $ref: '#/definitions/db.WebhookResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Update webhook endpoint
@@ -6038,16 +6087,15 @@ paths:
         "200":
           description: OK
           schema:
-            additionalProperties: true
-            type: object
+            $ref: '#/definitions/handlers.WebhookDeliveryLogListResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: List delivery logs
@@ -6071,24 +6119,23 @@ paths:
         "200":
           description: OK
           schema:
-            additionalProperties: true
-            type: object
+            $ref: '#/definitions/handlers.WebhookTestResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "502":
           description: Bad Gateway
           schema:
-            $ref: '#/definitions/docs.WebhookTestFailureResponse'
+            $ref: '#/definitions/handlers.webhookTestFailure'
       security:
       - ApiKeyAuth: []
       summary: Send test delivery

@@ -61,6 +61,16 @@ type updateWebhookRequest struct {
 }
 
 // ListWebhooks handles GET /api/v1/webhooks.
+//
+//	@Summary	List webhook endpoints
+//	@Description	Returns all registered webhook delivery endpoints.
+//	@Tags	Webhooks
+//	@Produce	json
+//	@Success	200 {object} WebhookListResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/webhooks [get]
+//	@ID	listWebhooks
 func (h *WebhookHandler) ListWebhooks(w http.ResponseWriter, r *http.Request) {
 	endpoints, err := h.svc.ListWebhooks(r.Context())
 	if err != nil {
@@ -71,10 +81,23 @@ func (h *WebhookHandler) ListWebhooks(w http.ResponseWriter, r *http.Request) {
 	for _, ep := range endpoints {
 		resp = append(resp, ep.ToResponse())
 	}
-	writeJSON(w, r, http.StatusOK, map[string]any{"webhooks": resp})
+	writeJSON(w, r, http.StatusOK, WebhookListResponse{Webhooks: resp})
 }
 
 // CreateWebhook handles POST /api/v1/webhooks.
+//
+//	@Summary	Create webhook endpoint
+//	@Description	Registers a new webhook delivery endpoint.
+//	@Tags	Webhooks
+//	@Accept	json
+//	@Produce	json
+//	@Param	body body createWebhookRequest       true  "Webhook input"
+//	@Success	201 {object} db.WebhookCreateResponse
+//	@Failure	400   {object} ErrorResponse
+//	@Failure	500   {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/webhooks [post]
+//	@ID	createWebhook
 func (h *WebhookHandler) CreateWebhook(w http.ResponseWriter, r *http.Request) {
 	var req createWebhookRequest
 	if err := parseJSON(r, &req); err != nil {
@@ -104,6 +127,19 @@ func (h *WebhookHandler) CreateWebhook(w http.ResponseWriter, r *http.Request) {
 }
 
 // GetWebhook handles GET /api/v1/webhooks/{id}.
+//
+//	@Summary	Get webhook endpoint
+//	@Description	Returns a single webhook endpoint by ID.
+//	@Tags	Webhooks
+//	@Produce	json
+//	@Param	id   path      string  true  "Webhook UUID" format(uuid)
+//	@Success	200 {object} db.WebhookResponse
+//	@Failure	400  {object} ErrorResponse
+//	@Failure	404  {object} ErrorResponse
+//	@Failure	500  {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/webhooks/{id} [get]
+//	@ID	getWebhook
 func (h *WebhookHandler) GetWebhook(w http.ResponseWriter, r *http.Request) {
 	id, err := extractUUIDFromPath(r)
 	if err != nil {
@@ -119,6 +155,21 @@ func (h *WebhookHandler) GetWebhook(w http.ResponseWriter, r *http.Request) {
 }
 
 // UpdateWebhook handles PATCH /api/v1/webhooks/{id}.
+//
+//	@Summary	Update webhook endpoint
+//	@Description	Applies partial updates to a webhook endpoint.
+//	@Tags	Webhooks
+//	@Accept	json
+//	@Produce	json
+//	@Param	id    path      string                   true  "Webhook UUID" format(uuid)
+//	@Param	body body updateWebhookRequest  true  "Update fields"
+//	@Success	200 {object} db.WebhookResponse
+//	@Failure	400   {object} ErrorResponse
+//	@Failure	404   {object} ErrorResponse
+//	@Failure	500   {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/webhooks/{id} [patch]
+//	@ID	updateWebhook
 func (h *WebhookHandler) UpdateWebhook(w http.ResponseWriter, r *http.Request) {
 	id, err := extractUUIDFromPath(r)
 	if err != nil {
@@ -159,6 +210,18 @@ func (h *WebhookHandler) UpdateWebhook(w http.ResponseWriter, r *http.Request) {
 }
 
 // DeleteWebhook handles DELETE /api/v1/webhooks/{id}.
+//
+//	@Summary	Delete webhook endpoint
+//	@Description	Removes a webhook endpoint and its delivery log.
+//	@Tags	Webhooks
+//	@Param	id  path  string  true  "Webhook UUID" format(uuid)
+//	@Success	204 "Successfully deleted"
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/webhooks/{id} [delete]
+//	@ID	deleteWebhook
 func (h *WebhookHandler) DeleteWebhook(w http.ResponseWriter, r *http.Request) {
 	id, err := extractUUIDFromPath(r)
 	if err != nil {
@@ -173,6 +236,21 @@ func (h *WebhookHandler) DeleteWebhook(w http.ResponseWriter, r *http.Request) {
 }
 
 // TestWebhook handles POST /api/v1/webhooks/{id}/test.
+//
+//	@Summary	Send test delivery
+//	@Description	Sends a sample webhook.test event to the endpoint URL and records the attempt in the
+//	@Description	delivery log. When the endpoint is unreachable or does not answer 2xx, responds 502 with
+//	@Description	the delivery error and the endpoint's HTTP status (omitted when there was no response).
+//	@Tags	Webhooks
+//	@Param	id  path  string  true  "Webhook UUID" format(uuid)
+//	@Success	200 {object} WebhookTestResponse
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Failure	502 {object} webhookTestFailure
+//	@Security	ApiKeyAuth
+//	@Router	/webhooks/{id}/test [post]
+//	@ID	testWebhook
 func (h *WebhookHandler) TestWebhook(w http.ResponseWriter, r *http.Request) {
 	id, err := extractUUIDFromPath(r)
 	if err != nil {
@@ -188,7 +266,7 @@ func (h *WebhookHandler) TestWebhook(w http.ResponseWriter, r *http.Request) {
 		handleDatabaseError(w, r, err, "test", entityTypeWebhook, h.logger)
 		return
 	}
-	writeJSON(w, r, http.StatusOK, map[string]any{responseKeyStatus: statusDelivered})
+	writeJSON(w, r, http.StatusOK, WebhookTestResponse{Status: statusDelivered})
 }
 
 // writeTestFailure reports a failed test delivery as 502 Bad Gateway: the
@@ -210,6 +288,19 @@ func (h *WebhookHandler) writeTestFailure(
 }
 
 // ListDeliveryLogs handles GET /api/v1/webhooks/{id}/logs.
+//
+//	@Summary	List delivery logs
+//	@Description	Returns delivery logs for a webhook endpoint (newest first, max 200).
+//	@Tags	Webhooks
+//	@Produce	json
+//	@Param	id     path      string  true   "Webhook UUID" format(uuid)
+//	@Param	limit  query     int     false  "Maximum log entries (default 50, max 200)"
+//	@Success	200 {object} WebhookDeliveryLogListResponse
+//	@Failure	400    {object} ErrorResponse
+//	@Failure	500    {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/webhooks/{id}/logs [get]
+//	@ID	listWebhookDeliveryLogs
 func (h *WebhookHandler) ListDeliveryLogs(w http.ResponseWriter, r *http.Request) {
 	id, err := extractUUIDFromPath(r)
 	if err != nil {
@@ -233,7 +324,7 @@ func (h *WebhookHandler) ListDeliveryLogs(w http.ResponseWriter, r *http.Request
 	if logs == nil {
 		logs = make([]*db.WebhookDeliveryLog, 0)
 	}
-	writeJSON(w, r, http.StatusOK, map[string]any{"logs": logs})
+	writeJSON(w, r, http.StatusOK, WebhookDeliveryLogListResponse{Logs: logs})
 }
 
 // validateWebhookURL checks that the URL is non-empty and starts with http/https.
@@ -264,4 +355,19 @@ func validateWebhookEvents(events []string) error {
 		seen[e] = struct{}{}
 	}
 	return nil
+}
+
+// WebhookListResponse is the body of GET /webhooks.
+type WebhookListResponse struct {
+	Webhooks []*db.WebhookResponse `json:"webhooks"`
+}
+
+// WebhookTestResponse is the body of a test delivery the endpoint accepted.
+type WebhookTestResponse struct {
+	Status string `json:"status"`
+}
+
+// WebhookDeliveryLogListResponse is the body of GET /webhooks/{id}/logs.
+type WebhookDeliveryLogListResponse struct {
+	Logs []*db.WebhookDeliveryLog `json:"logs"`
 }

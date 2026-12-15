@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -759,4 +760,50 @@ func TestUpdateDevice_ServiceError(t *testing.T) {
 	r.ServeHTTP(w, req)
 
 	assert.Equal(t, http.StatusInternalServerError, w.Code)
+}
+
+// An attached host's addresses are text on the wire, not the wrapped bytes.
+func TestGetDevice_AttachedHostAddressesAreText(t *testing.T) {
+	h, svc, ctrl := newDeviceHandlerWithMock(t)
+	defer ctrl.Finish()
+
+	id := uuid.New()
+	hw, err := net.ParseMAC("aa:bb:cc:dd:ee:ff")
+	require.NoError(t, err)
+	detail := makeDeviceDetail(id, "Router")
+	detail.Hosts = []db.AttachedHostSummary{{
+		ID:         uuid.New(),
+		IPAddress:  db.IPAddr{IP: net.ParseIP("192.168.1.1")},
+		MACAddress: &db.MACAddr{HardwareAddr: hw},
+		Status:     "up",
+		DeviceType: "router",
+	}}
+	svc.EXPECT().GetDeviceDetail(gomock.Any(), id).Return(detail, nil)
+
+	req := httptest.NewRequest(http.MethodGet, "/devices/"+id.String(), nil)
+	w := httptest.NewRecorder()
+	newDeviceRouter(h).ServeHTTP(w, req)
+
+	require.Equal(t, http.StatusOK, w.Code)
+	var raw map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
+	hosts, ok := raw["hosts"].([]any)
+	require.True(t, ok)
+	require.Len(t, hosts, 1)
+	host := hosts[0].(map[string]any)
+	assert.Equal(t, "192.168.1.1", host["ip_address"])
+	assert.Equal(t, "aa:bb:cc:dd:ee:ff", host["mac_address"])
+}
+
+func TestListDevices_NilIsEmptyArray(t *testing.T) {
+	h, svc, ctrl := newDeviceHandlerWithMock(t)
+	defer ctrl.Finish()
+	svc.EXPECT().ListDevices(gomock.Any()).Return(nil, nil)
+
+	req := httptest.NewRequest(http.MethodGet, "/devices", nil)
+	w := httptest.NewRecorder()
+	newDeviceRouter(h).ServeHTTP(w, req)
+
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.JSONEq(t, `{"devices":[]}`, w.Body.String())
 }

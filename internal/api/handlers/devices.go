@@ -30,16 +30,44 @@ func NewDeviceHandler(svc DeviceServicer, logger *slog.Logger, m *metrics.Regist
 }
 
 // ListDevices handles GET /api/v1/devices.
+//
+//	@Summary	List devices
+//	@Description	Returns all known devices with MAC and host counts.
+//	@Tags	Devices
+//	@Produce	json
+//	@Success	200 {object} DeviceListResponse
+//	@Failure	401  {object} ErrorResponse
+//	@Failure	500  {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/devices [get]
+//	@ID	listDevices
 func (h *DeviceHandler) ListDevices(w http.ResponseWriter, r *http.Request) {
 	devices, err := h.svc.ListDevices(r.Context())
 	if err != nil {
 		handleDatabaseError(w, r, err, "list", "devices", h.logger)
 		return
 	}
-	writeJSON(w, r, http.StatusOK, map[string]any{"devices": devices})
+	if devices == nil {
+		devices = make([]db.DeviceSummary, 0)
+	}
+	writeJSON(w, r, http.StatusOK, DeviceListResponse{Devices: devices})
 }
 
 // CreateDevice handles POST /api/v1/devices.
+//
+//	@Summary	Create device
+//	@Description	Creates a new stable device identity record.
+//	@Tags	Devices
+//	@Accept	json
+//	@Produce	json
+//	@Param	device body db.CreateDeviceInput  true  "Device name and optional notes"
+//	@Success	201 {object} db.Device
+//	@Failure	400     {object} ErrorResponse
+//	@Failure	401     {object} ErrorResponse
+//	@Failure	500     {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/devices [post]
+//	@ID	createDevice
 func (h *DeviceHandler) CreateDevice(w http.ResponseWriter, r *http.Request) {
 	var input db.CreateDeviceInput
 	if err := parseJSON(r, &input); err != nil {
@@ -59,6 +87,20 @@ func (h *DeviceHandler) CreateDevice(w http.ResponseWriter, r *http.Request) {
 }
 
 // GetDevice handles GET /api/v1/devices/{id}.
+//
+//	@Summary	Get device
+//	@Description	Returns the full device view including known MACs, known names, and attached hosts.
+//	@Tags	Devices
+//	@Produce	json
+//	@Param	id  path      string  true  "Device ID" format(uuid)
+//	@Success	200 {object} db.DeviceDetail
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/devices/{id} [get]
+//	@ID	getDevice
 func (h *DeviceHandler) GetDevice(w http.ResponseWriter, r *http.Request) {
 	id, err := extractUUIDFromPath(r)
 	if err != nil {
@@ -74,6 +116,22 @@ func (h *DeviceHandler) GetDevice(w http.ResponseWriter, r *http.Request) {
 }
 
 // UpdateDevice handles PUT /api/v1/devices/{id}.
+//
+//	@Summary	Update device
+//	@Description	Updates a device name and/or notes. Omitted fields are left unchanged.
+//	@Tags	Devices
+//	@Accept	json
+//	@Produce	json
+//	@Param	id      path      string               true  "Device ID" format(uuid)
+//	@Param	device body db.UpdateDeviceInput  true  "Fields to update"
+//	@Success	200 {object} db.Device
+//	@Failure	400     {object} ErrorResponse
+//	@Failure	401     {object} ErrorResponse
+//	@Failure	404     {object} ErrorResponse
+//	@Failure	500     {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/devices/{id} [put]
+//	@ID	updateDevice
 func (h *DeviceHandler) UpdateDevice(w http.ResponseWriter, r *http.Request) {
 	id, err := extractUUIDFromPath(r)
 	if err != nil {
@@ -94,6 +152,19 @@ func (h *DeviceHandler) UpdateDevice(w http.ResponseWriter, r *http.Request) {
 }
 
 // DeleteDevice handles DELETE /api/v1/devices/{id}.
+//
+//	@Summary	Delete device
+//	@Description	Removes a device. Attached hosts have their device_id set to NULL.
+//	@Tags	Devices
+//	@Param	id  path      string  true  "Device ID" format(uuid)
+//	@Success	204 "Successfully deleted"
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/devices/{id} [delete]
+//	@ID	deleteDevice
 func (h *DeviceHandler) DeleteDevice(w http.ResponseWriter, r *http.Request) {
 	id, err := extractUUIDFromPath(r)
 	if err != nil {
@@ -108,6 +179,20 @@ func (h *DeviceHandler) DeleteDevice(w http.ResponseWriter, r *http.Request) {
 }
 
 // AttachHost handles POST /api/v1/devices/{id}/hosts/{host_id}.
+//
+//	@Summary	Attach host to device
+//	@Description	Associates a host with a device by setting hosts.device_id.
+//	@Tags	Devices
+//	@Param	id       path  string  true  "Device ID" format(uuid)
+//	@Param	host_id  path  string  true  "Host ID"   format(uuid)
+//	@Success	204 "Successfully attached"
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/devices/{id}/hosts/{host_id} [post]
+//	@ID	attachHost
 func (h *DeviceHandler) AttachHost(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	deviceID, err := uuid.Parse(vars["id"])
@@ -128,6 +213,20 @@ func (h *DeviceHandler) AttachHost(w http.ResponseWriter, r *http.Request) {
 }
 
 // DetachHost handles DELETE /api/v1/devices/{id}/hosts/{host_id}.
+//
+//	@Summary	Detach host from device
+//	@Description	Removes the association between a host and its device.
+//	@Tags	Devices
+//	@Param	id       path  string  true  "Device ID" format(uuid)
+//	@Param	host_id  path  string  true  "Host ID"   format(uuid)
+//	@Success	204 "Successfully detached"
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/devices/{id}/hosts/{host_id} [delete]
+//	@ID	detachHost
 func (h *DeviceHandler) DetachHost(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	deviceID, err := uuid.Parse(vars["id"])
@@ -148,6 +247,19 @@ func (h *DeviceHandler) DetachHost(w http.ResponseWriter, r *http.Request) {
 }
 
 // AcceptSuggestion handles POST /api/v1/devices/suggestions/{id}/accept.
+//
+//	@Summary	Accept device suggestion
+//	@Description	Accepts a device suggestion, attaching the host to the device and removing the suggestion.
+//	@Tags	Devices
+//	@Param	id  path  string  true  "Suggestion ID" format(uuid)
+//	@Success	204 "Successfully accepted"
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/devices/suggestions/{id}/accept [post]
+//	@ID	acceptDeviceSuggestion
 func (h *DeviceHandler) AcceptSuggestion(w http.ResponseWriter, r *http.Request) {
 	id, err := extractUUIDFromPath(r)
 	if err != nil {
@@ -162,6 +274,19 @@ func (h *DeviceHandler) AcceptSuggestion(w http.ResponseWriter, r *http.Request)
 }
 
 // DismissSuggestion handles POST /api/v1/devices/suggestions/{id}/dismiss.
+//
+//	@Summary	Dismiss device suggestion
+//	@Description	Marks a device suggestion as dismissed so it is not surfaced again.
+//	@Tags	Devices
+//	@Param	id  path  string  true  "Suggestion ID" format(uuid)
+//	@Success	204 "Successfully dismissed"
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/devices/suggestions/{id}/dismiss [post]
+//	@ID	dismissDeviceSuggestion
 func (h *DeviceHandler) DismissSuggestion(w http.ResponseWriter, r *http.Request) {
 	id, err := extractUUIDFromPath(r)
 	if err != nil {
@@ -173,4 +298,9 @@ func (h *DeviceHandler) DismissSuggestion(w http.ResponseWriter, r *http.Request
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// DeviceListResponse is the body of GET /devices.
+type DeviceListResponse struct {
+	Devices []db.DeviceSummary `json:"devices"`
 }

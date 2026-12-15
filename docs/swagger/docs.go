@@ -132,13 +132,13 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/docs.AlertRuleListResponse"
+                            "$ref": "#/definitions/handlers.AlertRuleListResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -168,7 +168,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/docs.AlertRuleResponse"
+                            "$ref": "#/definitions/handlers.createAlertRuleRequest"
                         }
                     }
                 ],
@@ -176,19 +176,19 @@ const docTemplate = `{
                     "201": {
                         "description": "Created",
                         "schema": {
-                            "$ref": "#/definitions/docs.AlertRuleResponse"
+                            "$ref": "#/definitions/db.AlertRule"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -224,25 +224,25 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/docs.AlertRuleResponse"
+                            "$ref": "#/definitions/db.AlertRule"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -276,19 +276,19 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -326,7 +326,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/docs.AlertRuleResponse"
+                            "$ref": "#/definitions/handlers.updateAlertRuleRequest"
                         }
                     }
                 ],
@@ -334,25 +334,25 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/docs.AlertRuleResponse"
+                            "$ref": "#/definitions/db.AlertRule"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -521,19 +521,19 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/docs.DeviceListResponse"
+                            "$ref": "#/definitions/handlers.DeviceListResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -563,7 +563,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/docs.CreateDeviceRequest"
+                            "$ref": "#/definitions/db.CreateDeviceInput"
                         }
                     }
                 ],
@@ -571,25 +571,25 @@ const docTemplate = `{
                     "201": {
                         "description": "Created",
                         "schema": {
-                            "$ref": "#/definitions/docs.DeviceResponse"
+                            "$ref": "#/definitions/db.Device"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -625,25 +625,25 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -679,25 +679,25 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -733,31 +733,31 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/docs.DeviceDetailResponse"
+                            "$ref": "#/definitions/db.DeviceDetail"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -795,7 +795,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/docs.UpdateDeviceRequest"
+                            "$ref": "#/definitions/db.UpdateDeviceInput"
                         }
                     }
                 ],
@@ -803,31 +803,31 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/docs.DeviceResponse"
+                            "$ref": "#/definitions/db.Device"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -861,25 +861,25 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -923,25 +923,25 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -983,25 +983,25 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -2146,19 +2146,19 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/docs.AlertRuleListResponse"
+                            "$ref": "#/definitions/handlers.AlertRuleListResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -5614,14 +5614,13 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "type": "object",
-                            "additionalProperties": true
+                            "$ref": "#/definitions/handlers.WebhookListResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -5651,7 +5650,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/docs.WebhookEndpointResponse"
+                            "$ref": "#/definitions/handlers.createWebhookRequest"
                         }
                     }
                 ],
@@ -5659,19 +5658,19 @@ const docTemplate = `{
                     "201": {
                         "description": "Created",
                         "schema": {
-                            "$ref": "#/definitions/docs.WebhookCreateEndpointResponse"
+                            "$ref": "#/definitions/db.WebhookCreateResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -5707,25 +5706,25 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/docs.WebhookEndpointResponse"
+                            "$ref": "#/definitions/db.WebhookResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -5759,19 +5758,19 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -5809,7 +5808,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/docs.WebhookEndpointResponse"
+                            "$ref": "#/definitions/handlers.updateWebhookRequest"
                         }
                     }
                 ],
@@ -5817,25 +5816,25 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/docs.WebhookEndpointResponse"
+                            "$ref": "#/definitions/db.WebhookResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -5877,20 +5876,19 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "type": "object",
-                            "additionalProperties": true
+                            "$ref": "#/definitions/handlers.WebhookDeliveryLogListResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -5923,32 +5921,31 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "type": "object",
-                            "additionalProperties": true
+                            "$ref": "#/definitions/handlers.WebhookTestResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "502": {
                         "description": "Bad Gateway",
                         "schema": {
-                            "$ref": "#/definitions/docs.WebhookTestFailureResponse"
+                            "$ref": "#/definitions/handlers.webhookTestFailure"
                         }
                     }
                 }
@@ -5956,6 +5953,346 @@ const docTemplate = `{
         }
     },
     "definitions": {
+        "db.AlertRule": {
+            "type": "object",
+            "properties": {
+                "channel_type": {
+                    "type": "string"
+                },
+                "channel_url": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "group_id": {
+                    "type": "string"
+                },
+                "host_id": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "tag": {
+                    "type": "string"
+                },
+                "trigger": {
+                    "type": "string",
+                    "enum": [
+                        "online",
+                        "offline",
+                        "both"
+                    ]
+                },
+                "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "db.AttachedHostSummary": {
+            "type": "object",
+            "properties": {
+                "device_type": {
+                    "description": "DeviceType is the host's device type; \"unknown\" when unclassified.",
+                    "type": "string",
+                    "enum": [
+                        "router",
+                        "switch",
+                        "access_point",
+                        "firewall",
+                        "server",
+                        "workstation",
+                        "laptop",
+                        "hypervisor",
+                        "nas",
+                        "printer",
+                        "camera",
+                        "phone",
+                        "tablet",
+                        "tv_media",
+                        "iot",
+                        "smart_home",
+                        "game_console",
+                        "voip",
+                        "unknown"
+                    ]
+                },
+                "device_type_source": {
+                    "description": "DeviceTypeSource is \"inferred\" or \"manual\"; omitted when unclassified.",
+                    "type": "string",
+                    "enum": [
+                        "inferred",
+                        "manual"
+                    ]
+                },
+                "first_seen": {
+                    "type": "string"
+                },
+                "hostname": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "ip_address": {
+                    "type": "string"
+                },
+                "last_seen": {
+                    "type": "string"
+                },
+                "mac_address": {
+                    "type": "string"
+                },
+                "os_family": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "vendor": {
+                    "type": "string"
+                }
+            }
+        },
+        "db.CreateDeviceInput": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string"
+                },
+                "notes": {
+                    "type": "string"
+                }
+            }
+        },
+        "db.Device": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "notes": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "db.DeviceDetail": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "hosts": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/db.AttachedHostSummary"
+                    }
+                },
+                "id": {
+                    "type": "string"
+                },
+                "known_macs": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/db.DeviceKnownMAC"
+                    }
+                },
+                "known_names": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/db.DeviceKnownName"
+                    }
+                },
+                "name": {
+                    "type": "string"
+                },
+                "notes": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "db.DeviceKnownMAC": {
+            "type": "object",
+            "properties": {
+                "device_id": {
+                    "type": "string"
+                },
+                "first_seen": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "last_seen": {
+                    "type": "string"
+                },
+                "mac_address": {
+                    "type": "string"
+                }
+            }
+        },
+        "db.DeviceKnownName": {
+            "type": "object",
+            "properties": {
+                "device_id": {
+                    "type": "string"
+                },
+                "first_seen": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "last_seen": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "source": {
+                    "type": "string",
+                    "enum": [
+                        "mdns",
+                        "dns",
+                        "snmp",
+                        "netbios",
+                        "user"
+                    ]
+                }
+            }
+        },
+        "db.DeviceSummary": {
+            "type": "object",
+            "properties": {
+                "host_count": {
+                    "type": "integer"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "mac_count": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                }
+            }
+        },
+        "db.UpdateDeviceInput": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string"
+                },
+                "notes": {
+                    "type": "string"
+                }
+            }
+        },
+        "db.WebhookCreateResponse": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "events": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "id": {
+                    "type": "string"
+                },
+                "secret": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                },
+                "url": {
+                    "type": "string"
+                }
+            }
+        },
+        "db.WebhookDeliveryLog": {
+            "type": "object",
+            "properties": {
+                "attempt_count": {
+                    "type": "integer"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "delivered_at": {
+                    "type": "string"
+                },
+                "endpoint_id": {
+                    "type": "string"
+                },
+                "event_type": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "last_error": {
+                    "type": "string"
+                },
+                "payload": {
+                    "description": "Payload is the delivered JSON document, embedded as is.",
+                    "type": "object"
+                },
+                "status_code": {
+                    "type": "integer"
+                }
+            }
+        },
+        "db.WebhookResponse": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "events": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "id": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                },
+                "url": {
+                    "type": "string"
+                }
+            }
+        },
         "docs.ActivityEvent": {
             "type": "object",
             "properties": {
@@ -6080,137 +6417,6 @@ const docTemplate = `{
                 }
             }
         },
-        "docs.AlertRuleListResponse": {
-            "type": "object",
-            "properties": {
-                "alert_rules": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/docs.AlertRuleResponse"
-                    }
-                }
-            }
-        },
-        "docs.AlertRuleResponse": {
-            "type": "object",
-            "properties": {
-                "channel_type": {
-                    "type": "string",
-                    "example": "webhook"
-                },
-                "channel_url": {
-                    "type": "string",
-                    "example": "https://example.com/hook"
-                },
-                "created_at": {
-                    "type": "string"
-                },
-                "enabled": {
-                    "type": "boolean",
-                    "example": true
-                },
-                "group_id": {
-                    "type": "string"
-                },
-                "host_id": {
-                    "type": "string",
-                    "example": "550e8400-e29b-41d4-a716-446655440001"
-                },
-                "id": {
-                    "type": "string",
-                    "example": "550e8400-e29b-41d4-a716-446655440000"
-                },
-                "tag": {
-                    "type": "string",
-                    "example": "nas"
-                },
-                "trigger": {
-                    "type": "string",
-                    "enum": [
-                        "online",
-                        "offline",
-                        "both"
-                    ],
-                    "example": "offline"
-                },
-                "updated_at": {
-                    "type": "string"
-                }
-            }
-        },
-        "docs.AttachedHostResponse": {
-            "type": "object",
-            "properties": {
-                "device_type": {
-                    "description": "DeviceType is the host's device type; \"unknown\" when unclassified.",
-                    "type": "string",
-                    "enum": [
-                        "router",
-                        "switch",
-                        "access_point",
-                        "firewall",
-                        "server",
-                        "workstation",
-                        "laptop",
-                        "hypervisor",
-                        "nas",
-                        "printer",
-                        "camera",
-                        "phone",
-                        "tablet",
-                        "tv_media",
-                        "iot",
-                        "smart_home",
-                        "game_console",
-                        "voip",
-                        "unknown"
-                    ],
-                    "example": "router"
-                },
-                "device_type_source": {
-                    "description": "DeviceTypeSource is \"inferred\" or \"manual\"; omitted when unclassified.",
-                    "type": "string",
-                    "enum": [
-                        "inferred",
-                        "manual"
-                    ],
-                    "example": "inferred"
-                },
-                "first_seen": {
-                    "type": "string"
-                },
-                "hostname": {
-                    "type": "string",
-                    "example": "router.local"
-                },
-                "id": {
-                    "type": "string"
-                },
-                "ip_address": {
-                    "type": "string",
-                    "example": "192.168.1.1"
-                },
-                "last_seen": {
-                    "type": "string"
-                },
-                "mac_address": {
-                    "type": "string",
-                    "example": "00:1B:44:11:3A:B7"
-                },
-                "os_family": {
-                    "type": "string",
-                    "example": "Linux"
-                },
-                "status": {
-                    "type": "string",
-                    "example": "up"
-                },
-                "vendor": {
-                    "type": "string",
-                    "example": "Netgear"
-                }
-            }
-        },
         "docs.AuthSessionResponse": {
             "type": "object",
             "properties": {
@@ -6311,19 +6517,6 @@ const docTemplate = `{
                 "tls_version": {
                     "type": "string",
                     "example": "TLS 1.3"
-                }
-            }
-        },
-        "docs.CreateDeviceRequest": {
-            "type": "object",
-            "properties": {
-                "name": {
-                    "type": "string",
-                    "example": "Living Room Router"
-                },
-                "notes": {
-                    "type": "string",
-                    "example": "Primary home router"
                 }
             }
         },
@@ -6587,149 +6780,6 @@ const docTemplate = `{
                 "value": {
                     "type": "string",
                     "example": "server01.local"
-                }
-            }
-        },
-        "docs.DeviceDetailResponse": {
-            "type": "object",
-            "properties": {
-                "created_at": {
-                    "type": "string"
-                },
-                "hosts": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/docs.AttachedHostResponse"
-                    }
-                },
-                "id": {
-                    "type": "string",
-                    "example": "550e8400-e29b-41d4-a716-446655440099"
-                },
-                "known_macs": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/docs.DeviceKnownMACResponse"
-                    }
-                },
-                "known_names": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/docs.DeviceKnownNameResponse"
-                    }
-                },
-                "name": {
-                    "type": "string",
-                    "example": "Living Room Router"
-                },
-                "notes": {
-                    "type": "string",
-                    "example": "Primary home router"
-                },
-                "updated_at": {
-                    "type": "string"
-                }
-            }
-        },
-        "docs.DeviceKnownMACResponse": {
-            "type": "object",
-            "properties": {
-                "first_seen": {
-                    "type": "string"
-                },
-                "id": {
-                    "type": "string"
-                },
-                "last_seen": {
-                    "type": "string"
-                },
-                "mac_address": {
-                    "type": "string",
-                    "example": "00:1B:44:11:3A:B7"
-                }
-            }
-        },
-        "docs.DeviceKnownNameResponse": {
-            "type": "object",
-            "properties": {
-                "first_seen": {
-                    "type": "string"
-                },
-                "id": {
-                    "type": "string"
-                },
-                "last_seen": {
-                    "type": "string"
-                },
-                "name": {
-                    "type": "string",
-                    "example": "myrouter.local"
-                },
-                "source": {
-                    "type": "string",
-                    "enum": [
-                        "mdns",
-                        "dns",
-                        "snmp",
-                        "netbios",
-                        "user"
-                    ],
-                    "example": "mdns"
-                }
-            }
-        },
-        "docs.DeviceListResponse": {
-            "type": "object",
-            "properties": {
-                "devices": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/docs.DeviceSummaryResponse"
-                    }
-                }
-            }
-        },
-        "docs.DeviceResponse": {
-            "type": "object",
-            "properties": {
-                "created_at": {
-                    "type": "string"
-                },
-                "id": {
-                    "type": "string",
-                    "example": "550e8400-e29b-41d4-a716-446655440099"
-                },
-                "name": {
-                    "type": "string",
-                    "example": "Living Room Router"
-                },
-                "notes": {
-                    "type": "string",
-                    "example": "Primary home router"
-                },
-                "updated_at": {
-                    "type": "string"
-                }
-            }
-        },
-        "docs.DeviceSummaryResponse": {
-            "type": "object",
-            "properties": {
-                "host_count": {
-                    "type": "integer",
-                    "example": 1
-                },
-                "id": {
-                    "type": "string",
-                    "example": "550e8400-e29b-41d4-a716-446655440099"
-                },
-                "mac_count": {
-                    "type": "integer",
-                    "example": 2
-                },
-                "name": {
-                    "type": "string",
-                    "example": "Living Room Router"
                 }
             }
         },
@@ -8415,19 +8465,6 @@ const docTemplate = `{
                 }
             }
         },
-        "docs.UpdateDeviceRequest": {
-            "type": "object",
-            "properties": {
-                "name": {
-                    "type": "string",
-                    "example": "Updated Router Name"
-                },
-                "notes": {
-                    "type": "string",
-                    "example": "Updated notes"
-                }
-            }
-        },
         "docs.UpdateNetworkRequest": {
             "type": "object",
             "properties": {
@@ -8536,97 +8573,25 @@ const docTemplate = `{
                 }
             }
         },
-        "docs.WebhookCreateEndpointResponse": {
+        "handlers.AlertRuleListResponse": {
             "type": "object",
             "properties": {
-                "created_at": {
-                    "type": "string"
-                },
-                "enabled": {
-                    "type": "boolean",
-                    "example": true
-                },
-                "events": {
+                "alert_rules": {
                     "type": "array",
                     "items": {
-                        "type": "string"
-                    },
-                    "example": [
-                        "host.online",
-                        "scan.completed"
-                    ]
-                },
-                "id": {
-                    "type": "string",
-                    "example": "550e8400-e29b-41d4-a716-446655440000"
-                },
-                "secret": {
-                    "type": "string",
-                    "example": "abc123..."
-                },
-                "updated_at": {
-                    "type": "string"
-                },
-                "url": {
-                    "type": "string",
-                    "example": "https://example.com/webhook"
+                        "$ref": "#/definitions/db.AlertRule"
+                    }
                 }
             }
         },
-        "docs.WebhookEndpointResponse": {
+        "handlers.DeviceListResponse": {
             "type": "object",
             "properties": {
-                "created_at": {
-                    "type": "string"
-                },
-                "enabled": {
-                    "type": "boolean",
-                    "example": true
-                },
-                "events": {
+                "devices": {
                     "type": "array",
                     "items": {
-                        "type": "string"
-                    },
-                    "example": [
-                        "host.online",
-                        "scan.completed"
-                    ]
-                },
-                "id": {
-                    "type": "string",
-                    "example": "550e8400-e29b-41d4-a716-446655440000"
-                },
-                "updated_at": {
-                    "type": "string"
-                },
-                "url": {
-                    "type": "string",
-                    "example": "https://example.com/webhook"
-                }
-            }
-        },
-        "docs.WebhookTestFailureResponse": {
-            "type": "object",
-            "properties": {
-                "error": {
-                    "type": "string",
-                    "example": "Bad Gateway"
-                },
-                "message": {
-                    "type": "string",
-                    "example": "non-2xx response: 503"
-                },
-                "request_id": {
-                    "type": "string",
-                    "example": "req-123"
-                },
-                "status_code": {
-                    "type": "integer",
-                    "example": 503
-                },
-                "timestamp": {
-                    "type": "string"
+                        "$ref": "#/definitions/db.DeviceSummary"
+                    }
                 }
             }
         },
@@ -8863,6 +8828,78 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.WebhookDeliveryLogListResponse": {
+            "type": "object",
+            "properties": {
+                "logs": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/db.WebhookDeliveryLog"
+                    }
+                }
+            }
+        },
+        "handlers.WebhookListResponse": {
+            "type": "object",
+            "properties": {
+                "webhooks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/db.WebhookResponse"
+                    }
+                }
+            }
+        },
+        "handlers.WebhookTestResponse": {
+            "type": "object",
+            "properties": {
+                "status": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.createAlertRuleRequest": {
+            "type": "object",
+            "properties": {
+                "channel_url": {
+                    "type": "string"
+                },
+                "group_id": {
+                    "type": "string"
+                },
+                "host_id": {
+                    "type": "string"
+                },
+                "tag": {
+                    "type": "string"
+                },
+                "trigger": {
+                    "type": "string",
+                    "enum": [
+                        "online",
+                        "offline",
+                        "both"
+                    ]
+                }
+            }
+        },
+        "handlers.createWebhookRequest": {
+            "type": "object",
+            "properties": {
+                "events": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "secret": {
+                    "type": "string"
+                },
+                "url": {
+                    "type": "string"
+                }
+            }
+        },
         "handlers.networkScanRequest": {
             "type": "object",
             "properties": {
@@ -8909,6 +8946,65 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                }
+            }
+        },
+        "handlers.updateAlertRuleRequest": {
+            "type": "object",
+            "properties": {
+                "channel_url": {
+                    "type": "string"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "trigger": {
+                    "type": "string",
+                    "enum": [
+                        "online",
+                        "offline",
+                        "both"
+                    ]
+                }
+            }
+        },
+        "handlers.updateWebhookRequest": {
+            "type": "object",
+            "properties": {
+                "enabled": {
+                    "type": "boolean"
+                },
+                "events": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "secret": {
+                    "type": "string"
+                },
+                "url": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.webhookTestFailure": {
+            "type": "object",
+            "properties": {
+                "error": {
+                    "type": "string"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "request_id": {
+                    "type": "string"
+                },
+                "status_code": {
+                    "type": "integer"
+                },
+                "timestamp": {
+                    "type": "string"
                 }
             }
         }

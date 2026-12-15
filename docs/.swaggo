@@ -1,3 +1,8 @@
 // time.Duration is encoded as integer nanoseconds. Without this, swag emits
 // an enum from whichever time constants it happened to parse.
 replace time.Duration int64
+
+// These wrap a byte slice but are encoded as text.
+replace github.com/anstrom/scanorama/internal/db.IPAddr string
+replace github.com/anstrom/scanorama/internal/db.MACAddr string
+replace github.com/anstrom/scanorama/internal/db.NetworkAddr string

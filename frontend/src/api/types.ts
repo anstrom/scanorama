@@ -1595,6 +1595,116 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        "db.AlertRule": {
+            channel_type?: string;
+            channel_url?: string;
+            created_at?: string;
+            enabled?: boolean;
+            group_id?: string;
+            host_id?: string;
+            id?: string;
+            tag?: string;
+            /** @enum {string} */
+            trigger?: "online" | "offline" | "both";
+            updated_at?: string;
+        };
+        "db.AttachedHostSummary": {
+            /**
+             * @description DeviceType is the host's device type; "unknown" when unclassified.
+             * @enum {string}
+             */
+            device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
+            /**
+             * @description DeviceTypeSource is "inferred" or "manual"; omitted when unclassified.
+             * @enum {string}
+             */
+            device_type_source?: "inferred" | "manual";
+            first_seen?: string;
+            hostname?: string;
+            id?: string;
+            ip_address?: string;
+            last_seen?: string;
+            mac_address?: string;
+            os_family?: string;
+            status?: string;
+            vendor?: string;
+        };
+        "db.CreateDeviceInput": {
+            name?: string;
+            notes?: string;
+        };
+        "db.Device": {
+            created_at?: string;
+            id?: string;
+            name?: string;
+            notes?: string;
+            updated_at?: string;
+        };
+        "db.DeviceDetail": {
+            created_at?: string;
+            hosts?: components["schemas"]["db.AttachedHostSummary"][];
+            id?: string;
+            known_macs?: components["schemas"]["db.DeviceKnownMAC"][];
+            known_names?: components["schemas"]["db.DeviceKnownName"][];
+            name?: string;
+            notes?: string;
+            updated_at?: string;
+        };
+        "db.DeviceKnownMAC": {
+            device_id?: string;
+            first_seen?: string;
+            id?: string;
+            last_seen?: string;
+            mac_address?: string;
+        };
+        "db.DeviceKnownName": {
+            device_id?: string;
+            first_seen?: string;
+            id?: string;
+            last_seen?: string;
+            name?: string;
+            /** @enum {string} */
+            source?: "mdns" | "dns" | "snmp" | "netbios" | "user";
+        };
+        "db.DeviceSummary": {
+            host_count?: number;
+            id?: string;
+            mac_count?: number;
+            name?: string;
+        };
+        "db.UpdateDeviceInput": {
+            name?: string;
+            notes?: string;
+        };
+        "db.WebhookCreateResponse": {
+            created_at?: string;
+            enabled?: boolean;
+            events?: string[];
+            id?: string;
+            secret?: string;
+            updated_at?: string;
+            url?: string;
+        };
+        "db.WebhookDeliveryLog": {
+            attempt_count?: number;
+            created_at?: string;
+            delivered_at?: string;
+            endpoint_id?: string;
+            event_type?: string;
+            id?: string;
+            last_error?: string;
+            /** @description Payload is the delivered JSON document, embedded as is. */
+            payload?: Record<string, never>;
+            status_code?: number;
+        };
+        "db.WebhookResponse": {
+            created_at?: string;
+            enabled?: boolean;
+            events?: string[];
+            id?: string;
+            updated_at?: string;
+            url?: string;
+        };
         "docs.ActivityEvent": {
             data?: components["schemas"]["docs.ActivityEventData"];
             timestamp?: string;
@@ -1652,60 +1762,6 @@ export interface components {
             };
             timestamp?: string;
         };
-        "docs.AlertRuleListResponse": {
-            alert_rules?: components["schemas"]["docs.AlertRuleResponse"][];
-        };
-        "docs.AlertRuleResponse": {
-            /** @example webhook */
-            channel_type?: string;
-            /** @example https://example.com/hook */
-            channel_url?: string;
-            created_at?: string;
-            /** @example true */
-            enabled?: boolean;
-            group_id?: string;
-            /** @example 550e8400-e29b-41d4-a716-446655440001 */
-            host_id?: string;
-            /** @example 550e8400-e29b-41d4-a716-446655440000 */
-            id?: string;
-            /** @example nas */
-            tag?: string;
-            /**
-             * @example offline
-             * @enum {string}
-             */
-            trigger?: "online" | "offline" | "both";
-            updated_at?: string;
-        };
-        "docs.AttachedHostResponse": {
-            /**
-             * @description DeviceType is the host's device type; "unknown" when unclassified.
-             * @example router
-             * @enum {string}
-             */
-            device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
-            /**
-             * @description DeviceTypeSource is "inferred" or "manual"; omitted when unclassified.
-             * @example inferred
-             * @enum {string}
-             */
-            device_type_source?: "inferred" | "manual";
-            first_seen?: string;
-            /** @example router.local */
-            hostname?: string;
-            id?: string;
-            /** @example 192.168.1.1 */
-            ip_address?: string;
-            last_seen?: string;
-            /** @example 00:1B:44:11:3A:B7 */
-            mac_address?: string;
-            /** @example Linux */
-            os_family?: string;
-            /** @example up */
-            status?: string;
-            /** @example Netgear */
-            vendor?: string;
-        };
         "docs.AuthSessionResponse": {
             /** @example true */
             auth_enabled?: boolean;
@@ -1752,12 +1808,6 @@ export interface components {
             subject_cn?: string;
             /** @example TLS 1.3 */
             tls_version?: string;
-        };
-        "docs.CreateDeviceRequest": {
-            /** @example Living Room Router */
-            name?: string;
-            /** @example Primary home router */
-            notes?: string;
         };
         "docs.CreateDiscoveryJobRequest": {
             description?: string;
@@ -1881,61 +1931,6 @@ export interface components {
             ttl?: number;
             /** @example server01.local */
             value?: string;
-        };
-        "docs.DeviceDetailResponse": {
-            created_at?: string;
-            hosts?: components["schemas"]["docs.AttachedHostResponse"][];
-            /** @example 550e8400-e29b-41d4-a716-446655440099 */
-            id?: string;
-            known_macs?: components["schemas"]["docs.DeviceKnownMACResponse"][];
-            known_names?: components["schemas"]["docs.DeviceKnownNameResponse"][];
-            /** @example Living Room Router */
-            name?: string;
-            /** @example Primary home router */
-            notes?: string;
-            updated_at?: string;
-        };
-        "docs.DeviceKnownMACResponse": {
-            first_seen?: string;
-            id?: string;
-            last_seen?: string;
-            /** @example 00:1B:44:11:3A:B7 */
-            mac_address?: string;
-        };
-        "docs.DeviceKnownNameResponse": {
-            first_seen?: string;
-            id?: string;
-            last_seen?: string;
-            /** @example myrouter.local */
-            name?: string;
-            /**
-             * @example mdns
-             * @enum {string}
-             */
-            source?: "mdns" | "dns" | "snmp" | "netbios" | "user";
-        };
-        "docs.DeviceListResponse": {
-            devices?: components["schemas"]["docs.DeviceSummaryResponse"][];
-        };
-        "docs.DeviceResponse": {
-            created_at?: string;
-            /** @example 550e8400-e29b-41d4-a716-446655440099 */
-            id?: string;
-            /** @example Living Room Router */
-            name?: string;
-            /** @example Primary home router */
-            notes?: string;
-            updated_at?: string;
-        };
-        "docs.DeviceSummaryResponse": {
-            /** @example 1 */
-            host_count?: number;
-            /** @example 550e8400-e29b-41d4-a716-446655440099 */
-            id?: string;
-            /** @example 2 */
-            mac_count?: number;
-            /** @example Living Room Router */
-            name?: string;
         };
         "docs.DeviceTypeRequest": {
             /**
@@ -2732,12 +2727,6 @@ export interface components {
             /** @example 550e8400-e29b-41d4-a716-446655440001 */
             scan_id?: string;
         };
-        "docs.UpdateDeviceRequest": {
-            /** @example Updated Router Name */
-            name?: string;
-            /** @example Updated notes */
-            notes?: string;
-        };
         "docs.UpdateNetworkRequest": {
             /** @example 192.168.1.0/24 */
             cidr?: string;
@@ -2788,52 +2777,11 @@ export interface components {
             /** @example 1.2.3 */
             version?: string;
         };
-        "docs.WebhookCreateEndpointResponse": {
-            created_at?: string;
-            /** @example true */
-            enabled?: boolean;
-            /**
-             * @example [
-             *       "host.online",
-             *       "scan.completed"
-             *     ]
-             */
-            events?: string[];
-            /** @example 550e8400-e29b-41d4-a716-446655440000 */
-            id?: string;
-            /** @example abc123... */
-            secret?: string;
-            updated_at?: string;
-            /** @example https://example.com/webhook */
-            url?: string;
+        "handlers.AlertRuleListResponse": {
+            alert_rules?: components["schemas"]["db.AlertRule"][];
         };
-        "docs.WebhookEndpointResponse": {
-            created_at?: string;
-            /** @example true */
-            enabled?: boolean;
-            /**
-             * @example [
-             *       "host.online",
-             *       "scan.completed"
-             *     ]
-             */
-            events?: string[];
-            /** @example 550e8400-e29b-41d4-a716-446655440000 */
-            id?: string;
-            updated_at?: string;
-            /** @example https://example.com/webhook */
-            url?: string;
-        };
-        "docs.WebhookTestFailureResponse": {
-            /** @example Bad Gateway */
-            error?: string;
-            /** @example non-2xx response: 503 */
-            message?: string;
-            /** @example req-123 */
-            request_id?: string;
-            /** @example 503 */
-            status_code?: number;
-            timestamp?: string;
+        "handlers.DeviceListResponse": {
+            devices?: components["schemas"]["db.DeviceSummary"][];
         };
         "handlers.DeviceTypeCount": {
             count?: number;
@@ -2916,6 +2864,28 @@ export interface components {
             stale_host_count?: number;
             top_ports?: components["schemas"]["handlers.PortCount"][];
         };
+        "handlers.WebhookDeliveryLogListResponse": {
+            logs?: components["schemas"]["db.WebhookDeliveryLog"][];
+        };
+        "handlers.WebhookListResponse": {
+            webhooks?: components["schemas"]["db.WebhookResponse"][];
+        };
+        "handlers.WebhookTestResponse": {
+            status?: string;
+        };
+        "handlers.createAlertRuleRequest": {
+            channel_url?: string;
+            group_id?: string;
+            host_id?: string;
+            tag?: string;
+            /** @enum {string} */
+            trigger?: "online" | "offline" | "both";
+        };
+        "handlers.createWebhookRequest": {
+            events?: string[];
+            secret?: string;
+            url?: string;
+        };
         "handlers.networkScanRequest": {
             /**
              * @description OSDetection enables nmap OS fingerprinting (-O) on every target.
@@ -2937,6 +2907,25 @@ export interface components {
             name?: string;
             status?: string;
             targets?: string[];
+        };
+        "handlers.updateAlertRuleRequest": {
+            channel_url?: string;
+            enabled?: boolean;
+            /** @enum {string} */
+            trigger?: "online" | "offline" | "both";
+        };
+        "handlers.updateWebhookRequest": {
+            enabled?: boolean;
+            events?: string[];
+            secret?: string;
+            url?: string;
+        };
+        "handlers.webhookTestFailure": {
+            error?: string;
+            message?: string;
+            request_id?: string;
+            status_code?: number;
+            timestamp?: string;
         };
     };
     responses: never;
@@ -3057,7 +3046,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.AlertRuleListResponse"];
+                    "application/json": components["schemas"]["handlers.AlertRuleListResponse"];
                 };
             };
             /** @description Internal Server Error */
@@ -3066,7 +3055,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
         };
@@ -3081,7 +3070,7 @@ export interface operations {
         /** @description Alert rule input */
         requestBody: {
             content: {
-                "application/json": components["schemas"]["docs.AlertRuleResponse"];
+                "application/json": components["schemas"]["handlers.createAlertRuleRequest"];
             };
         };
         responses: {
@@ -3091,7 +3080,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.AlertRuleResponse"];
+                    "application/json": components["schemas"]["db.AlertRule"];
                 };
             };
             /** @description Bad Request */
@@ -3100,7 +3089,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Internal Server Error */
@@ -3109,7 +3098,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
         };
@@ -3132,7 +3121,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.AlertRuleResponse"];
+                    "application/json": components["schemas"]["db.AlertRule"];
                 };
             };
             /** @description Bad Request */
@@ -3141,7 +3130,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Not Found */
@@ -3150,7 +3139,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Internal Server Error */
@@ -3159,7 +3148,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
         };
@@ -3189,7 +3178,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["docs.ErrorResponse"];
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Not Found */
@@ -3198,7 +3187,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["docs.ErrorResponse"];
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Internal Server Error */
@@ -3207,7 +3196,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["docs.ErrorResponse"];
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
         };
@@ -3225,7 +3214,7 @@ export interface operations {
         /** @description Update fields */
         requestBody: {
             content: {
-                "application/json": components["schemas"]["docs.AlertRuleResponse"];
+                "application/json": components["schemas"]["handlers.updateAlertRuleRequest"];
             };
         };
         responses: {
@@ -3235,7 +3224,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.AlertRuleResponse"];
+                    "application/json": components["schemas"]["db.AlertRule"];
                 };
             };
             /** @description Bad Request */
@@ -3244,7 +3233,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Not Found */
@@ -3253,7 +3242,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Internal Server Error */
@@ -3262,7 +3251,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
         };
@@ -3431,7 +3420,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.DeviceListResponse"];
+                    "application/json": components["schemas"]["handlers.DeviceListResponse"];
                 };
             };
             /** @description Unauthorized */
@@ -3440,7 +3429,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Internal Server Error */
@@ -3449,7 +3438,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
         };
@@ -3464,7 +3453,7 @@ export interface operations {
         /** @description Device name and optional notes */
         requestBody: {
             content: {
-                "application/json": components["schemas"]["docs.CreateDeviceRequest"];
+                "application/json": components["schemas"]["db.CreateDeviceInput"];
             };
         };
         responses: {
@@ -3474,7 +3463,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.DeviceResponse"];
+                    "application/json": components["schemas"]["db.Device"];
                 };
             };
             /** @description Bad Request */
@@ -3483,7 +3472,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Unauthorized */
@@ -3492,7 +3481,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Internal Server Error */
@@ -3501,7 +3490,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
         };
@@ -3531,7 +3520,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["docs.ErrorResponse"];
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Unauthorized */
@@ -3540,7 +3529,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["docs.ErrorResponse"];
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Not Found */
@@ -3549,7 +3538,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["docs.ErrorResponse"];
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Internal Server Error */
@@ -3558,7 +3547,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["docs.ErrorResponse"];
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
         };
@@ -3588,7 +3577,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["docs.ErrorResponse"];
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Unauthorized */
@@ -3597,7 +3586,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["docs.ErrorResponse"];
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Not Found */
@@ -3606,7 +3595,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["docs.ErrorResponse"];
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Internal Server Error */
@@ -3615,7 +3604,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["docs.ErrorResponse"];
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
         };
@@ -3638,7 +3627,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.DeviceDetailResponse"];
+                    "application/json": components["schemas"]["db.DeviceDetail"];
                 };
             };
             /** @description Bad Request */
@@ -3647,7 +3636,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Unauthorized */
@@ -3656,7 +3645,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Not Found */
@@ -3665,7 +3654,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Internal Server Error */
@@ -3674,7 +3663,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
         };
@@ -3692,7 +3681,7 @@ export interface operations {
         /** @description Fields to update */
         requestBody: {
             content: {
-                "application/json": components["schemas"]["docs.UpdateDeviceRequest"];
+                "application/json": components["schemas"]["db.UpdateDeviceInput"];
             };
         };
         responses: {
@@ -3702,7 +3691,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.DeviceResponse"];
+                    "application/json": components["schemas"]["db.Device"];
                 };
             };
             /** @description Bad Request */
@@ -3711,7 +3700,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Unauthorized */
@@ -3720,7 +3709,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Not Found */
@@ -3729,7 +3718,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Internal Server Error */
@@ -3738,7 +3727,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
         };
@@ -3768,7 +3757,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["docs.ErrorResponse"];
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Unauthorized */
@@ -3777,7 +3766,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["docs.ErrorResponse"];
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Not Found */
@@ -3786,7 +3775,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["docs.ErrorResponse"];
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Internal Server Error */
@@ -3795,7 +3784,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["docs.ErrorResponse"];
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
         };
@@ -3827,7 +3816,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["docs.ErrorResponse"];
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Unauthorized */
@@ -3836,7 +3825,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["docs.ErrorResponse"];
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Not Found */
@@ -3845,7 +3834,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["docs.ErrorResponse"];
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Internal Server Error */
@@ -3854,7 +3843,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["docs.ErrorResponse"];
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
         };
@@ -3886,7 +3875,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["docs.ErrorResponse"];
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Unauthorized */
@@ -3895,7 +3884,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["docs.ErrorResponse"];
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Not Found */
@@ -3904,7 +3893,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["docs.ErrorResponse"];
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Internal Server Error */
@@ -3913,7 +3902,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["docs.ErrorResponse"];
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
         };
@@ -4931,7 +4920,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.AlertRuleListResponse"];
+                    "application/json": components["schemas"]["handlers.AlertRuleListResponse"];
                 };
             };
             /** @description Bad Request */
@@ -4940,7 +4929,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Internal Server Error */
@@ -4949,7 +4938,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
         };
@@ -8206,9 +8195,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["handlers.WebhookListResponse"];
                 };
             };
             /** @description Internal Server Error */
@@ -8217,7 +8204,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
         };
@@ -8232,7 +8219,7 @@ export interface operations {
         /** @description Webhook input */
         requestBody: {
             content: {
-                "application/json": components["schemas"]["docs.WebhookEndpointResponse"];
+                "application/json": components["schemas"]["handlers.createWebhookRequest"];
             };
         };
         responses: {
@@ -8242,7 +8229,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.WebhookCreateEndpointResponse"];
+                    "application/json": components["schemas"]["db.WebhookCreateResponse"];
                 };
             };
             /** @description Bad Request */
@@ -8251,7 +8238,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Internal Server Error */
@@ -8260,7 +8247,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
         };
@@ -8283,7 +8270,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.WebhookEndpointResponse"];
+                    "application/json": components["schemas"]["db.WebhookResponse"];
                 };
             };
             /** @description Bad Request */
@@ -8292,7 +8279,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Not Found */
@@ -8301,7 +8288,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Internal Server Error */
@@ -8310,7 +8297,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
         };
@@ -8340,7 +8327,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["docs.ErrorResponse"];
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Not Found */
@@ -8349,7 +8336,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["docs.ErrorResponse"];
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Internal Server Error */
@@ -8358,7 +8345,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["docs.ErrorResponse"];
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
         };
@@ -8376,7 +8363,7 @@ export interface operations {
         /** @description Update fields */
         requestBody: {
             content: {
-                "application/json": components["schemas"]["docs.WebhookEndpointResponse"];
+                "application/json": components["schemas"]["handlers.updateWebhookRequest"];
             };
         };
         responses: {
@@ -8386,7 +8373,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.WebhookEndpointResponse"];
+                    "application/json": components["schemas"]["db.WebhookResponse"];
                 };
             };
             /** @description Bad Request */
@@ -8395,7 +8382,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Not Found */
@@ -8404,7 +8391,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Internal Server Error */
@@ -8413,7 +8400,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
         };
@@ -8439,9 +8426,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["handlers.WebhookDeliveryLogListResponse"];
                 };
             };
             /** @description Bad Request */
@@ -8450,7 +8435,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Internal Server Error */
@@ -8459,7 +8444,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
         };
@@ -8482,9 +8467,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": {
-                        [key: string]: unknown;
-                    };
+                    "*/*": components["schemas"]["handlers.WebhookTestResponse"];
                 };
             };
             /** @description Bad Request */
@@ -8493,7 +8476,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["docs.ErrorResponse"];
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Not Found */
@@ -8502,7 +8485,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["docs.ErrorResponse"];
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Internal Server Error */
@@ -8511,7 +8494,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["docs.ErrorResponse"];
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Bad Gateway */
@@ -8520,7 +8503,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["docs.WebhookTestFailureResponse"];
+                    "*/*": components["schemas"]["handlers.webhookTestFailure"];
                 };
             };
         };
