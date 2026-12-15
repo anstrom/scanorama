@@ -18,7 +18,7 @@ package docs
 // @description ## Authentication
 // @description Most endpoints require API key authentication. Include your API key in the `X-API-Key` header.
 // @description The web UI instead signs in via `POST /auth/session` and authenticates with a session cookie.
-// @description Public endpoints (health, status, version, metrics) do not require authentication.
+// @description Public endpoints (liveness, health, version) do not require authentication.
 //
 // @security ApiKeyAuth
 //

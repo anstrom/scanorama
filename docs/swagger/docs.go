@@ -9388,7 +9388,7 @@ var SwaggerInfo = &swag.Spec{
 	BasePath:         "/api/v1",
 	Schemes:          []string{},
 	Title:            "Scanorama API",
-	Description:      "REST API for Scanorama, a self-hosted network scanning and asset inventory service.\n\nIt covers host discovery, port scanning with nmap, scan profiles and schedules, networks\nand exclusions, devices, alerts and webhooks. Live scan and discovery progress is\ndelivered over WebSocket. The version above is the API version served under `/api/v1`;\n`GET /version` reports the version of the running build.\n\n## Authentication\nMost endpoints require API key authentication. Include your API key in the `X-API-Key` header.\nThe web UI instead signs in via `POST /auth/session` and authenticates with a session cookie.\nPublic endpoints (health, status, version, metrics) do not require authentication.",
+	Description:      "REST API for Scanorama, a self-hosted network scanning and asset inventory service.\n\nIt covers host discovery, port scanning with nmap, scan profiles and schedules, networks\nand exclusions, devices, alerts and webhooks. Live scan and discovery progress is\ndelivered over WebSocket. The version above is the API version served under `/api/v1`;\n`GET /version` reports the version of the running build.\n\n## Authentication\nMost endpoints require API key authentication. Include your API key in the `X-API-Key` header.\nThe web UI instead signs in via `POST /auth/session` and authenticates with a session cookie.\nPublic endpoints (liveness, health, version) do not require authentication.",
 	InfoInstanceName: "swagger",
 	SwaggerTemplate:  docTemplate,
 	LeftDelim:        "{{",
