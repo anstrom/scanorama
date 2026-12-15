@@ -293,3 +293,154 @@ func TestStoreScanResults_NilScanID_Mock_NoTargets(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "no targets specified")
 }
+
+// ---------------------------------------------------------------------------
+// storeHostResults — down hosts (#1262)
+// ---------------------------------------------------------------------------
+
+// upsertForScanColumns mirrors the RETURNING clause of HostRepository.UpsertForScan.
+var upsertForScanColumns = []string{
+	"id", "ip_address", "hostname", "mac_address", "vendor",
+	"os_family", "os_name", "os_version", "os_confidence",
+	"os_detected_at", "os_method", "os_details",
+	"discovery_method", "response_time_ms", "ignore_scanning",
+	"first_seen", "last_seen", "status",
+}
+
+const markDownQuery = `^UPDATE hosts SET status = \$2 WHERE ip_address = \$1 AND status IS DISTINCT FROM \$2$`
+
+// TestStoreHostResults_Mock_DownNewHost verifies that an address nmap reports
+// as down, with no host row yet, gets no row: only the status UPDATE runs and
+// it matches nothing. sqlmock fails on any INSERT it was not told to expect.
+func TestStoreHostResults_Mock_DownNewHost(t *testing.T) {
+	database, mock, cleanup := newMockScanDB(t)
+	defer cleanup()
+
+	mock.ExpectExec(markDownQuery).
+		WithArgs("10.0.0.9", db.HostStatusDown).
+		WillReturnResult(sqlmock.NewResult(0, 0))
+
+	stored, err := storeHostResults(context.Background(), database, uuid.New(),
+		[]Host{{Address: "10.0.0.9", Status: "down"}})
+
+	require.NoError(t, err)
+	assert.Empty(t, stored, "a down host must not be handed to enrichment")
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+// TestStoreHostResults_Mock_DownExistingHost verifies that a known host nmap
+// reports as down only gets its status updated: no upsert (which would bump
+// last_seen) and no port_scans rows, even if nmap listed ports for it.
+func TestStoreHostResults_Mock_DownExistingHost(t *testing.T) {
+	database, mock, cleanup := newMockScanDB(t)
+	defer cleanup()
+
+	mock.ExpectExec(markDownQuery).
+		WithArgs("10.0.0.10", db.HostStatusDown).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+
+	stored, err := storeHostResults(context.Background(), database, uuid.New(), []Host{{
+		Address: "10.0.0.10",
+		Status:  "down",
+		Ports:   []Port{{Number: 22, Protocol: "tcp", State: "filtered"}},
+	}})
+
+	require.NoError(t, err)
+	assert.Empty(t, stored)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+// TestProcessHostForScan_Mock_InconclusiveState verifies that hosts nmap
+// reports as "unknown" or "skipped" are neither inserted nor marked down. It
+// calls processHostForScan directly because storeHostResults only logs a
+// per-host error, which would hide an unexpected SQL call; here any SQL makes
+// sqlmock return an error.
+func TestProcessHostForScan_Mock_InconclusiveState(t *testing.T) {
+	for _, state := range []string{"unknown", "skipped"} {
+		t.Run(state, func(t *testing.T) {
+			database, mock, cleanup := newMockScanDB(t)
+			defer cleanup()
+
+			dbHost, portScans, err := processHostForScan(context.Background(), database,
+				db.NewHostRepository(database), &Host{
+					Address: "10.0.0.14",
+					Status:  state,
+					Ports:   []Port{{Number: 22, Protocol: "tcp", State: "open"}},
+				}, uuid.New())
+
+			require.NoError(t, err)
+			assert.Nil(t, dbHost)
+			assert.Empty(t, portScans)
+			assert.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
+}
+
+// TestStoreHostResults_Mock_DownHostUpdateFails verifies that a failed status
+// update for one down host is logged and does not stop the other hosts.
+func TestStoreHostResults_Mock_DownHostUpdateFails(t *testing.T) {
+	database, mock, cleanup := newMockScanDB(t)
+	defer cleanup()
+
+	now := time.Now()
+	hostID := uuid.New()
+	mock.ExpectExec(markDownQuery).
+		WillReturnError(errors.New("connection reset"))
+	mock.ExpectQuery(`INSERT INTO hosts`).
+		WithArgs("10.0.0.12", "up", "").
+		WillReturnRows(sqlmock.NewRows(upsertForScanColumns).AddRow(
+			hostID, "10.0.0.12", nil, nil, nil,
+			nil, nil, nil, nil,
+			nil, nil, nil,
+			nil, nil, false,
+			now, now, "up",
+		))
+
+	stored, err := storeHostResults(context.Background(), database, uuid.New(), []Host{
+		{Address: "10.0.0.11", Status: "down"},
+		{Address: "10.0.0.12", Status: "up"},
+	})
+
+	require.NoError(t, err)
+	require.Len(t, stored, 1)
+	assert.Equal(t, hostID, stored[0].ID)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+// TestStoreHostResults_Mock_UpHost verifies that an up host is still upserted
+// and its ports stored as port_scans rows.
+func TestStoreHostResults_Mock_UpHost(t *testing.T) {
+	database, mock, cleanup := newMockScanDB(t)
+	defer cleanup()
+
+	now := time.Now()
+	hostID := uuid.New()
+	mock.ExpectQuery(`INSERT INTO hosts`).
+		WithArgs("10.0.0.13", "up", "web").
+		WillReturnRows(sqlmock.NewRows(upsertForScanColumns).AddRow(
+			hostID, "10.0.0.13", "web", nil, nil,
+			nil, nil, nil, nil,
+			nil, nil, nil,
+			nil, nil, false,
+			now, now, "up",
+		))
+	mock.ExpectBegin()
+	mock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM hosts WHERE id = \$1\)`).
+		WithArgs(hostID).
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+	mock.ExpectExec(`INSERT INTO port_scans`).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+
+	stored, err := storeHostResults(context.Background(), database, uuid.New(), []Host{{
+		Address:  "10.0.0.13",
+		Status:   "up",
+		Hostname: "web",
+		Ports:    []Port{{Number: 22, Protocol: "tcp", State: "open", Service: "ssh"}},
+	}})
+
+	require.NoError(t, err)
+	require.Len(t, stored, 1)
+	assert.Equal(t, hostID, stored[0].ID)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
