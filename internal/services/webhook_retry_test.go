@@ -162,6 +162,34 @@ func TestWebhookService_DeliverToEndpoint_SucceedsOnRetry(t *testing.T) {
 	assert.NotContains(t, logBuf.String(), "level=WARN")
 }
 
+// TestWebhookService_DeliverToEndpoint_RecordsLastAttemptOutcome checks that
+// the status code logged belongs to the attempt whose error is logged.
+func TestWebhookService_DeliverToEndpoint_RecordsLastAttemptOutcome(t *testing.T) {
+	var hits atomic.Int32
+	var ts *httptest.Server
+	ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if hits.Add(1) < webhookMaxRetries {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		ts.CloseClientConnections() // the last attempt gets no HTTP response
+	}))
+	t.Cleanup(ts.Close)
+	repo, logs := deliveryLogRepo()
+	svc := NewWebhookService(repo, webhookDiscardLogger())
+	recordBackoff(svc)
+
+	ep := &db.WebhookEndpoint{ID: uuid.New(), URL: ts.URL}
+	svc.deliverToEndpoint(context.Background(), ep, []byte(`{}`), EventScanCompleted)
+
+	require.Len(t, logs(), 1)
+	logged := logs()[0]
+	assert.Equal(t, webhookMaxRetries, logged.AttemptCount)
+	assert.Nil(t, logged.StatusCode, "the last attempt got no status code")
+	require.NotNil(t, logged.LastError)
+	assert.NotContains(t, *logged.LastError, "503")
+}
+
 func TestWebhookService_DeliverToEndpoint_StopsWhenCancelledDuringBackoff(t *testing.T) {
 	ts, hits := failingEndpoint(t, -1)
 	repo, logs := deliveryLogRepo()

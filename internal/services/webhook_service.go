@@ -264,6 +264,9 @@ func (s *WebhookService) deliverToEndpoint(
 	for {
 		attempts++
 		code, err := s.deliverAttempt(ctx, ep, payload)
+		// Record the last attempt's outcome, code and error together: a 503
+		// followed by a connection error logs no status code.
+		lastCode = nil
 		if code != 0 {
 			lastCode = &code
 		}
