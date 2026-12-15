@@ -453,7 +453,7 @@ func (r *NetworkRepository) SearchNetworks(ctx context.Context, query string, li
 		ORDER BY name
 		LIMIT $2`
 
-	pattern := "%" + query + "%"
+	pattern := containsPattern(query)
 	var networks []*Network
 	if err := r.db.SelectContext(ctx, &networks, q, pattern, limit); err != nil {
 		return nil, fmt.Errorf("search networks: %w", err)

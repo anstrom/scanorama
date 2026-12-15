@@ -81,7 +81,7 @@ func buildPortFilterClause(filters PortFilters) (whereClause string, args []inte
 		where = append(where, fmt.Sprintf(
 			"(service ILIKE $%d OR description ILIKE $%d OR port::text = $%d)",
 			argIdx, argIdx+1, argIdx+2))
-		pattern := "%" + filters.Search + "%"
+		pattern := containsPattern(filters.Search)
 		args = append(args, pattern, pattern, filters.Search)
 		argIdx += 3
 	}

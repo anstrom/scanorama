@@ -183,7 +183,7 @@ func (r *APIKeyRepository) FindAPIKeyByIdentifier(identifier string) (*APIKeyInf
 			FROM api_keys
 			WHERE key_prefix LIKE $1 || '%'
 			LIMIT 1`
-		args = []interface{}{identifier}
+		args = []interface{}{db.EscapeLike(identifier)}
 	}
 
 	var key APIKeyInfo

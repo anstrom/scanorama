@@ -437,7 +437,7 @@ func translateSimpleExpr(
 		return fmt.Sprintf("%s != $%d", col, startIdx), []interface{}{val}, nil
 
 	case filterCmpContains:
-		pattern := "%" + expr.Value + "%"
+		pattern := containsPattern(expr.Value)
 		return fmt.Sprintf("%s ILIKE $%d", col, startIdx), []interface{}{pattern}, nil
 
 	case filterCmpGt:

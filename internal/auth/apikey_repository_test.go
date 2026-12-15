@@ -255,6 +255,12 @@ func TestAPIKeyRepository_FindAPIKeyByIdentifier(t *testing.T) {
 			identifier:  "nonexistent-id",
 			expectError: true,
 		},
+		{
+			// A LIKE wildcard must not turn the prefix lookup into "any key".
+			name:        "wildcard_is_literal",
+			identifier:  "%",
+			expectError: true,
+		},
 	}
 
 	for _, tt := range tests {
