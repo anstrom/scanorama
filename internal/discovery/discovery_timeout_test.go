@@ -17,7 +17,7 @@ import (
 
 // writeFakeNmap writes an executable shell script standing in for nmap and
 // makes nmapexec run it in place of nmap until the test ends.
-func writeFakeNmap(t *testing.T, body string) string {
+func writeFakeNmap(t *testing.T, body string) {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("fake nmap is a POSIX shell script")
@@ -25,12 +25,12 @@ func writeFakeNmap(t *testing.T, body string) string {
 	path := filepath.Join(t.TempDir(), "nmap")
 	require.NoError(t, os.WriteFile(path, []byte("#!/bin/sh\n"+body+"\n"), 0o700))
 	nmapexec.SetForTest(t, nmapexec.BinaryRunner(path))
-	return path
 }
 
 func TestNmapDiscoveryWithTargets_EnforcesTimeout(t *testing.T) {
 	// exec replaces the shell, so killing the process also closes stdout.
-	engine := &Engine{nmapBinary: writeFakeNmap(t, "exec sleep 30")}
+	writeFakeNmap(t, "exec sleep 30")
+	engine := &Engine{}
 	scanTimeout := 200 * time.Millisecond
 
 	start := time.Now()
@@ -50,7 +50,8 @@ func TestNmapDiscoveryWithTargets_CompletesWithinTimeout(t *testing.T) {
 	xml := `<?xml version="1.0"?>` +
 		`<nmaprun><host><status state="up"/><address addr="10.0.0.5" addrtype="ipv4"/></host>` +
 		`<host><status state="down"/><address addr="10.0.0.6" addrtype="ipv4"/></host></nmaprun>`
-	engine := &Engine{nmapBinary: writeFakeNmap(t, "printf '%s' '"+xml+"'")}
+	writeFakeNmap(t, "printf '%s' '"+xml+"'")
+	engine := &Engine{}
 
 	results, err := engine.nmapDiscoveryWithTargets(context.Background(),
 		[]string{"10.0.0.5", "10.0.0.6"}, &Config{Method: methodPing}, 10*time.Second)
@@ -62,7 +63,8 @@ func TestNmapDiscoveryWithTargets_CompletesWithinTimeout(t *testing.T) {
 }
 
 func TestNmapDiscoveryWithTargets_ParentDeadlineReported(t *testing.T) {
-	engine := &Engine{nmapBinary: writeFakeNmap(t, "exec sleep 30")}
+	writeFakeNmap(t, "exec sleep 30")
+	engine := &Engine{}
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
 

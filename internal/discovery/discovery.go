@@ -65,7 +65,6 @@ type Engine struct {
 	concurrency int
 	timeout     time.Duration
 	dnsResolver *internaldns.Resolver
-	nmapBinary  string // overrides the nmap binary looked up on PATH; tests only
 }
 
 // Config holds discovery configuration parameters.
@@ -443,8 +442,7 @@ func (e *Engine) nmapDiscoveryWithTargets(ctx context.Context, targets []string,
 	scanCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	// Execute nmap scan; e.nmapBinary is "" (nmap from PATH) outside tests
-	result, warnings, err := nmapexec.RunBinary(scanCtx, e.nmapBinary, options...)
+	result, warnings, err := nmapexec.Run(scanCtx, options...)
 	if stderrors.Is(err, nmap.ErrScanTimeout) {
 		if ctx.Err() != nil {
 			// The caller's own deadline fired before ours.
