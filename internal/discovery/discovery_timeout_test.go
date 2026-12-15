@@ -11,9 +11,12 @@ import (
 	"github.com/Ullaakut/nmap/v3"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/anstrom/scanorama/internal/nmapexec"
 )
 
-// writeFakeNmap writes an executable shell script standing in for nmap.
+// writeFakeNmap writes an executable shell script standing in for nmap and
+// makes nmapexec run it in place of nmap until the test ends.
 func writeFakeNmap(t *testing.T, body string) string {
 	t.Helper()
 	if runtime.GOOS == "windows" {
@@ -21,6 +24,7 @@ func writeFakeNmap(t *testing.T, body string) string {
 	}
 	path := filepath.Join(t.TempDir(), "nmap")
 	require.NoError(t, os.WriteFile(path, []byte("#!/bin/sh\n"+body+"\n"), 0o700))
+	nmapexec.SetForTest(t, nmapexec.BinaryRunner(path))
 	return path
 }
 
