@@ -190,11 +190,13 @@ func TestWebhookService_Publish_RecordsAttemptsAndLastStatus(t *testing.T) {
 		return nil
 	}
 	svc := NewWebhookService(repo, webhookDiscardLogger())
+	delays := recordBackoff(svc)
 	svc.Start()
 	svc.Publish(WebhookEvent{Type: EventHostOffline})
 	closeWebhooks(t, svc)
 
 	assert.Equal(t, int32(webhookMaxRetries), hits.Load())
+	assert.Len(t, delays(), webhookMaxRetries-1, "a wait between each pair of attempts")
 	assert.Equal(t, webhookMaxRetries, logged.AttemptCount)
 	require.NotNil(t, logged.StatusCode)
 	assert.Equal(t, http.StatusServiceUnavailable, *logged.StatusCode)

@@ -4,9 +4,9 @@
 // dispatcher goroutine takes each event, looks up the endpoints subscribed
 // to it and hands one delivery per endpoint to that endpoint's own bounded
 // queue. Every endpoint has one worker goroutine that delivers its queue in
-// order, with retries. A slow or hung endpoint therefore only delays (and,
-// once its queue is full, drops) its own deliveries; other endpoints and the
-// dispatcher keep going.
+// order, retrying with backoff. A slow, hung or failing endpoint therefore
+// only delays (and, once its queue is full, drops) its own deliveries; other
+// endpoints and the dispatcher keep going.
 package services
 
 import (
