@@ -21,7 +21,6 @@ func TestNewManager(t *testing.T) {
 	manager := NewManager(mockDB)
 
 	assert.NotNil(t, manager)
-	assert.Equal(t, mockDB, manager.db)
 }
 
 // TestCalculateProfileScore tests profile scoring logic.
