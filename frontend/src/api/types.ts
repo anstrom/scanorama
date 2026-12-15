@@ -2547,6 +2547,8 @@ export interface components {
              */
             device_type_source?: "inferred" | "manual";
             discovered_by?: string;
+            /** @description DiscoveryMethod is how the host was first found. */
+            discovery_method?: string;
             /**
              * @description DisplayName is the winning name chosen by the identity resolver.
              *     Always set — falls back to IPAddress when no source produced a usable name.
@@ -2568,6 +2570,8 @@ export interface components {
              */
             hostname_source?: "manual" | "ptr" | "mdns" | "snmp" | "cert";
             id?: string;
+            /** @description IgnoreScanning is true when the host is excluded from automatic scans. */
+            ignore_scanning?: boolean;
             ip_address?: string;
             knowledge_score?: number;
             last_scan_id?: number;

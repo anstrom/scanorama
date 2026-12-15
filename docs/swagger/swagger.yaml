@@ -1303,6 +1303,9 @@ definitions:
         type: string
       discovered_by:
         type: string
+      discovery_method:
+        description: DiscoveryMethod is how the host was first found.
+        type: string
       display_name:
         description: |-
           DisplayName is the winning name chosen by the identity resolver.
@@ -1343,6 +1346,10 @@ definitions:
         type: string
       id:
         type: string
+      ignore_scanning:
+        description: IgnoreScanning is true when the host is excluded from automatic
+          scans.
+        type: boolean
       ip_address:
         type: string
       knowledge_score:
