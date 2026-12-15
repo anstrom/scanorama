@@ -320,3 +320,32 @@ func (b *safeBuffer) String() string {
 	defer b.mu.Unlock()
 	return b.buf.String()
 }
+
+// TestWebhookService_DroppedDeliveriesReportedPerInterval checks that drops
+// for an endpoint with a full queue are summed into at most one warning per
+// interval, and that Close reports the rest.
+func TestWebhookService_DroppedDeliveriesReportedPerInterval(t *testing.T) {
+	var buf safeBuffer
+	svc := NewWebhookService(&mockWebhookRepo{}, slog.New(slog.NewTextHandler(&buf, nil)))
+	clock := time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
+	svc.delivery.now = func() time.Time { return clock }
+	dead, other := uuid.New(), uuid.New()
+
+	svc.noteDropped(dead) // first drop: reported at once
+	for range 9 {
+		svc.noteDropped(dead) // within the interval: counted
+	}
+	svc.noteDropped(other)
+	assert.Equal(t, 2, strings.Count(buf.String(), "level=WARN"), buf.String())
+
+	clock = clock.Add(webhookDropWarnInterval)
+	svc.noteDropped(dead) // interval passed: the 9 counted plus this one
+	assert.Contains(t, buf.String(), "endpoint_id="+dead.String()+" count=10")
+
+	svc.noteDropped(dead)
+	svc.noteDropped(dead)
+	closeWebhooks(t, svc)
+	out := buf.String()
+	assert.Equal(t, 4, strings.Count(out, "webhook endpoint queue full"), out)
+	assert.Contains(t, out, "endpoint_id="+dead.String()+" count=2", "Close reports the drops not yet reported")
+}
