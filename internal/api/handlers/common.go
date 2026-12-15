@@ -17,26 +17,23 @@ import (
 	"github.com/google/uuid"
 	"github.com/gorilla/mux"
 
+	"github.com/anstrom/scanorama/internal/api/requestid"
 	"github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/metrics"
 )
 
-// ContextKey represents a context key type.
-type ContextKey string
-
 const (
-	contextKeyRequestID = "request_id"
-	responseKeyStatus   = "status"
-	responseKeyMessage  = "message"
-	responseKeyTS       = "timestamp"
-	responseKeyID       = "id"
-	responseKeyReqID    = "request_id"
-	responseKeyTotal    = "total"
-	statusDelivered     = "delivered"
-	statusStarted       = "started"
-	statusStopped       = "stopped"
-	statusSuccess       = "success"
-	statusUnknown       = "unknown"
+	responseKeyStatus  = "status"
+	responseKeyMessage = "message"
+	responseKeyTS      = "timestamp"
+	responseKeyID      = "id"
+	responseKeyReqID   = "request_id"
+	responseKeyTotal   = "total"
+	statusDelivered    = "delivered"
+	statusStarted      = "started"
+	statusStopped      = "stopped"
+	statusSuccess      = "success"
+	statusUnknown      = "unknown"
 )
 
 // PaginationParams holds pagination parameters.
@@ -93,12 +90,10 @@ func NewBaseHandler(logger *slog.Logger, metricsRegistry metrics.MetricsRegistry
 
 // Common utility functions
 
-// getRequestIDFromContext extracts request ID from context.
+// getRequestIDFromContext returns the request ID that requestid.Middleware
+// stored in ctx, or "unknown".
 func getRequestIDFromContext(ctx context.Context) string {
-	if requestID, ok := ctx.Value(ContextKey(contextKeyRequestID)).(string); ok {
-		return requestID
-	}
-	return statusUnknown
+	return requestid.FromContext(ctx)
 }
 
 // getQueryParamInt extracts integer query parameter with default value.

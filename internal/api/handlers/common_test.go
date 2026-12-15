@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/anstrom/scanorama/internal/api/requestid"
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/devicetype"
 	apierrors "github.com/anstrom/scanorama/internal/errors"
@@ -261,20 +262,13 @@ func TestGetRequestIDFromContext(t *testing.T) {
 		{
 			name: "with request ID in context",
 			setupCtx: func() context.Context {
-				return context.WithValue(context.Background(), ContextKey("request_id"), "test-req-123")
+				return requestid.NewContext(context.Background(), "test-req-123")
 			},
 			expectedID: "test-req-123",
 		},
 		{
 			name:       "without request ID in context",
 			setupCtx:   context.Background,
-			expectedID: "unknown",
-		},
-		{
-			name: "with wrong type in context",
-			setupCtx: func() context.Context {
-				return context.WithValue(context.Background(), ContextKey("request_id"), 12345)
-			},
 			expectedID: "unknown",
 		},
 	}
@@ -461,7 +455,7 @@ func TestWriteJSON(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			req := httptest.NewRequest("GET", "/test", http.NoBody)
-			ctx := context.WithValue(req.Context(), ContextKey("request_id"), "test-req-123")
+			ctx := requestid.NewContext(req.Context(), "test-req-123")
 			req = req.WithContext(ctx)
 
 			w := httptest.NewRecorder()
@@ -517,7 +511,7 @@ func TestWriteError(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			req := httptest.NewRequest("GET", "/test", http.NoBody)
-			ctx := context.WithValue(req.Context(), ContextKey("request_id"), "test-req-456")
+			ctx := requestid.NewContext(req.Context(), "test-req-456")
 			req = req.WithContext(ctx)
 
 			w := httptest.NewRecorder()
@@ -675,7 +669,7 @@ func TestHandleDatabaseError(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			logger := createTestLogger()
 			req := httptest.NewRequest("GET", "/test", http.NoBody)
-			ctx := context.WithValue(req.Context(), ContextKey("request_id"), "test-req-789")
+			ctx := requestid.NewContext(req.Context(), "test-req-789")
 			req = req.WithContext(ctx)
 
 			w := httptest.NewRecorder()
@@ -735,14 +729,6 @@ func TestCommonHandlers_ErrorHandling(t *testing.T) {
 		err := parseJSON(req, &dest)
 		assert.Error(t, err)
 		assert.Contains(t, err.Error(), "EOF")
-	})
-}
-
-func TestCommonHandlers_ContextKeys(t *testing.T) {
-	t.Run("context key types", func(t *testing.T) {
-		key := ContextKey("test")
-		assert.IsType(t, ContextKey(""), key)
-		assert.Equal(t, "test", string(key))
 	})
 }
 
@@ -822,11 +808,6 @@ func TestCommonHandlers_EdgeCases(t *testing.T) {
 
 // Helper function tests.
 func TestHelperFunctions(t *testing.T) {
-	t.Run("context key string conversion", func(t *testing.T) {
-		key := ContextKey("test_key")
-		assert.Equal(t, "test_key", string(key))
-	})
-
 	t.Run("pagination offset calculation", func(t *testing.T) {
 		testCases := []struct {
 			page     int

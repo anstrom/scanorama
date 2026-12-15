@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
+	"github.com/anstrom/scanorama/internal/api/requestid"
 	apierrors "github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/metrics"
 	"github.com/anstrom/scanorama/internal/metrics/mocks"
@@ -110,7 +111,7 @@ func TestListOperation(t *testing.T) {
 	}
 
 	req := httptest.NewRequest("GET", "/test?page=1&page_size=10", http.NoBody)
-	ctx := context.WithValue(req.Context(), ContextKey("request_id"), "test-req")
+	ctx := requestid.NewContext(req.Context(), "test-req")
 	req = req.WithContext(ctx)
 
 	w := httptest.NewRecorder()
@@ -166,7 +167,7 @@ func TestCRUDOperation_ExecuteGet(t *testing.T) {
 	}
 
 	req := httptest.NewRequest("GET", "/test", http.NoBody)
-	ctx := context.WithValue(req.Context(), ContextKey("request_id"), "test-req")
+	ctx := requestid.NewContext(req.Context(), "test-req")
 	req = req.WithContext(ctx)
 
 	w := httptest.NewRecorder()
@@ -213,7 +214,7 @@ func TestCRUDOperation_ExecuteDelete(t *testing.T) {
 	}
 
 	req := httptest.NewRequest("DELETE", "/test", http.NoBody)
-	ctx := context.WithValue(req.Context(), ContextKey("request_id"), "test-req")
+	ctx := requestid.NewContext(req.Context(), "test-req")
 	req = req.WithContext(ctx)
 
 	w := httptest.NewRecorder()
@@ -250,7 +251,7 @@ func TestJobControlOperation_ExecuteStop(t *testing.T) {
 	}
 
 	req := httptest.NewRequest("POST", "/test", http.NoBody)
-	ctx := context.WithValue(req.Context(), ContextKey("request_id"), "test-req")
+	ctx := requestid.NewContext(req.Context(), "test-req")
 	req = req.WithContext(ctx)
 
 	w := httptest.NewRecorder()
@@ -309,7 +310,7 @@ func TestCreateEntity(t *testing.T) {
 	requestBody := `{"name": "Test Entity"}`
 	req := httptest.NewRequest("POST", "/test", strings.NewReader(requestBody))
 	req.Header.Set("Content-Type", "application/json")
-	ctx := context.WithValue(req.Context(), ContextKey("request_id"), "test-req")
+	ctx := requestid.NewContext(req.Context(), "test-req")
 	req = req.WithContext(ctx)
 
 	w := httptest.NewRecorder()
@@ -371,7 +372,7 @@ func TestUpdateEntity(t *testing.T) {
 	req := httptest.NewRequest("PUT", "/test/"+testID.String(), strings.NewReader(requestBody))
 	req.Header.Set("Content-Type", "application/json")
 	req = mux.SetURLVars(req, map[string]string{"id": testID.String()})
-	ctx := context.WithValue(req.Context(), ContextKey("request_id"), "test-req")
+	ctx := requestid.NewContext(req.Context(), "test-req")
 	req = req.WithContext(ctx)
 
 	w := httptest.NewRecorder()
@@ -415,7 +416,7 @@ func TestCommonHandlers_Integration(t *testing.T) {
 		createReq := `{"name": "Test Entity"}`
 		req := httptest.NewRequest("POST", "/entities", strings.NewReader(createReq))
 		req.Header.Set("Content-Type", "application/json")
-		ctx := context.WithValue(req.Context(), ContextKey("request_id"), "create-req")
+		ctx := requestid.NewContext(req.Context(), "create-req")
 		req = req.WithContext(ctx)
 
 		w := httptest.NewRecorder()
@@ -509,7 +510,7 @@ func TestCommonHandlers_RealWorldScenarios_ErrorHandling(t *testing.T) {
 		for i, err := range errorTypes {
 			t.Run(fmt.Sprintf("error_%d", i), func(t *testing.T) {
 				req := httptest.NewRequest("GET", "/test", http.NoBody)
-				ctx := context.WithValue(req.Context(), ContextKey("request_id"), fmt.Sprintf("req-%d", i))
+				ctx := requestid.NewContext(req.Context(), fmt.Sprintf("req-%d", i))
 				req = req.WithContext(ctx)
 
 				w := httptest.NewRecorder()

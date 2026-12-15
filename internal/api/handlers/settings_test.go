@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -16,6 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/anstrom/scanorama/internal/api/requestid"
 	"github.com/anstrom/scanorama/internal/db"
 )
 
@@ -41,7 +41,7 @@ func TestSettingsHandler_GetSettings_Empty(t *testing.T) {
 	mock.ExpectQuery("SELECT key").WillReturnRows(sqlmock.NewRows(settingHandlerCols))
 
 	req := httptest.NewRequest(http.MethodGet, "/admin/settings", nil)
-	req = req.WithContext(context.WithValue(req.Context(), ContextKey("request_id"), "test-id"))
+	req = req.WithContext(requestid.NewContext(req.Context(), "test-id"))
 	rr := httptest.NewRecorder()
 	h.GetSettings(rr, req)
 
@@ -61,7 +61,7 @@ func TestSettingsHandler_GetSettings_ReturnsSettings(t *testing.T) {
 	mock.ExpectQuery("SELECT key").WillReturnRows(rows)
 
 	req := httptest.NewRequest(http.MethodGet, "/admin/settings", nil)
-	req = req.WithContext(context.WithValue(req.Context(), ContextKey("request_id"), "test-id"))
+	req = req.WithContext(requestid.NewContext(req.Context(), "test-id"))
 	rr := httptest.NewRecorder()
 	h.GetSettings(rr, req)
 
@@ -83,7 +83,7 @@ func TestSettingsHandler_GetSettings_DBError(t *testing.T) {
 	mock.ExpectQuery("SELECT key").WillReturnError(fmt.Errorf("connection reset"))
 
 	req := httptest.NewRequest(http.MethodGet, "/admin/settings", nil)
-	req = req.WithContext(context.WithValue(req.Context(), ContextKey("request_id"), "test-id"))
+	req = req.WithContext(requestid.NewContext(req.Context(), "test-id"))
 	rr := httptest.NewRecorder()
 	h.GetSettings(rr, req)
 
@@ -102,7 +102,7 @@ func TestSettingsHandler_UpdateSettings_Success(t *testing.T) {
 	body, _ := json.Marshal(map[string]string{"key": "scan.max_concurrent", "value": "10"})
 	req := httptest.NewRequest(http.MethodPut, "/admin/settings", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
-	req = req.WithContext(context.WithValue(req.Context(), ContextKey("request_id"), "test-id"))
+	req = req.WithContext(requestid.NewContext(req.Context(), "test-id"))
 	rr := httptest.NewRecorder()
 	h.UpdateSettings(rr, req)
 
@@ -123,7 +123,7 @@ func TestSettingsHandler_UpdateSettings_BoolValue(t *testing.T) {
 	body, _ := json.Marshal(map[string]string{"key": "notifications.scan_complete", "value": "false"})
 	req := httptest.NewRequest(http.MethodPut, "/admin/settings", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
-	req = req.WithContext(context.WithValue(req.Context(), ContextKey("request_id"), "test-id"))
+	req = req.WithContext(requestid.NewContext(req.Context(), "test-id"))
 	rr := httptest.NewRecorder()
 	h.UpdateSettings(rr, req)
 
@@ -137,7 +137,7 @@ func TestSettingsHandler_UpdateSettings_MissingKey(t *testing.T) {
 	body, _ := json.Marshal(map[string]string{"value": "5"})
 	req := httptest.NewRequest(http.MethodPut, "/admin/settings", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
-	req = req.WithContext(context.WithValue(req.Context(), ContextKey("request_id"), "test-id"))
+	req = req.WithContext(requestid.NewContext(req.Context(), "test-id"))
 	rr := httptest.NewRecorder()
 	h.UpdateSettings(rr, req)
 
@@ -150,7 +150,7 @@ func TestSettingsHandler_UpdateSettings_InvalidJSON(t *testing.T) {
 	body, _ := json.Marshal(map[string]string{"key": "scan.max_concurrent", "value": "not-json-bool"})
 	req := httptest.NewRequest(http.MethodPut, "/admin/settings", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
-	req = req.WithContext(context.WithValue(req.Context(), ContextKey("request_id"), "test-id"))
+	req = req.WithContext(requestid.NewContext(req.Context(), "test-id"))
 	rr := httptest.NewRecorder()
 	h.UpdateSettings(rr, req)
 
@@ -167,7 +167,7 @@ func TestSettingsHandler_UpdateSettings_NotFound(t *testing.T) {
 	body, _ := json.Marshal(map[string]string{"key": "unknown.key", "value": "5"})
 	req := httptest.NewRequest(http.MethodPut, "/admin/settings", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
-	req = req.WithContext(context.WithValue(req.Context(), ContextKey("request_id"), "test-id"))
+	req = req.WithContext(requestid.NewContext(req.Context(), "test-id"))
 	rr := httptest.NewRecorder()
 	h.UpdateSettings(rr, req)
 
@@ -183,7 +183,7 @@ func TestSettingsHandler_UpdateSettings_DBError(t *testing.T) {
 	body, _ := json.Marshal(map[string]string{"key": "scan.max_concurrent", "value": "5"})
 	req := httptest.NewRequest(http.MethodPut, "/admin/settings", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
-	req = req.WithContext(context.WithValue(req.Context(), ContextKey("request_id"), "test-id"))
+	req = req.WithContext(requestid.NewContext(req.Context(), "test-id"))
 	rr := httptest.NewRecorder()
 	h.UpdateSettings(rr, req)
 
@@ -196,7 +196,7 @@ func TestSettingsHandler_UpdateSettings_MalformedBody(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodPut, "/admin/settings", bytes.NewReader([]byte("not-json")))
 	req.Header.Set("Content-Type", "application/json")
-	req = req.WithContext(context.WithValue(req.Context(), ContextKey("request_id"), "test-id"))
+	req = req.WithContext(requestid.NewContext(req.Context(), "test-id"))
 	rr := httptest.NewRecorder()
 	h.UpdateSettings(rr, req)
 

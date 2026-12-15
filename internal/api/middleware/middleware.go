@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/anstrom/scanorama/internal/api/requestid"
 	"github.com/anstrom/scanorama/internal/auth"
 	"github.com/anstrom/scanorama/internal/db"
 )
@@ -38,8 +39,6 @@ const (
 type ContextKey string
 
 const (
-	// RequestIDKey is the context key for request IDs.
-	RequestIDKey ContextKey = "request_id"
 	// StartTimeKey is the context key for request start time.
 	StartTimeKey ContextKey = "start_time"
 	// APIKeyInfoKey is the context key for API key information.
@@ -354,12 +353,10 @@ func RateLimit(requests int, window time.Duration, logger *slog.Logger) func(htt
 	}
 }
 
-// GetRequestID extracts the request ID from context.
+// GetRequestID returns the request ID that requestid.Middleware stored in
+// the request context, or "unknown".
 func GetRequestID(r *http.Request) string {
-	if requestID, ok := r.Context().Value(RequestIDKey).(string); ok {
-		return requestID
-	}
-	return unknownValue
+	return requestid.FromContext(r.Context())
 }
 
 // getClientIP extracts the real client IP address from the request.

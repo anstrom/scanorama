@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/anstrom/scanorama/internal/api/requestid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -214,7 +215,7 @@ func TestAuthenticationMiddleware(t *testing.T) {
 
 			// Create request
 			req := httptest.NewRequest("GET", tt.path, http.NoBody)
-			ctx := context.WithValue(req.Context(), RequestIDKey, "test-req-123")
+			ctx := requestid.NewContext(req.Context(), "test-req-123")
 			req = req.WithContext(ctx)
 
 			// Set headers
@@ -293,7 +294,7 @@ func TestRateLimitMiddleware(t *testing.T) {
 			for i, clientIP := range tt.clientRequests {
 				req := httptest.NewRequest("GET", "/test", http.NoBody)
 				req.RemoteAddr = clientIP + ":12345"
-				ctx := context.WithValue(req.Context(), RequestIDKey, fmt.Sprintf("req-%d", i))
+				ctx := requestid.NewContext(req.Context(), fmt.Sprintf("req-%d", i))
 				req = req.WithContext(ctx)
 
 				w := httptest.NewRecorder()
@@ -364,20 +365,13 @@ func TestGetRequestID(t *testing.T) {
 		{
 			name: "with request ID in context",
 			setupCtx: func() context.Context {
-				return context.WithValue(context.Background(), RequestIDKey, "test-req-123")
+				return requestid.NewContext(context.Background(), "test-req-123")
 			},
 			expectedID: "test-req-123",
 		},
 		{
 			name:       "without request ID in context",
 			setupCtx:   context.Background,
-			expectedID: "unknown",
-		},
-		{
-			name: "with wrong type in context",
-			setupCtx: func() context.Context {
-				return context.WithValue(context.Background(), RequestIDKey, 12345)
-			},
 			expectedID: "unknown",
 		},
 	}

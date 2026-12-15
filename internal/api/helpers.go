@@ -3,9 +3,10 @@ package api
 
 import (
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"time"
+
+	"github.com/anstrom/scanorama/internal/api/requestid"
 )
 
 // ErrorResponse represents a standard API error response.
@@ -17,7 +18,9 @@ type ErrorResponse struct {
 
 // writeError writes a standardized error response.
 func (s *Server) writeError(w http.ResponseWriter, r *http.Request, statusCode int, err error) {
+	requestID := requestid.FromContext(r.Context())
 	s.logger.Error("API error",
+		"request_id", requestID,
 		"method", r.Method,
 		"path", r.URL.Path,
 		"status", statusCode,
@@ -27,7 +30,7 @@ func (s *Server) writeError(w http.ResponseWriter, r *http.Request, statusCode i
 	response := ErrorResponse{
 		Error:     err.Error(),
 		Timestamp: time.Now().UTC(),
-		RequestID: getRequestID(r),
+		RequestID: requestID,
 	}
 
 	w.Header().Set("Content-Type", "application/json")
@@ -50,15 +53,4 @@ func (s *Server) WriteJSON(w http.ResponseWriter, r *http.Request, statusCode in
 			"method", r.Method)
 		// Don't try to write another error response here as headers are already sent
 	}
-}
-
-// getRequestID extracts or generates a request ID.
-func getRequestID(r *http.Request) string {
-	// Try to get request ID from header first
-	if reqID := r.Header.Get("X-Request-ID"); reqID != "" {
-		return reqID
-	}
-
-	// Generate a simple request ID
-	return fmt.Sprintf("%d", time.Now().UnixNano())
 }
