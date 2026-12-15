@@ -1220,7 +1220,38 @@ func TestHostHandler_ListHosts_Mock(t *testing.T) {
 		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
 		data, ok := resp["data"].([]interface{})
 		require.True(t, ok)
-		assert.Len(t, data, 1)
+		require.Len(t, data, 1)
+		// A host without banners or certificates sends empty arrays, not null.
+		row := data[0].(map[string]any)
+		assert.Equal(t, []any{}, row["banners"])
+		assert.Equal(t, []any{}, row["certificates"])
+		assert.Equal(t, map[string]any{
+			"page": float64(1), "page_size": float64(50), "total_items": float64(1), "total_pages": float64(1),
+		}, resp["pagination"])
+	})
+
+	t.Run("includes the attached device", func(t *testing.T) {
+		h, store, ctrl := newHostHandlerWithMock(t)
+		defer ctrl.Finish()
+
+		host := makeHost(uuid.New(), "192.168.1.100")
+		deviceID := uuid.New()
+		deviceName := "Core switch"
+		host.DeviceID = &deviceID
+		host.DeviceName = &deviceName
+		store.EXPECT().
+			ListHosts(gomock.Any(), gomock.Any(), 0, 50).
+			Return([]*db.Host{host}, int64(1), nil)
+
+		w := httptest.NewRecorder()
+		h.ListHosts(w, httptest.NewRequest(http.MethodGet, "/api/v1/hosts", nil))
+
+		require.Equal(t, http.StatusOK, w.Code)
+		var resp map[string]any
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+		row := resp["data"].([]any)[0].(map[string]any)
+		assert.Equal(t, deviceID.String(), row["device_id"])
+		assert.Equal(t, "Core switch", row["device_name"])
 	})
 
 	t.Run("returns 500 on store error", func(t *testing.T) {

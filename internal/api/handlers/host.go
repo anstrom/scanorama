@@ -157,10 +157,13 @@ type HostResponse struct {
 	ResponseTimeAvgMS *int                  `json:"response_time_avg_ms,omitempty"`
 	TimeoutCount      int                   `json:"timeout_count"`
 	DNSRecords        []db.DNSRecord        `json:"dns_records,omitempty"`
-	Banners           []*db.PortBanner      `json:"banners"`
-	Certificates      []*db.Certificate     `json:"certificates"`
-	SNMPData          *db.HostSNMPData      `json:"snmp_data"`
-	KnowledgeScore    int                   `json:"knowledge_score"`
+	// DeviceID and DeviceName identify the device the host is attached to.
+	DeviceID       *string           `json:"device_id,omitempty"`
+	DeviceName     *string           `json:"device_name,omitempty"`
+	Banners        []*db.PortBanner  `json:"banners"`
+	Certificates   []*db.Certificate `json:"certificates"`
+	SNMPData       *db.HostSNMPData  `json:"snmp_data"`
+	KnowledgeScore int               `json:"knowledge_score"`
 	// DisplayName is the winning name chosen by the identity resolver.
 	// Always set — falls back to IPAddress when no source produced a usable name.
 	DisplayName string `json:"display_name"`
@@ -1079,6 +1082,13 @@ func (h *HostHandler) hostToResponse(host *db.Host) HostResponse {
 		CustomName:     host.CustomName,
 		HostnameSource: host.HostnameSource,
 		NameCandidates: []NameCandidateResponse{},
+		DeviceName:     host.DeviceName,
+		Banners:        []*db.PortBanner{},
+		Certificates:   []*db.Certificate{},
+	}
+	if host.DeviceID != nil {
+		deviceID := host.DeviceID.String()
+		response.DeviceID = &deviceID
 	}
 
 	// Best-effort display name using only fields on the Host row. GetHost

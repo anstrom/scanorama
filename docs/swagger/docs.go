@@ -7726,6 +7726,13 @@ const docTemplate = `{
                 "description": {
                     "type": "string"
                 },
+                "device_id": {
+                    "description": "DeviceID and DeviceName identify the device the host is attached to.",
+                    "type": "string"
+                },
+                "device_name": {
+                    "type": "string"
+                },
                 "device_type": {
                     "description": "DeviceType is the kind of device. Always set; \"unknown\" when the host\nhas not been classified or no type scored high enough.",
                     "type": "string",
