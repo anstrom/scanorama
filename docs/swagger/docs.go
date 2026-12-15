@@ -11615,6 +11615,10 @@ const docTemplate = `{
                         "$ref": "#/definitions/services.BatchDetailEntry"
                     }
                 },
+                "excluded": {
+                    "description": "Excluded counts the skipped hosts that a network exclusion covers.",
+                    "type": "integer"
+                },
                 "queued": {
                     "type": "integer"
                 },

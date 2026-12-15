@@ -84,9 +84,11 @@ type ProfileRecommendation struct {
 
 // BatchResult summarizes the outcome of a QueueBatch call.
 type BatchResult struct {
-	Queued  int                `json:"queued"`
-	Skipped int                `json:"skipped"`
-	Details []BatchDetailEntry `json:"details"`
+	Queued  int `json:"queued"`
+	Skipped int `json:"skipped"`
+	// Excluded counts the skipped hosts that a network exclusion covers.
+	Excluded int                `json:"excluded"`
+	Details  []BatchDetailEntry `json:"details"`
 }
 
 // BatchDetailEntry records what happened for a single host in a batch.
@@ -591,6 +593,12 @@ func (s *SmartScanService) QueueBatch(ctx context.Context, filter BatchFilter) (
 		}
 		if stage.Stage == stageSkip {
 			result.Skipped++
+			if stage.Reason == reasonHostExcluded {
+				result.Excluded++
+				result.Details = append(result.Details, BatchDetailEntry{
+					HostID: host.ID.String(), Stage: stage.Stage, Reason: stage.Reason,
+				})
+			}
 			continue
 		}
 		if filter.Stage != "" && stage.Stage != filter.Stage {

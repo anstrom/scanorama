@@ -10,7 +10,12 @@ import {
 } from "../api/hooks/use-smart-scan";
 import { useToast } from "./toast-provider";
 import { cn } from "../lib/utils";
-import { smartBlocker, useScanHow, type SmartScope } from "./scan-how";
+import {
+  smartBatchMessage,
+  smartBlocker,
+  useScanHow,
+  type SmartScope,
+} from "./scan-how";
 import { ScanHowFields, SmartPanel } from "./scan-how-fields";
 import type { components } from "../api/types";
 
@@ -70,11 +75,7 @@ export function ScanNetworkModal({
       return;
     }
     const result = await triggerBatch({ network_cidr: network.cidr });
-    toast.success(
-      result.queued
-        ? `Smart scan queued for ${result.queued} host${result.queued === 1 ? "" : "s"}`
-        : "No hosts needed scanning.",
-    );
+    toast.success(smartBatchMessage(result));
     onSubmitted?.();
     onClose();
   }
