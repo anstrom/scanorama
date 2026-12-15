@@ -204,6 +204,10 @@ func RunScanWithContext(ctx context.Context, config *ScanConfig, database *db.DB
 		return nil, errors.WrapScanError(errors.CodeValidation, "invalid configuration", err)
 	}
 
+	if proceed, result, err := excludeTargets(ctx, database, config); !proceed {
+		return result, err
+	}
+
 	// Apply timeout if specified
 	if config.TimeoutSec > 0 {
 		var cancel context.CancelFunc
@@ -274,6 +278,54 @@ func RunScanWithContext(ctx context.Context, config *ScanConfig, database *db.DB
 	return scanResult, nil
 }
 
+// excludeTargets drops excluded targets from config and tells nmap to skip
+// the excluded addresses inside the remaining ones. It returns proceed=false,
+// with the scan's outcome, when the scan must not run: the exclusions could
+// not be read (failing closed, since the scan could otherwise probe hosts the
+// user asked never to touch), or every target is excluded. Without a
+// database there are no exclusions to apply.
+func excludeTargets(ctx context.Context, database *db.DB, config *ScanConfig) (bool, *ScanResult, error) {
+	if database == nil {
+		return true, nil, nil
+	}
+	if err := applyExclusions(ctx, database, config); err != nil {
+		metrics.GetGlobalMetrics().IncrementScanErrors(config.ScanType, "exclusions_unavailable")
+		return false, nil, errors.WrapScanError(errors.CodeScanFailed, "failed to load network exclusions", err)
+	}
+	if len(config.Targets) == 0 {
+		logging.Info("Every scan target is excluded; nothing to scan", "scan_id", config.ScanID)
+		result := NewScanResult()
+		result.Complete()
+		return false, result, nil
+	}
+	return true, nil, nil
+}
+
+// applyExclusions loads the exclusions that apply to config's targets,
+// removes the targets they cover entirely and records the rest in
+// config.Exclusions so nmap skips them inside CIDR and hostname targets.
+func applyExclusions(ctx context.Context, database *db.DB, config *ScanConfig) error {
+	excluded, err := db.NewNetworkRepository(database).ApplicableExclusions(ctx, config.Targets)
+	if err != nil {
+		return err
+	}
+	if len(excluded) == 0 {
+		return nil
+	}
+	kept := make([]string, 0, len(config.Targets))
+	for _, target := range config.Targets {
+		if !excluded.CoversTarget(target) {
+			kept = append(kept, target)
+		}
+	}
+	if skipped := len(config.Targets) - len(kept); skipped > 0 {
+		logging.Info("Skipping excluded scan targets", "excluded", skipped, "remaining", len(kept))
+	}
+	config.Targets = kept
+	config.Exclusions = excluded.Strings()
+	return nil
+}
+
 // createAndRunScanner creates an nmap scanner with the given config and runs it.
 func createAndRunScanner(ctx context.Context, config *ScanConfig) (*nmap.Run, error) {
 	options := buildScanOptions(config)
@@ -318,6 +370,9 @@ func buildScanOptions(config *ScanConfig) []nmap.Option {
 	hasUDP := normalizePortSpec(config)
 
 	options := []nmap.Option{nmap.WithTargets(config.Targets...)}
+	if len(config.Exclusions) > 0 {
+		options = append(options, nmap.WithTargetExclusions(config.Exclusions...))
+	}
 	// Without -p nmap scans its 1000 most common TCP ports.
 	if config.Ports != "" {
 		options = append(options, nmap.WithPorts(config.Ports))
