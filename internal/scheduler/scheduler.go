@@ -4,8 +4,10 @@
 package scheduler
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"sync"
@@ -53,6 +55,7 @@ type Scheduler struct {
 	smartScan          smartScanBatcher // optional: enables smart_scan job type
 	jobs               map[uuid.UUID]*ScheduledJob
 	mu                 sync.RWMutex
+	reloadMu           sync.Mutex // serializes Reload, so an older read never overwrites a newer one
 	running            bool
 	ctx                context.Context
 	cancel             context.CancelFunc
@@ -75,6 +78,10 @@ type ScheduledJob struct {
 	LastRun time.Time
 	NextRun time.Time
 	Running bool
+	// dropped marks a job that was disabled or deleted while it was running.
+	// It has no cron entry and never starts again; it stays registered only
+	// so that the run in progress still counts if the job is enabled again.
+	dropped bool
 }
 
 // DiscoveryJobConfig represents discovery job configuration.
@@ -591,13 +598,20 @@ func (s *Scheduler) prepareJobExecution(jobID uuid.UUID) (*ScheduledJob, bool) {
 	return job, true
 }
 
-// cleanupJobExecution marks the job as no longer running.
+// cleanupJobExecution marks the job as no longer running, and forgets a job
+// that was dropped while it ran.
 func (s *Scheduler) cleanupJobExecution(jobID uuid.UUID) {
 	s.mu.Lock()
-	if job, exists := s.jobs[jobID]; exists {
-		job.Running = false
+	defer s.mu.Unlock()
+
+	job, exists := s.jobs[jobID]
+	if !exists {
+		return
 	}
-	s.mu.Unlock()
+	job.Running = false
+	if job.dropped {
+		delete(s.jobs, jobID)
+	}
 }
 
 // processHostsForScanning runs scans against each host using the appropriate profile.
@@ -902,6 +916,117 @@ func (s *Scheduler) loadScheduledJobs() error {
 	return err
 }
 
+// Reload brings a running scheduler in line with the scheduled_jobs table: it
+// registers jobs that were created or enabled since the last load, replaces
+// those whose schedule or configuration changed, and drops those that were
+// disabled or deleted. Jobs that did not change keep their cron entry. A run
+// that is already in progress is not interrupted.
+//
+// Reload does nothing before Start, which loads every job itself.
+func (s *Scheduler) Reload(ctx context.Context) error {
+	s.reloadMu.Lock()
+	defer s.reloadMu.Unlock()
+
+	s.mu.RLock()
+	running := s.running
+	s.mu.RUnlock()
+	if !running {
+		return nil
+	}
+
+	jobs, skipped, err := s.repo().ListEnabledScheduledJobs(ctx)
+	for _, rowErr := range skipped {
+		log.Printf("Failed to process scheduled job: %v", rowErr)
+	}
+	if err != nil {
+		return fmt.Errorf("failed to load scheduled jobs: %w", err)
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if !s.running {
+		return nil
+	}
+
+	wanted := make(map[uuid.UUID]struct{}, len(jobs))
+	for _, job := range jobs {
+		wanted[job.ID] = struct{}{}
+		s.syncJob(job)
+	}
+
+	// An unreadable row cannot be told apart from a deleted one, so nothing is
+	// dropped while any row was skipped.
+	if len(skipped) > 0 {
+		return fmt.Errorf("%d scheduled jobs could not be read, so no job was dropped: %w",
+			len(skipped), errors.Join(skipped...))
+	}
+	for id, job := range s.jobs {
+		if _, ok := wanted[id]; !ok {
+			s.dropJob(id, job)
+		}
+	}
+	return nil
+}
+
+// dropJob unregisters a job that is no longer enabled. A job that is running
+// stays in memory, marked as dropped, until its run ends: if it is enabled
+// again before then, the run in progress still blocks an overlapping one. The
+// caller must hold s.mu.
+func (s *Scheduler) dropJob(id uuid.UUID, job *ScheduledJob) {
+	if job.dropped {
+		return
+	}
+	s.cron.Remove(job.CronID)
+	log.Printf("Removed scheduled job '%s'", job.Config.Name)
+
+	if !job.Running {
+		delete(s.jobs, id)
+		return
+	}
+	disabled := *job.Config
+	disabled.Enabled = false
+	job.Config = &disabled
+	job.dropped = true
+}
+
+// syncJob registers job, or replaces its registration when the stored job
+// differs from the one in memory. The caller must hold s.mu.
+func (s *Scheduler) syncJob(job *db.ScheduledJob) {
+	current, exists := s.jobs[job.ID]
+	if exists && sameScheduledJob(current.Config, job) {
+		return
+	}
+
+	// Register the new entry first: if it is rejected, the old one stays.
+	cronID, err := s.addJobToCronScheduler(job)
+	if err != nil {
+		log.Printf("Failed to add job %s to cron: %v", job.Name, err)
+		return
+	}
+	if exists && !current.dropped {
+		s.cron.Remove(current.CronID)
+	}
+
+	s.storeJobInMemory(job, cronID)
+	if exists {
+		s.jobs[job.ID].Running = current.Running
+		s.jobs[job.ID].LastRun = current.LastRun
+		log.Printf("Updated %s job '%s' with schedule '%s'", job.Type, job.Name, job.CronExpression)
+		return
+	}
+	log.Printf("Added %s job '%s' with schedule '%s'", job.Type, job.Name, job.CronExpression)
+}
+
+// sameScheduledJob reports whether a and b would be registered identically.
+func sameScheduledJob(a, b *db.ScheduledJob) bool {
+	return a.Enabled == b.Enabled &&
+		a.Name == b.Name &&
+		a.Type == b.Type &&
+		a.CronExpression == b.CronExpression &&
+		bytes.Equal(a.Config, b.Config)
+}
+
 // processScheduledJob adds a loaded job to cron and to the in-memory map.
 func (s *Scheduler) processScheduledJob(job *db.ScheduledJob) error {
 	cronID, err := s.addJobToCronScheduler(job)
@@ -1144,7 +1269,7 @@ func (s *Scheduler) calculateNextRun(jobID uuid.UUID, after time.Time) time.Time
 	job, exists := s.jobs[jobID]
 	s.mu.RUnlock()
 
-	if !exists {
+	if !exists || job.dropped {
 		return time.Time{}
 	}
 

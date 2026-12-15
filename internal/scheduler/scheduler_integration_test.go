@@ -733,3 +733,68 @@ func TestIntegration_CIDRScanAllowed_NormalisesHostBits(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, allowed, "an unregistered CIDR is allowed")
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Reload — schedules changed through the schedule repository after Start
+// ─────────────────────────────────────────────────────────────────────────────
+
+func TestIntegration_Reload_FollowsScheduleChangesAfterStart(t *testing.T) {
+	database := connectIntegrationDB(t)
+	ctx := context.Background()
+	schedules := db.NewScheduleRepository(database)
+
+	s := newIntegrationScheduler(t, database)
+	require.NoError(t, s.Start())
+	t.Cleanup(func() { s.Stop() })
+
+	registered := func(id uuid.UUID) *ScheduledJob {
+		s.mu.RLock()
+		defer s.mu.RUnlock()
+		return s.jobs[id]
+	}
+
+	// Created after Start, the way the API creates it.
+	schedule, err := schedules.CreateSchedule(ctx, db.CreateScheduleInput{
+		Name:           "reload-" + uuid.NewString(),
+		JobType:        db.ScheduledJobTypeDiscovery,
+		CronExpression: "0 3 * * *",
+		JobConfig:      map[string]interface{}{"network": "10.99.0.0/24", "method": "ping"},
+		Enabled:        true,
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = schedules.DeleteSchedule(context.Background(), schedule.ID) })
+
+	require.Nil(t, registered(schedule.ID), "the scheduler has not been told yet")
+	require.NoError(t, s.Reload(ctx))
+	job := registered(schedule.ID)
+	require.NotNil(t, job, "a schedule created after Start must be registered")
+	firstCronID := job.CronID
+
+	// A reload with nothing changed leaves the entry alone.
+	require.NoError(t, s.Reload(ctx))
+	assert.Equal(t, firstCronID, registered(schedule.ID).CronID)
+
+	// A changed cron expression replaces the entry.
+	newCronExpr := "30 4 * * *"
+	_, err = schedules.UpdateSchedule(ctx, schedule.ID, db.UpdateScheduleInput{CronExpression: &newCronExpr})
+	require.NoError(t, err)
+	require.NoError(t, s.Reload(ctx))
+	job = registered(schedule.ID)
+	require.NotNil(t, job)
+	assert.Equal(t, newCronExpr, job.Config.CronExpression)
+	assert.NotEqual(t, firstCronID, job.CronID)
+
+	// Disabled: no longer registered. Enabled again: registered.
+	require.NoError(t, schedules.DisableSchedule(ctx, schedule.ID))
+	require.NoError(t, s.Reload(ctx))
+	assert.Nil(t, registered(schedule.ID), "a disabled schedule must not stay registered")
+
+	require.NoError(t, schedules.EnableSchedule(ctx, schedule.ID))
+	require.NoError(t, s.Reload(ctx))
+	assert.NotNil(t, registered(schedule.ID))
+
+	// Deleted: gone.
+	require.NoError(t, schedules.DeleteSchedule(ctx, schedule.ID))
+	require.NoError(t, s.Reload(ctx))
+	assert.Nil(t, registered(schedule.ID))
+}
