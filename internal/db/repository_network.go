@@ -97,6 +97,27 @@ func (r *NetworkRepository) ListExclusions(
 	return exclusions, nil
 }
 
+// ApplicableExclusions returns the enabled exclusions that apply to a scan or
+// discovery of targets: every global exclusion, and the exclusions of each
+// registered network whose CIDR overlaps an IP or CIDR target. A hostname
+// target may resolve into any network, so when there is one every enabled
+// exclusion is returned; nmap's --exclude only skips the addresses it matches.
+func (r *NetworkRepository) ApplicableExclusions(ctx context.Context, targets []string) (ExclusionList, error) {
+	query := `
+		SELECT DISTINCT e.excluded_cidr::text
+		FROM network_exclusions e
+		LEFT JOIN networks n ON n.id = e.network_id
+		WHERE e.enabled = true
+		  AND ($2 OR e.network_id IS NULL OR n.cidr && ANY($1::cidr[]))`
+
+	cidrs, hasHostname := splitTargets(targets)
+	var excluded []string
+	if err := r.db.SelectContext(ctx, &excluded, query, pq.Array(cidrs), hasHostname); err != nil {
+		return nil, fmt.Errorf("failed to query applicable exclusions: %w", err)
+	}
+	return ParseExclusionList(excluded), nil
+}
+
 // InsertExclusion stores an enabled exclusion for a network, or a global one
 // when networkID is nil. cidr must already be normalized.
 func (r *NetworkRepository) InsertExclusion(
