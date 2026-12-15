@@ -157,6 +157,10 @@ type HostResponse struct {
 	ResponseTimeAvgMS *int                  `json:"response_time_avg_ms,omitempty"`
 	TimeoutCount      int                   `json:"timeout_count"`
 	DNSRecords        []db.DNSRecord        `json:"dns_records,omitempty"`
+	// IgnoreScanning is true when the host is excluded from automatic scans.
+	IgnoreScanning bool `json:"ignore_scanning"`
+	// DiscoveryMethod is how the host was first found.
+	DiscoveryMethod string `json:"discovery_method,omitempty"`
 	// DeviceID and DeviceName identify the device the host is attached to.
 	DeviceID       *string           `json:"device_id,omitempty"`
 	DeviceName     *string           `json:"device_name,omitempty"`
@@ -1097,12 +1101,16 @@ func (h *HostHandler) hostToResponse(host *db.Host) HostResponse {
 		HostnameSource: host.HostnameSource,
 		NameCandidates: []NameCandidateResponse{},
 		DeviceName:     host.DeviceName,
+		IgnoreScanning: host.IgnoreScanning,
 		Banners:        []*db.PortBanner{},
 		Certificates:   []*db.Certificate{},
 	}
 	if host.DeviceID != nil {
 		deviceID := host.DeviceID.String()
 		response.DeviceID = &deviceID
+	}
+	if host.DiscoveryMethod != nil {
+		response.DiscoveryMethod = *host.DiscoveryMethod
 	}
 
 	// Best-effort display name using only fields on the Host row. GetHost

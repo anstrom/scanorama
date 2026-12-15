@@ -1226,6 +1226,8 @@ func TestHostHandler_ListHosts_Mock(t *testing.T) {
 		row := data[0].(map[string]any)
 		assert.Equal(t, []any{}, row["banners"])
 		assert.Equal(t, []any{}, row["certificates"])
+		assert.Equal(t, false, row["ignore_scanning"])
+		assert.NotContains(t, row, "discovery_method")
 		assert.Equal(t, map[string]any{
 			"page": float64(1), "page_size": float64(50), "total_items": float64(1), "total_pages": float64(1),
 		}, resp["pagination"])
@@ -1240,6 +1242,9 @@ func TestHostHandler_ListHosts_Mock(t *testing.T) {
 		deviceName := "Core switch"
 		host.DeviceID = &deviceID
 		host.DeviceName = &deviceName
+		method := "arp"
+		host.DiscoveryMethod = &method
+		host.IgnoreScanning = true
 		store.EXPECT().
 			ListHosts(gomock.Any(), gomock.Any(), 0, 50).
 			Return([]*db.Host{host}, int64(1), nil)
@@ -1253,6 +1258,8 @@ func TestHostHandler_ListHosts_Mock(t *testing.T) {
 		row := resp["data"].([]any)[0].(map[string]any)
 		assert.Equal(t, deviceID.String(), row["device_id"])
 		assert.Equal(t, "Core switch", row["device_name"])
+		assert.Equal(t, "arp", row["discovery_method"])
+		assert.Equal(t, true, row["ignore_scanning"])
 	})
 
 	t.Run("returns 500 on store error", func(t *testing.T) {
