@@ -4,6 +4,7 @@ package db
 
 import (
 	"context"
+	"encoding/json"
 	"net"
 	"testing"
 	"time"
@@ -1150,28 +1151,44 @@ func TestScanRepository_ListScans_WithScanTypeFilter(t *testing.T) {
 
 // ── Additional HostRepository tests ──────────────────────────────────────────
 
+// TestHostRepository_GetHostScans checks which scan jobs a host's scan
+// history lists: each one that included the host, once, even on a network
+// with schedules, and none that only scanned its neighbors.
 func TestHostRepository_GetHostScans(t *testing.T) {
 	db := connectTestDB(t)
 
 	ctx := context.Background()
+	const (
+		cidr       = "198.51.100.128/26"
+		ipA        = "198.51.100.130"
+		ipB        = "198.51.100.131" // A's neighbor in the same network
+		ipC        = "2001:db8::1:5"  // outside the network
+		namePrefix = "host-scans-test-"
+	)
 
-	// Delete any leftover host from a previous run.
-	_, _ = db.ExecContext(ctx, "DELETE FROM hosts WHERE ip_address = '203.0.113.60'::inet")
+	cleanup := func() {
+		_, _ = db.ExecContext(ctx,
+			"DELETE FROM scan_jobs WHERE execution_details->>'name' LIKE $1", namePrefix+"%")
+		_, _ = db.ExecContext(ctx, "DELETE FROM hosts WHERE ip_address IN ($1::inet, $2::inet, $3::inet)",
+			ipA, ipB, ipC)
+		// Deleting the network also deletes the jobs linked to it.
+		_, _ = db.ExecContext(ctx, "DELETE FROM networks WHERE cidr = $1::cidr OR name = $2",
+			cidr, namePrefix+"net")
+		_, _ = db.ExecContext(ctx, "DELETE FROM scheduled_jobs WHERE name LIKE $1", namePrefix+"%")
+	}
+	cleanup()       // leftovers from an earlier run
+	defer cleanup() // runs before the deferred db.Close
 
-	// Insert host — register cleanup first so it runs last (LIFO).
 	hostRepo := NewHostRepository(db)
-	hostID := uuid.New()
-	ip := IPAddr{IP: net.ParseIP("203.0.113.60")}
-	require.NoError(t, hostRepo.CreateOrUpdate(ctx, &Host{
-		ID:        hostID,
-		IPAddress: ip,
-		Status:    HostStatusUp,
-	}))
-	t.Cleanup(func() {
-		_, _ = db.ExecContext(ctx, "DELETE FROM hosts WHERE ip_address = '203.0.113.60'::inet")
-	})
+	hosts := map[string]uuid.UUID{ipA: uuid.New(), ipB: uuid.New(), ipC: uuid.New()}
+	for ip, id := range hosts {
+		require.NoError(t, hostRepo.CreateOrUpdate(ctx, &Host{
+			ID:        id,
+			IPAddress: IPAddr{IP: net.ParseIP(ip)},
+			Status:    HostStatusUp,
+		}))
+	}
 
-	// Insert network.
 	networkID := uuid.New()
 	_, err := db.ExecContext(ctx, `
 		INSERT INTO networks (
@@ -1182,29 +1199,140 @@ func TestHostRepository_GetHostScans(t *testing.T) {
 			$1, $2, $3,
 			'tcp', false, false, 0, '80', 'connect'
 		)`,
-		networkID, "host-scans-test-net", "203.0.113.60/32")
+		networkID, namePrefix+"net", cidr)
 	require.NoError(t, err)
-	t.Cleanup(func() {
-		_, _ = db.ExecContext(ctx, "DELETE FROM networks WHERE id = $1", networkID)
-	})
 
-	// Insert scan job — register cleanup last so it runs first (LIFO).
-	jobRepo := NewScanJobRepository(db)
-	jobID := uuid.New()
-	require.NoError(t, jobRepo.Create(ctx, &ScanJob{
-		ID:        jobID,
-		NetworkID: &networkID,
-		Status:    ScanJobStatusPending,
-	}))
-	t.Cleanup(func() {
-		_, _ = db.ExecContext(ctx, "DELETE FROM scan_jobs WHERE id = $1", jobID)
-	})
+	// Two schedules on the network: the old query listed each of its scans
+	// once per schedule and failed to read the UUID schedule id.
+	for _, name := range []string{namePrefix + "a", namePrefix + "b"} {
+		_, err := db.ExecContext(ctx, `
+			INSERT INTO scheduled_jobs (id, name, type, cron_expression, config, enabled)
+			VALUES ($1, $2, 'scan', '0 * * * *', jsonb_build_object('network_id', $3::text), true)`,
+			uuid.New(), name, networkID.String())
+		require.NoError(t, err)
+	}
 
-	scans, total, err := NewHostRepository(db).GetHostScans(ctx, hostID, 0, 100)
-	require.NoError(t, err)
-	assert.GreaterOrEqual(t, total, int64(1))
-	assert.GreaterOrEqual(t, len(scans), 1)
-	assert.Equal(t, jobID, scans[0].ID)
+	// insertJob inserts a scan job directly, so each case controls exactly
+	// what the job records. A nil details leaves execution_details NULL, as
+	// ad-hoc (scheduler and CLI) jobs do.
+	insertJob := func(name string, network *uuid.UUID, details map[string]any) uuid.UUID {
+		t.Helper()
+		var detailsArg any
+		if details != nil {
+			details["name"] = namePrefix + name
+			raw, err := json.Marshal(details)
+			require.NoError(t, err)
+			detailsArg = string(raw)
+		}
+		id := uuid.New()
+		_, err := db.ExecContext(ctx, `
+			INSERT INTO scan_jobs (id, network_id, status, execution_details)
+			VALUES ($1, $2, 'pending', $3::jsonb)`, id, network, detailsArg)
+		require.NoError(t, err)
+		return id
+	}
+
+	cases := []struct {
+		name string
+		// job creates the case's scan job and returns its id.
+		job func(name string) uuid.UUID
+		// want lists the hosts whose history must include the job.
+		want []string
+	}{
+		{
+			name: "ad-hoc job with port results for A",
+			job: func(name string) uuid.UUID {
+				id := insertJob(name, &networkID, nil)
+				_, err := db.ExecContext(ctx,
+					"INSERT INTO port_scans (job_id, host_id, port, state) VALUES ($1, $2, 22, 'open')",
+					id, hosts[ipA])
+				require.NoError(t, err)
+				return id
+			},
+			want: []string{ipA},
+		},
+		{
+			// Its network is only the one containing whatever it scanned.
+			name: "ad-hoc job on the network with no port results",
+			job:  func(name string) uuid.UUID { return insertJob(name, &networkID, nil) },
+			want: nil,
+		},
+		{
+			name: "bare IP target",
+			job: func(name string) uuid.UUID {
+				return insertJob(name, nil, map[string]any{"scan_targets": []string{ipA}})
+			},
+			want: []string{ipA},
+		},
+		{
+			name: "CIDR target",
+			job: func(name string) uuid.UUID {
+				return insertJob(name, nil, map[string]any{"scan_targets": []string{"198.51.100.128/27"}})
+			},
+			want: []string{ipA, ipB},
+		},
+		{
+			name: "non-canonical IPv6 target",
+			job: func(name string) uuid.UUID {
+				return insertJob(name, nil, map[string]any{"scan_targets": []string{"2001:DB8:0::1:5"}})
+			},
+			want: []string{ipC},
+		},
+		{
+			// Hostnames are not resolved; only port results would tie them
+			// to a host.
+			name: "hostname target",
+			job: func(name string) uuid.UUID {
+				return insertJob(name, nil, map[string]any{"scan_targets": []string{"host-a.example"}})
+			},
+			want: nil,
+		},
+		{
+			// A CreateScan network scan from before scan_targets was always
+			// stored: its target was the network's CIDR.
+			name: "network fallback without scan_targets",
+			job: func(name string) uuid.UUID {
+				return insertJob(name, &networkID, map[string]any{"ports": "22"})
+			},
+			want: []string{ipA, ipB},
+		},
+		{
+			// StartNetworkScan links the network but targets its up hosts.
+			name: "network scan of its one up host",
+			job: func(name string) uuid.UUID {
+				scan, err := NewScanRepository(db).CreateScan(ctx, CreateScanInput{
+					Name:      namePrefix + name,
+					Targets:   []string{ipA},
+					ScanType:  "connect",
+					Ports:     "22",
+					NetworkID: &networkID,
+				})
+				require.NoError(t, err)
+				return scan.ID
+			},
+			want: []string{ipA},
+		},
+	}
+
+	wantByHost := map[string][]uuid.UUID{ipA: {}, ipB: {}, ipC: {}}
+	for _, tc := range cases {
+		id := tc.job(tc.name)
+		for _, ip := range tc.want {
+			wantByHost[ip] = append(wantByHost[ip], id)
+		}
+	}
+
+	for ip, want := range wantByHost {
+		scans, total, err := hostRepo.GetHostScans(ctx, hosts[ip], 0, 100)
+		require.NoError(t, err, ip)
+		got := make([]uuid.UUID, 0, len(scans))
+		for _, s := range scans {
+			assert.Nil(t, s.ScheduleID, "scan_jobs records no schedule")
+			got = append(got, s.ID)
+		}
+		assert.ElementsMatch(t, want, got, "scans listed for %s", ip)
+		assert.Equal(t, int64(len(want)), total, "scan count for %s", ip)
+	}
 }
 
 // TestHostRepository_GetHostNetworks verifies that the derived membership view
