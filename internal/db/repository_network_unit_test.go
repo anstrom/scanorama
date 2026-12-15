@@ -212,6 +212,12 @@ func TestNetworkRepository_InsertExclusion(t *testing.T) {
 	_, err = repo.InsertExclusion(context.Background(), nil, "10.0.0.9/32", "")
 	require.ErrorIs(t, err, errNetworkRepo)
 
+	// #1281: an unparseable cidr is a validation error, not a 500.
+	mock.ExpectQuery(exactSQL(wantInsertExclusionSQL)).
+		WillReturnError(&pq.Error{Code: "22P02", Message: `invalid cidr value: "10.0.0.9/24"`})
+	_, err = repo.InsertExclusion(context.Background(), nil, "10.0.0.9/24", "")
+	assert.True(t, apierrors.IsCode(err, apierrors.CodeValidation), "got %v", err)
+
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -316,7 +322,7 @@ func TestNetworkRepository_InsertNetwork_Errors(t *testing.T) {
 		_, err := NewNetworkRepository(database).InsertNetwork(ctx, "office", "10.0.0.0/24", "", "ping", true, true)
 
 		require.ErrorIs(t, err, errNetworkRepo)
-		assert.Contains(t, err.Error(), "failed to insert network")
+		assert.Contains(t, err.Error(), "insert network")
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 
@@ -328,6 +334,20 @@ func TestNetworkRepository_InsertNetwork_Errors(t *testing.T) {
 		_, err := NewNetworkRepository(database).InsertNetwork(ctx, "office", "10.0.0.0/24", "", "ping", true, true)
 
 		assert.True(t, apierrors.IsConflict(err), "a duplicate is a conflict, got %v", err)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	// #1281: a value the column can't parse is the client's fault, so the API
+	// answers 400 without the driver text.
+	t.Run("unparseable value", func(t *testing.T) {
+		database, mock := newMockDB(t)
+		mock.ExpectQuery(exactSQL(wantInsertNetworkSQL)).
+			WillReturnError(&pq.Error{Code: "22P02", Message: `invalid cidr value: "10.0.0.5/24"`})
+
+		_, err := NewNetworkRepository(database).InsertNetwork(ctx, "office", "10.0.0.5/24", "", "ping", true, true)
+
+		assert.True(t, apierrors.IsCode(err, apierrors.CodeValidation), "got %v", err)
+		assert.NotContains(t, err.Error(), "invalid cidr value")
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 
