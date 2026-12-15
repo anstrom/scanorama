@@ -101,8 +101,10 @@ export function ScanNetworkModal({
     if (scan?.id) {
       await startScan(scan.id);
     }
+    // The server leaves excluded hosts out, so count the scan's own targets.
+    const targetCount = scan?.targets?.length ?? activeHostCount;
     toast.success(
-      `Scan queued for ${activeHostCount} active host${activeHostCount !== 1 ? "s" : ""}`,
+      `Scan queued for ${targetCount} active host${targetCount !== 1 ? "s" : ""}`,
     );
     onSubmitted?.();
     onClose();
