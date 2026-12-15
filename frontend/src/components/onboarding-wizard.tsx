@@ -8,17 +8,14 @@ import {
   useDiscoveryJobs,
 } from "../api/hooks/use-discovery";
 import { cn } from "../lib/utils";
+import {
+  DISCOVERY_METHODS,
+  type DiscoveryMethod,
+} from "../lib/discovery-methods";
 
 const SKIP_KEY = "scanorama_onboarding_skipped";
 const TOTAL_STEPS = 3;
 
-const DISCOVERY_METHODS = [
-  { value: "ping", label: "Ping (ICMP echo)" },
-  { value: "tcp", label: "TCP" },
-  { value: "arp", label: "ARP broadcast" },
-] as const;
-
-type DiscoveryMethod = (typeof DISCOVERY_METHODS)[number]["value"];
 
 // ── Step 1: Add a network ─────────────────────────────────────────────────────
 

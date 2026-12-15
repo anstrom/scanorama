@@ -7,16 +7,10 @@ import {
 } from "../api/hooks/use-discovery";
 import { useToast } from "./toast-provider";
 import { cn } from "../lib/utils";
-
-const METHODS = [
-  { value: "ping", label: "Ping" },
-  { value: "tcp", label: "TCP" },
-  { value: "icmp", label: "ICMP" },
-  { value: "arp", label: "ARP" },
-  { value: "dns", label: "DNS Sweep" },
-] as const;
-
-type Method = (typeof METHODS)[number]["value"];
+import {
+  DISCOVERY_METHODS,
+  type DiscoveryMethod,
+} from "../lib/discovery-methods";
 
 export interface CreateDiscoveryModalProps {
   onClose: () => void;
@@ -31,7 +25,7 @@ export function CreateDiscoveryModal({
 
   const [name, setName] = useState("");
   const [network, setNetwork] = useState("");
-  const [method, setMethod] = useState<Method>("tcp");
+  const [method, setMethod] = useState<DiscoveryMethod>("tcp");
   const [startImmediately, setStartImmediately] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -176,7 +170,7 @@ export function CreateDiscoveryModal({
             <select
               id={`${id}-method`}
               value={method}
-              onChange={(e) => setMethod(e.target.value as Method)}
+              onChange={(e) => setMethod(e.target.value as DiscoveryMethod)}
               aria-label="Select discovery method"
               className={cn(
                 "w-full px-3 py-1.5 text-xs rounded border border-border",
@@ -184,7 +178,7 @@ export function CreateDiscoveryModal({
                 "focus:outline-none focus:ring-1 focus:ring-border",
               )}
             >
-              {METHODS.map((m) => (
+              {DISCOVERY_METHODS.map((m) => (
                 <option key={m.value} value={m.value}>
                   {m.label}
                 </option>

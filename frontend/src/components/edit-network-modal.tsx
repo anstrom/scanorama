@@ -4,14 +4,10 @@ import { Button } from "./button";
 import { useUpdateNetwork } from "../api/hooks/use-networks";
 import { useToast } from "./toast-provider";
 import { cn } from "../lib/utils";
-
-const DISCOVERY_METHODS = [
-  { value: "ping", label: "Ping (ICMP echo)" },
-  { value: "tcp", label: "TCP" },
-  { value: "arp", label: "ARP broadcast" },
-] as const;
-
-type DiscoveryMethod = (typeof DISCOVERY_METHODS)[number]["value"];
+import {
+  DISCOVERY_METHODS,
+  type DiscoveryMethod,
+} from "../lib/discovery-methods";
 
 export interface EditNetworkModalProps {
   network: {

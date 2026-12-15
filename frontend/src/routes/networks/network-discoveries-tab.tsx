@@ -44,7 +44,7 @@ export function NetworkDiscoveriesTab({ network }: NetworkDiscoveriesTabProps) {
     rerunDiscovery(
       {
         networks: job.networks ?? [],
-        method: job.method ?? "tcp_connect",
+        method: job.method ?? "tcp",
         name: job.name ?? undefined,
       },
       {
