@@ -256,3 +256,61 @@ func TestDiscoveryHandler_StopDiscovery(t *testing.T) {
 		assert.Contains(t, resp, "request_id")
 	})
 }
+
+// ── TestDiscoveryHandler_GetDiscoveryJob_UpdatedAt ────────────────────────────
+
+func TestDiscoveryHandler_GetDiscoveryJob_UpdatedAt(t *testing.T) {
+	route := func(h *DiscoveryHandler) *mux.Router {
+		r := mux.NewRouter()
+		r.HandleFunc("/discovery/{id}", h.GetDiscoveryJob).Methods("GET")
+		return r
+	}
+
+	t.Run("reports the job's own updated_at", func(t *testing.T) {
+		h, store, ctrl := newDiscoveryHandlerMock(t)
+		defer ctrl.Finish()
+
+		jobID := uuid.New()
+		created := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+		updated := created.Add(90 * time.Second)
+		job := buildDiscoveryJob(jobID, db.DiscoveryJobStatusCompleted, created)
+		job.UpdatedAt = updated
+		store.EXPECT().GetDiscoveryJob(gomock.Any(), jobID).Return(job, nil)
+
+		req := httptest.NewRequest("GET", "/discovery/"+jobID.String(), nil)
+		w := httptest.NewRecorder()
+		route(h).ServeHTTP(w, req)
+
+		require.Equal(t, http.StatusOK, w.Code)
+		var raw map[string]any
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
+		assert.Equal(t, created.Format(time.RFC3339), raw["created_at"])
+		assert.Equal(t, updated.Format(time.RFC3339), raw["updated_at"])
+	})
+
+	t.Run("returns 400 for an invalid ID", func(t *testing.T) {
+		h, _, ctrl := newDiscoveryHandlerMock(t)
+		defer ctrl.Finish()
+
+		req := httptest.NewRequest("GET", "/discovery/not-a-uuid", nil)
+		w := httptest.NewRecorder()
+		route(h).ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+	})
+
+	t.Run("returns 404 when the job does not exist", func(t *testing.T) {
+		h, store, ctrl := newDiscoveryHandlerMock(t)
+		defer ctrl.Finish()
+
+		jobID := uuid.New()
+		store.EXPECT().GetDiscoveryJob(gomock.Any(), jobID).
+			Return(nil, errors.ErrNotFoundWithID("discovery job", jobID.String()))
+
+		req := httptest.NewRequest("GET", "/discovery/"+jobID.String(), nil)
+		w := httptest.NewRecorder()
+		route(h).ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusNotFound, w.Code)
+	})
+}

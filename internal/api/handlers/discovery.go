@@ -738,7 +738,7 @@ func (h *DiscoveryHandler) discoveryToResponse(job *db.DiscoveryJob) DiscoveryRe
 		Status:     job.Status,
 		HostsFound: job.HostsDiscovered,
 		CreatedAt:  job.CreatedAt,
-		UpdatedAt:  job.CreatedAt, // No separate UpdatedAt in DB model, use CreatedAt
+		UpdatedAt:  job.UpdatedAt,
 	}
 
 	// Compute progress from status

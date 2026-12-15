@@ -19,7 +19,7 @@ import (
 // discoveryJobColumns are the columns returned by ListDiscoveryJobs / GetDiscoveryJob queries.
 var discoveryJobColumns = []string{
 	"id", "network_id", "network", "method", "started_at", "completed_at",
-	"hosts_discovered", "hosts_responsive", "status", "created_at",
+	"hosts_discovered", "hosts_responsive", "status", "created_at", "updated_at",
 }
 
 // ── ListDiscoveryJobs ─────────────────────────────────────────────────────────
@@ -67,7 +67,7 @@ func TestListDiscoveryJobs(t *testing.T) {
 			WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
 		mock.ExpectQuery(`SELECT`).WillReturnRows(
 			sqlmock.NewRows(discoveryJobColumns).AddRow(
-				id, nil, nil, "tcp", nil, nil, 0, 0, "pending", now,
+				id, nil, nil, "tcp", nil, nil, 0, 0, "pending", now, now,
 			))
 
 		jobs, total, err := NewDiscoveryRepository(db).ListDiscoveryJobs(
@@ -111,7 +111,7 @@ func TestCreateDiscoveryJob(t *testing.T) {
 		now := time.Now().UTC()
 		mock.ExpectQuery(`INSERT INTO discovery_jobs`).
 			WillReturnRows(sqlmock.NewRows(discoveryJobColumns).AddRow(
-				jobID, nil, "10.0.0.0/8", "tcp", nil, nil, 0, 0, "pending", now,
+				jobID, nil, "10.0.0.0/8", "tcp", nil, nil, 0, 0, "pending", now, now,
 			))
 
 		job, err := NewDiscoveryRepository(db).CreateDiscoveryJob(context.Background(), validInput)
@@ -151,13 +151,14 @@ func TestGetDiscoveryJob(t *testing.T) {
 		db, mock := newMockDB(t)
 		mock.ExpectQuery(`SELECT`).WillReturnRows(
 			sqlmock.NewRows(discoveryJobColumns).AddRow(
-				id, nil, "10.0.0.0/8", "tcp", nil, nil, 0, 0, "pending", now,
+				id, nil, "10.0.0.0/8", "tcp", nil, nil, 0, 0, "pending", now, now.Add(time.Minute),
 			))
 
 		job, err := NewDiscoveryRepository(db).GetDiscoveryJob(context.Background(), id)
 		require.NoError(t, err)
 		require.NotNil(t, job)
 		assert.Equal(t, id, job.ID)
+		assert.Equal(t, now.Add(time.Minute), job.UpdatedAt)
 		assert.Equal(t, "tcp", job.Method)
 		assert.Equal(t, "pending", job.Status)
 	})

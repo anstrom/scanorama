@@ -871,6 +871,11 @@ func TestDiscoveryJobRepository_CRUD(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "failed", stopped.Status)
 
+	// The updated_at trigger stamps every UPDATE.
+	assert.False(t, job.UpdatedAt.IsZero(), "created job has no updated_at")
+	assert.True(t, running.UpdatedAt.After(job.UpdatedAt), "start did not advance updated_at")
+	assert.True(t, stopped.UpdatedAt.After(running.UpdatedAt), "stop did not advance updated_at")
+
 	// Update.
 	now := time.Now().UTC()
 	hostsDiscovered := 5
@@ -883,6 +888,7 @@ func TestDiscoveryJobRepository_CRUD(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 5, updated.HostsDiscovered)
 	assert.Equal(t, 3, updated.HostsResponsive)
+	assert.True(t, updated.UpdatedAt.After(stopped.UpdatedAt), "update did not advance updated_at")
 
 	// Delete.
 	require.NoError(t, discoveryRepo.DeleteDiscoveryJob(ctx, job.ID))
