@@ -35,8 +35,18 @@ type scheduleRepository interface {
 
 // ScheduleService provides business logic for scheduled-job operations.
 type ScheduleService struct {
-	repo   scheduleRepository
-	logger *slog.Logger
+	repo      scheduleRepository
+	scheduler ScheduleReloader
+	logger    *slog.Logger
+}
+
+// schedulerReloadTimeout bounds the scheduler reload that follows a write.
+const schedulerReloadTimeout = 10 * time.Second
+
+// ScheduleReloader is told when the stored schedules change. The running
+// scheduler implements it.
+type ScheduleReloader interface {
+	Reload(ctx context.Context) error
 }
 
 // NewScheduleService creates a new ScheduleService backed by the given repository.
@@ -44,6 +54,30 @@ func NewScheduleService(repo scheduleRepository, logger *slog.Logger) *ScheduleS
 	return &ScheduleService{
 		repo:   repo,
 		logger: logger,
+	}
+}
+
+// WithScheduler makes the service reload scheduler after every change to a
+// schedule, so the change takes effect without a restart.
+func (s *ScheduleService) WithScheduler(scheduler ScheduleReloader) *ScheduleService {
+	s.scheduler = scheduler
+	return s
+}
+
+// reloadScheduler asks the scheduler to pick up a change that has already
+// been stored. A failure is logged and not returned: the change itself
+// succeeded, and the next reload or restart applies it.
+func (s *ScheduleService) reloadScheduler(ctx context.Context, id uuid.UUID) {
+	if s.scheduler == nil {
+		return
+	}
+	// The change is committed; a client that hangs up must not cancel the
+	// reload. It is still bounded, so a stalled query cannot hold the request.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), schedulerReloadTimeout)
+	defer cancel()
+	if err := s.scheduler.Reload(ctx); err != nil {
+		s.logger.Error("Failed to reload the scheduler after a schedule change",
+			"schedule_id", id, "error", err)
 	}
 }
 
@@ -67,7 +101,12 @@ func (s *ScheduleService) CreateSchedule(
 	if err := ValidateCronExpression(input.CronExpression); err != nil {
 		return nil, err
 	}
-	return s.repo.CreateSchedule(ctx, input)
+	schedule, err := s.repo.CreateSchedule(ctx, input)
+	if err != nil {
+		return nil, err
+	}
+	s.reloadScheduler(ctx, schedule.ID)
+	return schedule, nil
 }
 
 // GetSchedule retrieves a single schedule by its ID.
@@ -87,22 +126,39 @@ func (s *ScheduleService) UpdateSchedule(
 			return nil, err
 		}
 	}
-	return s.repo.UpdateSchedule(ctx, id, input)
+	schedule, err := s.repo.UpdateSchedule(ctx, id, input)
+	if err != nil {
+		return nil, err
+	}
+	s.reloadScheduler(ctx, id)
+	return schedule, nil
 }
 
 // DeleteSchedule removes a schedule by ID.
 func (s *ScheduleService) DeleteSchedule(ctx context.Context, id uuid.UUID) error {
-	return s.repo.DeleteSchedule(ctx, id)
+	if err := s.repo.DeleteSchedule(ctx, id); err != nil {
+		return err
+	}
+	s.reloadScheduler(ctx, id)
+	return nil
 }
 
 // EnableSchedule enables a schedule so it will be picked up by the scheduler.
 func (s *ScheduleService) EnableSchedule(ctx context.Context, id uuid.UUID) error {
-	return s.repo.EnableSchedule(ctx, id)
+	if err := s.repo.EnableSchedule(ctx, id); err != nil {
+		return err
+	}
+	s.reloadScheduler(ctx, id)
+	return nil
 }
 
 // DisableSchedule prevents a schedule from being run by the scheduler.
 func (s *ScheduleService) DisableSchedule(ctx context.Context, id uuid.UUID) error {
-	return s.repo.DisableSchedule(ctx, id)
+	if err := s.repo.DisableSchedule(ctx, id); err != nil {
+		return err
+	}
+	s.reloadScheduler(ctx, id)
+	return nil
 }
 
 // NextRun fetches the schedule, parses its cron expression, and returns the

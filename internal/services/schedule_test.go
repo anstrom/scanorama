@@ -432,3 +432,116 @@ func TestNextRun_Valid_ReturnsFutureTime(t *testing.T) {
 	assert.False(t, got.IsZero(), "NextRun should not return a zero time")
 	assert.True(t, got.After(before), "NextRun result %v should be after the test start time %v", got, before)
 }
+
+// ---------------------------------------------------------------------------
+// Scheduler reload
+// ---------------------------------------------------------------------------
+
+type mockScheduleReloader struct {
+	calls    int
+	err      error
+	ctx      context.Context
+	canceled bool // whether ctx was already canceled when Reload ran
+}
+
+func (m *mockScheduleReloader) Reload(ctx context.Context) error {
+	m.calls++
+	m.ctx = ctx
+	m.canceled = ctx.Err() != nil
+	return m.err
+}
+
+// reloadRepo returns a repository whose every write succeeds, or fails with
+// writeErr when it is set.
+func reloadRepo(writeErr error) *mockScheduleRepo {
+	schedule := &db.Schedule{ID: uuid.New()}
+	return &mockScheduleRepo{
+		createScheduleFn: func(context.Context, db.CreateScheduleInput) (*db.Schedule, error) {
+			if writeErr != nil {
+				return nil, writeErr
+			}
+			return schedule, nil
+		},
+		updateScheduleFn: func(context.Context, uuid.UUID, db.UpdateScheduleInput) (*db.Schedule, error) {
+			if writeErr != nil {
+				return nil, writeErr
+			}
+			return schedule, nil
+		},
+		deleteScheduleFn:  func(context.Context, uuid.UUID) error { return writeErr },
+		enableScheduleFn:  func(context.Context, uuid.UUID) error { return writeErr },
+		disableScheduleFn: func(context.Context, uuid.UUID) error { return writeErr },
+	}
+}
+
+// scheduleWrites lists every ScheduleService method that changes a schedule.
+func scheduleWrites(svc *ScheduleService) map[string]func(context.Context) error {
+	id := uuid.New()
+	return map[string]func(context.Context) error{
+		"create": func(ctx context.Context) error {
+			_, err := svc.CreateSchedule(ctx, db.CreateScheduleInput{Name: "s", CronExpression: "0 * * * *"})
+			return err
+		},
+		"update": func(ctx context.Context) error {
+			_, err := svc.UpdateSchedule(ctx, id, db.UpdateScheduleInput{})
+			return err
+		},
+		"delete":  func(ctx context.Context) error { return svc.DeleteSchedule(ctx, id) },
+		"enable":  func(ctx context.Context) error { return svc.EnableSchedule(ctx, id) },
+		"disable": func(ctx context.Context) error { return svc.DisableSchedule(ctx, id) },
+	}
+}
+
+func TestScheduleService_ReloadsSchedulerAfterEveryWrite(t *testing.T) {
+	for name := range scheduleWrites(nil) {
+		t.Run(name, func(t *testing.T) {
+			reloader := &mockScheduleReloader{}
+			svc := NewScheduleService(reloadRepo(nil), slog.Default()).WithScheduler(reloader)
+
+			// The client has already hung up; the reload must still run.
+			ctx, cancel := context.WithCancel(context.Background())
+			cancel()
+
+			require.NoError(t, scheduleWrites(svc)[name](ctx))
+			require.Equal(t, 1, reloader.calls)
+			assert.False(t, reloader.canceled, "the reload must not inherit the request's cancellation")
+			deadline, bounded := reloader.ctx.Deadline()
+			require.True(t, bounded, "the reload must not be able to hold the request forever")
+			assert.WithinDuration(t, time.Now().Add(schedulerReloadTimeout), deadline, time.Second)
+		})
+	}
+}
+
+func TestScheduleService_FailedWriteDoesNotReload(t *testing.T) {
+	writeErr := fmt.Errorf("db down")
+	for name := range scheduleWrites(nil) {
+		t.Run(name, func(t *testing.T) {
+			reloader := &mockScheduleReloader{}
+			svc := NewScheduleService(reloadRepo(writeErr), slog.Default()).WithScheduler(reloader)
+
+			require.ErrorIs(t, scheduleWrites(svc)[name](context.Background()), writeErr)
+			assert.Zero(t, reloader.calls)
+		})
+	}
+}
+
+func TestScheduleService_ReloadFailureDoesNotFailTheWrite(t *testing.T) {
+	for name := range scheduleWrites(nil) {
+		t.Run(name, func(t *testing.T) {
+			reloader := &mockScheduleReloader{err: fmt.Errorf("scheduler unavailable")}
+			svc := NewScheduleService(reloadRepo(nil), slog.Default()).WithScheduler(reloader)
+
+			require.NoError(t, scheduleWrites(svc)[name](context.Background()))
+			assert.Equal(t, 1, reloader.calls)
+		})
+	}
+}
+
+func TestScheduleService_WithoutSchedulerStillWrites(t *testing.T) {
+	svc := NewScheduleService(reloadRepo(nil), slog.Default())
+	for name, write := range scheduleWrites(svc) {
+		t.Run(name, func(t *testing.T) {
+			require.NoError(t, write(context.Background()))
+		})
+	}
+}
