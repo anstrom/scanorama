@@ -1,0 +1,239 @@
+package scanning
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/Ullaakut/nmap/v3"
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/anstrom/scanorama/internal/db"
+)
+
+// Scans run nmap with -Pn, which reports every target as up with reason
+// "user-set". These tests feed nmap XML for such hosts through the real
+// parser and check the host status derived from it (#1275).
+
+// pnRunXML wraps one <host> element in an nmaprun document.
+func pnRunXML(host string) string {
+	return `<?xml version="1.0"?><nmaprun scanner="nmap" args="nmap -Pn">` + host +
+		`<runstats><finished time="1"/><hosts up="1" down="0" total="1"/></runstats></nmaprun>`
+}
+
+// parsePnHost parses a document holding one host.
+func parsePnHost(t *testing.T, hostXML string) *nmap.Host {
+	t.Helper()
+	var run nmap.Run
+	require.NoError(t, nmap.Parse([]byte(pnRunXML(hostXML)), &run))
+	require.Len(t, run.Hosts, 1)
+	return &run.Hosts[0]
+}
+
+const (
+	// Unused address, connect scan of 22,80: nothing answers.
+	pnXMLFilteredOnly = `<host><status state="up" reason="user-set" reason_ttl="0"/>
+<address addr="10.0.1.249" addrtype="ipv4"/><ports>
+<port protocol="tcp" portid="22"><state state="filtered" reason="no-response" reason_ttl="0"/></port>
+<port protocol="tcp" portid="80"><state state="filtered" reason="no-response" reason_ttl="0"/></port>
+</ports></host>`
+
+	// Unused address, wide scan: nmap collapses the ports into extraports.
+	pnXMLFilteredExtraports = `<host><status state="up" reason="user-set" reason_ttl="0"/>
+<address addr="10.0.1.249" addrtype="ipv4"/><ports>
+<extraports state="filtered" count="51"><extrareasons reason="no-response" count="51"/></extraports>
+</ports></host>`
+
+	// Live host answering RST everywhere (nmap -Pn -sT -p 1000-1050):
+	// only an extraports summary, no <port> element.
+	pnXMLClosedExtraports = `<host><status state="up" reason="user-set" reason_ttl="0"/>
+<address addr="10.0.1.250" addrtype="ipv4"/><ports>
+<extraports state="closed" count="51"><extrareasons reason="conn-refused" count="51"/></extraports>
+</ports></host>`
+
+	pnXMLOneOpen = `<host><status state="up" reason="user-set" reason_ttl="0"/>
+<address addr="10.0.1.251" addrtype="ipv4"/><ports>
+<port protocol="tcp" portid="22"><state state="open" reason="syn-ack" reason_ttl="0"/></port>
+<port protocol="tcp" portid="80"><state state="filtered" reason="no-response" reason_ttl="0"/></port>
+</ports></host>`
+
+	pnXMLOneClosed = `<host><status state="up" reason="user-set" reason_ttl="0"/>
+<address addr="10.0.1.252" addrtype="ipv4"/><ports>
+<port protocol="tcp" portid="22"><state state="closed" reason="conn-refused" reason_ttl="0"/></port>
+<port protocol="tcp" portid="80"><state state="filtered" reason="no-response" reason_ttl="0"/></port>
+</ports></host>`
+
+	// ACK scan of a host without a stateful firewall: RST on every port.
+	pnXMLUnfilteredExtraports = `<host><status state="up" reason="user-set" reason_ttl="0"/>
+<address addr="10.0.1.253" addrtype="ipv4"/><ports>
+<extraports state="unfiltered" count="100"><extrareasons reason="reset" count="100"/></extraports>
+</ports></host>`
+
+	// UDP scan of an unused address: no reply, so open|filtered.
+	pnXMLUDPOpenFiltered = `<host><status state="up" reason="user-set" reason_ttl="0"/>
+<address addr="10.0.1.249" addrtype="ipv4"/><ports>
+<port protocol="udp" portid="161"><state state="open|filtered" reason="no-response" reason_ttl="0"/></port>
+</ports></host>`
+
+	// Host with a REJECT firewall rule: the ICMP comes from the target.
+	pnXMLRejectFromTarget = `<host><status state="up" reason="user-set" reason_ttl="0"/>
+<address addr="10.0.1.254" addrtype="ipv4"/><ports>
+<port protocol="tcp" portid="22"><state state="filtered" reason="host-prohibited" reason_ttl="64"/></port>
+</ports></host>`
+
+	// Same reject, but sent by a router on behalf of an unused address.
+	pnXMLRejectFromRouter = `<host><status state="up" reason="user-set" reason_ttl="0"/>
+<address addr="10.0.1.249" addrtype="ipv4"/><ports>
+<port protocol="tcp" portid="22"><state state="filtered" reason="admin-prohibited" reason_ttl="254"
+ reason_ip="10.0.1.1"/></port>
+</ports></host>`
+
+	// Unused address on the local LAN: host-unreach. Under a SYN scan the
+	// kernel's ICMP carries the scanner's own address as reason_ip; under a
+	// connect scan nmap gets EHOSTUNREACH and sets none. Either way
+	// host-unreach is not counted, so the reason_ip is left out here.
+	pnXMLHostUnreach = `<host><status state="up" reason="user-set" reason_ttl="0"/>
+<address addr="10.0.1.249" addrtype="ipv4"/><ports>
+<port protocol="tcp" portid="22"><state state="filtered" reason="host-unreach" reason_ttl="0"/></port>
+</ports></host>`
+
+	// A real reply (ARP) is kept even with only filtered ports.
+	pnXMLARPReply = `<host><status state="up" reason="arp-response" reason_ttl="0"/>
+<address addr="10.0.1.248" addrtype="ipv4"/><ports>
+<port protocol="tcp" portid="22"><state state="filtered" reason="no-response" reason_ttl="0"/></port>
+</ports></host>`
+
+	pnXMLDown = `<host><status state="down" reason="no-response" reason_ttl="0"/>
+<address addr="10.0.1.247" addrtype="ipv4"/></host>`
+)
+
+func TestHostStatusFromNmap_XML(t *testing.T) {
+	tests := []struct {
+		name   string
+		xml    string
+		status string
+	}{
+		{"user-set, only filtered ports", pnXMLFilteredOnly, db.HostStatusUnknown},
+		{"user-set, only filtered extraports", pnXMLFilteredExtraports, db.HostStatusUnknown},
+		{"user-set, closed extraports and no ports", pnXMLClosedExtraports, db.HostStatusUp},
+		{"user-set, one open port", pnXMLOneOpen, db.HostStatusUp},
+		{"user-set, one closed port", pnXMLOneClosed, db.HostStatusUp},
+		{"ACK scan, unfiltered extraports", pnXMLUnfilteredExtraports, db.HostStatusUp},
+		{"UDP, only open|filtered", pnXMLUDPOpenFiltered, db.HostStatusUnknown},
+		{"filtered by a reject from the target", pnXMLRejectFromTarget, db.HostStatusUp},
+		{"filtered by a reject from a router", pnXMLRejectFromRouter, db.HostStatusUnknown},
+		{"filtered, host-unreach", pnXMLHostUnreach, db.HostStatusUnknown},
+		{"real reply, only filtered ports", pnXMLARPReply, db.HostStatusUp},
+		{"down", pnXMLDown, db.HostStatusDown},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := parsePnHost(t, tt.xml)
+			got := convertNmapHost(h)
+			require.NotNil(t, got)
+			assert.Equal(t, tt.status, got.Status)
+		})
+	}
+}
+
+// TestHostStatusFromNmap_RejectNamingTarget verifies that a reject whose
+// reason_ip is the target's own address counts as a reply.
+func TestHostStatusFromNmap_RejectNamingTarget(t *testing.T) {
+	h := parsePnHost(t, `<host><status state="up" reason="user-set" reason_ttl="0"/>
+<address addr="10.0.1.254" addrtype="ipv4"/><ports>
+<port protocol="tcp" portid="22"><state state="filtered" reason="port-unreach" reason_ttl="64"
+ reason_ip="10.0.1.254"/></port>
+</ports></host>`)
+	assert.Equal(t, db.HostStatusUp, hostStatusFromNmap(h))
+}
+
+// TestConvertNmapResults_PnStatsUp verifies that hosts_up only counts hosts
+// with evidence, not every address -Pn made nmap call up, and that the
+// downgraded hosts are not counted as down either.
+func TestConvertNmapResults_PnStatsUp(t *testing.T) {
+	doc := `<?xml version="1.0"?><nmaprun scanner="nmap" args="nmap -Pn">` +
+		pnXMLFilteredOnly + pnXMLFilteredExtraports + pnXMLOneOpen +
+		`<runstats><finished time="1"/><hosts up="3" down="0" total="3"/></runstats></nmaprun>`
+	var run nmap.Run
+	require.NoError(t, nmap.Parse([]byte(doc), &run))
+
+	res := &ScanResult{}
+	convertNmapResults(&run, res)
+
+	require.Len(t, res.Hosts, 3)
+	assert.Equal(t, 1, res.Stats.Up)
+	assert.Equal(t, 0, res.Stats.Down)
+	assert.Equal(t, 3, res.Stats.Total)
+}
+
+// TestProcessHostForScan_Mock_PnFilteredOnly verifies that an -Pn host with
+// only filtered ports writes nothing. sqlmock errors on any SQL it was not
+// told to expect, so this holds whether or not the address has a host row:
+// a known up host is neither marked down nor re-upserted (its status and
+// last_seen stay), and an unused address gets no row.
+func TestProcessHostForScan_Mock_PnFilteredOnly(t *testing.T) {
+	for name, hostXML := range map[string]string{
+		"ports":      pnXMLFilteredOnly,
+		"extraports": pnXMLFilteredExtraports,
+	} {
+		t.Run(name, func(t *testing.T) {
+			database, mock, cleanup := newMockScanDB(t)
+			defer cleanup()
+
+			host := convertNmapHost(parsePnHost(t, hostXML))
+			require.NotNil(t, host)
+
+			dbHost, portScans, err := processHostForScan(context.Background(), database,
+				db.NewHostRepository(database), host, uuid.New())
+			require.NoError(t, err)
+			assert.Nil(t, dbHost)
+			assert.Empty(t, portScans)
+
+			stored, err := storeHostResults(context.Background(), database, uuid.New(), []Host{*host})
+			require.NoError(t, err)
+			assert.Empty(t, stored, "a host with no answering port must not reach the post-scan hook")
+			assert.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
+}
+
+// TestStoreHostResults_Mock_PnOpenPort verifies that an -Pn host with an open
+// port is still stored as up with its port results.
+func TestStoreHostResults_Mock_PnOpenPort(t *testing.T) {
+	database, mock, cleanup := newMockScanDB(t)
+	defer cleanup()
+
+	now := time.Now()
+	hostID := uuid.New()
+	mock.ExpectQuery(`INSERT INTO hosts`).
+		WithArgs("10.0.1.251", db.HostStatusUp, "").
+		WillReturnRows(sqlmock.NewRows(upsertForScanColumns).AddRow(
+			hostID, "10.0.1.251", nil, nil, nil,
+			nil, nil, nil, nil,
+			nil, nil, nil,
+			nil, nil, false,
+			now, now, db.HostStatusUp,
+		))
+	mock.ExpectBegin()
+	mock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM hosts WHERE id = \$1\)`).
+		WithArgs(hostID).
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+	// One INSERT per port: the open one and the filtered one.
+	mock.ExpectExec(`INSERT INTO port_scans`).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(`INSERT INTO port_scans`).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+
+	host := convertNmapHost(parsePnHost(t, pnXMLOneOpen))
+	require.NotNil(t, host)
+
+	stored, err := storeHostResults(context.Background(), database, uuid.New(), []Host{*host})
+	require.NoError(t, err)
+	require.Len(t, stored, 1)
+	assert.Equal(t, hostID, stored[0].ID)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
