@@ -1014,93 +1014,132 @@ func TestHostRepository_GetHost_NotFound(t *testing.T) {
 
 // ── Additional ScanRepository tests ──────────────────────────────────────────
 
-func TestScanRepository_CreateScan_ReuseNetwork(t *testing.T) {
+// Scans of the same bare IP are stored unlinked and create no network.
+func TestScanRepository_CreateScan_HostTargetsUnlinked(t *testing.T) {
 	db := connectTestDB(t)
-
 	ctx := context.Background()
+	repo := NewScanRepository(db)
 
-	scan1, err := NewScanRepository(db).CreateScan(ctx, CreateScanInput{
-		Name:     "reuse-network-test-1",
-		Targets:  []string{"10.201.0.1"},
-		ScanType: "connect",
-		Ports:    "80",
-	})
-	require.NoError(t, err)
-	require.NotNil(t, scan1)
-	t.Cleanup(func() { _ = NewScanRepository(db).DeleteScan(ctx, scan1.ID) })
-
-	var networkID1 uuid.UUID
-	err = db.QueryRowContext(ctx,
-		"SELECT network_id FROM scan_jobs WHERE id = $1", scan1.ID).Scan(&networkID1)
-	require.NoError(t, err)
-
-	scan2, err := NewScanRepository(db).CreateScan(ctx, CreateScanInput{
-		Name:     "reuse-network-test-2",
-		Targets:  []string{"10.201.0.1"},
-		ScanType: "connect",
-		Ports:    "80",
-	})
-	require.NoError(t, err)
-	require.NotNil(t, scan2)
-	t.Cleanup(func() { _ = NewScanRepository(db).DeleteScan(ctx, scan2.ID) })
-
-	var networkID2 uuid.UUID
-	err = db.QueryRowContext(ctx,
-		"SELECT network_id FROM scan_jobs WHERE id = $1", scan2.ID).Scan(&networkID2)
-	require.NoError(t, err)
-
-	assert.Equal(t, networkID1, networkID2, "both scan jobs should reference the same network (CIDR reuse path)")
+	for _, name := range []string{"host-target-test-1", "host-target-test-2"} {
+		scan, err := repo.CreateScan(ctx, CreateScanInput{
+			Name: name, Targets: []string{"10.201.0.1"}, ScanType: "connect", Ports: "80",
+		})
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = repo.DeleteScan(ctx, scan.ID) })
+		assert.False(t, scanNetworkID(t, db, scan.ID).Valid, "%s is not linked to a network", name)
+	}
 }
 
-func TestScanRepository_CreateScan_NameCollision(t *testing.T) {
-	db := connectTestDB(t)
+// scanNetworkID returns a scan job's network_id.
+func scanNetworkID(t *testing.T, db *DB, scanID uuid.UUID) uuid.NullUUID {
+	t.Helper()
+	var networkID uuid.NullUUID
+	require.NoError(t, db.QueryRowContext(context.Background(),
+		"SELECT network_id FROM scan_jobs WHERE id = $1", scanID).Scan(&networkID))
+	return networkID
+}
 
+// insertTestNetwork registers a network for a test and removes it afterward.
+func insertTestNetwork(t *testing.T, db *DB, name, cidr string) uuid.UUID {
+	t.Helper()
 	ctx := context.Background()
-
-	// Pre-insert a network whose name will collide with the scan name below.
-	collisionNetID := uuid.New()
+	id := uuid.New()
 	_, err := db.ExecContext(ctx, `
-		INSERT INTO networks (
-			id, name, cidr,
-			discovery_method, is_active, scan_enabled,
-			scan_interval_seconds, scan_ports, scan_type
-		) VALUES (
-			$1, $2, $3,
-			'tcp', false, false, 0, '80', 'connect'
-		)`,
-		collisionNetID, "collision-name-test", "10.250.0.0/24")
+		INSERT INTO networks (id, name, cidr, discovery_method, is_active, scan_enabled, scan_ports, scan_type)
+		VALUES ($1, $2, $3, 'tcp', true, true, '80', 'connect')`, id, name, cidr)
 	require.NoError(t, err)
-	t.Cleanup(func() {
-		_, _ = db.ExecContext(ctx, "DELETE FROM networks WHERE id = $1", collisionNetID)
-	})
+	t.Cleanup(func() { _, _ = db.ExecContext(ctx, "DELETE FROM networks WHERE id = $1", id) })
+	return id
+}
 
-	// CreateScan with the same name — findOrCreateNetwork should fall back to the CIDR as the name.
-	// Use a network CIDR (not a bare IP) so that findOrCreateNetwork is invoked; bare IPs are
-	// host-only targets and bypass network creation entirely.
-	scan, err := NewScanRepository(db).CreateScan(ctx, CreateScanInput{
-		Name:     "collision-name-test",
-		Targets:  []string{"10.250.100.0/24"},
+// countNetworksOverlapping returns how many networks overlap cidr.
+func countNetworksOverlapping(t *testing.T, db *DB, cidr string) int {
+	t.Helper()
+	var n int
+	require.NoError(t, db.QueryRowContext(context.Background(),
+		"SELECT COUNT(*) FROM networks WHERE cidr && $1::cidr", cidr).Scan(&n))
+	return n
+}
+
+// A scan of a range inside a registered network is stored unlinked and
+// creates no network, so deleting the network leaves the scan (#1280).
+func TestScanRepository_CreateScan_CIDRInsideRegisteredNetwork(t *testing.T) {
+	db := connectTestDB(t)
+	ctx := context.Background()
+	repo := NewScanRepository(db)
+
+	require.Zero(t, countNetworksOverlapping(t, db, "198.18.0.0/23"), "stale networks in 198.18.0.0/23")
+	lab := insertTestNetwork(t, db, "adhoc-test-lab", "198.18.0.0/23")
+
+	scan, err := repo.CreateScan(ctx, CreateScanInput{
+		Name:     "adhoc-test-inside",
+		Targets:  []string{"198.18.1.248/29", "198.18.0.7"},
 		ScanType: "connect",
 		Ports:    "80",
 	})
 	require.NoError(t, err)
-	require.NotNil(t, scan)
-	t.Cleanup(func() { _ = NewScanRepository(db).DeleteScan(ctx, scan.ID) })
+	t.Cleanup(func() { _ = repo.DeleteScan(ctx, scan.ID) })
 
-	// The networks row falls back to the CIDR as its name because the
-	// requested name "collision-name-test" was already taken.
-	var networkName string
-	err = db.QueryRowContext(ctx, `
-		SELECT n.name FROM networks n
-		JOIN scan_jobs sj ON sj.network_id = n.id
-		WHERE sj.id = $1`, scan.ID).Scan(&networkName)
-	require.NoError(t, err)
-	assert.Equal(t, "10.250.100.0/24", networkName)
+	assert.False(t, scanNetworkID(t, db, scan.ID).Valid, "scan is not linked to a network")
+	assert.Equal(t, 1, countNetworksOverlapping(t, db, "198.18.0.0/23"), "no network was created")
 
-	// The scan itself keeps the name it was created with.
-	got, err := NewScanRepository(db).GetScan(ctx, scan.ID)
+	// Deleting the network (which cascades to its scan jobs) leaves the scan.
+	_, err = db.ExecContext(ctx, "DELETE FROM networks WHERE id = $1", lab)
 	require.NoError(t, err)
-	assert.Equal(t, "collision-name-test", got.Name)
+
+	got, err := repo.GetScan(ctx, scan.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "adhoc-test-inside", got.Name)
+	assert.Equal(t, []string{"198.18.1.248/29", "198.18.0.7"}, got.Targets)
+	assert.Equal(t, "connect", got.ScanType)
+	assert.Equal(t, "80", got.Ports)
+}
+
+// A scan of a range outside every registered network is stored unlinked and
+// still reads back with its own name and targets (#1280).
+func TestScanRepository_CreateScan_CIDROutsideEveryNetwork(t *testing.T) {
+	db := connectTestDB(t)
+	ctx := context.Background()
+	repo := NewScanRepository(db)
+
+	const target = "198.18.8.0/29"
+	require.Zero(t, countNetworksOverlapping(t, db, target), "stale networks overlap "+target)
+
+	// A network next to the target but not containing it must not be picked.
+	insertTestNetwork(t, db, "adhoc-test-neighbor", "198.18.9.0/24")
+
+	scan, err := repo.CreateScan(ctx, CreateScanInput{
+		Name:        "adhoc-test-outside",
+		Description: "outside every network",
+		Targets:     []string{target},
+		ScanType:    "syn",
+		Ports:       "22,443",
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = repo.DeleteScan(ctx, scan.ID) })
+
+	assert.False(t, scanNetworkID(t, db, scan.ID).Valid, "scan is not linked to a network")
+	assert.Zero(t, countNetworksOverlapping(t, db, target), "no network was created")
+
+	got, err := repo.GetScan(ctx, scan.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "adhoc-test-outside", got.Name)
+	assert.Equal(t, "outside every network", got.Description)
+	assert.Equal(t, []string{target}, got.Targets)
+	assert.Equal(t, "syn", got.ScanType)
+	assert.Equal(t, "22,443", got.Ports)
+
+	scans, _, err := repo.ListScans(ctx, ScanFilters{ScanType: "syn"}, 0, 1000)
+	require.NoError(t, err)
+	var listed *Scan
+	for _, s := range scans {
+		if s.ID == scan.ID {
+			listed = s
+		}
+	}
+	require.NotNil(t, listed, "unlinked scan is listed")
+	assert.Equal(t, "adhoc-test-outside", listed.Name)
+	assert.Equal(t, []string{target}, listed.Targets)
 }
 
 func TestScanRepository_CreateScan_MultipleTargets(t *testing.T) {
@@ -1487,18 +1526,13 @@ func TestScanRepository_CreateScan_ExistingNetworkKeepsScanSettings(t *testing.T
 
 	ctx := context.Background()
 	repo := NewScanRepository(db)
-	t.Cleanup(func() {
-		_, _ = db.ExecContext(ctx, "DELETE FROM networks WHERE cidr = '10.204.0.0/24'")
-	})
+	require.Zero(t, countNetworksOverlapping(t, db, "10.204.0.0/24"), "stale networks in 10.204.0.0/24")
+	networkID := insertTestNetwork(t, db, "settings-first", "10.204.0.0/24")
 
-	first, err := repo.CreateScan(ctx, CreateScanInput{
-		Name: "settings-first", Targets: []string{"10.204.0.0/24"}, ScanType: "connect", Ports: "80",
-	})
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = repo.DeleteScan(ctx, first.ID) })
-
+	// A network scan (StartNetworkScan) passes the network it was started for.
 	second, err := repo.CreateScan(ctx, CreateScanInput{
 		Name: "settings-second", Targets: []string{"10.204.0.0/24"}, ScanType: "syn", Ports: "22,443",
+		NetworkID: &networkID,
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = repo.DeleteScan(ctx, second.ID) })

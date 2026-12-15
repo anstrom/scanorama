@@ -335,55 +335,6 @@ func TestBuildScanResponse(t *testing.T) {
 	})
 }
 
-// ── isHostTarget / allHostTargets ────────────────────────────────────────────
-
-func TestIsHostTarget(t *testing.T) {
-	cases := []struct {
-		input string
-		want  bool
-	}{
-		{"10.0.0.1", true},                 // bare IPv4
-		{"192.168.1.100", true},            // bare IPv4
-		{"10.0.0.1/32", true},              // explicit /32
-		{"::1", true},                      // bare IPv6 loopback
-		{"2001:db8::1/128", true},          // explicit /128
-		{"10.0.0.0/8", false},              // network CIDR /8
-		{"192.168.1.0/24", false},          // /24 network
-		{"172.16.0.0/12", false},           // /12 network
-		{"10.0.0.0/31", false},             // /31 point-to-point (two hosts, not one)
-		{"myserver", true},                 // bare hostname — host-scoped
-		{"api.internal.example.com", true}, // FQDN — host-scoped
-		{"my-server-01.prod.corp", true},   // FQDN with hyphens — host-scoped
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.input, func(t *testing.T) {
-			assert.Equal(t, tc.want, isHostTarget(tc.input))
-		})
-	}
-}
-
-func TestAllHostTargets(t *testing.T) {
-	t.Run("all bare IPs returns true", func(t *testing.T) {
-		assert.True(t, allHostTargets([]string{"10.0.0.1", "192.168.1.5"}))
-	})
-	t.Run("all /32 CIDRs returns true", func(t *testing.T) {
-		assert.True(t, allHostTargets([]string{"10.0.0.1/32", "10.0.0.2/32"}))
-	})
-	t.Run("mixed bare IP and /32 returns true", func(t *testing.T) {
-		assert.True(t, allHostTargets([]string{"10.0.0.1", "10.0.0.2/32"}))
-	})
-	t.Run("any network CIDR makes it false", func(t *testing.T) {
-		assert.False(t, allHostTargets([]string{"10.0.0.1", "10.0.0.0/24"}))
-	})
-	t.Run("single network CIDR returns false", func(t *testing.T) {
-		assert.False(t, allHostTargets([]string{"10.0.0.0/8"}))
-	})
-	t.Run("empty slice is vacuously true", func(t *testing.T) {
-		assert.True(t, allHostTargets([]string{}))
-	})
-}
-
 // ── getScanCount ──────────────────────────────────────────────────────────────
 
 func TestGetScanCount(t *testing.T) {
@@ -831,26 +782,23 @@ func TestCreateScan_Unit(t *testing.T) {
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 
-	t.Run("existing CIDR reuses network", func(t *testing.T) {
+	t.Run("range target creates no network and is not linked", func(t *testing.T) {
 		db, mock := newMockDB(t)
-		networkID := uuid.New()
 
+		// No lookup and no INSERT INTO networks: the job is stored unlinked
+		// (network_id NULL) with its own name in execution_details.
 		mock.ExpectBegin()
-		mock.ExpectQuery(`SELECT id FROM networks`).
-			WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(networkID))
-		// The scan's own name is stored even though it is linked to a network,
-		// so reads don't fall back to the network's name.
 		mock.ExpectExec(`INSERT INTO scan_jobs`).
-			WithArgs(sqlmock.AnyArg(), networkID, sqlmock.AnyArg(), sqlmock.AnyArg(),
-				execDetailsName{name: "Reuse Scan"}, sqlmock.AnyArg()).
+			WithArgs(sqlmock.AnyArg(), nil, sqlmock.AnyArg(), sqlmock.AnyArg(),
+				execDetailsName{name: "Range Scan"}, sqlmock.AnyArg()).
 			WillReturnResult(sqlmock.NewResult(1, 1))
 		mock.ExpectCommit()
 
 		scan, err := NewScanRepository(db).CreateScan(context.Background(), CreateScanInput{
-			Name: "Reuse Scan", Targets: []string{"10.0.0.0/8"}, ScanType: "connect",
+			Name: "Range Scan", Targets: []string{"10.0.1.248/29"}, ScanType: "connect",
 		})
 		require.NoError(t, err)
-		assert.Equal(t, "Reuse Scan", scan.Name)
+		assert.Equal(t, "Range Scan", scan.Name)
 		assert.Equal(t, "connect", scan.ScanType)
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
@@ -897,17 +845,14 @@ func TestCreateScan_Unit(t *testing.T) {
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 
-	t.Run("new CIDR creates network then job", func(t *testing.T) {
+	t.Run("range target stores its targets", func(t *testing.T) {
 		db, mock := newMockDB(t)
-		networkID := uuid.New()
 
 		mock.ExpectBegin()
-		mock.ExpectQuery(`SELECT id FROM networks`).WillReturnError(sql.ErrNoRows)
-		mock.ExpectExec(`SAVEPOINT`).WillReturnResult(sqlmock.NewResult(0, 0))
-		mock.ExpectQuery(`INSERT INTO networks`).
-			WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(networkID))
-		mock.ExpectExec(`RELEASE SAVEPOINT`).WillReturnResult(sqlmock.NewResult(0, 0))
+		// The targets are stored in execution_details; network_id is NULL.
 		mock.ExpectExec(`INSERT INTO scan_jobs`).
+			WithArgs(sqlmock.AnyArg(), nil, nil, sqlmock.AnyArg(),
+				scanTargetsArg{want: []string{"192.168.1.0/24"}}, nil).
 			WillReturnResult(sqlmock.NewResult(1, 1))
 		mock.ExpectCommit()
 
@@ -923,55 +868,15 @@ func TestCreateScan_Unit(t *testing.T) {
 		assert.Equal(t, "my desc", scan.Description)
 		assert.Equal(t, "syn", scan.ScanType)
 		assert.Equal(t, "22,443", scan.Ports)
+		assert.Equal(t, []string{"192.168.1.0/24"}, scan.Targets)
 		assert.Equal(t, "pending", scan.Status)
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 
-	t.Run("concurrent same-CIDR insert is resolved by upsert", func(t *testing.T) {
-		db, mock := newMockDB(t)
-		// ON CONFLICT (cidr) DO UPDATE returns the existing row's id when a
-		// concurrent insert beat us to it — no two-step retry needed.
-		existingID := uuid.New()
-
-		mock.ExpectBegin()
-		mock.ExpectQuery(`SELECT id FROM networks`).WillReturnError(sql.ErrNoRows)
-		mock.ExpectExec(`SAVEPOINT`).WillReturnResult(sqlmock.NewResult(0, 0))
-		mock.ExpectQuery(`INSERT INTO networks`).
-			WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(existingID))
-		mock.ExpectExec(`RELEASE SAVEPOINT`).WillReturnResult(sqlmock.NewResult(0, 0))
-		mock.ExpectExec(`INSERT INTO scan_jobs`).
-			WillReturnResult(sqlmock.NewResult(1, 1))
-		mock.ExpectCommit()
-
-		scan, err := NewScanRepository(db).CreateScan(context.Background(), CreateScanInput{
-			Name: "Colliding Name", Targets: []string{"172.16.0.0/12"}, ScanType: "connect",
-		})
-		require.NoError(t, err)
-		assert.NotNil(t, scan)
-		require.NoError(t, mock.ExpectationsWereMet())
-	})
-
-	t.Run("CIDR lookup error is propagated", func(t *testing.T) {
-		db, mock := newMockDB(t)
-
-		mock.ExpectBegin()
-		mock.ExpectQuery(`SELECT id FROM networks`).WillReturnError(fmt.Errorf("network error"))
-		mock.ExpectRollback()
-
-		_, err := NewScanRepository(db).CreateScan(context.Background(), CreateScanInput{
-			Name: "Scan", Targets: []string{"10.0.0.0/8"}, ScanType: "connect",
-		})
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "look up network by CIDR")
-	})
-
 	t.Run("scan job insert error is propagated", func(t *testing.T) {
 		db, mock := newMockDB(t)
-		networkID := uuid.New()
 
 		mock.ExpectBegin()
-		mock.ExpectQuery(`SELECT id FROM networks`).
-			WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(networkID))
 		mock.ExpectExec(`INSERT INTO scan_jobs`).WillReturnError(fmt.Errorf("job insert failed"))
 		mock.ExpectRollback()
 
@@ -982,14 +887,10 @@ func TestCreateScan_Unit(t *testing.T) {
 		assert.Contains(t, err.Error(), "create scan job")
 	})
 
-	t.Run("multiple targets create exactly one job using first target's network", func(t *testing.T) {
+	t.Run("multiple range targets create exactly one unlinked job", func(t *testing.T) {
 		db, mock := newMockDB(t)
-		net1 := uuid.New()
 
 		mock.ExpectBegin()
-		// Only the FIRST target is looked up — no second SELECT.
-		mock.ExpectQuery(`SELECT id FROM networks`).
-			WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(net1))
 		// Only ONE scan_jobs INSERT regardless of target count.
 		mock.ExpectExec(`INSERT INTO scan_jobs`).
 			WillReturnResult(sqlmock.NewResult(1, 1))
@@ -1009,12 +910,9 @@ func TestCreateScan_Unit(t *testing.T) {
 
 	t.Run("with profile_id", func(t *testing.T) {
 		db, mock := newMockDB(t)
-		networkID := uuid.New()
 		profile := "linux-server"
 
 		mock.ExpectBegin()
-		mock.ExpectQuery(`SELECT id FROM networks`).
-			WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(networkID))
 		mock.ExpectExec(`INSERT INTO scan_jobs`).
 			WillReturnResult(sqlmock.NewResult(1, 1))
 		mock.ExpectCommit()
