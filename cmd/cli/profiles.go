@@ -247,11 +247,16 @@ func profilesTest(client *APIClient, out io.Writer, nameOrID, target string, dry
 
 // startProfileTestScan creates a scan of target with the profile and starts it.
 func startProfileTestScan(client *APIClient, profile *apiProfile, target string) (string, error) {
-	resp, err := client.Post(scansEndpoint, map[string]interface{}{
+	return createAndStartScan(client, map[string]interface{}{
 		payloadKeyName:      truncateText(fmt.Sprintf("Profile test: %s on %s", profile.ID, target), maxScanNameLen),
 		"targets":           []string{target},
 		payloadKeyProfileID: profile.ID,
 	})
+}
+
+// createAndStartScan creates a scan from the request body and starts it.
+func createAndStartScan(client *APIClient, body map[string]interface{}) (string, error) {
+	resp, err := client.Post(scansEndpoint, body)
 	if err != nil {
 		return "", err
 	}
@@ -313,7 +318,7 @@ func waitForScan(client *APIClient, scanID string, wait scanWait) error {
 			return fmt.Errorf("scan %s failed: %s", scanID, reason)
 		}
 		if time.Now().After(deadline) {
-			return fmt.Errorf("scan %s is still %s after %s; check it later with the scan list",
+			return fmt.Errorf("scan %s is still %s after %s; it keeps running on the server (see Scans in the web UI)",
 				scanID, scan.Status, wait.timeout)
 		}
 		time.Sleep(wait.interval)
@@ -513,7 +518,7 @@ func displayTestConfiguration(out io.Writer, profile *apiProfile, target string)
 }
 
 func displayScanResults(out io.Writer, results *apiScanResults) {
-	outf(out, "\nHosts scanned: %d\n", results.TotalHosts)
+	outf(out, "\nHosts with results: %d\n", results.TotalHosts)
 	outf(out, "Open ports found: %d\n", results.OpenPorts)
 	if len(results.Results) == 0 {
 		return

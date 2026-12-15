@@ -201,7 +201,7 @@ func TestProfilesTest_RunsScanOnServerAndPrintsResults(t *testing.T) {
 	assert.Contains(t, api.calls, "POST /scans/scan-1/start")
 
 	got := out.String()
-	assert.Contains(t, got, "Hosts scanned: 1")
+	assert.Contains(t, got, "Hosts with results: 1")
 	assert.Contains(t, got, "Open ports found: 2")
 	assert.Contains(t, got, "22/tcp")
 	assert.Contains(t, got, "https")

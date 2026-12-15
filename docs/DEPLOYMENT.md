@@ -412,10 +412,11 @@ in `/etc/scanorama/config.yaml` before starting.
 The `scanorama` binary doubles as a management CLI. All commands accept `--config` to point at a config file and `--verbose` / `-v` for extra output.
 
 ```sh
-# Ad-hoc scan
-./scanorama scan run --target 192.168.1.0/24 --ports 22,80,443 --type connect
+# These commands talk to the running server: they need SCANORAMA_API_KEY
 
-# Hosts, profiles and networks talk to the running server: they need SCANORAMA_API_KEY
+# Ad-hoc scan: runs on the server, the command waits and prints the result
+./scanorama scan --targets 192.168.1.10-20 --ports 22,80,443 --type connect
+
 ./scanorama hosts --status up
 ./scanorama hosts ignore 192.168.1.50
 ./scanorama profiles list
