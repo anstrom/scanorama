@@ -34,7 +34,7 @@ func TestScheduledScanHostQuery(t *testing.T) {
 		{
 			name:         "os family",
 			filter:       ScheduledScanFilter{OSFamily: []string{"linux", "windows"}},
-			wantContains: []string{" AND os_family = ANY($1)"},
+			wantContains: []string{" AND LOWER(os_family) = ANY($1)"},
 			wantArgs:     []any{[]string{"linux", "windows"}},
 		},
 		{
@@ -52,7 +52,7 @@ func TestScheduledScanHostQuery(t *testing.T) {
 			wantContains: []string{
 				" AND status = $1",
 				" AND last_seen >= NOW() - INTERVAL '6 hours'",
-				" AND os_family = ANY($2)",
+				" AND LOWER(os_family) = ANY($2)",
 				" AND (ip_address <<= $3 OR ip_address <<= $4)",
 			},
 			wantArgs: []any{HostStatusUp, []string{"linux"}, "10.0.0.0/8", "192.168.1.0/24"},
