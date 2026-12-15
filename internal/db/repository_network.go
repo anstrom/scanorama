@@ -136,7 +136,8 @@ func (r *NetworkRepository) InsertExclusion(
 	return exclusion, nil
 }
 
-// DeleteExclusion removes an exclusion. It fails when no exclusion has that ID.
+// DeleteExclusion removes an exclusion. It returns a not-found error when no
+// exclusion has that ID.
 func (r *NetworkRepository) DeleteExclusion(ctx context.Context, exclusionID uuid.UUID) error {
 	query := `
 		DELETE FROM network_exclusions
@@ -153,7 +154,7 @@ func (r *NetworkRepository) DeleteExclusion(ctx context.Context, exclusionID uui
 	}
 
 	if rowsAffected == 0 {
-		return fmt.Errorf("exclusion not found")
+		return apierrors.ErrNotFoundWithID("exclusion", exclusionID.String())
 	}
 
 	return nil
@@ -224,7 +225,8 @@ func (r *NetworkRepository) Stats(ctx context.Context) (*NetworkStats, error) {
 }
 
 // InsertNetwork stores a new network and backfills its host counts from the
-// hosts already inside its CIDR. The inputs must already be validated.
+// hosts already inside its CIDR. It returns a conflict error when the name or
+// CIDR is already in use. The inputs must already be validated.
 func (r *NetworkRepository) InsertNetwork(
 	ctx context.Context,
 	name, cidr, description, method string,
@@ -265,6 +267,9 @@ func (r *NetworkRepository) InsertNetwork(
 	)
 
 	if err != nil {
+		if pqErr := pq.As(err); pqErr != nil && pqErr.Code == pqerror.UniqueViolation {
+			return nil, apierrors.ErrConflictWithReason("network", "name or cidr already in use")
+		}
 		return nil, fmt.Errorf("failed to insert network: %w", err)
 	}
 

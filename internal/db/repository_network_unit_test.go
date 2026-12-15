@@ -194,8 +194,7 @@ func TestNetworkRepository_DeleteExclusion(t *testing.T) {
 
 	mock.ExpectExec(exactSQL(wantDeleteExclusionSQL)).WillReturnResult(sqlmock.NewResult(0, 0))
 	err := repo.DeleteExclusion(context.Background(), id)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "exclusion not found")
+	assert.True(t, apierrors.IsNotFound(err), "an unknown ID is a not-found error, got %v", err)
 
 	mock.ExpectExec(exactSQL(wantDeleteExclusionSQL)).WillReturnError(errNetworkRepo)
 	require.ErrorIs(t, repo.DeleteExclusion(context.Background(), id), errNetworkRepo)
@@ -287,6 +286,17 @@ func TestNetworkRepository_InsertNetwork_Errors(t *testing.T) {
 
 		require.ErrorIs(t, err, errNetworkRepo)
 		assert.Contains(t, err.Error(), "failed to insert network")
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	// The API turns this into 409; a raw driver error would surface as 500.
+	t.Run("duplicate name or CIDR", func(t *testing.T) {
+		database, mock := newMockDB(t)
+		mock.ExpectQuery(exactSQL(wantInsertNetworkSQL)).WillReturnError(&pq.Error{Code: "23505"})
+
+		_, err := NewNetworkRepository(database).InsertNetwork(ctx, "office", "10.0.0.0/24", "", "ping", true, true)
+
+		assert.True(t, apierrors.IsConflict(err), "a duplicate is a conflict, got %v", err)
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 

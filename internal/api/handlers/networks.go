@@ -340,8 +340,9 @@ func (h *NetworkHandler) CreateNetwork(w http.ResponseWriter, r *http.Request) {
 		r.Context(), req.Name, req.CIDR, description, req.DiscoveryMethod, isActive, scanEnabled,
 	)
 	if err != nil {
-		if strings.Contains(err.Error(), "already exists") {
-			writeError(w, r, http.StatusConflict, err)
+		if errors.IsConflict(err) {
+			writeError(w, r, http.StatusConflict,
+				fmt.Errorf("a network with that name or CIDR already exists"))
 			return
 		}
 		handleDatabaseError(w, r, err, "create", "network", h.logger)

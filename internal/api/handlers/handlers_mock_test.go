@@ -1766,7 +1766,7 @@ func TestNetworkHandler_CreateNetwork_Mock(t *testing.T) {
 
 		svc.EXPECT().
 			CreateNetwork(gomock.Any(), "Dup Network", "10.0.0.0/8", "", "ping", true, true).
-			Return(nil, fmt.Errorf("network already exists"))
+			Return(nil, errors.ErrConflictWithReason("network", "name or cidr already in use"))
 
 		body := `{"name":"Dup Network","cidr":"10.0.0.0/8","discovery_method":"ping"}`
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/networks", bytes.NewBufferString(body))
@@ -1775,6 +1775,10 @@ func TestNetworkHandler_CreateNetwork_Mock(t *testing.T) {
 		h.CreateNetwork(w, req)
 
 		assert.Equal(t, http.StatusConflict, w.Code)
+		// The web UI shows this text as is, so it must read as a sentence.
+		var raw map[string]any
+		require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
+		assert.Equal(t, "a network with that name or CIDR already exists", raw["message"])
 	})
 
 	t.Run("returns 400 for invalid JSON", func(t *testing.T) {
