@@ -36,10 +36,11 @@ const minimalXML = `<?xml version="1.0"?>
 </nmaprun>
 `
 
-// installFakeNmap puts an executable "nmap" shell script first in PATH and
-// returns a path the script can write its PID to.
+// installFakeNmap puts an executable "nmap" shell script first in PATH, lets
+// Run execute it, and returns a path the script can write its PID to.
 func installFakeNmap(t *testing.T, body string) (pidFile string) {
 	t.Helper()
+	t.Setenv(RealNmapEnv, "1")
 	dir := t.TempDir()
 	script := "#!/bin/sh\n" + body
 	require.NoError(t, os.WriteFile(filepath.Join(dir, binaryName), []byte(script), 0o755))
@@ -254,6 +255,7 @@ EOF
 }
 
 func TestRun_NmapNotInstalled(t *testing.T) {
+	t.Setenv(RealNmapEnv, "1")
 	t.Setenv("PATH", t.TempDir())
 
 	_, _, err := Run(context.Background(), nmap.WithTargets("127.0.0.1"))
@@ -268,6 +270,7 @@ func TestRunBinary_UsesGivenBinaryNotPATH(t *testing.T) {
 	require.NoError(t, os.WriteFile(binary, []byte(script), 0o755))
 	// /bin for cat; no nmap anywhere in PATH.
 	t.Setenv("PATH", "/bin")
+	t.Setenv(RealNmapEnv, "1")
 
 	result, _, err := RunBinary(context.Background(), binary, nmap.WithTargets("127.0.0.1"))
 
