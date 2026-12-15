@@ -969,7 +969,9 @@ func (r *ScanRepository) ListQueuedScanIDs(ctx context.Context, limit int) ([]uu
 	return ids, nil
 }
 
-// CompleteScan marks a scan as successfully completed.
+// CompleteScan marks a running scan as successfully completed. A scan that
+// was stopped while it ran is already failed and stays so: the call returns a
+// conflict.
 func (r *ScanRepository) CompleteScan(ctx context.Context, id uuid.UUID) error {
 	result, err := r.db.ExecContext(ctx, `
 		UPDATE scan_jobs
@@ -1006,10 +1008,16 @@ func (r *ScanRepository) CompleteScan(ctx context.Context, id uuid.UUID) error {
 // waiting for a worker.
 const scanCancelledMessage = "cancelled before it started"
 
+// scanStoppedMessage is recorded when a running scan is stopped without a
+// reason, as POST /scans/{id}/stop does.
+const scanStoppedMessage = "stopped by user"
+
 // StopScan marks a running scan, or a pending scan waiting for a worker, as
 // failed. A waiting scan has no started_at yet; it is stamped so the row
 // satisfies check_status_timing, and the worker that later dequeues it finds
-// it no longer pending and skips it.
+// it no longer pending and skips it. errMsg is stored as the reason; without
+// one a waiting scan records scanCancelledMessage and a running scan
+// scanStoppedMessage.
 func (r *ScanRepository) StopScan(ctx context.Context, id uuid.UUID, errMsg ...string) error {
 	var msg *string
 	if len(errMsg) > 0 && errMsg[0] != "" {
@@ -1022,10 +1030,10 @@ func (r *ScanRepository) StopScan(ctx context.Context, id uuid.UUID, errMsg ...s
 		    started_at    = COALESCE(started_at, NOW()),
 		    completed_at  = NOW(),
 		    error_message = COALESCE($2, error_message,
-		                             CASE WHEN status = 'pending' THEN $3::text END)
+		                             CASE WHEN status = 'pending' THEN $3::text ELSE $4::text END)
 		WHERE id = $1
 		  AND (status = 'running' OR (status = 'pending' AND queued_at IS NOT NULL))
-	`, id, msg, scanCancelledMessage)
+	`, id, msg, scanCancelledMessage, scanStoppedMessage)
 	if err != nil {
 		return sanitizeDBError("stop scan", err)
 	}
