@@ -940,6 +940,20 @@ func TestValidateDiscoveryConfig_InvalidNetworkMethod(t *testing.T) {
 	assertHasError(t, result, "networks[0].method")
 }
 
+// #1282: the config file takes the API's discovery method names.
+func TestValidateDiscoveryConfig_AcceptsEveryDiscoveryMethod(t *testing.T) {
+	for _, method := range []string{"", "ping", "tcp", "arp", "icmp", "dns", "tcp_connect", " TCP "} {
+		cfg := &DiscoveryConfig{
+			Defaults: DiscoveryDefaults{Method: method, Timeout: "30s"},
+			Networks: []NetworkConfig{{Name: "test", CIDR: "192.168.1.0/24", Method: method}},
+		}
+		result := ValidateDiscoveryConfig(cfg)
+		if len(result.Errors) != 0 {
+			t.Errorf("method %q: unexpected errors %v", method, result.Errors)
+		}
+	}
+}
+
 func TestValidateDiscoveryConfig_InvalidExclusion(t *testing.T) {
 	cfg := &DiscoveryConfig{
 		Defaults: DiscoveryDefaults{Method: "ping", Timeout: "30s"},
