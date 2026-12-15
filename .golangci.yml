@@ -201,7 +201,7 @@ linters:
       # Files that predate the rule. Remove an entry once its SQL has moved
       # into a repository; do not add entries. The exemption is per file, so
       # review must still catch new SQL added to a file listed here.
-      - path: ^(cmd/cli/(discover|hosts|networks_complete|networks_handlers|networks_helpers|profiles|scan|schedule)\.go|internal/auth/(db_operations|session)\.go|internal/services/networks\.go)$
+      - path: ^(cmd/cli/(discover|hosts|networks_complete|networks_handlers|networks_helpers|profiles|scan|schedule)\.go|internal/auth/(db_operations|session)\.go)$
         linters:
           - forbidigo
 
