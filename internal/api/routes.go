@@ -336,7 +336,7 @@ func (s *Server) setupCertificateRoutes(api *mux.Router, h *apihandlers.Certific
 
 // setupStatsSettingsRoutes registers stats summary and settings endpoints.
 func (s *Server) setupStatsSettingsRoutes(api *mux.Router) {
-	statsHandler := apihandlers.NewStatsHandler(s.database, s.logger)
+	statsHandler := apihandlers.NewStatsHandler(db.NewStatsRepository(s.database), s.logger)
 	settingsHandler := apihandlers.NewSettingsHandler(db.NewSettingsRepository(s.database), s.logger)
 	api.HandleFunc("/stats/summary", statsHandler.GetStatsSummary).Methods("GET")
 	api.HandleFunc("/admin/settings", settingsHandler.GetSettings).Methods("GET")

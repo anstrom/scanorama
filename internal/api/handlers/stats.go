@@ -4,26 +4,34 @@ package handlers
 
 import (
 	"context"
-	"database/sql"
 	"log/slog"
 	"net/http"
-	"time"
 
 	"github.com/anstrom/scanorama/internal/db"
 )
 
-const statsQueryTimeout = 5 * time.Second
+// StatsStore supplies the aggregates behind the statistics summary.
+// *db.StatsRepository implements it.
+type StatsStore interface {
+	HostsByStatus(ctx context.Context) (map[string]int, error)
+	TopOSFamilies(ctx context.Context) ([]db.OSFamilyCount, error)
+	TopOpenPorts(ctx context.Context) ([]db.PortCount, error)
+	StaleHostCount(ctx context.Context) (int, error)
+	AvgScanDurationSeconds(ctx context.Context) (float64, error)
+	KnowledgeScoreStats(ctx context.Context) (db.KnowledgeScoreStats, error)
+	HostsByDeviceType(ctx context.Context) ([]db.DeviceTypeCount, error)
+}
 
 // StatsHandler handles statistics API endpoints.
 type StatsHandler struct {
-	db     *db.DB
+	store  StatsStore
 	logger *slog.Logger
 }
 
 // NewStatsHandler creates a new StatsHandler.
-func NewStatsHandler(database *db.DB, logger *slog.Logger) *StatsHandler {
+func NewStatsHandler(store StatsStore, logger *slog.Logger) *StatsHandler {
 	return &StatsHandler{
-		db:     database,
+		store:  store,
 		logger: logger.With("handler", "stats"),
 	}
 }
@@ -80,228 +88,71 @@ type PortCount struct {
 //	@Failure		500	{object}	ErrorResponse
 //	@Router			/stats/summary [get]
 func (h *StatsHandler) GetStatsSummary(w http.ResponseWriter, r *http.Request) {
-	response := StatsSummaryResponse{
-		HostsByStatus:     make(map[string]int),
-		HostsByOSFamily:   []OSFamilyCount{},
-		TopPorts:          []PortCount{},
-		HostsByDeviceType: []DeviceTypeCount{},
-	}
-
-	if err := h.fillHostsByStatus(r.Context(), response.HostsByStatus); err != nil {
-		writeError(w, r, http.StatusInternalServerError, err)
-		return
-	}
-	osFamilies, err := h.queryOSFamilies(r.Context())
+	response, err := h.summary(r.Context())
 	if err != nil {
 		writeError(w, r, http.StatusInternalServerError, err)
 		return
 	}
-	response.HostsByOSFamily = osFamilies
-
-	topPorts, err := h.queryTopPorts(r.Context())
-	if err != nil {
-		writeError(w, r, http.StatusInternalServerError, err)
-		return
-	}
-	response.TopPorts = topPorts
-
-	staleCount, err := h.queryStaleHostCount(r.Context())
-	if err != nil {
-		writeError(w, r, http.StatusInternalServerError, err)
-		return
-	}
-	response.StaleHostCount = staleCount
-
-	avgDuration, err := h.queryAvgScanDuration(r.Context())
-	if err != nil {
-		writeError(w, r, http.StatusInternalServerError, err)
-		return
-	}
-	response.AvgScanDurationS = avgDuration
-
-	avgScore, dist, err := h.queryKnowledgeScoreStats(r.Context())
-	if err != nil {
-		writeError(w, r, http.StatusInternalServerError, err)
-		return
-	}
-	response.AvgKnowledgeScore = avgScore
-	response.KnowledgeScoreDistribution = dist
-
-	deviceTypes, err := h.queryDeviceTypes(r.Context())
-	if err != nil {
-		writeError(w, r, http.StatusInternalServerError, err)
-		return
-	}
-	response.HostsByDeviceType = deviceTypes
-
 	writeJSON(w, r, http.StatusOK, response)
 }
 
-func (h *StatsHandler) fillHostsByStatus(ctx context.Context, out map[string]int) error {
-	ctx, cancel := context.WithTimeout(ctx, statsQueryTimeout)
-	defer cancel()
-
-	rows, err := h.db.QueryContext(ctx, `SELECT status, COUNT(*) FROM hosts GROUP BY status`)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = rows.Close() }()
-
-	for rows.Next() {
-		var status string
-		var count int
-		if err := rows.Scan(&status, &count); err != nil {
-			return err
-		}
-		out[status] = count
-	}
-	return rows.Err()
-}
-
-func (h *StatsHandler) queryOSFamilies(ctx context.Context) ([]OSFamilyCount, error) {
-	ctx, cancel := context.WithTimeout(ctx, statsQueryTimeout)
-	defer cancel()
-
-	rows, err := h.db.QueryContext(ctx,
-		`SELECT os_family, COUNT(*) as cnt FROM hosts
-		WHERE os_family IS NOT NULL AND os_family != ''
-		GROUP BY os_family ORDER BY cnt DESC LIMIT 10`)
+// summary collects every aggregate, stopping at the first one that fails.
+func (h *StatsHandler) summary(ctx context.Context) (*StatsSummaryResponse, error) {
+	byStatus, err := h.store.HostsByStatus(ctx)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = rows.Close() }()
-
-	var result []OSFamilyCount
-	for rows.Next() {
-		var entry OSFamilyCount
-		if err := rows.Scan(&entry.Family, &entry.Count); err != nil {
-			return nil, err
-		}
-		result = append(result, entry)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	if result == nil {
-		result = []OSFamilyCount{}
-	}
-	return result, nil
-}
-
-func (h *StatsHandler) queryDeviceTypes(ctx context.Context) ([]DeviceTypeCount, error) {
-	ctx, cancel := context.WithTimeout(ctx, statsQueryTimeout)
-	defer cancel()
-
-	rows, err := h.db.QueryContext(ctx,
-		`SELECT COALESCE(device_type, 'unknown') AS device_type, COUNT(*) AS cnt FROM hosts
-		GROUP BY 1 ORDER BY cnt DESC, device_type`)
+	osFamilies, err := h.store.TopOSFamilies(ctx)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = rows.Close() }()
-
-	result := make([]DeviceTypeCount, 0)
-	for rows.Next() {
-		var entry DeviceTypeCount
-		if err := rows.Scan(&entry.DeviceType, &entry.Count); err != nil {
-			return nil, err
-		}
-		result = append(result, entry)
-	}
-	return result, rows.Err()
-}
-
-func (h *StatsHandler) queryTopPorts(ctx context.Context) ([]PortCount, error) {
-	ctx, cancel := context.WithTimeout(ctx, statsQueryTimeout)
-	defer cancel()
-
-	rows, err := h.db.QueryContext(ctx,
-		`SELECT port, COUNT(*) as cnt FROM port_scans
-		WHERE state = 'open' GROUP BY port ORDER BY cnt DESC LIMIT 5`)
+	topPorts, err := h.store.TopOpenPorts(ctx)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = rows.Close() }()
-
-	var result []PortCount
-	for rows.Next() {
-		var entry PortCount
-		if err := rows.Scan(&entry.Port, &entry.Count); err != nil {
-			return nil, err
-		}
-		result = append(result, entry)
-	}
-	if err := rows.Err(); err != nil {
+	staleCount, err := h.store.StaleHostCount(ctx)
+	if err != nil {
 		return nil, err
 	}
-	if result == nil {
-		result = []PortCount{}
+	avgDuration, err := h.store.AvgScanDurationSeconds(ctx)
+	if err != nil {
+		return nil, err
 	}
-	return result, nil
-}
-
-func (h *StatsHandler) queryStaleHostCount(ctx context.Context) (int, error) {
-	ctx, cancel := context.WithTimeout(ctx, statsQueryTimeout)
-	defer cancel()
-
-	var count int
-	row := h.db.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM hosts
-		WHERE last_seen < NOW() - INTERVAL '7 days' AND status != 'gone'`)
-	if err := row.Scan(&count); err != nil {
-		return 0, err
+	scores, err := h.store.KnowledgeScoreStats(ctx)
+	if err != nil {
+		return nil, err
 	}
-	return count, nil
-}
-
-func (h *StatsHandler) queryAvgScanDuration(ctx context.Context) (float64, error) {
-	ctx, cancel := context.WithTimeout(ctx, statsQueryTimeout)
-	defer cancel()
-
-	var avg sql.NullFloat64
-	row := h.db.QueryRowContext(ctx,
-		`SELECT AVG(EXTRACT(EPOCH FROM (completed_at - started_at)))
-		FROM scan_jobs
-		WHERE status = 'completed'
-		AND completed_at IS NOT NULL AND started_at IS NOT NULL
-		AND completed_at > NOW() - INTERVAL '30 days'`)
-	if err := row.Scan(&avg); err != nil {
-		return 0, err
+	deviceTypes, err := h.store.HostsByDeviceType(ctx)
+	if err != nil {
+		return nil, err
 	}
-	if avg.Valid {
-		return avg.Float64, nil
-	}
-	return 0, nil
-}
 
-func (h *StatsHandler) queryKnowledgeScoreStats(
-	ctx context.Context,
-) (float64, KnowledgeScoreDistribution, error) {
-	ctx, cancel := context.WithTimeout(ctx, statsQueryTimeout)
-	defer cancel()
-
-	var avg sql.NullFloat64
-	var d0, d25, d50, d75 int
-	row := h.db.QueryRowContext(ctx, `
-		SELECT
-			AVG(knowledge_score),
-			COUNT(*) FILTER (WHERE knowledge_score < 25),
-			COUNT(*) FILTER (WHERE knowledge_score >= 25 AND knowledge_score < 50),
-			COUNT(*) FILTER (WHERE knowledge_score >= 50 AND knowledge_score < 75),
-			COUNT(*) FILTER (WHERE knowledge_score >= 75)
-		FROM hosts
-	`)
-	if err := row.Scan(&avg, &d0, &d25, &d50, &d75); err != nil {
-		return 0, KnowledgeScoreDistribution{}, err
+	response := &StatsSummaryResponse{
+		HostsByStatus:     byStatus,
+		HostsByOSFamily:   make([]OSFamilyCount, 0, len(osFamilies)),
+		TopPorts:          make([]PortCount, 0, len(topPorts)),
+		StaleHostCount:    staleCount,
+		AvgScanDurationS:  avgDuration,
+		AvgKnowledgeScore: scores.Average,
+		KnowledgeScoreDistribution: KnowledgeScoreDistribution{
+			Band0to25:   scores.Band0to25,
+			Band25to50:  scores.Band25to50,
+			Band50to75:  scores.Band50to75,
+			Band75to100: scores.Band75to100,
+		},
+		HostsByDeviceType: make([]DeviceTypeCount, 0, len(deviceTypes)),
 	}
-	var avgScore float64
-	if avg.Valid {
-		avgScore = avg.Float64
+	if response.HostsByStatus == nil {
+		response.HostsByStatus = make(map[string]int)
 	}
-	return avgScore, KnowledgeScoreDistribution{
-		Band0to25:   d0,
-		Band25to50:  d25,
-		Band50to75:  d50,
-		Band75to100: d75,
-	}, nil
+	for _, f := range osFamilies {
+		response.HostsByOSFamily = append(response.HostsByOSFamily, OSFamilyCount(f))
+	}
+	for _, p := range topPorts {
+		response.TopPorts = append(response.TopPorts, PortCount(p))
+	}
+	for _, d := range deviceTypes {
+		response.HostsByDeviceType = append(response.HostsByDeviceType, DeviceTypeCount(d))
+	}
+	return response, nil
 }
