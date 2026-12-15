@@ -664,10 +664,7 @@ func storeScanResults(
 		// Updating stats on the existing row avoids a PK conflict on insert.
 		jobID = *scanID
 		logging.Debug("Updating existing scan job stats", "job_id", jobID)
-		if _, err := database.ExecContext(ctx,
-			`UPDATE scan_jobs SET scan_stats = $1 WHERE id = $2`,
-			db.JSONB(statsJSON), jobID,
-		); err != nil {
+		if err := jobRepo.UpdateStats(ctx, jobID, db.JSONB(statsJSON)); err != nil {
 			// Non-fatal: log and continue so port results are still stored.
 			logging.Warn("Failed to update scan job stats", "job_id", jobID, "error", err)
 		}

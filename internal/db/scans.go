@@ -3,6 +3,8 @@ package db
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -117,6 +119,40 @@ func (r *ScanJobRepository) GetByID(ctx context.Context, id uuid.UUID) (*ScanJob
 	}
 
 	return &job, nil
+}
+
+// UpdateStats replaces the scan_stats JSON of an existing scan job.
+func (r *ScanJobRepository) UpdateStats(ctx context.Context, id uuid.UUID, stats JSONB) error {
+	if _, err := r.db.ExecContext(ctx,
+		`UPDATE scan_jobs SET scan_stats = $1 WHERE id = $2`, stats, id,
+	); err != nil {
+		return fmt.Errorf("failed to update scan job stats: %w", err)
+	}
+	return nil
+}
+
+// FindContainingNetworkSQL is exported so the scanning package's tests can
+// match the exact string under sqlmock.QueryMatcherEqual.
+const FindContainingNetworkSQL = `SELECT id FROM networks WHERE $1::inet <<= cidr ORDER BY masklen(cidr) DESC LIMIT 1`
+
+// FindContainingNetwork returns the ID of the most-specific registered
+// network whose CIDR contains target (any valid PostgreSQL inet literal: a
+// bare IP, /32, /128, or a broader CIDR), for use as scan_jobs.network_id.
+// It returns uuid.Nil and no error when no registered network contains the
+// target, which is the common case for ad-hoc scans.
+//
+// Longest-prefix-match semantics: if both 10.0.0.0/16 and 10.0.0.0/24 are
+// registered and target is 10.0.0.5, the /24 wins.
+func (r *ScanJobRepository) FindContainingNetwork(ctx context.Context, target string) (uuid.UUID, error) {
+	var id uuid.UUID
+	err := r.db.QueryRowContext(ctx, FindContainingNetworkSQL, target).Scan(&id)
+	if err == nil {
+		return id, nil
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		return uuid.Nil, nil
+	}
+	return uuid.Nil, fmt.Errorf("failed to look up containing network for %q: %w", target, err)
 }
 
 // PortScanRepository handles port scan operations.
