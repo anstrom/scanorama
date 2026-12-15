@@ -171,6 +171,26 @@ func (mac MACAddr) String() string {
 	return mac.HardwareAddr.String()
 }
 
+// MarshalText encodes the address in its usual text form, so JSON carries
+// "aa:bb:cc:dd:ee:ff" and not the embedded byte slice.
+func (mac MACAddr) MarshalText() ([]byte, error) {
+	return []byte(mac.String()), nil
+}
+
+// UnmarshalText parses the text form; an empty value clears the address.
+func (mac *MACAddr) UnmarshalText(text []byte) error {
+	if len(text) == 0 {
+		mac.HardwareAddr = nil
+		return nil
+	}
+	hw, err := net.ParseMAC(string(text))
+	if err != nil {
+		return fmt.Errorf("parsing MAC address %q: %w", text, err)
+	}
+	mac.HardwareAddr = hw
+	return nil
+}
+
 // JSONB wraps json.RawMessage for PostgreSQL JSONB type.
 type JSONB json.RawMessage
 
