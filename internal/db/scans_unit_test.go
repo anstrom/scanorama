@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
+	"encoding/json"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -755,6 +757,24 @@ func TestGetScan_Unit(t *testing.T) {
 
 // ── CreateScan ────────────────────────────────────────────────────────────────
 
+// scanTargetsArg matches an execution_details JSON argument whose
+// scan_targets equal want.
+type scanTargetsArg struct{ want []string }
+
+func (a scanTargetsArg) Match(v driver.Value) bool {
+	str, ok := v.(string)
+	if !ok {
+		return false
+	}
+	var details struct {
+		ScanTargets []string `json:"scan_targets"`
+	}
+	if err := json.Unmarshal([]byte(str), &details); err != nil {
+		return false
+	}
+	return slices.Equal(details.ScanTargets, a.want)
+}
+
 func TestCreateScan_Unit(t *testing.T) {
 	t.Run("empty name returns validation error", func(t *testing.T) {
 		db, _ := newMockDB(t)
@@ -772,6 +792,29 @@ func TestCreateScan_Unit(t *testing.T) {
 		})
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "failed to begin transaction")
+	})
+
+	t.Run("network scan of one host stores its target list", func(t *testing.T) {
+		db, mock := newMockDB(t)
+		networkID := uuid.New()
+
+		// StartNetworkScan links the network but targets only its up hosts;
+		// the stored list is what host scan history matches against.
+		mock.ExpectBegin()
+		mock.ExpectExec(`INSERT INTO scan_jobs`).
+			WithArgs(sqlmock.AnyArg(), networkID, nil, sqlmock.AnyArg(),
+				scanTargetsArg{want: []string{"10.9.0.5"}}, nil).
+			WillReturnResult(sqlmock.NewResult(1, 1))
+		mock.ExpectCommit()
+
+		_, err := NewScanRepository(db).CreateScan(context.Background(), CreateScanInput{
+			Name:      "Network scan",
+			Targets:   []string{"10.9.0.5"},
+			ScanType:  "connect",
+			NetworkID: &networkID,
+		})
+		require.NoError(t, err)
+		require.NoError(t, mock.ExpectationsWereMet())
 	})
 
 	t.Run("existing CIDR reuses network", func(t *testing.T) {
