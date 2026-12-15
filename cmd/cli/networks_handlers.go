@@ -307,7 +307,7 @@ func runNetworkExclusionsAdd(cmd *cobra.Command, _ []string) {
 func validateExclusionAdd(opts *exclusionAddOptions) error {
 	normalized, err := validateAndNormalizeCIDR(opts.CIDR)
 	if err != nil {
-		return fmt.Errorf("%w '%s'", err, opts.CIDR)
+		return err
 	}
 	opts.CIDR = normalized
 

@@ -511,13 +511,19 @@ func TestValidateExclusionAdd(t *testing.T) {
 	require.NoError(t, validateExclusionAdd(&opts))
 	assert.Equal(t, "10.0.0.9/32", opts.CIDR, "a bare IP becomes a /32")
 
-	opts = exclusionAddOptions{CIDR: "10.0.0.9/24"}
+	opts = exclusionAddOptions{CIDR: "10.0.0.0/24"}
 	require.NoError(t, validateExclusionAdd(&opts))
-	assert.Equal(t, "10.0.0.0/24", opts.CIDR, "host bits are dropped; the server's column rejects them")
+	assert.Equal(t, "10.0.0.0/24", opts.CIDR)
+
+	// 10.0.0.9/24 may mean the host or the whole /24: excluding the /24
+	// would skip 254 hosts, so the CLI asks rather than guess (#1281).
+	err := validateExclusionAdd(&exclusionAddOptions{CIDR: "10.0.0.9/24"})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "use 10.0.0.0/24 for the range or 10.0.0.9/32 for the host")
 
 	require.Error(t, validateExclusionAdd(&exclusionAddOptions{CIDR: "nope"}))
 
-	err := validateExclusionAdd(&exclusionAddOptions{CIDR: "10.0.0.0/24", NetworkName: "office", Global: true})
+	err = validateExclusionAdd(&exclusionAddOptions{CIDR: "10.0.0.0/24", NetworkName: "office", Global: true})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "cannot specify both --network and --global")
 }
