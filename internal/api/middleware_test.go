@@ -1,13 +1,18 @@
 package api
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/anstrom/scanorama/internal/api/requestid"
 )
 
 func TestRecoveryMiddleware(t *testing.T) {
@@ -244,4 +249,61 @@ func TestRateLimitWiring(t *testing.T) {
 		server.router.ServeHTTP(rec, req)
 		assert.Equal(t, http.StatusOK, rec.Code)
 	})
+}
+
+// TestRouter_RequestID checks that requestid.Middleware runs before the
+// handlers and the server's own error writer: error bodies carry the ID the
+// response header reports, and a client-supplied X-Request-ID is kept.
+func TestRouter_RequestID(t *testing.T) {
+	server, err := New(createTestConfig(), nil)
+	require.NoError(t, err)
+
+	errorBody := func(t *testing.T, rec *httptest.ResponseRecorder) map[string]any {
+		t.Helper()
+		var raw map[string]any
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &raw))
+		return raw
+	}
+
+	t.Run("handler error carries the generated ID", func(t *testing.T) {
+		rec := serve(t, server, http.MethodGet, "/api/v1/scans/not-a-uuid", nil)
+
+		require.Equal(t, http.StatusBadRequest, rec.Code)
+		id := rec.Header().Get(requestid.Header)
+		_, parseErr := uuid.Parse(id)
+		require.NoError(t, parseErr, "want a generated UUID in %s, got %q", requestid.Header, id)
+		assert.Equal(t, id, errorBody(t, rec)["request_id"])
+	})
+
+	t.Run("handler error carries the client's ID", func(t *testing.T) {
+		rec := serve(t, server, http.MethodGet, "/api/v1/scans/not-a-uuid",
+			map[string]string{requestid.Header: "client-req-1"})
+
+		require.Equal(t, http.StatusBadRequest, rec.Code)
+		assert.Equal(t, "client-req-1", rec.Header().Get(requestid.Header))
+		assert.Equal(t, "client-req-1", errorBody(t, rec)["request_id"])
+	})
+
+	t.Run("server middleware error carries the ID", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/groups", strings.NewReader("x"))
+		req.Header.Set("Content-Type", "text/plain")
+		req.Header.Set(requestid.Header, "client-req-2")
+		rec := httptest.NewRecorder()
+		server.router.ServeHTTP(rec, req)
+
+		require.Equal(t, http.StatusUnsupportedMediaType, rec.Code)
+		assert.Equal(t, "client-req-2", errorBody(t, rec)["request_id"])
+	})
+}
+
+func TestRouter_CORSExposesRequestID(t *testing.T) {
+	server, err := New(createTestConfig(), nil)
+	require.NoError(t, err)
+
+	rec := serve(t, server, http.MethodGet, "/api/v1/liveness",
+		map[string]string{"Origin": "http://example.test"})
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, strings.ToLower(rec.Header().Get("Access-Control-Expose-Headers")),
+		strings.ToLower(requestid.Header))
 }

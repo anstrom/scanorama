@@ -11,6 +11,7 @@ import (
 	"github.com/gorilla/mux"
 
 	"github.com/anstrom/scanorama/internal/api/middleware"
+	"github.com/anstrom/scanorama/internal/api/requestid"
 )
 
 // Metrics constants.
@@ -28,6 +29,10 @@ const (
 
 // setupMiddleware configures middleware for the API server.
 func (s *Server) setupMiddleware(apiConfig *Config) {
+	// Request ID first: every later middleware and handler logs it and puts
+	// it in error responses.
+	s.router.Use(requestid.Middleware)
+
 	// Basic recovery middleware to prevent panics
 	s.router.Use(s.recoveryMiddleware)
 
@@ -45,10 +50,11 @@ func (s *Server) setupMiddleware(apiConfig *Config) {
 	// CORS middleware
 	if apiConfig.EnableCORS {
 		corsOptions := gorilla.AllowedOrigins(apiConfig.CORSOrigins)
-		corsHeaders := gorilla.AllowedHeaders([]string{"Content-Type", "Authorization", "X-API-Key"})
+		corsHeaders := gorilla.AllowedHeaders([]string{"Content-Type", "Authorization", "X-API-Key", requestid.Header})
 		methods := []string{httpMethodGET, httpMethodPOST, httpMethodPUT, httpMethodDELETE, httpMethodOPTIONS}
 		corsMethods := gorilla.AllowedMethods(methods)
-		s.router.Use(gorilla.CORS(corsOptions, corsHeaders, corsMethods))
+		corsExposed := gorilla.ExposedHeaders([]string{requestid.Header})
+		s.router.Use(gorilla.CORS(corsOptions, corsHeaders, corsMethods, corsExposed))
 	}
 
 	// Authentication middleware (supports both config and database keys)
@@ -66,6 +72,7 @@ func (s *Server) recoveryMiddleware(next http.Handler) http.Handler {
 		defer func() {
 			if err := recover(); err != nil {
 				s.logger.Error("Panic in API handler",
+					"request_id", requestid.FromContext(r.Context()),
 					"error", err,
 					"path", r.URL.Path,
 					"method", r.Method)
@@ -92,6 +99,7 @@ func (s *Server) loggingMiddleware(next http.Handler) http.Handler {
 		duration := time.Since(start)
 
 		s.logger.Info("HTTP request",
+			"request_id", requestid.FromContext(r.Context()),
 			"method", r.Method,
 			"path", r.URL.Path,
 			"status", wrapped.statusCode,

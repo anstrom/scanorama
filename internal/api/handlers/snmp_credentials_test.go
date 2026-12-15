@@ -3,7 +3,6 @@ package handlers
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -18,6 +17,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/anstrom/scanorama/internal/api/requestid"
 	appcrypto "github.com/anstrom/scanorama/internal/crypto"
 	"github.com/anstrom/scanorama/internal/db"
 )
@@ -64,7 +64,7 @@ func snmpRequest(method, target string, body *bytes.Buffer) *http.Request {
 	} else {
 		req = httptest.NewRequest(method, target, nil)
 	}
-	req = req.WithContext(context.WithValue(req.Context(), ContextKey("request_id"), "test-id"))
+	req = req.WithContext(requestid.NewContext(req.Context(), "test-id"))
 	return req
 }
 

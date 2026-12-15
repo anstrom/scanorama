@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/anstrom/scanorama/internal/api/requestid"
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/logging"
 	"github.com/anstrom/scanorama/internal/metrics"
@@ -36,7 +37,7 @@ func createTestRequest(t *testing.T, path string) *http.Request {
 
 	req := httptest.NewRequest(http.MethodGet, path, http.NoBody)
 	req.Header.Set("Content-Type", "application/json")
-	ctx := context.WithValue(req.Context(), ContextKey("request_id"), "test-request-id")
+	ctx := requestid.NewContext(req.Context(), "test-request-id")
 
 	return req.WithContext(ctx)
 }

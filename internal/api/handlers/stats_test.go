@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/anstrom/scanorama/internal/api/requestid"
 	"github.com/anstrom/scanorama/internal/db"
 )
 
@@ -106,7 +107,7 @@ func getStatsSummary(t *testing.T, store StatsStore) *httptest.ResponseRecorder 
 	t.Helper()
 	logger := slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil))
 	req := httptest.NewRequest(http.MethodGet, "/stats/summary", http.NoBody)
-	req = req.WithContext(context.WithValue(req.Context(), ContextKey("request_id"), "test-id"))
+	req = req.WithContext(requestid.NewContext(req.Context(), "test-id"))
 	rr := httptest.NewRecorder()
 	NewStatsHandler(store, logger).GetStatsSummary(rr, req)
 	return rr

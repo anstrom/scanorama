@@ -3,7 +3,6 @@ package handlers
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -16,6 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/anstrom/scanorama/internal/api/requestid"
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/metrics"
 )
@@ -35,7 +35,7 @@ func newPortHandlerWithMock(t *testing.T) (*PortHandler, sqlmock.Sqlmock) {
 var portHandlerCols = []string{"port", "protocol", "service", "description", "category", "os_families", "is_standard"}
 
 func withRequestID(r *http.Request) *http.Request {
-	return r.WithContext(context.WithValue(r.Context(), ContextKey("request_id"), "test-id"))
+	return r.WithContext(requestid.NewContext(r.Context(), "test-id"))
 }
 
 // ── NewPortHandler ─────────────────────────────────────────────────────────────
