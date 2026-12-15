@@ -154,11 +154,65 @@ definitions:
       vendor:
         type: string
     type: object
+  db.Certificate:
+    properties:
+      cipher_suite:
+        type: string
+      host_id:
+        type: string
+      id:
+        type: string
+      issuer:
+        type: string
+      key_type:
+        type: string
+      not_after:
+        type: string
+      not_before:
+        type: string
+      port:
+        type: integer
+      raw_banner:
+        type: string
+      sans:
+        items:
+          type: string
+        type: array
+      scanned_at:
+        type: string
+      subject_cn:
+        type: string
+      tls_version:
+        type: string
+    type: object
   db.CreateDeviceInput:
     properties:
       name:
         type: string
       notes:
+        type: string
+    type: object
+  db.DNSRecord:
+    properties:
+      host_id:
+        type: string
+      id:
+        type: string
+      record_type:
+        enum:
+        - A
+        - AAAA
+        - PTR
+        - CNAME
+        - MX
+        - TXT
+        - SRV
+        type: string
+      resolved_at:
+        type: string
+      ttl:
+        type: integer
+      value:
         type: string
     type: object
   db.Device:
@@ -272,6 +326,39 @@ definitions:
       days:
         type: integer
     type: object
+  db.HostGroupSummary:
+    properties:
+      color:
+        type: string
+      id:
+        type: string
+      name:
+        type: string
+    type: object
+  db.HostSNMPData:
+    properties:
+      collected_at:
+        type: string
+      host_id:
+        type: string
+      if_count:
+        type: integer
+      interfaces:
+        description: Interfaces is a JSON array of SNMPInterface.
+        items:
+          type: object
+        type: array
+      sys_contact:
+        type: string
+      sys_descr:
+        type: string
+      sys_location:
+        type: string
+      sys_name:
+        type: string
+      sys_uptime_cs:
+        type: integer
+    type: object
   db.Network:
     properties:
       active_host_count:
@@ -337,6 +424,39 @@ definitions:
       updated_at:
         type: string
     type: object
+  db.PortBanner:
+    properties:
+      host_id:
+        type: string
+      http_redirect:
+        type: string
+      http_response_headers:
+        description: HTTPResponseHeaders is a JSON object of header name to value.
+        type: object
+      http_status_code:
+        type: integer
+      http_title:
+        type: string
+      id:
+        type: string
+      port:
+        type: integer
+      protocol:
+        enum:
+        - tcp
+        - udp
+        type: string
+      raw_banner:
+        type: string
+      scanned_at:
+        type: string
+      service:
+        type: string
+      ssh_key_fingerprint:
+        type: string
+      version:
+        type: string
+    type: object
   db.PortDefinition:
     properties:
       category:
@@ -364,6 +484,122 @@ definitions:
         type: integer
       protocol:
         type: string
+    type: object
+  db.PortInfo:
+    properties:
+      last_seen:
+        type: string
+      port:
+        type: integer
+      protocol:
+        type: string
+      service:
+        type: string
+      state:
+        type: string
+    type: object
+  db.SNMPInterface:
+    properties:
+      admin_status:
+        type: string
+      mac:
+        type: string
+      name:
+        type: string
+      rx_bytes:
+        type: integer
+      speed_mbps:
+        type: integer
+      status:
+        type: string
+      tx_bytes:
+        type: integer
+    type: object
+  db.ScanActivityDay:
+    properties:
+      completed:
+        type: integer
+      date:
+        description: YYYY-MM-DD, UTC
+        type: string
+      failed:
+        type: integer
+      running:
+        description: running or pending
+        type: integer
+    type: object
+  db.ScanDiff:
+    properties:
+      changed_count:
+        type: integer
+      closed_count:
+        type: integer
+      curr_os_name:
+        type: string
+      host_id:
+        type: string
+      new_count:
+        description: Summary counts
+        type: integer
+      os_changed:
+        description: OS change between scans
+        type: boolean
+      ports:
+        items:
+          $ref: '#/definitions/db.ScanDiffEntry'
+        type: array
+      prev_os_name:
+        type: string
+      scan_a_id:
+        type: string
+      scan_b_id:
+        type: string
+      unchanged_count:
+        type: integer
+    type: object
+  db.ScanDiffEntry:
+    properties:
+      port:
+        type: integer
+      prev_service_name:
+        type: string
+      prev_service_version:
+        type: string
+      prev_state:
+        description: Previous values — only set when Status == "changed" or Status
+          == "closed"
+        type: string
+      protocol:
+        type: string
+      service_name:
+        type: string
+      service_version:
+        type: string
+      state:
+        type: string
+      status:
+        description: Status is "new" | "closed" | "changed" | "unchanged"
+        enum:
+        - new
+        - closed
+        - changed
+        - unchanged
+        type: string
+    type: object
+  db.ScanSummary:
+    properties:
+      closed_ports:
+        type: integer
+      duration_ms:
+        type: integer
+      open_ports:
+        type: integer
+      scan_id:
+        type: string
+      total_hosts:
+        type: integer
+      total_ports:
+        type: integer
     type: object
   db.SearchResult:
     properties:
@@ -457,41 +693,6 @@ definitions:
       url:
         type: string
     type: object
-  docs.CertificateResponse:
-    properties:
-      host_id:
-        type: string
-      id:
-        type: string
-      issuer:
-        example: Let's Encrypt Authority X3
-        type: string
-      key_type:
-        example: RSA-2048
-        type: string
-      not_after:
-        type: string
-      not_before:
-        type: string
-      port:
-        example: 443
-        type: integer
-      sans:
-        example:
-        - server01.local
-        - www.server01.local
-        items:
-          type: string
-        type: array
-      scanned_at:
-        type: string
-      subject_cn:
-        example: server01.local
-        type: string
-      tls_version:
-        example: TLS 1.3
-        type: string
-    type: object
   docs.CreateProfileRequest:
     properties:
       description:
@@ -518,48 +719,6 @@ definitions:
         example: connect
         type: string
     type: object
-  docs.CreateScanRequest:
-    properties:
-      description:
-        example: Regular security assessment
-        type: string
-      name:
-        example: Weekly security scan
-        type: string
-      options:
-        additionalProperties:
-          type: string
-        type: object
-      os_detection:
-        example: false
-        type: boolean
-      ports:
-        example: 22,80,443
-        type: string
-      profile_id:
-        example: linux-server
-        type: string
-      scan_type:
-        enum:
-        - connect
-        - syn
-        - ack
-        - udp
-        - aggressive
-        - comprehensive
-        example: connect
-        type: string
-      tags:
-        items:
-          type: string
-        type: array
-      targets:
-        example:
-        - 192.168.1.0/24
-        items:
-          type: string
-        type: array
-    type: object
   docs.CreateScheduleRequest:
     properties:
       cron_expr:
@@ -581,64 +740,6 @@ definitions:
         example: scan
         type: string
     type: object
-  docs.CustomNameRequest:
-    properties:
-      custom_name:
-        example: office-router
-        type: string
-    type: object
-  docs.DNSRecordResponse:
-    properties:
-      host_id:
-        type: string
-      id:
-        type: string
-      record_type:
-        enum:
-        - A
-        - AAAA
-        - PTR
-        - CNAME
-        - MX
-        - TXT
-        - SRV
-        example: PTR
-        type: string
-      resolved_at:
-        type: string
-      ttl:
-        example: 300
-        type: integer
-      value:
-        example: server01.local
-        type: string
-    type: object
-  docs.DeviceTypeRequest:
-    properties:
-      device_type:
-        enum:
-        - router
-        - switch
-        - access_point
-        - firewall
-        - server
-        - workstation
-        - laptop
-        - hypervisor
-        - nas
-        - printer
-        - camera
-        - phone
-        - tablet
-        - tv_media
-        - iot
-        - smart_home
-        - game_console
-        - voip
-        - unknown
-        example: printer
-        type: string
-    type: object
   docs.ErrorResponse:
     properties:
       error:
@@ -650,366 +751,11 @@ definitions:
       timestamp:
         type: string
     type: object
-  docs.HostCreateRequest:
-    properties:
-      active:
-        description: Active controls scanning; omitted or null means the host is scanned.
-        example: true
-        type: boolean
-      hostname:
-        example: web-01.local
-        type: string
-      ip_address:
-        example: 192.168.1.100
-        type: string
-      os:
-        example: Linux
-        type: string
-      os_version:
-        example: Ubuntu 22.04
-        type: string
-      tags:
-        example:
-        - web
-        - production
-        items:
-          type: string
-        type: array
-    required:
-    - ip_address
-    type: object
-  docs.HostResponse:
-    properties:
-      banners:
-        description: Banners are populated when banner grabbing has run for this host.
-        items:
-          $ref: '#/definitions/docs.PortBannerResponse'
-        type: array
-      certificates:
-        description: Certificates are populated when TLS banner grabbing has run for
-          this host.
-        items:
-          $ref: '#/definitions/docs.CertificateResponse'
-        type: array
-      custom_name:
-        description: CustomName is the user-defined display-name override (null when
-          unset).
-        example: office-router
-        type: string
-      description:
-        example: Primary web server
-        type: string
-      device_id:
-        description: DeviceID is the stable device this host is attached to, if any.
-        example: 550e8400-e29b-41d4-a716-446655440001
-        type: string
-      device_name:
-        description: DeviceName is the canonical name of the attached device, populated
-          by JOIN in GetHost.
-        example: Andreas's iPhone
-        type: string
-      device_type:
-        description: |-
-          DeviceType is the kind of device. Always set; "unknown" when the host has
-          not been classified or no type scored high enough.
-        enum:
-        - router
-        - switch
-        - access_point
-        - firewall
-        - server
-        - workstation
-        - laptop
-        - hypervisor
-        - nas
-        - printer
-        - camera
-        - phone
-        - tablet
-        - tv_media
-        - iot
-        - smart_home
-        - game_console
-        - voip
-        - unknown
-        example: printer
-        type: string
-      device_type_confidence:
-        description: DeviceTypeConfidence is the classifier's 0-100 score; omitted
-          for manual types.
-        example: 85
-        type: integer
-      device_type_source:
-        description: |-
-          DeviceTypeSource is "inferred" (classifier) or "manual" (user override);
-          omitted for hosts that have not been classified yet.
-        enum:
-        - inferred
-        - manual
-        example: inferred
-        type: string
-      display_name:
-        description: |-
-          DisplayName is the winning display name chosen by the identity resolver.
-          Always set; falls back to IPAddress when no source produced a usable name.
-        example: sams-macbook.local
-        type: string
-      display_name_source:
-        description: 'DisplayNameSource tags where DisplayName came from: custom|mdns|snmp|ptr|cert|ip.'
-        enum:
-        - custom
-        - mdns
-        - snmp
-        - ptr
-        - cert
-        - ip
-        example: mdns
-        type: string
-      dns_records:
-        description: DNSRecords are populated when DNS enrichment has run for this
-          host.
-        items:
-          $ref: '#/definitions/docs.DNSRecordResponse'
-        type: array
-      first_seen:
-        type: string
-      hostname:
-        example: server01.local
-        type: string
-      hostname_source:
-        description: 'HostnameSource is the provenance tag for Hostname: manual|ptr|mdns|snmp|cert.'
-        enum:
-        - manual
-        - ptr
-        - mdns
-        - snmp
-        - cert
-        example: ptr
-        type: string
-      id:
-        example: 550e8400-e29b-41d4-a716-446655440002
-        type: string
-      ip_address:
-        example: 192.168.1.100
-        type: string
-      knowledge_score:
-        description: KnowledgeScore is a 0-100 integer indicating how much is known
-          about this host.
-        example: 60
-        type: integer
-      last_seen:
-        type: string
-      mac_address:
-        example: 00:1B:44:11:3A:B7
-        type: string
-      name_candidates:
-        description: |-
-          NameCandidates enumerates every automatic name candidate observed for this
-          host (usable or not). Only populated on GET /hosts/{id}; list responses
-          leave it as an empty array.
-        items:
-          $ref: '#/definitions/docs.NameCandidateResponse'
-        type: array
-      network_id:
-        description: NetworkID is the network this host belongs to, if any.
-        type: string
-      notes:
-        description: Notes holds the free-form user notes for the host; omitted when
-          unset.
-        example: Rack 4, owned by infra
-        type: string
-      open_ports:
-        example:
-        - 22
-        - 80
-        - 443
-        items:
-          type: integer
-        type: array
-      os_family:
-        description: OSFamily is the broad OS family detected by nmap (e.g. "Linux",
-          "Windows").
-        example: Linux
-        type: string
-      os_name:
-        description: OSName is the full OS name returned by nmap (e.g. "Linux 5.15").
-        example: Ubuntu 22.04
-        type: string
-      os_version:
-        example: "22.04"
-        type: string
-      response_time_avg_ms:
-        example: 1.5
-        type: number
-      response_time_ms:
-        example: 1.23
-        type: number
-      scan_count:
-        example: 5
-        type: integer
-      snmp_data:
-        allOf:
-        - $ref: '#/definitions/docs.SNMPDataResponse'
-        description: SNMPData is populated when SNMP enrichment has run for this host.
-      status:
-        enum:
-        - up
-        - down
-        - unknown
-        example: up
-        type: string
-      tags:
-        example:
-        - web
-        - production
-        items:
-          type: string
-        type: array
-      vendor:
-        example: Dell Inc.
-        type: string
-    type: object
-  docs.HostUpdateRequest:
-    properties:
-      active:
-        description: Active toggles scanning for the host.
-        example: true
-        type: boolean
-      hostname:
-        description: Hostname sets the hostname; an empty string clears it.
-        example: web-01.local
-        type: string
-      notes:
-        description: Notes sets the free-form host notes; an empty string clears them.
-        example: Rack 4, owned by infra
-        maxLength: 10000
-        type: string
-      os:
-        example: Linux
-        type: string
-      os_version:
-        example: Ubuntu 22.04
-        type: string
-      tags:
-        description: Tags replaces the tag list; an empty list clears it.
-        example:
-        - web
-        - production
-        items:
-          type: string
-        type: array
-    type: object
-  docs.NameCandidateResponse:
-    properties:
-      name:
-        example: sams-macbook.local
-        type: string
-      not_usable_reason:
-        example: 'filtered: unusable PTR pattern'
-        type: string
-      observed_at:
-        type: string
-      source:
-        enum:
-        - custom
-        - mdns
-        - snmp
-        - ptr
-        - cert
-        example: mdns
-        type: string
-      usable:
-        example: true
-        type: boolean
-    type: object
-  docs.NetworkResponse:
-    properties:
-      active_host_count:
-        example: 20
-        type: integer
-      cidr:
-        example: 192.168.1.0/24
-        type: string
-      created_at:
-        type: string
-      created_by:
-        example: admin
-        type: string
-      description:
-        example: Main office network
-        type: string
-      discovery_method:
-        enum:
-        - ping
-        - tcp
-        - arp
-        - icmp
-        example: ping
-        type: string
-      host_count:
-        example: 25
-        type: integer
-      id:
-        example: 550e8400-e29b-41d4-a716-446655440010
-        type: string
-      is_active:
-        example: true
-        type: boolean
-      last_discovery:
-        type: string
-      last_scan:
-        type: string
-      modified_by:
-        example: admin
-        type: string
-      name:
-        example: Office Network
-        type: string
-      scan_enabled:
-        example: true
-        type: boolean
-      scan_interval_seconds:
-        example: 3600
-        type: integer
-      scan_ports:
-        example: 22,80,443,8080
-        type: string
-      scan_type:
-        enum:
-        - connect
-        - syn
-        - ack
-        - udp
-        - aggressive
-        - comprehensive
-        example: connect
-        type: string
-      updated_at:
-        type: string
-    type: object
-  docs.PaginatedHostsResponse:
-    properties:
-      data:
-        items:
-          $ref: '#/definitions/docs.HostResponse'
-        type: array
-      pagination:
-        $ref: '#/definitions/docs.PaginationInfo'
-    type: object
   docs.PaginatedProfilesResponse:
     properties:
       data:
         items:
           $ref: '#/definitions/docs.ProfileResponse'
-        type: array
-      pagination:
-        $ref: '#/definitions/docs.PaginationInfo'
-    type: object
-  docs.PaginatedScansResponse:
-    properties:
-      data:
-        items:
-          $ref: '#/definitions/docs.ScanResponse'
         type: array
       pagination:
         $ref: '#/definitions/docs.PaginationInfo'
@@ -1037,33 +783,6 @@ definitions:
       total_pages:
         example: 8
         type: integer
-    type: object
-  docs.PortBannerResponse:
-    properties:
-      host_id:
-        type: string
-      id:
-        type: string
-      port:
-        example: 80
-        type: integer
-      protocol:
-        enum:
-        - tcp
-        - udp
-        example: tcp
-        type: string
-      raw_banner:
-        example: HTTP/1.1 200 OK
-        type: string
-      scanned_at:
-        type: string
-      service:
-        example: nginx
-        type: string
-      version:
-        example: 1.24.0
-        type: string
     type: object
   docs.ProfileResponse:
     properties:
@@ -1147,234 +866,6 @@ definitions:
         example: aggressive
         type: string
     type: object
-  docs.SNMPDataResponse:
-    properties:
-      collected_at:
-        type: string
-      if_count:
-        example: 4
-        type: integer
-      interfaces:
-        items:
-          $ref: '#/definitions/docs.SNMPInterfaceResponse'
-        type: array
-      sys_contact:
-        example: admin@example.com
-        type: string
-      sys_descr:
-        example: Cisco IOS XE
-        type: string
-      sys_location:
-        example: Server Room A
-        type: string
-      sys_name:
-        example: router01
-        type: string
-      sys_uptime_cs:
-        example: 123456789
-        type: integer
-    type: object
-  docs.SNMPInterfaceResponse:
-    properties:
-      admin_status:
-        enum:
-        - up
-        - down
-        - testing
-        - unknown
-        - dormant
-        - notPresent
-        - lowerLayerDown
-        example: up
-        type: string
-      index:
-        example: 1
-        type: integer
-      mac:
-        example: 00:1B:44:11:3A:B7
-        type: string
-      name:
-        example: eth0
-        type: string
-      rx_bytes:
-        example: 1048576
-        type: integer
-      speed_mbps:
-        example: 1000
-        type: number
-      status:
-        enum:
-        - up
-        - down
-        - testing
-        - unknown
-        - dormant
-        - notPresent
-        - lowerLayerDown
-        example: up
-        type: string
-      tx_bytes:
-        example: 524288
-        type: integer
-    type: object
-  docs.ScanActivityDayResponse:
-    properties:
-      completed:
-        example: 12
-        type: integer
-      date:
-        example: "2026-12-14"
-        type: string
-      failed:
-        example: 1
-        type: integer
-      running:
-        example: 2
-        type: integer
-    type: object
-  docs.ScanDiffEntryResponse:
-    properties:
-      port:
-        example: 443
-        type: integer
-      prev_service_name:
-        example: http
-        type: string
-      prev_service_version:
-        type: string
-      prev_state:
-        example: filtered
-        type: string
-      protocol:
-        example: tcp
-        type: string
-      service_name:
-        example: https
-        type: string
-      service_version:
-        example: nginx/1.24.0
-        type: string
-      state:
-        example: open
-        type: string
-      status:
-        description: Status is "new" | "closed" | "changed" | "unchanged"
-        enum:
-        - new
-        - closed
-        - changed
-        - unchanged
-        example: new
-        type: string
-    type: object
-  docs.ScanDiffResponse:
-    properties:
-      changed_count:
-        example: 2
-        type: integer
-      closed_count:
-        example: 1
-        type: integer
-      curr_os_name:
-        example: Ubuntu 22.04
-        type: string
-      host_id:
-        example: 550e8400-e29b-41d4-a716-446655440002
-        type: string
-      new_count:
-        example: 3
-        type: integer
-      os_changed:
-        example: false
-        type: boolean
-      ports:
-        items:
-          $ref: '#/definitions/docs.ScanDiffEntryResponse'
-        type: array
-      prev_os_name:
-        example: Ubuntu 20.04
-        type: string
-      scan_a_id:
-        example: 550e8400-e29b-41d4-a716-446655440000
-        type: string
-      scan_b_id:
-        example: 550e8400-e29b-41d4-a716-446655440001
-        type: string
-      unchanged_count:
-        example: 47
-        type: integer
-    type: object
-  docs.ScanResponse:
-    properties:
-      completed_at:
-        type: string
-      created_at:
-        type: string
-      created_by:
-        type: string
-      description:
-        type: string
-      duration:
-        example: 14m30s
-        type: string
-      error_message:
-        type: string
-      id:
-        example: 550e8400-e29b-41d4-a716-446655440000
-        type: string
-      name:
-        example: 'Ad-hoc scan: 192.168.1.0/24'
-        type: string
-      options:
-        additionalProperties:
-          type: string
-        type: object
-      ports:
-        example: 22,80,443
-        type: string
-      ports_scanned:
-        example: 443 open / 1200 total
-        type: string
-      profile_id:
-        example: 550e8400-e29b-41d4-a716-446655440001
-        type: string
-      progress:
-        example: 65.5
-        type: number
-      scan_type:
-        enum:
-        - connect
-        - syn
-        - ack
-        - udp
-        - aggressive
-        - comprehensive
-        example: connect
-        type: string
-      started_at:
-        type: string
-      status:
-        enum:
-        - pending
-        - running
-        - completed
-        - failed
-        example: running
-        type: string
-      tags:
-        items:
-          type: string
-        type: array
-      targets:
-        example:
-        - 192.168.1.0/24
-        - myserver.local
-        items:
-          type: string
-        type: array
-      updated_at:
-        type: string
-    type: object
   docs.ScheduleResponse:
     properties:
       created_at:
@@ -1424,47 +915,6 @@ definitions:
         type: string
       updated_at:
         type: string
-    type: object
-  docs.UpdateScanRequest:
-    properties:
-      description:
-        example: Updated description
-        type: string
-      name:
-        example: Updated scan name
-        type: string
-      options:
-        additionalProperties:
-          type: string
-        type: object
-      os_detection:
-        example: false
-        type: boolean
-      ports:
-        example: 22,80,443
-        type: string
-      profile_id:
-        type: string
-      scan_type:
-        enum:
-        - connect
-        - syn
-        - ack
-        - udp
-        - aggressive
-        - comprehensive
-        example: connect
-        type: string
-      tags:
-        items:
-          type: string
-        type: array
-      targets:
-        example:
-        - 192.168.1.0/24
-        items:
-          type: string
-        type: array
     type: object
   handlers.ActivityEvent:
     properties:
@@ -1602,6 +1052,11 @@ definitions:
       remember:
         type: boolean
     type: object
+  handlers.CustomNameRequest:
+    properties:
+      custom_name:
+        type: string
+    type: object
   handlers.DeviceListResponse:
     properties:
       devices:
@@ -1614,6 +1069,31 @@ definitions:
       count:
         type: integer
       device_type:
+        type: string
+    type: object
+  handlers.DeviceTypeRequest:
+    properties:
+      device_type:
+        enum:
+        - router
+        - switch
+        - access_point
+        - firewall
+        - server
+        - workstation
+        - laptop
+        - hypervisor
+        - nas
+        - printer
+        - camera
+        - phone
+        - tablet
+        - tv_media
+        - iot
+        - smart_home
+        - game_console
+        - voip
+        - unknown
         type: string
     type: object
   handlers.DiscoveryRequest:
@@ -1739,6 +1219,290 @@ definitions:
       timestamp:
         type: string
     type: object
+  handlers.HostRequest:
+    properties:
+      active:
+        description: |-
+          Active controls scanning (ignore_scanning = !active). Omitted or null
+          means active: a created host is scanned unless the client opts out.
+        type: boolean
+      description:
+        type: string
+      hostname:
+        type: string
+      ip_address:
+        type: string
+      metadata:
+        additionalProperties:
+          type: string
+        type: object
+      os:
+        type: string
+      os_version:
+        type: string
+      tags:
+        items:
+          type: string
+        type: array
+    required:
+    - ip_address
+    type: object
+  handlers.HostResponse:
+    properties:
+      banners:
+        items:
+          $ref: '#/definitions/db.PortBanner'
+        type: array
+      certificates:
+        items:
+          $ref: '#/definitions/db.Certificate'
+        type: array
+      created_at:
+        type: string
+      custom_name:
+        description: CustomName is the user-defined override (nil when unset).
+        type: string
+      description:
+        type: string
+      device_type:
+        description: |-
+          DeviceType is the kind of device. Always set; "unknown" when the host
+          has not been classified or no type scored high enough.
+        enum:
+        - router
+        - switch
+        - access_point
+        - firewall
+        - server
+        - workstation
+        - laptop
+        - hypervisor
+        - nas
+        - printer
+        - camera
+        - phone
+        - tablet
+        - tv_media
+        - iot
+        - smart_home
+        - game_console
+        - voip
+        - unknown
+        type: string
+      device_type_confidence:
+        description: |-
+          DeviceTypeConfidence is the classifier's 0-100 score for inferred types;
+          omitted for manual types.
+        type: integer
+      device_type_source:
+        description: |-
+          DeviceTypeSource is "inferred" (classifier) or "manual" (user override);
+          omitted for hosts that have not been classified yet.
+        enum:
+        - inferred
+        - manual
+        type: string
+      discovered_by:
+        type: string
+      display_name:
+        description: |-
+          DisplayName is the winning name chosen by the identity resolver.
+          Always set — falls back to IPAddress when no source produced a usable name.
+        type: string
+      display_name_source:
+        description: |-
+          DisplayNameSource tags where DisplayName came from:
+          custom|mdns|snmp|ptr|cert|ip.
+        enum:
+        - custom
+        - mdns
+        - snmp
+        - ptr
+        - cert
+        - ip
+        type: string
+      dns_records:
+        items:
+          $ref: '#/definitions/db.DNSRecord'
+        type: array
+      first_seen:
+        type: string
+      groups:
+        items:
+          $ref: '#/definitions/db.HostGroupSummary'
+        type: array
+      hostname:
+        type: string
+      hostname_source:
+        description: 'HostnameSource is the provenance tag for Hostname: manual|ptr|mdns|snmp|cert.'
+        enum:
+        - manual
+        - ptr
+        - mdns
+        - snmp
+        - cert
+        type: string
+      id:
+        type: string
+      ip_address:
+        type: string
+      knowledge_score:
+        type: integer
+      last_scan_id:
+        type: integer
+      last_seen:
+        type: string
+      mac_address:
+        type: string
+      metadata:
+        additionalProperties:
+          type: string
+        type: object
+      name_candidates:
+        description: |-
+          NameCandidates is every automatic name candidate (usable or not) observed
+          for this host. Always present — make([]..., 0) rather than nil so it
+          serializes as [] not null. Empty on list responses (computed only on
+          GET /hosts/{id} where the related tables are joined).
+        items:
+          $ref: '#/definitions/handlers.NameCandidateResponse'
+        type: array
+      notes:
+        description: Notes is the free-form user notes for the host; omitted when
+          unset.
+        type: string
+      os:
+        description: 'Deprecated: use OSFamily instead.'
+        type: string
+      os_confidence:
+        description: OSConfidence is the nmap detection confidence percentage (0–100).
+        type: integer
+      os_family:
+        description: OSFamily is the broad OS family detected by nmap (e.g. "Linux",
+          "Windows").
+        type: string
+      os_name:
+        description: OSName is the full OS name returned by nmap (e.g. "Linux 5.15").
+        type: string
+      os_version:
+        description: 'Deprecated: use OSName / OSVersion instead.'
+        type: string
+      os_version_detail:
+        description: OSVersion is the OS generation / version string returned by nmap.
+        type: string
+      ports:
+        items:
+          $ref: '#/definitions/db.PortInfo'
+        type: array
+      previous_status:
+        type: string
+      response_time_avg_ms:
+        type: integer
+      response_time_max_ms:
+        type: integer
+      response_time_min_ms:
+        type: integer
+      response_time_ms:
+        type: integer
+      scan_count:
+        type: integer
+      snmp_data:
+        $ref: '#/definitions/db.HostSNMPData'
+      status:
+        enum:
+        - up
+        - down
+        - unknown
+        - gone
+        type: string
+      status_changed_at:
+        type: string
+      tags:
+        items:
+          type: string
+        type: array
+      timeout_count:
+        type: integer
+      total_ports:
+        type: integer
+      updated_at:
+        type: string
+      vendor:
+        type: string
+    type: object
+  handlers.HostScanResponse:
+    properties:
+      created_at:
+        type: string
+      duration:
+        type: string
+      end_time:
+        type: string
+      id:
+        type: string
+      name:
+        type: string
+      ports:
+        type: string
+      progress:
+        type: number
+      scan_type:
+        enum:
+        - connect
+        - syn
+        - ack
+        - udp
+        - aggressive
+        - comprehensive
+        type: string
+      start_time:
+        type: string
+      status:
+        enum:
+        - pending
+        - running
+        - completed
+        - failed
+        type: string
+      targets:
+        items:
+          type: string
+        type: array
+    type: object
+  handlers.HostUpdateRequest:
+    properties:
+      active:
+        description: Active toggles scanning (ignore_scanning = !active).
+        type: boolean
+      description:
+        type: string
+      hostname:
+        description: Hostname sets the hostname; an empty string clears it.
+        type: string
+      ip_address:
+        description: |-
+          Accepted for compatibility with clients that send the full HostRequest
+          shape; hosts have no stored description (notes replace it) and the IP
+          is immutable.
+        type: string
+      metadata:
+        additionalProperties:
+          type: string
+        type: object
+      notes:
+        description: Notes sets the free-form host notes; an empty string clears them.
+        maxLength: 10000
+        type: string
+      os:
+        type: string
+      os_version:
+        type: string
+      tags:
+        description: Tags replaces the tag list; an empty list clears it.
+        items:
+          type: string
+        type: array
+    type: object
   handlers.JobStoppedResponse:
     properties:
       id:
@@ -1763,6 +1527,25 @@ definitions:
         type: integer
       "75_100":
         type: integer
+    type: object
+  handlers.NameCandidateResponse:
+    properties:
+      name:
+        type: string
+      not_usable_reason:
+        type: string
+      observed_at:
+        type: string
+      source:
+        enum:
+        - custom
+        - mdns
+        - snmp
+        - ptr
+        - cert
+        type: string
+      usable:
+        type: boolean
     type: object
   handlers.OSFamilyCount:
     properties:
@@ -1823,6 +1606,159 @@ definitions:
         type: string
     required:
     - new_name
+    type: object
+  handlers.ScanRequest:
+    properties:
+      description:
+        type: string
+      name:
+        description: Name and Targets are required on create; an update may omit them.
+        maxLength: 255
+        minLength: 1
+        type: string
+      options:
+        additionalProperties:
+          type: string
+        type: object
+      os_detection:
+        type: boolean
+      ports:
+        type: string
+      profile_id:
+        type: string
+      scan_type:
+        enum:
+        - connect
+        - syn
+        - ack
+        - udp
+        - aggressive
+        - comprehensive
+        type: string
+      schedule_id:
+        type: integer
+      tags:
+        items:
+          type: string
+        type: array
+      targets:
+        items:
+          type: string
+        minItems: 1
+        type: array
+    type: object
+  handlers.ScanResponse:
+    properties:
+      completed_at:
+        type: string
+      created_at:
+        type: string
+      created_by:
+        type: string
+      description:
+        type: string
+      duration:
+        type: string
+      error_message:
+        type: string
+      id:
+        type: string
+      name:
+        type: string
+      options:
+        additionalProperties:
+          type: string
+        type: object
+      ports:
+        type: string
+      ports_scanned:
+        type: string
+      profile_id:
+        type: string
+      progress:
+        type: number
+      scan_type:
+        enum:
+        - connect
+        - syn
+        - ack
+        - udp
+        - aggressive
+        - comprehensive
+        type: string
+      schedule_id:
+        type: integer
+      started_at:
+        type: string
+      status:
+        enum:
+        - pending
+        - running
+        - completed
+        - failed
+        type: string
+      tags:
+        items:
+          type: string
+        type: array
+      targets:
+        items:
+          type: string
+        type: array
+      updated_at:
+        type: string
+    type: object
+  handlers.ScanResult:
+    properties:
+      banner:
+        type: string
+      host_ip:
+        type: string
+      hostname:
+        type: string
+      id:
+        type: string
+      os_confidence:
+        type: integer
+      os_family:
+        type: string
+      os_name:
+        type: string
+      os_version:
+        type: string
+      port:
+        type: integer
+      protocol:
+        type: string
+      scan_time:
+        type: string
+      service:
+        type: string
+      state:
+        type: string
+      version:
+        type: string
+    type: object
+  handlers.ScanResultsResponse:
+    properties:
+      closed_ports:
+        type: integer
+      generated_at:
+        type: string
+      open_ports:
+        type: integer
+      results:
+        items:
+          $ref: '#/definitions/handlers.ScanResult'
+        type: array
+      scan_id:
+        type: string
+      summary:
+        $ref: '#/definitions/db.ScanSummary'
+      total_hosts:
+        type: integer
+      total_ports:
+        type: integer
     type: object
   handlers.ScheduleResponse:
     properties:
@@ -3291,24 +3227,18 @@ paths:
         in: query
         name: page
         type: integer
-      - default: 20
+      - default: 50
         description: Items per page
         in: query
+        maximum: 100
         name: page_size
         type: integer
-      - description: Filter by IP address
-        in: query
-        name: ip_address
-        type: string
-      - description: Filter by hostname
-        in: query
-        name: hostname
-        type: string
       - description: Filter by status
         enum:
         - up
         - down
         - unknown
+        - gone
         in: query
         name: status
         type: string
@@ -3336,25 +3266,63 @@ paths:
         in: query
         name: device_type
         type: string
+      - description: Filter by OS family
+        in: query
+        name: os
+        type: string
+      - description: Filter by network CIDR
+        in: query
+        name: network
+        type: string
+      - description: Filter by vendor
+        in: query
+        name: vendor
+        type: string
+      - description: Search IP address and hostname
+        in: query
+        name: search
+        type: string
+      - description: Sort column
+        in: query
+        name: sort_by
+        type: string
+      - description: Sort direction
+        enum:
+        - asc
+        - desc
+        in: query
+        name: sort_order
+        type: string
+      - description: Structured filter expression, JSON-encoded
+        in: query
+        name: filter
+        type: string
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/docs.PaginatedHostsResponse'
+            allOf:
+            - $ref: '#/definitions/handlers.PaginatedResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/handlers.HostResponse'
+                  type: array
+              type: object
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: List hosts
@@ -3371,34 +3339,30 @@ paths:
         name: host
         required: true
         schema:
-          $ref: '#/definitions/docs.HostCreateRequest'
+          $ref: '#/definitions/handlers.HostRequest'
       produces:
       - application/json
       responses:
         "201":
           description: Created
           schema:
-            $ref: '#/definitions/docs.HostResponse'
+            $ref: '#/definitions/handlers.HostResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "409":
           description: Conflict
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
-        "422":
-          description: Unprocessable Entity
-          schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Create host
@@ -3421,19 +3385,19 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Delete host
@@ -3455,23 +3419,35 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/docs.HostResponse'
+            allOf:
+            - $ref: '#/definitions/handlers.HostResponse'
+            - properties:
+                snmp_data:
+                  allOf:
+                  - $ref: '#/definitions/db.HostSNMPData'
+                  - properties:
+                      interfaces:
+                        items:
+                          $ref: '#/definitions/db.SNMPInterface'
+                        type: array
+                    type: object
+              type: object
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Get host
@@ -3480,8 +3456,9 @@ paths:
     put:
       consumes:
       - application/json
-      description: Partially update a host. Only fields present in the body are changed;
-        send an empty hostname or notes to clear it.
+      description: |-
+        Partially update a host. Only fields present in the body are changed; send an empty hostname or
+        notes to clear it.
       operationId: updateHost
       parameters:
       - description: Host ID
@@ -3495,34 +3472,30 @@ paths:
         name: host
         required: true
         schema:
-          $ref: '#/definitions/docs.HostUpdateRequest'
+          $ref: '#/definitions/handlers.HostUpdateRequest'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/docs.HostResponse'
+            $ref: '#/definitions/handlers.HostResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
-        "422":
-          description: Unprocessable Entity
-          schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Update host
@@ -3547,24 +3520,24 @@ paths:
           description: OK
           schema:
             items:
-              $ref: '#/definitions/docs.NetworkResponse'
+              $ref: '#/definitions/db.Network'
             type: array
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: List networks a host is a member of
@@ -3586,9 +3559,10 @@ paths:
         in: query
         name: page
         type: integer
-      - default: 20
+      - default: 50
         description: Items per page
         in: query
+        maximum: 100
         name: page_size
         type: integer
       produces:
@@ -3597,23 +3571,30 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/docs.PaginatedScansResponse'
+            allOf:
+            - $ref: '#/definitions/handlers.PaginatedResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/handlers.HostScanResponse'
+                  type: array
+              type: object
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Get host scans
@@ -3669,30 +3650,30 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/docs.CustomNameRequest'
+          $ref: '#/definitions/handlers.CustomNameRequest'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/docs.HostResponse'
+            $ref: '#/definitions/handlers.HostResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Set or clear a host's custom display name
@@ -3718,30 +3699,30 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/docs.DeviceTypeRequest'
+          $ref: '#/definitions/handlers.DeviceTypeRequest'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/docs.HostResponse'
+            $ref: '#/definitions/handlers.HostResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Set or clear a host's manual device type
@@ -3789,16 +3770,28 @@ paths:
         in: query
         name: sort_order
         type: string
+      - description: Filter by device type
+        in: query
+        name: device_type
+        type: string
+      - description: Structured filter expression, JSON-encoded
+        in: query
+        name: filter
+        type: string
       produces:
       - text/csv
       - application/json
       responses:
         "200":
           description: CSV or JSON file download
-        "500":
-          description: Internal Server Error
+        "400":
+          description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Export hosts as CSV or JSON
@@ -4862,9 +4855,10 @@ paths:
         in: query
         name: page
         type: integer
-      - default: 20
+      - default: 50
         description: Items per page
         in: query
+        maximum: 100
         name: page_size
         type: integer
       - description: Filter by status
@@ -4873,13 +4867,27 @@ paths:
         - running
         - completed
         - failed
-        - cancelled
         in: query
         name: status
         type: string
-      - description: Filter by target
+      - description: Filter by scan type
         in: query
-        name: target
+        name: scan_type
+        type: string
+      - description: Filter by profile ID
+        in: query
+        name: profile_id
+        type: string
+      - description: Sort column
+        in: query
+        name: sort_by
+        type: string
+      - description: Sort direction
+        enum:
+        - asc
+        - desc
+        in: query
+        name: sort_order
         type: string
       produces:
       - application/json
@@ -4887,19 +4895,26 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/docs.PaginatedScansResponse'
+            allOf:
+            - $ref: '#/definitions/handlers.PaginatedResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/handlers.ScanResponse'
+                  type: array
+              type: object
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: List scans
@@ -4918,34 +4933,30 @@ paths:
         name: scan
         required: true
         schema:
-          $ref: '#/definitions/docs.CreateScanRequest'
+          $ref: '#/definitions/handlers.ScanRequest'
       produces:
       - application/json
       responses:
         "201":
           description: Created
           schema:
-            $ref: '#/definitions/docs.ScanResponse'
+            $ref: '#/definitions/handlers.ScanResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "404":
           description: Profile not found
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
-        "422":
-          description: Unprocessable Entity
-          schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Create scan
@@ -4968,23 +4979,23 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "409":
           description: Conflict
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Delete scan
@@ -5006,23 +5017,23 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/docs.ScanResponse'
+            $ref: '#/definitions/handlers.ScanResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Get scan
@@ -5045,34 +5056,30 @@ paths:
         name: scan
         required: true
         schema:
-          $ref: '#/definitions/docs.UpdateScanRequest'
+          $ref: '#/definitions/handlers.ScanRequest'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/docs.ScanResponse'
+            $ref: '#/definitions/handlers.ScanResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
-        "422":
-          description: Unprocessable Entity
-          schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Update scan
@@ -5089,30 +5096,40 @@ paths:
         name: scanId
         required: true
         type: string
+      - default: 1
+        description: Page number
+        in: query
+        name: page
+        type: integer
+      - default: 50
+        description: Items per page
+        in: query
+        maximum: 100
+        name: page_size
+        type: integer
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            additionalProperties: true
-            type: object
+            $ref: '#/definitions/handlers.ScanResultsResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Get scan results
@@ -5120,8 +5137,9 @@ paths:
       - Scans
   /scans/{scanId}/start:
     post:
-      description: Submit a pending scan for execution. The scan stays pending until
-        a worker picks it up, also when the scan queue is full; it then runs automatically.
+      description: |-
+        Submit a pending scan for execution. The scan stays pending until a worker picks it up, also
+        when the scan queue is full; it then runs automatically.
       operationId: startScan
       parameters:
       - description: Scan ID
@@ -5136,27 +5154,27 @@ paths:
         "202":
           description: Accepted
           schema:
-            $ref: '#/definitions/docs.ScanResponse'
+            $ref: '#/definitions/handlers.ScanResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "409":
           description: Conflict
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Start scan
@@ -5164,8 +5182,9 @@ paths:
       - Scans
   /scans/{scanId}/stop:
     post:
-      description: Stop a running scan, or cancel a scan that is waiting for a worker
-        (it is marked failed with "cancelled before it started")
+      description: |-
+        Stop a running scan, or cancel a scan that is waiting for a worker (it is marked failed with
+        "cancelled before it started")
       operationId: stopScan
       parameters:
       - description: Scan ID
@@ -5180,27 +5199,27 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/docs.ScanResponse'
+            $ref: '#/definitions/handlers.JobStoppedResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "409":
           description: Conflict
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Stop scan
@@ -5228,20 +5247,20 @@ paths:
           description: OK
           schema:
             items:
-              $ref: '#/definitions/docs.ScanActivityDayResponse'
+              $ref: '#/definitions/db.ScanActivityDay'
             type: array
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Scan activity per day
@@ -5273,23 +5292,23 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/docs.ScanDiffResponse'
+            $ref: '#/definitions/db.ScanDiff'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Compare two scans
@@ -5335,10 +5354,10 @@ paths:
       responses:
         "200":
           description: CSV or JSON file download
-        "500":
-          description: Internal Server Error
+        "401":
+          description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Export scans as CSV or JSON

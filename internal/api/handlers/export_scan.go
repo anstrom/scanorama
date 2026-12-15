@@ -17,6 +17,23 @@ import (
 // ExportScans handles GET /api/v1/scans/export?format=csv|json
 // Streams all scans matching the active filters without pagination.
 // Uses chunked reads (exportPageSize rows per page) to avoid buffering all rows.
+//
+//	@Summary	Export scans as CSV or JSON
+//	@Description	Streams all scans matching the active filters as a file download.
+//	@Description	Uses chunked DB reads so large exports do not buffer in memory.
+//	@Tags	Scans
+//	@Produce	text/csv,application/json
+//	@Param	format      query  string  false  "Output format: csv (default) or json"  Enums(csv,json)
+//	@Param	status      query  string  false  "Filter by scan status"
+//	@Param	scan_type   query  string  false  "Filter by scan type"
+//	@Param	profile_id  query  string  false  "Filter by profile ID"
+//	@Param	sort_by     query  string  false  "Sort column"
+//	@Param	sort_order  query  string  false  "Sort direction: asc or desc"
+//	@Success	200  "CSV or JSON file download"
+//	@Security	ApiKeyAuth
+//	@Failure	401 {object} ErrorResponse
+//	@Router	/scans/export [get]
+//	@ID	exportScans
 func (h *ScanHandler) ExportScans(w http.ResponseWriter, r *http.Request) {
 	format := r.URL.Query().Get("format")
 	if format != exportFormatCSV && format != exportFormatJSON {

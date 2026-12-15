@@ -37,7 +37,7 @@ import { serializeFilter } from "../lib/filter-expr";
 import { formatRelativeTime, cn } from "../lib/utils";
 import type { components } from "../api/types";
 
-type ScanResponse = components["schemas"]["docs.ScanResponse"];
+type ScanResponse = components["schemas"]["handlers.ScanResponse"];
 
 // ── Recent Discovery Changes widget ───────────────────────────────────────────
 

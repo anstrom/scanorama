@@ -24,7 +24,7 @@ import type { components } from "../api/types";
 
 /** Device type as reported on host responses (mirrors internal/devicetype). */
 export type DeviceType = NonNullable<
-  components["schemas"]["docs.HostResponse"]["device_type"]
+  components["schemas"]["handlers.HostResponse"]["device_type"]
 >;
 
 /** Where a host's device type came from. */

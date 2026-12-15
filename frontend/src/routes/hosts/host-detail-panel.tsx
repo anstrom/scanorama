@@ -1161,8 +1161,8 @@ export function HostDetailPanel({
                         </span>
                       </div>
                       <span className="text-xs text-text-muted whitespace-nowrap shrink-0">
-                        {scan.started_at
-                          ? formatRelativeTime(scan.started_at)
+                        {scan.start_time
+                          ? formatRelativeTime(scan.start_time)
                           : "—"}
                       </span>
                     </div>

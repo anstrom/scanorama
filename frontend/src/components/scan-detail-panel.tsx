@@ -14,7 +14,7 @@ import { useToast } from "./toast-provider";
 import { formatRelativeTime, cn } from "../lib/utils";
 import type { components } from "../api/types";
 
-type ScanResponse = components["schemas"]["docs.ScanResponse"];
+type ScanResponse = components["schemas"]["handlers.ScanResponse"];
 
 interface DetailPanelProps {
   scan: ScanResponse;

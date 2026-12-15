@@ -106,7 +106,7 @@ type HostUpdateRequest struct {
 	// Active toggles scanning (ignore_scanning = !active).
 	Active *bool `json:"active,omitempty"`
 	// Notes sets the free-form host notes; an empty string clears them.
-	Notes *string `json:"notes,omitempty"`
+	Notes *string `json:"notes,omitempty" maxLength:"10000"`
 
 	// Accepted for compatibility with clients that send the full HostRequest
 	// shape; hosts have no stored description (notes replace it) and the IP
@@ -137,7 +137,7 @@ type HostResponse struct {
 	Tags              []string              `json:"tags,omitempty"`
 	Groups            []db.HostGroupSummary `json:"groups,omitempty"`
 	Metadata          map[string]string     `json:"metadata,omitempty"`
-	Status            string                `json:"status"`
+	Status            string                `json:"status" enums:"up,down,unknown,gone"`
 	MACAddress        string                `json:"mac_address,omitempty"`
 	Ports             []db.PortInfo         `json:"ports,omitempty"`
 	FirstSeen         time.Time             `json:"first_seen"`
@@ -166,11 +166,11 @@ type HostResponse struct {
 	DisplayName string `json:"display_name"`
 	// DisplayNameSource tags where DisplayName came from:
 	// custom|mdns|snmp|ptr|cert|ip.
-	DisplayNameSource string `json:"display_name_source"`
+	DisplayNameSource string `json:"display_name_source" enums:"custom,mdns,snmp,ptr,cert,ip"`
 	// CustomName is the user-defined override (nil when unset).
 	CustomName *string `json:"custom_name,omitempty"`
 	// HostnameSource is the provenance tag for Hostname: manual|ptr|mdns|snmp|cert.
-	HostnameSource *string `json:"hostname_source,omitempty"`
+	HostnameSource *string `json:"hostname_source,omitempty" enums:"manual,ptr,mdns,snmp,cert"`
 	// Notes is the free-form user notes for the host; omitted when unset.
 	Notes string `json:"notes,omitempty"`
 	// DeviceType is the kind of device. Always set; "unknown" when the host
@@ -194,7 +194,7 @@ type HostResponse struct {
 // was deemed usable and why not (when applicable).
 type NameCandidateResponse struct {
 	Name            string     `json:"name"`
-	Source          string     `json:"source"`
+	Source          string     `json:"source" enums:"custom,mdns,snmp,ptr,cert"`
 	Usable          bool       `json:"usable"`
 	NotUsableReason string     `json:"not_usable_reason,omitempty"`
 	ObservedAt      *time.Time `json:"observed_at,omitempty"`
@@ -204,10 +204,10 @@ type NameCandidateResponse struct {
 type HostScanResponse struct {
 	ID        string     `json:"id"`
 	Name      string     `json:"name"`
-	ScanType  string     `json:"scan_type"`
+	ScanType  string     `json:"scan_type" enums:"connect,syn,ack,udp,aggressive,comprehensive"`
 	Ports     string     `json:"ports,omitempty"`
 	Targets   []string   `json:"targets,omitempty"`
-	Status    string     `json:"status"`
+	Status    string     `json:"status" enums:"pending,running,completed,failed"`
 	Progress  float64    `json:"progress"`
 	StartTime *time.Time `json:"start_time,omitempty"`
 	EndTime   *time.Time `json:"end_time,omitempty"`
@@ -216,6 +216,29 @@ type HostScanResponse struct {
 }
 
 // ListHosts handles GET /api/v1/hosts - list all hosts with pagination.
+//
+//	@Summary	List hosts
+//	@Description	Get paginated list of discovered hosts with optional filtering
+//	@Tags	Hosts
+//	@Produce	json
+//	@Param	page query int false "Page number" default(1)
+//	@Param	page_size query int false "Items per page" default(50) maximum(100)
+//	@Param	status query string false "Filter by status" Enums(up,down,unknown,gone)
+//	@Param	device_type query string false "Filter by device type; unknown includes unclassified hosts" Enums(router,switch,access_point,firewall,server,workstation,laptop,hypervisor,nas,printer,camera,phone,tablet,tv_media,iot,smart_home,game_console,voip,unknown)
+//	@Param	os query string false "Filter by OS family"
+//	@Param	network query string false "Filter by network CIDR"
+//	@Param	vendor query string false "Filter by vendor"
+//	@Param	search query string false "Search IP address and hostname"
+//	@Param	sort_by query string false "Sort column"
+//	@Param	sort_order query string false "Sort direction" Enums(asc,desc)
+//	@Param	filter query string false "Structured filter expression, JSON-encoded"
+//	@Success	200 {object} PaginatedResponse{data=[]HostResponse}
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/hosts [get]
+//	@ID	listHosts
 func (h *HostHandler) ListHosts(w http.ResponseWriter, r *http.Request) {
 	if err := validateDeviceTypeParam(r); err != nil {
 		writeError(w, r, http.StatusBadRequest, err)
@@ -236,6 +259,21 @@ func (h *HostHandler) ListHosts(w http.ResponseWriter, r *http.Request) {
 }
 
 // CreateHost handles POST /api/v1/hosts - create a new host.
+//
+//	@Summary	Create host
+//	@Description	Manually add a host to the inventory
+//	@Tags	Hosts
+//	@Accept	json
+//	@Produce	json
+//	@Param	host body HostRequest true "Host information"
+//	@Success	201 {object} HostResponse
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	409 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/hosts [post]
+//	@ID	createHost
 func (h *HostHandler) CreateHost(w http.ResponseWriter, r *http.Request) {
 	requestID := getRequestIDFromContext(r.Context())
 	h.logger.Info("Creating host", "request_id", requestID)
@@ -283,6 +321,20 @@ func (h *HostHandler) CreateHost(w http.ResponseWriter, r *http.Request) {
 }
 
 // GetHost handles GET /api/v1/hosts/{id} - get a specific host.
+//
+//	@Summary	Get host
+//	@Description	Get host details by ID
+//	@Tags	Hosts
+//	@Produce	json
+//	@Param	hostId path string true "Host ID" format(uuid)
+//	@Success	200 {object} HostResponse{snmp_data=db.HostSNMPData{interfaces=[]db.SNMPInterface}}
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/hosts/{hostId} [get]
+//	@ID	getHost
 func (h *HostHandler) GetHost(w http.ResponseWriter, r *http.Request) {
 	hostID, err := extractUUIDFromPath(r)
 	if err != nil {
@@ -331,6 +383,23 @@ func (h *HostHandler) GetHost(w http.ResponseWriter, r *http.Request) {
 }
 
 // UpdateHost handles PUT /api/v1/hosts/{id} - update a host.
+//
+//	@Summary	Update host
+//	@Description	Partially update a host. Only fields present in the body are changed; send an empty hostname or
+//	@Description	notes to clear it.
+//	@Tags	Hosts
+//	@Accept	json
+//	@Produce	json
+//	@Param	hostId path string true "Host ID" format(uuid)
+//	@Param	host body HostUpdateRequest true "Fields to change; omitted fields are left unchanged"
+//	@Success	200 {object} HostResponse
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/hosts/{hostId} [put]
+//	@ID	updateHost
 func (h *HostHandler) UpdateHost(w http.ResponseWriter, r *http.Request) {
 	UpdateEntity[db.Host, db.UpdateHostInput](
 		w, r,
@@ -372,6 +441,22 @@ const maxCustomNameLength = 255
 // UpdateCustomName handles PATCH /api/v1/hosts/{id}/custom-name.
 // Sets or clears the user-defined display-name override for a host.
 // Pass null or an empty/whitespace-only string to clear.
+//
+//	@Summary	Set or clear a host's custom display name
+//	@Description	PATCH the user-defined display-name override. Pass {"custom_name": null} or empty string to clear.
+//	@Tags	Hosts
+//	@Accept	json
+//	@Produce	json
+//	@Param	id path string true "Host UUID" format(uuid)
+//	@Param	body body CustomNameRequest true "Custom name payload"
+//	@Success	200 {object} HostResponse
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/hosts/{id}/custom-name [patch]
+//	@ID	updateHostCustomName
 func (h *HostHandler) UpdateCustomName(w http.ResponseWriter, r *http.Request) {
 	hostID, err := extractUUIDFromPath(r)
 	if err != nil {
@@ -467,6 +552,23 @@ func validateDeviceTypeParam(r *http.Request) error {
 }
 
 // SetDeviceType handles PUT /api/v1/hosts/{id}/device-type.
+//
+//	@Summary	Set or clear a host's manual device type
+//	@Description	Set a manual device type, which automatic classification never overwrites.
+//	@Description	Pass {"device_type": null} to clear the override and re-run classification.
+//	@Tags	Hosts
+//	@Accept	json
+//	@Produce	json
+//	@Param	id path string true "Host UUID" format(uuid)
+//	@Param	body body DeviceTypeRequest true "Device type payload"
+//	@Success	200 {object} HostResponse
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/hosts/{id}/device-type [put]
+//	@ID	setHostDeviceType
 func (h *HostHandler) SetDeviceType(w http.ResponseWriter, r *http.Request) {
 	hostID, err := extractUUIDFromPath(r)
 	if err != nil {
@@ -518,6 +620,19 @@ func populateDeviceTypeFields(r *HostResponse, host *db.Host) {
 }
 
 // DeleteHost handles DELETE /api/v1/hosts/{id} - delete a host.
+//
+//	@Summary	Delete host
+//	@Description	Remove host from inventory
+//	@Tags	Hosts
+//	@Param	hostId path string true "Host ID" format(uuid)
+//	@Success	204 "Successfully deleted"
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/hosts/{hostId} [delete]
+//	@ID	deleteHost
 func (h *HostHandler) DeleteHost(w http.ResponseWriter, r *http.Request) {
 	hostID, err := extractUUIDFromPath(r)
 	if err != nil {
@@ -597,6 +712,22 @@ func (h *HostHandler) BulkDeleteHosts(w http.ResponseWriter, r *http.Request) {
 }
 
 // GetHostScans handles GET /api/v1/hosts/{id}/scans - get scans for a specific host.
+//
+//	@Summary	Get host scans
+//	@Description	Get scans associated with a specific host
+//	@Tags	Hosts
+//	@Produce	json
+//	@Param	hostId path string true "Host ID" format(uuid)
+//	@Param	page query int false "Page number" default(1)
+//	@Param	page_size query int false "Items per page" default(50) maximum(100)
+//	@Success	200 {object} PaginatedResponse{data=[]HostScanResponse}
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/hosts/{hostId}/scans [get]
+//	@ID	getHostScans
 func (h *HostHandler) GetHostScans(w http.ResponseWriter, r *http.Request) {
 	requestID := getRequestIDFromContext(r.Context())
 
@@ -664,6 +795,20 @@ func (h *HostHandler) GetHostScans(w http.ResponseWriter, r *http.Request) {
 // networks containing this host, ordered by longest prefix first. Membership is
 // derived from the host_network_memberships view via CIDR containment; no row
 // is persisted. Empty results encode as "[]" (never "null") for wire stability.
+//
+//	@Summary	List networks a host is a member of
+//	@Description	List registered networks whose CIDR contains the host's IP, ordered by longest prefix first
+//	@Tags	Hosts
+//	@Produce	json
+//	@Param	hostId path string true "Host ID" format(uuid)
+//	@Success	200 {array} db.Network
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/hosts/{hostId}/networks [get]
+//	@ID	getHostNetworks
 func (h *HostHandler) GetHostNetworks(w http.ResponseWriter, r *http.Request) {
 	requestID := getRequestIDFromContext(r.Context())
 

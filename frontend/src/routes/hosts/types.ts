@@ -1,6 +1,6 @@
 import type { components } from "../../api/types";
 
-export type HostResponse = components["schemas"]["docs.HostResponse"];
+export type HostResponse = components["schemas"]["handlers.HostResponse"];
 
 export interface PortInfo {
   port?: number;

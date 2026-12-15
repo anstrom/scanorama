@@ -84,9 +84,10 @@ func (h *ScanHandler) SetScanDispatcher(d ScanEnqueuer) {
 // With ProfileID set, ScanType, Ports and OSDetection are optional overrides;
 // omitted ones take the profile's values (see services.ScanService.CreateScan).
 type ScanRequest struct {
-	Name        string            `json:"name" validate:"required,min=1,max=255"`
+	// Name and Targets are required on create; an update may omit them.
+	Name        string            `json:"name" validate:"omitempty,min=1,max=255"`
 	Description string            `json:"description,omitempty"`
-	Targets     []string          `json:"targets" validate:"required,min=1"`
+	Targets     []string          `json:"targets" validate:"omitempty,min=1"`
 	ScanType    string            `json:"scan_type,omitempty" validate:"omitempty,oneof=connect syn ack udp aggressive comprehensive"` //nolint:lll
 	OSDetection *bool             `json:"os_detection,omitempty"`
 	Ports       string            `json:"ports,omitempty"`
@@ -102,13 +103,13 @@ type ScanResponse struct {
 	Name         string            `json:"name"`
 	Description  string            `json:"description,omitempty"`
 	Targets      []string          `json:"targets"`
-	ScanType     string            `json:"scan_type"`
+	ScanType     string            `json:"scan_type" enums:"connect,syn,ack,udp,aggressive,comprehensive"`
 	Ports        string            `json:"ports,omitempty"`
 	ProfileID    *string           `json:"profile_id,omitempty"`
 	Options      map[string]string `json:"options,omitempty"`
 	ScheduleID   *int64            `json:"schedule_id,omitempty"`
 	Tags         []string          `json:"tags,omitempty"`
-	Status       string            `json:"status"`
+	Status       string            `json:"status" enums:"pending,running,completed,failed"`
 	Progress     float64           `json:"progress"`
 	StartTime    *time.Time        `json:"started_at,omitempty"`
 	EndTime      *time.Time        `json:"completed_at,omitempty"`
@@ -152,6 +153,25 @@ type ScanResult struct {
 
 // ListScans handles GET /api/v1/scans - list all scans with pagination.
 // ListScans handles GET /api/v1/scans - list scans with filtering and pagination.
+//
+//	@Summary	List scans
+//	@Description	Get paginated list of scans with optional filtering
+//	@Tags	Scans
+//	@Produce	json
+//	@Param	page query int false "Page number" default(1)
+//	@Param	page_size query int false "Items per page" default(50) maximum(100)
+//	@Param	status query string false "Filter by status" Enums(pending,running,completed,failed)
+//	@Param	scan_type query string false "Filter by scan type"
+//	@Param	profile_id query string false "Filter by profile ID"
+//	@Param	sort_by query string false "Sort column"
+//	@Param	sort_order query string false "Sort direction" Enums(asc,desc)
+//	@Success	200 {object} PaginatedResponse{data=[]ScanResponse}
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/scans [get]
+//	@ID	listScans
 func (h *ScanHandler) ListScans(w http.ResponseWriter, r *http.Request) {
 	listOp := &ListOperation[*db.Scan, db.ScanFilters]{
 		EntityType: entityTypeScans,
@@ -170,6 +190,22 @@ func (h *ScanHandler) ListScans(w http.ResponseWriter, r *http.Request) {
 // CreateScan handles POST /api/v1/scans — create a new scan.
 // Input validation (name, targets, scan type, ports, profile existence) is
 // performed by the service; validation errors are returned as HTTP 400.
+//
+//	@Summary	Create scan
+//	@Description	Create a new network scan job. With profile_id, scan_type, ports and os_detection
+//	@Description	are optional overrides of the profile's values; without it, scan_type and ports are required.
+//	@Tags	Scans
+//	@Accept	json
+//	@Produce	json
+//	@Param	scan body ScanRequest true "Scan configuration"
+//	@Success	201 {object} ScanResponse
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse "Profile not found"
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/scans [post]
+//	@ID	createScan
 func (h *ScanHandler) CreateScan(w http.ResponseWriter, r *http.Request) {
 	requestID := getRequestIDFromContext(r.Context())
 	h.logger.Info("Creating scan", "request_id", requestID)
@@ -218,6 +254,20 @@ func (h *ScanHandler) CreateScan(w http.ResponseWriter, r *http.Request) {
 }
 
 // GetScan handles GET /api/v1/scans/{id} — get a specific scan.
+//
+//	@Summary	Get scan
+//	@Description	Get scan details by ID
+//	@Tags	Scans
+//	@Produce	json
+//	@Param	scanId path string true "Scan ID" format(uuid)
+//	@Success	200 {object} ScanResponse
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/scans/{scanId} [get]
+//	@ID	getScan
 func (h *ScanHandler) GetScan(w http.ResponseWriter, r *http.Request) {
 	scanID, err := extractUUIDFromPath(r)
 	if err != nil {
@@ -238,6 +288,22 @@ func (h *ScanHandler) GetScan(w http.ResponseWriter, r *http.Request) {
 }
 
 // UpdateScan handles PUT /api/v1/scans/{id} — update a scan.
+//
+//	@Summary	Update scan
+//	@Description	Update an existing scan configuration
+//	@Tags	Scans
+//	@Accept	json
+//	@Produce	json
+//	@Param	scanId path string true "Scan ID" format(uuid)
+//	@Param	scan body ScanRequest true "Updated scan configuration"
+//	@Success	200 {object} ScanResponse
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/scans/{scanId} [put]
+//	@ID	updateScan
 func (h *ScanHandler) UpdateScan(w http.ResponseWriter, r *http.Request) {
 	UpdateEntity[db.Scan, db.UpdateScanInput](
 		w, r,
@@ -259,6 +325,20 @@ func (h *ScanHandler) UpdateScan(w http.ResponseWriter, r *http.Request) {
 }
 
 // DeleteScan handles DELETE /api/v1/scans/{id} — delete a scan.
+//
+//	@Summary	Delete scan
+//	@Description	Cancel running scan or delete completed scan
+//	@Tags	Scans
+//	@Param	scanId path string true "Scan ID" format(uuid)
+//	@Success	204 "Successfully deleted"
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	409 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/scans/{scanId} [delete]
+//	@ID	deleteScan
 func (h *ScanHandler) DeleteScan(w http.ResponseWriter, r *http.Request) {
 	scanID, err := extractUUIDFromPath(r)
 	if err != nil {
@@ -276,6 +356,22 @@ func (h *ScanHandler) DeleteScan(w http.ResponseWriter, r *http.Request) {
 }
 
 // GetScanResults handles GET /api/v1/scans/{id}/results - get scan results.
+//
+//	@Summary	Get scan results
+//	@Description	Get detailed results from a completed scan
+//	@Tags	Scans
+//	@Produce	json
+//	@Param	scanId path string true "Scan ID" format(uuid)
+//	@Param	page query int false "Page number" default(1)
+//	@Param	page_size query int false "Items per page" default(50) maximum(100)
+//	@Success	200 {object} ScanResultsResponse
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/scans/{scanId}/results [get]
+//	@ID	getScanResults
 func (h *ScanHandler) GetScanResults(w http.ResponseWriter, r *http.Request) {
 	requestID := getRequestIDFromContext(r.Context())
 
@@ -365,6 +461,22 @@ func (h *ScanHandler) GetScanResults(w http.ResponseWriter, r *http.Request) {
 // With a dispatcher the scan stays pending until a worker picks it up, also
 // when the queue is full; the response is 202 either way. State-machine checks
 // (already queued, running or finished) are enforced below the handler.
+//
+//	@Summary	Start scan
+//	@Description	Submit a pending scan for execution. The scan stays pending until a worker picks it up, also
+//	@Description	when the scan queue is full; it then runs automatically.
+//	@Tags	Scans
+//	@Produce	json
+//	@Param	scanId path string true "Scan ID" format(uuid)
+//	@Success	202 {object} ScanResponse
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	409 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/scans/{scanId}/start [post]
+//	@ID	startScan
 func (h *ScanHandler) StartScan(w http.ResponseWriter, r *http.Request) {
 	requestID := getRequestIDFromContext(r.Context())
 	scanID, err := extractUUIDFromPath(r)
@@ -444,6 +556,22 @@ func (h *ScanHandler) executeScanAsync(scanID uuid.UUID, scan *db.Scan) {
 }
 
 // StopScan handles POST /api/v1/scans/{id}/stop — stop scan execution.
+//
+//	@Summary	Stop scan
+//	@Description	Stop a running scan, or cancel a scan that is waiting for a worker (it is marked failed with
+//	@Description	"cancelled before it started")
+//	@Tags	Scans
+//	@Produce	json
+//	@Param	scanId path string true "Scan ID" format(uuid)
+//	@Success	200 {object} JobStoppedResponse
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	409 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/scans/{scanId}/stop [post]
+//	@ID	stopScan
 func (h *ScanHandler) StopScan(w http.ResponseWriter, r *http.Request) {
 	scanID, err := extractUUIDFromPath(r)
 	if err != nil {
@@ -665,6 +793,23 @@ func (h *ScanHandler) resultToResponse(result *db.ScanResult) ScanResult {
 
 // GetScanDiff handles GET /api/v1/scans/diff?a=<id>&b=<id>
 // It compares two scans of the same host and returns a structured port diff.
+//
+//	@Summary	Compare two scans
+//	@Description	Compare two scans of the same host and return a structured port diff.
+//	@Description	New ports are marked "new", ports that disappeared are "closed",
+//	@Description	ports with changed service or state are "changed", the rest are "unchanged".
+//	@Tags	Scans
+//	@Produce	json
+//	@Param	a query string true "Scan A ID (older/baseline)" format(uuid)
+//	@Param	b query string true "Scan B ID (newer/current)" format(uuid)
+//	@Success	200 {object} db.ScanDiff
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/scans/diff [get]
+//	@ID	getScanDiff
 func (h *ScanHandler) GetScanDiff(w http.ResponseWriter, r *http.Request) {
 	aStr := r.URL.Query().Get("a")
 	bStr := r.URL.Query().Get("b")
@@ -713,6 +858,21 @@ const defaultScanActivityDays = 7
 
 // GetScanActivity handles GET /api/v1/scans/activity — per-day scan counts
 // by status for the last N UTC days (default 7), oldest first.
+//
+//	@Summary	Scan activity per day
+//	@Description	Count scans per UTC day and status for the last N days, oldest first, ending today.
+//	@Description	Scans are bucketed by started_at, or created_at if they never started.
+//	@Description	Days without scans are included with zero counts. "running" includes pending scans.
+//	@Tags	Scans
+//	@Produce	json
+//	@Param	days query int false "Number of days (1-90)" default(7) minimum(1) maximum(90)
+//	@Success	200 {array} db.ScanActivityDay
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/scans/activity [get]
+//	@ID	getScanActivity
 func (h *ScanHandler) GetScanActivity(w http.ResponseWriter, r *http.Request) {
 	days, err := getQueryParamInt(r, "days", defaultScanActivityDays)
 	if err != nil {

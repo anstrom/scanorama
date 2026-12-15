@@ -7,8 +7,8 @@ import { useUpdateCustomName, useRefreshIdentity } from "../api/hooks/use-hosts"
 import { useToast } from "./toast-provider";
 import type { components } from "../api/types";
 
-type HostResponse = components["schemas"]["docs.HostResponse"];
-type NameCandidate = components["schemas"]["docs.NameCandidateResponse"];
+type HostResponse = components["schemas"]["handlers.HostResponse"];
+type NameCandidate = components["schemas"]["handlers.NameCandidateResponse"];
 
 type Mode = "compact" | "full";
 

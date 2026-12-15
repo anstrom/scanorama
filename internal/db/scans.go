@@ -354,7 +354,7 @@ type ScanDiffEntry struct {
 	ServiceName    *string `json:"service_name,omitempty"`
 	ServiceVersion *string `json:"service_version,omitempty"`
 	// Status is "new" | "closed" | "changed" | "unchanged"
-	Status string `json:"status"`
+	Status string `json:"status" enums:"new,closed,changed,unchanged"`
 	// Previous values — only set when Status == "changed" or Status == "closed"
 	PrevState          *string `json:"prev_state,omitempty"`
 	PrevServiceName    *string `json:"prev_service_name,omitempty"`
