@@ -337,6 +337,18 @@ describe("ScanNetworkModal", () => {
     );
   });
 
+  it("counts the scan's targets in the toast, which leave out excluded hosts", async () => {
+    const user = userEvent.setup();
+    mockUseStartNetworkScan.mockReturnValue({
+      mutateAsync: vi.fn().mockResolvedValue({ id: "scan-7", targets: ["192.168.1.5", "192.168.1.6"] }),
+      isPending: false,
+    } as unknown as ReturnType<typeof useStartNetworkScan>);
+
+    render(<ScanNetworkModal network={mockNetwork} onClose={vi.fn()} />);
+    await user.click(screen.getByRole("button", { name: "Scan 3 hosts" }));
+    expect(mockToastSuccess).toHaveBeenCalledWith("Scan queued for 2 active hosts");
+  });
+
   it("says how many excluded hosts Smart scan skipped", async () => {
     const user = userEvent.setup();
     mockUseTriggerBatch.mockReturnValue({
