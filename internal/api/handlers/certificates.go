@@ -33,17 +33,6 @@ func NewCertificateHandler(repo *db.BannerRepository, logger *slog.Logger, m *me
 }
 
 // GetExpiringCertificates handles GET /api/v1/certificates/expiring
-//
-//	@Summary		List expiring TLS certificates
-//	@Description	Returns TLS certificates expiring within the specified number of days (default 30, max 90).
-//	@Description	Certificates are joined with their host to include the host IP and hostname.
-//	@Tags			certificates
-//	@Produce		json
-//	@Param			days	query		int	false	"Lookahead window in days (1–90, default 30)"
-//	@Success		200		{object}	db.ExpiringCertificatesResponse
-//	@Failure		400		{object}	ErrorResponse
-//	@Failure		500		{object}	ErrorResponse
-//	@Router			/certificates/expiring [get]
 func (h *CertificateHandler) GetExpiringCertificates(w http.ResponseWriter, r *http.Request) {
 	days := defaultExpiryDays
 	if raw := r.URL.Query().Get("days"); raw != "" {

@@ -372,19 +372,6 @@ const maxCustomNameLength = 255
 // UpdateCustomName handles PATCH /api/v1/hosts/{id}/custom-name.
 // Sets or clears the user-defined display-name override for a host.
 // Pass null or an empty/whitespace-only string to clear.
-//
-//	@Summary		Set or clear a host's custom display name
-//	@Description	PATCH the user-defined display-name override. Pass {"custom_name": null} or empty string to clear.
-//	@Tags			hosts
-//	@Accept			json
-//	@Produce		json
-//	@Param			id		path		string				true	"Host UUID"
-//	@Param			body	body		CustomNameRequest	true	"Custom name payload"
-//	@Success		200		{object}	HostResponse
-//	@Failure		400		{object}	ErrorResponse
-//	@Failure		404		{object}	ErrorResponse
-//	@Failure		500		{object}	ErrorResponse
-//	@Router			/hosts/{id}/custom-name [patch]
 func (h *HostHandler) UpdateCustomName(w http.ResponseWriter, r *http.Request) {
 	hostID, err := extractUUIDFromPath(r)
 	if err != nil {
@@ -480,20 +467,6 @@ func validateDeviceTypeParam(r *http.Request) error {
 }
 
 // SetDeviceType handles PUT /api/v1/hosts/{id}/device-type.
-//
-//	@Summary		Set or clear a host's manual device type
-//	@Description	Set a manual device type, which automatic classification never overwrites.
-//	@Description	Pass {"device_type": null} to clear the override and re-run classification.
-//	@Tags			hosts
-//	@Accept			json
-//	@Produce		json
-//	@Param			id		path		string				true	"Host UUID"
-//	@Param			body	body		DeviceTypeRequest	true	"Device type payload"
-//	@Success		200		{object}	HostResponse
-//	@Failure		400		{object}	ErrorResponse
-//	@Failure		404		{object}	ErrorResponse
-//	@Failure		500		{object}	ErrorResponse
-//	@Router			/hosts/{id}/device-type [put]
 func (h *HostHandler) SetDeviceType(w http.ResponseWriter, r *http.Request) {
 	hostID, err := extractUUIDFromPath(r)
 	if err != nil {

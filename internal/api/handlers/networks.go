@@ -626,21 +626,6 @@ func (h *NetworkHandler) CreateGlobalExclusion(w http.ResponseWriter, r *http.Re
 // StartNetworkDiscovery handles POST /api/v1/networks/{id}/discover.
 // It creates a discovery job from the network's own CIDR and discovery_method,
 // immediately starts it, and returns the running job.
-//
-//	@Summary		Start a discovery run for a network
-//	@Description	Creates a discovery job linked to the network, immediately transitions it to running,
-//	@Description	and returns the job. If a discovery engine is configured the scan executes asynchronously.
-//	@Description	Returns 409 when the network has discovery disabled (is_active=false).
-//	@Tags			networks
-//	@Produce		json
-//	@Param			id	path		string	true	"Network UUID"
-//	@Success		202	{object}	DiscoveryResponse
-//	@Failure		400	{object}	ErrorResponse
-//	@Failure		404	{object}	ErrorResponse
-//	@Failure		409	{object}	ErrorResponse
-//	@Failure		500	{object}	ErrorResponse
-//	@Failure		503	{object}	ErrorResponse
-//	@Router			/networks/{id}/discover [post]
 func (h *NetworkHandler) StartNetworkDiscovery(w http.ResponseWriter, r *http.Request) {
 	requestID := getRequestIDFromContext(r.Context())
 
@@ -794,18 +779,6 @@ func discoveryJobToResponse(job *db.DiscoveryJob) DiscoveryResponse {
 // ListNetworkDiscoveryJobs handles GET /api/v1/networks/{id}/discovery.
 // Returns a paginated list of discovery jobs linked to the specified network,
 // ordered most-recent first.
-//
-//	@Summary		List discovery jobs for a network
-//	@Description	Returns paginated history of discovery runs linked to the network.
-//	@Tags			networks
-//	@Produce		json
-//	@Param			id		path		string	true	"Network UUID"
-//	@Param			page		query		int		false	"Page number (default 1)"
-//	@Param			page_size	query		int		false	"Page size (default 50, max 100)"
-//	@Success		200		{object}	PaginatedResponse
-//	@Failure		400		{object}	ErrorResponse
-//	@Failure		503		{object}	ErrorResponse
-//	@Router			/networks/{id}/discovery [get]
 func (h *NetworkHandler) ListNetworkDiscoveryJobs(w http.ResponseWriter, r *http.Request) {
 	requestID := getRequestIDFromContext(r.Context())
 

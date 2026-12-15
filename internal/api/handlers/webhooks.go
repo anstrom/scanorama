@@ -61,13 +61,6 @@ type updateWebhookRequest struct {
 }
 
 // ListWebhooks handles GET /api/v1/webhooks.
-//
-//	@Summary     List webhook endpoints
-//	@Tags        webhooks
-//	@Produce     json
-//	@Success     200  {object}  map[string]any
-//	@Failure     500  {object}  map[string]any
-//	@Router      /webhooks [get]
 func (h *WebhookHandler) ListWebhooks(w http.ResponseWriter, r *http.Request) {
 	endpoints, err := h.svc.ListWebhooks(r.Context())
 	if err != nil {
@@ -82,16 +75,6 @@ func (h *WebhookHandler) ListWebhooks(w http.ResponseWriter, r *http.Request) {
 }
 
 // CreateWebhook handles POST /api/v1/webhooks.
-//
-//	@Summary     Create a webhook endpoint
-//	@Tags        webhooks
-//	@Accept      json
-//	@Produce     json
-//	@Param       body  body      createWebhookRequest  true  "Webhook input"
-//	@Success     201   {object}  db.WebhookCreateResponse
-//	@Failure     400   {object}  map[string]any
-//	@Failure     500   {object}  map[string]any
-//	@Router      /webhooks [post]
 func (h *WebhookHandler) CreateWebhook(w http.ResponseWriter, r *http.Request) {
 	var req createWebhookRequest
 	if err := parseJSON(r, &req); err != nil {
@@ -121,16 +104,6 @@ func (h *WebhookHandler) CreateWebhook(w http.ResponseWriter, r *http.Request) {
 }
 
 // GetWebhook handles GET /api/v1/webhooks/{id}.
-//
-//	@Summary     Get a webhook endpoint
-//	@Tags        webhooks
-//	@Produce     json
-//	@Param       id   path      string  true  "Webhook UUID"
-//	@Success     200  {object}  db.WebhookResponse
-//	@Failure     400  {object}  map[string]any
-//	@Failure     404  {object}  map[string]any
-//	@Failure     500  {object}  map[string]any
-//	@Router      /webhooks/{id} [get]
 func (h *WebhookHandler) GetWebhook(w http.ResponseWriter, r *http.Request) {
 	id, err := extractUUIDFromPath(r)
 	if err != nil {
@@ -146,18 +119,6 @@ func (h *WebhookHandler) GetWebhook(w http.ResponseWriter, r *http.Request) {
 }
 
 // UpdateWebhook handles PATCH /api/v1/webhooks/{id}.
-//
-//	@Summary     Update a webhook endpoint
-//	@Tags        webhooks
-//	@Accept      json
-//	@Produce     json
-//	@Param       id    path      string               true  "Webhook UUID"
-//	@Param       body  body      updateWebhookRequest true  "Update fields"
-//	@Success     200   {object}  db.WebhookResponse
-//	@Failure     400   {object}  map[string]any
-//	@Failure     404   {object}  map[string]any
-//	@Failure     500   {object}  map[string]any
-//	@Router      /webhooks/{id} [patch]
 func (h *WebhookHandler) UpdateWebhook(w http.ResponseWriter, r *http.Request) {
 	id, err := extractUUIDFromPath(r)
 	if err != nil {
@@ -198,15 +159,6 @@ func (h *WebhookHandler) UpdateWebhook(w http.ResponseWriter, r *http.Request) {
 }
 
 // DeleteWebhook handles DELETE /api/v1/webhooks/{id}.
-//
-//	@Summary     Delete a webhook endpoint
-//	@Tags        webhooks
-//	@Param       id  path  string  true  "Webhook UUID"
-//	@Success     204
-//	@Failure     400  {object}  map[string]any
-//	@Failure     404  {object}  map[string]any
-//	@Failure     500  {object}  map[string]any
-//	@Router      /webhooks/{id} [delete]
 func (h *WebhookHandler) DeleteWebhook(w http.ResponseWriter, r *http.Request) {
 	id, err := extractUUIDFromPath(r)
 	if err != nil {
@@ -221,16 +173,6 @@ func (h *WebhookHandler) DeleteWebhook(w http.ResponseWriter, r *http.Request) {
 }
 
 // TestWebhook handles POST /api/v1/webhooks/{id}/test.
-//
-//	@Summary     Send a test delivery to a webhook endpoint
-//	@Tags        webhooks
-//	@Param       id  path  string  true  "Webhook UUID"
-//	@Success     200  {object}  map[string]any
-//	@Failure     400  {object}  map[string]any
-//	@Failure     404  {object}  map[string]any
-//	@Failure     500  {object}  map[string]any
-//	@Failure     502  {object}  map[string]any
-//	@Router      /webhooks/{id}/test [post]
 func (h *WebhookHandler) TestWebhook(w http.ResponseWriter, r *http.Request) {
 	id, err := extractUUIDFromPath(r)
 	if err != nil {
@@ -268,16 +210,6 @@ func (h *WebhookHandler) writeTestFailure(
 }
 
 // ListDeliveryLogs handles GET /api/v1/webhooks/{id}/logs.
-//
-//	@Summary     List delivery logs for a webhook endpoint
-//	@Tags        webhooks
-//	@Produce     json
-//	@Param       id     path      string  true  "Webhook UUID"
-//	@Param       limit  query     int     false "Maximum log entries (default 50, max 200)"
-//	@Success     200    {object}  map[string]any
-//	@Failure     400    {object}  map[string]any
-//	@Failure     500    {object}  map[string]any
-//	@Router      /webhooks/{id}/logs [get]
 func (h *WebhookHandler) ListDeliveryLogs(w http.ResponseWriter, r *http.Request) {
 	id, err := extractUUIDFromPath(r)
 	if err != nil {
