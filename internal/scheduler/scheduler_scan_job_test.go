@@ -10,12 +10,14 @@ import (
 	"time"
 
 	sqlmock "github.com/DATA-DOG/go-sqlmock"
+	"github.com/Ullaakut/nmap/v3"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/nmapexec"
 	"github.com/anstrom/scanorama/internal/scanning"
 )
 
@@ -235,6 +237,12 @@ func TestProcessHostsForScanning_GetByIDError(t *testing.T) {
 // select { case sem <- …; case <-ctx.Done() } branch when the semaphore is
 // full and the context is cancelled.
 func TestProcessHostsForScanning_ContextCancelledWaitingSemaphore(t *testing.T) {
+	// Each scan holds the semaphore until the context ends, as a slow nmap
+	// would, without touching the network.
+	nmapexec.SetForTest(t, func(ctx context.Context, _ string, _ ...nmap.Option) (*nmap.Run, []string, error) {
+		<-ctx.Done()
+		return nil, nil, ctx.Err()
+	})
 	mgr, mock := newMockProfileManager(t)
 
 	// One GetByID call per host we let through before cancellation.
@@ -722,12 +730,17 @@ func TestAddScanJob_CreateScheduledJobError(t *testing.T) {
 // processHostsForScanning — semaphore/wg path with injected scan counter
 // ─────────────────────────────────────────────────────────────────────────────
 
-// TestProcessHostsForScanning_ConcurrencyRespected verifies the WaitGroup path
-// is reached: all goroutines complete and the function returns. We use a mock
-// profile manager that returns profiles, but there is no real scanning engine,
-// so RunScanWithContext will fail. That's fine — we only care that the
-// semaphore and WaitGroup work correctly.
+// TestProcessHostsForScanning_WaitGroupCompletes verifies the WaitGroup path
+// is reached: every host is scanned and the function returns. The nmap runner
+// is stubbed to fail, so RunScanWithContext fails fast without touching the
+// network; the test only cares that the semaphore and WaitGroup work.
 func TestProcessHostsForScanning_WaitGroupCompletes(t *testing.T) {
+	var nmapRuns atomic.Int64
+	nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmap.Run, []string, error) {
+		nmapRuns.Add(1)
+		return nil, nil, errors.New("stubbed nmap failure")
+	})
+
 	mgr, mock := newMockProfileManager(t)
 
 	profileCols := []string{
@@ -763,22 +776,15 @@ func TestProcessHostsForScanning_WaitGroupCompletes(t *testing.T) {
 	}
 	config := &ScanJobConfig{ProfileID: "wg-profile"}
 
-	var dispatched int64
-
-	// We can't easily inject a fake RunScanWithContext, but we verify that
-	// processHostsForScanning eventually returns (wg.Wait() completes).
 	done := make(chan struct{})
 	go func() {
-		// This will launch goroutines that call RunScanWithContext with nil db,
-		// which will fail fast. The test only cares that it doesn't hang.
 		s.processHostsForScanning(context.Background(), hosts, config)
-		atomic.StoreInt64(&dispatched, int64(numHosts))
 		close(done)
 	}()
 
 	select {
 	case <-done:
-		assert.Equal(t, int64(numHosts), atomic.LoadInt64(&dispatched))
+		assert.Equal(t, int64(numHosts), nmapRuns.Load(), "every host must be scanned once")
 	case <-time.After(10 * time.Second):
 		t.Fatal("processHostsForScanning did not return within 10 s")
 	}
