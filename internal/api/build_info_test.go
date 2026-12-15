@@ -62,6 +62,15 @@ func TestAdminStatus_JSONKeys(t *testing.T) {
 		"read_timeout":  float64(10 * time.Second),
 		"write_timeout": float64(15 * time.Second),
 	}, raw["server_info"])
+	// No database configured: reported, not omitted.
+	assert.Equal(t, map[string]any{
+		"configured":           false,
+		"connected":            false,
+		"open_connections":     float64(0),
+		"in_use":               float64(0),
+		"idle":                 float64(0),
+		"max_open_connections": float64(0),
+	}, raw["database"])
 }
 
 func TestLiveness_JSONKeys(t *testing.T) {

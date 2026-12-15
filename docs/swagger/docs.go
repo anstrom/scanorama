@@ -430,7 +430,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Returns administrative status information",
+                "description": "Returns administrative status information, including database connectivity",
                 "produces": [
                     "application/json"
                 ],
@@ -7704,6 +7704,33 @@ const docTemplate = `{
         }
     },
     "definitions": {
+        "api.AdminDatabaseInfo": {
+            "type": "object",
+            "properties": {
+                "configured": {
+                    "type": "boolean"
+                },
+                "connected": {
+                    "type": "boolean"
+                },
+                "error": {
+                    "type": "string",
+                    "example": "dial tcp 127.0.0.1:5432: connect: connection refused"
+                },
+                "idle": {
+                    "type": "integer"
+                },
+                "in_use": {
+                    "type": "integer"
+                },
+                "max_open_connections": {
+                    "type": "integer"
+                },
+                "open_connections": {
+                    "type": "integer"
+                }
+            }
+        },
         "api.AdminServerInfo": {
             "type": "object",
             "properties": {
@@ -7725,6 +7752,9 @@ const docTemplate = `{
                 "admin_status": {
                     "type": "string",
                     "example": "active"
+                },
+                "database": {
+                    "$ref": "#/definitions/api.AdminDatabaseInfo"
                 },
                 "server_info": {
                     "$ref": "#/definitions/api.AdminServerInfo"

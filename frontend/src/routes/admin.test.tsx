@@ -115,6 +115,48 @@ describe("AdminPage", () => {
     expect(screen.getByText("System Status")).toBeInTheDocument();
   });
 
+  describe("database status", () => {
+    const withDatabase = (database: Record<string, unknown> | undefined) =>
+      mockUseAdminStatus.mockReturnValue({
+        data: { admin_status: "active", database },
+        isLoading: false,
+        isError: false,
+      } as any);
+
+    it("shows connected when the database answers", () => {
+      withDatabase({ configured: true, connected: true });
+      render(<AdminPage />);
+      expect(screen.getByText("connected")).toHaveClass("text-success");
+    });
+
+    it("shows disconnected with the error when the ping fails", () => {
+      withDatabase({
+        configured: true,
+        connected: false,
+        error: "connection refused",
+      });
+      render(<AdminPage />);
+      const badge = screen.getByText("disconnected");
+      expect(badge).toHaveClass("text-danger");
+      expect(badge.parentElement).toHaveAttribute("title", "connection refused");
+    });
+
+    it("shows not configured when the server has no database", () => {
+      withDatabase({ configured: false, connected: false });
+      render(<AdminPage />);
+      expect(screen.getByText("not configured")).toHaveClass("text-text-muted");
+    });
+
+    it("shows a dash when the response carries no database info", () => {
+      withDatabase(undefined);
+      render(<AdminPage />);
+      expect(screen.queryByText("connected")).not.toBeInTheDocument();
+      expect(screen.queryByText("disconnected")).not.toBeInTheDocument();
+      const label = screen.getByText("Database");
+      expect(label.parentElement).toHaveTextContent(/^Database—$/);
+    });
+  });
+
   it("renders the Workers section heading", () => {
     render(<AdminPage />);
     expect(screen.getByText("Workers")).toBeInTheDocument();

@@ -1,5 +1,23 @@
 basePath: /api/v1
 definitions:
+  api.AdminDatabaseInfo:
+    properties:
+      configured:
+        type: boolean
+      connected:
+        type: boolean
+      error:
+        example: 'dial tcp 127.0.0.1:5432: connect: connection refused'
+        type: string
+      idle:
+        type: integer
+      in_use:
+        type: integer
+      max_open_connections:
+        type: integer
+      open_connections:
+        type: integer
+    type: object
   api.AdminServerInfo:
     properties:
       address:
@@ -15,6 +33,8 @@ definitions:
       admin_status:
         example: active
         type: string
+      database:
+        $ref: '#/definitions/api.AdminDatabaseInfo'
       server_info:
         $ref: '#/definitions/api.AdminServerInfo'
       timestamp:
@@ -3003,7 +3023,7 @@ paths:
       - Admin
   /admin/status:
     get:
-      description: Returns administrative status information
+      description: Returns administrative status information, including database connectivity
       operationId: getAdminStatus
       produces:
       - application/json
