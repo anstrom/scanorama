@@ -60,6 +60,7 @@ func discoverWithFakeNmap(t *testing.T, body string) (*recordingObserver, *db.Di
 	mock.ExpectExec(discoverJobInsert).WillReturnResult(sqlmock.NewResult(1, 1)) // finalized
 
 	engine := NewEngine(database)
+	engine.exclusions = staticExclusions() // no exclusions; keeps the lookup off the mock DB
 	writeFakeNmap(t, body)
 	obs := newRecordingObserver()
 	engine.SetJobObserver(obs)

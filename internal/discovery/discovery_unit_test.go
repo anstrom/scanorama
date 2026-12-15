@@ -1013,7 +1013,7 @@ func TestDnsScan_NilResolver_ReturnsError(t *testing.T) {
 	engine := NewEngine(nil)
 	ipnet := mustParseCIDR("192.168.1.0/30")
 
-	results, err := engine.dnsScan(context.Background(), ipnet, 0)
+	results, err := engine.dnsScan(context.Background(), ipnet, 0, nil)
 
 	require.Error(t, err)
 	assert.Nil(t, results)
@@ -1035,7 +1035,7 @@ func TestDnsScan_WithResolver_ReturnsDiscoveredHosts(t *testing.T) {
 	engine := NewEngine(nil).WithDNSResolver(resolver)
 	ipnet := mustParseCIDR("192.168.1.0/30")
 
-	results, err := engine.dnsScan(context.Background(), ipnet, 0)
+	results, err := engine.dnsScan(context.Background(), ipnet, 0, nil)
 
 	require.NoError(t, err)
 	require.Len(t, results, 2)

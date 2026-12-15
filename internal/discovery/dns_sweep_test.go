@@ -101,7 +101,7 @@ func TestDNSSweep_AllIPsResolved(t *testing.T) {
 	expectCacheMissAndUpsert(mock)
 	expectCacheMissAndUpsert(mock)
 
-	results := dnsSweep(context.Background(), ipnet, resolver, 0)
+	results := dnsSweep(context.Background(), ipnet, resolver, 0, nil)
 
 	require.Len(t, results, 2)
 	for _, r := range results {
@@ -124,7 +124,7 @@ func TestDNSSweep_NoIPsResolved(t *testing.T) {
 	expectCacheMissAndUpsert(mock)
 	expectCacheMissAndUpsert(mock)
 
-	results := dnsSweep(context.Background(), ipnet, resolver, 0)
+	results := dnsSweep(context.Background(), ipnet, resolver, 0, nil)
 
 	assert.Empty(t, results)
 	assert.NoError(t, mock.ExpectationsWereMet())
@@ -147,7 +147,7 @@ func TestDNSSweep_PartialResolution(t *testing.T) {
 	expectCacheMissAndUpsert(mock)
 	expectCacheMissAndUpsert(mock)
 
-	results := dnsSweep(context.Background(), ipnet, resolver, 0)
+	results := dnsSweep(context.Background(), ipnet, resolver, 0, nil)
 
 	require.Len(t, results, 1)
 	assert.Equal(t, net.ParseIP("192.168.1.1").String(), results[0].IPAddress.String())
@@ -167,7 +167,7 @@ func TestDNSSweep_ContextCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel() // Cancel immediately.
 
-	results := dnsSweep(ctx, ipnet, resolver, 0)
+	results := dnsSweep(ctx, ipnet, resolver, 0, nil)
 	// With a pre-cancelled context the loop exits on the first iteration check.
 	assert.Empty(t, results)
 }
@@ -177,8 +177,30 @@ func TestDNSSweep_EmptyNetwork(t *testing.T) {
 	ipnet := mustParseCIDR("192.0.2.1/32")
 	resolver, mock := newMockResolver(t)
 
-	results := dnsSweep(context.Background(), ipnet, resolver, 0)
+	results := dnsSweep(context.Background(), ipnet, resolver, 0, nil)
 
 	assert.Nil(t, results)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestDNSSweep_SkipsExcludedIPs(t *testing.T) {
+	// /29 → 6 usable IPs (.1-.6); .4/30 covers .4-.7, so only .1-.3 are looked up.
+	ipnet := mustParseCIDR("192.168.1.0/29")
+
+	var looked []string
+	resolver, mock := newMockResolver(t,
+		internaldns.WithLookupAddrFn(func(_ context.Context, ip string) ([]string, error) {
+			looked = append(looked, ip)
+			return []string{ip + ".example.com"}, nil
+		}),
+	)
+	for range 3 {
+		expectCacheMissAndUpsert(mock)
+	}
+
+	results := dnsSweep(context.Background(), ipnet, resolver, 0, db.ParseExclusionList([]string{"192.168.1.4/30"}))
+
+	assert.Equal(t, []string{"192.168.1.1", "192.168.1.2", "192.168.1.3"}, looked)
+	assert.Len(t, results, 3)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }

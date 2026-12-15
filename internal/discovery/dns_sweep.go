@@ -6,6 +6,7 @@ import (
 	"net"
 	"time"
 
+	"github.com/anstrom/scanorama/internal/db"
 	internaldns "github.com/anstrom/scanorama/internal/dns"
 )
 
@@ -13,12 +14,15 @@ import (
 const dnsLookupTimeout = 3 * time.Second
 
 // dnsSweep resolves PTR records for every IP in ipnet and returns results for
-// IPs that had a successful PTR response. It uses the provided resolver with
-// its built-in cache to deduplicate concurrent lookups.
+// IPs that had a successful PTR response. Excluded IPs are not looked up. It
+// uses the provided resolver with its built-in cache to deduplicate
+// concurrent lookups.
 //
 // The per-IP timeout is fixed at dnsLookupTimeout. Overall context
 // cancellation is respected.
-func dnsSweep(ctx context.Context, ipnet net.IPNet, resolver *internaldns.Resolver, maxHosts int) []Result {
+func dnsSweep(
+	ctx context.Context, ipnet net.IPNet, resolver *internaldns.Resolver, maxHosts int, excluded db.ExclusionList,
+) []Result {
 	ips := enumerateIPs(ipnet, maxHosts)
 	if len(ips) == 0 {
 		return nil
@@ -29,6 +33,9 @@ func dnsSweep(ctx context.Context, ipnet net.IPNet, resolver *internaldns.Resolv
 	for _, ip := range ips {
 		if ctx.Err() != nil {
 			break
+		}
+		if excluded.Contains(ip) {
+			continue
 		}
 		ipStr := ip.String()
 

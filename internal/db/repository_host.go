@@ -176,7 +176,8 @@ func (r *HostRepository) MarkDownForScan(ctx context.Context, ipAddr IPAddr) err
 // MarkGoneHosts marks previously-up hosts within networkCIDR as "gone" if
 // their IP address is not in discoveredIPs. It is called at the end of a
 // discovery run so that hosts that didn't respond are distinguished from hosts
-// that are merely down.
+// that are merely down. Hosts inside excludedCIDRs were not probed, so they
+// are left alone.
 //
 // Hosts that are already "gone" are not transitioned again (the status CASE
 // keeps them as "gone"), but their timeout_count is still incremented so
@@ -197,8 +198,14 @@ func (r *HostRepository) MarkGoneHosts(
 	ctx context.Context,
 	networkCIDR string,
 	discoveredIPs []string,
+	excludedCIDRs []string,
 	discoveryRunID uuid.UUID,
 ) (int, error) {
+	// A NULL array would make the NOT ... ANY test NULL and skip every host.
+	if excludedCIDRs == nil {
+		excludedCIDRs = []string{}
+	}
+
 	// A single CTE atomically updates the hosts and inserts one timeout event
 	// per affected row, keyed to the discovery run that triggered the miss.
 	query := `
@@ -209,6 +216,7 @@ func (r *HostRepository) MarkGoneHosts(
 			 WHERE ip_address <<= $3::cidr
 			   AND status        IN ($1, $2)
 			   AND NOT (ip_address = ANY($4::inet[]))
+			   AND NOT (ip_address <<= ANY($6::cidr[]))
 			RETURNING id
 		)
 		INSERT INTO host_timeout_events (host_id, source, discovery_run_id)
@@ -221,6 +229,7 @@ func (r *HostRepository) MarkGoneHosts(
 		networkCIDR,
 		pq.Array(discoveredIPs),
 		discoveryRunID,
+		pq.Array(excludedCIDRs),
 	)
 	if err != nil {
 		return 0, sanitizeDBError("mark gone hosts", err)
