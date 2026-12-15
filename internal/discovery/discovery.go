@@ -65,6 +65,17 @@ type Engine struct {
 	concurrency int
 	timeout     time.Duration
 	dnsResolver *internaldns.Resolver
+	observer    JobObserver
+}
+
+// JobObserver is told when a discovery run by Discover starts and ends.
+// Discoveries run through the scan queue (ScanNetwork) report through the
+// queue's observer instead. Discover calls Started after saving the job row;
+// Finished is called on the discovery's own goroutine after its final state
+// is saved, with the background run's copy of the job.
+type JobObserver interface {
+	DiscoveryStarted(job *db.DiscoveryJob)
+	DiscoveryFinished(job *db.DiscoveryJob, err error)
 }
 
 // Config holds discovery configuration parameters.
@@ -104,6 +115,12 @@ func NewEngine(database *db.DB) *Engine {
 func (e *Engine) WithDNSResolver(r *internaldns.Resolver) *Engine {
 	e.dnsResolver = r
 	return e
+}
+
+// SetJobObserver sets the observer told about discoveries run by Discover.
+// Call it before the first Discover.
+func (e *Engine) SetJobObserver(o JobObserver) {
+	e.observer = o
 }
 
 // SetConcurrency sets the concurrency level for discovery operations.
@@ -154,6 +171,10 @@ func (e *Engine) Discover(ctx context.Context, config *Config) (*db.DiscoveryJob
 	// Save initial job state
 	if err := e.saveDiscoveryJob(ctx, job); err != nil {
 		return nil, fmt.Errorf("failed to save discovery job: %w", err)
+	}
+
+	if e.observer != nil {
+		e.observer.DiscoveryStarted(job)
 	}
 
 	// Start discovery in background. It updates its own copy of the job, so
@@ -265,12 +286,19 @@ func (e *Engine) nmapScan(ctx context.Context, ipnet net.IPNet, maxHosts int, cf
 
 // runDiscovery executes the actual discovery process using nmap.
 func (e *Engine) runDiscovery(ctx context.Context, job *db.DiscoveryJob, config *Config) {
-	defer e.finalizeDiscoveryJob(ctx, job)
+	var runErr error
+	defer func() {
+		e.finalizeDiscoveryJob(ctx, job)
+		if e.observer != nil {
+			e.observer.DiscoveryFinished(job, runErr)
+		}
+	}()
 
 	// Check if context is already canceled
 	select {
 	case <-ctx.Done():
 		job.Status = db.DiscoveryJobStatusFailed
+		runErr = ctx.Err()
 		return
 	default:
 	}
@@ -289,6 +317,7 @@ func (e *Engine) runDiscovery(ctx context.Context, job *db.DiscoveryJob, config 
 	}
 	if scanErr != nil {
 		job.Status = db.DiscoveryJobStatusFailed
+		runErr = scanErr
 		slog.Error("discovery failed", "error", scanErr)
 		return
 	}
