@@ -15,15 +15,18 @@ import (
 
 // The statements the catalog must send, pinned in full.
 const wantProfileListSQL = `
-	SELECT id, name, description, os_family, os_pattern, ports, scan_type, timing, scripts, options,
+	SELECT id, name, COALESCE(description, '') AS description, os_family, os_pattern, ports, scan_type,
+	COALESCE(timing, '') AS timing, scripts, options,
 	priority, built_in, created_at, updated_at FROM scan_profiles ORDER BY priority DESC, name ASC`
 
 const wantProfileGetSQL = `
-	SELECT id, name, description, os_family, os_pattern, ports, scan_type, timing, scripts, options,
+	SELECT id, name, COALESCE(description, '') AS description, os_family, os_pattern, ports, scan_type,
+	COALESCE(timing, '') AS timing, scripts, options,
 	priority, built_in, created_at, updated_at FROM scan_profiles WHERE id = $1`
 
 const wantProfileByOSFamilySQL = `
-	SELECT id, name, description, os_family, os_pattern, ports, scan_type, timing, scripts, options,
+	SELECT id, name, COALESCE(description, '') AS description, os_family, os_pattern, ports, scan_type,
+	COALESCE(timing, '') AS timing, scripts, options,
 	priority, built_in, created_at, updated_at FROM scan_profiles WHERE $1 = ANY(os_family) OR
 	array_length(os_family, 1) IS NULL ORDER BY priority DESC, name ASC`
 

@@ -23,8 +23,8 @@ func NewProfileCatalog(db *DB) *ProfileCatalog {
 // ListByPriority returns every scan profile, highest priority first, then by name.
 func (c *ProfileCatalog) ListByPriority(ctx context.Context) ([]*ScanProfile, error) {
 	query := `
-		SELECT id, name, description, os_family, os_pattern, ports, scan_type,
-		       timing, scripts, options, priority, built_in, created_at, updated_at
+		SELECT id, name, COALESCE(description, '') AS description, os_family, os_pattern, ports, scan_type,
+		       COALESCE(timing, '') AS timing, scripts, options, priority, built_in, created_at, updated_at
 		FROM scan_profiles
 		ORDER BY priority DESC, name ASC
 	`
@@ -61,8 +61,8 @@ func (c *ProfileCatalog) ListByPriority(ctx context.Context) ([]*ScanProfile, er
 // GetByID returns the scan profile with the given ID.
 func (c *ProfileCatalog) GetByID(ctx context.Context, id string) (*ScanProfile, error) {
 	query := `
-		SELECT id, name, description, os_family, os_pattern, ports, scan_type,
-		       timing, scripts, options, priority, built_in, created_at, updated_at
+		SELECT id, name, COALESCE(description, '') AS description, os_family, os_pattern, ports, scan_type,
+		       COALESCE(timing, '') AS timing, scripts, options, priority, built_in, created_at, updated_at
 		FROM scan_profiles
 		WHERE id = $1
 	`
@@ -86,8 +86,8 @@ func (c *ProfileCatalog) GetByID(ctx context.Context, id string) (*ScanProfile, 
 // family at all, highest priority first, then by name.
 func (c *ProfileCatalog) ListForOSFamily(ctx context.Context, osFamily string) ([]*ScanProfile, error) {
 	query := `
-		SELECT id, name, description, os_family, os_pattern, ports, scan_type,
-		       timing, scripts, options, priority, built_in, created_at, updated_at
+		SELECT id, name, COALESCE(description, '') AS description, os_family, os_pattern, ports, scan_type,
+		       COALESCE(timing, '') AS timing, scripts, options, priority, built_in, created_at, updated_at
 		FROM scan_profiles
 		WHERE $1 = ANY(os_family) OR array_length(os_family, 1) IS NULL
 		ORDER BY priority DESC, name ASC
