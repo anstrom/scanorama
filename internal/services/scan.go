@@ -103,14 +103,21 @@ type scanRepository interface {
 type ScanService struct {
 	repo   scanRepository
 	logger *slog.Logger
+	// exclusionsFn returns the network exclusions that apply to targets;
+	// nil (a mock repository) checks none.
+	exclusionsFn func(ctx context.Context, targets []string) (db.ExclusionList, error)
 }
 
 // NewScanService creates a new ScanService backed by the given repository.
 func NewScanService(repo scanRepository, logger *slog.Logger) *ScanService {
-	return &ScanService{
+	s := &ScanService{
 		repo:   repo,
 		logger: logger,
 	}
+	if database := s.DB(); database != nil {
+		s.exclusionsFn = db.NewNetworkRepository(database).ApplicableExclusions
+	}
+	return s
 }
 
 // DB returns the underlying raw *db.DB connection, or nil when the repository
@@ -159,8 +166,31 @@ func (s *ScanService) CreateScan(ctx context.Context, input db.CreateScanInput) 
 	if err := validateScanInput(input); err != nil {
 		return nil, err
 	}
+	if err := s.rejectExcludedTargets(ctx, input.Targets); err != nil {
+		return nil, err
+	}
 
 	return s.repo.CreateScan(ctx, input)
+}
+
+// rejectExcludedTargets returns a validation error when network exclusions
+// cover every target, so the scan would have nothing to probe. Targets that
+// are only partly excluded are allowed: the scan skips the excluded part.
+func (s *ScanService) rejectExcludedTargets(ctx context.Context, targets []string) error {
+	if s.exclusionsFn == nil || len(targets) == 0 {
+		return nil
+	}
+	excluded, err := s.exclusionsFn(ctx, targets)
+	if err != nil {
+		return fmt.Errorf("failed to load exclusions: %w", err)
+	}
+	for _, target := range targets {
+		if !excluded.CoversTarget(target) {
+			return nil
+		}
+	}
+	return errors.NewScanError(errors.CodeValidation,
+		"every target is covered by a network exclusion; there is nothing to scan")
 }
 
 // GetScan retrieves a single scan by its ID.

@@ -197,6 +197,7 @@ func (h *ScanHandler) ListScans(w http.ResponseWriter, r *http.Request) {
 //	@Summary	Create scan
 //	@Description	Create a new network scan job. With profile_id, scan_type, ports and os_detection
 //	@Description	are optional overrides of the profile's values; without it, scan_type and ports are required.
+//	@Description	Returns 400 when enabled network exclusions cover every target.
 //	@Tags	Scans
 //	@Accept	json
 //	@Produce	json

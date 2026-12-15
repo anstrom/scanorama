@@ -1492,3 +1492,55 @@ func TestGetScanDiff_OSChanged(t *testing.T) {
 	assert.Equal(t, "Linux", *diff.PrevOSName)
 	assert.Equal(t, "Windows", *diff.CurrOSName)
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// CreateScan and network exclusions
+// ─────────────────────────────────────────────────────────────────────────────
+
+func TestScanService_CreateScan_RejectsFullyExcludedTargets(t *testing.T) {
+	mock := &mockScanRepo{
+		createScan: func(context.Context, db.CreateScanInput) (*db.Scan, error) {
+			t.Fatal("a scan of excluded targets only must not be created")
+			return nil, nil
+		},
+	}
+	svc := newTestScanService(mock)
+	svc.exclusionsFn = func(context.Context, []string) (db.ExclusionList, error) {
+		return db.ParseExclusionList([]string{"10.0.1.0/24", "10.0.2.5/32"}), nil
+	}
+	input := validCreateInput()
+	input.Targets = []string{"10.0.1.0/25", "10.0.2.5"}
+
+	_, err := svc.CreateScan(context.Background(), input)
+	require.Error(t, err)
+	assert.True(t, errors.IsCode(err, errors.CodeValidation), "want a validation error, got %v", err)
+}
+
+func TestScanService_CreateScan_AllowsPartlyExcludedTargets(t *testing.T) {
+	created := false
+	mock := &mockScanRepo{
+		createScan: func(context.Context, db.CreateScanInput) (*db.Scan, error) {
+			created = true
+			return &db.Scan{ID: uuid.New()}, nil
+		},
+	}
+	svc := newTestScanService(mock)
+	svc.exclusionsFn = func(context.Context, []string) (db.ExclusionList, error) {
+		return db.ParseExclusionList([]string{"10.0.1.250/32"}), nil
+	}
+	input := validCreateInput()
+	input.Targets = []string{"10.0.1.0/24", "10.0.1.250"}
+
+	_, err := svc.CreateScan(context.Background(), input)
+	require.NoError(t, err)
+	assert.True(t, created, "the /24 still has hosts to scan")
+}
+
+func TestScanService_CreateScan_ExclusionLookupFails(t *testing.T) {
+	svc := newTestScanService(&mockScanRepo{})
+	lookupErr := fmt.Errorf("connection reset")
+	svc.exclusionsFn = func(context.Context, []string) (db.ExclusionList, error) { return nil, lookupErr }
+
+	_, err := svc.CreateScan(context.Background(), validCreateInput())
+	require.ErrorIs(t, err, lookupErr)
+}

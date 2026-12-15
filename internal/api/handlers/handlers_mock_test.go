@@ -388,6 +388,27 @@ func TestScanHandler_CreateScan_Mock(t *testing.T) {
 		assert.Equal(t, id.String(), resp["id"])
 	})
 
+	t.Run("returns 400 when every target is excluded", func(t *testing.T) {
+		h, store, ctrl := newScanHandlerWithMock(t)
+		defer ctrl.Finish()
+
+		store.EXPECT().
+			CreateScan(gomock.Any(), gomock.Any()).
+			Return(nil, errors.NewScanError(errors.CodeValidation,
+				"every target is covered by a network exclusion; there is nothing to scan"))
+
+		body := `{"name":"Excluded","targets":["10.0.1.250"],"scan_type":"connect","ports":"22"}`
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/scans", bytes.NewBufferString(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		h.CreateScan(w, req)
+
+		require.Equal(t, http.StatusBadRequest, w.Code)
+		var resp map[string]any
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+		assert.Contains(t, resp["message"], "network exclusion")
+	})
+
 	t.Run("returns 400 for missing name", func(t *testing.T) {
 		h, _, ctrl := newScanHandlerWithMock(t)
 		defer ctrl.Finish()
