@@ -140,13 +140,15 @@ func (e *Engine) Discover(ctx context.Context, config *Config) (*db.DiscoveryJob
 	}
 
 	// Create discovery job
+	now := time.Now()
 	job := &db.DiscoveryJob{
 		ID:        uuid.New(),
 		NetworkID: config.NetworkID,
 		Network:   db.NetworkAddr{IPNet: *ipnet},
 		Method:    config.Method,
 		Status:    db.DiscoveryJobStatusRunning,
-		CreatedAt: time.Now(),
+		CreatedAt: now,
+		UpdatedAt: now,
 	}
 
 	// Save initial job state

@@ -276,6 +276,7 @@ type DiscoveryJob struct {
 	HostsResponsive int         `db:"hosts_responsive" json:"hosts_responsive"`
 	Status          string      `db:"status" json:"status"`
 	CreatedAt       time.Time   `db:"created_at" json:"created_at"`
+	UpdatedAt       time.Time   `db:"updated_at" json:"updated_at"`
 }
 
 // ScanProfile represents a scanning profile configuration.

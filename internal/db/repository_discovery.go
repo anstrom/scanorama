@@ -46,7 +46,7 @@ func (r *DiscoveryRepository) ListDiscoveryJobs(
 
 	listQuery := `
 		SELECT id, network_id, network, method, started_at, completed_at,
-		       hosts_discovered, hosts_responsive, status, created_at
+		       hosts_discovered, hosts_responsive, status, created_at, updated_at
 		FROM discovery_jobs
 		WHERE ($1 = '' OR status = $1)
 		  AND ($2 = '' OR method = $2)
@@ -77,6 +77,7 @@ func (r *DiscoveryRepository) ListDiscoveryJobs(
 			&job.HostsResponsive,
 			&job.Status,
 			&job.CreatedAt,
+			&job.UpdatedAt,
 		); err != nil {
 			return nil, 0, fmt.Errorf("failed to scan discovery job row: %w", err)
 		}
@@ -113,7 +114,7 @@ func (r *DiscoveryRepository) CreateDiscoveryJob(
 		    (id, network_id, network, method, status, created_at, hosts_discovered, hosts_responsive)
 		VALUES ($1, $2, $3, $4, 'pending', $5, 0, 0)
 		RETURNING id, network_id, network, method, started_at, completed_at,
-		          hosts_discovered, hosts_responsive, status, created_at
+		          hosts_discovered, hosts_responsive, status, created_at, updated_at
 	`
 
 	job := &DiscoveryJob{}
@@ -128,6 +129,7 @@ func (r *DiscoveryRepository) CreateDiscoveryJob(
 		&job.HostsResponsive,
 		&job.Status,
 		&job.CreatedAt,
+		&job.UpdatedAt,
 	)
 	if err != nil {
 		return nil, sanitizeDBError("create discovery job", err)
@@ -140,7 +142,7 @@ func (r *DiscoveryRepository) CreateDiscoveryJob(
 func (r *DiscoveryRepository) GetDiscoveryJob(ctx context.Context, id uuid.UUID) (*DiscoveryJob, error) {
 	query := `
 		SELECT id, network_id, network, method, started_at, completed_at,
-		       hosts_discovered, hosts_responsive, status, created_at
+		       hosts_discovered, hosts_responsive, status, created_at, updated_at
 		FROM discovery_jobs
 		WHERE id = $1`
 
@@ -156,6 +158,7 @@ func (r *DiscoveryRepository) GetDiscoveryJob(ctx context.Context, id uuid.UUID)
 		&job.HostsResponsive,
 		&job.Status,
 		&job.CreatedAt,
+		&job.UpdatedAt,
 	)
 	if err != nil {
 		if stderrors.Is(err, sql.ErrNoRows) {
@@ -230,7 +233,7 @@ func (r *DiscoveryRepository) UpdateDiscoveryJob(
 	queryBuilder.WriteString(" WHERE id = $")
 	queryBuilder.WriteString(strconv.Itoa(argIndex))
 	queryBuilder.WriteString(` RETURNING id, network_id, network, method, started_at, completed_at,
-		hosts_discovered, hosts_responsive, status, created_at`)
+		hosts_discovered, hosts_responsive, status, created_at, updated_at`)
 
 	job := &DiscoveryJob{}
 	err := r.db.QueryRowContext(ctx, queryBuilder.String(), args...).Scan(
@@ -244,6 +247,7 @@ func (r *DiscoveryRepository) UpdateDiscoveryJob(
 		&job.HostsResponsive,
 		&job.Status,
 		&job.CreatedAt,
+		&job.UpdatedAt,
 	)
 	if err != nil {
 		return nil, sanitizeDBError("update discovery job", err)
@@ -309,7 +313,7 @@ func (r *DiscoveryRepository) ListDiscoveryJobsByNetwork(
 
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT id, network_id, network, method, started_at, completed_at,
-		       hosts_discovered, hosts_responsive, status, created_at
+		       hosts_discovered, hosts_responsive, status, created_at, updated_at
 		FROM discovery_jobs
 		WHERE network_id = $1
 		ORDER BY created_at DESC
@@ -339,6 +343,7 @@ func (r *DiscoveryRepository) ListDiscoveryJobsByNetwork(
 			&job.HostsResponsive,
 			&job.Status,
 			&job.CreatedAt,
+			&job.UpdatedAt,
 		); err != nil {
 			return nil, 0, fmt.Errorf("failed to scan discovery job row: %w", err)
 		}
