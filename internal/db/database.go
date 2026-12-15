@@ -42,6 +42,9 @@ var pgErrorCodeMap = map[pqerror.Code]pgErrMapping{
 	pqerror.CheckViolation: {errors.CodeValidation, "Data validation failed"},
 	// string_data_right_truncation: a value longer than its VARCHAR column
 	pqerror.StringDataRightTruncation: {errors.CodeValidation, "Value too long"},
+	// invalid_text_representation: a value the column type can't parse, such as
+	// a cidr with host bits (10.0.0.5/24) or a malformed inet or uuid
+	pqerror.InvalidTextRepresentation: {errors.CodeValidation, "Invalid value"},
 	// query_canceled
 	pqerror.QueryCanceled: {errors.CodeCanceled, "Database operation was canceled"},
 	// admin_shutdown
