@@ -549,6 +549,17 @@ func (s *Scheduler) executeScanJob(jobID uuid.UUID, config *ScanJobConfig) {
 		return
 	}
 
+	hosts, err = s.dropExcludedHosts(ctx, job.Config.Name, hosts)
+	if err != nil {
+		log.Printf("Scan job '%s' skipped: %v", job.Config.Name, err)
+		return
+	}
+	if len(hosts) == 0 {
+		log.Printf("Scan job '%s' skipped: every host it selected is covered by a network exclusion",
+			job.Config.Name)
+		return
+	}
+
 	log.Printf("Scan job '%s' found %d hosts to scan", job.Config.Name, len(hosts))
 
 	// Process hosts for scanning (bounded concurrency, results persisted by RunScanWithContext).
@@ -837,6 +848,33 @@ func (s *Scheduler) selectProfileForHost(ctx context.Context, host *db.Host, con
 // getHostsToScan returns hosts that should be scanned based on configuration.
 func (s *Scheduler) getHostsToScan(ctx context.Context, config *ScanJobConfig) ([]*db.Host, error) {
 	return s.repo().HostsForScheduledScan(ctx, scheduledScanFilter(config))
+}
+
+// dropExcludedHosts returns the hosts no enabled network exclusion covers,
+// logging how many it dropped. It fails when the exclusions cannot be read,
+// so a scheduled scan never probes a host it may not touch.
+func (s *Scheduler) dropExcludedHosts(ctx context.Context, jobName string, hosts []*db.Host) ([]*db.Host, error) {
+	if s.db == nil {
+		return hosts, nil
+	}
+	targets := make([]string, len(hosts))
+	for i, host := range hosts {
+		targets[i] = host.IPAddress.String()
+	}
+	excluded, err := db.NewNetworkRepository(s.db).ApplicableExclusions(ctx, targets)
+	if err != nil {
+		return nil, err
+	}
+	kept := make([]*db.Host, 0, len(hosts))
+	for _, host := range hosts {
+		if !excluded.Contains(host.IPAddress.IP) {
+			kept = append(kept, host)
+		}
+	}
+	if dropped := len(hosts) - len(kept); dropped > 0 {
+		log.Printf("Scan job '%s' skips %d host(s) covered by a network exclusion", jobName, dropped)
+	}
+	return kept, nil
 }
 
 // scheduledScanFilter translates a scan job's host selection into the
