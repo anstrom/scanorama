@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	stderrors "errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -28,9 +29,11 @@ type fakeDispatchRepo struct {
 	errMsg   map[uuid.UUID]string
 	order    []uuid.UUID // queue order
 
-	startErr   error
-	listErr    error
-	runOptions *db.ScanRunOptions // returned on every GetScan
+	startErr    error
+	listErr     error
+	getErr      error              // returned by GetScan when set
+	completeErr error              // returned by CompleteScan when set
+	runOptions  *db.ScanRunOptions // returned on every GetScan
 }
 
 func newFakeDispatchRepo() *fakeDispatchRepo {
@@ -90,15 +93,22 @@ func (r *fakeDispatchRepo) ListQueuedScanIDs(_ context.Context, limit int) ([]uu
 func (r *fakeDispatchRepo) GetScan(_ context.Context, id uuid.UUID) (*db.Scan, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.getErr != nil {
+		return nil, r.getErr
+	}
 	st, ok := r.status[id]
 	if !ok {
 		return nil, errors.ErrNotFoundWithID("scan", id.String())
 	}
-	return &db.Scan{
+	scan := &db.Scan{
 		ID: id, Status: st, Targets: []string{"10.0.0.1"}, Ports: "22",
 		Options:    map[string]any{"os_detection": true},
 		RunOptions: r.runOptions,
-	}, nil
+	}
+	if msg, ok := r.errMsg[id]; ok {
+		scan.ErrorMessage = &msg
+	}
+	return scan, nil
 }
 
 func (r *fakeDispatchRepo) transition(id uuid.UUID, from, to string) error {
@@ -123,6 +133,9 @@ func (r *fakeDispatchRepo) StartScan(_ context.Context, id uuid.UUID) error {
 }
 
 func (r *fakeDispatchRepo) CompleteScan(_ context.Context, id uuid.UUID) error {
+	if r.completeErr != nil {
+		return r.completeErr
+	}
 	return r.transition(id, db.ScanJobStatusRunning, db.ScanJobStatusCompleted)
 }
 
@@ -193,9 +206,14 @@ type runnerSpy struct {
 	mu    sync.Mutex
 	calls []*scanning.ScanConfig
 	err   error
+	// during, when set, runs while the scan is running.
+	during func()
 }
 
 func (s *runnerSpy) run(_ context.Context, cfg *scanning.ScanConfig, _ *db.DB) (*scanning.ScanResult, error) {
+	if s.during != nil {
+		s.during()
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.calls = append(s.calls, cfg)
@@ -380,6 +398,85 @@ func TestScanDispatcher_RunnerErrorMarksScanFailed(t *testing.T) {
 	status, _ := repo.get(id)
 	assert.Equal(t, db.ScanJobStatusFailed, status)
 	assert.Equal(t, "nmap exploded", repo.errMsg[id])
+}
+
+// TestScanDispatcher_ScanStoppedWhileRunningStaysFailed covers a scan stopped
+// through the API while its runner is still going: when the runner finishes
+// the scan stays failed with its reason, and the job reports it as stopped
+// rather than completed.
+func TestScanDispatcher_ScanStoppedWhileRunningStaysFailed(t *testing.T) {
+	d, repo, queue, spy := newTestDispatcher(1)
+	id := uuid.New()
+	repo.add(id)
+	spy.during = func() {
+		require.NoError(t, repo.StopScan(context.Background(), id, "stopped by user"))
+	}
+	_, err := d.Enqueue(context.Background(), id)
+	require.NoError(t, err)
+
+	err = queue.runNext(t)
+	require.ErrorIs(t, err, ErrScanStopped)
+	assert.Equal(t, "scan stopped: stopped by user", err.Error())
+
+	status, _ := repo.get(id)
+	assert.Equal(t, db.ScanJobStatusFailed, status)
+	assert.Equal(t, "stopped by user", repo.errMsg[id])
+	assert.False(t, d.isInFlight(id))
+}
+
+// TestScanDispatcher_RunnerFinishedButNotCompleted pins what a job reports
+// when its runner finished but the scan could not be marked completed: never
+// a completion the database does not record.
+func TestScanDispatcher_RunnerFinishedButNotCompleted(t *testing.T) {
+	tests := []struct {
+		name string
+		// during runs while the scan runs, with the repository and scan ID.
+		during  func(repo *fakeDispatchRepo, id uuid.UUID)
+		wantErr string
+		stopped bool
+	}{
+		{
+			name: "stopped, reason unreadable",
+			during: func(repo *fakeDispatchRepo, id uuid.UUID) {
+				_ = repo.StopScan(context.Background(), id, "stopped by user")
+				repo.getErr = fmt.Errorf("connection reset")
+			},
+			wantErr: "scan stopped: stopped",
+			stopped: true,
+		},
+		{
+			name: "stopped and deleted",
+			during: func(repo *fakeDispatchRepo, id uuid.UUID) {
+				repo.completeErr = errors.ErrNotFoundWithID("scan", id.String())
+			},
+			wantErr: "scan stopped: stopped",
+			stopped: true,
+		},
+		{
+			name: "database error",
+			during: func(repo *fakeDispatchRepo, _ uuid.UUID) {
+				repo.completeErr = fmt.Errorf("connection reset")
+			},
+			wantErr: "connection reset",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			d, repo, queue, spy := newTestDispatcher(1)
+			id := uuid.New()
+			repo.add(id)
+			spy.during = func() { tc.during(repo, id) }
+			_, err := d.Enqueue(context.Background(), id)
+			require.NoError(t, err)
+
+			err = queue.runNext(t)
+			require.Error(t, err, "the job must not report a completion")
+			assert.Contains(t, err.Error(), tc.wantErr)
+			assert.Equal(t, tc.stopped, stderrors.Is(err, ErrScanStopped))
+			status, _ := repo.get(id)
+			assert.NotEqual(t, db.ScanJobStatusCompleted, status)
+		})
+	}
 }
 
 func TestScanDispatcher_StartScanDBErrorLeavesScanWaiting(t *testing.T) {
