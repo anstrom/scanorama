@@ -400,17 +400,26 @@ jobs:
           # like `make test` does locally; the migrator's advisory lock makes
           # concurrent migrations against the shared database safe. -count=1:
           # the Go cache cannot see database state, so never replay results.
-          go test -v -count=1 -tags=integration -coverprofile=coverage_services.out -covermode=atomic \
+          flags=(-v -count=1 -tags=integration -covermode=atomic)
+          # Only the e2e and scanning tests may run the real nmap, against the
+          # service containers on loopback; tests never run it without
+          # SCANORAMA_TEST_REAL_NMAP=1.
+          SCANORAMA_TEST_REAL_NMAP=1 go test "${flags[@]}" -coverprofile=coverage_nmap.out \
             github.com/anstrom/scanorama/test \
+            github.com/anstrom/scanorama/internal/scanning \
+            | tee integration_services.log
+          go test "${flags[@]}" -coverprofile=coverage_db.out \
             github.com/anstrom/scanorama/internal/api/handlers \
             github.com/anstrom/scanorama/internal/auth \
             github.com/anstrom/scanorama/internal/daemon \
             github.com/anstrom/scanorama/internal/db \
             github.com/anstrom/scanorama/internal/profiles \
-            github.com/anstrom/scanorama/internal/scanning \
             github.com/anstrom/scanorama/internal/scheduler \
             github.com/anstrom/scanorama/internal/services \
-            | tee integration_services.log
+            | tee -a integration_services.log
+          # The packages differ, so the profiles concatenate; drop the second
+          # "mode:" header.
+          { cat coverage_nmap.out; tail -n +2 coverage_db.out; } > coverage_services.out
           go tool cover -func=coverage_services.out | tail -1
 
       # DB tests skip (and so pass) when they cannot reach postgres or create a
