@@ -71,6 +71,14 @@ func TestSanitizeDBError(t *testing.T) {
 			wantNotContain: "check constraint",
 		},
 		{
+			name:           "string_data_right_truncation (22001) returns Validation",
+			operation:      "create group",
+			inputErr:       &pq.Error{Code: "22001", Message: "value too long for type character varying(100)"},
+			wantCode:       errors.CodeValidation,
+			wantContains:   "Value too long",
+			wantNotContain: "character varying",
+		},
+		{
 			name:         "query_canceled (57014) returns Canceled",
 			operation:    "query",
 			inputErr:     &pq.Error{Code: "57014", Message: "canceling statement due to user request"},
