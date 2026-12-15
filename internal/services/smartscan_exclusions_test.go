@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/anstrom/scanorama/internal/db"
+	apierrors "github.com/anstrom/scanorama/internal/errors"
 )
 
 // withExclusions makes svc see cidrs as the exclusions that apply to any target.
@@ -140,5 +141,40 @@ func TestQueueIdentityEnrichment_RefusesExcludedHost(t *testing.T) {
 
 	_, err := svc.QueueIdentityEnrichment(context.Background(), host.ID)
 	require.Error(t, err)
+	assert.True(t, apierrors.IsConflict(err), "want a conflict error, got %v", err)
 	assert.Contains(t, err.Error(), reasonHostExcluded)
+}
+
+func TestQueueSmartScan_UnscannableHostIsConflict(t *testing.T) {
+	excludedHost := hostUp("10.0.1.250")
+	goneHost := hostUp("10.0.1.6")
+	goneHost.Status = hostStatusGone
+	wellKnown := hostUp("10.0.1.7")
+	wellKnown.OSFamily = strPtr("linux")
+
+	for _, tc := range []struct {
+		name     string
+		host     *db.Host
+		conflict bool
+	}{
+		{"excluded", excludedHost, true},
+		{"gone", goneHost, true},
+		{"knowledge sufficient", wellKnown, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc := withExclusions(newTestService(true, true), "10.0.1.250/32")
+			svc.hostRepo = &mockSmartHostRepo{
+				getHostFn: func(context.Context, uuid.UUID) (*db.Host, error) { return tc.host, nil },
+			}
+
+			scanID, err := svc.QueueSmartScan(context.Background(), tc.host.ID)
+			assert.Equal(t, uuid.Nil, scanID)
+			if tc.conflict {
+				require.Error(t, err)
+				assert.True(t, apierrors.IsConflict(err), "want a conflict error, got %v", err)
+			} else {
+				require.NoError(t, err)
+			}
+		})
+	}
 }

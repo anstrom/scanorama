@@ -7327,6 +7327,7 @@ paths:
       description: |-
         Queues an identity_enrichment scan for a host, probing mDNS/SNMP/DNS/TLS surfaces so post-scan
         enrichment can fill in name signals. Runs even when the host already has a usable name.
+        Returns 409 when the host is gone, ignored or covered by a network exclusion.
       operationId: refreshHostIdentity
       parameters:
       - description: Host UUID
@@ -7352,6 +7353,10 @@ paths:
             $ref: '#/definitions/handlers.ErrorResponse'
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "409":
+          description: Conflict
           schema:
             $ref: '#/definitions/handlers.ErrorResponse'
         "500":
@@ -7404,8 +7409,9 @@ paths:
       - Smart Scan
   /smart-scan/hosts/{id}/trigger:
     post:
-      description: Evaluates the host's knowledge gaps and queues the appropriate
-        scan.
+      description: |-
+        Evaluates the host's knowledge gaps and queues the appropriate scan.
+        Returns 409 when the host is gone, ignored or covered by a network exclusion.
       operationId: triggerSmartScan
       parameters:
       - description: Host UUID
@@ -7435,6 +7441,10 @@ paths:
             $ref: '#/definitions/handlers.ErrorResponse'
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "409":
+          description: Conflict
           schema:
             $ref: '#/definitions/handlers.ErrorResponse'
         "500":

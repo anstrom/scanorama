@@ -113,6 +113,7 @@ func (h *SmartScanHandler) EvaluateHost(w http.ResponseWriter, r *http.Request) 
 //
 //	@Summary	Trigger Smart Scan for a host
 //	@Description	Evaluates the host's knowledge gaps and queues the appropriate scan.
+//	@Description	Returns 409 when the host is gone, ignored or covered by a network exclusion.
 //	@Tags	Smart Scan
 //	@Produce	json
 //	@Param	id path string true "Host UUID" format(uuid)
@@ -121,6 +122,7 @@ func (h *SmartScanHandler) EvaluateHost(w http.ResponseWriter, r *http.Request) 
 //	@Failure	400 {object} ErrorResponse
 //	@Failure	401 {object} ErrorResponse
 //	@Failure	404 {object} ErrorResponse
+//	@Failure	409 {object} ErrorResponse
 //	@Failure	500 {object} ErrorResponse
 //	@Security	ApiKeyAuth
 //	@Router	/smart-scan/hosts/{id}/trigger [post]
@@ -136,6 +138,10 @@ func (h *SmartScanHandler) TriggerHost(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		if errors.IsNotFound(err) {
 			writeError(w, r, http.StatusNotFound, err)
+			return
+		}
+		if errors.IsConflict(err) {
+			writeError(w, r, http.StatusConflict, err)
 			return
 		}
 		h.logger.Error("Failed to trigger smart scan", "host_id", hostID, "error", err)
@@ -170,6 +176,7 @@ type triggerHostResponse struct {
 //	@Summary	Refresh host identity
 //	@Description	Queues an identity_enrichment scan for a host, probing mDNS/SNMP/DNS/TLS surfaces so post-scan
 //	@Description	enrichment can fill in name signals. Runs even when the host already has a usable name.
+//	@Description	Returns 409 when the host is gone, ignored or covered by a network exclusion.
 //	@Tags	Smart Scan
 //	@Produce	json
 //	@Param	id path string true "Host UUID" format(uuid)
@@ -177,6 +184,7 @@ type triggerHostResponse struct {
 //	@Failure	400 {object} ErrorResponse
 //	@Failure	401 {object} ErrorResponse
 //	@Failure	404 {object} ErrorResponse
+//	@Failure	409 {object} ErrorResponse
 //	@Failure	500 {object} ErrorResponse
 //	@Security	ApiKeyAuth
 //	@Router	/smart-scan/hosts/{id}/refresh-identity [post]
@@ -192,6 +200,10 @@ func (h *SmartScanHandler) RefreshIdentity(w http.ResponseWriter, r *http.Reques
 	if err != nil {
 		if errors.IsNotFound(err) {
 			writeError(w, r, http.StatusNotFound, err)
+			return
+		}
+		if errors.IsConflict(err) {
+			writeError(w, r, http.StatusConflict, err)
 			return
 		}
 		h.logger.Error("Failed to refresh host identity", "host_id", hostID, "error", err)
