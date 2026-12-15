@@ -1,7 +1,7 @@
 // Package auth provides mock-based unit tests for the APIKeyRepository methods.
 // These tests use go-sqlmock to simulate database interactions without requiring
 // a live PostgreSQL instance, and complement the integration tests in
-// db_operations_test.go.
+// apikey_repository_test.go.
 package auth
 
 import (

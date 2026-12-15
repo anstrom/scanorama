@@ -117,7 +117,8 @@ linters:
         - "8080"
 
     forbidigo:
-      # All database access goes through internal/db. analyze-types resolves
+      # All database access goes through internal/db (and the two repositories in
+      # internal/auth excepted below). analyze-types resolves
       # what a method is called on, so unrelated Query/Exec/Get methods (HTTP
       # clients, url.Values, SNMP) are not matched.
       #
@@ -130,16 +131,16 @@ linters:
         # interfaces) and the sqlx package functions.
         - pattern: '(^|\.)(Query|QueryRow|Exec|Get|Select|NamedExec|NamedQuery|Prepare|Begin|MustExec|MustBegin)\w*$'
           pkg: '^(database/sql|github\.com/jmoiron/sqlx)$'
-          msg: "SQL belongs in internal/db: add a repository method and call that"
+          msg: "SQL belongs in a repository (internal/db, or the auth repositories): add a method there and call it"
         # The same calls made through the *db.DB wrapper, which the linter
         # attributes to the wrapper's package, not to database/sql or sqlx.
         - pattern: '(^|\.)DB\.(Query|QueryRow|Exec|Get|Select|Named|Prepare|Begin|Must)\w*$'
           pkg: '^github\.com/anstrom/scanorama/internal/db$'
-          msg: "SQL belongs in internal/db: add a repository method and call that"
+          msg: "SQL belongs in a repository (internal/db, or the auth repositories): add a method there and call it"
         # The context variants by name alone, whatever they are called on, so
         # a local interface wrapping the database is caught too.
         - pattern: '(^|\.)(Query|QueryRow|Exec|Get|Select|NamedExec|NamedQuery|Queryx|QueryRowx|Prepare|Preparex)Context$'
-          msg: "SQL belongs in internal/db: add a repository method and call that"
+          msg: "SQL belongs in a repository (internal/db, or the auth repositories): add a method there and call it"
     nestif:
       min-complexity: 5
 
@@ -191,17 +192,25 @@ linters:
       # ========================
       # RAW SQL BOUNDARY (forbidigo)
       # ========================
-      # All database access goes through internal/db. Tests may query directly.
+      # All database access goes through internal/db (and the two repositories in
+      # internal/auth excepted below). Tests may query directly.
       - path: (^|/)internal/db/
         linters:
           - forbidigo
       - path: _test\.go
         linters:
           - forbidigo
+      # The auth package keeps its own repositories: API keys and UI sessions
+      # are stored next to the hashing and validation they depend on. This is
+      # a standing exception for exactly these two files; a new repository in
+      # auth has to be added here deliberately.
+      - path: ^internal/auth/(apikey|session)_repository\.go$
+        linters:
+          - forbidigo
       # Files that predate the rule. Remove an entry once its SQL has moved
       # into a repository; do not add entries. The exemption is per file, so
       # review must still catch new SQL added to a file listed here.
-      - path: ^(cmd/cli/(discover|hosts|networks_complete|networks_handlers|networks_helpers|profiles|scan|schedule)\.go|internal/auth/(db_operations|session)\.go)$
+      - path: ^(cmd/cli/(discover|hosts|networks_complete|networks_handlers|networks_helpers|profiles|scan|schedule)\.go)$
         linters:
           - forbidigo
 
