@@ -645,6 +645,23 @@ func TestHandleDatabaseError(t *testing.T) {
 			expectedStatus: http.StatusConflict,
 		},
 		{
+			name:           "validation error",
+			err:            apierrors.NewScanError(apierrors.CodeValidation, "name is too long"),
+			operation:      "create",
+			entityType:     "group",
+			expectedStatus: http.StatusBadRequest,
+			expectedMsg:    "name is too long",
+		},
+		{
+			name: "wrapped database validation error",
+			err: fmt.Errorf("create group: %w",
+				apierrors.NewDatabaseError(apierrors.CodeValidation, "Value too long")),
+			operation:      "create",
+			entityType:     "group",
+			expectedStatus: http.StatusBadRequest,
+			expectedMsg:    "Value too long",
+		},
+		{
 			name:           "generic database error",
 			err:            errors.New("connection timeout"),
 			operation:      "update",
@@ -855,4 +872,45 @@ func TestCommonHandlers_TypeSafety(t *testing.T) {
 		assert.IsType(t, time.Time{}, response.Timestamp)
 		assert.IsType(t, string(""), response.RequestID)
 	})
+}
+
+func TestHandleDatabaseError_LogsDatabaseValidationErrors(t *testing.T) {
+	tests := []struct {
+		name    string
+		err     error
+		wantLog bool
+	}{
+		{
+			name: "database constraint violation is logged",
+			err: fmt.Errorf("attach device: %w", &apierrors.DatabaseError{
+				Code:    apierrors.CodeValidation,
+				Message: "Referenced resource does not exist",
+				Cause:   errors.New("pq: insert violates foreign key constraint"),
+			}),
+			wantLog: true,
+		},
+		{
+			name:    "service validation error is not logged",
+			err:     apierrors.NewScanError(apierrors.CodeValidation, "name is required"),
+			wantLog: false,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var logs bytes.Buffer
+			logger := slog.New(slog.NewTextHandler(&logs, nil))
+			req := httptest.NewRequest(http.MethodPost, "/test", http.NoBody)
+			w := httptest.NewRecorder()
+
+			handleDatabaseError(w, req, tt.err, "create", "device", logger)
+
+			assert.Equal(t, http.StatusBadRequest, w.Code)
+			if tt.wantLog {
+				assert.Contains(t, logs.String(), "level=WARN")
+				assert.Contains(t, logs.String(), "foreign key constraint")
+			} else {
+				assert.Empty(t, logs.String())
+			}
+		})
+	}
 }

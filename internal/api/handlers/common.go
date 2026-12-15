@@ -6,6 +6,7 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	stderrors "errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -287,6 +288,20 @@ func handleDatabaseError(
 
 	if errors.IsConflict(err) {
 		writeError(w, r, http.StatusConflict, err)
+		return
+	}
+
+	if errors.IsCode(err, errors.CodeValidation) {
+		// A constraint violation reported by the database may come from a value
+		// the server wrote, not the client, so keep a record of it.
+		var dbErr *errors.DatabaseError
+		if stderrors.As(err, &dbErr) {
+			logger.Warn(fmt.Sprintf("Database rejected %s %s", operation, entityType),
+				"request_id", requestID,
+				"error", err,
+				"cause", dbErr.Cause)
+		}
+		writeError(w, r, http.StatusBadRequest, err)
 		return
 	}
 

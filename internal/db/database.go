@@ -40,6 +40,8 @@ var pgErrorCodeMap = map[pqerror.Code]pgErrMapping{
 	pqerror.NotNullViolation: {errors.CodeValidation, "Required field is missing"},
 	// check_violation
 	pqerror.CheckViolation: {errors.CodeValidation, "Data validation failed"},
+	// string_data_right_truncation: a value longer than its VARCHAR column
+	pqerror.StringDataRightTruncation: {errors.CodeValidation, "Value too long"},
 	// query_canceled
 	pqerror.QueryCanceled: {errors.CodeCanceled, "Database operation was canceled"},
 	// admin_shutdown
