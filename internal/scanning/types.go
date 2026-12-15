@@ -42,6 +42,10 @@ func (e *ExecError) Unwrap() error {
 type ScanConfig struct {
 	// Targets is a list of targets to scan (IPs, hostnames, CIDR ranges)
 	Targets []string
+	// Exclusions are addresses and CIDR ranges nmap must skip (--exclude).
+	// RunScanWithContext fills it from the stored network exclusions when it
+	// has a database.
+	Exclusions []string
 	// Ports specifies which ports to scan (e.g., "80,443" or "1-1000").
 	// Empty means nmap's default: the 1000 most common TCP ports.
 	Ports string
