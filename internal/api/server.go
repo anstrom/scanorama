@@ -33,6 +33,9 @@ const (
 	serverShutdownTimeout    = 30 * time.Second
 	nmapHaltTimeout          = 10 * time.Second
 	prometheusUpdateInterval = 5 * time.Second
+	// webhookDrainTimeout bounds how long shutdown waits for queued webhook
+	// events to be delivered.
+	webhookDrainTimeout = 5 * time.Second
 )
 
 // Server represents the API server.
@@ -83,6 +86,9 @@ type Server struct {
 	websocket        *apihandlers.WebSocketHandler
 	deps             *wiring
 	hostStatusCancel context.CancelFunc
+	// webhooks delivers the activity events to webhook subscribers; its
+	// workers run from Start until stopWorkers.
+	webhooks *services.WebhookService
 
 	// scheduler runs cron-based discovery, scan, and smart-scan jobs.
 	scheduler *scheduler.Scheduler
@@ -267,7 +273,7 @@ func (s *Server) Start(ctx context.Context) error {
 		go s.prom.StartPeriodicUpdates(mctx, prometheusUpdateInterval)
 	}
 
-	hostStatusCancel := s.startHostStatusListener()
+	hostStatusCancel := s.startLiveEvents()
 
 	s.mu.Lock()
 	s.running = true
@@ -363,9 +369,32 @@ func (s *Server) stopWorkers() {
 		s.scanQueue.Stop()
 		s.logger.Info("Scan queue stopped")
 	}
+	// After the queue: the jobs it just stopped publish their final events.
+	s.closeWebhooks()
 	if metricsCancel != nil {
 		metricsCancel()
 	}
+}
+
+// startLiveEvents starts webhook delivery and the host status listener; the
+// returned cancel stops the listener. Events published by jobs that started
+// earlier are queued, so the scan queue may start first.
+func (s *Server) startLiveEvents() context.CancelFunc {
+	if s.webhooks != nil {
+		s.webhooks.Start()
+	}
+	return s.startHostStatusListener()
+}
+
+// closeWebhooks delivers the webhook events still queued, giving up on
+// them after webhookDrainTimeout, and stops the delivery workers.
+func (s *Server) closeWebhooks() {
+	if s.webhooks == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), webhookDrainTimeout)
+	defer cancel()
+	s.webhooks.Close(ctx)
 }
 
 // startHostStatusListener listens for host status changes in the database
