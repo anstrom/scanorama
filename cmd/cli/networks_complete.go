@@ -56,11 +56,20 @@ func completeDiscoveryMethods(cmd *cobra.Command, args []string, toComplete stri
 	return matches, cobra.ShellCompDirectiveNoFileComp
 }
 
-// validateAndNormalizeCIDR validates a CIDR string or IP address and normalizes it to CIDR format.
+// validateAndNormalizeCIDR validates an exclusion's CIDR or IP address and
+// normalizes it to CIDR format. A CIDR with host bits (10.0.0.9/24) is
+// rejected rather than masked: it may mean the host or the whole range, and
+// guessing the range would exclude far more than one host. The API rejects
+// it the same way.
 func validateAndNormalizeCIDR(cidr string) (string, error) {
-	// Try parsing as CIDR first
-	// Keep the network address only: the column rejects host bits (10.0.0.9/24).
-	if _, ipnet, err := net.ParseCIDR(cidr); err == nil {
+	if ip, ipnet, err := net.ParseCIDR(cidr); err == nil {
+		if !ip.Equal(ipnet.IP) {
+			host := ip.String() + "/128"
+			if v4 := ip.To4(); v4 != nil {
+				host = v4.String() + "/32"
+			}
+			return "", fmt.Errorf("'%s' has host bits set: use %s for the range or %s for the host", cidr, ipnet, host)
+		}
 		return ipnet.String(), nil
 	}
 
@@ -72,5 +81,5 @@ func validateAndNormalizeCIDR(cidr string) (string, error) {
 		return cidr + "/32", nil // IPv4
 	}
 
-	return "", fmt.Errorf("invalid CIDR or IP address")
+	return "", fmt.Errorf("invalid CIDR or IP address '%s'", cidr)
 }
