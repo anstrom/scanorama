@@ -159,6 +159,20 @@ func (r *HostRepository) UpsertForScan(ctx context.Context, ipAddr IPAddr, statu
 	return host, nil
 }
 
+// MarkDownForScan sets the status of an existing host to "down" after a scan
+// found it down. It never inserts a row: an address that does not answer is
+// not a host. last_seen and every other column are left alone, since a down
+// host was not seen. A host that is already down is not updated again, so the
+// hosts update triggers do not fire for it.
+func (r *HostRepository) MarkDownForScan(ctx context.Context, ipAddr IPAddr) error {
+	const query = `UPDATE hosts SET status = $2 WHERE ip_address = $1 AND status IS DISTINCT FROM $2`
+
+	if _, err := r.db.ExecContext(ctx, query, ipAddr.String(), HostStatusDown); err != nil {
+		return sanitizeDBError("mark host down for scan", err)
+	}
+	return nil
+}
+
 // MarkGoneHosts marks previously-up hosts within networkCIDR as "gone" if
 // their IP address is not in discoveredIPs. It is called at the end of a
 // discovery run so that hosts that didn't respond are distinguished from hosts
