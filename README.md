@@ -208,6 +208,9 @@ scanorama networks stats
 
 ### Discovery
 
+`discover` starts the job on the server and waits for it, so it needs a
+running server and `SCANORAMA_API_KEY`.
+
 ```bash
 # Discover a CIDR
 scanorama discover 192.168.1.0/24
@@ -225,8 +228,8 @@ scanorama discover --all-networks
 scanorama discover 10.0.0.0/24 --method tcp    # tcp probe
 scanorama discover 10.0.0.0/24 --method arp    # ARP (local only)
 
-# Enable OS fingerprinting during discovery (requires root)
-scanorama discover 192.168.1.0/24 --detect-os
+# Discover a configured network by name (uses that network's method)
+scanorama discover --network office
 ```
 
 ### Scanning

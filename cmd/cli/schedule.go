@@ -289,11 +289,11 @@ type apiSchedule struct {
 
 // scheduleSettingOrder is the order `schedule show` prints a job's settings.
 var scheduleSettingOrder = []string{
-	payloadKeyNetworkID, "method", "detect_os", "live_hosts_only", payloadKeyProfileID, "os_family",
+	payloadKeyNetworkID, payloadKeyMethod, "detect_os", "live_hosts_only", payloadKeyProfileID, "os_family",
 }
 
 var scheduleSettingLabels = map[string]string{
-	payloadKeyNetworkID: "Network ID", "method": "Method", "detect_os": "OS Detection",
+	payloadKeyNetworkID: "Network ID", payloadKeyMethod: "Method", "detect_os": "OS Detection",
 	"live_hosts_only": "Live Hosts Only", payloadKeyProfileID: "Profile", "os_family": "OS Family",
 }
 
@@ -304,7 +304,7 @@ func (s *apiSchedule) settings() map[string]interface{} {
 		settings[payloadKeyNetworkID] = s.NetworkID
 	}
 	if s.Method != "" {
-		settings["method"] = s.Method
+		settings[payloadKeyMethod] = s.Method
 	}
 	if s.DetectOS {
 		settings["detect_os"] = true
@@ -452,7 +452,7 @@ func scheduleRequestBody(spec *scheduleSpec, networkID string) map[string]interf
 	}
 	if spec.Type == scheduleTypeDiscovery {
 		if spec.Method != "" {
-			body["method"] = spec.Method
+			body[payloadKeyMethod] = spec.Method
 		}
 		body["detect_os"] = spec.DetectOS
 		return body

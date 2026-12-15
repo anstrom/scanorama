@@ -181,7 +181,7 @@ func TestDatabaseHelpersConfigIntegration(t *testing.T) {
 		}
 	}()
 
-	t.Run("withDatabase_uses_correct_config_path", func(t *testing.T) {
+	t.Run("database_commands_use_correct_config_path", func(t *testing.T) {
 		// Reset viper
 		viper.Reset()
 
