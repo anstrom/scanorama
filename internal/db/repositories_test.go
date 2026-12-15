@@ -1080,11 +1080,20 @@ func TestScanRepository_CreateScan_NameCollision(t *testing.T) {
 	require.NotNil(t, scan)
 	t.Cleanup(func() { _ = NewScanRepository(db).DeleteScan(ctx, scan.ID) })
 
-	// GetScan reads n.name from the DB — it should be the CIDR fallback because
-	// the requested name "collision-name-test" was already taken.
+	// The networks row falls back to the CIDR as its name because the
+	// requested name "collision-name-test" was already taken.
+	var networkName string
+	err = db.QueryRowContext(ctx, `
+		SELECT n.name FROM networks n
+		JOIN scan_jobs sj ON sj.network_id = n.id
+		WHERE sj.id = $1`, scan.ID).Scan(&networkName)
+	require.NoError(t, err)
+	assert.Equal(t, "10.250.100.0/24", networkName)
+
+	// The scan itself keeps the name it was created with.
 	got, err := NewScanRepository(db).GetScan(ctx, scan.ID)
 	require.NoError(t, err)
-	assert.Equal(t, "10.250.100.0/24", got.Name)
+	assert.Equal(t, "collision-name-test", got.Name)
 }
 
 func TestScanRepository_CreateScan_MultipleTargets(t *testing.T) {
