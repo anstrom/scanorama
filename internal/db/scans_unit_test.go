@@ -6,6 +6,7 @@ import (
 	"database/sql/driver"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"slices"
 	"testing"
 	"time"
@@ -175,6 +176,19 @@ func TestGetScanResults_Unit(t *testing.T) {
 		require.Len(t, results, 1)
 		assert.Equal(t, "http", results[0].Service)
 		assert.Nil(t, results[0].OSConfidence)
+	})
+
+	t.Run("orders by unique tiebreakers so pages do not overlap", func(t *testing.T) {
+		db, mock := newMockDB(t)
+		mock.ExpectQuery(`SELECT COUNT`).
+			WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
+		mock.ExpectQuery(regexp.QuoteMeta(
+			"ORDER BY ps.scanned_at DESC, ps.port ASC, h.ip_address ASC, ps.protocol ASC, ps.id ASC",
+		)).WithArgs(scanID, 10, 20).WillReturnRows(sqlmock.NewRows(scanResultColumns))
+
+		_, _, err := NewScanRepository(db).GetScanResults(ctx, scanID, 20, 10)
+		require.NoError(t, err)
+		require.NoError(t, mock.ExpectationsWereMet())
 	})
 }
 

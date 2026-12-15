@@ -5,6 +5,7 @@ package db
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net"
 	"testing"
 	"time"
@@ -1558,4 +1559,73 @@ func TestScanRepository_CreateScan_ProfileOverrideAndRunOptions(t *testing.T) {
 	assert.Equal(t, []string{"banner"}, got.RunOptions.Scripts)
 	require.NotNil(t, got.RunOptions.MaxRetries)
 	assert.Equal(t, 2, *got.RunOptions.MaxRetries)
+}
+
+// TestScanRepository_GetScanResults_PagesEveryRowOnce pins #1276: one scan
+// writes many rows with the same scanned_at and port, so the results order
+// needs unique tiebreakers or LIMIT/OFFSET pages overlap.
+func TestScanRepository_GetScanResults_PagesEveryRowOnce(t *testing.T) {
+	db := connectTestDB(t)
+	ctx := context.Background()
+	repo := NewScanRepository(db)
+
+	const (
+		hostCount = 12
+		pageSize  = 7
+	)
+	ips := make([]string, hostCount)
+	for i := range ips {
+		ips[i] = fmt.Sprintf("203.0.113.%d", 200+i)
+	}
+	_, _ = db.ExecContext(ctx, "DELETE FROM hosts WHERE ip_address = ANY($1::inet[])", pq.Array(ips))
+	t.Cleanup(func() {
+		_, _ = db.ExecContext(ctx, "DELETE FROM hosts WHERE ip_address = ANY($1::inet[])", pq.Array(ips))
+	})
+
+	scan, err := repo.CreateScan(ctx, CreateScanInput{
+		Name:     "test-scan-results-stable-order",
+		Targets:  []string{ips[0]},
+		ScanType: "connect",
+		Ports:    "22,80",
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = repo.DeleteScan(ctx, scan.ID) })
+
+	// Every row shares scanned_at, and every host has the same ports and
+	// protocols, so (scanned_at, port) collides across hosts.
+	scannedAt := time.Now().UTC().Truncate(time.Second)
+	want := make(map[uuid.UUID]bool)
+	for _, ip := range ips {
+		var hostID uuid.UUID
+		require.NoError(t, db.QueryRowContext(ctx,
+			`INSERT INTO hosts (ip_address, status) VALUES ($1::inet, 'up') RETURNING id`, ip,
+		).Scan(&hostID))
+		for _, port := range []int{22, 80} {
+			for _, proto := range []string{"tcp", "udp"} {
+				var id uuid.UUID
+				require.NoError(t, db.QueryRowContext(ctx, `
+					INSERT INTO port_scans (job_id, host_id, port, protocol, state, scanned_at)
+					VALUES ($1, $2, $3, $4, 'open', $5) RETURNING id`,
+					scan.ID, hostID, port, proto, scannedAt,
+				).Scan(&id))
+				want[id] = true
+			}
+		}
+	}
+
+	seen := make(map[uuid.UUID]int)
+	for offset := 0; offset < len(want); offset += pageSize {
+		page, total, err := repo.GetScanResults(ctx, scan.ID, offset, pageSize)
+		require.NoError(t, err)
+		assert.Equal(t, int64(len(want)), total)
+		for _, r := range page {
+			seen[r.ID]++
+		}
+	}
+
+	assert.Len(t, seen, len(want), "every row must appear on some page")
+	for id, n := range seen {
+		assert.True(t, want[id], "unexpected row %s", id)
+		assert.Equal(t, 1, n, "row %s appeared on %d pages", id, n)
+	}
 }

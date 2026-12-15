@@ -762,6 +762,11 @@ func (r *ScanRepository) DeleteScan(ctx context.Context, id uuid.UUID) error {
 }
 
 // GetScanResults retrieves scan results with pagination.
+//
+// One scan writes many rows with the same scanned_at and port (one per host),
+// so the ORDER BY ends in unique tiebreakers (host IP, protocol, row id).
+// Without them LIMIT/OFFSET pages overlap: some rows repeat and others never
+// appear.
 func (r *ScanRepository) GetScanResults(ctx context.Context, scanID uuid.UUID, offset, limit int) (
 	[]*ScanResult, int64, error) {
 	var total int64
@@ -790,7 +795,7 @@ func (r *ScanRepository) GetScanResults(ctx context.Context, scanID uuid.UUID, o
 		FROM port_scans ps
 		LEFT JOIN hosts h ON h.id = ps.host_id
 		WHERE ps.job_id = $1
-		ORDER BY ps.scanned_at DESC, ps.port ASC
+		ORDER BY ps.scanned_at DESC, ps.port ASC, h.ip_address ASC, ps.protocol ASC, ps.id ASC
 		LIMIT $2 OFFSET $3
 	`
 
