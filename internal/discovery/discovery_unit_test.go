@@ -4,6 +4,7 @@ package discovery
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"net"
 	"testing"
@@ -50,6 +51,26 @@ func mustParseCIDR(cidr string) net.IPNet {
 
 // discoverJobInsertMatcher matches any INSERT … discovery_jobs query.
 const discoverJobInsert = `INSERT INTO discovery_jobs`
+
+// stubBackgroundRun keeps the discovery that Discover starts in the
+// background off the network: nmap is stubbed to fail, and the returned func
+// waits until the run has saved the failed job, so it cannot outlive the
+// test. Call it after expecting Discover's own insert.
+func stubBackgroundRun(t *testing.T, mock sqlmock.Sqlmock) (wait func()) {
+	t.Helper()
+	nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmap.Run, []string, error) {
+		return nil, nil, errors.New("stubbed nmap failure")
+	})
+	mock.ExpectExec(discoverJobInsert).
+		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(),
+			db.DiscoveryJobStatusFailed, sqlmock.AnyArg(), sqlmock.AnyArg(), 0, 0).
+		WillReturnResult(sqlmock.NewResult(1, 1))
+	return func() {
+		t.Helper()
+		require.Eventually(t, func() bool { return mock.ExpectationsWereMet() == nil },
+			5*time.Second, 10*time.Millisecond, "the background discovery never finished")
+	}
+}
 
 // ─── Discover — validation / error paths ──────────────────────────────────────
 
@@ -104,11 +125,13 @@ func TestDiscover_ExactlyAtLimit_Accepted(t *testing.T) {
 
 	mock.ExpectExec(discoverJobInsert).
 		WillReturnResult(sqlmock.NewResult(1, 1))
+	wait := stubBackgroundRun(t, mock)
 
 	cfg := &Config{Network: "10.0.0.0/16", Method: "tcp"}
 	job, err := engine.Discover(context.Background(), cfg)
 	require.NoError(t, err)
 	require.NotNil(t, job)
+	wait()
 }
 
 func TestDiscover_ValidSmallNetwork_StartsJob(t *testing.T) {
@@ -117,6 +140,7 @@ func TestDiscover_ValidSmallNetwork_StartsJob(t *testing.T) {
 
 	mock.ExpectExec(discoverJobInsert).
 		WillReturnResult(sqlmock.NewResult(1, 1))
+	wait := stubBackgroundRun(t, mock)
 
 	cfg := &Config{Network: "192.168.1.0/24", Method: "tcp"}
 	job, err := engine.Discover(context.Background(), cfg)
@@ -124,6 +148,7 @@ func TestDiscover_ValidSmallNetwork_StartsJob(t *testing.T) {
 	require.NotNil(t, job)
 	assert.Equal(t, db.DiscoveryJobStatusRunning, job.Status)
 	assert.Equal(t, "tcp", job.Method)
+	wait()
 }
 
 func TestDiscover_BackgroundRunDoesNotChangeReturnedJob(t *testing.T) {
@@ -172,11 +197,13 @@ func TestDiscover_SingleHostNetwork_Accepted(t *testing.T) {
 
 	mock.ExpectExec(discoverJobInsert).
 		WillReturnResult(sqlmock.NewResult(1, 1))
+	wait := stubBackgroundRun(t, mock)
 
 	cfg := &Config{Network: "192.168.1.1/32", Method: "ping"}
 	job, err := engine.Discover(context.Background(), cfg)
 	require.NoError(t, err)
 	require.NotNil(t, job)
+	wait()
 }
 
 func TestDiscover_JobHasUUID(t *testing.T) {
@@ -185,12 +212,14 @@ func TestDiscover_JobHasUUID(t *testing.T) {
 
 	mock.ExpectExec(discoverJobInsert).
 		WillReturnResult(sqlmock.NewResult(1, 1))
+	wait := stubBackgroundRun(t, mock)
 
 	cfg := &Config{Network: "10.0.0.0/24", Method: "tcp"}
 	job, err := engine.Discover(context.Background(), cfg)
 	require.NoError(t, err)
 	require.NotNil(t, job)
 	assert.NotEqual(t, uuid.Nil, job.ID, "returned job should have a non-zero UUID")
+	wait()
 }
 
 func TestDiscover_PrefersSingleNetworkField(t *testing.T) {
@@ -200,6 +229,7 @@ func TestDiscover_PrefersSingleNetworkField(t *testing.T) {
 
 	mock.ExpectExec(discoverJobInsert).
 		WillReturnResult(sqlmock.NewResult(1, 1))
+	wait := stubBackgroundRun(t, mock)
 
 	cfg := &Config{
 		Network:  "192.168.2.0/24",
@@ -209,6 +239,7 @@ func TestDiscover_PrefersSingleNetworkField(t *testing.T) {
 	job, err := engine.Discover(context.Background(), cfg)
 	require.NoError(t, err, "Config.Network should be chosen, not the oversized Networks[0]")
 	require.NotNil(t, job)
+	wait()
 }
 
 func TestDiscover_PropagatesNetworkID(t *testing.T) {
@@ -219,6 +250,7 @@ func TestDiscover_PropagatesNetworkID(t *testing.T) {
 	networkID := uuid.New()
 	mock.ExpectExec(discoverJobInsert).
 		WillReturnResult(sqlmock.NewResult(1, 1))
+	wait := stubBackgroundRun(t, mock)
 
 	cfg := &Config{
 		Network:   "192.168.3.0/24",
@@ -230,6 +262,7 @@ func TestDiscover_PropagatesNetworkID(t *testing.T) {
 	require.NotNil(t, job)
 	require.NotNil(t, job.NetworkID, "NetworkID should be propagated from config to the job struct")
 	assert.Equal(t, networkID, *job.NetworkID)
+	wait()
 }
 
 // ─── saveDiscoveryJob ──────────────────────────────────────────────────────────
