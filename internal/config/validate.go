@@ -44,9 +44,7 @@ const (
 	validLogText  = "text"
 	validLogJSON  = "json"
 
-	validDiscoveryPing = "ping"
-	validDiscoveryTCP  = "tcp"
-	validDiscoveryARP  = "arp"
+	validDiscoveryPing = db.DiscoveryMethodPing
 
 	sslModeDisable = "disable"
 )
@@ -1067,22 +1065,12 @@ func ValidateDiscoveryConfig(
 	const section = "discovery"
 
 	// Validate default method
-	validMethods := map[string]bool{
-		validDiscoveryPing: true,
-		validDiscoveryTCP:  true,
-		validDiscoveryARP:  true,
-		"":                 true,
-	}
-	method := strings.ToLower(
-		strings.TrimSpace(cfg.Defaults.Method),
-	)
-	if !validMethods[method] {
+	if !validDiscoveryMethod(cfg.Defaults.Method) {
 		result.addError(
 			section, "defaults.method",
 			fmt.Sprintf(
-				"invalid default discovery method: %q"+
-					" (valid: ping, tcp, arp)",
-				cfg.Defaults.Method,
+				"invalid default discovery method: %q (valid: %s)",
+				cfg.Defaults.Method, discoveryMethodList(),
 			),
 		)
 	}
@@ -1103,9 +1091,7 @@ func ValidateDiscoveryConfig(
 	}
 
 	// Validate networks
-	validateDiscoveryNetworks(
-		cfg, section, validMethods, result,
-	)
+	validateDiscoveryNetworks(cfg, section, result)
 
 	// Validate global exclusions
 	for i, excl := range cfg.GlobalExclusions {
@@ -1127,12 +1113,28 @@ func ValidateDiscoveryConfig(
 	return result
 }
 
+// validDiscoveryMethod reports whether method is empty (use the default) or
+// one of the discovery method names the API accepts, case and surrounding
+// space ignored.
+func validDiscoveryMethod(method string) bool {
+	method = strings.ToLower(strings.TrimSpace(method))
+	if method == "" {
+		return true
+	}
+	_, ok := db.NormalizeDiscoveryMethod(method)
+	return ok
+}
+
+// discoveryMethodList names the discovery methods for error messages.
+func discoveryMethodList() string {
+	return strings.Join(db.DiscoveryMethods, ", ")
+}
+
 // validateDiscoveryNetworks validates the networks sub-section
 // of discovery configuration.
 func validateDiscoveryNetworks(
 	cfg *DiscoveryConfig,
 	section string,
-	validMethods map[string]bool,
 	result *ValidationResult,
 ) {
 	networkNames := make(map[string]bool)
@@ -1174,16 +1176,12 @@ func validateDiscoveryNetworks(
 			)
 		}
 
-		netMethod := strings.ToLower(
-			strings.TrimSpace(network.Method),
-		)
-		if netMethod != "" && !validMethods[netMethod] {
+		if !validDiscoveryMethod(network.Method) {
 			result.addError(
 				section, prefix+".method",
 				fmt.Sprintf(
-					"invalid discovery method: %q"+
-						" (valid: ping, tcp, arp)",
-					network.Method,
+					"invalid discovery method: %q (valid: %s)",
+					network.Method, discoveryMethodList(),
 				),
 			)
 		}
