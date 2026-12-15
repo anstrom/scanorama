@@ -1254,6 +1254,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/profiles/{profileId}/fork": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Fork a scan profile
+         * @description Alias of POST /profiles/{profileId}/clone: creates a copy of the profile under a new name.
+         */
+        post: operations["forkProfile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/profiles/{profileId}/stats": {
         parameters: {
             query?: never;
@@ -3287,6 +3307,12 @@ export interface components {
         "handlers.tagModifyRequest": {
             content: {
                 "application/json": components["schemas"]["handlers.tagModifyRequest"];
+            };
+        };
+        /** @description Name of the copy */
+        "handlers.CloneProfileRequest": {
+            content: {
+                "application/json": components["schemas"]["handlers.CloneProfileRequest"];
             };
         };
     };
@@ -8076,12 +8102,75 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description Name of the copy */
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["handlers.CloneProfileRequest"];
+        requestBody: components["requestBodies"]["handlers.CloneProfileRequest"];
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ProfileResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
             };
         };
+    };
+    forkProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Profile ID */
+                profileId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["handlers.CloneProfileRequest"];
         responses: {
             /** @description Created */
             201: {

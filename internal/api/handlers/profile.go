@@ -506,6 +506,28 @@ func (h *ProfileHandler) CloneProfile(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// ForkProfile handles POST /api/v1/profiles/{id}/fork, an alias of CloneProfile.
+//
+//	@Summary	Fork a scan profile
+//	@Description	Alias of POST /profiles/{profileId}/clone: creates a copy of the profile under a new name.
+//	@Tags	Profiles
+//	@Accept	json
+//	@Produce	json
+//	@Param	profileId path string true "Profile ID"
+//	@Param	body body CloneProfileRequest true "Name of the copy"
+//	@Success	201 {object} ProfileResponse
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	409 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/profiles/{profileId}/fork [post]
+//	@ID	forkProfile
+func (h *ProfileHandler) ForkProfile(w http.ResponseWriter, r *http.Request) {
+	h.CloneProfile(w, r)
+}
+
 // Helper methods
 
 // validateProfileRequest validates a profile request.
