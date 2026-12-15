@@ -796,9 +796,27 @@ func normaliseToCIDR(target string) string {
 
 // processHostForScan processes a single host for scanning, preserving discovery data.
 // Uses transaction-safe approach to handle race conditions between discovery and scan.
+//
+// Only an up host is stored. For a down host, an existing row gets its status
+// set to down and nothing else, and an unknown address gets no row. Any other
+// nmap state (unknown, skipped) says nothing about the host, so nothing is
+// written. In all of these cases it returns a nil host and no port scans.
 func processHostForScan(ctx context.Context, database *db.DB, hostRepo *db.HostRepository,
 	host *Host, jobID uuid.UUID) (*db.Host, []*db.PortScan, error) {
 	ipAddr := db.IPAddr{IP: net.ParseIP(host.Address)}
+
+	switch host.Status {
+	case db.HostStatusUp:
+	case db.HostStatusDown:
+		if err := hostRepo.MarkDownForScan(ctx, ipAddr); err != nil {
+			return nil, nil, fmt.Errorf("failed to mark host %s down: %w", host.Address, err)
+		}
+		return nil, nil, nil
+	default:
+		logging.Debug("Skipping host with inconclusive scan state",
+			"address", host.Address, "state", host.Status)
+		return nil, nil, nil
+	}
 
 	dbHost, err := getOrCreateHostSafely(ctx, database, hostRepo, ipAddr, host)
 	if err != nil {
