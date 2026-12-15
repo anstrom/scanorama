@@ -273,6 +273,50 @@ func TestScanHandler_GetScan_Mock(t *testing.T) {
 		assert.Equal(t, id.String(), resp["id"])
 	})
 
+	t.Run("encodes schedule_id as a UUID string", func(t *testing.T) {
+		h, store, ctrl := newScanHandlerWithMock(t)
+		defer ctrl.Finish()
+
+		id := uuid.New()
+		scheduleID := uuid.New()
+		scan := makeScan(id, "Scheduled Scan", "completed", "connect")
+		scan.ScheduleID = &scheduleID
+
+		store.EXPECT().
+			GetScan(gomock.Any(), id).
+			Return(scan, nil)
+
+		router, _ := routerWithID(http.MethodGet, "/api/v1/scans/{id}", h.GetScan)
+		req := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/v1/scans/%s", id), nil)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusOK, w.Code)
+		var resp map[string]any
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+		assert.Equal(t, scheduleID.String(), resp["schedule_id"])
+	})
+
+	t.Run("omits schedule_id when the scan has none", func(t *testing.T) {
+		h, store, ctrl := newScanHandlerWithMock(t)
+		defer ctrl.Finish()
+
+		id := uuid.New()
+		store.EXPECT().
+			GetScan(gomock.Any(), id).
+			Return(makeScan(id, "Manual Scan", "completed", "connect"), nil)
+
+		router, _ := routerWithID(http.MethodGet, "/api/v1/scans/{id}", h.GetScan)
+		req := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/v1/scans/%s", id), nil)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusOK, w.Code)
+		var resp map[string]any
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+		assert.NotContains(t, resp, "schedule_id")
+	})
+
 	t.Run("returns 404 when scan not found", func(t *testing.T) {
 		h, store, ctrl := newScanHandlerWithMock(t)
 		defer ctrl.Finish()

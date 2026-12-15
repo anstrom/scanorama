@@ -923,7 +923,7 @@ func (r *HostRepository) getHostScansCount(ctx context.Context, hostID uuid.UUID
 // processHostScanRow processes a single host scan row from query results.
 func processHostScanRow(rows *sql.Rows) (*Scan, error) {
 	scan := &Scan{}
-	var scheduleID sql.NullInt64
+	var scheduleID uuid.NullUUID
 	var profileID sql.NullString
 	var description sql.NullString
 	var startedAt sql.NullTime
@@ -981,7 +981,7 @@ func processHostScanRow(rows *sql.Rows) (*Scan, error) {
 		scan.CompletedAt = &completedAt.Time
 	}
 	if scheduleID.Valid {
-		scan.ScheduleID = &scheduleID.Int64
+		scan.ScheduleID = &scheduleID.UUID
 	}
 
 	return scan, nil
@@ -1011,13 +1011,13 @@ func (r *HostRepository) GetHostScans(
 			sj.started_at,
 			sj.completed_at,
 			sj.created_at,
-			COALESCE(sch.id, NULL) AS schedule_id,
+			-- scan_jobs records no schedule, so there is none to report.
+			NULL::uuid AS schedule_id,
 			'[]'::jsonb AS tags,
 			'{}' AS options
 		FROM scan_jobs sj
 		LEFT JOIN networks n ON sj.network_id = n.id
 		LEFT JOIN scan_profiles sp ON sj.profile_id = sp.id
-		LEFT JOIN scheduled_jobs sch ON n.id::text = sch.config->>'network_id'
 		WHERE (n.cidr IS NOT NULL AND n.cidr >>= (SELECT ip_address FROM hosts WHERE id = $1))
 		   OR sj.id IN (
 			   SELECT DISTINCT ps.job_id

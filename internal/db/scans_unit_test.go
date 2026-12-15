@@ -1504,7 +1504,7 @@ func TestProcessHostScanRow(t *testing.T) {
 				id, "HostScan", sql.NullString{Valid: false}, "10.0.0.0/8",
 				"connect", "22", sql.NullString{Valid: false}, "completed",
 				sql.NullTime{Valid: false}, sql.NullTime{Valid: false}, now,
-				sql.NullInt64{Valid: false}, []byte("[]"), "{}",
+				uuid.NullUUID{}, []byte("[]"), "{}",
 			))
 
 		rows, err := db.QueryContext(context.Background(), "SELECT 1")
@@ -1529,7 +1529,7 @@ func TestProcessHostScanRow(t *testing.T) {
 		started := now.Add(-time.Minute)
 		completed := now
 		profile := "linux-server"
-		scheduleID := int64(42)
+		scheduleID := uuid.New()
 
 		mock.ExpectQuery("SELECT").WillReturnRows(
 			sqlmock.NewRows(hostScanColumns).AddRow(
@@ -1539,7 +1539,7 @@ func TestProcessHostScanRow(t *testing.T) {
 				sql.NullTime{Time: started, Valid: true},
 				sql.NullTime{Time: completed, Valid: true},
 				now,
-				sql.NullInt64{Int64: scheduleID, Valid: true},
+				uuid.NullUUID{UUID: scheduleID, Valid: true},
 				[]byte(`["web","infra"]`), "{}",
 			))
 
@@ -1558,7 +1558,7 @@ func TestProcessHostScanRow(t *testing.T) {
 		require.NotNil(t, scan.CompletedAt)
 		assert.Equal(t, completed, *scan.CompletedAt)
 		require.NotNil(t, scan.ScheduleID)
-		assert.Equal(t, int64(42), *scan.ScheduleID)
+		assert.Equal(t, scheduleID, *scan.ScheduleID)
 		assert.Equal(t, []string{"web", "infra"}, scan.Tags)
 	})
 
@@ -1569,7 +1569,7 @@ func TestProcessHostScanRow(t *testing.T) {
 				id, "Scan", sql.NullString{Valid: false}, "10.0.0.0/8",
 				"connect", "", sql.NullString{Valid: false}, "pending",
 				sql.NullTime{Valid: false}, sql.NullTime{Valid: false}, now,
-				sql.NullInt64{Valid: false}, []byte("{invalid json}"), "{}",
+				uuid.NullUUID{}, []byte("{invalid json}"), "{}",
 			))
 
 		rows, err := db.QueryContext(context.Background(), "SELECT 1")
@@ -1589,7 +1589,7 @@ func TestProcessHostScanRow(t *testing.T) {
 				id, "Scan", sql.NullString{Valid: false}, "10.0.0.0/8",
 				"connect", "", sql.NullString{Valid: false}, "pending",
 				sql.NullTime{Valid: false}, sql.NullTime{Valid: false}, now,
-				sql.NullInt64{Valid: false}, []byte(nil), "{}",
+				uuid.NullUUID{}, []byte(nil), "{}",
 			))
 
 		rows, err := db.QueryContext(context.Background(), "SELECT 1")
@@ -1731,7 +1731,7 @@ func TestGetHostScans_Unit(t *testing.T) {
 				"10.0.0.0/8", "connect", "22",
 				sql.NullString{Valid: false}, "completed",
 				sql.NullTime{Valid: false}, sql.NullTime{Valid: false}, now,
-				sql.NullInt64{Valid: false}, []byte("[]"), "{}",
+				uuid.NullUUID{}, []byte("[]"), "{}",
 			))
 
 		scans, total, err := NewHostRepository(db).GetHostScans(context.Background(), hostID, 0, 10)

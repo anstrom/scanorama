@@ -260,7 +260,7 @@ type Scan struct {
 	Ports        string                 `json:"ports" db:"ports"`
 	ProfileID    *string                `json:"profile_id" db:"profile_id"`
 	Options      map[string]interface{} `json:"options" db:"options"`
-	ScheduleID   *int64                 `json:"schedule_id" db:"schedule_id"`
+	ScheduleID   *uuid.UUID             `json:"schedule_id" db:"schedule_id"`
 	Tags         []string               `json:"tags" db:"tags"`
 	Status       string                 `json:"status" db:"status"`
 	CreatedAt    time.Time              `json:"created_at" db:"created_at"`
