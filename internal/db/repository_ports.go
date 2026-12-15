@@ -330,3 +330,52 @@ func (r *PortRepository) ListCategories(ctx context.Context) ([]string, error) {
 	}
 	return cats, rows.Err()
 }
+
+// OSFamilyPorts returns up to limit TCP ports from port_definitions that are
+// associated with the given OS family, standard ports first, then by number.
+func (r *PortRepository) OSFamilyPorts(ctx context.Context, osFamily string, limit int) ([]int, error) {
+	return r.queryPorts(ctx, "query OS family ports", `
+		SELECT port
+		FROM port_definitions
+		WHERE os_families @> ARRAY[$1]::text[]
+		  AND protocol = 'tcp'
+		ORDER BY is_standard DESC, port ASC
+		LIMIT $2`, osFamily, limit)
+}
+
+// FleetTopOpenPorts returns the limit TCP ports seen open on the most hosts,
+// most common first.
+func (r *PortRepository) FleetTopOpenPorts(ctx context.Context, limit int) ([]int, error) {
+	return r.queryPorts(ctx, "query fleet top ports", `
+		SELECT port
+		FROM port_scans
+		WHERE state = 'open'
+		  AND protocol = 'tcp'
+		GROUP BY port
+		ORDER BY COUNT(DISTINCT host_id) DESC
+		LIMIT $1`, limit)
+}
+
+// queryPorts runs a query that selects one integer port column. A failure
+// part-way through returns an error and no ports: callers treat a partial
+// list as worse than none.
+func (r *PortRepository) queryPorts(ctx context.Context, op, query string, args ...any) ([]int, error) {
+	rows, err := r.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", op, err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var ports []int
+	for rows.Next() {
+		var p int
+		if err := rows.Scan(&p); err != nil {
+			return nil, fmt.Errorf("%s: scan row: %w", op, err)
+		}
+		ports = append(ports, p)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("%s: %w", op, err)
+	}
+	return ports, nil
+}
