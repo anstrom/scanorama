@@ -2209,7 +2209,7 @@ info:
     ## Authentication
     Most endpoints require API key authentication. Include your API key in the `X-API-Key` header.
     The web UI instead signs in via `POST /auth/session` and authenticates with a session cookie.
-    Public endpoints (health, status, version, metrics) do not require authentication.
+    Public endpoints (liveness, health, version) do not require authentication.
   license:
     name: MIT
     url: https://github.com/anstrom/scanorama/blob/main/LICENSE

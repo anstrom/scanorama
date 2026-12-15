@@ -158,7 +158,7 @@ Read each new function and ask:
   - Return values that callers never check
   - Context not threaded through when the function does IO
   - Methods that modify receiver state without the receiver being a pointer
-- API contract mismatches: does the handler's response shape match what swagger_docs.go declares?
+- API contract mismatches: does the handler's response shape match the swaggo annotation above it?
   Does the frontend hook's expected response shape match what the backend actually returns?
   Does the query param name in the hook match the param name the handler reads?
 - DB schema assumptions: does new code reference columns or tables that exist in the migrations?
