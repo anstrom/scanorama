@@ -208,9 +208,11 @@ func (c *APIClient) request(method, endpoint string, payload interface{}) (*APIR
 
 	// Handle HTTP error status codes
 	if resp.StatusCode >= StatusBadRequest {
-		errorMsg := apiResp.Error
+		// The server puts the HTTP status text in "error" and the reason in
+		// "message"; the reason is what the user needs.
+		errorMsg := apiResp.Message
 		if errorMsg == "" {
-			errorMsg = apiResp.Message
+			errorMsg = apiResp.Error
 		}
 		if errorMsg == "" {
 			errorMsg = fmt.Sprintf("HTTP %d error", resp.StatusCode)

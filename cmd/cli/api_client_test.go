@@ -356,6 +356,23 @@ func TestRequest_500_ReturnsAPIError(t *testing.T) {
 	assert.Equal(t, http.StatusInternalServerError, apiErr.StatusCode)
 }
 
+// The server sends the HTTP status text in "error" and the reason in
+// "message"; the reason is what the user needs to see.
+func TestRequest_ErrorPrefersMessageOverStatusText(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		stdJSONResponse(w, http.StatusBadRequest, &APIResponse{Error: "Bad Request", Message: "name is required"})
+	}))
+	defer srv.Close()
+
+	client := newTestAPIClient(srv.URL, "sk_x")
+	_, err := client.Get("/things")
+
+	var apiErr *APIError
+	require.ErrorAs(t, err, &apiErr)
+	assert.Equal(t, http.StatusBadRequest, apiErr.StatusCode)
+	assert.Equal(t, "name is required", apiErr.Message)
+}
+
 func TestRequest_ErrorFallsBackToMessage_WhenErrorFieldEmpty(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		stdJSONResponse(w, http.StatusBadRequest, &APIResponse{Message: "use message instead"})
