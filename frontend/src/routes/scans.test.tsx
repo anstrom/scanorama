@@ -436,6 +436,67 @@ describe("ScansPage", () => {
     expect(within(dialog).getByText("2 responding")).toBeInTheDocument();
   });
 
+  it("shows whole-scan counts from the summary, not the current page", async () => {
+    mockUseScanResults.mockReturnValue(
+      makeUseScanResultsResult({
+        data: {
+          ...mockResultsData,
+          total_hosts: 12,
+          summary: {
+            scan_id: "scan-1",
+            total_hosts: 12,
+            total_ports: 241,
+            open_ports: 13,
+            closed_ports: 200,
+            filtered_ports: 27,
+          },
+          pagination: {
+            page: 1,
+            page_size: 2,
+            total_items: 241,
+            total_pages: 121,
+          },
+        },
+      }),
+    );
+    render(<ScansPage />);
+    await userEvent.click(screen.getAllByRole("row")[1]);
+    const dialog = screen.getByRole("dialog", { name: /scan details/i });
+    expect(within(dialog).getByText("12 responding")).toBeInTheDocument();
+    expect(within(dialog).getByText("Open Ports (13)")).toBeInTheDocument();
+    // closed, filtered, open, then the one port in a state the summary
+    // doesn't break out (unknown).
+    expect(within(dialog).getByText("200")).toBeInTheDocument();
+    expect(within(dialog).getByText("27")).toBeInTheDocument();
+    expect(within(dialog).getByText("13")).toBeInTheDocument();
+    expect(within(dialog).getByText("1")).toBeInTheDocument();
+  });
+
+  it("falls back to the page's counts when the summary is all zeros", async () => {
+    // The server sends a zeroed summary when it can't compute one.
+    mockUseScanResults.mockReturnValue(
+      makeUseScanResultsResult({
+        data: {
+          ...mockResultsData,
+          total_hosts: 0,
+          open_ports: 0,
+          summary: {
+            scan_id: "scan-1",
+            total_hosts: 0,
+            total_ports: 0,
+            open_ports: 0,
+            closed_ports: 0,
+          },
+        },
+      }),
+    );
+    render(<ScansPage />);
+    await userEvent.click(screen.getAllByRole("row")[1]);
+    const dialog = screen.getByRole("dialog", { name: /scan details/i });
+    expect(within(dialog).getByText("Open Ports (2)")).toBeInTheDocument();
+    expect(within(dialog).getByText("2 responding")).toBeInTheDocument();
+  });
+
   it("hides the OS rows for a scan that covered several hosts", async () => {
     mockUseScanResults.mockReturnValue(
       makeUseScanResultsResult({

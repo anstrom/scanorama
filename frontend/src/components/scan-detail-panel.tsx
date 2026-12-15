@@ -60,6 +60,35 @@ function ResultsSkeletonRows({ count }: { count: number }) {
   );
 }
 
+type ScanSummary = components["schemas"]["db.ScanSummary"];
+type ScanResult = components["schemas"]["handlers.ScanResult"];
+
+// Port-state counts for the whole scan, sorted by state name, omitting
+// states with no ports. Ports in a state the summary doesn't break out
+// (e.g. "unknown") are counted from the remainder of the total.
+function summaryPortCounts(summary: ScanSummary): [string, number][] {
+  const counts: Record<string, number> = {
+    closed: summary.closed_ports ?? 0,
+    filtered: summary.filtered_ports ?? 0,
+    open: summary.open_ports ?? 0,
+  };
+  const known = counts.closed + counts.filtered + counts.open;
+  counts.unknown = Math.max((summary.total_ports ?? 0) - known, 0);
+  return Object.entries(counts)
+    .filter(([, count]) => count > 0)
+    .sort(([a], [b]) => a.localeCompare(b));
+}
+
+// Port-state counts for the results on one page, sorted by state name.
+function pagePortCounts(results: ScanResult[]): [string, number][] {
+  const counts = results.reduce<Record<string, number>>((acc, r) => {
+    const state = r.state ?? "unknown";
+    acc[state] = (acc[state] ?? 0) + 1;
+    return acc;
+  }, {});
+  return Object.entries(counts).sort(([a], [b]) => a.localeCompare(b));
+}
+
 export function ScanDetailPanel({ scan, onClose }: DetailPanelProps) {
   const { data: profileData, isLoading: profileLoading } = useProfile(
     scan.profile_id,
@@ -114,21 +143,31 @@ export function ScanDetailPanel({ scan, onClose }: DetailPanelProps) {
   const firstShown = (page - 1) * pageSize + 1;
   const lastShown = firstShown + allResults.length - 1;
 
-  // Port state counts derived from the results on this page.
-  const portCounts = allResults.reduce<Record<string, number>>((acc, r) => {
-    const state = r.state ?? "unknown";
-    acc[state] = (acc[state] ?? 0) + 1;
-    return acc;
-  }, {});
+  // Only show open ports in the results table.
+  const openResults = allResults.filter((r) => r.state === "open");
 
-  // Unique IPs that responded in this scan.
-  const uniqueHostCount = new Set(
+  // Totals for the whole scan come from the response summary; the results
+  // array only holds the current page. When the server couldn't compute the
+  // summary it sends zeros, so with results present fall back to this page.
+  const summary = resultsData?.summary;
+  const hasSummary = summary != null && (summary.total_ports ?? 0) > 0;
+  const pageHostCount = new Set(
     allResults.map((r) => r.host_ip).filter(Boolean),
   ).size;
+  const portCounts = hasSummary
+    ? summaryPortCounts(summary)
+    : pagePortCounts(allResults);
+  const openPortCount = hasSummary
+    ? (summary.open_ports ?? 0)
+    : openResults.length;
 
-  // Hosts with results across the whole scan, not just this page.
-  const scanHostCount =
-    resultsData?.summary?.total_hosts ?? resultsData?.total_hosts;
+  // Hosts with results across the whole scan. Without a summary, this page's
+  // hosts stand in only when the results fit on one page.
+  const scanHostCount = hasSummary
+    ? summary.total_hosts
+    : totalPages <= 1
+      ? pageHostCount
+      : undefined;
 
   // OS info belongs to a single host, so it is only shown when the scan
   // covered exactly one host; for a multi-host scan any one row's OS would
@@ -147,9 +186,6 @@ export function ScanDetailPanel({ scan, onClose }: DetailPanelProps) {
         .filter(Boolean)
         .join(" ")
     : undefined;
-
-  // Only show open ports in the results table.
-  const openResults = allResults.filter((r) => r.state === "open");
 
   return (
     <>
@@ -282,8 +318,8 @@ export function ScanDetailPanel({ scan, onClose }: DetailPanelProps) {
                 value={
                   resultsLoading
                     ? "…"
-                    : uniqueHostCount > 0
-                      ? `${uniqueHostCount} responding`
+                    : scanHostCount
+                      ? `${scanHostCount} responding`
                       : undefined
                 }
               />
@@ -301,18 +337,16 @@ export function ScanDetailPanel({ scan, onClose }: DetailPanelProps) {
                 value={
                   resultsLoading ? (
                     "…"
-                  ) : allResults.length > 0 ? (
+                  ) : portCounts.length > 0 ? (
                     <span className="flex flex-wrap gap-2">
-                      {Object.entries(portCounts)
-                        .sort(([a], [b]) => a.localeCompare(b))
-                        .map(([state, count]) => (
-                          <span key={state} className="flex items-center gap-1">
-                            <StatusBadge status={state} />
-                            <span className="tabular-nums text-text-secondary">
-                              {count}
-                            </span>
+                      {portCounts.map(([state, count]) => (
+                        <span key={state} className="flex items-center gap-1">
+                          <StatusBadge status={state} />
+                          <span className="tabular-nums text-text-secondary">
+                            {count}
                           </span>
-                        ))}
+                        </span>
+                      ))}
                     </span>
                   ) : (
                     (scan.ports_scanned ?? "—")
@@ -333,9 +367,7 @@ export function ScanDetailPanel({ scan, onClose }: DetailPanelProps) {
           {/* Results */}
           <section>
             <h3 className="text-xs font-medium text-text-primary mb-3">
-              {resultsLoading
-                ? "Results"
-                : `Open Ports (${openResults.length})`}
+              {resultsLoading ? "Results" : `Open Ports (${openPortCount})`}
             </h3>
 
             {resultsError ? (
