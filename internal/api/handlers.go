@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+
+	apihandlers "github.com/anstrom/scanorama/internal/api/handlers"
 )
 
 // Build information - set via SetBuildInfo, which should be called during server startup.
@@ -29,22 +31,27 @@ func getVersion() string {
 
 // System handler constants.
 const (
-	healthCheckTimeout  = 5 * time.Second
-	apiServiceNameFull  = "scanorama-api"
-	apiServiceName      = "scanorama"
-	apiRespKeyStatus    = "status"
-	apiRespKeyTimestamp = "timestamp"
-	apiRespKeyService   = "service"
-	apiRespKeyVersion   = "version"
+	healthCheckTimeout = 5 * time.Second
+	apiServiceNameFull = "scanorama-api"
+	apiServiceName     = "scanorama"
 )
 
 // livenessHandler provides a simple liveness check endpoint.
 // livenessHandler godoc
+//
+//	@Summary	Liveness check
+//	@Description	Returns simple liveness status without dependency checks
+//	@Tags	System
+//	@Produce	json
+//	@Success	200 {object} LivenessResponse
+//	@Failure	500 {object} apihandlers.ErrorResponse
+//	@Router	/liveness [get]
+//	@ID	getLiveness
 func (s *Server) livenessHandler(w http.ResponseWriter, r *http.Request) {
-	response := map[string]interface{}{
-		apiRespKeyStatus:    "alive",
-		apiRespKeyTimestamp: time.Now().UTC(),
-		"uptime":            time.Since(s.startTime).String(),
+	response := LivenessResponse{
+		Status:    "alive",
+		Timestamp: time.Now().UTC(),
+		Uptime:    time.Since(s.startTime).String(),
 	}
 
 	w.Header().Set("Content-Type", "application/json")
@@ -54,6 +61,17 @@ func (s *Server) livenessHandler(w http.ResponseWriter, r *http.Request) {
 
 // healthHandler provides basic health check endpoint.
 // healthHandler godoc
+//
+//	@Summary	Health check
+//	@Description	Returns service health status including database connectivity
+//	@Tags	System
+//	@Produce	json
+//	@Success	200 {object} HealthResponse
+//	@Success	503 {object} HealthResponse
+//	@Failure	429 {object} apihandlers.ErrorResponse
+//	@Failure	500 {object} apihandlers.ErrorResponse
+//	@Router	/health [get]
+//	@ID	getHealth
 func (s *Server) healthHandler(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), healthCheckTimeout)
 	defer cancel()
@@ -73,10 +91,10 @@ func (s *Server) healthHandler(w http.ResponseWriter, r *http.Request) {
 		checks["database"] = "not configured"
 	}
 
-	response := map[string]interface{}{
-		apiRespKeyStatus:    status,
-		apiRespKeyTimestamp: time.Now().UTC(),
-		"checks":            checks,
+	response := HealthResponse{
+		Status:    status,
+		Timestamp: time.Now().UTC(),
+		Checks:    checks,
 	}
 
 	statusCode := http.StatusOK
@@ -91,12 +109,23 @@ func (s *Server) healthHandler(w http.ResponseWriter, r *http.Request) {
 
 // statusHandler provides detailed status information.
 // statusHandler godoc
+//
+//	@Summary	System status
+//	@Description	Returns detailed system status information
+//	@Tags	System
+//	@Produce	json
+//	@Success	200 {object} StatusResponse
+//	@Failure	401 {object} apihandlers.ErrorResponse
+//	@Failure	429 {object} apihandlers.ErrorResponse
+//	@Failure	500 {object} apihandlers.ErrorResponse
+//	@Router	/status [get]
+//	@ID	getStatus
 func (s *Server) statusHandler(w http.ResponseWriter, r *http.Request) {
-	response := map[string]interface{}{
-		apiRespKeyService:   apiServiceNameFull,
-		apiRespKeyTimestamp: time.Now().UTC(),
-		"uptime":            time.Since(s.startTime).String(),
-		apiRespKeyVersion:   getVersion(),
+	response := StatusResponse{
+		Service:   apiServiceNameFull,
+		Timestamp: time.Now().UTC(),
+		Uptime:    time.Since(s.startTime).String(),
+		Version:   getVersion(),
 	}
 
 	w.Header().Set("Content-Type", "application/json")
@@ -105,13 +134,23 @@ func (s *Server) statusHandler(w http.ResponseWriter, r *http.Request) {
 
 // versionHandler provides version information.
 // versionHandler godoc
+//
+//	@Summary	Version information
+//	@Description	Returns version and build information
+//	@Tags	System
+//	@Produce	json
+//	@Success	200 {object} api.VersionResponse
+//	@Failure	429 {object} apihandlers.ErrorResponse
+//	@Failure	500 {object} apihandlers.ErrorResponse
+//	@Router	/version [get]
+//	@ID	getVersion
 func (s *Server) versionHandler(w http.ResponseWriter, r *http.Request) {
-	response := map[string]interface{}{
-		apiRespKeyVersion:   getVersion(),
-		"commit":            buildCommit,
-		"build_time":        buildTimestamp,
-		apiRespKeyTimestamp: time.Now().UTC(),
-		apiRespKeyService:   apiServiceName,
+	response := VersionResponse{
+		Version:   getVersion(),
+		Commit:    buildCommit,
+		BuildTime: buildTimestamp,
+		Timestamp: time.Now().UTC(),
+		Service:   apiServiceName,
 	}
 
 	s.WriteJSON(w, r, http.StatusOK, response)
@@ -119,6 +158,17 @@ func (s *Server) versionHandler(w http.ResponseWriter, r *http.Request) {
 
 // metricsHandler provides Prometheus-style metrics.
 // metricsHandler godoc
+//
+//	@Summary	Application metrics
+//	@Description	Returns Prometheus metrics for monitoring
+//	@Tags	System
+//	@Produce	text/plain
+//	@Success	200 {string} string
+//	@Failure	401 {object} apihandlers.ErrorResponse
+//	@Failure	404 {object} apihandlers.ErrorResponse
+//	@Failure	500 {object} apihandlers.ErrorResponse
+//	@Router	/metrics [get]
+//	@ID	getMetrics
 func (s *Server) metricsHandler(w http.ResponseWriter, r *http.Request) {
 	if s.prom == nil {
 		http.Error(w, "metrics unavailable", http.StatusNotFound)
@@ -130,14 +180,25 @@ func (s *Server) metricsHandler(w http.ResponseWriter, r *http.Request) {
 
 // adminStatusHandler provides administrative status information.
 // adminStatusHandler godoc
+//
+//	@Summary	Admin status
+//	@Description	Returns administrative status information
+//	@Tags	Admin
+//	@Produce	json
+//	@Security	ApiKeyAuth
+//	@Success	200 {object} api.AdminStatusResponse
+//	@Failure	401 {object} apihandlers.ErrorResponse
+//	@Failure	500 {object} apihandlers.ErrorResponse
+//	@Router	/admin/status [get]
+//	@ID	getAdminStatus
 func (s *Server) adminStatusHandler(w http.ResponseWriter, r *http.Request) {
-	response := map[string]interface{}{
-		"admin_status": "active",
-		"timestamp":    time.Now().UTC(),
-		"server_info": map[string]interface{}{
-			"address":       s.httpServer.Addr,
-			"read_timeout":  s.httpServer.ReadTimeout,
-			"write_timeout": s.httpServer.WriteTimeout,
+	response := AdminStatusResponse{
+		AdminStatus: "active",
+		Timestamp:   time.Now().UTC(),
+		ServerInfo: AdminServerInfo{
+			Address:      s.httpServer.Addr,
+			ReadTimeout:  s.httpServer.ReadTimeout,
+			WriteTimeout: s.httpServer.WriteTimeout,
 		},
 	}
 
@@ -147,4 +208,53 @@ func (s *Server) adminStatusHandler(w http.ResponseWriter, r *http.Request) {
 // redirectToSwagger redirects to the Swagger UI.
 func (s *Server) redirectToSwagger(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/swagger/index.html", http.StatusMovedPermanently)
+}
+
+// The API annotations in this file name the handlers package's error body.
+var _ apihandlers.ErrorResponse
+
+// LivenessResponse is the body of GET /liveness.
+type LivenessResponse struct {
+	Status    string    `json:"status" example:"alive"`
+	Timestamp time.Time `json:"timestamp"`
+	Uptime    string    `json:"uptime" example:"2h30m45s"`
+}
+
+// HealthResponse is the body of GET /health, with one entry in Checks per
+// dependency: "ok", "not configured" or "failed: <reason>".
+type HealthResponse struct {
+	Status    string            `json:"status" example:"healthy" enums:"healthy,unhealthy"`
+	Timestamp time.Time         `json:"timestamp"`
+	Checks    map[string]string `json:"checks"`
+}
+
+// StatusResponse is the body of GET /status.
+type StatusResponse struct {
+	Service   string    `json:"service" example:"scanorama-api"`
+	Timestamp time.Time `json:"timestamp"`
+	Uptime    string    `json:"uptime" example:"2h30m45s"`
+	Version   string    `json:"version" example:"1.2.3"`
+}
+
+// VersionResponse is the body of GET /version: the running build.
+type VersionResponse struct {
+	Version   string    `json:"version" example:"1.2.3"`
+	Commit    string    `json:"commit" example:"abc1234"`
+	BuildTime string    `json:"build_time" example:"2026-01-02T15:04:05Z"`
+	Timestamp time.Time `json:"timestamp"`
+	Service   string    `json:"service" example:"scanorama"`
+}
+
+// AdminStatusResponse is the body of GET /admin/status.
+type AdminStatusResponse struct {
+	AdminStatus string          `json:"admin_status" example:"active"`
+	Timestamp   time.Time       `json:"timestamp"`
+	ServerInfo  AdminServerInfo `json:"server_info"`
+}
+
+// AdminServerInfo describes the HTTP listener. Timeouts are in nanoseconds.
+type AdminServerInfo struct {
+	Address      string        `json:"address" example:"127.0.0.1:8080"`
+	ReadTimeout  time.Duration `json:"read_timeout"`
+	WriteTimeout time.Duration `json:"write_timeout"`
 }

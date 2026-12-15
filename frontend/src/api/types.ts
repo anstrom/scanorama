@@ -1596,6 +1596,56 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        "api.AdminServerInfo": {
+            /** @example 127.0.0.1:8080 */
+            address?: string;
+            read_timeout?: number;
+            write_timeout?: number;
+        };
+        "api.AdminStatusResponse": {
+            /** @example active */
+            admin_status?: string;
+            server_info?: components["schemas"]["api.AdminServerInfo"];
+            timestamp?: string;
+        };
+        "api.HealthResponse": {
+            checks?: {
+                [key: string]: string;
+            };
+            /**
+             * @example healthy
+             * @enum {string}
+             */
+            status?: "healthy" | "unhealthy";
+            timestamp?: string;
+        };
+        "api.LivenessResponse": {
+            /** @example alive */
+            status?: string;
+            timestamp?: string;
+            /** @example 2h30m45s */
+            uptime?: string;
+        };
+        "api.StatusResponse": {
+            /** @example scanorama-api */
+            service?: string;
+            timestamp?: string;
+            /** @example 2h30m45s */
+            uptime?: string;
+            /** @example 1.2.3 */
+            version?: string;
+        };
+        "api.VersionResponse": {
+            /** @example 2026-01-02T15:04:05Z */
+            build_time?: string;
+            /** @example abc1234 */
+            commit?: string;
+            /** @example scanorama */
+            service?: string;
+            timestamp?: string;
+            /** @example 1.2.3 */
+            version?: string;
+        };
         "db.AlertRule": {
             channel_type?: string;
             channel_url?: string;
@@ -1704,7 +1754,8 @@ export interface components {
         "db.SearchResult": {
             id?: string;
             label?: string;
-            type?: string;
+            /** @enum {string} */
+            type?: "host" | "network" | "scan" | "profile";
             url?: string;
         };
         "db.SearchResults": {
@@ -1745,14 +1796,6 @@ export interface components {
             id?: string;
             updated_at?: string;
             url?: string;
-        };
-        "docs.AdminStatusResponse": {
-            /** @example active */
-            admin_status?: string;
-            server_info?: {
-                [key: string]: unknown;
-            };
-            timestamp?: string;
         };
         "docs.CertificateResponse": {
             host_id?: string;
@@ -1946,16 +1989,6 @@ export interface components {
             request_id?: string;
             timestamp?: string;
         };
-        "docs.HealthResponse": {
-            checks?: {
-                [key: string]: string;
-            };
-            /** @example healthy */
-            status?: string;
-            timestamp?: string;
-            /** @example 2h30m45s */
-            uptime?: string;
-        };
         "docs.HostCreateRequest": {
             /**
              * @description Active controls scanning; omitted or null means the host is scanned.
@@ -2138,13 +2171,6 @@ export interface components {
              *     ]
              */
             tags?: string[];
-        };
-        "docs.LivenessResponse": {
-            /** @example alive */
-            status?: string;
-            timestamp?: string;
-            /** @example 2h30m45s */
-            uptime?: string;
         };
         "docs.NameCandidateResponse": {
             /** @example sams-macbook.local */
@@ -2505,15 +2531,6 @@ export interface components {
             type?: "scan" | "discovery";
             updated_at?: string;
         };
-        "docs.StatusResponse": {
-            /** @example scanorama-api */
-            service?: string;
-            timestamp?: string;
-            /** @example 2h30m45s */
-            uptime?: string;
-            /** @example 1.2.3 */
-            version?: string;
-        };
         "docs.UpdateNetworkRequest": {
             /** @example 192.168.1.0/24 */
             cidr?: string;
@@ -2557,13 +2574,6 @@ export interface components {
              */
             targets?: string[];
         };
-        "docs.VersionResponse": {
-            /** @example scanorama */
-            service?: string;
-            timestamp?: string;
-            /** @example 1.2.3 */
-            version?: string;
-        };
         "handlers.ActivityEvent": {
             data?: components["schemas"]["handlers.ActivityEventData"];
             request_id?: string;
@@ -2593,8 +2603,11 @@ export interface components {
             /** @description scan_update */
             scan_id?: string;
             start_time?: string;
-            /** @description scan_update and discovery_update */
-            status?: string;
+            /**
+             * @description scan_update and discovery_update
+             * @enum {string}
+             */
+            status?: "queued" | "running" | "completed" | "failed";
             target?: string;
         };
         "handlers.ActivityResponse": {
@@ -2766,7 +2779,11 @@ export interface components {
             limit?: number;
             network_cidr?: string;
             os_family?: string;
-            stage?: string;
+            /**
+             * @description Stage limits the batch to one stage; empty means every eligible stage.
+             * @enum {string}
+             */
+            stage?: "os_detection" | "port_expansion" | "service_scan" | "identity_enrichment" | "refresh";
         };
         "handlers.triggerHostResponse": {
             host_id?: string;
@@ -2823,8 +2840,11 @@ export interface components {
             reason?: string;
             /** @description nmap scan type to use */
             scan_type?: string;
-            /** @description os_detection, port_expansion, service_scan, refresh, skip */
-            stage?: string;
+            /**
+             * @description Stage is the recommended next step; skip means nothing is needed.
+             * @enum {string}
+             */
+            stage?: "os_detection" | "port_expansion" | "service_scan" | "identity_enrichment" | "refresh" | "skip";
         };
         "services.SuggestionGroup": {
             /** @description matches ScanStage.Stage */
@@ -2915,7 +2935,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.AdminStatusResponse"];
+                    "application/json": components["schemas"]["api.AdminStatusResponse"];
                 };
             };
             /** @description Unauthorized */
@@ -2924,16 +2944,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Internal Server Error */
@@ -2942,7 +2953,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
         };
@@ -3233,6 +3244,15 @@ export interface operations {
                     "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
             /** @description Internal Server Error */
             500: {
                 headers: {
@@ -3268,6 +3288,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
+                };
             };
             /** @description Internal Server Error */
             500: {
@@ -4299,7 +4328,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.HealthResponse"];
+                    "application/json": components["schemas"]["api.HealthResponse"];
                 };
             };
             /** @description Too Many Requests */
@@ -4308,7 +4337,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Internal Server Error */
@@ -4317,7 +4346,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Service Unavailable */
@@ -4326,7 +4355,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.HealthResponse"];
+                    "application/json": components["schemas"]["api.HealthResponse"];
                 };
             };
         };
@@ -5002,7 +5031,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.LivenessResponse"];
+                    "application/json": components["schemas"]["api.LivenessResponse"];
                 };
             };
             /** @description Internal Server Error */
@@ -5011,7 +5040,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
         };
@@ -5034,13 +5063,22 @@ export interface operations {
                     "text/plain": string;
                 };
             };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
             /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "text/plain": components["schemas"]["docs.ErrorResponse"];
+                    "text/plain": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Internal Server Error */
@@ -5049,7 +5087,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "text/plain": components["schemas"]["docs.ErrorResponse"];
+                    "text/plain": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
         };
@@ -6076,6 +6114,15 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -8035,7 +8082,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.StatusResponse"];
+                    "application/json": components["schemas"]["api.StatusResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Too Many Requests */
@@ -8044,7 +8100,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Internal Server Error */
@@ -8053,7 +8109,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
         };
@@ -8073,7 +8129,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.VersionResponse"];
+                    "application/json": components["schemas"]["api.VersionResponse"];
                 };
             };
             /** @description Too Many Requests */
@@ -8082,7 +8138,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Internal Server Error */
@@ -8091,7 +8147,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
         };

@@ -44,7 +44,6 @@ describe("useHealth", () => {
     mockGet.mockResolvedValue(
       ok({
         status: "healthy",
-        uptime: "2h30m",
         checks: { database: "ok", scanner: "ok" },
       }),
     );
@@ -53,7 +52,6 @@ describe("useHealth", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
     expect(result.current.data?.status).toBe("healthy");
-    expect(result.current.data?.uptime).toBe("2h30m");
   });
 
   it("returns checks map on success", async () => {
