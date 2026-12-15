@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -627,6 +628,45 @@ func TestProfileRepository_GetProfile_NotFound(t *testing.T) {
 
 	_, err := NewProfileRepository(db).GetProfile(context.Background(), "nonexistent-profile-id")
 	require.Error(t, err)
+}
+
+// The array columns must survive the driver: it returns text[] as "{a,b}".
+func TestProfileRepository_ReadsArrayColumns(t *testing.T) {
+	db := connectTestDB(t)
+	defer db.Close()
+	ctx := context.Background()
+
+	id := "array-columns-" + uuid.NewString()
+	_, err := db.ExecContext(ctx, `
+		INSERT INTO scan_profiles (id, name, os_family, os_pattern, ports, scan_type, scripts, priority)
+		VALUES ($1, $1, $2, $3, '22,80', 'connect', $4, 70)`,
+		id, pq.Array([]string{"linux", "freebsd"}), pq.Array([]string{".*Ubuntu.*"}),
+		pq.Array([]string{"ssh-hostkey", "banner"}))
+	require.NoError(t, err)
+	t.Cleanup(func() { _, _ = db.ExecContext(ctx, `DELETE FROM scan_profiles WHERE id = $1`, id) })
+
+	repo := NewProfileRepository(db)
+	check := func(t *testing.T, profile *ScanProfile) {
+		t.Helper()
+		assert.Equal(t, pq.StringArray{"linux", "freebsd"}, profile.OSFamily)
+		assert.Equal(t, pq.StringArray{".*Ubuntu.*"}, profile.OSPattern)
+		assert.Equal(t, pq.StringArray{"ssh-hostkey", "banner"}, profile.Scripts)
+		assert.Equal(t, 70, profile.Priority)
+	}
+
+	got, err := repo.GetProfile(ctx, id)
+	require.NoError(t, err)
+	check(t, got)
+
+	all, _, err := repo.ListProfiles(ctx, ProfileFilters{}, 0, 1000)
+	require.NoError(t, err)
+	for _, profile := range all {
+		if profile.ID == id {
+			check(t, profile)
+			return
+		}
+	}
+	t.Fatalf("profile %s missing from the list", id)
 }
 
 func TestProfileRepository_UpdateBuiltIn_Rejected(t *testing.T) {

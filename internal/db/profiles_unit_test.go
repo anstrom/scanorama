@@ -127,7 +127,7 @@ func TestListProfiles_Unit(t *testing.T) {
 // ── CreateProfile ─────────────────────────────────────────────────────────────
 
 var profileColumns = []string{
-	"id", "name", "description", "os_family", "ports", "scan_type",
+	"id", "name", "description", "os_family", "os_pattern", "ports", "scan_type",
 	"timing", "scripts", "options", "priority", "built_in",
 	"created_at", "updated_at",
 }
@@ -135,7 +135,7 @@ var profileColumns = []string{
 func profileRow(id, name string, now time.Time) []driver.Value {
 	return []driver.Value{
 		id, name,
-		nil, nil, // description, os_family (NULL)
+		nil, nil, nil, // description, os_family, os_pattern (NULL)
 		"22,80", "connect",
 		nil, nil, // timing, scripts (NULL)
 		[]byte("{}"), // options
@@ -438,15 +438,16 @@ func TestScanProfileRow(t *testing.T) {
 		mock.ExpectQuery("SELECT").WillReturnRows(
 			sqlmock.NewRows(profileColumns).AddRow(
 				"prof-id", "My Profile",
-				&desc,                   // description
-				nil,                     // os_family
-				"80",                    // ports
-				"syn",                   // scan_type
-				&timing,                 // timing
-				nil,                     // scripts
-				[]byte(`{"key":"val"}`), // options
-				5,                       // priority
-				true,                    // built_in
+				&desc,                     // description
+				[]byte("{linux,freebsd}"), // os_family, as the driver returns text[]
+				[]byte(`{".*Ubuntu.*"}`),  // os_pattern
+				"80",                      // ports
+				"syn",                     // scan_type
+				&timing,                   // timing
+				[]byte("{ssh-hostkey}"),   // scripts
+				[]byte(`{"key":"val"}`),   // options
+				5,                         // priority
+				true,                      // built_in
 				now, now,
 			))
 
@@ -458,6 +459,9 @@ func TestScanProfileRow(t *testing.T) {
 		profile, err := scanProfileRow(rows)
 		require.NoError(t, err)
 		require.NotNil(t, profile)
+		assert.Equal(t, pq.StringArray{"linux", "freebsd"}, profile.OSFamily)
+		assert.Equal(t, pq.StringArray{".*Ubuntu.*"}, profile.OSPattern)
+		assert.Equal(t, pq.StringArray{"ssh-hostkey"}, profile.Scripts)
 		assert.Equal(t, "a description", profile.Description)
 		assert.Equal(t, "T4", profile.Timing)
 		assert.Equal(t, 5, profile.Priority)

@@ -45,17 +45,17 @@ func scanProfileRow(rows *sql.Rows) (*ScanProfile, error) {
 	var description *string
 	var timing *string
 	var options []byte
-	var osFamily, scripts interface{}
 
 	err := rows.Scan(
 		&profile.ID,
 		&profile.Name,
 		&description,
-		&osFamily,
+		&profile.OSFamily,
+		&profile.OSPattern,
 		&profile.Ports,
 		&profile.ScanType,
 		&timing,
-		&scripts,
+		&profile.Scripts,
 		&options,
 		&profile.Priority,
 		&profile.BuiltIn,
@@ -74,10 +74,6 @@ func scanProfileRow(rows *sql.Rows) (*ScanProfile, error) {
 		profile.Timing = *timing
 	}
 
-	// Handle PostgreSQL arrays.
-	profile.OSFamily = parsePostgreSQLArray(osFamily)
-	profile.Scripts = parsePostgreSQLArray(scripts)
-
 	// Handle JSONB options.
 	if len(options) > 0 {
 		profile.Options = JSONB(string(options))
@@ -91,7 +87,7 @@ func (r *ProfileRepository) ListProfiles(ctx context.Context, filters ProfileFil
 	offset, limit int) ([]*ScanProfile, int64, error) {
 	// Build the base query.
 	baseQuery := `
-		SELECT id, name, description, os_family, ports, scan_type,
+		SELECT id, name, description, os_family, os_pattern, ports, scan_type,
 		       timing, scripts, options, priority, built_in,
 		       created_at, updated_at
 		FROM scan_profiles`
@@ -226,7 +222,7 @@ func (r *ProfileRepository) CreateProfile(ctx context.Context, input CreateProfi
 // GetProfile retrieves a profile by ID.
 func (r *ProfileRepository) GetProfile(ctx context.Context, id string) (*ScanProfile, error) {
 	query := `
-		SELECT id, name, description, os_family, ports, scan_type,
+		SELECT id, name, description, os_family, os_pattern, ports, scan_type,
 		       timing, scripts, options, priority, built_in,
 		       created_at, updated_at
 		FROM scan_profiles
@@ -236,17 +232,17 @@ func (r *ProfileRepository) GetProfile(ctx context.Context, id string) (*ScanPro
 	var description sql.NullString
 	var timing sql.NullString
 	var options []byte
-	var osFamily, scripts interface{}
 
 	err := r.db.QueryRowContext(ctx, query, id).Scan(
 		&profile.ID,
 		&profile.Name,
 		&description,
-		&osFamily,
+		&profile.OSFamily,
+		&profile.OSPattern,
 		&profile.Ports,
 		&profile.ScanType,
 		&timing,
-		&scripts,
+		&profile.Scripts,
 		&options,
 		&profile.Priority,
 		&profile.BuiltIn,
@@ -266,18 +262,6 @@ func (r *ProfileRepository) GetProfile(ctx context.Context, id string) (*ScanPro
 	}
 	if timing.Valid {
 		profile.Timing = timing.String
-	}
-
-	// Handle PostgreSQL arrays.
-	if osFamily != nil {
-		if arr, ok := osFamily.(pq.StringArray); ok {
-			profile.OSFamily = []string(arr)
-		}
-	}
-	if scripts != nil {
-		if arr, ok := scripts.(pq.StringArray); ok {
-			profile.Scripts = []string(arr)
-		}
 	}
 
 	// Handle JSONB options.
