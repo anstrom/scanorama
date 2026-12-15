@@ -1228,7 +1228,7 @@ func runSNMPEnrichment(database *db.DB, hosts []Host, config *ScanConfig) {
 
 	for i := range hosts {
 		h := &hosts[i]
-		if !hasSNMPPort(h.Ports) {
+		if !wantsSNMPEnrichment(h) {
 			continue
 		}
 		dbHost, err := hostRepo.GetByIP(ctx, db.IPAddr{IP: net.ParseIP(h.Address)})
@@ -1296,6 +1296,13 @@ func refreshDeviceTypes(ctx context.Context, repo deviceTypeRefresher, hostIDs .
 			logging.Warn("device type classification failed", "host_id", id, "error", err)
 		}
 	}
+}
+
+// wantsSNMPEnrichment reports whether SNMP enrichment should probe h: it is up
+// and has UDP 161 open. A host that is not up has no stored row to attach
+// the data to, and its 161 may only be an open|filtered non-reply.
+func wantsSNMPEnrichment(h *Host) bool {
+	return h.Status == db.HostStatusUp && hasSNMPPort(h.Ports)
 }
 
 // hasSNMPPort reports whether port 161 UDP is open in a port list.
