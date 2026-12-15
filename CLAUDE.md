@@ -133,7 +133,7 @@ Key rules enforced by `.golangci.yml`:
 | `goconst` | Strings appearing 3+ times must be named constants |
 | `funlen` | Functions ≤ 100 lines and ≤ 50 statements |
 | `gocyclo` | Cyclomatic complexity ≤ 15 |
-| `forbidigo` | No SQL calls (`QueryContext`, `ExecContext`, `GetContext`, ...) outside `internal/db`; the allowlist of older files in `.golangci.yml` only shrinks |
+| `forbidigo` | No SQL calls (`QueryContext`, `ExecContext`, `GetContext`, ...) outside `internal/db` and the two auth repositories (`internal/auth/{apikey,session}_repository.go`); the allowlist of older files in `.golangci.yml` only shrinks |
 
 Fix lint violations with `git commit --fixup` + autosquash — never standalone fix commits.
 
@@ -217,7 +217,7 @@ work doesn't end in a PR, run `/review-pr --branch` yourself. The skill
 - Return `make([]T, 0)` (not `var s []T`) when a nil slice would serialize as JSON `null` — prefer `[]` at API boundaries
 - Wrap errors with `fmt.Errorf("context: %w", err)` for stack-traceable error chains
 - Use `sql.ErrNoRows` specifically for not-found; wrap in `apierrors.NewScanError(apierrors.CodeNotFound, ...)`
-- Repository pattern: all DB access via `*Repository` structs, never raw queries in handlers
+- Repository pattern: all DB access via `*Repository` structs in `internal/db` (API keys and UI sessions: `internal/auth/*_repository.go`), never raw queries in handlers or services
 
 ## Project Structure
 
