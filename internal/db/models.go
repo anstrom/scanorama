@@ -563,20 +563,21 @@ type Network struct {
 	Name                string      `db:"name" json:"name"`
 	CIDR                NetworkAddr `db:"cidr" json:"cidr"`
 	Description         *string     `db:"description" json:"description,omitempty"`
-	DiscoveryMethod     string      `db:"discovery_method" json:"discovery_method"`
+	DiscoveryMethod     string      `db:"discovery_method" json:"discovery_method" enums:"ping,tcp,arp,icmp"`
 	IsActive            bool        `db:"is_active" json:"is_active"`
 	ScanEnabled         bool        `db:"scan_enabled" json:"scan_enabled"`
 	ScanIntervalSeconds int         `db:"scan_interval_seconds" json:"scan_interval_seconds"`
 	ScanPorts           string      `db:"scan_ports" json:"scan_ports"`
-	ScanType            string      `db:"scan_type" json:"scan_type"`
-	LastDiscovery       *time.Time  `db:"last_discovery" json:"last_discovery,omitempty"`
-	LastScan            *time.Time  `db:"last_scan" json:"last_scan,omitempty"`
-	HostCount           int         `db:"host_count" json:"host_count"`
-	ActiveHostCount     int         `db:"active_host_count" json:"active_host_count"`
-	CreatedAt           time.Time   `db:"created_at" json:"created_at"`
-	UpdatedAt           time.Time   `db:"updated_at" json:"updated_at"`
-	CreatedBy           *string     `db:"created_by" json:"created_by,omitempty"`
-	ModifiedBy          *string     `db:"modified_by" json:"modified_by,omitempty"`
+	// ScanType is the scan type used when this network is scanned.
+	ScanType        string     `db:"scan_type" json:"scan_type"`
+	LastDiscovery   *time.Time `db:"last_discovery" json:"last_discovery,omitempty"`
+	LastScan        *time.Time `db:"last_scan" json:"last_scan,omitempty"`
+	HostCount       int        `db:"host_count" json:"host_count"`
+	ActiveHostCount int        `db:"active_host_count" json:"active_host_count"`
+	CreatedAt       time.Time  `db:"created_at" json:"created_at"`
+	UpdatedAt       time.Time  `db:"updated_at" json:"updated_at"`
+	CreatedBy       *string    `db:"created_by" json:"created_by,omitempty"`
+	ModifiedBy      *string    `db:"modified_by" json:"modified_by,omitempty"`
 }
 
 // NetworkExclusion represents an IP exclusion rule for networks.

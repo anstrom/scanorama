@@ -309,7 +309,10 @@ describe("useCreateDiscoveryJob", () => {
     );
     await actHook(async () => {
       await expect(
-        result.current.mutateAsync({ networks: ["192.168.1.0/24"] }),
+        result.current.mutateAsync({
+          networks: ["192.168.1.0/24"],
+          method: "ping",
+        }),
       ).rejects.toThrow("network already exists");
     });
   });
@@ -328,7 +331,10 @@ describe("useCreateDiscoveryJob", () => {
     );
     await actHook(async () => {
       await expect(
-        result.current.mutateAsync({ networks: ["192.168.1.0/24"] }),
+        result.current.mutateAsync({
+          networks: ["192.168.1.0/24"],
+          method: "ping",
+        }),
       ).rejects.toThrow("Failed to create discovery job.");
     });
   });

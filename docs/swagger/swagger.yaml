@@ -272,6 +272,71 @@ definitions:
       days:
         type: integer
     type: object
+  db.Network:
+    properties:
+      active_host_count:
+        type: integer
+      cidr:
+        type: string
+      created_at:
+        type: string
+      created_by:
+        type: string
+      description:
+        type: string
+      discovery_method:
+        enum:
+        - ping
+        - tcp
+        - arp
+        - icmp
+        type: string
+      host_count:
+        type: integer
+      id:
+        type: string
+      is_active:
+        type: boolean
+      last_discovery:
+        type: string
+      last_scan:
+        type: string
+      modified_by:
+        type: string
+      name:
+        type: string
+      scan_enabled:
+        type: boolean
+      scan_interval_seconds:
+        type: integer
+      scan_ports:
+        type: string
+      scan_type:
+        description: ScanType is the scan type used when this network is scanned.
+        type: string
+      updated_at:
+        type: string
+    type: object
+  db.NetworkExclusion:
+    properties:
+      created_at:
+        type: string
+      created_by:
+        type: string
+      enabled:
+        type: boolean
+      excluded_cidr:
+        type: string
+      id:
+        type: string
+      network_id:
+        description: NULL for global exclusions
+        type: string
+      reason:
+        type: string
+      updated_at:
+        type: string
+    type: object
   db.PortDefinition:
     properties:
       category:
@@ -427,67 +492,6 @@ definitions:
         example: TLS 1.3
         type: string
     type: object
-  docs.CreateDiscoveryJobRequest:
-    properties:
-      description:
-        type: string
-      enabled:
-        example: true
-        type: boolean
-      method:
-        enum:
-        - ping
-        - arp
-        - icmp
-        - tcp_connect
-        - dns
-        example: ping
-        type: string
-      name:
-        example: Office Network Discovery
-        type: string
-      networks:
-        example:
-        - 192.168.1.0/24
-        items:
-          type: string
-        type: array
-    type: object
-  docs.CreateExclusionRequest:
-    properties:
-      excluded_cidr:
-        example: 192.168.1.128/25
-        type: string
-      reason:
-        example: Reserved for printers
-        type: string
-    type: object
-  docs.CreateNetworkRequest:
-    properties:
-      cidr:
-        example: 192.168.1.0/24
-        type: string
-      description:
-        example: Main office network
-        type: string
-      discovery_method:
-        enum:
-        - ping
-        - tcp
-        - arp
-        - icmp
-        example: ping
-        type: string
-      is_active:
-        example: true
-        type: boolean
-      name:
-        example: Office Network
-        type: string
-      scan_enabled:
-        example: true
-        type: boolean
-    type: object
   docs.CreateProfileRequest:
     properties:
       description:
@@ -633,65 +637,6 @@ definitions:
         - voip
         - unknown
         example: printer
-        type: string
-    type: object
-  docs.DiscoveryJobResponse:
-    properties:
-      completed_at:
-        type: string
-      created_at:
-        type: string
-      created_by:
-        type: string
-      description:
-        type: string
-      enabled:
-        example: true
-        type: boolean
-      hosts_found:
-        example: 12
-        type: integer
-      id:
-        example: 550e8400-e29b-41d4-a716-446655440004
-        type: string
-      last_error:
-        type: string
-      last_run:
-        type: string
-      method:
-        enum:
-        - ping
-        - arp
-        - icmp
-        - tcp_connect
-        - dns
-        example: ping
-        type: string
-      name:
-        example: Network Discovery
-        type: string
-      networks:
-        example:
-        - 192.168.1.0/24
-        items:
-          type: string
-        type: array
-      next_run:
-        type: string
-      progress:
-        example: 45.5
-        type: number
-      started_at:
-        type: string
-      status:
-        enum:
-        - pending
-        - running
-        - completed
-        - failed
-        example: running
-        type: string
-      updated_at:
         type: string
     type: object
   docs.ErrorResponse:
@@ -977,31 +922,6 @@ definitions:
         example: true
         type: boolean
     type: object
-  docs.NetworkExclusionResponse:
-    properties:
-      created_at:
-        type: string
-      created_by:
-        example: admin
-        type: string
-      enabled:
-        example: true
-        type: boolean
-      excluded_cidr:
-        example: 192.168.1.128/25
-        type: string
-      id:
-        example: 550e8400-e29b-41d4-a716-446655440011
-        type: string
-      network_id:
-        example: 550e8400-e29b-41d4-a716-446655440010
-        type: string
-      reason:
-        example: Reserved for printers
-        type: string
-      updated_at:
-        type: string
-    type: object
   docs.NetworkResponse:
     properties:
       active_host_count:
@@ -1067,41 +987,11 @@ definitions:
       updated_at:
         type: string
     type: object
-  docs.NetworkStatsResponse:
-    properties:
-      exclusions:
-        additionalProperties: true
-        type: object
-      hosts:
-        additionalProperties: true
-        type: object
-      networks:
-        additionalProperties: true
-        type: object
-    type: object
-  docs.PaginatedDiscoveryJobsResponse:
-    properties:
-      data:
-        items:
-          $ref: '#/definitions/docs.DiscoveryJobResponse'
-        type: array
-      pagination:
-        $ref: '#/definitions/docs.PaginationInfo'
-    type: object
   docs.PaginatedHostsResponse:
     properties:
       data:
         items:
           $ref: '#/definitions/docs.HostResponse'
-        type: array
-      pagination:
-        $ref: '#/definitions/docs.PaginationInfo'
-    type: object
-  docs.PaginatedNetworksResponse:
-    properties:
-      data:
-        items:
-          $ref: '#/definitions/docs.NetworkResponse'
         type: array
       pagination:
         $ref: '#/definitions/docs.PaginationInfo'
@@ -1255,12 +1145,6 @@ definitions:
         - aggressive
         - insane
         example: aggressive
-        type: string
-    type: object
-  docs.RenameNetworkRequest:
-    properties:
-      new_name:
-        example: New Office Network
         type: string
     type: object
   docs.SNMPDataResponse:
@@ -1541,32 +1425,6 @@ definitions:
       updated_at:
         type: string
     type: object
-  docs.UpdateNetworkRequest:
-    properties:
-      cidr:
-        example: 192.168.1.0/24
-        type: string
-      description:
-        example: Main office network
-        type: string
-      discovery_method:
-        enum:
-        - ping
-        - tcp
-        - arp
-        - icmp
-        example: ping
-        type: string
-      is_active:
-        example: true
-        type: boolean
-      name:
-        example: Office Network
-        type: string
-      scan_enabled:
-        example: true
-        type: boolean
-    type: object
   docs.UpdateScanRequest:
     properties:
       description:
@@ -1702,6 +1560,41 @@ definitions:
           cookie.
         type: boolean
     type: object
+  handlers.CreateExclusionRequest:
+    properties:
+      excluded_cidr:
+        type: string
+      reason:
+        type: string
+    required:
+    - excluded_cidr
+    type: object
+  handlers.CreateNetworkRequest:
+    properties:
+      cidr:
+        type: string
+      description:
+        type: string
+      discovery_method:
+        enum:
+        - ping
+        - tcp
+        - arp
+        - icmp
+        type: string
+      is_active:
+        type: boolean
+      name:
+        maxLength: 100
+        minLength: 1
+        type: string
+      scan_enabled:
+        type: boolean
+    required:
+    - cidr
+    - discovery_method
+    - name
+    type: object
   handlers.CreateSessionRequest:
     properties:
       api_key:
@@ -1723,6 +1616,118 @@ definitions:
       device_type:
         type: string
     type: object
+  handlers.DiscoveryRequest:
+    properties:
+      description:
+        type: string
+      enabled:
+        type: boolean
+      method:
+        enum:
+        - ping
+        - arp
+        - icmp
+        - tcp_connect
+        - dns
+        type: string
+      name:
+        description: 'Name is accepted and ignored: discovery jobs have no name.'
+        maxLength: 255
+        type: string
+      network_id:
+        type: string
+      networks:
+        items:
+          type: string
+        minItems: 1
+        type: array
+      options:
+        additionalProperties:
+          type: string
+        type: object
+      ports:
+        type: string
+      retries:
+        type: integer
+      schedule_id:
+        type: integer
+      tags:
+        items:
+          type: string
+        type: array
+      timeout:
+        type: integer
+    required:
+    - method
+    - networks
+    type: object
+  handlers.DiscoveryResponse:
+    properties:
+      created_at:
+        type: string
+      created_by:
+        type: string
+      description:
+        type: string
+      enabled:
+        type: boolean
+      error_count:
+        type: integer
+      hosts_found:
+        type: integer
+      id:
+        type: string
+      last_error:
+        type: string
+      method:
+        enum:
+        - ping
+        - arp
+        - icmp
+        - tcp
+        - tcp_connect
+        - dns
+        type: string
+      name:
+        type: string
+      networks:
+        items:
+          type: string
+        type: array
+      next_run:
+        type: string
+      options:
+        additionalProperties:
+          type: string
+        type: object
+      ports:
+        type: string
+      progress:
+        type: number
+      retries:
+        type: integer
+      run_count:
+        type: integer
+      schedule_id:
+        type: integer
+      started_at:
+        type: string
+      status:
+        enum:
+        - pending
+        - running
+        - completed
+        - failed
+        type: string
+      tags:
+        items:
+          type: string
+        type: array
+      timeout:
+        type: integer
+      updated_at:
+        type: string
+    type: object
   handlers.ErrorResponse:
     properties:
       error:
@@ -1730,6 +1735,20 @@ definitions:
       message:
         type: string
       request_id:
+        type: string
+      timestamp:
+        type: string
+    type: object
+  handlers.JobStoppedResponse:
+    properties:
+      id:
+        type: string
+      message:
+        type: string
+      request_id:
+        type: string
+      status:
+        example: stopped
         type: string
       timestamp:
         type: string
@@ -1751,6 +1770,21 @@ definitions:
         type: integer
       family:
         type: string
+    type: object
+  handlers.PaginatedResponse:
+    properties:
+      data: {}
+      pagination:
+        properties:
+          page:
+            type: integer
+          page_size:
+            type: integer
+          total_items:
+            type: integer
+          total_pages:
+            type: integer
+        type: object
     type: object
   handlers.PortCategoriesResponse:
     properties:
@@ -1780,6 +1814,15 @@ definitions:
         type: integer
       total_pages:
         type: integer
+    type: object
+  handlers.RenameNetworkRequest:
+    properties:
+      new_name:
+        maxLength: 100
+        minLength: 1
+        type: string
+    required:
+    - new_name
     type: object
   handlers.ScheduleResponse:
     properties:
@@ -1892,6 +1935,28 @@ definitions:
         items:
           $ref: '#/definitions/handlers.PortCount'
         type: array
+    type: object
+  handlers.UpdateNetworkRequest:
+    properties:
+      cidr:
+        type: string
+      description:
+        type: string
+      discovery_method:
+        enum:
+        - ping
+        - tcp
+        - arp
+        - icmp
+        type: string
+      is_active:
+        type: boolean
+      name:
+        maxLength: 100
+        minLength: 1
+        type: string
+      scan_enabled:
+        type: boolean
     type: object
   handlers.WebSocketMessage:
     properties:
@@ -2081,6 +2146,40 @@ definitions:
         type: integer
       skipped:
         type: integer
+    type: object
+  services.ExclusionCounts:
+    properties:
+      global:
+        type: integer
+      network:
+        type: integer
+      total:
+        type: integer
+    type: object
+  services.NetworkCounts:
+    properties:
+      active:
+        type: integer
+      scan_enabled:
+        type: integer
+      total:
+        type: integer
+    type: object
+  services.NetworkHosts:
+    properties:
+      active:
+        type: integer
+      total:
+        type: integer
+    type: object
+  services.NetworkStatsSummary:
+    properties:
+      exclusions:
+        $ref: '#/definitions/services.ExclusionCounts'
+      hosts:
+        $ref: '#/definitions/services.NetworkHosts'
+      networks:
+        $ref: '#/definitions/services.NetworkCounts'
     type: object
   services.ProfileRecommendation:
     properties:
@@ -2848,9 +2947,10 @@ paths:
         in: query
         name: page
         type: integer
-      - default: 20
+      - default: 50
         description: Items per page
         in: query
+        maximum: 100
         name: page_size
         type: integer
       - description: Filter by status
@@ -2862,25 +2962,36 @@ paths:
         in: query
         name: status
         type: string
+      - description: Filter by discovery method
+        in: query
+        name: method
+        type: string
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/docs.PaginatedDiscoveryJobsResponse'
+            allOf:
+            - $ref: '#/definitions/handlers.PaginatedResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/handlers.DiscoveryResponse'
+                  type: array
+              type: object
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: List discovery jobs
@@ -2897,30 +3008,26 @@ paths:
         name: discovery
         required: true
         schema:
-          $ref: '#/definitions/docs.CreateDiscoveryJobRequest'
+          $ref: '#/definitions/handlers.DiscoveryRequest'
       produces:
       - application/json
       responses:
         "201":
           description: Created
           schema:
-            $ref: '#/definitions/docs.DiscoveryJobResponse'
+            $ref: '#/definitions/handlers.DiscoveryResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
-        "422":
-          description: Unprocessable Entity
-          schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Create discovery job
@@ -2943,23 +3050,23 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/docs.DiscoveryJobResponse'
+            $ref: '#/definitions/handlers.DiscoveryResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Get discovery job
@@ -2982,27 +3089,31 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/docs.DiscoveryJobResponse'
+            $ref: '#/definitions/handlers.DiscoveryResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "409":
           description: Conflict
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Start discovery
@@ -3025,27 +3136,23 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/docs.DiscoveryJobResponse'
+            $ref: '#/definitions/handlers.JobStoppedResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
-        "409":
-          description: Conflict
-          schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Stop discovery
@@ -3062,16 +3169,16 @@ paths:
           description: OK
           schema:
             items:
-              $ref: '#/definitions/docs.NetworkExclusionResponse'
+              $ref: '#/definitions/db.NetworkExclusion'
             type: array
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: List global exclusions
@@ -3088,30 +3195,26 @@ paths:
         name: exclusion
         required: true
         schema:
-          $ref: '#/definitions/docs.CreateExclusionRequest'
+          $ref: '#/definitions/handlers.CreateExclusionRequest'
       produces:
       - application/json
       responses:
         "201":
           description: Created
           schema:
-            $ref: '#/definitions/docs.NetworkExclusionResponse'
+            $ref: '#/definitions/db.NetworkExclusion'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
-        "422":
-          description: Unprocessable Entity
-          schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Create global exclusion
@@ -3134,19 +3237,19 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Delete exclusion
@@ -3755,9 +3858,10 @@ paths:
         in: query
         name: page
         type: integer
-      - default: 20
+      - default: 50
         description: Items per page
         in: query
+        maximum: 100
         name: page_size
         type: integer
       - description: Include inactive networks
@@ -3774,19 +3878,26 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/docs.PaginatedNetworksResponse'
+            allOf:
+            - $ref: '#/definitions/handlers.PaginatedResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/db.Network'
+                  type: array
+              type: object
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: List networks
@@ -3803,34 +3914,30 @@ paths:
         name: network
         required: true
         schema:
-          $ref: '#/definitions/docs.CreateNetworkRequest'
+          $ref: '#/definitions/handlers.CreateNetworkRequest'
       produces:
       - application/json
       responses:
         "201":
           description: Created
           schema:
-            $ref: '#/definitions/docs.NetworkResponse'
+            $ref: '#/definitions/db.Network'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "409":
           description: Conflict
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
-        "422":
-          description: Unprocessable Entity
-          schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Create network
@@ -3853,19 +3960,19 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Delete network
@@ -3887,23 +3994,23 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/docs.NetworkResponse'
+            $ref: '#/definitions/db.Network'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Get network
@@ -3926,34 +4033,34 @@ paths:
         name: network
         required: true
         schema:
-          $ref: '#/definitions/docs.UpdateNetworkRequest'
+          $ref: '#/definitions/handlers.UpdateNetworkRequest'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/docs.NetworkResponse'
+            $ref: '#/definitions/db.Network'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
-        "422":
-          description: Unprocessable Entity
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "409":
+          description: Conflict
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Update network
@@ -3976,23 +4083,23 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/docs.NetworkResponse'
+            $ref: '#/definitions/db.Network'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Disable network
@@ -4000,9 +4107,10 @@ paths:
       - Networks
   /networks/{networkId}/discover:
     post:
-      description: Creates a discovery job linked to the network, immediately transitions
-        it to running, and returns the job. If a discovery engine is configured the
-        actual nmap scan executes asynchronously.
+      description: |-
+        Creates a discovery job linked to the network, immediately transitions it to running, and
+        returns the job. If a discovery engine is configured the actual nmap scan executes
+        asynchronously.
       operationId: startNetworkDiscovery
       parameters:
       - description: Network ID
@@ -4017,27 +4125,31 @@ paths:
         "202":
           description: Accepted
           schema:
-            $ref: '#/definitions/docs.DiscoveryJobResponse'
+            $ref: '#/definitions/handlers.DiscoveryResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "503":
           description: Service Unavailable
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Start a discovery run for a network
@@ -4069,19 +4181,30 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/docs.PaginatedDiscoveryJobsResponse'
+            allOf:
+            - $ref: '#/definitions/handlers.PaginatedResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/handlers.DiscoveryResponse'
+                  type: array
+              type: object
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
         "503":
           description: Service Unavailable
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: List discovery jobs for a network
@@ -4104,23 +4227,23 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/docs.NetworkResponse'
+            $ref: '#/definitions/db.Network'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Enable network
@@ -4144,24 +4267,20 @@ paths:
           description: OK
           schema:
             items:
-              $ref: '#/definitions/docs.NetworkExclusionResponse'
+              $ref: '#/definitions/db.NetworkExclusion'
             type: array
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: List network exclusions
@@ -4184,34 +4303,26 @@ paths:
         name: exclusion
         required: true
         schema:
-          $ref: '#/definitions/docs.CreateExclusionRequest'
+          $ref: '#/definitions/handlers.CreateExclusionRequest'
       produces:
       - application/json
       responses:
         "201":
           description: Created
           schema:
-            $ref: '#/definitions/docs.NetworkExclusionResponse'
+            $ref: '#/definitions/db.NetworkExclusion'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/docs.ErrorResponse'
-        "422":
-          description: Unprocessable Entity
-          schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Create network exclusion
@@ -4235,34 +4346,34 @@ paths:
         name: rename
         required: true
         schema:
-          $ref: '#/definitions/docs.RenameNetworkRequest'
+          $ref: '#/definitions/handlers.RenameNetworkRequest'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/docs.NetworkResponse'
+            $ref: '#/definitions/db.Network'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "409":
           description: Conflict
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Rename network
@@ -4335,15 +4446,15 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/docs.NetworkStatsResponse'
+            $ref: '#/definitions/services.NetworkStatsSummary'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Get network statistics

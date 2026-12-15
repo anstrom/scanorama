@@ -72,7 +72,7 @@ type CreateNetworkRequest struct {
 	Name            string  `json:"name"             validate:"required,min=1,max=100"`
 	CIDR            string  `json:"cidr"             validate:"required,cidr"`
 	Description     *string `json:"description,omitempty"`
-	DiscoveryMethod string  `json:"discovery_method" validate:"required,oneof=ping tcp arp"`
+	DiscoveryMethod string  `json:"discovery_method" validate:"required,oneof=ping tcp arp icmp"`
 	IsActive        *bool   `json:"is_active,omitempty"`
 	ScanEnabled     *bool   `json:"scan_enabled,omitempty"`
 }
@@ -82,7 +82,7 @@ type UpdateNetworkRequest struct {
 	Name            *string `json:"name,omitempty"             validate:"omitempty,min=1,max=100"`
 	CIDR            *string `json:"cidr,omitempty"             validate:"omitempty,cidr"`
 	Description     *string `json:"description,omitempty"`
-	DiscoveryMethod *string `json:"discovery_method,omitempty" validate:"omitempty,oneof=ping tcp arp"`
+	DiscoveryMethod *string `json:"discovery_method,omitempty" validate:"omitempty,oneof=ping tcp arp icmp"`
 	IsActive        *bool   `json:"is_active,omitempty"`
 	ScanEnabled     *bool   `json:"scan_enabled,omitempty"`
 }
@@ -96,13 +96,6 @@ type RenameNetworkRequest struct {
 type CreateExclusionRequest struct {
 	ExcludedCIDR string  `json:"excluded_cidr" validate:"required,cidr"`
 	Reason       *string `json:"reason,omitempty"`
-}
-
-// NetworkStatsResponse is the response body for network statistics.
-type NetworkStatsResponse struct {
-	Networks   map[string]interface{} `json:"networks"`
-	Hosts      map[string]interface{} `json:"hosts"`
-	Exclusions map[string]interface{} `json:"exclusions"`
 }
 
 // ---------------------------------------------------------------------------
@@ -276,6 +269,22 @@ func (h *NetworkHandler) validateCreateExclusionRequest(req *CreateExclusionRequ
 // ---------------------------------------------------------------------------
 
 // ListNetworks handles GET /api/v1/networks.
+//
+//	@Summary	List networks
+//	@Description	Get paginated list of networks with optional filtering
+//	@Tags	Networks
+//	@Produce	json
+//	@Param	page query int false "Page number" default(1)
+//	@Param	page_size query int false "Items per page" default(50) maximum(100)
+//	@Param	show_inactive query boolean false "Include inactive networks"
+//	@Param	name query string false "Filter by network name"
+//	@Success	200 {object} PaginatedResponse{data=[]db.Network}
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/networks [get]
+//	@ID	listNetworks
 func (h *NetworkHandler) ListNetworks(w http.ResponseWriter, r *http.Request) {
 	requestID := getRequestIDFromContext(r.Context())
 	h.logger.Info("Listing networks", "request_id", requestID)
@@ -314,6 +323,21 @@ func (h *NetworkHandler) ListNetworks(w http.ResponseWriter, r *http.Request) {
 }
 
 // CreateNetwork handles POST /api/v1/networks.
+//
+//	@Summary	Create network
+//	@Description	Create a new network for scanning and discovery
+//	@Tags	Networks
+//	@Accept	json
+//	@Produce	json
+//	@Param	network body CreateNetworkRequest true "Network configuration"
+//	@Success	201 {object} db.Network
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	409 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/networks [post]
+//	@ID	createNetwork
 func (h *NetworkHandler) CreateNetwork(w http.ResponseWriter, r *http.Request) {
 	requestID := getRequestIDFromContext(r.Context())
 	h.logger.Info("Creating network", "request_id", requestID)
@@ -355,6 +379,20 @@ func (h *NetworkHandler) CreateNetwork(w http.ResponseWriter, r *http.Request) {
 }
 
 // GetNetwork handles GET /api/v1/networks/{id}.
+//
+//	@Summary	Get network
+//	@Description	Get network details by ID
+//	@Tags	Networks
+//	@Produce	json
+//	@Param	networkId path string true "Network ID" format(uuid)
+//	@Success	200 {object} db.Network
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/networks/{networkId} [get]
+//	@ID	getNetwork
 func (h *NetworkHandler) GetNetwork(w http.ResponseWriter, r *http.Request) {
 	id, err := extractUUIDFromPath(r)
 	if err != nil {
@@ -373,6 +411,23 @@ func (h *NetworkHandler) GetNetwork(w http.ResponseWriter, r *http.Request) {
 }
 
 // UpdateNetwork handles PUT /api/v1/networks/{id}.
+//
+//	@Summary	Update network
+//	@Description	Update network configuration
+//	@Tags	Networks
+//	@Accept	json
+//	@Produce	json
+//	@Param	networkId path string true "Network ID" format(uuid)
+//	@Param	network body UpdateNetworkRequest true "Updated network configuration"
+//	@Success	200 {object} db.Network
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	409 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/networks/{networkId} [put]
+//	@ID	updateNetwork
 func (h *NetworkHandler) UpdateNetwork(w http.ResponseWriter, r *http.Request) {
 	id, err := extractUUIDFromPath(r)
 	if err != nil {
@@ -417,6 +472,19 @@ func (h *NetworkHandler) UpdateNetwork(w http.ResponseWriter, r *http.Request) {
 }
 
 // DeleteNetwork handles DELETE /api/v1/networks/{id}.
+//
+//	@Summary	Delete network
+//	@Description	Delete a network and its associated exclusions
+//	@Tags	Networks
+//	@Param	networkId path string true "Network ID" format(uuid)
+//	@Success	204 "Successfully deleted"
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/networks/{networkId} [delete]
+//	@ID	deleteNetwork
 func (h *NetworkHandler) DeleteNetwork(w http.ResponseWriter, r *http.Request) {
 	id, err := extractUUIDFromPath(r)
 	if err != nil {
@@ -434,16 +502,61 @@ func (h *NetworkHandler) DeleteNetwork(w http.ResponseWriter, r *http.Request) {
 }
 
 // EnableNetwork handles POST /api/v1/networks/{id}/enable.
+//
+//	@Summary	Enable network
+//	@Description	Enable a network for scanning and discovery
+//	@Tags	Networks
+//	@Produce	json
+//	@Param	networkId path string true "Network ID" format(uuid)
+//	@Success	200 {object} db.Network
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/networks/{networkId}/enable [post]
+//	@ID	enableNetwork
 func (h *NetworkHandler) EnableNetwork(w http.ResponseWriter, r *http.Request) {
 	h.updateNetworkStatus(w, r, true, true, "enable")
 }
 
 // DisableNetwork handles POST /api/v1/networks/{id}/disable.
+//
+//	@Summary	Disable network
+//	@Description	Disable a network from scanning and discovery
+//	@Tags	Networks
+//	@Produce	json
+//	@Param	networkId path string true "Network ID" format(uuid)
+//	@Success	200 {object} db.Network
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/networks/{networkId}/disable [post]
+//	@ID	disableNetwork
 func (h *NetworkHandler) DisableNetwork(w http.ResponseWriter, r *http.Request) {
 	h.updateNetworkStatus(w, r, false, false, "disable")
 }
 
 // RenameNetwork handles PUT /api/v1/networks/{id}/rename.
+//
+//	@Summary	Rename network
+//	@Description	Rename an existing network
+//	@Tags	Networks
+//	@Accept	json
+//	@Produce	json
+//	@Param	networkId path string true "Network ID" format(uuid)
+//	@Param	rename body RenameNetworkRequest true "New network name"
+//	@Success	200 {object} db.Network
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	409 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/networks/{networkId}/rename [put]
+//	@ID	renameNetwork
 func (h *NetworkHandler) RenameNetwork(w http.ResponseWriter, r *http.Request) {
 	id, err := extractUUIDFromPath(r)
 	if err != nil {
@@ -490,6 +603,17 @@ func (h *NetworkHandler) RenameNetwork(w http.ResponseWriter, r *http.Request) {
 }
 
 // GetNetworkStats handles GET /api/v1/networks/stats.
+//
+//	@Summary	Get network statistics
+//	@Description	Returns aggregate statistics about networks, hosts, and exclusions
+//	@Tags	Networks
+//	@Produce	json
+//	@Success	200 {object} services.NetworkStatsSummary
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/networks/stats [get]
+//	@ID	getNetworkStats
 func (h *NetworkHandler) GetNetworkStats(w http.ResponseWriter, r *http.Request) {
 	requestID := getRequestIDFromContext(r.Context())
 	h.logger.Info("Getting network statistics", "request_id", requestID)
@@ -540,6 +664,19 @@ func (h *NetworkHandler) updateNetworkStatus(
 }
 
 // ListNetworkExclusions handles GET /api/v1/networks/{id}/exclusions.
+//
+//	@Summary	List network exclusions
+//	@Description	Get exclusion rules for a specific network
+//	@Tags	Networks
+//	@Produce	json
+//	@Param	networkId path string true "Network ID" format(uuid)
+//	@Success	200 {array} db.NetworkExclusion
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/networks/{networkId}/exclusions [get]
+//	@ID	listNetworkExclusions
 func (h *NetworkHandler) ListNetworkExclusions(w http.ResponseWriter, r *http.Request) {
 	id, err := extractUUIDFromPath(r)
 	if err != nil {
@@ -553,11 +690,29 @@ func (h *NetworkHandler) ListNetworkExclusions(w http.ResponseWriter, r *http.Re
 		return
 	}
 
+	if exclusions == nil {
+		exclusions = make([]*db.NetworkExclusion, 0)
+	}
 	writeJSON(w, r, http.StatusOK, exclusions)
 	recordCRUDMetric(h.metrics, "network_exclusions_listed", nil)
 }
 
 // CreateNetworkExclusion handles POST /api/v1/networks/{id}/exclusions.
+//
+//	@Summary	Create network exclusion
+//	@Description	Add an exclusion rule to a specific network
+//	@Tags	Networks
+//	@Accept	json
+//	@Produce	json
+//	@Param	networkId path string true "Network ID" format(uuid)
+//	@Param	exclusion body CreateExclusionRequest true "Exclusion configuration"
+//	@Success	201 {object} db.NetworkExclusion
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/networks/{networkId}/exclusions [post]
+//	@ID	createNetworkExclusion
 func (h *NetworkHandler) CreateNetworkExclusion(w http.ResponseWriter, r *http.Request) {
 	id, err := extractUUIDFromPath(r)
 	if err != nil {
@@ -588,6 +743,17 @@ func (h *NetworkHandler) CreateNetworkExclusion(w http.ResponseWriter, r *http.R
 }
 
 // ListGlobalExclusions handles GET /api/v1/exclusions.
+//
+//	@Summary	List global exclusions
+//	@Description	Get all global exclusion rules not tied to a specific network
+//	@Tags	Exclusions
+//	@Produce	json
+//	@Success	200 {array} db.NetworkExclusion
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/exclusions [get]
+//	@ID	listGlobalExclusions
 func (h *NetworkHandler) ListGlobalExclusions(w http.ResponseWriter, r *http.Request) {
 	exclusions, err := h.service.GetGlobalExclusions(r.Context())
 	if err != nil {
@@ -595,11 +761,28 @@ func (h *NetworkHandler) ListGlobalExclusions(w http.ResponseWriter, r *http.Req
 		return
 	}
 
+	if exclusions == nil {
+		exclusions = make([]*db.NetworkExclusion, 0)
+	}
 	writeJSON(w, r, http.StatusOK, exclusions)
 	recordCRUDMetric(h.metrics, "global_exclusions_listed", nil)
 }
 
 // CreateGlobalExclusion handles POST /api/v1/exclusions.
+//
+//	@Summary	Create global exclusion
+//	@Description	Create a global exclusion rule that applies to all networks
+//	@Tags	Exclusions
+//	@Accept	json
+//	@Produce	json
+//	@Param	exclusion body CreateExclusionRequest true "Exclusion configuration"
+//	@Success	201 {object} db.NetworkExclusion
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/exclusions [post]
+//	@ID	createGlobalExclusion
 func (h *NetworkHandler) CreateGlobalExclusion(w http.ResponseWriter, r *http.Request) {
 	var req CreateExclusionRequest
 	if err := parseJSON(r, &req); err != nil {
@@ -626,6 +809,24 @@ func (h *NetworkHandler) CreateGlobalExclusion(w http.ResponseWriter, r *http.Re
 // StartNetworkDiscovery handles POST /api/v1/networks/{id}/discover.
 // It creates a discovery job from the network's own CIDR and discovery_method,
 // immediately starts it, and returns the running job.
+//
+//	@Summary	Start a discovery run for a network
+//	@Description	Creates a discovery job linked to the network, immediately transitions it to running, and
+//	@Description	returns the job. If a discovery engine is configured the actual nmap scan executes
+//	@Description	asynchronously.
+//	@Tags	Networks
+//	@Produce	json
+//	@Param	networkId path string true "Network ID" format(uuid)
+//	@Success	202 {object} DiscoveryResponse
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	409 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Failure	503 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/networks/{networkId}/discover [post]
+//	@ID	startNetworkDiscovery
 func (h *NetworkHandler) StartNetworkDiscovery(w http.ResponseWriter, r *http.Request) {
 	requestID := getRequestIDFromContext(r.Context())
 
@@ -779,6 +980,22 @@ func discoveryJobToResponse(job *db.DiscoveryJob) DiscoveryResponse {
 // ListNetworkDiscoveryJobs handles GET /api/v1/networks/{id}/discovery.
 // Returns a paginated list of discovery jobs linked to the specified network,
 // ordered most-recent first.
+//
+//	@Summary	List discovery jobs for a network
+//	@Description	Returns paginated history of discovery runs linked to the network, ordered most-recent first.
+//	@Tags	Networks
+//	@Produce	json
+//	@Param	networkId path string true "Network ID" format(uuid)
+//	@Param	page query int false "Page number (default 1)"
+//	@Param	page_size query int false "Page size (default 50, max 100)"
+//	@Success	200 {object} PaginatedResponse{data=[]DiscoveryResponse}
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Failure	503 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/networks/{networkId}/discovery [get]
+//	@ID	listNetworkDiscoveryJobs
 func (h *NetworkHandler) ListNetworkDiscoveryJobs(w http.ResponseWriter, r *http.Request) {
 	requestID := getRequestIDFromContext(r.Context())
 
@@ -999,6 +1216,20 @@ func (h *NetworkHandler) StartNetworkScan(w http.ResponseWriter, r *http.Request
 	recordCRUDMetric(h.metrics, "api_network_scan_created_total", nil)
 }
 
+// DeleteExclusion serves DELETE /exclusions/{exclusionId}.
+//
+//	@Summary	Delete exclusion
+//	@Description	Delete an exclusion rule by ID
+//	@Tags	Exclusions
+//	@Param	exclusionId path string true "Exclusion ID" format(uuid)
+//	@Success	204 "Successfully deleted"
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/exclusions/{exclusionId} [delete]
+//	@ID	deleteExclusion
 func (h *NetworkHandler) DeleteExclusion(w http.ResponseWriter, r *http.Request) {
 	id, err := extractUUIDFromPath(r)
 	if err != nil {

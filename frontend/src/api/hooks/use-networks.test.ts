@@ -500,7 +500,11 @@ describe("useCreateNetwork", () => {
     const { result, actHook } = renderHookWithQuery(() => useCreateNetwork());
     await actHook(async () => {
       await expect(
-        result.current.mutateAsync({ name: "Dup", cidr: "192.168.1.0/24" }),
+        result.current.mutateAsync({
+          name: "Dup",
+          cidr: "192.168.1.0/24",
+          discovery_method: "ping",
+        }),
       ).rejects.toThrow("CIDR already exists");
     });
   });
@@ -518,6 +522,7 @@ describe("useCreateNetwork", () => {
       await result.current.mutateAsync({
         name: "Office LAN",
         cidr: "192.168.1.0/24",
+        discovery_method: "ping",
       });
     });
     expect(invalidateSpy).toHaveBeenCalledWith(

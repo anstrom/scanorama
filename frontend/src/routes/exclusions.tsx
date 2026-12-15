@@ -13,7 +13,7 @@ import { formatAbsoluteTime, formatRelativeTime, cn } from "../lib/utils";
 import type { components } from "../api/types";
 
 type NetworkExclusionResponse =
-  components["schemas"]["docs.NetworkExclusionResponse"];
+  components["schemas"]["db.NetworkExclusion"];
 
 // ── Skeleton rows ─────────────────────────────────────────────────────────────
 
