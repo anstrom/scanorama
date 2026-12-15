@@ -12,6 +12,7 @@ import (
 
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/discovery"
+	"github.com/anstrom/scanorama/internal/nmapexec"
 	"github.com/anstrom/scanorama/internal/scanning"
 	"github.com/anstrom/scanorama/test/helpers"
 	"github.com/google/uuid"
@@ -30,6 +31,8 @@ const (
 var sharedDB *db.DB
 
 // nmapAvailable is set in TestMain; tests that need nmap skip when false.
+// It needs nmap installed and SCANORAMA_TEST_REAL_NMAP=1, without which
+// nmapexec refuses to run nmap in tests.
 var nmapAvailable bool
 
 // TestMain sets up the shared database connection and migrations once for the
@@ -39,7 +42,7 @@ func TestMain(m *testing.M) {
 	ctx := context.Background()
 
 	// Determine nmap availability up front.
-	if _, err := exec.LookPath("nmap"); err == nil {
+	if _, err := exec.LookPath("nmap"); err == nil && realNmapAllowed() {
 		nmapAvailable = true
 	}
 
@@ -77,11 +80,16 @@ func requireDB(t *testing.T) *db.DB {
 	return sharedDB
 }
 
-// requireNmap skips the test when nmap is not installed.
+// realNmapAllowed reports whether the tests may run the real nmap.
+func realNmapAllowed() bool {
+	return os.Getenv(nmapexec.RealNmapEnv) == "1"
+}
+
+// requireNmap skips the test when nmap is not installed or not allowed to run.
 func requireNmap(t *testing.T) {
 	t.Helper()
 	if !nmapAvailable {
-		t.Skip("Skipping test: nmap not available")
+		t.Skipf("Skipping test: nmap not available, or %s is not 1", nmapexec.RealNmapEnv)
 	}
 }
 
@@ -506,9 +514,12 @@ func TestSynScanType(t *testing.T) {
 }
 
 // TestNmapAvailability tests that nmap is available and functional in the test environment.
-// This test does not require a database and always runs first (no t.Parallel so it
-// acts as an early gate for the rest of the suite).
+// This test does not require a database and runs first whenever nmap may run (no
+// t.Parallel so it acts as an early gate for the rest of the suite).
 func TestNmapAvailability(t *testing.T) {
+	if !realNmapAllowed() {
+		t.Skipf("Skipping test: set %s=1 to run nmap", nmapexec.RealNmapEnv)
+	}
 	nmapPath, err := exec.LookPath("nmap")
 	if err != nil {
 		t.Fatalf("nmap not found in PATH: %v", err)
