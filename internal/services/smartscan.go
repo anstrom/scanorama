@@ -156,6 +156,7 @@ const (
 // SmartScanService evaluates host knowledge gaps and queues targeted scans.
 type SmartScanService struct {
 	database       *db.DB
+	smartRepo      *db.SmartScanRepository
 	hostRepo       smartHostRepository
 	profileManager *profiles.Manager
 	scanRepo       scanRepository
@@ -217,6 +218,7 @@ func NewSmartScanService(
 ) *SmartScanService {
 	svc := &SmartScanService{
 		database:       database,
+		smartRepo:      db.NewSmartScanRepository(database),
 		hostRepo:       db.NewHostRepository(database),
 		profileManager: profileManager,
 		scanRepo:       db.NewScanRepository(database),
@@ -238,33 +240,12 @@ func (s *SmartScanService) GetSuggestions(ctx context.Context, networkCIDR strin
 
 	staleTime := time.Now().Add(-staleThreshold)
 
-	row := s.database.QueryRowContext(ctx, `
-		SELECT
-			COUNT(*) FILTER (WHERE status = 'up' AND (os_family IS NULL OR os_family = ''))           AS no_os_info,
-			COUNT(*) FILTER (WHERE os_family IS NOT NULL AND os_family != ''
-			                   AND NOT EXISTS (
-			                       SELECT 1 FROM port_scans ps
-			                       WHERE ps.host_id = h.id AND ps.state = 'open'))                    AS no_ports,
-			COUNT(*) FILTER (WHERE EXISTS (
-			                       SELECT 1 FROM port_scans ps
-			                       WHERE ps.host_id = h.id AND ps.state = 'open')
-			                   AND NOT EXISTS (
-			                       SELECT 1 FROM port_banners pb
-			                       WHERE pb.host_id = h.id
-			                         AND pb.service IS NOT NULL
-			                         AND pb.service != ''
-			                         AND NOT pb.service_guessed))                         AS no_services,
-			COUNT(*) FILTER (WHERE last_seen < $1 AND status <> 'gone')                              AS stale,
-			COUNT(*) FILTER (WHERE knowledge_score >= 80)                                            AS well_known,
-			COUNT(*)                                                                                  AS total
-		FROM hosts h
-		WHERE NULLIF($2::text, '') IS NULL OR h.ip_address <<= NULLIF($2::text, '')::inet
-	`, staleTime, networkCIDR)
-
-	var noOS, noPorts, noServices, stale, wellKnown, total int
-	if err := row.Scan(&noOS, &noPorts, &noServices, &stale, &wellKnown, &total); err != nil {
-		return nil, fmt.Errorf("failed to query suggestion counts: %w", err)
+	counts, err := s.smartRepo.SuggestionCounts(ctx, staleTime, networkCIDR)
+	if err != nil {
+		return nil, err
 	}
+	noOS, noPorts, noServices := counts.NoOSInfo, counts.NoPorts, counts.NoServices
+	stale, wellKnown, total := counts.Stale, counts.WellKnown, counts.Total
 
 	return &SuggestionSummary{
 		NoOSInfo: SuggestionGroup{
@@ -310,36 +291,14 @@ func (s *SmartScanService) GetProfileRecommendations(ctx context.Context) ([]Pro
 	defer cancel()
 
 	// Query host counts grouped by OS family (active hosts only).
-	rows, err := s.database.QueryContext(ctx, `
-		SELECT os_family, COUNT(*) AS host_count
-		FROM hosts
-		WHERE os_family IS NOT NULL AND os_family != '' AND status = 'up'
-		GROUP BY os_family
-		ORDER BY host_count DESC`)
+	families, err := s.smartRepo.UpHostsByOSFamily(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("failed to query OS family distribution: %w", err)
-	}
-	defer func() { _ = rows.Close() }()
-
-	type osFamilyCount struct {
-		family string
-		count  int
-	}
-	var families []osFamilyCount
-	for rows.Next() {
-		var fc osFamilyCount
-		if err := rows.Scan(&fc.family, &fc.count); err != nil {
-			return nil, fmt.Errorf("failed to scan OS family row: %w", err)
-		}
-		families = append(families, fc)
-	}
-	if err := rows.Err(); err != nil {
 		return nil, err
 	}
 
 	recs := make([]ProfileRecommendation, 0)
 	for _, fc := range families {
-		matched, err := s.profileManager.GetByOSFamily(ctx, fc.family)
+		matched, err := s.profileManager.GetByOSFamily(ctx, fc.Family)
 		if err != nil || len(matched) == 0 {
 			continue // no matching profile — skip this OS family
 		}
@@ -351,8 +310,8 @@ func (s *SmartScanService) GetProfileRecommendations(ctx context.Context) ([]Pro
 			continue
 		}
 		recs = append(recs, ProfileRecommendation{
-			OSFamily:    fc.family,
-			HostCount:   fc.count,
+			OSFamily:    fc.Family,
+			HostCount:   fc.Count,
 			ProfileID:   p.ID,
 			ProfileName: p.Name,
 			Action:      stagePortExpansion,
@@ -681,15 +640,7 @@ func (s *SmartScanService) ReEvaluateHosts(_ *db.DB, hostIDs []uuid.UUID) {
 // hostIP is the dotted-decimal IP address stored in execution_details.scan_targets.
 func (s *SmartScanService) exceedsAutoQueueLimit(ctx context.Context, hostIP string) bool {
 	windowStart := time.Now().Add(-s.autoProgressWindow)
-	src := db.ScanSourceAuto
-	var count int
-	err := s.database.QueryRowContext(ctx, `
-		SELECT COUNT(*)
-		FROM scan_jobs sj
-		WHERE sj.source = $1
-		  AND sj.execution_details->'scan_targets' @> jsonb_build_array($2::text)
-		  AND sj.created_at >= $3
-	`, src, hostIP, windowStart).Scan(&count)
+	count, err := s.smartRepo.AutoQueuedScanCount(ctx, hostIP, windowStart)
 	if err != nil {
 		// On query error, allow the queue to proceed (fail open).
 		return false
@@ -704,14 +655,7 @@ func (s *SmartScanService) queryHasOpenPorts(ctx context.Context, hostID uuid.UU
 	ctx, cancel := context.WithTimeout(ctx, hostHasServicesQueryTimeout)
 	defer cancel()
 
-	var exists bool
-	err := s.database.QueryRowContext(ctx,
-		`SELECT EXISTS(
-			SELECT 1 FROM port_scans
-			WHERE host_id = $1 AND state = 'open'
-		)`, hostID,
-	).Scan(&exists)
-	return exists, err
+	return s.smartRepo.HostHasOpenPorts(ctx, hostID)
 }
 
 // queryHasServices returns true if the host has at least one port_banners row
@@ -720,15 +664,7 @@ func (s *SmartScanService) queryHasServices(ctx context.Context, hostID uuid.UUI
 	ctx, cancel := context.WithTimeout(ctx, hostHasServicesQueryTimeout)
 	defer cancel()
 
-	var exists bool
-	err := s.database.QueryRowContext(ctx,
-		`SELECT EXISTS(
-			SELECT 1 FROM port_banners
-			WHERE host_id = $1 AND service IS NOT NULL AND service != ''
-			  AND NOT service_guessed
-		)`, hostID,
-	).Scan(&exists)
-	return exists, err
+	return s.smartRepo.HostHasIdentifiedServices(ctx, hostID)
 }
 
 // resolveHosts returns the list of active hosts for a batch operation.

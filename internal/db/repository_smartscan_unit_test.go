@@ -1,0 +1,162 @@
+package db
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	sqlmock "github.com/DATA-DOG/go-sqlmock"
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// The statements the repository must send, pinned in full.
+const wantSuggestionCountsSQL = `
+	SELECT COUNT(*) FILTER (WHERE status = 'up' AND (os_family IS NULL OR os_family = '')) AS
+	no_os_info, COUNT(*) FILTER (WHERE os_family IS NOT NULL AND os_family != '' AND NOT EXISTS ( SELECT
+	1 FROM port_scans ps WHERE ps.host_id = h.id AND ps.state = 'open')) AS no_ports, COUNT(*) FILTER
+	(WHERE EXISTS ( SELECT 1 FROM port_scans ps WHERE ps.host_id = h.id AND ps.state = 'open') AND NOT
+	EXISTS ( SELECT 1 FROM port_banners pb WHERE pb.host_id = h.id AND pb.service IS NOT NULL AND
+	pb.service != '' AND NOT pb.service_guessed)) AS no_services, COUNT(*) FILTER (WHERE last_seen < $1
+	AND status <> 'gone') AS stale, COUNT(*) FILTER (WHERE knowledge_score >= 80) AS well_known,
+	COUNT(*) AS total FROM hosts h WHERE NULLIF($2::text, '') IS NULL OR h.ip_address <<=
+	NULLIF($2::text, '')::inet`
+
+const wantUpHostsByOSFamilySQL = `
+	SELECT os_family, COUNT(*) AS host_count FROM hosts WHERE os_family IS NOT NULL AND os_family != ''
+	AND status = 'up' GROUP BY os_family ORDER BY host_count DESC`
+
+const wantAutoQueuedCountSQL = `
+	SELECT COUNT(*) FROM scan_jobs sj WHERE sj.source = $1 AND sj.execution_details->'scan_targets' @>
+	jsonb_build_array($2::text) AND sj.created_at >= $3`
+
+func TestSmartScanRepository_SuggestionCounts(t *testing.T) {
+	database, mock := newMockDB(t)
+	staleBefore := time.Now().Add(-30 * 24 * time.Hour)
+	mock.ExpectQuery(exactSQL(wantSuggestionCountsSQL)).
+		WithArgs(staleBefore, "10.0.0.0/24").
+		WillReturnRows(sqlmock.NewRows(
+			[]string{"no_os_info", "no_ports", "no_services", "stale", "well_known", "total"},
+		).AddRow(4, 3, 2, 1, 6, 20))
+
+	got, err := NewSmartScanRepository(database).SuggestionCounts(context.Background(), staleBefore, "10.0.0.0/24")
+
+	require.NoError(t, err)
+	assert.Equal(t, SmartScanSuggestionCounts{
+		NoOSInfo: 4, NoPorts: 3, NoServices: 2, Stale: 1, WellKnown: 6, Total: 20,
+	}, got)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestSmartScanRepository_SuggestionCounts_Error(t *testing.T) {
+	database, mock := newMockDB(t)
+	dbErr := errors.New("connection reset")
+	mock.ExpectQuery("FROM hosts h").WillReturnError(dbErr)
+
+	_, err := NewSmartScanRepository(database).SuggestionCounts(context.Background(), time.Now(), "")
+
+	require.ErrorIs(t, err, dbErr)
+	assert.Contains(t, err.Error(), "failed to query suggestion counts")
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestSmartScanRepository_UpHostsByOSFamily(t *testing.T) {
+	database, mock := newMockDB(t)
+	mock.ExpectQuery(exactSQL(wantUpHostsByOSFamilySQL)).
+		WillReturnRows(sqlmock.NewRows([]string{"os_family", "host_count"}).AddRow("linux", 9).AddRow("windows", 2))
+
+	got, err := NewSmartScanRepository(database).UpHostsByOSFamily(context.Background())
+
+	require.NoError(t, err)
+	assert.Equal(t, []OSFamilyCount{{Family: "linux", Count: 9}, {Family: "windows", Count: 2}}, got)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestSmartScanRepository_UpHostsByOSFamily_Errors(t *testing.T) {
+	dbErr := errors.New("connection reset")
+
+	t.Run("query", func(t *testing.T) {
+		database, mock := newMockDB(t)
+		mock.ExpectQuery("FROM hosts").WillReturnError(dbErr)
+
+		_, err := NewSmartScanRepository(database).UpHostsByOSFamily(context.Background())
+
+		require.ErrorIs(t, err, dbErr)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("unreadable row", func(t *testing.T) {
+		database, mock := newMockDB(t)
+		mock.ExpectQuery("FROM hosts").
+			WillReturnRows(sqlmock.NewRows([]string{"os_family", "host_count"}).AddRow("linux", "many"))
+
+		got, err := NewSmartScanRepository(database).UpHostsByOSFamily(context.Background())
+
+		require.Error(t, err)
+		assert.Nil(t, got)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("iteration", func(t *testing.T) {
+		database, mock := newMockDB(t)
+		mock.ExpectQuery("FROM hosts").
+			WillReturnRows(sqlmock.NewRows([]string{"os_family", "host_count"}).AddRow("linux", 9).RowError(0, dbErr))
+
+		_, err := NewSmartScanRepository(database).UpHostsByOSFamily(context.Background())
+
+		require.ErrorIs(t, err, dbErr)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+}
+
+func TestSmartScanRepository_AutoQueuedScanCount(t *testing.T) {
+	database, mock := newMockDB(t)
+	repo := NewSmartScanRepository(database)
+	since := time.Now().Add(-24 * time.Hour)
+	dbErr := errors.New("connection reset")
+
+	mock.ExpectQuery(exactSQL(wantAutoQueuedCountSQL)).
+		WithArgs(ScanSourceAuto, "10.0.0.5", since).
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(3))
+	got, err := repo.AutoQueuedScanCount(context.Background(), "10.0.0.5", since)
+	require.NoError(t, err)
+	assert.Equal(t, 3, got)
+
+	mock.ExpectQuery("FROM scan_jobs sj").WillReturnError(dbErr)
+	_, err = repo.AutoQueuedScanCount(context.Background(), "10.0.0.5", since)
+	require.ErrorIs(t, err, dbErr)
+
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestSmartScanRepository_HostChecks(t *testing.T) {
+	database, mock := newMockDB(t)
+	repo := NewSmartScanRepository(database)
+	hostID := uuid.New()
+	dbErr := errors.New("connection reset")
+
+	mock.ExpectQuery("SELECT 1 FROM port_scans\\s+WHERE host_id = \\$1 AND state = 'open'").
+		WithArgs(hostID).WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+	open, err := repo.HostHasOpenPorts(context.Background(), hostID)
+	require.NoError(t, err)
+	assert.True(t, open)
+
+	mock.ExpectQuery("SELECT 1 FROM port_banners\\s+WHERE host_id = \\$1 " +
+		"AND service IS NOT NULL AND service != ''\\s+AND NOT service_guessed").
+		WithArgs(hostID).WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
+	identified, err := repo.HostHasIdentifiedServices(context.Background(), hostID)
+	require.NoError(t, err)
+	assert.False(t, identified)
+
+	mock.ExpectQuery("FROM port_scans").WillReturnError(dbErr)
+	_, err = repo.HostHasOpenPorts(context.Background(), hostID)
+	require.ErrorIs(t, err, dbErr)
+
+	mock.ExpectQuery("FROM port_banners").WillReturnError(dbErr)
+	_, err = repo.HostHasIdentifiedServices(context.Background(), hostID)
+	require.ErrorIs(t, err, dbErr)
+
+	require.NoError(t, mock.ExpectationsWereMet())
+}
