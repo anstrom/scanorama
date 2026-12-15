@@ -429,15 +429,16 @@ func TestWebSocketConstants(t *testing.T) {
 	// Verify constants have reasonable values
 	assert.Equal(t, 10*time.Second, writeWait)
 	assert.Equal(t, 60*time.Second, pongWait)
-	assert.Equal(t, 0.9, pingPeriodRatio)
+	assert.Equal(t, 0.5, pingPeriodRatio)
 	assert.Equal(t, time.Duration(float64(pongWait)*pingPeriodRatio), pingPeriod)
 	assert.Equal(t, 512, maxMessageSize)
 	assert.Equal(t, 256, bufferSize)
 
 	// Verify relationships
 	assert.Less(t, pingPeriod, pongWait, "ping period should be less than pong wait")
-	assert.Greater(t, pingPeriod, 50*time.Second, "ping period should be reasonable")
-	assert.Less(t, pingPeriod, 55*time.Second, "ping period should be reasonable")
+	// The hub can be up to writeWait late with a ping; the client must still
+	// get it before its read deadline.
+	assert.Greater(t, pongWait-pingPeriod, writeWait, "a ping delayed by a slow client must still arrive in time")
 
 	// Verify security limits
 	assert.Greater(t, int(maxMessageSize), 0, "max message size should be positive")
@@ -1176,8 +1177,9 @@ func TestWebSocketHandler_GetConnectedClientsThreadSafety(t *testing.T) {
 	wg.Wait()
 }
 
-// TestWebSocketHandler_WritePumpTimeout tests writePump with connection timeout
-func TestWebSocketHandler_WritePumpTimeout(t *testing.T) {
+// TestWebSocketHandler_ClientClosesWithoutReading checks the hub copes with a
+// client that goes away while it still has the connection registered.
+func TestWebSocketHandler_ClientClosesWithoutReading(t *testing.T) {
 	logger := createTestLogger()
 	handler := NewWebSocketHandler(logger, nil)
 	defer handler.Shutdown()
@@ -1196,7 +1198,7 @@ func TestWebSocketHandler_WritePumpTimeout(t *testing.T) {
 	// Give time for connection setup
 	time.Sleep(100 * time.Millisecond)
 
-	// Close without reading to trigger write errors
+	// Close without reading: the read pump sees the close and unregisters
 	conn.Close()
 
 	// Give time for cleanup
@@ -1300,7 +1302,7 @@ func TestWebSocketHandler_PingClientsExecution(t *testing.T) {
 	}()
 
 	// Wait long enough for at least one ping to be sent
-	// pingPeriod is ~54s, but writePump sends pings
+	// The hub is the only goroutine that sends pings, every pingPeriod (30s)
 	time.Sleep(500 * time.Millisecond)
 
 	// The connection should remain active
@@ -1686,4 +1688,68 @@ func TestWebSocketHandler_LogsWebSocket_CloseWithActiveConnection(t *testing.T) 
 	// Give the server goroutine enough time to detect the close and unwind.
 	time.Sleep(300 * time.Millisecond)
 	// Reaching here without a panic is the success condition.
+}
+
+// The hub is the only source of pings, so every registered connection must
+// get one per round: a scan client once, and a general client (registered for
+// both scans and discovery) once per registration.
+func TestWebSocketHandler_HubPingsEveryClient(t *testing.T) {
+	handler := NewWebSocketHandler(createTestLogger(), nil)
+	defer handler.Shutdown()
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/general" {
+			handler.GeneralWebSocket(w, r)
+			return
+		}
+		handler.ScanWebSocket(w, r)
+	}))
+	defer server.Close()
+	wsURL := "ws" + strings.TrimPrefix(server.URL, "http")
+
+	// connect returns a channel that receives once per ping the client gets.
+	connect := func(path string) chan struct{} {
+		conn, _, err := websocket.DefaultDialer.Dial(wsURL+path, nil)
+		require.NoError(t, err)
+		t.Cleanup(func() { conn.Close() })
+		pings := make(chan struct{}, 8)
+		conn.SetPingHandler(func(string) error {
+			pings <- struct{}{}
+			return nil
+		})
+		go func() {
+			for {
+				if _, _, readErr := conn.ReadMessage(); readErr != nil {
+					return
+				}
+			}
+		}()
+		return pings
+	}
+	scanPings := connect("/scan")
+	generalPings := connect("/general")
+
+	require.Eventually(t, func() bool {
+		clients := handler.GetConnectedClients()
+		return clients["scan"] == 2 && clients["discovery"] == 1
+	}, time.Second, 5*time.Millisecond, "both clients must be registered")
+
+	// The hub is idle (no broadcast queued, the ticker is far off), so this is
+	// the only writer while it runs.
+	handler.pingClients()
+
+	count := func(pings chan struct{}, want int) int {
+		got := 0
+		for got < want {
+			select {
+			case <-pings:
+				got++
+			case <-time.After(time.Second):
+				return got
+			}
+		}
+		return got
+	}
+	assert.Equal(t, 1, count(scanPings, 1), "the scan client is pinged")
+	assert.Equal(t, 2, count(generalPings, 2), "the general client is pinged for each registration")
 }
