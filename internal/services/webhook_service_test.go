@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -225,107 +224,6 @@ func TestWebhookService_DeleteWebhook(t *testing.T) {
 
 	require.NoError(t, svc.DeleteWebhook(context.Background(), id))
 	assert.Equal(t, id, deletedID)
-}
-
-// ---------------------------------------------------------------------------
-// Deliver
-// ---------------------------------------------------------------------------
-
-func TestWebhookService_Deliver_FansOutToSubscribers(t *testing.T) {
-	// Track how many POST requests arrive at each test server.
-	var hits atomic.Int32
-
-	makeServer := func() *httptest.Server {
-		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			assert.Equal(t, "application/json", r.Header.Get("Content-Type"))
-			assert.NotEmpty(t, r.Header.Get(webhookSigHeader))
-			hits.Add(1)
-			w.WriteHeader(http.StatusOK)
-		}))
-	}
-
-	ts1 := makeServer()
-	defer ts1.Close()
-	ts2 := makeServer()
-	defer ts2.Close()
-
-	ep1 := &db.WebhookEndpoint{ID: uuid.New(), URL: ts1.URL, Secret: "sec1", Enabled: true}
-	ep2 := &db.WebhookEndpoint{ID: uuid.New(), URL: ts2.URL, Secret: "sec2", Enabled: true}
-
-	// Channel to detect when both delivery logs have been written.
-	logsDone := make(chan struct{}, 2)
-
-	repo := &mockWebhookRepo{
-		listWebhooksByEventFn: func(_ context.Context, _ string) ([]*db.WebhookEndpoint, error) {
-			return []*db.WebhookEndpoint{ep1, ep2}, nil
-		},
-		createDeliveryLogFn: func(_ context.Context, _ db.WebhookDeliveryLog) error {
-			logsDone <- struct{}{}
-			return nil
-		},
-	}
-	svc := NewWebhookService(repo, webhookDiscardLogger())
-
-	err := svc.Deliver(context.Background(), WebhookEvent{
-		Type:    EventHostOnline,
-		Payload: map[string]string{"host": "10.0.0.1"},
-		FiredAt: time.Now().UTC(),
-	})
-	require.NoError(t, err)
-
-	// Wait for both goroutines to finish (via delivery log writes).
-	for i := 0; i < 2; i++ {
-		select {
-		case <-logsDone:
-		case <-time.After(3 * time.Second):
-			t.Fatal("timed out waiting for webhook delivery goroutines")
-		}
-	}
-
-	assert.Equal(t, int32(2), hits.Load())
-}
-
-func TestWebhookService_Deliver_EmptySubscriberList(t *testing.T) {
-	var httpCalls atomic.Int32
-
-	repo := &mockWebhookRepo{
-		listWebhooksByEventFn: func(_ context.Context, _ string) ([]*db.WebhookEndpoint, error) {
-			return make([]*db.WebhookEndpoint, 0), nil
-		},
-		createDeliveryLogFn: func(_ context.Context, _ db.WebhookDeliveryLog) error {
-			httpCalls.Add(1)
-			return nil
-		},
-	}
-	svc := NewWebhookService(repo, webhookDiscardLogger())
-
-	err := svc.Deliver(context.Background(), WebhookEvent{
-		Type:    EventScanCompleted,
-		Payload: nil,
-		FiredAt: time.Now().UTC(),
-	})
-	require.NoError(t, err)
-
-	// Give goroutines time to run (there should be none).
-	time.Sleep(50 * time.Millisecond)
-	assert.Equal(t, int32(0), httpCalls.Load())
-}
-
-func TestWebhookService_Deliver_RepoError(t *testing.T) {
-	repo := &mockWebhookRepo{
-		listWebhooksByEventFn: func(_ context.Context, _ string) ([]*db.WebhookEndpoint, error) {
-			return nil, errList
-		},
-	}
-	svc := NewWebhookService(repo, webhookDiscardLogger())
-
-	err := svc.Deliver(context.Background(), WebhookEvent{
-		Type:    EventHostOnline,
-		Payload: nil,
-		FiredAt: time.Now().UTC(),
-	})
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "list webhooks for event")
 }
 
 // errList is a sentinel error used in tests.

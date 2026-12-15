@@ -77,16 +77,22 @@ type WebhookService struct {
 	client      *http.Client
 	logger      *slog.Logger
 	testTimeout time.Duration
+
+	// Event delivery: see webhook_queue.go.
+	delivery webhookDelivery
 }
 
 // NewWebhookService creates a new WebhookService with a 10-second HTTP timeout.
+// Events passed to Publish are delivered once Start has been called.
 func NewWebhookService(repo webhookRepository, logger *slog.Logger) *WebhookService {
-	return &WebhookService{
+	s := &WebhookService{
 		repo:        repo,
 		client:      &http.Client{Timeout: webhookClientTimeout},
 		logger:      logger.With("service", "webhook"),
 		testTimeout: webhookTestTimeout,
 	}
+	s.delivery.init()
+	return s
 }
 
 // ListWebhooks returns all registered webhook endpoints.
@@ -209,46 +215,32 @@ func (s *WebhookService) DeliverToURL(ctx context.Context, url string, event Web
 	return err
 }
 
-// Deliver looks up all enabled endpoints subscribed to event.Type and fires
-// async goroutines to deliver the event to each. It returns immediately.
-func (s *WebhookService) Deliver(ctx context.Context, event WebhookEvent) error {
-	endpoints, err := s.repo.ListWebhooksByEvent(ctx, event.Type)
-	if err != nil {
-		return fmt.Errorf("list webhooks for event %s: %w", event.Type, err)
-	}
-
-	payload, err := json.Marshal(event)
-	if err != nil {
-		return fmt.Errorf("marshal webhook event: %w", err)
-	}
-
-	for _, ep := range endpoints {
-		go s.deliverToEndpoint(ep, payload, event.Type)
-	}
-	return nil
-}
-
 // deliverToEndpoint delivers a payload to one endpoint with retry logic and
-// records the result in the delivery log. It is safe to call as a goroutine.
-func (s *WebhookService) deliverToEndpoint(ep *db.WebhookEndpoint, payload []byte, eventType string) {
-	ctx, cancel := context.WithTimeout(context.Background(), webhookClientTimeout)
+// records the result in the delivery log. All attempts share one
+// webhookClientTimeout and stop early when ctx ends.
+func (s *WebhookService) deliverToEndpoint(
+	ctx context.Context, ep *db.WebhookEndpoint, payload []byte, eventType string,
+) {
+	ctx, cancel := context.WithTimeout(ctx, webhookClientTimeout)
 	defer cancel()
 
 	var (
-		lastCode       *int
-		lastErr        *string
-		delivered      *time.Time
-		successAttempt int
+		lastCode  *int
+		lastErr   *string
+		delivered *time.Time
+		attempts  int
 	)
 
-	for attempt := webhookFirstAttempt; attempt <= webhookMaxRetries; attempt++ {
+	for {
+		attempts++
 		code, err := s.deliver(ctx, ep.URL, ep.Secret, payload)
+		if code != 0 {
+			lastCode = &code
+		}
 		if err == nil {
 			now := time.Now().UTC()
-			lastCode = &code
 			delivered = &now
 			lastErr = nil
-			successAttempt = attempt
 			break
 		}
 		msg := err.Error()
@@ -256,21 +248,20 @@ func (s *WebhookService) deliverToEndpoint(ep *db.WebhookEndpoint, payload []byt
 		s.logger.Warn("webhook delivery attempt failed",
 			"endpoint_id", ep.ID,
 			"url", ep.URL,
-			"attempt", attempt,
+			"attempt", attempts,
 			"error", err,
 		)
+		if attempts >= webhookMaxRetries || ctx.Err() != nil {
+			break
+		}
 	}
 
-	attemptCount := webhookMaxRetries
-	if delivered != nil {
-		attemptCount = successAttempt
-	}
 	log := db.WebhookDeliveryLog{
 		EndpointID:   ep.ID,
 		EventType:    eventType,
 		Payload:      payload,
 		StatusCode:   lastCode,
-		AttemptCount: attemptCount,
+		AttemptCount: attempts,
 		LastError:    lastErr,
 		DeliveredAt:  delivered,
 	}
