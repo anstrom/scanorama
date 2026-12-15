@@ -131,7 +131,9 @@ func (s *Server) setupRoutes() {
 // setupLiveRoutes registers the WebSocket endpoints and feeds the dashboard
 // Activity panel: job lifecycle events from the scan queue, host status
 // changes from the database (listened to from Start), and GET /activity for
-// the history shown on page load. The same events go to webhook subscribers.
+// the history shown on page load. Scheduled discoveries, which the engine
+// runs outside the queue, report through the engine. The same events go to
+// webhook subscribers.
 func (s *Server) setupLiveRoutes(api *mux.Router, hm *apihandlers.HandlerManager) {
 	api.HandleFunc("/ws", hm.GeneralWebSocket).Methods("GET")
 	api.HandleFunc("/ws/scans", hm.ScanWebSocket).Methods("GET")
@@ -139,6 +141,11 @@ func (s *Server) setupLiveRoutes(api *mux.Router, hm *apihandlers.HandlerManager
 
 	s.websocket = hm.WebSocket()
 	s.activity = apihandlers.NewActivityPublisher(s.websocket, s.logger).WithWebhooks(s.webhookPublisher())
+	if s.discoveryEngine != nil && s.database != nil {
+		// Scheduled discoveries run on the engine, outside the scan queue.
+		s.activity.WithDiscoveryDiffs(s.deps.discoveryRepo)
+		s.discoveryEngine.SetJobObserver(s.activity)
+	}
 	if s.scanQueue != nil {
 		s.scanQueue.SetObserver(s.activity)
 	}

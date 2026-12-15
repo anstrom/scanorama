@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -280,4 +281,70 @@ func TestHostStatusWebhookEvent(t *testing.T) {
 			assert.Equal(t, tc.newStatus, w.events[0].Payload.(*HostStatusMessage).NewStatus)
 		})
 	}
+}
+
+// fakeDiffs is a discoveryDiffReader returning a fixed diff.
+type fakeDiffs struct{ diff *db.DiscoveryDiff }
+
+func (f fakeDiffs) GetDiscoveryDiff(context.Context, uuid.UUID) (*db.DiscoveryDiff, error) {
+	return f.diff, nil
+}
+
+func engineDiscoveryJob(status string, hosts int) *db.DiscoveryJob {
+	_, ipnet, _ := net.ParseCIDR("192.168.1.0/24")
+	return &db.DiscoveryJob{
+		ID: activityDiscID, Network: db.NetworkAddr{IPNet: *ipnet}, Status: status, HostsDiscovered: hosts,
+	}
+}
+
+// Scheduled discoveries run on the engine, outside the scan queue, and are
+// reported through discovery.JobObserver like queue discoveries.
+func TestActivityPublisher_EngineDiscoveryLifecycle(t *testing.T) {
+	b := &recordingBroadcaster{}
+	w := &recordingWebhooks{}
+	p := newSyncPublisher(b).WithWebhooks(w).WithDiscoveryDiffs(fakeDiffs{discoveryDiff(3, 1, 0)})
+
+	p.DiscoveryStarted(engineDiscoveryJob(db.DiscoveryJobStatusRunning, 0))
+	p.DiscoveryFinished(engineDiscoveryJob(db.DiscoveryJobStatusCompleted, 9), nil)
+
+	require.Len(t, b.discoveries, 2)
+	assert.Equal(t, &DiscoveryUpdateMessage{
+		JobID: activityDiscID.String(), Network: "192.168.1.0/24", Status: "running",
+	}, b.discoveries[0])
+	want := &DiscoveryUpdateMessage{
+		JobID: activityDiscID.String(), Network: "192.168.1.0/24", Status: "completed", Progress: 100,
+		HostsFound: 9, NewHosts: 3, GoneHosts: 1,
+	}
+	assert.Equal(t, want, b.discoveries[1])
+	require.Equal(t, []string{services.EventDiscoveryCompleted}, w.types(), "only the end is a webhook event")
+	assert.Equal(t, want, w.events[0].Payload)
+}
+
+func TestActivityPublisher_EngineDiscoveryFailed(t *testing.T) {
+	b := &recordingBroadcaster{}
+	w := &recordingWebhooks{}
+	p := newSyncPublisher(b).WithWebhooks(w) // no diff reader: none is needed for a failure
+
+	p.DiscoveryFinished(engineDiscoveryJob(db.DiscoveryJobStatusFailed, 0), fmt.Errorf("nmap exited with status 1"))
+	p.DiscoveryFinished(engineDiscoveryJob(db.DiscoveryJobStatusFailed, 0), nil)
+
+	require.Len(t, w.events, 2)
+	for i, ev := range w.events {
+		msg := ev.Payload.(*DiscoveryUpdateMessage)
+		assert.Equal(t, services.EventDiscoveryCompleted, ev.Type)
+		assert.Equal(t, "failed", msg.Status, "event %d", i)
+		assert.NotEmpty(t, msg.Error, "event %d", i)
+	}
+	assert.Equal(t, "nmap exited with status 1", w.events[0].Payload.(*DiscoveryUpdateMessage).Error)
+}
+
+func TestActivityPublisher_EngineDiscoveryWithoutDiffReader(t *testing.T) {
+	w := &recordingWebhooks{}
+	newSyncPublisher(&recordingBroadcaster{}).WithWebhooks(w).
+		DiscoveryFinished(engineDiscoveryJob(db.DiscoveryJobStatusCompleted, 4), nil)
+	require.Len(t, w.events, 1)
+	msg := w.events[0].Payload.(*DiscoveryUpdateMessage)
+	assert.Equal(t, "completed", msg.Status)
+	assert.Equal(t, 4, msg.HostsFound)
+	assert.Zero(t, msg.NewHosts)
 }
