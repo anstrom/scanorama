@@ -53,8 +53,6 @@ func (s *Server) setupRoutes() {
 		WithEngine(s.discoveryEngine)
 	profileHandler := apihandlers.NewProfileHandler(
 		services.NewProfileService(d.profileRepo, s.logger), s.logger, s.metrics)
-	scheduleHandler := apihandlers.NewScheduleHandler(
-		services.NewScheduleService(db.NewScheduleRepository(s.database), s.logger), s.logger, s.metrics)
 	networkHandler := apihandlers.NewNetworkHandler(d.networkSvc, s.logger, s.metrics).
 		WithDiscovery(d.discoveryRepo, s.discoveryEngine).
 		WithHostService(d.hostSvc).
@@ -77,6 +75,7 @@ func (s *Server) setupRoutes() {
 	smartScanHandler := apihandlers.NewSmartScanHandler(smartScanSvc, s.logger)
 
 	s.scheduler = s.buildScheduler(profileManager, smartScanSvc)
+	scheduleHandler := apihandlers.NewScheduleHandler(s.scheduleService(), s.logger, s.metrics)
 	handlerManager := apihandlers.New(s.logger, s.metrics).
 		WithRingBuffer(s.ringBuffer)
 	webhookSvc := services.NewWebhookService(db.NewWebhookRepository(s.database), s.logger)
@@ -386,6 +385,17 @@ func (s *Server) buildScheduler(
 		sched = sched.WithScanQueue(s.scanQueue)
 	}
 	return sched.WithSmartScanService(smartScanSvc)
+}
+
+// scheduleService returns the schedule service, attached to the scheduler so
+// that a schedule change reaches it without a restart. It must be called
+// after buildScheduler.
+func (s *Server) scheduleService() *services.ScheduleService {
+	svc := services.NewScheduleService(db.NewScheduleRepository(s.database), s.logger)
+	if s.scheduler != nil {
+		svc.WithScheduler(s.scheduler)
+	}
+	return svc
 }
 
 // setupDocRoutes registers Swagger documentation and alias endpoints.
