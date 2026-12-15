@@ -1474,16 +1474,16 @@ func TestUpdateScan_Unit(t *testing.T) {
 		assert.True(t, errors.IsCode(err, errors.CodeNotFound))
 	})
 
-	t.Run("success — name and scan_type updated", func(t *testing.T) {
+	t.Run("success — name and scan_type updated, linked network untouched", func(t *testing.T) {
 		db, mock := newMockDB(t)
 
 		mock.ExpectBegin()
 		mock.ExpectQuery(`SELECT EXISTS`).
 			WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
-		mock.ExpectExec(`UPDATE networks`).
-			WillReturnResult(sqlmock.NewResult(0, 1))
-		// The scan's own name is patched into execution_details for
-		// network-backed scans too.
+		// No UPDATE networks: renaming a scan must not rename (or change the
+		// settings of) the network it is linked to (#1271). sqlmock fails on
+		// any statement that isn't expected here.
+		// The scan's own name is patched into execution_details.
 		mock.ExpectExec(`(?s)UPDATE scan_jobs.*'name'`).
 			WithArgs("Renamed", nil, nil, "syn", id).
 			WillReturnResult(sqlmock.NewResult(0, 1))
@@ -1513,8 +1513,8 @@ func TestUpdateScan_Unit(t *testing.T) {
 		mock.ExpectBegin()
 		mock.ExpectQuery(`SELECT EXISTS`).
 			WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
-		// Neither updateScanNetwork nor updateHostOnlyScanDetails fire when
-		// all metadata fields are nil, and updateScanJob is also a no-op.
+		// updateScanJobDetails and updateScanJob are no-ops when every
+		// field is nil.
 		mock.ExpectCommit()
 		mock.ExpectQuery(`SELECT`).WillReturnRows(
 			sqlmock.NewRows(getScanColumns).AddRow(

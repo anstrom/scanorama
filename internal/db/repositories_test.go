@@ -1501,11 +1501,24 @@ func TestScanRepository_CreateScan_ExistingNetworkKeepsScanSettings(t *testing.T
 	assert.Equal(t, "syn", got.ScanType)
 	assert.Equal(t, "22,443", got.Ports)
 
-	// Updating ports on a network-backed scan is visible through GetScan.
+	// Updating a network-backed scan is visible through GetScan.
 	newPorts := "8080"
-	updated, err := repo.UpdateScan(ctx, second.ID, UpdateScanInput{Ports: &newPorts})
+	newName := "settings-second-renamed"
+	updated, err := repo.UpdateScan(ctx, second.ID, UpdateScanInput{Ports: &newPorts, Name: &newName})
 	require.NoError(t, err)
 	assert.Equal(t, "8080", updated.Ports)
+	assert.Equal(t, newName, updated.Name)
+
+	// The linked network keeps its own name and settings (#1271).
+	var netName, netPorts, netScanType string
+	err = db.QueryRowContext(ctx, `
+		SELECT n.name, n.scan_ports, n.scan_type FROM networks n
+		JOIN scan_jobs sj ON sj.network_id = n.id
+		WHERE sj.id = $1`, second.ID).Scan(&netName, &netPorts, &netScanType)
+	require.NoError(t, err)
+	assert.Equal(t, "settings-first", netName)
+	assert.Equal(t, "80", netPorts)
+	assert.Equal(t, "connect", netScanType)
 }
 
 // A scan's own scan type wins over its profile's, and the profile's run
