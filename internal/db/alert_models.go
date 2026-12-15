@@ -22,7 +22,7 @@ type AlertRule struct {
 	HostID      *uuid.UUID `db:"host_id"      json:"host_id"`
 	GroupID     *uuid.UUID `db:"group_id"     json:"group_id"`
 	Tag         *string    `db:"tag"          json:"tag"`
-	Trigger     string     `db:"trigger"      json:"trigger"`
+	Trigger     string     `db:"trigger"      json:"trigger" enums:"online,offline,both"`
 	ChannelType string     `db:"channel_type" json:"channel_type"`
 	ChannelURL  string     `db:"channel_url"  json:"channel_url"`
 	Enabled     bool       `db:"enabled"      json:"enabled"`

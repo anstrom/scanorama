@@ -36,18 +36,28 @@ type createAlertRuleRequest struct {
 	HostID     *string `json:"host_id"`
 	GroupID    *string `json:"group_id"`
 	Tag        *string `json:"tag"`
-	Trigger    string  `json:"trigger"`
+	Trigger    string  `json:"trigger" enums:"online,offline,both"`
 	ChannelURL string  `json:"channel_url"`
 }
 
 // updateAlertRuleRequest is the body for PATCH /api/v1/alerts/{id}.
 type updateAlertRuleRequest struct {
-	Trigger    *string `json:"trigger"`
+	Trigger    *string `json:"trigger" enums:"online,offline,both"`
 	ChannelURL *string `json:"channel_url"`
 	Enabled    *bool   `json:"enabled"`
 }
 
 // ListAlertRules handles GET /api/v1/alerts.
+//
+//	@Summary	List all alert rules
+//	@Description	Returns all configured alert rules.
+//	@Tags	Alerts
+//	@Produce	json
+//	@Success	200 {object} AlertRuleListResponse
+//	@Failure	500  {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/alerts [get]
+//	@ID	listAlertRules
 func (h *AlertHandler) ListAlertRules(w http.ResponseWriter, r *http.Request) {
 	rules, err := h.svc.ListAlertRules(r.Context())
 	if err != nil {
@@ -57,10 +67,23 @@ func (h *AlertHandler) ListAlertRules(w http.ResponseWriter, r *http.Request) {
 	if rules == nil {
 		rules = make([]*db.AlertRule, 0)
 	}
-	writeJSON(w, r, http.StatusOK, map[string]any{"alert_rules": rules})
+	writeJSON(w, r, http.StatusOK, AlertRuleListResponse{AlertRules: rules})
 }
 
 // CreateAlertRule handles POST /api/v1/alerts.
+//
+//	@Summary	Create an alert rule
+//	@Description	Creates a new alert rule for a host, group, or tag.
+//	@Tags	Alerts
+//	@Accept	json
+//	@Produce	json
+//	@Param	body body createAlertRuleRequest  true  "Alert rule input"
+//	@Success	201 {object} db.AlertRule
+//	@Failure	400   {object} ErrorResponse
+//	@Failure	500   {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/alerts [post]
+//	@ID	createAlertRule
 func (h *AlertHandler) CreateAlertRule(w http.ResponseWriter, r *http.Request) {
 	var req createAlertRuleRequest
 	if err := parseJSON(r, &req); err != nil {
@@ -96,6 +119,19 @@ func (h *AlertHandler) CreateAlertRule(w http.ResponseWriter, r *http.Request) {
 }
 
 // GetAlertRule handles GET /api/v1/alerts/{id}.
+//
+//	@Summary	Get an alert rule
+//	@Description	Returns a single alert rule by ID.
+//	@Tags	Alerts
+//	@Produce	json
+//	@Param	id  path      string  true  "Alert rule UUID" format(uuid)
+//	@Success	200 {object} db.AlertRule
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/alerts/{id} [get]
+//	@ID	getAlertRule
 func (h *AlertHandler) GetAlertRule(w http.ResponseWriter, r *http.Request) {
 	id, err := extractUUIDFromPath(r)
 	if err != nil {
@@ -111,6 +147,21 @@ func (h *AlertHandler) GetAlertRule(w http.ResponseWriter, r *http.Request) {
 }
 
 // UpdateAlertRule handles PATCH /api/v1/alerts/{id}.
+//
+//	@Summary	Update an alert rule
+//	@Description	Applies partial updates to an alert rule.
+//	@Tags	Alerts
+//	@Accept	json
+//	@Produce	json
+//	@Param	id    path      string             true  "Alert rule UUID" format(uuid)
+//	@Param	body body updateAlertRuleRequest  true  "Update fields"
+//	@Success	200 {object} db.AlertRule
+//	@Failure	400   {object} ErrorResponse
+//	@Failure	404   {object} ErrorResponse
+//	@Failure	500   {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/alerts/{id} [patch]
+//	@ID	updateAlertRule
 func (h *AlertHandler) UpdateAlertRule(w http.ResponseWriter, r *http.Request) {
 	id, err := extractUUIDFromPath(r)
 	if err != nil {
@@ -150,6 +201,18 @@ func (h *AlertHandler) UpdateAlertRule(w http.ResponseWriter, r *http.Request) {
 }
 
 // DeleteAlertRule handles DELETE /api/v1/alerts/{id}.
+//
+//	@Summary	Delete an alert rule
+//	@Description	Removes an alert rule.
+//	@Tags	Alerts
+//	@Param	id  path  string  true  "Alert rule UUID" format(uuid)
+//	@Success	204 "Successfully deleted"
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/alerts/{id} [delete]
+//	@ID	deleteAlertRule
 func (h *AlertHandler) DeleteAlertRule(w http.ResponseWriter, r *http.Request) {
 	id, err := extractUUIDFromPath(r)
 	if err != nil {
@@ -164,6 +227,18 @@ func (h *AlertHandler) DeleteAlertRule(w http.ResponseWriter, r *http.Request) {
 }
 
 // ListAlertRulesForHost handles GET /api/v1/hosts/{id}/alerts.
+//
+//	@Summary	List alert rules for a host
+//	@Description	Returns alert rules that target a specific host directly.
+//	@Tags	Alerts
+//	@Produce	json
+//	@Param	id  path      string  true  "Host UUID" format(uuid)
+//	@Success	200 {object} AlertRuleListResponse
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/hosts/{id}/alerts [get]
+//	@ID	listHostAlertRules
 func (h *AlertHandler) ListAlertRulesForHost(w http.ResponseWriter, r *http.Request) {
 	hostID, err := extractUUIDFromPath(r)
 	if err != nil {
@@ -178,7 +253,7 @@ func (h *AlertHandler) ListAlertRulesForHost(w http.ResponseWriter, r *http.Requ
 	if rules == nil {
 		rules = make([]*db.AlertRule, 0)
 	}
-	writeJSON(w, r, http.StatusOK, map[string]any{"alert_rules": rules})
+	writeJSON(w, r, http.StatusOK, AlertRuleListResponse{AlertRules: rules})
 }
 
 // validateAlertRuleTrigger checks that the trigger value is allowed.
@@ -252,4 +327,9 @@ func parseUUIDField(field, value string) (uuid.UUID, error) {
 		return uuid.UUID{}, fmt.Errorf("invalid %s: %w", field, err)
 	}
 	return id, nil
+}
+
+// AlertRuleListResponse is the body of the alert rule list endpoints.
+type AlertRuleListResponse struct {
+	AlertRules []*db.AlertRule `json:"alert_rules"`
 }

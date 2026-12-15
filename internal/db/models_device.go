@@ -31,7 +31,7 @@ type DeviceKnownName struct {
 	ID        uuid.UUID `db:"id"         json:"id"`
 	DeviceID  uuid.UUID `db:"device_id"  json:"device_id"`
 	Name      string    `db:"name"       json:"name"`
-	Source    string    `db:"source"     json:"source"`
+	Source    string    `db:"source"     json:"source" enums:"mdns,dns,snmp,netbios,user"`
 	FirstSeen time.Time `db:"first_seen" json:"first_seen"`
 	LastSeen  time.Time `db:"last_seen"  json:"last_seen"`
 }
@@ -62,9 +62,10 @@ type AttachedHostSummary struct {
 	FirstSeen  time.Time `json:"first_seen"`
 	LastSeen   time.Time `json:"last_seen"`
 	// DeviceType is the host's device type; "unknown" when unclassified.
-	DeviceType string `json:"device_type"`
+	//nolint:lll // the enum list is one struct tag
+	DeviceType string `json:"device_type" enums:"router,switch,access_point,firewall,server,workstation,laptop,hypervisor,nas,printer,camera,phone,tablet,tv_media,iot,smart_home,game_console,voip,unknown"`
 	// DeviceTypeSource is "inferred" or "manual"; omitted when unclassified.
-	DeviceTypeSource *string `json:"device_type_source,omitempty"`
+	DeviceTypeSource *string `json:"device_type_source,omitempty" enums:"inferred,manual"`
 }
 
 // DeviceDetail is the full device view returned by GET /api/v1/devices/{id}.
