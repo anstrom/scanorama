@@ -648,6 +648,41 @@ func TestProfileRepository_ReadsArrayColumns(t *testing.T) {
 	t.Fatalf("profile %s missing from the list", id)
 }
 
+// description is nullable; the catalog used by profile selection must still
+// read such a profile instead of failing every lookup (#1273).
+func TestProfileCatalog_ReadsProfileWithoutDescription(t *testing.T) {
+	db := connectTestDB(t)
+	ctx := context.Background()
+
+	id := "no-description-" + uuid.NewString()
+	_, err := db.ExecContext(ctx, `
+		INSERT INTO scan_profiles (id, name, os_family, ports, scan_type, priority)
+		VALUES ($1, $1, $2, '22', 'connect', 10)`, id, pq.Array([]string{"linux"}))
+	require.NoError(t, err)
+	t.Cleanup(func() { _, _ = db.ExecContext(ctx, `DELETE FROM scan_profiles WHERE id = $1`, id) })
+
+	catalog := NewProfileCatalog(db)
+	got, err := catalog.GetByID(ctx, id)
+	require.NoError(t, err)
+	assert.Empty(t, got.Description)
+
+	contains := func(profiles []*ScanProfile) bool {
+		for _, profile := range profiles {
+			if profile.ID == id {
+				return true
+			}
+		}
+		return false
+	}
+	all, err := catalog.ListByPriority(ctx)
+	require.NoError(t, err)
+	assert.True(t, contains(all), "ListByPriority must include the profile")
+
+	linux, err := catalog.ListForOSFamily(ctx, "linux")
+	require.NoError(t, err)
+	assert.True(t, contains(linux), "ListForOSFamily must include the profile")
+}
+
 func TestProfileRepository_UpdateBuiltIn_Rejected(t *testing.T) {
 	db := connectTestDB(t)
 
