@@ -50,13 +50,14 @@ const (
 	// hostTimeoutOSDetect allows for the extra probes OS detection sends.
 	hostTimeoutOSDetect = 60 * time.Second
 
-	methodDNS        = "dns"
-	methodTCPConnect = "tcp_connect"
-	methodTCP        = "tcp"
-	methodPing       = "ping"
-	methodICMP       = "icmp"
-	methodARP        = "arp"
-	addrTypeMac      = "mac"
+	// The discovery methods, as named everywhere else (db.DiscoveryMethods).
+	methodDNS  = db.DiscoveryMethodDNS
+	methodTCP  = db.DiscoveryMethodTCP
+	methodPing = db.DiscoveryMethodPing
+	methodICMP = db.DiscoveryMethodICMP
+	methodARP  = db.DiscoveryMethodARP
+
+	addrTypeMac = "mac"
 )
 
 // Engine handles network discovery operations.
@@ -137,6 +138,8 @@ func (e *Engine) SetTimeout(timeout time.Duration) {
 
 // Discover performs network discovery on the specified network.
 func (e *Engine) Discover(ctx context.Context, config *Config) (*db.DiscoveryJob, error) {
+	config = withCanonicalMethod(config)
+
 	// Determine target network
 	var network string
 	if config.Network != "" {
@@ -192,6 +195,8 @@ func (e *Engine) Discover(ctx context.Context, config *Config) (*db.DiscoveryJob
 // scan, persists discovered hosts, and returns the number of hosts found.
 // Callers are responsible for updating the job status and counts in the DB.
 func (e *Engine) ScanNetwork(ctx context.Context, cfg *Config) (int, error) {
+	cfg = withCanonicalMethod(cfg)
+
 	network := cfg.Network
 	if network == "" && len(cfg.Networks) > 0 {
 		network = cfg.Networks[0]
@@ -233,6 +238,17 @@ func (e *Engine) ScanNetwork(ctx context.Context, cfg *Config) (int, error) {
 
 	slog.Info("discovery completed", "hosts_discovered", len(discovered))
 	return len(discovered), nil
+}
+
+// withCanonicalMethod returns a copy of cfg whose Method is the canonical name,
+// so an alias such as tcp_connect probes and is recorded as tcp. An unknown
+// method is left as is.
+func withCanonicalMethod(cfg *Config) *Config {
+	c := *cfg
+	if method, ok := db.NormalizeDiscoveryMethod(c.Method); ok {
+		c.Method = method
+	}
+	return &c
 }
 
 // validateNetworkSize checks if the network is within acceptable size limits.
@@ -553,7 +569,7 @@ func (e *Engine) buildNmapLibraryOptions(targets []string, config *Config, timeo
 
 	// Add method-specific options
 	switch config.Method {
-	case methodTCP, methodTCPConnect:
+	case methodTCP:
 		// TCP SYN ping on common ports
 		options = append(options, nmap.WithSYNDiscovery("22", "80", "443", "8080", "8022", "8379"))
 	case methodPing, methodICMP:
