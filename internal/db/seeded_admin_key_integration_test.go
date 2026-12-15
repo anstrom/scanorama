@@ -20,8 +20,6 @@ const seededAdminKeyHash = "$2a$12$LQv3c1yqBWVHxkd0LHAkCOYz6TtxMQJqhN8/lewQ9L93Y
 // every other key alone.
 func TestMigration035_RemovesSeededAdminKey(t *testing.T) {
 	database := connectTestDB(t)
-	// Registered first so it runs last: the row cleanups below need the connection.
-	t.Cleanup(func() { _ = database.Close() })
 	ctx := context.Background()
 
 	migration, err := migrationFiles.ReadFile("035_remove_seeded_admin_key.sql")

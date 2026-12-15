@@ -17,7 +17,6 @@ import (
 
 func TestSettings_ListSettings_ReturnsSeedRows(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 
 	repo := NewSettingsRepository(db)
 	settings, err := repo.ListSettings(context.Background())
@@ -35,7 +34,6 @@ func TestSettings_ListSettings_ReturnsSeedRows(t *testing.T) {
 
 func TestSettings_ListSettings_OrderedByKey(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 
 	repo := NewSettingsRepository(db)
 	settings, err := repo.ListSettings(context.Background())
@@ -52,7 +50,6 @@ func TestSettings_ListSettings_OrderedByKey(t *testing.T) {
 
 func TestSettings_GetSetting_Exists(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 
 	repo := NewSettingsRepository(db)
 	s, err := repo.GetSetting(context.Background(), "scan.default_timing")
@@ -66,7 +63,6 @@ func TestSettings_GetSetting_Exists(t *testing.T) {
 
 func TestSettings_GetSetting_NotFound(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 
 	repo := NewSettingsRepository(db)
 	_, err := repo.GetSetting(context.Background(), "this.key.does.not.exist")
@@ -79,7 +75,6 @@ func TestSettings_GetSetting_NotFound(t *testing.T) {
 
 func TestSettings_SetSetting_WriteThenReadBack(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 	ctx := context.Background()
 
 	repo := NewSettingsRepository(db)
@@ -100,7 +95,6 @@ func TestSettings_SetSetting_WriteThenReadBack(t *testing.T) {
 
 func TestSettings_SetSetting_BoolRoundTrip(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 	ctx := context.Background()
 
 	repo := NewSettingsRepository(db)
@@ -125,7 +119,6 @@ func TestSettings_SetSetting_BoolRoundTrip(t *testing.T) {
 
 func TestSettings_SetSetting_UpdatedAtAdvances(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 	ctx := context.Background()
 
 	repo := NewSettingsRepository(db)
@@ -146,7 +139,6 @@ func TestSettings_SetSetting_UpdatedAtAdvances(t *testing.T) {
 
 func TestSettings_SetSetting_UnknownKeyReturnsNotFound(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 
 	repo := NewSettingsRepository(db)
 	err := repo.SetSetting(context.Background(), "not.a.real.key", "42")
@@ -157,7 +149,6 @@ func TestSettings_SetSetting_UnknownKeyReturnsNotFound(t *testing.T) {
 
 func TestSettings_SetSetting_AllSeedKeysAreWritable(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 	ctx := context.Background()
 
 	repo := NewSettingsRepository(db)

@@ -15,7 +15,6 @@ import (
 // rows are present, and re-running the migration changes nothing.
 func TestMigration038_PortCatalog(t *testing.T) {
 	database := connectTestDB(t)
-	t.Cleanup(func() { _ = database.Close() })
 	ctx := context.Background()
 
 	count := func(t *testing.T) int {

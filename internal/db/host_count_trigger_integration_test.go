@@ -17,8 +17,6 @@ import (
 // change.
 func TestHostCountTrigger_RecountsNetworkHostLeft(t *testing.T) {
 	database := connectTestDB(t)
-	// Registered first so it runs last: the row cleanups below need the connection.
-	t.Cleanup(func() { _ = database.Close() })
 	ctx := context.Background()
 
 	const (

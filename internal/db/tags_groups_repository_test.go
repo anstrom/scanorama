@@ -19,7 +19,6 @@ import (
 // persisted and returned correctly by GetHost.
 func TestHostTags_CreateWithTags(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 	ctx := context.Background()
 
 	const ip = "198.51.100.1"
@@ -47,7 +46,6 @@ func TestHostTags_CreateWithTags(t *testing.T) {
 // a non-nil, empty tag list when read back.
 func TestHostTags_DefaultsToEmpty(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 	ctx := context.Background()
 
 	const ip = "198.51.100.2"
@@ -73,7 +71,6 @@ func TestHostTags_DefaultsToEmpty(t *testing.T) {
 // complete tag list rather than appending to it.
 func TestHostTags_UpdateReplacesAll(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 	ctx := context.Background()
 
 	const ip = "198.51.100.3"
@@ -100,7 +97,6 @@ func TestHostTags_UpdateReplacesAll(t *testing.T) {
 // tags while deduplicating existing ones.
 func TestHostTags_AddAppendsDeduplicates(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 	ctx := context.Background()
 
 	const ip = "198.51.100.4"
@@ -127,7 +123,6 @@ func TestHostTags_AddAppendsDeduplicates(t *testing.T) {
 // nominated tags and leaves the rest intact.
 func TestHostTags_RemoveSpecific(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 	ctx := context.Background()
 
 	const ip = "198.51.100.5"
@@ -154,7 +149,6 @@ func TestHostTags_RemoveSpecific(t *testing.T) {
 // of all tags across all hosts, sorted alphabetically with no duplicates.
 func TestHostTags_GetAllTags(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 	ctx := context.Background()
 
 	// Remove all hosts in the test range to prevent tag contamination from
@@ -188,7 +182,6 @@ func TestHostTags_GetAllTags(t *testing.T) {
 // all tags on every supplied host.
 func TestHostTags_BulkSet(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 	ctx := context.Background()
 
 	for _, ip := range []string{"198.51.100.8", "198.51.100.9"} {
@@ -228,7 +221,6 @@ func TestHostTags_BulkSet(t *testing.T) {
 // the given tags to every supplied host.
 func TestHostTags_BulkAdd(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 	ctx := context.Background()
 
 	for _, ip := range []string{"198.51.100.10", "198.51.100.11"} {
@@ -268,7 +260,6 @@ func TestHostTags_BulkAdd(t *testing.T) {
 // strips only the nominated tags from every supplied host.
 func TestHostTags_BulkRemove(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 	ctx := context.Background()
 
 	for _, ip := range []string{"198.51.100.12", "198.51.100.13"} {
@@ -308,7 +299,6 @@ func TestHostTags_BulkRemove(t *testing.T) {
 // error when the host ID does not exist.
 func TestHostTags_UpdateNotFound(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 	ctx := context.Background()
 
 	repo := NewHostRepository(db)
@@ -322,7 +312,6 @@ func TestHostTags_UpdateNotFound(t *testing.T) {
 // returns an empty (not errored) result from GetHostGroups.
 func TestGetHostGroups_NoGroups(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 	ctx := context.Background()
 
 	const ip = "198.51.100.14"
@@ -344,7 +333,6 @@ func TestGetHostGroups_NoGroups(t *testing.T) {
 // group summaries for a host that belongs to more than one group.
 func TestGetHostGroups_MultipleGroups(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 	ctx := context.Background()
 
 	const ip = "198.51.100.15"
@@ -389,7 +377,6 @@ func TestGetHostGroups_MultipleGroups(t *testing.T) {
 // asserting all supplied fields and a zero MemberCount.
 func TestGroupRepo_CreateAndGet(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 	ctx := context.Background()
 
 	_, _ = db.ExecContext(ctx, "DELETE FROM host_groups WHERE name = $1", "engineering")
@@ -416,7 +403,6 @@ func TestGroupRepo_CreateAndGet(t *testing.T) {
 // same name returns an error on the second attempt.
 func TestGroupRepo_DuplicateNameFails(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 	ctx := context.Background()
 
 	_, _ = db.ExecContext(ctx, "DELETE FROM host_groups WHERE name = $1", "dup-group-xyz")
@@ -433,7 +419,6 @@ func TestGroupRepo_DuplicateNameFails(t *testing.T) {
 // alphabetical order by name.
 func TestGroupRepo_ListOrderedByName(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 	ctx := context.Background()
 
 	for _, name := range []string{"zebra", "alpha", "mango"} {
@@ -465,7 +450,6 @@ func TestGroupRepo_ListOrderedByName(t *testing.T) {
 // and description and that GetGroup returns the updated values.
 func TestGroupRepo_UpdateFields(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 	ctx := context.Background()
 
 	for _, name := range []string{"update-test-group", "update-test-group-new"} {
@@ -499,7 +483,6 @@ func TestGroupRepo_UpdateFields(t *testing.T) {
 // be retrieved via GetGroup.
 func TestGroupRepo_DeleteRemovesGroup(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 	ctx := context.Background()
 
 	_, _ = db.ExecContext(ctx, "DELETE FROM host_groups WHERE name = $1", "delete-test-group")
@@ -518,7 +501,6 @@ func TestGroupRepo_DeleteRemovesGroup(t *testing.T) {
 // group with an unknown UUID returns an error.
 func TestGroupRepo_DeleteNonExistentFails(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 	ctx := context.Background()
 
 	repo := NewGroupRepository(db)
@@ -530,7 +512,6 @@ func TestGroupRepo_DeleteNonExistentFails(t *testing.T) {
 // group GetGroupMembers reports a total of three.
 func TestGroupRepo_AddMembersAndCount(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 	ctx := context.Background()
 
 	for _, ip := range []string{"198.51.100.16", "198.51.100.17", "198.51.100.18"} {
@@ -566,7 +547,6 @@ func TestGroupRepo_AddMembersAndCount(t *testing.T) {
 // group twice results in exactly one membership row.
 func TestGroupRepo_AddMembers_Idempotent(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 	ctx := context.Background()
 
 	const ip = "198.51.100.19"
@@ -598,7 +578,6 @@ func TestGroupRepo_AddMembers_Idempotent(t *testing.T) {
 // leaves the remaining two members intact.
 func TestGroupRepo_RemoveMember(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 	ctx := context.Background()
 
 	for _, ip := range []string{"198.51.100.20", "198.51.100.21", "198.51.100.22"} {
@@ -636,7 +615,6 @@ func TestGroupRepo_RemoveMember(t *testing.T) {
 // MemberCount values for each group.
 func TestGroupRepo_MemberCountInList(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 	ctx := context.Background()
 
 	for _, ip := range []string{"198.51.100.23", "198.51.100.24", "198.51.100.25", "198.51.100.26"} {
@@ -687,7 +665,6 @@ func TestGroupRepo_MemberCountInList(t *testing.T) {
 // themselves untouched.
 func TestGroupRepo_DeleteGroupDoesNotDeleteHosts(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 	ctx := context.Background()
 
 	for _, ip := range []string{"198.51.100.27", "198.51.100.28"} {

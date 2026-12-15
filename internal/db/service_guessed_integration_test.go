@@ -16,8 +16,6 @@ import (
 // "identified service" share of the knowledge score.
 func TestKnowledgeScore_IgnoresGuessedServices(t *testing.T) {
 	database := connectTestDB(t)
-	// Registered first so it runs last: the row cleanups below need the connection.
-	t.Cleanup(func() { _ = database.Close() })
 	ctx := context.Background()
 
 	const ip = "127.10.37.5"

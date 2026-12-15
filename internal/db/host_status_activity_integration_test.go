@@ -35,7 +35,6 @@ func insertActivityTestHost(ctx context.Context, t *testing.T, database *DB, ip 
 // ListenHostStatusChanges through the trigger's pg_notify (migration 037).
 func TestHostStatusTrigger_NotifiesListener(t *testing.T) {
 	database := connectTestDB(t)
-	t.Cleanup(func() { _ = database.Close() })
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
@@ -78,7 +77,6 @@ func TestHostStatusTrigger_NotifiesListener(t *testing.T) {
 // activity queries against the migrated schema and finds a status change.
 func TestActivityRepository_ListRecentActivity_RealSchema(t *testing.T) {
 	database := connectTestDB(t)
-	t.Cleanup(func() { _ = database.Close() })
 	ctx := context.Background()
 
 	const ip = "127.10.37.6"
@@ -106,7 +104,6 @@ func TestActivityRepository_ListRecentActivity_RealSchema(t *testing.T) {
 // from the linked network, and a discovery's new and gone host counts.
 func TestActivityRepository_ScanAndDiscoveryRows(t *testing.T) {
 	database := connectTestDB(t)
-	t.Cleanup(func() { _ = database.Close() })
 	ctx := context.Background()
 
 	const (

@@ -40,6 +40,10 @@ func connectTestDB(t *testing.T) *DB {
 			return nil
 		}
 	}
+	// Close through t.Cleanup, not a caller's defer: cleanups run last-in-
+	// first-out, so every cleanup a test registers after connecting still
+	// has an open connection.
+	t.Cleanup(func() { _ = db.Close() })
 	return db
 }
 
@@ -90,7 +94,6 @@ func intPtr(i int) *int       { return &i }
 // record can be inserted and then retrieved by IP address.
 func TestHostRepository_CreateOrUpdate_BasicInsert(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 
 	repo := NewHostRepository(db)
 	ctx := context.Background()
@@ -118,7 +121,6 @@ func TestHostRepository_CreateOrUpdate_BasicInsert(t *testing.T) {
 // CreateOrUpdate and read back correctly by GetByIP.
 func TestHostRepository_CreateOrUpdate_OSFieldsPersisted(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 
 	repo := NewHostRepository(db)
 	ctx := context.Background()
@@ -157,7 +159,6 @@ func TestHostRepository_CreateOrUpdate_OSFieldsPersisted(t *testing.T) {
 // data and confirm the columns are updated (COALESCE picks EXCLUDED over NULL).
 func TestHostRepository_CreateOrUpdate_OnConflictUpdatesOS(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 
 	repo := NewHostRepository(db)
 	ctx := context.Background()
@@ -206,7 +207,6 @@ func TestHostRepository_CreateOrUpdate_OnConflictUpdatesOS(t *testing.T) {
 // subsequent upsert supplies nil OS fields, the original values are preserved.
 func TestHostRepository_CreateOrUpdate_CoalescePreservesExisting(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 
 	repo := NewHostRepository(db)
 	ctx := context.Background()
@@ -250,7 +250,6 @@ func TestHostRepository_CreateOrUpdate_CoalescePreservesExisting(t *testing.T) {
 // empty string clears them to NULL.
 func TestHostRepository_UpdateHost_NotesRoundTrip(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 
 	repo := NewHostRepository(db)
 	ctx := context.Background()
