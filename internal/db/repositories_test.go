@@ -20,7 +20,6 @@ import (
 
 func TestScanRepository_CreateAndGet(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 
 	ctx := context.Background()
 
@@ -56,7 +55,6 @@ func TestScanRepository_CreateAndGet(t *testing.T) {
 
 func TestScanRepository_GetScan_NotFound(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 
 	_, err := NewScanRepository(db).GetScan(context.Background(), uuid.New())
 	require.Error(t, err)
@@ -64,7 +62,6 @@ func TestScanRepository_GetScan_NotFound(t *testing.T) {
 
 func TestScanRepository_ListScans(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 
 	ctx := context.Background()
 
@@ -99,7 +96,6 @@ func TestScanRepository_ListScans(t *testing.T) {
 
 func TestScanRepository_UpdateScan(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 
 	ctx := context.Background()
 
@@ -121,7 +117,6 @@ func TestScanRepository_UpdateScan(t *testing.T) {
 
 func TestScanRepository_UpdateScan_NotFound(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 
 	ports := "80"
 	_, err := NewScanRepository(db).UpdateScan(context.Background(), uuid.New(), UpdateScanInput{Ports: &ports})
@@ -130,7 +125,6 @@ func TestScanRepository_UpdateScan_NotFound(t *testing.T) {
 
 func TestScanRepository_DeleteScan(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 
 	ctx := context.Background()
 
@@ -151,7 +145,6 @@ func TestScanRepository_DeleteScan(t *testing.T) {
 
 func TestScanRepository_DeleteScan_NotFound(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 
 	err := NewScanRepository(db).DeleteScan(context.Background(), uuid.New())
 	require.Error(t, err)
@@ -159,7 +152,6 @@ func TestScanRepository_DeleteScan_NotFound(t *testing.T) {
 
 func TestScanRepository_DeleteScan_Running(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 
 	ctx := context.Background()
 
@@ -184,7 +176,6 @@ func TestScanRepository_DeleteScan_Running(t *testing.T) {
 
 func TestScanRepository_StartCompleteScan(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 
 	ctx := context.Background()
 
@@ -217,7 +208,6 @@ func TestScanRepository_StartCompleteScan(t *testing.T) {
 
 func TestScanRepository_StopScan(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 
 	ctx := context.Background()
 
@@ -244,7 +234,6 @@ func TestScanRepository_StopScan(t *testing.T) {
 // cancelled without violating check_status_timing.
 func TestScanRepository_QueueLifecycle(t *testing.T) {
 	db := connectTestDB(t)
-	t.Cleanup(func() { _ = db.Close() }) // registered first, so it runs after the DeleteScan cleanups
 
 	ctx := context.Background()
 	repo := NewScanRepository(db)
@@ -307,7 +296,6 @@ func TestScanRepository_QueueLifecycle(t *testing.T) {
 
 func TestScanRepository_GetScanResults(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 
 	ctx := context.Background()
 
@@ -330,7 +318,6 @@ func TestScanRepository_GetScanResults(t *testing.T) {
 
 func TestScanRepository_GetScanSummary(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 
 	ctx := context.Background()
 
@@ -354,7 +341,6 @@ func TestScanRepository_GetScanSummary(t *testing.T) {
 
 func TestScanJobRepository_CreateAndGet(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 
 	ctx := context.Background()
 
@@ -392,7 +378,6 @@ func TestScanJobRepository_CreateAndGet(t *testing.T) {
 
 func TestScanJobRepository_UpdateStatus(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 
 	ctx := context.Background()
 
@@ -434,7 +419,6 @@ func TestScanJobRepository_UpdateStatus(t *testing.T) {
 
 func TestPortScanRepository_CreateBatchAndGetByHost(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 
 	ctx := context.Background()
 
@@ -493,7 +477,6 @@ func TestPortScanRepository_CreateBatchAndGetByHost(t *testing.T) {
 
 func TestNetworkRepository_CRUD(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 
 	ctx := context.Background()
 	id := uuid.New()
@@ -541,7 +524,6 @@ func TestNetworkRepository_CRUD(t *testing.T) {
 
 func TestProfileRepository_CRUD(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 
 	ctx := context.Background()
 	profileRepo := NewProfileRepository(db)
@@ -598,12 +580,11 @@ func TestProfileRepository_CRUD(t *testing.T) {
 
 func TestProfileRepository_CreateProfile_DuplicateName(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 
 	ctx := context.Background()
 	profileRepo := NewProfileRepository(db)
 
-	_, _ = db.ExecContext(ctx, "DELETE FROM scan_profiles WHERE name = 'test-duplicate-profile' AND is_builtin = false")
+	_, _ = db.ExecContext(ctx, "DELETE FROM scan_profiles WHERE name = 'test-duplicate-profile' AND built_in = false")
 	profile, err := profileRepo.CreateProfile(ctx, CreateProfileInput{
 		Name:     "test-duplicate-profile",
 		ScanType: "connect",
@@ -624,7 +605,6 @@ func TestProfileRepository_CreateProfile_DuplicateName(t *testing.T) {
 
 func TestProfileRepository_GetProfile_NotFound(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 
 	_, err := NewProfileRepository(db).GetProfile(context.Background(), "nonexistent-profile-id")
 	require.Error(t, err)
@@ -633,7 +613,6 @@ func TestProfileRepository_GetProfile_NotFound(t *testing.T) {
 // The array columns must survive the driver: it returns text[] as "{a,b}".
 func TestProfileRepository_ReadsArrayColumns(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 	ctx := context.Background()
 
 	id := "array-columns-" + uuid.NewString()
@@ -671,7 +650,6 @@ func TestProfileRepository_ReadsArrayColumns(t *testing.T) {
 
 func TestProfileRepository_UpdateBuiltIn_Rejected(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 
 	ctx := context.Background()
 
@@ -691,7 +669,6 @@ func TestProfileRepository_UpdateBuiltIn_Rejected(t *testing.T) {
 
 func TestProfileRepository_DeleteBuiltIn_Rejected(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 
 	ctx := context.Background()
 
@@ -711,7 +688,6 @@ func TestProfileRepository_DeleteBuiltIn_Rejected(t *testing.T) {
 
 func TestScheduleRepository_CRUD(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 
 	ctx := context.Background()
 	scheduleRepo := NewScheduleRepository(db)
@@ -782,7 +758,6 @@ func TestScheduleRepository_CRUD(t *testing.T) {
 
 func TestScheduleRepository_GetSchedule_NotFound(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 
 	_, err := NewScheduleRepository(db).GetSchedule(context.Background(), uuid.New())
 	require.Error(t, err)
@@ -790,7 +765,6 @@ func TestScheduleRepository_GetSchedule_NotFound(t *testing.T) {
 
 func TestScheduleRepository_UpdateSchedule_NotFound(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 
 	name := "ghost"
 	_, err := NewScheduleRepository(db).UpdateSchedule(context.Background(), uuid.New(), UpdateScheduleInput{Name: &name})
@@ -799,7 +773,6 @@ func TestScheduleRepository_UpdateSchedule_NotFound(t *testing.T) {
 
 func TestScheduleRepository_DeleteSchedule_NotFound(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 
 	err := NewScheduleRepository(db).DeleteSchedule(context.Background(), uuid.New())
 	require.Error(t, err)
@@ -809,7 +782,6 @@ func TestScheduleRepository_DeleteSchedule_NotFound(t *testing.T) {
 
 func TestDiscoveryJobRepository_CRUD(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 
 	ctx := context.Background()
 	discoveryRepo := NewDiscoveryRepository(db)
@@ -884,7 +856,6 @@ func TestDiscoveryJobRepository_CRUD(t *testing.T) {
 
 func TestDiscoveryJobRepository_GetDiscoveryJob_NotFound(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 
 	_, err := NewDiscoveryRepository(db).GetDiscoveryJob(context.Background(), uuid.New())
 	require.Error(t, err)
@@ -892,7 +863,6 @@ func TestDiscoveryJobRepository_GetDiscoveryJob_NotFound(t *testing.T) {
 
 func TestDiscoveryJobRepository_DeleteDiscoveryJob_NotFound(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 
 	err := NewDiscoveryRepository(db).DeleteDiscoveryJob(context.Background(), uuid.New())
 	require.Error(t, err)
@@ -902,7 +872,6 @@ func TestDiscoveryJobRepository_DeleteDiscoveryJob_NotFound(t *testing.T) {
 
 func TestHostRepository_GetActiveHosts(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 
 	ctx := context.Background()
 
@@ -935,7 +904,6 @@ func TestHostRepository_GetActiveHosts(t *testing.T) {
 
 func TestHostRepository_ListHosts(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 
 	ctx := context.Background()
 
@@ -960,7 +928,6 @@ func TestHostRepository_ListHosts(t *testing.T) {
 
 func TestHostRepository_CreateGetUpdateDelete(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 
 	ctx := context.Background()
 
@@ -997,7 +964,6 @@ func TestHostRepository_CreateGetUpdateDelete(t *testing.T) {
 
 func TestHostRepository_GetHost_NotFound(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 
 	_, err := NewHostRepository(db).GetHost(context.Background(), uuid.New())
 	require.Error(t, err)
@@ -1007,7 +973,6 @@ func TestHostRepository_GetHost_NotFound(t *testing.T) {
 
 func TestScanRepository_CreateScan_ReuseNetwork(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 
 	ctx := context.Background()
 
@@ -1046,7 +1011,6 @@ func TestScanRepository_CreateScan_ReuseNetwork(t *testing.T) {
 
 func TestScanRepository_CreateScan_NameCollision(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 
 	ctx := context.Background()
 
@@ -1089,7 +1053,6 @@ func TestScanRepository_CreateScan_NameCollision(t *testing.T) {
 
 func TestScanRepository_CreateScan_MultipleTargets(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 
 	ctx := context.Background()
 
@@ -1122,7 +1085,6 @@ func TestScanRepository_CreateScan_MultipleTargets(t *testing.T) {
 
 func TestScanRepository_ListScans_WithScanTypeFilter(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 
 	ctx := context.Background()
 
@@ -1155,7 +1117,6 @@ func TestScanRepository_ListScans_WithScanTypeFilter(t *testing.T) {
 
 func TestHostRepository_GetHostScans(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 
 	ctx := context.Background()
 
@@ -1217,7 +1178,6 @@ func TestHostRepository_GetHostScans(t *testing.T) {
 // contains the host.
 func TestHostRepository_GetHostNetworks(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 
 	ctx := context.Background()
 
@@ -1345,7 +1305,6 @@ func TestMigrator_Reset(t *testing.T) {
 // scan type instead of reading the network's (#1202).
 func TestScanRepository_CreateScan_ExistingNetworkKeepsScanSettings(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 
 	ctx := context.Background()
 	repo := NewScanRepository(db)
@@ -1381,7 +1340,6 @@ func TestScanRepository_CreateScan_ExistingNetworkKeepsScanSettings(t *testing.T
 // options round-trip through execution_details (#1202).
 func TestScanRepository_CreateScan_ProfileOverrideAndRunOptions(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 
 	ctx := context.Background()
 	repo := NewScanRepository(db)

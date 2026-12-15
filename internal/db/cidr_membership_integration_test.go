@@ -16,8 +16,6 @@ import (
 // member (<<=), so a /32 network contains its single host.
 func TestCIDRMembership_IncludesNetworkAddress(t *testing.T) {
 	database := connectTestDB(t)
-	// Registered first so it runs last: the row cleanups below need the connection.
-	t.Cleanup(func() { _ = database.Close() })
 	ctx := context.Background()
 
 	const (

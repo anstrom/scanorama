@@ -21,7 +21,6 @@ import (
 // the list filter.
 func TestHostRepository_DeviceType_RoundTrip(t *testing.T) {
 	db := connectTestDB(t)
-	defer db.Close()
 
 	repo := NewHostRepository(db)
 	ctx := context.Background()
