@@ -109,7 +109,9 @@ func TestActivityPublisher_ScanLifecycle(t *testing.T) {
 	b := &recordingBroadcaster{}
 	p := newSyncPublisher(b)
 
-	ok := newActivityScanJob(&scanning.ScanResult{Hosts: make([]scanning.Host, 3)}, nil)
+	ok := newActivityScanJob(&scanning.ScanResult{
+		Hosts: make([]scanning.Host, 3), Stats: scanning.HostStats{Up: 3},
+	}, nil)
 	p.JobStarted(ok)
 	p.JobFinished(ok, nil)
 	failed := newActivityScanJob(nil, fmt.Errorf("nmap exited with status 1"))
@@ -182,7 +184,9 @@ type wrappedScanJob struct {
 func TestActivityPublisher_WrappedScanJob(t *testing.T) {
 	b := &recordingBroadcaster{}
 	p := newSyncPublisher(b)
-	job := wrappedScanJob{newActivityScanJob(&scanning.ScanResult{Hosts: make([]scanning.Host, 2)}, nil)}
+	job := wrappedScanJob{newActivityScanJob(&scanning.ScanResult{
+		Hosts: make([]scanning.Host, 2), Stats: scanning.HostStats{Up: 2},
+	}, nil)}
 	p.JobStarted(job)
 	p.JobFinished(job, nil)
 
@@ -190,6 +194,18 @@ func TestActivityPublisher_WrappedScanJob(t *testing.T) {
 	assert.Equal(t, "running", b.scans[0].Status)
 	assert.Equal(t, "completed", b.scans[1].Status)
 	assert.Equal(t, 2, b.scans[1].ResultsCount)
+}
+
+// TestActivityPublisher_ScanCountsUpHosts verifies that the result count is
+// the hosts found up, not every address nmap listed: an -Pn scan of an
+// unused range lists each address but confirms none (#1275).
+func TestActivityPublisher_ScanCountsUpHosts(t *testing.T) {
+	b := &recordingBroadcaster{}
+	res := &scanning.ScanResult{Hosts: make([]scanning.Host, 7), Stats: scanning.HostStats{Up: 0, Total: 7}}
+	newSyncPublisher(b).JobFinished(wrappedScanJob{newActivityScanJob(res, nil)}, nil)
+
+	require.Len(t, b.scans, 1)
+	assert.Equal(t, 0, b.scans[0].ResultsCount)
 }
 
 func TestActivityPublisher_SkippedScanSendsNoFinish(t *testing.T) {
@@ -369,7 +385,9 @@ func buildActivityFixture(t *testing.T) []WebSocketMessage {
 
 	b := &recordingBroadcaster{}
 	p := newSyncPublisher(b)
-	scanOK := newActivityScanJob(&scanning.ScanResult{Hosts: make([]scanning.Host, 3)}, nil)
+	scanOK := newActivityScanJob(&scanning.ScanResult{
+		Hosts: make([]scanning.Host, 3), Stats: scanning.HostStats{Up: 3},
+	}, nil)
 	p.ScanWaiting(activityScanID, "10.0.0.0/24")
 	p.JobStarted(scanOK)
 	p.JobFinished(scanOK, nil)

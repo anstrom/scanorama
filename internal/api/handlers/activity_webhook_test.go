@@ -129,7 +129,9 @@ func TestActivityPublisher_WebhookEvents(t *testing.T) {
 		{
 			event: services.EventScanCompleted,
 			fire: func(_ *testing.T, p *ActivityPublisher) {
-				p.JobFinished(newActivityScanJob(&scanning.ScanResult{Hosts: make([]scanning.Host, 2)}, nil), nil)
+				p.JobFinished(newActivityScanJob(&scanning.ScanResult{
+					Hosts: make([]scanning.Host, 2), Stats: scanning.HostStats{Up: 2},
+				}, nil), nil)
 			},
 			wantPayload: map[string]any{
 				"scan_id": activityScanID, "target": "10.0.0.0/24", "status": "completed",
