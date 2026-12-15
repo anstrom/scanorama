@@ -6,3 +6,6 @@ replace time.Duration int64
 replace github.com/anstrom/scanorama/internal/db.IPAddr string
 replace github.com/anstrom/scanorama/internal/db.MACAddr string
 replace github.com/anstrom/scanorama/internal/db.NetworkAddr string
+
+// Encoded as a Go duration string such as "1m30s".
+replace github.com/anstrom/scanorama/internal/api/handlers.Duration string

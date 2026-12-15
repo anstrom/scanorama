@@ -1956,144 +1956,6 @@ export interface components {
             updated_at?: string;
             url?: string;
         };
-        "docs.CreateProfileRequest": {
-            /** @example Custom scan configuration */
-            description?: string;
-            /** @example Custom Scan Profile */
-            name?: string;
-            options?: {
-                [key: string]: string;
-            };
-            /** @example 22,80,443,8080 */
-            ports?: string;
-            /**
-             * @example connect
-             * @enum {string}
-             */
-            scan_type?: "connect" | "syn" | "ack" | "udp" | "aggressive" | "comprehensive";
-        };
-        "docs.CreateScheduleRequest": {
-            /** @example 0 2 * * * */
-            cron_expr?: string;
-            /** @example true */
-            enabled?: boolean;
-            /** @example Daily Security Scan */
-            name?: string;
-            /** @example 550e8400-e29b-41d4-a716-446655440010 */
-            network_id?: string;
-            /**
-             * @example scan
-             * @enum {string}
-             */
-            type?: "scan" | "discovery";
-        };
-        "docs.ErrorResponse": {
-            /** @example Invalid request */
-            error?: string;
-            /** @example req-123 */
-            request_id?: string;
-            timestamp?: string;
-        };
-        "docs.PaginatedProfilesResponse": {
-            data?: components["schemas"]["docs.ProfileResponse"][];
-            pagination?: components["schemas"]["docs.PaginationInfo"];
-        };
-        "docs.PaginatedSchedulesResponse": {
-            data?: components["schemas"]["docs.ScheduleResponse"][];
-            pagination?: components["schemas"]["docs.PaginationInfo"];
-        };
-        "docs.PaginationInfo": {
-            /** @example 1 */
-            page?: number;
-            /** @example 20 */
-            page_size?: number;
-            /** @example 150 */
-            total_items?: number;
-            /** @example 8 */
-            total_pages?: number;
-        };
-        "docs.ProfileResponse": {
-            created_at?: string;
-            /** @example true */
-            default?: boolean;
-            /** @example Fast TCP connect scan */
-            description?: string;
-            /** @example 550e8400-e29b-41d4-a716-446655440003 */
-            id?: string;
-            /** @example Quick Connect Scan */
-            name?: string;
-            options?: {
-                [key: string]: string;
-            };
-            /** @example false */
-            os_detection?: boolean;
-            /** @example 22,80,443 */
-            ports?: string;
-            /**
-             * @example connect
-             * @enum {string}
-             */
-            scan_type?: "connect" | "syn" | "ack" | "udp" | "aggressive" | "comprehensive";
-            /** @example false */
-            script_scan?: boolean;
-            /** @example false */
-            service_detection?: boolean;
-            /** @description Timing is the profile's nmap timing. */
-            timing?: components["schemas"]["docs.ProfileTimingResponse"];
-            /** @example false */
-            udp_scan?: boolean;
-            updated_at?: string;
-        };
-        "docs.ProfileStatsResponse": {
-            /** @example 12.5 */
-            avg_hosts_found?: number;
-            last_used?: string;
-            /** @example web-full */
-            profile_id?: string;
-            /** @example 42 */
-            total_scans?: number;
-            /** @example 7 */
-            unique_hosts?: number;
-        };
-        "docs.ProfileTimingResponse": {
-            /**
-             * @example aggressive
-             * @enum {string}
-             */
-            template?: "paranoid" | "sneaky" | "polite" | "normal" | "aggressive" | "insane";
-        };
-        "docs.ScheduleResponse": {
-            created_at?: string;
-            created_by?: string;
-            /** @example 0 2 * * 1 */
-            cron_expr?: string;
-            description?: string;
-            /** @example true */
-            enabled?: boolean;
-            /** @example 0 */
-            error_count?: number;
-            /** @example 550e8400-e29b-41d4-a716-446655440005 */
-            id?: string;
-            last_error?: string;
-            last_run?: string;
-            /** @example Weekly Security Scan */
-            name?: string;
-            /** @example 550e8400-e29b-41d4-a716-446655440010 */
-            network_id?: string;
-            /** @example Office Network */
-            network_name?: string;
-            next_run?: string;
-            /** @example 5 */
-            run_count?: number;
-            /** @example active */
-            status?: string;
-            /**
-             * @example scan
-             * @enum {string}
-             */
-            type?: "scan" | "discovery";
-            updated_at?: string;
-        };
         "handlers.ActivityEvent": {
             data?: components["schemas"]["handlers.ActivityEventData"];
             request_id?: string;
@@ -2403,12 +2265,17 @@ export interface components {
         };
         "handlers.PaginatedResponse": {
             data?: unknown;
-            pagination?: {
-                page?: number;
-                page_size?: number;
-                total_items?: number;
-                total_pages?: number;
-            };
+            pagination?: components["schemas"]["handlers.PaginationInfo"];
+        };
+        "handlers.PaginationInfo": {
+            /** @example 1 */
+            page?: number;
+            /** @example 50 */
+            page_size?: number;
+            /** @example 150 */
+            total_items?: number;
+            /** @example 3 */
+            total_pages?: number;
         };
         "handlers.PortCategoriesResponse": {
             categories?: string[];
@@ -2423,6 +2290,66 @@ export interface components {
             ports?: components["schemas"]["db.PortDefinition"][];
             total?: number;
             total_pages?: number;
+        };
+        "handlers.ProfileRequest": {
+            default?: boolean;
+            description?: string;
+            host_timeout?: string;
+            max_host_group_size?: number;
+            max_rate_pps?: number;
+            max_retries?: number;
+            min_host_group_size?: number;
+            /** @description Name and ScanType are required on create; an update may omit them. */
+            name?: string;
+            options?: {
+                [key: string]: string;
+            };
+            os_detection?: boolean;
+            ports?: string;
+            scan_delay?: string;
+            /** @enum {string} */
+            scan_type?: "connect" | "syn" | "ack" | "aggressive" | "comprehensive";
+            script_scan?: boolean;
+            service_detection?: boolean;
+            tags?: string[];
+            timing?: components["schemas"]["handlers.TimingProfile"];
+            udp_scan?: boolean;
+        };
+        "handlers.ProfileResponse": {
+            created_at?: string;
+            created_by?: string;
+            default?: boolean;
+            description?: string;
+            host_timeout?: number;
+            id?: string;
+            last_used?: string;
+            max_host_group_size?: number;
+            max_rate_pps?: number;
+            max_retries?: number;
+            min_host_group_size?: number;
+            name?: string;
+            options?: {
+                [key: string]: string;
+            };
+            os_detection?: boolean;
+            ports?: string;
+            scan_delay?: number;
+            /** @enum {string} */
+            scan_type?: "connect" | "syn" | "ack" | "udp" | "aggressive" | "comprehensive";
+            script_scan?: boolean;
+            service_detection?: boolean;
+            tags?: string[];
+            timing?: components["schemas"]["handlers.TimingProfile"];
+            udp_scan?: boolean;
+            updated_at?: string;
+            usage_count?: number;
+        };
+        "handlers.ProfileStatsResponse": {
+            avg_hosts_found?: number;
+            last_used?: string;
+            profile_id?: string;
+            total_scans?: number;
+            unique_hosts?: number;
         };
         "handlers.RenameNetworkRequest": {
             new_name: string;
@@ -2495,6 +2422,25 @@ export interface components {
             total_hosts?: number;
             total_ports?: number;
         };
+        "handlers.ScheduleRequest": {
+            cron_expr: string;
+            description?: string;
+            enabled?: boolean;
+            max_retries?: number;
+            max_run_time?: number;
+            name: string;
+            network_id: string;
+            notify_emails?: string[];
+            notify_on_fail?: boolean;
+            options?: {
+                [key: string]: string;
+            };
+            retry_delay?: number;
+            retry_on_error?: boolean;
+            tags?: string[];
+            /** @enum {string} */
+            type: "scan" | "discovery";
+        };
         "handlers.ScheduleResponse": {
             avg_duration?: number;
             created_at?: string;
@@ -2524,8 +2470,18 @@ export interface components {
             status?: string;
             success_count?: number;
             tags?: string[];
-            type?: string;
+            /** @enum {string} */
+            type?: "scan" | "discovery" | "smart_scan";
             updated_at?: string;
+        };
+        "handlers.ScheduleStateResponse": {
+            message?: string;
+            request_id?: string;
+            schedule?: components["schemas"]["handlers.ScheduleResponse"];
+            schedule_id?: string;
+            /** @enum {string} */
+            status?: "enabled" | "disabled";
+            timestamp?: string;
         };
         "handlers.SmartScanScheduleRequest": {
             cron_expr?: string;
@@ -2551,6 +2507,20 @@ export interface components {
             knowledge_score_distribution?: components["schemas"]["handlers.KnowledgeScoreDistribution"];
             stale_host_count?: number;
             top_ports?: components["schemas"]["handlers.PortCount"][];
+        };
+        "handlers.TimingProfile": {
+            host_timeout?: string;
+            initial_rtt_timeout?: string;
+            max_retries?: number;
+            max_rtt_timeout?: string;
+            max_scan_delay?: string;
+            min_rtt_timeout?: string;
+            scan_delay?: string;
+            /**
+             * @description Template is the nmap timing template.
+             * @enum {string}
+             */
+            template?: "paranoid" | "sneaky" | "polite" | "normal" | "aggressive" | "insane";
         };
         "handlers.UpdateNetworkRequest": {
             cidr?: string;
@@ -5983,6 +5953,10 @@ export interface operations {
                 page_size?: number;
                 /** @description Filter by scan type */
                 scan_type?: string;
+                /** @description Sort column */
+                sort_by?: string;
+                /** @description Sort direction */
+                sort_order?: "asc" | "desc";
             };
             header?: never;
             path?: never;
@@ -5996,7 +5970,9 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.PaginatedProfilesResponse"];
+                    "application/json": components["schemas"]["handlers.PaginatedResponse"] & {
+                        data?: components["schemas"]["handlers.ProfileResponse"][];
+                    };
                 };
             };
             /** @description Bad Request */
@@ -6005,7 +5981,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Unauthorized */
@@ -6014,7 +5990,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Internal Server Error */
@@ -6023,7 +5999,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
         };
@@ -6038,7 +6014,7 @@ export interface operations {
         /** @description Profile configuration */
         requestBody: {
             content: {
-                "application/json": components["schemas"]["docs.CreateProfileRequest"];
+                "application/json": components["schemas"]["handlers.ProfileRequest"];
             };
         };
         responses: {
@@ -6048,7 +6024,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ProfileResponse"];
+                    "application/json": components["schemas"]["handlers.ProfileResponse"];
                 };
             };
             /** @description Bad Request */
@@ -6057,7 +6033,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Unauthorized */
@@ -6066,7 +6042,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Conflict */
@@ -6075,16 +6051,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
-                };
-            };
-            /** @description Unprocessable Entity */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Internal Server Error */
@@ -6093,7 +6060,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
         };
@@ -6116,7 +6083,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ProfileResponse"];
+                    "application/json": components["schemas"]["handlers.ProfileResponse"];
                 };
             };
             /** @description Bad Request */
@@ -6125,7 +6092,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Unauthorized */
@@ -6134,7 +6101,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Not Found */
@@ -6143,7 +6110,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Internal Server Error */
@@ -6152,7 +6119,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
         };
@@ -6170,7 +6137,7 @@ export interface operations {
         /** @description Updated profile configuration */
         requestBody: {
             content: {
-                "application/json": components["schemas"]["docs.CreateProfileRequest"];
+                "application/json": components["schemas"]["handlers.ProfileRequest"];
             };
         };
         responses: {
@@ -6180,7 +6147,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ProfileResponse"];
+                    "application/json": components["schemas"]["handlers.ProfileResponse"];
                 };
             };
             /** @description Bad Request */
@@ -6189,7 +6156,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Unauthorized */
@@ -6198,7 +6165,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Not Found */
@@ -6207,16 +6183,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
-                };
-            };
-            /** @description Unprocessable Entity */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Internal Server Error */
@@ -6225,7 +6192,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
         };
@@ -6255,7 +6222,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["docs.ErrorResponse"];
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Unauthorized */
@@ -6264,7 +6231,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["docs.ErrorResponse"];
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Not Found */
@@ -6273,16 +6249,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["docs.ErrorResponse"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "*/*": components["schemas"]["docs.ErrorResponse"];
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Internal Server Error */
@@ -6291,7 +6258,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["docs.ErrorResponse"];
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
         };
@@ -6314,7 +6281,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ProfileStatsResponse"];
+                    "application/json": components["schemas"]["handlers.ProfileStatsResponse"];
                 };
             };
             /** @description Bad Request */
@@ -6323,7 +6290,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Unauthorized */
@@ -6332,7 +6299,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Not Found */
@@ -6341,7 +6308,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Internal Server Error */
@@ -6350,7 +6317,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
         };
@@ -7028,8 +6995,12 @@ export interface operations {
                 page?: number;
                 /** @description Items per page */
                 page_size?: number;
-                /** @description Filter by enabled status */
-                enabled?: boolean;
+                /** @description Filter by schedule type */
+                type?: "scan" | "discovery" | "smart_scan";
+                /** @description Sort column */
+                sort_by?: string;
+                /** @description Sort direction */
+                sort_order?: "asc" | "desc";
             };
             header?: never;
             path?: never;
@@ -7043,7 +7014,9 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.PaginatedSchedulesResponse"];
+                    "application/json": components["schemas"]["handlers.PaginatedResponse"] & {
+                        data?: components["schemas"]["handlers.ScheduleResponse"][];
+                    };
                 };
             };
             /** @description Bad Request */
@@ -7052,7 +7025,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Unauthorized */
@@ -7061,7 +7034,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Internal Server Error */
@@ -7070,7 +7043,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
         };
@@ -7085,7 +7058,7 @@ export interface operations {
         /** @description Schedule configuration */
         requestBody: {
             content: {
-                "application/json": components["schemas"]["docs.CreateScheduleRequest"];
+                "application/json": components["schemas"]["handlers.ScheduleRequest"];
             };
         };
         responses: {
@@ -7095,7 +7068,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ScheduleResponse"];
+                    "application/json": components["schemas"]["handlers.ScheduleResponse"];
                 };
             };
             /** @description Bad Request */
@@ -7104,7 +7077,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Unauthorized */
@@ -7113,16 +7086,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
-                };
-            };
-            /** @description Unprocessable Entity */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Internal Server Error */
@@ -7131,7 +7095,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
         };
@@ -7206,7 +7170,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ScheduleResponse"];
+                    "application/json": components["schemas"]["handlers.ScheduleResponse"];
                 };
             };
             /** @description Bad Request */
@@ -7215,7 +7179,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Unauthorized */
@@ -7224,7 +7188,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Not Found */
@@ -7233,7 +7197,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Internal Server Error */
@@ -7242,7 +7206,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
         };
@@ -7260,7 +7224,7 @@ export interface operations {
         /** @description Updated schedule configuration */
         requestBody: {
             content: {
-                "application/json": components["schemas"]["docs.CreateScheduleRequest"];
+                "application/json": components["schemas"]["handlers.ScheduleRequest"];
             };
         };
         responses: {
@@ -7270,7 +7234,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ScheduleResponse"];
+                    "application/json": components["schemas"]["handlers.ScheduleResponse"];
                 };
             };
             /** @description Bad Request */
@@ -7279,7 +7243,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Unauthorized */
@@ -7288,7 +7252,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Not Found */
@@ -7297,16 +7261,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
-                };
-            };
-            /** @description Unprocessable Entity */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Internal Server Error */
@@ -7315,7 +7270,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
         };
@@ -7345,7 +7300,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["docs.ErrorResponse"];
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Unauthorized */
@@ -7354,7 +7309,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["docs.ErrorResponse"];
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Not Found */
@@ -7363,7 +7318,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["docs.ErrorResponse"];
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Internal Server Error */
@@ -7372,7 +7327,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["docs.ErrorResponse"];
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
         };
@@ -7395,7 +7350,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ScheduleResponse"];
+                    "application/json": components["schemas"]["handlers.ScheduleStateResponse"];
                 };
             };
             /** @description Bad Request */
@@ -7404,7 +7359,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Unauthorized */
@@ -7413,7 +7368,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Not Found */
@@ -7422,7 +7377,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Internal Server Error */
@@ -7431,7 +7386,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
         };
@@ -7454,7 +7409,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ScheduleResponse"];
+                    "application/json": components["schemas"]["handlers.ScheduleStateResponse"];
                 };
             };
             /** @description Bad Request */
@@ -7463,7 +7418,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Unauthorized */
@@ -7472,7 +7427,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Not Found */
@@ -7481,7 +7436,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
             /** @description Internal Server Error */
@@ -7490,7 +7445,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["docs.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
         };

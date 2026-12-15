@@ -85,7 +85,7 @@ type ScheduleResponse struct {
 	Name         string            `json:"name"`
 	Description  string            `json:"description,omitempty"`
 	CronExpr     string            `json:"cron_expr"`
-	Type         string            `json:"type"`
+	Type         string            `json:"type" enums:"scan,discovery,smart_scan"`
 	NetworkID    string            `json:"network_id,omitempty"`
 	NetworkName  string            `json:"network_name,omitempty"`
 	Enabled      bool              `json:"enabled"`
@@ -112,6 +112,23 @@ type ScheduleResponse struct {
 }
 
 // ListSchedules handles GET /api/v1/schedules - list all schedules with pagination.
+//
+//	@Summary	List schedules
+//	@Description	Get paginated list of scheduled scans
+//	@Tags	Schedules
+//	@Produce	json
+//	@Param	page query int false "Page number" default(1)
+//	@Param	page_size query int false "Items per page" default(50) maximum(100)
+//	@Param	type query string false "Filter by schedule type" Enums(scan,discovery,smart_scan)
+//	@Param	sort_by query string false "Sort column"
+//	@Param	sort_order query string false "Sort direction" Enums(asc,desc)
+//	@Success	200 {object} PaginatedResponse{data=[]ScheduleResponse}
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/schedules [get]
+//	@ID	listSchedules
 func (h *ScheduleHandler) ListSchedules(w http.ResponseWriter, r *http.Request) {
 	listOp := &ListOperation[*db.Schedule, db.ScheduleFilters]{
 		EntityType: "schedules",
@@ -128,6 +145,20 @@ func (h *ScheduleHandler) ListSchedules(w http.ResponseWriter, r *http.Request) 
 }
 
 // CreateSchedule handles POST /api/v1/schedules - create a new schedule.
+//
+//	@Summary	Create schedule
+//	@Description	Create a new scheduled scan
+//	@Tags	Schedules
+//	@Accept	json
+//	@Produce	json
+//	@Param	schedule body ScheduleRequest true "Schedule configuration"
+//	@Success	201 {object} ScheduleResponse
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/schedules [post]
+//	@ID	createSchedule
 func (h *ScheduleHandler) CreateSchedule(w http.ResponseWriter, r *http.Request) {
 	var req ScheduleRequest
 	if err := parseJSON(r, &req); err != nil {
@@ -155,6 +186,20 @@ func (h *ScheduleHandler) CreateSchedule(w http.ResponseWriter, r *http.Request)
 }
 
 // GetSchedule handles GET /api/v1/schedules/{id} - get a specific schedule.
+//
+//	@Summary	Get schedule
+//	@Description	Get schedule details by ID
+//	@Tags	Schedules
+//	@Produce	json
+//	@Param	scheduleId path string true "Schedule ID" format(uuid)
+//	@Success	200 {object} ScheduleResponse
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/schedules/{scheduleId} [get]
+//	@ID	getSchedule
 func (h *ScheduleHandler) GetSchedule(w http.ResponseWriter, r *http.Request) {
 	scheduleID, err := extractUUIDFromPath(r)
 	if err != nil {
@@ -177,6 +222,22 @@ func (h *ScheduleHandler) GetSchedule(w http.ResponseWriter, r *http.Request) {
 }
 
 // UpdateSchedule handles PUT /api/v1/schedules/{id} - update a schedule.
+//
+//	@Summary	Update schedule
+//	@Description	Update schedule configuration
+//	@Tags	Schedules
+//	@Accept	json
+//	@Produce	json
+//	@Param	scheduleId path string true "Schedule ID" format(uuid)
+//	@Param	schedule body ScheduleRequest true "Updated schedule configuration"
+//	@Success	200 {object} ScheduleResponse
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/schedules/{scheduleId} [put]
+//	@ID	updateSchedule
 func (h *ScheduleHandler) UpdateSchedule(w http.ResponseWriter, r *http.Request) {
 	scheduleID, err := extractUUIDFromPath(r)
 	if err != nil {
@@ -213,6 +274,19 @@ func (h *ScheduleHandler) UpdateSchedule(w http.ResponseWriter, r *http.Request)
 }
 
 // DeleteSchedule handles DELETE /api/v1/schedules/{id} - delete a schedule.
+//
+//	@Summary	Delete schedule
+//	@Description	Delete scheduled scan
+//	@Tags	Schedules
+//	@Param	scheduleId path string true "Schedule ID" format(uuid)
+//	@Success	204 "Successfully deleted"
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/schedules/{scheduleId} [delete]
+//	@ID	deleteSchedule
 func (h *ScheduleHandler) DeleteSchedule(w http.ResponseWriter, r *http.Request) {
 	scheduleID, err := extractUUIDFromPath(r)
 	if err != nil {
@@ -230,6 +304,20 @@ func (h *ScheduleHandler) DeleteSchedule(w http.ResponseWriter, r *http.Request)
 }
 
 // EnableSchedule handles POST /api/v1/schedules/{id}/enable - enable a schedule.
+//
+//	@Summary	Enable schedule
+//	@Description	Enable a scheduled scan
+//	@Tags	Schedules
+//	@Produce	json
+//	@Param	scheduleId path string true "Schedule ID" format(uuid)
+//	@Success	200 {object} ScheduleStateResponse
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/schedules/{scheduleId}/enable [post]
+//	@ID	enableSchedule
 func (h *ScheduleHandler) EnableSchedule(w http.ResponseWriter, r *http.Request) {
 	requestID := getRequestIDFromContext(r.Context())
 
@@ -264,16 +352,17 @@ func (h *ScheduleHandler) EnableSchedule(w http.ResponseWriter, r *http.Request)
 		// Still return success since the schedule was enabled
 	}
 
-	response := map[string]interface{}{
-		scheduleJobConfigKeyID: scheduleID,
-		responseKeyStatus:      scheduleStatusEnabled,
-		responseKeyMessage:     "Schedule has been enabled",
-		responseKeyTS:          time.Now().UTC(),
-		responseKeyReqID:       requestID,
+	response := ScheduleStateResponse{
+		ScheduleID: scheduleID,
+		Status:     scheduleStatusEnabled,
+		Message:    "Schedule has been enabled",
+		Timestamp:  time.Now().UTC(),
+		RequestID:  requestID,
 	}
 
 	if schedule != nil {
-		response["schedule"] = h.scheduleToResponse(schedule)
+		enabled := h.scheduleToResponse(schedule)
+		response.Schedule = &enabled
 	}
 
 	h.logger.Info("Schedule enabled successfully",
@@ -289,6 +378,20 @@ func (h *ScheduleHandler) EnableSchedule(w http.ResponseWriter, r *http.Request)
 }
 
 // DisableSchedule handles POST /api/v1/schedules/{id}/disable - disable a schedule.
+//
+//	@Summary	Disable schedule
+//	@Description	Disable a scheduled scan
+//	@Tags	Schedules
+//	@Produce	json
+//	@Param	scheduleId path string true "Schedule ID" format(uuid)
+//	@Success	200 {object} ScheduleStateResponse
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/schedules/{scheduleId}/disable [post]
+//	@ID	disableSchedule
 func (h *ScheduleHandler) DisableSchedule(w http.ResponseWriter, r *http.Request) {
 	requestID := getRequestIDFromContext(r.Context())
 
@@ -316,12 +419,12 @@ func (h *ScheduleHandler) DisableSchedule(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	response := map[string]interface{}{
-		scheduleJobConfigKeyID: scheduleID,
-		responseKeyStatus:      scheduleStatusDisabled,
-		responseKeyMessage:     "Schedule has been disabled",
-		responseKeyTS:          time.Now().UTC(),
-		responseKeyReqID:       requestID,
+	response := ScheduleStateResponse{
+		ScheduleID: scheduleID,
+		Status:     scheduleStatusDisabled,
+		Message:    "Schedule has been disabled",
+		Timestamp:  time.Now().UTC(),
+		RequestID:  requestID,
 	}
 
 	h.logger.Info("Schedule disabled successfully",
@@ -698,4 +801,15 @@ func applyJobConfigToScheduleResponse(cfg map[string]interface{}, resp *Schedule
 			resp.Options[k] = fmt.Sprintf("%v", v)
 		}
 	}
+}
+
+// ScheduleStateResponse confirms that a schedule was enabled or disabled.
+// Schedule is the updated schedule; only enabling returns it.
+type ScheduleStateResponse struct {
+	ScheduleID uuid.UUID         `json:"schedule_id"`
+	Status     string            `json:"status" enums:"enabled,disabled"`
+	Message    string            `json:"message"`
+	Timestamp  time.Time         `json:"timestamp"`
+	RequestID  string            `json:"request_id"`
+	Schedule   *ScheduleResponse `json:"schedule,omitempty"`
 }

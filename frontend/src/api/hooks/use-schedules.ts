@@ -4,7 +4,7 @@ import { ApiError } from "../errors";
 import type { components } from "../types";
 
 type CreateScheduleRequest =
-  components["schemas"]["docs.CreateScheduleRequest"];
+  components["schemas"]["handlers.ScheduleRequest"];
 
 interface ScheduleListParams {
   page?: number;

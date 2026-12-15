@@ -340,7 +340,7 @@ export function useNetworkDiscoveryJobs(
       if (!resp.ok) throw new Error("Failed to fetch network discovery jobs");
       return resp.json() as Promise<{
         data?: components["schemas"]["handlers.DiscoveryResponse"][];
-        pagination?: components["schemas"]["docs.PaginationInfo"];
+        pagination?: components["schemas"]["handlers.PaginationInfo"];
       }>;
     },
     enabled: !!networkId,

@@ -693,229 +693,6 @@ definitions:
       url:
         type: string
     type: object
-  docs.CreateProfileRequest:
-    properties:
-      description:
-        example: Custom scan configuration
-        type: string
-      name:
-        example: Custom Scan Profile
-        type: string
-      options:
-        additionalProperties:
-          type: string
-        type: object
-      ports:
-        example: 22,80,443,8080
-        type: string
-      scan_type:
-        enum:
-        - connect
-        - syn
-        - ack
-        - udp
-        - aggressive
-        - comprehensive
-        example: connect
-        type: string
-    type: object
-  docs.CreateScheduleRequest:
-    properties:
-      cron_expr:
-        example: 0 2 * * *
-        type: string
-      enabled:
-        example: true
-        type: boolean
-      name:
-        example: Daily Security Scan
-        type: string
-      network_id:
-        example: 550e8400-e29b-41d4-a716-446655440010
-        type: string
-      type:
-        enum:
-        - scan
-        - discovery
-        example: scan
-        type: string
-    type: object
-  docs.ErrorResponse:
-    properties:
-      error:
-        example: Invalid request
-        type: string
-      request_id:
-        example: req-123
-        type: string
-      timestamp:
-        type: string
-    type: object
-  docs.PaginatedProfilesResponse:
-    properties:
-      data:
-        items:
-          $ref: '#/definitions/docs.ProfileResponse'
-        type: array
-      pagination:
-        $ref: '#/definitions/docs.PaginationInfo'
-    type: object
-  docs.PaginatedSchedulesResponse:
-    properties:
-      data:
-        items:
-          $ref: '#/definitions/docs.ScheduleResponse'
-        type: array
-      pagination:
-        $ref: '#/definitions/docs.PaginationInfo'
-    type: object
-  docs.PaginationInfo:
-    properties:
-      page:
-        example: 1
-        type: integer
-      page_size:
-        example: 20
-        type: integer
-      total_items:
-        example: 150
-        type: integer
-      total_pages:
-        example: 8
-        type: integer
-    type: object
-  docs.ProfileResponse:
-    properties:
-      created_at:
-        type: string
-      default:
-        example: true
-        type: boolean
-      description:
-        example: Fast TCP connect scan
-        type: string
-      id:
-        example: 550e8400-e29b-41d4-a716-446655440003
-        type: string
-      name:
-        example: Quick Connect Scan
-        type: string
-      options:
-        additionalProperties:
-          type: string
-        type: object
-      os_detection:
-        example: false
-        type: boolean
-      ports:
-        example: 22,80,443
-        type: string
-      scan_type:
-        enum:
-        - connect
-        - syn
-        - ack
-        - udp
-        - aggressive
-        - comprehensive
-        example: connect
-        type: string
-      script_scan:
-        example: false
-        type: boolean
-      service_detection:
-        example: false
-        type: boolean
-      timing:
-        allOf:
-        - $ref: '#/definitions/docs.ProfileTimingResponse'
-        description: Timing is the profile's nmap timing.
-      udp_scan:
-        example: false
-        type: boolean
-      updated_at:
-        type: string
-    type: object
-  docs.ProfileStatsResponse:
-    properties:
-      avg_hosts_found:
-        example: 12.5
-        type: number
-      last_used:
-        type: string
-      profile_id:
-        example: web-full
-        type: string
-      total_scans:
-        example: 42
-        type: integer
-      unique_hosts:
-        example: 7
-        type: integer
-    type: object
-  docs.ProfileTimingResponse:
-    properties:
-      template:
-        enum:
-        - paranoid
-        - sneaky
-        - polite
-        - normal
-        - aggressive
-        - insane
-        example: aggressive
-        type: string
-    type: object
-  docs.ScheduleResponse:
-    properties:
-      created_at:
-        type: string
-      created_by:
-        type: string
-      cron_expr:
-        example: 0 2 * * 1
-        type: string
-      description:
-        type: string
-      enabled:
-        example: true
-        type: boolean
-      error_count:
-        example: 0
-        type: integer
-      id:
-        example: 550e8400-e29b-41d4-a716-446655440005
-        type: string
-      last_error:
-        type: string
-      last_run:
-        type: string
-      name:
-        example: Weekly Security Scan
-        type: string
-      network_id:
-        example: 550e8400-e29b-41d4-a716-446655440010
-        type: string
-      network_name:
-        example: Office Network
-        type: string
-      next_run:
-        type: string
-      run_count:
-        example: 5
-        type: integer
-      status:
-        example: active
-        type: string
-      type:
-        enum:
-        - scan
-        - discovery
-        example: scan
-        type: string
-      updated_at:
-        type: string
-    type: object
   handlers.ActivityEvent:
     properties:
       data:
@@ -1558,16 +1335,22 @@ definitions:
     properties:
       data: {}
       pagination:
-        properties:
-          page:
-            type: integer
-          page_size:
-            type: integer
-          total_items:
-            type: integer
-          total_pages:
-            type: integer
-        type: object
+        $ref: '#/definitions/handlers.PaginationInfo'
+    type: object
+  handlers.PaginationInfo:
+    properties:
+      page:
+        example: 1
+        type: integer
+      page_size:
+        example: 50
+        type: integer
+      total_items:
+        example: 150
+        type: integer
+      total_pages:
+        example: 3
+        type: integer
     type: object
   handlers.PortCategoriesResponse:
     properties:
@@ -1596,6 +1379,134 @@ definitions:
       total:
         type: integer
       total_pages:
+        type: integer
+    type: object
+  handlers.ProfileRequest:
+    properties:
+      default:
+        type: boolean
+      description:
+        type: string
+      host_timeout:
+        type: string
+      max_host_group_size:
+        type: integer
+      max_rate_pps:
+        type: integer
+      max_retries:
+        type: integer
+      min_host_group_size:
+        type: integer
+      name:
+        description: Name and ScanType are required on create; an update may omit
+          them.
+        maxLength: 255
+        minLength: 1
+        type: string
+      options:
+        additionalProperties:
+          type: string
+        type: object
+      os_detection:
+        type: boolean
+      ports:
+        type: string
+      scan_delay:
+        type: string
+      scan_type:
+        enum:
+        - connect
+        - syn
+        - ack
+        - aggressive
+        - comprehensive
+        type: string
+      script_scan:
+        type: boolean
+      service_detection:
+        type: boolean
+      tags:
+        items:
+          type: string
+        type: array
+      timing:
+        $ref: '#/definitions/handlers.TimingProfile'
+      udp_scan:
+        type: boolean
+    type: object
+  handlers.ProfileResponse:
+    properties:
+      created_at:
+        type: string
+      created_by:
+        type: string
+      default:
+        type: boolean
+      description:
+        type: string
+      host_timeout:
+        type: integer
+      id:
+        type: string
+      last_used:
+        type: string
+      max_host_group_size:
+        type: integer
+      max_rate_pps:
+        type: integer
+      max_retries:
+        type: integer
+      min_host_group_size:
+        type: integer
+      name:
+        type: string
+      options:
+        additionalProperties:
+          type: string
+        type: object
+      os_detection:
+        type: boolean
+      ports:
+        type: string
+      scan_delay:
+        type: integer
+      scan_type:
+        enum:
+        - connect
+        - syn
+        - ack
+        - udp
+        - aggressive
+        - comprehensive
+        type: string
+      script_scan:
+        type: boolean
+      service_detection:
+        type: boolean
+      tags:
+        items:
+          type: string
+        type: array
+      timing:
+        $ref: '#/definitions/handlers.TimingProfile'
+      udp_scan:
+        type: boolean
+      updated_at:
+        type: string
+      usage_count:
+        type: integer
+    type: object
+  handlers.ProfileStatsResponse:
+    properties:
+      avg_hosts_found:
+        type: number
+      last_used:
+        type: string
+      profile_id:
+        type: string
+      total_scans:
+        type: integer
+      unique_hosts:
         type: integer
     type: object
   handlers.RenameNetworkRequest:
@@ -1760,6 +1671,53 @@ definitions:
       total_ports:
         type: integer
     type: object
+  handlers.ScheduleRequest:
+    properties:
+      cron_expr:
+        type: string
+      description:
+        type: string
+      enabled:
+        type: boolean
+      max_retries:
+        type: integer
+      max_run_time:
+        type: integer
+      name:
+        maxLength: 255
+        minLength: 1
+        type: string
+      network_id:
+        type: string
+      notify_emails:
+        items:
+          type: string
+        type: array
+      notify_on_fail:
+        type: boolean
+      options:
+        additionalProperties:
+          type: string
+        type: object
+      retry_delay:
+        type: integer
+      retry_on_error:
+        type: boolean
+      tags:
+        items:
+          type: string
+        type: array
+      type:
+        enum:
+        - scan
+        - discovery
+        type: string
+    required:
+    - cron_expr
+    - name
+    - network_id
+    - type
+    type: object
   handlers.ScheduleResponse:
     properties:
       avg_duration:
@@ -1821,8 +1779,30 @@ definitions:
           type: string
         type: array
       type:
+        enum:
+        - scan
+        - discovery
+        - smart_scan
         type: string
       updated_at:
+        type: string
+    type: object
+  handlers.ScheduleStateResponse:
+    properties:
+      message:
+        type: string
+      request_id:
+        type: string
+      schedule:
+        $ref: '#/definitions/handlers.ScheduleResponse'
+      schedule_id:
+        type: string
+      status:
+        enum:
+        - enabled
+        - disabled
+        type: string
+      timestamp:
         type: string
     type: object
   handlers.SmartScanScheduleRequest:
@@ -1871,6 +1851,33 @@ definitions:
         items:
           $ref: '#/definitions/handlers.PortCount'
         type: array
+    type: object
+  handlers.TimingProfile:
+    properties:
+      host_timeout:
+        type: string
+      initial_rtt_timeout:
+        type: string
+      max_retries:
+        type: integer
+      max_rtt_timeout:
+        type: string
+      max_scan_delay:
+        type: string
+      min_rtt_timeout:
+        type: string
+      scan_delay:
+        type: string
+      template:
+        description: Template is the nmap timing template.
+        enum:
+        - paranoid
+        - sneaky
+        - polite
+        - normal
+        - aggressive
+        - insane
+        type: string
     type: object
   handlers.UpdateNetworkRequest:
     properties:
@@ -4603,14 +4610,26 @@ paths:
         in: query
         name: page
         type: integer
-      - default: 20
+      - default: 50
         description: Items per page
         in: query
+        maximum: 100
         name: page_size
         type: integer
       - description: Filter by scan type
         in: query
         name: scan_type
+        type: string
+      - description: Sort column
+        in: query
+        name: sort_by
+        type: string
+      - description: Sort direction
+        enum:
+        - asc
+        - desc
+        in: query
+        name: sort_order
         type: string
       produces:
       - application/json
@@ -4618,19 +4637,26 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/docs.PaginatedProfilesResponse'
+            allOf:
+            - $ref: '#/definitions/handlers.PaginatedResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/handlers.ProfileResponse'
+                  type: array
+              type: object
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: List profiles
@@ -4647,34 +4673,30 @@ paths:
         name: profile
         required: true
         schema:
-          $ref: '#/definitions/docs.CreateProfileRequest'
+          $ref: '#/definitions/handlers.ProfileRequest'
       produces:
       - application/json
       responses:
         "201":
           description: Created
           schema:
-            $ref: '#/definitions/docs.ProfileResponse'
+            $ref: '#/definitions/handlers.ProfileResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "409":
           description: Conflict
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
-        "422":
-          description: Unprocessable Entity
-          schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Create profile
@@ -4686,7 +4708,6 @@ paths:
       operationId: deleteProfile
       parameters:
       - description: Profile ID
-        format: uuid
         in: path
         name: profileId
         required: true
@@ -4697,23 +4718,23 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
-        "409":
-          description: Conflict
-          schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Delete profile
@@ -4724,7 +4745,6 @@ paths:
       operationId: getProfile
       parameters:
       - description: Profile ID
-        format: uuid
         in: path
         name: profileId
         required: true
@@ -4735,23 +4755,23 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/docs.ProfileResponse'
+            $ref: '#/definitions/handlers.ProfileResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Get profile
@@ -4764,7 +4784,6 @@ paths:
       operationId: updateProfile
       parameters:
       - description: Profile ID
-        format: uuid
         in: path
         name: profileId
         required: true
@@ -4774,34 +4793,34 @@ paths:
         name: profile
         required: true
         schema:
-          $ref: '#/definitions/docs.CreateProfileRequest'
+          $ref: '#/definitions/handlers.ProfileRequest'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/docs.ProfileResponse'
+            $ref: '#/definitions/handlers.ProfileResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
-        "422":
-          description: Unprocessable Entity
-          schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Update profile
@@ -4823,23 +4842,23 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/docs.ProfileStatsResponse'
+            $ref: '#/definitions/handlers.ProfileStatsResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Get profile stats
@@ -5373,34 +5392,57 @@ paths:
         in: query
         name: page
         type: integer
-      - default: 20
+      - default: 50
         description: Items per page
         in: query
+        maximum: 100
         name: page_size
         type: integer
-      - description: Filter by enabled status
+      - description: Filter by schedule type
+        enum:
+        - scan
+        - discovery
+        - smart_scan
         in: query
-        name: enabled
-        type: boolean
+        name: type
+        type: string
+      - description: Sort column
+        in: query
+        name: sort_by
+        type: string
+      - description: Sort direction
+        enum:
+        - asc
+        - desc
+        in: query
+        name: sort_order
+        type: string
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/docs.PaginatedSchedulesResponse'
+            allOf:
+            - $ref: '#/definitions/handlers.PaginatedResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/handlers.ScheduleResponse'
+                  type: array
+              type: object
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: List schedules
@@ -5417,30 +5459,26 @@ paths:
         name: schedule
         required: true
         schema:
-          $ref: '#/definitions/docs.CreateScheduleRequest'
+          $ref: '#/definitions/handlers.ScheduleRequest'
       produces:
       - application/json
       responses:
         "201":
           description: Created
           schema:
-            $ref: '#/definitions/docs.ScheduleResponse'
+            $ref: '#/definitions/handlers.ScheduleResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
-        "422":
-          description: Unprocessable Entity
-          schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Create schedule
@@ -5463,19 +5501,19 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Delete schedule
@@ -5497,23 +5535,23 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/docs.ScheduleResponse'
+            $ref: '#/definitions/handlers.ScheduleResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Get schedule
@@ -5536,34 +5574,30 @@ paths:
         name: schedule
         required: true
         schema:
-          $ref: '#/definitions/docs.CreateScheduleRequest'
+          $ref: '#/definitions/handlers.ScheduleRequest'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/docs.ScheduleResponse'
+            $ref: '#/definitions/handlers.ScheduleResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
-        "422":
-          description: Unprocessable Entity
-          schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Update schedule
@@ -5586,23 +5620,23 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/docs.ScheduleResponse'
+            $ref: '#/definitions/handlers.ScheduleStateResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Disable schedule
@@ -5625,23 +5659,23 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/docs.ScheduleResponse'
+            $ref: '#/definitions/handlers.ScheduleStateResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/docs.ErrorResponse'
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Enable schedule

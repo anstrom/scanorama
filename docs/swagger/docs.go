@@ -3675,8 +3675,9 @@ const docTemplate = `{
                         "in": "query"
                     },
                     {
+                        "maximum": 100,
                         "type": "integer",
-                        "default": 20,
+                        "default": 50,
                         "description": "Items per page",
                         "name": "page_size",
                         "in": "query"
@@ -3686,31 +3687,62 @@ const docTemplate = `{
                         "description": "Filter by scan type",
                         "name": "scan_type",
                         "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Sort column",
+                        "name": "sort_by",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "asc",
+                            "desc"
+                        ],
+                        "type": "string",
+                        "description": "Sort direction",
+                        "name": "sort_order",
+                        "in": "query"
                     }
                 ],
                 "responses": {
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/docs.PaginatedProfilesResponse"
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/handlers.PaginatedResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/handlers.ProfileResponse"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -3740,7 +3772,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/docs.CreateProfileRequest"
+                            "$ref": "#/definitions/handlers.ProfileRequest"
                         }
                     }
                 ],
@@ -3748,37 +3780,31 @@ const docTemplate = `{
                     "201": {
                         "description": "Created",
                         "schema": {
-                            "$ref": "#/definitions/docs.ProfileResponse"
+                            "$ref": "#/definitions/handlers.ProfileResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "409": {
                         "description": "Conflict",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
-                        }
-                    },
-                    "422": {
-                        "description": "Unprocessable Entity",
-                        "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -3803,7 +3829,6 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "format": "uuid",
                         "description": "Profile ID",
                         "name": "profileId",
                         "in": "path",
@@ -3814,31 +3839,31 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/docs.ProfileResponse"
+                            "$ref": "#/definitions/handlers.ProfileResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -3864,7 +3889,6 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "format": "uuid",
                         "description": "Profile ID",
                         "name": "profileId",
                         "in": "path",
@@ -3876,7 +3900,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/docs.CreateProfileRequest"
+                            "$ref": "#/definitions/handlers.ProfileRequest"
                         }
                     }
                 ],
@@ -3884,37 +3908,37 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/docs.ProfileResponse"
+                            "$ref": "#/definitions/handlers.ProfileResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
-                        }
-                    },
-                    "422": {
-                        "description": "Unprocessable Entity",
-                        "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -3934,7 +3958,6 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "format": "uuid",
                         "description": "Profile ID",
                         "name": "profileId",
                         "in": "path",
@@ -3948,31 +3971,31 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
-                        }
-                    },
-                    "409": {
-                        "description": "Conflict",
-                        "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -4007,31 +4030,31 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/docs.ProfileStatsResponse"
+                            "$ref": "#/definitions/handlers.ProfileStatsResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -4833,16 +4856,38 @@ const docTemplate = `{
                         "in": "query"
                     },
                     {
+                        "maximum": 100,
                         "type": "integer",
-                        "default": 20,
+                        "default": 50,
                         "description": "Items per page",
                         "name": "page_size",
                         "in": "query"
                     },
                     {
-                        "type": "boolean",
-                        "description": "Filter by enabled status",
-                        "name": "enabled",
+                        "enum": [
+                            "scan",
+                            "discovery",
+                            "smart_scan"
+                        ],
+                        "type": "string",
+                        "description": "Filter by schedule type",
+                        "name": "type",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Sort column",
+                        "name": "sort_by",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "asc",
+                            "desc"
+                        ],
+                        "type": "string",
+                        "description": "Sort direction",
+                        "name": "sort_order",
                         "in": "query"
                     }
                 ],
@@ -4850,25 +4895,40 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/docs.PaginatedSchedulesResponse"
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/handlers.PaginatedResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/handlers.ScheduleResponse"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -4898,7 +4958,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/docs.CreateScheduleRequest"
+                            "$ref": "#/definitions/handlers.ScheduleRequest"
                         }
                     }
                 ],
@@ -4906,31 +4966,25 @@ const docTemplate = `{
                     "201": {
                         "description": "Created",
                         "schema": {
-                            "$ref": "#/definitions/docs.ScheduleResponse"
+                            "$ref": "#/definitions/handlers.ScheduleResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
-                        }
-                    },
-                    "422": {
-                        "description": "Unprocessable Entity",
-                        "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -5024,31 +5078,31 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/docs.ScheduleResponse"
+                            "$ref": "#/definitions/handlers.ScheduleResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -5086,7 +5140,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/docs.CreateScheduleRequest"
+                            "$ref": "#/definitions/handlers.ScheduleRequest"
                         }
                     }
                 ],
@@ -5094,37 +5148,31 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/docs.ScheduleResponse"
+                            "$ref": "#/definitions/handlers.ScheduleResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
-                        }
-                    },
-                    "422": {
-                        "description": "Unprocessable Entity",
-                        "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -5158,25 +5206,25 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -5212,31 +5260,31 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/docs.ScheduleResponse"
+                            "$ref": "#/definitions/handlers.ScheduleStateResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -5272,31 +5320,31 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/docs.ScheduleResponse"
+                            "$ref": "#/definitions/handlers.ScheduleStateResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/docs.ErrorResponse"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -7183,319 +7231,6 @@ const docTemplate = `{
                 }
             }
         },
-        "docs.CreateProfileRequest": {
-            "type": "object",
-            "properties": {
-                "description": {
-                    "type": "string",
-                    "example": "Custom scan configuration"
-                },
-                "name": {
-                    "type": "string",
-                    "example": "Custom Scan Profile"
-                },
-                "options": {
-                    "type": "object",
-                    "additionalProperties": {
-                        "type": "string"
-                    }
-                },
-                "ports": {
-                    "type": "string",
-                    "example": "22,80,443,8080"
-                },
-                "scan_type": {
-                    "type": "string",
-                    "enum": [
-                        "connect",
-                        "syn",
-                        "ack",
-                        "udp",
-                        "aggressive",
-                        "comprehensive"
-                    ],
-                    "example": "connect"
-                }
-            }
-        },
-        "docs.CreateScheduleRequest": {
-            "type": "object",
-            "properties": {
-                "cron_expr": {
-                    "type": "string",
-                    "example": "0 2 * * *"
-                },
-                "enabled": {
-                    "type": "boolean",
-                    "example": true
-                },
-                "name": {
-                    "type": "string",
-                    "example": "Daily Security Scan"
-                },
-                "network_id": {
-                    "type": "string",
-                    "example": "550e8400-e29b-41d4-a716-446655440010"
-                },
-                "type": {
-                    "type": "string",
-                    "enum": [
-                        "scan",
-                        "discovery"
-                    ],
-                    "example": "scan"
-                }
-            }
-        },
-        "docs.ErrorResponse": {
-            "type": "object",
-            "properties": {
-                "error": {
-                    "type": "string",
-                    "example": "Invalid request"
-                },
-                "request_id": {
-                    "type": "string",
-                    "example": "req-123"
-                },
-                "timestamp": {
-                    "type": "string"
-                }
-            }
-        },
-        "docs.PaginatedProfilesResponse": {
-            "type": "object",
-            "properties": {
-                "data": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/docs.ProfileResponse"
-                    }
-                },
-                "pagination": {
-                    "$ref": "#/definitions/docs.PaginationInfo"
-                }
-            }
-        },
-        "docs.PaginatedSchedulesResponse": {
-            "type": "object",
-            "properties": {
-                "data": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/docs.ScheduleResponse"
-                    }
-                },
-                "pagination": {
-                    "$ref": "#/definitions/docs.PaginationInfo"
-                }
-            }
-        },
-        "docs.PaginationInfo": {
-            "type": "object",
-            "properties": {
-                "page": {
-                    "type": "integer",
-                    "example": 1
-                },
-                "page_size": {
-                    "type": "integer",
-                    "example": 20
-                },
-                "total_items": {
-                    "type": "integer",
-                    "example": 150
-                },
-                "total_pages": {
-                    "type": "integer",
-                    "example": 8
-                }
-            }
-        },
-        "docs.ProfileResponse": {
-            "type": "object",
-            "properties": {
-                "created_at": {
-                    "type": "string"
-                },
-                "default": {
-                    "type": "boolean",
-                    "example": true
-                },
-                "description": {
-                    "type": "string",
-                    "example": "Fast TCP connect scan"
-                },
-                "id": {
-                    "type": "string",
-                    "example": "550e8400-e29b-41d4-a716-446655440003"
-                },
-                "name": {
-                    "type": "string",
-                    "example": "Quick Connect Scan"
-                },
-                "options": {
-                    "type": "object",
-                    "additionalProperties": {
-                        "type": "string"
-                    }
-                },
-                "os_detection": {
-                    "type": "boolean",
-                    "example": false
-                },
-                "ports": {
-                    "type": "string",
-                    "example": "22,80,443"
-                },
-                "scan_type": {
-                    "type": "string",
-                    "enum": [
-                        "connect",
-                        "syn",
-                        "ack",
-                        "udp",
-                        "aggressive",
-                        "comprehensive"
-                    ],
-                    "example": "connect"
-                },
-                "script_scan": {
-                    "type": "boolean",
-                    "example": false
-                },
-                "service_detection": {
-                    "type": "boolean",
-                    "example": false
-                },
-                "timing": {
-                    "description": "Timing is the profile's nmap timing.",
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/docs.ProfileTimingResponse"
-                        }
-                    ]
-                },
-                "udp_scan": {
-                    "type": "boolean",
-                    "example": false
-                },
-                "updated_at": {
-                    "type": "string"
-                }
-            }
-        },
-        "docs.ProfileStatsResponse": {
-            "type": "object",
-            "properties": {
-                "avg_hosts_found": {
-                    "type": "number",
-                    "example": 12.5
-                },
-                "last_used": {
-                    "type": "string"
-                },
-                "profile_id": {
-                    "type": "string",
-                    "example": "web-full"
-                },
-                "total_scans": {
-                    "type": "integer",
-                    "example": 42
-                },
-                "unique_hosts": {
-                    "type": "integer",
-                    "example": 7
-                }
-            }
-        },
-        "docs.ProfileTimingResponse": {
-            "type": "object",
-            "properties": {
-                "template": {
-                    "type": "string",
-                    "enum": [
-                        "paranoid",
-                        "sneaky",
-                        "polite",
-                        "normal",
-                        "aggressive",
-                        "insane"
-                    ],
-                    "example": "aggressive"
-                }
-            }
-        },
-        "docs.ScheduleResponse": {
-            "type": "object",
-            "properties": {
-                "created_at": {
-                    "type": "string"
-                },
-                "created_by": {
-                    "type": "string"
-                },
-                "cron_expr": {
-                    "type": "string",
-                    "example": "0 2 * * 1"
-                },
-                "description": {
-                    "type": "string"
-                },
-                "enabled": {
-                    "type": "boolean",
-                    "example": true
-                },
-                "error_count": {
-                    "type": "integer",
-                    "example": 0
-                },
-                "id": {
-                    "type": "string",
-                    "example": "550e8400-e29b-41d4-a716-446655440005"
-                },
-                "last_error": {
-                    "type": "string"
-                },
-                "last_run": {
-                    "type": "string"
-                },
-                "name": {
-                    "type": "string",
-                    "example": "Weekly Security Scan"
-                },
-                "network_id": {
-                    "type": "string",
-                    "example": "550e8400-e29b-41d4-a716-446655440010"
-                },
-                "network_name": {
-                    "type": "string",
-                    "example": "Office Network"
-                },
-                "next_run": {
-                    "type": "string"
-                },
-                "run_count": {
-                    "type": "integer",
-                    "example": 5
-                },
-                "status": {
-                    "type": "string",
-                    "example": "active"
-                },
-                "type": {
-                    "type": "string",
-                    "enum": [
-                        "scan",
-                        "discovery"
-                    ],
-                    "example": "scan"
-                },
-                "updated_at": {
-                    "type": "string"
-                }
-            }
-        },
         "handlers.ActivityEvent": {
             "type": "object",
             "properties": {
@@ -8374,21 +8109,28 @@ const docTemplate = `{
             "properties": {
                 "data": {},
                 "pagination": {
-                    "type": "object",
-                    "properties": {
-                        "page": {
-                            "type": "integer"
-                        },
-                        "page_size": {
-                            "type": "integer"
-                        },
-                        "total_items": {
-                            "type": "integer"
-                        },
-                        "total_pages": {
-                            "type": "integer"
-                        }
-                    }
+                    "$ref": "#/definitions/handlers.PaginationInfo"
+                }
+            }
+        },
+        "handlers.PaginationInfo": {
+            "type": "object",
+            "properties": {
+                "page": {
+                    "type": "integer",
+                    "example": 1
+                },
+                "page_size": {
+                    "type": "integer",
+                    "example": 50
+                },
+                "total_items": {
+                    "type": "integer",
+                    "example": 150
+                },
+                "total_pages": {
+                    "type": "integer",
+                    "example": 3
                 }
             }
         },
@@ -8433,6 +8175,192 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "total_pages": {
+                    "type": "integer"
+                }
+            }
+        },
+        "handlers.ProfileRequest": {
+            "type": "object",
+            "properties": {
+                "default": {
+                    "type": "boolean"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "host_timeout": {
+                    "type": "string"
+                },
+                "max_host_group_size": {
+                    "type": "integer"
+                },
+                "max_rate_pps": {
+                    "type": "integer"
+                },
+                "max_retries": {
+                    "type": "integer"
+                },
+                "min_host_group_size": {
+                    "type": "integer"
+                },
+                "name": {
+                    "description": "Name and ScanType are required on create; an update may omit them.",
+                    "type": "string",
+                    "maxLength": 255,
+                    "minLength": 1
+                },
+                "options": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "os_detection": {
+                    "type": "boolean"
+                },
+                "ports": {
+                    "type": "string"
+                },
+                "scan_delay": {
+                    "type": "string"
+                },
+                "scan_type": {
+                    "type": "string",
+                    "enum": [
+                        "connect",
+                        "syn",
+                        "ack",
+                        "aggressive",
+                        "comprehensive"
+                    ]
+                },
+                "script_scan": {
+                    "type": "boolean"
+                },
+                "service_detection": {
+                    "type": "boolean"
+                },
+                "tags": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "timing": {
+                    "$ref": "#/definitions/handlers.TimingProfile"
+                },
+                "udp_scan": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "handlers.ProfileResponse": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "created_by": {
+                    "type": "string"
+                },
+                "default": {
+                    "type": "boolean"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "host_timeout": {
+                    "type": "integer"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "last_used": {
+                    "type": "string"
+                },
+                "max_host_group_size": {
+                    "type": "integer"
+                },
+                "max_rate_pps": {
+                    "type": "integer"
+                },
+                "max_retries": {
+                    "type": "integer"
+                },
+                "min_host_group_size": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "options": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "os_detection": {
+                    "type": "boolean"
+                },
+                "ports": {
+                    "type": "string"
+                },
+                "scan_delay": {
+                    "type": "integer"
+                },
+                "scan_type": {
+                    "type": "string",
+                    "enum": [
+                        "connect",
+                        "syn",
+                        "ack",
+                        "udp",
+                        "aggressive",
+                        "comprehensive"
+                    ]
+                },
+                "script_scan": {
+                    "type": "boolean"
+                },
+                "service_detection": {
+                    "type": "boolean"
+                },
+                "tags": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "timing": {
+                    "$ref": "#/definitions/handlers.TimingProfile"
+                },
+                "udp_scan": {
+                    "type": "boolean"
+                },
+                "updated_at": {
+                    "type": "string"
+                },
+                "usage_count": {
+                    "type": "integer"
+                }
+            }
+        },
+        "handlers.ProfileStatsResponse": {
+            "type": "object",
+            "properties": {
+                "avg_hosts_found": {
+                    "type": "number"
+                },
+                "last_used": {
+                    "type": "string"
+                },
+                "profile_id": {
+                    "type": "string"
+                },
+                "total_scans": {
+                    "type": "integer"
+                },
+                "unique_hosts": {
                     "type": "integer"
                 }
             }
@@ -8673,6 +8601,74 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.ScheduleRequest": {
+            "type": "object",
+            "required": [
+                "cron_expr",
+                "name",
+                "network_id",
+                "type"
+            ],
+            "properties": {
+                "cron_expr": {
+                    "type": "string"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "max_retries": {
+                    "type": "integer"
+                },
+                "max_run_time": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string",
+                    "maxLength": 255,
+                    "minLength": 1
+                },
+                "network_id": {
+                    "type": "string"
+                },
+                "notify_emails": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "notify_on_fail": {
+                    "type": "boolean"
+                },
+                "options": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "retry_delay": {
+                    "type": "integer"
+                },
+                "retry_on_error": {
+                    "type": "boolean"
+                },
+                "tags": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "type": {
+                    "type": "string",
+                    "enum": [
+                        "scan",
+                        "discovery"
+                    ]
+                }
+            }
+        },
         "handlers.ScheduleResponse": {
             "type": "object",
             "properties": {
@@ -8764,9 +8760,41 @@ const docTemplate = `{
                     }
                 },
                 "type": {
-                    "type": "string"
+                    "type": "string",
+                    "enum": [
+                        "scan",
+                        "discovery",
+                        "smart_scan"
+                    ]
                 },
                 "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.ScheduleStateResponse": {
+            "type": "object",
+            "properties": {
+                "message": {
+                    "type": "string"
+                },
+                "request_id": {
+                    "type": "string"
+                },
+                "schedule": {
+                    "$ref": "#/definitions/handlers.ScheduleResponse"
+                },
+                "schedule_id": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "enabled",
+                        "disabled"
+                    ]
+                },
+                "timestamp": {
                     "type": "string"
                 }
             }
@@ -8836,6 +8864,44 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/handlers.PortCount"
                     }
+                }
+            }
+        },
+        "handlers.TimingProfile": {
+            "type": "object",
+            "properties": {
+                "host_timeout": {
+                    "type": "string"
+                },
+                "initial_rtt_timeout": {
+                    "type": "string"
+                },
+                "max_retries": {
+                    "type": "integer"
+                },
+                "max_rtt_timeout": {
+                    "type": "string"
+                },
+                "max_scan_delay": {
+                    "type": "string"
+                },
+                "min_rtt_timeout": {
+                    "type": "string"
+                },
+                "scan_delay": {
+                    "type": "string"
+                },
+                "template": {
+                    "description": "Template is the nmap timing template.",
+                    "type": "string",
+                    "enum": [
+                        "paranoid",
+                        "sneaky",
+                        "polite",
+                        "normal",
+                        "aggressive",
+                        "insane"
+                    ]
                 }
             }
         },

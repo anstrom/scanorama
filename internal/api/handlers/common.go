@@ -47,13 +47,16 @@ type PaginationParams struct {
 
 // PaginatedResponse represents a paginated API response.
 type PaginatedResponse struct {
-	Data       interface{} `json:"data"`
-	Pagination struct {
-		Page       int   `json:"page"`
-		PageSize   int   `json:"page_size"`
-		TotalItems int64 `json:"total_items"`
-		TotalPages int   `json:"total_pages"`
-	} `json:"pagination"`
+	Data       interface{}    `json:"data"`
+	Pagination PaginationInfo `json:"pagination"`
+}
+
+// PaginationInfo locates a page within the full result.
+type PaginationInfo struct {
+	Page       int   `json:"page" example:"1"`
+	PageSize   int   `json:"page_size" example:"50"`
+	TotalItems int64 `json:"total_items" example:"150"`
+	TotalPages int   `json:"total_pages" example:"3"`
 }
 
 // JobStoppedResponse confirms that a scan or discovery job was stopped.
