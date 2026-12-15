@@ -485,6 +485,59 @@ describe("ScansPage", () => {
     expect(within(dialog).getByText("router.local")).toBeInTheDocument();
   });
 
+  it("hides the pagination bar when the results fit on one page", async () => {
+    mockUseScanResults.mockReturnValue(
+      makeUseScanResultsResult({
+        data: {
+          ...mockResultsData,
+          pagination: {
+            page: 1,
+            page_size: 100,
+            total_items: 2,
+            total_pages: 1,
+          },
+        },
+      }),
+    );
+    render(<ScansPage />);
+    await userEvent.click(screen.getAllByRole("row")[1]);
+    const dialog = screen.getByRole("dialog", { name: /scan details/i });
+    expect(
+      within(dialog).queryByRole("button", { name: /next page/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("pages through scan results with the pagination bar", async () => {
+    mockUseScanResults.mockReturnValue(
+      makeUseScanResultsResult({
+        data: {
+          ...mockResultsData,
+          pagination: { page: 1, page_size: 2, total_items: 5, total_pages: 3 },
+        },
+      }),
+    );
+    render(<ScansPage />);
+    await userEvent.click(screen.getAllByRole("row")[1]);
+    const dialog = screen.getByRole("dialog", { name: /scan details/i });
+
+    expect(within(dialog).getByText("Results 1–2 of 5")).toBeInTheDocument();
+    expect(within(dialog).getByText("Page 1 of 3")).toBeInTheDocument();
+    expect(mockUseScanResults).toHaveBeenLastCalledWith(
+      "scan-1",
+      "completed",
+      1,
+    );
+
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: /next page/i }),
+    );
+    expect(mockUseScanResults).toHaveBeenLastCalledWith(
+      "scan-1",
+      "completed",
+      2,
+    );
+  });
+
   it("shows loading skeleton in panel while results are loading", async () => {
     mockUseScanResults.mockReturnValue(
       makeUseScanResultsResult({ isLoading: true, data: undefined }),
