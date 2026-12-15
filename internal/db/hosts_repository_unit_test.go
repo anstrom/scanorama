@@ -343,7 +343,7 @@ func TestUpdateHost_Unit(t *testing.T) {
 		mock.ExpectBegin()
 		mock.ExpectQuery(`SELECT EXISTS`).
 			WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
-		mock.ExpectExec(`UPDATE hosts SET hostname = NULL, last_seen = NOW\(\) WHERE id = \$1`).
+		mock.ExpectExec(`UPDATE hosts SET hostname = NULL WHERE id = \$1`).
 			WithArgs(id).
 			WillReturnError(fmt.Errorf("stop after update"))
 		mock.ExpectRollback()
@@ -359,7 +359,7 @@ func TestUpdateHost_Unit(t *testing.T) {
 		mock.ExpectBegin()
 		mock.ExpectQuery(`SELECT EXISTS`).
 			WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
-		mock.ExpectExec(`UPDATE hosts SET hostname = \$1, last_seen = NOW\(\) WHERE id = \$2`).
+		mock.ExpectExec(`UPDATE hosts SET hostname = \$1 WHERE id = \$2`).
 			WithArgs(hostname, id).
 			WillReturnError(fmt.Errorf("stop after update"))
 		mock.ExpectRollback()
@@ -375,7 +375,7 @@ func TestUpdateHost_Unit(t *testing.T) {
 		mock.ExpectBegin()
 		mock.ExpectQuery(`SELECT EXISTS`).
 			WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
-		mock.ExpectExec(`UPDATE hosts SET notes = NULL, last_seen = NOW\(\) WHERE id = \$1`).
+		mock.ExpectExec(`UPDATE hosts SET notes = NULL WHERE id = \$1`).
 			WithArgs(id).
 			WillReturnError(fmt.Errorf("stop after update"))
 		mock.ExpectRollback()
@@ -391,7 +391,7 @@ func TestUpdateHost_Unit(t *testing.T) {
 		mock.ExpectBegin()
 		mock.ExpectQuery(`SELECT EXISTS`).
 			WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
-		mock.ExpectExec(`UPDATE hosts SET notes = \$1, last_seen = NOW\(\) WHERE id = \$2`).
+		mock.ExpectExec(`UPDATE hosts SET notes = \$1 WHERE id = \$2`).
 			WithArgs(notes, id).
 			WillReturnError(fmt.Errorf("stop after update"))
 		mock.ExpectRollback()
@@ -409,7 +409,7 @@ func TestUpdateHost_Unit(t *testing.T) {
 		mock.ExpectQuery(`SELECT EXISTS`).
 			WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
 		mock.ExpectExec(
-			`UPDATE hosts SET hostname = \$1, notes = \$2, last_seen = NOW\(\) WHERE id = \$3`).
+			`UPDATE hosts SET hostname = \$1, notes = \$2 WHERE id = \$3`).
 			WithArgs(hostname, notes, id).
 			WillReturnError(fmt.Errorf("stop after update"))
 		mock.ExpectRollback()

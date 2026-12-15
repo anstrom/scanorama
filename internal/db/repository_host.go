@@ -729,8 +729,8 @@ func (r *HostRepository) UpdateHost(ctx context.Context, id uuid.UUID, input Upd
 		return nil, fmt.Errorf("no valid fields to update")
 	}
 
-	// Always update the last_seen timestamp.
-	setParts = append(setParts, "last_seen = NOW()")
+	// last_seen is left alone: an edit by a user is not an observation of the
+	// host, and bumping it would make a long-gone host look freshly seen.
 
 	// Build and execute update query safely.
 	var queryBuilder strings.Builder
