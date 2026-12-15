@@ -605,3 +605,20 @@ func TestMACAddr_JSON(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(`{"mac_address":""}`), &empty))
 	assert.Nil(t, empty.MAC.HardwareAddr)
 }
+
+func TestNormalizeDiscoveryMethod(t *testing.T) {
+	for _, method := range DiscoveryMethods {
+		got, ok := NormalizeDiscoveryMethod(method)
+		assert.True(t, ok, method)
+		assert.Equal(t, method, got)
+	}
+
+	got, ok := NormalizeDiscoveryMethod("tcp_connect")
+	assert.True(t, ok)
+	assert.Equal(t, DiscoveryMethodTCP, got, "tcp_connect is an alias for tcp")
+
+	for _, bad := range []string{"", "udp", "TCP", "syn"} {
+		_, ok := NormalizeDiscoveryMethod(bad)
+		assert.False(t, ok, bad)
+	}
+}
