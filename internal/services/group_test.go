@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -12,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/errors"
 )
 
 // ---------------------------------------------------------------------------
@@ -417,4 +419,80 @@ func TestUpdateGroup_PropagatesError(t *testing.T) {
 	require.Error(t, err)
 	assert.Equal(t, wantErr, err)
 	assert.Nil(t, got)
+}
+
+// ---------------------------------------------------------------------------
+// Field length validation
+// ---------------------------------------------------------------------------
+
+func TestCreateGroup_RejectsOverlongFields(t *testing.T) {
+	tests := []struct {
+		name  string
+		input db.CreateGroupInput
+	}{
+		{"name over 100 characters", db.CreateGroupInput{Name: strings.Repeat("a", 101)}},
+		{"name over 100 multibyte characters", db.CreateGroupInput{Name: strings.Repeat("å", 101)}},
+		{"color over 7 characters", db.CreateGroupInput{Name: "ok", Color: "#1234567"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// createGroupFn left nil — any call to the repository panics.
+			svc := NewGroupService(&mockGroupRepo{}, slog.Default())
+
+			got, err := svc.CreateGroup(context.Background(), tt.input)
+
+			require.Error(t, err)
+			assert.True(t, errors.IsCode(err, errors.CodeValidation), "got: %v", err)
+			assert.Nil(t, got)
+		})
+	}
+}
+
+func TestCreateGroup_AcceptsNameAtLimit(t *testing.T) {
+	name := strings.Repeat("å", 100)
+	repo := &mockGroupRepo{
+		createGroupFn: func(_ context.Context, in db.CreateGroupInput) (*db.HostGroup, error) {
+			return &db.HostGroup{Name: in.Name}, nil
+		},
+	}
+	svc := NewGroupService(repo, slog.Default())
+
+	got, err := svc.CreateGroup(context.Background(), db.CreateGroupInput{Name: name, Color: "#3b82f6"})
+
+	require.NoError(t, err)
+	assert.Equal(t, name, got.Name)
+}
+
+func TestCreateGroup_EmptyNameIsValidationError(t *testing.T) {
+	svc := NewGroupService(&mockGroupRepo{}, slog.Default())
+
+	_, err := svc.CreateGroup(context.Background(), db.CreateGroupInput{})
+
+	assert.True(t, errors.IsCode(err, errors.CodeValidation), "got: %v", err)
+}
+
+func TestUpdateGroup_RejectsInvalidFields(t *testing.T) {
+	longName := strings.Repeat("a", 101)
+	empty := ""
+	longColor := "#1234567"
+	tests := []struct {
+		name  string
+		input db.UpdateGroupInput
+	}{
+		{"name over 100 characters", db.UpdateGroupInput{Name: &longName}},
+		{"empty name", db.UpdateGroupInput{Name: &empty}},
+		{"color over 7 characters", db.UpdateGroupInput{Color: &longColor}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// updateGroupFn left nil — any call to the repository panics.
+			svc := NewGroupService(&mockGroupRepo{}, slog.Default())
+
+			got, err := svc.UpdateGroup(context.Background(), uuid.New(), tt.input)
+
+			require.Error(t, err)
+			assert.True(t, errors.IsCode(err, errors.CodeValidation), "got: %v", err)
+			assert.Nil(t, got)
+		})
+	}
 }

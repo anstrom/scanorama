@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -18,7 +19,9 @@ import (
 
 	"github.com/anstrom/scanorama/internal/api/handlers/mocks"
 	"github.com/anstrom/scanorama/internal/db"
+	apierrors "github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/metrics"
+	"github.com/anstrom/scanorama/internal/services"
 )
 
 // ── helpers ───────────────────────────────────────────────────────────────────
@@ -574,4 +577,142 @@ func TestRemoveGroupMembers_ServiceError(t *testing.T) {
 	newGroupRouter(h).ServeHTTP(w, req)
 
 	assert.Equal(t, http.StatusInternalServerError, w.Code)
+}
+
+func TestAddGroupMembers_UnknownHost_NotFound(t *testing.T) {
+	h, mock, ctrl := newGroupHandlerWithMock(t)
+	defer ctrl.Finish()
+
+	groupID := uuid.New()
+	mock.EXPECT().AddHostsToGroup(gomock.Any(), groupID, gomock.Any()).
+		Return(apierrors.NewScanError(apierrors.CodeNotFound, "one or more hosts not found"))
+
+	body := fmt.Sprintf(`{"host_ids":[%q]}`, uuid.New())
+	req := httptest.NewRequest(http.MethodPost, "/groups/"+groupID.String()+"/hosts",
+		strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	newGroupRouter(h).ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusNotFound, w.Code)
+	var raw map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
+	assert.Contains(t, raw["message"], "one or more hosts not found")
+}
+
+func TestAddGroupMembers_UnknownGroup_NotFound(t *testing.T) {
+	h, mock, ctrl := newGroupHandlerWithMock(t)
+	defer ctrl.Finish()
+
+	groupID := uuid.New()
+	mock.EXPECT().AddHostsToGroup(gomock.Any(), groupID, gomock.Any()).
+		Return(apierrors.ErrNotFoundWithID("group", groupID.String()))
+
+	body := fmt.Sprintf(`{"host_ids":[%q]}`, uuid.New())
+	req := httptest.NewRequest(http.MethodPost, "/groups/"+groupID.String()+"/hosts",
+		strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	newGroupRouter(h).ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusNotFound, w.Code)
+	var raw map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
+	assert.Contains(t, raw["message"], groupID.String())
+}
+
+func TestCreateGroup_ValidationError_BadRequest(t *testing.T) {
+	h, svc, ctrl := newGroupHandlerWithMock(t)
+	defer ctrl.Finish()
+
+	svc.EXPECT().
+		CreateGroup(gomock.Any(), gomock.Any()).
+		Return(nil, apierrors.NewScanError(apierrors.CodeValidation, "group name must be at most 100 characters"))
+
+	body := fmt.Sprintf(`{"name":%q}`, strings.Repeat("a", 101))
+	req := httptest.NewRequest(http.MethodPost, "/groups", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	newGroupRouter(h).ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+	var raw map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
+	assert.Contains(t, raw["message"], "at most 100 characters")
+}
+
+// TestUpdateGroup_RejectsInvalidFields runs the real GroupService behind the
+// handler; its repository has no database, so reaching it would panic.
+func TestUpdateGroup_RejectsInvalidFields(t *testing.T) {
+	svc := services.NewGroupService(db.NewGroupRepository(nil), createTestLogger())
+	h := NewGroupHandler(svc, createTestLogger(), metrics.NewRegistry())
+
+	tests := []struct {
+		name string
+		body string
+		want string
+	}{
+		{"empty name", `{"name":""}`, "must not be empty"},
+		{"name over 100 characters", fmt.Sprintf(`{"name":%q}`, strings.Repeat("a", 101)), "at most 100"},
+		{"color over 7 characters", `{"color":"#12345678"}`, "at most 7"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPut, "/groups/"+uuid.New().String(),
+				strings.NewReader(tt.body))
+			req.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			newGroupRouter(h).ServeHTTP(w, req)
+
+			assert.Equal(t, http.StatusBadRequest, w.Code)
+			var raw map[string]any
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
+			assert.Contains(t, raw["message"], tt.want)
+		})
+	}
+}
+
+func TestUpdateGroup_PassesOnlyPresentFields(t *testing.T) {
+	h, svc, ctrl := newGroupHandlerWithMock(t)
+	defer ctrl.Finish()
+
+	id := uuid.New()
+	svc.EXPECT().
+		UpdateGroup(gomock.Any(), id, gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ uuid.UUID, in db.UpdateGroupInput) (*db.HostGroup, error) {
+			assert.Nil(t, in.Name)
+			require.NotNil(t, in.Description)
+			assert.Equal(t, "", *in.Description)
+			assert.Nil(t, in.Color)
+			return makeGroup(id, "kept"), nil
+		})
+
+	req := httptest.NewRequest(http.MethodPut, "/groups/"+id.String(),
+		strings.NewReader(`{"description":""}`))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	newGroupRouter(h).ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusOK, w.Code)
+}
+
+func TestRemoveGroupMembers_UnknownGroup_NotFound(t *testing.T) {
+	h, mock, ctrl := newGroupHandlerWithMock(t)
+	defer ctrl.Finish()
+
+	groupID := uuid.New()
+	mock.EXPECT().RemoveHostsFromGroup(gomock.Any(), groupID, gomock.Any()).
+		Return(apierrors.ErrNotFoundWithID("group", groupID.String()))
+
+	body := fmt.Sprintf(`{"host_ids":[%q]}`, uuid.New())
+	req := httptest.NewRequest(http.MethodDelete, "/groups/"+groupID.String()+"/hosts",
+		strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	newGroupRouter(h).ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusNotFound, w.Code)
+	var raw map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
+	assert.Contains(t, raw["message"], "group with ID "+groupID.String()+" not found")
 }

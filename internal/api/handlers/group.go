@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/metrics"
 )
 
@@ -32,9 +33,18 @@ func NewGroupHandler(service GroupServicer, logger *slog.Logger, m *metrics.Regi
 
 // GroupRequest is the body for create/update group endpoints.
 type GroupRequest struct {
-	Name        string `json:"name"`
+	Name        string `json:"name" maxLength:"100"`
 	Description string `json:"description"`
-	Color       string `json:"color"`
+	Color       string `json:"color" maxLength:"7"`
+}
+
+// GroupUpdateRequest is the body for the update group endpoint. An omitted
+// field is kept; a present one is set, so "name": "" is rejected rather than
+// ignored.
+type GroupUpdateRequest struct {
+	Name        *string `json:"name,omitempty" maxLength:"100"`
+	Description *string `json:"description,omitempty"`
+	Color       *string `json:"color,omitempty" maxLength:"7"`
 }
 
 // GroupMembershipRequest is the body for add/remove hosts from group endpoints.
@@ -159,7 +169,7 @@ func (h *GroupHandler) GetGroup(w http.ResponseWriter, r *http.Request) {
 //	@Accept	json
 //	@Produce	json
 //	@Param	groupId path string true "Group ID" format(uuid)
-//	@Param	body body GroupRequest true "Fields to change; omitted fields are kept"
+//	@Param	body body GroupUpdateRequest true "Fields to change; omitted fields are kept"
 //	@Success	200 {object} db.HostGroup
 //	@Failure	400 {object} ErrorResponse
 //	@Failure	401 {object} ErrorResponse
@@ -176,21 +186,16 @@ func (h *GroupHandler) UpdateGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var req GroupRequest
+	var req GroupUpdateRequest
 	if err := parseJSON(r, &req); err != nil {
 		writeError(w, r, http.StatusBadRequest, fmt.Errorf("invalid request body: %w", err))
 		return
 	}
 
-	input := db.UpdateGroupInput{}
-	if req.Name != "" {
-		input.Name = &req.Name
-	}
-	if req.Description != "" {
-		input.Description = &req.Description
-	}
-	if req.Color != "" {
-		input.Color = &req.Color
+	input := db.UpdateGroupInput{
+		Name:        req.Name,
+		Description: req.Description,
+		Color:       req.Color,
 	}
 
 	group, err := h.service.UpdateGroup(r.Context(), id, input)
@@ -319,6 +324,12 @@ func (h *GroupHandler) modifyGroupMembers(
 	}
 
 	if err := serviceOp(r.Context(), id, hostIDs); err != nil {
+		// The missing side may be the group or a host, so report the
+		// error's own message instead of handleDatabaseError's "group not found".
+		if errors.IsNotFound(err) {
+			writeError(w, r, http.StatusNotFound, err)
+			return
+		}
 		handleDatabaseError(w, r, err, opName+" members", "group", h.logger)
 		return
 	}
@@ -345,6 +356,7 @@ func (h *GroupHandler) modifyGroupMembers(
 //	@Success	200 {object} GroupMembershipResponse
 //	@Failure	400 {object} ErrorResponse
 //	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
 //	@Failure	500 {object} ErrorResponse
 //	@Security	ApiKeyAuth
 //	@Router	/groups/{groupId}/hosts [post]
@@ -365,6 +377,7 @@ func (h *GroupHandler) AddGroupMembers(w http.ResponseWriter, r *http.Request) {
 //	@Success	200 {object} GroupMembershipResponse
 //	@Failure	400 {object} ErrorResponse
 //	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
 //	@Failure	500 {object} ErrorResponse
 //	@Security	ApiKeyAuth
 //	@Router	/groups/{groupId}/hosts [delete]

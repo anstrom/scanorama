@@ -1226,10 +1226,23 @@ definitions:
   handlers.GroupRequest:
     properties:
       color:
+        maxLength: 7
         type: string
       description:
         type: string
       name:
+        maxLength: 100
+        type: string
+    type: object
+  handlers.GroupUpdateRequest:
+    properties:
+      color:
+        maxLength: 7
+        type: string
+      description:
+        type: string
+      name:
+        maxLength: 100
         type: string
     type: object
   handlers.HostRequest:
@@ -4225,7 +4238,7 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/handlers.GroupRequest'
+          $ref: '#/definitions/handlers.GroupUpdateRequest'
       produces:
       - application/json
       responses:
@@ -4289,6 +4302,10 @@ paths:
             $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
           schema:
             $ref: '#/definitions/handlers.ErrorResponse'
         "500":
@@ -4381,6 +4398,10 @@ paths:
             $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
           schema:
             $ref: '#/definitions/handlers.ErrorResponse'
         "500":

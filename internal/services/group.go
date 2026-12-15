@@ -5,10 +5,18 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/errors"
+)
+
+// Column limits of host_groups (migration 008): name VARCHAR(100), color VARCHAR(7).
+const (
+	maxGroupNameLength  = 100
+	maxGroupColorLength = 7
 )
 
 // groupRepository defines the data-access operations required by GroupService.
@@ -42,7 +50,10 @@ func NewGroupService(repo groupRepository, logger *slog.Logger) *GroupService {
 // CreateGroup validates the input and creates a new host group.
 func (s *GroupService) CreateGroup(ctx context.Context, input db.CreateGroupInput) (*db.HostGroup, error) {
 	if input.Name == "" {
-		return nil, fmt.Errorf("group name is required")
+		return nil, errors.NewScanError(errors.CodeValidation, "group name is required")
+	}
+	if err := validateGroupFields(&input.Name, &input.Color); err != nil {
+		return nil, err
 	}
 	return s.repo.CreateGroup(ctx, input)
 }
@@ -61,7 +72,28 @@ func (s *GroupService) ListGroups(ctx context.Context) ([]*db.HostGroup, error) 
 func (s *GroupService) UpdateGroup(
 	ctx context.Context, id uuid.UUID, input db.UpdateGroupInput,
 ) (*db.HostGroup, error) {
+	if input.Name != nil && *input.Name == "" {
+		return nil, errors.NewScanError(errors.CodeValidation, "group name must not be empty")
+	}
+	if err := validateGroupFields(input.Name, input.Color); err != nil {
+		return nil, err
+	}
 	return s.repo.UpdateGroup(ctx, id, input)
+}
+
+// validateGroupFields checks name and color against the column limits, so an
+// over-long value is a validation error instead of a database failure.
+// A nil pointer means the field is not being set.
+func validateGroupFields(name, color *string) error {
+	if name != nil && utf8.RuneCountInString(*name) > maxGroupNameLength {
+		return errors.NewScanError(errors.CodeValidation,
+			fmt.Sprintf("group name must be at most %d characters", maxGroupNameLength))
+	}
+	if color != nil && utf8.RuneCountInString(*color) > maxGroupColorLength {
+		return errors.NewScanError(errors.CodeValidation,
+			fmt.Sprintf("group color must be at most %d characters", maxGroupColorLength))
+	}
+	return nil
 }
 
 // DeleteGroup removes a host group by its UUID.
