@@ -2146,9 +2146,10 @@ func TestNetworkHandler_GetNetworkStats_Mock(t *testing.T) {
 		h, svc, ctrl := newNetworkHandlerWithMock(t)
 		defer ctrl.Finish()
 
-		stats := map[string]interface{}{
-			"total_networks": 5,
-			"active":         3,
+		stats := &services.NetworkStatsSummary{
+			Networks:   services.NetworkCounts{Total: 5, Active: 3, ScanEnabled: 2},
+			Hosts:      services.NetworkHosts{Total: 40, Active: 12},
+			Exclusions: services.ExclusionCounts{Total: 3, Global: 1, Network: 2},
 		}
 		svc.EXPECT().
 			GetNetworkStats(gomock.Any()).
@@ -2159,9 +2160,11 @@ func TestNetworkHandler_GetNetworkStats_Mock(t *testing.T) {
 		h.GetNetworkStats(w, req)
 
 		assert.Equal(t, http.StatusOK, w.Code)
-		var resp map[string]interface{}
-		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-		assert.NotEmpty(t, resp)
+		assert.JSONEq(t, `{
+			"networks":   {"total": 5, "active": 3, "scan_enabled": 2},
+			"hosts":      {"total": 40, "active": 12},
+			"exclusions": {"total": 3, "global": 1, "network": 2}
+		}`, w.Body.String())
 	})
 
 	t.Run("returns 500 on service error", func(t *testing.T) {

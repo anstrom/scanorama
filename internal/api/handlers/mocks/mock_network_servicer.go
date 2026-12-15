@@ -277,10 +277,10 @@ func (c *MockNetworkServicerGetNetworkExclusionsCall) DoAndReturn(f func(context
 }
 
 // GetNetworkStats mocks base method.
-func (m *MockNetworkServicer) GetNetworkStats(ctx context.Context) (map[string]any, error) {
+func (m *MockNetworkServicer) GetNetworkStats(ctx context.Context) (*services.NetworkStatsSummary, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "GetNetworkStats", ctx)
-	ret0, _ := ret[0].(map[string]any)
+	ret0, _ := ret[0].(*services.NetworkStatsSummary)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
@@ -298,19 +298,19 @@ type MockNetworkServicerGetNetworkStatsCall struct {
 }
 
 // Return rewrite *gomock.Call.Return
-func (c *MockNetworkServicerGetNetworkStatsCall) Return(arg0 map[string]any, arg1 error) *MockNetworkServicerGetNetworkStatsCall {
+func (c *MockNetworkServicerGetNetworkStatsCall) Return(arg0 *services.NetworkStatsSummary, arg1 error) *MockNetworkServicerGetNetworkStatsCall {
 	c.Call = c.Call.Return(arg0, arg1)
 	return c
 }
 
 // Do rewrite *gomock.Call.Do
-func (c *MockNetworkServicerGetNetworkStatsCall) Do(f func(context.Context) (map[string]any, error)) *MockNetworkServicerGetNetworkStatsCall {
+func (c *MockNetworkServicerGetNetworkStatsCall) Do(f func(context.Context) (*services.NetworkStatsSummary, error)) *MockNetworkServicerGetNetworkStatsCall {
 	c.Call = c.Call.Do(f)
 	return c
 }
 
 // DoAndReturn rewrite *gomock.Call.DoAndReturn
-func (c *MockNetworkServicerGetNetworkStatsCall) DoAndReturn(f func(context.Context) (map[string]any, error)) *MockNetworkServicerGetNetworkStatsCall {
+func (c *MockNetworkServicerGetNetworkStatsCall) DoAndReturn(f func(context.Context) (*services.NetworkStatsSummary, error)) *MockNetworkServicerGetNetworkStatsCall {
 	c.Call = c.Call.DoAndReturn(f)
 	return c
 }

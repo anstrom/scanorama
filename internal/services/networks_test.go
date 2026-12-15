@@ -372,19 +372,10 @@ func TestNetworkService_GetNetworkStats_Integration(t *testing.T) {
 	stats, err := service.GetNetworkStats(ctx)
 	require.NoError(t, err)
 	assert.NotNil(t, stats)
-	// Stats is a nested map, check structure
-	assert.Contains(t, stats, "networks")
-	assert.Contains(t, stats, "hosts")
-	assert.Contains(t, stats, "exclusions")
-
-	// Check nested maps
-	networks := stats["networks"].(map[string]interface{})
-	assert.Contains(t, networks, "total")
-	assert.Contains(t, networks, "active")
-
-	hosts := stats["hosts"].(map[string]interface{})
-	assert.Contains(t, hosts, "total")
-	assert.Contains(t, hosts, "active")
+	// The counters are consistent with each other
+	assert.GreaterOrEqual(t, stats.Networks.Total, stats.Networks.Active)
+	assert.GreaterOrEqual(t, stats.Hosts.Total, stats.Hosts.Active)
+	assert.Equal(t, stats.Exclusions.Total, stats.Exclusions.Global+stats.Exclusions.Network)
 }
 
 func TestNetworkService_GetNetworkByID_NotFound_Integration(t *testing.T) {

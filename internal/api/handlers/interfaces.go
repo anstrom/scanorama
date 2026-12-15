@@ -136,7 +136,7 @@ type NetworkServicer interface {
 	RemoveExclusion(ctx context.Context, exclusionID uuid.UUID) error
 	GetNetworkExclusions(ctx context.Context, networkID uuid.UUID) ([]*db.NetworkExclusion, error)
 	GetGlobalExclusions(ctx context.Context) ([]*db.NetworkExclusion, error)
-	GetNetworkStats(ctx context.Context) (map[string]interface{}, error)
+	GetNetworkStats(ctx context.Context) (*services.NetworkStatsSummary, error)
 }
 
 // DeviceServicer is the service-level interface consumed by DeviceHandler.

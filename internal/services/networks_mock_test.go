@@ -591,19 +591,9 @@ func TestNetworkService_GetNetworkStats_Success(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, stats)
 
-	networks := stats["networks"].(map[string]interface{})
-	assert.Equal(t, 5, networks["total"])
-	assert.Equal(t, 3, networks["active"])
-	assert.Equal(t, 2, networks["scan_enabled"])
-
-	hosts := stats["hosts"].(map[string]interface{})
-	assert.Equal(t, 1024, hosts["total"])
-	assert.Equal(t, 512, hosts["active"])
-
-	exclusions := stats["exclusions"].(map[string]interface{})
-	assert.Equal(t, 10, exclusions["total"])
-	assert.Equal(t, 4, exclusions["global"])
-	assert.Equal(t, 6, exclusions["network"])
+	assert.Equal(t, NetworkCounts{Total: 5, Active: 3, ScanEnabled: 2}, stats.Networks)
+	assert.Equal(t, NetworkHosts{Total: 1024, Active: 512}, stats.Hosts)
+	assert.Equal(t, ExclusionCounts{Total: 10, Global: 4, Network: 6}, stats.Exclusions)
 
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
@@ -697,8 +687,7 @@ func TestNetworkService_GetNetworkStats_ZeroValues(t *testing.T) {
 	stats, err := svc.GetNetworkStats(context.Background())
 	require.NoError(t, err)
 
-	networks := stats["networks"].(map[string]interface{})
-	assert.Equal(t, 0, networks["total"])
+	assert.Equal(t, 0, stats.Networks.Total)
 
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
