@@ -1,5 +1,5 @@
-import { renderHook, act } from "@testing-library/react";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { act } from "@testing-library/react";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 // Mock use-ws before importing the hook under test.
 const mockOn = vi.fn();
@@ -13,7 +13,12 @@ vi.mock("../api/hooks/use-activity", () => ({
   useRecentActivity: vi.fn(() => ({ data: undefined })),
 }));
 
-import { useActivityFeed, parseActivityMessage } from "./use-activity-feed";
+import {
+  useActivityFeed,
+  parseActivityMessage,
+  SCAN_REFRESH_DELAY_MS,
+} from "./use-activity-feed";
+import { renderHookWithQuery } from "../test/utils";
 import type { WsMessage } from "../lib/ws";
 import { useRecentActivity } from "../api/hooks/use-activity";
 import fixture from "../test/fixtures/activity-messages.json";
@@ -51,12 +56,12 @@ beforeEach(() => {
 
 describe("useActivityFeed", () => {
   it("returns empty array initially", () => {
-    const { result } = renderHook(() => useActivityFeed());
+    const { result } = renderHookWithQuery(() => useActivityFeed());
     expect(result.current).toEqual([]);
   });
 
   it("subscribes to scan_update, discovery_update, host_status_change", () => {
-    renderHook(() => useActivityFeed());
+    renderHookWithQuery(() => useActivityFeed());
     const eventTypes = mockOn.mock.calls.map((c) => c[0]);
     expect(eventTypes).toContain("scan_update");
     expect(eventTypes).toContain("discovery_update");
@@ -65,8 +70,76 @@ describe("useActivityFeed", () => {
 
   // ── scan_update ────────────────────────────────────────────────────────────
 
+  describe("scan query refresh", () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    function setup() {
+      const { queryClient } = renderHookWithQuery(() => useActivityFeed());
+      const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+      const handler = getHandler("scan_update");
+      const send = (data: object) =>
+        act(() => {
+          handler({ data, timestamp: ts() });
+        });
+      const flush = () =>
+        act(() => {
+          vi.advanceTimersByTime(SCAN_REFRESH_DELAY_MS);
+        });
+      const keys = () => invalidate.mock.calls.map((c) => c[0]?.queryKey);
+      return { invalidate, send, flush, keys };
+    }
+
+    it("refreshes the scan lists and that scan after a state change", () => {
+      const { send, flush, keys } = setup();
+
+      send({ scan_id: "42", status: "completed" });
+      expect(keys()).toEqual([]); // coalesced until the delay passes
+      flush();
+
+      expect(keys()).toEqual([
+        ["scans", "recent"],
+        ["scans", "list"],
+        ["scans", "activity"],
+        ["scans", "detail", "42"],
+        ["scans", "results", "42"],
+      ]);
+    });
+
+    it("does not refresh on a repeated status (progress tick)", () => {
+      const { invalidate, send, flush } = setup();
+
+      send({ scan_id: "42", status: "running" });
+      flush();
+      invalidate.mockClear();
+
+      send({ scan_id: "42", status: "running", progress: 50 });
+      flush();
+      expect(invalidate).not.toHaveBeenCalled();
+    });
+
+    it("coalesces a burst of transitions into one refresh", () => {
+      const { send, flush, keys } = setup();
+
+      send({ scan_id: "1", status: "running" });
+      send({ scan_id: "2", status: "running" });
+      send({ scan_id: "1", status: "completed" });
+      flush();
+
+      const k = keys();
+      expect(k.filter((q) => q?.[1] === "recent")).toHaveLength(1);
+      expect(k).toContainEqual(["scans", "detail", "1"]);
+      expect(k).toContainEqual(["scans", "detail", "2"]);
+      expect(k).toHaveLength(7);
+    });
+  });
+
   it("adds scan_started event on running status", () => {
-    const { result } = renderHook(() => useActivityFeed());
+    const { result } = renderHookWithQuery(() => useActivityFeed());
     const handler = getHandler("scan_update");
 
     act(() => {
@@ -80,7 +153,7 @@ describe("useActivityFeed", () => {
   });
 
   it("adds scan_started event on queued status", () => {
-    const { result } = renderHook(() => useActivityFeed());
+    const { result } = renderHookWithQuery(() => useActivityFeed());
     const handler = getHandler("scan_update");
 
     act(() => {
@@ -93,7 +166,7 @@ describe("useActivityFeed", () => {
   });
 
   it("adds scan_completed event with results count", () => {
-    const { result } = renderHook(() => useActivityFeed());
+    const { result } = renderHookWithQuery(() => useActivityFeed());
     const handler = getHandler("scan_update");
 
     act(() => {
@@ -109,7 +182,7 @@ describe("useActivityFeed", () => {
   });
 
   it("adds scan_failed event with error message", () => {
-    const { result } = renderHook(() => useActivityFeed());
+    const { result } = renderHookWithQuery(() => useActivityFeed());
     const handler = getHandler("scan_update");
 
     act(() => {
@@ -124,7 +197,7 @@ describe("useActivityFeed", () => {
   });
 
   it("adds scan_failed event on error status", () => {
-    const { result } = renderHook(() => useActivityFeed());
+    const { result } = renderHookWithQuery(() => useActivityFeed());
     const handler = getHandler("scan_update");
 
     act(() => {
@@ -135,7 +208,7 @@ describe("useActivityFeed", () => {
   });
 
   it("suppresses duplicate scan status ticks", () => {
-    const { result } = renderHook(() => useActivityFeed());
+    const { result } = renderHookWithQuery(() => useActivityFeed());
     const handler = getHandler("scan_update");
     const now = ts();
 
@@ -150,7 +223,7 @@ describe("useActivityFeed", () => {
   });
 
   it("fires again when scan transitions to a new status", () => {
-    const { result } = renderHook(() => useActivityFeed());
+    const { result } = renderHookWithQuery(() => useActivityFeed());
     const handler = getHandler("scan_update");
 
     act(() => {
@@ -164,7 +237,7 @@ describe("useActivityFeed", () => {
   });
 
   it("ignores scan_update with unknown status", () => {
-    const { result } = renderHook(() => useActivityFeed());
+    const { result } = renderHookWithQuery(() => useActivityFeed());
     const handler = getHandler("scan_update");
 
     act(() => {
@@ -177,7 +250,7 @@ describe("useActivityFeed", () => {
   // ── discovery_update ───────────────────────────────────────────────────────
 
   it("adds discovery_started event on running status", () => {
-    const { result } = renderHook(() => useActivityFeed());
+    const { result } = renderHookWithQuery(() => useActivityFeed());
     const handler = getHandler("discovery_update");
 
     act(() => {
@@ -192,7 +265,7 @@ describe("useActivityFeed", () => {
   });
 
   it("adds discovery_completed event with new/gone counts", () => {
-    const { result } = renderHook(() => useActivityFeed());
+    const { result } = renderHookWithQuery(() => useActivityFeed());
     const handler = getHandler("discovery_update");
 
     act(() => {
@@ -213,7 +286,7 @@ describe("useActivityFeed", () => {
   });
 
   it("adds discovery_completed with 'No changes' when counts are zero", () => {
-    const { result } = renderHook(() => useActivityFeed());
+    const { result } = renderHookWithQuery(() => useActivityFeed());
     const handler = getHandler("discovery_update");
 
     act(() => {
@@ -227,7 +300,7 @@ describe("useActivityFeed", () => {
   });
 
   it("suppresses duplicate discovery status ticks", () => {
-    const { result } = renderHook(() => useActivityFeed());
+    const { result } = renderHookWithQuery(() => useActivityFeed());
     const handler = getHandler("discovery_update");
 
     act(() => {
@@ -239,7 +312,7 @@ describe("useActivityFeed", () => {
   });
 
   it("ignores discovery_update with unknown status", () => {
-    const { result } = renderHook(() => useActivityFeed());
+    const { result } = renderHookWithQuery(() => useActivityFeed());
     const handler = getHandler("discovery_update");
 
     act(() => {
@@ -252,7 +325,7 @@ describe("useActivityFeed", () => {
   // ── host_status_change ─────────────────────────────────────────────────────
 
   it("adds host_status_change event for host going up", () => {
-    const { result } = renderHook(() => useActivityFeed());
+    const { result } = renderHookWithQuery(() => useActivityFeed());
     const handler = getHandler("host_status_change");
 
     act(() => {
@@ -268,7 +341,7 @@ describe("useActivityFeed", () => {
   });
 
   it("adds host_status_change event for host going down", () => {
-    const { result } = renderHook(() => useActivityFeed());
+    const { result } = renderHookWithQuery(() => useActivityFeed());
     const handler = getHandler("host_status_change");
 
     act(() => {
@@ -282,7 +355,7 @@ describe("useActivityFeed", () => {
   });
 
   it("adds host_status_change event for host gone", () => {
-    const { result } = renderHook(() => useActivityFeed());
+    const { result } = renderHookWithQuery(() => useActivityFeed());
     const handler = getHandler("host_status_change");
 
     act(() => {
@@ -296,7 +369,7 @@ describe("useActivityFeed", () => {
   });
 
   it("uses generic title for unknown host status", () => {
-    const { result } = renderHook(() => useActivityFeed());
+    const { result } = renderHookWithQuery(() => useActivityFeed());
     const handler = getHandler("host_status_change");
 
     act(() => {
@@ -310,7 +383,7 @@ describe("useActivityFeed", () => {
   });
 
   it("ignores host_status_change with no ip_address", () => {
-    const { result } = renderHook(() => useActivityFeed());
+    const { result } = renderHookWithQuery(() => useActivityFeed());
     const handler = getHandler("host_status_change");
 
     act(() => {
@@ -321,7 +394,7 @@ describe("useActivityFeed", () => {
   });
 
   it("ignores host_status_change with no status", () => {
-    const { result } = renderHook(() => useActivityFeed());
+    const { result } = renderHookWithQuery(() => useActivityFeed());
     const handler = getHandler("host_status_change");
 
     act(() => {
@@ -334,7 +407,7 @@ describe("useActivityFeed", () => {
   // ── General ───────────────────────────────────────────────────────────────
 
   it("deduplicates events by id", () => {
-    const { result } = renderHook(() => useActivityFeed());
+    const { result } = renderHookWithQuery(() => useActivityFeed());
     const handler = getHandler("host_status_change");
     const fixedTs = "2025-01-01T00:00:00.000Z";
 
@@ -348,7 +421,7 @@ describe("useActivityFeed", () => {
   });
 
   it("prepends new events (newest first)", () => {
-    const { result } = renderHook(() => useActivityFeed());
+    const { result } = renderHookWithQuery(() => useActivityFeed());
     const handler = getHandler("host_status_change");
 
     act(() => {
@@ -369,7 +442,7 @@ describe("useActivityFeed", () => {
       .mockReturnValueOnce(unsub2)
       .mockReturnValueOnce(unsub3);
 
-    const { unmount } = renderHook(() => useActivityFeed());
+    const { unmount } = renderHookWithQuery(() => useActivityFeed());
     unmount();
 
     expect(unsub1).toHaveBeenCalled();
@@ -381,7 +454,7 @@ describe("useActivityFeed", () => {
     const { useWs } = await import("../lib/use-ws");
     vi.mocked(useWs).mockReturnValueOnce({ manager: null, status: "disconnected" });
 
-    const { result } = renderHook(() => useActivityFeed());
+    const { result } = renderHookWithQuery(() => useActivityFeed());
     expect(result.current).toEqual([]);
     // No subscriptions should have been attempted
     expect(mockOn).not.toHaveBeenCalled();
@@ -418,7 +491,7 @@ describe("useActivityFeed", () => {
   });
 
   it("shows live backend messages delivered over the WebSocket", () => {
-    const { result } = renderHook(() => useActivityFeed());
+    const { result } = renderHookWithQuery(() => useActivityFeed());
     act(() => {
       for (const msg of fixture) getHandler(msg.type)(msg);
     });
@@ -434,7 +507,7 @@ describe("useActivityFeed", () => {
       data: [...fixture].reverse(),
     } as unknown as ReturnType<typeof useRecentActivity>);
 
-    const { result } = renderHook(() => useActivityFeed());
+    const { result } = renderHookWithQuery(() => useActivityFeed());
 
     expect(result.current).toHaveLength(fixture.length);
     expect(result.current[0].detail).toBe("10.0.2.7"); // latest history entry
@@ -448,7 +521,7 @@ describe("useActivityFeed", () => {
       data: [hostChange],
     } as unknown as ReturnType<typeof useRecentActivity>);
 
-    const { result } = renderHook(() => useActivityFeed());
+    const { result } = renderHookWithQuery(() => useActivityFeed());
     expect(result.current).toHaveLength(1);
 
     act(() => {

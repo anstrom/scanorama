@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useMemo } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useWs } from "../lib/use-ws";
 import type { WsMessage } from "../lib/ws";
 import { useRecentActivity } from "../api/hooks/use-activity";
@@ -24,6 +25,8 @@ export interface ActivityEvent {
 }
 
 const MAX_EVENTS = 100;
+// Scan state changes arriving within this window share one refetch.
+export const SCAN_REFRESH_DELAY_MS = 1_000;
 
 // ── Parsers ───────────────────────────────────────────────────────────────────
 //
@@ -205,12 +208,45 @@ export function useActivityFeed(): ActivityEvent[] {
   const [live, setLive] = useState<ActivityEvent[]>([]);
   const { manager } = useWs();
   const { data: history } = useRecentActivity();
+  const queryClient = useQueryClient();
   // Track last-seen scan/discovery state to suppress duplicate progress ticks
   const lastScanStatus = useRef<Record<string, string>>({});
   const lastDiscStatus = useRef<Record<string, string>>({});
 
   useEffect(() => {
     if (!manager) return;
+
+    // Scans whose state changed since the last refresh. Flushed once per
+    // SCAN_REFRESH_DELAY_MS so a burst of transitions costs one refetch.
+    const changedScans = new Set<string>();
+    let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+
+    function refreshScans() {
+      refreshTimer = undefined;
+      // Recent Scans polls only every 30 s; refresh it, the scan list and
+      // the activity chart, plus the detail and results of changed scans.
+      for (const queryKey of [
+        ["scans", "recent"],
+        ["scans", "list"],
+        ["scans", "activity"],
+      ]) {
+        void queryClient.invalidateQueries({ queryKey });
+      }
+      for (const scanId of changedScans) {
+        void queryClient.invalidateQueries({
+          queryKey: ["scans", "detail", scanId],
+        });
+        void queryClient.invalidateQueries({
+          queryKey: ["scans", "results", scanId],
+        });
+      }
+      changedScans.clear();
+    }
+
+    function scheduleScanRefresh(scanId: string) {
+      if (scanId) changedScans.add(scanId);
+      refreshTimer ??= setTimeout(refreshScans, SCAN_REFRESH_DELAY_MS);
+    }
 
     function addEvent(ev: ActivityEvent | null) {
       if (!ev) return;
@@ -229,6 +265,7 @@ export function useActivityFeed(): ActivityEvent[] {
       if (lastScanStatus.current[scanId] === status) return;
       lastScanStatus.current[scanId] = status;
       addEvent(parseScanUpdate(msg));
+      scheduleScanRefresh(scanId);
     });
 
     const unsubDisc = manager.on("discovery_update", (msg: WsMessage) => {
@@ -245,11 +282,12 @@ export function useActivityFeed(): ActivityEvent[] {
     });
 
     return () => {
+      if (refreshTimer !== undefined) clearTimeout(refreshTimer);
       unsubScan();
       unsubDisc();
       unsubHost();
     };
-  }, [manager]);
+  }, [manager, queryClient]);
 
   return useMemo(() => {
     const past = (history ?? [])
