@@ -375,28 +375,17 @@ func TestIntegration_AddScanJobToCron_Success(t *testing.T) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// executeHostScanQuery — rows loop (scan + append)
-// Covers lines 825-829: for rows.Next() → scanHostRow → append
+// getHostsToScan — returns the hosts matching the job's filters
 // ─────────────────────────────────────────────────────────────────────────────
 
-func TestIntegration_ExecuteHostScanQuery_ReturnsHosts(t *testing.T) {
+func TestIntegration_GetHostsToScan_ReturnsHosts(t *testing.T) {
 	database := connectIntegrationDB(t)
 	insertHost(t, database, "127.10.0.1")
 
 	s := newIntegrationScheduler(t, database)
 	ctx := context.Background()
 
-	query := `
-		SELECT id, ip_address, hostname, mac_address, vendor,
-		       os_family, os_name, os_version, os_confidence,
-		       os_detected_at, os_method, os_details, discovery_method,
-		       response_time_ms, discovery_count, ignore_scanning,
-		       first_seen, last_seen, status
-		FROM hosts
-		WHERE ip_address = '127.10.0.1'::inet
-	`
-
-	hosts, err := s.executeHostScanQuery(ctx, query, nil)
+	hosts, err := s.getHostsToScan(ctx, &ScanJobConfig{Networks: []string{"127.10.0.1/32"}})
 	require.NoError(t, err)
 	require.NotEmpty(t, hosts, "at least the seeded host must be returned")
 
@@ -410,28 +399,17 @@ func TestIntegration_ExecuteHostScanQuery_ReturnsHosts(t *testing.T) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// scanHostRow — successful scan path via executeHostScanQuery
-// Covers lines 837-849: the happy path through scanHostRow
+// getHostsToScan — populates the host fields from the row
 // ─────────────────────────────────────────────────────────────────────────────
 
-func TestIntegration_ScanHostRow_PopulatesHost(t *testing.T) {
+func TestIntegration_GetHostsToScan_PopulatesHost(t *testing.T) {
 	database := connectIntegrationDB(t)
 	insertHost(t, database, "127.10.0.2")
 
 	s := newIntegrationScheduler(t, database)
 	ctx := context.Background()
 
-	query := `
-		SELECT id, ip_address, hostname, mac_address, vendor,
-		       os_family, os_name, os_version, os_confidence,
-		       os_detected_at, os_method, os_details, discovery_method,
-		       response_time_ms, discovery_count, ignore_scanning,
-		       first_seen, last_seen, status
-		FROM hosts
-		WHERE ip_address = '127.10.0.2'::inet
-	`
-
-	hosts, err := s.executeHostScanQuery(ctx, query, nil)
+	hosts, err := s.getHostsToScan(ctx, &ScanJobConfig{Networks: []string{"127.10.0.2/32"}})
 	require.NoError(t, err)
 	require.Len(t, hosts, 1)
 

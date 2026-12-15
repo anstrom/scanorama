@@ -5,12 +5,9 @@ package scheduler
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log"
-	"strings"
 	"sync"
 	"time"
 
@@ -49,6 +46,7 @@ const (
 // Scheduler manages scheduled discovery and scanning jobs.
 type Scheduler struct {
 	db                 *db.DB
+	store              *db.SchedulerRepository
 	cron               *cron.Cron
 	discovery          *discovery.Engine
 	profiles           *profiles.Manager
@@ -124,6 +122,7 @@ func NewScheduler(database *db.DB, discoveryEngine *discovery.Engine, profileMan
 
 	return &Scheduler{
 		db:                 database,
+		store:              db.NewSchedulerRepository(database),
 		cron:               cron.New(),
 		discovery:          discoveryEngine,
 		profiles:           profileManager,
@@ -132,6 +131,15 @@ func NewScheduler(database *db.DB, discoveryEngine *discovery.Engine, profileMan
 		cancel:             cancel,
 		maxConcurrentScans: defaultMaxConcurrentScans,
 	}
+}
+
+// repo returns the scheduler's repository. A Scheduler built as a struct
+// literal (tests) has none set, so it is derived from the database handle.
+func (s *Scheduler) repo() *db.SchedulerRepository {
+	if s.store == nil {
+		return db.NewSchedulerRepository(s.db)
+	}
+	return s.store
 }
 
 // WithMaxConcurrentScans overrides the maximum number of host scans that may
@@ -367,36 +375,7 @@ func (s *Scheduler) GetJobs() []*ScheduledJob {
 
 // loadJobsFromDatabase loads all scheduled jobs from the database.
 func (s *Scheduler) loadJobsFromDatabase(ctx context.Context) ([]*db.ScheduledJob, error) {
-	query := `
-		SELECT id, name, type, cron_expression, config, enabled, last_run, next_run, created_at
-		FROM scheduled_jobs
-		ORDER BY created_at DESC
-	`
-
-	rows, err := s.db.QueryContext(ctx, query)
-	if err != nil {
-		return nil, fmt.Errorf("failed to query scheduled jobs: %w", err)
-	}
-	defer func() {
-		if err := rows.Close(); err != nil {
-			log.Printf("Failed to close rows: %v", err)
-		}
-	}()
-
-	var jobs []*db.ScheduledJob
-	for rows.Next() {
-		job := &db.ScheduledJob{}
-		err := rows.Scan(
-			&job.ID, &job.Name, &job.Type, &job.CronExpression,
-			&job.Config, &job.Enabled, &job.LastRun, &job.NextRun, &job.CreatedAt,
-		)
-		if err != nil {
-			return nil, fmt.Errorf("failed to scan scheduled job: %w", err)
-		}
-		jobs = append(jobs, job)
-	}
-
-	return jobs, rows.Err()
+	return s.repo().ListScheduledJobs(ctx)
 }
 
 // EnableJob enables a scheduled job.
@@ -420,8 +399,7 @@ func (s *Scheduler) setJobEnabled(ctx context.Context, jobID uuid.UUID, enabled 
 	}
 
 	// Update database
-	query := `UPDATE scheduled_jobs SET enabled = $1 WHERE id = $2`
-	if _, err := s.db.ExecContext(ctx, query, enabled, jobID); err != nil {
+	if err := s.repo().SetScheduledJobEnabled(ctx, jobID, enabled); err != nil {
 		return fmt.Errorf("failed to update job status: %w", err)
 	}
 
@@ -858,158 +836,36 @@ func (s *Scheduler) selectProfileForHost(ctx context.Context, host *db.Host, con
 
 // getHostsToScan returns hosts that should be scanned based on configuration.
 func (s *Scheduler) getHostsToScan(ctx context.Context, config *ScanJobConfig) ([]*db.Host, error) {
-	query, args := s.buildHostScanQuery(config)
-	return s.executeHostScanQuery(ctx, query, args)
+	return s.repo().HostsForScheduledScan(ctx, scheduledScanFilter(config))
 }
 
-// buildHostScanQuery constructs the SQL query and arguments for host scanning.
-func (s *Scheduler) buildHostScanQuery(config *ScanJobConfig) (query string, args []interface{}) {
-	query = `
-		SELECT id, ip_address, hostname, mac_address, vendor, os_family, os_name, os_version,
-		       os_confidence, os_detected_at, os_method, os_details, discovery_method,
-		       response_time_ms, discovery_count, ignore_scanning, first_seen, last_seen, status
-		FROM hosts
-		WHERE ignore_scanning = false
-	`
-	args = []interface{}{}
-	argCount := 0
-
-	// Apply various filters based on configuration
-	query, args, _ = s.addHostScanFilters(query, args, argCount, config)
-	query += " ORDER BY last_seen DESC"
-
-	return query, args
-}
-
-// addHostScanFilters adds WHERE clauses based on scan job configuration.
-func (s *Scheduler) addHostScanFilters(
-	query string, args []interface{}, argCount int, config *ScanJobConfig,
-) (updatedQuery string, updatedArgs []interface{}, updatedArgCount int) {
-	// Filter by status if live hosts only
-	if config.LiveHostsOnly {
-		query += " AND status = $1"
-		argCount++
-		args = append(args, db.HostStatusUp)
+// scheduledScanFilter translates a scan job's host selection into the
+// repository's filter.
+func scheduledScanFilter(config *ScanJobConfig) db.ScheduledScanFilter {
+	return db.ScheduledScanFilter{
+		LiveHostsOnly: config.LiveHostsOnly,
+		MaxAgeHours:   config.MaxAge,
+		OSFamily:      config.OSFamily,
+		Networks:      config.Networks,
 	}
-
-	// Filter by max age
-	if config.MaxAge > 0 {
-		query += fmt.Sprintf(" AND last_seen >= NOW() - INTERVAL '%d hours'", config.MaxAge)
-	}
-
-	// Filter by OS family if specified
-	if len(config.OSFamily) > 0 {
-		argCount++
-		query += fmt.Sprintf(" AND os_family = ANY($%d)", argCount)
-		args = append(args, config.OSFamily)
-	}
-
-	// Filter by networks if specified
-	if len(config.Networks) > 0 {
-		networkConditions := make([]string, 0, len(config.Networks))
-		for _, network := range config.Networks {
-			argCount++
-			networkConditions = append(networkConditions, fmt.Sprintf("ip_address <<= $%d", argCount))
-			args = append(args, network)
-		}
-		query += " AND (" + strings.Join(networkConditions, " OR ") + ")"
-	}
-
-	updatedQuery = query
-	updatedArgs = args
-	updatedArgCount = argCount
-	return
-}
-
-// executeHostScanQuery executes the query and scans the results into Host objects.
-func (s *Scheduler) executeHostScanQuery(ctx context.Context, query string, args []interface{}) ([]*db.Host, error) {
-	rows, err := s.db.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, fmt.Errorf("failed to query hosts to scan: %w", err)
-	}
-	defer func() {
-		if err := rows.Close(); err != nil {
-			log.Printf("Failed to close rows: %v", err)
-		}
-	}()
-
-	var hosts []*db.Host
-	for rows.Next() {
-		host, err := s.scanHostRow(rows)
-		if err != nil {
-			return nil, err
-		}
-		hosts = append(hosts, host)
-	}
-
-	return hosts, rows.Err()
-}
-
-// scanHostRow scans a single row into a Host object.
-func (s *Scheduler) scanHostRow(rows *sql.Rows) (*db.Host, error) {
-	host := &db.Host{}
-	err := rows.Scan(
-		&host.ID, &host.IPAddress, &host.Hostname, &host.MACAddress, &host.Vendor,
-		&host.OSFamily, &host.OSName, &host.OSVersion, &host.OSConfidence,
-		&host.OSDetectedAt, &host.OSMethod, &host.OSDetails, &host.DiscoveryMethod,
-		&host.ResponseTimeMS, &host.DiscoveryCount, &host.IgnoreScanning,
-		&host.FirstSeen, &host.LastSeen, &host.Status,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("failed to scan host: %w", err)
-	}
-	return host, nil
 }
 
 // loadScheduledJobs loads scheduled jobs from the database.
 func (s *Scheduler) loadScheduledJobs() error {
-	rows, err := s.queryScheduledJobs()
-	if err != nil {
-		return err
+	jobs, skipped, err := s.repo().ListEnabledScheduledJobs(s.ctx)
+	for _, rowErr := range skipped {
+		log.Printf("Failed to process scheduled job: %v", rowErr)
 	}
-	defer func() {
-		if err := rows.Close(); err != nil {
-			log.Printf("Failed to close rows: %v", err)
-		}
-	}()
-
-	for rows.Next() {
-		if err := s.processScheduledJobRow(rows); err != nil {
-			log.Printf("Failed to process scheduled job: %v", err)
-			continue
+	for _, job := range jobs {
+		if procErr := s.processScheduledJob(job); procErr != nil {
+			log.Printf("Failed to process scheduled job: %v", procErr)
 		}
 	}
-
-	return rows.Err()
+	return err
 }
 
-// queryScheduledJobs executes the query for scheduled jobs.
-func (s *Scheduler) queryScheduledJobs() (*sql.Rows, error) {
-	query := `
-		SELECT id, name, type, cron_expression, config, enabled, last_run, next_run, created_at
-		FROM scheduled_jobs
-		WHERE enabled = true
-		ORDER BY created_at ASC
-	`
-
-	rows, err := s.db.QueryContext(s.ctx, query)
-	if err != nil {
-		return nil, fmt.Errorf("failed to query scheduled jobs: %w", err)
-	}
-	return rows, nil
-}
-
-// processScheduledJobRow processes a single scheduled job row.
-func (s *Scheduler) processScheduledJobRow(rows *sql.Rows) error {
-	job := &db.ScheduledJob{}
-	err := rows.Scan(
-		&job.ID, &job.Name, &job.Type, &job.CronExpression,
-		&job.Config, &job.Enabled, &job.LastRun, &job.NextRun, &job.CreatedAt,
-	)
-	if err != nil {
-		return fmt.Errorf("failed to scan scheduled job: %w", err)
-	}
-
+// processScheduledJob adds a loaded job to cron and to the in-memory map.
+func (s *Scheduler) processScheduledJob(job *db.ScheduledJob) error {
 	cronID, err := s.addJobToCronScheduler(job)
 	if err != nil {
 		return fmt.Errorf("failed to add job %s to cron: %w", job.Name, err)
@@ -1136,12 +992,7 @@ func (s *Scheduler) resolveDiscoveryTarget(
 // returns ok=false, after logging why, when the lookup fails or the network
 // has discovery disabled (is_active is its "enabled for discovery" switch).
 func (s *Scheduler) resolveDiscoveryNetwork(jobName, networkID string) (cidr, method string, ok bool) {
-	var isActive bool
-	err := s.db.QueryRowContext(
-		context.Background(),
-		`SELECT cidr::text, discovery_method, is_active FROM networks WHERE id = $1`,
-		networkID,
-	).Scan(&cidr, &method, &isActive)
+	cidr, method, isActive, err := s.repo().NetworkDiscoveryTarget(context.Background(), networkID)
 	if err != nil {
 		log.Printf("executeDiscoveryJob: failed to resolve network %s: %v", networkID, err)
 		return "", "", false
@@ -1157,12 +1008,7 @@ func (s *Scheduler) resolveDiscoveryNetwork(jobName, networkID string) (cidr, me
 // ok=false, after logging why, when the lookup fails or the network is not a
 // scan target: a scan needs it active with scanning enabled.
 func (s *Scheduler) resolveScanNetwork(jobName, networkID string) (cidr string, ok bool) {
-	var scanAllowed bool
-	err := s.db.QueryRowContext(
-		context.Background(),
-		`SELECT cidr::text, is_active AND scan_enabled FROM networks WHERE id = $1`,
-		networkID,
-	).Scan(&cidr, &scanAllowed)
+	cidr, scanAllowed, err := s.repo().NetworkScanTarget(context.Background(), networkID)
 	if err != nil {
 		log.Printf("executeScanJob: failed to resolve network %s: %v", networkID, err)
 		return "", false
@@ -1180,17 +1026,7 @@ func (s *Scheduler) resolveScanNetwork(jobName, networkID string) (cidr string, 
 func (s *Scheduler) registeredNetworkFlags(
 	ctx context.Context, cidr string,
 ) (found, isActive, scanEnabled bool, err error) {
-	err = s.db.QueryRowContext(ctx,
-		`SELECT is_active, scan_enabled FROM networks WHERE cidr = network($1::inet)`,
-		cidr,
-	).Scan(&isActive, &scanEnabled)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, false, false, nil
-	}
-	if err != nil {
-		return false, false, false, err
-	}
-	return true, isActive, scanEnabled, nil
+	return s.repo().RegisteredNetworkFlags(ctx, cidr)
 }
 
 // cidrScanAllowed reports whether scans may target cidr. A CIDR that is not a
@@ -1233,23 +1069,12 @@ func (s *Scheduler) storeJobInMemory(job *db.ScheduledJob, cronID cron.EntryID) 
 
 // saveScheduledJob saves a scheduled job to the database.
 func (s *Scheduler) saveScheduledJob(ctx context.Context, job *db.ScheduledJob) error {
-	query := `
-		INSERT INTO scheduled_jobs (id, name, type, cron_expression, config, enabled, last_run, next_run, created_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-	`
-
-	_, err := s.db.ExecContext(ctx, query,
-		job.ID, job.Name, job.Type, job.CronExpression, job.Config,
-		job.Enabled, job.LastRun, job.NextRun, job.CreatedAt)
-
-	return err
+	return s.repo().InsertScheduledJob(ctx, job)
 }
 
 // deleteScheduledJob deletes a scheduled job from the database.
 func (s *Scheduler) deleteScheduledJob(ctx context.Context, jobID uuid.UUID) error {
-	query := `DELETE FROM scheduled_jobs WHERE id = $1`
-	_, err := s.db.ExecContext(ctx, query, jobID)
-	return err
+	return s.repo().DeleteScheduledJob(ctx, jobID)
 }
 
 // updateJobLastRun updates the last_run timestamp and recalculates next_run for
@@ -1259,8 +1084,7 @@ func (s *Scheduler) updateJobLastRun(ctx context.Context, jobID uuid.UUID, lastR
 	// Derive the next run time from the cron expression stored in the job config.
 	nextRun := s.calculateNextRun(jobID, lastRun)
 
-	query := `UPDATE scheduled_jobs SET last_run = $1, next_run = $2 WHERE id = $3`
-	if _, err := s.db.ExecContext(ctx, query, lastRun, nextRun, jobID); err != nil {
+	if err := s.repo().UpdateScheduledJobRun(ctx, jobID, lastRun, nextRun); err != nil {
 		log.Printf("Failed to update last/next run time for job %s: %v", jobID, err)
 		return
 	}

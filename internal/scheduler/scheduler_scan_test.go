@@ -74,174 +74,23 @@ func TestExecuteScanJobPanicRecovery(t *testing.T) {
 	}
 }
 
-// TestScheduler_BuildHostScanQuery tests building host scan queries.
-func TestScheduler_BuildHostScanQuery(t *testing.T) {
-	tests := []struct {
-		name           string
-		config         *ScanJobConfig
-		wantContains   []string
-		wantNotContain []string
-	}{
-		{
-			name: "query_with_no_filters",
-			config: &ScanJobConfig{
-				LiveHostsOnly: false,
-			},
-			wantContains: []string{"SELECT", "FROM hosts"},
-		},
-		{
-			name: "query_with_live_hosts_filter",
-			config: &ScanJobConfig{
-				LiveHostsOnly: true,
-			},
-			wantContains: []string{"SELECT", "FROM hosts", "WHERE", "status = $1"},
-		},
-		{
-			name: "query_with_networks_filter",
-			config: &ScanJobConfig{
-				LiveHostsOnly: false,
-				Networks:      []string{"192.168.1.0/24", "10.0.0.0/8"},
-			},
-			wantContains: []string{"SELECT", "FROM hosts", "WHERE"},
-		},
-		{
-			name: "query_with_os_family_filter",
-			config: &ScanJobConfig{
-				LiveHostsOnly: false,
-				OSFamily:      []string{"linux", "windows"},
-			},
-			wantContains: []string{"SELECT", "FROM hosts", "WHERE"},
-		},
-		{
-			name: "query_with_max_age_filter",
-			config: &ScanJobConfig{
-				LiveHostsOnly: false,
-				MaxAge:        24,
-			},
-			wantContains: []string{"SELECT", "FROM hosts", "WHERE"},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			s := NewScheduler(nil, nil, nil)
-
-			// Execute
-			query, args := s.buildHostScanQuery(tt.config)
-
-			// Assert contains
-			for _, want := range tt.wantContains {
-				assert.Contains(t, query, want, "query should contain: %s", want)
-			}
-
-			// Assert not contains
-			for _, notWant := range tt.wantNotContain {
-				assert.NotContains(t, query, notWant, "query should not contain: %s", notWant)
-			}
-
-			// Args should be a slice
-			assert.NotNil(t, args, "args should not be nil")
-		})
-	}
-}
-
-// TestScheduler_AddHostScanFilters tests adding filters to scan queries.
-func TestScheduler_AddHostScanFilters(t *testing.T) {
-	tests := []struct {
-		name      string
-		config    *ScanJobConfig
-		wantArgs  int
-		wantWhere bool
-	}{
-		{
-			name: "no_filters",
-			config: &ScanJobConfig{
-				LiveHostsOnly: false,
-			},
-			wantArgs:  0,
-			wantWhere: false,
-		},
-		{
-			name: "live_hosts_only",
-			config: &ScanJobConfig{
-				LiveHostsOnly: true,
-			},
-			wantArgs:  1,
-			wantWhere: true,
-		},
-		{
-			name: "networks_filter",
-			config: &ScanJobConfig{
-				Networks: []string{"192.168.1.0/24"},
-			},
-			wantArgs:  1,
-			wantWhere: true,
-		},
-		{
-			name: "os_family_filter",
-			config: &ScanJobConfig{
-				OSFamily: []string{"linux"},
-			},
-			wantArgs:  1,
-			wantWhere: true,
-		},
-		{
-			name: "max_age_filter",
-			config: &ScanJobConfig{
-				MaxAge: 24,
-			},
-			wantArgs:  0,
-			wantWhere: true,
-		},
-		{
-			name: "all_filters_combined",
-			config: &ScanJobConfig{
-				LiveHostsOnly: true,
-				Networks:      []string{"192.168.1.0/24", "10.0.0.0/8"},
-				OSFamily:      []string{"linux", "windows"},
-				MaxAge:        24,
-			},
-			wantArgs:  4,
-			wantWhere: true,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			s := NewScheduler(nil, nil, nil)
-
-			// Execute
-			baseQuery := "SELECT * FROM hosts WHERE 1=1"
-			query, args, argCount := s.addHostScanFilters(baseQuery, []interface{}{}, 0, tt.config)
-
-			// Assert
-			assert.Len(t, args, tt.wantArgs, "should have correct number of args")
-			assert.Equal(t, tt.wantArgs, argCount, "arg count should match")
-
-			if tt.wantWhere {
-				// Query should have filter conditions (will contain AND since we start with WHERE 1=1)
-				assert.NotEmpty(t, query, "query should not be empty")
-			}
-		})
-	}
-}
-
-// TestScheduler_AddHostScanFilters_NetworkContainsOrEqual checks that the network
-// filter uses <<= (contained by or equal). Strict << matches nothing for a /32
-// or /128 network, whose only host equals the network.
-func TestScheduler_AddHostScanFilters_NetworkContainsOrEqual(t *testing.T) {
-	s := NewScheduler(nil, nil, nil)
-	config := &ScanJobConfig{
+// A dropped field here would make a filtered job scan every host, so every
+// field of the job's host selection must reach the repository's filter.
+func TestScheduledScanFilter_MapsEveryField(t *testing.T) {
+	got := scheduledScanFilter(&ScanJobConfig{
 		LiveHostsOnly: true,
-		Networks:      []string{"10.0.0.5/32", "192.168.1.0/24"},
-	}
+		MaxAge:        12,
+		OSFamily:      []string{"linux", "windows"},
+		Networks:      []string{"10.0.0.0/8", "192.168.1.0/24"},
+	})
 
-	query, args, argCount := s.addHostScanFilters("SELECT * FROM hosts WHERE 1=1", []interface{}{}, 0, config)
-
-	assert.Contains(t, query, "AND (ip_address <<= $2 OR ip_address <<= $3)")
-	assert.NotContains(t, query, "ip_address << $")
-	assert.Equal(t, []any{db.HostStatusUp, "10.0.0.5/32", "192.168.1.0/24"}, args)
-	assert.Equal(t, 3, argCount)
+	assert.Equal(t, db.ScheduledScanFilter{
+		LiveHostsOnly: true,
+		MaxAgeHours:   12,
+		OSFamily:      []string{"linux", "windows"},
+		Networks:      []string{"10.0.0.0/8", "192.168.1.0/24"},
+	}, got)
+	assert.Equal(t, db.ScheduledScanFilter{}, scheduledScanFilter(&ScanJobConfig{}))
 }
 
 // TestScheduler_GetHostsToScan tests the behavior of getting hosts to scan based on configuration.
@@ -443,8 +292,8 @@ func TestScheduler_UpdateJobLastRun(t *testing.T) {
 	})
 }
 
-// TestScheduler_ExecuteHostScanQuery tests the behavior of executing host scan queries.
-func TestScheduler_ExecuteHostScanQuery(t *testing.T) {
+// TestScheduler_GetHostsToScan_Rows covers reading the host rows and a failed query.
+func TestScheduler_GetHostsToScan_Rows(t *testing.T) {
 	t.Run("scan multiple hosts successfully", func(t *testing.T) {
 		// Create mock database
 		mockDB, mock, err := sqlmock.New()
@@ -475,9 +324,6 @@ func TestScheduler_ExecuteHostScanQuery(t *testing.T) {
 				time.Now(), time.Now(), db.HostStatusUp,
 			)
 
-		query := "SELECT * FROM hosts WHERE status = $1"
-		args := []interface{}{db.HostStatusUp}
-
 		mock.ExpectQuery("SELECT (.+) FROM hosts").
 			WillReturnRows(rows)
 
@@ -487,7 +333,7 @@ func TestScheduler_ExecuteHostScanQuery(t *testing.T) {
 
 		// Execute
 		ctx := context.Background()
-		hosts, err := s.executeHostScanQuery(ctx, query, args)
+		hosts, err := s.getHostsToScan(ctx, &ScanJobConfig{LiveHostsOnly: true})
 
 		// Assert
 		require.NoError(t, err)
@@ -514,7 +360,6 @@ func TestScheduler_ExecuteHostScanQuery(t *testing.T) {
 			"first_seen", "last_seen", "status",
 		})
 
-		query := "SELECT * FROM hosts"
 		mock.ExpectQuery("SELECT (.+) FROM hosts").
 			WillReturnRows(rows)
 
@@ -524,7 +369,7 @@ func TestScheduler_ExecuteHostScanQuery(t *testing.T) {
 
 		// Execute
 		ctx := context.Background()
-		hosts, err := s.executeHostScanQuery(ctx, query, []interface{}{})
+		hosts, err := s.getHostsToScan(ctx, &ScanJobConfig{})
 
 		// Assert
 		require.NoError(t, err)
@@ -540,7 +385,6 @@ func TestScheduler_ExecuteHostScanQuery(t *testing.T) {
 		require.NoError(t, err)
 		defer mockDB.Close()
 
-		query := "SELECT * FROM hosts"
 		mock.ExpectQuery("SELECT (.+) FROM hosts").
 			WillReturnError(sql.ErrConnDone)
 
@@ -550,7 +394,7 @@ func TestScheduler_ExecuteHostScanQuery(t *testing.T) {
 
 		// Execute
 		ctx := context.Background()
-		hosts, err := s.executeHostScanQuery(ctx, query, []interface{}{})
+		hosts, err := s.getHostsToScan(ctx, &ScanJobConfig{})
 
 		// Assert
 		require.Error(t, err)
