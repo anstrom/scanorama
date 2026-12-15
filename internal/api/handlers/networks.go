@@ -215,8 +215,8 @@ func (h *NetworkHandler) validateCreateNetworkRequest(req *CreateNetworkRequest)
 	if req.CIDR == "" {
 		return fmt.Errorf("cidr is required")
 	}
-	if _, _, err := net.ParseCIDR(req.CIDR); err != nil {
-		return fmt.Errorf("invalid cidr %q: %w", req.CIDR, err)
+	if err := validateNetworkCIDR(req.CIDR); err != nil {
+		return err
 	}
 	if !validDiscoveryMethods[req.DiscoveryMethod] {
 		return fmt.Errorf("invalid discovery_method %q: must be one of ping, tcp, arp, icmp", req.DiscoveryMethod)
@@ -234,12 +234,25 @@ func (h *NetworkHandler) validateUpdateNetworkRequest(req *UpdateNetworkRequest)
 		}
 	}
 	if req.CIDR != nil {
-		if _, _, err := net.ParseCIDR(*req.CIDR); err != nil {
-			return fmt.Errorf("invalid cidr %q: %w", *req.CIDR, err)
+		if err := validateNetworkCIDR(*req.CIDR); err != nil {
+			return err
 		}
 	}
 	if req.DiscoveryMethod != nil && !validDiscoveryMethods[*req.DiscoveryMethod] {
 		return fmt.Errorf("invalid discovery_method %q: must be one of ping, tcp, arp, icmp", *req.DiscoveryMethod)
+	}
+	return nil
+}
+
+// validateNetworkCIDR checks that cidr parses and names a range: a /32 or
+// /128 is a single host, not a network.
+func validateNetworkCIDR(cidr string) error {
+	_, ipNet, err := net.ParseCIDR(cidr)
+	if err != nil {
+		return fmt.Errorf("invalid cidr %q: %w", cidr, err)
+	}
+	if ones, bits := ipNet.Mask.Size(); ones == bits {
+		return fmt.Errorf("cidr %q is a single host, not a network: use a broader prefix", cidr)
 	}
 	return nil
 }
@@ -258,10 +271,41 @@ func (h *NetworkHandler) validateCreateExclusionRequest(req *CreateExclusionRequ
 	if req.ExcludedCIDR == "" {
 		return fmt.Errorf("excluded_cidr is required")
 	}
-	if _, _, err := net.ParseCIDR(req.ExcludedCIDR); err != nil {
+	ip, ipNet, err := net.ParseCIDR(req.ExcludedCIDR)
+	if err != nil {
 		return fmt.Errorf("invalid excluded_cidr %q: %w", req.ExcludedCIDR, err)
 	}
+	// Unlike a network's cidr, an exclusion with host bits is ambiguous:
+	// 10.0.0.5/24 may mean the host or its whole /24. Rather than guess (and
+	// maybe exclude 254 hosts), ask for the intended form.
+	if !ip.Equal(ipNet.IP) {
+		return fmt.Errorf("excluded_cidr %q has host bits set: use %q for the range or %q for the host",
+			req.ExcludedCIDR, ipNet.String(), hostCIDR(ip))
+	}
+	// Store the parsed form: an IPv4-mapped range (::ffff:10.0.0.0/120) is
+	// written as IPv4 (10.0.0.0/24), so it matches IPv4 hosts.
+	req.ExcludedCIDR = ipNet.String()
 	return nil
+}
+
+// hostCIDR returns ip as a single-host range: /32 for IPv4 (including an
+// IPv4-mapped address), /128 for IPv6.
+func hostCIDR(ip net.IP) string {
+	if v4 := ip.To4(); v4 != nil {
+		return v4.String() + "/32"
+	}
+	return ip.String() + "/128"
+}
+
+// canonicalCIDR returns cidr written as its network address (10.0.1.7/24 →
+// 10.0.1.0/24). The cidr column rejects host bits, and a network's prefix
+// says which range is meant, so the handlers store the network address.
+// cidr must already have passed net.ParseCIDR.
+func canonicalCIDR(cidr string) string {
+	if _, ipNet, err := net.ParseCIDR(cidr); err == nil {
+		return ipNet.String()
+	}
+	return cidr
 }
 
 // ---------------------------------------------------------------------------
@@ -352,6 +396,7 @@ func (h *NetworkHandler) CreateNetwork(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, err)
 		return
 	}
+	req.CIDR = canonicalCIDR(req.CIDR)
 
 	isActive, scanEnabled := h.setNetworkDefaults(&req)
 

@@ -176,6 +176,33 @@ func TestNetworkService_CreateNetwork_ValidMethodsAccepted(t *testing.T) {
 	}
 }
 
+// #1281: the cidr column rejects host bits, so the service stores the network
+// address instead of failing the insert.
+func TestNetworkService_CreateNetwork_StoresNetworkAddress(t *testing.T) {
+	svc, mock, cleanup := newMockService(t)
+	defer cleanup()
+
+	id := uuid.New()
+	now := time.Now().UTC()
+
+	mock.ExpectQuery(`INSERT INTO networks`).
+		WithArgs("lab", "10.123.0.0/24", "", "ping", true, true).
+		WillReturnRows(sqlmock.NewRows(networkColumns).AddRow(
+			id, "lab", "10.123.0.0/24", "", "ping",
+			true, true, nil, nil, 0, 0, now, now, nil,
+		))
+	mock.ExpectQuery(`UPDATE networks`).
+		WithArgs("10.123.0.0/24", id).
+		WillReturnRows(sqlmock.NewRows(
+			[]string{"host_count", "active_host_count", "updated_at"},
+		).AddRow(0, 0, now))
+
+	_, err := svc.CreateNetwork(context.Background(), "lab", "10.123.0.5/24", "", "ping", true, true)
+
+	require.NoError(t, err)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
 // =============================================================================
 // UpdateNetwork — validation-only paths
 // =============================================================================
@@ -191,6 +218,21 @@ func TestNetworkService_UpdateNetwork_InvalidCIDR(t *testing.T) {
 
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "invalid CIDR")
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+// #1281: CreateNetwork refuses a single host, so UpdateNetwork must too.
+func TestNetworkService_UpdateNetwork_SingleHost(t *testing.T) {
+	svc, mock, cleanup := newMockService(t)
+	defer cleanup()
+
+	_, err := svc.UpdateNetwork(
+		context.Background(),
+		uuid.New(), "net-1", "10.0.0.5/32", "desc", "ping", true, true,
+	)
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "single host")
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 

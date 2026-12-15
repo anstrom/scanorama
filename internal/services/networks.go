@@ -198,7 +198,8 @@ func (s *NetworkService) CreateNetwork(
 		return nil, fmt.Errorf("invalid discovery method: %s", method)
 	}
 
-	return s.repo.InsertNetwork(ctx, name, cidr, description, method, isActive, scanEnabled)
+	// Store the network address: the cidr column rejects host bits (10.0.1.7/24).
+	return s.repo.InsertNetwork(ctx, name, ipNet.String(), description, method, isActive, scanEnabled)
 }
 
 // UpdateNetwork updates an existing network.
@@ -209,8 +210,12 @@ func (s *NetworkService) UpdateNetwork(
 	active, scanEnabled bool,
 ) (*db.Network, error) {
 	// Validate CIDR
-	if _, _, err := net.ParseCIDR(cidr); err != nil {
+	_, ipNet, err := net.ParseCIDR(cidr)
+	if err != nil {
 		return nil, fmt.Errorf("invalid CIDR %s: %w", cidr, err)
+	}
+	if ones, bits := ipNet.Mask.Size(); ones == bits {
+		return nil, fmt.Errorf("a /%d address is a single host, not a network — use a broader prefix", ones)
 	}
 
 	// Validate method
