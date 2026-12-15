@@ -22,9 +22,12 @@ import (
 
 const (
 	// WebSocket configuration constants.
-	writeWait        = 10 * time.Second                                   // Time allowed to write a message to the peer
-	pongWait         = 60 * time.Second                                   // Time to read next pong message from peer
-	pingPeriodRatio  = 0.9                                                // Ratio of pongWait for pingPeriod
+	writeWait = 10 * time.Second // Time allowed to write a message to the peer
+	pongWait  = 60 * time.Second // Time to read next pong message from peer
+	// The hub writes to clients one after another and can spend up to writeWait
+	// on a stuck one, so a ping may go out that much late. Half of pongWait
+	// leaves far more slack than that.
+	pingPeriodRatio  = 0.5
 	pingPeriod       = time.Duration(float64(pongWait) * pingPeriodRatio) // Send pings to peer (must be < pongWait)
 	maxMessageSize   = 512                                                // Maximum message size allowed from peer
 	bufferSize       = 256                                                // Size of the broadcast channel buffer
@@ -33,8 +36,6 @@ const (
 	loopbackHostname    = "localhost"
 	wsConnTypeScan      = "scan"
 	wsConnTypeDiscovery = "discovery"
-	wsConnTypeSingle    = "single"
-	wsConnTypeGeneral   = "general"
 	wsLabelType         = "type"
 	wsLabelMessage      = "message"
 
@@ -224,7 +225,8 @@ func (h *WebSocketHandler) GeneralWebSocket(w http.ResponseWriter, r *http.Reque
 	h.setupConnection(conn, []string{wsConnTypeScan, wsConnTypeDiscovery}, requestID)
 }
 
-// setupConnection configures a WebSocket connection for the specified connection types and starts read/write pumps.
+// setupConnection registers a WebSocket connection for the given connection
+// types and reads from it until it closes. The hub does all the writing.
 func (h *WebSocketHandler) setupConnection(conn *websocket.Conn, connTypes []string, requestID string) {
 	defer func() {
 		// After Shutdown nothing receives on h.unregister, so a plain send
@@ -263,17 +265,9 @@ func (h *WebSocketHandler) setupConnection(conn *websocket.Conn, connTypes []str
 		}
 	}
 
-	// Determine connection type label for logging
-	connTypeLabel := wsConnTypeSingle
-	if len(connTypes) > 1 {
-		connTypeLabel = wsConnTypeGeneral
-	} else if len(connTypes) == 1 {
-		connTypeLabel = connTypes[0]
-	}
-
-	// Start write pump in goroutine
-	go h.writePump(conn, connTypeLabel, requestID)
-
+	// The hub goroutine is the connection's only writer: it sends broadcasts
+	// and pings. A second writer here would break gorilla/websocket's rule of
+	// one concurrent writer per connection.
 	// Start read pump (blocks until connection closes)
 	h.readPump(conn, requestID)
 }
@@ -346,28 +340,6 @@ func (h *WebSocketHandler) readPump(conn *websocket.Conn, requestID string) {
 		}
 		// For now, we don't process incoming messages from clients
 		// In the future, this could handle subscription requests, filters, etc.
-	}
-}
-
-// writePump pumps messages from the hub to the WebSocket connection.
-func (h *WebSocketHandler) writePump(conn *websocket.Conn, _, requestID string) {
-	ticker := time.NewTicker(pingPeriod)
-	defer func() {
-		ticker.Stop()
-		if err := conn.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
-			h.logger.Error("Error closing connection in writePump", "request_id", requestID, "error", err)
-		}
-	}()
-
-	for range ticker.C {
-		if err := conn.SetWriteDeadline(time.Now().Add(writeWait)); err != nil {
-			h.logger.Error("Failed to set write deadline", "request_id", requestID, "error", err)
-			return
-		}
-		if err := conn.WriteMessage(websocket.PingMessage, nil); err != nil {
-			h.logger.Debug("Ping failed, closing connection", "request_id", requestID, "error", err)
-			return
-		}
 	}
 }
 
