@@ -5,12 +5,15 @@ package cli
 
 import (
 	"fmt"
+	"io"
+	"net"
+	"net/url"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/anstrom/scanorama/internal/db"
 	"github.com/spf13/cobra"
 )
 
@@ -21,10 +24,16 @@ const (
 	ipAddressParts       = 4   // expected parts in IP address
 	hoursPerDay          = 24  // hours in a day for duration calculation
 
+	hostStatusUp    = "up"
 	hostStatusDown  = "down"
 	osFamilyWindows = "windows"
 	osFamilyLinux   = "linux"
+	osFamilyMacOS   = "macos"
 	osFamilyUnknown = "unknown"
+
+	hostsEndpoint = "/hosts"
+	// hostsPageSize is the largest page the API serves.
+	hostsPageSize = 100
 )
 
 var (
@@ -54,7 +63,7 @@ var hostsIgnoreCmd = &cobra.Command{
 	Use:   "ignore [IP]",
 	Short: "Ignore a host from future scans",
 	Long: `Mark a host as ignored so it will be excluded from future
-automatic scans. The host will still appear in host listings
+automatic scans. An ignored host is left out of host listings
 unless --show-ignored is used.`,
 	Example: `  scanorama hosts ignore 192.168.1.1
   scanorama hosts ignore 10.0.0.1`,
@@ -93,96 +102,39 @@ func init() {
 	hostsCmd.Flags().Lookup("show-ignored").Usage = "Include hosts marked as ignored in the results"
 }
 
-func runHosts(_ *cobra.Command, _ []string) {
-	// Validate last-seen format if provided
-	if hostsLastSeen != "" {
-		if err := validateDuration(hostsLastSeen); err != nil {
-			fmt.Fprintf(os.Stderr, "Error: invalid last-seen format '%s': %v\n", hostsLastSeen, err)
-			fmt.Fprintf(os.Stderr, "Valid formats: 1h, 6h, 24h, 7d, 30d\n")
-			os.Exit(1)
-		}
+func runHosts(cmd *cobra.Command, _ []string) {
+	filters, err := buildHostsFilters()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		os.Exit(1)
 	}
-
-	// Validate status if provided
-	if hostsStatus != "" {
-		validStatuses := map[string]bool{
-			"up":           true,
-			hostStatusDown: true,
-		}
-		if !validStatuses[hostsStatus] {
-			fmt.Fprintf(os.Stderr, "Error: invalid status '%s'. Valid statuses: up, down\n", hostsStatus)
-			os.Exit(1)
-		}
-	}
-
-	// Validate OS family if provided
-	if hostsOSFamily != "" {
-		validOSFamilies := map[string]bool{
-			osFamilyWindows: true,
-			osFamilyLinux:   true,
-			"macos":         true,
-			osFamilyUnknown: true,
-		}
-		if !validOSFamilies[hostsOSFamily] {
-			fmt.Fprintf(os.Stderr, "Error: invalid OS family '%s'. "+
-				"Valid families: windows, linux, macos, unknown\n", hostsOSFamily)
-			os.Exit(1)
-		}
-	}
-
-	withDatabaseOrExit(func(database *db.DB) {
-		// Build query filters
-		filters := buildHostsFilters()
-
-		if verbose {
-			fmt.Printf("Querying hosts with filters: %+v\n", filters)
-		}
-
-		// Query hosts
-		hosts, err := queryHosts(database, filters)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error querying hosts: %v\n", err)
-			os.Exit(1)
-		}
-
-		// Display results
-		displayHosts(hosts)
+	runHostsCommand(cmd, "list hosts", func(client *APIClient, out io.Writer) error {
+		return hostsList(client, out, filters, time.Now())
 	})
 }
 
-func runHostsIgnore(_ *cobra.Command, args []string) {
-	ip := args[0]
-
-	withHostDatabaseOperation(ip, func(database *db.DB) error {
-		// Set ignore flag
-		err := setHostIgnoreFlag(database, ip, true)
-		if err != nil {
-			return fmt.Errorf("ignoring host %s: %v", ip, err)
-		}
-
-		fmt.Printf("Host %s has been marked as ignored\n", ip)
-		fmt.Println("It will be excluded from future automatic scans")
-		return nil
+func runHostsIgnore(cmd *cobra.Command, args []string) {
+	runHostsCommand(cmd, "ignore host", func(client *APIClient, out io.Writer) error {
+		return hostsSetIgnored(client, out, args[0], true)
 	})
 }
 
-func runHostsUnignore(_ *cobra.Command, args []string) {
-	ip := args[0]
-
-	withHostDatabaseOperation(ip, func(database *db.DB) error {
-		// Remove ignore flag
-		err := setHostIgnoreFlag(database, ip, false)
-		if err != nil {
-			return fmt.Errorf("unignoring host %s: %v", ip, err)
-		}
-
-		fmt.Printf("Host %s is no longer ignored\n", ip)
-		fmt.Println("It will be included in future automatic scans")
-		return nil
+func runHostsUnignore(cmd *cobra.Command, args []string) {
+	runHostsCommand(cmd, "unignore host", func(client *APIClient, out io.Writer) error {
+		return hostsSetIgnored(client, out, args[0], false)
 	})
 }
 
-// HostFilters represents the filters for querying hosts.
+// runHostsCommand runs fn against the API and exits non-zero on failure.
+func runHostsCommand(cmd *cobra.Command, operation string, fn func(*APIClient, io.Writer) error) {
+	client := mustCreateAPIClient()
+	if err := fn(client, cmd.OutOrStdout()); err != nil {
+		reportCommandError(cmd.ErrOrStderr(), operation, err)
+		os.Exit(1)
+	}
+}
+
+// HostFilters holds filter criteria for host queries.
 type HostFilters struct {
 	Status      string
 	OSFamily    string
@@ -190,202 +142,220 @@ type HostFilters struct {
 	ShowIgnored bool
 }
 
-// Host represents a discovered host.
-type Host struct {
-	IP              string
-	Status          string
-	OSFamily        string
-	OSName          string
-	LastSeen        time.Time
-	FirstSeen       time.Time
-	IsIgnored       bool
-	OpenPorts       int
-	TotalScans      int
-	DiscoveryMethod string
+// hostRecord is the part of a host the hosts commands read from the API.
+type hostRecord struct {
+	ID              string     `json:"id"`
+	IP              string     `json:"ip_address"`
+	Status          string     `json:"status"`
+	OSFamily        string     `json:"os_family"`
+	OSName          string     `json:"os_name"`
+	LastSeen        *time.Time `json:"last_seen"`
+	IsIgnored       bool       `json:"ignore_scanning"`
+	OpenPorts       int        `json:"total_ports"`
+	DiscoveryMethod string     `json:"discovery_method"`
 }
 
-func buildHostsFilters() HostFilters {
-	filters := HostFilters{
-		Status:      hostsStatus,
-		OSFamily:    hostsOSFamily,
-		ShowIgnored: hostsShowIgnored,
-	}
+// buildHostsFilters validates the list flags and turns them into filters.
+func buildHostsFilters() (HostFilters, error) {
+	filters := HostFilters{Status: hostsStatus, OSFamily: hostsOSFamily, ShowIgnored: hostsShowIgnored}
 
+	if hostsStatus != "" && hostsStatus != hostStatusUp && hostsStatus != hostStatusDown {
+		return filters, fmt.Errorf("invalid status '%s'. Valid statuses: up, down", hostsStatus)
+	}
+	switch hostsOSFamily {
+	case "", osFamilyWindows, osFamilyLinux, osFamilyMacOS, osFamilyUnknown:
+	default:
+		return filters, fmt.Errorf("invalid OS family '%s'. Valid families: windows, linux, macos, unknown",
+			hostsOSFamily)
+	}
 	if hostsLastSeen != "" {
-		dur, _ := parseDuration(hostsLastSeen)
+		dur, err := parseDuration(hostsLastSeen)
+		if err != nil {
+			return filters, fmt.Errorf("invalid last-seen format '%s': %w (valid formats: 1h, 6h, 24h, 7d, 30d)",
+				hostsLastSeen, err)
+		}
 		filters.LastSeenDur = dur
 	}
-
-	return filters
+	return filters, nil
 }
 
-func queryHosts(database *db.DB, filters HostFilters) ([]Host, error) {
-	// Build SQL query based on filters
-	query := `
-		SELECT
-			h.ip_address,
-			h.status,
-			COALESCE(h.os_family, 'unknown') as os_family,
-			COALESCE(h.os_name, 'Unknown') as os_name,
-			h.last_seen,
-			h.first_seen,
-			COALESCE(h.ignore_scanning, false) as ignore_scanning,
-			COALESCE(h.discovery_method, '') as discovery_method,
-			COUNT(DISTINCT ps.id) as open_ports,
-			(SELECT COUNT(DISTINCT job_id) FROM port_scans WHERE host_id = h.id) as total_scans
-		FROM hosts h
-		LEFT JOIN port_scans ps ON h.id = ps.host_id AND ps.state = 'open'
-		WHERE 1=1`
-
-	args := []interface{}{}
-	argIndex := 1
-
-	// Add status filter
-	if filters.Status != "" {
-		query += fmt.Sprintf(" AND h.status = $%d", argIndex)
-		args = append(args, filters.Status)
-		argIndex++
-	}
-
-	// Add OS family filter
-	if filters.OSFamily != "" {
-		query += fmt.Sprintf(" AND h.os_family = $%d", argIndex)
-		args = append(args, filters.OSFamily)
-		argIndex++
-	}
-
-	// Add last seen filter
-	if filters.LastSeenDur > 0 {
-		query += fmt.Sprintf(" AND h.last_seen >= $%d", argIndex)
-		args = append(args, time.Now().Add(-filters.LastSeenDur))
-	}
-
-	// Add ignored filter
-	if !filters.ShowIgnored {
-		query += " AND (h.ignore_scanning IS NULL OR h.ignore_scanning = false)"
-	}
-
-	query += `
-		GROUP BY h.id, h.ip_address, h.status, h.os_family, h.os_name, h.last_seen, h.first_seen,
-			h.ignore_scanning, h.discovery_method
-		ORDER BY h.last_seen DESC, h.ip_address`
-
-	rows, err := database.Query(query, args...)
+func hostsList(client *APIClient, out io.Writer, filters HostFilters, now time.Time) error {
+	hosts, err := fetchHosts(client, filters)
 	if err != nil {
-		return nil, fmt.Errorf("query failed: %w", err)
+		return err
 	}
-	defer func() {
-		if closeErr := rows.Close(); closeErr != nil {
-			fmt.Fprintf(os.Stderr, "Warning: failed to close rows: %v\n", closeErr)
-		}
-	}()
-
-	var hosts []Host
-	for rows.Next() {
-		var h Host
-		err := rows.Scan(
-			&h.IP,
-			&h.Status,
-			&h.OSFamily,
-			&h.OSName,
-			&h.LastSeen,
-			&h.FirstSeen,
-			&h.IsIgnored,
-			&h.DiscoveryMethod,
-			&h.OpenPorts,
-			&h.TotalScans,
-		)
-		if err != nil {
-			return nil, fmt.Errorf("scan failed: %w", err)
-		}
-		hosts = append(hosts, h)
-	}
-
-	return hosts, nil
+	displayHosts(out, filterHosts(hosts, filters, now), now)
+	return nil
 }
 
-func displayHosts(hosts []Host) {
+// fetchHosts returns every host matching the status filter, most recently
+// seen first, following the API's pagination. The other filters are applied
+// by filterHosts.
+func fetchHosts(client *APIClient, filters HostFilters) ([]hostRecord, error) {
+	hosts := make([]hostRecord, 0)
+	for page := 1; ; page++ {
+		query := url.Values{}
+		query.Set("page", strconv.Itoa(page))
+		query.Set("page_size", strconv.Itoa(hostsPageSize))
+		// A unique, unchanging sort key: last_seen moves while a discovery
+		// runs, which would repeat or skip hosts across pages.
+		query.Set("sort_by", "ip_address")
+		if filters.Status != "" {
+			query.Set("status", filters.Status)
+		}
+
+		resp, err := client.Get(hostsEndpoint + "?" + query.Encode())
+		if err != nil {
+			return nil, err
+		}
+		var body struct {
+			Data       []hostRecord `json:"data"`
+			Pagination struct {
+				TotalPages int `json:"total_pages"`
+			} `json:"pagination"`
+		}
+		if err := decodeBody(resp, &body); err != nil {
+			return nil, err
+		}
+		hosts = append(hosts, body.Data...)
+		if page >= body.Pagination.TotalPages || len(body.Data) == 0 {
+			sortHostsByLastSeen(hosts)
+			return hosts, nil
+		}
+	}
+}
+
+// sortHostsByLastSeen orders hosts most recently seen first, then by address.
+func sortHostsByLastSeen(hosts []hostRecord) {
+	sort.SliceStable(hosts, func(i, j int) bool {
+		a, b := hosts[i].LastSeen, hosts[j].LastSeen
+		switch {
+		case a != nil && b != nil && !a.Equal(*b):
+			return a.After(*b)
+		case (a == nil) != (b == nil):
+			return a != nil
+		default:
+			return hosts[i].IP < hosts[j].IP
+		}
+	})
+}
+
+// filterHosts applies the OS family, last-seen and ignored filters. A host
+// with no OS family counts as "unknown".
+func filterHosts(hosts []hostRecord, filters HostFilters, now time.Time) []hostRecord {
+	kept := make([]hostRecord, 0, len(hosts))
+	for i := range hosts {
+		host := hosts[i]
+		if host.OSFamily == "" {
+			host.OSFamily = osFamilyUnknown
+		}
+		if filters.OSFamily != "" && !strings.EqualFold(host.OSFamily, filters.OSFamily) {
+			continue
+		}
+		if !filters.ShowIgnored && host.IsIgnored {
+			continue
+		}
+		if filters.LastSeenDur > 0 && (host.LastSeen == nil || host.LastSeen.Before(now.Add(-filters.LastSeenDur))) {
+			continue
+		}
+		kept = append(kept, host)
+	}
+	return kept
+}
+
+func displayHosts(out io.Writer, hosts []hostRecord, now time.Time) {
 	if len(hosts) == 0 {
-		fmt.Println("No hosts found matching the specified criteria")
+		outln(out, "No hosts found matching the specified criteria")
 		return
 	}
 
-	// Print header
-	fmt.Printf("Found %d host(s):\n\n", len(hosts))
-	fmt.Printf("%-15s %-8s %-12s %-20s %-12s %-8s %-8s %s\n",
+	outf(out, "Found %d host(s):\n\n", len(hosts))
+	outf(out, "%-15s %-8s %-12s %-20s %-12s %-8s %-8s %s\n",
 		"IP Address", "Status", "OS Family", "OS Name", "Last Seen", "Method", "Ports", "Ignored")
-	fmt.Println(strings.Repeat("-", hostsSeparatorLength))
+	outln(out, strings.Repeat("-", hostsSeparatorLength))
 
-	// Print hosts
+	upCount, downCount, ignoredCount := 0, 0, 0
 	for i := range hosts {
 		host := &hosts[i]
-		lastSeenStr := formatDuration(time.Since(host.LastSeen))
-		ignoredStr := ""
+		lastSeen := neverText
+		if host.LastSeen != nil {
+			lastSeen = formatDuration(now.Sub(*host.LastSeen))
+		}
+		ignored := ""
 		if host.IsIgnored {
-			ignoredStr = "YES"
+			ignored = "YES"
+			ignoredCount++
 		}
-
 		osName := host.OSName
-		if len(osName) > maxOSNameLength {
-			osName = osName[:maxOSNameLength-3] + "..."
+		if osName == "" {
+			osName = "Unknown"
 		}
-
-		fmt.Printf("%-15s %-8s %-12s %-20s %-12s %-8s %-8d %s\n",
-			host.IP,
-			host.Status,
-			host.OSFamily,
-			osName,
-			lastSeenStr,
-			host.DiscoveryMethod,
-			host.OpenPorts,
-			ignoredStr)
-	}
-
-	// Print summary
-	upCount := 0
-	downCount := 0
-	ignoredCount := 0
-	for i := range hosts {
-		host := &hosts[i]
-		if host.Status == "up" {
+		if host.Status == hostStatusUp {
 			upCount++
 		} else {
 			downCount++
 		}
-		if host.IsIgnored {
-			ignoredCount++
-		}
+
+		outf(out, "%-15s %-8s %-12s %-20s %-12s %-8s %-8d %s\n",
+			host.IP, host.Status, host.OSFamily, truncateText(osName, maxOSNameLength),
+			lastSeen, host.DiscoveryMethod, host.OpenPorts, ignored)
 	}
 
-	fmt.Printf("\nSummary: %d up, %d down", upCount, downCount)
+	outf(out, "\nSummary: %d up, %d down", upCount, downCount)
 	if ignoredCount > 0 {
-		fmt.Printf(", %d ignored", ignoredCount)
+		outf(out, ", %d ignored", ignoredCount)
 	}
-	fmt.Println()
+	outln(out)
 }
 
-func setHostIgnoreFlag(database *db.DB, ip string, ignored bool) error {
-	query := `UPDATE hosts SET ignore_scanning = $1 WHERE ip_address = $2`
-	result, err := database.Exec(query, ignored, ip)
+// hostsSetIgnored marks the host with the given IP as ignored or not.
+func hostsSetIgnored(client *APIClient, out io.Writer, ip string, ignored bool) error {
+	addr := net.ParseIP(ip).To4()
+	if addr == nil {
+		return fmt.Errorf("invalid IP address '%s': expected an IPv4 address such as 192.168.1.1", ip)
+	}
+	ip = addr.String()
+	host, err := findHostByIP(client, ip)
 	if err != nil {
-		return fmt.Errorf("update failed: %w", err)
+		return err
+	}
+	endpoint := hostsEndpoint + "/" + url.PathEscape(host.ID)
+	if _, err := client.Put(endpoint, map[string]bool{"active": !ignored}); err != nil {
+		return err
 	}
 
-	rowsAffected, err := result.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("could not get rows affected: %w", err)
+	if ignored {
+		outf(out, "Host %s has been marked as ignored\n", ip)
+		outln(out, "It will be excluded from future automatic scans")
+	} else {
+		outf(out, "Host %s is no longer ignored\n", ip)
+		outln(out, "It will be included in future automatic scans")
 	}
-
-	if rowsAffected == 0 {
-		return fmt.Errorf("host %s not found in database", ip)
-	}
-
 	return nil
 }
 
-func validateDuration(duration string) error {
-	_, err := parseDuration(duration)
-	return err
+// findHostByIP returns the host whose address is exactly ip. The network
+// filter matches addresses inside a CIDR, and a bare address is a /32.
+func findHostByIP(client *APIClient, ip string) (*hostRecord, error) {
+	query := url.Values{}
+	query.Set("network", ip)
+
+	resp, err := client.Get(hostsEndpoint + "?" + query.Encode())
+	if err != nil {
+		return nil, err
+	}
+	var body struct {
+		Data []hostRecord `json:"data"`
+	}
+	if err := decodeBody(resp, &body); err != nil {
+		return nil, err
+	}
+	for i := range body.Data {
+		if body.Data[i].IP == ip {
+			return &body.Data[i], nil
+		}
+	}
+	return nil, fmt.Errorf("host %s not found", ip)
 }
 
 func parseDuration(duration string) (time.Duration, error) {

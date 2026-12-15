@@ -415,10 +415,10 @@ The `scanorama` binary doubles as a management CLI. All commands accept `--confi
 # Ad-hoc scan
 ./scanorama scan run --target 192.168.1.0/24 --ports 22,80,443 --type connect
 
-# List hosts
-./scanorama hosts list
-
-# Network management (talks to the running server: needs SCANORAMA_API_KEY)
+# Hosts, profiles and networks talk to the running server: they need SCANORAMA_API_KEY
+./scanorama hosts --status up
+./scanorama hosts ignore 192.168.1.50
+./scanorama profiles list
 ./scanorama networks list
 ./scanorama networks add --name office --cidr 192.168.1.0/24
 ./scanorama networks enable office

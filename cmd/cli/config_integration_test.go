@@ -193,7 +193,7 @@ func TestDatabaseHelpersConfigIntegration(t *testing.T) {
 		// We're testing that it would use the correct path
 	})
 
-	t.Run("setupDatabaseForHostOperation_uses_correct_config_path", func(t *testing.T) {
+	t.Run("host_commands_use_correct_config_path", func(t *testing.T) {
 		// Reset viper
 		viper.Reset()
 
@@ -215,7 +215,7 @@ func TestDatabaseHelpersConfigIntegration(t *testing.T) {
 		result := getConfigFilePath()
 		assert.Equal(t, testConfigPath, result)
 
-		// The actual setupDatabaseForHostOperation function would use this path
+		// The host commands would use this path
 		// We're verifying the path is correct
 	})
 }
