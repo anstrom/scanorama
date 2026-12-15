@@ -1,0 +1,271 @@
+// Package db provides the cron scheduler's persistence: its job table, the
+// host selection for scheduled scans and the network checks that gate a run.
+package db
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// ScheduledScanFilter selects the hosts a scheduled scan job targets. Hosts
+// with ignore_scanning set are never selected.
+type ScheduledScanFilter struct {
+	// LiveHostsOnly keeps only hosts whose status is up.
+	LiveHostsOnly bool
+	// MaxAgeHours keeps only hosts seen within that many hours; 0 disables it.
+	MaxAgeHours int
+	// OSFamily keeps only hosts in one of these OS families; empty disables it.
+	OSFamily []string
+	// Networks keeps only hosts inside (or equal to) one of these CIDRs;
+	// empty disables it.
+	Networks []string
+}
+
+// SchedulerRepository runs the cron scheduler's queries.
+type SchedulerRepository struct {
+	db *DB
+}
+
+// NewSchedulerRepository creates a new SchedulerRepository.
+func NewSchedulerRepository(db *DB) *SchedulerRepository {
+	return &SchedulerRepository{db: db}
+}
+
+// ListScheduledJobs returns every scheduled job, newest first.
+func (r *SchedulerRepository) ListScheduledJobs(ctx context.Context) ([]*ScheduledJob, error) {
+	query := `
+		SELECT id, name, type, cron_expression, config, enabled, last_run, next_run, created_at
+		FROM scheduled_jobs
+		ORDER BY created_at DESC
+	`
+
+	rows, err := r.db.QueryContext(ctx, query)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query scheduled jobs: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var jobs []*ScheduledJob
+	for rows.Next() {
+		job, err := scanScheduledJob(rows)
+		if err != nil {
+			return nil, err
+		}
+		jobs = append(jobs, job)
+	}
+
+	return jobs, rows.Err()
+}
+
+// ListEnabledScheduledJobs returns the enabled jobs, oldest first, for loading
+// into the cron scheduler. A row that cannot be read is reported in skipped
+// and left out, so one bad row does not keep the other jobs from loading.
+func (r *SchedulerRepository) ListEnabledScheduledJobs(
+	ctx context.Context,
+) (jobs []*ScheduledJob, skipped []error, err error) {
+	query := `
+		SELECT id, name, type, cron_expression, config, enabled, last_run, next_run, created_at
+		FROM scheduled_jobs
+		WHERE enabled = true
+		ORDER BY created_at ASC
+	`
+
+	rows, err := r.db.QueryContext(ctx, query)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to query scheduled jobs: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	for rows.Next() {
+		job, scanErr := scanScheduledJob(rows)
+		if scanErr != nil {
+			skipped = append(skipped, scanErr)
+			continue
+		}
+		jobs = append(jobs, job)
+	}
+
+	return jobs, skipped, rows.Err()
+}
+
+func scanScheduledJob(rows *sql.Rows) (*ScheduledJob, error) {
+	job := &ScheduledJob{}
+	err := rows.Scan(
+		&job.ID, &job.Name, &job.Type, &job.CronExpression,
+		&job.Config, &job.Enabled, &job.LastRun, &job.NextRun, &job.CreatedAt,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("failed to scan scheduled job: %w", err)
+	}
+	return job, nil
+}
+
+// InsertScheduledJob stores a new scheduled job.
+func (r *SchedulerRepository) InsertScheduledJob(ctx context.Context, job *ScheduledJob) error {
+	query := `
+		INSERT INTO scheduled_jobs (id, name, type, cron_expression, config, enabled, last_run, next_run, created_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+	`
+
+	_, err := r.db.ExecContext(ctx, query,
+		job.ID, job.Name, job.Type, job.CronExpression, job.Config,
+		job.Enabled, job.LastRun, job.NextRun, job.CreatedAt)
+
+	return err
+}
+
+// DeleteScheduledJob removes a scheduled job.
+func (r *SchedulerRepository) DeleteScheduledJob(ctx context.Context, jobID uuid.UUID) error {
+	query := `DELETE FROM scheduled_jobs WHERE id = $1`
+	_, err := r.db.ExecContext(ctx, query, jobID)
+	return err
+}
+
+// SetScheduledJobEnabled enables or disables a scheduled job.
+func (r *SchedulerRepository) SetScheduledJobEnabled(ctx context.Context, jobID uuid.UUID, enabled bool) error {
+	query := `UPDATE scheduled_jobs SET enabled = $1 WHERE id = $2`
+	_, err := r.db.ExecContext(ctx, query, enabled, jobID)
+	return err
+}
+
+// UpdateScheduledJobRun records when a job last ran and when it runs next.
+func (r *SchedulerRepository) UpdateScheduledJobRun(
+	ctx context.Context, jobID uuid.UUID, lastRun, nextRun time.Time,
+) error {
+	query := `UPDATE scheduled_jobs SET last_run = $1, next_run = $2 WHERE id = $3`
+	_, err := r.db.ExecContext(ctx, query, lastRun, nextRun, jobID)
+	return err
+}
+
+// scheduledScanHostQuery builds the host selection query for f.
+func scheduledScanHostQuery(f ScheduledScanFilter) (query string, args []any) {
+	query = `
+		SELECT id, ip_address, hostname, mac_address, vendor, os_family, os_name, os_version,
+		       os_confidence, os_detected_at, os_method, os_details, discovery_method,
+		       response_time_ms, discovery_count, ignore_scanning, first_seen, last_seen, status
+		FROM hosts
+		WHERE ignore_scanning = false
+	`
+	args = []any{}
+
+	query, args = addScheduledScanFilters(query, args, f)
+	query += " ORDER BY last_seen DESC"
+
+	return query, args
+}
+
+// addScheduledScanFilters appends one condition per active filter to query.
+// The status condition is always the first placeholder, so it uses $1.
+func addScheduledScanFilters(
+	query string, args []any, f ScheduledScanFilter,
+) (filtered string, filteredArgs []any) {
+	argCount := len(args)
+
+	if f.LiveHostsOnly {
+		query += " AND status = $1"
+		argCount++
+		args = append(args, HostStatusUp)
+	}
+
+	if f.MaxAgeHours > 0 {
+		query += fmt.Sprintf(" AND last_seen >= NOW() - INTERVAL '%d hours'", f.MaxAgeHours)
+	}
+
+	if len(f.OSFamily) > 0 {
+		argCount++
+		query += fmt.Sprintf(" AND os_family = ANY($%d)", argCount)
+		args = append(args, f.OSFamily)
+	}
+
+	if len(f.Networks) > 0 {
+		networkConditions := make([]string, 0, len(f.Networks))
+		for _, network := range f.Networks {
+			argCount++
+			networkConditions = append(networkConditions, fmt.Sprintf("ip_address <<= $%d", argCount))
+			args = append(args, network)
+		}
+		query += " AND (" + strings.Join(networkConditions, " OR ") + ")"
+	}
+
+	return query, args
+}
+
+// HostsForScheduledScan returns the hosts matching f, most recently seen first.
+func (r *SchedulerRepository) HostsForScheduledScan(ctx context.Context, f ScheduledScanFilter) ([]*Host, error) {
+	query, args := scheduledScanHostQuery(f)
+
+	rows, err := r.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query hosts to scan: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var hosts []*Host
+	for rows.Next() {
+		host := &Host{}
+		err := rows.Scan(
+			&host.ID, &host.IPAddress, &host.Hostname, &host.MACAddress, &host.Vendor,
+			&host.OSFamily, &host.OSName, &host.OSVersion, &host.OSConfidence,
+			&host.OSDetectedAt, &host.OSMethod, &host.OSDetails, &host.DiscoveryMethod,
+			&host.ResponseTimeMS, &host.DiscoveryCount, &host.IgnoreScanning,
+			&host.FirstSeen, &host.LastSeen, &host.Status,
+		)
+		if err != nil {
+			return nil, fmt.Errorf("failed to scan host: %w", err)
+		}
+		hosts = append(hosts, host)
+	}
+
+	return hosts, rows.Err()
+}
+
+// NetworkDiscoveryTarget returns the CIDR and discovery method of the network
+// with the given ID, and whether it is active (enabled for discovery).
+func (r *SchedulerRepository) NetworkDiscoveryTarget(
+	ctx context.Context, networkID string,
+) (cidr, method string, isActive bool, err error) {
+	err = r.db.QueryRowContext(
+		ctx,
+		`SELECT cidr::text, discovery_method, is_active FROM networks WHERE id = $1`,
+		networkID,
+	).Scan(&cidr, &method, &isActive)
+	return cidr, method, isActive, err
+}
+
+// NetworkScanTarget returns the CIDR of the network with the given ID and
+// whether scans may target it: it must be active with scanning enabled.
+func (r *SchedulerRepository) NetworkScanTarget(
+	ctx context.Context, networkID string,
+) (cidr string, scanAllowed bool, err error) {
+	err = r.db.QueryRowContext(
+		ctx,
+		`SELECT cidr::text, is_active AND scan_enabled FROM networks WHERE id = $1`,
+		networkID,
+	).Scan(&cidr, &scanAllowed)
+	return cidr, scanAllowed, err
+}
+
+// RegisteredNetworkFlags looks up the registered network whose CIDR is cidr
+// (normalized, so host bits are ignored) and returns its flags. found is
+// false when no registered network has that CIDR.
+func (r *SchedulerRepository) RegisteredNetworkFlags(
+	ctx context.Context, cidr string,
+) (found, isActive, scanEnabled bool, err error) {
+	err = r.db.QueryRowContext(ctx,
+		`SELECT is_active, scan_enabled FROM networks WHERE cidr = network($1::inet)`,
+		cidr,
+	).Scan(&isActive, &scanEnabled)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, false, false, nil
+	}
+	if err != nil {
+		return false, false, false, err
+	}
+	return true, isActive, scanEnabled, nil
+}
