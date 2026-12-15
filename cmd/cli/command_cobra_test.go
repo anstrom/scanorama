@@ -248,8 +248,8 @@ func TestScheduleCommandStructure(t *testing.T) {
 
 		require.NoError(t, err)
 		all := combined(out, errOut)
-		assert.Contains(t, all, "--targets",
-			"add-scan help should document the --targets flag")
+		assert.Contains(t, all, "--network",
+			"add-scan help should document the --network flag")
 		assert.Contains(t, all, "--live-hosts",
 			"add-scan help should document the --live-hosts flag")
 	})

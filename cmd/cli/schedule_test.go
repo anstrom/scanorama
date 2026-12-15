@@ -164,7 +164,6 @@ func TestDisplayScheduledJobsJSON(t *testing.T) {
 				CreatedAt: fixedTime,
 				LastRun:   &lastRun,
 				NextRun:   nextRun,
-				RunCount:  1,
 			},
 		}
 
@@ -192,7 +191,6 @@ func TestDisplayScheduledJobsJSON(t *testing.T) {
 		assert.Contains(t, job, "created_at")
 		assert.Contains(t, job, "last_run")
 		assert.Contains(t, job, "next_run")
-		assert.Equal(t, float64(1), job["run_count"])
 	})
 
 	t.Run("multiple jobs produce correct count", func(t *testing.T) {
@@ -266,7 +264,6 @@ func TestDisplayScheduledJobDetailsJSON(t *testing.T) {
 		CreatedAt: fixedTime,
 		LastRun:   &lastRun,
 		NextRun:   localNext,
-		RunCount:  5,
 	}
 
 	t.Run("all expected fields are present", func(t *testing.T) {
@@ -281,7 +278,7 @@ func TestDisplayScheduledJobDetailsJSON(t *testing.T) {
 
 		expectedFields := []string{
 			"id", "name", "job_type", "cron_expr",
-			"is_active", "created_at", "last_run", "next_run", "run_count",
+			"is_active", "created_at", "last_run", "next_run",
 		}
 		for _, field := range expectedFields {
 			assert.Contains(t, result, field, "JSON should contain field: %s", field)
@@ -301,7 +298,6 @@ func TestDisplayScheduledJobDetailsJSON(t *testing.T) {
 		assert.Equal(t, "scan", result["job_type"])
 		assert.Equal(t, "0 0 * * *", result["cron_expr"])
 		assert.Equal(t, true, result["is_active"])
-		assert.Equal(t, float64(5), result["run_count"])
 	})
 
 	t.Run("server next_run overrides locally computed value", func(t *testing.T) {
