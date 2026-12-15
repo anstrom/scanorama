@@ -34,21 +34,6 @@ func NewPortHandler(repo *db.PortRepository, logger *slog.Logger, m *metrics.Reg
 }
 
 // ListPorts handles GET /api/v1/ports — list/search port definitions with pagination.
-//
-//	@Summary      List port definitions
-//	@Description  Returns a paginated list of well-known port/service definitions.
-//	@Description  Supports filtering by search query, category, and protocol.
-//	@Tags         ports
-//	@Produce      json
-//	@Param        search    query  string  false  "Search by port number, service name, or description"
-//	@Param        category  query  string  false  "Filter by category (web, database, windows, etc.)"
-//	@Param        protocol  query  string  false  "Filter by protocol (tcp or udp)"
-//	@Param        sort_by   query  string  false  "Sort field (port, service, category)"
-//	@Param        sort_order query string  false  "Sort direction (asc or desc)"
-//	@Param        page      query  int     false  "Page number"
-//	@Param        page_size query  int     false  "Results per page"
-//	@Success      200  {object}  docs.PortListResponse
-//	@Router       /ports [get]
 func (h *PortHandler) ListPorts(w http.ResponseWriter, r *http.Request) {
 	params, err := getPaginationParams(r)
 	if err != nil {
@@ -105,17 +90,6 @@ func (h *PortHandler) ListPorts(w http.ResponseWriter, r *http.Request) {
 }
 
 // GetPort handles GET /api/v1/ports/{port} — look up a single port definition.
-//
-//	@Summary      Get port definition
-//	@Description  Returns the service definition for a specific port number.
-//	@Description  Use ?protocol=tcp (default) or ?protocol=udp.
-//	@Tags         ports
-//	@Produce      json
-//	@Param        port      path   int     true   "Port number"
-//	@Param        protocol  query  string  false  "Protocol (tcp or udp, default tcp)"
-//	@Success      200  {object}  db.PortDefinition
-//	@Failure      404  {object}  docs.ErrorResponse
-//	@Router       /ports/{port} [get]
 func (h *PortHandler) GetPort(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	portStr, ok := vars["port"]
@@ -153,14 +127,6 @@ func (h *PortHandler) GetPort(w http.ResponseWriter, r *http.Request) {
 }
 
 // ListPortHostCounts handles GET /api/v1/ports/host-counts — returns per-port open host counts.
-//
-//	@Summary      List port host counts
-//	@Description  Returns the number of distinct hosts with each port open, ordered by host count descending.
-//	@Tags         ports
-//	@Produce      json
-//	@Success      200  {array}   docs.PortHostCountResponse
-//	@Router       /ports/host-counts [get]
-//	@Security     BearerAuth
 func (h *PortHandler) ListPortHostCounts(w http.ResponseWriter, r *http.Request) {
 	counts, err := h.repo.ListPortHostCounts(r.Context())
 	if err != nil {
@@ -175,13 +141,6 @@ func (h *PortHandler) ListPortHostCounts(w http.ResponseWriter, r *http.Request)
 }
 
 // ListPortCategories handles GET /api/v1/ports/categories — list distinct categories.
-//
-//	@Summary      List port categories
-//	@Description  Returns the distinct category values used in the port definition database.
-//	@Tags         ports
-//	@Produce      json
-//	@Success      200  {object}  docs.StringListResponse
-//	@Router       /ports/categories [get]
 func (h *PortHandler) ListPortCategories(w http.ResponseWriter, r *http.Request) {
 	cats, err := h.repo.ListCategories(r.Context())
 	if err != nil {

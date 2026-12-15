@@ -42,17 +42,6 @@ func NewSearchHandler(service SearchServicer, logger *slog.Logger, m *metrics.Re
 }
 
 // Search handles GET /api/v1/search.
-//
-//	@Summary		Unified cross-entity search
-//	@Description	Search across hosts, networks, scans, and profiles in a single request.
-//	@Tags			search
-//	@Produce		json
-//	@Param			q		query		string	true	"Search query (2–100 characters)"
-//	@Param			limit	query		int		false	"Maximum results per entity type (default 10, max 50)"
-//	@Success		200		{object}	db.SearchResults
-//	@Failure		400		{object}	ErrorResponse
-//	@Failure		500		{object}	ErrorResponse
-//	@Router			/search [get]
 func (h *SearchHandler) Search(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query().Get("q")
 	if len(q) < searchMinQueryLen {

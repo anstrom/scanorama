@@ -40,12 +40,6 @@ const (
 
 // livenessHandler provides a simple liveness check endpoint.
 // livenessHandler godoc
-// @Summary Liveness check
-// @Description Returns simple liveness status without dependency checks
-// @Tags System
-// @Produce json
-// @Success 200 {object} map[string]interface{}
-// @Router /liveness [get]
 func (s *Server) livenessHandler(w http.ResponseWriter, r *http.Request) {
 	response := map[string]interface{}{
 		apiRespKeyStatus:    "alive",
@@ -60,13 +54,6 @@ func (s *Server) livenessHandler(w http.ResponseWriter, r *http.Request) {
 
 // healthHandler provides basic health check endpoint.
 // healthHandler godoc
-// @Summary Health check
-// @Description Returns service health status
-// @Tags System
-// @Produce json
-// @Success 200 {object} map[string]interface{}
-// @Success 503 {object} map[string]interface{}
-// @Router /health [get]
 func (s *Server) healthHandler(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), healthCheckTimeout)
 	defer cancel()
@@ -104,12 +91,6 @@ func (s *Server) healthHandler(w http.ResponseWriter, r *http.Request) {
 
 // statusHandler provides detailed status information.
 // statusHandler godoc
-// @Summary System status
-// @Description Returns detailed system status
-// @Tags System
-// @Produce json
-// @Success 200 {object} map[string]interface{}
-// @Router /status [get]
 func (s *Server) statusHandler(w http.ResponseWriter, r *http.Request) {
 	response := map[string]interface{}{
 		apiRespKeyService:   apiServiceNameFull,
@@ -124,12 +105,6 @@ func (s *Server) statusHandler(w http.ResponseWriter, r *http.Request) {
 
 // versionHandler provides version information.
 // versionHandler godoc
-// @Summary Version information
-// @Description Returns version and build info
-// @Tags System
-// @Produce json
-// @Success 200 {object} map[string]interface{}
-// @Router /version [get]
 func (s *Server) versionHandler(w http.ResponseWriter, r *http.Request) {
 	response := map[string]interface{}{
 		apiRespKeyVersion:   getVersion(),
@@ -144,13 +119,6 @@ func (s *Server) versionHandler(w http.ResponseWriter, r *http.Request) {
 
 // metricsHandler provides Prometheus-style metrics.
 // metricsHandler godoc
-// @Summary Application metrics
-// @Description Returns Prometheus metrics
-// @Tags System
-// @Produce text/plain
-// @Success 200 {string} string
-// @Failure 404 {object} handlers.ErrorResponse
-// @Router /metrics [get]
 func (s *Server) metricsHandler(w http.ResponseWriter, r *http.Request) {
 	if s.prom == nil {
 		http.Error(w, "metrics unavailable", http.StatusNotFound)
@@ -162,15 +130,6 @@ func (s *Server) metricsHandler(w http.ResponseWriter, r *http.Request) {
 
 // adminStatusHandler provides administrative status information.
 // adminStatusHandler godoc
-// @Summary Admin status
-// @Description Returns admin status info
-// @Tags Admin
-// @Produce json
-// @Security ApiKeyAuth
-// @Success 200 {object} handlers.AdminStatusResponse
-// @Failure 401 {object} handlers.ErrorResponse
-// @Failure 403 {object} handlers.ErrorResponse
-// @Router /admin/status [get]
 func (s *Server) adminStatusHandler(w http.ResponseWriter, r *http.Request) {
 	response := map[string]interface{}{
 		"admin_status": "active",
