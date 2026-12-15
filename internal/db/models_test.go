@@ -580,3 +580,28 @@ func BenchmarkJSONBScan(b *testing.B) {
 		_ = j.Scan(jsonData)
 	}
 }
+
+func TestMACAddr_JSON(t *testing.T) {
+	hw, err := net.ParseMAC("aa:bb:cc:dd:ee:ff")
+	require.NoError(t, err)
+
+	type row struct {
+		MAC *MACAddr `json:"mac_address,omitempty"`
+	}
+
+	out, err := json.Marshal(row{MAC: &MACAddr{HardwareAddr: hw}})
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"mac_address":"aa:bb:cc:dd:ee:ff"}`, string(out))
+
+	var back row
+	require.NoError(t, json.Unmarshal(out, &back))
+	require.NotNil(t, back.MAC)
+	assert.Equal(t, hw, back.MAC.HardwareAddr)
+
+	var bad row
+	require.Error(t, json.Unmarshal([]byte(`{"mac_address":"not-a-mac"}`), &bad))
+
+	empty := row{MAC: &MACAddr{HardwareAddr: hw}}
+	require.NoError(t, json.Unmarshal([]byte(`{"mac_address":""}`), &empty))
+	assert.Nil(t, empty.MAC.HardwareAddr)
+}
