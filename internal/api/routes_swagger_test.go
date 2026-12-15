@@ -1,0 +1,119 @@
+package api
+
+import (
+	"encoding/json"
+	"net/http"
+	"regexp"
+	"sort"
+	"strings"
+	"testing"
+
+	"github.com/gorilla/mux"
+	"github.com/stretchr/testify/require"
+
+	"github.com/anstrom/scanorama/docs/swagger"
+)
+
+// undocumentedRoutes are registered routes that are deliberately absent from
+// the OpenAPI spec, keyed by "METHOD /path-template".
+var undocumentedRoutes = map[string]string{
+	// WebSocket upgrades: not request/response endpoints.
+	"GET /api/v1/ws":       "websocket",
+	"GET /api/v1/ws/scans": "websocket",
+	"GET /api/v1/ws/logs":  "websocket",
+	// API docs and the Prometheus scrape endpoint live outside /api/v1.
+	"GET /docs":     "docs redirect",
+	"GET /docs/":    "docs redirect",
+	"GET /api-docs": "docs redirect",
+	"GET /metrics":  "prometheus exposition format",
+	"ANY /swagger/": "swagger UI",
+}
+
+// pathParam matches a path parameter, with or without a mux regexp.
+var pathParam = regexp.MustCompile(`\{[^}]*\}`)
+
+// normalizePath blanks parameter names, which differ between the routes
+// ({id}) and the spec ({scanId}).
+func normalizePath(p string) string {
+	return pathParam.ReplaceAllString(p, "{}")
+}
+
+// documentedOperations returns "METHOD /api/v1/path" for every operation in
+// the generated spec, with normalized path parameters.
+func documentedOperations(t *testing.T) map[string]bool {
+	t.Helper()
+	var spec struct {
+		BasePath string                    `json:"basePath"`
+		Paths    map[string]map[string]any `json:"paths"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(swagger.SwaggerInfo.ReadDoc()), &spec))
+	require.NotEmpty(t, spec.Paths, "generated spec has no paths")
+
+	ops := make(map[string]bool)
+	for path, methods := range spec.Paths {
+		for method := range methods {
+			ops[strings.ToUpper(method)+" "+normalizePath(spec.BasePath+path)] = true
+		}
+	}
+	return ops
+}
+
+// TestRoutes_AllDocumentedInSwagger fails when a route is registered without
+// swagger annotations, or when the spec documents a route that is not
+// registered. `make docs` only regenerates the spec from the
+// annotations, so its drift check cannot catch a route that has none.
+func TestRoutes_AllDocumentedInSwagger(t *testing.T) {
+	server, err := New(createTestConfig(), nil)
+	require.NoError(t, err)
+	documented := documentedOperations(t)
+
+	var missing []string
+	seen := make(map[string]bool)
+	registered := make(map[string]bool) // normalized, for the reverse check
+	walkErr := server.router.Walk(func(route *mux.Route, _ *mux.Router, _ []*mux.Route) error {
+		if route.GetHandler() == nil {
+			return nil // a subrouter such as /api/v1; Walk visits its routes next
+		}
+		tmpl, err := route.GetPathTemplate()
+		if err != nil {
+			return err
+		}
+		methods, err := route.GetMethods()
+		if err != nil {
+			methods = []string{"ANY"} // no method matcher, e.g. the /swagger/ mount
+		}
+		for _, method := range methods {
+			key := method + " " + tmpl
+			seen[key] = true
+			registered[method+" "+normalizePath(tmpl)] = true
+			if _, ok := undocumentedRoutes[key]; ok {
+				continue
+			}
+			if !documented[method+" "+normalizePath(tmpl)] {
+				missing = append(missing, key)
+			}
+		}
+		return nil
+	})
+	require.NoError(t, walkErr)
+
+	sort.Strings(missing)
+	require.Empty(t, missing,
+		"routes registered without swagger annotations; annotate the handlers and run `make docs`")
+
+	// The spec must not describe routes that do not exist.
+	var stale []string
+	for op := range documented {
+		if !registered[op] {
+			stale = append(stale, op)
+		}
+	}
+	sort.Strings(stale)
+	require.Empty(t, stale, "swagger documents operations with no registered route")
+
+	// Keep the exclusion list honest: every entry must still be a route.
+	for key := range undocumentedRoutes {
+		require.True(t, seen[key], "undocumentedRoutes lists %q, which is no longer registered", key)
+	}
+	require.True(t, seen[http.MethodPost+" /api/v1/profiles/{id}/fork"], "router walk missed the API routes")
+}
