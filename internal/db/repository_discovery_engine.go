@@ -1,0 +1,133 @@
+// Package db provides the discovery engine's persistence: saving job progress
+// and recording the hosts a run finds.
+package db
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// DiscoveredHost is one host found by a discovery run. Empty Vendor and
+// MACAddress and a ResponseTimeMS of zero or less mean "not measured": they
+// are stored as NULL and leave any existing value untouched on update.
+type DiscoveredHost struct {
+	IPAddress      string
+	Status         string
+	Method         string
+	Vendor         string
+	MACAddress     string
+	ResponseTimeMS int
+}
+
+// args returns the statement arguments shared by the insert and the update.
+func (h *DiscoveredHost) args() []any {
+	var vendor, mac, rtt any
+	if h.Vendor != "" {
+		vendor = h.Vendor
+	}
+	if h.MACAddress != "" {
+		mac = h.MACAddress
+	}
+	if h.ResponseTimeMS > 0 {
+		rtt = h.ResponseTimeMS
+	}
+	return []any{h.IPAddress, h.Status, h.Method, vendor, mac, rtt}
+}
+
+// SaveDiscoveryJob inserts the job, or when it already exists updates its
+// status, completion time and host counts.
+func (r *DiscoveryRepository) SaveDiscoveryJob(ctx context.Context, job *DiscoveryJob) error {
+	query := `
+		INSERT INTO discovery_jobs (id, network_id, network, method, status, created_at, completed_at,
+			hosts_discovered, hosts_responsive)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+		ON CONFLICT (id) DO UPDATE SET
+			status = EXCLUDED.status,
+			completed_at = EXCLUDED.completed_at,
+			hosts_discovered = EXCLUDED.hosts_discovered,
+			hosts_responsive = EXCLUDED.hosts_responsive`
+
+	_, err := r.db.ExecContext(ctx, query,
+		job.ID,
+		job.NetworkID,
+		job.Network.String(),
+		job.Method,
+		job.Status,
+		job.CreatedAt,
+		job.CompletedAt,
+		job.HostsDiscovered,
+		job.HostsResponsive,
+	)
+
+	return err
+}
+
+// DiscoveryJobStatus returns the job's status and completion time. The error
+// is sql.ErrNoRows when the job does not exist (yet).
+func (r *DiscoveryRepository) DiscoveryJobStatus(
+	ctx context.Context, id uuid.UUID,
+) (status string, completedAt *time.Time, err error) {
+	query := `SELECT status, completed_at FROM discovery_jobs WHERE id = $1`
+	err = r.db.QueryRowContext(ctx, query, id).Scan(&status, &completedAt)
+	return status, completedAt, err
+}
+
+// HostExistsByIP reports whether a host with the given IP address is stored.
+func (r *DiscoveryRepository) HostExistsByIP(ctx context.Context, ip string) (bool, error) {
+	var existingID string
+	checkQuery := `SELECT id FROM hosts WHERE ip_address = $1`
+	err := r.db.QueryRowContext(ctx, checkQuery, ip).Scan(&existingID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, nil
+		}
+		return false, err
+	}
+	return existingID != "", nil
+}
+
+// UpdateDiscoveredHost records a new sighting of a known host: it refreshes
+// status and last_seen, resets timeout_count and maintains the response time
+// statistics.
+func (r *DiscoveryRepository) UpdateDiscoveredHost(ctx context.Context, h *DiscoveredHost) error {
+	updateQuery := `
+				UPDATE hosts SET
+					status = $2,
+					discovery_method = $3,
+					last_seen = NOW(),
+					discovery_count = COALESCE(discovery_count, 0) + 1,
+					vendor = COALESCE($4, vendor),
+					mac_address = COALESCE($5::macaddr, mac_address),
+					timeout_count = 0,
+					response_time_ms = CASE WHEN $6::integer IS NOT NULL THEN $6::integer ELSE response_time_ms END,
+					response_time_min_ms = CASE WHEN $6::integer IS NOT NULL
+						THEN LEAST(COALESCE(response_time_min_ms, $6::integer), $6::integer)
+						ELSE response_time_min_ms END,
+					response_time_max_ms = CASE WHEN $6::integer IS NOT NULL
+						THEN GREATEST(COALESCE(response_time_max_ms, $6::integer), $6::integer)
+						ELSE response_time_max_ms END,
+					response_time_avg_ms = CASE WHEN $6::integer IS NOT NULL
+						THEN (COALESCE(response_time_avg_ms, 0) * COALESCE(discovery_count, 0) + $6::integer)
+						     / (COALESCE(discovery_count, 0) + 1)
+						ELSE response_time_avg_ms END
+				WHERE ip_address = $1`
+
+	_, err := r.db.ExecContext(ctx, updateQuery, h.args()...)
+	return err
+}
+
+// InsertDiscoveredHost stores a host seen for the first time.
+func (r *DiscoveryRepository) InsertDiscoveredHost(ctx context.Context, h *DiscoveredHost) error {
+	insertQuery := `
+				INSERT INTO hosts (ip_address, status, discovery_method, first_seen, last_seen, discovery_count,
+				                   vendor, mac_address,
+				                   response_time_ms, response_time_min_ms, response_time_max_ms, response_time_avg_ms)
+				VALUES ($1, $2, $3, NOW(), NOW(), 1, $4, $5::macaddr, $6, $6, $6, $6)`
+
+	_, err := r.db.ExecContext(ctx, insertQuery, h.args()...)
+	return err
+}

@@ -611,40 +611,16 @@ func (e *Engine) finalizeDiscoveryJob(ctx context.Context, job *db.DiscoveryJob)
 
 // saveDiscoveryJob saves or updates a discovery job in the database.
 func (e *Engine) saveDiscoveryJob(ctx context.Context, job *db.DiscoveryJob) error {
-	query := `
-		INSERT INTO discovery_jobs (id, network_id, network, method, status, created_at, completed_at,
-			hosts_discovered, hosts_responsive)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-		ON CONFLICT (id) DO UPDATE SET
-			status = EXCLUDED.status,
-			completed_at = EXCLUDED.completed_at,
-			hosts_discovered = EXCLUDED.hosts_discovered,
-			hosts_responsive = EXCLUDED.hosts_responsive`
-
-	_, err := e.db.ExecContext(ctx, query,
-		job.ID,
-		job.NetworkID,
-		job.Network.String(),
-		job.Method,
-		job.Status,
-		job.CreatedAt,
-		job.CompletedAt,
-		job.HostsDiscovered,
-		job.HostsResponsive,
-	)
-
-	return err
+	return db.NewDiscoveryRepository(e.db).SaveDiscoveryJob(ctx, job)
 }
 
 // WaitForCompletion waits for a discovery job to complete or timeout.
 func (e *Engine) WaitForCompletion(ctx context.Context, jobID uuid.UUID, timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
+	repo := db.NewDiscoveryRepository(e.db)
 
 	for time.Now().Before(deadline) {
-		var status string
-		var completedAt *time.Time
-		query := `SELECT status, completed_at FROM discovery_jobs WHERE id = $1`
-		err := e.db.QueryRowContext(ctx, query, jobID).Scan(&status, &completedAt)
+		status, _, err := repo.DiscoveryJobStatus(ctx, jobID)
 
 		if err != nil {
 			if stderrors.Is(err, sql.ErrNoRows) {
@@ -696,94 +672,35 @@ func (e *Engine) saveDiscoveredHosts(ctx context.Context, results []Result) erro
 	}
 
 	var errors []string
+	repo := db.NewDiscoveryRepository(e.db)
 
 	for i := range results {
 		result := results[i]
-		// Check if host already exists
-		var existingID string
-		checkQuery := `SELECT id FROM hosts WHERE ip_address = $1`
-		err := e.db.QueryRowContext(ctx, checkQuery, result.IPAddress.String()).Scan(&existingID)
-
-		if err != nil && !stderrors.Is(err, sql.ErrNoRows) {
-			// Some other error occurred
+		exists, err := repo.HostExistsByIP(ctx, result.IPAddress.String())
+		if err != nil {
 			slog.Error("error checking existing host", "ip", result.IPAddress, "error", err)
 			errors = append(errors, fmt.Sprintf("failed to check host %s: %v", result.IPAddress, err))
 			continue
 		}
 
-		// Prepare nullable args — pass nil (SQL NULL) for empty strings so that
-		// COALESCE leaves existing DB values untouched and the macaddr cast doesn't fail.
-		var vendorArg interface{}
-		if result.Vendor != "" {
-			vendorArg = result.Vendor
+		host := &db.DiscoveredHost{
+			IPAddress:      result.IPAddress.String(),
+			Status:         result.Status,
+			Method:         result.Method,
+			Vendor:         result.Vendor,
+			MACAddress:     result.MACAddress,
+			ResponseTimeMS: int(result.ResponseTime.Milliseconds()),
 		}
-		var macArg interface{}
-		if result.MACAddress != "" {
-			macArg = result.MACAddress
-		}
-		// Pass nil (SQL NULL) when there is no RTT so CASE expressions leave
-		// existing min/max/avg values untouched.
-		var responseTimeMSArg interface{}
-		if rttMS := result.ResponseTime.Milliseconds(); rttMS > 0 {
-			responseTimeMSArg = int(rttMS)
-		}
-
-		if existingID != "" {
-			// Host exists, update it — reset timeout_count and maintain RTT stats.
-			updateQuery := `
-				UPDATE hosts SET
-					status = $2,
-					discovery_method = $3,
-					last_seen = NOW(),
-					discovery_count = COALESCE(discovery_count, 0) + 1,
-					vendor = COALESCE($4, vendor),
-					mac_address = COALESCE($5::macaddr, mac_address),
-					timeout_count = 0,
-					response_time_ms = CASE WHEN $6::integer IS NOT NULL THEN $6::integer ELSE response_time_ms END,
-					response_time_min_ms = CASE WHEN $6::integer IS NOT NULL
-						THEN LEAST(COALESCE(response_time_min_ms, $6::integer), $6::integer)
-						ELSE response_time_min_ms END,
-					response_time_max_ms = CASE WHEN $6::integer IS NOT NULL
-						THEN GREATEST(COALESCE(response_time_max_ms, $6::integer), $6::integer)
-						ELSE response_time_max_ms END,
-					response_time_avg_ms = CASE WHEN $6::integer IS NOT NULL
-						THEN (COALESCE(response_time_avg_ms, 0) * COALESCE(discovery_count, 0) + $6::integer)
-						     / (COALESCE(discovery_count, 0) + 1)
-						ELSE response_time_avg_ms END
-				WHERE ip_address = $1`
-
-			_, err = e.db.ExecContext(ctx, updateQuery,
-				result.IPAddress.String(),
-				result.Status,
-				result.Method,
-				vendorArg,
-				macArg,
-				responseTimeMSArg)
-
-			if err != nil {
+		if exists {
+			if err := repo.UpdateDiscoveredHost(ctx, host); err != nil {
 				slog.Warn("failed to update host", "ip", result.IPAddress, "error", err)
 				errors = append(errors, fmt.Sprintf("failed to update host %s: %v", result.IPAddress, err))
 			}
-		} else {
-			// Host doesn't exist, create it
-			insertQuery := `
-				INSERT INTO hosts (ip_address, status, discovery_method, first_seen, last_seen, discovery_count,
-				                   vendor, mac_address,
-				                   response_time_ms, response_time_min_ms, response_time_max_ms, response_time_avg_ms)
-				VALUES ($1, $2, $3, NOW(), NOW(), 1, $4, $5::macaddr, $6, $6, $6, $6)`
-
-			_, err = e.db.ExecContext(ctx, insertQuery,
-				result.IPAddress.String(),
-				result.Status,
-				result.Method,
-				vendorArg,
-				macArg,
-				responseTimeMSArg)
-
-			if err != nil {
-				slog.Warn("failed to insert host", "ip", result.IPAddress, "error", err)
-				errors = append(errors, fmt.Sprintf("failed to insert host %s: %v", result.IPAddress, err))
-			}
+			continue
+		}
+		if err := repo.InsertDiscoveredHost(ctx, host); err != nil {
+			slog.Warn("failed to insert host", "ip", result.IPAddress, "error", err)
+			errors = append(errors, fmt.Sprintf("failed to insert host %s: %v", result.IPAddress, err))
 		}
 	}
 
