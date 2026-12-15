@@ -4,307 +4,200 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
-	sqlmock "github.com/DATA-DOG/go-sqlmock"
-	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/anstrom/scanorama/internal/db"
 )
 
-// ── Helpers ────────────────────────────────────────────────────────────────────
+// mockStatsStore is a StatsStore whose methods are function fields; a nil
+// field returns the zero value, so a test sets only what it cares about.
+type mockStatsStore struct {
+	hostsByStatusFn     func(ctx context.Context) (map[string]int, error)
+	topOSFamiliesFn     func(ctx context.Context) ([]db.OSFamilyCount, error)
+	topOpenPortsFn      func(ctx context.Context) ([]db.PortCount, error)
+	staleHostCountFn    func(ctx context.Context) (int, error)
+	avgScanDurationFn   func(ctx context.Context) (float64, error)
+	knowledgeScoreFn    func(ctx context.Context) (db.KnowledgeScoreStats, error)
+	hostsByDeviceTypeFn func(ctx context.Context) ([]db.DeviceTypeCount, error)
+}
 
-func newStatsHandlerWithMock(t *testing.T) (*StatsHandler, sqlmock.Sqlmock) {
+func (m *mockStatsStore) HostsByStatus(ctx context.Context) (map[string]int, error) {
+	if m.hostsByStatusFn == nil {
+		return nil, nil
+	}
+	return m.hostsByStatusFn(ctx)
+}
+
+func (m *mockStatsStore) TopOSFamilies(ctx context.Context) ([]db.OSFamilyCount, error) {
+	if m.topOSFamiliesFn == nil {
+		return nil, nil
+	}
+	return m.topOSFamiliesFn(ctx)
+}
+
+func (m *mockStatsStore) TopOpenPorts(ctx context.Context) ([]db.PortCount, error) {
+	if m.topOpenPortsFn == nil {
+		return nil, nil
+	}
+	return m.topOpenPortsFn(ctx)
+}
+
+func (m *mockStatsStore) StaleHostCount(ctx context.Context) (int, error) {
+	if m.staleHostCountFn == nil {
+		return 0, nil
+	}
+	return m.staleHostCountFn(ctx)
+}
+
+func (m *mockStatsStore) AvgScanDurationSeconds(ctx context.Context) (float64, error) {
+	if m.avgScanDurationFn == nil {
+		return 0, nil
+	}
+	return m.avgScanDurationFn(ctx)
+}
+
+func (m *mockStatsStore) KnowledgeScoreStats(ctx context.Context) (db.KnowledgeScoreStats, error) {
+	if m.knowledgeScoreFn == nil {
+		return db.KnowledgeScoreStats{}, nil
+	}
+	return m.knowledgeScoreFn(ctx)
+}
+
+func (m *mockStatsStore) HostsByDeviceType(ctx context.Context) ([]db.DeviceTypeCount, error) {
+	if m.hostsByDeviceTypeFn == nil {
+		return nil, nil
+	}
+	return m.hostsByDeviceTypeFn(ctx)
+}
+
+// fullStatsStore returns a store with data for every aggregate.
+func fullStatsStore() *mockStatsStore {
+	return &mockStatsStore{
+		hostsByStatusFn: func(context.Context) (map[string]int, error) {
+			return map[string]int{"up": 10, "down": 3}, nil
+		},
+		topOSFamiliesFn: func(context.Context) ([]db.OSFamilyCount, error) {
+			return []db.OSFamilyCount{{Family: "Linux", Count: 8}, {Family: "Windows", Count: 5}}, nil
+		},
+		topOpenPortsFn: func(context.Context) ([]db.PortCount, error) {
+			return []db.PortCount{{Port: 80, Count: 12}, {Port: 443, Count: 9}, {Port: 22, Count: 6}}, nil
+		},
+		staleHostCountFn:  func(context.Context) (int, error) { return 2, nil },
+		avgScanDurationFn: func(context.Context) (float64, error) { return 45.5, nil },
+		knowledgeScoreFn: func(context.Context) (db.KnowledgeScoreStats, error) {
+			return db.KnowledgeScoreStats{Average: 60, Band0to25: 2, Band25to50: 3, Band50to75: 5, Band75to100: 4}, nil
+		},
+		hostsByDeviceTypeFn: func(context.Context) ([]db.DeviceTypeCount, error) {
+			return []db.DeviceTypeCount{
+				{DeviceType: "server", Count: 6}, {DeviceType: "unknown", Count: 4}, {DeviceType: "printer", Count: 1},
+			}, nil
+		},
+	}
+}
+
+func getStatsSummary(t *testing.T, store StatsStore) *httptest.ResponseRecorder {
 	t.Helper()
-	sqlDB, mock, err := sqlmock.New()
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = sqlDB.Close() })
-	database := &db.DB{DB: sqlx.NewDb(sqlDB, "sqlmock")}
 	logger := slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil))
-	return NewStatsHandler(database, logger), mock
+	req := httptest.NewRequest(http.MethodGet, "/stats/summary", http.NoBody)
+	req = req.WithContext(context.WithValue(req.Context(), ContextKey("request_id"), "test-id"))
+	rr := httptest.NewRecorder()
+	NewStatsHandler(store, logger).GetStatsSummary(rr, req)
+	return rr
 }
-
-func statsRequest(t *testing.T) *http.Request {
-	t.Helper()
-	req := httptest.NewRequest(http.MethodGet, "/stats/summary", nil)
-	return req.WithContext(context.WithValue(req.Context(), ContextKey("request_id"), "test-id"))
-}
-
-// expectAllStatsQueries registers all six stats queries in order with happy-path defaults.
-func expectAllStatsQueries(mock sqlmock.Sqlmock) {
-	mock.ExpectQuery("SELECT status, COUNT").
-		WillReturnRows(sqlmock.NewRows([]string{"status", "count"}).
-			AddRow("up", 10).
-			AddRow("down", 3))
-
-	mock.ExpectQuery("SELECT os_family").
-		WillReturnRows(sqlmock.NewRows([]string{"os_family", "cnt"}).
-			AddRow("Linux", 8).
-			AddRow("Windows", 5))
-
-	mock.ExpectQuery("SELECT port").
-		WillReturnRows(sqlmock.NewRows([]string{"port", "cnt"}).
-			AddRow(80, 12).
-			AddRow(443, 9).
-			AddRow(22, 6))
-
-	mock.ExpectQuery("SELECT COUNT").
-		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(2))
-
-	mock.ExpectQuery("SELECT AVG").
-		WillReturnRows(sqlmock.NewRows([]string{"avg"}).AddRow(45.5))
-
-	mock.ExpectQuery("SELECT").
-		WillReturnRows(sqlmock.NewRows([]string{"avg", "d0", "d25", "d50", "d75"}).
-			AddRow(60.0, 2, 3, 5, 3))
-
-	mock.ExpectQuery("SELECT COALESCE\\(device_type").
-		WillReturnRows(sqlmock.NewRows([]string{"device_type", "cnt"}).
-			AddRow("server", 6).
-			AddRow("unknown", 4).
-			AddRow("printer", 1))
-}
-
-// ── GetStatsSummary ────────────────────────────────────────────────────────────
 
 func TestStatsHandler_GetStatsSummary_Success(t *testing.T) {
-	h, mock := newStatsHandlerWithMock(t)
-	expectAllStatsQueries(mock)
-
-	rr := httptest.NewRecorder()
-	h.GetStatsSummary(rr, statsRequest(t))
+	rr := getStatsSummary(t, fullStatsStore())
 
 	require.Equal(t, http.StatusOK, rr.Code)
 	assert.Equal(t, "application/json", rr.Header().Get("Content-Type"))
 
-	var resp StatsSummaryResponse
-	require.NoError(t, json.NewDecoder(rr.Body).Decode(&resp))
-
-	assert.Equal(t, 10, resp.HostsByStatus["up"])
-	assert.Equal(t, 3, resp.HostsByStatus["down"])
-	require.Len(t, resp.HostsByOSFamily, 2)
-	assert.Equal(t, "Linux", resp.HostsByOSFamily[0].Family)
-	assert.Equal(t, 8, resp.HostsByOSFamily[0].Count)
-	require.Len(t, resp.TopPorts, 3)
-	assert.Equal(t, 80, resp.TopPorts[0].Port)
-	assert.Equal(t, 12, resp.TopPorts[0].Count)
-	assert.Equal(t, 2, resp.StaleHostCount)
-	assert.InDelta(t, 45.5, resp.AvgScanDurationS, 0.01)
-	require.Len(t, resp.HostsByDeviceType, 3)
-	assert.Equal(t, DeviceTypeCount{DeviceType: "server", Count: 6}, resp.HostsByDeviceType[0])
-
-	require.NoError(t, mock.ExpectationsWereMet())
-}
-
-func TestStatsHandler_GetStatsSummary_EmptyDB(t *testing.T) {
-	h, mock := newStatsHandlerWithMock(t)
-
-	mock.ExpectQuery("SELECT status, COUNT").
-		WillReturnRows(sqlmock.NewRows([]string{"status", "count"}))
-	mock.ExpectQuery("SELECT os_family").
-		WillReturnRows(sqlmock.NewRows([]string{"os_family", "cnt"}))
-	mock.ExpectQuery("SELECT port").
-		WillReturnRows(sqlmock.NewRows([]string{"port", "cnt"}))
-	mock.ExpectQuery("SELECT COUNT").
-		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
-	mock.ExpectQuery("SELECT AVG").
-		WillReturnRows(sqlmock.NewRows([]string{"avg"}).AddRow(nil)) // NULL avg
-	mock.ExpectQuery("SELECT").
-		WillReturnRows(sqlmock.NewRows([]string{"avg", "d0", "d25", "d50", "d75"}).
-			AddRow(nil, 0, 0, 0, 0)) // empty DB
-	mock.ExpectQuery("SELECT COALESCE\\(device_type").
-		WillReturnRows(sqlmock.NewRows([]string{"device_type", "cnt"}))
-
-	rr := httptest.NewRecorder()
-	h.GetStatsSummary(rr, statsRequest(t))
-
-	require.Equal(t, http.StatusOK, rr.Code)
-	var resp StatsSummaryResponse
-	require.NoError(t, json.NewDecoder(rr.Body).Decode(&resp))
-
-	assert.Empty(t, resp.HostsByStatus)
-	assert.Empty(t, resp.HostsByOSFamily)
-	assert.Empty(t, resp.TopPorts)
-	assert.NotNil(t, resp.HostsByDeviceType)
-	assert.Empty(t, resp.HostsByDeviceType)
-	assert.Equal(t, 0, resp.StaleHostCount)
-	assert.Equal(t, 0.0, resp.AvgScanDurationS)
-	require.NoError(t, mock.ExpectationsWereMet())
-}
-
-func TestStatsHandler_GetStatsSummary_StatusQueryError(t *testing.T) {
-	h, mock := newStatsHandlerWithMock(t)
-	mock.ExpectQuery("SELECT status, COUNT").WillReturnError(fmt.Errorf("db error"))
-
-	rr := httptest.NewRecorder()
-	h.GetStatsSummary(rr, statsRequest(t))
-
-	assert.Equal(t, http.StatusInternalServerError, rr.Code)
-	require.NoError(t, mock.ExpectationsWereMet())
-}
-
-func TestStatsHandler_GetStatsSummary_OSFamilyQueryError(t *testing.T) {
-	h, mock := newStatsHandlerWithMock(t)
-	mock.ExpectQuery("SELECT status, COUNT").
-		WillReturnRows(sqlmock.NewRows([]string{"status", "count"}))
-	mock.ExpectQuery("SELECT os_family").WillReturnError(fmt.Errorf("db error"))
-
-	rr := httptest.NewRecorder()
-	h.GetStatsSummary(rr, statsRequest(t))
-
-	assert.Equal(t, http.StatusInternalServerError, rr.Code)
-	require.NoError(t, mock.ExpectationsWereMet())
-}
-
-func TestStatsHandler_GetStatsSummary_TopPortsQueryError(t *testing.T) {
-	h, mock := newStatsHandlerWithMock(t)
-	mock.ExpectQuery("SELECT status, COUNT").
-		WillReturnRows(sqlmock.NewRows([]string{"status", "count"}))
-	mock.ExpectQuery("SELECT os_family").
-		WillReturnRows(sqlmock.NewRows([]string{"os_family", "cnt"}))
-	mock.ExpectQuery("SELECT port").WillReturnError(fmt.Errorf("db error"))
-
-	rr := httptest.NewRecorder()
-	h.GetStatsSummary(rr, statsRequest(t))
-
-	assert.Equal(t, http.StatusInternalServerError, rr.Code)
-	require.NoError(t, mock.ExpectationsWereMet())
-}
-
-func TestStatsHandler_GetStatsSummary_StaleHostQueryError(t *testing.T) {
-	h, mock := newStatsHandlerWithMock(t)
-	mock.ExpectQuery("SELECT status, COUNT").
-		WillReturnRows(sqlmock.NewRows([]string{"status", "count"}))
-	mock.ExpectQuery("SELECT os_family").
-		WillReturnRows(sqlmock.NewRows([]string{"os_family", "cnt"}))
-	mock.ExpectQuery("SELECT port").
-		WillReturnRows(sqlmock.NewRows([]string{"port", "cnt"}))
-	mock.ExpectQuery("SELECT COUNT").WillReturnError(fmt.Errorf("db error"))
-
-	rr := httptest.NewRecorder()
-	h.GetStatsSummary(rr, statsRequest(t))
-
-	assert.Equal(t, http.StatusInternalServerError, rr.Code)
-	require.NoError(t, mock.ExpectationsWereMet())
-}
-
-func TestStatsHandler_GetStatsSummary_AvgDurationQueryError(t *testing.T) {
-	h, mock := newStatsHandlerWithMock(t)
-	mock.ExpectQuery("SELECT status, COUNT").
-		WillReturnRows(sqlmock.NewRows([]string{"status", "count"}))
-	mock.ExpectQuery("SELECT os_family").
-		WillReturnRows(sqlmock.NewRows([]string{"os_family", "cnt"}))
-	mock.ExpectQuery("SELECT port").
-		WillReturnRows(sqlmock.NewRows([]string{"port", "cnt"}))
-	mock.ExpectQuery("SELECT COUNT").
-		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
-	mock.ExpectQuery("SELECT AVG").WillReturnError(fmt.Errorf("db error"))
-
-	rr := httptest.NewRecorder()
-	h.GetStatsSummary(rr, statsRequest(t))
-
-	assert.Equal(t, http.StatusInternalServerError, rr.Code)
-	require.NoError(t, mock.ExpectationsWereMet())
-}
-
-func TestStatsHandler_GetStatsSummary_KnowledgeQueryError(t *testing.T) {
-	h, mock := newStatsHandlerWithMock(t)
-	mock.ExpectQuery("SELECT status, COUNT").
-		WillReturnRows(sqlmock.NewRows([]string{"status", "count"}))
-	mock.ExpectQuery("SELECT os_family").
-		WillReturnRows(sqlmock.NewRows([]string{"os_family", "cnt"}))
-	mock.ExpectQuery("SELECT port").
-		WillReturnRows(sqlmock.NewRows([]string{"port", "cnt"}))
-	mock.ExpectQuery("SELECT COUNT").
-		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
-	mock.ExpectQuery("SELECT AVG").
-		WillReturnRows(sqlmock.NewRows([]string{"avg"}).AddRow(0))
-	mock.ExpectQuery("SELECT").WillReturnError(fmt.Errorf("db error"))
-
-	rr := httptest.NewRecorder()
-	h.GetStatsSummary(rr, statsRequest(t))
-
-	assert.Equal(t, http.StatusInternalServerError, rr.Code)
-	require.NoError(t, mock.ExpectationsWereMet())
-}
-
-func TestStatsHandler_GetStatsSummary_ResponseShape(t *testing.T) {
-	h, mock := newStatsHandlerWithMock(t)
-	expectAllStatsQueries(mock)
-
-	rr := httptest.NewRecorder()
-	h.GetStatsSummary(rr, statsRequest(t))
-
-	require.Equal(t, http.StatusOK, rr.Code)
-
-	// Verify JSON field names match the documented API shape.
-	var raw map[string]json.RawMessage
-	require.NoError(t, json.NewDecoder(rr.Body).Decode(&raw))
-	assert.Contains(t, raw, "hosts_by_status")
-	assert.Contains(t, raw, "hosts_by_os_family")
-	assert.Contains(t, raw, "top_ports")
-	assert.Contains(t, raw, "stale_host_count")
-	assert.Contains(t, raw, "avg_scan_duration_s")
-	assert.Contains(t, raw, "avg_knowledge_score")
-	assert.Contains(t, raw, "knowledge_score_distribution")
-}
-
-// ── NewStatsHandler ────────────────────────────────────────────────────────────
-
-func TestNewStatsHandler(t *testing.T) {
-	sqlDB, _, err := sqlmock.New()
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = sqlDB.Close() })
-	database := &db.DB{DB: sqlx.NewDb(sqlDB, "sqlmock")}
-	logger := slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil))
-
-	h := NewStatsHandler(database, logger)
-	require.NotNil(t, h)
-}
-
-func TestStatsHandler_GetStatsSummary_DeviceTypeQueryError(t *testing.T) {
-	h, mock := newStatsHandlerWithMock(t)
-	mock.ExpectQuery("SELECT status, COUNT").
-		WillReturnRows(sqlmock.NewRows([]string{"status", "count"}))
-	mock.ExpectQuery("SELECT os_family").
-		WillReturnRows(sqlmock.NewRows([]string{"os_family", "cnt"}))
-	mock.ExpectQuery("SELECT port").
-		WillReturnRows(sqlmock.NewRows([]string{"port", "cnt"}))
-	mock.ExpectQuery("SELECT COUNT").
-		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
-	mock.ExpectQuery("SELECT AVG").
-		WillReturnRows(sqlmock.NewRows([]string{"avg"}).AddRow(0))
-	mock.ExpectQuery("SELECT").
-		WillReturnRows(sqlmock.NewRows([]string{"avg", "d0", "d25", "d50", "d75"}).AddRow(nil, 0, 0, 0, 0))
-	mock.ExpectQuery("SELECT COALESCE\\(device_type").WillReturnError(fmt.Errorf("db error"))
-
-	rr := httptest.NewRecorder()
-	h.GetStatsSummary(rr, statsRequest(t))
-
-	assert.Equal(t, http.StatusInternalServerError, rr.Code)
-	require.NoError(t, mock.ExpectationsWereMet())
-}
-
-func TestStatsHandler_GetStatsSummary_DeviceTypeJSONKeys(t *testing.T) {
-	h, mock := newStatsHandlerWithMock(t)
-	expectAllStatsQueries(mock)
-
-	rr := httptest.NewRecorder()
-	h.GetStatsSummary(rr, statsRequest(t))
-	require.Equal(t, http.StatusOK, rr.Code)
-
+	// Decode into a map so a missing or misspelled json tag fails the test.
 	var raw map[string]any
 	require.NoError(t, json.NewDecoder(rr.Body).Decode(&raw))
-	entries, ok := raw["hosts_by_device_type"].([]any)
-	require.True(t, ok, "hosts_by_device_type must be an array")
-	require.Len(t, entries, 3)
-	first := entries[0].(map[string]any)
-	assert.Equal(t, "server", first["device_type"])
-	assert.InDelta(t, 6, first["count"], 0)
+
+	assert.Equal(t, map[string]any{"up": 10.0, "down": 3.0}, raw["hosts_by_status"])
+	assert.Equal(t, []any{
+		map[string]any{"family": "Linux", "count": 8.0},
+		map[string]any{"family": "Windows", "count": 5.0},
+	}, raw["hosts_by_os_family"])
+	assert.Equal(t, []any{
+		map[string]any{"port": 80.0, "count": 12.0},
+		map[string]any{"port": 443.0, "count": 9.0},
+		map[string]any{"port": 22.0, "count": 6.0},
+	}, raw["top_ports"])
+	assert.InDelta(t, 2, raw["stale_host_count"], 0)
+	assert.InDelta(t, 45.5, raw["avg_scan_duration_s"], 0.001)
+	assert.InDelta(t, 60, raw["avg_knowledge_score"], 0.001)
+	assert.Equal(t, map[string]any{"0_25": 2.0, "25_50": 3.0, "50_75": 5.0, "75_100": 4.0},
+		raw["knowledge_score_distribution"])
+	assert.Equal(t, []any{
+		map[string]any{"device_type": "server", "count": 6.0},
+		map[string]any{"device_type": "unknown", "count": 4.0},
+		map[string]any{"device_type": "printer", "count": 1.0},
+	}, raw["hosts_by_device_type"])
 }
+
+// With nothing in the database the collections are [] and {}, never null.
+func TestStatsHandler_GetStatsSummary_EmptyCollectionsAreNotNull(t *testing.T) {
+	rr := getStatsSummary(t, &mockStatsStore{})
+
+	require.Equal(t, http.StatusOK, rr.Code)
+	body := rr.Body.String()
+	assert.Contains(t, body, `"hosts_by_status":{}`)
+	assert.Contains(t, body, `"hosts_by_os_family":[]`)
+	assert.Contains(t, body, `"top_ports":[]`)
+	assert.Contains(t, body, `"hosts_by_device_type":[]`)
+	assert.Contains(t, body, `"stale_host_count":0`)
+	assert.Contains(t, body, `"avg_scan_duration_s":0`)
+	assert.NotContains(t, body, "null")
+}
+
+func TestStatsHandler_GetStatsSummary_StoreErrors(t *testing.T) {
+	errStore := errors.New("db error")
+	tests := map[string]func(*mockStatsStore){
+		"hosts by status": func(m *mockStatsStore) {
+			m.hostsByStatusFn = func(context.Context) (map[string]int, error) { return nil, errStore }
+		},
+		"os families": func(m *mockStatsStore) {
+			m.topOSFamiliesFn = func(context.Context) ([]db.OSFamilyCount, error) { return nil, errStore }
+		},
+		"top ports": func(m *mockStatsStore) {
+			m.topOpenPortsFn = func(context.Context) ([]db.PortCount, error) { return nil, errStore }
+		},
+		"stale hosts": func(m *mockStatsStore) {
+			m.staleHostCountFn = func(context.Context) (int, error) { return 0, errStore }
+		},
+		"scan duration": func(m *mockStatsStore) {
+			m.avgScanDurationFn = func(context.Context) (float64, error) { return 0, errStore }
+		},
+		"knowledge score": func(m *mockStatsStore) {
+			m.knowledgeScoreFn = func(context.Context) (db.KnowledgeScoreStats, error) {
+				return db.KnowledgeScoreStats{}, errStore
+			}
+		},
+		"device types": func(m *mockStatsStore) {
+			m.hostsByDeviceTypeFn = func(context.Context) ([]db.DeviceTypeCount, error) { return nil, errStore }
+		},
+	}
+	for name, breakOne := range tests {
+		t.Run(name, func(t *testing.T) {
+			store := fullStatsStore()
+			breakOne(store)
+
+			rr := getStatsSummary(t, store)
+
+			assert.Equal(t, http.StatusInternalServerError, rr.Code)
+			assert.NotContains(t, rr.Body.String(), "hosts_by_status")
+		})
+	}
+}
+
+// The repository is what route setup passes in; it must satisfy the interface.
+var _ StatsStore = (*db.StatsRepository)(nil)
