@@ -133,9 +133,10 @@ This sets both is_active and scan_enabled to false.`,
 var networksExclusionsCmd = &cobra.Command{
 	Use:   "exclusions",
 	Short: "Manage network exclusions",
-	Long: `Manage IP addresses and ranges that should be excluded from discovery
-and scanning operations. Exclusions can be global (apply to all networks)
-or network-specific.`,
+	Long: `Manage IP addresses and ranges that discovery and scanning skip.
+Exclusions can be global (apply to all networks) or network-specific; a
+network's exclusions apply to any discovery or scan whose targets overlap
+that network, and to any scan that names a target by hostname.`,
 	Example: `  scanorama networks exclusions list
   scanorama networks exclusions add --cidr 192.168.1.1/32 --reason "Router"
   scanorama networks exclusions add --network corp-lan --cidr 192.168.1.0/29 --reason "Management subnet"`,
