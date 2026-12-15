@@ -173,6 +173,10 @@ type SmartScanService struct {
 	hasOpenPortsFn func(ctx context.Context, hostID uuid.UUID) (bool, error)
 	hasServicesFn  func(ctx context.Context, hostID uuid.UUID) (bool, error)
 
+	// exclusionsFn returns the network exclusions that apply to targets.
+	// Nil means no exclusions are checked; tests only.
+	exclusionsFn func(ctx context.Context, targets []string) (db.ExclusionList, error)
+
 	// auto-progression: re-queue hosts whose knowledge score is still below
 	// threshold after a scan completes. Disabled by default (opt-in).
 	autoProgressEnabled   bool
@@ -228,6 +232,7 @@ func NewSmartScanService(
 	}
 	svc.hasOpenPortsFn = svc.queryHasOpenPorts
 	svc.hasServicesFn = svc.queryHasServices
+	svc.exclusionsFn = db.NewNetworkRepository(database).ApplicableExclusions
 	return svc
 }
 
@@ -333,9 +338,21 @@ func (s *SmartScanService) EvaluateHostByID(ctx context.Context, hostID uuid.UUI
 // EvaluateHost determines the next recommended scan stage for a single host.
 // Returns a ScanStage with Stage == "skip" when no action is recommended.
 func (s *SmartScanService) EvaluateHost(ctx context.Context, host *db.Host) (*ScanStage, error) {
-	// Hosts that are gone or explicitly excluded from scanning are always skipped.
-	if host.Status == hostStatusGone || host.IgnoreScanning {
-		return &ScanStage{Stage: stageSkip, Reason: "host is gone or excluded from scanning"}, nil
+	excluded, err := s.loadExclusions(ctx, []*db.Host{host})
+	if err != nil {
+		return nil, err
+	}
+	return s.evaluateHost(ctx, host, excluded)
+}
+
+// evaluateHost is EvaluateHost with the exclusions that apply to host
+// already loaded, so batches load them once.
+func (s *SmartScanService) evaluateHost(
+	ctx context.Context, host *db.Host, excluded db.ExclusionList,
+) (*ScanStage, error) {
+	// Hosts that are gone, ignored or excluded are always skipped.
+	if reason := skipReason(host, excluded); reason != "" {
+		return &ScanStage{Stage: stageSkip, Reason: reason}, nil
 	}
 
 	hasOS := host.OSFamily != nil && *host.OSFamily != ""
@@ -520,8 +537,12 @@ func (s *SmartScanService) QueueIdentityEnrichment(ctx context.Context, hostID u
 	if err != nil {
 		return uuid.Nil, fmt.Errorf("failed to load host: %w", err)
 	}
-	if host.Status == hostStatusGone || host.IgnoreScanning {
-		return uuid.Nil, fmt.Errorf("host is gone or excluded from scanning")
+	excluded, err := s.loadExclusions(ctx, []*db.Host{host})
+	if err != nil {
+		return uuid.Nil, err
+	}
+	if reason := skipReason(host, excluded); reason != "" {
+		return uuid.Nil, fmt.Errorf("%s", reason)
 	}
 	stage := s.stageIdentityEnrichment(ctx, host)
 	return s.createAndQueueScan(ctx, host, stage, db.ScanSourceAPI)
@@ -543,6 +564,10 @@ func (s *SmartScanService) QueueBatch(ctx context.Context, filter BatchFilter) (
 	if err != nil {
 		return nil, err
 	}
+	excluded, err := s.loadExclusions(ctx, hosts)
+	if err != nil {
+		return nil, err
+	}
 
 	result := &BatchResult{Details: []BatchDetailEntry{}}
 
@@ -551,7 +576,7 @@ func (s *SmartScanService) QueueBatch(ctx context.Context, filter BatchFilter) (
 			break
 		}
 
-		stage, err := s.EvaluateHost(ctx, host)
+		stage, err := s.evaluateHost(ctx, host, excluded)
 		if err != nil {
 			s.logger.Warn("Failed to evaluate host for batch smart scan",
 				"host_id", host.ID, "error", err)
@@ -598,6 +623,7 @@ func (s *SmartScanService) ReEvaluateHosts(_ *db.DB, hostIDs []uuid.UUID) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 
+	hosts := make([]*db.Host, 0, len(hostIDs))
 	for _, id := range hostIDs {
 		if err := s.hostRepo.RecalculateKnowledgeScore(ctx, id); err != nil {
 			s.logger.Warn("Post-scan knowledge score update failed", "host_id", id, "error", err)
@@ -605,11 +631,19 @@ func (s *SmartScanService) ReEvaluateHosts(_ *db.DB, hostIDs []uuid.UUID) {
 		if err := s.hostRepo.RefreshDeviceType(ctx, id); err != nil {
 			s.logger.Warn("Post-scan device type classification failed", "host_id", id, "error", err)
 		}
-		host, err := s.hostRepo.GetHost(ctx, id)
-		if err != nil {
-			continue
+		if host, err := s.hostRepo.GetHost(ctx, id); err == nil {
+			hosts = append(hosts, host)
 		}
-		stage, err := s.EvaluateHost(ctx, host)
+	}
+
+	excluded, err := s.loadExclusions(ctx, hosts)
+	if err != nil {
+		s.logger.Warn("Post-scan stage evaluation skipped", "error", err)
+		return
+	}
+	for _, host := range hosts {
+		id := host.ID
+		stage, err := s.evaluateHost(ctx, host, excluded)
 		if err != nil {
 			continue
 		}
@@ -650,6 +684,45 @@ func (s *SmartScanService) exceedsAutoQueueLimit(ctx context.Context, hostIP str
 }
 
 // ── internal helpers ──────────────────────────────────────────────────────────
+
+// reasonHostExcluded explains why an excluded host gets no smart scan.
+const reasonHostExcluded = "host address is covered by a network exclusion"
+
+// reasonHostIgnored explains why a gone or ignored host gets no smart scan.
+const reasonHostIgnored = "host is gone or excluded from scanning"
+
+// skipReason returns why host must never be scanned, or "" when it may be:
+// it is gone, marked to be ignored, or its address is in excluded.
+func skipReason(host *db.Host, excluded db.ExclusionList) string {
+	switch {
+	case host.Status == hostStatusGone || host.IgnoreScanning:
+		return reasonHostIgnored
+	case excluded.Contains(host.IPAddress.IP):
+		return reasonHostExcluded
+	default:
+		return ""
+	}
+}
+
+// loadExclusions returns the network exclusions that apply to hosts, with
+// the same time bound as the other per-host queries.
+func (s *SmartScanService) loadExclusions(ctx context.Context, hosts []*db.Host) (db.ExclusionList, error) {
+	if s.exclusionsFn == nil || len(hosts) == 0 {
+		return nil, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, hostHasServicesQueryTimeout)
+	defer cancel()
+
+	targets := make([]string, len(hosts))
+	for i, host := range hosts {
+		targets[i] = host.IPAddress.String()
+	}
+	excluded, err := s.exclusionsFn(ctx, targets)
+	if err != nil {
+		return nil, fmt.Errorf("failed to load exclusions: %w", err)
+	}
+	return excluded, nil
+}
 
 // queryHasOpenPorts returns true if the host has at least one open port in port_scans.
 func (s *SmartScanService) queryHasOpenPorts(ctx context.Context, hostID uuid.UUID) (bool, error) {

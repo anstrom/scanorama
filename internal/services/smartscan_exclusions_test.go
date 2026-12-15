@@ -1,0 +1,144 @@
+package services
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/anstrom/scanorama/internal/db"
+)
+
+// withExclusions makes svc see cidrs as the exclusions that apply to any target.
+func withExclusions(svc *SmartScanService, cidrs ...string) *SmartScanService {
+	svc.exclusionsFn = func(context.Context, []string) (db.ExclusionList, error) {
+		return db.ParseExclusionList(cidrs), nil
+	}
+	return svc
+}
+
+func TestEvaluateHost_SkipsHostInExcludedRange(t *testing.T) {
+	svc := withExclusions(newTestService(false, false), "10.0.1.128/28")
+
+	stage, err := svc.EvaluateHost(context.Background(), hostUp("10.0.1.130"))
+	require.NoError(t, err)
+	assert.Equal(t, stageSkip, stage.Stage)
+	assert.Equal(t, reasonHostExcluded, stage.Reason)
+
+	// An address outside the excluded range still gets its stage.
+	stage, err = svc.EvaluateHost(context.Background(), hostUp("10.0.1.5"))
+	require.NoError(t, err)
+	assert.Equal(t, stageOSDetection, stage.Stage)
+}
+
+func TestEvaluateHost_ExclusionLookupFails(t *testing.T) {
+	svc := newTestService(false, false)
+	lookupErr := errors.New("connection reset")
+	svc.exclusionsFn = func(context.Context, []string) (db.ExclusionList, error) { return nil, lookupErr }
+
+	_, err := svc.EvaluateHost(context.Background(), hostUp("10.0.1.5"))
+	require.ErrorIs(t, err, lookupErr)
+}
+
+func TestQueueBatch_SkipsExcludedHosts(t *testing.T) {
+	var created []string
+	scanRepo := &mockSmartScanRepo{
+		createScanFn: func(_ context.Context, in db.CreateScanInput) (*db.Scan, error) {
+			created = append(created, in.Targets...)
+			return &db.Scan{ID: uuid.New()}, nil
+		},
+	}
+	hosts := []*db.Host{hostUp("10.0.1.5"), hostUp("10.0.1.250")}
+	hostRepo := &mockSmartHostRepo{
+		listHostsFn: func(_ context.Context, _ *db.HostFilters, _, _ int) ([]*db.Host, int64, error) {
+			return hosts, int64(len(hosts)), nil
+		},
+	}
+	lookups := 0
+	svc := &SmartScanService{
+		hostRepo:       hostRepo,
+		scanRepo:       scanRepo,
+		logger:         discardLogger(),
+		hasOpenPortsFn: func(_ context.Context, _ uuid.UUID) (bool, error) { return false, nil },
+		hasServicesFn:  func(_ context.Context, _ uuid.UUID) (bool, error) { return false, nil },
+		exclusionsFn: func(_ context.Context, targets []string) (db.ExclusionList, error) {
+			lookups++
+			assert.Equal(t, []string{"10.0.1.5", "10.0.1.250"}, targets)
+			return db.ParseExclusionList([]string{"10.0.1.250/32"}), nil
+		},
+	}
+
+	result, err := svc.QueueBatch(context.Background(), BatchFilter{Limit: 10})
+	require.NoError(t, err)
+	assert.Equal(t, 1, result.Queued)
+	assert.Equal(t, 1, result.Skipped)
+	assert.Equal(t, []string{"10.0.1.5"}, created, "no smart scan may target an excluded host")
+	assert.Equal(t, 1, lookups, "a batch loads its exclusions once")
+}
+
+func TestQueueBatch_ExclusionLookupFails(t *testing.T) {
+	hostRepo := &mockSmartHostRepo{
+		listHostsFn: func(_ context.Context, _ *db.HostFilters, _, _ int) ([]*db.Host, int64, error) {
+			return []*db.Host{hostUp("10.0.1.5")}, 1, nil
+		},
+	}
+	lookupErr := errors.New("connection reset")
+	svc := &SmartScanService{
+		hostRepo: hostRepo,
+		scanRepo: &mockSmartScanRepo{},
+		logger:   discardLogger(),
+		exclusionsFn: func(context.Context, []string) (db.ExclusionList, error) {
+			return nil, lookupErr
+		},
+	}
+
+	_, err := svc.QueueBatch(context.Background(), BatchFilter{Limit: 10})
+	require.ErrorIs(t, err, lookupErr)
+}
+
+func TestReEvaluateHosts_DoesNotAutoQueueExcludedHosts(t *testing.T) {
+	excludedHost := hostUp("10.0.1.250")
+	excludedHost.KnowledgeScore = 10
+	scanRepo := &mockSmartScanRepo{
+		createScanFn: func(context.Context, db.CreateScanInput) (*db.Scan, error) {
+			t.Fatal("no scan may be auto-queued for an excluded host")
+			return nil, nil
+		},
+	}
+	svc := withExclusions(&SmartScanService{
+		hostRepo: &mockSmartHostRepo{
+			getHostFn: func(context.Context, uuid.UUID) (*db.Host, error) { return excludedHost, nil },
+		},
+		scanRepo:       scanRepo,
+		logger:         discardLogger(),
+		hasOpenPortsFn: func(_ context.Context, _ uuid.UUID) (bool, error) { return false, nil },
+		hasServicesFn:  func(_ context.Context, _ uuid.UUID) (bool, error) { return false, nil },
+	}, "10.0.1.0/24")
+	svc.WithAutoProgression(AutoProgressDefaultThreshold, 0, 0)
+
+	svc.ReEvaluateHosts(nil, []uuid.UUID{excludedHost.ID})
+}
+
+func TestQueueIdentityEnrichment_RefusesExcludedHost(t *testing.T) {
+	host := hostUp("10.0.1.250")
+	scanRepo := &mockSmartScanRepo{
+		createScanFn: func(context.Context, db.CreateScanInput) (*db.Scan, error) {
+			t.Fatal("no scan may be created for an excluded host")
+			return nil, nil
+		},
+	}
+	svc := withExclusions(&SmartScanService{
+		hostRepo: &mockSmartHostRepo{
+			getHostFn: func(context.Context, uuid.UUID) (*db.Host, error) { return host, nil },
+		},
+		scanRepo: scanRepo,
+		logger:   discardLogger(),
+	}, "10.0.1.0/24")
+
+	_, err := svc.QueueIdentityEnrichment(context.Background(), host.ID)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), reasonHostExcluded)
+}
