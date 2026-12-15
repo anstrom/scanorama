@@ -2,6 +2,7 @@ package discovery
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -59,7 +60,6 @@ func TestBuildNmapLibraryOptions_TimingIndependentOfNetworkSize(t *testing.T) {
 		{methodICMP, "-T4"},
 		{methodARP, "-T4"},
 		{methodTCP, "-T3"},
-		{methodTCPConnect, "-T3"},
 	}
 	// 1 target, a /24 and a /23 — the /23 is the case that produced -T2.
 	targetCounts := []int{1, 254, 510}
@@ -117,4 +117,19 @@ func TestDiscoveryHostTimeout(t *testing.T) {
 			assert.Equal(t, tt.want, discoveryHostTimeout(tt.detectOS, tt.scan))
 		})
 	}
+}
+
+// #1282: tcp_connect, the discovery API's old name for tcp, still sends the
+// TCP SYN ping and is recorded as tcp.
+func TestWithCanonicalMethod(t *testing.T) {
+	in := &Config{Method: "tcp_connect"}
+	out := withCanonicalMethod(in)
+
+	assert.Equal(t, methodTCP, out.Method)
+	assert.Equal(t, "tcp_connect", in.Method, "the caller's config is not modified")
+
+	args := nmapArgs((&Engine{}).buildNmapLibraryOptions(makeTargets(1), out, maxTimeout))
+	assert.Contains(t, strings.Join(args, " "), "-PS")
+
+	assert.Equal(t, "bogus", withCanonicalMethod(&Config{Method: "bogus"}).Method)
 }
