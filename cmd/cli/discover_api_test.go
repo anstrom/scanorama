@@ -106,8 +106,8 @@ func TestDiscoverRun_CIDR(t *testing.T) {
 	require.NoError(t, discoverRun(client, &out, discoverOpts(discoverOptions{CIDR: "10.5.0.0/24", Method: "tcp"}),
 		time.Millisecond))
 
-	assert.Equal(t, map[string]any{"networks": []any{"10.5.0.0/24"}, "method": "tcp_connect"},
-		api.bodies["POST /discovery"], "the CLI's tcp is the API's tcp_connect")
+	assert.Equal(t, map[string]any{"networks": []any{"10.5.0.0/24"}, "method": "tcp"},
+		api.bodies["POST /discovery"], "the CLI and the API use the same method names")
 	assert.Contains(t, api.calls, "POST /discovery/job-1/start")
 	got := out.String()
 	assert.Contains(t, got, "Discovery of 10.5.0.0/24 completed: 12 host(s) found")

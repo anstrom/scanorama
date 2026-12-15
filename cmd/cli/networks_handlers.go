@@ -10,9 +10,12 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/spf13/cobra"
+
+	"github.com/anstrom/scanorama/internal/db"
 )
 
 // The API's enable and disable actions, which are also its path segments.
@@ -21,8 +24,24 @@ const (
 	networkActionDisable = "disable"
 )
 
-// networkDiscoveryMethods are the discovery methods the API accepts.
-var networkDiscoveryMethods = []string{methodTCP, defaultDiscoveryMethod, methodARP, methodICMP}
+// networkDiscoveryMethods are the discovery methods the API accepts, shared
+// by networks, discovery jobs and schedules.
+var networkDiscoveryMethods = db.DiscoveryMethods
+
+// discoveryMethodUsage describes the --method values for help text.
+const discoveryMethodUsage = "Discovery method: ping (ICMP echo), tcp (TCP SYN ping), arp (ARP scan), " +
+	"icmp (same probe as ping) or dns (reverse-DNS sweep); tcp_connect is accepted for tcp"
+
+// normalizeDiscoveryMethod checks method against the shared discovery method
+// names and returns its canonical spelling (tcp_connect becomes tcp).
+func normalizeDiscoveryMethod(method string) (string, error) {
+	canonical, ok := db.NormalizeDiscoveryMethod(method)
+	if !ok {
+		return "", fmt.Errorf("invalid discovery method '%s'. Valid methods: %s",
+			method, strings.Join(networkDiscoveryMethods, ", "))
+	}
+	return canonical, nil
+}
 
 // runNetworksCommand runs fn with an API client and the command's output,
 // and exits non-zero with a user-facing message when it fails.
@@ -103,12 +122,12 @@ func validateNetworkAdd(opts *networkAddOptions) error {
 	}
 	opts.CIDR = ipnet.String()
 
-	for _, method := range networkDiscoveryMethods {
-		if opts.Method == method {
-			return nil
-		}
+	method, err := normalizeDiscoveryMethod(opts.Method)
+	if err != nil {
+		return err
 	}
-	return fmt.Errorf("invalid discovery method '%s'. Valid methods: tcp, ping, arp, icmp", opts.Method)
+	opts.Method = method
+	return nil
 }
 
 func networksAdd(client *APIClient, out io.Writer, opts *networkAddOptions) error {
