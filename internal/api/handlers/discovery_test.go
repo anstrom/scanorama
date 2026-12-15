@@ -90,7 +90,7 @@ func TestDiscoveryHandler_ValidateDiscoveryRequest(t *testing.T) {
 			expectError: false,
 		},
 		{
-			name: "valid request with tcp_connect method",
+			name: "valid request with tcp_connect alias",
 			request: &DiscoveryRequest{
 				Name:     "TCP Discovery",
 				Networks: []string{"192.168.1.0/24"},
@@ -137,7 +137,7 @@ func TestDiscoveryHandler_ValidateDiscoveryRequest(t *testing.T) {
 				Method:   "invalid_method",
 			},
 			expectError: true,
-			errorMsg:    "invalid discovery method",
+			errorMsg:    "invalid method",
 		},
 		{
 			name: "invalid CIDR notation",
@@ -273,65 +273,32 @@ func TestDiscoveryHandler_ValidateBasicFields(t *testing.T) {
 	}
 }
 
-func TestDiscoveryHandler_ValidateMethod(t *testing.T) {
-	logger := createTestLogger()
-	handler := NewDiscoveryHandler(nilDiscoveryStore{}, logger, metrics.NewRegistry())
-
+// #1282: POST /discovery, networks and schedules share one set of method names.
+func TestCanonicalDiscoveryMethod(t *testing.T) {
 	tests := []struct {
-		name        string
-		method      string
-		expectError bool
+		method string
+		want   string
 	}{
-		{
-			name:        "valid ping method",
-			method:      "ping",
-			expectError: false,
-		},
-		{
-			name:        "valid arp method",
-			method:      "arp",
-			expectError: false,
-		},
-		{
-			name:        "valid icmp method",
-			method:      "icmp",
-			expectError: false,
-		},
-		{
-			name:        "valid tcp_connect method",
-			method:      "tcp_connect",
-			expectError: false,
-		},
-		{
-			name:        "valid dns method",
-			method:      "dns",
-			expectError: false,
-		},
-		{
-			name:        "invalid method",
-			method:      "invalid",
-			expectError: true,
-		},
-		{
-			name:        "empty method",
-			method:      "",
-			expectError: true,
-		},
-		{
-			name:        "case sensitive method",
-			method:      "PING",
-			expectError: true,
-		},
+		{"ping", "ping"},
+		{"tcp", "tcp"},
+		{"arp", "arp"},
+		{"icmp", "icmp"},
+		{"dns", "dns"},
+		{"tcp_connect", "tcp"}, // the discovery API's old name for tcp
+	}
+	for _, tt := range tests {
+		t.Run(tt.method, func(t *testing.T) {
+			got, err := canonicalDiscoveryMethod("method", tt.method)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			err := handler.validateMethod(tt.method)
-			if tt.expectError {
-				assert.Error(t, err)
-			} else {
-				assert.NoError(t, err)
-			}
+	for _, bad := range []string{"", "invalid", "PING", "udp"} {
+		t.Run("rejects "+bad, func(t *testing.T) {
+			_, err := canonicalDiscoveryMethod("method", bad)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "must be one of ping, tcp, arp, icmp, dns")
 		})
 	}
 }
@@ -615,11 +582,11 @@ func TestDiscoveryHandler_RequestToDBDiscovery(t *testing.T) {
 			request: &DiscoveryRequest{
 				Name:     "Multi-net Discovery",
 				Networks: []string{"192.168.1.0/24", "10.0.0.0/8"},
-				Method:   "tcp_connect",
+				Method:   "tcp",
 			},
 			validate: func(t *testing.T, result db.CreateDiscoveryJobInput) {
 				assert.Equal(t, []string{"192.168.1.0/24", "10.0.0.0/8"}, result.Networks)
-				assert.Equal(t, "tcp_connect", result.Method)
+				assert.Equal(t, "tcp", result.Method)
 			},
 		},
 		{
@@ -873,7 +840,7 @@ func TestDiscoveryHandler_DiscoveryToResponse_Pending(t *testing.T) {
 	job := &db.DiscoveryJob{
 		ID:        uuid.New(),
 		Network:   db.NetworkAddr{IPNet: *ipnet},
-		Method:    "tcp_connect",
+		Method:    "tcp",
 		Status:    "pending",
 		CreatedAt: time.Now().UTC(),
 	}

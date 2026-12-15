@@ -210,11 +210,8 @@ export function useRerunDiscovery() {
         {
           body: {
             networks: job.networks ?? [],
-            method: (job.method ?? "tcp_connect") as
-              | "ping"
-              | "tcp_connect"
-              | "arp"
-              | "icmp",
+            method: (job.method ??
+              "tcp") as CreateDiscoveryJobRequest["method"],
             name: job.name ? `${job.name} (rerun)` : undefined,
           },
         },

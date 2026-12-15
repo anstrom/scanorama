@@ -86,7 +86,7 @@ type ScheduleRequest struct {
 	NotifyEmails []string          `json:"notify_emails,omitempty"`
 	// Method and DetectOS apply to discovery schedules. An empty method uses
 	// the network's own discovery method.
-	Method   string `json:"method,omitempty" enums:"tcp,ping,arp,icmp"`
+	Method   string `json:"method,omitempty" enums:"ping,tcp,arp,icmp,dns"`
 	DetectOS bool   `json:"detect_os,omitempty"`
 	// LiveHostsOnly, ProfileID, OSFamily and MaxAgeHours apply to scan
 	// schedules: which of the network's hosts to scan, and with which profile.
@@ -116,7 +116,7 @@ type ScheduleResponse struct {
 	NotifyEmails []string          `json:"notify_emails,omitempty"`
 	// Method and DetectOS apply to discovery schedules. An empty method uses
 	// the network's own discovery method.
-	Method   string `json:"method,omitempty" enums:"tcp,ping,arp,icmp"`
+	Method   string `json:"method,omitempty" enums:"ping,tcp,arp,icmp,dns"`
 	DetectOS bool   `json:"detect_os,omitempty"`
 	// LiveHostsOnly, ProfileID, OSFamily and MaxAgeHours apply to scan
 	// schedules: which of the network's hosts to scan, and with which profile.
@@ -653,8 +653,12 @@ func (h *ScheduleHandler) validateScheduleType(scheduleType string) error {
 // validateScheduleTargeting checks the settings that say what a discovery or
 // scan job runs against.
 func validateScheduleTargeting(req *ScheduleRequest) error {
-	if req.Method != "" && !validDiscoveryMethods[req.Method] {
-		return fmt.Errorf("invalid method %q: must be one of ping, tcp, arp, icmp", req.Method)
+	if req.Method != "" {
+		method, err := canonicalDiscoveryMethod("method", req.Method)
+		if err != nil {
+			return err
+		}
+		req.Method = method
 	}
 	if req.MaxAgeHours < 0 {
 		return fmt.Errorf("max_age_hours cannot be negative")

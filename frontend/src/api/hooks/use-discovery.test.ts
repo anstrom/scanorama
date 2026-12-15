@@ -631,7 +631,7 @@ describe("useRerunDiscovery", () => {
     );
   });
 
-  it("defaults method to 'tcp_connect' when not provided", async () => {
+  it("defaults method to 'tcp' when not provided", async () => {
     const created = { ...mockJob, id: "job-new" };
     mockPost
       .mockResolvedValueOnce(okPost(created))
@@ -646,7 +646,7 @@ describe("useRerunDiscovery", () => {
       1,
       "/discovery",
       expect.objectContaining({
-        body: expect.objectContaining({ method: "tcp_connect" }),
+        body: expect.objectContaining({ method: "tcp" }),
       }),
     );
   });

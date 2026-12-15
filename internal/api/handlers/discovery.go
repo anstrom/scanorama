@@ -32,8 +32,6 @@ const (
 	maxTagLength            = 50
 	discoveryJobTypeStr     = "discovery"
 	discoveryStatusComplete = "completed"
-	discoveryMethodDNS      = "dns"
-	discoveryMethodTCP      = "tcp_connect"
 )
 
 // Progress estimation constants.
@@ -183,8 +181,10 @@ type DiscoveryRequest struct {
 	Name        string   `json:"name,omitempty" validate:"max=255"`
 	Description string   `json:"description,omitempty"`
 	Networks    []string `json:"networks" validate:"required,min=1"`
+	// Method is the discovery method: ping, tcp, arp, icmp or dns. tcp_connect
+	// is accepted as an alias for tcp and stored as tcp.
 	//nolint:lll // struct tags
-	Method     string            `json:"method" validate:"required,oneof=ping arp icmp tcp_connect dns" enums:"ping,arp,icmp,tcp_connect,dns"`
+	Method     string            `json:"method" validate:"required,oneof=ping tcp arp icmp dns tcp_connect" enums:"ping,tcp,arp,icmp,dns,tcp_connect"`
 	Ports      string            `json:"ports,omitempty"`
 	Timeout    time.Duration     `json:"timeout,omitempty"`
 	Retries    int               `json:"retries,omitempty"`
@@ -201,7 +201,7 @@ type DiscoveryResponse struct {
 	Name        string            `json:"name"`
 	Description string            `json:"description,omitempty"`
 	Networks    []string          `json:"networks"`
-	Method      string            `json:"method" enums:"ping,arp,icmp,tcp,tcp_connect,dns"`
+	Method      string            `json:"method" enums:"ping,tcp,arp,icmp,dns"`
 	Ports       string            `json:"ports,omitempty"`
 	Timeout     time.Duration     `json:"timeout,omitempty"`
 	Retries     int               `json:"retries,omitempty"`
@@ -615,9 +615,11 @@ func (h *DiscoveryHandler) validateDiscoveryRequest(req *DiscoveryRequest) error
 	if err := h.validateBasicFields(req); err != nil {
 		return err
 	}
-	if err := h.validateMethod(req.Method); err != nil {
+	method, err := canonicalDiscoveryMethod("method", req.Method)
+	if err != nil {
 		return err
 	}
+	req.Method = method
 	if err := h.validateNetworks(req.Networks); err != nil {
 		return err
 	}
@@ -633,20 +635,6 @@ func (h *DiscoveryHandler) validateBasicFields(req *DiscoveryRequest) error {
 	}
 	if len(req.Networks) == 0 {
 		return fmt.Errorf("at least one network is required")
-	}
-	return nil
-}
-
-func (h *DiscoveryHandler) validateMethod(method string) error {
-	validMethods := map[string]bool{
-		discoveryMethodPing: true,
-		discoveryMethodARP:  true,
-		discoveryMethodICMP: true,
-		discoveryMethodTCP:  true,
-		discoveryMethodDNS:  true,
-	}
-	if !validMethods[method] {
-		return fmt.Errorf("invalid discovery method: %s", method)
 	}
 	return nil
 }
@@ -704,7 +692,12 @@ func (h *DiscoveryHandler) getDiscoveryFilters(r *http.Request) db.DiscoveryFilt
 	}
 
 	if method := r.URL.Query().Get("method"); method != "" {
+		// Match jobs stored under the canonical name when a client filters
+		// by an alias such as tcp_connect.
 		filters.Method = method
+		if canonical, ok := db.NormalizeDiscoveryMethod(method); ok {
+			filters.Method = canonical
+		}
 	}
 
 	return filters

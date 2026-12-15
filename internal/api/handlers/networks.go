@@ -69,20 +69,25 @@ func (h *NetworkHandler) WithScanService(svc ScanServicer) *NetworkHandler {
 
 // CreateNetworkRequest represents the request body for creating a network.
 type CreateNetworkRequest struct {
-	Name            string  `json:"name"             validate:"required,min=1,max=100"`
-	CIDR            string  `json:"cidr"             validate:"required,cidr"`
-	Description     *string `json:"description,omitempty"`
-	DiscoveryMethod string  `json:"discovery_method" validate:"required,oneof=ping tcp arp icmp"`
-	IsActive        *bool   `json:"is_active,omitempty"`
-	ScanEnabled     *bool   `json:"scan_enabled,omitempty"`
+	Name        string  `json:"name"             validate:"required,min=1,max=100"`
+	CIDR        string  `json:"cidr"             validate:"required,cidr"`
+	Description *string `json:"description,omitempty"`
+	// DiscoveryMethod is ping, tcp, arp, icmp or dns. tcp_connect is accepted
+	// as an alias for tcp and stored as tcp.
+	DiscoveryMethod string `json:"discovery_method" validate:"required,oneof=ping tcp arp icmp dns tcp_connect"`
+	IsActive        *bool  `json:"is_active,omitempty"`
+	ScanEnabled     *bool  `json:"scan_enabled,omitempty"`
 }
 
 // UpdateNetworkRequest represents the request body for updating a network.
 type UpdateNetworkRequest struct {
-	Name            *string `json:"name,omitempty"             validate:"omitempty,min=1,max=100"`
-	CIDR            *string `json:"cidr,omitempty"             validate:"omitempty,cidr"`
-	Description     *string `json:"description,omitempty"`
-	DiscoveryMethod *string `json:"discovery_method,omitempty" validate:"omitempty,oneof=ping tcp arp icmp"`
+	Name        *string `json:"name,omitempty"             validate:"omitempty,min=1,max=100"`
+	CIDR        *string `json:"cidr,omitempty"             validate:"omitempty,cidr"`
+	Description *string `json:"description,omitempty"`
+	// DiscoveryMethod is ping, tcp, arp, icmp or dns. tcp_connect is accepted
+	// as an alias for tcp and stored as tcp.
+	//nolint:lll // struct tags
+	DiscoveryMethod *string `json:"discovery_method,omitempty" validate:"omitempty,oneof=ping tcp arp icmp dns tcp_connect"`
 	IsActive        *bool   `json:"is_active,omitempty"`
 	ScanEnabled     *bool   `json:"scan_enabled,omitempty"`
 }
@@ -189,20 +194,22 @@ func (h *NetworkHandler) parseReasonFromRequest(req *CreateExclusionRequest) str
 // ---------------------------------------------------------------------------
 
 const (
-	maxNetworkNameLen   = 100
-	discoveryMethodPing = "ping"
-	discoveryMethodARP  = "arp"
-	discoveryMethodICMP = "icmp"
-	defaultScanConnect  = "connect"
-	defaultPortRange    = "1-1024"
-	queryShowInactive   = "show_inactive"
+	maxNetworkNameLen  = 100
+	defaultScanConnect = "connect"
+	defaultPortRange   = "1-1024"
+	queryShowInactive  = "show_inactive"
 )
 
-var validDiscoveryMethods = map[string]bool{
-	discoveryMethodPing: true,
-	protoTCP:            true,
-	discoveryMethodARP:  true,
-	discoveryMethodICMP: true,
+// canonicalDiscoveryMethod checks method against the discovery method names
+// shared by networks, discovery jobs and schedules, and returns its canonical
+// spelling, so an alias such as tcp_connect is stored as tcp.
+func canonicalDiscoveryMethod(field, method string) (string, error) {
+	canonical, ok := db.NormalizeDiscoveryMethod(method)
+	if !ok {
+		return "", fmt.Errorf("invalid %s %q: must be one of %s",
+			field, method, strings.Join(db.DiscoveryMethods, ", "))
+	}
+	return canonical, nil
 }
 
 func (h *NetworkHandler) validateCreateNetworkRequest(req *CreateNetworkRequest) error {
@@ -218,9 +225,11 @@ func (h *NetworkHandler) validateCreateNetworkRequest(req *CreateNetworkRequest)
 	if err := validateNetworkCIDR(req.CIDR); err != nil {
 		return err
 	}
-	if !validDiscoveryMethods[req.DiscoveryMethod] {
-		return fmt.Errorf("invalid discovery_method %q: must be one of ping, tcp, arp, icmp", req.DiscoveryMethod)
+	method, err := canonicalDiscoveryMethod("discovery_method", req.DiscoveryMethod)
+	if err != nil {
+		return err
 	}
+	req.DiscoveryMethod = method
 	return nil
 }
 
@@ -238,8 +247,12 @@ func (h *NetworkHandler) validateUpdateNetworkRequest(req *UpdateNetworkRequest)
 			return err
 		}
 	}
-	if req.DiscoveryMethod != nil && !validDiscoveryMethods[*req.DiscoveryMethod] {
-		return fmt.Errorf("invalid discovery_method %q: must be one of ping, tcp, arp, icmp", *req.DiscoveryMethod)
+	if req.DiscoveryMethod != nil {
+		method, err := canonicalDiscoveryMethod("discovery_method", *req.DiscoveryMethod)
+		if err != nil {
+			return err
+		}
+		req.DiscoveryMethod = &method
 	}
 	return nil
 }
@@ -905,7 +918,7 @@ func (h *NetworkHandler) StartNetworkDiscovery(w http.ResponseWriter, r *http.Re
 	cidr := network.CIDR.String()
 	method := network.DiscoveryMethod
 	if method == "" {
-		method = protoTCP
+		method = db.DiscoveryMethodTCP
 	}
 
 	// Create the discovery job.

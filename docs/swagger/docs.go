@@ -8540,7 +8540,8 @@ const docTemplate = `{
                         "ping",
                         "tcp",
                         "arp",
-                        "icmp"
+                        "icmp",
+                        "dns"
                     ]
                 },
                 "host_count": {
@@ -9289,12 +9290,15 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "discovery_method": {
+                    "description": "DiscoveryMethod is ping, tcp, arp, icmp or dns. tcp_connect is accepted\nas an alias for tcp and stored as tcp.",
                     "type": "string",
                     "enum": [
                         "ping",
                         "tcp",
                         "arp",
-                        "icmp"
+                        "icmp",
+                        "dns",
+                        "tcp_connect"
                     ]
                 },
                 "is_active": {
@@ -9394,13 +9398,15 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "method": {
+                    "description": "Method is the discovery method: ping, tcp, arp, icmp or dns. tcp_connect\nis accepted as an alias for tcp and stored as tcp.",
                     "type": "string",
                     "enum": [
                         "ping",
+                        "tcp",
                         "arp",
                         "icmp",
-                        "tcp_connect",
-                        "dns"
+                        "dns",
+                        "tcp_connect"
                     ]
                 },
                 "name": {
@@ -9475,10 +9481,9 @@ const docTemplate = `{
                     "type": "string",
                     "enum": [
                         "ping",
+                        "tcp",
                         "arp",
                         "icmp",
-                        "tcp",
-                        "tcp_connect",
                         "dns"
                     ]
                 },
@@ -10725,10 +10730,11 @@ const docTemplate = `{
                     "description": "Method and DetectOS apply to discovery schedules. An empty method uses\nthe network's own discovery method.",
                     "type": "string",
                     "enum": [
-                        "tcp",
                         "ping",
+                        "tcp",
                         "arp",
-                        "icmp"
+                        "icmp",
+                        "dns"
                     ]
                 },
                 "name": {
@@ -10840,10 +10846,11 @@ const docTemplate = `{
                     "description": "Method and DetectOS apply to discovery schedules. An empty method uses\nthe network's own discovery method.",
                     "type": "string",
                     "enum": [
-                        "tcp",
                         "ping",
+                        "tcp",
                         "arp",
-                        "icmp"
+                        "icmp",
+                        "dns"
                     ]
                 },
                 "name": {
@@ -11070,12 +11077,15 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "discovery_method": {
+                    "description": "DiscoveryMethod is ping, tcp, arp, icmp or dns. tcp_connect is accepted\nas an alias for tcp and stored as tcp.",
                     "type": "string",
                     "enum": [
                         "ping",
                         "tcp",
                         "arp",
-                        "icmp"
+                        "icmp",
+                        "dns",
+                        "tcp_connect"
                     ]
                 },
                 "is_active": {

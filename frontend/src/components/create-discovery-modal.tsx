@@ -10,7 +10,7 @@ import { cn } from "../lib/utils";
 
 const METHODS = [
   { value: "ping", label: "Ping" },
-  { value: "tcp_connect", label: "TCP Connect" },
+  { value: "tcp", label: "TCP" },
   { value: "icmp", label: "ICMP" },
   { value: "arp", label: "ARP" },
   { value: "dns", label: "DNS Sweep" },
@@ -31,7 +31,7 @@ export function CreateDiscoveryModal({
 
   const [name, setName] = useState("");
   const [network, setNetwork] = useState("");
-  const [method, setMethod] = useState<Method>("tcp_connect");
+  const [method, setMethod] = useState<Method>("tcp");
   const [startImmediately, setStartImmediately] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
