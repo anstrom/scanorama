@@ -18,6 +18,7 @@ import (
 
 	"github.com/anstrom/scanorama/internal/db"
 	internaldns "github.com/anstrom/scanorama/internal/dns"
+	"github.com/anstrom/scanorama/internal/nmapexec"
 )
 
 // ─── helpers ──────────────────────────────────────────────────────────────────
@@ -123,6 +124,31 @@ func TestDiscover_ValidSmallNetwork_StartsJob(t *testing.T) {
 	require.NotNil(t, job)
 	assert.Equal(t, db.DiscoveryJobStatusRunning, job.Status)
 	assert.Equal(t, "tcp", job.Method)
+}
+
+func TestDiscover_BackgroundRunDoesNotChangeReturnedJob(t *testing.T) {
+	nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmap.Run, []string, error) {
+		return nil, nil, fmt.Errorf("nmap failed")
+	})
+	database, mock := newMockDB(t)
+	engine := NewEngine(database)
+
+	mock.ExpectExec(discoverJobInsert).
+		WithArgs(sqlmock.AnyArg(), nil, "192.168.1.0/30", "tcp", db.DiscoveryJobStatusRunning,
+			sqlmock.AnyArg(), nil, 0, 0).
+		WillReturnResult(sqlmock.NewResult(1, 1))
+	mock.ExpectExec(discoverJobInsert).
+		WithArgs(sqlmock.AnyArg(), nil, "192.168.1.0/30", "tcp", db.DiscoveryJobStatusFailed,
+			sqlmock.AnyArg(), sqlmock.AnyArg(), 0, 0).
+		WillReturnResult(sqlmock.NewResult(1, 1))
+
+	job, err := engine.Discover(context.Background(), &Config{Network: "192.168.1.0/30", Method: "tcp"})
+	require.NoError(t, err)
+
+	require.Eventually(t, func() bool { return mock.ExpectationsWereMet() == nil },
+		5*time.Second, 10*time.Millisecond, "the background run never saved the failed job")
+	assert.Equal(t, db.DiscoveryJobStatusRunning, job.Status, "the returned job is the one Discover saved")
+	assert.Nil(t, job.CompletedAt)
 }
 
 func TestDiscover_DBFailure_ReturnsError(t *testing.T) {

@@ -155,8 +155,10 @@ func (e *Engine) Discover(ctx context.Context, config *Config) (*db.DiscoveryJob
 		return nil, fmt.Errorf("failed to save discovery job: %w", err)
 	}
 
-	// Start discovery in background
-	go e.runDiscovery(ctx, job, config)
+	// Start discovery in background. It updates its own copy of the job, so
+	// the caller can read the returned one while the discovery runs.
+	running := *job
+	go e.runDiscovery(ctx, &running, config)
 
 	return job, nil
 }
