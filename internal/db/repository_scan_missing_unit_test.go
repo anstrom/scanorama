@@ -27,7 +27,7 @@ import (
 // scanRepoProfileColumns and scanRepoProfileRow are local to this file to avoid
 // redeclaring the package-level profileColumns/profileRow from profiles_unit_test.go.
 var scanRepoProfileColumns = []string{
-	"id", "name", "description", "os_family", "ports", "scan_type",
+	"id", "name", "description", "os_family", "os_pattern", "ports", "scan_type",
 	"timing", "scripts", "options", "priority", "built_in",
 	"created_at", "updated_at",
 }
@@ -35,7 +35,7 @@ var scanRepoProfileColumns = []string{
 func scanRepoProfileRow(id, name string) []driver.Value {
 	now := time.Now().UTC()
 	return []driver.Value{
-		id, name, nil, nil, "80,443", "connect",
+		id, name, nil, nil, nil, "80,443", "connect",
 		nil, nil, nil, 0, false,
 		now, now,
 	}

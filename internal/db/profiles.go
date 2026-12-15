@@ -1,6 +1,8 @@
 // Package db provides scan profile database operations for scanorama.
 package db
 
+import "github.com/lib/pq"
+
 // ProfileFilters represents filters for listing profiles.
 type ProfileFilters struct {
 	ScanType  string
@@ -8,22 +10,28 @@ type ProfileFilters struct {
 	SortOrder string
 }
 
-// parsePostgreSQLArray converts a PostgreSQL array interface{} to []string.
+// parsePostgreSQLArray converts a scanned PostgreSQL text[] value to []string.
+// The driver hands an array column scanned into an interface{} back as its
+// text form ({a,b}); a value that is already a slice is converted as is.
 func parsePostgreSQLArray(arrayInterface interface{}) []string {
-	if arrayInterface == nil {
+	switch v := arrayInterface.(type) {
+	case nil:
 		return nil
-	}
-
-	arr, ok := arrayInterface.([]interface{})
-	if !ok {
-		return nil
-	}
-
-	result := make([]string, len(arr))
-	for i, v := range arr {
-		if s, ok := v.(string); ok {
-			result[i] = s
+	case []interface{}:
+		result := make([]string, len(v))
+		for i, item := range v {
+			if s, ok := item.(string); ok {
+				result[i] = s
+			}
 		}
+		return result
+	case []byte, string:
+		var arr pq.StringArray
+		if err := arr.Scan(v); err != nil {
+			return nil
+		}
+		return []string(arr)
+	default:
+		return nil
 	}
-	return result
 }

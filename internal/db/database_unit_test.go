@@ -749,6 +749,17 @@ func TestParsePostgreSQLArray(t *testing.T) {
 		result := parsePostgreSQLArray(input)
 		assert.Nil(t, result)
 	})
+
+	// What lib/pq returns for a text[] column scanned into an interface{}.
+	t.Run("driver_text_form", func(t *testing.T) {
+		assert.Equal(t, []string{"linux", "freebsd"}, parsePostgreSQLArray([]byte("{linux,freebsd}")))
+		assert.Equal(t, []string{"a b", "c"}, parsePostgreSQLArray(`{"a b",c}`))
+		assert.Equal(t, []string{}, parsePostgreSQLArray([]byte("{}")))
+	})
+
+	t.Run("unsupported_type", func(t *testing.T) {
+		assert.Nil(t, parsePostgreSQLArray(42))
+	})
 }
 
 // TestAssignmentFunctions tests the various assignment utility functions.
