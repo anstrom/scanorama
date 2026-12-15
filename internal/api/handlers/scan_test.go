@@ -1008,28 +1008,19 @@ func setupScanHandlerTest(t *testing.T) (*ScanHandler, *db.DB, func()) {
 	metricsRegistry := metrics.NewRegistry()
 	handler := NewScanHandler(services.NewScanService(db.NewScanRepository(database), logger), logger, metricsRegistry)
 
-	// Clean up any leftover test data from previous runs.
-	// scan_jobs.network_id → networks(id) ON DELETE CASCADE (migration 011),
-	// so deleting a network cascades to its scan_jobs.
-	_, _ = database.Exec(`
-		DELETE FROM port_scans
-		WHERE job_id IN (
-			SELECT sj.id FROM scan_jobs sj
-			JOIN networks n ON sj.network_id = n.id
-			WHERE n.name LIKE 'ScanTest%'
-		)`)
-	_, _ = database.Exec(`DELETE FROM networks WHERE name LIKE 'ScanTest%'`)
+	// Clean up any leftover test data from previous runs, then again after
+	// the test. Scans keep their name in execution_details and are not linked
+	// to a network unless started for one, so they are deleted by name;
+	// port_scans go with them (ON DELETE CASCADE). Networks named ScanTest%
+	// come from older runs, when a range scan still created one.
+	deleteScanTestData := func() {
+		_, _ = database.Exec(`DELETE FROM scan_jobs WHERE execution_details->>'name' LIKE 'ScanTest%'`)
+		_, _ = database.Exec(`DELETE FROM networks WHERE name LIKE 'ScanTest%'`)
+	}
+	deleteScanTestData()
 
 	cleanup := func() {
-		// Clean up test data
-		_, _ = database.Exec(`
-			DELETE FROM port_scans
-			WHERE job_id IN (
-				SELECT sj.id FROM scan_jobs sj
-				JOIN networks n ON sj.network_id = n.id
-				WHERE n.name LIKE 'ScanTest%'
-			)`)
-		_, _ = database.Exec(`DELETE FROM networks WHERE name LIKE 'ScanTest%'`)
+		deleteScanTestData()
 		database.Close()
 	}
 

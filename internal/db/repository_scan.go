@@ -8,14 +8,11 @@ import (
 	stderrors "errors"
 	"fmt"
 	"log/slog"
-	"net"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/lib/pq"
-	"github.com/lib/pq/pqerror"
 
 	"github.com/anstrom/scanorama/internal/errors"
 )
@@ -44,35 +41,6 @@ const (
 	colLastRun        = "last_run"
 	colNullJSON       = "null"
 )
-
-// isHostTarget reports whether target represents a single host: a bare IP
-// address, a /32 (IPv4) / /128 (IPv6) CIDR, or a DNS hostname.
-// Such targets must not be stored as rows in the networks table;
-// they are passed directly to the scan runner via execution_details.
-func isHostTarget(target string) bool {
-	if net.ParseIP(target) != nil {
-		return true // bare IP — always maps to /32 or /128
-	}
-	_, ipNet, err := net.ParseCIDR(target)
-	if err != nil {
-		// Not an IP or CIDR — it must be a hostname (already validated by the
-		// service layer before reaching the DB).  Hostnames are host-scoped,
-		// not network-scoped, so we treat them like bare IPs.
-		return true
-	}
-	ones, bits := ipNet.Mask.Size()
-	return ones == bits // /32 for IPv4, /128 for IPv6
-}
-
-// allHostTargets reports whether every entry in targets is a single host.
-func allHostTargets(targets []string) bool {
-	for _, t := range targets {
-		if !isHostTarget(t) {
-			return false
-		}
-	}
-	return true
-}
 
 // ScanRepository implements ScanStore against a *DB connection.
 type ScanRepository struct {
@@ -278,74 +246,6 @@ func (r *ScanRepository) ListScans(
 	return scans, total, nil
 }
 
-// findOrCreateNetwork finds an existing network by CIDR or creates a new one.
-// Returns the network UUID to store as scan_jobs.network_id.
-func findOrCreateNetwork(ctx context.Context, tx *sql.Tx,
-	name, cidr, description, ports, scanType string) (uuid.UUID, error) {
-	var id uuid.UUID
-	err := tx.QueryRowContext(ctx,
-		`SELECT id FROM networks WHERE cidr = $1`, cidr).Scan(&id)
-	if err == nil {
-		return id, nil
-	}
-	if !stderrors.Is(err, sql.ErrNoRows) {
-		return uuid.Nil, sanitizeDBError("look up network by CIDR", err)
-	}
-
-	id = uuid.New()
-	// Use a savepoint so that a name-collision error (unique_violation on
-	// networks_name_key) can be recovered from without aborting the outer
-	// transaction. PostgreSQL marks a transaction as aborted on any error;
-	// ROLLBACK TO SAVEPOINT restores a clean state for the retry.
-	if _, err = tx.ExecContext(ctx, "SAVEPOINT sp_insert_network"); err != nil {
-		return uuid.Nil, sanitizeDBError("savepoint before create network", err)
-	}
-	// ON CONFLICT (cidr) handles concurrent inserts for the same CIDR by
-	// returning the winning row's id via RETURNING.
-	id, err = insertNetwork(ctx, tx, id, name, cidr, description, ports, scanType)
-	if err != nil {
-		// Roll back to the clean state before inspecting the error — the
-		// transaction is aborted after any error and must be restored before
-		// any further SQL can run.
-		if _, rbErr := tx.ExecContext(ctx, "ROLLBACK TO SAVEPOINT sp_insert_network"); rbErr != nil {
-			return uuid.Nil, sanitizeDBError("rollback savepoint after create network", rbErr)
-		}
-		// If the requested name is already taken by a different network,
-		// fall back to using the CIDR string as the network name.
-		if pqErr := pq.As(err); pqErr != nil &&
-			pqErr.Code == pqerror.UniqueViolation &&
-			pqErr.Constraint == "networks_name_key" {
-			id, err = insertNetwork(ctx, tx, uuid.New(), cidr, cidr, description, ports, scanType)
-		}
-		if err != nil {
-			return uuid.Nil, sanitizeDBError("create network", err)
-		}
-	}
-	if _, err = tx.ExecContext(ctx, "RELEASE SAVEPOINT sp_insert_network"); err != nil {
-		return uuid.Nil, sanitizeDBError("release savepoint after create network", err)
-	}
-	return id, nil
-}
-
-// insertNetwork executes the upsert that creates or reclaims a network row by CIDR.
-// Returns the actual UUID from RETURNING id (may differ from the input id when
-// ON CONFLICT fires and the existing row's id is returned instead).
-func insertNetwork(ctx context.Context, tx *sql.Tx,
-	id uuid.UUID, name, cidr, description, ports, scanType string) (uuid.UUID, error) {
-	err := tx.QueryRowContext(ctx, `
-		INSERT INTO networks (
-			id, name, cidr, description,
-			scan_ports, scan_type,
-			is_active, scan_enabled, discovery_method
-		) VALUES (
-			$1, $2, $3, $4, $5, $6, true, true, 'tcp'
-		)
-		ON CONFLICT (cidr) DO UPDATE SET name = EXCLUDED.name
-		RETURNING id
-	`, id, name, cidr, description, ports, scanType).Scan(&id)
-	return id, err
-}
-
 // createScanJob inserts a single scan_jobs row.
 //
 // The scan's own ports, scan_type and run options are always stored in
@@ -356,7 +256,7 @@ func insertNetwork(ctx context.Context, tx *sql.Tx,
 // to a network keeps its own name instead of showing the network's. Older
 // rows without a stored name still fall back to the networks row on read.
 //
-// networkID may be nil for host-targeted scans (all targets are /32 or /128).
+// networkID is nil for every scan not started for a network.
 //
 // The full target list is always stored in execution_details["scan_targets"],
 // so GetScan returns every target instead of only the network CIDR.
@@ -444,25 +344,12 @@ func (r *ScanRepository) CreateScan(ctx context.Context, input CreateScanInput) 
 	now := time.Now().UTC()
 	jobID := uuid.New()
 
-	// Networks are CIDR ranges with a prefix length < 32 (IPv4) or < 128 (IPv6).
-	// When every target is a single host (/32 / /128 or a bare IP) we must not
-	// create a networks row — instead we store all metadata in execution_details
-	// and leave network_id NULL.
-	//
-	// When the caller already knows the parent network (e.g. StartNetworkScan),
-	// skip the lookup/create branch entirely and use the supplied ID directly.
-	var networkID *uuid.UUID
-	if input.NetworkID != nil {
-		// Caller already resolved the parent network — use it directly.
-		networkID = input.NetworkID
-	} else if !allHostTargets(input.Targets) {
-		nid, err := findOrCreateNetwork(ctx, tx, input.Name, input.Targets[0],
-			input.Description, input.Ports, input.ScanType)
-		if err != nil {
-			return nil, err
-		}
-		networkID = &nid
-	}
+	// Only a scan started for a network (StartNetworkScan) is linked to it.
+	// Any other scan, of hosts or of a range, is stored with network_id NULL:
+	// its name, targets and settings live in execution_details, a scan never
+	// creates a networks row, and deleting a network (which cascades to its
+	// scan jobs) never takes ad-hoc scans with it.
+	networkID := input.NetworkID
 
 	if err := createScanJob(ctx, tx, jobID, networkID, now, &input); err != nil {
 		return nil, err
