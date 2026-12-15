@@ -2094,9 +2094,7 @@ func TestNetworkHandler_DeleteExclusion(t *testing.T) {
 			setupExclusion: func() string {
 				return "00000000-0000-0000-0000-000000000000"
 			},
-			// RemoveExclusion returns a plain fmt.Errorf (not a typed not-found error),
-			// so handleDatabaseError falls through to the 500 path.
-			expectedStatus: http.StatusInternalServerError,
+			expectedStatus: http.StatusNotFound,
 		},
 		{
 			name: "delete with invalid UUID",
