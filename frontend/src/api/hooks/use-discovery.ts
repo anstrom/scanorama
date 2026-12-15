@@ -4,6 +4,7 @@ import { ApiError } from "../errors";
 
 const BASE = import.meta.env.VITE_API_BASE_URL ?? "/api/v1";
 import type { components } from "../types";
+import type { DiscoveryMethod } from "../../lib/discovery-methods";
 
 type CreateDiscoveryJobRequest =
   components["schemas"]["handlers.DiscoveryRequest"];
@@ -210,8 +211,7 @@ export function useRerunDiscovery() {
         {
           body: {
             networks: job.networks ?? [],
-            method: (job.method ??
-              "tcp") as CreateDiscoveryJobRequest["method"],
+            method: (job.method ?? "tcp") as DiscoveryMethod,
             name: job.name ? `${job.name} (rerun)` : undefined,
           },
         },

@@ -8,11 +8,4 @@ export type DiscoveryJobResponse = components["schemas"]["handlers.DiscoveryResp
 export const PAGE_SIZE = 25;
 export const DISCOVERY_PAGE_SIZE = 10;
 
-
-export const DISCOVERY_METHOD_LABELS: Record<string, string> = {
-  ping: "Ping",
-  tcp: "TCP",
-  tcp_connect: "TCP Connect",
-  arp: "ARP",
-  icmp: "ICMP",
-};
+export { DISCOVERY_METHOD_LABELS } from "../../lib/discovery-methods";

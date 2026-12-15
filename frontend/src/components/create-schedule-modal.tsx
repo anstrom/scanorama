@@ -8,6 +8,7 @@ import {
 import { useNetworks } from "../api/hooks/use-networks";
 import { useToast } from "./toast-provider";
 import { cn, describeCron } from "../lib/utils";
+import type { DiscoveryMethod } from "../lib/discovery-methods";
 
 export interface ScheduleFormModalProps {
   mode: "create" | "edit";
@@ -23,7 +24,7 @@ export interface ScheduleFormModalProps {
      * schedule, so they are sent back unchanged.
      */
     preserved?: {
-      method?: "ping" | "tcp" | "arp" | "icmp" | "dns";
+      method?: DiscoveryMethod;
       detect_os?: boolean;
       live_hosts_only?: boolean;
       profile_id?: string;

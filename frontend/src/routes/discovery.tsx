@@ -2,6 +2,7 @@ import { useState } from "react";
 import { X, Plus, ArrowRight, GitCompare } from "lucide-react";
 import { useSearch } from "@tanstack/react-router";
 import { useToast } from "../components/toast-provider";
+import { DISCOVERY_METHOD_LABELS } from "../lib/discovery-methods";
 import { Button } from "../components/button";
 import {
   useDiscoveryJobs,
@@ -31,13 +32,6 @@ type DiscoveryJobResponse = components["schemas"]["handlers.DiscoveryResponse"];
 
 const PAGE_SIZE = 20;
 
-const METHOD_LABELS: Record<string, string> = {
-  ping: "Ping",
-  tcp: "TCP",
-  tcp_connect: "TCP Connect",
-  icmp: "ICMP",
-  arp: "ARP",
-};
 
 // ── Skeleton rows ─────────────────────────────────────────────────────────────
 
@@ -432,7 +426,7 @@ function DiscoveryDetailPanel({ job, onClose }: DetailPanelProps) {
                     label="Method"
                     value={
                       job.method
-                        ? (METHOD_LABELS[job.method] ?? job.method)
+                        ? (DISCOVERY_METHOD_LABELS[job.method] ?? job.method)
                         : undefined
                     }
                   />
@@ -780,7 +774,7 @@ export function DiscoveryPage() {
                       </td>
                       <td className="py-3 pr-4 text-text-secondary">
                         {job.method
-                          ? (METHOD_LABELS[job.method] ?? job.method)
+                          ? (DISCOVERY_METHOD_LABELS[job.method] ?? job.method)
                           : "—"}
                       </td>
                       <td className="py-3 pr-4">
