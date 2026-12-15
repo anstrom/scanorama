@@ -1374,6 +1374,59 @@ func TestDiscoveryHandler_StartStopDiscovery_Mock(t *testing.T) {
 // ── HostHandler ───────────────────────────────────────────────────────────────
 
 func TestHostHandler_ListHosts_Mock(t *testing.T) {
+	// #1281: a bad ?network= used to fail in the database as a 500.
+	t.Run("returns 400 for a network filter that is not an IP or CIDR", func(t *testing.T) {
+		h, _, ctrl := newHostHandlerWithMock(t)
+		defer ctrl.Finish()
+
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/hosts?network=not-a-cidr", nil)
+		w := httptest.NewRecorder()
+		h.ListHosts(w, req)
+
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+		var raw map[string]any
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
+		assert.Contains(t, raw["message"], "not an IP address or CIDR range")
+	})
+
+	t.Run("trims whitespace around the network filter", func(t *testing.T) {
+		h, store, ctrl := newHostHandlerWithMock(t)
+		defer ctrl.Finish()
+
+		store.EXPECT().
+			ListHosts(gomock.Any(), gomock.Any(), 0, 50).
+			DoAndReturn(func(_ context.Context, f *db.HostFilters, _, _ int) ([]*db.Host, int64, error) {
+				assert.Equal(t, "10.0.0.0/24", f.Network)
+				return []*db.Host{}, int64(0), nil
+			})
+
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/hosts?network=%2010.0.0.0/24%20", nil)
+		w := httptest.NewRecorder()
+		h.ListHosts(w, req)
+
+		assert.Equal(t, http.StatusOK, w.Code)
+	})
+
+	for _, network := range []string{"10.0.0.0/24", "10.0.0.5/24", "10.0.0.5", "2001:db8::/32"} {
+		t.Run("passes the network filter "+network+" to the store", func(t *testing.T) {
+			h, store, ctrl := newHostHandlerWithMock(t)
+			defer ctrl.Finish()
+
+			store.EXPECT().
+				ListHosts(gomock.Any(), gomock.Any(), 0, 50).
+				DoAndReturn(func(_ context.Context, f *db.HostFilters, _, _ int) ([]*db.Host, int64, error) {
+					assert.Equal(t, network, f.Network)
+					return []*db.Host{}, int64(0), nil
+				})
+
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/hosts?network="+network, nil)
+			w := httptest.NewRecorder()
+			h.ListHosts(w, req)
+
+			assert.Equal(t, http.StatusOK, w.Code)
+		})
+	}
+
 	t.Run("returns hosts from store", func(t *testing.T) {
 		h, store, ctrl := newHostHandlerWithMock(t)
 		defer ctrl.Finish()

@@ -233,7 +233,7 @@ type HostScanResponse struct {
 //	@Param	status query string false "Filter by status" Enums(up,down,unknown,gone)
 //	@Param	device_type query string false "Filter by device type; unknown includes unclassified hosts" Enums(router,switch,access_point,firewall,server,workstation,laptop,hypervisor,nas,printer,camera,phone,tablet,tv_media,iot,smart_home,game_console,voip,unknown)
 //	@Param	os query string false "Filter by OS family"
-//	@Param	network query string false "Filter by network CIDR"
+//	@Param	network query string false "Filter by IP address or CIDR range"
 //	@Param	vendor query string false "Filter by vendor"
 //	@Param	search query string false "Search IP address and hostname"
 //	@Param	sort_by query string false "Sort column"
@@ -247,7 +247,7 @@ type HostScanResponse struct {
 //	@Router	/hosts [get]
 //	@ID	listHosts
 func (h *HostHandler) ListHosts(w http.ResponseWriter, r *http.Request) {
-	if err := validateDeviceTypeParam(r); err != nil {
+	if err := validateHostFilterParams(r); err != nil {
 		writeError(w, r, http.StatusBadRequest, err)
 		return
 	}
@@ -549,11 +549,17 @@ func (d *DeviceTypeRequest) UnmarshalJSON(b []byte) error {
 // deviceTypeKey is the JSON key and query parameter for a host's device type.
 const deviceTypeKey = "device_type"
 
-// validateDeviceTypeParam rejects an unknown ?device_type= value. Shared by
-// ListHosts and ExportHosts, which both read the param via getHostFilters.
-func validateDeviceTypeParam(r *http.Request) error {
+// validateHostFilterParams rejects an unknown ?device_type= value and a
+// ?network= value that is neither an IP address nor a CIDR range (the query
+// casts it to inet, so a bad value would fail in the database as a 500).
+// Shared by ListHosts and ExportHosts, which both read the params via
+// getHostFilters.
+func validateHostFilterParams(r *http.Request) error {
 	if dt := r.URL.Query().Get(deviceTypeKey); dt != "" && !devicetype.Valid(dt) {
 		return fmt.Errorf("unknown device_type %q", dt)
+	}
+	if network := strings.TrimSpace(r.URL.Query().Get("network")); network != "" && !isIPOrCIDR(network) {
+		return fmt.Errorf("network %q is not an IP address or CIDR range", network)
 	}
 	return nil
 }
@@ -921,7 +927,7 @@ func (h *HostHandler) getHostFilters(r *http.Request) *db.HostFilters {
 		filters.Status = status
 	}
 
-	if network := r.URL.Query().Get("network"); network != "" {
+	if network := strings.TrimSpace(r.URL.Query().Get("network")); network != "" {
 		filters.Network = network
 	}
 
@@ -941,7 +947,7 @@ func (h *HostHandler) getHostFilters(r *http.Request) *db.HostFilters {
 		filters.Vendor = vendor
 	}
 
-	// Callers validate it first with validateDeviceTypeParam.
+	// Callers validate it first with validateHostFilterParams.
 	filters.DeviceType = r.URL.Query().Get(deviceTypeKey)
 
 	if filterJSON := r.URL.Query().Get("filter"); filterJSON != "" {

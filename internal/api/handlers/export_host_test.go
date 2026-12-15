@@ -224,3 +224,16 @@ func TestHostHandler_ExportHosts_MultiPage_CSV(t *testing.T) {
 	// header + exportPageSize data rows + 1 overflow row
 	assert.Len(t, rows, exportPageSize+2)
 }
+
+// #1281: a bad ?network= used to fail in the database as a 500.
+func TestHostHandler_ExportHosts_RejectsInvalidNetworkFilter(t *testing.T) {
+	h, _, ctrl := newHostHandlerWithMock(t)
+	defer ctrl.Finish()
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/hosts/export?network=not-a-cidr", nil)
+	w := httptest.NewRecorder()
+	h.ExportHosts(w, req)
+
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+	assert.Contains(t, w.Body.String(), "not an IP address or CIDR range")
+}

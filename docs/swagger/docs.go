@@ -2650,7 +2650,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Filter by network CIDR",
+                        "description": "Filter by IP address or CIDR range",
                         "name": "network",
                         "in": "query"
                     },
@@ -2950,7 +2950,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Filter by network CIDR",
+                        "description": "Filter by IP address or CIDR range",
                         "name": "network",
                         "in": "query"
                     },
