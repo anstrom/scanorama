@@ -226,15 +226,16 @@ func TestGetScanSummary_Unit(t *testing.T) {
 		db, mock := newMockDB(t)
 		mock.ExpectQuery(`SELECT`).WillReturnRows(
 			sqlmock.NewRows([]string{
-				"total_hosts", "total_ports", "open_ports", "closed_ports", "duration_seconds",
-			}).AddRow(3, 12, 5, 7, nil))
+				"total_hosts", "total_ports", "open_ports", "closed_ports", "filtered_ports", "duration_seconds",
+			}).AddRow(3, 15, 5, 7, 3, nil))
 
 		summary, err := NewScanRepository(db).GetScanSummary(ctx, scanID)
 		require.NoError(t, err)
 		assert.Equal(t, 3, summary.TotalHosts)
-		assert.Equal(t, 12, summary.TotalPorts)
+		assert.Equal(t, 15, summary.TotalPorts)
 		assert.Equal(t, 5, summary.OpenPorts)
 		assert.Equal(t, 7, summary.ClosedPorts)
+		assert.Equal(t, 3, summary.FilteredPorts)
 		assert.Equal(t, int64(0), summary.Duration)
 	})
 
@@ -243,8 +244,8 @@ func TestGetScanSummary_Unit(t *testing.T) {
 		dur := 42
 		mock.ExpectQuery(`SELECT`).WillReturnRows(
 			sqlmock.NewRows([]string{
-				"total_hosts", "total_ports", "open_ports", "closed_ports", "duration_seconds",
-			}).AddRow(1, 4, 2, 2, &dur))
+				"total_hosts", "total_ports", "open_ports", "closed_ports", "filtered_ports", "duration_seconds",
+			}).AddRow(1, 4, 2, 2, 0, &dur))
 
 		summary, err := NewScanRepository(db).GetScanSummary(ctx, scanID)
 		require.NoError(t, err)

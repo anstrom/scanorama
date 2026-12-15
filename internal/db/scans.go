@@ -330,12 +330,13 @@ type ScanResult struct {
 
 // ScanSummary represents aggregated scan statistics.
 type ScanSummary struct {
-	ScanID      uuid.UUID `json:"scan_id"`
-	TotalHosts  int       `json:"total_hosts"`
-	TotalPorts  int       `json:"total_ports"`
-	OpenPorts   int       `json:"open_ports"`
-	ClosedPorts int       `json:"closed_ports"`
-	Duration    int64     `json:"duration_ms"`
+	ScanID        uuid.UUID `json:"scan_id"`
+	TotalHosts    int       `json:"total_hosts"`
+	TotalPorts    int       `json:"total_ports"`
+	OpenPorts     int       `json:"open_ports"`
+	ClosedPorts   int       `json:"closed_ports"`
+	FilteredPorts int       `json:"filtered_ports"`
+	Duration      int64     `json:"duration_ms"`
 }
 
 // Diff status constants for ScanDiffEntry.

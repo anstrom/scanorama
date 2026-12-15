@@ -2320,6 +2320,7 @@ export interface components {
         "db.ScanSummary": {
             closed_ports?: number;
             duration_ms?: number;
+            filtered_ports?: number;
             open_ports?: number;
             scan_id?: string;
             total_hosts?: number;
