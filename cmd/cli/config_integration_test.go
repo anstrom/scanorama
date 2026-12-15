@@ -189,7 +189,7 @@ func TestDatabaseHelpersConfigIntegration(t *testing.T) {
 		result := getConfigFilePath()
 		assert.Equal(t, "config.yaml", result)
 
-		// The actual withDatabase function would try to load this config
+		// A command that opens the database would load this config
 		// We're testing that it would use the correct path
 	})
 

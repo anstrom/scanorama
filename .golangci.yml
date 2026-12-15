@@ -213,12 +213,6 @@ linters:
       - path: ^internal/auth/(apikey|session)_repository\.go$
         linters:
           - forbidigo
-      # Files that predate the rule. Remove an entry once its SQL has moved
-      # into a repository; do not add entries. The exemption is per file, so
-      # review must still catch new SQL added to a file listed here.
-      - path: ^(cmd/cli/(discover)\.go)$
-        linters:
-          - forbidigo
 
       # ========================
       # SWAGGER/API DOCUMENTATION EXCLUSIONS
