@@ -27,6 +27,8 @@ func TestNmapScannerCreation(t *testing.T) {
 
 // TestNmapLocalhostPingScan tests basic ping scan against localhost.
 func TestNmapLocalhostPingScan(t *testing.T) {
+	requireRealNmap(t)
+
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
@@ -78,6 +80,8 @@ func TestNmapVersionCheck(t *testing.T) {
 
 // TestNmapServiceContainer tests scanning the nginx service container.
 func TestNmapServiceContainer(t *testing.T) {
+	requireRealNmap(t)
+
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 
@@ -175,6 +179,8 @@ func TestNmapOptions(t *testing.T) {
 
 // TestNmapAllServicePorts tests scanning all service container ports at once.
 func TestNmapAllServicePorts(t *testing.T) {
+	requireRealNmap(t)
+
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
@@ -218,6 +224,7 @@ func TestNmapAllServicePorts(t *testing.T) {
 // scanServiceHelper performs an nmap scan of a specific service and logs results.
 func scanServiceHelper(t *testing.T, serviceName, port string, expectedPortID uint16) {
 	t.Helper()
+	requireRealNmap(t)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -274,6 +281,8 @@ func TestNmapSSHService(t *testing.T) {
 
 // TestNmapDiscoveryPingPrivileges tests if ICMP ping scanning works (requires root privileges).
 func TestNmapDiscoveryPingPrivileges(t *testing.T) {
+	requireRealNmap(t)
+
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
@@ -310,6 +319,8 @@ func TestNmapDiscoveryPingPrivileges(t *testing.T) {
 
 // TestNmapTCPDiscovery tests TCP-based host discovery (no root privileges required).
 func TestNmapTCPDiscovery(t *testing.T) {
+	requireRealNmap(t)
+
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 
@@ -366,6 +377,8 @@ func TestNmapTCPDiscovery(t *testing.T) {
 
 // TestNmapPrivilegeFreeScan tests scanning methods that work without root privileges.
 func TestNmapPrivilegeFreeScan(t *testing.T) {
+	requireRealNmap(t)
+
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 

@@ -14,6 +14,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/anstrom/scanorama/internal/nmapexec"
 )
 
 // testServices defines the ports and services available in our Docker test environment.
@@ -35,12 +37,22 @@ var testServices = struct {
 	requireAll:    false, // Set to false to skip tests that require missing services
 }
 
+// requireRealNmap skips a test that runs the real nmap unless
+// SCANORAMA_TEST_REAL_NMAP=1 lets nmapexec execute it.
+func requireRealNmap(t *testing.T) {
+	t.Helper()
+	if os.Getenv(nmapexec.RealNmapEnv) != "1" {
+		t.Skipf("runs the real nmap: set %s=1 to run it", nmapexec.RealNmapEnv)
+	}
+}
+
 // Returns true if all services are available, false otherwise.
 func setupTestEnvironment(t *testing.T) bool {
 	if testing.Short() {
 		t.Skip("Skipping test that requires Docker services in short mode")
 		return false
 	}
+	requireRealNmap(t)
 
 	maxRetries := 5
 	retryDelay := time.Second
@@ -239,6 +251,8 @@ func TestLocalScan(t *testing.T) {
 }
 
 func TestScanTimeout(t *testing.T) {
+	requireRealNmap(t)
+
 	tests := []struct {
 		name                 string
 		config               ScanConfig
@@ -313,6 +327,8 @@ func TestScanTimeout(t *testing.T) {
 }
 
 func TestScanResults(t *testing.T) {
+	requireRealNmap(t)
+
 	httpPort := testServices.HTTP
 
 	// Check if HTTP service is actually available
@@ -481,6 +497,8 @@ func TestPrintResults(t *testing.T) {
 }
 
 func TestServiceDetection(t *testing.T) {
+	requireRealNmap(t)
+
 	// Find which services are actually available
 	var availablePorts []string
 

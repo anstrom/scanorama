@@ -761,6 +761,7 @@ func TestStoreScanResults_OSFieldsPersisted(t *testing.T) {
 
 // TestRunScanWithDB_IntegrationTest is an end-to-end test of scanning with database storage.
 func TestRunScanWithDB_IntegrationTest(t *testing.T) {
+	requireRealNmap(t)
 	database := setupTestDB(t)
 	if database == nil {
 		return
