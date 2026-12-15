@@ -403,6 +403,28 @@ func TestNetworkHandler_ListNetworkDiscoveryJobs(t *testing.T) {
 		require.NoError(t, json.NewDecoder(w.Body).Decode(&resp))
 		pagination := resp["pagination"].(map[string]interface{})
 		assert.Equal(t, float64(0), pagination["total_items"])
+		data, ok := resp["data"].([]interface{})
+		require.True(t, ok, "empty job list must be [] not null")
+		assert.Empty(t, data)
+	})
+
+	t.Run("returns 404 for a network that does not exist", func(t *testing.T) {
+		h, _, store, ctrl := newNetworkHandlerWithDiscovery(t)
+		defer ctrl.Finish()
+
+		networkID := uuid.New()
+		store.EXPECT().
+			ListDiscoveryJobsByNetwork(gomock.Any(), networkID, 0, 50).
+			Return(nil, int64(0), errors.ErrNotFoundWithID("network", networkID.String()))
+
+		r := mux.NewRouter()
+		r.HandleFunc("/networks/{id}/discovery", h.ListNetworkDiscoveryJobs).Methods("GET")
+		req := httptest.NewRequest("GET", "/networks/"+networkID.String()+"/discovery", nil)
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusNotFound, w.Code)
+		assert.Contains(t, w.Body.String(), "network not found")
 	})
 
 	t.Run("returns paginated list of discovery jobs", func(t *testing.T) {

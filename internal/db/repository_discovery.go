@@ -310,6 +310,12 @@ func (r *DiscoveryRepository) ListDiscoveryJobsByNetwork(
 	).Scan(&total); err != nil {
 		return nil, 0, sanitizeDBError("count discovery jobs by network", err)
 	}
+	if total == 0 {
+		if err := requireRow(ctx, r.db, networkExistsQuery, "network", networkID); err != nil {
+			return nil, 0, err
+		}
+		return []*DiscoveryJob{}, 0, nil
+	}
 
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT id, network_id, network, method, started_at, completed_at,

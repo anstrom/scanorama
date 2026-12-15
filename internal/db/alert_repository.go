@@ -84,7 +84,15 @@ func (r *AlertRepository) ListAlertRulesForHost(
 		}
 		result = append(result, ar)
 	}
-	return result, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(result) == 0 {
+		if err := requireRow(ctx, r.db, hostExistsQuery, "host", hostID); err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
 }
 
 // CreateAlertRule inserts a new alert rule.

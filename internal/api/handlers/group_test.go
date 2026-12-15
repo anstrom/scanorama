@@ -393,6 +393,44 @@ func TestListGroupMembers_InvalidUUID(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, w.Code)
 }
 
+func TestListGroupMembers_EmptyGroupIsArray(t *testing.T) {
+	h, svc, ctrl := newGroupHandlerWithMock(t)
+	defer ctrl.Finish()
+
+	groupID := uuid.New()
+	svc.EXPECT().
+		GetGroupMembers(gomock.Any(), groupID, gomock.Any(), gomock.Any()).
+		Return([]*db.Host{}, int64(0), nil)
+
+	req := httptest.NewRequest(http.MethodGet, "/groups/"+groupID.String()+"/hosts", nil)
+	w := httptest.NewRecorder()
+	newGroupRouter(h).ServeHTTP(w, req)
+
+	require.Equal(t, http.StatusOK, w.Code)
+	var resp map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+	data, ok := resp["data"].([]any)
+	require.True(t, ok, "empty member list must be [] not null")
+	assert.Empty(t, data)
+}
+
+func TestListGroupMembers_GroupNotFound(t *testing.T) {
+	h, svc, ctrl := newGroupHandlerWithMock(t)
+	defer ctrl.Finish()
+
+	groupID := uuid.New()
+	svc.EXPECT().
+		GetGroupMembers(gomock.Any(), groupID, gomock.Any(), gomock.Any()).
+		Return(nil, int64(0), apierrors.ErrNotFoundWithID("group", groupID.String()))
+
+	req := httptest.NewRequest(http.MethodGet, "/groups/"+groupID.String()+"/hosts", nil)
+	w := httptest.NewRecorder()
+	newGroupRouter(h).ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusNotFound, w.Code)
+	assert.Contains(t, w.Body.String(), "group not found")
+}
+
 // ── AddGroupMembers ───────────────────────────────────────────────────────────
 
 func TestAddGroupMembers_Valid(t *testing.T) {

@@ -583,6 +583,9 @@ func TestNetworkService_GetNetworkExclusions_Empty(t *testing.T) {
 	mock.ExpectQuery(`SELECT`).
 		WithArgs(netID).
 		WillReturnRows(sqlmock.NewRows(exclusionColumns))
+	mock.ExpectQuery(`SELECT EXISTS`).
+		WithArgs(netID).
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
 
 	exclusions, err := svc.GetNetworkExclusions(context.Background(), netID)
 	require.NoError(t, err)

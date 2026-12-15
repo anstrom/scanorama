@@ -574,6 +574,22 @@ func TestListDeliveryLogs_EmptyIsArray(t *testing.T) {
 	assert.Empty(t, logs)
 }
 
+func TestListDeliveryLogs_WebhookNotFound(t *testing.T) {
+	endpointID := uuid.New()
+	svc := &mockWebhookServicer{
+		listLogsFn: func(_ context.Context, _ uuid.UUID, _ int) ([]*db.WebhookDeliveryLog, error) {
+			return nil, apierrors.ErrNotFoundWithID("webhook", endpointID.String())
+		},
+	}
+	r := newWebhookRouter(newWebhookHandler(svc))
+	req := httptest.NewRequest(http.MethodGet, "/webhooks/"+endpointID.String()+"/logs", nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusNotFound, w.Code)
+	assert.Contains(t, w.Body.String(), "webhook not found")
+}
+
 func TestListDeliveryLogs_LimitFromQuery(t *testing.T) {
 	endpointID := uuid.New()
 	svc := &mockWebhookServicer{

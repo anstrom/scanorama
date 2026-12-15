@@ -476,3 +476,20 @@ func TestListAlertRulesForHost_EmptyArray(t *testing.T) {
 	body := w.Body.String()
 	assert.Contains(t, body, `"alert_rules":[]`)
 }
+
+func TestListAlertRulesForHost_HostNotFound(t *testing.T) {
+	hostID := uuid.New()
+	svc := &mockAlertServicer{
+		listForHostFn: func(_ context.Context, _ uuid.UUID) ([]*db.AlertRule, error) {
+			return nil, apierrors.ErrNotFoundWithID("host", hostID.String())
+		},
+	}
+	router := newAlertRouter(newAlertHandler(svc))
+
+	req := httptest.NewRequest(http.MethodGet, "/hosts/"+hostID.String()+"/alerts", nil)
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusNotFound, w.Code)
+	assert.Contains(t, w.Body.String(), "host not found")
+}

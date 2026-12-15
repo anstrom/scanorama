@@ -195,5 +195,13 @@ func (r *WebhookRepository) ListDeliveryLogs(
 		}
 		result = append(result, l)
 	}
-	return result, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(result) == 0 {
+		if err := requireRow(ctx, r.db, webhookEndpointExistsQuery, "webhook", endpointID); err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
 }

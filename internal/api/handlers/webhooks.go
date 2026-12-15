@@ -304,6 +304,7 @@ func (h *WebhookHandler) writeTestFailure(
 //	@Param	limit  query     int     false  "Maximum log entries (default 50, max 200)"
 //	@Success	200 {object} WebhookDeliveryLogListResponse
 //	@Failure	400    {object} ErrorResponse
+//	@Failure	404    {object} ErrorResponse
 //	@Failure	500    {object} ErrorResponse
 //	@Security	ApiKeyAuth
 //	@Router	/webhooks/{id}/logs [get]
@@ -325,7 +326,7 @@ func (h *WebhookHandler) ListDeliveryLogs(w http.ResponseWriter, r *http.Request
 
 	logs, err := h.svc.ListDeliveryLogs(r.Context(), id, limit)
 	if err != nil {
-		handleDatabaseError(w, r, err, "list", "delivery logs", h.logger)
+		handleDatabaseError(w, r, err, "list delivery logs for", "webhook", h.logger)
 		return
 	}
 	if logs == nil {
