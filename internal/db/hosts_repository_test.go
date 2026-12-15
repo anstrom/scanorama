@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -288,4 +289,50 @@ func TestHostRepository_UpdateHost_NotesRoundTrip(t *testing.T) {
 	cleared, err := repo.UpdateHost(ctx, stored.ID, UpdateHostInput{Notes: &empty})
 	require.NoError(t, err)
 	assert.Nil(t, cleared.Notes, "an empty string clears notes to NULL")
+}
+
+// TestHostRepository_ListHosts_SearchIsLiteral checks against PostgreSQL that
+// '%' and '_' in a search term match themselves, not any text.
+func TestHostRepository_ListHosts_SearchIsLiteral(t *testing.T) {
+	db := connectTestDB(t)
+	repo := NewHostRepository(db)
+	ctx := context.Background()
+
+	suffix := uuid.NewString()[:8]
+	hosts := map[string]string{
+		"203.0.113.141": "web_01-" + suffix,
+		"203.0.113.142": "webx01-" + suffix,
+		"203.0.113.143": "pct%host-" + suffix,
+	}
+	for ipStr, hostname := range hosts {
+		_, _ = db.ExecContext(ctx, `DELETE FROM hosts WHERE ip_address = $1::inet`, ipStr)
+		name := hostname
+		host := &Host{
+			ID: uuid.New(), IPAddress: IPAddr{IP: net.ParseIP(ipStr)},
+			Hostname: &name, Status: HostStatusUp,
+		}
+		require.NoError(t, repo.CreateOrUpdate(ctx, host))
+	}
+	t.Cleanup(func() {
+		for ipStr := range hosts {
+			_, _ = db.ExecContext(context.Background(), `DELETE FROM hosts WHERE ip_address = $1::inet`, ipStr)
+		}
+	})
+
+	search := func(term string) []string {
+		t.Helper()
+		listed, _, err := repo.ListHosts(ctx, &HostFilters{Search: term}, 0, 100)
+		require.NoError(t, err)
+		var names []string
+		for _, h := range listed {
+			if h.Hostname != nil && strings.HasSuffix(*h.Hostname, suffix) {
+				names = append(names, *h.Hostname)
+			}
+		}
+		return names
+	}
+
+	assert.Equal(t, []string{"web_01-" + suffix}, search("web_01"), "'_' matches only an underscore")
+	assert.Equal(t, []string{"pct%host-" + suffix}, search("%host-"+suffix), "'%' matches only a percent sign")
+	assert.Empty(t, search(`web\01`), "a backslash matches only a backslash")
 }

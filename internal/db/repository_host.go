@@ -1155,7 +1155,7 @@ func buildHostFilters(filters *HostFilters) (whereClause string, args []interfac
 	// append it manually after the standard conditions have been built.
 	if filters.Search != "" {
 		paramIdx := len(args) + 1
-		pattern := "%" + filters.Search + "%"
+		pattern := containsPattern(filters.Search)
 		searchFragment := fmt.Sprintf(
 			" AND (h.ip_address::text ILIKE $%d OR h.hostname ILIKE $%d)",
 			paramIdx, paramIdx,
@@ -1173,7 +1173,7 @@ func buildHostFilters(filters *HostFilters) (whereClause string, args []interfac
 
 	if filters.Vendor != "" {
 		paramIdx := len(args) + 1
-		pattern := "%" + filters.Vendor + "%"
+		pattern := containsPattern(filters.Vendor)
 		vendorFragment := fmt.Sprintf("h.vendor ILIKE $%d", paramIdx)
 		if whereClause == "" {
 			whereClause = fmt.Sprintf("WHERE %s", vendorFragment)
