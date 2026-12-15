@@ -52,7 +52,7 @@ type portListResolverIface interface {
 //  2. OS-matched curated ports from port_definitions (Proposal B).
 //  3. Fleet top-N open ports from port_scans (Proposal A).
 type PortListResolver struct {
-	db           *db.DB
+	portRepo     *db.PortRepository
 	settingsRepo *db.SettingsRepository
 	logger       *slog.Logger
 }
@@ -64,7 +64,7 @@ func NewPortListResolver(database *db.DB, logger *slog.Logger) *PortListResolver
 		logger = slog.Default()
 	}
 	return &PortListResolver{
-		db:           database,
+		portRepo:     db.NewPortRepository(database),
 		settingsRepo: db.NewSettingsRepository(database),
 		logger:       logger,
 	}
@@ -142,69 +142,23 @@ func osPortsLimit(limit int) int {
 }
 
 // queryOSPorts returns TCP ports from port_definitions associated with the
-// given OS family, ordered by is_standard DESC then port ASC.
+// given OS family. A failed query skips the source (fail-open: the caller
+// still has the others).
 func (r *PortListResolver) queryOSPorts(ctx context.Context, osFamily string, limit int) []int {
-	rows, err := r.db.QueryContext(ctx, `
-		SELECT port
-		FROM port_definitions
-		WHERE os_families @> ARRAY[$1]::text[]
-		  AND protocol = 'tcp'
-		ORDER BY is_standard DESC, port ASC
-		LIMIT $2`, osFamily, limit)
+	ports, err := r.portRepo.OSFamilyPorts(ctx, osFamily, limit)
 	if err != nil {
 		r.logger.Warn("failed to query OS port definitions, skipping source", "os_family", osFamily, "error", err)
-		return nil
-	}
-	defer func() { _ = rows.Close() }()
-
-	var ports []int
-	for rows.Next() {
-		var p int
-		if err := rows.Scan(&p); err != nil {
-			r.logger.Warn("failed to scan OS port row, skipping", "error", err)
-			continue
-		}
-		ports = append(ports, p)
-	}
-	if err := rows.Err(); err != nil {
-		// Discard ports accumulated so far — partial lists are less safe than
-		// skipping the source entirely (fail-open: caller still has other sources).
-		r.logger.Warn("error iterating OS port rows, source skipped", "os_family", osFamily, "error", err)
 		return nil
 	}
 	return ports
 }
 
 // queryFleetTopPorts returns the top-N TCP ports most commonly seen open across
-// the fleet, ordered by distinct host count descending.
+// the fleet. A failed query skips the source.
 func (r *PortListResolver) queryFleetTopPorts(ctx context.Context, limit int) []int {
-	rows, err := r.db.QueryContext(ctx, `
-		SELECT port
-		FROM port_scans
-		WHERE state = 'open'
-		  AND protocol = 'tcp'
-		GROUP BY port
-		ORDER BY COUNT(DISTINCT host_id) DESC
-		LIMIT $1`, limit)
+	ports, err := r.portRepo.FleetTopOpenPorts(ctx, limit)
 	if err != nil {
 		r.logger.Warn("failed to query fleet top ports, skipping source", "error", err)
-		return nil
-	}
-	defer func() { _ = rows.Close() }()
-
-	var ports []int
-	for rows.Next() {
-		var p int
-		if err := rows.Scan(&p); err != nil {
-			r.logger.Warn("failed to scan fleet port row, skipping", "error", err)
-			continue
-		}
-		ports = append(ports, p)
-	}
-	if err := rows.Err(); err != nil {
-		// Discard ports accumulated so far — partial lists are less safe than
-		// skipping the source entirely (fail-open: caller still has other sources).
-		r.logger.Warn("error iterating fleet port rows, source skipped", "error", err)
 		return nil
 	}
 	return ports
