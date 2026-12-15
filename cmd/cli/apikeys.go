@@ -289,11 +289,11 @@ func displayAPIKeysTable(keys []auth.APIKeyInfo) {
 
 		// Format timestamps
 		created := key.CreatedAt.Format("2006-01-02 15:04")
-		lastUsed := "Never"
+		lastUsed := neverText
 		if key.LastUsedAt != nil {
 			lastUsed = key.LastUsedAt.Format("2006-01-02 15:04")
 		}
-		expires := "Never"
+		expires := neverText
 		if key.ExpiresAt != nil {
 			expires = key.ExpiresAt.Format("2006-01-02 15:04")
 		}

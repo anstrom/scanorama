@@ -189,6 +189,23 @@ scanorama apikeys list
 scanorama apikeys delete <id>
 ```
 
+### Networks
+
+The `networks` commands talk to the running server over its API, so they need the server up and
+`SCANORAMA_API_KEY` set. They do not open the database.
+
+```bash
+scanorama networks list [--show-inactive]
+scanorama networks add --name office --cidr 192.168.1.0/24 [--method ping|tcp|arp|icmp]
+scanorama networks show office
+scanorama networks enable office      # also: disable, rename <old> <new>, remove
+scanorama networks exclusions add --cidr 192.168.1.9 --network office --reason "printer"
+scanorama networks exclusions add --cidr 10.9.9.9 --global
+scanorama networks exclusions list [--network office | --global]
+scanorama networks exclusions remove <exclusion-id>
+scanorama networks stats
+```
+
 ### Discovery
 
 ```bash

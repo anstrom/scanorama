@@ -1,169 +1,179 @@
 // Package cli provides command-line interface commands for the Scanorama network scanner.
-// This file contains database query and display helper functions for the networks subcommands.
+// This file holds the networks commands' API calls and output formatting.
 package cli
 
 import (
 	"fmt"
+	"io"
 	"net"
-	"os"
+	"net/url"
+	"strconv"
 	"strings"
 	"time"
-
-	"github.com/anstrom/scanorama/internal/db"
 )
 
-func queryNetworks(database *db.DB, showInactive bool) ([]db.Network, error) {
-	query := `
-		SELECT id, name, cidr, description, discovery_method, is_active, scan_enabled,
-		       last_discovery, last_scan, host_count, active_host_count, created_at, updated_at, created_by
-		FROM networks`
+const (
+	networksEndpoint   = "/networks"
+	exclusionsEndpoint = "/exclusions"
 
-	args := []interface{}{}
-	if !showInactive {
-		query += " WHERE is_active = true"
-	}
+	// networksPageSize is the largest page the API serves.
+	networksPageSize = 100
+)
 
-	query += " ORDER BY name"
-
-	rows, err := database.Query(query, args...)
-	if err != nil {
-		return nil, fmt.Errorf("query failed: %w", err)
-	}
-	defer func() {
-		if closeErr := rows.Close(); closeErr != nil {
-			fmt.Fprintf(os.Stderr, "Warning: failed to close rows: %v\n", closeErr)
-		}
-	}()
-
-	var networks []db.Network
-	for rows.Next() {
-		var network db.Network
-		var cidrStr string
-
-		err := rows.Scan(
-			&network.ID,
-			&network.Name,
-			&cidrStr,
-			&network.Description,
-			&network.DiscoveryMethod,
-			&network.IsActive,
-			&network.ScanEnabled,
-			&network.LastDiscovery,
-			&network.LastScan,
-			&network.HostCount,
-			&network.ActiveHostCount,
-			&network.CreatedAt,
-			&network.UpdatedAt,
-			&network.CreatedBy,
-		)
-		if err != nil {
-			return nil, fmt.Errorf("scan failed: %w", err)
-		}
-
-		// Parse CIDR
-		_, ipnet, err := net.ParseCIDR(cidrStr)
-		if err != nil {
-			return nil, fmt.Errorf("invalid CIDR in database: %w", err)
-		}
-		network.CIDR = db.NetworkAddr{IPNet: *ipnet}
-
-		networks = append(networks, network)
-	}
-
-	return networks, nil
+// apiNetwork is a network as the API returns it.
+type apiNetwork struct {
+	ID              string     `json:"id"`
+	Name            string     `json:"name"`
+	CIDR            string     `json:"cidr"`
+	Description     *string    `json:"description,omitempty"`
+	DiscoveryMethod string     `json:"discovery_method"`
+	IsActive        bool       `json:"is_active"`
+	ScanEnabled     bool       `json:"scan_enabled"`
+	LastDiscovery   *time.Time `json:"last_discovery,omitempty"`
+	LastScan        *time.Time `json:"last_scan,omitempty"`
+	HostCount       int        `json:"host_count"`
+	ActiveHostCount int        `json:"active_host_count"`
+	CreatedAt       time.Time  `json:"created_at"`
+	UpdatedAt       time.Time  `json:"updated_at"`
+	CreatedBy       *string    `json:"created_by,omitempty"`
 }
 
-func getNetworkByName(database *db.DB, name string) (*db.Network, error) {
-	query := `
-		SELECT id, name, cidr, description, discovery_method, is_active, scan_enabled,
-		       last_discovery, last_scan, host_count, active_host_count, created_at, updated_at, created_by
-		FROM networks WHERE name = $1`
+// apiExclusion is a scan exclusion as the API returns it. NetworkID is nil
+// for a global exclusion.
+type apiExclusion struct {
+	ID           string    `json:"id"`
+	NetworkID    *string   `json:"network_id,omitempty"`
+	ExcludedCIDR string    `json:"excluded_cidr"`
+	Reason       *string   `json:"reason,omitempty"`
+	Enabled      bool      `json:"enabled"`
+	CreatedAt    time.Time `json:"created_at"`
+}
 
-	var network db.Network
-	var cidrStr string
+// apiNetworkStats is the body of GET /networks/stats.
+type apiNetworkStats struct {
+	Networks struct {
+		Total       int `json:"total"`
+		Active      int `json:"active"`
+		ScanEnabled int `json:"scan_enabled"`
+	} `json:"networks"`
+	Hosts struct {
+		Total  int `json:"total"`
+		Active int `json:"active"`
+	} `json:"hosts"`
+	Exclusions struct {
+		Total   int `json:"total"`
+		Global  int `json:"global"`
+		Network int `json:"network"`
+	} `json:"exclusions"`
+}
 
-	err := database.QueryRow(query, name).Scan(
-		&network.ID,
-		&network.Name,
-		&cidrStr,
-		&network.Description,
-		&network.DiscoveryMethod,
-		&network.IsActive,
-		&network.ScanEnabled,
-		&network.LastDiscovery,
-		&network.LastScan,
-		&network.HostCount,
-		&network.ActiveHostCount,
-		&network.CreatedAt,
-		&network.UpdatedAt,
-		&network.CreatedBy,
-	)
+// fetchNetworks returns every network matching the filters, following the
+// API's pagination. nameFilter is a case-insensitive substring; empty matches
+// all. The API orders networks by name.
+func fetchNetworks(client *APIClient, showInactive bool, nameFilter string) ([]apiNetwork, error) {
+	networks := make([]apiNetwork, 0)
+	for page := 1; ; page++ {
+		query := url.Values{}
+		query.Set("page", strconv.Itoa(page))
+		query.Set("page_size", strconv.Itoa(networksPageSize))
+		if showInactive {
+			query.Set("show_inactive", "true")
+		}
+		if nameFilter != "" {
+			query.Set("name", nameFilter)
+		}
 
+		resp, err := client.Get(networksEndpoint + "?" + query.Encode())
+		if err != nil {
+			return nil, err
+		}
+		var body struct {
+			Data       []apiNetwork `json:"data"`
+			Pagination struct {
+				TotalPages int `json:"total_pages"`
+			} `json:"pagination"`
+		}
+		if err := decodeBody(resp, &body); err != nil {
+			return nil, err
+		}
+		networks = append(networks, body.Data...)
+		if page >= body.Pagination.TotalPages || len(body.Data) == 0 {
+			return networks, nil
+		}
+	}
+}
+
+// findNetworkByName returns the network whose name is exactly name. Inactive
+// networks are included: every command that takes a name must be able to
+// address them.
+func findNetworkByName(client *APIClient, name string) (*apiNetwork, error) {
+	candidates, err := fetchNetworks(client, true, name)
 	if err != nil {
 		return nil, err
 	}
-
-	// Parse CIDR
-	_, ipnet, err := net.ParseCIDR(cidrStr)
-	if err != nil {
-		return nil, fmt.Errorf("invalid CIDR in database: %w", err)
+	for i := range candidates {
+		if candidates[i].Name == name {
+			return &candidates[i], nil
+		}
 	}
-	network.CIDR = db.NetworkAddr{IPNet: *ipnet}
-
-	return &network, nil
+	return nil, fmt.Errorf("network '%s' not found", name)
 }
 
-func displayNetworks(networks []db.Network) {
+// fetchExclusions returns the exclusions at endpoint, which is the global
+// list or one network's list.
+func fetchExclusions(client *APIClient, endpoint string) ([]apiExclusion, error) {
+	resp, err := client.Get(endpoint)
+	if err != nil {
+		return nil, err
+	}
+	exclusions := make([]apiExclusion, 0)
+	if err := decodeBody(resp, &exclusions); err != nil {
+		return nil, err
+	}
+	return exclusions, nil
+}
+
+func networkExclusionsEndpoint(networkID string) string {
+	return networksEndpoint + "/" + url.PathEscape(networkID) + exclusionsEndpoint
+}
+
+func yesNo(v bool) string {
+	if v {
+		return yesText
+	}
+	return "No"
+}
+
+func displayNetworks(out io.Writer, networks []apiNetwork) {
 	if len(networks) == 0 {
-		fmt.Println("No networks found")
+		outln(out, "No networks found")
 		return
 	}
 
-	// Print header
-	fmt.Printf("Found %d network(s):\n\n", len(networks))
-	fmt.Printf("%-36s %-20s %-18s %-8s %-8s %-8s %-6s %-6s %-30s\n",
+	outf(out, "Found %d network(s):\n\n", len(networks))
+	outf(out, "%-36s %-20s %-18s %-8s %-8s %-8s %-6s %-6s %-30s\n",
 		"ID", "Name", "CIDR", "Method", "Active", "Scan", "Hosts", "Up", "Description")
-	fmt.Println(strings.Repeat("-", networksSeparatorLength))
+	outln(out, strings.Repeat("-", networksSeparatorLength))
 
-	// Print networks
+	activeCount, totalHosts, totalActiveHosts := 0, 0, 0
 	for i := range networks {
 		network := &networks[i]
 		description := ""
 		if network.Description != nil {
-			description = *network.Description
-			if len(description) > maxDescriptionLength {
-				description = description[:maxDescriptionLength-3] + "..."
-			}
+			description = truncateText(*network.Description, maxDescriptionLength)
 		}
 
-		activeStr := "No"
-		if network.IsActive {
-			activeStr = yesText
-		}
-
-		scanStr := "No"
-		if network.ScanEnabled {
-			scanStr = yesText
-		}
-
-		fmt.Printf("%-36s %-20s %-18s %-8s %-8s %-8s %-6d %-6d %-30s\n",
-			network.ID.String(),
+		outf(out, "%-36s %-20s %-18s %-8s %-8s %-8s %-6d %-6d %-30s\n",
+			network.ID,
 			network.Name,
-			network.CIDR.String(),
+			network.CIDR,
 			network.DiscoveryMethod,
-			activeStr,
-			scanStr,
+			yesNo(network.IsActive),
+			yesNo(network.ScanEnabled),
 			network.HostCount,
 			network.ActiveHostCount,
 			description)
-	}
 
-	// Print summary
-	activeCount := 0
-	totalHosts := 0
-	totalActiveHosts := 0
-	for i := range networks {
-		network := &networks[i]
 		if network.IsActive {
 			activeCount++
 		}
@@ -171,63 +181,79 @@ func displayNetworks(networks []db.Network) {
 		totalActiveHosts += network.ActiveHostCount
 	}
 
-	fmt.Printf("\nSummary: %d total networks, %d active, %d total hosts, %d active hosts\n",
+	outf(out, "\nSummary: %d total networks, %d active, %d total hosts, %d active hosts\n",
 		len(networks), activeCount, totalHosts, totalActiveHosts)
 }
 
-func displayNetworkDetails(network *db.Network) {
-	fmt.Printf("=== Network Details ===\n\n")
-	fmt.Printf("ID: %s\n", network.ID)
-	fmt.Printf("Name: %s\n", network.Name)
-	fmt.Printf("CIDR: %s\n", network.CIDR.String())
+// truncateText shortens s to at most limit characters, ending in "...".
+func truncateText(s string, limit int) string {
+	const ellipsis = "..."
+	if len(s) <= limit {
+		return s
+	}
+	return s[:limit-len(ellipsis)] + ellipsis
+}
 
+func displayNetworkDetails(out io.Writer, network *apiNetwork) {
+	outf(out, "=== Network Details ===\n\n")
+	outf(out, "ID: %s\n", network.ID)
+	outf(out, "Name: %s\n", network.Name)
+	outf(out, "CIDR: %s\n", network.CIDR)
 	if network.Description != nil && *network.Description != "" {
-		fmt.Printf("Description: %s\n", *network.Description)
+		outf(out, "Description: %s\n", *network.Description)
 	}
+	outf(out, "Discovery Method: %s\n", network.DiscoveryMethod)
+	outf(out, "Active: %t\n", network.IsActive)
+	outf(out, "Scan Enabled: %t\n", network.ScanEnabled)
 
-	fmt.Printf("Discovery Method: %s\n", network.DiscoveryMethod)
-	fmt.Printf("Active: %t\n", network.IsActive)
-	fmt.Printf("Scan Enabled: %t\n", network.ScanEnabled)
+	outf(out, "\n=== Statistics ===\n")
+	outf(out, "Total Hosts: %d\n", network.HostCount)
+	outf(out, "Active Hosts: %d\n", network.ActiveHostCount)
 
-	fmt.Printf("\n=== Statistics ===\n")
-	fmt.Printf("Total Hosts: %d\n", network.HostCount)
-	fmt.Printf("Active Hosts: %d\n", network.ActiveHostCount)
-
-	fmt.Printf("\n=== Timestamps ===\n")
-	fmt.Printf("Created: %s\n", network.CreatedAt.Format(time.RFC3339))
-	fmt.Printf("Updated: %s\n", network.UpdatedAt.Format(time.RFC3339))
-
-	if network.LastDiscovery != nil {
-		fmt.Printf("Last Discovery: %s\n", network.LastDiscovery.Format(time.RFC3339))
-	} else {
-		fmt.Printf("Last Discovery: Never\n")
-	}
-
-	if network.LastScan != nil {
-		fmt.Printf("Last Scan: %s\n", network.LastScan.Format(time.RFC3339))
-	} else {
-		fmt.Printf("Last Scan: Never\n")
-	}
-
+	outf(out, "\n=== Timestamps ===\n")
+	outf(out, "Created: %s\n", network.CreatedAt.Format(time.RFC3339))
+	outf(out, "Updated: %s\n", network.UpdatedAt.Format(time.RFC3339))
+	outf(out, "Last Discovery: %s\n", formatOptionalTime(network.LastDiscovery))
+	outf(out, "Last Scan: %s\n", formatOptionalTime(network.LastScan))
 	if network.CreatedBy != nil && *network.CreatedBy != "" {
-		fmt.Printf("Created By: %s\n", *network.CreatedBy)
+		outf(out, "Created By: %s\n", *network.CreatedBy)
 	}
 
-	// Calculate network information
-	ones, bits := network.CIDR.Mask.Size()
-	if bits == 32 { // IPv4
-		totalAddresses := 1 << (32 - ones)
-		if ones < subnetMaskThreshold {
-			totalAddresses -= 2 // Subtract network and broadcast
-		}
-		fmt.Printf("\n=== Network Information ===\n")
-		fmt.Printf("Network: %s\n", network.CIDR.IP.Mask(network.CIDR.Mask))
-		fmt.Printf("Netmask: %s\n", net.IP(network.CIDR.Mask))
-		fmt.Printf("Broadcast: %s\n", getBroadcastAddr(network.CIDR.IPNet))
-		fmt.Printf("Total Addresses: %d\n", totalAddresses)
-		if ones < subnetMaskThreshold {
-			fmt.Printf("Usable Addresses: %d\n", totalAddresses)
-		}
+	displayIPv4Range(out, network.CIDR)
+}
+
+func formatOptionalTime(t *time.Time) string {
+	if t == nil {
+		return neverText
+	}
+	return t.Format(time.RFC3339)
+}
+
+// displayIPv4Range prints the address arithmetic for an IPv4 CIDR. Anything
+// else, including a CIDR that does not parse, prints nothing.
+func displayIPv4Range(out io.Writer, cidr string) {
+	const ipv4Bits = 32
+	_, ipnet, err := net.ParseCIDR(cidr)
+	if err != nil {
+		return
+	}
+	ones, bits := ipnet.Mask.Size()
+	if bits != ipv4Bits {
+		return
+	}
+
+	totalAddresses := 1 << (ipv4Bits - ones)
+	if ones < subnetMaskThreshold {
+		totalAddresses -= 2 // Subtract network and broadcast
+	}
+
+	outf(out, "\n=== Network Information ===\n")
+	outf(out, "Network: %s\n", ipnet.IP.Mask(ipnet.Mask))
+	outf(out, "Netmask: %s\n", net.IP(ipnet.Mask))
+	outf(out, "Broadcast: %s\n", getBroadcastAddr(*ipnet))
+	outf(out, "Total Addresses: %d\n", totalAddresses)
+	if ones < subnetMaskThreshold {
+		outf(out, "Usable Addresses: %d\n", totalAddresses)
 	}
 }
 
@@ -239,98 +265,76 @@ func getBroadcastAddr(ipnet net.IPNet) net.IP {
 	return ip
 }
 
-func queryNetworkExclusions(database *db.DB, networkName string, globalOnly bool) ([]db.NetworkExclusion, error) {
-	query := `
-		SELECT ne.id, ne.network_id, ne.excluded_cidr, ne.reason, ne.enabled,
-		       ne.created_at, ne.updated_at, ne.created_by
-		FROM network_exclusions ne
-		WHERE ne.enabled = true`
-
-	args := []interface{}{}
-	argIndex := 1
-
-	if globalOnly {
-		query += " AND ne.network_id IS NULL"
-	} else if networkName != "" {
-		query += fmt.Sprintf(" AND ne.network_id = (SELECT id FROM networks WHERE name = $%d)", argIndex)
-		args = append(args, networkName)
-	}
-	query += " ORDER BY ne.created_at DESC"
-
-	rows, err := database.Query(query, args...)
-	if err != nil {
-		return nil, fmt.Errorf("query failed: %w", err)
-	}
-	defer func() {
-		if closeErr := rows.Close(); closeErr != nil {
-			fmt.Fprintf(os.Stderr, "Warning: failed to close rows: %v\n", closeErr)
-		}
-	}()
-
-	var exclusions []db.NetworkExclusion
-	for rows.Next() {
-		var exclusion db.NetworkExclusion
-		err := rows.Scan(
-			&exclusion.ID,
-			&exclusion.NetworkID,
-			&exclusion.ExcludedCIDR,
-			&exclusion.Reason,
-			&exclusion.Enabled,
-			&exclusion.CreatedAt,
-			&exclusion.UpdatedAt,
-			&exclusion.CreatedBy,
-		)
-		if err != nil {
-			return nil, fmt.Errorf("scan failed: %w", err)
-		}
-		exclusions = append(exclusions, exclusion)
-	}
-
-	return exclusions, nil
-}
-
-func displayNetworkExclusions(exclusions []db.NetworkExclusion) {
+func displayNetworkExclusions(out io.Writer, exclusions []apiExclusion) {
 	if len(exclusions) == 0 {
-		fmt.Println("No network exclusions found")
+		outln(out, "No network exclusions found")
 		return
 	}
 
-	fmt.Printf("Found %d exclusion(s):\n\n", len(exclusions))
-	fmt.Printf("%-36s %-18s %-12s %-20s %s\n", "ID", "CIDR", "Scope", "Created", "Reason")
-	fmt.Println(strings.Repeat("-", exclusionsSeparatorLength))
+	outf(out, "Found %d exclusion(s):\n\n", len(exclusions))
+	outf(out, "%-36s %-18s %-12s %-20s %s\n", "ID", "CIDR", "Scope", "Created", "Reason")
+	outln(out, strings.Repeat("-", exclusionsSeparatorLength))
 
-	for _, exclusion := range exclusions {
+	for i := range exclusions {
+		exclusion := &exclusions[i]
 		scope := "Global"
 		if exclusion.NetworkID != nil {
 			scope = "Network"
 		}
-
 		reason := ""
 		if exclusion.Reason != nil {
-			reason = *exclusion.Reason
-			if len(reason) > maxDescriptionLength {
-				reason = reason[:27] + "..."
-			}
+			reason = truncateText(*exclusion.Reason, maxDescriptionLength)
 		}
 
-		fmt.Printf("%-36s %-18s %-12s %-20s %s\n",
-			exclusion.ID.String(),
+		outf(out, "%-36s %-18s %-12s %-20s %s\n",
+			exclusion.ID,
 			exclusion.ExcludedCIDR,
 			scope,
 			exclusion.CreatedAt.Format("2006-01-02 15:04"),
 			reason)
 	}
 
-	// Summary
 	globalCount := 0
-	networkCount := 0
-	for _, exclusion := range exclusions {
-		if exclusion.NetworkID == nil {
+	for i := range exclusions {
+		if exclusions[i].NetworkID == nil {
 			globalCount++
-		} else {
-			networkCount++
 		}
 	}
+	outf(out, "\nSummary: %d global exclusions, %d network-specific exclusions\n",
+		globalCount, len(exclusions)-globalCount)
+}
 
-	fmt.Printf("\nSummary: %d global exclusions, %d network-specific exclusions\n", globalCount, networkCount)
+func displayNetworkStats(out io.Writer, stats *apiNetworkStats) {
+	header := strings.Repeat("=", statsHeaderLength)
+
+	outln(out, "Network Statistics")
+	outln(out, header)
+	outf(out, "Total Networks:        %d\n", stats.Networks.Total)
+	outf(out, "Active Networks:       %d\n", stats.Networks.Active)
+	outf(out, "Scan Enabled:          %d\n", stats.Networks.ScanEnabled)
+	outf(out, "Inactive Networks:     %d\n", stats.Networks.Total-stats.Networks.Active)
+	outln(out)
+
+	outln(out, "Host Statistics")
+	outln(out, header)
+	outf(out, "Total Hosts:           %d\n", stats.Hosts.Total)
+	outf(out, "Active Hosts:          %d\n", stats.Hosts.Active)
+	outf(out, "Inactive Hosts:        %d\n", stats.Hosts.Total-stats.Hosts.Active)
+	outln(out)
+
+	outln(out, "Exclusion Statistics")
+	outln(out, header)
+	outf(out, "Total Exclusions:      %d\n", stats.Exclusions.Total)
+	outf(out, "Global Exclusions:     %d\n", stats.Exclusions.Global)
+	outf(out, "Network Exclusions:    %d\n", stats.Exclusions.Network)
+}
+
+// outf and outln write command output. A failed write to the terminal has no
+// useful recovery, so the error is dropped here, in one place.
+func outf(out io.Writer, format string, args ...interface{}) {
+	_, _ = fmt.Fprintf(out, format, args...)
+}
+
+func outln(out io.Writer, args ...interface{}) {
+	_, _ = fmt.Fprintln(out, args...)
 }

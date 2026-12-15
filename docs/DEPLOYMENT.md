@@ -418,10 +418,10 @@ The `scanorama` binary doubles as a management CLI. All commands accept `--confi
 # List hosts
 ./scanorama hosts list
 
-# Network management
+# Network management (talks to the running server: needs SCANORAMA_API_KEY)
 ./scanorama networks list
-./scanorama networks create --name office --cidr 192.168.1.0/24
-./scanorama networks enable <id>
+./scanorama networks add --name office --cidr 192.168.1.0/24
+./scanorama networks enable office
 
 # Schedule management
 ./scanorama schedule list

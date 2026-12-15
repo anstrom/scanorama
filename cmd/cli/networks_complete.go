@@ -8,40 +8,43 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
-
-	"github.com/anstrom/scanorama/internal/db"
 )
 
+// completeNetworkNames offers network names from the API for shell
+// completion. Completion must never print or fail, so any error (no API key,
+// server down) yields no suggestions.
 func completeNetworkNames(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
-	var networkNames []string
+	const maxSuggestions = 20
 
-	// Try to get network names from database (ignore errors for completion)
-	_ = withDatabase(func(database *db.DB) error {
-		query := `SELECT name FROM networks WHERE name ILIKE $1 ORDER BY name LIMIT 20`
-		rows, err := database.Query(query, toComplete+"%")
-		if err != nil {
-			return nil // Silent error in completion
-		}
-		defer func() {
-			_ = rows.Close() // Ignore error in completion
-		}()
+	client, err := NewAPIClient()
+	if err != nil {
+		return nil, cobra.ShellCompDirectiveNoFileComp
+	}
+	return networkNameCompletions(client, toComplete, maxSuggestions), cobra.ShellCompDirectiveNoFileComp
+}
 
-		for rows.Next() {
-			var name string
-			if err := rows.Scan(&name); err != nil {
-				continue
-			}
-			networkNames = append(networkNames, name)
-		}
+// networkNameCompletions returns up to limit network names starting with
+// prefix, case-insensitively.
+func networkNameCompletions(client *APIClient, prefix string, limit int) []string {
+	networks, err := fetchNetworks(client, true, prefix)
+	if err != nil {
 		return nil
-	})
-
-	return networkNames, cobra.ShellCompDirectiveNoFileComp
+	}
+	var names []string
+	for i := range networks {
+		if len(names) == limit {
+			break
+		}
+		if strings.HasPrefix(strings.ToLower(networks[i].Name), strings.ToLower(prefix)) {
+			names = append(names, networks[i].Name)
+		}
+	}
+	return names
 }
 
 func completeDiscoveryMethods(cmd *cobra.Command, args []string, toComplete string) (
 	[]string, cobra.ShellCompDirective) {
-	methods := []string{methodTCP, defaultDiscoveryMethod, methodARP, methodICMP}
+	methods := networkDiscoveryMethods
 	var matches []string
 
 	for _, method := range methods {
@@ -56,8 +59,9 @@ func completeDiscoveryMethods(cmd *cobra.Command, args []string, toComplete stri
 // validateAndNormalizeCIDR validates a CIDR string or IP address and normalizes it to CIDR format.
 func validateAndNormalizeCIDR(cidr string) (string, error) {
 	// Try parsing as CIDR first
-	if _, _, err := net.ParseCIDR(cidr); err == nil {
-		return cidr, nil
+	// Keep the network address only: the column rejects host bits (10.0.0.9/24).
+	if _, ipnet, err := net.ParseCIDR(cidr); err == nil {
+		return ipnet.String(), nil
 	}
 
 	// Try as single IP
