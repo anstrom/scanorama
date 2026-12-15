@@ -237,3 +237,17 @@ func TestStoreHostResults_Mock_PnOpenPort(t *testing.T) {
 	assert.Equal(t, hostID, stored[0].ID)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
+
+// TestWantsSNMPEnrichment verifies that only up hosts with UDP 161 open are
+// probed; an -Pn host whose 161 was only open|filtered is skipped.
+func TestWantsSNMPEnrichment(t *testing.T) {
+	snmp := []Port{{Number: snmpPort, Protocol: "udp", State: portStateOpen}}
+	assert.True(t, wantsSNMPEnrichment(&Host{Status: db.HostStatusUp, Ports: snmp}))
+	assert.False(t, wantsSNMPEnrichment(&Host{Status: db.HostStatusUnknown, Ports: snmp}))
+	assert.False(t, wantsSNMPEnrichment(&Host{Status: db.HostStatusDown, Ports: snmp}))
+	assert.False(t, wantsSNMPEnrichment(&Host{Status: db.HostStatusUp}))
+
+	phantom := convertNmapHost(parsePnHost(t, pnXMLUDPOpenFiltered))
+	require.NotNil(t, phantom)
+	assert.False(t, wantsSNMPEnrichment(phantom))
+}
