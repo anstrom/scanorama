@@ -29,10 +29,4 @@ export default defineConfig([
       'max-lines': ['error', { max: 1000, skipBlankLines: true, skipComments: true }],
     },
   },
-  {
-    // Predates the limit: one component with a dozen sections. Remove this
-    // entry once its sections are their own components; do not add entries.
-    files: ['src/routes/hosts/host-detail-panel.tsx'],
-    rules: { 'max-lines': 'off' },
-  },
 ])
