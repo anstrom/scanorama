@@ -104,7 +104,7 @@ func makeDeliveryLog(id, endpointID uuid.UUID) *db.WebhookDeliveryLog {
 		ID:           id,
 		EndpointID:   endpointID,
 		EventType:    "host.online",
-		Payload:      []byte(`{}`),
+		Payload:      []byte(`{"event":"host.online"}`),
 		StatusCode:   &code,
 		AttemptCount: 1,
 		DeliveredAt:  &now,
@@ -685,4 +685,6 @@ func TestWebhookDeliveryLog_JSONKeys(t *testing.T) {
 	assert.Contains(t, raw, "last_error")
 	assert.Contains(t, raw, "delivered_at")
 	assert.Contains(t, raw, "created_at")
+	// The payload is the delivered JSON document, not a base64 string.
+	assert.Equal(t, map[string]any{"event": "host.online"}, raw["payload"])
 }

@@ -1,6 +1,7 @@
 package db
 
 import (
+	"encoding/json"
 	"time"
 
 	"github.com/google/uuid"
@@ -19,15 +20,16 @@ type WebhookEndpoint struct {
 
 // WebhookDeliveryLog records a single delivery attempt for a webhook endpoint.
 type WebhookDeliveryLog struct {
-	ID           uuid.UUID  `db:"id"            json:"id"`
-	EndpointID   uuid.UUID  `db:"endpoint_id"   json:"endpoint_id"`
-	EventType    string     `db:"event_type"    json:"event_type"`
-	Payload      []byte     `db:"payload"       json:"payload"`
-	StatusCode   *int       `db:"status_code"   json:"status_code"`
-	AttemptCount int        `db:"attempt_count" json:"attempt_count"`
-	LastError    *string    `db:"last_error"    json:"last_error"`
-	DeliveredAt  *time.Time `db:"delivered_at"  json:"delivered_at"`
-	CreatedAt    time.Time  `db:"created_at"    json:"created_at"`
+	ID         uuid.UUID `db:"id"            json:"id"`
+	EndpointID uuid.UUID `db:"endpoint_id"   json:"endpoint_id"`
+	EventType  string    `db:"event_type"    json:"event_type"`
+	// Payload is the delivered JSON document, embedded as is.
+	Payload      json.RawMessage `db:"payload"       json:"payload" swaggertype:"object"`
+	StatusCode   *int            `db:"status_code"   json:"status_code"`
+	AttemptCount int             `db:"attempt_count" json:"attempt_count"`
+	LastError    *string         `db:"last_error"    json:"last_error"`
+	DeliveredAt  *time.Time      `db:"delivered_at"  json:"delivered_at"`
+	CreatedAt    time.Time       `db:"created_at"    json:"created_at"`
 }
 
 // WebhookResponse is the read DTO for webhook endpoints.
