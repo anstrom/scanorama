@@ -1466,8 +1466,8 @@ export interface paths {
         put?: never;
         /**
          * Stop scan
-         * @description Stop a running scan, or cancel a scan that is waiting for a worker (it is marked failed with
-         *     "cancelled before it started")
+         * @description Stop a running scan (it is marked failed with "stopped by user"), or cancel a scan that is
+         *     waiting for a worker (it is marked failed with "cancelled before it started")
          */
         post: operations["stopScan"];
         delete?: never;
@@ -1854,7 +1854,8 @@ export interface paths {
          *     scan.started and scan.completed carry a scan_update (scan_id is the queue job ID
          *     for scheduled per-host scans); discovery.completed carries a discovery_update;
          *     host.online and host.offline carry a host_status_change. scan.completed and
-         *     discovery.completed also fire when the job fails, with status "failed" and error.
+         *     discovery.completed also fire when the job fails or a running scan is stopped, with
+         *     status "failed" and error; a waiting scan that is cancelled fires none.
          */
         post: operations["createWebhook"];
         delete?: never;

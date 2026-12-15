@@ -93,7 +93,8 @@ func (h *WebhookHandler) ListWebhooks(w http.ResponseWriter, r *http.Request) {
 //	@Description	scan.started and scan.completed carry a scan_update (scan_id is the queue job ID
 //	@Description	for scheduled per-host scans); discovery.completed carries a discovery_update;
 //	@Description	host.online and host.offline carry a host_status_change. scan.completed and
-//	@Description	discovery.completed also fire when the job fails, with status "failed" and error.
+//	@Description	discovery.completed also fire when the job fails or a running scan is stopped, with
+//	@Description	status "failed" and error; a waiting scan that is cancelled fires none.
 //	@Tags	Webhooks
 //	@Accept	json
 //	@Produce	json
