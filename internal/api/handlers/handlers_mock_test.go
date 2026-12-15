@@ -2017,6 +2017,62 @@ func TestNetworkHandler_CreateNetwork_Mock(t *testing.T) {
 		assert.Equal(t, http.StatusBadRequest, w.Code)
 	})
 
+	// #1281: the cidr column rejects host bits, which used to surface as a 500.
+	t.Run("stores a cidr with host bits as its network address", func(t *testing.T) {
+		h, svc, ctrl := newNetworkHandlerWithMock(t)
+		defer ctrl.Finish()
+
+		id := uuid.New()
+		svc.EXPECT().
+			CreateNetwork(gomock.Any(), "Lab", "10.123.0.0/24", "", "ping", true, true).
+			Return(makeNetwork(id, "Lab", "10.123.0.0/24"), nil)
+
+		body := `{"name":"Lab","cidr":"10.123.0.5/24","discovery_method":"ping"}`
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/networks", bytes.NewBufferString(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		h.CreateNetwork(w, req)
+
+		assert.Equal(t, http.StatusCreated, w.Code)
+		var raw map[string]any
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
+		assert.Equal(t, "10.123.0.0/24", raw["cidr"])
+	})
+
+	t.Run("returns 400 for a single-host cidr", func(t *testing.T) {
+		h, _, ctrl := newNetworkHandlerWithMock(t)
+		defer ctrl.Finish()
+
+		body := `{"name":"One host","cidr":"10.0.0.5/32","discovery_method":"ping"}`
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/networks", bytes.NewBufferString(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		h.CreateNetwork(w, req)
+
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+		var raw map[string]any
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
+		assert.Contains(t, raw["message"], "single host")
+	})
+
+	t.Run("returns 400 when the database rejects a value", func(t *testing.T) {
+		h, svc, ctrl := newNetworkHandlerWithMock(t)
+		defer ctrl.Finish()
+
+		svc.EXPECT().
+			CreateNetwork(gomock.Any(), "Lab", "10.123.0.0/24", "", "ping", true, true).
+			Return(nil, errors.NewDatabaseError(errors.CodeValidation, "Invalid value"))
+
+		body := `{"name":"Lab","cidr":"10.123.0.0/24","discovery_method":"ping"}`
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/networks", bytes.NewBufferString(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		h.CreateNetwork(w, req)
+
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+		assert.NotContains(t, w.Body.String(), "pq:")
+	})
+
 	t.Run("returns 409 on conflict", func(t *testing.T) {
 		h, svc, ctrl := newNetworkHandlerWithMock(t)
 		defer ctrl.Finish()
@@ -2242,6 +2298,25 @@ func TestNetworkHandler_UpdateNetwork_Mock(t *testing.T) {
 		require.NoError(t, json.NewDecoder(w.Body).Decode(&resp))
 		assert.Equal(t, false, resp["scan_enabled"])
 		assert.Equal(t, true, resp["is_active"])
+	})
+
+	// #1281: POST /networks rejects a single-host cidr, so PUT must too.
+	t.Run("returns 400 for a single-host cidr", func(t *testing.T) {
+		h, _, ctrl := newNetworkHandlerWithMock(t)
+		defer ctrl.Finish()
+
+		id := uuid.New()
+		router, _ := routerWithID(http.MethodPut, "/api/v1/networks/{id}", h.UpdateNetwork)
+		url := fmt.Sprintf("/api/v1/networks/%s", id)
+		req := httptest.NewRequest(http.MethodPut, url, bytes.NewBufferString(`{"cidr":"10.0.0.5/32"}`))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+		var raw map[string]any
+		require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
+		assert.Contains(t, raw["message"], "single host")
 	})
 
 	t.Run("returns 404 when network not found on get", func(t *testing.T) {
@@ -2536,6 +2611,72 @@ func TestNetworkHandler_CreateNetworkExclusion_Mock(t *testing.T) {
 		router.ServeHTTP(w, req)
 
 		assert.Equal(t, http.StatusBadRequest, w.Code)
+	})
+
+	// #1281: 10.0.0.5/24 could mean the host or the /24, so ask rather than guess.
+	t.Run("returns 400 naming both forms for an excluded_cidr with host bits", func(t *testing.T) {
+		h, _, ctrl := newNetworkHandlerWithMock(t)
+		defer ctrl.Finish()
+
+		networkID := uuid.New()
+		body := `{"excluded_cidr":"10.0.0.5/24"}`
+		router := mux.NewRouter()
+		router.HandleFunc(
+			"/api/v1/networks/{id}/exclusions",
+			h.CreateNetworkExclusion,
+		).Methods(http.MethodPost)
+		url := fmt.Sprintf("/api/v1/networks/%s/exclusions", networkID)
+		req := httptest.NewRequest(http.MethodPost, url, bytes.NewBufferString(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+		var raw map[string]any
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
+		assert.Contains(t, raw["message"], `"10.0.0.0/24"`)
+		assert.Contains(t, raw["message"], `"10.0.0.5/32"`)
+	})
+
+	// #1281: an IPv4-mapped range is stored as IPv4, so it matches IPv4 hosts.
+	t.Run("stores an IPv4-mapped excluded_cidr as IPv4", func(t *testing.T) {
+		h, svc, ctrl := newNetworkHandlerWithMock(t)
+		defer ctrl.Finish()
+
+		networkID := uuid.New()
+		svc.EXPECT().
+			AddExclusion(gomock.Any(), &networkID, "10.0.0.0/24", "").
+			Return(makeNetworkExclusion(uuid.New(), &networkID, "10.0.0.0/24"), nil)
+
+		router := mux.NewRouter()
+		router.HandleFunc("/api/v1/networks/{id}/exclusions", h.CreateNetworkExclusion).Methods(http.MethodPost)
+		url := fmt.Sprintf("/api/v1/networks/%s/exclusions", networkID)
+		req := httptest.NewRequest(http.MethodPost, url,
+			bytes.NewBufferString(`{"excluded_cidr":"::ffff:10.0.0.0/120"}`))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusCreated, w.Code)
+	})
+
+	t.Run("suggests an IPv4 host form for an IPv4-mapped excluded_cidr with host bits", func(t *testing.T) {
+		h, _, ctrl := newNetworkHandlerWithMock(t)
+		defer ctrl.Finish()
+
+		router := mux.NewRouter()
+		router.HandleFunc("/api/v1/exclusions", h.CreateGlobalExclusion).Methods(http.MethodPost)
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/exclusions",
+			bytes.NewBufferString(`{"excluded_cidr":"::ffff:10.0.0.5/120"}`))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+		var raw map[string]any
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
+		assert.Contains(t, raw["message"], `"10.0.0.0/24"`)
+		assert.Contains(t, raw["message"], `"10.0.0.5/32"`)
 	})
 }
 

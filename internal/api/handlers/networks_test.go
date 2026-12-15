@@ -1276,6 +1276,25 @@ func TestNetworkHandler_validateCreateNetworkRequest(t *testing.T) {
 			errorMsg:    "invalid cidr",
 		},
 		{
+			name: "single-host CIDR returns error",
+			req: CreateNetworkRequest{
+				Name:            "My Network",
+				CIDR:            "10.0.0.5/32",
+				DiscoveryMethod: "ping",
+			},
+			expectError: true,
+			errorMsg:    "single host",
+		},
+		{
+			name: "CIDR with host bits is accepted (stored as its network address)",
+			req: CreateNetworkRequest{
+				Name:            "My Network",
+				CIDR:            "10.123.0.5/24",
+				DiscoveryMethod: "ping",
+			},
+			expectError: false,
+		},
+		{
 			name: "empty discovery method returns error",
 			req: CreateNetworkRequest{
 				Name:            "My Network",
@@ -1532,6 +1551,21 @@ func TestNetworkHandler_validateCreateExclusionRequest(t *testing.T) {
 		{
 			name:        "valid single host CIDR returns nil",
 			req:         CreateExclusionRequest{ExcludedCIDR: "10.0.0.1/32"},
+			expectError: false,
+		},
+		{
+			name:        "CIDR with host bits returns error",
+			req:         CreateExclusionRequest{ExcludedCIDR: "10.0.0.5/24"},
+			expectError: true,
+		},
+		{
+			name:        "IPv6 CIDR with host bits returns error",
+			req:         CreateExclusionRequest{ExcludedCIDR: "2001:db8::5/64"},
+			expectError: true,
+		},
+		{
+			name:        "valid IPv6 CIDR returns nil",
+			req:         CreateExclusionRequest{ExcludedCIDR: "2001:db8::/64"},
 			expectError: false,
 		},
 	}
