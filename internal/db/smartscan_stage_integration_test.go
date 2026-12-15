@@ -1,0 +1,129 @@
+//go:build integration
+
+package db
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/lib/pq"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// TestSmartScanStageTaken checks which earlier scans of a host and stage stop
+// auto-progression from queuing it again: a running or queued one of any
+// source, and an auto one created within the window that completed or failed
+// for a reason other than a restart or a failed enqueue.
+func TestSmartScanStageTaken(t *testing.T) {
+	database := connectTestDB(t)
+	// Registered first so it runs last: the row cleanup below needs the connection.
+	t.Cleanup(func() { _ = database.Close() })
+	ctx := context.Background()
+	repo := NewSmartScanRepository(database)
+
+	// A run-unique stage keeps the names apart from any other rows.
+	run := uuid.New().String()[:8]
+	since := time.Now().Add(-24 * time.Hour)
+	var ids []uuid.UUID
+	t.Cleanup(func() {
+		_, _ = database.ExecContext(context.Background(),
+			`DELETE FROM scan_jobs WHERE id = ANY($1::uuid[])`, pq.Array(ids))
+	})
+
+	name := func(stage string) string { return "Smart Scan: 127.30.0.1 [" + stage + "-" + run + "]" }
+
+	type row struct {
+		stage, status, source string
+		created               time.Time
+		queued                bool
+		errMsg                string
+	}
+	insert := func(r row) uuid.UUID {
+		id := uuid.New()
+		ids = append(ids, id)
+		var queuedAt, errMsg any
+		if r.queued {
+			queuedAt = r.created
+		}
+		if r.errMsg != "" {
+			errMsg = r.errMsg
+		}
+		_, err := database.ExecContext(ctx, `
+			INSERT INTO scan_jobs (id, status, created_at, queued_at, started_at, completed_at,
+				error_message, execution_details, source)
+			VALUES ($1, $2::text, $3::timestamptz, $4::timestamptz,
+				CASE WHEN $2::text = 'pending' THEN NULL ELSE $3::timestamptz END,
+				CASE WHEN $2::text IN ('completed', 'failed') THEN $3::timestamptz END,
+				$5, jsonb_build_object('name', $6::text), $7)
+		`, id, r.status, r.created, queuedAt, errMsg, name(r.stage), r.source)
+		require.NoError(t, err)
+		return id
+	}
+	old := time.Now().Add(-48 * time.Hour)
+	recent := time.Now().Add(-time.Minute)
+
+	for _, r := range []row{
+		{stage: "pending-queued-api", status: ScanJobStatusPending, source: ScanSourceAPI, created: old, queued: true},
+		{stage: "pending-unqueued-auto", status: ScanJobStatusPending, source: ScanSourceAuto, created: recent},
+		{stage: "running-auto", status: ScanJobStatusRunning, source: ScanSourceAuto, created: old},
+		{stage: "done-auto-recent", status: ScanJobStatusCompleted, source: ScanSourceAuto, created: recent},
+		{stage: "failed-auto-recent", status: ScanJobStatusFailed, source: ScanSourceAuto, created: recent,
+			errMsg: "scan operation timed out"},
+		// StopScan leaves error_message NULL for a user-stopped running scan;
+		// that still counts as a run of the stage.
+		{stage: "failed-null-msg-recent", status: ScanJobStatusFailed, source: ScanSourceAuto, created: recent},
+		{stage: "failed-restart-recent", status: ScanJobStatusFailed, source: ScanSourceAuto, created: recent,
+			errMsg: staleJobMessage},
+		{stage: "failed-unqueued-recent", status: ScanJobStatusFailed, source: ScanSourceAuto, created: recent,
+			errMsg: UnqueuedSmartScanMessage},
+		{stage: "done-auto-old", status: ScanJobStatusCompleted, source: ScanSourceAuto, created: old},
+		{stage: "done-api-recent", status: ScanJobStatusCompleted, source: ScanSourceAPI, created: recent},
+	} {
+		insert(r)
+	}
+
+	for stage, want := range map[string]bool{
+		"pending-queued-api":     true,
+		"pending-unqueued-auto":  false,
+		"running-auto":           true,
+		"done-auto-recent":       true,
+		"failed-auto-recent":     true,
+		"failed-null-msg-recent": true,
+		"failed-restart-recent":  false,
+		"failed-unqueued-recent": false,
+		"done-auto-old":          false,
+		"done-api-recent":        false,
+		"never-queued":           false,
+	} {
+		t.Run(stage, func(t *testing.T) {
+			got, err := repo.SmartScanStageTaken(ctx, name(stage), since)
+			require.NoError(t, err)
+			assert.Equal(t, want, got)
+		})
+	}
+
+	t.Run("FailUnqueuedScan", func(t *testing.T) {
+		unqueued := insert(row{stage: "fail-unqueued", status: ScanJobStatusPending,
+			source: ScanSourceAuto, created: recent})
+		queued := insert(row{stage: "fail-queued", status: ScanJobStatusPending,
+			source: ScanSourceAuto, created: recent, queued: true})
+		require.NoError(t, repo.FailUnqueuedScan(ctx, unqueued))
+		require.NoError(t, repo.FailUnqueuedScan(ctx, queued))
+
+		var status, msg string
+		require.NoError(t, database.QueryRowContext(ctx,
+			`SELECT status, COALESCE(error_message, '') FROM scan_jobs WHERE id = $1`, unqueued).Scan(&status, &msg))
+		assert.Equal(t, ScanJobStatusFailed, status)
+		assert.Equal(t, UnqueuedSmartScanMessage, msg)
+		require.NoError(t, database.QueryRowContext(ctx,
+			`SELECT status FROM scan_jobs WHERE id = $1`, queued).Scan(&status))
+		assert.Equal(t, ScanJobStatusPending, status, "a queued scan must be left for the dispatcher")
+
+		taken, err := repo.SmartScanStageTaken(ctx, name("fail-unqueued"), since)
+		require.NoError(t, err)
+		assert.False(t, taken, "a scan that never got queued must not block the stage")
+	})
+}
