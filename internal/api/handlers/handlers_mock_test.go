@@ -3095,6 +3095,64 @@ func TestProfileHandler_UpdateProfile_MissingID_Mock(t *testing.T) {
 	})
 }
 
+func TestProfileHandler_ForkProfile_Mock(t *testing.T) {
+	forkRouter := func(h *ProfileHandler) *mux.Router {
+		r := mux.NewRouter()
+		r.HandleFunc("/api/v1/profiles/{id}/fork", h.ForkProfile).Methods(http.MethodPost)
+		return r
+	}
+
+	t.Run("copies the profile and returns 201", func(t *testing.T) {
+		h, store, ctrl := newProfileHandlerWithMock(t)
+		defer ctrl.Finish()
+
+		store.EXPECT().
+			CloneProfile(gomock.Any(), "ssh-scan", "SSH Scan Fork").
+			Return(makeProfile("ssh-scan-fork", "SSH Scan Fork"), nil)
+
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/profiles/ssh-scan/fork",
+			bytes.NewBufferString(`{"name":"SSH Scan Fork"}`))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		forkRouter(h).ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusCreated, w.Code)
+		var raw map[string]any
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
+		assert.Equal(t, "ssh-scan-fork", raw["id"])
+	})
+
+	t.Run("returns 400 without a name", func(t *testing.T) {
+		h, _, ctrl := newProfileHandlerWithMock(t)
+		defer ctrl.Finish()
+
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/profiles/ssh-scan/fork",
+			bytes.NewBufferString(`{}`))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		forkRouter(h).ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+	})
+
+	t.Run("returns 404 when the profile does not exist", func(t *testing.T) {
+		h, store, ctrl := newProfileHandlerWithMock(t)
+		defer ctrl.Finish()
+
+		store.EXPECT().
+			CloneProfile(gomock.Any(), "missing", "Copy").
+			Return(nil, errors.ErrNotFound("profile"))
+
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/profiles/missing/fork",
+			bytes.NewBufferString(`{"name":"Copy"}`))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		forkRouter(h).ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusNotFound, w.Code)
+	})
+}
+
 func TestProfileHandler_CloneProfile_Mock(t *testing.T) {
 	cloneRouter := func(h *ProfileHandler) *mux.Router {
 		r := mux.NewRouter()
