@@ -120,3 +120,36 @@ func TestHostHandler_ListHosts_AcceptsEveryStatus(t *testing.T) {
 		})
 	}
 }
+
+// #1314: an unknown ?format= used to fall back to CSV.
+func TestExport_RejectsUnknownFormat(t *testing.T) {
+	t.Run("hosts", func(t *testing.T) {
+		h, _, ctrl := newHostHandlerWithMock(t)
+		defer ctrl.Finish()
+
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/hosts/export?format=xml", nil)
+		w := httptest.NewRecorder()
+		h.ExportHosts(w, req)
+
+		assertUnknownFormat(t, w)
+	})
+	t.Run("scans", func(t *testing.T) {
+		h, _, ctrl := newScanHandlerWithMock(t)
+		defer ctrl.Finish()
+
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/scans/export?format=xml", nil)
+		w := httptest.NewRecorder()
+		h.ExportScans(w, req)
+
+		assertUnknownFormat(t, w)
+	})
+}
+
+func assertUnknownFormat(t *testing.T, w *httptest.ResponseRecorder) {
+	t.Helper()
+	require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+	assert.Empty(t, w.Header().Get("Content-Disposition"))
+	var raw map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
+	assert.Equal(t, `unknown format "xml": must be csv or json`, raw["message"])
+}

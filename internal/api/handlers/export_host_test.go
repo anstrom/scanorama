@@ -121,22 +121,6 @@ func TestHostHandler_ExportHosts_JSONFormat(t *testing.T) {
 	assert.Equal(t, "unknown", rows[0]["device_type"])
 }
 
-func TestHostHandler_ExportHosts_InvalidFormatDefaultsToCSV(t *testing.T) {
-	h, store, ctrl := newHostHandlerWithMock(t)
-	defer ctrl.Finish()
-
-	store.EXPECT().
-		ListHosts(gomock.Any(), gomock.Any(), 0, exportPageSize).
-		Return([]*db.Host{}, int64(0), nil)
-
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/hosts/export?format=xlsx", nil)
-	w := httptest.NewRecorder()
-	h.ExportHosts(w, req)
-
-	assert.Equal(t, http.StatusOK, w.Code)
-	assert.Contains(t, w.Header().Get("Content-Type"), "text/csv")
-}
-
 func TestHostHandler_ExportHosts_ContentDispositionFilename(t *testing.T) {
 	h, store, ctrl := newHostHandlerWithMock(t)
 	defer ctrl.Finish()

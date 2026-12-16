@@ -121,22 +121,6 @@ func TestScanHandler_ExportScans_JSONFormat(t *testing.T) {
 	assert.Equal(t, "completed", rows[0]["status"])
 }
 
-func TestScanHandler_ExportScans_InvalidFormatDefaultsToCSV(t *testing.T) {
-	h, store, ctrl := newScanHandlerWithMock(t)
-	defer ctrl.Finish()
-
-	store.EXPECT().
-		ListScans(gomock.Any(), gomock.Any(), 0, exportPageSize).
-		Return([]*db.Scan{}, int64(0), nil)
-
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/scans/export?format=xml", nil)
-	w := httptest.NewRecorder()
-	h.ExportScans(w, req)
-
-	assert.Equal(t, http.StatusOK, w.Code)
-	assert.Contains(t, w.Header().Get("Content-Type"), "text/csv")
-}
-
 func TestScanHandler_ExportScans_ContentDispositionFilename(t *testing.T) {
 	h, store, ctrl := newScanHandlerWithMock(t)
 	defer ctrl.Finish()

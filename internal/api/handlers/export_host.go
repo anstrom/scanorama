@@ -64,15 +64,22 @@ func (h *HostHandler) ExportHosts(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// beginExport validates the request's filter params with validate and sets
-// the download headers for a file named after entity. It returns the format
-// to write, or false after it has written a 400.
+// beginExport validates the request's ?format= (csv when absent) and its
+// filter params with validate, then sets the download headers for a file named
+// after entity. It returns the format to write, or false after it has written
+// a 400.
 func beginExport(
 	w http.ResponseWriter, r *http.Request, entity string, validate func(*http.Request) error,
 ) (string, bool) {
 	format := r.URL.Query().Get("format")
-	if format != exportFormatCSV && format != exportFormatJSON {
+	switch format {
+	case "":
 		format = exportDefaultFormat
+	case exportFormatCSV, exportFormatJSON:
+	default:
+		writeError(w, r, http.StatusBadRequest,
+			fmt.Errorf("unknown format %q: must be %s or %s", format, exportFormatCSV, exportFormatJSON))
+		return "", false
 	}
 
 	if err := validate(r); err != nil {
