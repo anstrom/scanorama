@@ -1,12 +1,16 @@
 package services
 
 import (
+	"context"
 	"fmt"
+	"strings"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/errors"
 )
 
@@ -80,4 +84,51 @@ func TestValidateScanInput_RejectsTargetsOverTotal(t *testing.T) {
 	require.Error(t, err)
 	assert.True(t, errors.IsCode(err, errors.CodeValidation))
 	assert.Contains(t, err.Error(), "in total")
+}
+
+func TestScanService_UpdateScan_Validation(t *testing.T) {
+	str := func(s string) *string { return &s }
+	tests := []struct {
+		name    string
+		input   db.UpdateScanInput
+		wantErr string
+	}{
+		{"ports with nmap flag", db.UpdateScanInput{Ports: str("22 --script=x")}, "whitespace"},
+		{"ports out of range", db.UpdateScanInput{Ports: str("0-99999")}, "between 1 and 65535"},
+		{"unknown scan type", db.UpdateScanInput{ScanType: str("stealth")}, "invalid scan type"},
+		{"empty name", db.UpdateScanInput{Name: str("")}, "name is required"},
+		{"name too long", db.UpdateScanInput{Name: str(strings.Repeat("a", MaxScanNameLength+1))}, "too long"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := &mockScanRepo{
+				updateScan: func(context.Context, uuid.UUID, db.UpdateScanInput) (*db.Scan, error) {
+					t.Fatal("repository must not be called with invalid input")
+					return nil, nil
+				},
+			}
+			_, err := newTestScanService(repo).UpdateScan(context.Background(), uuid.New(), tt.input)
+			require.Error(t, err)
+			assert.True(t, errors.IsCode(err, errors.CodeValidation))
+			assert.Contains(t, err.Error(), tt.wantErr)
+		})
+	}
+}
+
+func TestScanService_UpdateScan_ValidInputReachesRepo(t *testing.T) {
+	ports, scanType := "T:22,U:53", "syn"
+	want := &db.Scan{ID: uuid.New()}
+	called := false
+	repo := &mockScanRepo{
+		updateScan: func(_ context.Context, _ uuid.UUID, in db.UpdateScanInput) (*db.Scan, error) {
+			called = true
+			assert.Equal(t, ports, *in.Ports)
+			return want, nil
+		},
+	}
+	got, err := newTestScanService(repo).UpdateScan(context.Background(), want.ID,
+		db.UpdateScanInput{Ports: &ports, ScanType: &scanType})
+	require.NoError(t, err)
+	assert.True(t, called)
+	assert.Equal(t, want, got)
 }

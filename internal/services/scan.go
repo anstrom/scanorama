@@ -208,12 +208,16 @@ func (s *ScanService) GetScan(ctx context.Context, id uuid.UUID) (*db.Scan, erro
 	return s.repo.GetScan(ctx, id)
 }
 
-// UpdateScan applies the given mutations to an existing scan.
+// UpdateScan applies the given mutations to an existing scan. The fields it
+// sets are validated as on create; invalid input returns CodeValidation.
 func (s *ScanService) UpdateScan(
 	ctx context.Context,
 	id uuid.UUID,
 	input db.UpdateScanInput,
 ) (*db.Scan, error) {
+	if err := validateScanUpdate(input); err != nil {
+		return nil, err
+	}
 	return s.repo.UpdateScan(ctx, id, input)
 }
 
@@ -557,6 +561,31 @@ const (
 	ipv4Bits = 32
 	ipv6Bits = 128
 )
+
+// validateScanUpdate checks the fields an UpdateScanInput sets, with the
+// rules validateScanInput applies on create. Returns a *errors.ScanError with
+// CodeValidation on failure.
+func validateScanUpdate(input db.UpdateScanInput) error {
+	if input.Name != nil {
+		if *input.Name == "" {
+			return errors.NewScanError(errors.CodeValidation, "scan name is required")
+		}
+		if len(*input.Name) > MaxScanNameLength {
+			return errors.NewScanError(errors.CodeValidation,
+				fmt.Sprintf("scan name too long (max %d characters)", MaxScanNameLength))
+		}
+	}
+	if input.ScanType != nil && !validScanTypes[*input.ScanType] {
+		return errors.NewScanError(errors.CodeValidation,
+			fmt.Sprintf("invalid scan type: %s", *input.ScanType))
+	}
+	if input.Ports != nil {
+		if err := ParsePortSpec(*input.Ports); err != nil {
+			return errors.NewScanError(errors.CodeValidation, err.Error())
+		}
+	}
+	return nil
+}
 
 // -- Port-spec parsing (exported so handlers and tests can reuse) --
 

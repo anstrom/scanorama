@@ -2,15 +2,22 @@ package handlers
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
+	"github.com/google/uuid"
+	"github.com/gorilla/mux"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/anstrom/scanorama/internal/db"
+	apierrors "github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/metrics"
+	"github.com/anstrom/scanorama/internal/services"
 )
 
 // decodeErrorBody asserts a JSON error response and returns its "message".
@@ -69,4 +76,101 @@ func TestScanHandler_ValidateScanRequest_TargetSizeAtLimit(t *testing.T) {
 		req := &ScanRequest{Name: "ok", Targets: targets, ScanType: "connect", Ports: "22"}
 		assert.NoError(t, handler.validateScanRequest(req), "targets %v", targets)
 	}
+}
+
+// mockUpdateScanServicer is a ScanServicer that delegates only UpdateScan.
+type mockUpdateScanServicer struct {
+	nilScanServicer
+	updateScanFn func(ctx context.Context, id uuid.UUID, input db.UpdateScanInput) (*db.Scan, error)
+}
+
+func (m *mockUpdateScanServicer) UpdateScan(
+	ctx context.Context, id uuid.UUID, input db.UpdateScanInput,
+) (*db.Scan, error) {
+	return m.updateScanFn(ctx, id, input)
+}
+
+func putScan(t *testing.T, svc ScanServicer, id string, body map[string]any) *httptest.ResponseRecorder {
+	t.Helper()
+	handler := NewScanHandler(svc, createTestLogger(), metrics.NewRegistry())
+	raw, err := json.Marshal(body)
+	require.NoError(t, err)
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/scans/"+id, bytes.NewReader(raw))
+	req = mux.SetURLVars(req, map[string]string{"id": id})
+	w := httptest.NewRecorder()
+	handler.UpdateScan(w, req)
+	return w
+}
+
+func TestScanHandler_UpdateScan_RejectsInvalidFields(t *testing.T) {
+	tests := []struct {
+		name    string
+		body    map[string]any
+		wantMsg string
+	}{
+		{"ports with nmap flag", map[string]any{"ports": "22 --script=x"}, "whitespace not allowed"},
+		{"ports out of range", map[string]any{"ports": "0-99999"}, "between 1 and 65535"},
+		{"ports not a number", map[string]any{"ports": "ssh"}, "must be a number"},
+		{"unknown scan type", map[string]any{"scan_type": "stealth"}, "invalid scan type"},
+		{"name too long", map[string]any{"name": strings.Repeat("a", services.MaxScanNameLength+1)}, "too long"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// nilScanServicer panics if called: validation must stop the request first.
+			w := putScan(t, nilScanServicer{}, uuid.NewString(), tt.body)
+
+			assert.Equal(t, http.StatusBadRequest, w.Code)
+			assert.Contains(t, decodeErrorBody(t, w), tt.wantMsg)
+		})
+	}
+}
+
+func TestScanHandler_UpdateScan_ValidFieldsReachService(t *testing.T) {
+	id := uuid.New()
+	var got db.UpdateScanInput
+	svc := &mockUpdateScanServicer{
+		updateScanFn: func(_ context.Context, gotID uuid.UUID, input db.UpdateScanInput) (*db.Scan, error) {
+			assert.Equal(t, id, gotID)
+			got = input
+			return &db.Scan{ID: id, Name: "renamed", ScanType: "syn", Ports: "T:22,U:53,8000-8100"}, nil
+		},
+	}
+
+	w := putScan(t, svc, id.String(), map[string]any{
+		"name": "renamed", "scan_type": "syn", "ports": "T:22,U:53,8000-8100",
+	})
+
+	require.Equal(t, http.StatusOK, w.Code)
+	var raw map[string]any
+	require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
+	assert.Equal(t, "T:22,U:53,8000-8100", raw["ports"])
+	require.NotNil(t, got.Ports)
+	assert.Equal(t, "T:22,U:53,8000-8100", *got.Ports)
+	require.NotNil(t, got.ScanType)
+	assert.Equal(t, "syn", *got.ScanType)
+}
+
+func TestScanHandler_UpdateScan_ServiceValidationIs400(t *testing.T) {
+	svc := &mockUpdateScanServicer{
+		updateScanFn: func(_ context.Context, _ uuid.UUID, _ db.UpdateScanInput) (*db.Scan, error) {
+			return nil, apierrors.NewScanError(apierrors.CodeValidation, "invalid port 0")
+		},
+	}
+
+	w := putScan(t, svc, uuid.NewString(), map[string]any{"ports": "22"})
+
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+	assert.Contains(t, decodeErrorBody(t, w), "invalid port 0")
+}
+
+func TestScanHandler_UpdateScan_NotFound(t *testing.T) {
+	svc := &mockUpdateScanServicer{
+		updateScanFn: func(_ context.Context, _ uuid.UUID, _ db.UpdateScanInput) (*db.Scan, error) {
+			return nil, apierrors.ErrNotFound("scan")
+		},
+	}
+
+	w := putScan(t, svc, uuid.NewString(), map[string]any{"ports": "22"})
+
+	assert.Equal(t, http.StatusNotFound, w.Code)
 }
