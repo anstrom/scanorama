@@ -174,7 +174,8 @@ func (h *ScheduleHandler) ListSchedules(w http.ResponseWriter, r *http.Request) 
 // CreateSchedule handles POST /api/v1/schedules - create a new schedule.
 //
 //	@Summary	Create schedule
-//	@Description	Create a new scheduled scan
+//	@Description	Create a new scheduled scan. The network, and the profile of a scan schedule, must exist,
+//	@Description	and the cron expression must fire at least once.
 //	@Tags	Schedules
 //	@Accept	json
 //	@Produce	json
@@ -194,6 +195,9 @@ func (h *ScheduleHandler) CreateSchedule(w http.ResponseWriter, r *http.Request)
 	}
 	if err := h.validateScheduleRequest(&req); err != nil {
 		writeError(w, r, http.StatusBadRequest, err)
+		return
+	}
+	if !h.checkScheduleReferences(w, r, req.NetworkID, scanProfileID(&req)) {
 		return
 	}
 	schedule, err := h.service.CreateSchedule(r.Context(), h.requestToCreateSchedule(&req))
@@ -255,7 +259,8 @@ func (h *ScheduleHandler) GetSchedule(w http.ResponseWriter, r *http.Request) {
 // UpdateSchedule handles PUT /api/v1/schedules/{id} - update a schedule.
 //
 //	@Summary	Update schedule
-//	@Description	Update schedule configuration
+//	@Description	Update schedule configuration. The network, and the profile of a scan schedule, must exist,
+//	@Description	and the cron expression must fire at least once.
 //	@Tags	Schedules
 //	@Accept	json
 //	@Produce	json
@@ -282,6 +287,9 @@ func (h *ScheduleHandler) UpdateSchedule(w http.ResponseWriter, r *http.Request)
 	}
 	if err := h.validateScheduleRequest(&req); err != nil {
 		writeError(w, r, http.StatusBadRequest, err)
+		return
+	}
+	if !h.checkChangedScheduleReferences(w, r, scheduleID, &req) {
 		return
 	}
 	schedule, err := h.service.UpdateSchedule(r.Context(), scheduleID, h.requestToUpdateSchedule(&req))
@@ -618,6 +626,67 @@ func (h *ScheduleHandler) validateSmartScanScheduleRequest(req *SmartScanSchedul
 }
 
 // Helper methods
+
+// scanProfileID returns the profile a request names. Only scan schedules
+// store one.
+func scanProfileID(req *ScheduleRequest) string {
+	if req.Type == scheduleTypeKey {
+		return req.ProfileID
+	}
+	return ""
+}
+
+// checkScheduleReferences rejects a request whose network or profile does not
+// exist. uuid.Nil or an empty profileID skips that check. It writes the error
+// response and returns false when the request cannot go on.
+func (h *ScheduleHandler) checkScheduleReferences(
+	w http.ResponseWriter, r *http.Request, networkID uuid.UUID, profileID string,
+) bool {
+	err := h.service.ValidateReferences(r.Context(), networkID, profileID)
+	if err == nil {
+		return true
+	}
+	if errors.IsCode(err, errors.CodeValidation) {
+		writeError(w, r, http.StatusBadRequest, err)
+		return false
+	}
+	h.logger.Error("Failed to check schedule references",
+		"request_id", getRequestIDFromContext(r.Context()), "error", err)
+	writeError(w, r, http.StatusInternalServerError, fmt.Errorf("failed to check schedule references: %w", err))
+	return false
+}
+
+// checkChangedScheduleReferences checks the network and profile of an update
+// only where they differ from the stored schedule. An edit that leaves them
+// as they are must not fail because one was deleted since: the edit form
+// sends both back unchanged.
+func (h *ScheduleHandler) checkChangedScheduleReferences(
+	w http.ResponseWriter, r *http.Request, id uuid.UUID, req *ScheduleRequest,
+) bool {
+	existing, err := h.service.GetSchedule(r.Context(), id)
+	if err != nil {
+		if errors.IsNotFound(err) {
+			writeError(w, r, http.StatusNotFound, fmt.Errorf("schedule not found"))
+			return false
+		}
+		h.logger.Error("Failed to load schedule for update",
+			"request_id", getRequestIDFromContext(r.Context()), "error", err)
+		writeError(w, r, http.StatusInternalServerError, fmt.Errorf("failed to update schedule: %w", err))
+		return false
+	}
+	var stored ScheduleResponse
+	applyJobConfigToScheduleResponse(existing.JobConfig, &stored)
+
+	networkID := req.NetworkID
+	if stored.NetworkID == networkID.String() {
+		networkID = uuid.Nil
+	}
+	profileID := scanProfileID(req)
+	if profileID == stored.ProfileID {
+		profileID = ""
+	}
+	return h.checkScheduleReferences(w, r, networkID, profileID)
+}
 
 // validateScheduleRequest validates a schedule request.
 func (h *ScheduleHandler) validateScheduleRequest(req *ScheduleRequest) error {

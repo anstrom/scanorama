@@ -701,6 +701,9 @@ func TestScheduleHandler_CreateSchedule_Mock(t *testing.T) {
 		schedule := makeSchedule(id, "Weekly")
 
 		store.EXPECT().
+			ValidateReferences(gomock.Any(), gomock.Any(), gomock.Any()).
+			Return(nil)
+		store.EXPECT().
 			CreateSchedule(gomock.Any(), gomock.Any()).
 			Return(schedule, nil)
 
@@ -719,6 +722,9 @@ func TestScheduleHandler_CreateSchedule_Mock(t *testing.T) {
 		defer ctrl.Finish()
 
 		var stored db.CreateScheduleInput
+		store.EXPECT().
+			ValidateReferences(gomock.Any(), gomock.Any(), gomock.Any()).
+			Return(nil)
 		store.EXPECT().
 			CreateSchedule(gomock.Any(), gomock.Any()).
 			DoAndReturn(func(_ context.Context, in db.CreateScheduleInput) (*db.Schedule, error) {
@@ -760,6 +766,9 @@ func TestScheduleHandler_CreateSchedule_Mock(t *testing.T) {
 	t.Run("returns 409 for a name that is taken", func(t *testing.T) {
 		h, store, ctrl := newScheduleHandlerWithMock(t)
 		defer ctrl.Finish()
+		store.EXPECT().
+			ValidateReferences(gomock.Any(), gomock.Any(), gomock.Any()).
+			Return(nil)
 		store.EXPECT().
 			CreateSchedule(gomock.Any(), gomock.Any()).
 			Return(nil, conflictErr("schedule", "name already in use"))
@@ -3019,6 +3028,12 @@ func TestScheduleHandler_UpdateSchedule_Mock(t *testing.T) {
 		schedule := makeSchedule(id, "Updated Schedule")
 
 		store.EXPECT().
+			GetSchedule(gomock.Any(), id).
+			Return(makeSchedule(id, "Stored"), nil)
+		store.EXPECT().
+			ValidateReferences(gomock.Any(), gomock.Any(), gomock.Any()).
+			Return(nil)
+		store.EXPECT().
 			UpdateSchedule(gomock.Any(), id, gomock.Any()).
 			Return(schedule, nil)
 
@@ -3056,6 +3071,12 @@ func TestScheduleHandler_UpdateSchedule_Mock(t *testing.T) {
 
 		id := uuid.New()
 		store.EXPECT().
+			GetSchedule(gomock.Any(), id).
+			Return(makeSchedule(id, "Stored"), nil)
+		store.EXPECT().
+			ValidateReferences(gomock.Any(), gomock.Any(), gomock.Any()).
+			Return(nil)
+		store.EXPECT().
 			UpdateSchedule(gomock.Any(), id, gomock.Any()).
 			Return(nil, notFoundErr("schedule", id.String()))
 
@@ -3074,6 +3095,12 @@ func TestScheduleHandler_UpdateSchedule_Mock(t *testing.T) {
 		defer ctrl.Finish()
 
 		id := uuid.New()
+		store.EXPECT().
+			GetSchedule(gomock.Any(), id).
+			Return(makeSchedule(id, "Stored"), nil)
+		store.EXPECT().
+			ValidateReferences(gomock.Any(), gomock.Any(), gomock.Any()).
+			Return(nil)
 		store.EXPECT().
 			UpdateSchedule(gomock.Any(), id, gomock.Any()).
 			Return(nil, fmt.Errorf("unexpected db error"))

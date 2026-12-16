@@ -1495,7 +1495,8 @@ export interface paths {
         put?: never;
         /**
          * Create schedule
-         * @description Create a new scheduled scan
+         * @description Create a new scheduled scan. The network, and the profile of a scan schedule, must exist,
+         *     and the cron expression must fire at least once.
          */
         post: operations["createSchedule"];
         delete?: never;
@@ -1538,7 +1539,8 @@ export interface paths {
         get: operations["getSchedule"];
         /**
          * Update schedule
-         * @description Update schedule configuration
+         * @description Update schedule configuration. The network, and the profile of a scan schedule, must exist,
+         *     and the cron expression must fire at least once.
          */
         put: operations["updateSchedule"];
         post?: never;

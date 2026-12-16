@@ -473,6 +473,99 @@ func TestNextRun_NilWithoutNextFireTime(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
+// ValidateReferences
+// ---------------------------------------------------------------------------
+
+type fakeNetworkLookup struct{ err error }
+
+func (f fakeNetworkLookup) GetNetwork(_ context.Context, id uuid.UUID) (*db.Network, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	return &db.Network{ID: id}, nil
+}
+
+type fakeProfileLookup struct {
+	err    error
+	called *bool
+}
+
+func (f fakeProfileLookup) GetProfile(_ context.Context, id string) (*db.ScanProfile, error) {
+	if f.called != nil {
+		*f.called = true
+	}
+	if f.err != nil {
+		return nil, f.err
+	}
+	return &db.ScanProfile{ID: id}, nil
+}
+
+func TestValidateReferences(t *testing.T) {
+	networkID := uuid.New()
+	dbErr := fmt.Errorf("connection refused")
+	tests := []struct {
+		name        string
+		networkErr  error
+		profileErr  error
+		profileID   string
+		skipNetwork bool // pass uuid.Nil
+		wantCode    bool // a validation error
+		wantErr     error
+	}{
+		{name: "both exist", profileID: "linux-server"},
+		{name: "no profile named"},
+		{
+			name:       "auto profile is not looked up",
+			profileID:  "auto",
+			profileErr: errors.ErrNotFoundWithID("profile", "auto"),
+		},
+		{name: "nil network is not looked up", skipNetwork: true, networkErr: dbErr, profileID: "p"},
+		{
+			name:       "unknown network",
+			networkErr: errors.ErrNotFoundWithID("network", networkID.String()),
+			wantCode:   true,
+		},
+		{
+			name:       "unknown profile",
+			profileID:  "nope",
+			profileErr: errors.ErrNotFoundWithID("profile", "nope"),
+			wantCode:   true,
+		},
+		{name: "network lookup fails", networkErr: dbErr, wantErr: dbErr},
+		{name: "profile lookup fails", profileID: "p", profileErr: dbErr, wantErr: dbErr},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := NewScheduleService(&mockScheduleRepo{}, slog.Default()).WithReferences(
+				fakeNetworkLookup{err: tt.networkErr}, fakeProfileLookup{err: tt.profileErr})
+			id := networkID
+			if tt.skipNetwork {
+				id = uuid.Nil
+			}
+			err := svc.ValidateReferences(context.Background(), id, tt.profileID)
+			switch {
+			case tt.wantCode:
+				require.Error(t, err)
+				assert.True(t, errors.IsCode(err, errors.CodeValidation), "got %v", err)
+			case tt.wantErr != nil:
+				require.ErrorIs(t, err, tt.wantErr)
+				assert.False(t, errors.IsCode(err, errors.CodeValidation))
+			default:
+				require.NoError(t, err)
+			}
+		})
+	}
+}
+
+func TestValidateReferences_SkipsProfileLookupWhenEmpty(t *testing.T) {
+	called := false
+	svc := NewScheduleService(&mockScheduleRepo{}, slog.Default()).WithReferences(
+		fakeNetworkLookup{}, fakeProfileLookup{called: &called})
+	require.NoError(t, svc.ValidateReferences(context.Background(), uuid.New(), ""))
+	assert.False(t, called)
+}
+
+// ---------------------------------------------------------------------------
 // Scheduler reload
 // ---------------------------------------------------------------------------
 

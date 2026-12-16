@@ -390,7 +390,8 @@ func (s *Server) buildScheduler(
 // that a schedule change reaches it without a restart. It must be called
 // after buildScheduler.
 func (s *Server) scheduleService() *services.ScheduleService {
-	svc := services.NewScheduleService(db.NewScheduleRepository(s.database), s.logger)
+	svc := services.NewScheduleService(db.NewScheduleRepository(s.database), s.logger).
+		WithReferences(db.NewNetworkRepository(s.database), db.NewProfileRepository(s.database))
 	if s.scheduler != nil {
 		svc.WithScheduler(s.scheduler)
 	}

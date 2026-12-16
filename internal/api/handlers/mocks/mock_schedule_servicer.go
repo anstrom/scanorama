@@ -352,3 +352,41 @@ func (c *MockScheduleServicerUpdateScheduleCall) DoAndReturn(f func(context.Cont
 	c.Call = c.Call.DoAndReturn(f)
 	return c
 }
+
+// ValidateReferences mocks base method.
+func (m *MockScheduleServicer) ValidateReferences(ctx context.Context, networkID uuid.UUID, profileID string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ValidateReferences", ctx, networkID, profileID)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// ValidateReferences indicates an expected call of ValidateReferences.
+func (mr *MockScheduleServicerMockRecorder) ValidateReferences(ctx, networkID, profileID any) *MockScheduleServicerValidateReferencesCall {
+	mr.mock.ctrl.T.Helper()
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ValidateReferences", reflect.TypeOf((*MockScheduleServicer)(nil).ValidateReferences), ctx, networkID, profileID)
+	return &MockScheduleServicerValidateReferencesCall{Call: call}
+}
+
+// MockScheduleServicerValidateReferencesCall wrap *gomock.Call
+type MockScheduleServicerValidateReferencesCall struct {
+	*gomock.Call
+}
+
+// Return rewrite *gomock.Call.Return
+func (c *MockScheduleServicerValidateReferencesCall) Return(arg0 error) *MockScheduleServicerValidateReferencesCall {
+	c.Call = c.Call.Return(arg0)
+	return c
+}
+
+// Do rewrite *gomock.Call.Do
+func (c *MockScheduleServicerValidateReferencesCall) Do(f func(context.Context, uuid.UUID, string) error) *MockScheduleServicerValidateReferencesCall {
+	c.Call = c.Call.Do(f)
+	return c
+}
+
+// DoAndReturn rewrite *gomock.Call.DoAndReturn
+func (c *MockScheduleServicerValidateReferencesCall) DoAndReturn(f func(context.Context, uuid.UUID, string) error) *MockScheduleServicerValidateReferencesCall {
+	c.Call = c.Call.DoAndReturn(f)
+	return c
+}
