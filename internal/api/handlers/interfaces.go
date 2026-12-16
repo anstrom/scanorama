@@ -57,6 +57,10 @@ type ScheduleServicer interface {
 	// NextRun computes the next scheduled execution time for the given
 	// schedule, or nil when it is disabled or never fires.
 	NextRun(ctx context.Context, id uuid.UUID) (*time.Time, error)
+	// ValidateReferences checks that the network and the scan profile a
+	// schedule names exist. uuid.Nil skips the network; an empty or "auto"
+	// profileID skips the profile.
+	ValidateReferences(ctx context.Context, networkID uuid.UUID, profileID string) error
 }
 
 // DiscoveryStore is the subset of *db.DB used by DiscoveryHandler.

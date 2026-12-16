@@ -33,10 +33,22 @@ type scheduleRepository interface {
 
 // -- Service --
 
+// ScheduleNetworkLookup finds the network a schedule targets.
+type ScheduleNetworkLookup interface {
+	GetNetwork(ctx context.Context, id uuid.UUID) (*db.Network, error)
+}
+
+// ScheduleProfileLookup finds the scan profile a schedule uses.
+type ScheduleProfileLookup interface {
+	GetProfile(ctx context.Context, id string) (*db.ScanProfile, error)
+}
+
 // ScheduleService provides business logic for scheduled-job operations.
 type ScheduleService struct {
 	repo      scheduleRepository
 	scheduler ScheduleReloader
+	networks  ScheduleNetworkLookup
+	profiles  ScheduleProfileLookup
 	logger    *slog.Logger
 }
 
@@ -62,6 +74,47 @@ func NewScheduleService(repo scheduleRepository, logger *slog.Logger) *ScheduleS
 func (s *ScheduleService) WithScheduler(scheduler ScheduleReloader) *ScheduleService {
 	s.scheduler = scheduler
 	return s
+}
+
+// WithReferences makes ValidateReferences check that the network and profile
+// a schedule names exist.
+func (s *ScheduleService) WithReferences(
+	networks ScheduleNetworkLookup, profiles ScheduleProfileLookup,
+) *ScheduleService {
+	s.networks = networks
+	s.profiles = profiles
+	return s
+}
+
+// AutoProfileID is the profile_id that has the scheduler pick a profile for
+// each host, as an empty one does.
+const AutoProfileID = "auto"
+
+// ValidateReferences checks that the network and the scan profile a schedule
+// names exist. A missing one is a validation error, so the schedule is
+// rejected when it is written rather than failing each time it fires. The
+// network is not checked when networkID is uuid.Nil, nor the profile when
+// profileID is empty or AutoProfileID.
+func (s *ScheduleService) ValidateReferences(ctx context.Context, networkID uuid.UUID, profileID string) error {
+	if networkID != uuid.Nil && s.networks != nil {
+		if _, err := s.networks.GetNetwork(ctx, networkID); err != nil {
+			if errors.IsNotFound(err) {
+				return errors.NewScanError(errors.CodeValidation,
+					fmt.Sprintf("network %s does not exist", networkID))
+			}
+			return fmt.Errorf("failed to look up network %s: %w", networkID, err)
+		}
+	}
+	if profileID != "" && profileID != AutoProfileID && s.profiles != nil {
+		if _, err := s.profiles.GetProfile(ctx, profileID); err != nil {
+			if errors.IsNotFound(err) {
+				return errors.NewScanError(errors.CodeValidation,
+					fmt.Sprintf("profile %q does not exist", profileID))
+			}
+			return fmt.Errorf("failed to look up profile %q: %w", profileID, err)
+		}
+	}
+	return nil
 }
 
 // reloadScheduler asks the scheduler to pick up a change that has already

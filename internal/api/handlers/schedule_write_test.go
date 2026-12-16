@@ -3,6 +3,7 @@ package handlers
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -14,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
+	"github.com/anstrom/scanorama/internal/api/handlers/mocks"
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/errors"
 )
@@ -26,6 +28,15 @@ type scheduleWriteCase struct {
 	name   string
 	method string
 	path   string
+	update bool
+}
+
+// expectStoredSchedule makes an update load a stored schedule that names no
+// network or profile, so the request's references all count as changed.
+func expectStoredSchedule(store *mocks.MockScheduleServicer, c scheduleWriteCase) {
+	if c.update {
+		store.EXPECT().GetSchedule(gomock.Any(), gomock.Any()).Return(makeSchedule(uuid.New(), "stored"), nil)
+	}
 }
 
 func scheduleWriteCases(h *ScheduleHandler) ([]scheduleWriteCase, *mux.Router) {
@@ -34,7 +45,7 @@ func scheduleWriteCases(h *ScheduleHandler) ([]scheduleWriteCase, *mux.Router) {
 	r.HandleFunc("/api/v1/schedules/{id}", h.UpdateSchedule).Methods(http.MethodPut)
 	return []scheduleWriteCase{
 		{name: "create", method: http.MethodPost, path: "/api/v1/schedules"},
-		{name: "update", method: http.MethodPut, path: "/api/v1/schedules/" + uuid.NewString()},
+		{name: "update", method: http.MethodPut, path: "/api/v1/schedules/" + uuid.NewString(), update: true},
 	}, r
 }
 
@@ -52,6 +63,169 @@ func decodeErrorMessage(t *testing.T, w *httptest.ResponseRecorder) string {
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
 	msg, _ := raw["message"].(string)
 	return msg
+}
+
+func TestScheduleWrite_RejectsUnknownReferences(t *testing.T) {
+	tests := []struct {
+		name        string
+		body        string
+		wantProfile string
+		serviceErr  error
+		wantMessage string
+	}{
+		{
+			name: "unknown network",
+			body: `{"name":"n","cron_expr":"0 2 * * *","type":"discovery","network_id":"` +
+				unknownNetworkID + `"}`,
+			serviceErr: errors.NewScanError(errors.CodeValidation,
+				"network "+unknownNetworkID+" does not exist"),
+			wantMessage: "does not exist",
+		},
+		{
+			name: "unknown profile",
+			body: `{"name":"n","cron_expr":"0 2 * * *","type":"scan","network_id":"` +
+				unknownNetworkID + `","profile_id":"no-such-profile"}`,
+			wantProfile: "no-such-profile",
+			serviceErr:  errors.NewScanError(errors.CodeValidation, `profile "no-such-profile" does not exist`),
+			wantMessage: "does not exist",
+		},
+	}
+	for _, tt := range tests {
+		h, store, ctrl := newScheduleHandlerWithMock(t)
+		cases, router := scheduleWriteCases(h)
+		for _, c := range cases {
+			t.Run(tt.name+"/"+c.name, func(t *testing.T) {
+				expectStoredSchedule(store, c)
+				store.EXPECT().
+					ValidateReferences(gomock.Any(), uuid.MustParse(unknownNetworkID), tt.wantProfile).
+					Return(tt.serviceErr)
+				// No CreateSchedule or UpdateSchedule: the request stops here.
+
+				w := sendScheduleWrite(router, c.method, c.path, tt.body)
+
+				assert.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+				assert.Contains(t, decodeErrorMessage(t, w), tt.wantMessage)
+			})
+		}
+		ctrl.Finish()
+	}
+}
+
+func TestScheduleWrite_ProfileOnlyCheckedForScanSchedules(t *testing.T) {
+	h, store, ctrl := newScheduleHandlerWithMock(t)
+	defer ctrl.Finish()
+	_, router := scheduleWriteCases(h)
+
+	// A discovery schedule does not store profile_id, so it is not looked up.
+	store.EXPECT().
+		ValidateReferences(gomock.Any(), uuid.MustParse(unknownNetworkID), "").
+		Return(nil)
+	store.EXPECT().
+		CreateSchedule(gomock.Any(), gomock.Any()).
+		Return(makeSchedule(uuid.New(), "n"), nil)
+
+	body := `{"name":"n","cron_expr":"0 2 * * *","type":"discovery","network_id":"` +
+		unknownNetworkID + `","profile_id":"ignored"}`
+	w := sendScheduleWrite(router, http.MethodPost, "/api/v1/schedules", body)
+
+	assert.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+}
+
+func TestUpdateSchedule_ChecksOnlyChangedReferences(t *testing.T) {
+	stored := makeSchedule(uuid.New(), "stored")
+	stored.JobConfig = map[string]interface{}{"network_id": unknownNetworkID, "profile_id": "deleted-profile"}
+	tests := []struct {
+		name        string
+		body        string
+		wantNetwork uuid.UUID
+		wantProfile string
+	}{
+		{
+			// The edit form sends both back unchanged; a profile deleted since
+			// must not block the edit.
+			name: "unchanged network and profile",
+			body: `{"name":"renamed","cron_expr":"0 3 * * *","type":"scan","network_id":"` + unknownNetworkID +
+				`","profile_id":"deleted-profile"}`,
+			wantNetwork: uuid.Nil,
+		},
+		{
+			name: "changed profile",
+			body: `{"name":"n","cron_expr":"0 3 * * *","type":"scan","network_id":"` + unknownNetworkID +
+				`","profile_id":"linux-server"}`,
+			wantNetwork: uuid.Nil,
+			wantProfile: "linux-server",
+		},
+		{
+			name: "changed network",
+			body: `{"name":"n","cron_expr":"0 3 * * *","type":"scan","network_id":"` +
+				"550e8400-e29b-41d4-a716-446655440000" + `","profile_id":"deleted-profile"}`,
+			wantNetwork: uuid.MustParse("550e8400-e29b-41d4-a716-446655440000"),
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h, store, ctrl := newScheduleHandlerWithMock(t)
+			defer ctrl.Finish()
+			_, router := scheduleWriteCases(h)
+
+			store.EXPECT().GetSchedule(gomock.Any(), stored.ID).Return(stored, nil)
+			store.EXPECT().ValidateReferences(gomock.Any(), tt.wantNetwork, tt.wantProfile).Return(nil)
+			store.EXPECT().UpdateSchedule(gomock.Any(), stored.ID, gomock.Any()).Return(stored, nil)
+
+			w := sendScheduleWrite(router, http.MethodPut, "/api/v1/schedules/"+stored.ID.String(), tt.body)
+
+			assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		})
+	}
+}
+
+func TestUpdateSchedule_MissingScheduleIs404BeforeReferences(t *testing.T) {
+	h, store, ctrl := newScheduleHandlerWithMock(t)
+	defer ctrl.Finish()
+	_, router := scheduleWriteCases(h)
+
+	id := uuid.New()
+	store.EXPECT().GetSchedule(gomock.Any(), id).Return(nil, notFoundErr("schedule", id.String()))
+	// No ValidateReferences: an unknown schedule is reported first.
+
+	body := `{"name":"n","cron_expr":"0 3 * * *","type":"scan","network_id":"` + unknownNetworkID + `"}`
+	w := sendScheduleWrite(router, http.MethodPut, "/api/v1/schedules/"+id.String(), body)
+
+	assert.Equal(t, http.StatusNotFound, w.Code)
+}
+
+func TestUpdateSchedule_LoadFailsIs500(t *testing.T) {
+	h, store, ctrl := newScheduleHandlerWithMock(t)
+	defer ctrl.Finish()
+	_, router := scheduleWriteCases(h)
+
+	id := uuid.New()
+	store.EXPECT().GetSchedule(gomock.Any(), id).Return(nil, fmt.Errorf("connection refused"))
+
+	body := `{"name":"n","cron_expr":"0 3 * * *","type":"scan","network_id":"` + unknownNetworkID + `"}`
+	w := sendScheduleWrite(router, http.MethodPut, "/api/v1/schedules/"+id.String(), body)
+
+	assert.Equal(t, http.StatusInternalServerError, w.Code)
+}
+
+func TestScheduleWrite_ReferenceLookupFails(t *testing.T) {
+	h, store, ctrl := newScheduleHandlerWithMock(t)
+	defer ctrl.Finish()
+	cases, router := scheduleWriteCases(h)
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			expectStoredSchedule(store, c)
+			store.EXPECT().
+				ValidateReferences(gomock.Any(), gomock.Any(), gomock.Any()).
+				Return(fmt.Errorf("connection refused"))
+
+			body := `{"name":"n","cron_expr":"0 2 * * *","type":"scan","network_id":"` + unknownNetworkID + `"}`
+			w := sendScheduleWrite(router, c.method, c.path, body)
+
+			assert.Equal(t, http.StatusInternalServerError, w.Code)
+		})
+	}
 }
 
 func TestScheduleWrite_RejectsCronThatNeverFires(t *testing.T) {
