@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/gorilla/mux"
@@ -80,6 +81,26 @@ func TestProfileHandler_CreateProfile_RejectsInvalidFields(t *testing.T) {
 
 			// nilProfileServicer panics if called: validation must stop the request first.
 			w := sendProfile(t, nilProfileServicer{}, http.MethodPost, "", body)
+
+			assert.Equal(t, http.StatusBadRequest, w.Code)
+			assert.Contains(t, decodeErrorBody(t, w), tt.wantMsg)
+		})
+	}
+}
+
+func TestProfileHandler_UpdateProfile_RejectsLongText(t *testing.T) {
+	tests := []struct {
+		name    string
+		body    map[string]any
+		wantMsg string
+	}{
+		{"name too long", map[string]any{"name": strings.Repeat("a", maxProfileNameLength+1)}, "profile name too long"},
+		{"description too long", map[string]any{"description": strings.Repeat("a", maxProfileDescLength+1)},
+			"description too long"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := sendProfile(t, nilProfileServicer{}, http.MethodPut, "custom-1", tt.body)
 
 			assert.Equal(t, http.StatusBadRequest, w.Code)
 			assert.Contains(t, decodeErrorBody(t, w), tt.wantMsg)
