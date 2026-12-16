@@ -295,7 +295,7 @@ jobs:
 
     services:
       postgres:
-        image: postgres:18-alpine
+        image: public.ecr.aws/docker/library/postgres:18-alpine
         env:
           POSTGRES_DB: postgres
           POSTGRES_USER: postgres
@@ -309,7 +309,7 @@ jobs:
           --health-retries 5
 
       redis:
-        image: redis:8-alpine
+        image: public.ecr.aws/docker/library/redis:8-alpine
         ports:
           - 6379:6379
         options: >-
@@ -319,7 +319,7 @@ jobs:
           --health-retries 5
 
       nginx:
-        image: nginx:alpine
+        image: public.ecr.aws/docker/library/nginx:alpine
         ports:
           - 8080:80
         options: >-
