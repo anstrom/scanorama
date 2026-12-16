@@ -71,6 +71,9 @@ type ScanDispatcher struct {
 
 	mu       sync.Mutex
 	inFlight map[uuid.UUID]struct{}
+	// runs holds the cancel of every scan a worker has picked up, so a stop
+	// can kill its nmap. Guarded by mu.
+	runs map[uuid.UUID]*activeRun
 
 	wake chan struct{}
 }
@@ -98,6 +101,7 @@ func NewScanDispatcher(
 		interval:        DefaultDispatchInterval,
 		logger:          logger.With("component", "scan_dispatcher"),
 		inFlight:        make(map[uuid.UUID]struct{}),
+		runs:            make(map[uuid.UUID]*activeRun),
 		wake:            make(chan struct{}, 1),
 	}
 }
@@ -292,6 +296,54 @@ func (d *ScanDispatcher) release(id uuid.UUID) {
 	d.mu.Unlock()
 }
 
+// errRunCancelled is the cause a stopped scan's run context is cancelled with.
+var errRunCancelled = stderrors.New("scan stopped while it ran")
+
+// activeRun is a scan a worker has picked up and not yet finished.
+type activeRun struct {
+	cancel context.CancelCauseFunc
+	done   chan struct{} // closed once the job has recorded its outcome
+}
+
+// trackRun registers the run of scanID, which cancel cancels.
+func (d *ScanDispatcher) trackRun(scanID uuid.UUID, cancel context.CancelCauseFunc) *activeRun {
+	run := &activeRun{cancel: cancel, done: make(chan struct{})}
+	d.mu.Lock()
+	d.runs[scanID] = run
+	d.mu.Unlock()
+	return run
+}
+
+// untrackRun removes run and tells CancelRun callers it has ended.
+func (d *ScanDispatcher) untrackRun(scanID uuid.UUID, run *activeRun) {
+	d.mu.Lock()
+	if d.runs[scanID] == run {
+		delete(d.runs, scanID)
+	}
+	d.mu.Unlock()
+	close(run.done)
+}
+
+// CancelRun cancels the run of scan id, which kills its nmap, and waits
+// until the job has recorded its outcome or ctx is done. It reports whether
+// the scan had a run to cancel. Call it after the scan was marked stopped:
+// the job then keeps the stop reason and reports ErrScanStopped.
+func (d *ScanDispatcher) CancelRun(ctx context.Context, id uuid.UUID) bool {
+	d.mu.Lock()
+	run, ok := d.runs[id]
+	d.mu.Unlock()
+	if !ok {
+		return false
+	}
+	run.cancel(errRunCancelled)
+	select {
+	case <-run.done:
+	case <-ctx.Done():
+		d.logger.Warn("Stopped scan's run has not ended yet", "scan_id", id, "error", ctx.Err())
+	}
+	return true
+}
+
 // ErrScanStopped is returned by a dispatched job whose scan was stopped while
 // it ran: the scan stays failed and the job reports it so instead of as
 // completed. The error text carries the stored reason when it can be read.
@@ -422,8 +474,9 @@ type dispatchedJob struct {
 	finishErr error
 }
 
-// Execute marks the scan running and runs it. A scan that is no longer
-// pending (cancelled or deleted while waiting) is skipped. A scan stopped
+// Execute marks the scan running and runs it under a context CancelRun
+// cancels. A scan that is no longer pending (cancelled or deleted while
+// waiting) is skipped. A scan stopped
 // while it ran returns an ErrScanStopped error even when the runner finished,
 // and a scan that could not be marked completed returns that error.
 func (j *dispatchedJob) Execute(ctx context.Context) error {
@@ -431,6 +484,13 @@ func (j *dispatchedJob) Execute(ctx context.Context) error {
 		j.d.release(j.scanID)
 		j.d.Notify()
 	}()
+
+	// Tracked before StartScan, so a stop that lands once the scan is
+	// running always finds the run to cancel.
+	runCtx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	run := j.d.trackRun(j.scanID, cancel)
+	defer j.d.untrackRun(j.scanID, run)
 
 	if err := j.d.repo.StartScan(ctx, j.scanID); err != nil {
 		if errors.IsConflict(err) || errors.IsNotFound(err) {
@@ -440,7 +500,7 @@ func (j *dispatchedJob) Execute(ctx context.Context) error {
 		// Left pending and queued: the next dispatch round retries it.
 		return fmt.Errorf("failed to mark scan %s running: %w", j.scanID, err)
 	}
-	err := j.ScanJob.Execute(ctx)
+	err := j.ScanJob.Execute(runCtx)
 	if j.finishErr != nil {
 		return j.finishErr
 	}

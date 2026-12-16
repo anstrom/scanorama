@@ -180,6 +180,7 @@ func New(cfg *config.Config, database *db.DB) (*Server, error) {
 		server.scanDispatcher = services.NewScanDispatcher(
 			server.deps.scanRepo, scanQueue, database, logger,
 		).WithDefaultScanType(cfg.Scanning.ScanMode)
+		server.deps.scanSvc.WithRunCanceller(server.scanDispatcher)
 	}
 
 	// Setup routes
