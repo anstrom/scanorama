@@ -1,0 +1,81 @@
+package handlers
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
+
+	"github.com/anstrom/scanorama/internal/db"
+)
+
+// hostListPaths are the two endpoints that read the host list filters.
+var hostListPaths = []string{"/api/v1/hosts", "/api/v1/hosts/export"}
+
+// serveHostList sends req to the handler for path.
+func serveHostList(h *HostHandler, path string, w http.ResponseWriter, req *http.Request) {
+	if path == "/api/v1/hosts/export" {
+		h.ExportHosts(w, req)
+		return
+	}
+	h.ListHosts(w, req)
+}
+
+// #1220: an invalid ?filter= used to be dropped, listing every host.
+func TestHostHandler_ListAndExport_RejectInvalidFilter(t *testing.T) {
+	tests := []struct {
+		name, filter, wantMsg string
+	}{
+		{"not JSON", "not-json", "invalid filter expression JSON"},
+		{"unknown field", `{"field":"bogus_field","cmp":"is","value":"x"}`, `unknown filter field "bogus_field"`},
+		{"unknown device type", `{"field":"device_type","cmp":"is","value":"toaster"}`, `unknown device type`},
+		{"operator not valid for field", `{"field":"hostname","cmp":"gt","value":"x"}`, `operator "gt"`},
+		{"port out of range", `{"field":"open_port","cmp":"is","value":"99999"}`, "port"},
+		{"date not a timestamp", `{"field":"last_seen","cmp":"gt","value":"yesterday"}`, "invalid date/time"},
+		{"scan count not a number", `{"field":"scan_count","cmp":"gt","value":"many"}`, "scan_count"},
+	}
+	for _, tt := range tests {
+		for _, path := range hostListPaths {
+			t.Run(tt.name+" "+path, func(t *testing.T) {
+				h, _, ctrl := newHostHandlerWithMock(t)
+				defer ctrl.Finish()
+
+				req := httptest.NewRequest(http.MethodGet, path+"?filter="+url.QueryEscape(tt.filter), nil)
+				w := httptest.NewRecorder()
+				serveHostList(h, path, w, req)
+
+				require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+				var raw map[string]any
+				require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
+				assert.Contains(t, raw["message"], "invalid filter: ")
+				assert.Contains(t, raw["message"], tt.wantMsg)
+			})
+		}
+	}
+}
+
+func TestHostHandler_ListHosts_PassesValidFilter(t *testing.T) {
+	h, store, ctrl := newHostHandlerWithMock(t)
+	defer ctrl.Finish()
+
+	store.EXPECT().
+		ListHosts(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+		DoAndReturn(func(_ context.Context, f *db.HostFilters, _, _ int) ([]*db.Host, int64, error) {
+			require.NotNil(t, f.Expr)
+			assert.Equal(t, "hostname", f.Expr.Field)
+			return []*db.Host{}, 0, nil
+		})
+
+	filter := url.QueryEscape(`{"field":"hostname","cmp":"contains","value":"web"}`)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/hosts?filter="+filter, nil)
+	w := httptest.NewRecorder()
+	h.ListHosts(w, req)
+
+	assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
+}

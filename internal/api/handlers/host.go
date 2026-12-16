@@ -549,9 +549,10 @@ func (d *DeviceTypeRequest) UnmarshalJSON(b []byte) error {
 // deviceTypeKey is the JSON key and query parameter for a host's device type.
 const deviceTypeKey = "device_type"
 
-// validateHostFilterParams rejects an unknown ?device_type= value and a
+// validateHostFilterParams rejects an unknown ?device_type= value, a
 // ?network= value that is neither an IP address nor a CIDR range (the query
-// casts it to inet, so a bad value would fail in the database as a 500).
+// casts it to inet, so a bad value would fail in the database as a 500), and
+// a ?filter= expression the parser rejects.
 // Shared by ListHosts and ExportHosts, which both read the params via
 // getHostFilters.
 func validateHostFilterParams(r *http.Request) error {
@@ -560,6 +561,17 @@ func validateHostFilterParams(r *http.Request) error {
 	}
 	if network := strings.TrimSpace(r.URL.Query().Get("network")); network != "" && !isIPOrCIDR(network) {
 		return fmt.Errorf("network %q is not an IP address or CIDR range", network)
+	}
+	if filterJSON := r.URL.Query().Get("filter"); filterJSON != "" {
+		expr, err := db.ParseFilterExpr([]byte(filterJSON))
+		if err != nil {
+			return fmt.Errorf("invalid filter: %w", err)
+		}
+		// Values such as a port or a timestamp are checked only when the
+		// expression is translated to SQL, and the repository drops that error.
+		if _, _, err := db.TranslateFilterExpr(expr, 1); err != nil {
+			return fmt.Errorf("invalid filter: %w", err)
+		}
 	}
 	return nil
 }
@@ -955,6 +967,7 @@ func (h *HostHandler) getHostFilters(r *http.Request) *db.HostFilters {
 	// Callers validate it first with validateHostFilterParams.
 	filters.DeviceType = r.URL.Query().Get(deviceTypeKey)
 
+	// Callers reject an invalid expression first with validateHostFilterParams.
 	if filterJSON := r.URL.Query().Get("filter"); filterJSON != "" {
 		if expr, err := db.ParseFilterExpr([]byte(filterJSON)); err == nil {
 			filters.Expr = expr
