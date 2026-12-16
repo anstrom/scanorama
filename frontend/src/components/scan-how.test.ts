@@ -126,4 +126,16 @@ describe("smartBatchMessage", () => {
       "No hosts needed scanning. Skipped 3 excluded hosts.",
     );
   });
+
+  it("says which hosts already have a scan queued or running", () => {
+    expect(
+      smartBatchMessage({ queued: 0, skipped: 3, excluded: 0, in_flight: 3, details: [] }),
+    ).toBe("3 hosts already have a scan queued or running.");
+    expect(
+      smartBatchMessage({ queued: 2, skipped: 2, excluded: 1, in_flight: 1, details: [] }),
+    ).toBe(
+      "Smart scan queued for 2 hosts. 1 host already has a scan queued or running. " +
+        "Skipped 1 excluded host.",
+    );
+  });
 });
