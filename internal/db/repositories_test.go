@@ -918,10 +918,12 @@ func TestDiscoveryJobRepository_CRUD(t *testing.T) {
 	assert.Equal(t, "running", running.Status)
 
 	// Stop → failed.
-	require.NoError(t, discoveryRepo.StopDiscoveryJob(ctx, job.ID))
+	require.NoError(t, discoveryRepo.StopDiscoveryJob(ctx, job.ID, "stopped by user"))
 	stopped, err := discoveryRepo.GetDiscoveryJob(ctx, job.ID)
 	require.NoError(t, err)
 	assert.Equal(t, "failed", stopped.Status)
+	require.NotNil(t, stopped.ErrorMessage, "stop records its reason")
+	assert.Equal(t, "stopped by user", *stopped.ErrorMessage)
 
 	// The updated_at trigger stamps every UPDATE.
 	assert.False(t, job.UpdatedAt.IsZero(), "created job has no updated_at")

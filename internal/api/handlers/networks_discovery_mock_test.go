@@ -487,6 +487,35 @@ func TestNetworkHandler_ListNetworkDiscoveryJobs(t *testing.T) {
 		assert.Equal(t, "completed", second["status"])
 	})
 
+	t.Run("returns a failed job's reason as last_error", func(t *testing.T) {
+		h, _, store, ctrl := newNetworkHandlerWithDiscovery(t)
+		defer ctrl.Finish()
+
+		networkID := uuid.New()
+		reason := "nmap exited with status 1"
+		failed := testDiscoveryJob(uuid.New(), "10.0.0.0/24", "tcp", "failed", now)
+		failed.ErrorMessage = &reason
+		completed := testDiscoveryJob(uuid.New(), "10.0.0.0/24", "tcp", "completed", now.Add(-time.Hour))
+
+		store.EXPECT().
+			ListDiscoveryJobsByNetwork(gomock.Any(), networkID, 0, 50).
+			Return([]*db.DiscoveryJob{failed, completed}, int64(2), nil)
+
+		r := mux.NewRouter()
+		r.HandleFunc("/networks/{id}/discovery", h.ListNetworkDiscoveryJobs).Methods("GET")
+		req := httptest.NewRequest("GET", "/networks/"+networkID.String()+"/discovery", nil)
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+
+		require.Equal(t, http.StatusOK, w.Code)
+		var resp map[string]any
+		require.NoError(t, json.NewDecoder(w.Body).Decode(&resp))
+		items := resp["data"].([]any)
+		require.Len(t, items, 2)
+		assert.Equal(t, reason, items[0].(map[string]any)["last_error"])
+		assert.NotContains(t, items[1].(map[string]any), "last_error")
+	})
+
 	t.Run("respects pagination query params", func(t *testing.T) {
 		h, _, store, ctrl := newNetworkHandlerWithDiscovery(t)
 		defer ctrl.Finish()

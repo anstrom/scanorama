@@ -229,7 +229,7 @@ func TestDiscoveryHandler_StopDiscovery(t *testing.T) {
 
 		jobID := uuid.New()
 		store.EXPECT().
-			StopDiscoveryJob(gomock.Any(), jobID).
+			StopDiscoveryJob(gomock.Any(), jobID, "stopped by user").
 			Return(errors.NewDatabaseError(errors.CodeNotFound, "not found"))
 
 		req := httptest.NewRequest("POST", "/discovery/"+jobID.String()+"/stop", nil)
@@ -245,7 +245,7 @@ func TestDiscoveryHandler_StopDiscovery(t *testing.T) {
 
 		jobID := uuid.New()
 		store.EXPECT().
-			StopDiscoveryJob(gomock.Any(), jobID).
+			StopDiscoveryJob(gomock.Any(), jobID, "stopped by user").
 			Return(errors.NewDatabaseError(errors.CodeDatabaseQuery, "db error"))
 
 		req := httptest.NewRequest("POST", "/discovery/"+jobID.String()+"/stop", nil)
@@ -260,7 +260,7 @@ func TestDiscoveryHandler_StopDiscovery(t *testing.T) {
 		defer ctrl.Finish()
 
 		jobID := uuid.New()
-		store.EXPECT().StopDiscoveryJob(gomock.Any(), jobID).Return(nil)
+		store.EXPECT().StopDiscoveryJob(gomock.Any(), jobID, "stopped by user").Return(nil)
 
 		req := httptest.NewRequest("POST", "/discovery/"+jobID.String()+"/stop", nil)
 		w := httptest.NewRecorder()

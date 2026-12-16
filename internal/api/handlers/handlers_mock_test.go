@@ -1158,7 +1158,7 @@ func TestDiscoveryHandler_StartStopDiscovery_Mock(t *testing.T) {
 
 		id := uuid.New()
 		// ExecuteStop only calls the stop func — no subsequent GetDiscoveryJob.
-		store.EXPECT().StopDiscoveryJob(gomock.Any(), id).Return(nil)
+		store.EXPECT().StopDiscoveryJob(gomock.Any(), id, "stopped by user").Return(nil)
 
 		router, _ := routerWithID(http.MethodPost, "/api/v1/discovery/{id}/stop", h.StopDiscovery)
 		req := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/v1/discovery/%s/stop", id), nil)

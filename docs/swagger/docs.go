@@ -9632,6 +9632,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "last_error": {
+                    "description": "LastError says why a failed job failed: the run's error, \"stopped by\nuser\", or \"interrupted by server restart\".",
                     "type": "string"
                 },
                 "method": {

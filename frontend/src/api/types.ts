@@ -2521,6 +2521,10 @@ export interface components {
             error_count?: number;
             hosts_found?: number;
             id?: string;
+            /**
+             * @description LastError says why a failed job failed: the run's error, "stopped by
+             *     user", or "interrupted by server restart".
+             */
             last_error?: string;
             /** @enum {string} */
             method?: "ping" | "tcp" | "arp" | "icmp" | "dns";

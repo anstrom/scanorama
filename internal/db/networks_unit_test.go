@@ -16,10 +16,10 @@ import (
 	"github.com/anstrom/scanorama/internal/errors"
 )
 
-// discoveryJobColumns are the columns returned by ListDiscoveryJobs / GetDiscoveryJob queries.
-var discoveryJobColumns = []string{
+// discoveryJobTestColumns are the columns returned by ListDiscoveryJobs / GetDiscoveryJob queries.
+var discoveryJobTestColumns = []string{
 	"id", "network_id", "network", "method", "started_at", "completed_at",
-	"hosts_discovered", "hosts_responsive", "status", "created_at", "updated_at",
+	"hosts_discovered", "hosts_responsive", "status", "created_at", "updated_at", "error_message",
 }
 
 // ── ListDiscoveryJobs ─────────────────────────────────────────────────────────
@@ -52,7 +52,7 @@ func TestListDiscoveryJobs(t *testing.T) {
 		mock.ExpectQuery(`SELECT COUNT`).
 			WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
 		mock.ExpectQuery(`SELECT`).
-			WillReturnRows(sqlmock.NewRows(discoveryJobColumns))
+			WillReturnRows(sqlmock.NewRows(discoveryJobTestColumns))
 
 		jobs, total, err := NewDiscoveryRepository(db).ListDiscoveryJobs(
 			context.Background(), DiscoveryFilters{}, 0, 10)
@@ -66,8 +66,8 @@ func TestListDiscoveryJobs(t *testing.T) {
 		mock.ExpectQuery(`SELECT COUNT`).
 			WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
 		mock.ExpectQuery(`SELECT`).WillReturnRows(
-			sqlmock.NewRows(discoveryJobColumns).AddRow(
-				id, nil, nil, "tcp", nil, nil, 0, 0, "pending", now, now,
+			sqlmock.NewRows(discoveryJobTestColumns).AddRow(
+				id, nil, nil, "tcp", nil, nil, 0, 0, "pending", now, now, nil,
 			))
 
 		jobs, total, err := NewDiscoveryRepository(db).ListDiscoveryJobs(
@@ -110,8 +110,8 @@ func TestCreateDiscoveryJob(t *testing.T) {
 		jobID := uuid.New()
 		now := time.Now().UTC()
 		mock.ExpectQuery(`INSERT INTO discovery_jobs`).
-			WillReturnRows(sqlmock.NewRows(discoveryJobColumns).AddRow(
-				jobID, nil, "10.0.0.0/8", "tcp", nil, nil, 0, 0, "pending", now, now,
+			WillReturnRows(sqlmock.NewRows(discoveryJobTestColumns).AddRow(
+				jobID, nil, "10.0.0.0/8", "tcp", nil, nil, 0, 0, "pending", now, now, nil,
 			))
 
 		job, err := NewDiscoveryRepository(db).CreateDiscoveryJob(context.Background(), validInput)
@@ -150,17 +150,20 @@ func TestGetDiscoveryJob(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		db, mock := newMockDB(t)
 		mock.ExpectQuery(`SELECT`).WillReturnRows(
-			sqlmock.NewRows(discoveryJobColumns).AddRow(
-				id, nil, "10.0.0.0/8", "tcp", nil, nil, 0, 0, "pending", now, now.Add(time.Minute),
+			sqlmock.NewRows(discoveryJobTestColumns).AddRow(
+				id, nil, "10.0.0.0/8", "tcp", nil, nil, 0, 0, "failed", now, now.Add(time.Minute),
+				"network unreachable",
 			))
 
 		job, err := NewDiscoveryRepository(db).GetDiscoveryJob(context.Background(), id)
 		require.NoError(t, err)
 		require.NotNil(t, job)
 		assert.Equal(t, id, job.ID)
+		require.NotNil(t, job.ErrorMessage)
+		assert.Equal(t, "network unreachable", *job.ErrorMessage)
 		assert.Equal(t, now.Add(time.Minute), job.UpdatedAt)
 		assert.Equal(t, "tcp", job.Method)
-		assert.Equal(t, "pending", job.Status)
+		assert.Equal(t, "failed", job.Status)
 	})
 }
 
@@ -235,9 +238,12 @@ func TestStopDiscoveryJob(t *testing.T) {
 
 	t.Run("success", func(t *testing.T) {
 		db, mock := newMockDB(t)
-		mock.ExpectExec(`UPDATE discovery_jobs`).WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectExec(`UPDATE discovery_jobs\s+SET status = 'failed', completed_at = NOW\(\), `+
+			`error_message = NULLIF\(\$2, ''\)`).
+			WithArgs(id, "stopped by user").
+			WillReturnResult(sqlmock.NewResult(0, 1))
 
-		err := NewDiscoveryRepository(db).StopDiscoveryJob(context.Background(), id)
+		err := NewDiscoveryRepository(db).StopDiscoveryJob(context.Background(), id, "stopped by user")
 		require.NoError(t, err)
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
@@ -246,7 +252,7 @@ func TestStopDiscoveryJob(t *testing.T) {
 		db, mock := newMockDB(t)
 		mock.ExpectExec(`UPDATE discovery_jobs`).WillReturnResult(sqlmock.NewResult(0, 0))
 
-		err := NewDiscoveryRepository(db).StopDiscoveryJob(context.Background(), id)
+		err := NewDiscoveryRepository(db).StopDiscoveryJob(context.Background(), id, "")
 		require.Error(t, err)
 		assert.True(t, errors.IsCode(err, errors.CodeNotFound))
 	})
@@ -255,7 +261,7 @@ func TestStopDiscoveryJob(t *testing.T) {
 		db, mock := newMockDB(t)
 		mock.ExpectExec(`UPDATE discovery_jobs`).WillReturnError(fmt.Errorf("update failed"))
 
-		err := NewDiscoveryRepository(db).StopDiscoveryJob(context.Background(), id)
+		err := NewDiscoveryRepository(db).StopDiscoveryJob(context.Background(), id, "")
 		require.Error(t, err)
 	})
 }

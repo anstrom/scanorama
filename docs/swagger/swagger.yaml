@@ -1148,6 +1148,9 @@ definitions:
       id:
         type: string
       last_error:
+        description: |-
+          LastError says why a failed job failed: the run's error, "stopped by
+          user", or "interrupted by server restart".
         type: string
       method:
         enum:

@@ -38,18 +38,22 @@ func (h *DiscoveredHost) args() []any {
 	return []any{h.IPAddress, h.Status, h.Method, vendor, mac, rtt}
 }
 
-// SaveDiscoveryJob inserts the job, or when it already exists updates its
-// status, completion time and host counts.
+// SaveDiscoveryJob inserts the job, or when it already exists and is still
+// running updates its status, completion time, host counts and error message.
+// A job that already ended (a user stopped it) is left as it is, so the
+// run's final save cannot turn it back into "completed" or drop its reason.
 func (r *DiscoveryRepository) SaveDiscoveryJob(ctx context.Context, job *DiscoveryJob) error {
 	query := `
 		INSERT INTO discovery_jobs (id, network_id, network, method, status, created_at, completed_at,
-			hosts_discovered, hosts_responsive)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+			hosts_discovered, hosts_responsive, error_message)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 		ON CONFLICT (id) DO UPDATE SET
 			status = EXCLUDED.status,
 			completed_at = EXCLUDED.completed_at,
 			hosts_discovered = EXCLUDED.hosts_discovered,
-			hosts_responsive = EXCLUDED.hosts_responsive`
+			hosts_responsive = EXCLUDED.hosts_responsive,
+			error_message = EXCLUDED.error_message
+		WHERE discovery_jobs.status = 'running'`
 
 	_, err := r.db.ExecContext(ctx, query,
 		job.ID,
@@ -61,6 +65,7 @@ func (r *DiscoveryRepository) SaveDiscoveryJob(ctx context.Context, job *Discove
 		job.CompletedAt,
 		job.HostsDiscovered,
 		job.HostsResponsive,
+		job.ErrorMessage,
 	)
 
 	return err

@@ -76,7 +76,7 @@ type DiscoveryStore interface {
 	UpdateDiscoveryJob(ctx context.Context, id uuid.UUID, input db.UpdateDiscoveryJobInput) (*db.DiscoveryJob, error)
 	DeleteDiscoveryJob(ctx context.Context, id uuid.UUID) error
 	StartDiscoveryJob(ctx context.Context, id uuid.UUID) error
-	StopDiscoveryJob(ctx context.Context, id uuid.UUID) error
+	StopDiscoveryJob(ctx context.Context, id uuid.UUID, reason string) error
 	GetDiscoveryDiff(ctx context.Context, jobID uuid.UUID) (*db.DiscoveryDiff, error)
 	CompareDiscoveryRuns(ctx context.Context, jobA, jobB uuid.UUID) (*db.DiscoveryCompareDiff, error)
 }
