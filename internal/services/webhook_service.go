@@ -107,12 +107,13 @@ type WebhookService struct {
 	delivery webhookDelivery
 }
 
-// NewWebhookService creates a new WebhookService with a 10-second HTTP timeout.
+// NewWebhookService creates a new WebhookService with a 10-second HTTP timeout
+// whose client refuses to connect to link-local addresses.
 // Events passed to Publish are delivered once Start has been called.
 func NewWebhookService(repo webhookRepository, logger *slog.Logger) *WebhookService {
 	s := &WebhookService{
 		repo:        repo,
-		client:      &http.Client{Timeout: webhookClientTimeout},
+		client:      newWebhookClient(),
 		logger:      logger.With("service", "webhook"),
 		testTimeout: webhookTestTimeout,
 		sleep:       sleepContext,
@@ -288,7 +289,9 @@ func (s *WebhookService) deliverToEndpoint(
 		lastErr = err
 		s.logger.Debug("webhook delivery attempt failed",
 			"endpoint_id", ep.ID, "url", ep.URL, "event", eventType, "attempt", attempts, "error", err)
-		if attempts >= webhookMaxRetries || !s.backoff(ctx, attempts) {
+		// A refused link-local target stays refused: no retry.
+		if errors.Is(err, ErrLinkLocalWebhookAddress) ||
+			attempts >= webhookMaxRetries || !s.backoff(ctx, attempts) {
 			break
 		}
 	}

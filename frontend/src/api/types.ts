@@ -1869,6 +1869,8 @@ export interface paths {
          *     host.online and host.offline carry a host_status_change. scan.completed and
          *     discovery.completed also fire when the job fails or a running scan is stopped, with
          *     status "failed" and error; a waiting scan that is cancelled fires none.
+         *     The URL may not point to a link-local address (169.254.0.0/16, fe80::/10), which
+         *     includes cloud metadata services; loopback and private addresses are allowed.
          */
         post: operations["createWebhook"];
         delete?: never;
