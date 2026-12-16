@@ -537,6 +537,7 @@ type SmartScanScheduleRequest struct {
 //	@Success		201		{object}	ScheduleResponse
 //	@Failure		400		{object}	ErrorResponse
 //	@Failure		401		{object}	ErrorResponse
+//	@Failure		409		{object}	ErrorResponse
 //	@Failure		500		{object}	ErrorResponse
 //	@Security		ApiKeyAuth
 //	@Router			/schedules/smart-scan [post]
@@ -565,6 +566,14 @@ func (h *ScheduleHandler) CreateSmartScanSchedule(w http.ResponseWriter, r *http
 	}
 	schedule, err := h.service.CreateSchedule(r.Context(), input)
 	if err != nil {
+		if errors.IsCode(err, errors.CodeValidation) {
+			writeError(w, r, http.StatusBadRequest, err)
+			return
+		}
+		if errors.IsConflict(err) {
+			writeError(w, r, http.StatusConflict, fmt.Errorf("a schedule named %q already exists", req.Name))
+			return
+		}
 		h.logger.Error("Failed to create smart scan schedule",
 			"request_id", getRequestIDFromContext(r.Context()), "error", err)
 		writeError(w, r, http.StatusInternalServerError,
