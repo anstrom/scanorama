@@ -15,8 +15,7 @@ import (
 )
 
 // ScanServicer is the service-level interface consumed by ScanHandler.
-// It extends the basic CRUD contract with a lifecycle-aware StartScan that
-// enforces the state machine and returns the updated scan in one round-trip.
+// Starting a scan is not part of it: that goes through a ScanEnqueuer.
 //
 //go:generate go run go.uber.org/mock/mockgen -typed -destination mocks/mock_scan_servicer.go -package mocks github.com/anstrom/scanorama/internal/api/handlers ScanServicer
 type ScanServicer interface {
@@ -25,9 +24,6 @@ type ScanServicer interface {
 	GetScan(ctx context.Context, id uuid.UUID) (*db.Scan, error)
 	UpdateScan(ctx context.Context, id uuid.UUID, input db.UpdateScanInput) (*db.Scan, error)
 	DeleteScan(ctx context.Context, id uuid.UUID) error
-	// StartScan validates the scan is in a startable state, marks it running,
-	// and returns the refreshed scan record — saving the caller an extra GetScan call.
-	StartScan(ctx context.Context, id uuid.UUID) (*db.Scan, error)
 	StopScan(ctx context.Context, id uuid.UUID, errMsg ...string) error
 	CompleteScan(ctx context.Context, id uuid.UUID) error
 	GetScanResults(ctx context.Context, scanID uuid.UUID, offset, limit int) ([]*db.ScanResult, int64, error)
