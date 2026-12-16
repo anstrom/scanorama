@@ -849,7 +849,9 @@ func (r *ScanRepository) GetHostForScan(ctx context.Context, scanID uuid.UUID) (
 	return hostID, nil
 }
 
-// GetScanSummary retrieves aggregated scan statistics.
+// GetScanSummary retrieves aggregated scan statistics. Duration is the scan's
+// run time in milliseconds, from started_at to completed_at, and 0 while the
+// scan has not finished. A scan without port results still gets its duration.
 func (r *ScanRepository) GetScanSummary(ctx context.Context, scanID uuid.UUID) (*ScanSummary, error) {
 	query := `
 		SELECT
@@ -858,23 +860,23 @@ func (r *ScanRepository) GetScanSummary(ctx context.Context, scanID uuid.UUID) (
 			COUNT(ps.id) FILTER (WHERE ps.state = 'open') as open_ports,
 			COUNT(ps.id) FILTER (WHERE ps.state = 'closed') as closed_ports,
 			COUNT(ps.id) FILTER (WHERE ps.state = 'filtered') as filtered_ports,
-			EXTRACT(EPOCH FROM (MAX(sj.completed_at) - MIN(sj.started_at)))::integer as duration_seconds
-		FROM port_scans ps
-		JOIN scan_jobs sj ON ps.job_id = sj.id
-		WHERE ps.job_id = $1
-		GROUP BY ps.job_id
+			ROUND(EXTRACT(EPOCH FROM (sj.completed_at - sj.started_at)) * 1000)::bigint as duration_ms
+		FROM scan_jobs sj
+		LEFT JOIN port_scans ps ON ps.job_id = sj.id
+		WHERE sj.id = $1
+		GROUP BY sj.id
 	`
 
 	summary := &ScanSummary{ScanID: scanID}
 
-	var durationSeconds *int
+	var durationMs *int64
 	err := r.db.QueryRowContext(ctx, query, scanID).Scan(
 		&summary.TotalHosts,
 		&summary.TotalPorts,
 		&summary.OpenPorts,
 		&summary.ClosedPorts,
 		&summary.FilteredPorts,
-		&durationSeconds,
+		&durationMs,
 	)
 	if err != nil {
 		if stderrors.Is(err, sql.ErrNoRows) {
@@ -883,8 +885,8 @@ func (r *ScanRepository) GetScanSummary(ctx context.Context, scanID uuid.UUID) (
 		return nil, sanitizeDBError("get scan summary", err)
 	}
 
-	if durationSeconds != nil {
-		summary.Duration = int64(*durationSeconds)
+	if durationMs != nil {
+		summary.Duration = *durationMs
 	}
 
 	return summary, nil

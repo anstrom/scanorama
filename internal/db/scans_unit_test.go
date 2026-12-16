@@ -198,7 +198,7 @@ func TestGetScanSummary_Unit(t *testing.T) {
 	ctx := context.Background()
 	scanID := uuid.New()
 
-	t.Run("no port_scans rows returns zero-value summary without error", func(t *testing.T) {
+	t.Run("unknown scan returns zero-value summary without error", func(t *testing.T) {
 		db, mock := newMockDB(t)
 		mock.ExpectQuery(`SELECT`).
 			WillReturnError(sql.ErrNoRows)
@@ -222,11 +222,11 @@ func TestGetScanSummary_Unit(t *testing.T) {
 		assert.Contains(t, err.Error(), "get scan summary")
 	})
 
-	t.Run("returns aggregated stats — nil duration_seconds stays zero", func(t *testing.T) {
+	t.Run("returns aggregated stats — unfinished scan has zero duration", func(t *testing.T) {
 		db, mock := newMockDB(t)
 		mock.ExpectQuery(`SELECT`).WillReturnRows(
 			sqlmock.NewRows([]string{
-				"total_hosts", "total_ports", "open_ports", "closed_ports", "filtered_ports", "duration_seconds",
+				"total_hosts", "total_ports", "open_ports", "closed_ports", "filtered_ports", "duration_ms",
 			}).AddRow(3, 15, 5, 7, 3, nil))
 
 		summary, err := NewScanRepository(db).GetScanSummary(ctx, scanID)
@@ -239,17 +239,21 @@ func TestGetScanSummary_Unit(t *testing.T) {
 		assert.Equal(t, int64(0), summary.Duration)
 	})
 
-	t.Run("returns aggregated stats — duration_seconds populated", func(t *testing.T) {
+	t.Run("returns aggregated stats — duration in milliseconds", func(t *testing.T) {
 		db, mock := newMockDB(t)
-		dur := 42
-		mock.ExpectQuery(`SELECT`).WillReturnRows(
-			sqlmock.NewRows([]string{
-				"total_hosts", "total_ports", "open_ports", "closed_ports", "filtered_ports", "duration_seconds",
-			}).AddRow(1, 4, 2, 2, 0, &dur))
+		dur := int64(57)
+		mock.ExpectQuery(`(?s)ROUND\(EXTRACT\(EPOCH FROM \(sj.completed_at - sj.started_at\)\) \* 1000\).*` +
+			`FROM scan_jobs sj\s+LEFT JOIN port_scans ps ON ps.job_id = sj.id\s+WHERE sj.id = \$1`).
+			WithArgs(scanID).
+			WillReturnRows(
+				sqlmock.NewRows([]string{
+					"total_hosts", "total_ports", "open_ports", "closed_ports", "filtered_ports", "duration_ms",
+				}).AddRow(1, 4, 2, 2, 0, &dur))
 
 		summary, err := NewScanRepository(db).GetScanSummary(ctx, scanID)
 		require.NoError(t, err)
-		assert.Equal(t, int64(42), summary.Duration)
+		assert.Equal(t, int64(57), summary.Duration)
+		require.NoError(t, mock.ExpectationsWereMet())
 	})
 }
 

@@ -386,6 +386,20 @@ func TestScanRepository_GetScanSummary(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, scan.ID, summary.ScanID)
 	assert.Equal(t, 0, summary.TotalPorts)
+	assert.Equal(t, int64(0), summary.Duration, "a scan that has not run has no duration")
+
+	// A 57 ms scan with no port results: the duration is in milliseconds.
+	_, err = db.ExecContext(ctx, `UPDATE scan_jobs
+		SET status = 'completed',
+		    started_at = TIMESTAMPTZ '2026-01-01 00:00:00+00',
+		    completed_at = TIMESTAMPTZ '2026-01-01 00:00:00.057+00'
+		WHERE id = $1`, scan.ID)
+	require.NoError(t, err)
+
+	summary, err = NewScanRepository(db).GetScanSummary(ctx, scan.ID)
+	require.NoError(t, err)
+	assert.Equal(t, int64(57), summary.Duration)
+	assert.Equal(t, 0, summary.TotalHosts)
 }
 
 // ── ScanJob repository ────────────────────────────────────────────────────────
