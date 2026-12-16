@@ -169,8 +169,7 @@ func (s *ScheduleService) NextRun(ctx context.Context, id uuid.UUID) (time.Time,
 		return time.Time{}, err
 	}
 
-	parser := cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow)
-	sched, err := parser.Parse(schedule.CronExpression)
+	sched, err := cronParser.Parse(schedule.CronExpression)
 	if err != nil {
 		return time.Time{}, errors.NewScanError(
 			errors.CodeValidation,
@@ -183,17 +182,28 @@ func (s *ScheduleService) NextRun(ctx context.Context, id uuid.UUID) (time.Time,
 
 // -- Cron-expression validation --
 
+// cronParser parses the standard 5-field cron expressions schedules use.
+var cronParser = cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow)
+
 // ValidateCronExpression checks that cronExpr is a non-empty, syntactically
-// valid standard 5-field cron expression.
+// valid standard 5-field cron expression that fires at least once. An
+// expression such as "0 0 30 2 *" (February 30) parses but never fires: the
+// cron library gives up after five years and returns the zero time.
 func ValidateCronExpression(cronExpr string) error {
 	if cronExpr == "" {
 		return errors.NewScanError(errors.CodeValidation, "cron expression is required")
 	}
-	parser := cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow)
-	if _, err := parser.Parse(cronExpr); err != nil {
+	sched, err := cronParser.Parse(cronExpr)
+	if err != nil {
 		return errors.NewScanError(
 			errors.CodeValidation,
 			fmt.Sprintf("invalid cron expression %q: %s", cronExpr, err.Error()),
+		)
+	}
+	if sched.Next(time.Now().UTC()).IsZero() {
+		return errors.NewScanError(
+			errors.CodeValidation,
+			fmt.Sprintf("cron expression %q never fires", cronExpr),
 		)
 	}
 	return nil
