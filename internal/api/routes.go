@@ -37,7 +37,7 @@ func (s *Server) scanEnqueuer() services.ScanEnqueuer {
 
 // setupRoutes registers all HTTP routes on the server's router.
 func (s *Server) setupRoutes() {
-	api := s.router.PathPrefix("/api/v1").Subrouter()
+	api := s.apiRouter()
 
 	s.setupSystemRoutes(api)
 
@@ -120,7 +120,7 @@ func (s *Server) setupRoutes() {
 	s.setupDocRoutes()
 	// The web UI answers what no route claimed. mux calls NotFoundHandler only
 	// when no route matched and no method mismatched, so every API status code
-	// (404 under /api/v1, 405 on top-level routes) is unchanged. It also skips the
+	// (404 for an unknown path, 405 for a known one) is unchanged. It also skips the
 	// router's middleware: the UI is public static content, so auth and rate
 	// limiting do not apply, and route-less request logging would label metrics
 	// by raw path. Security headers are applied explicitly.
