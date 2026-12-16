@@ -207,16 +207,14 @@ func (r *NetworkRepository) Stats(ctx context.Context) (*NetworkStats, error) {
 		return nil, fmt.Errorf("failed to get network stats: %w", err)
 	}
 
-	var totalHosts int
-	err = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM hosts`).Scan(&totalHosts)
+	// One statement, so both counts come from the same snapshot and the
+	// active count can never exceed the total while hosts are being written.
+	var totalHosts, activeHosts int
+	err = r.db.QueryRowContext(ctx,
+		`SELECT COUNT(*), COUNT(*) FILTER (WHERE status = 'up') FROM hosts`,
+	).Scan(&totalHosts, &activeHosts)
 	if err != nil {
-		return nil, fmt.Errorf("failed to get total host count: %w", err)
-	}
-
-	var activeHosts int
-	err = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM hosts WHERE status = 'up'`).Scan(&activeHosts)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get active host count: %w", err)
+		return nil, fmt.Errorf("failed to get host counts: %w", err)
 	}
 
 	// Get exclusion stats

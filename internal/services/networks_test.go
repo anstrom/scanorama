@@ -372,7 +372,8 @@ func TestNetworkService_GetNetworkStats_Integration(t *testing.T) {
 	stats, err := service.GetNetworkStats(ctx)
 	require.NoError(t, err)
 	assert.NotNil(t, stats)
-	// The counters are consistent with each other
+	// Each pair of counters comes from one statement, so it is consistent even
+	// while other packages' tests write to the shared database.
 	assert.GreaterOrEqual(t, stats.Networks.Total, stats.Networks.Active)
 	assert.GreaterOrEqual(t, stats.Hosts.Total, stats.Hosts.Active)
 	assert.Equal(t, stats.Exclusions.Total, stats.Exclusions.Global+stats.Exclusions.Network)

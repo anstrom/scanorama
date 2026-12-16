@@ -48,11 +48,8 @@ const wantNetworkStatsSQL = `
 	SELECT COUNT(*) as total_networks, COUNT(*) FILTER (WHERE is_active = true) as active_networks,
 	COUNT(*) FILTER (WHERE scan_enabled = true) as scan_enabled_networks FROM networks`
 
-const wantHostCountSQL = `
-	SELECT COUNT(*) FROM hosts`
-
-const wantUpHostCountSQL = `
-	SELECT COUNT(*) FROM hosts WHERE status = 'up'`
+const wantHostCountsSQL = `
+	SELECT COUNT(*), COUNT(*) FILTER (WHERE status = 'up') FROM hosts`
 
 const wantExclusionStatsSQL = `
 	SELECT COUNT(*) as total_exclusions, COUNT(*) FILTER (WHERE network_id IS NULL) as
@@ -244,8 +241,8 @@ func TestNetworkRepository_Stats(t *testing.T) {
 	mock.ExpectQuery(exactSQL(wantNetworkStatsSQL)).
 		WillReturnRows(sqlmock.NewRows([]string{"total_networks", "active_networks", "scan_enabled_networks"}).
 			AddRow(5, 4, 3))
-	mock.ExpectQuery(exactSQL(wantHostCountSQL)).WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(40))
-	mock.ExpectQuery(exactSQL(wantUpHostCountSQL)).WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(31))
+	mock.ExpectQuery(exactSQL(wantHostCountsSQL)).
+		WillReturnRows(sqlmock.NewRows([]string{"count", "count"}).AddRow(40, 31))
 	mock.ExpectQuery(exactSQL(wantExclusionStatsSQL)).
 		WillReturnRows(sqlmock.NewRows([]string{"total_exclusions", "global_exclusions", "network_exclusions"}).
 			AddRow(7, 2, 5))
@@ -261,20 +258,18 @@ func TestNetworkRepository_Stats(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
-// Each of the four queries behind Stats can fail on its own.
+// Each of the three queries behind Stats can fail on its own.
 func TestNetworkRepository_Stats_Errors(t *testing.T) {
-	for failAt := range 4 {
+	for failAt := range 3 {
 		database, mock := newMockDB(t)
 		steps := []func() *sqlmock.ExpectedQuery{
 			func() *sqlmock.ExpectedQuery { return mock.ExpectQuery(exactSQL(wantNetworkStatsSQL)) },
-			func() *sqlmock.ExpectedQuery { return mock.ExpectQuery(exactSQL(wantHostCountSQL)) },
-			func() *sqlmock.ExpectedQuery { return mock.ExpectQuery(exactSQL(wantUpHostCountSQL)) },
+			func() *sqlmock.ExpectedQuery { return mock.ExpectQuery(exactSQL(wantHostCountsSQL)) },
 			func() *sqlmock.ExpectedQuery { return mock.ExpectQuery(exactSQL(wantExclusionStatsSQL)) },
 		}
 		rows := []*sqlmock.Rows{
 			sqlmock.NewRows([]string{"total_networks", "active_networks", "scan_enabled_networks"}).AddRow(1, 1, 1),
-			sqlmock.NewRows([]string{"count"}).AddRow(1),
-			sqlmock.NewRows([]string{"count"}).AddRow(1),
+			sqlmock.NewRows([]string{"count", "count"}).AddRow(1, 1),
 		}
 		for i := range failAt {
 			steps[i]().WillReturnRows(rows[i])

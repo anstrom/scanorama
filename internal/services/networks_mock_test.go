@@ -616,6 +616,8 @@ var networkStatsColumns = []string{
 	"total_networks", "active_networks", "scan_enabled_networks",
 }
 
+var hostCountColumns = []string{"total_hosts", "active_hosts"}
+
 var exclusionStatsColumns = []string{
 	"total_exclusions", "global_exclusions", "network_exclusions",
 }
@@ -627,11 +629,8 @@ func TestNetworkService_GetNetworkStats_Success(t *testing.T) {
 	mock.ExpectQuery(`SELECT`).
 		WillReturnRows(sqlmock.NewRows(networkStatsColumns).AddRow(5, 3, 2))
 
-	mock.ExpectQuery(`SELECT COUNT\(\*\) FROM hosts`).
-		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1024))
-
-	mock.ExpectQuery(`SELECT COUNT\(\*\) FROM hosts WHERE`).
-		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(512))
+	mock.ExpectQuery(`SELECT COUNT\(\*\), COUNT\(\*\) FILTER`).
+		WillReturnRows(sqlmock.NewRows(hostCountColumns).AddRow(1024, 512))
 
 	mock.ExpectQuery(`SELECT`).
 		WillReturnRows(sqlmock.NewRows(exclusionStatsColumns).AddRow(10, 4, 6))
@@ -660,38 +659,19 @@ func TestNetworkService_GetNetworkStats_NetworkQueryError(t *testing.T) {
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
-func TestNetworkService_GetNetworkStats_TotalHostQueryError(t *testing.T) {
+func TestNetworkService_GetNetworkStats_HostQueryError(t *testing.T) {
 	svc, mock, cleanup := newMockService(t)
 	defer cleanup()
 
 	mock.ExpectQuery(`SELECT`).
 		WillReturnRows(sqlmock.NewRows(networkStatsColumns).AddRow(1, 1, 1))
 
-	mock.ExpectQuery(`SELECT COUNT\(\*\) FROM hosts`).
+	mock.ExpectQuery(`SELECT COUNT\(\*\), COUNT\(\*\) FILTER`).
 		WillReturnError(sql.ErrConnDone)
 
 	_, err := svc.GetNetworkStats(context.Background())
 	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "failed to get total host count")
-	assert.NoError(t, mock.ExpectationsWereMet())
-}
-
-func TestNetworkService_GetNetworkStats_ActiveHostQueryError(t *testing.T) {
-	svc, mock, cleanup := newMockService(t)
-	defer cleanup()
-
-	mock.ExpectQuery(`SELECT`).
-		WillReturnRows(sqlmock.NewRows(networkStatsColumns).AddRow(1, 1, 1))
-
-	mock.ExpectQuery(`SELECT COUNT\(\*\) FROM hosts`).
-		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(10))
-
-	mock.ExpectQuery(`SELECT COUNT\(\*\) FROM hosts WHERE`).
-		WillReturnError(sql.ErrConnDone)
-
-	_, err := svc.GetNetworkStats(context.Background())
-	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "failed to get active host count")
+	assert.Contains(t, err.Error(), "failed to get host counts")
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -702,11 +682,8 @@ func TestNetworkService_GetNetworkStats_ExclusionQueryError(t *testing.T) {
 	mock.ExpectQuery(`SELECT`).
 		WillReturnRows(sqlmock.NewRows(networkStatsColumns).AddRow(1, 1, 1))
 
-	mock.ExpectQuery(`SELECT COUNT\(\*\) FROM hosts`).
-		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(10))
-
-	mock.ExpectQuery(`SELECT COUNT\(\*\) FROM hosts WHERE`).
-		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(5))
+	mock.ExpectQuery(`SELECT COUNT\(\*\), COUNT\(\*\) FILTER`).
+		WillReturnRows(sqlmock.NewRows(hostCountColumns).AddRow(10, 5))
 
 	mock.ExpectQuery(`SELECT`).
 		WillReturnError(sql.ErrConnDone)
@@ -724,11 +701,8 @@ func TestNetworkService_GetNetworkStats_ZeroValues(t *testing.T) {
 	mock.ExpectQuery(`SELECT`).
 		WillReturnRows(sqlmock.NewRows(networkStatsColumns).AddRow(0, 0, 0))
 
-	mock.ExpectQuery(`SELECT COUNT\(\*\) FROM hosts`).
-		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
-
-	mock.ExpectQuery(`SELECT COUNT\(\*\) FROM hosts WHERE`).
-		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
+	mock.ExpectQuery(`SELECT COUNT\(\*\), COUNT\(\*\) FILTER`).
+		WillReturnRows(sqlmock.NewRows(hostCountColumns).AddRow(0, 0))
 
 	mock.ExpectQuery(`SELECT`).
 		WillReturnRows(sqlmock.NewRows(exclusionStatsColumns).AddRow(0, 0, 0))
