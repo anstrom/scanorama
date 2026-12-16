@@ -80,6 +80,21 @@ git rebase --autosquash origin/main  # folds it in before pushing
 
 Never push bare `fixup!` commits. Never add a standalone "fix lint" or "oops" commit — always tie it back to the original with `--fixup`.
 
+### Force-pushing — `--force-with-lease` only
+
+A branch already pushed needs a force-push after a rebase or autosquash. Always use
+`--force-with-lease`, pinned to the remote commit you expect, so a push someone else made in the
+meantime is refused instead of overwritten:
+
+```bash
+git fetch origin
+git push --force-with-lease=my-branch:$(git rev-parse origin/my-branch) origin HEAD:my-branch
+```
+
+Never use `-f`, `--force` or a `+branch` refspec, and never force-push `main`. The project settings
+prompt on most of these forms, but not all (`git push origin my-branch -f` slips through), so the
+rule is yours to keep.
+
 ## Before Every Push
 
 The git hooks enforce quality automatically:
@@ -91,7 +106,7 @@ Before pushing, squash fixup commits and verify the fuller test suite passes:
 ```bash
 git rebase --autosquash origin/main
 go test -race ./internal/...   # fuller than the hook's -short run (~30s)
-git push origin my-branch      # hook runs lint + swagger + tests automatically
+git push origin my-branch      # hook runs lint + swagger + tests; force-with-lease if already pushed
 ```
 
 Run tests against the **committed** state, not the working tree. Unstaged changes can mask
