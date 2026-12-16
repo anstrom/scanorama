@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -874,12 +873,39 @@ func TestScanQueue_Observer_NilRemovesObserver(t *testing.T) {
 	assert.Empty(t, obs.snapshot())
 }
 
-func TestJobFailureLog(t *testing.T) {
-	level, msg := jobFailureLog(fmt.Errorf("%w: stopped by user", ErrScanStopped))
-	assert.Equal(t, slog.LevelInfo, level, "a stopped scan is not an error")
-	assert.Equal(t, "Job stopped", msg)
+// TestScanQueue_CountsStoppedScansApart checks that a scan stopped while it
+// ran is counted as stopped, not as failed.
+func TestScanQueue_CountsStoppedScansApart(t *testing.T) {
+	q := NewScanQueue(1, 5)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	q.Start(ctx)
+	defer q.Stop()
 
-	level, msg = jobFailureLog(errors.New("nmap exited with status 1"))
-	assert.Equal(t, slog.LevelError, level)
-	assert.Equal(t, "Job failed", msg)
+	jobs := []*mockJob{
+		{id: "stopped", jobType: "scan", execute: func(context.Context) error {
+			return fmt.Errorf("%w: stopped by user", ErrScanStopped)
+		}},
+		{id: "failed", jobType: "scan", execute: func(context.Context) error {
+			return errors.New("nmap exited with status 1")
+		}},
+		newSuccessJob("done"),
+	}
+	for _, j := range jobs {
+		require.NoError(t, q.Submit(j))
+	}
+	require.True(t, waitForCondition(5*time.Second, 5*time.Millisecond, func() bool {
+		s := q.Stats()
+		return s.TotalCompleted+s.TotalFailed+s.TotalStopped == int64(len(jobs))
+	}))
+
+	stats := q.Stats()
+	assert.Equal(t, int64(1), stats.TotalStopped)
+	assert.Equal(t, int64(1), stats.TotalFailed)
+	assert.Equal(t, int64(1), stats.TotalCompleted)
+	snap := q.Snapshot()
+	require.Len(t, snap, 1)
+	assert.Equal(t, int64(1), snap[0].JobsStopped)
+	assert.Equal(t, int64(1), snap[0].JobsFailed)
+	assert.Equal(t, int64(1), snap[0].JobsDone)
 }

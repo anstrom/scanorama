@@ -15,8 +15,8 @@ import (
 const jobTypeScan = "scan"
 
 // ErrScanStopped is returned, wrapped with the reason, by a scan job whose
-// scan was stopped while it ran. The queue counts the job as failed but logs
-// it as a stop rather than an error.
+// scan was stopped while it ran. The queue counts and logs the job as
+// stopped, not as failed.
 var ErrScanStopped = errors.New("scan stopped")
 
 // Job is implemented by any unit of work the ScanQueue can execute.
