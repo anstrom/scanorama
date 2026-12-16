@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import {
+  describeGroupAdd,
   cidrTooLargeToScan,
   formatRelativeTime,
   formatAbsoluteTime,
@@ -227,5 +228,16 @@ describe("cidrTooLargeToScan", () => {
     ["10.0.0.0/x", false],
   ])("%s → %s", (cidr, want) => {
     expect(cidrTooLargeToScan(cidr)).toBe(want);
+  });
+});
+
+describe("describeGroupAdd", () => {
+  it("reports the hosts the API added", () => {
+    expect(describeGroupAdd(1)).toBe("Added 1 host to group.");
+    expect(describeGroupAdd(3)).toBe("Added 3 hosts to group.");
+  });
+
+  it("says so when every host was already a member", () => {
+    expect(describeGroupAdd(0)).toBe("The selected hosts are already in the group.");
   });
 });

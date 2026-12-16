@@ -43,11 +43,12 @@ func (m *MockGroupServicer) EXPECT() *MockGroupServicerMockRecorder {
 }
 
 // AddHostsToGroup mocks base method.
-func (m *MockGroupServicer) AddHostsToGroup(ctx context.Context, groupID uuid.UUID, hostIDs []uuid.UUID) error {
+func (m *MockGroupServicer) AddHostsToGroup(ctx context.Context, groupID uuid.UUID, hostIDs []uuid.UUID) (int64, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "AddHostsToGroup", ctx, groupID, hostIDs)
-	ret0, _ := ret[0].(error)
-	return ret0
+	ret0, _ := ret[0].(int64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
 }
 
 // AddHostsToGroup indicates an expected call of AddHostsToGroup.
@@ -63,19 +64,19 @@ type MockGroupServicerAddHostsToGroupCall struct {
 }
 
 // Return rewrite *gomock.Call.Return
-func (c *MockGroupServicerAddHostsToGroupCall) Return(arg0 error) *MockGroupServicerAddHostsToGroupCall {
-	c.Call = c.Call.Return(arg0)
+func (c *MockGroupServicerAddHostsToGroupCall) Return(arg0 int64, arg1 error) *MockGroupServicerAddHostsToGroupCall {
+	c.Call = c.Call.Return(arg0, arg1)
 	return c
 }
 
 // Do rewrite *gomock.Call.Do
-func (c *MockGroupServicerAddHostsToGroupCall) Do(f func(context.Context, uuid.UUID, []uuid.UUID) error) *MockGroupServicerAddHostsToGroupCall {
+func (c *MockGroupServicerAddHostsToGroupCall) Do(f func(context.Context, uuid.UUID, []uuid.UUID) (int64, error)) *MockGroupServicerAddHostsToGroupCall {
 	c.Call = c.Call.Do(f)
 	return c
 }
 
 // DoAndReturn rewrite *gomock.Call.DoAndReturn
-func (c *MockGroupServicerAddHostsToGroupCall) DoAndReturn(f func(context.Context, uuid.UUID, []uuid.UUID) error) *MockGroupServicerAddHostsToGroupCall {
+func (c *MockGroupServicerAddHostsToGroupCall) DoAndReturn(f func(context.Context, uuid.UUID, []uuid.UUID) (int64, error)) *MockGroupServicerAddHostsToGroupCall {
 	c.Call = c.Call.DoAndReturn(f)
 	return c
 }
@@ -276,11 +277,12 @@ func (c *MockGroupServicerListGroupsCall) DoAndReturn(f func(context.Context) ([
 }
 
 // RemoveHostsFromGroup mocks base method.
-func (m *MockGroupServicer) RemoveHostsFromGroup(ctx context.Context, groupID uuid.UUID, hostIDs []uuid.UUID) error {
+func (m *MockGroupServicer) RemoveHostsFromGroup(ctx context.Context, groupID uuid.UUID, hostIDs []uuid.UUID) (int64, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "RemoveHostsFromGroup", ctx, groupID, hostIDs)
-	ret0, _ := ret[0].(error)
-	return ret0
+	ret0, _ := ret[0].(int64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
 }
 
 // RemoveHostsFromGroup indicates an expected call of RemoveHostsFromGroup.
@@ -296,19 +298,19 @@ type MockGroupServicerRemoveHostsFromGroupCall struct {
 }
 
 // Return rewrite *gomock.Call.Return
-func (c *MockGroupServicerRemoveHostsFromGroupCall) Return(arg0 error) *MockGroupServicerRemoveHostsFromGroupCall {
-	c.Call = c.Call.Return(arg0)
+func (c *MockGroupServicerRemoveHostsFromGroupCall) Return(arg0 int64, arg1 error) *MockGroupServicerRemoveHostsFromGroupCall {
+	c.Call = c.Call.Return(arg0, arg1)
 	return c
 }
 
 // Do rewrite *gomock.Call.Do
-func (c *MockGroupServicerRemoveHostsFromGroupCall) Do(f func(context.Context, uuid.UUID, []uuid.UUID) error) *MockGroupServicerRemoveHostsFromGroupCall {
+func (c *MockGroupServicerRemoveHostsFromGroupCall) Do(f func(context.Context, uuid.UUID, []uuid.UUID) (int64, error)) *MockGroupServicerRemoveHostsFromGroupCall {
 	c.Call = c.Call.Do(f)
 	return c
 }
 
 // DoAndReturn rewrite *gomock.Call.DoAndReturn
-func (c *MockGroupServicerRemoveHostsFromGroupCall) DoAndReturn(f func(context.Context, uuid.UUID, []uuid.UUID) error) *MockGroupServicerRemoveHostsFromGroupCall {
+func (c *MockGroupServicerRemoveHostsFromGroupCall) DoAndReturn(f func(context.Context, uuid.UUID, []uuid.UUID) (int64, error)) *MockGroupServicerRemoveHostsFromGroupCall {
 	c.Call = c.Call.DoAndReturn(f)
 	return c
 }

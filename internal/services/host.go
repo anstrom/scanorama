@@ -32,7 +32,7 @@ type hostRepository interface {
 	UpdateHostTags(ctx context.Context, id uuid.UUID, tags []string) error
 	AddHostTags(ctx context.Context, id uuid.UUID, tags []string) error
 	RemoveHostTags(ctx context.Context, id uuid.UUID, tags []string) error
-	BulkUpdateTags(ctx context.Context, ids []uuid.UUID, tags []string, action string) error
+	BulkUpdateTags(ctx context.Context, ids []uuid.UUID, tags []string, action string) (int64, error)
 	GetHostGroups(ctx context.Context, hostID uuid.UUID) ([]db.HostGroupSummary, error)
 	GetHostNetworks(ctx context.Context, hostID uuid.UUID) ([]*db.Network, error)
 }
@@ -134,8 +134,11 @@ func (s *HostService) RemoveHostTags(ctx context.Context, id uuid.UUID, tags []s
 	return s.repo.RemoveHostTags(ctx, id, tags)
 }
 
-// BulkUpdateTags applies an add/remove/set tag operation to multiple hosts at once.
-func (s *HostService) BulkUpdateTags(ctx context.Context, ids []uuid.UUID, tags []string, action string) error {
+// BulkUpdateTags applies an add/remove/set tag operation to multiple hosts at
+// once and returns the number of hosts it matched.
+func (s *HostService) BulkUpdateTags(
+	ctx context.Context, ids []uuid.UUID, tags []string, action string,
+) (int64, error) {
 	return s.repo.BulkUpdateTags(ctx, ids, tags, action)
 }
 

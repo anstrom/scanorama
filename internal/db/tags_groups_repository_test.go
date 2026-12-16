@@ -204,7 +204,7 @@ func TestHostTags_BulkSet(t *testing.T) {
 	require.NoError(t, err)
 
 	ids := []uuid.UUID{host1.ID, host2.ID}
-	require.NoError(t, repo.BulkUpdateTags(ctx, ids, []string{"new"}, "set"))
+	requireRows(t, 2)(repo.BulkUpdateTags(ctx, ids, []string{"new"}, "set"))
 
 	got1, err := repo.GetHost(ctx, host1.ID)
 	require.NoError(t, err)
@@ -243,7 +243,7 @@ func TestHostTags_BulkAdd(t *testing.T) {
 	require.NoError(t, err)
 
 	ids := []uuid.UUID{host1.ID, host2.ID}
-	require.NoError(t, repo.BulkUpdateTags(ctx, ids, []string{"extra"}, "add"))
+	requireRows(t, 2)(repo.BulkUpdateTags(ctx, ids, []string{"extra"}, "add"))
 
 	got1, err := repo.GetHost(ctx, host1.ID)
 	require.NoError(t, err)
@@ -282,7 +282,7 @@ func TestHostTags_BulkRemove(t *testing.T) {
 	require.NoError(t, err)
 
 	ids := []uuid.UUID{host1.ID, host2.ID}
-	require.NoError(t, repo.BulkUpdateTags(ctx, ids, []string{"remove-me"}, "remove"))
+	requireRows(t, 2)(repo.BulkUpdateTags(ctx, ids, []string{"remove-me"}, "remove"))
 
 	got1, err := repo.GetHost(ctx, host1.ID)
 	require.NoError(t, err)
@@ -356,8 +356,8 @@ func TestGetHostGroups_MultipleGroups(t *testing.T) {
 	g2, err := groupRepo.CreateGroup(ctx, CreateGroupInput{Name: "host-groups-test-2"})
 	require.NoError(t, err)
 
-	require.NoError(t, groupRepo.AddHostsToGroup(ctx, g1.ID, []uuid.UUID{host.ID}))
-	require.NoError(t, groupRepo.AddHostsToGroup(ctx, g2.ID, []uuid.UUID{host.ID}))
+	requireRows(t, 1)(groupRepo.AddHostsToGroup(ctx, g1.ID, []uuid.UUID{host.ID}))
+	requireRows(t, 1)(groupRepo.AddHostsToGroup(ctx, g2.ID, []uuid.UUID{host.ID}))
 
 	groups, err := hostRepo.GetHostGroups(ctx, host.ID)
 	require.NoError(t, err)
@@ -536,7 +536,7 @@ func TestGroupRepo_AddMembersAndCount(t *testing.T) {
 	require.NoError(t, err)
 
 	ids := []uuid.UUID{hosts[0].ID, hosts[1].ID, hosts[2].ID}
-	require.NoError(t, groupRepo.AddHostsToGroup(ctx, g.ID, ids))
+	requireRows(t, 3)(groupRepo.AddHostsToGroup(ctx, g.ID, ids))
 
 	_, total, err := groupRepo.GetGroupMembers(ctx, g.ID, 0, 100)
 	require.NoError(t, err)
@@ -565,9 +565,9 @@ func TestGroupRepo_AddMembers_Idempotent(t *testing.T) {
 	g, err := groupRepo.CreateGroup(ctx, CreateGroupInput{Name: "idempotent-test-group"})
 	require.NoError(t, err)
 
-	// Add the same host twice; the second call must not error.
-	require.NoError(t, groupRepo.AddHostsToGroup(ctx, g.ID, []uuid.UUID{host.ID}))
-	require.NoError(t, groupRepo.AddHostsToGroup(ctx, g.ID, []uuid.UUID{host.ID}))
+	// Add the same host twice; the second call must not error and adds nothing.
+	requireRows(t, 1)(groupRepo.AddHostsToGroup(ctx, g.ID, []uuid.UUID{host.ID}))
+	requireRows(t, 0)(groupRepo.AddHostsToGroup(ctx, g.ID, []uuid.UUID{host.ID}))
 
 	_, total, err := groupRepo.GetGroupMembers(ctx, g.ID, 0, 100)
 	require.NoError(t, err)
@@ -602,9 +602,9 @@ func TestGroupRepo_RemoveMember(t *testing.T) {
 	require.NoError(t, err)
 
 	ids := []uuid.UUID{hosts[0].ID, hosts[1].ID, hosts[2].ID}
-	require.NoError(t, groupRepo.AddHostsToGroup(ctx, g.ID, ids))
+	requireRows(t, 3)(groupRepo.AddHostsToGroup(ctx, g.ID, ids))
 
-	require.NoError(t, groupRepo.RemoveHostsFromGroup(ctx, g.ID, []uuid.UUID{hosts[0].ID}))
+	requireRows(t, 1)(groupRepo.RemoveHostsFromGroup(ctx, g.ID, []uuid.UUID{hosts[0].ID}))
 
 	_, total, err := groupRepo.GetGroupMembers(ctx, g.ID, 0, 100)
 	require.NoError(t, err)
@@ -644,9 +644,9 @@ func TestGroupRepo_MemberCountInList(t *testing.T) {
 	require.NoError(t, err)
 
 	// 3 hosts into g1, 1 host into g2.
-	require.NoError(t, groupRepo.AddHostsToGroup(ctx, g1.ID,
+	requireRows(t, 3)(groupRepo.AddHostsToGroup(ctx, g1.ID,
 		[]uuid.UUID{hosts[0].ID, hosts[1].ID, hosts[2].ID}))
-	require.NoError(t, groupRepo.AddHostsToGroup(ctx, g2.ID,
+	requireRows(t, 1)(groupRepo.AddHostsToGroup(ctx, g2.ID,
 		[]uuid.UUID{hosts[3].ID}))
 
 	groups, err := groupRepo.ListGroups(ctx)
@@ -690,7 +690,7 @@ func TestGroupRepo_DeleteGroupDoesNotDeleteHosts(t *testing.T) {
 	g, err := groupRepo.CreateGroup(ctx, CreateGroupInput{Name: "delete-group-no-host-delete"})
 	require.NoError(t, err)
 
-	require.NoError(t, groupRepo.AddHostsToGroup(ctx, g.ID, []uuid.UUID{host1.ID, host2.ID}))
+	requireRows(t, 2)(groupRepo.AddHostsToGroup(ctx, g.ID, []uuid.UUID{host1.ID, host2.ID}))
 	require.NoError(t, groupRepo.DeleteGroup(ctx, g.ID))
 
 	// Both host records must still be accessible after the group is gone.
@@ -701,4 +701,64 @@ func TestGroupRepo_DeleteGroupDoesNotDeleteHosts(t *testing.T) {
 	got2, err := hostRepo.GetHost(ctx, host2.ID)
 	require.NoError(t, err)
 	assert.Equal(t, host2.ID, got2.ID)
+}
+
+// requireRows returns a check that a repository call succeeded and changed
+// want rows; pass the call's results to it directly.
+func requireRows(t *testing.T, want int64) func(int64, error) {
+	t.Helper()
+	return func(got int64, err error) {
+		t.Helper()
+		require.NoError(t, err)
+		require.Equal(t, want, got, "rows changed")
+	}
+}
+
+// TestBulkUpdateTags_CountsExistingHostsOnly covers #1311: unknown and
+// repeated IDs are not counted.
+func TestBulkUpdateTags_CountsExistingHostsOnly(t *testing.T) {
+	db := connectTestDB(t)
+	ctx := context.Background()
+
+	const ip = "198.51.100.40"
+	_, _ = db.ExecContext(ctx, "DELETE FROM hosts WHERE ip_address = $1::inet", ip)
+
+	repo := NewHostRepository(db)
+	host, err := repo.CreateHost(ctx, CreateHostInput{
+		IPAddress: ip,
+		Status:    HostStatusUp,
+	})
+	require.NoError(t, err)
+
+	ids := []uuid.UUID{host.ID, host.ID, uuid.New(), uuid.New()}
+	requireRows(t, 1)(repo.BulkUpdateTags(ctx, ids, []string{"counted"}, "add"))
+}
+
+// TestAddHostsToGroup_CountsNewMembershipsOnly covers #1311: a repeated ID and
+// a host already in the group are not counted.
+func TestAddHostsToGroup_CountsNewMembershipsOnly(t *testing.T) {
+	db := connectTestDB(t)
+	ctx := context.Background()
+
+	const groupName = "count-new-members"
+	ips := []string{"198.51.100.41", "198.51.100.42"}
+	for _, ip := range ips {
+		_, _ = db.ExecContext(ctx, "DELETE FROM hosts WHERE ip_address = $1::inet", ip)
+	}
+	_, _ = db.ExecContext(ctx, "DELETE FROM host_groups WHERE name = $1", groupName)
+
+	hostRepo := NewHostRepository(db)
+	groupRepo := NewGroupRepository(db)
+
+	h1, err := hostRepo.CreateHost(ctx, CreateHostInput{IPAddress: ips[0], Status: HostStatusUp})
+	require.NoError(t, err)
+	h2, err := hostRepo.CreateHost(ctx, CreateHostInput{IPAddress: ips[1], Status: HostStatusUp})
+	require.NoError(t, err)
+
+	g, err := groupRepo.CreateGroup(ctx, CreateGroupInput{Name: groupName})
+	require.NoError(t, err)
+
+	requireRows(t, 2)(groupRepo.AddHostsToGroup(ctx, g.ID, []uuid.UUID{h1.ID, h2.ID, h1.ID}))
+	requireRows(t, 0)(groupRepo.AddHostsToGroup(ctx, g.ID, []uuid.UUID{h1.ID}))
+	requireRows(t, 1)(groupRepo.RemoveHostsFromGroup(ctx, g.ID, []uuid.UUID{h1.ID, h1.ID, uuid.New()}))
 }

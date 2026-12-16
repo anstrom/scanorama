@@ -28,8 +28,8 @@ type groupRepository interface {
 	ListGroups(ctx context.Context) ([]*db.HostGroup, error)
 	UpdateGroup(ctx context.Context, id uuid.UUID, input db.UpdateGroupInput) (*db.HostGroup, error)
 	DeleteGroup(ctx context.Context, id uuid.UUID) error
-	AddHostsToGroup(ctx context.Context, groupID uuid.UUID, hostIDs []uuid.UUID) error
-	RemoveHostsFromGroup(ctx context.Context, groupID uuid.UUID, hostIDs []uuid.UUID) error
+	AddHostsToGroup(ctx context.Context, groupID uuid.UUID, hostIDs []uuid.UUID) (int64, error)
+	RemoveHostsFromGroup(ctx context.Context, groupID uuid.UUID, hostIDs []uuid.UUID) (int64, error)
 	GetGroupMembers(ctx context.Context, groupID uuid.UUID, offset, limit int) ([]*db.Host, int64, error)
 }
 
@@ -101,13 +101,17 @@ func (s *GroupService) DeleteGroup(ctx context.Context, id uuid.UUID) error {
 	return s.repo.DeleteGroup(ctx, id)
 }
 
-// AddHostsToGroup adds one or more hosts to the specified group.
-func (s *GroupService) AddHostsToGroup(ctx context.Context, groupID uuid.UUID, hostIDs []uuid.UUID) error {
+// AddHostsToGroup adds one or more hosts to the specified group and returns
+// the number of memberships created.
+func (s *GroupService) AddHostsToGroup(ctx context.Context, groupID uuid.UUID, hostIDs []uuid.UUID) (int64, error) {
 	return s.repo.AddHostsToGroup(ctx, groupID, hostIDs)
 }
 
-// RemoveHostsFromGroup removes one or more hosts from the specified group.
-func (s *GroupService) RemoveHostsFromGroup(ctx context.Context, groupID uuid.UUID, hostIDs []uuid.UUID) error {
+// RemoveHostsFromGroup removes one or more hosts from the specified group and
+// returns the number of memberships deleted.
+func (s *GroupService) RemoveHostsFromGroup(
+	ctx context.Context, groupID uuid.UUID, hostIDs []uuid.UUID,
+) (int64, error) {
 	return s.repo.RemoveHostsFromGroup(ctx, groupID, hostIDs)
 }
 

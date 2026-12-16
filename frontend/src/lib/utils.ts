@@ -153,6 +153,12 @@ const VARIANT_BYTE = 8;
  * contexts (HTTPS or localhost), so plain-HTTP deployments reached by IP fall
  * back to crypto.getRandomValues(), which is available everywhere.
  */
+/** Toast text for adding hosts to a group, from the count the API reports. */
+export function describeGroupAdd(added: number): string {
+  if (added === 0) return "The selected hosts are already in the group.";
+  return `Added ${added} host${added !== 1 ? "s" : ""} to group.`;
+}
+
 export function generateId(): string {
   if (typeof crypto.randomUUID === "function") {
     return crypto.randomUUID();

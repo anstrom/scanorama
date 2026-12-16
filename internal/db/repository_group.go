@@ -235,16 +235,18 @@ func (r *GroupRepository) DeleteGroup(ctx context.Context, id uuid.UUID) error {
 	return nil
 }
 
-// AddHostsToGroup adds hosts to a group. Already-existing memberships are silently ignored.
-func (r *GroupRepository) AddHostsToGroup(ctx context.Context, groupID uuid.UUID, hostIDs []uuid.UUID) error {
+// AddHostsToGroup adds hosts to a group and returns the number of memberships
+// it created. Existing memberships and repeated IDs are ignored, so they do not
+// count.
+func (r *GroupRepository) AddHostsToGroup(ctx context.Context, groupID uuid.UUID, hostIDs []uuid.UUID) (int64, error) {
 	if len(hostIDs) == 0 {
-		return nil
+		return 0, nil
 	}
 	// Check the group first: when both the group and a host are missing, the
 	// foreign key that fires first is not defined, and the group is what the
 	// caller should hear about.
 	if err := r.requireGroup(ctx, groupID); err != nil {
-		return err
+		return 0, err
 	}
 	// Build a multi-row INSERT with ON CONFLICT DO NOTHING.
 	placeholders := make([]string, len(hostIDs))
@@ -257,14 +259,14 @@ func (r *GroupRepository) AddHostsToGroup(ctx context.Context, groupID uuid.UUID
 		"INSERT INTO host_group_members (host_id, group_id) VALUES %s ON CONFLICT DO NOTHING",
 		strings.Join(placeholders, ", "),
 	)
-	_, err := r.db.ExecContext(ctx, query, args...)
+	result, err := r.db.ExecContext(ctx, query, args...)
 	if err != nil {
 		if pqErr := pq.As(err, pqerror.ForeignKeyViolation); pqErr != nil {
-			return membershipNotFoundError(pqErr, groupID)
+			return 0, membershipNotFoundError(pqErr, groupID)
 		}
-		return sanitizeDBError("add hosts to group", err)
+		return 0, sanitizeDBError("add hosts to group", err)
 	}
-	return nil
+	return rowsAffected(result, "add hosts to group")
 }
 
 // requireGroup returns a not-found error when the group does not exist.
@@ -285,22 +287,25 @@ func membershipNotFoundError(pqErr *pq.Error, groupID uuid.UUID) error {
 	return errors.WrapScanError(errors.CodeNotFound, "one or more hosts not found", pqErr)
 }
 
-// RemoveHostsFromGroup removes hosts from a group.
-func (r *GroupRepository) RemoveHostsFromGroup(ctx context.Context, groupID uuid.UUID, hostIDs []uuid.UUID) error {
+// RemoveHostsFromGroup removes hosts from a group and returns the number of
+// memberships it deleted.
+func (r *GroupRepository) RemoveHostsFromGroup(
+	ctx context.Context, groupID uuid.UUID, hostIDs []uuid.UUID,
+) (int64, error) {
 	if len(hostIDs) == 0 {
-		return nil
+		return 0, nil
 	}
 	if err := r.requireGroup(ctx, groupID); err != nil {
-		return err
+		return 0, err
 	}
-	_, err := r.db.ExecContext(ctx,
+	result, err := r.db.ExecContext(ctx,
 		`DELETE FROM host_group_members WHERE group_id = $1 AND host_id = ANY($2::uuid[])`,
 		groupID, pq.Array(hostIDs),
 	)
 	if err != nil {
-		return sanitizeDBError("remove hosts from group", err)
+		return 0, sanitizeDBError("remove hosts from group", err)
 	}
-	return nil
+	return rowsAffected(result, "remove hosts from group")
 }
 
 // GetGroupMembers returns a paginated list of hosts in the group.
@@ -422,4 +427,14 @@ func scanGroupMemberRow(rows *sql.Rows) (*Host, error) {
 	applyHostScanVars(host, vars)
 
 	return host, nil
+}
+
+// rowsAffected returns the number of rows result changed, wrapping any error
+// with op.
+func rowsAffected(result sql.Result, op string) (int64, error) {
+	n, err := result.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("%s: rows affected: %w", op, err)
+	}
+	return n, nil
 }

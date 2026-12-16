@@ -34,7 +34,7 @@ import {
   PaginationBar,
   RunScanModal,
 } from "../components";
-import { formatRelativeTime } from "../lib/utils";
+import { describeGroupAdd, formatRelativeTime } from "../lib/utils";
 import { cn } from "../lib/utils";
 import { ColumnToggle } from "../components/column-toggle";
 import type { ColumnDef } from "../components/column-toggle";
@@ -354,7 +354,7 @@ export function HostsPage() {
     const ids = Array.from(selectedIds);
     try {
       const result = await bulkAddToGroup({ groupId, hostIds: ids });
-      toast.success(`Added ${result?.added ?? ids.length} host${ids.length !== 1 ? "s" : ""} to group.`);
+      toast.success(describeGroupAdd(result?.added ?? 0));
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to add hosts to group.");
     }

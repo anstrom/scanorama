@@ -34,7 +34,7 @@ type mockHostRepo struct {
 	updateHostTagsFn   func(ctx context.Context, id uuid.UUID, tags []string) error
 	addHostTagsFn      func(ctx context.Context, id uuid.UUID, tags []string) error
 	removeHostTagsFn   func(ctx context.Context, id uuid.UUID, tags []string) error
-	bulkUpdateTagsFn   func(ctx context.Context, ids []uuid.UUID, tags []string, action string) error
+	bulkUpdateTagsFn   func(ctx context.Context, ids []uuid.UUID, tags []string, action string) (int64, error)
 	getHostGroupsFn    func(ctx context.Context, hostID uuid.UUID) ([]db.HostGroupSummary, error)
 	getHostNetworksFn  func(ctx context.Context, hostID uuid.UUID) ([]*db.Network, error)
 }
@@ -122,11 +122,13 @@ func (m *mockHostRepo) RemoveHostTags(ctx context.Context, id uuid.UUID, tags []
 	return nil
 }
 
-func (m *mockHostRepo) BulkUpdateTags(ctx context.Context, ids []uuid.UUID, tags []string, action string) error {
+func (m *mockHostRepo) BulkUpdateTags(
+	ctx context.Context, ids []uuid.UUID, tags []string, action string,
+) (int64, error) {
 	if m.bulkUpdateTagsFn != nil {
 		return m.bulkUpdateTagsFn(ctx, ids, tags, action)
 	}
-	return nil
+	return 0, nil
 }
 
 func (m *mockHostRepo) GetHostGroups(ctx context.Context, hostID uuid.UUID) ([]db.HostGroupSummary, error) {
@@ -523,18 +525,19 @@ func TestBulkUpdateTags_PassesActionAndIDs(t *testing.T) {
 	var gotAction string
 
 	repo := &mockHostRepo{
-		bulkUpdateTagsFn: func(ctx context.Context, is []uuid.UUID, ts []string, a string) error {
+		bulkUpdateTagsFn: func(ctx context.Context, is []uuid.UUID, ts []string, a string) (int64, error) {
 			gotIDs = is
 			gotTags = ts
 			gotAction = a
-			return nil
+			return 2, nil
 		},
 	}
 
 	svc := NewHostService(repo, slog.Default())
-	err := svc.BulkUpdateTags(ctx, ids, tags, action)
+	n, err := svc.BulkUpdateTags(ctx, ids, tags, action)
 
 	require.NoError(t, err)
+	assert.Equal(t, int64(2), n)
 	assert.Equal(t, ids, gotIDs)
 	assert.Equal(t, tags, gotTags)
 	assert.Equal(t, action, gotAction)
@@ -545,13 +548,13 @@ func TestBulkUpdateTags_PropagatesError(t *testing.T) {
 	wantErr := fmt.Errorf("bulk operation failed")
 
 	repo := &mockHostRepo{
-		bulkUpdateTagsFn: func(ctx context.Context, ids []uuid.UUID, tags []string, action string) error {
-			return wantErr
+		bulkUpdateTagsFn: func(ctx context.Context, ids []uuid.UUID, tags []string, action string) (int64, error) {
+			return 0, wantErr
 		},
 	}
 
 	svc := NewHostService(repo, slog.Default())
-	err := svc.BulkUpdateTags(ctx, []uuid.UUID{uuid.New()}, []string{"prod"}, "add")
+	_, err := svc.BulkUpdateTags(ctx, []uuid.UUID{uuid.New()}, []string{"prod"}, "add")
 
 	assert.Equal(t, wantErr, err)
 }

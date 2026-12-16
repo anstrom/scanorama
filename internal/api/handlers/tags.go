@@ -225,12 +225,13 @@ func (h *HostHandler) BulkUpdateTags(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if err := h.service.BulkUpdateTags(r.Context(), ids, tags, req.Action); err != nil {
+	updated, err := h.service.BulkUpdateTags(r.Context(), ids, tags, req.Action)
+	if err != nil {
 		writeError(w, r, http.StatusInternalServerError, fmt.Errorf("bulk tag update failed: %w", err))
 		return
 	}
 
-	writeJSON(w, r, http.StatusOK, BulkTagResponse{Updated: len(ids), Action: req.Action})
+	writeJSON(w, r, http.StatusOK, BulkTagResponse{Updated: int(updated), Action: req.Action})
 }
 
 // normaliseTags trims whitespace and filters empty strings.
@@ -272,7 +273,8 @@ type TagListResponse struct {
 	Tags []string `json:"tags"`
 }
 
-// BulkTagResponse reports how many hosts a bulk tag update touched.
+// BulkTagResponse reports how many existing hosts a bulk tag update matched;
+// unknown and repeated IDs do not count.
 type BulkTagResponse struct {
 	Updated int    `json:"updated"`
 	Action  string `json:"action" enums:"add,remove,set"`
