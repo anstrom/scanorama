@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"math/big"
@@ -170,13 +171,21 @@ func (e *WebhookDeliveryError) Error() string { return e.Err.Error() }
 
 func (e *WebhookDeliveryError) Unwrap() error { return e.Err }
 
+// ErrWebhookDisabled is returned by SendTestDelivery for a disabled endpoint:
+// events are not delivered to it, so neither is a test.
+var ErrWebhookDisabled = errors.New("webhook is disabled; enable it before sending a test delivery")
+
 // SendTestDelivery fires a synchronous test event to the given endpoint.
-// A failed delivery is returned as *WebhookDeliveryError; any other error
+// A disabled endpoint gets nothing and ErrWebhookDisabled is returned. A
+// failed delivery is returned as *WebhookDeliveryError; any other error
 // (endpoint lookup, marshaling) is returned as-is.
 func (s *WebhookService) SendTestDelivery(ctx context.Context, id uuid.UUID) error {
 	ep, err := s.repo.GetWebhook(ctx, id)
 	if err != nil {
 		return fmt.Errorf("get webhook for test: %w", err)
+	}
+	if !ep.Enabled {
+		return ErrWebhookDisabled
 	}
 
 	event := WebhookEvent{

@@ -248,11 +248,13 @@ func (h *WebhookHandler) DeleteWebhook(w http.ResponseWriter, r *http.Request) {
 //	@Description	Sends a sample webhook.test event to the endpoint URL and records the attempt in the
 //	@Description	delivery log. When the endpoint is unreachable or does not answer 2xx, responds 502 with
 //	@Description	the delivery error and the endpoint's HTTP status (omitted when there was no response).
+//	@Description	A disabled webhook is refused with 409 and nothing is sent.
 //	@Tags	Webhooks
 //	@Param	id  path  string  true  "Webhook UUID" format(uuid)
 //	@Success	200 {object} WebhookTestResponse
 //	@Failure	400 {object} ErrorResponse
 //	@Failure	404 {object} ErrorResponse
+//	@Failure	409 {object} ErrorResponse
 //	@Failure	500 {object} ErrorResponse
 //	@Failure	502 {object} webhookTestFailure
 //	@Security	ApiKeyAuth
@@ -265,6 +267,10 @@ func (h *WebhookHandler) TestWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.svc.SendTestDelivery(r.Context(), id); err != nil {
+		if errors.Is(err, services.ErrWebhookDisabled) {
+			writeError(w, r, http.StatusConflict, err)
+			return
+		}
 		var deliveryErr *services.WebhookDeliveryError
 		if errors.As(err, &deliveryErr) {
 			h.writeTestFailure(w, r, id.String(), deliveryErr)

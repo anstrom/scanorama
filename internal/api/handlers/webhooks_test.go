@@ -473,6 +473,22 @@ func TestTestWebhook_DeliveryFailure(t *testing.T) {
 	}
 }
 
+func TestTestWebhook_Disabled(t *testing.T) {
+	svc := &mockWebhookServicer{
+		testFn: func(_ context.Context, _ uuid.UUID) error { return services.ErrWebhookDisabled },
+	}
+	r := newWebhookRouter(newWebhookHandler(svc))
+	req := httptest.NewRequest(http.MethodPost, "/webhooks/"+uuid.NewString()+"/test", nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusConflict, w.Code)
+	var raw map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
+	assert.Equal(t, "Conflict", raw["error"])
+	assert.Contains(t, raw["message"], "webhook is disabled")
+}
+
 func TestTestWebhook_InternalError(t *testing.T) {
 	svc := &mockWebhookServicer{
 		testFn: func(_ context.Context, _ uuid.UUID) error {

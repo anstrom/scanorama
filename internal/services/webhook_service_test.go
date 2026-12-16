@@ -251,7 +251,7 @@ func TestWebhookService_SendTestDelivery_Success(t *testing.T) {
 
 	repo := &mockWebhookRepo{
 		getWebhookFn: func(_ context.Context, _ uuid.UUID) (*db.WebhookEndpoint, error) {
-			return &db.WebhookEndpoint{ID: endpointID, URL: ts.URL, Secret: "secret"}, nil
+			return &db.WebhookEndpoint{ID: endpointID, URL: ts.URL, Secret: "secret", Enabled: true}, nil
 		},
 		createDeliveryLogFn: func(_ context.Context, log db.WebhookDeliveryLog) error {
 			logCreated = true
@@ -279,7 +279,7 @@ func TestWebhookService_SendTestDelivery_Non2xx(t *testing.T) {
 
 	repo := &mockWebhookRepo{
 		getWebhookFn: func(_ context.Context, _ uuid.UUID) (*db.WebhookEndpoint, error) {
-			return &db.WebhookEndpoint{ID: endpointID, URL: ts.URL, Secret: "secret"}, nil
+			return &db.WebhookEndpoint{ID: endpointID, URL: ts.URL, Secret: "secret", Enabled: true}, nil
 		},
 		createDeliveryLogFn: func(_ context.Context, log db.WebhookDeliveryLog) error {
 			logged = log
@@ -308,7 +308,7 @@ func TestWebhookService_SendTestDelivery_Unreachable(t *testing.T) {
 	var loggedErr *string
 	repo := &mockWebhookRepo{
 		getWebhookFn: func(_ context.Context, _ uuid.UUID) (*db.WebhookEndpoint, error) {
-			return &db.WebhookEndpoint{ID: endpointID, URL: url}, nil
+			return &db.WebhookEndpoint{ID: endpointID, URL: url, Enabled: true}, nil
 		},
 		createDeliveryLogFn: func(_ context.Context, log db.WebhookDeliveryLog) error {
 			loggedErr = log.LastError
@@ -335,7 +335,7 @@ func TestWebhookService_SendTestDelivery_TimesOutBeforeServerWriteDeadline(t *te
 
 	repo := &mockWebhookRepo{
 		getWebhookFn: func(_ context.Context, _ uuid.UUID) (*db.WebhookEndpoint, error) {
-			return &db.WebhookEndpoint{URL: ts.URL}, nil
+			return &db.WebhookEndpoint{URL: ts.URL, Enabled: true}, nil
 		},
 		createDeliveryLogFn: func(_ context.Context, _ db.WebhookDeliveryLog) error { return nil },
 	}
@@ -380,4 +380,29 @@ func TestComputeHMAC(t *testing.T) {
 	// Different secret → different signature.
 	sigOther := computeHMAC("other-secret", payload)
 	assert.NotEqual(t, sig1, sigOther)
+}
+
+func TestWebhookService_SendTestDelivery_DisabledEndpoint(t *testing.T) {
+	var hits int
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits++
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer ts.Close()
+
+	repo := &mockWebhookRepo{
+		getWebhookFn: func(_ context.Context, id uuid.UUID) (*db.WebhookEndpoint, error) {
+			return &db.WebhookEndpoint{ID: id, URL: ts.URL, Enabled: false}, nil
+		},
+		createDeliveryLogFn: func(_ context.Context, _ db.WebhookDeliveryLog) error {
+			t.Fatal("a refused test is not a delivery attempt and is not logged")
+			return nil
+		},
+	}
+	svc := NewWebhookService(repo, webhookDiscardLogger())
+
+	err := svc.SendTestDelivery(context.Background(), uuid.New())
+
+	require.ErrorIs(t, err, ErrWebhookDisabled)
+	assert.Zero(t, hits, "nothing is sent to a disabled endpoint")
 }
