@@ -102,6 +102,34 @@ type ScanJobConfig struct {
 	ProfileID     string   `json:"profile_id,omitempty"`
 	MaxAge        int      `json:"max_age_hours"`
 	OSFamily      []string `json:"os_family,omitempty"`
+	// Name is the scheduled job's name, set per run; each host's scan is
+	// stored under it.
+	Name string `json:"-"`
+}
+
+// hostScanName is the name stored for the scan of hostIP by the scheduled
+// job named jobName.
+func hostScanName(jobName, hostIP string) string {
+	if jobName == "" {
+		return hostIP
+	}
+	return fmt.Sprintf("%s: %s", jobName, hostIP)
+}
+
+// identifyHostScan names cfg, the scan of host for the scheduled job config,
+// and links it to the scheduled network, so its scan job records that
+// network rather than the most specific one containing host.
+func identifyHostScan(cfg *scanning.ScanConfig, config *ScanJobConfig, host *db.Host) {
+	cfg.Name = hostScanName(config.Name, host.IPAddress.String())
+	if config.NetworkID == "" {
+		return
+	}
+	id, err := uuid.Parse(config.NetworkID)
+	if err != nil {
+		log.Printf("Scan job '%s': invalid network_id %q: %v", config.Name, config.NetworkID, err)
+		return
+	}
+	cfg.NetworkID = &id
 }
 
 // SmartScanJobConfig configures a recurring scheduled smart scan.
@@ -536,6 +564,7 @@ func (s *Scheduler) executeScanJob(jobID uuid.UUID, config *ScanJobConfig) {
 	// entry passes the same config on every tick, so resolve into a per-run
 	// copy: each run must look the network up, and re-check its flags, again.
 	runCfg := *config
+	runCfg.Name = job.Config.Name
 	if len(runCfg.Networks) == 0 && runCfg.NetworkID != "" {
 		cidr, ok := s.resolveScanNetwork(job.Config.Name, runCfg.NetworkID)
 		if !ok {
@@ -689,6 +718,7 @@ hostLoop:
 				TimeoutSec:  timeoutSec,
 				Concurrency: 1,
 			}
+			identifyHostScan(scanConfig, config, h)
 
 			log.Printf("Scanning host %s (%s) with profile %s (ports: %s, type: %s)",
 				h.IPAddress, osFamily, pID, ports, scanType)
@@ -752,6 +782,7 @@ func (s *Scheduler) processHostsViaQueue(ctx context.Context, hosts []*db.Host, 
 			TimeoutSec:  timingToScanTimeout(profile.Timing),
 			Concurrency: 1,
 		}
+		identifyHostScan(scanConfig, config, host)
 
 		jobID := fmt.Sprintf("sched-%s-%s", host.ID, host.IPAddress)
 		hostIP := host.IPAddress.String()

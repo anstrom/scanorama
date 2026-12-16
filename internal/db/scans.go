@@ -27,11 +27,11 @@ func (r *ScanJobRepository) Create(ctx context.Context, job *ScanJob) error {
 	query := `
 		INSERT INTO scan_jobs (
 			id, network_id, status,
-			started_at, completed_at, scan_stats
+			started_at, completed_at, scan_stats, execution_details
 		)
 		VALUES (
 			:id, :network_id, :status,
-			:started_at, :completed_at, :scan_stats
+			:started_at, :completed_at, :scan_stats, :execution_details
 		)
 		RETURNING created_at`
 

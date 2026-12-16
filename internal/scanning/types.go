@@ -67,8 +67,15 @@ type ScanConfig struct {
 	// ScanID is the UUID of the existing scan_jobs row that triggered this scan.
 	// When set, storeScanResults reuses this ID so that port_scans rows are
 	// linked to the same UUID exposed to the API client via GetScanResults.
-	// When nil a fresh UUID is generated (CLI / legacy path).
+	// When nil a fresh UUID is generated (scheduler path).
 	ScanID *uuid.UUID
+	// Name is the name stored for a scan job created after the run (ScanID
+	// nil); empty names it after its targets.
+	Name string
+	// NetworkID is the network the scan was run for. A scan job created
+	// after the run (ScanID nil) is linked to it; when nil it is linked to
+	// the most specific registered network containing the first target.
+	NetworkID *uuid.UUID
 	// SNMPCommunity is the SNMPv2c community string used during post-scan SNMP
 	// enrichment. When empty the enricher falls back to "public".
 	SNMPCommunity string
