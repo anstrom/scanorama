@@ -31,6 +31,7 @@ type fakeDispatchRepo struct {
 
 	startErr    error
 	listErr     error
+	stopErr     error              // returned by StopScan when set
 	getErr      error              // returned by GetScan when set
 	completeErr error              // returned by CompleteScan when set
 	runOptions  *db.ScanRunOptions // returned on every GetScan
@@ -142,6 +143,9 @@ func (r *fakeDispatchRepo) CompleteScan(_ context.Context, id uuid.UUID) error {
 func (r *fakeDispatchRepo) StopScan(_ context.Context, id uuid.UUID, errMsg ...string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.stopErr != nil {
+		return r.stopErr
+	}
 	if r.status[id] == db.ScanJobStatusFailed {
 		return errors.ErrConflictWithReason("scan", "already failed") // as the repository's WHERE status
 	}
@@ -448,12 +452,12 @@ func TestScanDispatcher_RunnerFinishedButNotCompleted(t *testing.T) {
 			stopped: true,
 		},
 		{
-			name: "stopped and deleted",
+			name: "deleted, for instance with its network",
 			during: func(repo *fakeDispatchRepo, id uuid.UUID) {
 				repo.completeErr = errors.ErrNotFoundWithID("scan", id.String())
 			},
-			wantErr: "scan stopped: stopped",
-			stopped: true,
+			wantErr: "scan was deleted while it ran",
+			stopped: false, // nobody stopped it
 		},
 		{
 			name: "database error",
@@ -502,6 +506,47 @@ func TestScanDispatcher_RunnerErrorAfterStopKeepsStopReason(t *testing.T) {
 	status, _ := repo.get(id)
 	assert.Equal(t, db.ScanJobStatusFailed, status)
 	assert.Equal(t, "stopped by user", repo.errMsg[id])
+}
+
+// TestScanDispatcher_RunnerErrorNotRecorded pins what a job reports when its
+// runner failed and the scan could not be marked failed.
+func TestScanDispatcher_RunnerErrorNotRecorded(t *testing.T) {
+	tests := []struct {
+		name    string
+		stopErr func(id uuid.UUID) error
+		wantErr error
+	}{
+		{
+			name:    "deleted while it ran",
+			stopErr: func(id uuid.UUID) error { return errors.ErrNotFoundWithID("scan", id.String()) },
+			wantErr: errScanDeleted,
+		},
+		{
+			name:    "database error",
+			stopErr: func(uuid.UUID) error { return fmt.Errorf("connection reset") },
+			wantErr: nil, // the runner's own error
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			d, repo, queue, spy := newTestDispatcher(1)
+			runErr := fmt.Errorf("nmap exited with status 1")
+			spy.err = runErr
+			id := uuid.New()
+			repo.add(id)
+			repo.stopErr = tc.stopErr(id)
+			_, err := d.Enqueue(context.Background(), id)
+			require.NoError(t, err)
+
+			err = queue.runNext(t)
+			if tc.wantErr != nil {
+				require.ErrorIs(t, err, tc.wantErr)
+			} else {
+				require.ErrorIs(t, err, runErr)
+			}
+			assert.False(t, stderrors.Is(err, ErrScanStopped))
+		})
+	}
 }
 
 func TestScanDispatcher_StartScanDBErrorLeavesScanWaiting(t *testing.T) {
