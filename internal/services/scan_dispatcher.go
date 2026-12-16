@@ -364,7 +364,7 @@ func (d *ScanDispatcher) buildJob(scan *db.Scan) *dispatchedJob {
 		func(_ *scanning.ScanResult, err error) {
 			ctx := context.Background()
 			if err != nil {
-				job.finishErr = d.markFailed(ctx, scanID, err)
+				job.finishErr = d.markFailed(ctx, scanID, err, job.shuttingDown())
 				return
 			}
 			completeErr := d.repo.CompleteScan(ctx, scanID)
@@ -398,8 +398,8 @@ func (d *ScanDispatcher) notCompletedError(ctx context.Context, scanID uuid.UUID
 // matches the stored scan, and the runner error is logged at info. A scan
 // deleted while it ran reports that instead. It returns the error the job
 // reports instead of runErr, or nil.
-func (d *ScanDispatcher) markFailed(ctx context.Context, scanID uuid.UUID, runErr error) error {
-	stopErr := d.repo.StopScan(ctx, scanID, failureMessage(runErr))
+func (d *ScanDispatcher) markFailed(ctx context.Context, scanID uuid.UUID, runErr error, shuttingDown bool) error {
+	stopErr := d.repo.StopScan(ctx, scanID, failureMessage(runErr, shuttingDown))
 	if ended := d.endedWhileRunning(ctx, scanID, stopErr); ended != nil {
 		d.logger.Info("Scan's runner ended with an error after the scan ended", "scan_id", scanID, "error", runErr)
 		return ended
@@ -450,11 +450,13 @@ func stoppedError(reason string) error {
 }
 
 // failureMessage is the error_message stored for a scan that failed with err.
-// A scan nmap was halted under during a graceful shutdown gets
-// db.ScanShutdownMessage, so it reads like one a restart interrupted and
-// auto-progression does not treat it as a finished run of its stage.
-func failureMessage(err error) string {
-	if stderrors.Is(err, nmapexec.ErrHalted) {
+// A scan a graceful shutdown cut off gets db.ScanShutdownMessage, so it reads
+// like one a restart interrupted and auto-progression does not treat it as a
+// finished run of its stage. That covers nmap halted by the server's Stop
+// and, since the daemon cancels the workers' context before it stops the
+// server, a run whose worker context was cancelled (shuttingDown).
+func failureMessage(err error, shuttingDown bool) string {
+	if shuttingDown || stderrors.Is(err, nmapexec.ErrHalted) {
 		return db.ScanShutdownMessage
 	}
 	return err.Error()
@@ -472,6 +474,14 @@ type dispatchedJob struct {
 	// runner's outcome. Written and read on the worker goroutine running the
 	// job.
 	finishErr error
+	// workerCtx is the context the queue ran the job under; it is done once
+	// the scan queue is shutting down. Set by Execute.
+	workerCtx context.Context
+}
+
+// shuttingDown reports whether the queue's workers are being stopped.
+func (j *dispatchedJob) shuttingDown() bool {
+	return j.workerCtx != nil && j.workerCtx.Err() != nil
 }
 
 // Execute marks the scan running and runs it under a context CancelRun
@@ -487,6 +497,7 @@ func (j *dispatchedJob) Execute(ctx context.Context) error {
 
 	// Tracked before StartScan, so a stop that lands once the scan is
 	// running always finds the run to cancel.
+	j.workerCtx = ctx
 	runCtx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	run := j.d.trackRun(j.scanID, cancel)

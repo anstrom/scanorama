@@ -572,10 +572,38 @@ func TestScanDispatcher_ShutdownHaltRecordsShutdownMessage(t *testing.T) {
 }
 
 func TestFailureMessage(t *testing.T) {
-	assert.Equal(t, "nmap exploded", failureMessage(fmt.Errorf("nmap exploded")))
-	assert.Equal(t, db.ScanShutdownMessage, failureMessage(fmt.Errorf("run: %w", nmapexec.ErrHalted)))
-	assert.Equal(t, "run: nmap scan interrupted", failureMessage(fmt.Errorf("run: %w", nmap.ErrScanInterrupt)),
+	assert.Equal(t, "nmap exploded", failureMessage(fmt.Errorf("nmap exploded"), false))
+	assert.Equal(t, db.ScanShutdownMessage, failureMessage(fmt.Errorf("run: %w", nmapexec.ErrHalted), false))
+	assert.Equal(t, "run: nmap scan interrupted", failureMessage(fmt.Errorf("run: %w", nmap.ErrScanInterrupt), false),
 		"a cancelled scan that was not halted keeps its own message")
+	assert.Equal(t, db.ScanShutdownMessage, failureMessage(fmt.Errorf("run: %w", nmap.ErrScanInterrupt), true),
+		"a scan cut off while the workers shut down reads as interrupted by shutdown")
+}
+
+// TestScanDispatcher_WorkerShutdownRecordsShutdownMessage covers the daemon's
+// shutdown order: it cancels the workers' context before the server halts
+// nmap, so nmap reports a plain interrupt. The scan must still be stored as
+// interrupted by shutdown, not as a generic execution failure (#1314).
+func TestScanDispatcher_WorkerShutdownRecordsShutdownMessage(t *testing.T) {
+	d, repo, queue, _ := newTestDispatcher(1)
+	workerCtx, shutdown := context.WithCancel(context.Background())
+	d.WithRunner(func(ctx context.Context, _ *scanning.ScanConfig, _ *db.DB) (*scanning.ScanResult, error) {
+		shutdown()
+		<-ctx.Done()
+		return nil, errors.WrapScanError(errors.CodeScanFailed, "scanner execution failed",
+			&scanning.ExecError{Op: "run scan", Err: nmap.ErrScanInterrupt})
+	})
+	id := uuid.New()
+	repo.add(id)
+	_, err := d.Enqueue(context.Background(), id)
+	require.NoError(t, err)
+	job := queue.jobs[0]
+
+	require.Error(t, job.Execute(workerCtx))
+
+	status, _ := repo.get(id)
+	assert.Equal(t, db.ScanJobStatusFailed, status)
+	assert.Equal(t, db.ScanShutdownMessage, repo.errMsg[id])
 }
 
 func TestScanDispatcher_StartScanDBErrorLeavesScanWaiting(t *testing.T) {
