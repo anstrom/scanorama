@@ -91,7 +91,10 @@ type BatchResult struct {
 	Queued  int `json:"queued"`
 	Skipped int `json:"skipped"`
 	// Excluded counts the skipped hosts that a network exclusion covers.
-	Excluded int                `json:"excluded"`
+	Excluded int `json:"excluded"`
+	// InFlight counts the skipped hosts whose stage already has a scan
+	// pending or running.
+	InFlight int                `json:"in_flight"`
 	Details  []BatchDetailEntry `json:"details"`
 }
 
@@ -644,9 +647,13 @@ func (s *SmartScanService) QueueBatch(ctx context.Context, filter BatchFilter) (
 		}
 
 		entry, queued := s.queueBatchHost(ctx, host, stage, source)
-		if queued {
+		switch {
+		case queued:
 			result.Queued++
-		} else {
+		case entry.Reason == reasonStageInFlight:
+			result.Skipped++
+			result.InFlight++
+		default:
 			result.Skipped++
 		}
 		result.Details = append(result.Details, entry)

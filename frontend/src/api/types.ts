@@ -3271,6 +3271,11 @@ export interface components {
             details?: components["schemas"]["services.BatchDetailEntry"][];
             /** @description Excluded counts the skipped hosts that a network exclusion covers. */
             excluded?: number;
+            /**
+             * @description InFlight counts the skipped hosts whose stage already has a scan
+             *     pending or running.
+             */
+            in_flight?: number;
             queued?: number;
             skipped?: number;
         };

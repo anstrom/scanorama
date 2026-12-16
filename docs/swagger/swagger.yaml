@@ -2676,6 +2676,11 @@ definitions:
       excluded:
         description: Excluded counts the skipped hosts that a network exclusion covers.
         type: integer
+      in_flight:
+        description: |-
+          InFlight counts the skipped hosts whose stage already has a scan
+          pending or running.
+        type: integer
       queued:
         type: integer
       skipped:

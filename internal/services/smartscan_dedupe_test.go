@@ -361,8 +361,10 @@ func TestQueueBatch_BackToBackBatchesQueueOnce(t *testing.T) {
 
 	second, err := svc.QueueBatch(context.Background(), BatchFilter{Limit: 10})
 	require.NoError(t, err)
+	assert.Equal(t, 0, first.InFlight)
 	assert.Equal(t, 0, second.Queued)
 	assert.Equal(t, 3, second.Skipped)
+	assert.Equal(t, 3, second.InFlight)
 	require.Len(t, second.Details, 3)
 	for _, d := range second.Details {
 		assert.Equal(t, reasonStageInFlight, d.Reason)
@@ -385,6 +387,7 @@ func TestQueueBatch_SkipsStageInFlightFromAnySource(t *testing.T) {
 
 	assert.Equal(t, 1, result.Queued)
 	assert.Equal(t, 1, result.Skipped)
+	assert.Equal(t, 1, result.InFlight)
 	require.Len(t, result.Details, 2)
 	assert.Equal(t, busy.ID.String(), result.Details[0].HostID)
 	assert.Equal(t, reasonStageInFlight, result.Details[0].Reason)
@@ -421,6 +424,7 @@ func TestQueueBatch_InFlightCheckErrorSkipsHost(t *testing.T) {
 
 	assert.Equal(t, 0, result.Queued)
 	assert.Equal(t, 1, result.Skipped)
+	assert.Equal(t, 0, result.InFlight, "an unknown state is not counted as in flight")
 	require.Len(t, result.Details, 1)
 	assert.Contains(t, result.Details[0].Reason, "connection reset")
 	assert.Empty(t, jobs.queued())

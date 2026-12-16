@@ -322,6 +322,30 @@ func TestSmartScan_TriggerBatch_QueuesUpToLimit(t *testing.T) {
 	assert.LessOrEqual(t, result.Queued, 5)
 }
 
+// TestSmartScan_TriggerBatch_ReportsInFlightSkips checks the wire keys of a
+// batch that skipped hosts whose stage was already pending or running.
+func TestSmartScan_TriggerBatch_ReportsInFlightSkips(t *testing.T) {
+	svc := &mockSmartScanServicer{
+		queueBatchFn: func(_ context.Context, _ services.BatchFilter) (*services.BatchResult, error) {
+			return &services.BatchResult{
+				Skipped:  2,
+				InFlight: 2,
+				Details:  []services.BatchDetailEntry{},
+			}, nil
+		},
+	}
+
+	w := routeSmartScan(newSmartScanHandler(svc), "POST", "/api/v1/smart-scan/trigger-batch", nil)
+	require.Equal(t, http.StatusAccepted, w.Code)
+
+	var raw map[string]any
+	require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
+	assert.InDelta(t, 0, raw["queued"], 0)
+	assert.InDelta(t, 2, raw["skipped"], 0)
+	assert.InDelta(t, 2, raw["in_flight"], 0)
+	assert.Equal(t, []any{}, raw["details"])
+}
+
 func TestSmartScan_TriggerBatch_InvalidHostID_Returns400(t *testing.T) {
 	body, _ := json.Marshal(map[string]any{"host_ids": []string{"not-a-uuid"}})
 	w := routeSmartScan(newSmartScanHandler(&mockSmartScanServicer{}),
