@@ -124,7 +124,8 @@ const UnqueuedSmartScanMessage = "smart scan could not be queued"
 // A pending row that was never queued (its enqueue failed) does not count:
 // no worker will ever pick it up. Nor do auto scans that failed because the
 // server restarted under them or that could not be queued: those never got
-// to run, so they say nothing about the stage.
+// to run, so they say nothing about the stage; the same goes for auto scans
+// a graceful shutdown killed (ScanShutdownMessage).
 func (r *SmartScanRepository) SmartScanStageTaken(ctx context.Context, name string, since time.Time) (bool, error) {
 	var taken bool
 	err := r.db.QueryRowContext(ctx, `
@@ -135,9 +136,9 @@ func (r *SmartScanRepository) SmartScanStageTaken(ctx context.Context, name stri
 			    OR (sj.status = 'pending' AND sj.queued_at IS NOT NULL)
 			    OR (sj.source = $2 AND sj.created_at >= $3
 			      AND (sj.status = 'completed'
-			        OR (sj.status = 'failed' AND COALESCE(sj.error_message, '') NOT IN ($4, $5)))))
+			        OR (sj.status = 'failed' AND COALESCE(sj.error_message, '') NOT IN ($4, $5, $6)))))
 		)
-	`, name, ScanSourceAuto, since, staleJobMessage, UnqueuedSmartScanMessage).Scan(&taken)
+	`, name, ScanSourceAuto, since, staleJobMessage, ScanShutdownMessage, UnqueuedSmartScanMessage).Scan(&taken)
 	if err != nil {
 		return false, fmt.Errorf("failed to check smart scan stage: %w", err)
 	}

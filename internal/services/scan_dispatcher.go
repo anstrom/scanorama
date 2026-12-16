@@ -20,6 +20,7 @@ import (
 
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/errors"
+	"github.com/anstrom/scanorama/internal/nmapexec"
 	"github.com/anstrom/scanorama/internal/scanning"
 )
 
@@ -346,7 +347,7 @@ func (d *ScanDispatcher) notCompletedError(ctx context.Context, scanID uuid.UUID
 // deleted while it ran reports that instead. It returns the error the job
 // reports instead of runErr, or nil.
 func (d *ScanDispatcher) markFailed(ctx context.Context, scanID uuid.UUID, runErr error) error {
-	stopErr := d.repo.StopScan(ctx, scanID, runErr.Error())
+	stopErr := d.repo.StopScan(ctx, scanID, failureMessage(runErr))
 	if ended := d.endedWhileRunning(ctx, scanID, stopErr); ended != nil {
 		d.logger.Info("Scan's runner ended with an error after the scan ended", "scan_id", scanID, "error", runErr)
 		return ended
@@ -394,6 +395,17 @@ func (d *ScanDispatcher) stopReason(ctx context.Context, scanID uuid.UUID) strin
 // stoppedError wraps ErrScanStopped with the reason the scan was stopped.
 func stoppedError(reason string) error {
 	return fmt.Errorf("%w: %s", ErrScanStopped, reason)
+}
+
+// failureMessage is the error_message stored for a scan that failed with err.
+// A scan nmap was halted under during a graceful shutdown gets
+// db.ScanShutdownMessage, so it reads like one a restart interrupted and
+// auto-progression does not treat it as a finished run of its stage.
+func failureMessage(err error) string {
+	if stderrors.Is(err, nmapexec.ErrHalted) {
+		return db.ScanShutdownMessage
+	}
+	return err.Error()
 }
 
 // dispatchedJob wraps a ScanJob with the pending→running transition and the

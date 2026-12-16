@@ -13,6 +13,10 @@ import (
 // own terms.
 const staleJobMessage = "interrupted by server restart"
 
+// ScanShutdownMessage is the error_message of a scan that a graceful server
+// shutdown killed while it ran or before it could start.
+const ScanShutdownMessage = "interrupted by server shutdown"
+
 // RecoveryResult reports how many jobs were transitioned out of the 'running'
 // state during startup recovery.
 type RecoveryResult struct {

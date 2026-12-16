@@ -75,6 +75,8 @@ func TestSmartScanStageTaken(t *testing.T) {
 		// StopScan leaves error_message NULL for a user-stopped running scan;
 		// that still counts as a run of the stage.
 		{stage: "failed-null-msg-recent", status: ScanJobStatusFailed, source: ScanSourceAuto, created: recent},
+		{stage: "failed-shutdown-recent", status: ScanJobStatusFailed, source: ScanSourceAuto, created: recent,
+			errMsg: ScanShutdownMessage},
 		{stage: "failed-restart-recent", status: ScanJobStatusFailed, source: ScanSourceAuto, created: recent,
 			errMsg: staleJobMessage},
 		{stage: "failed-unqueued-recent", status: ScanJobStatusFailed, source: ScanSourceAuto, created: recent,
@@ -92,6 +94,7 @@ func TestSmartScanStageTaken(t *testing.T) {
 		"done-auto-recent":       true,
 		"failed-auto-recent":     true,
 		"failed-null-msg-recent": true,
+		"failed-shutdown-recent": false,
 		"failed-restart-recent":  false,
 		"failed-unqueued-recent": false,
 		"done-auto-old":          false,

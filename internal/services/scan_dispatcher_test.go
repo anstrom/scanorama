@@ -11,12 +11,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Ullaakut/nmap/v3"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/errors"
+	"github.com/anstrom/scanorama/internal/nmapexec"
 	"github.com/anstrom/scanorama/internal/scanning"
 )
 
@@ -547,6 +549,33 @@ func TestScanDispatcher_RunnerErrorNotRecorded(t *testing.T) {
 			assert.False(t, stderrors.Is(err, ErrScanStopped))
 		})
 	}
+}
+
+// TestScanDispatcher_ShutdownHaltRecordsShutdownMessage verifies that a scan
+// whose nmap a graceful shutdown halted is stored with db.ScanShutdownMessage
+// rather than the raw error, so auto-progression can tell it never finished.
+func TestScanDispatcher_ShutdownHaltRecordsShutdownMessage(t *testing.T) {
+	d, repo, queue, spy := newTestDispatcher(1)
+	// The error as RunScanWithContext returns it: wrapped twice.
+	spy.err = errors.WrapScanError(errors.CodeScanFailed, "scanner execution failed",
+		&scanning.ExecError{Op: "run scan", Err: nmapexec.ErrHalted})
+	id := uuid.New()
+	repo.add(id)
+	_, err := d.Enqueue(context.Background(), id)
+	require.NoError(t, err)
+
+	require.Error(t, queue.runNext(t))
+
+	status, _ := repo.get(id)
+	assert.Equal(t, db.ScanJobStatusFailed, status)
+	assert.Equal(t, db.ScanShutdownMessage, repo.errMsg[id])
+}
+
+func TestFailureMessage(t *testing.T) {
+	assert.Equal(t, "nmap exploded", failureMessage(fmt.Errorf("nmap exploded")))
+	assert.Equal(t, db.ScanShutdownMessage, failureMessage(fmt.Errorf("run: %w", nmapexec.ErrHalted)))
+	assert.Equal(t, "run: nmap scan interrupted", failureMessage(fmt.Errorf("run: %w", nmap.ErrScanInterrupt)),
+		"a cancelled scan that was not halted keeps its own message")
 }
 
 func TestScanDispatcher_StartScanDBErrorLeavesScanWaiting(t *testing.T) {
