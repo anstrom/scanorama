@@ -128,8 +128,10 @@ func makeSchedule(id uuid.UUID, name string) *db.Schedule {
 
 func makeDiscoveryJob(id uuid.UUID, method, status string) *db.DiscoveryJob {
 	now := time.Now()
+	_, ipNet, _ := net.ParseCIDR("192.168.1.0/24")
 	return &db.DiscoveryJob{
 		ID:        id,
+		Network:   db.NetworkAddr{IPNet: *ipNet},
 		Method:    method,
 		Status:    status,
 		CreatedAt: now,
