@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -34,4 +35,38 @@ func TestCreateHost_TrailingDataAfterJSON(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, w.Code)
 	assert.Equal(t, "Bad Request", raw["error"])
 	assert.Contains(t, raw["message"], "unexpected data after the JSON value")
+}
+
+func TestCreateHost_OversizedBody(t *testing.T) {
+	tests := []struct {
+		name string
+		body string
+	}{
+		{
+			name: "value over the limit",
+			body: `{"hostname":"` + strings.Repeat("a", maxRequestBodySize) + `"}`,
+		},
+		{
+			name: "trailing data over the limit",
+			body: `{"ip_address":"192.0.2.15"}` + strings.Repeat(" ", maxRequestBodySize),
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w, raw := postCreateHost(t, tt.body)
+
+			assert.Equal(t, http.StatusRequestEntityTooLarge, w.Code)
+			assert.Equal(t, "Request Entity Too Large", raw["error"])
+			assert.Equal(t, "request body too large (max 10MB)", raw["message"])
+		})
+	}
+}
+
+func TestWriteError_WrappedBodyTooLargeIs413(t *testing.T) {
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/tags", http.NoBody)
+	w := httptest.NewRecorder()
+
+	writeError(w, req, http.StatusBadRequest, fmt.Errorf("invalid request body: %w", errRequestBodyTooLarge))
+
+	assert.Equal(t, http.StatusRequestEntityTooLarge, w.Code)
 }
