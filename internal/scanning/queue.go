@@ -8,7 +8,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -51,8 +50,11 @@ type QueueStats struct {
 	TotalCompleted int64
 	// TotalRejected is the total number of scan requests rejected (queue full or closed).
 	TotalRejected int64
-	// TotalFailed is the total number of scans that failed with an error.
+	// TotalFailed is the total number of jobs that failed with an error.
+	// Stopped scans are not failures; they are counted in TotalStopped.
 	TotalFailed int64
+	// TotalStopped is the total number of scans stopped while they ran.
+	TotalStopped int64
 }
 
 // workerState tracks the live state of a single worker goroutine.
@@ -68,6 +70,7 @@ type workerState struct {
 	lastJobAt       time.Time
 	jobsDone        int64
 	jobsFailed      int64
+	jobsStopped     int64
 }
 
 // WorkerSnapshot is a point-in-time, read-only view of a single worker's state.
@@ -90,8 +93,11 @@ type WorkerSnapshot struct {
 	LastJobAt time.Time
 	// JobsDone is the number of jobs this worker has completed successfully.
 	JobsDone int64
-	// JobsFailed is the number of jobs this worker has failed.
+	// JobsFailed is the number of jobs this worker has failed, not counting
+	// stopped scans.
 	JobsFailed int64
+	// JobsStopped is the number of scans stopped while this worker ran them.
+	JobsStopped int64
 }
 
 // ScanQueue manages a bounded worker pool for job execution.
@@ -122,6 +128,7 @@ type ScanQueue struct {
 	totalCompleted atomic.Int64
 	totalRejected  atomic.Int64
 	totalFailed    atomic.Int64
+	totalStopped   atomic.Int64
 
 	// observer, when set, is told when each job starts and finishes.
 	observer atomic.Pointer[observerHolder]
@@ -305,6 +312,7 @@ func (q *ScanQueue) Stats() QueueStats {
 		TotalCompleted: q.totalCompleted.Load(),
 		TotalRejected:  q.totalRejected.Load(),
 		TotalFailed:    q.totalFailed.Load(),
+		TotalStopped:   q.totalStopped.Load(),
 	}
 }
 
@@ -324,6 +332,7 @@ func (q *ScanQueue) Snapshot() []WorkerSnapshot {
 			LastJobAt:       ws.lastJobAt,
 			JobsDone:        ws.jobsDone,
 			JobsFailed:      ws.jobsFailed,
+			JobsStopped:     ws.jobsStopped,
 		}
 		if !ws.jobStartedAt.IsZero() {
 			t := ws.jobStartedAt
@@ -410,23 +419,36 @@ func (q *ScanQueue) executeJob(ctx context.Context, workerID int, job Job) {
 	ws.jobTarget = ""
 	ws.jobStartedAt = time.Time{}
 	ws.lastJobAt = completedAt
-	if err != nil {
+	stopped := errors.Is(err, ErrScanStopped)
+	switch {
+	case stopped:
+		ws.jobsStopped++
+	case err != nil:
 		ws.jobsFailed++
-	} else {
+	default:
 		ws.jobsDone++
 	}
 	ws.mu.Unlock()
 
-	if err != nil {
+	switch {
+	case stopped:
+		// Stopping a scan is a user action, not a failure.
+		q.totalStopped.Add(1)
+		logging.Info("Job stopped",
+			"worker_id", workerID,
+			"job_id", job.ID(),
+			"job_type", job.Type(),
+			"duration", duration,
+			"reason", err)
+	case err != nil:
 		q.totalFailed.Add(1)
-		level, msg := jobFailureLog(err)
-		logging.Default().Log(context.Background(), level, msg,
+		logging.Error("Job failed",
 			"worker_id", workerID,
 			"job_id", job.ID(),
 			"job_type", job.Type(),
 			"duration", duration,
 			"error", err)
-	} else {
+	default:
 		q.totalCompleted.Add(1)
 		logging.Info("Job completed",
 			"worker_id", workerID,
@@ -436,15 +458,6 @@ func (q *ScanQueue) executeJob(ctx context.Context, workerID int, job Job) {
 	}
 
 	q.updateMetrics()
-}
-
-// jobFailureLog is the level and message for a job that returned err: a
-// stopped scan is expected and logged at info, any other failure at error.
-func jobFailureLog(err error) (level slog.Level, msg string) {
-	if errors.Is(err, ErrScanStopped) {
-		return slog.LevelInfo, "Job stopped"
-	}
-	return slog.LevelError, "Job failed"
 }
 
 // updateMetrics pushes current active-scan count to Prometheus metrics.
