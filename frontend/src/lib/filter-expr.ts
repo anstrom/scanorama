@@ -36,6 +36,24 @@ export function isFilterGroup(expr: FilterExpr): expr is FilterGroup {
   return "op" in expr && "conditions" in expr;
 }
 
+/**
+ * Drops conditions still waiting for a value, and groups left with none, so a
+ * half-filled draft can be applied: the API rejects an empty value with 400.
+ * Returns null when nothing is left.
+ */
+export function pruneEmptyConditions(group: FilterGroup): FilterGroup | null {
+  const conditions: FilterExpr[] = [];
+  for (const c of group.conditions) {
+    if (isFilterGroup(c)) {
+      const sub = pruneEmptyConditions(c);
+      if (sub) conditions.push(sub);
+    } else if (c.value !== "" && !(c.cmp === "between" && !c.value2)) {
+      conditions.push(c);
+    }
+  }
+  return conditions.length > 0 ? { ...group, conditions } : null;
+}
+
 export function isFilterCondition(expr: FilterExpr): expr is FilterCondition {
   return "field" in expr && "cmp" in expr;
 }

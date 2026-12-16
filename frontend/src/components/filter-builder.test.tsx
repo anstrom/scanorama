@@ -242,6 +242,24 @@ describe("FilterBuilder", () => {
     expect(calledWith?.op).toBe("AND");
   });
 
+  it("drops conditions without a value when applying", async () => {
+    const user = userEvent.setup();
+    const onApply = vi.fn();
+    render(<FilterBuilder value={null} onApply={onApply} />);
+
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Filter value" }),
+      "up",
+    );
+    await user.click(screen.getAllByRole("button", { name: /add condition/i })[0]!);
+    await user.click(screen.getByRole("button", { name: /apply filter/i }));
+
+    expect(onApply).toHaveBeenCalledWith({
+      op: "AND",
+      conditions: [{ field: "status", cmp: "is", value: "up" }],
+    });
+  });
+
   it("calls onApply with null when Clear filter is clicked", async () => {
     const user = userEvent.setup();
     const onApply = vi.fn();

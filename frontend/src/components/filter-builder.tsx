@@ -18,6 +18,7 @@ import {
   defaultOperatorForType,
   blankCondition,
   serializeFilter,
+  pruneEmptyConditions,
   loadFilterPresets,
   saveFilterPreset,
   deleteFilterPreset,
@@ -640,7 +641,7 @@ export function FilterBuilder({ value, onApply, tagSuggestions = [], groupOption
   }, []);
 
   function handleApply() {
-    onApply(draft);
+    onApply(pruneEmptyConditions(draft));
   }
 
   function handleClear() {
