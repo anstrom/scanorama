@@ -131,7 +131,7 @@ func (nilDiscoveryStore) DeleteDiscoveryJob(_ context.Context, _ uuid.UUID) erro
 func (nilDiscoveryStore) StartDiscoveryJob(_ context.Context, _ uuid.UUID) error {
 	panic("nilDiscoveryStore: StartDiscoveryJob called unexpectedly")
 }
-func (nilDiscoveryStore) StopDiscoveryJob(_ context.Context, _ uuid.UUID) error {
+func (nilDiscoveryStore) StopDiscoveryJob(_ context.Context, _ uuid.UUID, _ string) error {
 	panic("nilDiscoveryStore: StopDiscoveryJob called unexpectedly")
 }
 func (nilDiscoveryStore) ListDiscoveryJobsByNetwork(

@@ -94,6 +94,8 @@ func TestDiscover_ReportsFailure(t *testing.T) {
 	require.Error(t, call.err)
 	assert.Equal(t, job.ID, call.job.ID)
 	assert.Equal(t, db.DiscoveryJobStatusFailed, call.job.Status)
+	require.NotNil(t, call.job.ErrorMessage, "a failed run records why it failed")
+	assert.Equal(t, call.err.Error(), *call.job.ErrorMessage)
 }
 
 func TestRunDiscovery_CancelledContextReportsError(t *testing.T) {

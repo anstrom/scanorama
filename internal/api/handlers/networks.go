@@ -1020,7 +1020,7 @@ func (h *NetworkHandler) submitDiscoveryJob(ctx context.Context, djob *discovery
 		return nil
 	}
 	if err := h.scanQueue.Submit(djob); err != nil {
-		_ = h.discoveryStore.StopDiscoveryJob(ctx, djob.jobID)
+		_ = h.discoveryStore.StopDiscoveryJob(ctx, djob.jobID, errDiscoveryQueueUnavailable)
 		return fmt.Errorf("job queue unavailable, please try again later")
 	}
 	return nil
@@ -1038,6 +1038,7 @@ func discoveryJobToResponse(job *db.DiscoveryJob) DiscoveryResponse {
 		HostsFound: job.HostsDiscovered,
 		CreatedAt:  job.CreatedAt,
 		UpdatedAt:  job.CreatedAt,
+		LastError:  stringValue(job.ErrorMessage),
 	}
 	switch job.Status {
 	case db.DiscoveryJobStatusCompleted:

@@ -32,6 +32,10 @@ const (
 	maxTagLength            = 50
 	discoveryJobTypeStr     = "discovery"
 	discoveryStatusComplete = "completed"
+
+	// Reasons recorded on a discovery job that ends without running to the end.
+	discoveryStoppedByUser       = "stopped by user"
+	errDiscoveryQueueUnavailable = "job queue unavailable"
 )
 
 // Progress estimation constants.
@@ -109,7 +113,7 @@ type discoveryJob struct {
 	engine    *discovery.Engine
 	database  DiscoveryStore
 	logger    *slog.Logger
-	cancelCtx context.Context // cancelled by StopDiscovery for per-job stop
+	cancelCtx context.Context // canceled by StopDiscovery for per-job stop
 	cleanup   func()          // removes the cancel func from the handler's map
 	// hostsFound is set by a successful Execute and read afterwards on the
 	// same worker goroutine by the queue's JobObserver (ActivityPublisher).
@@ -147,10 +151,18 @@ func (j *discoveryJob) Execute(workerCtx context.Context) error {
 
 	hostsFound, err := j.engine.ScanNetwork(ctx, cfg)
 
+	// A user stop has already ended the row as failed with "stopped by
+	// user" before canceling: leave it, whatever the run returned (a dns
+	// sweep returns its partial results without an error).
+	if j.cancelCtx.Err() != nil {
+		j.logger.Info("Discovery job stopped by user", "job_id", j.jobID)
+		return nil
+	}
+
 	dbCtx := context.Background()
 	if err != nil {
 		j.logger.Error("Discovery execution failed", "job_id", j.jobID, "error", err)
-		if stopErr := j.database.StopDiscoveryJob(dbCtx, j.jobID); stopErr != nil {
+		if stopErr := j.database.StopDiscoveryJob(dbCtx, j.jobID, err.Error()); stopErr != nil {
 			j.logger.Error("Failed to mark discovery job as failed",
 				"job_id", j.jobID, "error", stopErr)
 		}
@@ -216,10 +228,12 @@ type DiscoveryResponse struct {
 	NextRun     *time.Time        `json:"next_run,omitempty"`
 	RunCount    int               `json:"run_count"`
 	ErrorCount  int               `json:"error_count"`
-	LastError   string            `json:"last_error,omitempty"`
-	CreatedAt   time.Time         `json:"created_at"`
-	UpdatedAt   time.Time         `json:"updated_at"`
-	CreatedBy   string            `json:"created_by,omitempty"`
+	// LastError says why a failed job failed: the run's error, "stopped by
+	// user", or "interrupted by server restart".
+	LastError string    `json:"last_error,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+	CreatedBy string    `json:"created_by,omitempty"`
 }
 
 // ListDiscoveryJobs handles GET /api/v1/discovery - list discovery jobs with filtering and pagination.
@@ -546,7 +560,7 @@ func (h *DiscoveryHandler) submitDiscoveryJob(ctx context.Context, djob *discove
 		return nil
 	}
 	if err := h.scanQueue.Submit(djob); err != nil {
-		if stopErr := h.database.StopDiscoveryJob(ctx, djob.jobID); stopErr != nil {
+		if stopErr := h.database.StopDiscoveryJob(ctx, djob.jobID, errDiscoveryQueueUnavailable); stopErr != nil {
 			h.logger.Error("Failed to revert discovery job status", "job_id", djob.jobID, "error", stopErr)
 		}
 		return fmt.Errorf("job queue unavailable, please try again later")
@@ -578,21 +592,21 @@ func (h *DiscoveryHandler) StopDiscovery(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	// Cancel the running goroutine if one exists.
+	// End the row first, then cancel the run: the run sees its stop and
+	// leaves the row alone, so the recorded reason is always "stopped by
+	// user". The row is updated whether or not a run is found here, since
+	// the job may have been started by a previous process.
+	if err := h.database.StopDiscoveryJob(r.Context(), jobID, discoveryStoppedByUser); err != nil {
+		handleDatabaseError(w, r, err, "stop", "discovery job", h.logger)
+		return
+	}
+
 	h.cancelsMu.Lock()
-	cancel, running := h.cancels[jobID]
-	if running {
+	if cancel, running := h.cancels[jobID]; running {
 		cancel()
 		delete(h.cancels, jobID)
 	}
 	h.cancelsMu.Unlock()
-
-	// Update the DB row regardless of whether a goroutine was found — the job
-	// might have been started in a previous process instance.
-	if err := h.database.StopDiscoveryJob(r.Context(), jobID); err != nil {
-		handleDatabaseError(w, r, err, "stop", "discovery job", h.logger)
-		return
-	}
 
 	response := JobStoppedResponse{
 		ID:        jobID,
@@ -739,6 +753,7 @@ func (h *DiscoveryHandler) discoveryToResponse(job *db.DiscoveryJob) DiscoveryRe
 		HostsFound: job.HostsDiscovered,
 		CreatedAt:  job.CreatedAt,
 		UpdatedAt:  job.UpdatedAt,
+		LastError:  stringValue(job.ErrorMessage),
 	}
 
 	// Compute progress from status
@@ -756,6 +771,14 @@ func (h *DiscoveryHandler) discoveryToResponse(job *db.DiscoveryJob) DiscoveryRe
 	}
 
 	return resp
+}
+
+// stringValue returns *s, or "" when s is nil.
+func stringValue(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
 }
 
 // estimateDiscoveryProgress returns a 0–99 progress percentage for a running

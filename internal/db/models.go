@@ -278,6 +278,8 @@ type DiscoveryJob struct {
 	Status          string      `db:"status" json:"status"`
 	CreatedAt       time.Time   `db:"created_at" json:"created_at"`
 	UpdatedAt       time.Time   `db:"updated_at" json:"updated_at"`
+	// ErrorMessage says why a failed job failed; nil for other jobs.
+	ErrorMessage *string `db:"error_message" json:"error_message,omitempty"`
 }
 
 // ScanProfile represents a scanning profile configuration.

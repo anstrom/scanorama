@@ -23,6 +23,7 @@ func TestRecoverStaleJobs(t *testing.T) {
 			WithArgs(staleJobMessage).
 			WillReturnResult(sqlmock.NewResult(0, 0))
 		mock.ExpectExec(`UPDATE discovery_jobs`).
+			WithArgs(staleJobMessage).
 			WillReturnResult(sqlmock.NewResult(0, 0))
 
 		result, err := RecoverStaleJobs(ctx, db)
@@ -40,6 +41,7 @@ func TestRecoverStaleJobs(t *testing.T) {
 			WithArgs(staleJobMessage).
 			WillReturnResult(sqlmock.NewResult(0, 3))
 		mock.ExpectExec(`UPDATE discovery_jobs`).
+			WithArgs(staleJobMessage).
 			WillReturnResult(sqlmock.NewResult(0, 0))
 
 		result, err := RecoverStaleJobs(ctx, db)
@@ -57,6 +59,7 @@ func TestRecoverStaleJobs(t *testing.T) {
 			WithArgs(staleJobMessage).
 			WillReturnResult(sqlmock.NewResult(0, 0))
 		mock.ExpectExec(`UPDATE discovery_jobs`).
+			WithArgs(staleJobMessage).
 			WillReturnResult(sqlmock.NewResult(0, 2))
 
 		result, err := RecoverStaleJobs(ctx, db)
@@ -74,6 +77,7 @@ func TestRecoverStaleJobs(t *testing.T) {
 			WithArgs(staleJobMessage).
 			WillReturnResult(sqlmock.NewResult(0, 5))
 		mock.ExpectExec(`UPDATE discovery_jobs`).
+			WithArgs(staleJobMessage).
 			WillReturnResult(sqlmock.NewResult(0, 1))
 
 		result, err := RecoverStaleJobs(ctx, db)

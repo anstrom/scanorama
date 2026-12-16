@@ -350,6 +350,10 @@ func (e *Engine) nmapScan(
 func (e *Engine) runDiscovery(ctx context.Context, job *db.DiscoveryJob, config *Config) {
 	var runErr error
 	defer func() {
+		if runErr != nil {
+			msg := runErr.Error()
+			job.ErrorMessage = &msg
+		}
 		e.finalizeDiscoveryJob(ctx, job)
 		if e.observer != nil {
 			e.observer.DiscoveryFinished(job, runErr)
