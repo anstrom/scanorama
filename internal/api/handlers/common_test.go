@@ -578,6 +578,30 @@ func TestParseJSON(t *testing.T) {
 			expectedErr: true,
 		},
 		{
+			name: "trailing whitespace",
+			body: "{\"name\": \"test\"} \n\t",
+			setup: func() interface{} {
+				return &map[string]interface{}{}
+			},
+			expectedErr: false,
+		},
+		{
+			name: "trailing data",
+			body: `{"name": "test"} trailing`,
+			setup: func() interface{} {
+				return &map[string]interface{}{}
+			},
+			expectedErr: true,
+		},
+		{
+			name: "second JSON value",
+			body: `{"name": "test"}{"name": "again"}`,
+			setup: func() interface{} {
+				return &map[string]interface{}{}
+			},
+			expectedErr: true,
+		},
+		{
 			name: "unknown fields",
 			body: `{"name": "test", "unknown": "field"}`,
 			setup: func() interface{} {

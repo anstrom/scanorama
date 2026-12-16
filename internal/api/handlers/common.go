@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	stderrors "errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -247,6 +248,7 @@ func newPaginationInfo(params PaginationParams, totalItems int64) PaginationInfo
 // Request parsing utilities
 
 // parseJSON parses JSON request body into the provided destination with security constraints.
+// The body must hold exactly one JSON value: anything but whitespace after it is an error.
 func parseJSON(r *http.Request, dest interface{}) error {
 	if r.Body == nil {
 		return fmt.Errorf("request body is empty")
@@ -267,6 +269,10 @@ func parseJSON(r *http.Request, dest interface{}) error {
 			return fmt.Errorf("request body too large (max 10MB)")
 		}
 		return fmt.Errorf("invalid JSON: %w", err)
+	}
+
+	if err := decoder.Decode(&struct{}{}); !stderrors.Is(err, io.EOF) {
+		return fmt.Errorf("invalid JSON: unexpected data after the JSON value")
 	}
 
 	return nil
