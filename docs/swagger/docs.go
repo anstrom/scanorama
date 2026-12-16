@@ -11156,6 +11156,7 @@ const docTemplate = `{
                     "$ref": "#/definitions/handlers.JobInfo"
                 },
                 "error_rate": {
+                    "description": "jobs_failed / (jobs_processed + jobs_failed); stopped scans are left out.",
                     "type": "number"
                 },
                 "id": {
@@ -11165,6 +11166,9 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "jobs_processed": {
+                    "type": "integer"
+                },
+                "jobs_stopped": {
                     "type": "integer"
                 },
                 "last_job_time": {
@@ -11200,6 +11204,7 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "failed_jobs": {
+                    "description": "Jobs that failed with an error; stopped scans count in stopped_jobs instead.",
                     "type": "integer"
                 },
                 "idle_workers": {
@@ -11209,6 +11214,10 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "queue_size": {
+                    "type": "integer"
+                },
+                "stopped_jobs": {
+                    "description": "Scans stopped while they ran (POST /scans/{id}/stop).",
                     "type": "integer"
                 },
                 "summary": {
