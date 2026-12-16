@@ -909,3 +909,66 @@ func TestScanQueue_CountsStoppedScansApart(t *testing.T) {
 	assert.Equal(t, int64(1), snap[0].JobsFailed)
 	assert.Equal(t, int64(1), snap[0].JobsDone)
 }
+
+func TestQueueStats_AvgJobDuration(t *testing.T) {
+	assert.Zero(t, QueueStats{}.AvgJobDuration(), "no finished jobs")
+	stats := QueueStats{TotalCompleted: 3, TotalFailed: 1, TotalJobDuration: 8 * time.Second}
+	assert.Equal(t, 2*time.Second, stats.AvgJobDuration())
+	stats = QueueStats{TotalCompleted: 2, TotalFailed: 1, TotalStopped: 1, TotalJobDuration: 8 * time.Second}
+	assert.Equal(t, 2*time.Second, stats.AvgJobDuration(), "stopped jobs count toward the average")
+}
+
+func TestScanQueue_Stats_TotalJobDuration(t *testing.T) {
+	q := NewScanQueue(1, 10)
+	q.Start(context.Background())
+	defer q.Stop()
+
+	const jobDuration = 20 * time.Millisecond
+	done := make(chan struct{})
+	job := &mockJob{
+		id: "duration-1", jobType: "scan", target: "127.0.0.1",
+		execute: func(_ context.Context) error {
+			time.Sleep(jobDuration)
+			return fmt.Errorf("failed after a while")
+		},
+		onDone: func(_ error) { close(done) },
+	}
+	require.NoError(t, q.Submit(job))
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("job did not complete in time")
+	}
+
+	ok := waitForCondition(3*time.Second, 10*time.Millisecond, func() bool {
+		return q.Stats().TotalFailed == 1
+	})
+	require.True(t, ok, "the failed job should be counted")
+	stats := q.Stats()
+	assert.GreaterOrEqual(t, stats.TotalJobDuration, jobDuration, "a failed job's time counts too")
+	assert.GreaterOrEqual(t, stats.AvgJobDuration(), jobDuration)
+}
+
+func TestScanQueue_Stats_TotalJobDuration_StoppedJob(t *testing.T) {
+	q := NewScanQueue(1, 10)
+	q.Start(context.Background())
+	defer q.Stop()
+
+	const jobDuration = 20 * time.Millisecond
+	job := &mockJob{
+		id: "duration-stopped", jobType: "scan", target: "127.0.0.1",
+		execute: func(_ context.Context) error {
+			time.Sleep(jobDuration)
+			return fmt.Errorf("%w: stopped by user", ErrScanStopped)
+		},
+	}
+	require.NoError(t, q.Submit(job))
+
+	ok := waitForCondition(5*time.Second, 10*time.Millisecond, func() bool {
+		return q.Stats().TotalStopped == 1
+	})
+	require.True(t, ok, "the stopped job should be counted")
+	stats := q.Stats()
+	assert.GreaterOrEqual(t, stats.TotalJobDuration, jobDuration, "a stopped job's time counts too")
+	assert.GreaterOrEqual(t, stats.AvgJobDuration(), jobDuration)
+}

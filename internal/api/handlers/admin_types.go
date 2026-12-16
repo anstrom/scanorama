@@ -31,8 +31,6 @@ type WorkerInfo struct {
 	LastJobTime   *time.Time    `json:"last_job_time,omitempty"`
 	StartTime     time.Time     `json:"start_time"`
 	Uptime        time.Duration `json:"uptime"`
-	MemoryUsage   int64         `json:"memory_usage_bytes"`
-	CPUUsage      float64       `json:"cpu_usage_percent"`
 	// jobs_failed / (jobs_processed + jobs_failed); stopped scans are left out.
 	ErrorRate float64        `json:"error_rate"`
 	Metrics   map[string]int `json:"metrics"`
