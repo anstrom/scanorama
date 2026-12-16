@@ -392,7 +392,7 @@ func TestNextRun_GetScheduleError_Error(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Equal(t, repoErr, err)
-	assert.True(t, got.IsZero(), "expected zero time on error, got %v", got)
+	assert.Nil(t, got, "expected no time on error")
 }
 
 func TestNextRun_InvalidCronInDB_Error(t *testing.T) {
@@ -404,6 +404,7 @@ func TestNextRun_InvalidCronInDB_Error(t *testing.T) {
 		ID:             id,
 		Name:           "broken-schedule",
 		CronExpression: "not valid cron at all",
+		Enabled:        true,
 	}
 
 	repo := &mockScheduleRepo{
@@ -417,7 +418,7 @@ func TestNextRun_InvalidCronInDB_Error(t *testing.T) {
 
 	require.Error(t, err)
 	assert.True(t, errors.IsCode(err, errors.CodeValidation), "expected CodeValidation, got %v", err)
-	assert.True(t, got.IsZero(), "expected zero time on error, got %v", got)
+	assert.Nil(t, got, "expected no time on error")
 }
 
 func TestNextRun_Valid_ReturnsFutureTime(t *testing.T) {
@@ -429,6 +430,7 @@ func TestNextRun_Valid_ReturnsFutureTime(t *testing.T) {
 		ID:             id,
 		Name:           "hourly-scan",
 		CronExpression: "0 * * * *",
+		Enabled:        true,
 	}
 
 	repo := &mockScheduleRepo{
@@ -443,8 +445,31 @@ func TestNextRun_Valid_ReturnsFutureTime(t *testing.T) {
 	got, err := svc.NextRun(ctx, id)
 
 	require.NoError(t, err)
-	assert.False(t, got.IsZero(), "NextRun should not return a zero time")
+	require.NotNil(t, got)
 	assert.True(t, got.After(before), "NextRun result %v should be after the test start time %v", got, before)
+}
+
+func TestNextRun_NilWithoutNextFireTime(t *testing.T) {
+	tests := []struct {
+		name     string
+		schedule *db.Schedule
+	}{
+		{"disabled schedule", &db.Schedule{CronExpression: "0 * * * *", Enabled: false}},
+		// February 30 parses but never fires.
+		{"cron that never fires", &db.Schedule{CronExpression: "0 0 30 2 *", Enabled: true}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := &mockScheduleRepo{
+				getScheduleFn: func(context.Context, uuid.UUID) (*db.Schedule, error) {
+					return tt.schedule, nil
+				},
+			}
+			got, err := NewScheduleService(repo, slog.Default()).NextRun(context.Background(), uuid.New())
+			require.NoError(t, err)
+			assert.Nil(t, got)
+		})
+	}
 }
 
 // ---------------------------------------------------------------------------

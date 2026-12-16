@@ -477,6 +477,7 @@ func (h *ScheduleHandler) DisableSchedule(w http.ResponseWriter, r *http.Request
 // GetScheduleNextRun handles GET /api/v1/schedules/{id}/next-run — return the next scheduled execution time.
 //
 //	@Summary	Get when a schedule runs next
+//	@Description	next_run is null when the schedule is disabled or its cron expression never fires.
 //	@Tags	Schedules
 //	@Produce	json
 //	@Param	scheduleId path string true "Schedule ID" format(uuid)
@@ -827,9 +828,14 @@ func (h *ScheduleHandler) scheduleToResponse(schedule *db.Schedule) ScheduleResp
 		Type:        schedule.JobType,
 		Enabled:     schedule.Enabled,
 		LastRun:     schedule.LastRun,
-		NextRun:     schedule.NextRun,
 		CreatedAt:   schedule.CreatedAt,
 		UpdatedAt:   schedule.UpdatedAt,
+	}
+
+	// A disabled schedule does not run, whatever next_run the scheduler
+	// last stored for it.
+	if schedule.Enabled && schedule.NextRun != nil && !schedule.NextRun.IsZero() {
+		resp.NextRun = schedule.NextRun
 	}
 
 	// Derive status from enabled + last run info
@@ -928,8 +934,9 @@ type ScheduleStateResponse struct {
 	Schedule   *ScheduleResponse `json:"schedule,omitempty"`
 }
 
-// ScheduleNextRunResponse is when a schedule fires next.
+// ScheduleNextRunResponse is when a schedule fires next. NextRun is null when
+// the schedule is disabled or its cron expression never fires.
 type ScheduleNextRunResponse struct {
-	ScheduleID uuid.UUID `json:"schedule_id"`
-	NextRun    time.Time `json:"next_run"`
+	ScheduleID uuid.UUID  `json:"schedule_id"`
+	NextRun    *time.Time `json:"next_run" extensions:"x-nullable"`
 }

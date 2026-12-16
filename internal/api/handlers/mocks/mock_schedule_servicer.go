@@ -276,10 +276,10 @@ func (c *MockScheduleServicerListSchedulesCall) DoAndReturn(f func(context.Conte
 }
 
 // NextRun mocks base method.
-func (m *MockScheduleServicer) NextRun(ctx context.Context, id uuid.UUID) (time.Time, error) {
+func (m *MockScheduleServicer) NextRun(ctx context.Context, id uuid.UUID) (*time.Time, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "NextRun", ctx, id)
-	ret0, _ := ret[0].(time.Time)
+	ret0, _ := ret[0].(*time.Time)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
@@ -297,19 +297,19 @@ type MockScheduleServicerNextRunCall struct {
 }
 
 // Return rewrite *gomock.Call.Return
-func (c *MockScheduleServicerNextRunCall) Return(arg0 time.Time, arg1 error) *MockScheduleServicerNextRunCall {
+func (c *MockScheduleServicerNextRunCall) Return(arg0 *time.Time, arg1 error) *MockScheduleServicerNextRunCall {
 	c.Call = c.Call.Return(arg0, arg1)
 	return c
 }
 
 // Do rewrite *gomock.Call.Do
-func (c *MockScheduleServicerNextRunCall) Do(f func(context.Context, uuid.UUID) (time.Time, error)) *MockScheduleServicerNextRunCall {
+func (c *MockScheduleServicerNextRunCall) Do(f func(context.Context, uuid.UUID) (*time.Time, error)) *MockScheduleServicerNextRunCall {
 	c.Call = c.Call.Do(f)
 	return c
 }
 
 // DoAndReturn rewrite *gomock.Call.DoAndReturn
-func (c *MockScheduleServicerNextRunCall) DoAndReturn(f func(context.Context, uuid.UUID) (time.Time, error)) *MockScheduleServicerNextRunCall {
+func (c *MockScheduleServicerNextRunCall) DoAndReturn(f func(context.Context, uuid.UUID) (*time.Time, error)) *MockScheduleServicerNextRunCall {
 	c.Call = c.Call.DoAndReturn(f)
 	return c
 }

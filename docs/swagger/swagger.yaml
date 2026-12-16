@@ -2010,6 +2010,7 @@ definitions:
     properties:
       next_run:
         type: string
+        x-nullable: true
       schedule_id:
         type: string
     type: object
@@ -7368,6 +7369,8 @@ paths:
       - Schedules
   /schedules/{scheduleId}/next-run:
     get:
+      description: next_run is null when the schedule is disabled or its cron expression
+        never fires.
       operationId: getScheduleNextRun
       parameters:
       - description: Schedule ID

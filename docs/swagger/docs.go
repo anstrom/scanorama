@@ -6986,6 +6986,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
+                "description": "next_run is null when the schedule is disabled or its cron expression never fires.",
                 "produces": [
                     "application/json"
                 ],
@@ -10835,7 +10836,8 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "next_run": {
-                    "type": "string"
+                    "type": "string",
+                    "x-nullable": true
                 },
                 "schedule_id": {
                     "type": "string"

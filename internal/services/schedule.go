@@ -161,23 +161,31 @@ func (s *ScheduleService) DisableSchedule(ctx context.Context, id uuid.UUID) err
 	return nil
 }
 
-// NextRun fetches the schedule, parses its cron expression, and returns the
-// next time the job would fire after the current UTC instant.
-func (s *ScheduleService) NextRun(ctx context.Context, id uuid.UUID) (time.Time, error) {
+// NextRun returns the next time the schedule fires after the current UTC
+// instant. It returns nil when the schedule is disabled, or when its cron
+// expression has no next fire time.
+func (s *ScheduleService) NextRun(ctx context.Context, id uuid.UUID) (*time.Time, error) {
 	schedule, err := s.repo.GetSchedule(ctx, id)
 	if err != nil {
-		return time.Time{}, err
+		return nil, err
+	}
+	if !schedule.Enabled {
+		return nil, nil
 	}
 
 	sched, err := cronParser.Parse(schedule.CronExpression)
 	if err != nil {
-		return time.Time{}, errors.NewScanError(
+		return nil, errors.NewScanError(
 			errors.CodeValidation,
 			fmt.Sprintf("failed to parse cron expression %q: %s", schedule.CronExpression, err.Error()),
 		)
 	}
 
-	return sched.Next(time.Now().UTC()), nil
+	next := sched.Next(time.Now().UTC())
+	if next.IsZero() {
+		return nil, nil
+	}
+	return &next, nil
 }
 
 // -- Cron-expression validation --

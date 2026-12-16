@@ -3102,11 +3102,11 @@ func TestScheduleHandler_GetScheduleNextRun_Mock(t *testing.T) {
 		defer ctrl.Finish()
 
 		id := uuid.New()
-		nextRun := time.Now().Add(time.Hour).UTC()
+		nextRun := time.Now().Add(time.Hour).UTC().Truncate(time.Second)
 
 		store.EXPECT().
 			NextRun(gomock.Any(), id).
-			Return(nextRun, nil)
+			Return(&nextRun, nil)
 
 		req := httptest.NewRequest(http.MethodGet,
 			fmt.Sprintf("/api/v1/schedules/%s/next-run", id), nil)
@@ -3116,8 +3116,32 @@ func TestScheduleHandler_GetScheduleNextRun_Mock(t *testing.T) {
 		assert.Equal(t, http.StatusOK, w.Code)
 		var resp map[string]interface{}
 		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-		assert.Contains(t, resp, "next_run")
-		assert.Contains(t, resp, "schedule_id")
+		assert.Equal(t, nextRun.Format(time.RFC3339), resp["next_run"])
+		assert.Equal(t, id.String(), resp["schedule_id"])
+	})
+
+	t.Run("returns null next_run when the schedule has none", func(t *testing.T) {
+		// The service returns nil for a disabled schedule and for a cron
+		// expression that never fires; the zero time must never be sent.
+		h, store, ctrl := newScheduleHandlerWithMock(t)
+		defer ctrl.Finish()
+
+		id := uuid.New()
+		store.EXPECT().
+			NextRun(gomock.Any(), id).
+			Return(nil, nil)
+
+		req := httptest.NewRequest(http.MethodGet,
+			fmt.Sprintf("/api/v1/schedules/%s/next-run", id), nil)
+		w := httptest.NewRecorder()
+		newRouter(h).ServeHTTP(w, req)
+
+		require.Equal(t, http.StatusOK, w.Code)
+		var resp map[string]any
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+		require.Contains(t, resp, "next_run")
+		assert.Nil(t, resp["next_run"])
+		assert.NotContains(t, w.Body.String(), "0001-01-01")
 	})
 
 	t.Run("returns 404 when not found", func(t *testing.T) {
@@ -3127,7 +3151,7 @@ func TestScheduleHandler_GetScheduleNextRun_Mock(t *testing.T) {
 		id := uuid.New()
 		store.EXPECT().
 			NextRun(gomock.Any(), id).
-			Return(time.Time{}, notFoundErr("schedule", id.String()))
+			Return(nil, notFoundErr("schedule", id.String()))
 
 		req := httptest.NewRequest(http.MethodGet,
 			fmt.Sprintf("/api/v1/schedules/%s/next-run", id), nil)
@@ -3156,7 +3180,7 @@ func TestScheduleHandler_GetScheduleNextRun_Mock(t *testing.T) {
 		id := uuid.New()
 		store.EXPECT().
 			NextRun(gomock.Any(), id).
-			Return(time.Time{}, fmt.Errorf("unexpected error"))
+			Return(nil, fmt.Errorf("unexpected error"))
 
 		req := httptest.NewRequest(http.MethodGet,
 			fmt.Sprintf("/api/v1/schedules/%s/next-run", id), nil)
