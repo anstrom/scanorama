@@ -939,6 +939,32 @@ func (r *ScanRepository) QueueScan(ctx context.Context, id uuid.UUID) error {
 		fmt.Sprintf("scan is in state %q, expected %q", currentStatus, ScanJobStatusPending))
 }
 
+// UnqueuedScanMessage is the error_message of a scan that stayed pending
+// without ever being queued, so no worker would ever run it.
+const UnqueuedScanMessage = "never queued to run; start the scan again"
+
+// FailUnqueuedScans marks failed, with UnqueuedScanMessage, every scan that
+// is pending, was never queued and was created before createdBefore. Such a
+// scan was created but never started (its start failed, or it predates the
+// scan queue) and would otherwise stay pending forever. started_at is set
+// too, as check_status_timing requires of a failed scan. It returns how many
+// scans it failed.
+func (r *ScanRepository) FailUnqueuedScans(ctx context.Context, createdBefore time.Time) (int64, error) {
+	result, err := r.db.ExecContext(ctx, `
+		UPDATE scan_jobs
+		SET status = 'failed', started_at = NOW(), completed_at = NOW(), error_message = $2
+		WHERE status = 'pending' AND queued_at IS NULL AND created_at < $1
+	`, createdBefore, UnqueuedScanMessage)
+	if err != nil {
+		return 0, sanitizeDBError("fail unqueued scans", err)
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("failed to get rows affected: %w", err)
+	}
+	return n, nil
+}
+
 // ListQueuedScanIDs returns up to limit scans waiting for a worker, oldest
 // submission first.
 func (r *ScanRepository) ListQueuedScanIDs(ctx context.Context, limit int) ([]uuid.UUID, error) {

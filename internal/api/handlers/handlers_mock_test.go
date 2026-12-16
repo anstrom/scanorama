@@ -2916,6 +2916,8 @@ func (r *queueFullRepo) StopScan(_ context.Context, id uuid.UUID, _ ...string) e
 	return nil
 }
 
+func (r *queueFullRepo) FailUnqueuedScans(context.Context, time.Time) (int64, error) { return 0, nil }
+
 type noopJob struct{}
 
 func (noopJob) ID() string                      { return "filler" }

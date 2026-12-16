@@ -28,6 +28,16 @@ import (
 // scans when no worker has signaled a free slot.
 const DefaultDispatchInterval = 5 * time.Second
 
+// UnqueuedScanMaxAge is how long a scan may stay pending without being
+// queued before the dispatcher fails it. A scan is created and then started,
+// so one that was never queued after this long was orphaned (its start
+// failed) rather than created to be started later.
+const UnqueuedScanMaxAge = 24 * time.Hour
+
+// unqueuedSweepInterval is how often the dispatcher looks for such scans
+// after its first sweep at start.
+const unqueuedSweepInterval = time.Hour
+
 // defaultDispatchScanType is used when neither the scan nor the dispatcher
 // names a scan type.
 const defaultDispatchScanType = "connect"
@@ -46,6 +56,7 @@ type dispatcherRepository interface {
 	StartScan(ctx context.Context, id uuid.UUID) error
 	CompleteScan(ctx context.Context, id uuid.UUID) error
 	StopScan(ctx context.Context, id uuid.UUID, errMsg ...string) error
+	FailUnqueuedScans(ctx context.Context, createdBefore time.Time) (int64, error)
 }
 
 // jobQueue is the slice of scanning.ScanQueue the dispatcher uses.
@@ -181,20 +192,43 @@ func (d *ScanDispatcher) Notify() {
 
 // Run dispatches waiting scans until ctx is cancelled: once at start (to pick
 // up a backlog left by a restart), on every tick, and whenever a job finishes.
+// At start and every unqueuedSweepInterval it also fails scans that were
+// never queued (see FailUnqueuedScans).
 func (d *ScanDispatcher) Run(ctx context.Context) {
 	ticker := time.NewTicker(d.interval)
 	defer ticker.Stop()
+	sweep := time.NewTicker(unqueuedSweepInterval)
+	defer sweep.Stop()
 
+	d.FailUnqueuedScans(ctx)
 	d.DispatchPending(ctx)
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-sweep.C:
+			d.FailUnqueuedScans(ctx)
+			continue
 		case <-ticker.C:
 		case <-d.wake:
 		}
 		d.DispatchPending(ctx)
 	}
+}
+
+// FailUnqueuedScans fails the scans that have been pending, never queued,
+// for longer than UnqueuedScanMaxAge, so they do not stay pending forever,
+// and returns how many it failed.
+func (d *ScanDispatcher) FailUnqueuedScans(ctx context.Context) int64 {
+	n, err := d.repo.FailUnqueuedScans(ctx, time.Now().Add(-UnqueuedScanMaxAge))
+	if err != nil {
+		d.logger.Error("Failed to fail scans that were never queued", "error", err)
+		return 0
+	}
+	if n > 0 {
+		d.logger.Warn("Failed scans that were never queued", "count", n, "max_age", UnqueuedScanMaxAge)
+	}
+	return n
 }
 
 // DispatchPending submits as many waiting scans as the queue has room for,
