@@ -2650,7 +2650,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Filter by OS family",
+                        "description": "Filter by OS family, exact match",
                         "name": "os",
                         "in": "query"
                     },
@@ -2662,7 +2662,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Filter by vendor",
+                        "description": "Filter by vendor, case-insensitive substring",
                         "name": "vendor",
                         "in": "query"
                     },
@@ -2673,8 +2673,23 @@ const docTemplate = `{
                         "in": "query"
                     },
                     {
+                        "enum": [
+                            "ip_address",
+                            "hostname",
+                            "os_family",
+                            "status",
+                            "last_seen",
+                            "first_seen",
+                            "vendor",
+                            "device_type",
+                            "open_ports",
+                            "scan_count",
+                            "response_time_ms",
+                            "response_time_avg_ms"
+                        ],
                         "type": "string",
-                        "description": "Sort column",
+                        "default": "last_seen",
+                        "description": "Sort column; an unknown column sorts by last_seen",
                         "name": "sort_by",
                         "in": "query"
                     },
@@ -2684,6 +2699,7 @@ const docTemplate = `{
                             "desc"
                         ],
                         "type": "string",
+                        "default": "desc",
                         "description": "Sort direction",
                         "name": "sort_order",
                         "in": "query"
@@ -2943,6 +2959,12 @@ const docTemplate = `{
                         "in": "query"
                     },
                     {
+                        "enum": [
+                            "up",
+                            "down",
+                            "unknown",
+                            "gone"
+                        ],
                         "type": "string",
                         "description": "Filter by host status",
                         "name": "status",
@@ -2950,7 +2972,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Filter by OS family",
+                        "description": "Filter by OS family, exact match",
                         "name": "os",
                         "in": "query"
                     },
@@ -2962,31 +2984,72 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Filter by vendor",
+                        "description": "Filter by vendor, case-insensitive substring",
                         "name": "vendor",
                         "in": "query"
                     },
                     {
                         "type": "string",
-                        "description": "Full-text search",
+                        "description": "Search IP address and hostname",
                         "name": "search",
                         "in": "query"
                     },
                     {
+                        "enum": [
+                            "ip_address",
+                            "hostname",
+                            "os_family",
+                            "status",
+                            "last_seen",
+                            "first_seen",
+                            "vendor",
+                            "device_type",
+                            "open_ports",
+                            "scan_count",
+                            "response_time_ms",
+                            "response_time_avg_ms"
+                        ],
                         "type": "string",
-                        "description": "Sort column",
+                        "default": "last_seen",
+                        "description": "Sort column; an unknown column sorts by last_seen",
                         "name": "sort_by",
                         "in": "query"
                     },
                     {
+                        "enum": [
+                            "asc",
+                            "desc"
+                        ],
                         "type": "string",
-                        "description": "Sort direction: asc or desc",
+                        "default": "desc",
+                        "description": "Sort direction",
                         "name": "sort_order",
                         "in": "query"
                     },
                     {
+                        "enum": [
+                            "router",
+                            "switch",
+                            "access_point",
+                            "firewall",
+                            "server",
+                            "workstation",
+                            "laptop",
+                            "hypervisor",
+                            "nas",
+                            "printer",
+                            "camera",
+                            "phone",
+                            "tablet",
+                            "tv_media",
+                            "iot",
+                            "smart_home",
+                            "game_console",
+                            "voip",
+                            "unknown"
+                        ],
                         "type": "string",
-                        "description": "Filter by device type",
+                        "description": "Filter by device type; unknown includes unclassified hosts",
                         "name": "device_type",
                         "in": "query"
                     },
@@ -5617,6 +5680,14 @@ const docTemplate = `{
                         "in": "query"
                     },
                     {
+                        "enum": [
+                            "connect",
+                            "syn",
+                            "ack",
+                            "udp",
+                            "aggressive",
+                            "comprehensive"
+                        ],
                         "type": "string",
                         "description": "Filter by scan type",
                         "name": "scan_type",
@@ -5629,8 +5700,15 @@ const docTemplate = `{
                         "in": "query"
                     },
                     {
+                        "enum": [
+                            "status",
+                            "created_at",
+                            "started_at",
+                            "completed_at",
+                            "scan_type"
+                        ],
                         "type": "string",
-                        "description": "Sort column",
+                        "description": "Sort column; without it, scans sort by created_at descending",
                         "name": "sort_by",
                         "in": "query"
                     },
@@ -5640,7 +5718,8 @@ const docTemplate = `{
                             "desc"
                         ],
                         "type": "string",
-                        "description": "Sort direction",
+                        "default": "asc",
+                        "description": "Sort direction, applied with sort_by",
                         "name": "sort_order",
                         "in": "query"
                     }
@@ -5905,12 +5984,26 @@ const docTemplate = `{
                         "in": "query"
                     },
                     {
+                        "enum": [
+                            "pending",
+                            "running",
+                            "completed",
+                            "failed"
+                        ],
                         "type": "string",
                         "description": "Filter by scan status",
                         "name": "status",
                         "in": "query"
                     },
                     {
+                        "enum": [
+                            "connect",
+                            "syn",
+                            "ack",
+                            "udp",
+                            "aggressive",
+                            "comprehensive"
+                        ],
                         "type": "string",
                         "description": "Filter by scan type",
                         "name": "scan_type",
@@ -5923,14 +6016,26 @@ const docTemplate = `{
                         "in": "query"
                     },
                     {
+                        "enum": [
+                            "status",
+                            "created_at",
+                            "started_at",
+                            "completed_at",
+                            "scan_type"
+                        ],
                         "type": "string",
-                        "description": "Sort column",
+                        "description": "Sort column; without it, scans sort by created_at descending",
                         "name": "sort_by",
                         "in": "query"
                     },
                     {
+                        "enum": [
+                            "asc",
+                            "desc"
+                        ],
                         "type": "string",
-                        "description": "Sort direction: asc or desc",
+                        "default": "asc",
+                        "description": "Sort direction, applied with sort_by",
                         "name": "sort_order",
                         "in": "query"
                     }
@@ -5938,6 +6043,12 @@ const docTemplate = `{
                 "responses": {
                     "200": {
                         "description": "CSV or JSON file download"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
                     },
                     "401": {
                         "description": "Unauthorized",

@@ -79,3 +79,44 @@ func TestHostHandler_ListHosts_PassesValidFilter(t *testing.T) {
 
 	assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
 }
+
+// #1313: an unknown ?status= used to match nothing and return an empty list.
+func TestHostHandler_ListAndExport_RejectUnknownStatus(t *testing.T) {
+	for _, path := range hostListPaths {
+		t.Run(path, func(t *testing.T) {
+			h, _, ctrl := newHostHandlerWithMock(t)
+			defer ctrl.Finish()
+
+			req := httptest.NewRequest(http.MethodGet, path+"?status=bogus", nil)
+			w := httptest.NewRecorder()
+			serveHostList(h, path, w, req)
+
+			require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+			var raw map[string]any
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
+			assert.Contains(t, raw["message"], `unknown status "bogus"`)
+		})
+	}
+}
+
+func TestHostHandler_ListHosts_AcceptsEveryStatus(t *testing.T) {
+	for _, status := range []string{"up", "down", "unknown", "gone"} {
+		t.Run(status, func(t *testing.T) {
+			h, store, ctrl := newHostHandlerWithMock(t)
+			defer ctrl.Finish()
+
+			store.EXPECT().
+				ListHosts(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+				DoAndReturn(func(_ context.Context, f *db.HostFilters, _, _ int) ([]*db.Host, int64, error) {
+					assert.Equal(t, status, f.Status)
+					return []*db.Host{}, 0, nil
+				})
+
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/hosts?status="+status, nil)
+			w := httptest.NewRecorder()
+			h.ListHosts(w, req)
+
+			assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		})
+	}
+}

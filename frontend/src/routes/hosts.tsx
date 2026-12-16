@@ -25,6 +25,7 @@ import {
   useHosts,
   useUpdateHost,
   useBulkDeleteHosts,
+  type HostSortColumn,
 } from "../api/hooks/use-hosts";
 import { useToast } from "../components/toast-provider";
 import {
@@ -159,7 +160,7 @@ export function HostsPage() {
   const [statusFilter, setStatusFilter] = useState<HostStatus>("all");
   const [searchInput, setSearchInput] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
-  const [sortBy, setSortBy] = useState("last_seen");
+  const [sortBy, setSortBy] = useState<HostSortColumn>("last_seen");
   const [sortOrder, setSortOrder] = useState<SortOrder>("desc");
   const [osFilter, setOsFilter] = useState("");
   const [deviceTypeFilter, setDeviceTypeFilter] = useState<DeviceType | "">("");
@@ -213,7 +214,7 @@ export function HostsPage() {
   }, []);
 
   const handleSort = useCallback(
-    (column: string) => {
+    (column: HostSortColumn) => {
       if (sortBy === column) {
         setSortOrder((o) => (o === "asc" ? "desc" : "asc"));
       } else {

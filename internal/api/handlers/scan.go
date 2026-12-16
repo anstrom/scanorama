@@ -129,7 +129,6 @@ type ScanResult struct {
 	OSConfidence *int      `json:"os_confidence,omitempty"`
 }
 
-// ListScans handles GET /api/v1/scans - list all scans with pagination.
 // ListScans handles GET /api/v1/scans - list scans with filtering and pagination.
 //
 //	@Summary	List scans
@@ -139,10 +138,10 @@ type ScanResult struct {
 //	@Param	page query int false "Page number" default(1)
 //	@Param	page_size query int false "Items per page" default(50) maximum(100)
 //	@Param	status query string false "Filter by status" Enums(pending,running,completed,failed)
-//	@Param	scan_type query string false "Filter by scan type"
+//	@Param	scan_type query string false "Filter by scan type" Enums(connect,syn,ack,udp,aggressive,comprehensive)
 //	@Param	profile_id query string false "Filter by profile ID"
-//	@Param	sort_by query string false "Sort column"
-//	@Param	sort_order query string false "Sort direction" Enums(asc,desc)
+//	@Param	sort_by query string false "Sort column; without it, scans sort by created_at descending" Enums(status,created_at,started_at,completed_at,scan_type)
+//	@Param	sort_order query string false "Sort direction, applied with sort_by" Enums(asc,desc) default(asc)
 //	@Success	200 {object} PaginatedResponse{data=[]ScanResponse}
 //	@Failure	400 {object} ErrorResponse
 //	@Failure	401 {object} ErrorResponse
@@ -151,6 +150,10 @@ type ScanResult struct {
 //	@Router	/scans [get]
 //	@ID	listScans
 func (h *ScanHandler) ListScans(w http.ResponseWriter, r *http.Request) {
+	if err := validateScanListParams(r); err != nil {
+		writeError(w, r, http.StatusBadRequest, err)
+		return
+	}
 	listOp := &ListOperation[*db.Scan, db.ScanFilters]{
 		EntityType: entityTypeScans,
 		MetricName: "api_scans_listed_total",
@@ -601,6 +604,29 @@ func validateScanUpdateRequest(req *ScanRequest) error {
 	}
 	if req.Ports != "" {
 		return services.ParsePortSpec(req.Ports)
+	}
+	return nil
+}
+
+// validScanStatuses are the values of scan_jobs.status, the only ones
+// ?status= can match.
+var validScanStatuses = map[string]bool{
+	db.ScanJobStatusPending:   true,
+	db.ScanJobStatusRunning:   true,
+	db.ScanJobStatusCompleted: true,
+	db.ScanJobStatusFailed:    true,
+}
+
+// validateScanListParams rejects an unknown ?status= or ?scan_type= value,
+// which would otherwise match no scan and return an empty list. Shared by
+// ListScans and ExportScans, which both read the params via getScanFilters.
+func validateScanListParams(r *http.Request) error {
+	if status := r.URL.Query().Get(responseKeyStatus); status != "" && !validScanStatuses[status] {
+		return fmt.Errorf("unknown status %q: must be one of pending, running, completed, failed", status)
+	}
+	if scanType := r.URL.Query().Get(labelScanType); scanType != "" && !validRequestScanTypes[scanType] {
+		return fmt.Errorf(
+			"unknown scan_type %q: must be one of connect, syn, ack, udp, aggressive, comprehensive", scanType)
 	}
 	return nil
 }

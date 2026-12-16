@@ -65,7 +65,10 @@ export function Th({
 }
 
 /** Sortable header cell with the compact header style. */
-export function SortTh({ className, ...props }: SortHeaderProps) {
+export function SortTh<C extends string = string>({
+  className,
+  ...props
+}: SortHeaderProps<C>) {
   return <SortHeader {...props} className={cn(tableStyles.th, className)} />;
 }
 

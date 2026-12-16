@@ -232,12 +232,12 @@ type HostScanResponse struct {
 //	@Param	page_size query int false "Items per page" default(50) maximum(100)
 //	@Param	status query string false "Filter by status" Enums(up,down,unknown,gone)
 //	@Param	device_type query string false "Filter by device type; unknown includes unclassified hosts" Enums(router,switch,access_point,firewall,server,workstation,laptop,hypervisor,nas,printer,camera,phone,tablet,tv_media,iot,smart_home,game_console,voip,unknown)
-//	@Param	os query string false "Filter by OS family"
+//	@Param	os query string false "Filter by OS family, exact match"
 //	@Param	network query string false "Filter by IP address or CIDR range"
-//	@Param	vendor query string false "Filter by vendor"
+//	@Param	vendor query string false "Filter by vendor, case-insensitive substring"
 //	@Param	search query string false "Search IP address and hostname"
-//	@Param	sort_by query string false "Sort column"
-//	@Param	sort_order query string false "Sort direction" Enums(asc,desc)
+//	@Param	sort_by query string false "Sort column; an unknown column sorts by last_seen" Enums(ip_address,hostname,os_family,status,last_seen,first_seen,vendor,device_type,open_ports,scan_count,response_time_ms,response_time_avg_ms) default(last_seen)
+//	@Param	sort_order query string false "Sort direction" Enums(asc,desc) default(desc)
 //	@Param	filter query string false "Structured filter expression, JSON-encoded"
 //	@Success	200 {object} PaginatedResponse{data=[]HostResponse}
 //	@Failure	400 {object} ErrorResponse
@@ -549,13 +549,25 @@ func (d *DeviceTypeRequest) UnmarshalJSON(b []byte) error {
 // deviceTypeKey is the JSON key and query parameter for a host's device type.
 const deviceTypeKey = "device_type"
 
-// validateHostFilterParams rejects an unknown ?device_type= value, a
+// validHostStatuses are the values of hosts.status, the only ones ?status=
+// can match.
+var validHostStatuses = map[string]bool{
+	db.HostStatusUp:      true,
+	db.HostStatusDown:    true,
+	db.HostStatusUnknown: true,
+	db.HostStatusGone:    true,
+}
+
+// validateHostFilterParams rejects an unknown ?status= or ?device_type= value, a
 // ?network= value that is neither an IP address nor a CIDR range (the query
 // casts it to inet, so a bad value would fail in the database as a 500), and
 // a ?filter= expression the parser rejects.
 // Shared by ListHosts and ExportHosts, which both read the params via
 // getHostFilters.
 func validateHostFilterParams(r *http.Request) error {
+	if status := r.URL.Query().Get(responseKeyStatus); status != "" && !validHostStatuses[status] {
+		return fmt.Errorf("unknown status %q: must be one of up, down, unknown, gone", status)
+	}
 	if dt := r.URL.Query().Get(deviceTypeKey); dt != "" && !devicetype.Valid(dt) {
 		return fmt.Errorf("unknown device_type %q", dt)
 	}

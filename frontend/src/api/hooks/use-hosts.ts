@@ -1,31 +1,22 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../client";
 import { ApiError } from "../errors";
+import type { operations } from "../types";
 import type { DeviceType } from "../../lib/device-types";
 
-interface HostListParams {
-  page?: number;
-  page_size?: number;
-  status?: "up" | "down" | "unknown";
-  network?: string;
-  search?: string;
-  os?: string;
-  vendor?: string;
-  device_type?: DeviceType;
-  sort_by?: string;
-  sort_order?: "asc" | "desc";
-  filter?: string; // structured JSON filter expression (advanced filter)
-}
+type HostListParams = NonNullable<
+  operations["listHosts"]["parameters"]["query"]
+>;
+
+/** A column GET /hosts can sort by. */
+export type HostSortColumn = NonNullable<HostListParams["sort_by"]>;
 
 export function useHosts(params: HostListParams = {}) {
   return useQuery({
     queryKey: ["hosts", params],
     queryFn: async () => {
       const { data, error, response } = await api.GET("/hosts", {
-        // Cast to any: the generated types are narrower than what the API
-        // actually accepts (sort_by, sort_order are not in the spec yet).
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        params: { query: params as any },
+        params: { query: params },
       });
       if (error) throw new ApiError(response.status, error);
       return data;
