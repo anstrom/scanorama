@@ -2206,6 +2206,8 @@ definitions:
       enabled:
         type: boolean
       limit:
+        maximum: 500
+        minimum: 0
         type: integer
       max_staleness_hours:
         type: integer
@@ -2569,6 +2571,9 @@ definitions:
           type: string
         type: array
       limit:
+        description: Limit caps the number of hosts queued. Omitted, it is 50.
+        maximum: 500
+        minimum: 1
         type: integer
       network_cidr:
         type: string
@@ -7570,7 +7575,9 @@ paths:
     post:
       consumes:
       - application/json
-      description: Queues smart scans for all eligible hosts matching the filter.
+      description: |-
+        Queues smart scans for the eligible hosts matching the filter, at most limit of them
+        (default 50, max 500). Returns 400 when limit is below 1 or above 500.
       operationId: triggerSmartScanBatch
       parameters:
       - description: Batch filter

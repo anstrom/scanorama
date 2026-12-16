@@ -135,7 +135,7 @@ var smartScanTriggerBatchCmd = &cobra.Command{
 	Long: `Enqueue smart scans for multiple eligible hosts in one call.
 
 Use --stage to restrict the batch to a specific scan stage.
-Use --limit to cap the number of hosts queued (0 = service default).`,
+Use --limit to cap the number of hosts queued (1-500; omitted or 0 = 50).`,
 	Run: runSmartScanTriggerBatch,
 }
 
@@ -158,7 +158,7 @@ func init() {
 	smartScanTriggerBatchCmd.Flags().StringVar(
 		&smartScanTriggerStage, "stage", "", "Restrict batch to this scan stage (optional)")
 	smartScanTriggerBatchCmd.Flags().IntVar(
-		&smartScanTriggerLimit, "limit", 0, "Maximum hosts to queue (0 = service default)")
+		&smartScanTriggerLimit, "limit", 0, "Maximum hosts to queue, 1-500 (0 = server default of 50)")
 	smartScanTriggerBatchCmd.Flags().StringVarP(
 		&smartScanOutput, "output", "o", "table", "Output format (table, json)")
 }
@@ -271,11 +271,18 @@ func printTriggerResult(data interface{}) error {
 	return nil
 }
 
-func runSmartScanTriggerBatch(_ *cobra.Command, _ []string) {
-	payload := map[string]interface{}{
-		"stage": smartScanTriggerStage,
-		"limit": smartScanTriggerLimit,
+// triggerBatchPayload builds the trigger-batch request body. A zero limit is
+// left out so the server applies its default; the server rejects limit 0.
+func triggerBatchPayload(stage string, limit int) map[string]interface{} {
+	payload := map[string]interface{}{"stage": stage}
+	if limit != 0 {
+		payload["limit"] = limit
 	}
+	return payload
+}
+
+func runSmartScanTriggerBatch(_ *cobra.Command, _ []string) {
+	payload := triggerBatchPayload(smartScanTriggerStage, smartScanTriggerLimit)
 	if err := WithAPIClient("smart-scan trigger-batch", func(client *APIClient) error {
 		resp, err := client.Post(smartScanTriggerBatchPath, payload)
 		if err != nil {

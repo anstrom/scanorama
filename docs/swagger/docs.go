@@ -7278,7 +7278,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Queues smart scans for all eligible hosts matching the filter.",
+                "description": "Queues smart scans for the eligible hosts matching the filter, at most limit of them\n(default 50, max 500). Returns 400 when limit is below 1 or above 500.",
                 "consumes": [
                     "application/json"
                 ],
@@ -10999,7 +10999,9 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "limit": {
-                    "type": "integer"
+                    "type": "integer",
+                    "maximum": 500,
+                    "minimum": 0
                 },
                 "max_staleness_hours": {
                     "type": "integer"
@@ -11521,7 +11523,10 @@ const docTemplate = `{
                     }
                 },
                 "limit": {
-                    "type": "integer"
+                    "description": "Limit caps the number of hosts queued. Omitted, it is 50.",
+                    "type": "integer",
+                    "maximum": 500,
+                    "minimum": 1
                 },
                 "network_cidr": {
                     "type": "string"

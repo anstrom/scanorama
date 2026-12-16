@@ -70,7 +70,7 @@ type BatchFilter struct {
 	HostIDs           []uuid.UUID // non-empty = only these hosts; empty = all hosts
 	NetworkCIDR       string      // non-empty = only hosts whose IP falls within this CIDR
 	OSFamily          string      // non-empty = only hosts whose os_family matches (case-insensitive)
-	Limit             int         // max hosts to queue; 0 = use defaultBatchLimit
+	Limit             int         // max hosts to queue; <= 0 = DefaultBatchLimit, capped at MaxBatchLimit
 	Source            string      // db.ScanSourceAPI / ScanSourceScheduled; defaults to ScanSourceAPI
 	ScoreThreshold    int         // 0 = no filter; >0 = only hosts with knowledge_score < threshold
 	MaxStalenessHours int         // 0 = no filter; >0 = only hosts not seen within N hours
@@ -103,7 +103,12 @@ type BatchDetailEntry struct {
 	Reason string `json:"reason,omitempty"`
 }
 
-const defaultBatchLimit = 50
+// DefaultBatchLimit is the number of hosts a batch queues when the filter
+// sets no limit; MaxBatchLimit is the most it may queue.
+const (
+	DefaultBatchLimit = 50
+	MaxBatchLimit     = 500
+)
 
 // smartHostRepository is the subset of db.HostRepository used by SmartScanService.
 type smartHostRepository interface {
@@ -584,8 +589,9 @@ func (s *SmartScanService) QueueIdentityEnrichment(ctx context.Context, hostID u
 func (s *SmartScanService) QueueBatch(ctx context.Context, filter BatchFilter) (*BatchResult, error) {
 	limit := filter.Limit
 	if limit <= 0 {
-		limit = defaultBatchLimit
+		limit = DefaultBatchLimit
 	}
+	limit = min(limit, MaxBatchLimit)
 
 	source := filter.Source
 	if source == "" {

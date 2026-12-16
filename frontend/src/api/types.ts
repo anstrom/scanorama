@@ -1744,7 +1744,8 @@ export interface paths {
         put?: never;
         /**
          * Batch trigger Smart Scan
-         * @description Queues smart scans for all eligible hosts matching the filter.
+         * @description Queues smart scans for the eligible hosts matching the filter, at most limit of them
+         *     (default 50, max 500). Returns 400 when limit is below 1 or above 500.
          */
         post: operations["triggerSmartScanBatch"];
         delete?: never;
@@ -3209,6 +3210,7 @@ export interface components {
         };
         "handlers.triggerBatchRequest": {
             host_ids?: string[];
+            /** @description Limit caps the number of hosts queued. Omitted, it is 50. */
             limit?: number;
             network_cidr?: string;
             os_family?: string;

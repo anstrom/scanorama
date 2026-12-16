@@ -520,7 +520,7 @@ type SmartScanScheduleRequest struct {
 	ScoreThreshold    int    `json:"score_threshold,omitempty"`
 	MaxStalenessHours int    `json:"max_staleness_hours,omitempty"`
 	NetworkCIDR       string `json:"network_cidr,omitempty"`
-	Limit             int    `json:"limit,omitempty"`
+	Limit             int    `json:"limit,omitempty" minimum:"0" maximum:"500"`
 }
 
 // CreateSmartScanSchedule handles POST /api/v1/schedules/smart-scan — creates a
@@ -595,6 +595,9 @@ func (h *ScheduleHandler) validateSmartScanScheduleRequest(req *SmartScanSchedul
 	}
 	if req.Limit < 0 {
 		return fmt.Errorf("limit cannot be negative")
+	}
+	if req.Limit > services.MaxBatchLimit {
+		return fmt.Errorf("limit too high (max %d)", services.MaxBatchLimit)
 	}
 	if req.NetworkCIDR != "" {
 		if _, _, err := net.ParseCIDR(req.NetworkCIDR); err != nil {

@@ -221,7 +221,8 @@ func (h *SmartScanHandler) RefreshIdentity(w http.ResponseWriter, r *http.Reques
 // TriggerBatch handles POST /api/v1/smart-scan/trigger-batch.
 //
 //	@Summary	Batch trigger Smart Scan
-//	@Description	Queues smart scans for all eligible hosts matching the filter.
+//	@Description	Queues smart scans for the eligible hosts matching the filter, at most limit of them
+//	@Description	(default 50, max 500). Returns 400 when limit is below 1 or above 500.
 //	@Tags	Smart Scan
 //	@Accept	json
 //	@Produce	json
@@ -242,6 +243,12 @@ func (h *SmartScanHandler) TriggerBatch(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 
+	limit, err := batchLimit(req.Limit)
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, err)
+		return
+	}
+
 	hostIDs := make([]uuid.UUID, 0, len(req.HostIDs))
 	for _, s := range req.HostIDs {
 		id, err := uuid.Parse(s)
@@ -257,7 +264,7 @@ func (h *SmartScanHandler) TriggerBatch(w http.ResponseWriter, r *http.Request) 
 		HostIDs:     hostIDs,
 		NetworkCIDR: req.NetworkCIDR,
 		OSFamily:    req.OSFamily,
-		Limit:       req.Limit,
+		Limit:       limit,
 	})
 	if err != nil {
 		h.logger.Error("Failed to queue batch smart scan", "error", err)
@@ -273,7 +280,21 @@ type triggerBatchRequest struct {
 	HostIDs     []string `json:"host_ids"`
 	NetworkCIDR string   `json:"network_cidr"`
 	OSFamily    string   `json:"os_family"`
-	Limit       int      `json:"limit"`
+	// Limit caps the number of hosts queued. Omitted, it is 50.
+	Limit *int `json:"limit,omitempty" minimum:"1" maximum:"500"`
+}
+
+// batchLimit returns the requested batch limit, or the default when none was
+// sent. A limit outside 1..services.MaxBatchLimit is an error: 0 or a negative
+// value must not mean "every eligible host".
+func batchLimit(limit *int) (int, error) {
+	if limit == nil {
+		return services.DefaultBatchLimit, nil
+	}
+	if *limit < 1 || *limit > services.MaxBatchLimit {
+		return 0, fmt.Errorf("limit must be between 1 and %d", services.MaxBatchLimit)
+	}
+	return *limit, nil
 }
 
 // GetProfileRecommendations handles GET /api/v1/smart-scan/profile-recommendations.

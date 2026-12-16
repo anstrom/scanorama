@@ -332,7 +332,7 @@ func TestSmartScan_TriggerBatch_InvalidHostID_Returns400(t *testing.T) {
 func TestSmartScan_TriggerBatch_EmptyBody_UsesDefaults(t *testing.T) {
 	svc := &mockSmartScanServicer{
 		queueBatchFn: func(_ context.Context, f services.BatchFilter) (*services.BatchResult, error) {
-			assert.Equal(t, 0, f.Limit, "empty body should pass limit=0 (service applies default)")
+			assert.Equal(t, services.DefaultBatchLimit, f.Limit, "empty body should use the default limit")
 			assert.Empty(t, f.Stage)
 			return &services.BatchResult{Details: []services.BatchDetailEntry{}}, nil
 		},

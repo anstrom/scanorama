@@ -299,3 +299,19 @@ func TestDisplayProfileRecommendationsJSON(t *testing.T) {
 	assert.Equal(t, "linux", raw[0]["os_family"])
 	assert.Equal(t, float64(5), raw[0]["host_count"])
 }
+
+func TestTriggerBatchPayload(t *testing.T) {
+	t.Run("zero limit is omitted so the server default applies", func(t *testing.T) {
+		payload := triggerBatchPayload("os_detection", 0)
+		assert.Equal(t, "os_detection", payload["stage"])
+		assert.NotContains(t, payload, "limit")
+	})
+	t.Run("non-zero limit is sent", func(t *testing.T) {
+		payload := triggerBatchPayload("", 25)
+		assert.Equal(t, 25, payload["limit"])
+	})
+	t.Run("negative limit is sent for the server to reject", func(t *testing.T) {
+		payload := triggerBatchPayload("", -1)
+		assert.Equal(t, -1, payload["limit"])
+	})
+}

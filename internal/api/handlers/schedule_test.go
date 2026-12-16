@@ -974,6 +974,19 @@ func TestScheduleHandler_validateSmartScanScheduleRequest(t *testing.T) {
 			errorMsg:    "limit cannot be negative",
 		},
 		{
+			name: "limit above the batch maximum",
+			req: SmartScanScheduleRequest{
+				Name: "test", CronExpr: "0 * * * *", Limit: services.MaxBatchLimit + 1,
+			},
+			expectError: true,
+			errorMsg:    "limit too high (max 500)",
+		},
+		{
+			name:        "limit at the batch maximum",
+			req:         SmartScanScheduleRequest{Name: "test", CronExpr: "0 * * * *", Limit: services.MaxBatchLimit},
+			expectError: false,
+		},
+		{
 			name:        "score threshold boundary 0",
 			req:         SmartScanScheduleRequest{Name: "test", CronExpr: "0 * * * *", ScoreThreshold: 0},
 			expectError: false,
@@ -1070,6 +1083,24 @@ func TestScheduleHandler_CreateSmartScanSchedule(t *testing.T) {
 		h.CreateSmartScanSchedule(w, req)
 
 		assert.Equal(t, http.StatusBadRequest, w.Code)
+	})
+
+	t.Run("returns 400 when limit is above the batch maximum", func(t *testing.T) {
+		h, _, ctrl := newScheduleHandlerWithMock(t)
+		defer ctrl.Finish()
+
+		body, _ := json.Marshal(SmartScanScheduleRequest{
+			Name: "big", CronExpr: "0 * * * *", Limit: services.MaxBatchLimit + 1,
+		})
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/schedules/smart-scan", bytes.NewReader(body))
+		w := httptest.NewRecorder()
+
+		h.CreateSmartScanSchedule(w, req)
+
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+		var raw map[string]any
+		require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
+		assert.Equal(t, "limit too high (max 500)", raw["message"])
 	})
 
 	t.Run("returns 400 when name is missing", func(t *testing.T) {
