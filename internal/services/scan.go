@@ -114,17 +114,15 @@ func NewScanService(repo scanRepository, logger *slog.Logger) *ScanService {
 		repo:   repo,
 		logger: logger,
 	}
-	if database := s.DB(); database != nil {
+	if database := s.database(); database != nil {
 		s.exclusionsFn = db.NewNetworkRepository(database).ApplicableExclusions
 	}
 	return s
 }
 
-// DB returns the underlying raw *db.DB connection, or nil when the repository
-// is not a concrete *db.ScanRepository (e.g. a mock in tests).
-// This is used exclusively by the scan execution pipeline which needs direct
-// database access to persist discovered hosts and port-scan results.
-func (s *ScanService) DB() *db.DB {
+// database returns the repository's *db.DB connection, or nil when the
+// repository is not a concrete *db.ScanRepository (e.g. a mock in tests).
+func (s *ScanService) database() *db.DB {
 	if repo, ok := s.repo.(*db.ScanRepository); ok {
 		return repo.DB()
 	}
@@ -210,18 +208,6 @@ func (s *ScanService) UpdateScan(
 // DeleteScan removes a scan record by ID.
 func (s *ScanService) DeleteScan(ctx context.Context, id uuid.UUID) error {
 	return s.repo.DeleteScan(ctx, id)
-}
-
-// StartScan transitions a scan to the running state.
-// It fetches the current scan to guard against invalid state transitions,
-// calls repo.StartScan, then returns the refreshed scan record.
-func (s *ScanService) StartScan(ctx context.Context, id uuid.UUID) (*db.Scan, error) {
-	// repo.StartScan uses a single conditional UPDATE (WHERE status = 'pending')
-	// that is atomic at the database level — no separate pre-read is needed.
-	if err := s.repo.StartScan(ctx, id); err != nil {
-		return nil, err
-	}
-	return s.repo.GetScan(ctx, id)
 }
 
 // StopScan halts a running scan, optionally recording an error message.

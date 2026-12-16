@@ -48,9 +48,6 @@ func (nilScanServicer) UpdateScan(_ context.Context, _ uuid.UUID, _ db.UpdateSca
 func (nilScanServicer) DeleteScan(_ context.Context, _ uuid.UUID) error {
 	panic("nilScanServicer: DeleteScan called unexpectedly")
 }
-func (nilScanServicer) StartScan(_ context.Context, _ uuid.UUID) (*db.Scan, error) {
-	panic("nilScanServicer: StartScan called unexpectedly")
-}
 func (nilScanServicer) CompleteScan(_ context.Context, _ uuid.UUID) error {
 	panic("nilScanServicer: CompleteScan called unexpectedly")
 }

@@ -432,45 +432,6 @@ func (c *MockScanServicerListScansCall) DoAndReturn(f func(context.Context, db.S
 	return c
 }
 
-// StartScan mocks base method.
-func (m *MockScanServicer) StartScan(ctx context.Context, id uuid.UUID) (*db.Scan, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "StartScan", ctx, id)
-	ret0, _ := ret[0].(*db.Scan)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// StartScan indicates an expected call of StartScan.
-func (mr *MockScanServicerMockRecorder) StartScan(ctx, id any) *MockScanServicerStartScanCall {
-	mr.mock.ctrl.T.Helper()
-	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "StartScan", reflect.TypeOf((*MockScanServicer)(nil).StartScan), ctx, id)
-	return &MockScanServicerStartScanCall{Call: call}
-}
-
-// MockScanServicerStartScanCall wrap *gomock.Call
-type MockScanServicerStartScanCall struct {
-	*gomock.Call
-}
-
-// Return rewrite *gomock.Call.Return
-func (c *MockScanServicerStartScanCall) Return(arg0 *db.Scan, arg1 error) *MockScanServicerStartScanCall {
-	c.Call = c.Call.Return(arg0, arg1)
-	return c
-}
-
-// Do rewrite *gomock.Call.Do
-func (c *MockScanServicerStartScanCall) Do(f func(context.Context, uuid.UUID) (*db.Scan, error)) *MockScanServicerStartScanCall {
-	c.Call = c.Call.Do(f)
-	return c
-}
-
-// DoAndReturn rewrite *gomock.Call.DoAndReturn
-func (c *MockScanServicerStartScanCall) DoAndReturn(f func(context.Context, uuid.UUID) (*db.Scan, error)) *MockScanServicerStartScanCall {
-	c.Call = c.Call.DoAndReturn(f)
-	return c
-}
-
 // StopScan mocks base method.
 func (m *MockScanServicer) StopScan(ctx context.Context, id uuid.UUID, errMsg ...string) error {
 	m.ctrl.T.Helper()

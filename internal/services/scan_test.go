@@ -185,9 +185,9 @@ func TestNewScanService(t *testing.T) {
 // DB
 // ─────────────────────────────────────────────────────────────────────────────
 
-func TestScanService_DB_ReturnsNilForMockRepo(t *testing.T) {
+func TestScanService_Database_ReturnsNilForMockRepo(t *testing.T) {
 	svc := newTestScanService(&mockScanRepo{})
-	assert.Nil(t, svc.DB(), "DB() must return nil when the repo is not *db.ScanRepository")
+	assert.Nil(t, svc.database(), "database() must return nil when the repo is not *db.ScanRepository")
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -479,98 +479,6 @@ func TestScanService_DeleteScan_Error(t *testing.T) {
 	}
 
 	err := newTestScanService(mock).DeleteScan(ctx, uuid.New())
-	assert.ErrorIs(t, err, wantErr)
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// StartScan
-// ─────────────────────────────────────────────────────────────────────────────
-
-func TestScanService_StartScan_Success(t *testing.T) {
-	ctx := context.Background()
-	id := uuid.New()
-
-	running := &db.Scan{ID: id, Status: db.ScanJobStatusRunning}
-
-	mock := &mockScanRepo{
-		startScan: func(_ context.Context, gotID uuid.UUID) error {
-			assert.Equal(t, id, gotID)
-			return nil
-		},
-		getScan: func(_ context.Context, _ uuid.UUID) (*db.Scan, error) {
-			return running, nil
-		},
-	}
-
-	result, err := newTestScanService(mock).StartScan(ctx, id)
-
-	require.NoError(t, err)
-	require.NotNil(t, result)
-	assert.Equal(t, db.ScanJobStatusRunning, result.Status)
-}
-
-func TestScanService_StartScan_AlreadyRunning(t *testing.T) {
-	ctx := context.Background()
-	id := uuid.New()
-	mock := &mockScanRepo{
-		startScan: func(_ context.Context, _ uuid.UUID) error {
-			return errors.ErrConflictWithReason("scan", `scan is in state "running", expected "pending"`)
-		},
-	}
-	_, err := newTestScanService(mock).StartScan(ctx, id)
-	require.Error(t, err)
-	assert.True(t, errors.IsConflict(err))
-}
-
-func TestScanService_StartScan_AlreadyCompleted(t *testing.T) {
-	ctx := context.Background()
-	id := uuid.New()
-	mock := &mockScanRepo{
-		startScan: func(_ context.Context, _ uuid.UUID) error {
-			return errors.ErrConflictWithReason("scan", `scan is in state "completed", expected "pending"`)
-		},
-	}
-	_, err := newTestScanService(mock).StartScan(ctx, id)
-	require.Error(t, err)
-	assert.True(t, errors.IsConflict(err))
-}
-
-func TestScanService_StartScan_NotFound(t *testing.T) {
-	ctx := context.Background()
-	wantErr := errors.ErrNotFound("scan")
-	mock := &mockScanRepo{
-		startScan: func(_ context.Context, _ uuid.UUID) error { return wantErr },
-	}
-	_, err := newTestScanService(mock).StartScan(ctx, uuid.New())
-	require.Error(t, err)
-	assert.True(t, errors.IsNotFound(err))
-}
-
-func TestScanService_StartScan_StartScanError(t *testing.T) {
-	ctx := context.Background()
-	id := uuid.New()
-	wantErr := fmt.Errorf("start transition failed")
-
-	mock := &mockScanRepo{
-		startScan: func(_ context.Context, _ uuid.UUID) error {
-			return wantErr
-		},
-	}
-
-	_, err := newTestScanService(mock).StartScan(ctx, id)
-
-	assert.ErrorIs(t, err, wantErr)
-}
-
-func TestScanService_StartScan_FinalGetScanError(t *testing.T) {
-	ctx := context.Background()
-	id := uuid.New()
-	wantErr := fmt.Errorf("refresh query failed")
-	mock := &mockScanRepo{
-		startScan: func(_ context.Context, _ uuid.UUID) error { return nil },
-		getScan:   func(_ context.Context, _ uuid.UUID) (*db.Scan, error) { return nil, wantErr },
-	}
-	_, err := newTestScanService(mock).StartScan(ctx, id)
 	assert.ErrorIs(t, err, wantErr)
 }
 
