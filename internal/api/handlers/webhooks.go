@@ -95,6 +95,8 @@ func (h *WebhookHandler) ListWebhooks(w http.ResponseWriter, r *http.Request) {
 //	@Description	host.online and host.offline carry a host_status_change. scan.completed and
 //	@Description	discovery.completed also fire when the job fails or a running scan is stopped, with
 //	@Description	status "failed" and error; a waiting scan that is cancelled fires none.
+//	@Description	The URL may not point to a link-local address (169.254.0.0/16, fe80::/10), which
+//	@Description	includes cloud metadata services; loopback and private addresses are allowed.
 //	@Tags	Webhooks
 //	@Accept	json
 //	@Produce	json
@@ -341,7 +343,8 @@ func (h *WebhookHandler) ListDeliveryLogs(w http.ResponseWriter, r *http.Request
 	writeJSON(w, r, http.StatusOK, WebhookDeliveryLogListResponse{Logs: logs})
 }
 
-// validateWebhookURL checks that the URL is non-empty and starts with http/https.
+// validateWebhookURL checks that the URL is non-empty, starts with http/https
+// and does not name a link-local IP such as the cloud metadata service.
 func validateWebhookURL(url string) error {
 	if url == "" {
 		return fmt.Errorf("url is required")
@@ -349,7 +352,7 @@ func validateWebhookURL(url string) error {
 	if !strings.HasPrefix(url, "http://") && !strings.HasPrefix(url, "https://") {
 		return fmt.Errorf("url must start with http:// or https://")
 	}
-	return nil
+	return services.CheckWebhookURLAddress(url)
 }
 
 // validateWebhookEvents checks that all event types are from the allowed set

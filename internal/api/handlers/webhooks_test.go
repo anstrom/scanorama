@@ -214,6 +214,57 @@ func TestCreateWebhook_BadURL(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, w.Code)
 }
 
+func TestCreateWebhook_URLAddresses(t *testing.T) {
+	tests := []struct {
+		url        string
+		wantStatus int
+	}{
+		{"http://169.254.169.254/latest/meta-data", http.StatusBadRequest},
+		{"http://[fe80::1]:8080/hook", http.StatusBadRequest},
+		{"http://[::ffff:169.254.169.254]/hook", http.StatusBadRequest},
+		{"http://127.0.0.1:9000/hook", http.StatusCreated},
+		{"http://192.168.1.20/hook", http.StatusCreated},
+		{"https://hooks.example.com/x", http.StatusCreated},
+	}
+	for _, tt := range tests {
+		t.Run(tt.url, func(t *testing.T) {
+			svc := &mockWebhookServicer{
+				createFn: func(_ context.Context, in db.CreateWebhookInput) (*db.WebhookEndpoint, error) {
+					return &db.WebhookEndpoint{ID: uuid.New(), URL: in.URL, Events: in.Events, Enabled: true}, nil
+				},
+			}
+			r := newWebhookRouter(newWebhookHandler(svc))
+			body := jsonBody(t, map[string]any{"url": tt.url, "events": []string{"host.online"}})
+			req := httptest.NewRequest(http.MethodPost, "/webhooks", body)
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, req)
+
+			assert.Equal(t, tt.wantStatus, w.Code)
+			if tt.wantStatus == http.StatusBadRequest {
+				var raw map[string]any
+				require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
+				assert.Contains(t, raw["message"], "link-local")
+			}
+		})
+	}
+}
+
+func TestUpdateWebhook_LinkLocalURL(t *testing.T) {
+	svc := &mockWebhookServicer{
+		updateFn: func(_ context.Context, _ uuid.UUID, _ db.UpdateWebhookInput) (*db.WebhookEndpoint, error) {
+			t.Fatal("service must not be called for a link-local URL")
+			return nil, nil
+		},
+	}
+	r := newWebhookRouter(newWebhookHandler(svc))
+	body := jsonBody(t, map[string]any{"url": "http://169.254.169.254/latest/meta-data"})
+	req := httptest.NewRequest(http.MethodPatch, "/webhooks/"+uuid.NewString(), body)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+}
+
 func TestCreateWebhook_MissingURL(t *testing.T) {
 	svc := &mockWebhookServicer{}
 	r := newWebhookRouter(newWebhookHandler(svc))
