@@ -133,15 +133,16 @@ func TestRouter_UILeavesAPIStatusCodesAlone(t *testing.T) {
 	server, err := New(createTestConfig(), nil)
 	require.NoError(t, err)
 
-	// Same codes as before the UI was embedded.
+	// Same codes as before the UI was embedded, except that a known /api/v1
+	// path with the wrong method is now 405 rather than 404.
 	tests := []struct {
 		method, path string
 		want         int
 	}{
 		{http.MethodPost, "/api/v1/does-not-exist", http.StatusNotFound},
 		{http.MethodGet, "/api/v1/does-not-exist", http.StatusNotFound},
-		{http.MethodPatch, "/api/v1/hosts", http.StatusNotFound},
-		{http.MethodHead, "/api/v1/hosts", http.StatusNotFound},
+		{http.MethodPatch, "/api/v1/hosts", http.StatusMethodNotAllowed},
+		{http.MethodHead, "/api/v1/hosts", http.StatusMethodNotAllowed},
 		{http.MethodPost, "/metrics", http.StatusMethodNotAllowed},
 		{http.MethodHead, "/metrics", http.StatusMethodNotAllowed},
 		{http.MethodPost, "/hosts", http.StatusNotFound},
