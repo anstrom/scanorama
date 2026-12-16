@@ -150,6 +150,26 @@ func TestScanHandler_UpdateScan_ValidFieldsReachService(t *testing.T) {
 	assert.Equal(t, "syn", *got.ScanType)
 }
 
+func TestScanHandler_UpdateScan_WithoutPortsReachesService(t *testing.T) {
+	var got db.UpdateScanInput
+	svc := &mockUpdateScanServicer{
+		updateScanFn: func(_ context.Context, id uuid.UUID, input db.UpdateScanInput) (*db.Scan, error) {
+			got = input
+			return &db.Scan{ID: id, Name: "renamed", ScanType: "connect", Ports: "22"}, nil
+		},
+	}
+
+	w := putScan(t, svc, uuid.NewString(), map[string]any{"name": "renamed"})
+
+	require.Equal(t, http.StatusOK, w.Code)
+	var raw map[string]any
+	require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
+	assert.Equal(t, "renamed", raw["name"])
+	require.NotNil(t, got.Name)
+	assert.Equal(t, "renamed", *got.Name)
+	assert.Nil(t, got.Ports)
+}
+
 func TestScanHandler_UpdateScan_ServiceValidationIs400(t *testing.T) {
 	svc := &mockUpdateScanServicer{
 		updateScanFn: func(_ context.Context, _ uuid.UUID, _ db.UpdateScanInput) (*db.Scan, error) {
