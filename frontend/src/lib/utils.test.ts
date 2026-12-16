@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import {
+  cidrTooLargeToScan,
   formatRelativeTime,
   formatAbsoluteTime,
   formatJobDuration,
@@ -208,5 +209,23 @@ describe("formatJobDuration", () => {
     [4_800_000_000_000, "1h 20m"],
   ])("formats %d ns as %s", (ns, want) => {
     expect(formatJobDuration(ns)).toBe(want);
+  });
+});
+
+describe("cidrTooLargeToScan", () => {
+  it.each([
+    ["10.0.0.0/16", false],
+    ["10.0.0.0/24", false],
+    ["10.0.0.0/15", true],
+    ["10.0.0.0/8", true],
+    ["0.0.0.0/0", true],
+    ["fd00::/112", false],
+    ["fd00::/120", false],
+    ["fd00::/111", true],
+    ["fd00::/64", true],
+    ["10.0.0.1", false],
+    ["10.0.0.0/x", false],
+  ])("%s → %s", (cidr, want) => {
+    expect(cidrTooLargeToScan(cidr)).toBe(want);
   });
 });
