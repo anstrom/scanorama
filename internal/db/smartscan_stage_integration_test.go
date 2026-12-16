@@ -118,6 +118,22 @@ func TestSmartScanStageTaken(t *testing.T) {
 		})
 	}
 
+	// SmartScanInFlight counts only a running or queued scan, of any source.
+	for stage, want := range map[string]bool{
+		"pending-queued-api":    true,
+		"pending-unqueued-auto": false,
+		"running-auto":          true,
+		"done-auto-recent":      false,
+		"failed-auto-recent":    false,
+		"never-queued":          false,
+	} {
+		t.Run("in-flight/"+stage, func(t *testing.T) {
+			got, err := repo.SmartScanInFlight(ctx, name(stage))
+			require.NoError(t, err)
+			assert.Equal(t, want, got)
+		})
+	}
+
 	t.Run("FailUnqueuedScan", func(t *testing.T) {
 		unqueued := insert(row{stage: "fail-unqueued", status: ScanJobStatusPending,
 			source: ScanSourceAuto, created: recent})

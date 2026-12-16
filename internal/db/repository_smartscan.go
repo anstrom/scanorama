@@ -152,6 +152,25 @@ func (r *SmartScanRepository) SmartScanStageTaken(ctx context.Context, name stri
 	return taken, nil
 }
 
+// SmartScanInFlight reports whether the smart scan named name (one host and
+// stage) is running, or pending and queued, whatever its source: the
+// in-flight half of SmartScanStageTaken. Batch and scheduled smart scans use
+// it to skip a host and stage that a scan already covers.
+func (r *SmartScanRepository) SmartScanInFlight(ctx context.Context, name string) (bool, error) {
+	var inFlight bool
+	err := r.db.QueryRowContext(ctx, `
+		SELECT EXISTS(
+			SELECT 1 FROM scan_jobs sj
+			WHERE sj.execution_details->>'name' = $1
+			  AND (sj.status = 'running' OR (sj.status = 'pending' AND sj.queued_at IS NOT NULL))
+		)
+	`, name).Scan(&inFlight)
+	if err != nil {
+		return false, fmt.Errorf("failed to check in-flight smart scan: %w", err)
+	}
+	return inFlight, nil
+}
+
 // FailUnqueuedScan marks the scan failed with UnqueuedSmartScanMessage if it
 // is still pending and was never queued, so a row whose enqueue or start
 // failed does not sit pending forever. A scan that did get queued is left

@@ -194,9 +194,15 @@ type SmartScanService struct {
 	// whatever its source. Nil means the check is skipped; tests only.
 	stageTakenFn func(ctx context.Context, name string, since time.Time) (bool, error)
 
+	// inFlightFn reports whether the smart scan with the given name (one
+	// host and stage) is pending and queued, or running. Batch and scheduled
+	// smart scans skip such a host. Nil means the check is skipped; tests only.
+	inFlightFn func(ctx context.Context, name string) (bool, error)
+
 	// autoQueueLocks holds one *sync.Mutex per host address. Auto-progression
-	// holds it from the stage check to the scan insert so that post-scan hooks
-	// running at once for the same host cannot both queue the stage. Entries
+	// and batches hold it from the stage check to the scan insert so that
+	// post-scan hooks and batches running at once for the same host cannot
+	// both queue the stage. Entries
 	// are never removed; the map grows to one small mutex per address that
 	// has been auto-queued, so it is bounded by the number of hosts.
 	autoQueueLocks sync.Map
@@ -264,6 +270,7 @@ func NewSmartScanService(
 	svc.hasServicesFn = svc.queryHasServices
 	svc.exclusionsFn = db.NewNetworkRepository(database).ApplicableExclusions
 	svc.stageTakenFn = svc.smartRepo.SmartScanStageTaken
+	svc.inFlightFn = svc.smartRepo.SmartScanInFlight
 	svc.failUnqueuedFn = svc.smartRepo.FailUnqueuedScan
 	return svc
 }
@@ -636,28 +643,62 @@ func (s *SmartScanService) QueueBatch(ctx context.Context, filter BatchFilter) (
 			continue
 		}
 
-		scanID, err := s.createAndQueueScan(ctx, host, stage, source)
-		if err != nil {
-			s.logger.Warn("Failed to queue smart scan for host",
-				"host_id", host.ID, "error", err)
+		entry, queued := s.queueBatchHost(ctx, host, stage, source)
+		if queued {
+			result.Queued++
+		} else {
 			result.Skipped++
-			result.Details = append(result.Details, BatchDetailEntry{
-				HostID: host.ID.String(),
-				Stage:  stage.Stage,
-				Reason: err.Error(),
-			})
-			continue
 		}
-
-		result.Queued++
-		result.Details = append(result.Details, BatchDetailEntry{
-			HostID: host.ID.String(),
-			Stage:  stage.Stage,
-			ScanID: scanID.String(),
-		})
+		result.Details = append(result.Details, entry)
 	}
 
 	return result, nil
+}
+
+// reasonStageInFlight explains why a batch skipped a host: a scan of the
+// same stage is already pending or running for it.
+const reasonStageInFlight = "a scan of this stage is already pending or running for this host"
+
+// queueBatchHost queues stage for host as part of a batch, unless a scan of
+// that host and stage is already in flight from any source: batches and
+// smart-scan schedules overlap with each other and with auto-progression, and
+// a second scan would only repeat the first (#1292). It returns the batch
+// detail for the host and whether a scan was queued. The per-host lock shared
+// with autoQueueStage makes the check and the insert atomic in this process.
+func (s *SmartScanService) queueBatchHost(
+	ctx context.Context, host *db.Host, stage *ScanStage, source string,
+) (BatchDetailEntry, bool) {
+	entry := BatchDetailEntry{HostID: host.ID.String(), Stage: stage.Stage}
+	ip := host.IPAddress.String()
+
+	mu, _ := s.autoQueueLocks.LoadOrStore(ip, &sync.Mutex{})
+	lock := mu.(*sync.Mutex)
+	lock.Lock()
+	defer lock.Unlock()
+
+	if s.inFlightFn != nil {
+		inFlight, err := s.inFlightFn(ctx, smartScanName(ip, stage.Stage))
+		if err != nil {
+			// Skipping one scan is cheaper than queuing a duplicate.
+			s.logger.Warn("Batch smart scan skipped: in-flight check failed",
+				"host_id", host.ID, "stage", stage.Stage, "error", err)
+			entry.Reason = err.Error()
+			return entry, false
+		}
+		if inFlight {
+			entry.Reason = reasonStageInFlight
+			return entry, false
+		}
+	}
+
+	scanID, err := s.createAndQueueScan(ctx, host, stage, source)
+	if err != nil {
+		s.logger.Warn("Failed to queue smart scan for host", "host_id", host.ID, "error", err)
+		entry.Reason = err.Error()
+		return entry, false
+	}
+	entry.ScanID = scanID.String()
+	return entry, true
 }
 
 // ReEvaluateHosts is the PostScanHook callback. It recalculates knowledge
