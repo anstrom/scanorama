@@ -173,6 +173,8 @@ func (h *ScanHandler) ListScans(w http.ResponseWriter, r *http.Request) {
 //	@Description	Create a new network scan job. With profile_id, scan_type, ports and os_detection
 //	@Description	are optional overrides of the profile's values; without it, scan_type and ports are required.
 //	@Description	Returns 400 when enabled network exclusions cover every target.
+//	@Description	Returns 400 when a CIDR target covers more than 65,536 addresses (an IPv4 /16 or IPv6 /112),
+//	@Description	or when all targets together do.
 //	@Tags	Scans
 //	@Accept	json
 //	@Produce	json
@@ -568,16 +570,8 @@ func (h *ScanHandler) validateScanRequest(req *ScanRequest) error {
 		return fmt.Errorf("invalid scan type: %s", req.ScanType)
 	}
 
-	for i, target := range req.Targets {
-		if target == "" {
-			return fmt.Errorf("target %d is empty", i+1)
-		}
-		if len(target) > services.MaxTargetLength {
-			return fmt.Errorf("target %d too long (max %d characters)", i+1, services.MaxTargetLength)
-		}
-		if !services.IsValidScanTarget(target) {
-			return fmt.Errorf("target %d: %q is not a valid IP address, CIDR range, or hostname", i+1, target)
-		}
+	if err := validateRequestTargets(req.Targets); err != nil {
+		return err
 	}
 
 	if req.Ports == "" {
@@ -588,6 +582,23 @@ func (h *ScanHandler) validateScanRequest(req *ScanRequest) error {
 		return fmt.Errorf("ports is required")
 	}
 	return services.ParsePortSpec(req.Ports)
+}
+
+// validateRequestTargets checks each target's format and length, then the
+// number of addresses the targets cover.
+func validateRequestTargets(targets []string) error {
+	for i, target := range targets {
+		if target == "" {
+			return fmt.Errorf("target %d is empty", i+1)
+		}
+		if len(target) > services.MaxTargetLength {
+			return fmt.Errorf("target %d too long (max %d characters)", i+1, services.MaxTargetLength)
+		}
+		if !services.IsValidScanTarget(target) {
+			return fmt.Errorf("target %d: %q is not a valid IP address, CIDR range, or hostname", i+1, target)
+		}
+	}
+	return services.ValidateTargetAddressCount(targets)
 }
 
 // getScanFilters extracts filter parameters from request.
