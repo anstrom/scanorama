@@ -8,7 +8,7 @@ import {
   useTriggerSmartScanBatch,
 } from "../api/hooks/use-smart-scan";
 import { useToast } from "./toast-provider";
-import { cn } from "../lib/utils";
+import { cidrTooLargeToScan, cn } from "../lib/utils";
 import {
   smartBatchMessage,
   smartBlocker,
@@ -148,6 +148,14 @@ export function RunScanModal({
       }
       if (!selectedNetwork.cidr) {
         setError("The selected network has no CIDR configured.");
+        return;
+      }
+      if (cidrTooLargeToScan(selectedNetwork.cidr)) {
+        setError(
+          selectedNetwork.cidr +
+            " covers more than 65,536 addresses, the most one scan can " +
+            "target. Use Smart scan, or scan a smaller range.",
+        );
         return;
       }
       effectiveTargets = [selectedNetwork.cidr];

@@ -163,3 +163,22 @@ export function generateId(): string {
   const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
+
+/**
+ * Most host bits a scan's CIDR target may have: the server caps a scan at
+ * 65,536 addresses, an IPv4 /16 or an IPv6 /112 (services.MaxScanAddresses).
+ */
+export const MAX_SCAN_ADDRESS_BITS = 16;
+
+/**
+ * Reports whether a CIDR range covers more addresses than one scan may
+ * target. A string without a prefix length counts as a single address.
+ */
+export function cidrTooLargeToScan(cidr: string): boolean {
+  const slash = cidr.lastIndexOf("/");
+  if (slash < 0) return false;
+  const prefix = Number(cidr.slice(slash + 1));
+  if (!Number.isInteger(prefix)) return false;
+  const bits = cidr.includes(":") ? 128 : 32;
+  return bits - prefix > MAX_SCAN_ADDRESS_BITS;
+}

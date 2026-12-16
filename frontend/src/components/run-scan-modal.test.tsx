@@ -860,6 +860,57 @@ describe("RunScanModal Smart", () => {
     expect(mockUseSuggestions).toHaveBeenLastCalledWith(true, "192.168.1.0/24");
   });
 
+  it("refuses a network larger than one scan may target", async () => {
+    const user = userEvent.setup();
+    const createScan = vi.fn();
+    mockUseCreateScan.mockReturnValue({
+      mutateAsync: createScan,
+      isPending: false,
+    } as unknown as ReturnType<typeof useCreateScan>);
+    mockUseNetworks.mockReturnValue({
+      data: {
+        data: [{ id: "n1", name: "Corp", cidr: "10.0.0.0/8" }],
+        pagination: { page: 1, page_size: 200, total_items: 1, total_pages: 1 },
+      },
+      isLoading: false,
+    } as unknown as ReturnType<typeof useNetworks>);
+    render(<RunScanModal onClose={vi.fn()} />);
+    await user.click(screen.getByRole("radio", { name: "Network" }));
+    await user.selectOptions(screen.getByLabelText("Select network"), "n1");
+    await user.selectOptions(screen.getByLabelText("Select profile"), "p1");
+    await user.click(screen.getByRole("button", { name: "Run scan" }));
+
+    expect(
+      screen.getByText(/10\.0\.0\.0\/8 covers more than 65,536 addresses/),
+    ).toBeInTheDocument();
+    expect(createScan).not.toHaveBeenCalled();
+  });
+
+  it("scans a network at the size limit", async () => {
+    const user = userEvent.setup();
+    const createScan = vi.fn().mockResolvedValue({ id: "scan-1" });
+    mockUseCreateScan.mockReturnValue({
+      mutateAsync: createScan,
+      isPending: false,
+    } as unknown as ReturnType<typeof useCreateScan>);
+    mockUseNetworks.mockReturnValue({
+      data: {
+        data: [{ id: "n1", name: "Lab", cidr: "10.1.0.0/16" }],
+        pagination: { page: 1, page_size: 200, total_items: 1, total_pages: 1 },
+      },
+      isLoading: false,
+    } as unknown as ReturnType<typeof useNetworks>);
+    render(<RunScanModal onClose={vi.fn()} />);
+    await user.click(screen.getByRole("radio", { name: "Network" }));
+    await user.selectOptions(screen.getByLabelText("Select network"), "n1");
+    await user.selectOptions(screen.getByLabelText("Select profile"), "p1");
+    await user.click(screen.getByRole("button", { name: "Run scan" }));
+
+    expect(createScan).toHaveBeenCalledWith(
+      expect.objectContaining({ targets: ["10.1.0.0/16"] }),
+    );
+  });
+
   it("explains and disables Smart for several targets", async () => {
     const user = userEvent.setup();
     render(<RunScanModal onClose={vi.fn()} initialTargets={["10.0.0.1", "10.0.0.2"]} />);
