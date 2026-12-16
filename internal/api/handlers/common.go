@@ -205,8 +205,15 @@ func writeJSON(w http.ResponseWriter, r *http.Request, statusCode int, data inte
 	}
 }
 
-// writeError writes an error response.
+// writeError writes an error response. An error that wraps
+// errRequestBodyTooLarge is sent as 413 whatever statusCode says, so every
+// handler that reports a parseJSON failure as 400 answers an oversized body
+// correctly.
 func writeError(w http.ResponseWriter, r *http.Request, statusCode int, err error) {
+	if stderrors.Is(err, errRequestBodyTooLarge) {
+		statusCode = http.StatusRequestEntityTooLarge
+	}
+
 	requestID := getRequestIDFromContext(r.Context())
 
 	response := ErrorResponse{
@@ -247,6 +254,12 @@ func newPaginationInfo(params PaginationParams, totalItems int64) PaginationInfo
 
 // Request parsing utilities
 
+// maxRequestBodySize caps a JSON request body (10MB) to prevent DoS attacks.
+const maxRequestBodySize = 10 * 1024 * 1024
+
+// errRequestBodyTooLarge marks a request body over maxRequestBodySize.
+var errRequestBodyTooLarge = stderrors.New("request body too large (max 10MB)")
+
 // parseJSON parses JSON request body into the provided destination with security constraints.
 // The body must hold exactly one JSON value: anything but whitespace after it is an error.
 func parseJSON(r *http.Request, dest interface{}) error {
@@ -254,9 +267,7 @@ func parseJSON(r *http.Request, dest interface{}) error {
 		return fmt.Errorf("request body is empty")
 	}
 
-	// Enforce maximum request size (10MB) to prevent DoS attacks
-	const maxRequestSize = 10 * 1024 * 1024
-	r.Body = http.MaxBytesReader(nil, r.Body, maxRequestSize)
+	r.Body = http.MaxBytesReader(nil, r.Body, maxRequestBodySize)
 
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
@@ -264,14 +275,18 @@ func parseJSON(r *http.Request, dest interface{}) error {
 	// Use strict number handling to prevent precision issues
 	decoder.UseNumber()
 
+	var tooLarge *http.MaxBytesError
 	if err := decoder.Decode(dest); err != nil {
-		if err.Error() == "http: request body too large" {
-			return fmt.Errorf("request body too large (max 10MB)")
+		if stderrors.As(err, &tooLarge) {
+			return errRequestBodyTooLarge
 		}
 		return fmt.Errorf("invalid JSON: %w", err)
 	}
 
 	if err := decoder.Decode(&struct{}{}); !stderrors.Is(err, io.EOF) {
+		if stderrors.As(err, &tooLarge) {
+			return errRequestBodyTooLarge
+		}
 		return fmt.Errorf("invalid JSON: unexpected data after the JSON value")
 	}
 
