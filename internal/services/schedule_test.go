@@ -90,6 +90,20 @@ func TestValidateCronExpression_Valid_Nil(t *testing.T) {
 	assert.NoError(t, err)
 }
 
+func TestValidateCronExpression_NeverFires_Error(t *testing.T) {
+	for _, expr := range []string{"0 0 30 2 *", "0 0 31 4 *"} { // February 30, April 31
+		err := ValidateCronExpression(expr)
+		require.Error(t, err, expr)
+		assert.True(t, errors.IsCode(err, errors.CodeValidation), "got %v", err)
+		assert.Contains(t, err.Error(), "never fires")
+	}
+}
+
+func TestValidateCronExpression_LeapDay_Nil(t *testing.T) {
+	// February 29 fires only in leap years, within the cron library's horizon.
+	assert.NoError(t, ValidateCronExpression("0 0 29 2 *"))
+}
+
 // ---------------------------------------------------------------------------
 // NewScheduleService
 // ---------------------------------------------------------------------------
