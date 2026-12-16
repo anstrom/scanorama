@@ -755,8 +755,8 @@ func TestScanHandler_RequestValidation_Comprehensive(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// Tests for newly-added helper functions (parsePortSpec, getOptionBool,
-// WithScanMode, firstNonEmpty) and the CIDR branch of validateScanRequest.
+// Tests for helper functions (parsePortSpec, getOptionBool) and the CIDR
+// branch of validateScanRequest.
 // ---------------------------------------------------------------------------
 
 func TestParsePortSpec(t *testing.T) {
@@ -881,56 +881,6 @@ func TestParsePortSpec(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestWithScanMode(t *testing.T) {
-	logger := createTestLogger()
-	h := NewScanHandler(nilScanServicer{}, logger, metrics.NewRegistry())
-
-	t.Run("sets scan mode and returns same handler", func(t *testing.T) {
-		result := h.WithScanMode("syn")
-		assert.Equal(t, "syn", h.scanMode)
-		// Must return the same pointer so callers can chain.
-		assert.Same(t, h, result)
-	})
-
-	t.Run("overwrites previous scan mode", func(t *testing.T) {
-		h.WithScanMode("connect")
-		assert.Equal(t, "connect", h.scanMode)
-		h.WithScanMode("aggressive")
-		assert.Equal(t, "aggressive", h.scanMode)
-	})
-
-	t.Run("empty string is accepted", func(t *testing.T) {
-		h.WithScanMode("")
-		assert.Equal(t, "", h.scanMode)
-	})
-}
-
-func TestFirstNonEmpty(t *testing.T) {
-	t.Run("returns first non-empty value", func(t *testing.T) {
-		assert.Equal(t, "a", firstNonEmpty("a", "b", "c"))
-	})
-
-	t.Run("skips leading empty strings", func(t *testing.T) {
-		assert.Equal(t, "second", firstNonEmpty("", "second", "third"))
-	})
-
-	t.Run("all empty returns empty string", func(t *testing.T) {
-		assert.Equal(t, "", firstNonEmpty("", "", ""))
-	})
-
-	t.Run("no arguments returns empty string", func(t *testing.T) {
-		assert.Equal(t, "", firstNonEmpty())
-	})
-
-	t.Run("single non-empty value", func(t *testing.T) {
-		assert.Equal(t, "only", firstNonEmpty("only"))
-	})
-
-	t.Run("single empty value returns empty string", func(t *testing.T) {
-		assert.Equal(t, "", firstNonEmpty(""))
-	})
 }
 
 func TestValidateScanRequest_CIDRTarget(t *testing.T) {
@@ -1271,26 +1221,27 @@ func TestScanHandler_StartScan_Integration(t *testing.T) {
 	createdScan, err := db.NewScanRepository(database).CreateScan(ctx, scanData)
 	require.NoError(t, err)
 
-	// StartScan runs the scan in the background; it must not reach nmap.
-	handler.scanRunner = func(_ context.Context, _ *scanning.ScanConfig, _ *db.DB) (*scanning.ScanResult, error) {
-		return &scanning.ScanResult{}, nil
-	}
+	// A dispatcher whose queue is never started: the scan is accepted and
+	// waits for a worker.
+	repo := db.NewScanRepository(database)
+	handler.SetScanDispatcher(services.NewScanDispatcher(
+		repo, scanning.NewScanQueue(1, 1), database, createTestLogger()))
 
-	// Start the scan
 	req := httptest.NewRequest("POST", fmt.Sprintf("/api/v1/scans/%s/start", createdScan.ID), http.NoBody)
 	req = mux.SetURLVars(req, map[string]string{"id": createdScan.ID.String()})
 	w := httptest.NewRecorder()
 
 	handler.StartScan(w, req)
 
-	// Should return OK
-	assert.True(t, w.Code == http.StatusOK || w.Code == http.StatusAccepted, "Expected 200 or 202, got %d", w.Code)
+	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
+	scan, err := repo.GetScan(ctx, createdScan.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "pending", scan.Status, "the scan waits for a worker")
 
-	// Wait for the background scan to finish before the database is cleaned up.
-	require.Eventually(t, func() bool {
-		scan, err := db.NewScanRepository(database).GetScan(ctx, createdScan.ID)
-		return err == nil && scan.Status == "completed"
-	}, 5*time.Second, 20*time.Millisecond, "the background scan was never completed")
+	// Starting it again while it waits is a conflict.
+	w = httptest.NewRecorder()
+	handler.StartScan(w, req)
+	assert.Equal(t, http.StatusConflict, w.Code, w.Body.String())
 }
 
 func TestScanHandler_StopScan_Integration(t *testing.T) {
