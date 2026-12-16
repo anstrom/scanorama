@@ -873,3 +873,52 @@ func TestAdhocScan_NestedNetworkUsesScheduledNetwork(t *testing.T) {
 		`SELECT network_id FROM scan_jobs WHERE id = $1`, fallbackID).Scan(&networkID))
 	assert.Equal(t, nested, networkID)
 }
+
+// TestStoreScanResults_CallsPostScanHookAfterEnrichment checks that storing a
+// scan's results ends with the post-scan hook being called for the stored
+// host, once enrichment is done (#1292).
+func TestStoreScanResults_CallsPostScanHookAfterEnrichment(t *testing.T) {
+	database := setupTestDB(t)
+	if database == nil {
+		return
+	}
+
+	ctx := context.Background()
+	const ip = "10.48.46.1"
+	cleanupHost(t, database, ip)
+
+	calls := make(chan []uuid.UUID, 16)
+	SetPostScanHook(func(_ *db.DB, hostIDs []uuid.UUID) {
+		select {
+		case calls <- hostIDs:
+		default:
+		}
+	})
+	t.Cleanup(func() { SetPostScanHook(nil) })
+
+	config := &ScanConfig{Targets: []string{ip}, Ports: "22", ScanType: "connect"}
+	result := &ScanResult{
+		StartTime: time.Now(),
+		Duration:  time.Second,
+		Stats:     HostStats{Up: 1, Total: 1},
+		Hosts:     []Host{{Address: ip, Status: "up"}},
+	}
+	require.NoError(t, storeScanResults(ctx, database, config, result, nil))
+
+	var hostID uuid.UUID
+	require.NoError(t, database.QueryRowContext(ctx,
+		`SELECT id FROM hosts WHERE ip_address = $1`, ip).Scan(&hostID))
+
+	// DNS enrichment of the host bounds how long the hook waits.
+	deadline := time.After(3 * time.Minute)
+	for {
+		select {
+		case got := <-calls:
+			if len(got) == 1 && got[0] == hostID {
+				return
+			}
+		case <-deadline:
+			t.Fatal("post-scan hook not called for the stored host")
+		}
+	}
+}

@@ -11,6 +11,7 @@ import (
 	"net"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Ullaakut/nmap/v3"
@@ -861,30 +862,45 @@ func storeScanResults(
 	}
 	logging.Debug("Successfully stored all scan results")
 
-	// Run DNS enrichment in the background — failures are non-fatal.
+	// Enrichment runs in the background and is best-effort: failures are
+	// only logged.
+	enrichers := []func(){
+		func() { runBannerEnrichment(database, result.Hosts) },
+		func() { runSNMPEnrichment(database, result.Hosts, config) },
+		func() { runNSEDataStorage(database, result.Hosts) },
+	}
+	var hostIDs []uuid.UUID
 	if len(storedHosts) > 0 {
-		go runDNSEnrichment(database, storedHosts)
-		// Initial knowledge score update captures OS + ports + freshness.
-		hostIDs := make([]uuid.UUID, 0, len(storedHosts))
+		enrichers = append(enrichers, func() { runDNSEnrichment(database, storedHosts) })
+		hostIDs = make([]uuid.UUID, 0, len(storedHosts))
 		for _, h := range storedHosts {
 			hostIDs = append(hostIDs, h.ID)
 		}
-		// When a PostScanHook is registered it owns knowledge-score
-		// recalculation; otherwise fall back to the built-in updater.
-		if hasPostScanHook() {
-			go callPostScanHook(database, hostIDs)
-		} else {
-			go runKnowledgeScoreUpdate(database, hostIDs)
-		}
+		// Scores and device types reflect the scan at once; the post-scan
+		// hook waits for enrichment (see enrichThenReEvaluate).
+		go runKnowledgeScoreUpdate(database, hostIDs)
 		go callAlertEvaluator()
 	}
-
-	// Launch banner enrichment in the background — best-effort, non-blocking.
-	go runBannerEnrichment(database, result.Hosts)
-	go runSNMPEnrichment(database, result.Hosts, config)
-	go runNSEDataStorage(database, result.Hosts)
+	go enrichThenReEvaluate(database, hostIDs, enrichers...)
 
 	return nil
+}
+
+// enrichThenReEvaluate runs the enrichment tasks concurrently and, once all
+// of them have returned, calls the post-scan hook for hostIDs. The hook
+// decides a host's next smart-scan stage, so it must see what enrichment
+// stored: run alongside it, it judged a host on the scan alone, so after an
+// identity scan the name DNS enrichment found was not there yet, and nothing
+// evaluated the host again until some other scan touched it (#1292).
+func enrichThenReEvaluate(database *db.DB, hostIDs []uuid.UUID, tasks ...func()) {
+	var wg sync.WaitGroup
+	for _, task := range tasks {
+		wg.Go(task)
+	}
+	wg.Wait()
+	if len(hostIDs) > 0 {
+		callPostScanHook(database, hostIDs)
+	}
 }
 
 // createAdhocScanJob handles the nil-scanID path in storeScanResults (the

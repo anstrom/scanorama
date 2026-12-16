@@ -16,7 +16,9 @@ import (
 
 // fakeScanJobs stands in for scan_jobs: createScan records the names of the
 // scans auto-progression creates and taken answers the stage check from them,
-// the way SmartScanStageTaken does for a scan that is still pending.
+// the way SmartScanStageTaken does for a scan that is pending, running or ran
+// within the window. Which rows count is tested against Postgres in
+// internal/db's TestSmartScanStageTaken.
 type fakeScanJobs struct {
 	mu    sync.Mutex
 	names []string
@@ -286,4 +288,40 @@ func TestCreateAndQueueScan_FailsUnqueuedScanWithCancelledContext(t *testing.T) 
 	require.Error(t, err)
 	require.True(t, called)
 	assert.NoError(t, gotErr, "failUnqueued must not inherit the cancelled caller context")
+}
+
+// TestReEvaluateHosts_AfterIdentityScan evaluates a host the way the
+// post-scan hook does once an identity scan and its enrichment are done
+// (#1292). With a name stored the host moves on to the next stage; without
+// one, the identity stage that just ran, whatever its source, is not queued
+// again.
+func TestReEvaluateHosts_AfterIdentityScan(t *testing.T) {
+	tests := []struct {
+		name     string
+		hostname *string
+		want     string // stage queued after the identity scan, "" for none
+	}{
+		{name: "name found", hostname: strPtr("nas.example.com"), want: stagePortExpansion},
+		{name: "no name found", hostname: nil, want: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			jobs := &fakeScanJobs{}
+			host := hostUp("10.0.1.230")
+			host.Hostname = tt.hostname
+			host.OSFamily = strPtr("linux")
+			svc := newDedupeSvc(t, jobs, host)
+
+			identity := smartScanName("10.0.1.230", stageIdentityEnrichment)
+			jobs.names = []string{identity} // the identity scan that just ran
+
+			svc.ReEvaluateHosts(nil, []uuid.UUID{host.ID})
+
+			want := []string{identity}
+			if tt.want != "" {
+				want = append(want, smartScanName("10.0.1.230", tt.want))
+			}
+			assert.Equal(t, want, jobs.queued())
+		})
+	}
 }

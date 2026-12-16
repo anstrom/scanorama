@@ -76,8 +76,8 @@ var (
 )
 
 // SetPostScanHook registers a callback to be called after scan results are
-// stored and knowledge scores are queued for recalculation. Call once at
-// application startup. Pass nil to clear.
+// stored and post-scan enrichment has finished. Call once at application
+// startup. Pass nil to clear.
 func SetPostScanHook(fn postScanHookFn) {
 	postScanHookMu.Lock()
 	postScanHookFunc = fn
@@ -93,14 +93,4 @@ func callPostScanHook(database *db.DB, hostIDs []uuid.UUID) {
 	if fn != nil {
 		fn(database, hostIDs)
 	}
-}
-
-// hasPostScanHook reports whether a hook is currently registered.
-// Used by scan.go to decide whether to fall back to the built-in
-// knowledge-score update goroutine.
-func hasPostScanHook() bool {
-	postScanHookMu.RLock()
-	has := postScanHookFunc != nil
-	postScanHookMu.RUnlock()
-	return has
 }
