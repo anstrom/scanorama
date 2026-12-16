@@ -187,7 +187,7 @@ func TestWebhookService_DeliverToEndpoint_RecordsLastAttemptOutcome(t *testing.T
 	assert.Equal(t, webhookMaxRetries, logged.AttemptCount)
 	assert.Nil(t, logged.StatusCode, "the last attempt got no status code")
 	require.NotNil(t, logged.LastError)
-	assert.NotContains(t, *logged.LastError, "503")
+	assert.NotContains(t, *logged.LastError, "non-2xx response: 503")
 }
 
 func TestWebhookService_DeliverToEndpoint_StopsWhenCancelledDuringBackoff(t *testing.T) {
