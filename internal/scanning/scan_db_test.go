@@ -807,3 +807,69 @@ func TestRunScanWithDB_IntegrationTest(t *testing.T) {
 		assert.Equal(t, "127.0.0.1", host.IPAddress.String())
 	}
 }
+
+// TestAdhocScan_NestedNetworkUsesScheduledNetwork covers #1298: a scheduled
+// scan of a host inside a network nested in the scheduled one is linked to
+// the scheduled network, not the most specific containing one, and stores
+// its own name, targets, ports and scan type.
+func TestAdhocScan_NestedNetworkUsesScheduledNetwork(t *testing.T) {
+	database := setupTestDB(t)
+	if database == nil {
+		return
+	}
+	// A cleanup, not a defer: the network cleanups below must run first.
+	t.Cleanup(func() { _ = database.Close() })
+	ctx := context.Background()
+
+	addNetwork := func(name, cidr string) uuid.UUID {
+		cleanupNetworksByName(t, database, name)
+		cleanupNetworksByCIDR(t, database, cidr)
+		id := uuid.New()
+		_, err := database.ExecContext(ctx, `
+			INSERT INTO networks (id, name, cidr, scan_ports, scan_type,
+			                     is_active, scan_enabled, discovery_method)
+			VALUES ($1, $2, $3, '22', 'connect', true, true, 'tcp')
+		`, id, name, cidr)
+		require.NoError(t, err)
+		t.Cleanup(func() {
+			_, _ = database.ExecContext(context.Background(), `DELETE FROM networks WHERE id = $1`, id)
+		})
+		return id
+	}
+	scheduled := addNetwork("sched-outer-1298", "192.0.2.0/24")
+	nested := addNetwork("sched-inner-1298", "192.0.2.0/29")
+
+	config := &ScanConfig{
+		Name:      "nightly: 192.0.2.5",
+		Targets:   []string{"192.0.2.5"},
+		Ports:     "22,80",
+		ScanType:  scanTypeConnect,
+		NetworkID: &scheduled,
+	}
+	jobID, err := createAdhocScanJob(ctx, database, db.NewScanJobRepository(database), config,
+		NewScanResult(), `{"hosts_up": 1}`)
+	require.NoError(t, err)
+
+	var networkID uuid.UUID
+	require.NoError(t, database.QueryRowContext(ctx,
+		`SELECT network_id FROM scan_jobs WHERE id = $1`, jobID).Scan(&networkID))
+	assert.Equal(t, scheduled, networkID, "linked to the scheduled network, not the nested one")
+	assert.NotEqual(t, nested, networkID)
+
+	scan, err := db.NewScanRepository(database).GetScan(ctx, jobID)
+	require.NoError(t, err)
+	assert.Equal(t, "nightly: 192.0.2.5", scan.Name)
+	assert.Equal(t, []string{"192.0.2.5"}, scan.Targets, "the host scanned, not the network's CIDR")
+	assert.Equal(t, "22,80", scan.Ports)
+	assert.Equal(t, scanTypeConnect, scan.ScanType)
+
+	// Without a scheduled network the job still falls back to the most
+	// specific containing one.
+	config.NetworkID = nil
+	fallbackID, err := createAdhocScanJob(ctx, database, db.NewScanJobRepository(database), config,
+		NewScanResult(), `{"hosts_up": 1}`)
+	require.NoError(t, err)
+	require.NoError(t, database.QueryRowContext(ctx,
+		`SELECT network_id FROM scan_jobs WHERE id = $1`, fallbackID).Scan(&networkID))
+	assert.Equal(t, nested, networkID)
+}

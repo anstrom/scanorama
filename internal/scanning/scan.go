@@ -887,9 +887,12 @@ func storeScanResults(
 	return nil
 }
 
-// createAdhocScanJob handles the nil-scanID path in storeScanResults:
-// it resolves the first scan target to a containing network (if any),
-// builds a new scan_job row, and returns the new job UUID.
+// createAdhocScanJob handles the nil-scanID path in storeScanResults (the
+// scheduler's per-host scans): it creates a completed scan_job row for the
+// run and returns its UUID. The row is linked to config.NetworkID, the
+// network the scan was run for, or else to the most specific registered
+// network containing the first target, and it stores its own name, targets,
+// ports and scan type in execution_details, as API scans do.
 func createAdhocScanJob(
 	ctx context.Context,
 	database *db.DB,
@@ -901,33 +904,39 @@ func createAdhocScanJob(
 	if len(config.Targets) == 0 {
 		return uuid.Nil, fmt.Errorf("cannot create ad-hoc scan job: no targets specified")
 	}
-	target := config.Targets[0]
-	lookupKey := normaliseToCIDR(target)
-
-	networkID, err := findContainingNetwork(ctx, database, lookupKey)
+	networkID, err := adhocScanNetwork(ctx, database, config)
 	if err != nil {
-		logging.Error("Failed to look up containing network", "error", err)
-		return uuid.Nil, fmt.Errorf("failed to look up containing network: %w", err)
+		return uuid.Nil, err
 	}
-	if networkID == uuid.Nil {
-		logging.Debug("Ad-hoc scan has no registered containing network", "target", target)
-	} else {
-		logging.Debug("Ad-hoc scan attached to registered network",
-			"target", target, "network_id", networkID)
+
+	name := config.Name
+	if name == "" {
+		name = strings.Join(config.Targets, ", ")
+	}
+	details, err := db.RunDetails{
+		Name:        name,
+		Targets:     config.Targets,
+		Ports:       config.Ports,
+		ScanType:    config.ScanType,
+		OSDetection: config.OSDetection,
+	}.JSON()
+	if err != nil {
+		return uuid.Nil, err
 	}
 
 	jobID := uuid.New()
 	now := time.Now()
 	scanJob := &db.ScanJob{
-		ID:     jobID,
-		Status: db.ScanJobStatusCompleted,
+		ID:               jobID,
+		Status:           db.ScanJobStatusCompleted,
+		StartedAt:        &result.StartTime,
+		CompletedAt:      &now,
+		ScanStats:        db.JSONB(statsJSON),
+		ExecutionDetails: details,
 	}
 	if networkID != uuid.Nil {
 		scanJob.NetworkID = &networkID
 	}
-	scanJob.StartedAt = &result.StartTime
-	scanJob.CompletedAt = &now
-	scanJob.ScanStats = db.JSONB(statsJSON)
 
 	logging.Debug("Creating scan job", "job_id", scanJob.ID, "network_id", scanJob.NetworkID)
 	if err := jobRepo.Create(ctx, scanJob); err != nil {
@@ -936,6 +945,25 @@ func createAdhocScanJob(
 	}
 	logging.Debug("Successfully created scan job", "job_id", scanJob.ID)
 	return jobID, nil
+}
+
+// adhocScanNetwork returns the network an ad-hoc scan job is linked to:
+// config.NetworkID when set, else the most specific registered network
+// containing the first target, or uuid.Nil when there is none.
+func adhocScanNetwork(ctx context.Context, database *db.DB, config *ScanConfig) (uuid.UUID, error) {
+	if config.NetworkID != nil {
+		return *config.NetworkID, nil
+	}
+	target := config.Targets[0]
+	networkID, err := findContainingNetwork(ctx, database, normaliseToCIDR(target))
+	if err != nil {
+		logging.Error("Failed to look up containing network", "error", err)
+		return uuid.Nil, fmt.Errorf("failed to look up containing network: %w", err)
+	}
+	if networkID == uuid.Nil {
+		logging.Debug("Ad-hoc scan has no registered containing network", "target", target)
+	}
+	return networkID, nil
 }
 
 // normaliseToCIDR converts a raw scan target into a CIDR string suitable for

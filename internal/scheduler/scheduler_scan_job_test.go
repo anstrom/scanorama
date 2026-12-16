@@ -789,3 +789,70 @@ func TestProcessHostsForScanning_WaitGroupCompletes(t *testing.T) {
 		t.Fatal("processHostsForScanning did not return within 10 s")
 	}
 }
+
+// TestProcessHostsViaQueue_LinksScanToScheduledNetwork covers #1298: the
+// per-host scan carries the schedule's network and a name of its own, so the
+// scan job it creates is linked to the scheduled network rather than the
+// most specific registered network containing the host.
+func TestProcessHostsViaQueue_LinksScanToScheduledNetwork(t *testing.T) {
+	mgr, mock := newMockProfileManager(t)
+	osFamilyVal, _ := pq.StringArray{"linux"}.Value()
+	emptyVal, _ := pq.StringArray{}.Value()
+	optionsVal, _ := db.JSONB(nil).Value()
+	now := time.Now()
+	mock.ExpectQuery("SELECT").WithArgs("queue-profile").WillReturnRows(sqlmock.NewRows([]string{
+		"id", "name", "description", "os_family", "os_pattern",
+		"ports", "scan_type", "timing", "scripts", "options",
+		"priority", "built_in", "created_at", "updated_at",
+	}).AddRow("queue-profile", "Queue", "d", osFamilyVal, emptyVal, "22,80", "connect", "normal",
+		emptyVal, optionsVal, 10, false, now, now))
+
+	q := scanning.NewScanQueue(1, 5)
+	ctx, cancel := context.WithCancel(context.Background())
+	q.Start(ctx)
+	defer cancel()
+
+	s := NewScheduler(nil, nil, mgr)
+	s.WithScanQueue(q)
+	var got *scanning.ScanConfig
+	s.scanRunner = func(_ context.Context, cfg *scanning.ScanConfig, _ *db.DB) (*scanning.ScanResult, error) {
+		got = cfg
+		return &scanning.ScanResult{}, nil
+	}
+
+	networkID := uuid.New()
+	config := &ScanJobConfig{ProfileID: "queue-profile", NetworkID: networkID.String(), Name: "nightly"}
+	s.processHostsViaQueue(context.Background(), []*db.Host{hostWithIP("10.4.0.9")}, config)
+
+	require.NotNil(t, got, "the host was scanned")
+	require.NotNil(t, got.NetworkID)
+	assert.Equal(t, networkID, *got.NetworkID)
+	assert.Equal(t, "nightly: 10.4.0.9", got.Name)
+	assert.Nil(t, got.ScanID, "the scan job is created after the run")
+}
+
+func TestIdentifyHostScan(t *testing.T) {
+	host := hostWithIP("10.4.0.9")
+
+	t.Run("scheduled network", func(t *testing.T) {
+		id := uuid.New()
+		cfg := &scanning.ScanConfig{}
+		identifyHostScan(cfg, &ScanJobConfig{NetworkID: id.String(), Name: "nightly"}, host)
+		require.NotNil(t, cfg.NetworkID)
+		assert.Equal(t, id, *cfg.NetworkID)
+		assert.Equal(t, "nightly: 10.4.0.9", cfg.Name)
+	})
+
+	t.Run("explicit CIDRs leave the network to the lookup", func(t *testing.T) {
+		cfg := &scanning.ScanConfig{}
+		identifyHostScan(cfg, &ScanJobConfig{Networks: []string{"10.4.0.0/24"}}, host)
+		assert.Nil(t, cfg.NetworkID)
+		assert.Equal(t, "10.4.0.9", cfg.Name)
+	})
+
+	t.Run("invalid network ID is ignored", func(t *testing.T) {
+		cfg := &scanning.ScanConfig{}
+		identifyHostScan(cfg, &ScanJobConfig{NetworkID: "not-a-uuid", Name: "nightly"}, host)
+		assert.Nil(t, cfg.NetworkID)
+	})
+}

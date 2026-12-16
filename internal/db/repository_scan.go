@@ -246,6 +246,32 @@ func (r *ScanRepository) ListScans(
 	return scans, total, nil
 }
 
+// RunDetails is what a scan made outside CreateScan stores about itself in
+// execution_details, under the same keys CreateScan uses, so it reads back
+// with its own name, targets, ports and scan type rather than its network's.
+type RunDetails struct {
+	Name        string
+	Targets     []string
+	Ports       string
+	ScanType    string
+	OSDetection bool
+}
+
+// JSON returns the execution_details value for d.
+func (d RunDetails) JSON() (JSONB, error) {
+	b, err := json.Marshal(map[string]interface{}{
+		colOSDetection: d.OSDetection,
+		"name":         d.Name,
+		"ports":        d.Ports,
+		colScanType:    d.ScanType,
+		"scan_targets": d.Targets,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("marshal execution details: %w", err)
+	}
+	return JSONB(b), nil
+}
+
 // createScanJob inserts a single scan_jobs row.
 //
 // The scan's own ports, scan_type and run options are always stored in

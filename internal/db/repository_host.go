@@ -914,12 +914,12 @@ func (r *HostRepository) BulkDeleteHosts(ctx context.Context, ids []uuid.UUID) (
 //   - it stored port results for the host, or
 //   - the host's IP is in its targets, so a scan that found the host down is
 //     still part of its history. Targets are the job's scan_targets list,
-//     which createScanJob always stores. A job made by CreateScan before
-//     that (execution_details set, no list) falls back to its network's
-//     CIDR. Ad-hoc jobs (scheduler and CLI runs) leave execution_details
-//     NULL and point network_id at the containing network of whatever they
-//     scanned, which may be a different host, so only their port results
-//     count.
+//     which createScanJob and the scheduler's per-host jobs always store. A
+//     job made by CreateScan before that (execution_details set, no list)
+//     falls back to its network's CIDR. Scheduler jobs from before they
+//     stored their details leave execution_details NULL and point
+//     network_id at the containing network of whatever they scanned, which
+//     may be a different host, so only their port results count.
 //
 // Targets were validated by the API as an IP, a CIDR or a hostname, and a
 // hostname never contains "/" or ":". So a target with either is a CIDR or
