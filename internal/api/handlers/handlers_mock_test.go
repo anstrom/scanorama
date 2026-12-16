@@ -2459,6 +2459,9 @@ func TestNetworkHandler_CreateNetworkExclusion_Mock(t *testing.T) {
 		excl := makeNetworkExclusion(exclID, &networkID, "10.0.0.1/32")
 
 		svc.EXPECT().
+			GetNetworkByID(gomock.Any(), networkID).
+			Return(&services.NetworkWithExclusions{Network: makeNetwork(networkID, "lab", "10.0.0.0/16")}, nil)
+		svc.EXPECT().
 			AddExclusion(gomock.Any(), &networkID, "10.0.0.1/32", "reserved host").
 			Return(excl, nil)
 
@@ -2551,6 +2554,9 @@ func TestNetworkHandler_CreateNetworkExclusion_Mock(t *testing.T) {
 		defer ctrl.Finish()
 
 		networkID := uuid.New()
+		svc.EXPECT().
+			GetNetworkByID(gomock.Any(), networkID).
+			Return(&services.NetworkWithExclusions{Network: makeNetwork(networkID, "lab", "10.0.0.0/16")}, nil)
 		svc.EXPECT().
 			AddExclusion(gomock.Any(), &networkID, "10.0.0.0/24", "").
 			Return(makeNetworkExclusion(uuid.New(), &networkID, "10.0.0.0/24"), nil)

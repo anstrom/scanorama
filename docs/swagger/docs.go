@@ -4643,7 +4643,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Add an exclusion rule to a specific network",
+                "description": "Add an exclusion rule to a specific network. The excluded range must lie inside the\nnetwork's CIDR; use a global exclusion for any other range.",
                 "consumes": [
                     "application/json"
                 ],
@@ -4689,6 +4689,12 @@ const docTemplate = `{
                     },
                     "401": {
                         "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }

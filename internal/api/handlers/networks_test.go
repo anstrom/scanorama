@@ -1897,13 +1897,16 @@ func TestNetworkHandler_CreateNetworkExclusion(t *testing.T) {
 
 	// Create a test network
 	var networkID string
+	networkCIDR := generateUniqueCIDR(54)
 	err := database.QueryRow(`
 		INSERT INTO networks (name, cidr, discovery_method, is_active, scan_enabled)
 		VALUES ($1, $2, $3, $4, $5)
 		RETURNING id`,
 		generateUniqueNetworkName("HandlerTest CreateExclusion Network"),
-		generateUniqueCIDR(54), "ping", true, true).Scan(&networkID)
+		networkCIDR, "ping", true, true).Scan(&networkID)
 	require.NoError(t, err)
+	// The network's first /28: an exclusion must lie inside the network.
+	insideCIDR := strings.Replace(networkCIDR, ".0/24", ".0/28", 1)
 
 	tests := []struct {
 		name           string
@@ -1916,7 +1919,7 @@ func TestNetworkHandler_CreateNetworkExclusion(t *testing.T) {
 			name:      "create valid network exclusion",
 			networkID: networkID,
 			body: CreateExclusionRequest{
-				ExcludedCIDR: "192.168.54.0/28",
+				ExcludedCIDR: insideCIDR,
 				Reason:       stringPtr("test reason"),
 			},
 			expectedStatus: http.StatusCreated,
@@ -1927,6 +1930,14 @@ func TestNetworkHandler_CreateNetworkExclusion(t *testing.T) {
 				assert.NotEmpty(t, exclusion["id"])
 				assert.NotEmpty(t, exclusion["excluded_cidr"])
 			},
+		},
+		{
+			name:      "create exclusion outside the network",
+			networkID: networkID,
+			body: CreateExclusionRequest{
+				ExcludedCIDR: "192.168.54.0/28",
+			},
+			expectedStatus: http.StatusBadRequest,
 		},
 		{
 			name:      "create exclusion with invalid CIDR",

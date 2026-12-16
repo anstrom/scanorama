@@ -1050,7 +1050,8 @@ export interface paths {
         put?: never;
         /**
          * Create network exclusion
-         * @description Add an exclusion rule to a specific network
+         * @description Add an exclusion rule to a specific network. The excluded range must lie inside the
+         *     network's CIDR; use a global exclusion for any other range.
          */
         post: operations["createNetworkExclusion"];
         delete?: never;
@@ -7523,6 +7524,15 @@ export interface operations {
             };
             /** @description Unauthorized */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
