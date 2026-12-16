@@ -1437,6 +1437,65 @@ func TestHostHandler_CreateHost_Conflict(t *testing.T) {
 	})
 }
 
+func TestHostHandler_CreateHost_IPv4MappedConflictsWithIPv4(t *testing.T) {
+	h, store, ctrl := newHostHandlerWithMock(t)
+	defer ctrl.Finish()
+
+	// 192.0.2.10 already exists: the store reports a conflict for it, and
+	// only for it, so the 409 proves the mapped address was unmapped.
+	store.EXPECT().
+		CreateHost(gomock.Any(), gomock.Any()).
+		DoAndReturn(func(_ context.Context, input db.CreateHostInput) (*db.Host, error) {
+			if input.IPAddress == "192.0.2.10" {
+				return nil, conflictErr("host", "already exists")
+			}
+			return nil, fmt.Errorf("unexpected ip_address %q", input.IPAddress)
+		})
+
+	body := strings.NewReader(`{"ip_address":"::ffff:192.0.2.10"}`)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/hosts", body)
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+
+	h.CreateHost(w, req)
+
+	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+	var raw map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
+	assert.Equal(t, "host with IP 192.0.2.10 already exists", raw["message"])
+}
+
+func TestHostHandler_CreateHost_StoresCanonicalIP(t *testing.T) {
+	tests := []struct{ in, want string }{
+		{"::ffff:10.1.2.3", "10.1.2.3"},
+		{"10.1.2.3", "10.1.2.3"},
+		{"2001:DB8::1", "2001:db8::1"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.in, func(t *testing.T) {
+			h, store, ctrl := newHostHandlerWithMock(t)
+			defer ctrl.Finish()
+
+			store.EXPECT().
+				CreateHost(gomock.Any(), gomock.Any()).
+				DoAndReturn(func(_ context.Context, input db.CreateHostInput) (*db.Host, error) {
+					assert.Equal(t, tt.want, input.IPAddress)
+					return &db.Host{ID: uuid.New(), IPAddress: db.IPAddr{IP: net.ParseIP(input.IPAddress)}}, nil
+				})
+
+			body := strings.NewReader(`{"ip_address":"` + tt.in + `"}`)
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/hosts", body)
+			w := httptest.NewRecorder()
+			h.CreateHost(w, req)
+
+			require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+			var raw map[string]any
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
+			assert.Equal(t, tt.want, raw["ip_address"])
+		})
+	}
+}
+
 func TestHostHandler_CreateHost_ActiveDefaultsToScanned(t *testing.T) {
 	tests := []struct {
 		name               string

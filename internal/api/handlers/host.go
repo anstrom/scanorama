@@ -875,16 +875,21 @@ func (h *HostHandler) GetHostNetworks(w http.ResponseWriter, r *http.Request) {
 
 // Helper methods
 
-// validateHostRequest validates a host request.
+// validateHostRequest validates a host request and rewrites req.IP to its
+// canonical form.
 func (h *HostHandler) validateHostRequest(req *HostRequest) error {
 	if req.IP == "" {
 		return fmt.Errorf("host IP is required")
 	}
 
-	// Basic IP format validation
-	if net.ParseIP(req.IP) == nil {
+	ip := net.ParseIP(req.IP)
+	if ip == nil {
 		return fmt.Errorf("invalid IP address format: %s", req.IP)
 	}
+	// Store the canonical form: an IPv4-mapped IPv6 address (::ffff:a.b.c.d)
+	// becomes plain IPv4, so it hits the unique constraint of the existing
+	// IPv4 host instead of creating a second inet row of family 6.
+	req.IP = ip.String()
 
 	if len(req.Hostname) > maxHostnameLength {
 		return fmt.Errorf("hostname too long (max %d characters)", maxHostnameLength)
