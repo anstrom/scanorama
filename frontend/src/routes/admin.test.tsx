@@ -198,6 +198,32 @@ describe("AdminPage", () => {
     expect(screen.getByText("w1")).toBeInTheDocument();
   });
 
+  it("shows the average job duration when jobs have run", () => {
+    mockUseWorkers.mockReturnValue({
+      data: {
+        avg_job_duration: 12_400_000_000, // 12.4s in nanoseconds
+        workers: [{ id: "w1", status: "idle", current_job: null }],
+      },
+      isLoading: false,
+      isError: false,
+    } as any);
+    render(<AdminPage />);
+    expect(screen.getByText(/avg job 12\.4s/)).toBeInTheDocument();
+  });
+
+  it("omits the average job duration before any job has run", () => {
+    mockUseWorkers.mockReturnValue({
+      data: {
+        avg_job_duration: 0,
+        workers: [{ id: "w1", status: "idle", current_job: null }],
+      },
+      isLoading: false,
+      isError: false,
+    } as any);
+    render(<AdminPage />);
+    expect(screen.queryByText(/avg job/)).not.toBeInTheDocument();
+  });
+
   it("shows empty state when no workers are running", () => {
     mockUseWorkers.mockReturnValue({
       data: { workers: [] },
