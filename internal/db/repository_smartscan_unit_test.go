@@ -134,8 +134,8 @@ func TestSmartScanRepository_AutoQueuedScanCount(t *testing.T) {
 const wantStageTakenSQL = `
 	SELECT EXISTS( SELECT 1 FROM scan_jobs sj WHERE sj.execution_details->>'name' = $1
 	AND (sj.status = 'running' OR (sj.status = 'pending' AND sj.queued_at IS NOT NULL)
-	OR (sj.source = $2 AND sj.created_at >= $3 AND (sj.status = 'completed'
-	OR (sj.status = 'failed' AND COALESCE(sj.error_message, '') NOT IN ($4, $5, $6, $7))))) )`
+	OR (sj.created_at >= $2 AND (sj.status = 'completed'
+	OR (sj.status = 'failed' AND COALESCE(sj.error_message, '') NOT IN ($3, $4, $5, $6))))) )`
 
 func TestSmartScanRepository_SmartScanStageTaken(t *testing.T) {
 	database, mock := newMockDB(t)
@@ -146,7 +146,7 @@ func TestSmartScanRepository_SmartScanStageTaken(t *testing.T) {
 
 	for _, want := range []bool{true, false} {
 		mock.ExpectQuery(exactSQL(wantStageTakenSQL)).
-			WithArgs(name, ScanSourceAuto, since, staleJobMessage, ScanShutdownMessage, UnqueuedSmartScanMessage,
+			WithArgs(name, since, staleJobMessage, ScanShutdownMessage, UnqueuedSmartScanMessage,
 				UnqueuedScanMessage).
 			WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(want))
 		got, err := repo.SmartScanStageTaken(context.Background(), name, since)

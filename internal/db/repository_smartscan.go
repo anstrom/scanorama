@@ -118,14 +118,19 @@ const UnqueuedSmartScanMessage = "smart scan could not be queued"
 // SmartScanStageTaken reports whether the smart scan named name (one host and
 // stage) needs no new auto-progression run because a scan of that name:
 //   - is running, or pending and queued, whatever its source; or
-//   - was auto-queued at or after since and completed, or failed for a reason
-//     a rerun would likely hit again.
+//   - was created at or after since, whatever its source, and completed, or
+//     failed for a reason a rerun would likely hit again.
+//
+// A stage that ran and left the gap open would only find the same again,
+// whoever queued it: a batch, a schedule, a user or auto-progression. The
+// post-scan evaluation runs after the scan has completed, so a completed
+// scan must count here or the stage is re-queued right after it ran (#1292).
 //
 // A pending row that was never queued (its enqueue failed) does not count:
-// no worker will ever pick it up. Nor do auto scans that failed because the
+// no worker will ever pick it up. Nor do scans that failed because the
 // server restarted under them or that could not be queued: those never got
-// to run, so they say nothing about the stage; the same goes for auto scans
-// a graceful shutdown killed (ScanShutdownMessage) or that the dispatcher
+// to run, so they say nothing about the stage; the same goes for scans a
+// graceful shutdown killed (ScanShutdownMessage) or that the dispatcher
 // failed for never being queued (UnqueuedScanMessage).
 func (r *SmartScanRepository) SmartScanStageTaken(ctx context.Context, name string, since time.Time) (bool, error) {
 	var taken bool
@@ -135,11 +140,11 @@ func (r *SmartScanRepository) SmartScanStageTaken(ctx context.Context, name stri
 			WHERE sj.execution_details->>'name' = $1
 			  AND (sj.status = 'running'
 			    OR (sj.status = 'pending' AND sj.queued_at IS NOT NULL)
-			    OR (sj.source = $2 AND sj.created_at >= $3
+			    OR (sj.created_at >= $2
 			      AND (sj.status = 'completed'
-			        OR (sj.status = 'failed' AND COALESCE(sj.error_message, '') NOT IN ($4, $5, $6, $7)))))
+			        OR (sj.status = 'failed' AND COALESCE(sj.error_message, '') NOT IN ($3, $4, $5, $6)))))
 		)
-	`, name, ScanSourceAuto, since, staleJobMessage, ScanShutdownMessage, UnqueuedSmartScanMessage,
+	`, name, since, staleJobMessage, ScanShutdownMessage, UnqueuedSmartScanMessage,
 		UnqueuedScanMessage).Scan(&taken)
 	if err != nil {
 		return false, fmt.Errorf("failed to check smart scan stage: %w", err)
