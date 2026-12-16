@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	stderrors "errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -25,6 +26,7 @@ type NetworkHandler struct {
 	discoveryStore DiscoveryStore
 	engine         *discovery.Engine
 	scanQueue      *scanning.ScanQueue
+	runs           *DiscoveryRuns
 	hostService    HostServicer
 	scanService    ScanServicer
 }
@@ -36,6 +38,7 @@ func NewNetworkHandler(
 	return &NetworkHandler{
 		BaseHandler: NewBaseHandler(logger, metricsRegistry),
 		service:     service,
+		runs:        NewDiscoveryRuns(),
 	}
 }
 
@@ -44,6 +47,13 @@ func NewNetworkHandler(
 func (h *NetworkHandler) WithDiscovery(store DiscoveryStore, engine *discovery.Engine) *NetworkHandler {
 	h.discoveryStore = store
 	h.engine = engine
+	return h
+}
+
+// WithDiscoveryRuns shares the DiscoveryHandler's run registry, so
+// POST /discovery/{id}/stop can cancel a run started from a network.
+func (h *NetworkHandler) WithDiscoveryRuns(runs *DiscoveryRuns) *NetworkHandler {
+	h.runs = runs
 	return h
 }
 
@@ -872,7 +882,8 @@ func (h *NetworkHandler) CreateGlobalExclusion(w http.ResponseWriter, r *http.Re
 //	@Summary	Start a discovery run for a network
 //	@Description	Creates a discovery job linked to the network, immediately transitions it to running, and
 //	@Description	returns the job. If a discovery engine is configured the actual nmap scan executes
-//	@Description	asynchronously. A network larger than /16 is refused with 400.
+//	@Description	asynchronously. A network larger than /16 is refused with 400, and a network that
+//	@Description	already has a running discovery job with 409.
 //	@Tags	Networks
 //	@Produce	json
 //	@Param	networkId path string true "Network ID" format(uuid)
@@ -935,16 +946,14 @@ func (h *NetworkHandler) StartNetworkDiscovery(w http.ResponseWriter, r *http.Re
 	}
 
 	// Transition the job to running.
-	if err := h.discoveryStore.StartDiscoveryJob(r.Context(), job.ID); err != nil {
-		h.logger.Error("Failed to start discovery job",
-			"request_id", requestID, "job_id", job.ID, "error", err)
-		writeError(w, r, http.StatusInternalServerError,
-			fmt.Errorf("failed to start discovery job: %w", err))
+	if status, err := h.startNetworkDiscoveryJob(r.Context(), job.ID, network); err != nil {
+		writeError(w, r, status, err)
 		return
 	}
 
 	// If an engine is wired up, run the actual nmap scan in the background.
 	if h.engine != nil {
+		ctx, cancel, done := h.runs.start(job.ID)
 		djob := &discoveryJob{
 			id:        job.ID.String(),
 			jobID:     job.ID,
@@ -953,11 +962,13 @@ func (h *NetworkHandler) StartNetworkDiscovery(w http.ResponseWriter, r *http.Re
 			engine:    h.engine,
 			database:  h.discoveryStore,
 			logger:    h.logger,
-			cancelCtx: context.Background(),
-			cleanup:   func() {},
+			cancelCtx: ctx,
+			cleanup:   done,
 		}
 
 		if err := h.submitDiscoveryJob(r.Context(), djob); err != nil {
+			cancel()
+			done()
 			h.logger.Error("Failed to submit network discovery job to queue",
 				"request_id", requestID, "job_id", job.ID, "error", err)
 			writeError(w, r, http.StatusServiceUnavailable, err)
@@ -988,6 +999,31 @@ func (h *NetworkHandler) StartNetworkDiscovery(w http.ResponseWriter, r *http.Re
 	if h.metrics != nil {
 		h.metrics.Counter("api_network_discovery_started_total", nil)
 	}
+}
+
+// startNetworkDiscoveryJob moves the job just created for network to running.
+// When the network already has a running discovery job it deletes the new
+// job, which never ran, and returns 409: the database refuses the second
+// running job atomically, so concurrent requests cannot both start one.
+func (h *NetworkHandler) startNetworkDiscoveryJob(
+	ctx context.Context, jobID uuid.UUID, network *db.Network,
+) (int, error) {
+	err := h.discoveryStore.StartDiscoveryJob(ctx, jobID)
+	if err == nil {
+		return 0, nil
+	}
+	requestID := getRequestIDFromContext(ctx)
+	if !stderrors.Is(err, db.ErrDiscoveryAlreadyRunning) {
+		h.logger.Error("Failed to start discovery job",
+			"request_id", requestID, "job_id", jobID, "error", err)
+		return http.StatusInternalServerError, fmt.Errorf("failed to start discovery job: %w", err)
+	}
+	if delErr := h.discoveryStore.DeleteDiscoveryJob(context.WithoutCancel(ctx), jobID); delErr != nil {
+		h.logger.Warn("Failed to delete a discovery job refused because one is already running",
+			"request_id", requestID, "job_id", jobID, "error", delErr)
+	}
+	return http.StatusConflict,
+		fmt.Errorf("network %q already has a discovery job running; wait for it to finish or stop it", network.Name)
 }
 
 // checkNetworkDiscoverable returns the HTTP status and error to answer with

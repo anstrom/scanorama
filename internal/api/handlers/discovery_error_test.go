@@ -144,9 +144,9 @@ func TestDiscoveryHandler_StopDiscovery_EndsRowBeforeCancelling(t *testing.T) {
 		defer ctrl.Finish()
 
 		jobID := uuid.New()
-		runCtx, cancel := context.WithCancel(context.Background())
+		runCtx, cancel, done := h.runs.start(jobID)
 		defer cancel()
-		h.cancels[jobID] = cancel
+		defer done()
 
 		store.EXPECT().
 			StopDiscoveryJob(gomock.Any(), jobID, "stopped by user").
@@ -160,7 +160,7 @@ func TestDiscoveryHandler_StopDiscovery_EndsRowBeforeCancelling(t *testing.T) {
 
 		require.Equal(t, http.StatusOK, w.Code)
 		assert.ErrorIs(t, runCtx.Err(), context.Canceled)
-		assert.NotContains(t, h.cancels, jobID)
+		assert.False(t, h.runs.running(jobID), "a stopped run is unregistered")
 	})
 
 	t.Run("keeps the run when the row cannot be stopped", func(t *testing.T) {
@@ -168,9 +168,9 @@ func TestDiscoveryHandler_StopDiscovery_EndsRowBeforeCancelling(t *testing.T) {
 		defer ctrl.Finish()
 
 		jobID := uuid.New()
-		runCtx, cancel := context.WithCancel(context.Background())
+		runCtx, cancel, done := h.runs.start(jobID)
 		defer cancel()
-		h.cancels[jobID] = cancel
+		defer done()
 
 		store.EXPECT().
 			StopDiscoveryJob(gomock.Any(), jobID, "stopped by user").

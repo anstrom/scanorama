@@ -469,7 +469,8 @@ export interface paths {
         put?: never;
         /**
          * Start discovery
-         * @description Start a discovery job
+         * @description Start a discovery job. Returns 409 when the job is already running or completed, or when
+         *     its network already has a running discovery job, and 400 when its network is larger than /16.
          */
         post: operations["startDiscovery"];
         delete?: never;
@@ -984,7 +985,8 @@ export interface paths {
          * Start a discovery run for a network
          * @description Creates a discovery job linked to the network, immediately transitions it to running, and
          *     returns the job. If a discovery engine is configured the actual nmap scan executes
-         *     asynchronously. A network larger than /16 is refused with 400.
+         *     asynchronously. A network larger than /16 is refused with 400, and a network that
+         *     already has a running discovery job with 409.
          */
         post: operations["startNetworkDiscovery"];
         delete?: never;

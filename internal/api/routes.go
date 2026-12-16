@@ -54,6 +54,7 @@ func (s *Server) setupRoutes() {
 		services.NewProfileService(d.profileRepo, s.logger), s.logger, s.metrics)
 	networkHandler := apihandlers.NewNetworkHandler(d.networkSvc, s.logger, s.metrics).
 		WithDiscovery(d.discoveryRepo, s.discoveryEngine).
+		WithDiscoveryRuns(discoveryHandler.Runs()).
 		WithHostService(d.hostSvc).
 		WithScanService(d.scanSvc)
 	groupHandler := apihandlers.NewGroupHandler(
