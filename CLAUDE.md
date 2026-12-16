@@ -37,6 +37,20 @@ git checkout main && git pull --rebase origin main
 git checkout -b feat/my-feature
 ```
 
+### Worktrees and parallel sessions
+
+Start every worktree or parallel session from the current `main`, not by resetting a stale one:
+
+```bash
+git fetch origin main:main      # bring the local main ref up to date first
+git worktree add -b fix/my-fix ../wt-my-fix main
+git merge --ff-only origin/main # catch a fresh branch up later, if main moved
+```
+
+Never use `git reset --hard`, `git clean` or `git branch -D` in a session brief, script or
+worktree setup. They are on the `ask` list in `.claude/settings.json`, so every session that runs
+one stops and waits for approval.
+
 ## Commits
 
 ### Format
