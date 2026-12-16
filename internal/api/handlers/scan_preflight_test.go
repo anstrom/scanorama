@@ -326,6 +326,7 @@ func TestScanHandler_GetScanResults_MockStore(t *testing.T) {
 			GetScanSummary(gomock.Any(), scanID).
 			Return(&db.ScanSummary{
 				ScanID: scanID, TotalHosts: 1, TotalPorts: 5, OpenPorts: 2, ClosedPorts: 1, FilteredPorts: 2,
+				Duration: 57,
 			}, nil)
 
 		router, _ := routerWithID(http.MethodGet, "/api/v1/scans/{id}/results", h.GetScanResults)
@@ -348,6 +349,7 @@ func TestScanHandler_GetScanResults_MockStore(t *testing.T) {
 		summary, ok := resp["summary"].(map[string]any)
 		require.True(t, ok, "summary object missing: %v", resp)
 		assert.Equal(t, float64(2), summary["open_ports"])
+		assert.Equal(t, float64(57), summary["duration_ms"])
 		assert.Equal(t, float64(1), summary["closed_ports"])
 		assert.Equal(t, float64(2), summary["filtered_ports"])
 	})
