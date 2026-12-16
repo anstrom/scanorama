@@ -102,7 +102,7 @@ func NewScanDispatcher(
 	}
 }
 
-// WithRunner replaces the scan executor (used by tests and the API handler).
+// WithRunner replaces the scan executor (used by tests).
 func (d *ScanDispatcher) WithRunner(runner scanning.ScanJobExecutor) *ScanDispatcher {
 	if runner != nil {
 		d.runner = runner

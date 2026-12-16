@@ -499,201 +499,6 @@ func TestScanHandler_DeleteScan_Mock(t *testing.T) {
 	})
 }
 
-func TestScanHandler_StartScan_Mock(t *testing.T) {
-	t.Run("starts pending scan", func(t *testing.T) {
-		h, store, ctrl := newScanHandlerWithMock(t)
-		defer ctrl.Finish()
-
-		id := uuid.New()
-		started := makeScan(id, "Pending Scan", "running", "connect")
-		completed := make(chan struct{})
-
-		// StartScan runs the scan in the background; it must not reach nmap.
-		h.scanRunner = func(_ context.Context, _ *scanning.ScanConfig, _ *db.DB) (*scanning.ScanResult, error) {
-			return &scanning.ScanResult{}, nil
-		}
-		store.EXPECT().StartScan(gomock.Any(), id).Return(started, nil)
-		store.EXPECT().
-			CompleteScan(gomock.Any(), id).
-			DoAndReturn(func(_ context.Context, _ uuid.UUID) error {
-				close(completed)
-				return nil
-			})
-
-		router, _ := routerWithID(http.MethodPost, "/api/v1/scans/{id}/start", h.StartScan)
-		req := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/v1/scans/%s/start", id), nil)
-		w := httptest.NewRecorder()
-		router.ServeHTTP(w, req)
-
-		assert.Equal(t, http.StatusAccepted, w.Code)
-		select {
-		case <-completed:
-		case <-time.After(2 * time.Second):
-			t.Fatal("timed out waiting for the background scan to complete")
-		}
-	})
-
-	t.Run("returns 409 when scan is already running", func(t *testing.T) {
-		h, store, ctrl := newScanHandlerWithMock(t)
-		defer ctrl.Finish()
-
-		id := uuid.New()
-		store.EXPECT().StartScan(gomock.Any(), id).Return(nil, conflictErr("scan", "scan is already running"))
-
-		router, _ := routerWithID(http.MethodPost, "/api/v1/scans/{id}/start", h.StartScan)
-		req := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/v1/scans/%s/start", id), nil)
-		w := httptest.NewRecorder()
-		router.ServeHTTP(w, req)
-
-		assert.Equal(t, http.StatusConflict, w.Code)
-	})
-
-	t.Run("returns 409 when scan is already completed", func(t *testing.T) {
-		h, store, ctrl := newScanHandlerWithMock(t)
-		defer ctrl.Finish()
-
-		id := uuid.New()
-		store.EXPECT().StartScan(gomock.Any(), id).Return(nil, conflictErr("scan", "scan is already completed"))
-
-		router, _ := routerWithID(http.MethodPost, "/api/v1/scans/{id}/start", h.StartScan)
-		req := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/v1/scans/%s/start", id), nil)
-		w := httptest.NewRecorder()
-		router.ServeHTTP(w, req)
-
-		assert.Equal(t, http.StatusConflict, w.Code)
-	})
-}
-
-// TestScanHandler_ExecuteScanAsync covers the goroutine that runs after StartScan
-// returns 200. These tests use the injectable scanRunner field so no real nmap
-// binary is required.
-func TestScanHandler_ExecuteScanAsync(t *testing.T) {
-	makeStartedScan := func(id uuid.UUID) *db.Scan {
-		return makeScan(id, "Async Scan", "running", "connect")
-	}
-
-	t.Run("calls CompleteScan on successful scan runner", func(t *testing.T) {
-		h, store, ctrl := newScanHandlerWithMock(t)
-		defer ctrl.Finish()
-
-		id := uuid.New()
-		done := make(chan struct{})
-
-		// Inject a runner that succeeds immediately.
-		h.scanRunner = func(_ context.Context, _ *scanning.ScanConfig, _ *db.DB) (*scanning.ScanResult, error) {
-			return &scanning.ScanResult{Hosts: []scanning.Host{{Address: "127.0.0.1"}}}, nil
-		}
-
-		store.EXPECT().
-			CompleteScan(gomock.Any(), id).
-			DoAndReturn(func(_ context.Context, _ uuid.UUID) error {
-				close(done)
-				return nil
-			})
-
-		go h.executeScanAsync(id, makeStartedScan(id))
-
-		select {
-		case <-done:
-			// pass
-		case <-time.After(2 * time.Second):
-			t.Fatal("timed out waiting for CompleteScan to be called")
-		}
-	})
-
-	t.Run("calls StopScan (failed) when scan runner returns an error", func(t *testing.T) {
-		h, store, ctrl := newScanHandlerWithMock(t)
-		defer ctrl.Finish()
-
-		id := uuid.New()
-		done := make(chan struct{})
-
-		h.scanRunner = func(_ context.Context, _ *scanning.ScanConfig, _ *db.DB) (*scanning.ScanResult, error) {
-			return nil, fmt.Errorf("nmap: binary not found")
-		}
-
-		store.EXPECT().
-			StopScan(gomock.Any(), id, gomock.Any()).
-			DoAndReturn(func(_ context.Context, _ uuid.UUID, _ ...string) error {
-				close(done)
-				return nil
-			})
-
-		go h.executeScanAsync(id, makeStartedScan(id))
-
-		select {
-		case <-done:
-			// pass
-		case <-time.After(2 * time.Second):
-			t.Fatal("timed out waiting for StopScan to be called")
-		}
-	})
-
-	t.Run("does not call CompleteScan when scan runner returns an error", func(t *testing.T) {
-		h, store, ctrl := newScanHandlerWithMock(t)
-		defer ctrl.Finish()
-
-		id := uuid.New()
-		done := make(chan struct{})
-
-		h.scanRunner = func(_ context.Context, _ *scanning.ScanConfig, _ *db.DB) (*scanning.ScanResult, error) {
-			return nil, fmt.Errorf("execution failed")
-		}
-
-		// Only StopScan should be called — CompleteScan must not be.
-		store.EXPECT().StopScan(gomock.Any(), id, gomock.Any()).
-			DoAndReturn(func(_ context.Context, _ uuid.UUID, _ ...string) error {
-				close(done)
-				return nil
-			})
-
-		go h.executeScanAsync(id, makeStartedScan(id))
-
-		select {
-		case <-done:
-			// pass — gomock will fail the test if CompleteScan is called unexpectedly
-		case <-time.After(2 * time.Second):
-			t.Fatal("timed out waiting for StopScan to be called")
-		}
-	})
-
-	t.Run("type-asserting a mock store to *db.DB yields nil and runner still called", func(t *testing.T) {
-		// The store is a *mocks.MockScanServicer, not *db.DB, so concreteDB will be
-		// nil. RunScanWithContext skips persistence when database is nil, so this
-		// must not panic.
-		h, store, ctrl := newScanHandlerWithMock(t)
-		defer ctrl.Finish()
-
-		id := uuid.New()
-		done := make(chan struct{})
-
-		var capturedDB *db.DB
-		h.scanRunner = func(_ context.Context, _ *scanning.ScanConfig, database *db.DB) (*scanning.ScanResult, error) {
-			capturedDB = database
-			return &scanning.ScanResult{}, nil
-		}
-
-		store.EXPECT().CompleteScan(gomock.Any(), id).
-			DoAndReturn(func(_ context.Context, _ uuid.UUID) error {
-				close(done)
-				return nil
-			})
-
-		go h.executeScanAsync(id, makeStartedScan(id))
-
-		select {
-		case <-done:
-			// pass
-		case <-time.After(2 * time.Second):
-			t.Fatal("timed out")
-		}
-
-		if capturedDB != nil {
-			t.Errorf("expected nil *db.DB for mock store, got %v", capturedDB)
-		}
-	})
-}
-
 func TestScanHandler_StopScan_Mock(t *testing.T) {
 	t.Run("stops running scan", func(t *testing.T) {
 		h, store, ctrl := newScanHandlerWithMock(t)
@@ -3101,6 +2906,22 @@ func TestScanHandler_StartScan_QueueFull_Returns202Pending(t *testing.T) {
 	assert.Equal(t, []uuid.UUID{id}, repo.queued, "the scan is recorded as waiting")
 }
 
+func TestScanHandler_StartScan_NoDispatcher_Returns503(t *testing.T) {
+	h, _, ctrl := newScanHandlerWithMock(t) // no service call is expected
+	defer ctrl.Finish()
+
+	id := uuid.New()
+	router, _ := routerWithID(http.MethodPost, "/api/v1/scans/{id}/start", h.StartScan)
+	req := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/v1/scans/%s/start", id), nil)
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+
+	require.Equal(t, http.StatusServiceUnavailable, w.Code, w.Body.String())
+	var raw map[string]any
+	require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
+	assert.Contains(t, raw["message"], "scan queue not available")
+}
+
 func TestScanHandler_StartScan_Dispatcher(t *testing.T) {
 	cases := []struct {
 		name       string
@@ -3136,77 +2957,6 @@ func TestScanHandler_StartScan_Dispatcher(t *testing.T) {
 			assert.Equal(t, tc.wantStatus, w.Code, w.Body.String())
 		})
 	}
-}
-
-func TestScanHandler_ExecuteScanAsync_ScanIDSetOnConfig(t *testing.T) {
-	// Regression test: executeScanAsync must set ScanID on the ScanConfig so
-	// that storeScanResults links port_scans rows to the correct job UUID.
-	h, store, ctrl := newScanHandlerWithMock(t)
-	defer ctrl.Finish()
-
-	scanID := uuid.New()
-	done := make(chan struct{})
-
-	var capturedConfig *scanning.ScanConfig
-	h.scanRunner = func(_ context.Context, cfg *scanning.ScanConfig, _ *db.DB) (*scanning.ScanResult, error) {
-		capturedConfig = cfg
-		return &scanning.ScanResult{}, nil
-	}
-
-	store.EXPECT().
-		CompleteScan(gomock.Any(), scanID).
-		DoAndReturn(func(_ context.Context, _ uuid.UUID) error {
-			close(done)
-			return nil
-		})
-
-	go h.executeScanAsync(scanID, makeScan(scanID, "Async ScanID Test", "running", "connect"))
-
-	select {
-	case <-done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("timed out waiting for CompleteScan")
-	}
-
-	require.NotNil(t, capturedConfig, "scanRunner must have been called")
-	require.NotNil(t, capturedConfig.ScanID,
-		"ScanConfig.ScanID must be non-nil so results are stored under the correct UUID")
-	assert.Equal(t, scanID, *capturedConfig.ScanID)
-}
-
-func TestScanHandler_StartScan_DBFailure(t *testing.T) {
-	t.Run("returns 500 when service returns unexpected error", func(t *testing.T) {
-		h, store, ctrl := newScanHandlerWithMock(t)
-		defer ctrl.Finish()
-
-		id := uuid.New()
-		dbErr := fmt.Errorf("connection reset by peer")
-
-		store.EXPECT().StartScan(gomock.Any(), id).Return(nil, dbErr)
-
-		router, _ := routerWithID(http.MethodPost, "/api/v1/scans/{id}/start", h.StartScan)
-		req := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/v1/scans/%s/start", id), nil)
-		w := httptest.NewRecorder()
-		router.ServeHTTP(w, req)
-
-		assert.Equal(t, http.StatusInternalServerError, w.Code)
-	})
-
-	t.Run("returns 404 when service returns not-found error", func(t *testing.T) {
-		h, store, ctrl := newScanHandlerWithMock(t)
-		defer ctrl.Finish()
-
-		id := uuid.New()
-
-		store.EXPECT().StartScan(gomock.Any(), id).Return(nil, notFoundErr("scan", id.String()))
-
-		router, _ := routerWithID(http.MethodPost, "/api/v1/scans/{id}/start", h.StartScan)
-		req := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/v1/scans/%s/start", id), nil)
-		w := httptest.NewRecorder()
-		router.ServeHTTP(w, req)
-
-		assert.Equal(t, http.StatusNotFound, w.Code)
-	})
 }
 
 // ── ScheduleHandler (UpdateSchedule + GetScheduleNextRun) ────────────────────

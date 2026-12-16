@@ -18,7 +18,6 @@ import (
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/metrics"
-	"github.com/anstrom/scanorama/internal/scanning"
 	"github.com/anstrom/scanorama/internal/services"
 )
 
@@ -37,44 +36,20 @@ type ScanHandler struct {
 	logger     *slog.Logger
 	metrics    *metrics.Registry
 	dispatcher ScanEnqueuer
-	scanRunner scanning.ScanJobExecutor
-	scanMode   string
 }
 
 // NewScanHandler creates a new scan handler.
 func NewScanHandler(service ScanServicer, logger *slog.Logger, metricsManager *metrics.Registry) *ScanHandler {
 	return &ScanHandler{
-		service:    service,
-		logger:     logger.With("handler", "scan"),
-		metrics:    metricsManager,
-		scanRunner: scanning.ScanJobExecutor(scanning.RunScanWithContext),
+		service: service,
+		logger:  logger.With("handler", "scan"),
+		metrics: metricsManager,
 	}
-}
-
-// WithScanMode sets the fallback scan mode used when a scan record does not
-// carry an explicit ScanType. The sentinel default "connect" is applied last
-// so callers may pass an empty string safely.
-// WithScanMode overrides the default scan mode used when the scan record has
-// no explicit scan_type set.
-func (h *ScanHandler) WithScanMode(mode string) *ScanHandler {
-	h.scanMode = mode
-	return h
-}
-
-// firstNonEmpty returns the first non-empty string from the provided values,
-// or an empty string if all values are empty.
-func firstNonEmpty(values ...string) string {
-	for _, v := range values {
-		if v != "" {
-			return v
-		}
-	}
-	return ""
 }
 
 // SetScanDispatcher configures the dispatcher that queues API-started scans.
-// With one set, a started scan stays pending until a worker is free. Pass nil
-// to run scans in an unbounded fire-and-forget goroutine instead.
+// A started scan stays pending until a worker is free. Without a dispatcher
+// (a server with no database) scans cannot be started.
 func (h *ScanHandler) SetScanDispatcher(d ScanEnqueuer) {
 	h.dispatcher = d
 }
@@ -463,9 +438,9 @@ func (h *ScanHandler) GetScanResults(w http.ResponseWriter, r *http.Request) {
 }
 
 // StartScan handles POST /api/v1/scans/{id}/start — submit a scan for execution.
-// With a dispatcher the scan stays pending until a worker picks it up, also
-// when the queue is full; the response is 202 either way. State-machine checks
-// (already queued, running or finished) are enforced below the handler.
+// The scan stays pending until a worker picks it up, also when the queue is
+// full; the response is 202 either way. State-machine checks (already queued,
+// running or finished) are enforced below the handler.
 //
 //	@Summary	Start scan
 //	@Description	Submit a pending scan for execution. The scan stays pending until a worker picks it up, also
@@ -479,6 +454,7 @@ func (h *ScanHandler) GetScanResults(w http.ResponseWriter, r *http.Request) {
 //	@Failure	404 {object} ErrorResponse
 //	@Failure	409 {object} ErrorResponse
 //	@Failure	500 {object} ErrorResponse
+//	@Failure	503 {object} ErrorResponse
 //	@Security	ApiKeyAuth
 //	@Router	/scans/{scanId}/start [post]
 //	@ID	startScan
@@ -492,12 +468,12 @@ func (h *ScanHandler) StartScan(w http.ResponseWriter, r *http.Request) {
 
 	h.logger.Info("Starting scan execution", "request_id", requestID, "scan_id", scanID)
 
-	var scan *db.Scan
-	if h.dispatcher != nil {
-		scan, err = h.dispatcher.Enqueue(r.Context(), scanID)
-	} else {
-		scan, err = h.service.StartScan(r.Context(), scanID)
+	if h.dispatcher == nil {
+		writeError(w, r, http.StatusServiceUnavailable, fmt.Errorf("scan queue not available"))
+		return
 	}
+
+	scan, err := h.dispatcher.Enqueue(r.Context(), scanID)
 	if err != nil {
 		if errors.IsNotFound(err) {
 			writeError(w, r, http.StatusNotFound, fmt.Errorf("scan not found"))
@@ -512,10 +488,6 @@ func (h *ScanHandler) StartScan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if h.dispatcher == nil {
-		go h.executeScanAsync(scanID, scan)
-	}
-
 	writeJSON(w, r, http.StatusAccepted, h.scanToResponse(scan))
 
 	if h.metrics != nil {
@@ -525,39 +497,6 @@ func (h *ScanHandler) StartScan(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.logger.Info("Scan submitted", "request_id", requestID, "scan_id", scanID, "status", scan.Status)
-}
-
-// executeScanAsync executes a scan asynchronously and stores results.
-func (h *ScanHandler) executeScanAsync(scanID uuid.UUID, scan *db.Scan) {
-	h.logger.Info("Starting async scan execution", "scan_id", scanID, "scan_name", scan.Name)
-
-	scanConfig := scanning.ConfigFromScan(scan, firstNonEmpty(h.scanMode, scanTypeConnect))
-
-	// Type-assert to *services.ScanService to reach the underlying DB connection
-	// for host/port persistence. A test double will yield nil here, which
-	// RunScanWithContext handles gracefully (it skips persistence when nil).
-	var concreteDB *db.DB
-	if svc, ok := h.service.(*services.ScanService); ok {
-		concreteDB = svc.DB()
-	}
-
-	ctx := context.Background()
-	result, err := h.scanRunner(ctx, scanConfig, concreteDB)
-
-	if err != nil {
-		h.logger.Error("Scan execution failed", "scan_id", scanID, "error", err)
-		if stopErr := h.service.StopScan(ctx, scanID, err.Error()); stopErr != nil {
-			h.logger.Error("Failed to mark scan as failed after execution error",
-				"scan_id", scanID, "error", stopErr)
-		}
-	} else {
-		h.logger.Info("Scan execution completed successfully", "scan_id", scanID,
-			"hosts_scanned", len(result.Hosts), "duration", result.Duration)
-		if completeErr := h.service.CompleteScan(ctx, scanID); completeErr != nil {
-			h.logger.Error("Failed to mark scan as completed",
-				"scan_id", scanID, "error", completeErr)
-		}
-	}
 }
 
 // StopScan handles POST /api/v1/scans/{id}/stop — stop scan execution.

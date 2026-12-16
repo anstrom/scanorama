@@ -15,7 +15,6 @@ import (
 
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/errors"
-	"github.com/anstrom/scanorama/internal/scanning"
 )
 
 // postScan sends body to CreateScan and returns the recorder.
@@ -120,28 +119,4 @@ func TestScanHandler_CreateScan_ProfileOverrideStillValidated(t *testing.T) {
 
 	w = postScan(t, h, `{"name":"S","targets":["10.0.0.1"],"profile_id":"linux-server","ports":"99999"}`)
 	assert.Equal(t, http.StatusBadRequest, w.Code)
-}
-
-func TestScanHandler_ExecuteScanAsync_AppliesProfileRunOptions(t *testing.T) {
-	h, store, ctrl := newScanHandlerWithMock(t)
-	defer ctrl.Finish()
-
-	id := uuid.New()
-	scan := makeScan(id, "S", "running", "syn")
-	scan.RunOptions = &db.ScanRunOptions{Timing: "polite", Scripts: []string{"banner"}}
-
-	got := make(chan *scanning.ScanConfig, 1)
-	h.scanRunner = func(_ context.Context, cfg *scanning.ScanConfig, _ *db.DB) (*scanning.ScanResult, error) {
-		got <- cfg
-		return &scanning.ScanResult{}, nil
-	}
-	store.EXPECT().CompleteScan(gomock.Any(), id).Return(nil)
-
-	h.executeScanAsync(id, scan)
-
-	cfg := <-got
-	assert.Equal(t, "syn", cfg.ScanType)
-	assert.Equal(t, "polite", cfg.Timing)
-	assert.Equal(t, []string{"banner"}, cfg.Scripts)
-	assert.Equal(t, &id, cfg.ScanID)
 }

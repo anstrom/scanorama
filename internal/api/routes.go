@@ -42,8 +42,7 @@ func (s *Server) setupRoutes() {
 	s.setupSystemRoutes(api)
 
 	d := s.deps
-	scanHandler := apihandlers.NewScanHandler(d.scanSvc, s.logger, s.metrics).
-		WithScanMode(s.config.Scanning.ScanMode)
+	scanHandler := apihandlers.NewScanHandler(d.scanSvc, s.logger, s.metrics)
 	scanHandler.SetScanDispatcher(s.scanEnqueuer())
 	hostHandler := apihandlers.NewHostHandler(d.hostSvc, s.logger, s.metrics).
 		WithBannerRepository(d.bannerRepo).
