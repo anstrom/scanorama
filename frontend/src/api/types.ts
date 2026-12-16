@@ -3091,7 +3091,6 @@ export interface components {
             status?: string;
         };
         "handlers.WorkerInfo": {
-            cpu_usage_percent?: number;
             current_job?: components["schemas"]["handlers.JobInfo"];
             /** @description jobs_failed / (jobs_processed + jobs_failed); stopped scans are left out. */
             error_rate?: number;
@@ -3100,7 +3099,6 @@ export interface components {
             jobs_processed?: number;
             jobs_stopped?: number;
             last_job_time?: string;
-            memory_usage_bytes?: number;
             metrics?: {
                 [key: string]: number;
             };

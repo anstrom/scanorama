@@ -281,6 +281,49 @@ func TestGetWorkerStatus(t *testing.T) {
 		assert.Equal(t, int64(0), resp.FailedJobs)
 	})
 
+	t.Run("reports the average job duration", func(t *testing.T) {
+		q := newTestScanQueue(t, 1, 10)
+		handler := createTestAdminHandler(t).WithScanQueue(q)
+
+		const jobDuration = 20 * time.Millisecond
+		done := make(chan struct{})
+		job := scanning.NewScanJob(
+			"admin-test-duration-1",
+			&scanning.ScanConfig{Targets: []string{"127.0.0.1"}, Ports: "80", ScanType: "connect"},
+			nil,
+			func(_ context.Context, _ *scanning.ScanConfig, _ *db.DB) (*scanning.ScanResult, error) {
+				time.Sleep(jobDuration)
+				return &scanning.ScanResult{}, nil
+			},
+			func(_ *scanning.ScanResult, _ error) { close(done) },
+		)
+		require.NoError(t, q.Submit(job))
+		<-done
+
+		resp := waitForWorkerStatus(t, handler, func(r WorkerStatusResponse) bool {
+			return r.ProcessedJobs == 1
+		})
+		assert.GreaterOrEqual(t, resp.AvgJobDuration, jobDuration)
+	})
+
+	t.Run("workers carry no per-worker memory or CPU figures", func(t *testing.T) {
+		q := newTestScanQueue(t, 1, 10)
+		handler := createTestAdminHandler(t).WithScanQueue(q)
+		waitForWorkerStatus(t, handler, func(r WorkerStatusResponse) bool { return r.TotalWorkers == 1 })
+
+		rr := executeRequest(t, handler.GetWorkerStatus, createTestRequest(t, "/api/v1/admin/workers"))
+		var raw map[string]any
+		require.NoError(t, json.NewDecoder(rr.Body).Decode(&raw))
+		assert.Contains(t, raw, "avg_job_duration")
+		workers, ok := raw["workers"].([]any)
+		require.True(t, ok)
+		require.Len(t, workers, 1)
+		worker, ok := workers[0].(map[string]any)
+		require.True(t, ok)
+		assert.NotContains(t, worker, "memory_usage_bytes")
+		assert.NotContains(t, worker, "cpu_usage_percent")
+	})
+
 	t.Run("worker count consistency", func(t *testing.T) {
 		q := newTestScanQueue(t, 4, 20)
 		handler := createTestAdminHandler(t).WithScanQueue(q)

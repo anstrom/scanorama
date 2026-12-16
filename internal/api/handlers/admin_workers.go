@@ -5,6 +5,8 @@ package handlers
 import (
 	"net/http"
 	"time"
+
+	"github.com/anstrom/scanorama/internal/scanning"
 )
 
 // Worker status constants.
@@ -23,6 +25,7 @@ func (h *AdminHandler) GetWorkerStatus(w http.ResponseWriter, r *http.Request) {
 	var totalFailed int64
 	var totalStopped int64
 	var queueSize int
+	var avgJobDuration time.Duration
 
 	if h.scanQueue != nil {
 		stats := h.scanQueue.Stats()
@@ -30,48 +33,12 @@ func (h *AdminHandler) GetWorkerStatus(w http.ResponseWriter, r *http.Request) {
 		totalProcessed = stats.TotalCompleted
 		totalFailed = stats.TotalFailed
 		totalStopped = stats.TotalStopped
+		avgJobDuration = stats.AvgJobDuration()
 
 		snaps := h.scanQueue.Snapshot()
 		workers = make([]WorkerInfo, len(snaps))
 		for i := range snaps {
-			snap := &snaps[i]
-			info := WorkerInfo{
-				ID:            snap.ID,
-				Status:        snap.Status,
-				JobsProcessed: snap.JobsDone,
-				JobsFailed:    snap.JobsFailed,
-				JobsStopped:   snap.JobsStopped,
-				StartTime:     snap.WorkerStartedAt,
-				Uptime:        time.Since(snap.WorkerStartedAt),
-				Metrics: map[string]int{
-					"scans_completed": int(snap.JobsDone),
-					"errors":          int(snap.JobsFailed),
-					"scans_stopped":   int(snap.JobsStopped),
-				},
-			}
-
-			// Stopped scans are a user action, not errors: they are left
-			// out of the error rate.
-			total := snap.JobsDone + snap.JobsFailed
-			if total > 0 {
-				info.ErrorRate = float64(snap.JobsFailed) / float64(total)
-			}
-
-			if !snap.LastJobAt.IsZero() {
-				info.LastJobTime = &snap.LastJobAt
-			}
-
-			if snap.Status == workerStatusActive && snap.JobStartedAt != nil {
-				info.CurrentJob = &JobInfo{
-					ID:        snap.JobID,
-					Type:      snap.JobType,
-					Target:    snap.JobTarget,
-					StartTime: *snap.JobStartedAt,
-					Duration:  time.Since(*snap.JobStartedAt),
-				}
-			}
-
-			workers[i] = info
+			workers[i] = workerInfoFromSnapshot(&snaps[i])
 		}
 	} else {
 		workers = []WorkerInfo{}
@@ -94,14 +61,15 @@ func (h *AdminHandler) GetWorkerStatus(w http.ResponseWriter, r *http.Request) {
 	}
 
 	response := WorkerStatusResponse{
-		TotalWorkers:  len(workers),
-		ActiveWorkers: activeCount,
-		IdleWorkers:   idleCount,
-		QueueSize:     queueSize,
-		ProcessedJobs: totalProcessed,
-		FailedJobs:    totalFailed,
-		StoppedJobs:   totalStopped,
-		Workers:       workers,
+		TotalWorkers:   len(workers),
+		ActiveWorkers:  activeCount,
+		IdleWorkers:    idleCount,
+		QueueSize:      queueSize,
+		ProcessedJobs:  totalProcessed,
+		FailedJobs:     totalFailed,
+		StoppedJobs:    totalStopped,
+		AvgJobDuration: avgJobDuration,
+		Workers:        workers,
 		Summary: map[string]interface{}{
 			"total_scans_completed":     totalProcessed,
 			"total_scans_stopped":       totalStopped,
@@ -116,4 +84,45 @@ func (h *AdminHandler) GetWorkerStatus(w http.ResponseWriter, r *http.Request) {
 	if h.metrics != nil {
 		h.metrics.Counter("api_admin_worker_status_total", nil)
 	}
+}
+
+// workerInfoFromSnapshot converts one worker's queue snapshot to its API form.
+func workerInfoFromSnapshot(snap *scanning.WorkerSnapshot) WorkerInfo {
+	info := WorkerInfo{
+		ID:            snap.ID,
+		Status:        snap.Status,
+		JobsProcessed: snap.JobsDone,
+		JobsFailed:    snap.JobsFailed,
+		JobsStopped:   snap.JobsStopped,
+		StartTime:     snap.WorkerStartedAt,
+		Uptime:        time.Since(snap.WorkerStartedAt),
+		Metrics: map[string]int{
+			"scans_completed": int(snap.JobsDone),
+			"errors":          int(snap.JobsFailed),
+			"scans_stopped":   int(snap.JobsStopped),
+		},
+	}
+
+	// Stopped scans are a user action, not errors: they are left
+	// out of the error rate.
+	total := snap.JobsDone + snap.JobsFailed
+	if total > 0 {
+		info.ErrorRate = float64(snap.JobsFailed) / float64(total)
+	}
+
+	if !snap.LastJobAt.IsZero() {
+		info.LastJobTime = &snap.LastJobAt
+	}
+
+	if snap.Status == workerStatusActive && snap.JobStartedAt != nil {
+		info.CurrentJob = &JobInfo{
+			ID:        snap.JobID,
+			Type:      snap.JobType,
+			Target:    snap.JobTarget,
+			StartTime: *snap.JobStartedAt,
+			Duration:  time.Since(*snap.JobStartedAt),
+		}
+	}
+
+	return info
 }

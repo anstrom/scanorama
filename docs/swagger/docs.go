@@ -11188,9 +11188,6 @@ const docTemplate = `{
         "handlers.WorkerInfo": {
             "type": "object",
             "properties": {
-                "cpu_usage_percent": {
-                    "type": "number"
-                },
                 "current_job": {
                     "$ref": "#/definitions/handlers.JobInfo"
                 },
@@ -11212,9 +11209,6 @@ const docTemplate = `{
                 },
                 "last_job_time": {
                     "type": "string"
-                },
-                "memory_usage_bytes": {
-                    "type": "integer"
                 },
                 "metrics": {
                     "type": "object",

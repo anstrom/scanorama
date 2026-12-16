@@ -55,6 +55,19 @@ type QueueStats struct {
 	TotalFailed int64
 	// TotalStopped is the total number of scans stopped while they ran.
 	TotalStopped int64
+	// TotalJobDuration is the time spent executing every finished job,
+	// completed, failed or stopped.
+	TotalJobDuration time.Duration
+}
+
+// AvgJobDuration returns the mean execution time of the finished jobs, or
+// zero when none has finished yet.
+func (s QueueStats) AvgJobDuration() time.Duration {
+	finished := s.TotalCompleted + s.TotalFailed + s.TotalStopped
+	if finished == 0 {
+		return 0
+	}
+	return s.TotalJobDuration / time.Duration(finished)
 }
 
 // workerState tracks the live state of a single worker goroutine.
@@ -129,6 +142,8 @@ type ScanQueue struct {
 	totalRejected  atomic.Int64
 	totalFailed    atomic.Int64
 	totalStopped   atomic.Int64
+	// totalJobNanos is the execution time of every finished job, in nanoseconds.
+	totalJobNanos atomic.Int64
 
 	// observer, when set, is told when each job starts and finishes.
 	observer atomic.Pointer[observerHolder]
@@ -303,16 +318,20 @@ func (q *ScanQueue) Submit(job Job) (retErr error) {
 // Stats returns a snapshot of the current queue statistics.
 // All counters are read atomically and are safe for concurrent access.
 func (q *ScanQueue) Stats() QueueStats {
+	// Read the job time before the job counters: executeJob counts a job
+	// before adding its time, so the time never covers an uncounted job.
+	totalJobDuration := time.Duration(q.totalJobNanos.Load())
 	return QueueStats{
-		QueueDepth:     len(q.queue),
-		ActiveScans:    int(q.activeScans.Load()),
-		MaxConcurrent:  q.maxConcurrent,
-		MaxQueueSize:   q.maxQueueSize,
-		TotalSubmitted: q.totalSubmitted.Load(),
-		TotalCompleted: q.totalCompleted.Load(),
-		TotalRejected:  q.totalRejected.Load(),
-		TotalFailed:    q.totalFailed.Load(),
-		TotalStopped:   q.totalStopped.Load(),
+		QueueDepth:       len(q.queue),
+		ActiveScans:      int(q.activeScans.Load()),
+		MaxConcurrent:    q.maxConcurrent,
+		MaxQueueSize:     q.maxQueueSize,
+		TotalSubmitted:   q.totalSubmitted.Load(),
+		TotalCompleted:   q.totalCompleted.Load(),
+		TotalRejected:    q.totalRejected.Load(),
+		TotalFailed:      q.totalFailed.Load(),
+		TotalStopped:     q.totalStopped.Load(),
+		TotalJobDuration: totalJobDuration,
 	}
 }
 
@@ -430,10 +449,21 @@ func (q *ScanQueue) executeJob(ctx context.Context, workerID int, job Job) {
 	}
 	ws.mu.Unlock()
 
+	q.recordOutcome(workerID, job, duration, stopped, err)
+
+	q.updateMetrics()
+}
+
+// recordOutcome counts a finished job as completed, failed or stopped, adds
+// its execution time, and logs the outcome.
+func (q *ScanQueue) recordOutcome(workerID int, job Job, duration time.Duration, stopped bool, err error) {
+	// Count the job before adding its time; Stats() reads the time first,
+	// so it never sees more durations than counted jobs.
 	switch {
 	case stopped:
 		// Stopping a scan is a user action, not a failure.
 		q.totalStopped.Add(1)
+		q.totalJobNanos.Add(int64(duration))
 		logging.Info("Job stopped",
 			"worker_id", workerID,
 			"job_id", job.ID(),
@@ -442,6 +472,7 @@ func (q *ScanQueue) executeJob(ctx context.Context, workerID int, job Job) {
 			"reason", err)
 	case err != nil:
 		q.totalFailed.Add(1)
+		q.totalJobNanos.Add(int64(duration))
 		logging.Error("Job failed",
 			"worker_id", workerID,
 			"job_id", job.ID(),
@@ -450,14 +481,13 @@ func (q *ScanQueue) executeJob(ctx context.Context, workerID int, job Job) {
 			"error", err)
 	default:
 		q.totalCompleted.Add(1)
+		q.totalJobNanos.Add(int64(duration))
 		logging.Info("Job completed",
 			"worker_id", workerID,
 			"job_id", job.ID(),
 			"job_type", job.Type(),
 			"duration", duration)
 	}
-
-	q.updateMetrics()
 }
 
 // updateMetrics pushes current active-scan count to Prometheus metrics.
