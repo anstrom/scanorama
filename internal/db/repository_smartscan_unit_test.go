@@ -161,6 +161,32 @@ func TestSmartScanRepository_SmartScanStageTaken(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
+const wantInFlightSQL = `
+	SELECT EXISTS( SELECT 1 FROM scan_jobs sj WHERE sj.execution_details->>'name' = $1
+	AND (sj.status = 'running' OR (sj.status = 'pending' AND sj.queued_at IS NOT NULL)) )`
+
+func TestSmartScanRepository_SmartScanInFlight(t *testing.T) {
+	database, mock := newMockDB(t)
+	repo := NewSmartScanRepository(database)
+	name := "Smart Scan: 10.0.0.5 [os_detection]"
+	dbErr := errors.New("connection reset")
+
+	for _, want := range []bool{true, false} {
+		mock.ExpectQuery(exactSQL(wantInFlightSQL)).
+			WithArgs(name).
+			WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(want))
+		got, err := repo.SmartScanInFlight(context.Background(), name)
+		require.NoError(t, err)
+		assert.Equal(t, want, got)
+	}
+
+	mock.ExpectQuery("FROM scan_jobs sj").WillReturnError(dbErr)
+	_, err := repo.SmartScanInFlight(context.Background(), name)
+	require.ErrorIs(t, err, dbErr)
+
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
 func TestSmartScanRepository_FailUnqueuedScan(t *testing.T) {
 	database, mock := newMockDB(t)
 	repo := NewSmartScanRepository(database)

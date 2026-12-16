@@ -325,3 +325,132 @@ func TestReEvaluateHosts_AfterIdentityScan(t *testing.T) {
 		})
 	}
 }
+
+// inFlight answers the batch in-flight check from the recorded scans, which
+// stand for scans still pending or running.
+func (f *fakeScanJobs) inFlight(ctx context.Context, name string) (bool, error) {
+	return f.taken(ctx, name, time.Time{})
+}
+
+// newBatchDedupeSvc returns a service whose batches list hosts and record the
+// scans they queue in jobs. Each host needs os_detection.
+func newBatchDedupeSvc(t *testing.T, jobs *fakeScanJobs, hosts ...*db.Host) *SmartScanService {
+	t.Helper()
+	svc := newDedupeSvc(t, jobs, hosts...)
+	svc.hostRepo = &mockSmartHostRepo{
+		listHostsFn: func(_ context.Context, _ *db.HostFilters, _, _ int) ([]*db.Host, int64, error) {
+			return hosts, int64(len(hosts)), nil
+		},
+	}
+	svc.inFlightFn = jobs.inFlight
+	return svc
+}
+
+// TestQueueBatch_BackToBackBatchesQueueOnce runs two batches in a row over
+// the same hosts, as two trigger-batch calls did on the test VM (#1292): the
+// second must queue nothing and count every host as skipped.
+func TestQueueBatch_BackToBackBatchesQueueOnce(t *testing.T) {
+	jobs := &fakeScanJobs{}
+	hosts := []*db.Host{hostUp("10.0.2.1"), hostUp("10.0.2.2"), hostUp("10.0.2.3")}
+	svc := newBatchDedupeSvc(t, jobs, hosts...)
+
+	first, err := svc.QueueBatch(context.Background(), BatchFilter{Limit: 10})
+	require.NoError(t, err)
+	assert.Equal(t, 3, first.Queued)
+	assert.Equal(t, 0, first.Skipped)
+
+	second, err := svc.QueueBatch(context.Background(), BatchFilter{Limit: 10})
+	require.NoError(t, err)
+	assert.Equal(t, 0, second.Queued)
+	assert.Equal(t, 3, second.Skipped)
+	require.Len(t, second.Details, 3)
+	for _, d := range second.Details {
+		assert.Equal(t, reasonStageInFlight, d.Reason)
+		assert.Empty(t, d.ScanID)
+	}
+	assert.Len(t, jobs.queued(), 3, "each host and stage is queued once")
+}
+
+// TestQueueBatch_SkipsStageInFlightFromAnySource checks that a batch skips a
+// host whose stage an auto-progression scan already has in flight, and that
+// the skipped host does not use up the batch limit.
+func TestQueueBatch_SkipsStageInFlightFromAnySource(t *testing.T) {
+	busy := hostUp("10.0.2.10")
+	idle := hostUp("10.0.2.11")
+	jobs := &fakeScanJobs{names: []string{smartScanName("10.0.2.10", stageOSDetection)}}
+	svc := newBatchDedupeSvc(t, jobs, busy, idle)
+
+	result, err := svc.QueueBatch(context.Background(), BatchFilter{Limit: 1})
+	require.NoError(t, err)
+
+	assert.Equal(t, 1, result.Queued)
+	assert.Equal(t, 1, result.Skipped)
+	require.Len(t, result.Details, 2)
+	assert.Equal(t, busy.ID.String(), result.Details[0].HostID)
+	assert.Equal(t, reasonStageInFlight, result.Details[0].Reason)
+	assert.Equal(t, idle.ID.String(), result.Details[1].HostID)
+	assert.NotEmpty(t, result.Details[1].ScanID)
+}
+
+// TestQueueBatch_OtherStageInFlightStillQueued checks that the dedupe is per
+// host and stage: a scan of another stage in flight does not block the host.
+func TestQueueBatch_OtherStageInFlightStillQueued(t *testing.T) {
+	host := hostUp("10.0.2.20")
+	jobs := &fakeScanJobs{names: []string{smartScanName("10.0.2.20", stageRefresh)}}
+	svc := newBatchDedupeSvc(t, jobs, host)
+
+	result, err := svc.QueueBatch(context.Background(), BatchFilter{Limit: 10})
+	require.NoError(t, err)
+
+	assert.Equal(t, 1, result.Queued)
+	assert.Equal(t, 0, result.Skipped)
+}
+
+// TestQueueBatch_InFlightCheckErrorSkipsHost checks that a failed in-flight
+// check skips the host rather than risk a duplicate.
+func TestQueueBatch_InFlightCheckErrorSkipsHost(t *testing.T) {
+	jobs := &fakeScanJobs{}
+	host := hostUp("10.0.2.30")
+	svc := newBatchDedupeSvc(t, jobs, host)
+	svc.inFlightFn = func(_ context.Context, _ string) (bool, error) {
+		return false, errors.New("connection reset")
+	}
+
+	result, err := svc.QueueBatch(context.Background(), BatchFilter{Limit: 10})
+	require.NoError(t, err)
+
+	assert.Equal(t, 0, result.Queued)
+	assert.Equal(t, 1, result.Skipped)
+	require.Len(t, result.Details, 1)
+	assert.Contains(t, result.Details[0].Reason, "connection reset")
+	assert.Empty(t, jobs.queued())
+}
+
+// TestQueueBatch_ConcurrentBatchesQueueOnce runs batches over the same hosts
+// at once, and alongside a post-scan hook, and expects each host's stage to
+// be queued once.
+func TestQueueBatch_ConcurrentBatchesQueueOnce(t *testing.T) {
+	jobs := &fakeScanJobs{}
+	hosts := []*db.Host{hostUp("10.0.2.40"), hostUp("10.0.2.41")}
+	svc := newBatchDedupeSvc(t, jobs, hosts...)
+
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	queued, skipped := 0, 0
+	for range 4 {
+		wg.Go(func() {
+			result, err := svc.QueueBatch(context.Background(), BatchFilter{Limit: 10})
+			assert.NoError(t, err)
+			mu.Lock()
+			queued += result.Queued
+			skipped += result.Skipped
+			mu.Unlock()
+		})
+	}
+	wg.Go(func() { svc.ReEvaluateHosts(nil, []uuid.UUID{hosts[0].ID, hosts[1].ID}) })
+	wg.Wait()
+
+	assert.Len(t, jobs.queued(), 2, "each host and stage is queued once")
+	assert.LessOrEqual(t, queued, 2)
+	assert.Equal(t, 4*len(hosts), queued+skipped, "every batch accounts for every host")
+}
