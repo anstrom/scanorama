@@ -14,9 +14,9 @@ import (
 )
 
 // TestSmartScanStageTaken checks which earlier scans of a host and stage stop
-// auto-progression from queuing it again: a running or queued one of any
-// source, and an auto one created within the window that completed or failed
-// for a reason other than a restart or a failed enqueue.
+// auto-progression from queuing it again: a running or queued one, and one
+// created within the window that completed or failed for a reason other than
+// a restart or a failed enqueue, whatever its source.
 func TestSmartScanStageTaken(t *testing.T) {
 	database := connectTestDB(t)
 	// Registered first so it runs last: the row cleanup below needs the connection.
@@ -85,24 +85,31 @@ func TestSmartScanStageTaken(t *testing.T) {
 			errMsg: UnqueuedScanMessage},
 		{stage: "done-auto-old", status: ScanJobStatusCompleted, source: ScanSourceAuto, created: old},
 		{stage: "done-api-recent", status: ScanJobStatusCompleted, source: ScanSourceAPI, created: recent},
+		{stage: "done-scheduled-recent", status: ScanJobStatusCompleted, source: ScanSourceScheduled, created: recent},
+		{stage: "done-api-old", status: ScanJobStatusCompleted, source: ScanSourceAPI, created: old},
+		{stage: "failed-api-shutdown-recent", status: ScanJobStatusFailed, source: ScanSourceAPI, created: recent,
+			errMsg: ScanShutdownMessage},
 	} {
 		insert(r)
 	}
 
 	for stage, want := range map[string]bool{
-		"pending-queued-api":     true,
-		"pending-unqueued-auto":  false,
-		"running-auto":           true,
-		"done-auto-recent":       true,
-		"failed-auto-recent":     true,
-		"failed-null-msg-recent": true,
-		"failed-shutdown-recent": false,
-		"failed-restart-recent":  false,
-		"failed-unqueued-recent": false,
-		"failed-swept-recent":    false,
-		"done-auto-old":          false,
-		"done-api-recent":        false,
-		"never-queued":           false,
+		"pending-queued-api":         true,
+		"pending-unqueued-auto":      false,
+		"running-auto":               true,
+		"done-auto-recent":           true,
+		"failed-auto-recent":         true,
+		"failed-null-msg-recent":     true,
+		"failed-shutdown-recent":     false,
+		"failed-restart-recent":      false,
+		"failed-unqueued-recent":     false,
+		"failed-swept-recent":        false,
+		"done-auto-old":              false,
+		"done-api-recent":            true,
+		"done-scheduled-recent":      true,
+		"done-api-old":               false,
+		"failed-api-shutdown-recent": false,
+		"never-queued":               false,
 	} {
 		t.Run(stage, func(t *testing.T) {
 			got, err := repo.SmartScanStageTaken(ctx, name(stage), since)

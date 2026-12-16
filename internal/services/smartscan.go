@@ -190,8 +190,8 @@ type SmartScanService struct {
 	exclusionsFn func(ctx context.Context, targets []string) (db.ExclusionList, error)
 
 	// stageTakenFn reports whether the smart scan with the given name (one
-	// host and stage) is pending or running, or was auto-queued since the
-	// given time. Nil means the check is skipped; tests only.
+	// host and stage) is pending or running, or ran since the given time,
+	// whatever its source. Nil means the check is skipped; tests only.
 	stageTakenFn func(ctx context.Context, name string, since time.Time) (bool, error)
 
 	// autoQueueLocks holds one *sync.Mutex per host address. Auto-progression
@@ -706,7 +706,7 @@ func (s *SmartScanService) ReEvaluateHosts(_ *db.DB, hostIDs []uuid.UUID) {
 
 // autoQueueStage queues stage for host as an auto-progression scan unless the
 // loop guard is hit or the same stage needs no new run for this host: one is
-// pending or running, or one was already auto-queued within the window. A
+// pending or running, or one already ran within the window, whoever queued it. A
 // stage that ran and left the gap open (an identity scan that found no name,
 // an OS scan that got no fingerprint) would only find the same next time, and
 // its own completion triggers this evaluation again, so without the check a
@@ -743,7 +743,7 @@ func (s *SmartScanService) autoQueueStage(ctx context.Context, host *db.Host, st
 }
 
 // stageTaken reports whether a smart scan of stage for hostIP is pending or
-// running, or was auto-queued within the auto-progression window. On a query
+// running, or ran within the auto-progression window. On a query
 // error it reports true: skipping one follow-up scan is cheaper than queuing
 // duplicates.
 func (s *SmartScanService) stageTaken(ctx context.Context, hostIP, stage string) bool {
