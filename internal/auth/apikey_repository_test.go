@@ -333,12 +333,12 @@ func TestAPIKeyRepository_UpdateAPIKey(t *testing.T) {
 		{
 			name: "update_multiple_fields",
 			updates: map[string]interface{}{
-				"name":  "Multi Update Key",
+				"name":  "Test Multi Update Key",
 				"notes": "Multiple fields updated",
 			},
 			expectError: false,
 			verify: func(t *testing.T, key *APIKeyInfo) {
-				assert.Equal(t, "Multi Update Key", key.Name)
+				assert.Equal(t, "Test Multi Update Key", key.Name)
 				assert.Equal(t, "Multiple fields updated", key.Notes)
 			},
 		},
@@ -615,12 +615,12 @@ func TestAPIKeyRepository_Integration(t *testing.T) {
 
 	// 3. Update
 	updates := map[string]interface{}{
-		"name":  "Updated Integration Key",
+		"name":  "Test Updated Integration Key",
 		"notes": "Updated notes",
 	}
 	updatedKey, err := repo.UpdateAPIKey(storedKey.ID, updates)
 	require.NoError(t, err)
-	assert.Equal(t, "Updated Integration Key", updatedKey.Name)
+	assert.Equal(t, "Test Updated Integration Key", updatedKey.Name)
 	assert.Equal(t, "Updated notes", updatedKey.Notes)
 
 	// 4. Validate

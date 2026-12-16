@@ -869,8 +869,8 @@ func TestProfileHandler_ListProfiles_Integration(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	// Test listing profiles
-	req := httptest.NewRequest("GET", "/api/v1/profiles", http.NoBody)
+	// Newest first, so rows other tests left behind can't push ours off the page.
+	req := httptest.NewRequest("GET", "/api/v1/profiles?sort_by=created_at&sort_order=desc", http.NoBody)
 	w := httptest.NewRecorder()
 
 	handler.ListProfiles(w, req)

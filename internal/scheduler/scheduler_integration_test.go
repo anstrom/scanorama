@@ -147,6 +147,49 @@ func insertScheduledJob(t *testing.T, database *db.DB, jobType string, cfg inter
 	return job
 }
 
+// cleanupDiscoveryJobs deletes, after the test, the discovery jobs the
+// discovery engine creates for network while the test runs. The engine runs
+// the discovery in the background and saves the job again (an upsert) when
+// it finishes, so the cleanup waits for the jobs to finish before deleting:
+// a delete before that save would be undone by it.
+func cleanupDiscoveryJobs(t *testing.T, database *db.DB, network string) {
+	t.Helper()
+	// The engine stamps created_at with Go's clock, so take the cutoff from
+	// the same clock, a second early to allow for rounding.
+	start := time.Now().Add(-time.Second)
+	t.Cleanup(func() {
+		ctx := context.Background()
+		deadline := time.Now().Add(discoveryCleanupWait)
+		for {
+			var running int
+			err := database.QueryRowContext(ctx,
+				`SELECT COUNT(*) FROM discovery_jobs
+				 WHERE network = $1::cidr AND created_at >= $2 AND status = $3`,
+				network, start, db.DiscoveryJobStatusRunning).Scan(&running)
+			if err != nil {
+				t.Logf("cleanupDiscoveryJobs: %v; the job's last save may re-insert it", err)
+				break
+			}
+			if running == 0 {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Logf("cleanupDiscoveryJobs: %d job(s) on %s still running after %s; "+
+					"their last save may re-insert them", running, network, discoveryCleanupWait)
+				break
+			}
+			time.Sleep(discoveryCleanupPoll)
+		}
+		_, _ = database.ExecContext(ctx,
+			`DELETE FROM discovery_jobs WHERE network = $1::cidr AND created_at >= $2`, network, start)
+	})
+}
+
+const (
+	discoveryCleanupWait = 15 * time.Second
+	discoveryCleanupPoll = 100 * time.Millisecond
+)
+
 // insertHost inserts a minimal host row and registers cleanup. Returns the ID.
 func insertHost(t *testing.T, database *db.DB, ip string) uuid.UUID {
 	t.Helper()
@@ -480,6 +523,8 @@ func TestIntegration_ExecuteDiscoveryJob_DiscoverError_UpdatesLastRun(t *testing
 		Running: false,
 	}
 
+	cleanupDiscoveryJobs(t, database, "192.0.2.0/24")
+
 	cfg := DiscoveryJobConfig{
 		// 192.0.2.0/24 is TEST-NET-1 (RFC 5737) — unreachable, so Discover
 		// will either error during validation or return quickly with no hosts.
@@ -528,6 +573,8 @@ func TestIntegration_ExecuteDiscoveryJob_Success_LogsCompletion(t *testing.T) {
 		NextRun: nextRun,
 		Running: false,
 	}
+
+	cleanupDiscoveryJobs(t, database, "127.0.0.1/32")
 
 	cfg := DiscoveryJobConfig{
 		Network:     "127.0.0.1/32",

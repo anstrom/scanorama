@@ -155,15 +155,17 @@ func TestNetworkService_CreateGetUpdateDelete_Integration(t *testing.T) {
 
 	// Remove any stale data from a previous run that may have left these
 	// names/CIDRs behind (e.g. if the test failed before its own Delete step).
+	// The CIDRs are used by no other test: packages share the database and run
+	// in parallel, and internal/scanning deletes its own 10.0.0.0/24 network.
 	_, _ = database.Exec(
 		`DELETE FROM networks WHERE name IN ('Test Network', 'Updated Network')` +
-			` OR cidr IN ('10.0.0.0/24', '10.0.1.0/24')`)
+			` OR cidr IN ('10.147.0.0/24', '10.147.1.0/24')`)
 
 	// Test Create
 	network, err := service.CreateNetwork(
 		ctx,
 		"Test Network",
-		"10.0.0.0/24",
+		"10.147.0.0/24",
 		"A test network",
 		"ping",
 		true,
@@ -172,7 +174,7 @@ func TestNetworkService_CreateGetUpdateDelete_Integration(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotNil(t, network)
 	assert.Equal(t, "Test Network", network.Name)
-	assert.Equal(t, "10.0.0.0/24", network.CIDR.String())
+	assert.Equal(t, "10.147.0.0/24", network.CIDR.String())
 	assert.Equal(t, "A test network", *network.Description)
 	assert.Equal(t, "ping", network.DiscoveryMethod)
 	assert.True(t, network.IsActive)
@@ -190,7 +192,7 @@ func TestNetworkService_CreateGetUpdateDelete_Integration(t *testing.T) {
 		ctx,
 		networkID,
 		"Updated Network",
-		"10.0.1.0/24",
+		"10.147.1.0/24",
 		"Updated description",
 		"tcp",
 		false, // is_active
@@ -198,7 +200,7 @@ func TestNetworkService_CreateGetUpdateDelete_Integration(t *testing.T) {
 	)
 	require.NoError(t, err)
 	assert.Equal(t, "Updated Network", updated.Name)
-	assert.Equal(t, "10.0.1.0/24", updated.CIDR.String())
+	assert.Equal(t, "10.147.1.0/24", updated.CIDR.String())
 	assert.Equal(t, "Updated description", *updated.Description)
 	assert.Equal(t, "tcp", updated.DiscoveryMethod)
 	assert.False(t, updated.IsActive)
@@ -256,6 +258,14 @@ func TestNetworkService_CreateNetwork_ValidationErrors_Integration(t *testing.T)
 	}
 }
 
+// deleteStaleNetwork removes a network an interrupted earlier run left
+// behind, whose name or CIDR would otherwise break the unique constraints.
+func deleteStaleNetwork(t *testing.T, database *db.DB, name, cidr string) {
+	t.Helper()
+	_, err := database.Exec(`DELETE FROM networks WHERE name = $1 OR cidr = $2::cidr`, name, cidr)
+	require.NoError(t, err)
+}
+
 func TestNetworkService_ListNetworks_Integration(t *testing.T) {
 	database, cleanup := setupTestDB(t)
 	defer cleanup()
@@ -264,10 +274,12 @@ func TestNetworkService_ListNetworks_Integration(t *testing.T) {
 	ctx := context.Background()
 
 	// Create test networks
+	deleteStaleNetwork(t, database, "Active Network", "10.1.0.0/24")
 	activeNetwork, err := service.CreateNetwork(ctx, "Active Network", "10.1.0.0/24", "Test", "ping", true, true)
 	require.NoError(t, err)
 	defer service.DeleteNetwork(ctx, activeNetwork.ID)
 
+	deleteStaleNetwork(t, database, "Inactive Network", "10.2.0.0/24")
 	inactiveNetwork, err := service.CreateNetwork(ctx, "Inactive Network", "10.2.0.0/24", "Test", "ping", false, false)
 	require.NoError(t, err)
 	defer service.DeleteNetwork(ctx, inactiveNetwork.ID)
@@ -301,6 +313,7 @@ func TestNetworkService_AddRemoveExclusion_Integration(t *testing.T) {
 	ctx := context.Background()
 
 	// Create a test network
+	deleteStaleNetwork(t, database, "Exclusion Test", "10.4.0.0/24")
 	network, err := service.CreateNetwork(ctx, "Exclusion Test", "10.4.0.0/24", "Test", "ping", true, true)
 	require.NoError(t, err)
 	defer service.DeleteNetwork(ctx, network.ID)

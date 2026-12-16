@@ -1993,6 +1993,7 @@ func TestNetworkHandler_ListGlobalExclusions(t *testing.T) {
 		RETURNING id`,
 		globalCIDR, "global test exclusion").Scan(&globalExclusionID)
 	require.NoError(t, err)
+	defer database.Exec(`DELETE FROM network_exclusions WHERE id = $1`, globalExclusionID)
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/exclusions", nil)
 	w := httptest.NewRecorder()
@@ -2016,7 +2017,7 @@ func TestNetworkHandler_ListGlobalExclusions(t *testing.T) {
 }
 
 func TestNetworkHandler_CreateGlobalExclusion(t *testing.T) {
-	handler, _, cleanup := setupNetworkHandlerTest(t)
+	handler, database, cleanup := setupNetworkHandlerTest(t)
 	if handler == nil {
 		return
 	}
@@ -2040,6 +2041,9 @@ func TestNetworkHandler_CreateGlobalExclusion(t *testing.T) {
 				err := json.Unmarshal(body, &exclusion)
 				require.NoError(t, err)
 				assert.NotEmpty(t, exclusion["id"])
+				// Delete here: the deferred cleanup removes only network exclusions.
+				_, err = database.Exec(`DELETE FROM network_exclusions WHERE id = $1`, exclusion["id"])
+				require.NoError(t, err)
 				assert.NotEmpty(t, exclusion["excluded_cidr"])
 				// Global exclusions have no network_id
 				_, hasNetworkID := exclusion["network_id"]
