@@ -9,6 +9,7 @@ import {
 } from "../../api/hooks/use-networks";
 import { EditNetworkModal } from "../../components/edit-network-modal";
 import { ScanNetworkModal } from "../../components/scan-network-modal";
+import { smartBatchMessage } from "../../components/scan-how";
 import { useToast } from "../../components/toast-provider";
 import {
   useSmartScanSuggestions,
@@ -62,11 +63,7 @@ export function NetworkDetailPanel({
     try {
       const result = await triggerBatch({ network_cidr: n.cidr ?? undefined });
       setShowSmartScanPreview(false);
-      toast.success(
-        result.queued === 0
-          ? "No hosts needed scanning."
-          : `Smart Scan queued for ${result.queued} host${result.queued === 1 ? "" : "s"}.`,
-      );
+      toast.success(smartBatchMessage(result));
     } catch (err) {
       toast.error(
         err instanceof Error ? err.message : "Failed to queue Smart Scan batch.",

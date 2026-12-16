@@ -167,17 +167,27 @@ export function smartEligibleCount(summary: SuggestionSummary): number {
   return smartSuggestionGroups(summary).reduce((n, g) => n + (g.count ?? 0), 0);
 }
 
-/** The toast text for a Smart scan batch: what it queued and what it skipped as excluded. */
+/**
+ * The toast text for a Smart scan batch: what it queued, which hosts it
+ * skipped because a scan of theirs is already queued or running, and which
+ * it skipped as excluded.
+ */
 export function smartBatchMessage(result: BatchResult): string {
   const plural = (n: number) => (n === 1 ? "" : "s");
   const queued = result.queued ?? 0;
+  const inFlight = result.in_flight ?? 0;
   const excluded = result.excluded ?? 0;
-  const message = queued
-    ? `Smart scan queued for ${queued} host${plural(queued)}.`
-    : "No hosts needed scanning.";
-  return excluded
-    ? `${message} Skipped ${excluded} excluded host${plural(excluded)}.`
-    : message;
+  const parts = [];
+  if (queued) parts.push(`Smart scan queued for ${queued} host${plural(queued)}.`);
+  if (inFlight) {
+    parts.push(
+      `${inFlight} host${plural(inFlight)} already ${inFlight === 1 ? "has" : "have"} ` +
+        "a scan queued or running.",
+    );
+  }
+  if (!queued && !inFlight) parts.push("No hosts needed scanning.");
+  if (excluded) parts.push(`Skipped ${excluded} excluded host${plural(excluded)}.`);
+  return parts.join(" ");
 }
 
 /**
