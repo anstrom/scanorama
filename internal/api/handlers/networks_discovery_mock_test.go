@@ -152,12 +152,36 @@ func TestNetworkHandler_StartNetworkDiscovery(t *testing.T) {
 		assert.Contains(t, resp["message"], "discovery disabled")
 	})
 
+	t.Run("returns 400 before creating a job when the network is larger than the discovery limit", func(t *testing.T) {
+		h, svc, _, ctrl := newNetworkHandlerWithDiscovery(t)
+		defer ctrl.Finish()
+
+		networkID := uuid.New()
+		network := testNetwork(networkID, "Everything", "0.0.0.0/0", "tcp")
+
+		svc.EXPECT().
+			GetNetworkByID(gomock.Any(), networkID).
+			Return(&services.NetworkWithExclusions{Network: network}, nil)
+		// No store expectations: no discovery job may be created.
+
+		r := mux.NewRouter()
+		r.HandleFunc("/networks/{id}/discover", h.StartNetworkDiscovery).Methods("POST")
+		req := httptest.NewRequest("POST", "/networks/"+networkID.String()+"/discover", nil)
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+
+		require.Equal(t, http.StatusBadRequest, w.Code)
+		var resp map[string]any
+		require.NoError(t, json.NewDecoder(w.Body).Decode(&resp))
+		assert.Contains(t, resp["message"], "network size too large (/0), maximum allowed is /16")
+	})
+
 	t.Run("returns 500 when CreateDiscoveryJob fails", func(t *testing.T) {
 		h, svc, store, ctrl := newNetworkHandlerWithDiscovery(t)
 		defer ctrl.Finish()
 
 		networkID := uuid.New()
-		network := testNetwork(networkID, "TestNet", "10.0.0.0/8", "tcp")
+		network := testNetwork(networkID, "TestNet", "10.0.0.0/16", "tcp")
 
 		svc.EXPECT().
 			GetNetworkByID(gomock.Any(), networkID).
@@ -181,8 +205,8 @@ func TestNetworkHandler_StartNetworkDiscovery(t *testing.T) {
 
 		networkID := uuid.New()
 		jobID := uuid.New()
-		network := testNetwork(networkID, "TestNet", "10.0.0.0/8", "tcp")
-		job := testDiscoveryJob(jobID, "10.0.0.0/8", "tcp", "pending", now)
+		network := testNetwork(networkID, "TestNet", "10.0.0.0/16", "tcp")
+		job := testDiscoveryJob(jobID, "10.0.0.0/16", "tcp", "pending", now)
 
 		svc.EXPECT().
 			GetNetworkByID(gomock.Any(), networkID).
@@ -209,8 +233,8 @@ func TestNetworkHandler_StartNetworkDiscovery(t *testing.T) {
 
 		networkID := uuid.New()
 		jobID := uuid.New()
-		network := testNetwork(networkID, "TestNet", "10.0.0.0/8", "tcp")
-		job := testDiscoveryJob(jobID, "10.0.0.0/8", "tcp", "pending", now)
+		network := testNetwork(networkID, "TestNet", "10.0.0.0/16", "tcp")
+		job := testDiscoveryJob(jobID, "10.0.0.0/16", "tcp", "pending", now)
 
 		svc.EXPECT().
 			GetNetworkByID(gomock.Any(), networkID).
@@ -285,15 +309,15 @@ func TestNetworkHandler_StartNetworkDiscovery(t *testing.T) {
 		networkID := uuid.New()
 		jobID := uuid.New()
 		// Method is empty — handler should default to "tcp".
-		network := testNetwork(networkID, "NoMethod", "10.0.0.0/8", "")
-		pendingJob := testDiscoveryJob(jobID, "10.0.0.0/8", "tcp", "pending", now)
-		runningJob := testDiscoveryJob(jobID, "10.0.0.0/8", "tcp", "running", now)
+		network := testNetwork(networkID, "NoMethod", "10.0.0.0/16", "")
+		pendingJob := testDiscoveryJob(jobID, "10.0.0.0/16", "tcp", "pending", now)
+		runningJob := testDiscoveryJob(jobID, "10.0.0.0/16", "tcp", "running", now)
 
 		svc.EXPECT().GetNetworkByID(gomock.Any(), networkID).
 			Return(&services.NetworkWithExclusions{Network: network}, nil)
 		store.EXPECT().
 			CreateDiscoveryJob(gomock.Any(), db.CreateDiscoveryJobInput{
-				Networks:  []string{"10.0.0.0/8"},
+				Networks:  []string{"10.0.0.0/16"},
 				Method:    "tcp",
 				NetworkID: &networkID,
 			}).

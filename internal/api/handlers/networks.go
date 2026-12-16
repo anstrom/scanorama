@@ -872,7 +872,7 @@ func (h *NetworkHandler) CreateGlobalExclusion(w http.ResponseWriter, r *http.Re
 //	@Summary	Start a discovery run for a network
 //	@Description	Creates a discovery job linked to the network, immediately transitions it to running, and
 //	@Description	returns the job. If a discovery engine is configured the actual nmap scan executes
-//	@Description	asynchronously.
+//	@Description	asynchronously. A network larger than /16 is refused with 400.
 //	@Tags	Networks
 //	@Produce	json
 //	@Param	networkId path string true "Network ID" format(uuid)
@@ -909,10 +909,8 @@ func (h *NetworkHandler) StartNetworkDiscovery(w http.ResponseWriter, r *http.Re
 	}
 	network := nwe.Network
 
-	// is_active is the network's "enabled for discovery" switch.
-	if !network.IsActive {
-		writeError(w, r, http.StatusConflict,
-			fmt.Errorf("network %q has discovery disabled; enable it before starting discovery", network.Name))
+	if status, err := checkNetworkDiscoverable(network); err != nil {
+		writeError(w, r, status, err)
 		return
 	}
 
@@ -990,6 +988,23 @@ func (h *NetworkHandler) StartNetworkDiscovery(w http.ResponseWriter, r *http.Re
 	if h.metrics != nil {
 		h.metrics.Counter("api_network_discovery_started_total", nil)
 	}
+}
+
+// checkNetworkDiscoverable returns the HTTP status and error to answer with
+// when discovery cannot start on network, or nil.
+func checkNetworkDiscoverable(network *db.Network) (int, error) {
+	// is_active is the network's "enabled for discovery" switch.
+	if !network.IsActive {
+		return http.StatusConflict,
+			fmt.Errorf("network %q has discovery disabled; enable it before starting discovery", network.Name)
+	}
+	// Refuse a network the engine would reject, before a job is created:
+	// otherwise the client is told discovery started and the job fails a
+	// moment later.
+	if err := discovery.ValidateNetworkSize(network.CIDR.IPNet); err != nil {
+		return http.StatusBadRequest, fmt.Errorf("cannot discover network %q: %w", network.Name, err)
+	}
+	return 0, nil
 }
 
 // submitDiscoveryJob routes djob to the scan queue if one is configured, or

@@ -253,6 +253,14 @@ func withCanonicalMethod(cfg *Config) *Config {
 
 // validateNetworkSize checks if the network is within acceptable size limits.
 func (e *Engine) validateNetworkSize(ipnet net.IPNet) error {
+	return ValidateNetworkSize(ipnet)
+}
+
+// ValidateNetworkSize reports whether discovery can run on ipnet: it must be
+// an IPv4 or IPv6 network no larger than /16. Callers check it before they
+// create a discovery job, so an oversized network is refused up front instead
+// of failing once the job has started.
+func ValidateNetworkSize(ipnet net.IPNet) error {
 	ones, bits := ipnet.Mask.Size()
 	if ones < maxNetworkSizeBits {
 		return fmt.Errorf("network size too large (/%d), maximum allowed is /%d", ones, maxNetworkSizeBits)

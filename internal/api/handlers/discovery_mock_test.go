@@ -33,7 +33,7 @@ func newDiscoveryHandlerMock(t *testing.T) (*DiscoveryHandler, *mocks.MockDiscov
 }
 
 func buildDiscoveryJob(id uuid.UUID, status string, now time.Time) *db.DiscoveryJob {
-	_, ipNet, _ := net.ParseCIDR("10.0.0.0/8")
+	_, ipNet, _ := net.ParseCIDR("10.0.0.0/16")
 	return &db.DiscoveryJob{
 		ID:        id,
 		Network:   db.NetworkAddr{IPNet: *ipNet},
@@ -109,6 +109,27 @@ func TestDiscoveryHandler_StartDiscovery(t *testing.T) {
 		route(h).ServeHTTP(w, req)
 
 		assert.Equal(t, http.StatusConflict, w.Code)
+	})
+
+	t.Run("returns 400 when the job's network is larger than the discovery limit", func(t *testing.T) {
+		h, store, ctrl := newDiscoveryHandlerMock(t)
+		defer ctrl.Finish()
+
+		jobID := uuid.New()
+		job := buildDiscoveryJob(jobID, db.DiscoveryJobStatusPending, now)
+		_, wide, _ := net.ParseCIDR("10.0.0.0/8")
+		job.Network = db.NetworkAddr{IPNet: *wide}
+		// No StartDiscoveryJob: the job must stay pending.
+		store.EXPECT().GetDiscoveryJob(gomock.Any(), jobID).Return(job, nil)
+
+		req := httptest.NewRequest("POST", "/discovery/"+jobID.String()+"/start", nil)
+		w := httptest.NewRecorder()
+		route(h).ServeHTTP(w, req)
+
+		require.Equal(t, http.StatusBadRequest, w.Code)
+		var resp map[string]any
+		require.NoError(t, json.NewDecoder(w.Body).Decode(&resp))
+		assert.Contains(t, resp["message"], "network size too large (/8)")
 	})
 
 	t.Run("returns 500 when StartDiscoveryJob fails", func(t *testing.T) {

@@ -465,6 +465,11 @@ func (h *DiscoveryHandler) StartDiscovery(w http.ResponseWriter, r *http.Request
 		writeError(w, r, http.StatusConflict, fmt.Errorf("discovery job has already completed"))
 		return
 	}
+	// A job created before the size limit was checked at create time.
+	if err := discovery.ValidateNetworkSize(job.Network.IPNet); err != nil {
+		writeError(w, r, http.StatusBadRequest, err)
+		return
+	}
 
 	// Flip the DB row to "running" and record started_at.
 	if err := h.database.StartDiscoveryJob(r.Context(), jobID); err != nil {
@@ -645,11 +650,13 @@ func (h *DiscoveryHandler) validateNetworks(networks []string) error {
 			return fmt.Errorf("network %d is empty", i+1)
 		}
 		// Try to parse as CIDR first
-		if _, _, err := net.ParseCIDR(network); err != nil {
-			// Try to parse as single IP
-			if net.ParseIP(network) == nil {
-				return fmt.Errorf("network %d has invalid format: %s", i+1, network)
+		if _, ipnet, err := net.ParseCIDR(network); err == nil {
+			if err := discovery.ValidateNetworkSize(*ipnet); err != nil {
+				return fmt.Errorf("network %d: %w", i+1, err)
 			}
+		} else if net.ParseIP(network) == nil {
+			// Not a single IP either.
+			return fmt.Errorf("network %d has invalid format: %s", i+1, network)
 		}
 		if len(network) > maxDescriptionLength {
 			return fmt.Errorf("network %d too long (max %d characters)", i+1, maxDescriptionLength)

@@ -320,7 +320,7 @@ func TestDiscoveryHandler_ValidateNetworks(t *testing.T) {
 		},
 		{
 			name:        "valid multiple networks",
-			networks:    []string{"192.168.1.0/24", "10.0.0.0/8"},
+			networks:    []string{"192.168.1.0/24", "10.0.0.0/16"},
 			expectError: false,
 		},
 		{
@@ -336,6 +336,12 @@ func TestDiscoveryHandler_ValidateNetworks(t *testing.T) {
 			errorMsg:    "invalid format",
 		},
 
+		{
+			name:        "network larger than the discovery limit",
+			networks:    []string{"192.168.1.0/24", "0.0.0.0/0"},
+			expectError: true,
+			errorMsg:    "network 2: network size too large (/0), maximum allowed is /16",
+		},
 		{
 			name:        "invalid IP address",
 			networks:    []string{"not.an.ip.address/24"},
@@ -701,6 +707,15 @@ func TestDiscoveryHandler_CreateDiscoveryJob_ValidationErrors(t *testing.T) {
 			requestBody: map[string]interface{}{
 				"name":     "Test",
 				"networks": []string{"192.168.1.0/33"},
+				"method":   "ping",
+			},
+			expectedStatus: http.StatusBadRequest,
+		},
+		{
+			name: "network larger than the discovery limit",
+			requestBody: map[string]interface{}{
+				"name":     "Test",
+				"networks": []string{"10.0.0.0/15"},
 				"method":   "ping",
 			},
 			expectedStatus: http.StatusBadRequest,

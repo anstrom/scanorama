@@ -5639,7 +5639,7 @@ paths:
       description: |-
         Creates a discovery job linked to the network, immediately transitions it to running, and
         returns the job. If a discovery engine is configured the actual nmap scan executes
-        asynchronously.
+        asynchronously. A network larger than /16 is refused with 400.
       operationId: startNetworkDiscovery
       parameters:
       - description: Network ID

@@ -984,7 +984,7 @@ export interface paths {
          * Start a discovery run for a network
          * @description Creates a discovery job linked to the network, immediately transitions it to running, and
          *     returns the job. If a discovery engine is configured the actual nmap scan executes
-         *     asynchronously.
+         *     asynchronously. A network larger than /16 is refused with 400.
          */
         post: operations["startNetworkDiscovery"];
         delete?: never;

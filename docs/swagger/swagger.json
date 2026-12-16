@@ -4351,7 +4351,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Creates a discovery job linked to the network, immediately transitions it to running, and\nreturns the job. If a discovery engine is configured the actual nmap scan executes\nasynchronously.",
+                "description": "Creates a discovery job linked to the network, immediately transitions it to running, and\nreturns the job. If a discovery engine is configured the actual nmap scan executes\nasynchronously. A network larger than /16 is refused with 400.",
                 "produces": [
                     "application/json"
                 ],
