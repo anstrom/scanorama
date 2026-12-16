@@ -811,13 +811,13 @@ func TestValidateScanInput(t *testing.T) {
 
 	t.Run("valid IPv4 CIDR", func(t *testing.T) {
 		in := validCreateInput()
-		in.Targets = []string{"10.0.0.0/8"}
+		in.Targets = []string{"10.0.0.0/24"}
 		assert.NoError(t, validateScanInput(in))
 	})
 
 	t.Run("valid IPv6 CIDR", func(t *testing.T) {
 		in := validCreateInput()
-		in.Targets = []string{"2001:db8::/32"}
+		in.Targets = []string{"2001:db8::/120"}
 		assert.NoError(t, validateScanInput(in))
 	})
 

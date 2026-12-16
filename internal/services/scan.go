@@ -32,6 +32,18 @@ const MaxTargetLength = 200
 // MaxTargetCount is the maximum number of targets allowed per scan.
 const MaxTargetCount = 100
 
+// MaxScanAddresses caps how many addresses one CIDR target, and all targets
+// of one scan together, may cover. It is 65,536: an IPv4 /16, the largest
+// network discovery accepts (maxNetworkSizeBits in internal/discovery), or
+// an IPv6 /112. The limit is counted in addresses rather than prefix bits
+// because discovery's /16 prefix applied to IPv6 would allow 2^112 addresses.
+// An IP address or hostname counts as one address.
+const MaxScanAddresses = 1 << 16
+
+// maxScanAddressBits is log2(MaxScanAddresses): the most host bits a CIDR
+// target may have.
+const maxScanAddressBits = 16
+
 const (
 	scanTypeConnect       = "connect"
 	scanTypeSYN           = "syn"
@@ -492,6 +504,10 @@ func validateScanInput(input db.CreateScanInput) error {
 		}
 	}
 
+	if err := ValidateTargetAddressCount(input.Targets); err != nil {
+		return errors.NewScanError(errors.CodeValidation, err.Error())
+	}
+
 	if !validScanTypes[input.ScanType] {
 		return errors.NewScanError(errors.CodeValidation,
 			fmt.Sprintf("invalid scan type: %s", input.ScanType))
@@ -510,6 +526,37 @@ func validateScanInput(input db.CreateScanInput) error {
 
 	return nil
 }
+
+// ValidateTargetAddressCount rejects a CIDR target covering more than
+// MaxScanAddresses addresses, and targets that together cover more than
+// MaxScanAddresses. Targets are assumed to be syntactically valid; an IP
+// address or hostname counts as one address.
+func ValidateTargetAddressCount(targets []string) error {
+	total := 0
+	for i, target := range targets {
+		count := 1
+		if _, ipnet, err := net.ParseCIDR(target); err == nil {
+			ones, bits := ipnet.Mask.Size()
+			hostBits := bits - ones
+			if hostBits > maxScanAddressBits {
+				return fmt.Errorf("target %d: %q is too large (max %d addresses: an IPv4 /%d or IPv6 /%d)",
+					i+1, target, MaxScanAddresses, ipv4Bits-maxScanAddressBits, ipv6Bits-maxScanAddressBits)
+			}
+			count = 1 << hostBits
+		}
+		total += count
+		if total > MaxScanAddresses {
+			return fmt.Errorf("targets cover more than %d addresses in total", MaxScanAddresses)
+		}
+	}
+	return nil
+}
+
+// Address widths, in bits, of IPv4 and IPv6.
+const (
+	ipv4Bits = 32
+	ipv6Bits = 128
+)
 
 // -- Port-spec parsing (exported so handlers and tests can reuse) --
 

@@ -898,18 +898,18 @@ func TestValidateScanRequest_CIDRTarget(t *testing.T) {
 			expectError: false,
 		},
 		{
-			name:        "single CIDR /8",
-			targets:     []string{"10.0.0.0/8"},
+			name:        "single CIDR /16",
+			targets:     []string{"10.0.0.0/16"},
 			expectError: false,
 		},
 		{
 			name:        "IPv6 CIDR",
-			targets:     []string{"2001:db8::/32"},
+			targets:     []string{"2001:db8::/112"},
 			expectError: false,
 		},
 		{
 			name:        "mix of IP and CIDR",
-			targets:     []string{"10.0.0.1", "192.168.0.0/16"},
+			targets:     []string{"10.0.0.1", "192.168.0.0/17"},
 			expectError: false,
 		},
 		{
