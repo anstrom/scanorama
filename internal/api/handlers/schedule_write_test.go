@@ -6,11 +6,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/gorilla/mux"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/anstrom/scanorama/internal/db"
 )
 
 const unknownNetworkID = "00000000-0000-0000-0000-000000000001"
@@ -79,4 +82,36 @@ func TestCreateSmartScanSchedule_RejectsCronThatNeverFires(t *testing.T) {
 
 	assert.Equal(t, http.StatusBadRequest, w.Code)
 	assert.Contains(t, decodeErrorMessage(t, w), "never fires")
+}
+
+func TestScheduleToResponse_NextRun(t *testing.T) {
+	future := time.Now().Add(time.Hour).UTC().Truncate(time.Second)
+	zero := time.Time{}
+	tests := []struct {
+		name    string
+		enabled bool
+		nextRun *time.Time
+		want    any
+	}{
+		{"enabled with a next run", true, &future, future.Format(time.RFC3339)},
+		{"disabled keeps no next run", false, &future, nil},
+		{"zero time is dropped", true, &zero, nil},
+		{"no stored next run", true, nil, nil},
+	}
+	h := createTestScheduleHandler(t)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			resp := h.scheduleToResponse(&db.Schedule{
+				ID: uuid.New(), Name: "s", CronExpression: "0 * * * *",
+				Enabled: tt.enabled, NextRun: tt.nextRun,
+				CreatedAt: future, UpdatedAt: future,
+			})
+			raw, err := json.Marshal(resp)
+			require.NoError(t, err)
+			var m map[string]any
+			require.NoError(t, json.Unmarshal(raw, &m))
+			assert.Equal(t, tt.want, m["next_run"])
+			assert.NotContains(t, string(raw), "0001-01-01")
+		})
+	}
 }

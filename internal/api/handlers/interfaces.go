@@ -54,8 +54,9 @@ type ScheduleServicer interface {
 	DeleteSchedule(ctx context.Context, id uuid.UUID) error
 	EnableSchedule(ctx context.Context, id uuid.UUID) error
 	DisableSchedule(ctx context.Context, id uuid.UUID) error
-	// NextRun computes the next scheduled execution time for the given schedule.
-	NextRun(ctx context.Context, id uuid.UUID) (time.Time, error)
+	// NextRun computes the next scheduled execution time for the given
+	// schedule, or nil when it is disabled or never fires.
+	NextRun(ctx context.Context, id uuid.UUID) (*time.Time, error)
 }
 
 // DiscoveryStore is the subset of *db.DB used by DiscoveryHandler.

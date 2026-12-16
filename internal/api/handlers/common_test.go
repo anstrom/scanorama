@@ -98,7 +98,7 @@ func (nilScheduleServicer) EnableSchedule(_ context.Context, _ uuid.UUID) error 
 func (nilScheduleServicer) DisableSchedule(_ context.Context, _ uuid.UUID) error {
 	panic("nilScheduleServicer: DisableSchedule called unexpectedly")
 }
-func (nilScheduleServicer) NextRun(_ context.Context, _ uuid.UUID) (time.Time, error) {
+func (nilScheduleServicer) NextRun(_ context.Context, _ uuid.UUID) (*time.Time, error) {
 	panic("nilScheduleServicer: NextRun called unexpectedly")
 }
 

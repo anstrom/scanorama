@@ -1599,7 +1599,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get when a schedule runs next */
+        /**
+         * Get when a schedule runs next
+         * @description next_run is null when the schedule is disabled or its cron expression never fires.
+         */
         get: operations["getScheduleNextRun"];
         put?: never;
         post?: never;
@@ -2931,7 +2934,7 @@ export interface components {
             total_ports?: number;
         };
         "handlers.ScheduleNextRunResponse": {
-            next_run?: string;
+            next_run?: string | null;
             schedule_id?: string;
         };
         "handlers.ScheduleRequest": {
