@@ -429,7 +429,9 @@ func TestManager_Update_BuiltIn_Integration(t *testing.T) {
 	}
 	err := manager.Create(ctx, builtIn)
 	require.NoError(t, err)
-	defer manager.Delete(ctx, builtInID)
+	// manager.Delete refuses built-in profiles, so delete the row directly.
+	// A defer, not t.Cleanup: it must run before the deferred database close.
+	defer database.ExecContext(ctx, "DELETE FROM scan_profiles WHERE id = $1", builtInID)
 
 	// Try to update the built-in profile
 	builtIn.Name = "Modified Name"
@@ -457,14 +459,14 @@ func TestManager_Delete_BuiltIn_Integration(t *testing.T) {
 	}
 	err := manager.Create(ctx, builtIn)
 	require.NoError(t, err)
+	// manager.Delete refuses built-in profiles, so delete the row directly.
+	// A defer, not t.Cleanup: it must run before the deferred database close.
+	defer database.ExecContext(ctx, "DELETE FROM scan_profiles WHERE id = $1", builtInID)
 
 	// Try to delete the built-in profile
 	err = manager.Delete(ctx, builtInID)
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "profile not found or is built-in")
-
-	// Clean up manually
-	database.ExecContext(ctx, "DELETE FROM scan_profiles WHERE id = $1", builtInID)
 }
 
 func TestManager_GetProfileStats_Integration(t *testing.T) {

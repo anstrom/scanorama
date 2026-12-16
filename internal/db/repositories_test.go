@@ -595,9 +595,11 @@ func TestProfileRepository_CreateProfile_DuplicateName(t *testing.T) {
 	ctx := context.Background()
 	profileRepo := NewProfileRepository(db)
 
-	_, _ = db.ExecContext(ctx, "DELETE FROM scan_profiles WHERE name = 'test-duplicate-profile' AND built_in = false")
+	// A unique name, so a profile an interrupted run left behind can't cause
+	// the conflict on the first insert.
+	name := "test-duplicate-profile-" + uuid.NewString()
 	profile, err := profileRepo.CreateProfile(ctx, CreateProfileInput{
-		Name:     "test-duplicate-profile",
+		Name:     name,
 		ScanType: "connect",
 		Ports:    "80,443",
 	})
@@ -606,7 +608,7 @@ func TestProfileRepository_CreateProfile_DuplicateName(t *testing.T) {
 
 	// Creating a second profile with the same name should return a conflict error.
 	_, err = profileRepo.CreateProfile(ctx, CreateProfileInput{
-		Name:     "test-duplicate-profile",
+		Name:     name,
 		ScanType: "connect",
 		Ports:    "22",
 	})
