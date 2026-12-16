@@ -512,3 +512,41 @@ func TestGetLogs(t *testing.T) {
 		assert.Equal(t, 3, resp.Pagination.TotalPages)
 	})
 }
+
+// errJob is a queue job that returns err.
+type errJob struct {
+	id  string
+	err error
+}
+
+func (j *errJob) ID() string                    { return j.id }
+func (*errJob) Type() string                    { return "scan" }
+func (*errJob) Target() string                  { return "10.0.0.1" }
+func (j *errJob) Execute(context.Context) error { return j.err }
+
+// TestGetWorkerStatus_StoppedScansAreNotErrors checks that a scan stopped
+// while it ran is reported as stopped and left out of the error counts.
+func TestGetWorkerStatus_StoppedScansAreNotErrors(t *testing.T) {
+	q := newTestScanQueue(t, 1, 10)
+	handler := createTestAdminHandler(t).WithScanQueue(q)
+	stopErr := fmt.Errorf("%w: stopped by user", scanning.ErrScanStopped)
+	require.NoError(t, q.Submit(&errJob{id: "stopped", err: stopErr}))
+	require.NoError(t, q.Submit(&errJob{id: "failed", err: fmt.Errorf("nmap exited with status 1")}))
+	waitForWorkerStatus(t, handler, func(r WorkerStatusResponse) bool {
+		return r.StoppedJobs+r.FailedJobs == 2
+	})
+
+	rr := executeRequest(t, handler.GetWorkerStatus, createTestRequest(t, "/api/v1/admin/workers"))
+	var raw map[string]any
+	require.NoError(t, json.NewDecoder(rr.Body).Decode(&raw))
+	assert.InDelta(t, 1, raw["stopped_jobs"], 0)
+	assert.InDelta(t, 1, raw["failed_jobs"], 0)
+	summary := raw["summary"].(map[string]any)
+	assert.InDelta(t, 1, summary["total_scans_stopped"], 0)
+	assert.InDelta(t, 1, summary["overall_error_rate"], 0, "the stop is not counted as an error or a job")
+	worker := raw["workers"].([]any)[0].(map[string]any)
+	assert.InDelta(t, 1, worker["jobs_stopped"], 0)
+	assert.InDelta(t, 1, worker["jobs_failed"], 0)
+	assert.InDelta(t, 1, worker["error_rate"], 0)
+	assert.InDelta(t, 1, worker["metrics"].(map[string]any)["scans_stopped"], 0)
+}

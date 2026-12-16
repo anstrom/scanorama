@@ -3092,10 +3092,12 @@ export interface components {
         "handlers.WorkerInfo": {
             cpu_usage_percent?: number;
             current_job?: components["schemas"]["handlers.JobInfo"];
+            /** @description jobs_failed / (jobs_processed + jobs_failed); stopped scans are left out. */
             error_rate?: number;
             id?: string;
             jobs_failed?: number;
             jobs_processed?: number;
+            jobs_stopped?: number;
             last_job_time?: string;
             memory_usage_bytes?: number;
             metrics?: {
@@ -3108,10 +3110,13 @@ export interface components {
         "handlers.WorkerStatusResponse": {
             active_workers?: number;
             avg_job_duration?: number;
+            /** @description Jobs that failed with an error; stopped scans count in stopped_jobs instead. */
             failed_jobs?: number;
             idle_workers?: number;
             processed_jobs?: number;
             queue_size?: number;
+            /** @description Scans stopped while they ran (POST /scans/{id}/stop). */
+            stopped_jobs?: number;
             summary?: {
                 [key: string]: unknown;
             };

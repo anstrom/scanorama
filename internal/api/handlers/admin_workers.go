@@ -21,6 +21,7 @@ func (h *AdminHandler) GetWorkerStatus(w http.ResponseWriter, r *http.Request) {
 	var workers []WorkerInfo
 	var totalProcessed int64
 	var totalFailed int64
+	var totalStopped int64
 	var queueSize int
 
 	if h.scanQueue != nil {
@@ -28,6 +29,7 @@ func (h *AdminHandler) GetWorkerStatus(w http.ResponseWriter, r *http.Request) {
 		queueSize = stats.QueueDepth
 		totalProcessed = stats.TotalCompleted
 		totalFailed = stats.TotalFailed
+		totalStopped = stats.TotalStopped
 
 		snaps := h.scanQueue.Snapshot()
 		workers = make([]WorkerInfo, len(snaps))
@@ -38,14 +40,18 @@ func (h *AdminHandler) GetWorkerStatus(w http.ResponseWriter, r *http.Request) {
 				Status:        snap.Status,
 				JobsProcessed: snap.JobsDone,
 				JobsFailed:    snap.JobsFailed,
+				JobsStopped:   snap.JobsStopped,
 				StartTime:     snap.WorkerStartedAt,
 				Uptime:        time.Since(snap.WorkerStartedAt),
 				Metrics: map[string]int{
 					"scans_completed": int(snap.JobsDone),
 					"errors":          int(snap.JobsFailed),
+					"scans_stopped":   int(snap.JobsStopped),
 				},
 			}
 
+			// Stopped scans are a user action, not errors: they are left
+			// out of the error rate.
 			total := snap.JobsDone + snap.JobsFailed
 			if total > 0 {
 				info.ErrorRate = float64(snap.JobsFailed) / float64(total)
@@ -94,9 +100,11 @@ func (h *AdminHandler) GetWorkerStatus(w http.ResponseWriter, r *http.Request) {
 		QueueSize:     queueSize,
 		ProcessedJobs: totalProcessed,
 		FailedJobs:    totalFailed,
+		StoppedJobs:   totalStopped,
 		Workers:       workers,
 		Summary: map[string]interface{}{
 			"total_scans_completed":     totalProcessed,
+			"total_scans_stopped":       totalStopped,
 			"total_discovery_completed": 0,
 			"overall_error_rate":        overallErrorRate,
 		},
