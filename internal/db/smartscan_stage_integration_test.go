@@ -81,6 +81,8 @@ func TestSmartScanStageTaken(t *testing.T) {
 			errMsg: staleJobMessage},
 		{stage: "failed-unqueued-recent", status: ScanJobStatusFailed, source: ScanSourceAuto, created: recent,
 			errMsg: UnqueuedSmartScanMessage},
+		{stage: "failed-swept-recent", status: ScanJobStatusFailed, source: ScanSourceAuto, created: recent,
+			errMsg: UnqueuedScanMessage},
 		{stage: "done-auto-old", status: ScanJobStatusCompleted, source: ScanSourceAuto, created: old},
 		{stage: "done-api-recent", status: ScanJobStatusCompleted, source: ScanSourceAPI, created: recent},
 	} {
@@ -97,6 +99,7 @@ func TestSmartScanStageTaken(t *testing.T) {
 		"failed-shutdown-recent": false,
 		"failed-restart-recent":  false,
 		"failed-unqueued-recent": false,
+		"failed-swept-recent":    false,
 		"done-auto-old":          false,
 		"done-api-recent":        false,
 		"never-queued":           false,

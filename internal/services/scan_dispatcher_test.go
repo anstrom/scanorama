@@ -29,6 +29,7 @@ type fakeDispatchRepo struct {
 	status   map[uuid.UUID]string
 	queuedAt map[uuid.UUID]time.Time
 	errMsg   map[uuid.UUID]string
+	created  map[uuid.UUID]time.Time
 	order    []uuid.UUID // queue order
 
 	startErr    error
@@ -37,6 +38,7 @@ type fakeDispatchRepo struct {
 	getErr      error              // returned by GetScan when set
 	completeErr error              // returned by CompleteScan when set
 	runOptions  *db.ScanRunOptions // returned on every GetScan
+	sweepErr    error              // returned by FailUnqueuedScans when set
 }
 
 func newFakeDispatchRepo() *fakeDispatchRepo {
@@ -44,13 +46,39 @@ func newFakeDispatchRepo() *fakeDispatchRepo {
 		status:   map[uuid.UUID]string{},
 		queuedAt: map[uuid.UUID]time.Time{},
 		errMsg:   map[uuid.UUID]string{},
+		created:  map[uuid.UUID]time.Time{},
 	}
 }
 
 func (r *fakeDispatchRepo) add(id uuid.UUID) {
+	r.addCreated(id, time.Now())
+}
+
+// addCreated adds a pending scan created at createdAt.
+func (r *fakeDispatchRepo) addCreated(id uuid.UUID, createdAt time.Time) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.status[id] = db.ScanJobStatusPending
+	r.created[id] = createdAt
+}
+
+func (r *fakeDispatchRepo) FailUnqueuedScans(_ context.Context, createdBefore time.Time) (int64, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.sweepErr != nil {
+		return 0, r.sweepErr
+	}
+	var n int64
+	for id, st := range r.status {
+		_, queued := r.queuedAt[id]
+		if st != db.ScanJobStatusPending || queued || !r.created[id].Before(createdBefore) {
+			continue
+		}
+		r.status[id] = db.ScanJobStatusFailed
+		r.errMsg[id] = db.UnqueuedScanMessage
+		n++
+	}
+	return n, nil
 }
 
 func (r *fakeDispatchRepo) get(id uuid.UUID) (status string, queued bool) {
@@ -769,4 +797,45 @@ func TestScanDispatcher_CancelRunGivesUpWhenCtxDone(t *testing.T) {
 
 	close(release)
 	require.NoError(t, <-jobErr)
+}
+
+// TestScanDispatcher_RunFailsScansNeverQueued covers the startup sweep
+// (#1309): a scan pending and never queued for longer than
+// UnqueuedScanMaxAge is failed with a clear reason when the dispatcher
+// starts, while a freshly created scan and a queued one are left alone.
+func TestScanDispatcher_RunFailsScansNeverQueued(t *testing.T) {
+	d, repo, queue, _ := newTestDispatcher(1)
+	d.WithInterval(time.Hour)
+	orphan, fresh, queuedOld := uuid.New(), uuid.New(), uuid.New()
+	old := time.Now().Add(-UnqueuedScanMaxAge - time.Hour)
+	repo.addCreated(orphan, old)
+	repo.add(fresh)
+	repo.addCreated(queuedOld, old)
+	require.NoError(t, repo.QueueScan(context.Background(), queuedOld))
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		d.Run(ctx)
+		close(done)
+	}()
+	require.Eventually(t, func() bool { return len(queue.ids()) == 1 }, time.Second, 5*time.Millisecond)
+	cancel()
+	<-done
+
+	status, _ := repo.get(orphan)
+	assert.Equal(t, db.ScanJobStatusFailed, status)
+	assert.Equal(t, db.UnqueuedScanMessage, repo.errMsg[orphan])
+	status, queued := repo.get(fresh)
+	assert.Equal(t, db.ScanJobStatusPending, status, "a scan created recently may still be started")
+	assert.False(t, queued)
+	status, _ = repo.get(queuedOld)
+	assert.Equal(t, db.ScanJobStatusPending, status, "a queued scan waits for a worker")
+	assert.Equal(t, []string{queuedOld.String()}, queue.ids())
+}
+
+func TestScanDispatcher_FailUnqueuedScansError(t *testing.T) {
+	d, repo, _, _ := newTestDispatcher(1)
+	repo.sweepErr = fmt.Errorf("db down")
+	assert.Zero(t, d.FailUnqueuedScans(context.Background()))
 }

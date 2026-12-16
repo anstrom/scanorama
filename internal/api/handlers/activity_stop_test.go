@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -56,6 +57,8 @@ func (r *stopTestRepo) StartScan(context.Context, uuid.UUID) error {
 func (r *stopTestRepo) CompleteScan(context.Context, uuid.UUID) error {
 	return r.transition(db.ScanJobStatusRunning, db.ScanJobStatusCompleted)
 }
+
+func (r *stopTestRepo) FailUnqueuedScans(context.Context, time.Time) (int64, error) { return 0, nil }
 
 func (r *stopTestRepo) StopScan(_ context.Context, _ uuid.UUID, errMsg ...string) error {
 	if err := r.transition(db.ScanJobStatusRunning, db.ScanJobStatusFailed); err != nil {

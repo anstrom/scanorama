@@ -1779,3 +1779,30 @@ func TestScanRunOptions_IsZero(t *testing.T) {
 	assert.False(t, (&ScanRunOptions{MaxRetries: &zero}).IsZero(), "an explicit zero retry count is a setting")
 	assert.False(t, (&ScanRunOptions{Timing: "normal"}).IsZero())
 }
+
+// ── FailUnqueuedScans ─────────────────────────────────────────────────────────
+
+func TestFailUnqueuedScans_Unit(t *testing.T) {
+	const sweep = `UPDATE scan_jobs\s+SET status = 'failed', started_at = NOW\(\), completed_at = NOW\(\),\s+` +
+		`error_message = \$2\s+WHERE status = 'pending' AND queued_at IS NULL AND created_at < \$1`
+	cutoff := time.Now().Add(-24 * time.Hour)
+
+	t.Run("fails orphaned scans", func(t *testing.T) {
+		db, mock := newMockDB(t)
+		mock.ExpectExec(sweep).WithArgs(cutoff, UnqueuedScanMessage).WillReturnResult(sqlmock.NewResult(0, 2))
+
+		n, err := NewScanRepository(db).FailUnqueuedScans(context.Background(), cutoff)
+		require.NoError(t, err)
+		assert.Equal(t, int64(2), n)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("database error", func(t *testing.T) {
+		db, mock := newMockDB(t)
+		mock.ExpectExec(sweep).WillReturnError(fmt.Errorf("connection reset"))
+
+		_, err := NewScanRepository(db).FailUnqueuedScans(context.Background(), cutoff)
+		require.Error(t, err)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+}

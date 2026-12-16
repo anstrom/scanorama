@@ -305,6 +305,46 @@ func TestScanRepository_QueueLifecycle(t *testing.T) {
 	})
 }
 
+// TestScanRepository_FailUnqueuedScans runs the #1309 sweep against the real
+// schema: an old scan that was never queued is failed (satisfying
+// check_status_timing), while a newer one and a queued one stay pending.
+func TestScanRepository_FailUnqueuedScans(t *testing.T) {
+	db := connectTestDB(t)
+	ctx := context.Background()
+	repo := NewScanRepository(db)
+
+	newScan := func(name string, age time.Duration) *Scan {
+		scan, err := repo.CreateScan(ctx, CreateScanInput{
+			Name: name, Targets: []string{"127.0.0.7"}, ScanType: "connect", Ports: "22",
+		})
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = repo.DeleteScan(ctx, scan.ID) })
+		_, err = db.ExecContext(ctx, `UPDATE scan_jobs SET created_at = NOW() - $2::interval WHERE id = $1`,
+			scan.ID, fmt.Sprintf("%d seconds", int(age.Seconds())))
+		require.NoError(t, err)
+		return scan
+	}
+	orphan := newScan("test-scan-unqueued-orphan", 48*time.Hour)
+	fresh := newScan("test-scan-unqueued-fresh", time.Minute)
+	queued := newScan("test-scan-unqueued-queued", 48*time.Hour)
+	require.NoError(t, repo.QueueScan(ctx, queued.ID))
+
+	n, err := repo.FailUnqueuedScans(ctx, time.Now().Add(-24*time.Hour))
+	require.NoError(t, err)
+	assert.GreaterOrEqual(t, n, int64(1))
+
+	got, err := repo.GetScan(ctx, orphan.ID)
+	require.NoError(t, err)
+	assert.Equal(t, ScanJobStatusFailed, got.Status)
+	require.NotNil(t, got.ErrorMessage)
+	assert.Equal(t, UnqueuedScanMessage, *got.ErrorMessage)
+	for _, id := range []uuid.UUID{fresh.ID, queued.ID} {
+		got, err := repo.GetScan(ctx, id)
+		require.NoError(t, err)
+		assert.Equal(t, ScanJobStatusPending, got.Status)
+	}
+}
+
 func TestScanRepository_GetScanResults(t *testing.T) {
 	db := connectTestDB(t)
 
