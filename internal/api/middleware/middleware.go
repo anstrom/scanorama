@@ -303,7 +303,20 @@ func writeAuthError(w http.ResponseWriter, r *http.Request, status int, msg, det
 	_ = json.NewEncoder(w).Encode(response)
 }
 
-// RateLimit creates a rate limiting middleware.
+// isRateLimitExempt reports the monitoring endpoints the rate limit skips. A
+// health check or load balancer sharing an IP with a busy client must not see
+// 429 and mark the service down, and these requests do not count toward the
+// client's budget.
+func isRateLimitExempt(path string) bool {
+	switch path {
+	case healthPathV1, versionPathV1, livenessPathV1:
+		return true
+	}
+	return false
+}
+
+// RateLimit creates a rate limiting middleware. Requests to the health,
+// liveness and version endpoints are exempt.
 func RateLimit(requests int, window time.Duration, logger *slog.Logger) func(http.Handler) http.Handler {
 	limiter := NewRateLimiter(requests, window)
 
@@ -318,6 +331,11 @@ func RateLimit(requests int, window time.Duration, logger *slog.Logger) func(htt
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if isRateLimitExempt(r.URL.Path) {
+				next.ServeHTTP(w, r)
+				return
+			}
+
 			clientIP := getClientIP(r)
 
 			if !limiter.Allow(clientIP) {

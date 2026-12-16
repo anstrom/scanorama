@@ -320,6 +320,53 @@ func TestRateLimitMiddleware(t *testing.T) {
 	}
 }
 
+func TestRateLimitMiddleware_ExemptsMonitoringEndpoints(t *testing.T) {
+	handler := RateLimit(1, time.Minute, createTestLogger())(
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		}))
+
+	serve := func(path string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, path, http.NoBody)
+		req.RemoteAddr = "1.1.1.1:12345"
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		return w
+	}
+
+	// Use up the budget of one request.
+	require.Equal(t, http.StatusOK, serve("/api/v1/hosts").Code)
+	require.Equal(t, http.StatusTooManyRequests, serve("/api/v1/hosts").Code)
+
+	for _, path := range []string{"/api/v1/health", "/api/v1/liveness", "/api/v1/version"} {
+		t.Run(path, func(t *testing.T) {
+			for range 3 {
+				w := serve(path)
+				assert.Equal(t, http.StatusOK, w.Code)
+				assert.Empty(t, w.Header().Get("X-RateLimit-Limit"), "exempt paths carry no rate-limit headers")
+			}
+		})
+	}
+
+	// Other paths stay limited.
+	assert.Equal(t, http.StatusTooManyRequests, serve("/api/v1/status").Code)
+}
+
+func TestRateLimitMiddleware_ExemptRequestsDoNotCount(t *testing.T) {
+	handler := RateLimit(1, time.Minute, createTestLogger())(
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		}))
+
+	for _, path := range []string{"/api/v1/health", "/api/v1/health", "/api/v1/hosts"} {
+		req := httptest.NewRequest(http.MethodGet, path, http.NoBody)
+		req.RemoteAddr = "1.1.1.1:12345"
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		assert.Equal(t, http.StatusOK, w.Code, path)
+	}
+}
+
 func TestSecurityHeadersMiddleware(t *testing.T) {
 	expectedHeaders := map[string]string{
 		"X-Content-Type-Options":  "nosniff",
