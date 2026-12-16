@@ -51,9 +51,19 @@ func TestGetPaginationParams(t *testing.T) {
 		{
 			name:        "negative page number",
 			queryParams: map[string]string{"page": "-1"},
+			expectedErr: true,
+		},
+		{
+			name:        "negative page size",
+			queryParams: map[string]string{"page_size": "-5"},
+			expectedErr: true,
+		},
+		{
+			name:        "zero page means the first page",
+			queryParams: map[string]string{"page": "0", "page_size": "10"},
 			expectedParams: PaginationParams{
 				Page:     1,
-				PageSize: 50,
+				PageSize: 10,
 				Offset:   0,
 			},
 			expectedErr: false,
