@@ -524,6 +524,13 @@ func (s *Scheduler) executeDiscoveryJob(jobID uuid.UUID, config DiscoveryJobConf
 	// so the scheduler's persistent state stays current.
 	s.updateJobLastRun(ctx, jobID, startTime)
 
+	if errors.Is(err, db.ErrDiscoveryAlreadyRunning) {
+		// A manual run, or another schedule, is still discovering this
+		// network; the next tick tries again.
+		log.Printf("Discovery job '%s' skipped: network %s already has a discovery job running",
+			job.Config.Name, network)
+		return
+	}
 	if err != nil {
 		log.Printf("Discovery job '%s' failed after %s: %v",
 			job.Config.Name, time.Since(startTime).Round(time.Millisecond), err)

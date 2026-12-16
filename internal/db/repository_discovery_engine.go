@@ -42,6 +42,8 @@ func (h *DiscoveredHost) args() []any {
 // running updates its status, completion time, host counts and error message.
 // A job that already ended (a user stopped it) is left as it is, so the
 // run's final save cannot turn it back into "completed" or drop its reason.
+// Inserting a running job on a network that already has one returns a
+// conflict wrapping ErrDiscoveryAlreadyRunning.
 func (r *DiscoveryRepository) SaveDiscoveryJob(ctx context.Context, job *DiscoveryJob) error {
 	query := `
 		INSERT INTO discovery_jobs (id, network_id, network, method, status, created_at, completed_at,
@@ -67,7 +69,9 @@ func (r *DiscoveryRepository) SaveDiscoveryJob(ctx context.Context, job *Discove
 		job.HostsResponsive,
 		job.ErrorMessage,
 	)
-
+	if conflict := discoveryRunningConflict("save discovery job", err); conflict != nil {
+		return conflict
+	}
 	return err
 }
 

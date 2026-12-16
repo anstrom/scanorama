@@ -1745,7 +1745,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Start a discovery job",
+                "description": "Start a discovery job. Returns 409 when the job is already running or completed, or when\nits network already has a running discovery job, and 400 when its network is larger than /16.",
                 "produces": [
                     "application/json"
                 ],
@@ -4351,7 +4351,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Creates a discovery job linked to the network, immediately transitions it to running, and\nreturns the job. If a discovery engine is configured the actual nmap scan executes\nasynchronously. A network larger than /16 is refused with 400.",
+                "description": "Creates a discovery job linked to the network, immediately transitions it to running, and\nreturns the job. If a discovery engine is configured the actual nmap scan executes\nasynchronously. A network larger than /16 is refused with 400, and a network that\nalready has a running discovery job with 409.",
                 "produces": [
                     "application/json"
                 ],

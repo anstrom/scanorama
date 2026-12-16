@@ -5,13 +5,13 @@ package handlers
 
 import (
 	"context"
+	stderrors "errors"
 	"fmt"
 	"log/slog"
 	"math"
 	"net"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -69,9 +69,7 @@ type DiscoveryHandler struct {
 	metrics   *metrics.Registry
 	engine    *discovery.Engine
 	scanQueue *scanning.ScanQueue
-
-	cancelsMu sync.Mutex
-	cancels   map[uuid.UUID]context.CancelFunc
+	runs      *DiscoveryRuns
 }
 
 // NewDiscoveryHandler creates a new discovery handler.
@@ -82,8 +80,15 @@ func NewDiscoveryHandler(
 		database: database,
 		logger:   logger.With("handler", "discovery"),
 		metrics:  metricsManager,
-		cancels:  make(map[uuid.UUID]context.CancelFunc),
+		runs:     NewDiscoveryRuns(),
 	}
+}
+
+// Runs returns the registry of discovery runs this handler can stop. Share
+// it with the NetworkHandler (WithDiscoveryRuns) so runs started from a
+// network can be stopped too.
+func (h *DiscoveryHandler) Runs() *DiscoveryRuns {
+	return h.runs
 }
 
 // WithEngine sets the discovery engine used to actually execute nmap scans when
@@ -441,7 +446,8 @@ func (h *DiscoveryHandler) GetDiscoveryCompare(w http.ResponseWriter, r *http.Re
 // StartDiscovery handles POST /api/v1/discovery/{id}/start - start a discovery job.
 //
 //	@Summary	Start discovery
-//	@Description	Start a discovery job
+//	@Description	Start a discovery job. Returns 409 when the job is already running or completed, or when
+//	@Description	its network already has a running discovery job, and 400 when its network is larger than /16.
 //	@Tags	Discovery
 //	@Produce	json
 //	@Param	discoveryId path string true "Discovery Job ID" format(uuid)
@@ -487,17 +493,18 @@ func (h *DiscoveryHandler) StartDiscovery(w http.ResponseWriter, r *http.Request
 
 	// Flip the DB row to "running" and record started_at.
 	if err := h.database.StartDiscoveryJob(r.Context(), jobID); err != nil {
+		if stderrors.Is(err, db.ErrDiscoveryAlreadyRunning) {
+			writeError(w, r, http.StatusConflict, fmt.Errorf(
+				"network %s already has a discovery job running; wait for it to finish or stop it", job.Network))
+			return
+		}
 		handleDatabaseError(w, r, err, "start", "discovery job", h.logger)
 		return
 	}
 
 	// If an engine is configured, launch the nmap scan in a goroutine.
 	if h.engine != nil {
-		ctx, cancel := context.WithCancel(context.Background())
-
-		h.cancelsMu.Lock()
-		h.cancels[jobID] = cancel
-		h.cancelsMu.Unlock()
+		ctx, cancel, done := h.runs.start(jobID)
 
 		djob := &discoveryJob{
 			id:        jobID.String(),
@@ -508,17 +515,14 @@ func (h *DiscoveryHandler) StartDiscovery(w http.ResponseWriter, r *http.Request
 			database:  h.database,
 			logger:    h.logger,
 			cancelCtx: ctx,
-			cleanup: func() {
-				h.cancelsMu.Lock()
-				delete(h.cancels, jobID)
-				h.cancelsMu.Unlock()
-			},
+			cleanup:   done,
 		}
 
 		if err := h.submitDiscoveryJob(r.Context(), djob); err != nil {
 			h.logger.Error("Failed to submit discovery job to queue",
 				"request_id", requestID, "job_id", jobID, "error", err)
 			cancel()
+			done()
 			writeError(w, r, http.StatusServiceUnavailable, err)
 			return
 		}
@@ -601,12 +605,7 @@ func (h *DiscoveryHandler) StopDiscovery(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	h.cancelsMu.Lock()
-	if cancel, running := h.cancels[jobID]; running {
-		cancel()
-		delete(h.cancels, jobID)
-	}
-	h.cancelsMu.Unlock()
+	h.runs.cancel(jobID)
 
 	response := JobStoppedResponse{
 		ID:        jobID,

@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/lib/pq"
+	"github.com/lib/pq/pqerror"
 
 	"github.com/anstrom/scanorama/internal/errors"
 )
@@ -25,6 +26,30 @@ type DiscoveryRepository struct {
 // NewDiscoveryRepository creates a new DiscoveryRepository.
 func NewDiscoveryRepository(db *DB) *DiscoveryRepository {
 	return &DiscoveryRepository{db: db}
+}
+
+// ErrDiscoveryAlreadyRunning is wrapped by the error StartDiscoveryJob and
+// SaveDiscoveryJob return when the job's network already has a running
+// discovery job. That error is a CodeConflict DatabaseError, so the API
+// answers it with 409.
+var ErrDiscoveryAlreadyRunning = stderrors.New("a discovery job is already running on this network")
+
+// oneRunningDiscoveryIndex is the partial unique index (migration 046) that
+// allows at most one running discovery job per network_id.
+const oneRunningDiscoveryIndex = "idx_discovery_jobs_one_running_per_network"
+
+// discoveryRunningConflict returns a conflict error wrapping
+// ErrDiscoveryAlreadyRunning when err is a violation of
+// oneRunningDiscoveryIndex, and nil otherwise.
+func discoveryRunningConflict(operation string, err error) error {
+	pqErr := pq.As(err)
+	if pqErr == nil || pqErr.Code != pqerror.UniqueViolation || pqErr.Constraint != oneRunningDiscoveryIndex {
+		return nil
+	}
+	dbErr := errors.NewDatabaseError(errors.CodeConflict, ErrDiscoveryAlreadyRunning.Error())
+	dbErr.Operation = operation
+	dbErr.Cause = fmt.Errorf("%w: %w", ErrDiscoveryAlreadyRunning, err)
+	return dbErr
 }
 
 // discoveryJobColumns is the column list every discovery job query returns,
@@ -245,8 +270,12 @@ func (r *DiscoveryRepository) DeleteDiscoveryJob(ctx context.Context, id uuid.UU
 	return nil
 }
 
-// StartDiscoveryJob starts discovery job execution.
+// StartDiscoveryJob moves a pending discovery job to running. When the job's
+// network already has a running job it returns a conflict wrapping
+// ErrDiscoveryAlreadyRunning and leaves the job pending: the database checks
+// this atomically, so of two concurrent starts on one network only one wins.
 func (r *DiscoveryRepository) StartDiscoveryJob(ctx context.Context, id uuid.UUID) error {
+	const operation = "start discovery job"
 	query := `
 		UPDATE discovery_jobs
 		SET status = 'running', started_at = NOW()
@@ -254,7 +283,10 @@ func (r *DiscoveryRepository) StartDiscoveryJob(ctx context.Context, id uuid.UUI
 
 	result, err := r.db.ExecContext(ctx, query, id)
 	if err != nil {
-		return sanitizeDBError("start discovery job", err)
+		if conflict := discoveryRunningConflict(operation, err); conflict != nil {
+			return conflict
+		}
+		return sanitizeDBError(operation, err)
 	}
 
 	rowsAffected, err := result.RowsAffected()
