@@ -35,14 +35,14 @@ const (
 //	@Tags	Hosts
 //	@Produce	text/csv,application/json
 //	@Param	format      query  string  false  "Output format: csv (default) or json"  Enums(csv,json)
-//	@Param	status      query  string  false  "Filter by host status"
-//	@Param	os          query  string  false  "Filter by OS family"
+//	@Param	status      query  string  false  "Filter by host status" Enums(up,down,unknown,gone)
+//	@Param	os          query  string  false  "Filter by OS family, exact match"
 //	@Param	network     query  string  false  "Filter by IP address or CIDR range"
-//	@Param	vendor      query  string  false  "Filter by vendor"
-//	@Param	search      query  string  false  "Full-text search"
-//	@Param	sort_by     query  string  false  "Sort column"
-//	@Param	sort_order  query  string  false  "Sort direction: asc or desc"
-//	@Param	device_type query string false "Filter by device type"
+//	@Param	vendor      query  string  false  "Filter by vendor, case-insensitive substring"
+//	@Param	search      query  string  false  "Search IP address and hostname"
+//	@Param	sort_by     query  string  false  "Sort column; an unknown column sorts by last_seen" Enums(ip_address,hostname,os_family,status,last_seen,first_seen,vendor,device_type,open_ports,scan_count,response_time_ms,response_time_avg_ms) default(last_seen)
+//	@Param	sort_order  query  string  false  "Sort direction" Enums(asc,desc) default(desc)
+//	@Param	device_type query string false "Filter by device type; unknown includes unclassified hosts" Enums(router,switch,access_point,firewall,server,workstation,laptop,hypervisor,nas,printer,camera,phone,tablet,tv_media,iot,smart_home,game_console,voip,unknown)
 //	@Param	filter query string false "Structured filter expression, JSON-encoded"
 //	@Success	200  "CSV or JSON file download"
 //	@Security	ApiKeyAuth
@@ -51,27 +51,43 @@ const (
 //	@Router	/hosts/export [get]
 //	@ID	exportHosts
 func (h *HostHandler) ExportHosts(w http.ResponseWriter, r *http.Request) {
+	format, ok := beginExport(w, r, entityTypeHosts, validateHostFilterParams)
+	if !ok {
+		return
+	}
+
+	filters := h.getHostFilters(r)
+	if format == exportFormatCSV {
+		h.exportHostsCSV(w, r.Context(), filters)
+	} else {
+		h.exportHostsJSON(w, r.Context(), filters)
+	}
+}
+
+// beginExport validates the request's filter params with validate and sets
+// the download headers for a file named after entity. It returns the format
+// to write, or false after it has written a 400.
+func beginExport(
+	w http.ResponseWriter, r *http.Request, entity string, validate func(*http.Request) error,
+) (string, bool) {
 	format := r.URL.Query().Get("format")
 	if format != exportFormatCSV && format != exportFormatJSON {
 		format = exportDefaultFormat
 	}
 
-	if err := validateHostFilterParams(r); err != nil {
+	if err := validate(r); err != nil {
 		writeError(w, r, http.StatusBadRequest, err)
-		return
+		return "", false
 	}
 
-	filters := h.getHostFilters(r)
-	filename := fmt.Sprintf("hosts-%s.%s", time.Now().Format("2006-01-02"), format)
+	filename := fmt.Sprintf("%s-%s.%s", entity, time.Now().Format("2006-01-02"), format)
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", filename))
-
 	if format == exportFormatCSV {
 		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
-		h.exportHostsCSV(w, r.Context(), filters)
 	} else {
 		w.Header().Set("Content-Type", "application/json")
-		h.exportHostsJSON(w, r.Context(), filters)
 	}
+	return format, true
 }
 
 // exportHostsCSV streams hosts in CSV format, paging through the DB in chunks.

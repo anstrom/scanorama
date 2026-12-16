@@ -13,7 +13,7 @@ import {
 } from "../components/data-table";
 import { controlStyles, tableStyles } from "../lib/table-styles";
 import { Button } from "../components/button";
-import { useScans } from "../api/hooks/use-scans";
+import { useScans, type ScanSortColumn } from "../api/hooks/use-scans";
 import {
   StatusBadge,
   Skeleton,
@@ -89,7 +89,7 @@ export function ScansPage() {
   const navigate = useNavigate();
   const [page, setPage] = useState(1);
   const [statusFilter, setStatusFilter] = useState<ScanStatus>("all");
-  const [sortBy, setSortBy] = useState("created_at");
+  const [sortBy, setSortBy] = useState<ScanSortColumn>("created_at");
   const [sortOrder, setSortOrder] = useState<SortOrder>("desc");
   const [selectedScanId, setSelectedScanId] = useState<string | null>(null);
   const [showRunScan, setShowRunScan] = useState(false);
@@ -110,7 +110,7 @@ export function ScansPage() {
   }, []);
 
   const handleSort = useCallback(
-    (column: string) => {
+    (column: ScanSortColumn) => {
       if (sortBy === column) {
         setSortOrder((o) => (o === "asc" ? "desc" : "asc"));
       } else {

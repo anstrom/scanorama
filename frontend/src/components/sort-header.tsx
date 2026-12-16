@@ -4,23 +4,24 @@ import { cn } from "../lib/utils";
 
 export type SortOrder = "asc" | "desc";
 
-export interface SortHeaderProps {
+/** Props of a sortable header; C narrows the columns to what the API accepts. */
+export interface SortHeaderProps<C extends string = string> {
   label: string;
-  column: string;
-  sortBy: string;
+  column: C;
+  sortBy: C;
   sortOrder: SortOrder;
-  onSort: (col: string) => void;
+  onSort: (col: C) => void;
   className?: string;
 }
 
-export function SortHeader({
+export function SortHeader<C extends string = string>({
   label,
   column,
   sortBy,
   sortOrder,
   onSort,
   className,
-}: SortHeaderProps) {
+}: SortHeaderProps<C>) {
   const active = sortBy === column;
 
   function handleKeyDown(e: KeyboardEvent<HTMLTableCellElement>) {

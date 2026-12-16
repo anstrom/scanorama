@@ -24,31 +24,27 @@ import (
 //	@Tags	Scans
 //	@Produce	text/csv,application/json
 //	@Param	format      query  string  false  "Output format: csv (default) or json"  Enums(csv,json)
-//	@Param	status      query  string  false  "Filter by scan status"
-//	@Param	scan_type   query  string  false  "Filter by scan type"
+//	@Param	status      query  string  false  "Filter by scan status" Enums(pending,running,completed,failed)
+//	@Param	scan_type   query  string  false  "Filter by scan type" Enums(connect,syn,ack,udp,aggressive,comprehensive)
 //	@Param	profile_id  query  string  false  "Filter by profile ID"
-//	@Param	sort_by     query  string  false  "Sort column"
-//	@Param	sort_order  query  string  false  "Sort direction: asc or desc"
+//	@Param	sort_by     query  string  false  "Sort column; without it, scans sort by created_at descending" Enums(status,created_at,started_at,completed_at,scan_type)
+//	@Param	sort_order  query  string  false  "Sort direction, applied with sort_by" Enums(asc,desc) default(asc)
 //	@Success	200  "CSV or JSON file download"
 //	@Security	ApiKeyAuth
+//	@Failure	400 {object} ErrorResponse
 //	@Failure	401 {object} ErrorResponse
 //	@Router	/scans/export [get]
 //	@ID	exportScans
 func (h *ScanHandler) ExportScans(w http.ResponseWriter, r *http.Request) {
-	format := r.URL.Query().Get("format")
-	if format != exportFormatCSV && format != exportFormatJSON {
-		format = exportDefaultFormat
+	format, ok := beginExport(w, r, entityTypeScans, validateScanListParams)
+	if !ok {
+		return
 	}
 
 	filters := h.getScanFilters(r)
-	filename := fmt.Sprintf("scans-%s.%s", time.Now().Format("2006-01-02"), format)
-	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", filename))
-
 	if format == exportFormatCSV {
-		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 		h.exportScansCSV(w, r.Context(), filters)
 	} else {
-		w.Header().Set("Content-Type", "application/json")
 		h.exportScansJSON(w, r.Context(), filters)
 	}
 }

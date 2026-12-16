@@ -5775,16 +5775,16 @@ export interface operations {
                 status?: "up" | "down" | "unknown" | "gone";
                 /** @description Filter by device type; unknown includes unclassified hosts */
                 device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
-                /** @description Filter by OS family */
+                /** @description Filter by OS family, exact match */
                 os?: string;
                 /** @description Filter by IP address or CIDR range */
                 network?: string;
-                /** @description Filter by vendor */
+                /** @description Filter by vendor, case-insensitive substring */
                 vendor?: string;
                 /** @description Search IP address and hostname */
                 search?: string;
-                /** @description Sort column */
-                sort_by?: string;
+                /** @description Sort column; an unknown column sorts by last_seen */
+                sort_by?: "ip_address" | "hostname" | "os_family" | "status" | "last_seen" | "first_seen" | "vendor" | "device_type" | "open_ports" | "scan_count" | "response_time_ms" | "response_time_avg_ms";
                 /** @description Sort direction */
                 sort_order?: "asc" | "desc";
                 /** @description Structured filter expression, JSON-encoded */
@@ -6007,21 +6007,21 @@ export interface operations {
                 /** @description Output format: csv (default) or json */
                 format?: "csv" | "json";
                 /** @description Filter by host status */
-                status?: string;
-                /** @description Filter by OS family */
+                status?: "up" | "down" | "unknown" | "gone";
+                /** @description Filter by OS family, exact match */
                 os?: string;
                 /** @description Filter by IP address or CIDR range */
                 network?: string;
-                /** @description Filter by vendor */
+                /** @description Filter by vendor, case-insensitive substring */
                 vendor?: string;
-                /** @description Full-text search */
+                /** @description Search IP address and hostname */
                 search?: string;
-                /** @description Sort column */
-                sort_by?: string;
-                /** @description Sort direction: asc or desc */
-                sort_order?: string;
-                /** @description Filter by device type */
-                device_type?: string;
+                /** @description Sort column; an unknown column sorts by last_seen */
+                sort_by?: "ip_address" | "hostname" | "os_family" | "status" | "last_seen" | "first_seen" | "vendor" | "device_type" | "open_ports" | "scan_count" | "response_time_ms" | "response_time_avg_ms";
+                /** @description Sort direction */
+                sort_order?: "asc" | "desc";
+                /** @description Filter by device type; unknown includes unclassified hosts */
+                device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
                 /** @description Structured filter expression, JSON-encoded */
                 filter?: string;
             };
@@ -8368,12 +8368,12 @@ export interface operations {
                 /** @description Filter by status */
                 status?: "pending" | "running" | "completed" | "failed";
                 /** @description Filter by scan type */
-                scan_type?: string;
+                scan_type?: "connect" | "syn" | "ack" | "udp" | "aggressive" | "comprehensive";
                 /** @description Filter by profile ID */
                 profile_id?: string;
-                /** @description Sort column */
-                sort_by?: string;
-                /** @description Sort direction */
+                /** @description Sort column; without it, scans sort by created_at descending */
+                sort_by?: "status" | "created_at" | "started_at" | "completed_at" | "scan_type";
+                /** @description Sort direction, applied with sort_by */
                 sort_order?: "asc" | "desc";
             };
             header?: never;
@@ -8600,15 +8600,15 @@ export interface operations {
                 /** @description Output format: csv (default) or json */
                 format?: "csv" | "json";
                 /** @description Filter by scan status */
-                status?: string;
+                status?: "pending" | "running" | "completed" | "failed";
                 /** @description Filter by scan type */
-                scan_type?: string;
+                scan_type?: "connect" | "syn" | "ack" | "udp" | "aggressive" | "comprehensive";
                 /** @description Filter by profile ID */
                 profile_id?: string;
-                /** @description Sort column */
-                sort_by?: string;
-                /** @description Sort direction: asc or desc */
-                sort_order?: string;
+                /** @description Sort column; without it, scans sort by created_at descending */
+                sort_by?: "status" | "created_at" | "started_at" | "completed_at" | "scan_type";
+                /** @description Sort direction, applied with sort_by */
+                sort_order?: "asc" | "desc";
             };
             header?: never;
             path?: never;
@@ -8622,6 +8622,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": components["schemas"]["handlers.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
             };
             /** @description Unauthorized */
             401: {
