@@ -12,8 +12,10 @@ import (
 	"github.com/gorilla/mux"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
 
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/errors"
 )
 
 const unknownNetworkID = "00000000-0000-0000-0000-000000000001"
@@ -82,6 +84,32 @@ func TestCreateSmartScanSchedule_RejectsCronThatNeverFires(t *testing.T) {
 
 	assert.Equal(t, http.StatusBadRequest, w.Code)
 	assert.Contains(t, decodeErrorMessage(t, w), "never fires")
+}
+
+func TestCreateSmartScanSchedule_ServiceErrors(t *testing.T) {
+	tests := []struct {
+		name       string
+		serviceErr error
+		wantStatus int
+	}{
+		{"validation error", errors.NewScanError(errors.CodeValidation, "bad cron"), http.StatusBadRequest},
+		{"name taken", conflictErr("schedule", "name already in use"), http.StatusConflict},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h, store, ctrl := newScheduleHandlerWithMock(t)
+			defer ctrl.Finish()
+			store.EXPECT().CreateSchedule(gomock.Any(), gomock.Any()).Return(nil, tt.serviceErr)
+
+			body := `{"name":"smart","cron_expr":"0 * * * *"}`
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/schedules/smart-scan", bytes.NewBufferString(body))
+			req.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			h.CreateSmartScanSchedule(w, req)
+
+			assert.Equal(t, tt.wantStatus, w.Code)
+		})
+	}
 }
 
 func TestScheduleToResponse_NextRun(t *testing.T) {
