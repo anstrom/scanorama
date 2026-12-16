@@ -1,7 +1,7 @@
 import { Activity } from "lucide-react";
 import { useWorkers } from "../../api/hooks/use-system";
 import { StatusBadge, Skeleton } from "../../components";
-import { formatRelativeTime } from "../../lib/utils";
+import { formatJobDuration, formatRelativeTime } from "../../lib/utils";
 
 // ── Section 2 — Workers table ──────────────────────────────────────────────────
 
@@ -34,6 +34,10 @@ export function WorkersCard() {
     : Array.isArray(payload?.data)
       ? (payload!.data as WorkerInfo[])
       : [];
+  const avgJobDuration =
+    typeof payload?.avg_job_duration === "number"
+      ? payload.avg_job_duration
+      : 0;
 
   return (
     <div className="bg-surface rounded-lg border border-border overflow-hidden">
@@ -44,6 +48,8 @@ export function WorkersCard() {
         {!isLoading && workers.length > 0 && (
           <span className="ml-auto text-[10px] text-text-muted">
             {workers.length} worker{workers.length !== 1 ? "s" : ""}
+            {avgJobDuration > 0 &&
+              ` · avg job ${formatJobDuration(avgJobDuration)}`}
           </span>
         )}
       </div>

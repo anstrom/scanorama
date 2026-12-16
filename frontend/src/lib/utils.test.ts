@@ -1,5 +1,11 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { formatRelativeTime, formatAbsoluteTime, describeCron, generateId } from "./utils";
+import {
+  formatRelativeTime,
+  formatAbsoluteTime,
+  formatJobDuration,
+  describeCron,
+  generateId,
+} from "./utils";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -189,5 +195,18 @@ describe("generateId", () => {
     expect(a).toMatch(UUID_V4);
     expect(b).toMatch(UUID_V4);
     expect(a).not.toBe(b);
+  });
+});
+
+// ── formatJobDuration ─────────────────────────────────────────────────────────
+
+describe("formatJobDuration", () => {
+  it.each([
+    [850_000_000, "850 ms"],
+    [12_400_000_000, "12.4s"],
+    [185_000_000_000, "3m 5s"],
+    [4_800_000_000_000, "1h 20m"],
+  ])("formats %d ns as %s", (ns, want) => {
+    expect(formatJobDuration(ns)).toBe(want);
   });
 });

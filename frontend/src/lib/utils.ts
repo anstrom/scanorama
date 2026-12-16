@@ -17,6 +17,26 @@ export function formatRelativeTime(date: string | Date): string {
   return then.toLocaleDateString();
 }
 
+const NS_PER_MS = 1e6;
+const MS_PER_SECOND = 1000;
+const SECONDS_PER_MINUTE = 60;
+const SECONDS_PER_HOUR = 3600;
+
+// formatJobDuration renders a Go time.Duration, which the API sends as
+// nanoseconds, as "850 ms", "12.4s", "3m 5s" or "1h 20m".
+export function formatJobDuration(ns: number): string {
+  const ms = ns / NS_PER_MS;
+  if (ms < MS_PER_SECOND) return `${Math.round(ms)} ms`;
+  const seconds = ms / MS_PER_SECOND;
+  if (seconds < SECONDS_PER_MINUTE) return `${seconds.toFixed(1)}s`;
+  const whole = Math.round(seconds);
+  if (whole < SECONDS_PER_HOUR) {
+    return `${Math.floor(whole / SECONDS_PER_MINUTE)}m ${whole % SECONDS_PER_MINUTE}s`;
+  }
+  const minutes = Math.floor((whole % SECONDS_PER_HOUR) / SECONDS_PER_MINUTE);
+  return `${Math.floor(whole / SECONDS_PER_HOUR)}h ${minutes}m`;
+}
+
 export function formatAbsoluteTime(date: string | Date): string {
   return new Date(date).toLocaleString();
 }
