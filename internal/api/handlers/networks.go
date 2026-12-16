@@ -311,6 +311,30 @@ func (h *NetworkHandler) validateCreateExclusionRequest(req *CreateExclusionRequ
 	return nil
 }
 
+// exclusionWithinNetwork returns an error unless the range excludedCIDR, as
+// validateCreateExclusionRequest normalized it, lies inside network's CIDR.
+// A network's exclusion only ever applies to addresses in that network, so a
+// range outside it would be stored but never take effect.
+func exclusionWithinNetwork(excludedCIDR string, network *db.Network) error {
+	_, excluded, err := net.ParseCIDR(excludedCIDR)
+	if err != nil {
+		return fmt.Errorf("invalid excluded_cidr %q: %w", excludedCIDR, err)
+	}
+	// Re-parse the network's range so both sides use the same IP form: a
+	// 4-byte IPv4 address with a 32-bit mask.
+	_, networkNet, err := net.ParseCIDR(network.CIDR.String())
+	if err != nil {
+		return fmt.Errorf("network %q has an invalid cidr: %w", network.Name, err)
+	}
+	excludedOnes, excludedBits := excluded.Mask.Size()
+	networkOnes, networkBits := networkNet.Mask.Size()
+	if excludedBits != networkBits || excludedOnes < networkOnes || !networkNet.Contains(excluded.IP) {
+		return fmt.Errorf("excluded_cidr %s is not inside network %q (%s); use a global exclusion for other ranges",
+			excluded, network.Name, networkNet)
+	}
+	return nil
+}
+
 // hostCIDR returns ip as a single-host range: /32 for IPv4 (including an
 // IPv4-mapped address), /128 for IPv6.
 func hostCIDR(ip net.IP) string {
@@ -769,7 +793,8 @@ func (h *NetworkHandler) ListNetworkExclusions(w http.ResponseWriter, r *http.Re
 // CreateNetworkExclusion handles POST /api/v1/networks/{id}/exclusions.
 //
 //	@Summary	Create network exclusion
-//	@Description	Add an exclusion rule to a specific network
+//	@Description	Add an exclusion rule to a specific network. The excluded range must lie inside the
+//	@Description	network's CIDR; use a global exclusion for any other range.
 //	@Tags	Networks
 //	@Accept	json
 //	@Produce	json
@@ -778,6 +803,7 @@ func (h *NetworkHandler) ListNetworkExclusions(w http.ResponseWriter, r *http.Re
 //	@Success	201 {object} db.NetworkExclusion
 //	@Failure	400 {object} ErrorResponse
 //	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
 //	@Failure	500 {object} ErrorResponse
 //	@Security	ApiKeyAuth
 //	@Router	/networks/{networkId}/exclusions [post]
@@ -796,6 +822,16 @@ func (h *NetworkHandler) CreateNetworkExclusion(w http.ResponseWriter, r *http.R
 	}
 
 	if err := h.validateCreateExclusionRequest(&req); err != nil {
+		writeError(w, r, http.StatusBadRequest, err)
+		return
+	}
+
+	nwe, err := h.service.GetNetworkByID(r.Context(), id)
+	if err != nil {
+		handleDatabaseError(w, r, err, "get", "network", h.logger)
+		return
+	}
+	if err := exclusionWithinNetwork(req.ExcludedCIDR, nwe.Network); err != nil {
 		writeError(w, r, http.StatusBadRequest, err)
 		return
 	}

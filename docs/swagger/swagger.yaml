@@ -5832,7 +5832,9 @@ paths:
     post:
       consumes:
       - application/json
-      description: Add an exclusion rule to a specific network
+      description: |-
+        Add an exclusion rule to a specific network. The excluded range must lie inside the
+        network's CIDR; use a global exclusion for any other range.
       operationId: createNetworkExclusion
       parameters:
       - description: Network ID
@@ -5860,6 +5862,10 @@ paths:
             $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
           schema:
             $ref: '#/definitions/handlers.ErrorResponse'
         "500":
