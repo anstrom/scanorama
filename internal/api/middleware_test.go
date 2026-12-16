@@ -178,7 +178,7 @@ func TestRateLimitWiring(t *testing.T) {
 
 		// First 3 requests should succeed
 		for i := 0; i < 3; i++ {
-			req := httptest.NewRequest("GET", "/api/v1/liveness", http.NoBody)
+			req := httptest.NewRequest("GET", "/api/v1/status", http.NoBody)
 			req.RemoteAddr = "10.0.0.1:12345"
 			rec := httptest.NewRecorder()
 
@@ -188,7 +188,7 @@ func TestRateLimitWiring(t *testing.T) {
 		}
 
 		// 4th request should be rate limited
-		req := httptest.NewRequest("GET", "/api/v1/liveness", http.NoBody)
+		req := httptest.NewRequest("GET", "/api/v1/status", http.NoBody)
 		req.RemoteAddr = "10.0.0.1:12345"
 		rec := httptest.NewRecorder()
 
@@ -207,7 +207,7 @@ func TestRateLimitWiring(t *testing.T) {
 
 		// Even with a limit of 1, all requests should pass when disabled
 		for i := 0; i < 5; i++ {
-			req := httptest.NewRequest("GET", "/api/v1/liveness", http.NoBody)
+			req := httptest.NewRequest("GET", "/api/v1/status", http.NoBody)
 			req.RemoteAddr = "10.0.0.1:12345"
 			rec := httptest.NewRecorder()
 
@@ -228,7 +228,7 @@ func TestRateLimitWiring(t *testing.T) {
 
 		// Exhaust limit for client A
 		for i := 0; i < 2; i++ {
-			req := httptest.NewRequest("GET", "/api/v1/liveness", http.NoBody)
+			req := httptest.NewRequest("GET", "/api/v1/status", http.NoBody)
 			req.RemoteAddr = "10.0.0.1:12345"
 			rec := httptest.NewRecorder()
 			server.router.ServeHTTP(rec, req)
@@ -236,14 +236,14 @@ func TestRateLimitWiring(t *testing.T) {
 		}
 
 		// Client A should be rate limited
-		req := httptest.NewRequest("GET", "/api/v1/liveness", http.NoBody)
+		req := httptest.NewRequest("GET", "/api/v1/status", http.NoBody)
 		req.RemoteAddr = "10.0.0.1:12345"
 		rec := httptest.NewRecorder()
 		server.router.ServeHTTP(rec, req)
 		assert.Equal(t, http.StatusTooManyRequests, rec.Code)
 
 		// Client B should still succeed
-		req = httptest.NewRequest("GET", "/api/v1/liveness", http.NoBody)
+		req = httptest.NewRequest("GET", "/api/v1/status", http.NoBody)
 		req.RemoteAddr = "10.0.0.2:12345"
 		rec = httptest.NewRecorder()
 		server.router.ServeHTTP(rec, req)

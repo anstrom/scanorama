@@ -290,6 +290,12 @@ affecting scripts.
 | Rate Limit Requests | `rate_limit_requests` | int | `100` | Maximum requests allowed within the window. |
 | Rate Limit Window | `rate_limit_window` | duration | `1m` | Time window for the request counter. |
 
+The default allows 100 requests per minute from each client IP; a client over the limit gets
+`429 Rate limit exceeded`. `GET /api/v1/health`, `/api/v1/liveness` and `/api/v1/version` are exempt and do
+not count toward the limit, so health checks keep working while a client on the same IP is busy. Raise
+`rate_limit_requests` for scripted bulk work, or set `rate_limit_enabled: false` when only trusted clients
+reach the API.
+
 ```yaml
 api:
   enabled: true
