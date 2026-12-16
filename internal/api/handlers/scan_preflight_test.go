@@ -352,6 +352,20 @@ func TestScanHandler_GetScanResults_MockStore(t *testing.T) {
 		assert.Equal(t, float64(2), summary["filtered_ports"])
 	})
 
+	t.Run("returns 400 for a negative page", func(t *testing.T) {
+		h, _, ctrl := newScanHandlerWithMock(t)
+		defer ctrl.Finish()
+
+		router, _ := routerWithID(http.MethodGet, "/api/v1/scans/{id}/results", h.GetScanResults)
+		req := httptest.NewRequest(http.MethodGet,
+			fmt.Sprintf("/api/v1/scans/%s/results?page=-1", uuid.New()), nil)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+		assert.Contains(t, w.Body.String(), "must not be negative")
+	})
+
 	t.Run("returns 400 for a non-numeric page", func(t *testing.T) {
 		h, _, ctrl := newScanHandlerWithMock(t)
 		defer ctrl.Finish()

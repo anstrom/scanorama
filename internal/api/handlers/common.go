@@ -138,6 +138,10 @@ func extractStringFromPath(r *http.Request) (string, error) {
 // Pagination utilities
 
 // getPaginationParams extracts pagination parameters from request.
+//
+// A negative page or page_size is rejected. Zero, like leaving the
+// parameter out, selects the default (page 1, 50 items), and a page_size
+// above 100 is capped at 100.
 func getPaginationParams(r *http.Request) (PaginationParams, error) {
 	const (
 		defaultPage     = 1
@@ -155,11 +159,19 @@ func getPaginationParams(r *http.Request) (PaginationParams, error) {
 		return PaginationParams{}, fmt.Errorf("invalid page_size parameter: %w", err)
 	}
 
-	if page < 1 {
+	if page < 0 {
+		return PaginationParams{}, fmt.Errorf("invalid page parameter: must not be negative")
+	}
+
+	if pageSize < 0 {
+		return PaginationParams{}, fmt.Errorf("invalid page_size parameter: must not be negative")
+	}
+
+	if page == 0 {
 		page = defaultPage
 	}
 
-	if pageSize < 1 {
+	if pageSize == 0 {
 		pageSize = defaultPageSize
 	}
 
