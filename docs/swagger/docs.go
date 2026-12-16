@@ -6013,7 +6013,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Update an existing scan configuration",
+                "description": "Update an existing scan configuration. name, scan_type and ports are validated as on create\nwhen set; an invalid value returns 400.",
                 "consumes": [
                     "application/json"
                 ],

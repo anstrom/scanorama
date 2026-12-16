@@ -271,7 +271,8 @@ func (h *ScanHandler) GetScan(w http.ResponseWriter, r *http.Request) {
 // UpdateScan handles PUT /api/v1/scans/{id} — update a scan.
 //
 //	@Summary	Update scan
-//	@Description	Update an existing scan configuration
+//	@Description	Update an existing scan configuration. name, scan_type and ports are validated as on create
+//	@Description	when set; an invalid value returns 400.
 //	@Tags	Scans
 //	@Accept	json
 //	@Produce	json
@@ -294,6 +295,9 @@ func (h *ScanHandler) UpdateScan(w http.ResponseWriter, r *http.Request) {
 		func(r *http.Request) (db.UpdateScanInput, error) {
 			var req ScanRequest
 			if err := parseJSON(r, &req); err != nil {
+				return db.UpdateScanInput{}, err
+			}
+			if err := validateScanUpdateRequest(&req); err != nil {
 				return db.UpdateScanInput{}, err
 			}
 			return h.requestToUpdateScan(&req), nil
@@ -538,6 +542,12 @@ func (h *ScanHandler) StopScan(w http.ResponseWriter, r *http.Request) {
 
 // Helper methods
 
+// validRequestScanTypes lists the scan types a scan request may name.
+var validRequestScanTypes = map[string]bool{
+	scanTypeConnect: true, scanTypeSYN: true, scanTypeACK: true,
+	scanTypeUDP: true, scanTypeAggressive: true, scanTypeComprehensive: true,
+}
+
 // validateScanRequest validates a scan request at the HTTP layer.
 // Deep business-rule validation (scan type, port spec, target format, profile
 // existence) is enforced by ScanService.CreateScan; this method is kept for
@@ -560,13 +570,9 @@ func (h *ScanHandler) validateScanRequest(req *ScanRequest) error {
 	}
 
 	hasProfile := req.ProfileID != nil && *req.ProfileID != ""
-	validScanTypes := map[string]bool{
-		scanTypeConnect: true, scanTypeSYN: true, scanTypeACK: true,
-		scanTypeUDP: true, scanTypeAggressive: true, scanTypeComprehensive: true,
-	}
 	// With a profile, an empty scan type means "use the profile's".
 	useProfileType := hasProfile && req.ScanType == ""
-	if !useProfileType && !validScanTypes[req.ScanType] {
+	if !useProfileType && !validRequestScanTypes[req.ScanType] {
 		return fmt.Errorf("invalid scan type: %s", req.ScanType)
 	}
 
@@ -582,6 +588,21 @@ func (h *ScanHandler) validateScanRequest(req *ScanRequest) error {
 		return fmt.Errorf("ports is required")
 	}
 	return services.ParsePortSpec(req.Ports)
+}
+
+// validateScanUpdateRequest validates the fields of an update request that
+// requestToUpdateScan applies, with the rules used on create.
+func validateScanUpdateRequest(req *ScanRequest) error {
+	if len(req.Name) > services.MaxScanNameLength {
+		return fmt.Errorf("scan name too long (max %d characters)", services.MaxScanNameLength)
+	}
+	if req.ScanType != "" && !validRequestScanTypes[req.ScanType] {
+		return fmt.Errorf("invalid scan type: %s", req.ScanType)
+	}
+	if req.Ports != "" {
+		return services.ParsePortSpec(req.Ports)
+	}
+	return nil
 }
 
 // validateRequestTargets checks each target's format and length, then the

@@ -1402,7 +1402,8 @@ export interface paths {
         get: operations["getScan"];
         /**
          * Update scan
-         * @description Update an existing scan configuration
+         * @description Update an existing scan configuration. name, scan_type and ports are validated as on create
+         *     when set; an invalid value returns 400.
          */
         put: operations["updateScan"];
         post?: never;
