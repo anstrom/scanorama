@@ -6254,7 +6254,9 @@ paths:
     put:
       consumes:
       - application/json
-      description: Update scan profile configuration
+      description: |-
+        Update scan profile configuration. Fields that are sent are validated as on create;
+        an invalid value returns 400.
       operationId: updateProfile
       parameters:
       - description: Profile ID

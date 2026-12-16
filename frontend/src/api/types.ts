@@ -1221,7 +1221,8 @@ export interface paths {
         get: operations["getProfile"];
         /**
          * Update profile
-         * @description Update scan profile configuration
+         * @description Update scan profile configuration. Fields that are sent are validated as on create;
+         *     an invalid value returns 400.
          */
         put: operations["updateProfile"];
         post?: never;

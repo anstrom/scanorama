@@ -13,6 +13,7 @@ import (
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/metrics"
+	"github.com/anstrom/scanorama/internal/services"
 )
 
 // Duration is a custom type that can unmarshal duration strings from JSON
@@ -285,7 +286,8 @@ func (h *ProfileHandler) GetProfile(w http.ResponseWriter, r *http.Request) {
 // UpdateProfile handles PUT /api/v1/profiles/{id} - update a profile.
 //
 //	@Summary	Update profile
-//	@Description	Update scan profile configuration
+//	@Description	Update scan profile configuration. Fields that are sent are validated as on create;
+//	@Description	an invalid value returns 400.
 //	@Tags	Profiles
 //	@Accept	json
 //	@Produce	json
@@ -313,6 +315,10 @@ func (h *ProfileHandler) UpdateProfile(w http.ResponseWriter, r *http.Request) {
 	// Parse request body
 	var req ProfileRequest
 	if err := parseJSON(r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, err)
+		return
+	}
+	if err := h.validateProfileUpdateRequest(&req); err != nil {
 		writeError(w, r, http.StatusBadRequest, err)
 		return
 	}
@@ -530,13 +536,43 @@ func (h *ProfileHandler) ForkProfile(w http.ResponseWriter, r *http.Request) {
 
 // Helper methods
 
-// validateProfileRequest validates a profile request.
+// validateProfileRequest validates a profile create request.
 func (h *ProfileHandler) validateProfileRequest(req *ProfileRequest) error {
 	if err := h.validateBasicProfileFields(req); err != nil {
 		return err
 	}
 	if err := h.validateProfileScanType(req.ScanType); err != nil {
 		return err
+	}
+	return h.validateProfileSettings(req)
+}
+
+// validateProfileUpdateRequest validates a profile update request. Name and
+// scan type may be omitted, which keeps the stored value; a value that is
+// sent is checked as on create.
+func (h *ProfileHandler) validateProfileUpdateRequest(req *ProfileRequest) error {
+	if len(req.Name) > maxProfileNameLength {
+		return fmt.Errorf("profile name too long (max %d characters)", maxProfileNameLength)
+	}
+	if len(req.Description) > maxProfileDescLength {
+		return fmt.Errorf("description too long (max %d characters)", maxProfileDescLength)
+	}
+	if req.ScanType != "" {
+		if err := h.validateProfileScanType(req.ScanType); err != nil {
+			return err
+		}
+	}
+	return h.validateProfileSettings(req)
+}
+
+// validateProfileSettings checks the fields that create and update validate
+// alike: ports, timing, rate limits, host group sizes and tags. Empty ports
+// are allowed and run nmap's default port set.
+func (h *ProfileHandler) validateProfileSettings(req *ProfileRequest) error {
+	if req.Ports != "" {
+		if err := services.ParsePortSpec(req.Ports); err != nil {
+			return err
+		}
 	}
 	if err := h.validateTimingTemplate(req.Timing.Template); err != nil {
 		return err
