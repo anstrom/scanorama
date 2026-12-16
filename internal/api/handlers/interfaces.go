@@ -93,7 +93,7 @@ type HostServicer interface {
 	UpdateHostTags(ctx context.Context, id uuid.UUID, tags []string) error
 	AddHostTags(ctx context.Context, id uuid.UUID, tags []string) error
 	RemoveHostTags(ctx context.Context, id uuid.UUID, tags []string) error
-	BulkUpdateTags(ctx context.Context, ids []uuid.UUID, tags []string, action string) error
+	BulkUpdateTags(ctx context.Context, ids []uuid.UUID, tags []string, action string) (int64, error)
 	GetHostGroups(ctx context.Context, hostID uuid.UUID) ([]db.HostGroupSummary, error)
 	GetHostNetworks(ctx context.Context, hostID uuid.UUID) ([]*db.Network, error)
 }
@@ -160,8 +160,8 @@ type GroupServicer interface {
 	GetGroup(ctx context.Context, id uuid.UUID) (*db.HostGroup, error)
 	UpdateGroup(ctx context.Context, id uuid.UUID, input db.UpdateGroupInput) (*db.HostGroup, error)
 	DeleteGroup(ctx context.Context, id uuid.UUID) error
-	AddHostsToGroup(ctx context.Context, groupID uuid.UUID, hostIDs []uuid.UUID) error
-	RemoveHostsFromGroup(ctx context.Context, groupID uuid.UUID, hostIDs []uuid.UUID) error
+	AddHostsToGroup(ctx context.Context, groupID uuid.UUID, hostIDs []uuid.UUID) (int64, error)
+	RemoveHostsFromGroup(ctx context.Context, groupID uuid.UUID, hostIDs []uuid.UUID) (int64, error)
 	GetGroupMembers(ctx context.Context, groupID uuid.UUID, offset, limit int) ([]*db.Host, int64, error)
 }
 

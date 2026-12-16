@@ -293,13 +293,14 @@ func (h *GroupHandler) ListGroupMembers(w http.ResponseWriter, r *http.Request) 
 
 // modifyGroupMembers is a shared helper for the add/remove membership endpoints.
 // It parses and validates the request, calls serviceOp, then writes a JSON
-// response with resultKey set to the number of hosts affected.
+// response with resultKey set to the number of memberships it changed, which
+// leaves out repeated IDs and hosts already in (or already out of) the group.
 func (h *GroupHandler) modifyGroupMembers(
 	w http.ResponseWriter,
 	r *http.Request,
 	opName string,
 	resultKey string,
-	serviceOp func(ctx context.Context, groupID uuid.UUID, hostIDs []uuid.UUID) error,
+	serviceOp func(ctx context.Context, groupID uuid.UUID, hostIDs []uuid.UUID) (int64, error),
 ) {
 	id, err := extractUUIDFromPath(r)
 	if err != nil {
@@ -324,7 +325,8 @@ func (h *GroupHandler) modifyGroupMembers(
 		return
 	}
 
-	if err := serviceOp(r.Context(), id, hostIDs); err != nil {
+	changed, err := serviceOp(r.Context(), id, hostIDs)
+	if err != nil {
 		// The missing side may be the group or a host, so report the
 		// error's own message instead of handleDatabaseError's "group not found".
 		if errors.IsNotFound(err) {
@@ -335,7 +337,7 @@ func (h *GroupHandler) modifyGroupMembers(
 		return
 	}
 
-	count := len(hostIDs)
+	count := int(changed)
 	response := GroupMembershipResponse{}
 	if resultKey == groupResultAdded {
 		response.Added = &count

@@ -184,7 +184,7 @@ func (nilHostServicer) AddHostTags(_ context.Context, _ uuid.UUID, _ []string) e
 func (nilHostServicer) RemoveHostTags(_ context.Context, _ uuid.UUID, _ []string) error {
 	panic("nilHostServicer: RemoveHostTags called unexpectedly")
 }
-func (nilHostServicer) BulkUpdateTags(_ context.Context, _ []uuid.UUID, _ []string, _ string) error {
+func (nilHostServicer) BulkUpdateTags(_ context.Context, _ []uuid.UUID, _ []string, _ string) (int64, error) {
 	panic("nilHostServicer: BulkUpdateTags called unexpectedly")
 }
 func (nilHostServicer) GetHostGroups(_ context.Context, _ uuid.UUID) ([]db.HostGroupSummary, error) {

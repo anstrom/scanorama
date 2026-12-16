@@ -1389,9 +1389,11 @@ func (r *HostRepository) RemoveHostTags(ctx context.Context, id uuid.UUID, tags 
 
 // BulkUpdateTags applies a tag operation to multiple hosts in one query.
 // action must be "add", "remove", or "set".
-func (r *HostRepository) BulkUpdateTags(ctx context.Context, ids []uuid.UUID, tags []string, action string) error {
+func (r *HostRepository) BulkUpdateTags(
+	ctx context.Context, ids []uuid.UUID, tags []string, action string,
+) (int64, error) {
 	if len(ids) == 0 {
-		return nil
+		return 0, nil
 	}
 	var query string
 	switch action {
@@ -1406,13 +1408,13 @@ func (r *HostRepository) BulkUpdateTags(ctx context.Context, ids []uuid.UUID, ta
                  SET tags = array(SELECT unnest(tags) EXCEPT ALL SELECT unnest($1::text[]))
                  WHERE id = ANY($2::uuid[])`
 	default:
-		return fmt.Errorf("unknown bulk tag action %q: must be add, remove, or set", action)
+		return 0, fmt.Errorf("unknown bulk tag action %q: must be add, remove, or set", action)
 	}
-	_, err := r.db.ExecContext(ctx, query, pq.Array(tags), pq.Array(ids))
+	result, err := r.db.ExecContext(ctx, query, pq.Array(tags), pq.Array(ids))
 	if err != nil {
-		return sanitizeDBError("bulk update tags", err)
+		return 0, sanitizeDBError("bulk update tags", err)
 	}
-	return nil
+	return rowsAffected(result, "bulk update tags")
 }
 
 // GetHostGroups returns the group summaries for all groups the host belongs to.

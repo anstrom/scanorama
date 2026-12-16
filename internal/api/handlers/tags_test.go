@@ -437,7 +437,7 @@ func TestBulkUpdateTags_AddAction(t *testing.T) {
 
 	svc.EXPECT().
 		BulkUpdateTags(gomock.Any(), gomock.Any(), []string{"prod"}, "add").
-		Return(nil)
+		Return(int64(2), nil)
 
 	r := newTagsRouter(h)
 	body := fmt.Sprintf(`{"host_ids":[%q,%q],"tags":["prod"],"action":"add"}`, id1, id2)
@@ -453,6 +453,50 @@ func TestBulkUpdateTags_AddAction(t *testing.T) {
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
 	assert.Equal(t, float64(2), resp["updated"])
 	assert.Equal(t, "add", resp["action"])
+}
+
+// #1311: the count is the number of hosts the store matched, not the number
+// of IDs sent, so unknown and repeated IDs do not count.
+func TestBulkUpdateTags_ReportsMatchedHostsNotRequestedIDs(t *testing.T) {
+	h, svc, ctrl := newHostHandlerWithMock(t)
+	defer ctrl.Finish()
+
+	known := uuid.New()
+	missing1, missing2 := uuid.New(), uuid.New()
+
+	svc.EXPECT().
+		BulkUpdateTags(gomock.Any(), []uuid.UUID{known, known, missing1, missing2}, []string{"prod"}, "add").
+		Return(int64(1), nil)
+
+	body := fmt.Sprintf(`{"host_ids":[%q,%q,%q,%q],"tags":["prod"],"action":"add"}`, known, known, missing1, missing2)
+	req := httptest.NewRequest(http.MethodPost, "/hosts/bulk/tags", strings.NewReader(body))
+	w := httptest.NewRecorder()
+	newTagsRouter(h).ServeHTTP(w, req)
+
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var raw map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
+	assert.Equal(t, float64(1), raw["updated"])
+	assert.Equal(t, "add", raw["action"])
+}
+
+func TestBulkUpdateTags_NoHostMatched(t *testing.T) {
+	h, svc, ctrl := newHostHandlerWithMock(t)
+	defer ctrl.Finish()
+
+	svc.EXPECT().
+		BulkUpdateTags(gomock.Any(), gomock.Any(), gomock.Any(), "set").
+		Return(int64(0), nil)
+
+	body := fmt.Sprintf(`{"host_ids":[%q,%q,%q],"tags":["x"],"action":"set"}`, uuid.New(), uuid.New(), uuid.New())
+	req := httptest.NewRequest(http.MethodPost, "/hosts/bulk/tags", strings.NewReader(body))
+	w := httptest.NewRecorder()
+	newTagsRouter(h).ServeHTTP(w, req)
+
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var raw map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
+	assert.Equal(t, float64(0), raw["updated"])
 }
 
 func TestBulkUpdateTags_InvalidAction(t *testing.T) {
@@ -509,7 +553,7 @@ func TestBulkUpdateTags_SetAction(t *testing.T) {
 
 	svc.EXPECT().
 		BulkUpdateTags(gomock.Any(), gomock.Any(), gomock.Any(), "set").
-		Return(nil)
+		Return(int64(3), nil)
 
 	r := newTagsRouter(h)
 	body := fmt.Sprintf(`{"host_ids":[%q,%q,%q],"tags":["infra"],"action":"set"}`, id1, id2, id3)
@@ -583,7 +627,7 @@ func TestBulkUpdateTags_ServiceError(t *testing.T) {
 
 	id := uuid.New()
 	mock.EXPECT().BulkUpdateTags(gomock.Any(), gomock.Any(), gomock.Any(), "set").
-		Return(fmt.Errorf("bulk update failed"))
+		Return(int64(0), fmt.Errorf("bulk update failed"))
 
 	body := fmt.Sprintf(`{"host_ids":[%q],"tags":["prod"],"action":"set"}`, id)
 	r := httptest.NewRequest(http.MethodPost, "/hosts/bulk/tags", strings.NewReader(body))

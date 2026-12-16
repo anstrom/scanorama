@@ -206,16 +206,17 @@ func TestHostRepository_BulkUpdateTags_EmptyIDs_NoOp(t *testing.T) {
 	db, mock := newMockDB(t)
 
 	// No DB calls expected when ids slice is empty.
-	err := NewHostRepository(db).BulkUpdateTags(context.Background(), nil, []string{"tag"}, "add")
+	n, err := NewHostRepository(db).BulkUpdateTags(context.Background(), nil, []string{"tag"}, "add")
 
 	require.NoError(t, err)
+	assert.Zero(t, n)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
 func TestHostRepository_BulkUpdateTags_InvalidAction(t *testing.T) {
 	db, mock := newMockDB(t)
 
-	err := NewHostRepository(db).BulkUpdateTags(
+	n, err := NewHostRepository(db).BulkUpdateTags(
 		context.Background(),
 		[]uuid.UUID{uuid.New()},
 		[]string{"tag"},
@@ -223,6 +224,7 @@ func TestHostRepository_BulkUpdateTags_InvalidAction(t *testing.T) {
 	)
 
 	require.Error(t, err)
+	assert.Zero(t, n)
 	assert.Contains(t, err.Error(), "unknown bulk tag action")
 	require.NoError(t, mock.ExpectationsWereMet())
 }
@@ -230,10 +232,11 @@ func TestHostRepository_BulkUpdateTags_InvalidAction(t *testing.T) {
 func TestHostRepository_BulkUpdateTags_AddAction(t *testing.T) {
 	db, mock := newMockDB(t)
 
+	// One of the two IDs matches no host.
 	mock.ExpectExec("UPDATE hosts").
-		WillReturnResult(sqlmock.NewResult(2, 2))
+		WillReturnResult(sqlmock.NewResult(0, 1))
 
-	err := NewHostRepository(db).BulkUpdateTags(
+	n, err := NewHostRepository(db).BulkUpdateTags(
 		context.Background(),
 		[]uuid.UUID{uuid.New(), uuid.New()},
 		[]string{"new-tag"},
@@ -241,6 +244,7 @@ func TestHostRepository_BulkUpdateTags_AddAction(t *testing.T) {
 	)
 
 	require.NoError(t, err)
+	assert.Equal(t, int64(1), n)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -250,7 +254,7 @@ func TestHostRepository_BulkUpdateTags_RemoveAction(t *testing.T) {
 	mock.ExpectExec("UPDATE hosts").
 		WillReturnResult(sqlmock.NewResult(3, 3))
 
-	err := NewHostRepository(db).BulkUpdateTags(
+	n, err := NewHostRepository(db).BulkUpdateTags(
 		context.Background(),
 		[]uuid.UUID{uuid.New(), uuid.New(), uuid.New()},
 		[]string{"old-tag"},
@@ -258,6 +262,7 @@ func TestHostRepository_BulkUpdateTags_RemoveAction(t *testing.T) {
 	)
 
 	require.NoError(t, err)
+	assert.Equal(t, int64(3), n)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -267,7 +272,7 @@ func TestHostRepository_BulkUpdateTags_SetAction(t *testing.T) {
 	mock.ExpectExec("UPDATE hosts").
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
-	err := NewHostRepository(db).BulkUpdateTags(
+	n, err := NewHostRepository(db).BulkUpdateTags(
 		context.Background(),
 		[]uuid.UUID{uuid.New()},
 		[]string{"only-this"},
@@ -275,6 +280,7 @@ func TestHostRepository_BulkUpdateTags_SetAction(t *testing.T) {
 	)
 
 	require.NoError(t, err)
+	assert.Equal(t, int64(1), n)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -284,7 +290,7 @@ func TestHostRepository_BulkUpdateTags_DBError(t *testing.T) {
 	mock.ExpectExec("UPDATE hosts").
 		WillReturnError(fmt.Errorf("timeout"))
 
-	err := NewHostRepository(db).BulkUpdateTags(
+	n, err := NewHostRepository(db).BulkUpdateTags(
 		context.Background(),
 		[]uuid.UUID{uuid.New()},
 		[]string{"tag"},
@@ -292,6 +298,7 @@ func TestHostRepository_BulkUpdateTags_DBError(t *testing.T) {
 	)
 
 	require.Error(t, err)
+	assert.Zero(t, n)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 

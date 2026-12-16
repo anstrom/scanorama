@@ -443,7 +443,7 @@ func TestAddGroupMembers_Valid(t *testing.T) {
 
 	svc.EXPECT().
 		AddHostsToGroup(gomock.Any(), groupID, gomock.Any()).
-		Return(nil)
+		Return(int64(2), nil)
 
 	r := newGroupRouter(h)
 	body := fmt.Sprintf(`{"host_ids":[%q,%q]}`, hostID1, hostID2)
@@ -456,6 +456,50 @@ func TestAddGroupMembers_Valid(t *testing.T) {
 
 	assert.Equal(t, http.StatusOK, w.Code)
 	assert.JSONEq(t, `{"added":2}`, w.Body.String())
+}
+
+// #1311: the counts are memberships the store changed, not IDs sent.
+func TestGroupMembers_ReportRowsChanged(t *testing.T) {
+	h1, h2 := uuid.New(), uuid.New()
+	tests := []struct {
+		name    string
+		method  string
+		ids     []uuid.UUID
+		changed int64
+		want    string
+	}{
+		{"add with a repeated ID", http.MethodPost, []uuid.UUID{h1, h2, h1}, 2, `{"added":2}`},
+		{"add hosts already in the group", http.MethodPost, []uuid.UUID{h1}, 0, `{"added":0}`},
+		{"remove hosts not in the group", http.MethodDelete, []uuid.UUID{h1, h2}, 0, `{"removed":0}`},
+		{"remove with a repeated ID", http.MethodDelete, []uuid.UUID{h1, h1}, 1, `{"removed":1}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h, svc, ctrl := newGroupHandlerWithMock(t)
+			defer ctrl.Finish()
+
+			groupID := uuid.New()
+			if tt.method == http.MethodPost {
+				svc.EXPECT().AddHostsToGroup(gomock.Any(), groupID, tt.ids).Return(tt.changed, nil)
+			} else {
+				svc.EXPECT().RemoveHostsFromGroup(gomock.Any(), groupID, tt.ids).Return(tt.changed, nil)
+			}
+
+			raw := make([]string, len(tt.ids))
+			for i, id := range tt.ids {
+				raw[i] = id.String()
+			}
+			body, err := json.Marshal(GroupMembershipRequest{HostIDs: raw})
+			require.NoError(t, err)
+
+			req := httptest.NewRequest(tt.method, fmt.Sprintf("/groups/%s/hosts", groupID), bytes.NewReader(body))
+			w := httptest.NewRecorder()
+			newGroupRouter(h).ServeHTTP(w, req)
+
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			assert.JSONEq(t, tt.want, w.Body.String())
+		})
+	}
 }
 
 func TestAddGroupMembers_InvalidHostUUID(t *testing.T) {
@@ -501,7 +545,7 @@ func TestRemoveGroupMembers_Valid(t *testing.T) {
 
 	svc.EXPECT().
 		RemoveHostsFromGroup(gomock.Any(), groupID, gomock.Any()).
-		Return(nil)
+		Return(int64(1), nil)
 
 	r := newGroupRouter(h)
 	body := fmt.Sprintf(`{"host_ids":[%q]}`, hostID)
@@ -586,7 +630,7 @@ func TestAddGroupMembers_ServiceError(t *testing.T) {
 	groupID := uuid.New()
 	hostID := uuid.New()
 	mock.EXPECT().AddHostsToGroup(gomock.Any(), groupID, gomock.Any()).
-		Return(fmt.Errorf("db timeout"))
+		Return(int64(0), fmt.Errorf("db timeout"))
 
 	body := fmt.Sprintf(`{"host_ids":[%q]}`, hostID)
 	req := httptest.NewRequest(http.MethodPost, "/groups/"+groupID.String()+"/hosts",
@@ -605,7 +649,7 @@ func TestRemoveGroupMembers_ServiceError(t *testing.T) {
 	groupID := uuid.New()
 	hostID := uuid.New()
 	mock.EXPECT().RemoveHostsFromGroup(gomock.Any(), groupID, gomock.Any()).
-		Return(fmt.Errorf("db timeout"))
+		Return(int64(0), fmt.Errorf("db timeout"))
 
 	body := fmt.Sprintf(`{"host_ids":[%q]}`, hostID)
 	req := httptest.NewRequest(http.MethodDelete, "/groups/"+groupID.String()+"/hosts",
@@ -623,7 +667,7 @@ func TestAddGroupMembers_UnknownHost_NotFound(t *testing.T) {
 
 	groupID := uuid.New()
 	mock.EXPECT().AddHostsToGroup(gomock.Any(), groupID, gomock.Any()).
-		Return(apierrors.NewScanError(apierrors.CodeNotFound, "one or more hosts not found"))
+		Return(int64(0), apierrors.NewScanError(apierrors.CodeNotFound, "one or more hosts not found"))
 
 	body := fmt.Sprintf(`{"host_ids":[%q]}`, uuid.New())
 	req := httptest.NewRequest(http.MethodPost, "/groups/"+groupID.String()+"/hosts",
@@ -644,7 +688,7 @@ func TestAddGroupMembers_UnknownGroup_NotFound(t *testing.T) {
 
 	groupID := uuid.New()
 	mock.EXPECT().AddHostsToGroup(gomock.Any(), groupID, gomock.Any()).
-		Return(apierrors.ErrNotFoundWithID("group", groupID.String()))
+		Return(int64(0), apierrors.ErrNotFoundWithID("group", groupID.String()))
 
 	body := fmt.Sprintf(`{"host_ids":[%q]}`, uuid.New())
 	req := httptest.NewRequest(http.MethodPost, "/groups/"+groupID.String()+"/hosts",
@@ -740,7 +784,7 @@ func TestRemoveGroupMembers_UnknownGroup_NotFound(t *testing.T) {
 
 	groupID := uuid.New()
 	mock.EXPECT().RemoveHostsFromGroup(gomock.Any(), groupID, gomock.Any()).
-		Return(apierrors.ErrNotFoundWithID("group", groupID.String()))
+		Return(int64(0), apierrors.ErrNotFoundWithID("group", groupID.String()))
 
 	body := fmt.Sprintf(`{"host_ids":[%q]}`, uuid.New())
 	req := httptest.NewRequest(http.MethodDelete, "/groups/"+groupID.String()+"/hosts",

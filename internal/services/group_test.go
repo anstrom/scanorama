@@ -26,8 +26,8 @@ type mockGroupRepo struct {
 	listGroupsFn           func(ctx context.Context) ([]*db.HostGroup, error)
 	updateGroupFn          func(ctx context.Context, id uuid.UUID, input db.UpdateGroupInput) (*db.HostGroup, error)
 	deleteGroupFn          func(ctx context.Context, id uuid.UUID) error
-	addHostsToGroupFn      func(ctx context.Context, groupID uuid.UUID, hostIDs []uuid.UUID) error
-	removeHostsFromGroupFn func(ctx context.Context, groupID uuid.UUID, hostIDs []uuid.UUID) error
+	addHostsToGroupFn      func(ctx context.Context, groupID uuid.UUID, hostIDs []uuid.UUID) (int64, error)
+	removeHostsFromGroupFn func(ctx context.Context, groupID uuid.UUID, hostIDs []uuid.UUID) (int64, error)
 	getGroupMembersFn      func(ctx context.Context, groupID uuid.UUID, offset, limit int) ([]*db.Host, int64, error)
 }
 
@@ -68,14 +68,16 @@ func (m *mockGroupRepo) DeleteGroup(ctx context.Context, id uuid.UUID) error {
 	panic("mockGroupRepo: DeleteGroup called unexpectedly")
 }
 
-func (m *mockGroupRepo) AddHostsToGroup(ctx context.Context, groupID uuid.UUID, hostIDs []uuid.UUID) error {
+func (m *mockGroupRepo) AddHostsToGroup(ctx context.Context, groupID uuid.UUID, hostIDs []uuid.UUID) (int64, error) {
 	if m.addHostsToGroupFn != nil {
 		return m.addHostsToGroupFn(ctx, groupID, hostIDs)
 	}
 	panic("mockGroupRepo: AddHostsToGroup called unexpectedly")
 }
 
-func (m *mockGroupRepo) RemoveHostsFromGroup(ctx context.Context, groupID uuid.UUID, hostIDs []uuid.UUID) error {
+func (m *mockGroupRepo) RemoveHostsFromGroup(
+	ctx context.Context, groupID uuid.UUID, hostIDs []uuid.UUID,
+) (int64, error) {
 	if m.removeHostsFromGroupFn != nil {
 		return m.removeHostsFromGroupFn(ctx, groupID, hostIDs)
 	}
@@ -294,17 +296,18 @@ func TestAddHostsToGroup_Delegates(t *testing.T) {
 	var gotHostIDs []uuid.UUID
 
 	repo := &mockGroupRepo{
-		addHostsToGroupFn: func(ctx context.Context, gID uuid.UUID, hIDs []uuid.UUID) error {
+		addHostsToGroupFn: func(ctx context.Context, gID uuid.UUID, hIDs []uuid.UUID) (int64, error) {
 			gotGroupID = gID
 			gotHostIDs = hIDs
-			return nil
+			return 2, nil
 		},
 	}
 
 	svc := NewGroupService(repo, slog.Default())
-	err := svc.AddHostsToGroup(ctx, groupID, hostIDs)
+	n, err := svc.AddHostsToGroup(ctx, groupID, hostIDs)
 
 	require.NoError(t, err)
+	assert.Equal(t, int64(2), n)
 	assert.Equal(t, groupID, gotGroupID)
 	assert.Equal(t, hostIDs, gotHostIDs)
 }
@@ -322,17 +325,18 @@ func TestRemoveHostsFromGroup_Delegates(t *testing.T) {
 	var gotHostIDs []uuid.UUID
 
 	repo := &mockGroupRepo{
-		removeHostsFromGroupFn: func(ctx context.Context, gID uuid.UUID, hIDs []uuid.UUID) error {
+		removeHostsFromGroupFn: func(ctx context.Context, gID uuid.UUID, hIDs []uuid.UUID) (int64, error) {
 			gotGroupID = gID
 			gotHostIDs = hIDs
-			return nil
+			return 2, nil
 		},
 	}
 
 	svc := NewGroupService(repo, slog.Default())
-	err := svc.RemoveHostsFromGroup(ctx, groupID, hostIDs)
+	n, err := svc.RemoveHostsFromGroup(ctx, groupID, hostIDs)
 
 	require.NoError(t, err)
+	assert.Equal(t, int64(2), n)
 	assert.Equal(t, groupID, gotGroupID)
 	assert.Equal(t, hostIDs, gotHostIDs)
 }

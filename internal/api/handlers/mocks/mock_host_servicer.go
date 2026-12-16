@@ -121,11 +121,12 @@ func (c *MockHostServicerBulkDeleteHostsCall) DoAndReturn(f func(context.Context
 }
 
 // BulkUpdateTags mocks base method.
-func (m *MockHostServicer) BulkUpdateTags(ctx context.Context, ids []uuid.UUID, tags []string, action string) error {
+func (m *MockHostServicer) BulkUpdateTags(ctx context.Context, ids []uuid.UUID, tags []string, action string) (int64, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "BulkUpdateTags", ctx, ids, tags, action)
-	ret0, _ := ret[0].(error)
-	return ret0
+	ret0, _ := ret[0].(int64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
 }
 
 // BulkUpdateTags indicates an expected call of BulkUpdateTags.
@@ -141,19 +142,19 @@ type MockHostServicerBulkUpdateTagsCall struct {
 }
 
 // Return rewrite *gomock.Call.Return
-func (c *MockHostServicerBulkUpdateTagsCall) Return(arg0 error) *MockHostServicerBulkUpdateTagsCall {
-	c.Call = c.Call.Return(arg0)
+func (c *MockHostServicerBulkUpdateTagsCall) Return(arg0 int64, arg1 error) *MockHostServicerBulkUpdateTagsCall {
+	c.Call = c.Call.Return(arg0, arg1)
 	return c
 }
 
 // Do rewrite *gomock.Call.Do
-func (c *MockHostServicerBulkUpdateTagsCall) Do(f func(context.Context, []uuid.UUID, []string, string) error) *MockHostServicerBulkUpdateTagsCall {
+func (c *MockHostServicerBulkUpdateTagsCall) Do(f func(context.Context, []uuid.UUID, []string, string) (int64, error)) *MockHostServicerBulkUpdateTagsCall {
 	c.Call = c.Call.Do(f)
 	return c
 }
 
 // DoAndReturn rewrite *gomock.Call.DoAndReturn
-func (c *MockHostServicerBulkUpdateTagsCall) DoAndReturn(f func(context.Context, []uuid.UUID, []string, string) error) *MockHostServicerBulkUpdateTagsCall {
+func (c *MockHostServicerBulkUpdateTagsCall) DoAndReturn(f func(context.Context, []uuid.UUID, []string, string) (int64, error)) *MockHostServicerBulkUpdateTagsCall {
 	c.Call = c.Call.DoAndReturn(f)
 	return c
 }
