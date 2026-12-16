@@ -7913,7 +7913,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Sends a sample webhook.test event to the endpoint URL and records the attempt in the\ndelivery log. When the endpoint is unreachable or does not answer 2xx, responds 502 with\nthe delivery error and the endpoint's HTTP status (omitted when there was no response).",
+                "description": "Sends a sample webhook.test event to the endpoint URL and records the attempt in the\ndelivery log. When the endpoint is unreachable or does not answer 2xx, responds 502 with\nthe delivery error and the endpoint's HTTP status (omitted when there was no response).\nA disabled webhook is refused with 409 and nothing is sent.",
                 "tags": [
                     "Webhooks"
                 ],
@@ -7944,6 +7944,12 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }

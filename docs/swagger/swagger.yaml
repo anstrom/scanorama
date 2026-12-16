@@ -8051,6 +8051,7 @@ paths:
         Sends a sample webhook.test event to the endpoint URL and records the attempt in the
         delivery log. When the endpoint is unreachable or does not answer 2xx, responds 502 with
         the delivery error and the endpoint's HTTP status (omitted when there was no response).
+        A disabled webhook is refused with 409 and nothing is sent.
       operationId: testWebhook
       parameters:
       - description: Webhook UUID
@@ -8070,6 +8071,10 @@ paths:
             $ref: '#/definitions/handlers.ErrorResponse'
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "409":
+          description: Conflict
           schema:
             $ref: '#/definitions/handlers.ErrorResponse'
         "500":

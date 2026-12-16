@@ -1939,6 +1939,7 @@ export interface paths {
          * @description Sends a sample webhook.test event to the endpoint URL and records the attempt in the
          *     delivery log. When the endpoint is unreachable or does not answer 2xx, responds 502 with
          *     the delivery error and the endpoint's HTTP status (omitted when there was no response).
+         *     A disabled webhook is refused with 409 and nothing is sent.
          */
         post: operations["testWebhook"];
         delete?: never;
@@ -10457,6 +10458,15 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
