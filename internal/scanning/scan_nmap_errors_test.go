@@ -2,10 +2,13 @@ package scanning
 
 import (
 	"context"
+	stderrors "errors"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
+	"github.com/Ullaakut/nmap/v3"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -63,4 +66,58 @@ func TestRunScanWithContext_NmapFailure(t *testing.T) {
 	require.Error(t, err)
 	assert.True(t, errors.IsCode(err, errors.CodeScanFailed), "got %v", err)
 	assert.Contains(t, err.Error(), "scanner execution failed")
+}
+
+// TestRunScanWithContext_CancelledAfterNmapStoresNothing covers a scan
+// stopped just as nmap finished: its result is dropped rather than stored,
+// so no results or post-scan hooks follow the stop.
+func TestRunScanWithContext_CancelledAfterNmapStoresNothing(t *testing.T) {
+	ctx, cancel := context.WithCancelCause(context.Background())
+	defer cancel(nil)
+	stopped := stderrors.New("stopped by user")
+	nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmap.Run, []string, error) {
+		cancel(stopped) // the stop lands after nmap has produced its report
+		return &nmap.Run{}, nil, nil
+	})
+
+	result, err := RunScanWithContext(ctx, fakeScanConfig(scanTypeConnect, 0), nil)
+
+	require.Error(t, err)
+	assert.Nil(t, result)
+	assert.ErrorIs(t, err, stopped)
+	assert.Contains(t, err.Error(), "scan cancelled before its results were stored")
+}
+
+// TestRunScanWithContext_DeadlineAfterNmapKeepsResult covers a scan whose own
+// timeout expires just after nmap returned its full report: the report is
+// kept, unlike a stop.
+func TestRunScanWithContext_DeadlineAfterNmapKeepsResult(t *testing.T) {
+	nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmap.Run, []string, error) {
+		return &nmap.Run{}, nil, nil
+	})
+	expired, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancel()
+
+	result, err := RunScanWithContext(expired, fakeScanConfig(scanTypeConnect, 0), nil)
+
+	require.NoError(t, err)
+	assert.NotNil(t, result)
+}
+
+// TestRunScanWithContext_CancelledRunIsNotAFailure covers nmap killed by a
+// stop or shutdown: the error says the scan was cancelled rather than that
+// nmap failed.
+func TestRunScanWithContext_CancelledRunIsNotAFailure(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmap.Run, []string, error) {
+		cancel()
+		return nil, nil, nmap.ErrScanInterrupt
+	})
+
+	_, err := RunScanWithContext(ctx, fakeScanConfig(scanTypeConnect, 0), nil)
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "scan cancelled")
+	assert.True(t, errors.IsCode(err, errors.CodeScanFailed))
+	assert.ErrorIs(t, err, nmap.ErrScanInterrupt)
 }

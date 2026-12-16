@@ -1452,3 +1452,48 @@ func TestScanService_CreateScan_ExclusionLookupFails(t *testing.T) {
 	_, err := svc.CreateScan(context.Background(), validCreateInput())
 	require.ErrorIs(t, err, lookupErr)
 }
+
+// fakeRunCanceller records CancelRun calls.
+type fakeRunCanceller struct {
+	cancelled []uuid.UUID
+	deadline  bool
+}
+
+func (f *fakeRunCanceller) CancelRun(ctx context.Context, id uuid.UUID) bool {
+	f.cancelled = append(f.cancelled, id)
+	_, f.deadline = ctx.Deadline()
+	return true
+}
+
+func TestScanService_StopScan_CancelsRunAfterMarkingStopped(t *testing.T) {
+	id := uuid.New()
+	runs := &fakeRunCanceller{}
+	marked := false
+	mock := &mockScanRepo{
+		stopScan: func(context.Context, uuid.UUID, ...string) error {
+			assert.Empty(t, runs.cancelled, "the scan is marked stopped before its run is cancelled")
+			marked = true
+			return nil
+		},
+	}
+
+	require.NoError(t, newTestScanService(mock).WithRunCanceller(runs).StopScan(context.Background(), id))
+
+	assert.True(t, marked)
+	assert.Equal(t, []uuid.UUID{id}, runs.cancelled)
+	assert.True(t, runs.deadline, "waiting for the run to end is bounded")
+}
+
+func TestScanService_StopScan_ErrorCancelsNoRun(t *testing.T) {
+	runs := &fakeRunCanceller{}
+	mock := &mockScanRepo{
+		stopScan: func(context.Context, uuid.UUID, ...string) error {
+			return errors.ErrConflictWithReason("scan", "already completed")
+		},
+	}
+
+	err := newTestScanService(mock).WithRunCanceller(runs).StopScan(context.Background(), uuid.New())
+
+	require.Error(t, err)
+	assert.Empty(t, runs.cancelled, "a scan that was not stopped keeps running")
+}

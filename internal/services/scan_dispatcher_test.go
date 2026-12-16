@@ -670,3 +670,75 @@ func TestDispatchedJob_IsAScanJobWithResult(t *testing.T) {
 	_, ok := job.(interface{ Result() *scanning.ScanResult })
 	assert.True(t, ok)
 }
+
+// TestScanDispatcher_StopCancelsRunningScan covers stopping a scan mid-run:
+// CancelRun cancels the run's context (which kills nmap), waits until the
+// job has recorded its outcome, and the job counts as stopped with the
+// user's reason; nothing marks it completed.
+func TestScanDispatcher_StopCancelsRunningScan(t *testing.T) {
+	d, repo, queue, _ := newTestDispatcher(1)
+	started := make(chan struct{})
+	var cause error
+	d.WithRunner(func(ctx context.Context, _ *scanning.ScanConfig, _ *db.DB) (*scanning.ScanResult, error) {
+		close(started)
+		<-ctx.Done() // nmap runs until its context is cancelled
+		cause = context.Cause(ctx)
+		return nil, errors.WrapScanError(errors.CodeScanFailed, "scanner execution failed",
+			&scanning.ExecError{Op: "run scan", Err: nmap.ErrScanInterrupt})
+	})
+	id := uuid.New()
+	repo.add(id)
+	_, err := d.Enqueue(context.Background(), id)
+	require.NoError(t, err)
+
+	jobErr := make(chan error, 1)
+	go func() { jobErr <- queue.runNext(t) }()
+	<-started
+
+	require.NoError(t, repo.StopScan(context.Background(), id, "stopped by user"))
+	assert.True(t, d.CancelRun(context.Background(), id))
+	// CancelRun waited for the run: the runner has already seen the cancel.
+	assert.ErrorIs(t, cause, errRunCancelled)
+
+	select {
+	case err := <-jobErr:
+		require.ErrorIs(t, err, ErrScanStopped, "a stopped scan counts as stopped, not failed")
+	case <-time.After(time.Second):
+		t.Fatal("the job did not return")
+	}
+	status, _ := repo.get(id)
+	assert.Equal(t, db.ScanJobStatusFailed, status)
+	assert.Equal(t, "stopped by user", repo.errMsg[id], "the stop reason is kept")
+	assert.False(t, d.CancelRun(context.Background(), id), "the run is untracked once it ended")
+}
+
+func TestScanDispatcher_CancelRunWithoutRun(t *testing.T) {
+	d, _, _, _ := newTestDispatcher(1)
+	assert.False(t, d.CancelRun(context.Background(), uuid.New()))
+}
+
+// TestScanDispatcher_CancelRunGivesUpWhenCtxDone covers a run that does not
+// end in time: CancelRun stops waiting once its context is done.
+func TestScanDispatcher_CancelRunGivesUpWhenCtxDone(t *testing.T) {
+	d, repo, queue, _ := newTestDispatcher(1)
+	started, release := make(chan struct{}), make(chan struct{})
+	d.WithRunner(func(context.Context, *scanning.ScanConfig, *db.DB) (*scanning.ScanResult, error) {
+		close(started)
+		<-release // ignores cancellation
+		return &scanning.ScanResult{}, nil
+	})
+	id := uuid.New()
+	repo.add(id)
+	_, err := d.Enqueue(context.Background(), id)
+	require.NoError(t, err)
+	jobErr := make(chan error, 1)
+	go func() { jobErr <- queue.runNext(t) }()
+	<-started
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	assert.True(t, d.CancelRun(ctx, id))
+
+	close(release)
+	require.NoError(t, <-jobErr)
+}

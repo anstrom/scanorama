@@ -118,6 +118,29 @@ type ScanService struct {
 	// exclusionsFn returns the network exclusions that apply to targets;
 	// nil (a mock repository) checks none.
 	exclusionsFn func(ctx context.Context, targets []string) (db.ExclusionList, error)
+	// runs cancels the run of a stopped scan; nil when scans do not run in
+	// this process.
+	runs ScanRunCanceller
+}
+
+// ScanRunCanceller cancels the run of a scan that is executing, killing its
+// nmap, and waits for the run to end or ctx to be done. It reports whether
+// the scan had a run.
+type ScanRunCanceller interface {
+	CancelRun(ctx context.Context, id uuid.UUID) bool
+}
+
+// stopRunTimeout bounds how long StopScan waits for a stopped scan's run to
+// end. nmap has up to 5 s to exit once killed (nmapexec's WaitDelay); the
+// bound stays well under the API's default 10 s write timeout, so the stop's
+// response is still delivered when the run is slow to end.
+const stopRunTimeout = 7 * time.Second
+
+// WithRunCanceller makes StopScan cancel a running scan's run, so stopping
+// a scan kills its nmap and stores no further results.
+func (s *ScanService) WithRunCanceller(c ScanRunCanceller) *ScanService {
+	s.runs = c
+	return s
 }
 
 // NewScanService creates a new ScanService backed by the given repository.
@@ -227,8 +250,20 @@ func (s *ScanService) DeleteScan(ctx context.Context, id uuid.UUID) error {
 }
 
 // StopScan halts a running scan, optionally recording an error message.
+// The scan is marked failed first, so its run, once cancelled, keeps the stop
+// reason and counts as stopped; then its run is cancelled, and StopScan
+// waits (up to stopRunTimeout) for it to end, so the scan can be deleted
+// right after without racing its nmap.
 func (s *ScanService) StopScan(ctx context.Context, id uuid.UUID, errMsg ...string) error {
-	return s.repo.StopScan(ctx, id, errMsg...)
+	if err := s.repo.StopScan(ctx, id, errMsg...); err != nil {
+		return err
+	}
+	if s.runs != nil {
+		waitCtx, cancel := context.WithTimeout(ctx, stopRunTimeout)
+		defer cancel()
+		s.runs.CancelRun(waitCtx, id)
+	}
+	return nil
 }
 
 // CompleteScan marks a scan as successfully completed.

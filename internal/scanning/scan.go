@@ -5,6 +5,7 @@ package scanning
 
 import (
 	"context"
+	stderrors "errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -244,31 +245,15 @@ func RunScanWithContext(ctx context.Context, config *ScanConfig, database *db.DB
 	// Create and run scanner
 	result, err := createAndRunScanner(ctx, config)
 	if err != nil {
-		// Check if this is a timeout error and preserve that information
-		if strings.Contains(err.Error(), "timed out") || ctx.Err() == context.DeadlineExceeded {
-			metrics.GetGlobalMetrics().IncrementScanErrors(config.ScanType, "timeout")
-			logging.Error("Scanner execution timed out", "scan_type", config.ScanType, "error", err)
-			return nil, errors.WrapScanError(errors.CodeTimeout, "scan operation timed out", err)
-		}
+		return nil, scannerError(ctx, config, err)
+	}
 
-		// Detect privilege errors: several nmap features require raw sockets
-		// (root / CAP_NET_RAW). Surface a clear, actionable message rather than
-		// the generic "scanner execution failed".
-		errStr := err.Error()
-		if strings.Contains(errStr, "Operation not permitted") ||
-			strings.Contains(errStr, "requires root privileges") ||
-			strings.Contains(errStr, "requires elevated privileges") ||
-			strings.Contains(errStr, "raw sockets") ||
-			strings.Contains(errStr, "You requested a scan type which requires") {
-			metrics.GetGlobalMetrics().IncrementScanErrors(config.ScanType, "permission_denied")
-			logging.Error("Scanner requires elevated privileges",
-				"scan_type", config.ScanType, "os_detection", config.OSDetection, "error", err)
-			return nil, errors.WrapScanError(errors.CodeScanFailed, privilegeErrorMessage(config), err)
-		}
-
-		metrics.GetGlobalMetrics().IncrementScanErrors(config.ScanType, "execution_failed")
-		logging.Error("Scanner execution failed", "scan_type", config.ScanType, "error", err)
-		return nil, errors.WrapScanError(errors.CodeScanFailed, "scanner execution failed", err)
+	// A scan stopped (or shut down) just as nmap finished stores nothing, so
+	// no results or post-scan hooks follow a stop. A timeout that expires
+	// after nmap returned its full report does not drop it.
+	if stderrors.Is(ctx.Err(), context.Canceled) {
+		return nil, errors.WrapScanError(errors.CodeScanFailed, "scan cancelled before its results were stored",
+			context.Cause(ctx))
 	}
 
 	// Convert results to our format
@@ -285,6 +270,44 @@ func RunScanWithContext(ctx context.Context, config *ScanConfig, database *db.DB
 	}
 
 	return scanResult, nil
+}
+
+// scannerError classifies an nmap failure: a timeout, missing privileges,
+// or a generic execution failure. It records the matching error metric.
+func scannerError(ctx context.Context, config *ScanConfig, err error) error {
+	// Check if this is a timeout error and preserve that information
+	if strings.Contains(err.Error(), "timed out") || ctx.Err() == context.DeadlineExceeded {
+		metrics.GetGlobalMetrics().IncrementScanErrors(config.ScanType, "timeout")
+		logging.Error("Scanner execution timed out", "scan_type", config.ScanType, "error", err)
+		return errors.WrapScanError(errors.CodeTimeout, "scan operation timed out", err)
+	}
+
+	// Detect privilege errors: several nmap features require raw sockets
+	// (root / CAP_NET_RAW). Surface a clear, actionable message rather than
+	// the generic "scanner execution failed".
+	errStr := err.Error()
+	if strings.Contains(errStr, "Operation not permitted") ||
+		strings.Contains(errStr, "requires root privileges") ||
+		strings.Contains(errStr, "requires elevated privileges") ||
+		strings.Contains(errStr, "raw sockets") ||
+		strings.Contains(errStr, "You requested a scan type which requires") {
+		metrics.GetGlobalMetrics().IncrementScanErrors(config.ScanType, "permission_denied")
+		logging.Error("Scanner requires elevated privileges",
+			"scan_type", config.ScanType, "os_detection", config.OSDetection, "error", err)
+		return errors.WrapScanError(errors.CodeScanFailed, privilegeErrorMessage(config), err)
+	}
+
+	// A run cancelled by a stop or a shutdown did not fail on its own; the
+	// caller records why it ended.
+	if stderrors.Is(ctx.Err(), context.Canceled) {
+		metrics.GetGlobalMetrics().IncrementScanErrors(config.ScanType, "cancelled")
+		logging.Info("Scanner stopped before it finished", "scan_type", config.ScanType, "error", err)
+		return errors.WrapScanError(errors.CodeScanFailed, "scan cancelled", err)
+	}
+
+	metrics.GetGlobalMetrics().IncrementScanErrors(config.ScanType, "execution_failed")
+	logging.Error("Scanner execution failed", "scan_type", config.ScanType, "error", err)
+	return errors.WrapScanError(errors.CodeScanFailed, "scanner execution failed", err)
 }
 
 // excludeTargets drops excluded targets from config and tells nmap to skip
