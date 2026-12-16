@@ -9,8 +9,10 @@ COVERAGE_FILE := coverage.out
 PID_FILE         := .backend.pid
 FRONTEND_PID_FILE := .frontend.pid
 
-# Version from git
-GIT_VERSION := $(shell git tag --sort=-v:refname 2>/dev/null | head -1)
+# Version from git: the tag on a release commit (v0.28.0); otherwise the last
+# tag, the commits since it and the commit (v0.28.0-47-gb1b8194), plus -dirty
+# for uncommitted changes, so an untagged build isn't taken for the release.
+GIT_VERSION := $(shell git describe --tags --always --dirty --match 'v[0-9]*' 2>/dev/null)
 VERSION     ?= $(if $(GIT_VERSION),$(GIT_VERSION),dev)
 COMMIT      := $(shell git rev-parse --short HEAD 2>/dev/null || echo "unknown")
 BUILD_TIME  := $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
