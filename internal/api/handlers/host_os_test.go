@@ -66,6 +66,38 @@ func TestHostHandler_SetHostOS_Manual(t *testing.T) {
 	assert.EqualValues(t, 100, detected["confidence"])
 }
 
+func TestHostHandler_SetHostOS_Reason(t *testing.T) {
+	h, store, ctrl := newHostHandlerWithMock(t)
+	defer ctrl.Finish()
+
+	hostID := uuid.New()
+	store.EXPECT().SetOS(gomock.Any(), hostID, gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ uuid.UUID, os *db.ManualOS) (*db.Host, error) {
+			require.NotNil(t, os)
+			assert.Equal(t, "AirPlay on 7000/tcp", os.Reason, "the reason is trimmed and passed on")
+			return &db.Host{
+				ID: hostID, IPAddress: db.IPAddr{IP: net.ParseIP("192.168.1.42")},
+				OSFamily: strPtr("iOS"), OSSource: strPtr("manual"),
+				OSDetails: db.JSONB(`{"manual_reason":"AirPlay on 7000/tcp"}`),
+			}, nil
+		})
+
+	w := httptest.NewRecorder()
+	h.SetHostOS(w, hostOSRequest(hostID.String(), `{"family":"iOS","reason":" AirPlay on 7000/tcp "}`))
+
+	require.Equal(t, http.StatusOK, w.Code)
+	var raw map[string]any
+	require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
+	assert.Equal(t, "AirPlay on 7000/tcp", raw["os_reason"])
+}
+
+func TestManualOSReason_OnlyForAManualOS(t *testing.T) {
+	r := HostResponse{}
+	populateOSFields(&r, &db.Host{OSFamily: strPtr("Linux"), OSDetails: db.JSONB(`{"manual_reason":"stale"}`)})
+	assert.Empty(t, r.OSReason, "a detected OS has no reason")
+	assert.Empty(t, manualOSReason(&db.Host{OSDetails: db.JSONB(`not json`)}))
+}
+
 func TestHostHandler_SetHostOS_Automatic(t *testing.T) {
 	h, store, ctrl := newHostHandlerWithMock(t)
 	defer ctrl.Finish()
@@ -91,12 +123,15 @@ func TestHostHandler_SetHostOS_Automatic(t *testing.T) {
 
 func TestHostHandler_SetHostOS_BadRequest(t *testing.T) {
 	long := strings.Repeat("x", maxOSInfoLength+1)
+	longReason := strings.Repeat("x", maxOverrideReasonLength+1)
 	cases := map[string]string{
 		"missing family":          `{"name":"Apple tvOS"}`,
 		"automatic with a family": `{"automatic":true,"family":"Linux"}`,
 		"name too long":           `{"family":"Linux","name":"` + long + `"}`,
 		"version too long":        `{"family":"Linux","version":"` + long + `"}`,
 		"unknown field":           `{"family":"Linux","os":"x"}`,
+		"automatic with a reason": `{"automatic":true,"reason":"x"}`,
+		"reason too long":         `{"family":"Linux","reason":"` + longReason + `"}`,
 		"not json":                `{`,
 	}
 	for name, body := range cases {

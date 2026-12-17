@@ -11080,6 +11080,11 @@
                         "voip",
                         "unknown"
                     ]
+                },
+                "reason": {
+                    "description": "Reason says why the type was chosen; it is kept with the manual type\nand returned as device_type_reason. Only with a device type.",
+                    "type": "string",
+                    "maxLength": 500
                 }
             }
         },
@@ -11307,6 +11312,11 @@
                     "type": "string",
                     "maxLength": 100
                 },
+                "reason": {
+                    "description": "Reason says why the OS was chosen; it is kept with the manual OS and\nreturned as os_reason. Not with automatic.",
+                    "type": "string",
+                    "maxLength": 500
+                },
                 "version": {
                     "description": "Version is the OS version, e.g. \"17.4\".",
                     "type": "string",
@@ -11424,6 +11434,10 @@
                     "items": {
                         "$ref": "#/definitions/handlers.DeviceTypeEvidenceResponse"
                     }
+                },
+                "device_type_reason": {
+                    "description": "DeviceTypeReason is the reason given with a manual device type;\nomitted for inferred types and manual types set without one.",
+                    "type": "string"
                 },
                 "device_type_source": {
                     "description": "DeviceTypeSource is \"inferred\" (classifier) or \"manual\" (user override);\nomitted for hosts that have not been classified yet.",
@@ -11554,6 +11568,10 @@
                 },
                 "os_name": {
                     "description": "OSName is the full OS name returned by nmap (e.g. \"Linux 5.15\").",
+                    "type": "string"
+                },
+                "os_reason": {
+                    "description": "OSReason is the reason given with a manual OS; omitted for a detected\nOS and a manual OS set without one.",
                     "type": "string"
                 },
                 "os_source": {

@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -35,8 +36,8 @@ func TestHostHandler_SetDeviceType_Success(t *testing.T) {
 	hostID := uuid.New()
 	typ, source := "printer", "manual"
 	store.EXPECT().
-		SetDeviceType(gomock.Any(), hostID, gomock.Any()).
-		DoAndReturn(func(_ context.Context, _ uuid.UUID, got *devicetype.Type) (*db.Host, error) {
+		SetDeviceType(gomock.Any(), hostID, gomock.Any(), "").
+		DoAndReturn(func(_ context.Context, _ uuid.UUID, got *devicetype.Type, _ string) (*db.Host, error) {
 			require.NotNil(t, got)
 			assert.Equal(t, devicetype.Printer, *got)
 			return &db.Host{
@@ -57,6 +58,32 @@ func TestHostHandler_SetDeviceType_Success(t *testing.T) {
 	assert.NotContains(t, raw, "device_type_evidence", "manual types carry no evidence")
 }
 
+func TestHostHandler_SetDeviceType_Reason(t *testing.T) {
+	h, store, ctrl := newHostHandlerWithMock(t)
+	defer ctrl.Finish()
+
+	hostID := uuid.New()
+	typ, source := "tv_media", "manual"
+	store.EXPECT().
+		SetDeviceType(gomock.Any(), hostID, gomock.Any(), "AirPlay and a Devialet host name").
+		Return(&db.Host{
+			ID: hostID, IPAddress: db.IPAddr{IP: net.ParseIP("192.168.1.22")},
+			DeviceType: &typ, DeviceTypeSource: &source,
+			DeviceTypeEvidence: db.JSONB(
+				`[{"source":"manual_reason","detail":"AirPlay and a Devialet host name","points":0}]`),
+		}, nil)
+
+	w := httptest.NewRecorder()
+	h.SetDeviceType(w, deviceTypeRequest(t, hostID.String(),
+		`{"device_type":"tv_media","reason":"  AirPlay and a Devialet host name "}`))
+
+	require.Equal(t, http.StatusOK, w.Code)
+	var raw map[string]any
+	require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
+	assert.Equal(t, "AirPlay and a Devialet host name", raw["device_type_reason"])
+	assert.NotContains(t, raw, "device_type_evidence", "the reason is not classifier evidence")
+}
+
 func TestHostHandler_SetDeviceType_NullClearsOverride(t *testing.T) {
 	h, store, ctrl := newHostHandlerWithMock(t)
 	defer ctrl.Finish()
@@ -64,7 +91,7 @@ func TestHostHandler_SetDeviceType_NullClearsOverride(t *testing.T) {
 	hostID := uuid.New()
 	typ, source, conf := "nas", "inferred", 70
 	store.EXPECT().
-		SetDeviceType(gomock.Any(), hostID, gomock.Nil()).
+		SetDeviceType(gomock.Any(), hostID, gomock.Nil(), "").
 		Return(&db.Host{
 			ID: hostID, IPAddress: db.IPAddr{IP: net.ParseIP("192.168.1.21")},
 			DeviceType: &typ, DeviceTypeSource: &source, DeviceTypeConfidence: &conf,
@@ -112,6 +139,9 @@ func TestHostHandler_SetDeviceType_BadRequest(t *testing.T) {
 		{"wrong json type", uuid.NewString(), `{"device_type":5}`},
 		{"unknown field", uuid.NewString(), `{"device_type":"nas","extra":1}`},
 		{"not an object", uuid.NewString(), `["nas"]`},
+		{"reason without a type", uuid.NewString(), `{"device_type":null,"reason":"why"}`},
+		{"reason not a string", uuid.NewString(), `{"device_type":"nas","reason":5}`},
+		{"reason too long", uuid.NewString(), `{"device_type":"nas","reason":"` + strings.Repeat("x", 501) + `"}`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -131,7 +161,7 @@ func TestHostHandler_SetDeviceType_NotFound(t *testing.T) {
 	defer ctrl.Finish()
 
 	hostID := uuid.New()
-	store.EXPECT().SetDeviceType(gomock.Any(), hostID, gomock.Any()).
+	store.EXPECT().SetDeviceType(gomock.Any(), hostID, gomock.Any(), gomock.Any()).
 		Return(nil, notFoundErr("host", hostID.String()))
 
 	w := httptest.NewRecorder()
@@ -144,7 +174,7 @@ func TestHostHandler_SetDeviceType_ServiceError(t *testing.T) {
 	defer ctrl.Finish()
 
 	hostID := uuid.New()
-	store.EXPECT().SetDeviceType(gomock.Any(), hostID, gomock.Any()).
+	store.EXPECT().SetDeviceType(gomock.Any(), hostID, gomock.Any(), gomock.Any()).
 		Return(nil, fmt.Errorf("db down"))
 
 	w := httptest.NewRecorder()

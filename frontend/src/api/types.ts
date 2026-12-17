@@ -2870,6 +2870,11 @@ export interface components {
         "handlers.DeviceTypeRequest": {
             /** @enum {string} */
             device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "appliance" | "climate" | "energy" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
+            /**
+             * @description Reason says why the type was chosen; it is kept with the manual type
+             *     and returned as device_type_reason. Only with a device type.
+             */
+            reason?: string;
         };
         "handlers.DiscoveryRequest": {
             /**
@@ -2955,6 +2960,11 @@ export interface components {
             family?: "Linux" | "Windows" | "macOS" | "iOS" | "Android" | "BSD" | "Embedded" | "Other";
             /** @description Name is the full OS name, e.g. "Apple tvOS". */
             name?: string;
+            /**
+             * @description Reason says why the OS was chosen; it is kept with the manual OS and
+             *     returned as os_reason. Not with automatic.
+             */
+            reason?: string;
             /** @description Version is the OS version, e.g. "17.4". */
             version?: string;
         };
@@ -3006,6 +3016,11 @@ export interface components {
              *     not yet classified hosts.
              */
             device_type_evidence?: components["schemas"]["handlers.DeviceTypeEvidenceResponse"][];
+            /**
+             * @description DeviceTypeReason is the reason given with a manual device type;
+             *     omitted for inferred types and manual types set without one.
+             */
+            device_type_reason?: string;
             /**
              * @description DeviceTypeSource is "inferred" (classifier) or "manual" (user override);
              *     omitted for hosts that have not been classified yet.
@@ -3075,6 +3090,11 @@ export interface components {
             os_family?: string;
             /** @description OSName is the full OS name returned by nmap (e.g. "Linux 5.15"). */
             os_name?: string;
+            /**
+             * @description OSReason is the reason given with a manual OS; omitted for a detected
+             *     OS and a manual OS set without one.
+             */
+            os_reason?: string;
             /**
              * @description OSSource is "manual" when a user set the OS, which scans keep;
              *     omitted for a detected OS.

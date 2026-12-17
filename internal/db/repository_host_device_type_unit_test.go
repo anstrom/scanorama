@@ -241,10 +241,10 @@ func TestSetManualDeviceType_NotFound(t *testing.T) {
 	id := uuid.New()
 	typ := devicetype.NAS
 	mock.ExpectExec(`device_type_source = 'manual'`).
-		WithArgs(pq.Array([]uuid.UUID{id}), "nas").
+		WithArgs(pq.Array([]uuid.UUID{id}), "nas", nil).
 		WillReturnResult(sqlmock.NewResult(0, 0))
 
-	_, err := NewHostRepository(db).SetManualDeviceType(context.Background(), id, &typ)
+	_, err := NewHostRepository(db).SetManualDeviceType(context.Background(), id, &typ, "")
 	require.Error(t, err)
 	assert.True(t, errors.IsNotFound(err))
 	assert.NoError(t, mock.ExpectationsWereMet())
@@ -255,7 +255,7 @@ func TestSetManualDeviceType_DBError(t *testing.T) {
 	id := uuid.New()
 	mock.ExpectExec(`device_type = NULL`).WithArgs(pq.Array([]uuid.UUID{id})).WillReturnError(sql.ErrConnDone)
 
-	_, err := NewHostRepository(db).SetManualDeviceType(context.Background(), id, nil)
+	_, err := NewHostRepository(db).SetManualDeviceType(context.Background(), id, nil, "")
 	require.Error(t, err)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
@@ -312,17 +312,32 @@ func TestSetManualDeviceType_SetsManual(t *testing.T) {
 	id := uuid.New()
 	typ := devicetype.Camera
 	mock.ExpectExec(`SET device_type = \$2, device_type_source = 'manual', device_type_confidence = NULL,\s+`+
-		`device_type_evidence = NULL`).
-		WithArgs(pq.Array([]uuid.UUID{id}), "camera").
+		`device_type_evidence = \$3`).
+		WithArgs(pq.Array([]uuid.UUID{id}), "camera", nil).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	expectGetHost(mock, id, "camera", "manual", nil)
 
-	host, err := NewHostRepository(db).SetManualDeviceType(context.Background(), id, &typ)
+	host, err := NewHostRepository(db).SetManualDeviceType(context.Background(), id, &typ, "")
 	require.NoError(t, err)
 	require.NotNil(t, host.DeviceType)
 	assert.Equal(t, "camera", *host.DeviceType)
 	assert.Equal(t, "manual", *host.DeviceTypeSource)
 	assert.Nil(t, host.DeviceTypeConfidence)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestSetManualDeviceType_StoresTheReasonAsEvidence(t *testing.T) {
+	db, mock := newMockDB(t)
+	id := uuid.New()
+	typ := devicetype.TVMedia
+	mock.ExpectExec(`device_type_source = 'manual'`).
+		WithArgs(pq.Array([]uuid.UUID{id}), "tv_media",
+			JSONB(`[{"source":"manual_reason","detail":"AirPlay and a Devialet name","points":0}]`)).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	expectGetHost(mock, id, "tv_media", "manual", nil)
+
+	_, err := NewHostRepository(db).SetManualDeviceType(context.Background(), id, &typ, "AirPlay and a Devialet name")
+	require.NoError(t, err)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -338,7 +353,7 @@ func TestSetManualDeviceType_ClearReinfers(t *testing.T) {
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	expectGetHost(mock, id, "printer", "inferred", 60)
 
-	host, err := NewHostRepository(db).SetManualDeviceType(context.Background(), id, nil)
+	host, err := NewHostRepository(db).SetManualDeviceType(context.Background(), id, nil, "")
 	require.NoError(t, err)
 	assert.Equal(t, "printer", *host.DeviceType)
 	assert.Equal(t, "inferred", *host.DeviceTypeSource)
@@ -354,7 +369,7 @@ func TestSetManualDeviceType_ClearSucceedsWhenReinferenceFails(t *testing.T) {
 	mock.ExpectQuery(`FROM hosts h\s+LEFT JOIN host_snmp_data`).WithArgs(id).WillReturnError(sql.ErrConnDone)
 	expectGetHost(mock, id, nil, nil, nil)
 
-	host, err := NewHostRepository(db).SetManualDeviceType(context.Background(), id, nil)
+	host, err := NewHostRepository(db).SetManualDeviceType(context.Background(), id, nil, "")
 	require.NoError(t, err, "the clear was saved, so the caller must not see a failure")
 	assert.Nil(t, host.DeviceType)
 	assert.NoError(t, mock.ExpectationsWereMet())
@@ -365,7 +380,7 @@ func TestBulkSetDeviceType_SetsManualOnEveryHost(t *testing.T) {
 	ids := []uuid.UUID{uuid.New(), uuid.New(), uuid.New()}
 	typ := devicetype.SmartHome
 	mock.ExpectExec(`device_type_source = 'manual'.*WHERE id = ANY\(\$1::uuid\[\]\)`).
-		WithArgs(pq.Array(ids), "smart_home").
+		WithArgs(pq.Array(ids), "smart_home", nil).
 		WillReturnResult(sqlmock.NewResult(0, 2)) // one id is gone
 
 	n, err := NewHostRepository(db).BulkSetDeviceType(context.Background(), ids, &typ)

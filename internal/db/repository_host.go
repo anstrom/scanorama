@@ -57,7 +57,9 @@ func (r *HostRepository) CreateOrUpdate(ctx context.Context, host *Host) error {
 				ELSE COALESCE(EXCLUDED.os_version, hosts.os_version) END,
 			os_confidence = COALESCE(EXCLUDED.os_confidence, hosts.os_confidence),
 			os_method = COALESCE(EXCLUDED.os_method, hosts.os_method),
-			os_details = COALESCE(EXCLUDED.os_details, hosts.os_details),
+			-- A manual OS keeps the reason it was set with (os_details.manual_reason).
+			os_details = COALESCE(EXCLUDED.os_details || jsonb_strip_nulls(jsonb_build_object(
+				'manual_reason', hosts.os_details->'manual_reason')), hosts.os_details),
 			status = EXCLUDED.status,
 			discovery_method = EXCLUDED.discovery_method,
 			response_time_ms = EXCLUDED.response_time_ms,
@@ -885,7 +887,8 @@ func buildHostUpdateSet(input UpdateHostInput) (setParts []string, args []interf
 	addStr("os_version", input.OSVersion)
 	// An OS a user saves is a manual override, which scans keep.
 	if input.OSFamily != nil || input.OSName != nil || input.OSVersion != nil {
-		setParts = append(setParts, "os_source = '"+osSourceManual+"'")
+		// The reason a manual OS was set with no longer explains this one.
+		setParts = append(setParts, "os_source = '"+osSourceManual+"'", "os_details = os_details - 'manual_reason'")
 	}
 	addStr(filterFieldStatus, input.Status)
 

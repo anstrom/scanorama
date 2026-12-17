@@ -109,6 +109,9 @@ const (
 	EvidenceSNMPOID      EvidenceSource = "snmp_sysobjectid"
 	EvidenceHTTPTitle    EvidenceSource = "http_title"
 	EvidenceOpenWrt      EvidenceSource = "openwrt"
+	// EvidenceManualReason is not a classifier signal: it holds the reason
+	// given with a manual device type, the only evidence a manual type keeps.
+	EvidenceManualReason EvidenceSource = "manual_reason"
 )
 
 // Evidence is one signal that contributed to a classification.

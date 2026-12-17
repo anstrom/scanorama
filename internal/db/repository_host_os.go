@@ -14,35 +14,41 @@ import (
 
 // ManualOS is an operating system set by a user. Family is a normalized
 // family (see internal/osfamily); Name and Version are free text, and empty
-// stores NULL.
+// stores NULL. Reason, when set, is kept in os_details.manual_reason while
+// the OS stays manual.
 type ManualOS struct {
 	Family  string
 	Name    string
 	Version string
+	Reason  string
 }
 
 // OS override statements, shared by the single-host and bulk paths.
 const (
 	// setManualOSSQL first saves the detected OS into os_details when it
 	// is not there yet (hosts scanned before scans recorded the match name
-	// there), so "automatic" can restore it later.
+	// there), so "automatic" can restore it later. It replaces the reason
+	// in os_details.manual_reason, or drops it when $5 is empty.
 	setManualOSSQL = `
 		UPDATE hosts
-		SET os_details = CASE
+		SET os_details = (COALESCE(CASE
 		        WHEN os_source IS DISTINCT FROM 'manual'
 		         AND NOT (COALESCE(os_details, '{}'::jsonb) ?| ARRAY['name', 'os_family'])
 		         AND COALESCE(os_family, os_name, os_version) IS NOT NULL
 		        THEN COALESCE(os_details, '{}'::jsonb) || jsonb_strip_nulls(jsonb_build_object(
 		            'name', os_name, 'os_family', os_family, 'generation', os_version))
-		        ELSE os_details END,
+		        ELSE os_details END, '{}'::jsonb) - 'manual_reason')
+		        || jsonb_strip_nulls(jsonb_build_object('manual_reason', NULLIF($5::text, ''))),
 		    os_family = $2, os_name = NULLIF($3, ''), os_version = NULLIF($4, ''), os_source = 'manual'
 		WHERE id = ANY($1::uuid[])`
 	// clearManualOSSQL hands a manual OS back to detection: the values
 	// come from nmap's last match in os_details, or stay empty until the
-	// next scan when it recorded none. Detected rows are left alone.
+	// next scan when it recorded none, and the reason is dropped. Detected
+	// rows are left alone.
 	clearManualOSSQL = `
 		UPDATE hosts
-		SET os_family  = CASE WHEN os_source = 'manual' THEN os_details->>'os_family' ELSE os_family END,
+		SET os_details = CASE WHEN os_source = 'manual' THEN os_details - 'manual_reason' ELSE os_details END,
+		    os_family  = CASE WHEN os_source = 'manual' THEN os_details->>'os_family' ELSE os_family END,
 		    os_name    = CASE WHEN os_source = 'manual' THEN os_details->>'name' ELSE os_name END,
 		    os_version = CASE WHEN os_source = 'manual' THEN os_details->>'generation' ELSE os_version END,
 		    os_source  = NULL
@@ -76,7 +82,7 @@ func (r *HostRepository) BulkSetOS(ctx context.Context, ids []uuid.UUID, os *Man
 		err error
 	)
 	if os != nil {
-		res, err = r.db.ExecContext(ctx, setManualOSSQL, pq.Array(ids), os.Family, os.Name, os.Version)
+		res, err = r.db.ExecContext(ctx, setManualOSSQL, pq.Array(ids), os.Family, os.Name, os.Version, os.Reason)
 	} else {
 		res, err = r.db.ExecContext(ctx, clearManualOSSQL, pq.Array(ids))
 	}

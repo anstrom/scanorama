@@ -1335,6 +1335,12 @@ definitions:
         - voip
         - unknown
         type: string
+      reason:
+        description: |-
+          Reason says why the type was chosen; it is kept with the manual type
+          and returned as device_type_reason. Only with a device type.
+        maxLength: 500
+        type: string
     type: object
   handlers.DiscoveryRequest:
     properties:
@@ -1508,6 +1514,12 @@ definitions:
         description: Name is the full OS name, e.g. "Apple tvOS".
         maxLength: 100
         type: string
+      reason:
+        description: |-
+          Reason says why the OS was chosen; it is kept with the manual OS and
+          returned as os_reason. Not with automatic.
+        maxLength: 500
+        type: string
       version:
         description: Version is the OS version, e.g. "17.4".
         maxLength: 100
@@ -1609,6 +1621,11 @@ definitions:
         items:
           $ref: '#/definitions/handlers.DeviceTypeEvidenceResponse'
         type: array
+      device_type_reason:
+        description: |-
+          DeviceTypeReason is the reason given with a manual device type;
+          omitted for inferred types and manual types set without one.
+        type: string
       device_type_source:
         description: |-
           DeviceTypeSource is "inferred" (classifier) or "manual" (user override);
@@ -1720,6 +1737,11 @@ definitions:
         type: string
       os_name:
         description: OSName is the full OS name returned by nmap (e.g. "Linux 5.15").
+        type: string
+      os_reason:
+        description: |-
+          OSReason is the reason given with a manual OS; omitted for a detected
+          OS and a manual OS set without one.
         type: string
       os_source:
         description: |-

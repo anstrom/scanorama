@@ -667,18 +667,18 @@ func (c *MockHostServicerRemoveHostTagsCall) DoAndReturn(f func(context.Context,
 }
 
 // SetDeviceType mocks base method.
-func (m *MockHostServicer) SetDeviceType(ctx context.Context, id uuid.UUID, t *devicetype.Type) (*db.Host, error) {
+func (m *MockHostServicer) SetDeviceType(ctx context.Context, id uuid.UUID, t *devicetype.Type, reason string) (*db.Host, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "SetDeviceType", ctx, id, t)
+	ret := m.ctrl.Call(m, "SetDeviceType", ctx, id, t, reason)
 	ret0, _ := ret[0].(*db.Host)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // SetDeviceType indicates an expected call of SetDeviceType.
-func (mr *MockHostServicerMockRecorder) SetDeviceType(ctx, id, t any) *MockHostServicerSetDeviceTypeCall {
+func (mr *MockHostServicerMockRecorder) SetDeviceType(ctx, id, t, reason any) *MockHostServicerSetDeviceTypeCall {
 	mr.mock.ctrl.T.Helper()
-	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetDeviceType", reflect.TypeOf((*MockHostServicer)(nil).SetDeviceType), ctx, id, t)
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetDeviceType", reflect.TypeOf((*MockHostServicer)(nil).SetDeviceType), ctx, id, t, reason)
 	return &MockHostServicerSetDeviceTypeCall{Call: call}
 }
 
@@ -694,13 +694,13 @@ func (c *MockHostServicerSetDeviceTypeCall) Return(arg0 *db.Host, arg1 error) *M
 }
 
 // Do rewrite *gomock.Call.Do
-func (c *MockHostServicerSetDeviceTypeCall) Do(f func(context.Context, uuid.UUID, *devicetype.Type) (*db.Host, error)) *MockHostServicerSetDeviceTypeCall {
+func (c *MockHostServicerSetDeviceTypeCall) Do(f func(context.Context, uuid.UUID, *devicetype.Type, string) (*db.Host, error)) *MockHostServicerSetDeviceTypeCall {
 	c.Call = c.Call.Do(f)
 	return c
 }
 
 // DoAndReturn rewrite *gomock.Call.DoAndReturn
-func (c *MockHostServicerSetDeviceTypeCall) DoAndReturn(f func(context.Context, uuid.UUID, *devicetype.Type) (*db.Host, error)) *MockHostServicerSetDeviceTypeCall {
+func (c *MockHostServicerSetDeviceTypeCall) DoAndReturn(f func(context.Context, uuid.UUID, *devicetype.Type, string) (*db.Host, error)) *MockHostServicerSetDeviceTypeCall {
 	c.Call = c.Call.DoAndReturn(f)
 	return c
 }
