@@ -143,6 +143,9 @@ definitions:
         - phone
         - tablet
         - tv_media
+        - appliance
+        - climate
+        - energy
         - iot
         - smart_home
         - game_console
@@ -1214,6 +1217,9 @@ definitions:
         - phone
         - tablet
         - tv_media
+        - appliance
+        - climate
+        - energy
         - iot
         - smart_home
         - game_console
@@ -1442,6 +1448,9 @@ definitions:
         - phone
         - tablet
         - tv_media
+        - appliance
+        - climate
+        - energy
         - iot
         - smart_home
         - game_console
@@ -4752,6 +4761,9 @@ paths:
         - phone
         - tablet
         - tv_media
+        - appliance
+        - climate
+        - energy
         - iot
         - smart_home
         - game_console
@@ -5500,6 +5512,9 @@ paths:
         - phone
         - tablet
         - tv_media
+        - appliance
+        - climate
+        - energy
         - iot
         - smart_home
         - game_console

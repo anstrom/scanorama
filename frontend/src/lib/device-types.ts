@@ -5,6 +5,7 @@ import {
   Cpu,
   Gamepad2,
   HardDrive,
+  Heater,
   House,
   Laptop,
   Layers,
@@ -17,7 +18,9 @@ import {
   Smartphone,
   Tablet,
   Tv,
+  WashingMachine,
   Wifi,
+  Zap,
   type LucideIcon,
 } from "lucide-react";
 import type { components } from "../api/types";
@@ -53,6 +56,9 @@ export const DEVICE_TYPE_META: Record<DeviceType, DeviceTypeMeta> = {
   tv_media: { label: "TV / media", icon: Tv },
   iot: { label: "IoT", icon: Cpu },
   smart_home: { label: "Smart home", icon: House },
+  appliance: { label: "Appliance", icon: WashingMachine },
+  climate: { label: "Climate", icon: Heater },
+  energy: { label: "Energy", icon: Zap },
   game_console: { label: "Game console", icon: Gamepad2 },
   voip: { label: "VoIP phone", icon: Phone },
   unknown: { label: "Unknown", icon: CircleHelp },
