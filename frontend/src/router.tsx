@@ -17,6 +17,7 @@ import { SchedulesPage } from "./routes/schedules";
 import { AdminPage } from "./routes/admin";
 import { GroupsPage } from "./routes/groups";
 import { PortsPage } from "./routes/ports";
+import { ServicesPage } from "./routes/services";
 import { DeviceDetailPage } from "./routes/devices";
 import { ScanDiffPage } from "./routes/scan-diff";
 
@@ -121,6 +122,12 @@ const portsRoute = createRoute({
   component: PortsPage,
 });
 
+const servicesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/services",
+  component: ServicesPage,
+});
+
 const deviceDetailRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/devices/$id",
@@ -141,6 +148,7 @@ const routeTree = rootRoute.addChildren([
   profilesRoute,
   schedulesRoute,
   groupsRoute,
+  servicesRoute,
   portsRoute,
   deviceDetailRoute,
   adminRoute,
