@@ -938,7 +938,8 @@ export interface paths {
         get: operations["getNetwork"];
         /**
          * Update network
-         * @description Update network configuration
+         * @description Update network configuration. Returns 400 when a new cidr would leave any of the
+         *     network's exclusions outside it.
          */
         put: operations["updateNetwork"];
         post?: never;
