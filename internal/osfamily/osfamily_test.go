@@ -1,9 +1,13 @@
 package osfamily
 
 import (
+	"os"
+	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestFromNmap(t *testing.T) {
@@ -61,4 +65,65 @@ func TestEqual(t *testing.T) {
 	assert.True(t, Equal("mac os x", "macOS"))
 	assert.True(t, Equal("LINUX", "Linux"))
 	assert.False(t, Equal("Linux", "Windows"))
+}
+
+// migrationFile is the migration that applies this package's mapping to
+// rows stored before normalization, relative to this package's directory.
+const migrationFile = "../db/052_normalize_os_family.sql"
+
+var (
+	// whenFamily matches one "WHEN lower(os_family) = 'x' | IN ('x', ...)
+	// [AND ...] THEN 'Y'" arm of the migration's CASE.
+	whenFamily = regexp.MustCompile(
+		`(?s)WHEN lower\(os_family\)\s+(?:=\s*'[^']*'|IN\s*\([^)]*\))(\s+AND\s[^\n]*\n)?\s*THEN\s+'([^']+)'`)
+	quoted = regexp.MustCompile(`'([^']*)'`)
+)
+
+// migrationAliases extracts the unconditional family-name arms of the
+// migration's CASE as alias → family. Arms with an extra AND condition
+// (Cisco IOS) are exceptions, not aliases, and are skipped.
+func migrationAliases(t *testing.T) map[string]string {
+	t.Helper()
+	sql, err := os.ReadFile(migrationFile)
+	require.NoError(t, err)
+	out := map[string]string{}
+	for _, m := range whenFamily.FindAllStringSubmatch(string(sql), -1) {
+		if m[1] != "" {
+			continue
+		}
+		target := m[2]
+		head, _, _ := strings.Cut(m[0], "THEN")
+		for _, q := range quoted.FindAllStringSubmatch(head, -1) {
+			alias := q[1]
+			if prev, dup := out[alias]; dup && prev != target {
+				t.Fatalf("migration maps %q to both %q and %q", alias, prev, target)
+			}
+			out[alias] = target
+		}
+	}
+	require.NotEmpty(t, out, "no CASE arms found in %s", migrationFile)
+	return out
+}
+
+// TestMigrationMatchesFromNmap keeps internal/db/052_normalize_os_family.sql
+// and this package in step: every family the migration maps by name maps the
+// same way here, and every alias here appears in the migration.
+func TestMigrationMatchesFromNmap(t *testing.T) {
+	sqlAliases := migrationAliases(t)
+	for alias, want := range sqlAliases {
+		assert.Equal(t, want, FromNmap("", alias, "", ""), "migration maps %q to %q", alias, want)
+	}
+	for alias, want := range aliases {
+		got, ok := sqlAliases[alias]
+		if assert.True(t, ok, "alias %q is missing from %s", alias, migrationFile) {
+			assert.Equal(t, want, got, alias)
+		}
+	}
+}
+
+func TestMigrationAliases_SkipsConditionalArms(t *testing.T) {
+	got := migrationAliases(t)
+	assert.Equal(t, IOS, got["ios"], "the Cisco arm (with AND) must not count as an alias")
+	assert.Equal(t, BSD, got["dragonfly bsd"], "an arm whose THEN is on the next line")
+	assert.Equal(t, Other, got["haiku"], "an IN list spanning two lines")
 }
