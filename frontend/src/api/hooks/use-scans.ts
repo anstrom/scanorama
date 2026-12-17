@@ -65,6 +65,8 @@ export function useStartScan() {
       return data;
     },
     onSuccess: () => {
+      // Host scan history and the open host panel list scans too.
+      queryClient.invalidateQueries({ queryKey: ["hosts"] });
       queryClient.invalidateQueries({ queryKey: ["scans"] });
     },
   });
@@ -130,6 +132,8 @@ export function useCreateScan() {
       return data;
     },
     onSuccess: () => {
+      // Host scan history and the open host panel list scans too.
+      queryClient.invalidateQueries({ queryKey: ["hosts"] });
       queryClient.invalidateQueries({ queryKey: ["scans"] });
     },
   });

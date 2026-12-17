@@ -36,6 +36,7 @@ import {
 import {
   HostSmartScanPreviewModal,
 } from "../../components/smart-scan-preview-modal";
+import { useHostScanRefresh } from "../../hooks/use-host-scan-refresh";
 import { InlineEditText } from "../../components/inline-edit-text";
 import { DeviceTypeEditor } from "../../components/device-type-editor";
 import type { HostResponse, HostWithDetails } from "./types";
@@ -144,6 +145,7 @@ export function HostDetailPanel({
   const hasPendingScan = (hostScansData?.data ?? []).some(
     (s) => s.status === "pending" || s.status === "running",
   );
+  useHostScanRefresh(host.id ?? "", hasPendingScan);
 
   async function handleSmartScanConfirm() {
     try {
