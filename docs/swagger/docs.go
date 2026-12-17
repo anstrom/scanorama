@@ -9255,6 +9255,10 @@ const docTemplate = `{
                 "sys_name": {
                     "type": "string"
                 },
+                "sys_object_id": {
+                    "description": "SysObjectID is the vendor's object identifier, e.g. \".1.3.6.1.4.1.9.1.1208\".",
+                    "type": "string"
+                },
                 "sys_uptime_cs": {
                     "type": "integer"
                 }

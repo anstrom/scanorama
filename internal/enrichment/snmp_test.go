@@ -100,6 +100,7 @@ func TestPtrStr(t *testing.T) {
 func TestParseSystemOIDs_AllFields(t *testing.T) {
 	vars := []gosnmp.SnmpPDU{
 		{Name: oidSysDescr, Value: "Linux router"},
+		{Name: oidSysObjectID, Value: ".1.3.6.1.4.1.14988.1"},
 		{Name: oidSysName, Value: "my-router"},
 		{Name: oidSysLocation, Value: "Server Room"},
 		{Name: oidSysContact, Value: "admin@example.com"},
@@ -115,6 +116,9 @@ func TestParseSystemOIDs_AllFields(t *testing.T) {
 
 	require.NotNil(t, d.SysName)
 	assert.Equal(t, "my-router", *d.SysName)
+
+	require.NotNil(t, d.SysObjectID)
+	assert.Equal(t, ".1.3.6.1.4.1.14988.1", *d.SysObjectID)
 
 	require.NotNil(t, d.SysLocation)
 	assert.Equal(t, "Server Room", *d.SysLocation)

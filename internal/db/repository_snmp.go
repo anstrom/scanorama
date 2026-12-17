@@ -39,11 +39,12 @@ func (r *SNMPRepository) UpsertSNMPData(ctx context.Context, d *HostSNMPData) er
 	_, err := r.db.ExecContext(ctx, `
 		INSERT INTO host_snmp_data
 			(host_id, sys_name, sys_descr, sys_location, sys_contact,
-			 sys_uptime, if_count, interfaces, community, collected_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+			 sys_uptime, if_count, interfaces, community, collected_at, sys_object_id)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
 		ON CONFLICT (host_id) DO UPDATE SET
 			sys_name     = EXCLUDED.sys_name,
 			sys_descr    = EXCLUDED.sys_descr,
+			sys_object_id = EXCLUDED.sys_object_id,
 			sys_location = EXCLUDED.sys_location,
 			sys_contact  = EXCLUDED.sys_contact,
 			sys_uptime   = EXCLUDED.sys_uptime,
@@ -52,7 +53,7 @@ func (r *SNMPRepository) UpsertSNMPData(ctx context.Context, d *HostSNMPData) er
 			community    = EXCLUDED.community,
 			collected_at = EXCLUDED.collected_at`,
 		d.HostID, d.SysName, d.SysDescr, d.SysLocation, d.SysContact,
-		d.SysUptime, d.IfCount, interfaces, d.Community, d.CollectedAt)
+		d.SysUptime, d.IfCount, interfaces, d.Community, d.CollectedAt, d.SysObjectID)
 	if err != nil {
 		return sanitizeDBError("upsert SNMP data", err)
 	}
@@ -64,12 +65,12 @@ func (r *SNMPRepository) GetSNMPData(ctx context.Context, hostID uuid.UUID) (*Ho
 	d := &HostSNMPData{}
 	err := r.db.QueryRowContext(ctx, `
 		SELECT host_id, sys_name, sys_descr, sys_location, sys_contact,
-		       sys_uptime, if_count, interfaces, community, collected_at
+		       sys_uptime, if_count, interfaces, community, collected_at, sys_object_id
 		FROM host_snmp_data
 		WHERE host_id = $1`,
 		hostID).Scan(
 		&d.HostID, &d.SysName, &d.SysDescr, &d.SysLocation, &d.SysContact,
-		&d.SysUptime, &d.IfCount, &d.Interfaces, &d.Community, &d.CollectedAt)
+		&d.SysUptime, &d.IfCount, &d.Interfaces, &d.Community, &d.CollectedAt, &d.SysObjectID)
 	if err != nil {
 		if stderrors.Is(err, sql.ErrNoRows) {
 			return nil, errors.ErrNotFound("snmp data")

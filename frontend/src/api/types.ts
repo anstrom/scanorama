@@ -2334,6 +2334,8 @@ export interface components {
             sys_descr?: string;
             sys_location?: string;
             sys_name?: string;
+            /** @description SysObjectID is the vendor's object identifier, e.g. ".1.3.6.1.4.1.9.1.1208". */
+            sys_object_id?: string;
             sys_uptime_cs?: number;
         };
         "db.Network": {

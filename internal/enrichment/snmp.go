@@ -30,6 +30,7 @@ const (
 // Standard MIB-2 system OIDs.
 const (
 	oidSysDescr    = ".1.3.6.1.2.1.1.1.0"
+	oidSysObjectID = ".1.3.6.1.2.1.1.2.0"
 	oidSysUptime   = ".1.3.6.1.2.1.1.3.0"
 	oidSysContact  = ".1.3.6.1.2.1.1.4.0"
 	oidSysName     = ".1.3.6.1.2.1.1.5.0"
@@ -67,6 +68,7 @@ const (
 
 var systemOIDs = []string{
 	oidSysDescr,
+	oidSysObjectID,
 	oidSysUptime,
 	oidSysContact,
 	oidSysName,
@@ -79,6 +81,11 @@ var sysOIDSetters = map[string]func(*db.HostSNMPData, gosnmp.SnmpPDU){
 	oidSysDescr: func(d *db.HostSNMPData, v gosnmp.SnmpPDU) {
 		if s, ok := v.Value.(string); ok && s != "" {
 			d.SysDescr = &s
+		}
+	},
+	oidSysObjectID: func(d *db.HostSNMPData, v gosnmp.SnmpPDU) {
+		if s, ok := v.Value.(string); ok && s != "" {
+			d.SysObjectID = &s
 		}
 	},
 	oidSysName: func(d *db.HostSNMPData, v gosnmp.SnmpPDU) {

@@ -18,7 +18,7 @@ import (
 
 var snmpDataCols = []string{
 	"host_id", "sys_name", "sys_descr", "sys_location", "sys_contact",
-	"sys_uptime", "if_count", "interfaces", "community", "collected_at",
+	"sys_uptime", "if_count", "interfaces", "community", "collected_at", "sys_object_id",
 }
 
 // ── NewSNMPRepository ─────────────────────────────────────────────────────────
@@ -116,6 +116,7 @@ func TestSNMPRepository_GetSNMPData_Found(t *testing.T) {
 		[]byte("[]"),
 		&community,
 		now,
+		".1.3.6.1.4.1.14988.1",
 	)
 	mock.ExpectQuery(`SELECT host_id`).
 		WithArgs(hostID).
@@ -130,6 +131,8 @@ func TestSNMPRepository_GetSNMPData_Found(t *testing.T) {
 	assert.Equal(t, "router-01", *d.SysName)
 	require.NotNil(t, d.IfCount)
 	assert.Equal(t, 2, *d.IfCount)
+	require.NotNil(t, d.SysObjectID)
+	assert.Equal(t, ".1.3.6.1.4.1.14988.1", *d.SysObjectID)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
