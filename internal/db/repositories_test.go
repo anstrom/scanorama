@@ -928,6 +928,63 @@ func TestScheduleRepository_CRUD(t *testing.T) {
 	require.Error(t, err)
 }
 
+// A schedule names the network it targets, by the network_id in its config,
+// on every read and write; updated_at moves on each change.
+func TestScheduleRepository_NetworkNameAndUpdatedAt(t *testing.T) {
+	db := connectTestDB(t)
+	ctx := context.Background()
+	scheduleRepo := NewScheduleRepository(db)
+
+	var networkID string
+	require.NoError(t, db.QueryRowContext(ctx,
+		`INSERT INTO networks (name, cidr, discovery_method, is_active, scan_enabled)
+		 VALUES ('sched-net-name-test', '10.123.0.0/24', 'tcp', true, true) RETURNING id::text`,
+	).Scan(&networkID))
+	t.Cleanup(func() { _, _ = db.ExecContext(ctx, "DELETE FROM networks WHERE id = $1", networkID) })
+
+	created, err := scheduleRepo.CreateSchedule(ctx, CreateScheduleInput{
+		Name: "test-schedule-network-name", JobType: "scan", CronExpression: "0 * * * *",
+		Enabled: true, JobConfig: map[string]interface{}{"network_id": networkID},
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = scheduleRepo.DeleteSchedule(ctx, created.ID) })
+	assert.Equal(t, "sched-net-name-test", created.NetworkName, "create returns the network's name")
+	assert.False(t, created.UpdatedAt.IsZero(), "a new schedule has an updated_at")
+
+	got, err := scheduleRepo.GetSchedule(ctx, created.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "sched-net-name-test", got.NetworkName)
+
+	listed, _, err := scheduleRepo.ListSchedules(ctx, ScheduleFilters{SortBy: "name"}, 0, 500)
+	require.NoError(t, err)
+	var fromList *Schedule
+	for _, s := range listed {
+		if s.ID == created.ID {
+			fromList = s
+		}
+	}
+	require.NotNil(t, fromList)
+	assert.Equal(t, "sched-net-name-test", fromList.NetworkName)
+
+	// Age updated_at first, so the assertion proves the update set it.
+	_, err = db.ExecContext(ctx,
+		"UPDATE scheduled_jobs SET updated_at = NOW() - INTERVAL '1 day' WHERE id = $1", created.ID)
+	require.NoError(t, err)
+	cron := "15 * * * *"
+	updated, err := scheduleRepo.UpdateSchedule(ctx, created.ID, UpdateScheduleInput{CronExpression: &cron})
+	require.NoError(t, err)
+	assert.Equal(t, "sched-net-name-test", updated.NetworkName, "update returns the network's name")
+	assert.WithinDuration(t, time.Now(), updated.UpdatedAt, time.Minute, "update moves updated_at")
+
+	noNetwork, err := scheduleRepo.CreateSchedule(ctx, CreateScheduleInput{
+		Name: "test-schedule-no-network", JobType: "smart_scan", CronExpression: "0 * * * *",
+		JobConfig: map[string]interface{}{"limit": 5},
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = scheduleRepo.DeleteSchedule(ctx, noNetwork.ID) })
+	assert.Empty(t, noNetwork.NetworkName)
+}
+
 func TestScheduleRepository_GetSchedule_NotFound(t *testing.T) {
 	db := connectTestDB(t)
 
