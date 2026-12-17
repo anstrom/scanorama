@@ -10251,6 +10251,34 @@
                 }
             }
         },
+        "handlers.DeviceTypeEvidenceResponse": {
+            "type": "object",
+            "properties": {
+                "detail": {
+                    "description": "Detail is the matched value: an OS match with its accuracy, a hostname,\na port (\"8291/tcp\"), a vendor or a keyword found in a banner.",
+                    "type": "string"
+                },
+                "points": {
+                    "description": "Points is what the signal added to the type's score.",
+                    "type": "integer"
+                },
+                "source": {
+                    "description": "Source is the kind of signal.",
+                    "type": "string",
+                    "enum": [
+                        "os_guess",
+                        "vendor",
+                        "hostname",
+                        "port",
+                        "port_category",
+                        "mdns",
+                        "banner",
+                        "snmp_sysdescr",
+                        "snmp_sysobjectid"
+                    ]
+                }
+            }
+        },
         "handlers.DeviceTypeRequest": {
             "type": "object",
             "properties": {
@@ -10635,6 +10663,13 @@
                 "device_type_confidence": {
                     "description": "DeviceTypeConfidence is the classifier's 0-100 score for inferred types;\nomitted for manual types.",
                     "type": "integer"
+                },
+                "device_type_evidence": {
+                    "description": "DeviceTypeEvidence lists the signals behind an inferred type, most\npoints first. Only on GET /hosts/{id}; omitted for manual, unknown and\nnot yet classified hosts.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.DeviceTypeEvidenceResponse"
+                    }
                 },
                 "device_type_source": {
                     "description": "DeviceTypeSource is \"inferred\" (classifier) or \"manual\" (user override);\nomitted for hosts that have not been classified yet.",

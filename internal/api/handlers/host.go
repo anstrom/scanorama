@@ -192,11 +192,27 @@ type HostResponse struct {
 	// DeviceTypeConfidence is the classifier's 0-100 score for inferred types;
 	// omitted for manual types.
 	DeviceTypeConfidence *int `json:"device_type_confidence,omitempty"`
+	// DeviceTypeEvidence lists the signals behind an inferred type, most
+	// points first. Only on GET /hosts/{id}; omitted for manual, unknown and
+	// not yet classified hosts.
+	DeviceTypeEvidence []DeviceTypeEvidenceResponse `json:"device_type_evidence,omitempty"`
 	// NameCandidates is every automatic name candidate (usable or not) observed
 	// for this host. Always present — make([]..., 0) rather than nil so it
 	// serializes as [] not null. Empty on list responses (computed only on
 	// GET /hosts/{id} where the related tables are joined).
 	NameCandidates []NameCandidateResponse `json:"name_candidates"`
+}
+
+// DeviceTypeEvidenceResponse is one signal that added points to a host's
+// inferred device type.
+type DeviceTypeEvidenceResponse struct {
+	// Source is the kind of signal.
+	Source string `json:"source" enums:"os_guess,vendor,hostname,port,port_category,mdns,banner,snmp_sysdescr,snmp_sysobjectid"` //nolint:lll // swagger enum list
+	// Detail is the matched value: an OS match with its accuracy, a hostname,
+	// a port ("8291/tcp"), a vendor or a keyword found in a banner.
+	Detail string `json:"detail"`
+	// Points is what the signal added to the type's score.
+	Points int `json:"points"`
 }
 
 // NameCandidateResponse is one entry in HostResponse.NameCandidates — a
@@ -642,6 +658,24 @@ func populateDeviceTypeFields(r *HostResponse, host *db.Host) {
 		r.DeviceTypeSource = *host.DeviceTypeSource
 	}
 	r.DeviceTypeConfidence = host.DeviceTypeConfidence
+	r.DeviceTypeEvidence = deviceTypeEvidence(host.DeviceTypeEvidence)
+}
+
+// deviceTypeEvidence decodes the stored evidence JSON. Evidence only
+// explains a type, so unreadable JSON yields nil rather than an error.
+func deviceTypeEvidence(raw db.JSONB) []DeviceTypeEvidenceResponse {
+	if len(raw) == 0 {
+		return nil
+	}
+	var ev []devicetype.Evidence
+	if err := json.Unmarshal(raw, &ev); err != nil || len(ev) == 0 {
+		return nil
+	}
+	out := make([]DeviceTypeEvidenceResponse, len(ev))
+	for i, e := range ev {
+		out[i] = DeviceTypeEvidenceResponse{Source: string(e.Source), Detail: e.Detail, Points: e.Points}
+	}
+	return out
 }
 
 // DeleteHost handles DELETE /api/v1/hosts/{id} - delete a host.

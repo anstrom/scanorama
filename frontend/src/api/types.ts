@@ -2690,6 +2690,20 @@ export interface components {
             count?: number;
             device_type?: string;
         };
+        "handlers.DeviceTypeEvidenceResponse": {
+            /**
+             * @description Detail is the matched value: an OS match with its accuracy, a hostname,
+             *     a port ("8291/tcp"), a vendor or a keyword found in a banner.
+             */
+            detail?: string;
+            /** @description Points is what the signal added to the type's score. */
+            points?: number;
+            /**
+             * @description Source is the kind of signal.
+             * @enum {string}
+             */
+            source?: "os_guess" | "vendor" | "hostname" | "port" | "port_category" | "mdns" | "banner" | "snmp_sysdescr" | "snmp_sysobjectid";
+        };
         "handlers.DeviceTypeRequest": {
             /** @enum {string} */
             device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
@@ -2818,6 +2832,12 @@ export interface components {
              *     omitted for manual types.
              */
             device_type_confidence?: number;
+            /**
+             * @description DeviceTypeEvidence lists the signals behind an inferred type, most
+             *     points first. Only on GET /hosts/{id}; omitted for manual, unknown and
+             *     not yet classified hosts.
+             */
+            device_type_evidence?: components["schemas"]["handlers.DeviceTypeEvidenceResponse"][];
             /**
              * @description DeviceTypeSource is "inferred" (classifier) or "manual" (user override);
              *     omitted for hosts that have not been classified yet.
