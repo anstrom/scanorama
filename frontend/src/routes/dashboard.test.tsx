@@ -432,7 +432,7 @@ describe("DashboardPage", () => {
     expect(screen.getByText("Hosts").closest("a")).toHaveAttribute("href", "/hosts");
   });
 
-  it.each(["192.0.2.1/32", "2001:db8::1/128"])("links %s by host identity and port", async (ip) => {
+  it.each(["192.0.2.1", "2001:db8::1"])("links %s by host identity and port", async (ip) => {
     const id = "10000000-0000-4000-8000-000000000000";
     mockUseExpiringCerts.mockReturnValue({
       data: { certificates: [{ host_id: id, host_ip: ip, port: 443, hostname: "",

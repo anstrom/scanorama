@@ -296,7 +296,7 @@ func (r *BannerRepository) ListExpiringCertificatesWithHosts(
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT
 			c.host_id::text,
-			h.ip_address::text,
+			host(h.ip_address),
 			COALESCE(h.hostname, '') AS hostname,
 			c.port,
 			COALESCE(c.subject_cn, '') AS subject_cn,
