@@ -427,6 +427,19 @@ describe("DashboardPage", () => {
     expect(screen.getByText("Hosts").closest("a")).toHaveAttribute("href", "/hosts");
   });
 
+  it.each(["192.0.2.1/32", "2001:db8::1/128"])("links %s by host identity and port", async (ip) => {
+    const id = "10000000-0000-4000-8000-000000000000";
+    mockUseExpiringCerts.mockReturnValue({
+      data: { certificates: [{ host_id: id, host_ip: ip, port: 443, hostname: "",
+        not_after: "2030-01-01T00:00:00Z", days_left: 0 }] },
+      isLoading: false,
+    } as unknown as ReturnType<typeof useExpiringCerts>);
+    await renderWithRouter(<DashboardPage />);
+    const url = new URL(screen.getByText(ip).closest("a")!.href);
+    expect(url.pathname).toBe("/hosts");
+    expect(Object.fromEntries(url.searchParams)).toEqual({ hostId: id, certPort: "443" });
+  });
+
   // ── Hosts by device type ─────────────────────────────────────────────────
 
   it("shows the hosts-by-device-type widget with counts", async () => {

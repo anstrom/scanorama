@@ -52,12 +52,14 @@ import { useBannerExpansion } from "./use-banner-expansion";
 
 export function HostDetailPanel({
   host,
+  certPort,
   onClose,
   onScan,
   allTags,
   onTagFilter,
   allGroups,
 }: {
+  certPort?: number;
   host: HostResponse;
   onClose: () => void;
   onScan: (ip: string) => void;
@@ -215,6 +217,13 @@ export function HostDetailPanel({
           </button>
         </div>
 
+        {!host.ip_address && !full ? (
+          <p role="status" className="p-5 text-sm text-text-secondary">
+            {isLoading ? "Loading host details…" : isNotFound(error)
+              ? "This host no longer exists."
+              : "Failed to load host details."}
+          </p>
+        ) : <>
         {/* Tab bar — identity is always available; interfaces only shows
             when SNMP interface data is present. */}
         <div className="flex border-b border-border shrink-0">
@@ -251,6 +260,12 @@ export function HostDetailPanel({
               {isNotFound(error)
                 ? "This host no longer exists."
                 : "Failed to load host details."}
+            </p>
+          )}
+
+          {certPort && full && !h.certificates?.some((cert) => cert.port === certPort) && (
+            <p role="status" className="text-sm text-text-secondary">
+              No certificate is currently recorded for port {certPort}.
             </p>
           )}
 
@@ -621,6 +636,7 @@ export function HostDetailPanel({
           <PortsAndServicesSection
             host={h}
             isLoading={isLoading}
+            certPort={certPort}
             now={now}
             expansion={bannerExpansion}
           />
@@ -830,6 +846,7 @@ export function HostDetailPanel({
             </div>
           )}
         </div>
+        </>}
       </div>
 
       {showSmartScanPreview && smartScanStage && (

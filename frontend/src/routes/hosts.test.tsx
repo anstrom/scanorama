@@ -1706,6 +1706,35 @@ describe("HostsPage", () => {
     expect(screen.getByText("Active filter:")).toBeInTheDocument();
   });
 
+  it("keeps host actions unavailable when a linked host cannot be loaded", () => {
+    mockUseSearch.mockReturnValue({ hostId: "10000000-0000-4000-8000-000000000000", certPort: 443 });
+    mockUseHost.mockReturnValue(makeUseHostResult({ data: undefined, isError: true, error: new Error("unavailable") }));
+    render(<HostsPage />);
+    expect(screen.getByText("Failed to load host details.")).toBeInTheDocument();
+    expect(screen.queryByText("Delete host")).not.toBeInTheDocument();
+  });
+
+  it("reports a missing certificate on a host that still exists", () => {
+    mockUseSearch.mockReturnValue({ hostId: "10000000-0000-4000-8000-000000000000", certPort: 8443 });
+    render(<HostsPage />);
+    expect(screen.getByText(/No certificate is currently recorded for port 8443/)).toBeInTheDocument();
+  });
+
+  it("opens an off-page certificate by host ID and focuses its port", () => {
+    const id = "10000000-0000-4000-8000-000000000000";
+    mockUseSearch.mockReturnValue({ hostId: id, certPort: 8443 });
+    mockUseHost.mockReturnValue(makeUseHostResult({ data: {
+      ...mockFullHost, id, certificates: [
+        { id: "a", port: 443 },
+        { id: "b", port: 8443, subject_cn: "example.test" },
+      ],
+    } }));
+    render(<HostsPage />);
+    expect(mockUseHost).toHaveBeenCalledWith(id);
+    expect(document.activeElement).toHaveTextContent("Port 8443");
+    expect(document.activeElement).not.toHaveTextContent("Port 443");
+  });
+
   it("initialises the active filter from the ?filter= URL param", () => {
     const group: FilterGroup = {
       op: "AND",

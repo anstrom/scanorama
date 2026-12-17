@@ -1,8 +1,13 @@
 import { ChevronDown, ChevronRight, FileText, ShieldCheck } from "lucide-react";
+import { CertificateExpiry, CertificateTime, CertificateLifetime } from "../../components/certificate-expiry";
 import { Skeleton } from "../../components";
 import { cn, formatRelativeTime } from "../../lib/utils";
 import type { HostWithDetails } from "./types";
 import type { BannerExpansion } from "./use-banner-expansion";
+
+function focusCertificate(node: HTMLDivElement | null) {
+  node?.focus();
+}
 
 /**
  * The Overview tab's ports table with its inline banner and certificate
@@ -14,11 +19,13 @@ export function PortsAndServicesSection({
   host: h,
   isLoading,
   now,
+  certPort,
   expansion,
 }: {
   host: HostWithDetails;
   isLoading: boolean;
   now: number;
+  certPort?: number;
   expansion: BannerExpansion;
 }) {
   const { expandedBanners, toggleBanner, expandedRawBanners, toggleRawBanner } =
@@ -63,7 +70,7 @@ export function PortsAndServicesSection({
                         const hasCert = !!cert;
                         const isExpanded = expandedBanners.has(portKey);
                         const certDaysLeft = cert?.not_after
-                          ? Math.ceil(
+                          ? Math.floor(
                               (new Date(cert.not_after).getTime() - now) /
                                 86400000,
                             )
@@ -73,13 +80,11 @@ export function PortsAndServicesSection({
                         const certColor =
                           certDaysLeft === null
                             ? ""
-                            : certDaysLeft < 0
+                            : certDaysLeft <= 7
                               ? "text-danger"
-                              : certDaysLeft <= 7
-                                ? "text-danger"
-                                : certDaysLeft <= 14
-                                  ? "text-[#f97316]"
-                                  : "text-warning";
+                              : certDaysLeft <= 14
+                                ? "text-[#f97316]"
+                                : "text-warning";
 
                         return (
                           <div key={portKey}>
@@ -215,11 +220,8 @@ export function PortsAndServicesSection({
                                               : "text-text-secondary",
                                           )}
                                         >
-                                          {new Date(cert.not_after).toLocaleDateString()}
-                                          {certDaysLeft !== null &&
-                                            (certDaysLeft < 0
-                                              ? " (expired)"
-                                              : ` (${certDaysLeft}d)`)}
+                                          <CertificateTime value={cert.not_after} />{" "}
+                                          (<CertificateExpiry value={cert.not_after} observed={cert.scanned_at} />)
                                         </span>
                                       </div>
                                     )}
@@ -338,14 +340,14 @@ export function PortsAndServicesSection({
                       ? new Date(cert.not_after)
                       : null;
                     const daysLeft = expiry
-                      ? Math.ceil(
+                      ? Math.floor(
                           (expiry.getTime() - now) / 86400000,
                         )
                       : null;
                     const expiryClass =
                       daysLeft === null
                         ? ""
-                        : daysLeft < 0
+                        : daysLeft <= 0
                           ? "text-danger"
                           : daysLeft < 30
                             ? "text-warning"
@@ -354,6 +356,8 @@ export function PortsAndServicesSection({
                     return (
                       <div
                         key={cert.id}
+                        tabIndex={cert.port === certPort ? -1 : undefined}
+                        ref={cert.port === certPort ? focusCertificate : undefined}
                         className="text-xs border border-border/50 rounded p-2 space-y-1"
                       >
                         <div className="flex items-center justify-between">
@@ -376,14 +380,20 @@ export function PortsAndServicesSection({
                             Issuer: {cert.issuer}
                           </div>
                         )}
+                        {cert.not_before && (
+                          <div>Valid from: <CertificateTime value={cert.not_before} /></div>
+                        )}
+                        {cert.not_before && cert.not_after && (
+                          <CertificateLifetime start={cert.not_before} end={cert.not_after} />
+                        )}
+                        {cert.scanned_at && (
+                          <div>Last observed: <CertificateTime value={cert.scanned_at} /></div>
+                        )}
                         {cert.not_after && (
                           <div className={expiryClass}>
                             Expires:{" "}
-                            {new Date(cert.not_after).toLocaleDateString()}
-                            {daysLeft !== null &&
-                              (daysLeft < 0
-                                ? " (expired)"
-                                : ` (${daysLeft}d)`)}
+                            <CertificateTime value={cert.not_after} />{" "}
+                            (<CertificateExpiry value={cert.not_after} observed={cert.scanned_at} />)
                           </div>
                         )}
                         {cert.sans && cert.sans.length > 0 && (

@@ -1,5 +1,6 @@
+import { CertificateExpiry } from "../components/certificate-expiry";
 import { useState } from "react";
-import { useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { useVersion } from "../api/hooks/use-system";
 import { useNetworkStats } from "../api/hooks/use-networks";
 import { useRecentScans } from "../api/hooks/use-scans";
@@ -7,7 +8,6 @@ import { useActiveHostCount } from "../api/hooks/use-hosts";
 import { useDiscoveryJobs, useDiscoveryDiff } from "../api/hooks/use-discovery";
 import { useStatsSummary } from "../api/hooks/use-dashboard";
 import { useExpiringCerts } from "../api/hooks/use-expiring-certs";
-import type { ExpiringCertificate } from "../api/hooks/use-expiring-certs";
 import {
   useProfileRecommendations,
   useTriggerSmartScanBatch,
@@ -413,18 +413,9 @@ function certUrgencyClass(daysLeft: number): string {
 
 function ExpiringCertsWidget() {
   const { data, isLoading } = useExpiringCerts(30);
-  const navigate = useNavigate();
 
   // Render nothing when there are no expiring certs and we're done loading.
   if (!isLoading && (!data || data.certificates.length === 0)) return null;
-
-  function viewHost(cert: ExpiringCertificate) {
-    const filter = serializeFilter({
-      op: "AND",
-      conditions: [{ field: "hostname", cmp: "contains", value: cert.host_ip }],
-    });
-    void navigate({ to: "/hosts", search: { filter }, replace: false });
-  }
 
   const certs = data?.certificates ?? [];
   const criticalCount = certs.filter((c) => c.days_left <= 7).length;
@@ -469,19 +460,19 @@ function ExpiringCertsWidget() {
       ) : (
         <div className="space-y-1.5">
           {certs.slice(0, 6).map((cert) => (
-            <button
+            <Link
               key={`${cert.host_id}-${cert.port}`}
-              type="button"
-              onClick={() => viewHost(cert)}
+              to="/hosts"
+              search={{ hostId: cert.host_id, certPort: cert.port }}
               className="w-full flex items-center gap-2 text-left hover:bg-surface-raised rounded px-1 py-0.5 transition-colors"
             >
               <span
                 className={cn(
-                  "text-xs font-mono shrink-0 w-8 text-right",
+                  "text-xs font-mono shrink-0 min-w-14 text-right",
                   certUrgencyClass(cert.days_left),
                 )}
               >
-                {cert.days_left}d
+                <CertificateExpiry value={cert.not_after} />
               </span>
               <span className="text-xs text-text-secondary font-mono shrink-0">
                 {cert.host_ip}
@@ -499,7 +490,7 @@ function ExpiringCertsWidget() {
                   {cert.subject_cn}
                 </span>
               )}
-            </button>
+            </Link>
           ))}
           {certs.length > 6 && (
             <p className="text-[10px] text-text-muted pt-1">
