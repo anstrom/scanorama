@@ -559,6 +559,41 @@ func TestWaitForCompletion_Timeout(t *testing.T) {
 	assert.Contains(t, err.Error(), "did not complete within")
 }
 
+// A canceled context (the scheduler stopping) ends the wait at once, rather
+// than after the next poll interval or the full timeout.
+func TestWaitForCompletion_ContextCanceled(t *testing.T) {
+	engine, mock := newEngine(t)
+	ctx, cancel := context.WithCancel(context.Background())
+
+	rows := sqlmock.NewRows([]string{"status", "completed_at"}).
+		AddRow(db.DiscoveryJobStatusRunning, nil)
+	mock.ExpectQuery(`SELECT status`).WillReturnRows(rows)
+
+	go func() {
+		time.Sleep(20 * time.Millisecond)
+		cancel()
+	}()
+	start := time.Now()
+	err := engine.WaitForCompletion(ctx, uuid.New(), time.Minute)
+
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Less(t, time.Since(start), time.Second, "the wait ends when the context does")
+}
+
+// The wait never sleeps past its deadline.
+func TestWaitForCompletion_TimeoutIsPrompt(t *testing.T) {
+	engine, mock := newEngine(t)
+	rows := sqlmock.NewRows([]string{"status", "completed_at"}).
+		AddRow(db.DiscoveryJobStatusRunning, nil)
+	mock.ExpectQuery(`SELECT status`).WillReturnRows(rows)
+
+	start := time.Now()
+	err := engine.WaitForCompletion(context.Background(), uuid.New(), 50*time.Millisecond)
+
+	require.Error(t, err)
+	assert.Less(t, time.Since(start), time.Second, "not a full poll interval past the timeout")
+}
+
 func TestWaitForCompletion_CompletedImmediately(t *testing.T) {
 	engine, mock := newEngine(t)
 	ctx := context.Background()
