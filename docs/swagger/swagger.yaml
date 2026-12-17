@@ -1304,6 +1304,7 @@ definitions:
         - banner
         - snmp_sysdescr
         - snmp_sysobjectid
+        - http_title
         type: string
     type: object
   handlers.DeviceTypeRequest:
