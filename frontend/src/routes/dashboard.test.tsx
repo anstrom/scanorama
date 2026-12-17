@@ -335,6 +335,11 @@ describe("DashboardPage", () => {
 
   // ── Recent Discovery Changes widget ───────────────────────────────────────
 
+  it("labels the discovery history shortcut by its destination", async () => {
+    await renderWithRouter(<DashboardPage />);
+    expect(screen.getByRole("button", { name: "Discovery history" })).toBeInTheDocument();
+  });
+
   it("shows Recent Discovery Changes heading", async () => {
     await renderWithRouter(<DashboardPage />);
     expect(screen.getByText("Recent Discovery Changes")).toBeInTheDocument();

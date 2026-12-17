@@ -296,6 +296,13 @@ beforeEach(() => {
 // ── Filter controls ───────────────────────────────────────────────────────────
 
 describe("NetworksPage — toolbar", () => {
+  it("links to the full discovery history", () => {
+    render(<NetworksPage />);
+    expect(screen.getByRole("link", { name: /view history and compare runs/i }))
+      .toHaveAttribute("href", "#/discovery");
+  });
+
+
   it("renders the name search input", () => {
     render(<NetworksPage />);
     expect(

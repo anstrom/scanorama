@@ -73,8 +73,19 @@ describe("Sidebar navigation", () => {
 
   it("links the main pages", () => {
     renderSidebar();
-    expect(screen.getByText("Networks").closest("a")).toHaveAttribute("href", "#/networks");
+    expect(screen.getByText("Networks & Discovery").closest("a")).toHaveAttribute("href", "#/networks");
     expect(screen.getByText("Hosts").closest("a")).toHaveAttribute("href", "#/hosts");
+  });
+
+  it("keeps Networks active for a linked discovery job", () => {
+    const original = window.location.href;
+    try {
+      window.history.replaceState(null, "", "#/discovery?job=example");
+      renderSidebar();
+      expect(screen.getByRole("link", { name: "Networks & Discovery" })).toHaveAttribute("aria-current", "page");
+    } finally {
+      window.history.replaceState(null, "", original);
+    }
   });
 
   it("has no Discovery entry", () => {

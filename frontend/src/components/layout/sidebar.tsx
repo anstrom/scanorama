@@ -30,7 +30,7 @@ const mainNav: NavItem[] = [
   { label: "Dashboard", href: "#/", icon: LayoutDashboard },
   { label: "Scans", href: "#/scans", icon: Radar },
   { label: "Hosts", href: "#/hosts", icon: Server },
-  { label: "Networks", href: "#/networks", icon: Network },
+  { label: "Networks & Discovery", href: "#/networks", icon: Network },
   { label: "Exclusions", href: "#/exclusions", icon: ShieldOff },
   { label: "Groups", href: "#/groups", icon: Layers },
   { label: "Profiles", href: "#/profiles", icon: SlidersHorizontal },
@@ -69,6 +69,9 @@ function NavLink({
   return (
     <a
       href={item.href}
+      aria-label={collapsed ? item.label : undefined}
+      aria-current={active ? "page" : undefined}
+      title={collapsed ? item.label : undefined}
       className={cn(
         "flex items-center gap-2 px-2 py-1.5 rounded text-sm transition-colors",
         active
@@ -77,7 +80,7 @@ function NavLink({
       )}
     >
       <Icon className="h-4 w-4 shrink-0" />
-      {!collapsed && <span className="truncate">{item.label}</span>}
+      {!collapsed && <span className="min-w-0">{item.label}</span>}
     </a>
   );
 }
@@ -102,7 +105,8 @@ export function Sidebar() {
       const active =
         routePath === "/"
           ? currentPath === "/"
-          : currentPath.startsWith(routePath);
+          : currentPath.startsWith(routePath) ||
+            (routePath === "/networks" && currentPath.split("?")[0] === "/discovery");
       return (
         <NavLink
           key={item.href}

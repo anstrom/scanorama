@@ -62,11 +62,14 @@ export function DiscoverySection() {
   return (
     <>
       <div className="space-y-3">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center gap-3">
           <h2 className="text-sm font-medium text-text-primary flex items-center gap-2">
             <ScanSearch className="h-4 w-4 text-text-muted" />
             Discovery Jobs
           </h2>
+          <a href="#/discovery" className="mr-auto text-xs text-accent hover:underline">
+            View history and compare runs
+          </a>
           <Button
             onClick={() => setShowCreate(true)}
             variant="secondary"
