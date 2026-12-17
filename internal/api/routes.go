@@ -100,7 +100,6 @@ func (s *Server) setupRoutes() {
 		services.NewGroupService(db.NewGroupRepository(s.database), s.logger), s.logger, s.metrics)
 	deviceHandler := apihandlers.NewDeviceHandler(
 		services.NewDeviceService(db.NewDeviceRepository(s.database), s.logger), s.logger, s.metrics)
-	portHandler := apihandlers.NewPortHandler(db.NewPortRepository(s.database), s.logger, s.metrics)
 	certHandler := apihandlers.NewCertificateHandler(d.bannerRepo, s.logger, s.metrics)
 	profileManager := profiles.NewManager(s.database)
 	smartScanSvc := services.NewSmartScanService(s.database, profileManager, s.scanEnqueuer(), s.logger).
@@ -145,8 +144,9 @@ func (s *Server) setupRoutes() {
 	s.setupProfileRoutes(api, profileHandler)
 	s.setupScheduleRoutes(api, scheduleHandler)
 	s.setupNetworkRoutes(api, networkHandler)
-	s.setupPortRoutes(api, portHandler)
+	s.setupPortRoutes(api)
 	s.setupCertificateRoutes(api, certHandler)
+	s.setupServiceRoutes(api)
 	api.HandleFunc("/search", searchHandler.Search).Methods("GET")
 
 	api.HandleFunc("/admin/logs", handlerManager.GetLogs).Methods("GET")
@@ -349,7 +349,8 @@ func (s *Server) setupGroupRoutes(api *mux.Router, h *apihandlers.GroupHandler) 
 }
 
 // setupPortRoutes registers port definition lookup and browsing endpoints.
-func (s *Server) setupPortRoutes(api *mux.Router, h *apihandlers.PortHandler) {
+func (s *Server) setupPortRoutes(api *mux.Router) {
+	h := apihandlers.NewPortHandler(db.NewPortRepository(s.database), s.logger, s.metrics)
 	// Fixed-path routes must be registered before /ports/{port} to avoid mux ambiguity.
 	api.HandleFunc("/ports/categories", h.ListPortCategories).Methods("GET")
 	api.HandleFunc("/ports/host-counts", h.ListPortHostCounts).Methods("GET")
@@ -385,6 +386,14 @@ func (s *Server) setupWebhookRoutes(api *mux.Router, h *apihandlers.WebhookHandl
 	api.HandleFunc("/webhooks/{id}", h.DeleteWebhook).Methods("DELETE")
 	api.HandleFunc("/webhooks/{id}/test", h.TestWebhook).Methods("POST")
 	api.HandleFunc("/webhooks/{id}/logs", h.ListDeliveryLogs).Methods("GET")
+}
+
+// setupServiceRoutes registers the service inventory endpoints.
+func (s *Server) setupServiceRoutes(api *mux.Router) {
+	h := apihandlers.NewServiceInventoryHandler(db.NewServiceInventoryRepository(s.database), s.logger)
+	api.HandleFunc("/services/summary", h.GetServiceSummary).Methods("GET")
+	api.HandleFunc("/services/hosts", h.ListServiceHosts).Methods("GET")
+	api.HandleFunc("/services", h.ListServices).Methods("GET")
 }
 
 // setupCertificateRoutes registers TLS certificate endpoints.
