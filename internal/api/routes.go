@@ -246,9 +246,9 @@ func (s *Server) setupHostRoutes(api *mux.Router, h *apihandlers.HostHandler) {
 	api.HandleFunc("/hosts/"+uuidID, h.UpdateHost).Methods("PUT")
 	api.HandleFunc("/hosts/"+uuidID, h.DeleteHost).Methods("DELETE")
 	api.HandleFunc("/hosts/"+uuidID+"/custom-name", h.UpdateCustomName).Methods("PATCH")
-	api.HandleFunc("/hosts/"+uuidID+"/device-type", h.SetDeviceType).Methods("PUT")
 	api.HandleFunc("/hosts/"+uuidID+"/scans", h.GetHostScans).Methods("GET")
 	api.HandleFunc("/hosts/"+uuidID+"/networks", h.GetHostNetworks).Methods("GET")
+	s.setupHostDeviceTypeRoutes(api, h)
 }
 
 // setupDiscoveryRoutes registers discovery job endpoints.
@@ -310,6 +310,13 @@ func (s *Server) setupNetworkRoutes(api *mux.Router, h *apihandlers.NetworkHandl
 	api.HandleFunc("/exclusions", h.ListGlobalExclusions).Methods("GET")
 	api.HandleFunc("/exclusions", h.CreateGlobalExclusion).Methods("POST")
 	api.HandleFunc("/exclusions/{id}", h.DeleteExclusion).Methods("DELETE")
+}
+
+// setupHostDeviceTypeRoutes registers the device type override and
+// reclassification endpoints.
+func (s *Server) setupHostDeviceTypeRoutes(api *mux.Router, h *apihandlers.HostHandler) {
+	api.HandleFunc("/hosts/"+uuidID+"/device-type", h.SetDeviceType).Methods("PUT")
+	api.HandleFunc("/hosts/"+uuidID+"/device-type/reclassify", h.ReclassifyDeviceType).Methods("POST")
 }
 
 // setupTagRoutes registers tag management endpoints.

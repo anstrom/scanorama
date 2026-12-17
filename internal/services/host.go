@@ -25,6 +25,7 @@ type hostRepository interface {
 	UpdateHost(ctx context.Context, id uuid.UUID, input db.UpdateHostInput) (*db.Host, error)
 	UpdateCustomName(ctx context.Context, id uuid.UUID, name *string) (*db.Host, error)
 	SetManualDeviceType(ctx context.Context, id uuid.UUID, t *devicetype.Type) (*db.Host, error)
+	ReclassifyDeviceType(ctx context.Context, id uuid.UUID) error
 	DeleteHost(ctx context.Context, id uuid.UUID) error
 	BulkDeleteHosts(ctx context.Context, ids []uuid.UUID) (int64, error)
 	GetHostScans(ctx context.Context, hostID uuid.UUID, offset, limit int) ([]*db.Scan, int64, error)
@@ -95,6 +96,15 @@ func (s *HostService) SetDeviceType(
 		return nil, errors.NewScanError(errors.CodeValidation, fmt.Sprintf("unknown device type %q", *t))
 	}
 	return s.repo.SetManualDeviceType(ctx, id, t)
+}
+
+// ReclassifyDeviceType re-runs the device type classifier for one host now
+// and returns the updated host. A host with a manual type is a conflict.
+func (s *HostService) ReclassifyDeviceType(ctx context.Context, id uuid.UUID) (*db.Host, error) {
+	if err := s.repo.ReclassifyDeviceType(ctx, id); err != nil {
+		return nil, err
+	}
+	return s.repo.GetHost(ctx, id)
 }
 
 // DeleteHost removes a host record by its UUID.

@@ -168,6 +168,51 @@ func TestRefreshDeviceType_UpdateError(t *testing.T) {
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
+func TestReclassifyDeviceType_WritesInferredType(t *testing.T) {
+	db, mock := newMockDB(t)
+	id := uuid.New()
+	expectSignals(mock, id, "inferred")
+	mock.ExpectExec(`UPDATE hosts`).
+		WithArgs(id, "printer", sqlmock.AnyArg(), sqlmock.AnyArg()).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+
+	require.NoError(t, NewHostRepository(db).ReclassifyDeviceType(context.Background(), id))
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestReclassifyDeviceType_ManualIsConflict(t *testing.T) {
+	db, mock := newMockDB(t)
+	id := uuid.New()
+	expectSignals(mock, id, "manual")
+
+	err := NewHostRepository(db).ReclassifyDeviceType(context.Background(), id)
+	require.Error(t, err)
+	assert.True(t, errors.IsConflict(err))
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestReclassifyDeviceType_ManualSavedMeanwhileIsConflict(t *testing.T) {
+	db, mock := newMockDB(t)
+	id := uuid.New()
+	expectSignals(mock, id, "inferred")
+	// The UPDATE's own manual guard matched no row.
+	mock.ExpectExec(`UPDATE hosts`).WillReturnResult(sqlmock.NewResult(0, 0))
+
+	err := NewHostRepository(db).ReclassifyDeviceType(context.Background(), id)
+	assert.True(t, errors.IsConflict(err))
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestReclassifyDeviceType_NotFound(t *testing.T) {
+	db, mock := newMockDB(t)
+	id := uuid.New()
+	mock.ExpectQuery(`FROM hosts h`).WithArgs(id).WillReturnError(sql.ErrNoRows)
+
+	err := NewHostRepository(db).ReclassifyDeviceType(context.Background(), id)
+	assert.True(t, errors.IsNotFound(err))
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
 func TestSetManualDeviceType_NotFound(t *testing.T) {
 	db, mock := newMockDB(t)
 	id := uuid.New()

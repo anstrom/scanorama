@@ -27,6 +27,7 @@ type mockHostRepo struct {
 	updateHostFn       func(ctx context.Context, id uuid.UUID, input db.UpdateHostInput) (*db.Host, error)
 	updateCustomNameFn func(ctx context.Context, id uuid.UUID, name *string) (*db.Host, error)
 	setDeviceTypeFn    func(ctx context.Context, id uuid.UUID, t *devicetype.Type) (*db.Host, error)
+	reclassifyFn       func(ctx context.Context, id uuid.UUID) error
 	deleteHostFn       func(ctx context.Context, id uuid.UUID) error
 	bulkDeleteHostsFn  func(ctx context.Context, ids []uuid.UUID) (int64, error)
 	getHostScansFn     func(ctx context.Context, hostID uuid.UUID, offset, limit int) ([]*db.Scan, int64, error)
@@ -68,6 +69,10 @@ func (m *mockHostRepo) SetManualDeviceType(
 	ctx context.Context, id uuid.UUID, t *devicetype.Type,
 ) (*db.Host, error) {
 	return m.setDeviceTypeFn(ctx, id, t)
+}
+
+func (m *mockHostRepo) ReclassifyDeviceType(ctx context.Context, id uuid.UUID) error {
+	return m.reclassifyFn(ctx, id)
 }
 
 func (m *mockHostRepo) UpdateCustomName(ctx context.Context, id uuid.UUID, name *string) (*db.Host, error) {
@@ -718,5 +723,36 @@ func TestHostService_SetDeviceType(t *testing.T) {
 		typ := devicetype.NAS
 		_, err := NewHostService(repo, slog.Default()).SetDeviceType(context.Background(), id, &typ)
 		assert.True(t, errors.IsNotFound(err))
+	})
+}
+
+func TestHostService_ReclassifyDeviceType(t *testing.T) {
+	id := uuid.New()
+
+	t.Run("reclassifies and returns the updated host", func(t *testing.T) {
+		calls := []string{}
+		repo := &mockHostRepo{
+			reclassifyFn: func(_ context.Context, got uuid.UUID) error {
+				assert.Equal(t, id, got)
+				calls = append(calls, "reclassify")
+				return nil
+			},
+			getHostFn: func(_ context.Context, _ uuid.UUID) (*db.Host, error) {
+				calls = append(calls, "get")
+				return &db.Host{ID: id}, nil
+			},
+		}
+		host, err := NewHostService(repo, slog.Default()).ReclassifyDeviceType(context.Background(), id)
+		require.NoError(t, err)
+		assert.Equal(t, id, host.ID)
+		assert.Equal(t, []string{"reclassify", "get"}, calls)
+	})
+
+	t.Run("a manual type is a conflict and the host is not loaded", func(t *testing.T) {
+		repo := &mockHostRepo{reclassifyFn: func(_ context.Context, _ uuid.UUID) error {
+			return errors.ErrConflictWithReason("host", "manual")
+		}}
+		_, err := NewHostService(repo, slog.Default()).ReclassifyDeviceType(context.Background(), id)
+		assert.True(t, errors.IsConflict(err))
 	})
 }

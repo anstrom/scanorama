@@ -184,19 +184,46 @@ func closeRows(rows *sql.Rows) {
 // check happens both before classifying and in the UPDATE itself, so a user
 // override saved while classification runs still wins.
 func (r *HostRepository) RefreshDeviceType(ctx context.Context, hostID uuid.UUID) error {
-	sig, source, err := r.LoadDeviceTypeSignals(ctx, hostID)
+	_, err := r.refreshDeviceType(ctx, hostID)
+	return err
+}
+
+// ReclassifyDeviceType re-runs the classifier for one host now, as
+// RefreshDeviceType does, but reports a host with a manual type as a
+// conflict instead of skipping it silently: the caller asked for this host.
+func (r *HostRepository) ReclassifyDeviceType(ctx context.Context, hostID uuid.UUID) error {
+	applied, err := r.refreshDeviceType(ctx, hostID)
 	if err != nil {
 		return err
 	}
+	if !applied {
+		return errors.ErrConflictWithReason("host",
+			"its device type is set manually; switch it to automatic to reclassify")
+	}
+	return nil
+}
+
+// refreshDeviceType classifies a host and stores the inferred type. It
+// reports false, without an error, when the host has a manual type.
+//
+// Two refreshes of one host can run at once (a scan finishing while a user
+// reclassifies). Neither locks the row: the last UPDATE wins. Both classify
+// the signals stored at the time, so the result is at most one refresh
+// stale, and the next scan or reclassification corrects it.
+func (r *HostRepository) refreshDeviceType(ctx context.Context, hostID uuid.UUID) (bool, error) {
+	sig, source, err := r.LoadDeviceTypeSignals(ctx, hostID)
+	if err != nil {
+		return false, err
+	}
 	if !devicetype.ShouldApply(source) {
-		return nil
+		return false, nil
 	}
 	res := devicetype.Classify(sig)
 	evidence, err := json.Marshal(res.Evidence)
 	if err != nil {
-		return fmt.Errorf("marshal device type evidence: %w", err)
+		return false, fmt.Errorf("marshal device type evidence: %w", err)
 	}
-	_, err = r.db.ExecContext(ctx, `
+	updated, err := r.db.ExecContext(ctx, `
 		UPDATE hosts
 		SET device_type = $2,
 		    device_type_source = 'inferred',
@@ -206,9 +233,14 @@ func (r *HostRepository) RefreshDeviceType(ctx context.Context, hostID uuid.UUID
 		  AND device_type_source IS DISTINCT FROM 'manual'`,
 		hostID, string(res.Type), res.Confidence, JSONB(evidence))
 	if err != nil {
-		return sanitizeDBError("update inferred device type", err)
+		return false, sanitizeDBError("update inferred device type", err)
 	}
-	return nil
+	n, err := updated.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("update inferred device type: rows affected: %w", err)
+	}
+	// Zero rows: a manual type was saved while the host was classified.
+	return n > 0, nil
 }
 
 // SetManualDeviceType sets a user-chosen device type, or clears the

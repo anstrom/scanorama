@@ -171,6 +171,9 @@ func (nilHostServicer) UpdateCustomName(_ context.Context, _ uuid.UUID, _ *strin
 func (nilHostServicer) SetDeviceType(_ context.Context, _ uuid.UUID, _ *devicetype.Type) (*db.Host, error) {
 	panic("nilHostServicer: SetDeviceType called unexpectedly")
 }
+func (nilHostServicer) ReclassifyDeviceType(_ context.Context, _ uuid.UUID) (*db.Host, error) {
+	panic("nilHostServicer: ReclassifyDeviceType called unexpectedly")
+}
 func (nilHostServicer) DeleteHost(_ context.Context, _ uuid.UUID) error {
 	panic("nilHostServicer: DeleteHost called unexpectedly")
 }
