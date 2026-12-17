@@ -76,14 +76,14 @@ func TestKeyTypeFromCert_RSA(t *testing.T) {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
 	cert := &x509.Certificate{PublicKey: &key.PublicKey}
-	assert.Equal(t, "RSA", keyTypeFromCert(cert))
+	assert.Equal(t, "RSA-2048", keyTypeFromCert(cert))
 }
 
 func TestKeyTypeFromCert_ECDSA(t *testing.T) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
 	cert := &x509.Certificate{PublicKey: &key.PublicKey}
-	assert.Equal(t, "ECDSA", keyTypeFromCert(cert))
+	assert.Equal(t, "ECDSA P-256", keyTypeFromCert(cert))
 }
 
 func TestKeyTypeFromCert_Nil(t *testing.T) {
@@ -139,6 +139,7 @@ func TestTLSVersionString(t *testing.T) {
 		version uint16
 		want    string
 	}{
+		{0x0300, "SSL 3.0"},
 		{tls.VersionTLS10, "TLS 1.0"},
 		{tls.VersionTLS11, "TLS 1.1"},
 		{tls.VersionTLS12, "TLS 1.2"},
@@ -221,7 +222,7 @@ func TestPopulateCertFromParsed_AllFields(t *testing.T) {
 	require.NotNil(t, cert.NotAfter)
 	assert.WithinDuration(t, notAfter, *cert.NotAfter, time.Second)
 	require.NotNil(t, cert.KeyType)
-	assert.Equal(t, "RSA", *cert.KeyType)
+	assert.Equal(t, "RSA-2048", *cert.KeyType)
 }
 
 func TestPopulateCertFromParsed_EmptyCN_NoSubjectSet(t *testing.T) {
