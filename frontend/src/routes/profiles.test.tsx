@@ -13,8 +13,18 @@ vi.mock("../api/hooks/use-profiles", () => ({
 }));
 
 vi.mock("../components/profile-form-modal", () => ({
-  ProfileFormModal: ({ onClose }: { onClose: () => void }) => (
-    <div role="dialog" aria-label="Profile Form">
+  ProfileFormModal: ({
+    onClose,
+    initial,
+  }: {
+    onClose: () => void;
+    initial?: { udp_scan?: boolean };
+  }) => (
+    <div
+      role="dialog"
+      aria-label="Profile Form"
+      data-udp-scan={String(initial?.udp_scan)}
+    >
       <button type="button" onClick={onClose}>
         Close profile form
       </button>
@@ -68,6 +78,7 @@ const mockProfiles = [
     scan_type: "syn",
     ports: "1-65535",
     description: "Comprehensive SYN scan",
+    udp_scan: true,
     created_at: "2024-01-02T00:00:00Z",
     updated_at: "2024-06-01T00:00:00Z",
   },
@@ -381,6 +392,17 @@ describe("ProfilesPage — detail panel", () => {
     expect(
       screen.getByRole("dialog", { name: /profile form/i }),
     ).toBeInTheDocument();
+  });
+
+  it("preloads udp_scan in the edit modal", async () => {
+    render(<ProfilesPage />);
+    await userEvent.click(screen.getByText("Full scan").closest("tr")!);
+    const panel = screen.getByRole("dialog", { name: /profile details/i });
+    await userEvent.click(within(panel).getByRole("button", { name: /edit/i }));
+    expect(screen.getByRole("dialog", { name: /profile form/i })).toHaveAttribute(
+      "data-udp-scan",
+      "true",
+    );
   });
 
   it("shows Delete button then confirm prompt on click", async () => {
