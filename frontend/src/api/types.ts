@@ -650,6 +650,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/hosts/bulk/device-type": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set or clear the device type of several hosts
+         * @description Sets the given device type as a manual override on every listed host, or, with
+         *     "automatic", clears their overrides and reclassifies them. Unknown host IDs are skipped.
+         */
+        post: operations["bulkSetHostDeviceType"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/hosts/bulk/tags": {
         parameters: {
             query?: never;
@@ -2676,6 +2697,21 @@ export interface components {
         };
         "handlers.BulkDeleteHostsResponse": {
             deleted?: number;
+        };
+        "handlers.BulkDeviceTypeRequest": {
+            /**
+             * @description DeviceType is a device type, set as a manual override on every host,
+             *     or "automatic", which clears the overrides and reclassifies the hosts.
+             * @enum {string}
+             */
+            device_type?: "automatic" | "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
+            /** @description HostIDs lists the hosts to change, at most 500. */
+            host_ids?: string[];
+        };
+        "handlers.BulkDeviceTypeResponse": {
+            device_type?: string;
+            /** @description Updated counts the listed hosts that exist and were changed. */
+            updated?: number;
         };
         "handlers.BulkTagResponse": {
             /** @enum {string} */
@@ -6242,6 +6278,58 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["handlers.BulkDeleteHostsResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    bulkSetHostDeviceType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Hosts and device type */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["handlers.BulkDeviceTypeRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.BulkDeviceTypeResponse"];
                 };
             };
             /** @description Bad Request */

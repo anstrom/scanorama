@@ -120,6 +120,45 @@ func (c *MockHostServicerBulkDeleteHostsCall) DoAndReturn(f func(context.Context
 	return c
 }
 
+// BulkSetDeviceType mocks base method.
+func (m *MockHostServicer) BulkSetDeviceType(ctx context.Context, ids []uuid.UUID, t *devicetype.Type) (int64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "BulkSetDeviceType", ctx, ids, t)
+	ret0, _ := ret[0].(int64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// BulkSetDeviceType indicates an expected call of BulkSetDeviceType.
+func (mr *MockHostServicerMockRecorder) BulkSetDeviceType(ctx, ids, t any) *MockHostServicerBulkSetDeviceTypeCall {
+	mr.mock.ctrl.T.Helper()
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "BulkSetDeviceType", reflect.TypeOf((*MockHostServicer)(nil).BulkSetDeviceType), ctx, ids, t)
+	return &MockHostServicerBulkSetDeviceTypeCall{Call: call}
+}
+
+// MockHostServicerBulkSetDeviceTypeCall wrap *gomock.Call
+type MockHostServicerBulkSetDeviceTypeCall struct {
+	*gomock.Call
+}
+
+// Return rewrite *gomock.Call.Return
+func (c *MockHostServicerBulkSetDeviceTypeCall) Return(arg0 int64, arg1 error) *MockHostServicerBulkSetDeviceTypeCall {
+	c.Call = c.Call.Return(arg0, arg1)
+	return c
+}
+
+// Do rewrite *gomock.Call.Do
+func (c *MockHostServicerBulkSetDeviceTypeCall) Do(f func(context.Context, []uuid.UUID, *devicetype.Type) (int64, error)) *MockHostServicerBulkSetDeviceTypeCall {
+	c.Call = c.Call.Do(f)
+	return c
+}
+
+// DoAndReturn rewrite *gomock.Call.DoAndReturn
+func (c *MockHostServicerBulkSetDeviceTypeCall) DoAndReturn(f func(context.Context, []uuid.UUID, *devicetype.Type) (int64, error)) *MockHostServicerBulkSetDeviceTypeCall {
+	c.Call = c.Call.DoAndReturn(f)
+	return c
+}
+
 // BulkUpdateTags mocks base method.
 func (m *MockHostServicer) BulkUpdateTags(ctx context.Context, ids []uuid.UUID, tags []string, action string) (int64, error) {
 	m.ctrl.T.Helper()

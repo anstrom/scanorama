@@ -2881,6 +2881,64 @@
                 }
             }
         },
+        "/hosts/bulk/device-type": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Sets the given device type as a manual override on every listed host, or, with\n\"automatic\", clears their overrides and reclassifies them. Unknown host IDs are skipped.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Hosts"
+                ],
+                "summary": "Set or clear the device type of several hosts",
+                "operationId": "bulkSetHostDeviceType",
+                "parameters": [
+                    {
+                        "description": "Hosts and device type",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.BulkDeviceTypeRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.BulkDeviceTypeResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/hosts/bulk/tags": {
             "post": {
                 "security": [
@@ -10211,6 +10269,56 @@
             "type": "object",
             "properties": {
                 "deleted": {
+                    "type": "integer"
+                }
+            }
+        },
+        "handlers.BulkDeviceTypeRequest": {
+            "type": "object",
+            "properties": {
+                "device_type": {
+                    "description": "DeviceType is a device type, set as a manual override on every host,\nor \"automatic\", which clears the overrides and reclassifies the hosts.",
+                    "type": "string",
+                    "enum": [
+                        "automatic",
+                        "router",
+                        "switch",
+                        "access_point",
+                        "firewall",
+                        "server",
+                        "workstation",
+                        "laptop",
+                        "hypervisor",
+                        "nas",
+                        "printer",
+                        "camera",
+                        "phone",
+                        "tablet",
+                        "tv_media",
+                        "iot",
+                        "smart_home",
+                        "game_console",
+                        "voip",
+                        "unknown"
+                    ]
+                },
+                "host_ids": {
+                    "description": "HostIDs lists the hosts to change, at most 500.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "handlers.BulkDeviceTypeResponse": {
+            "type": "object",
+            "properties": {
+                "device_type": {
+                    "type": "string"
+                },
+                "updated": {
+                    "description": "Updated counts the listed hosts that exist and were changed.",
                     "type": "integer"
                 }
             }

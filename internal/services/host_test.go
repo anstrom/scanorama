@@ -28,6 +28,7 @@ type mockHostRepo struct {
 	updateCustomNameFn func(ctx context.Context, id uuid.UUID, name *string) (*db.Host, error)
 	setDeviceTypeFn    func(ctx context.Context, id uuid.UUID, t *devicetype.Type) (*db.Host, error)
 	reclassifyFn       func(ctx context.Context, id uuid.UUID) error
+	bulkSetTypeFn      func(ctx context.Context, ids []uuid.UUID, t *devicetype.Type) (int64, error)
 	deleteHostFn       func(ctx context.Context, id uuid.UUID) error
 	bulkDeleteHostsFn  func(ctx context.Context, ids []uuid.UUID) (int64, error)
 	getHostScansFn     func(ctx context.Context, hostID uuid.UUID, offset, limit int) ([]*db.Scan, int64, error)
@@ -73,6 +74,12 @@ func (m *mockHostRepo) SetManualDeviceType(
 
 func (m *mockHostRepo) ReclassifyDeviceType(ctx context.Context, id uuid.UUID) error {
 	return m.reclassifyFn(ctx, id)
+}
+
+func (m *mockHostRepo) BulkSetDeviceType(
+	ctx context.Context, ids []uuid.UUID, t *devicetype.Type,
+) (int64, error) {
+	return m.bulkSetTypeFn(ctx, ids, t)
 }
 
 func (m *mockHostRepo) UpdateCustomName(ctx context.Context, id uuid.UUID, name *string) (*db.Host, error) {
@@ -754,5 +761,41 @@ func TestHostService_ReclassifyDeviceType(t *testing.T) {
 		}}
 		_, err := NewHostService(repo, slog.Default()).ReclassifyDeviceType(context.Background(), id)
 		assert.True(t, errors.IsConflict(err))
+	})
+}
+
+func TestHostService_BulkSetDeviceType(t *testing.T) {
+	ids := []uuid.UUID{uuid.New(), uuid.New()}
+
+	t.Run("passes a valid type through", func(t *testing.T) {
+		repo := &mockHostRepo{bulkSetTypeFn: func(
+			_ context.Context, got []uuid.UUID, typ *devicetype.Type,
+		) (int64, error) {
+			assert.Equal(t, ids, got)
+			require.NotNil(t, typ)
+			assert.Equal(t, devicetype.Camera, *typ)
+			return 2, nil
+		}}
+		typ := devicetype.Camera
+		n, err := NewHostService(repo, slog.Default()).BulkSetDeviceType(context.Background(), ids, &typ)
+		require.NoError(t, err)
+		assert.EqualValues(t, 2, n)
+	})
+
+	t.Run("nil means automatic", func(t *testing.T) {
+		repo := &mockHostRepo{bulkSetTypeFn: func(
+			_ context.Context, _ []uuid.UUID, typ *devicetype.Type,
+		) (int64, error) {
+			assert.Nil(t, typ)
+			return 2, nil
+		}}
+		_, err := NewHostService(repo, slog.Default()).BulkSetDeviceType(context.Background(), ids, nil)
+		require.NoError(t, err)
+	})
+
+	t.Run("rejects an unknown type without touching the repo", func(t *testing.T) {
+		typ := devicetype.Type("toaster")
+		_, err := NewHostService(&mockHostRepo{}, slog.Default()).BulkSetDeviceType(context.Background(), ids, &typ)
+		assert.True(t, errors.IsCode(err, errors.CodeValidation))
 	})
 }
