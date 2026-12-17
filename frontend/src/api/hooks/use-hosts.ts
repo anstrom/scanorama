@@ -1,7 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../client";
 import { ApiError } from "../errors";
-import type { operations } from "../types";
+import type { components, operations } from "../types";
 import type { DeviceType } from "../../lib/device-types";
 
 type HostListParams = NonNullable<
@@ -219,5 +219,142 @@ export function useBulkDeleteHosts() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["hosts"] });
     },
+  });
+}
+
+/** The normalized OS families a manual OS can be set to. */
+export type OSFamily = NonNullable<
+  components["schemas"]["handlers.HostOSRequest"]["family"]
+>;
+
+/** A manual OS, or "automatic" to hand the OS back to detection. */
+export type OSOverride =
+  | { family: OSFamily; name?: string; version?: string }
+  | "automatic";
+
+/**
+ * The hosts a bulk action applies to: listed IDs, or every host matching the
+ * current list filters (the GET /hosts query parameters).
+ */
+export type BulkHostScope =
+  | { hostIds: string[] }
+  | { filters: HostListFilters };
+
+/** The GET /hosts filter parameters, without paging and sorting. */
+export type HostListFilters = Omit<
+  HostListParams,
+  "page" | "page_size" | "sort_by" | "sort_order"
+>;
+
+/** The body and query string a bulk request sends for scope. */
+function bulkScope(scope: BulkHostScope): {
+  body: { host_ids?: string[]; all_matching?: boolean };
+  query: HostListFilters;
+} {
+  return "hostIds" in scope
+    ? { body: { host_ids: scope.hostIds }, query: {} }
+    : { body: { all_matching: true }, query: scope.filters };
+}
+
+/** Invalidates what a device type or OS change affects. */
+function invalidateClassification(queryClient: ReturnType<typeof useQueryClient>) {
+  queryClient.invalidateQueries({ queryKey: ["hosts"] });
+  queryClient.invalidateQueries({ queryKey: ["stats"] });
+  queryClient.invalidateQueries({ queryKey: ["devices"] });
+}
+
+// useReclassifyDeviceType re-runs the device type classifier for one host
+// via POST /hosts/{id}/device-type/reclassify. A host with a manual type
+// answers 409.
+export function useReclassifyDeviceType() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (hostId: string) => {
+      const { data, error, response } = await api.POST(
+        "/hosts/{id}/device-type/reclassify",
+        { params: { path: { id: hostId } } },
+      );
+      if (error) throw new ApiError(response.status, error);
+      return data;
+    },
+    onSuccess: () => invalidateClassification(queryClient),
+  });
+}
+
+// useBulkSetDeviceType sets a manual device type on many hosts, or clears
+// their overrides with "automatic", via POST /hosts/bulk/device-type.
+export function useBulkSetDeviceType() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      scope,
+      deviceType,
+    }: {
+      scope: BulkHostScope;
+      deviceType: DeviceType | "automatic";
+    }) => {
+      const { body, query } = bulkScope(scope);
+      const { data, error, response } = await api.POST("/hosts/bulk/device-type", {
+        params: { query },
+        body: { ...body, device_type: deviceType },
+      });
+      if (error) throw new ApiError(response.status, error);
+      return data;
+    },
+    onSuccess: () => invalidateClassification(queryClient),
+  });
+}
+
+// useReclassifyAllDeviceTypes starts a background reclassification of every
+// inferred or unclassified host matching filters via
+// POST /hosts/device-type/reclassify. Returns how many hosts were queued;
+// the types change as the run progresses.
+export function useReclassifyAllDeviceTypes() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (filters: HostListFilters) => {
+      const { data, error, response } = await api.POST(
+        "/hosts/device-type/reclassify",
+        { params: { query: filters } },
+      );
+      if (error) throw new ApiError(response.status, error);
+      return data;
+    },
+    onSuccess: () => invalidateClassification(queryClient),
+  });
+}
+
+// useSetHostOS sets a manual OS on a host, or restores the detected one with
+// "automatic", via PUT /hosts/{id}/os. The device type is reclassified too.
+export function useSetHostOS() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ hostId, os }: { hostId: string; os: OSOverride }) => {
+      const { data, error, response } = await api.PUT("/hosts/{id}/os", {
+        params: { path: { id: hostId } },
+        body: os === "automatic" ? { automatic: true } : os,
+      });
+      if (error) throw new ApiError(response.status, error);
+      return data;
+    },
+    onSuccess: () => invalidateClassification(queryClient),
+  });
+}
+
+// useBulkSetHostOS sets or clears a manual OS on many hosts via
+// POST /hosts/bulk/os.
+export function useBulkSetHostOS() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ scope, os }: { scope: BulkHostScope; os: OSOverride }) => {
+      const { body, query } = bulkScope(scope);
+      const { data, error, response } = await api.POST("/hosts/bulk/os", {
+        params: { query },
+        body: { ...body, ...(os === "automatic" ? { automatic: true } : os) },
+      });
+      if (error) throw new ApiError(response.status, error);
+      return data;
+    },
+    onSuccess: () => invalidateClassification(queryClient),
   });
 }
