@@ -337,6 +337,17 @@ func (r *DiscoveryRepository) StartDiscoveryJob(ctx context.Context, id uuid.UUI
 	return nil
 }
 
+// CountRunningDiscoveryJobs returns how many discovery jobs are running.
+func (r *DiscoveryRepository) CountRunningDiscoveryJobs(ctx context.Context) (int, error) {
+	var n int
+	if err := r.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM discovery_jobs WHERE status = $1`, DiscoveryJobStatusRunning,
+	).Scan(&n); err != nil {
+		return 0, sanitizeDBError("count running discovery jobs", err)
+	}
+	return n, nil
+}
+
 // ListDiscoveryJobsByNetwork retrieves discovery jobs linked to a specific network,
 // ordered most-recent first, with pagination.
 func (r *DiscoveryRepository) ListDiscoveryJobsByNetwork(
