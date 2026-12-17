@@ -5,6 +5,7 @@
 package auth
 
 import (
+	"context"
 	"database/sql/driver"
 	"errors"
 	"testing"
@@ -777,7 +778,7 @@ func TestMockCleanupExpiredKeys_SomeExpired(t *testing.T) {
 	mock.ExpectExec("UPDATE").
 		WillReturnResult(sqlmock.NewResult(0, 3))
 
-	n, err := repo.CleanupExpiredKeys()
+	n, err := repo.CleanupExpiredKeys(context.Background())
 
 	require.NoError(t, err)
 	assert.Equal(t, 3, n)
@@ -791,7 +792,7 @@ func TestMockCleanupExpiredKeys_NoneExpired(t *testing.T) {
 	mock.ExpectExec("UPDATE").
 		WillReturnResult(sqlmock.NewResult(0, 0))
 
-	n, err := repo.CleanupExpiredKeys()
+	n, err := repo.CleanupExpiredKeys(context.Background())
 
 	require.NoError(t, err)
 	assert.Equal(t, 0, n)
@@ -805,7 +806,7 @@ func TestMockCleanupExpiredKeys_DBError(t *testing.T) {
 	mock.ExpectExec("UPDATE").
 		WillReturnError(errors.New("cleanup failed"))
 
-	n, err := repo.CleanupExpiredKeys()
+	n, err := repo.CleanupExpiredKeys(context.Background())
 
 	assert.Error(t, err)
 	assert.Equal(t, 0, n)

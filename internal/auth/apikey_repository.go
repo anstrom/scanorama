@@ -4,6 +4,7 @@
 package auth
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -392,8 +393,8 @@ func (r *APIKeyRepository) updateLastUsed(keyID string) {
 	}
 }
 
-// CleanupExpiredKeys deactivates expired API keys
-func (r *APIKeyRepository) CleanupExpiredKeys() (int, error) {
+// CleanupExpiredKeys deactivates expired API keys. It stops when ctx ends.
+func (r *APIKeyRepository) CleanupExpiredKeys(ctx context.Context) (int, error) {
 	query := `
 		UPDATE api_keys
 		SET is_active = false, updated_at = $1
@@ -401,7 +402,7 @@ func (r *APIKeyRepository) CleanupExpiredKeys() (int, error) {
 		AND expires_at IS NOT NULL
 		AND expires_at < $1`
 
-	result, err := r.db.Exec(query, time.Now().UTC())
+	result, err := r.db.ExecContext(ctx, query, time.Now().UTC())
 	if err != nil {
 		return 0, fmt.Errorf("failed to cleanup expired API keys: %w", err)
 	}

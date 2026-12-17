@@ -569,7 +569,7 @@ func TestAPIKeyRepository_CleanupExpiredKeys(t *testing.T) {
 	assert.True(t, foundKey.IsActive)
 
 	// Run cleanup
-	count, err := repo.CleanupExpiredKeys()
+	count, err := repo.CleanupExpiredKeys(context.Background())
 	assert.NoError(t, err)
 	assert.GreaterOrEqual(t, count, 1)
 

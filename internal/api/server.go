@@ -82,6 +82,13 @@ type Server struct {
 	// background metrics updater
 	metricsCancel context.CancelFunc
 
+	// dnsResolver is the shared resolver whose stale cache entries the
+	// maintenance loop refreshes; maintenanceCancel stops that loop and
+	// maintenanceWG waits for it.
+	dnsResolver       *internaldns.Resolver
+	maintenanceCancel context.CancelFunc
+	maintenanceWG     sync.WaitGroup
+
 	// activity publishes live events to the dashboard Activity panel;
 	// hostStatusCancel stops its database listener for host status changes.
 	activity         *apihandlers.ActivityPublisher
@@ -171,6 +178,7 @@ func New(cfg *config.Config, database *db.DB) (*Server, error) {
 		config:          cfg,
 		database:        database,
 		discoveryEngine: discoveryEngine,
+		dnsResolver:     dnsResolver,
 		logger:          logger,
 		metrics:         metricsManager,
 		prom:            promMetrics,
@@ -273,6 +281,7 @@ func (s *Server) Start(ctx context.Context) error {
 	}
 
 	s.startDeviceTypeBackfill(ctx)
+	s.startMaintenance(ctx)
 
 	// Start background Prometheus system metrics updates
 	metricsCancel := s.startMetricsUpdates()
@@ -378,6 +387,7 @@ func (s *Server) stopWorkers() {
 	if metricsCancel != nil {
 		metricsCancel()
 	}
+	s.stopMaintenance()
 }
 
 // startLiveEvents starts webhook delivery and the host status listener; the
