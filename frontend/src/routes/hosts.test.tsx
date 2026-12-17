@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { useSearch } from "@tanstack/react-router";
 import { HostsPage } from "./hosts";
+import { ApiError } from "../api/errors";
 import { serializeFilter, type FilterGroup } from "../lib/filter-expr";
 
 vi.mock("../api/hooks/use-hosts", () => ({
@@ -2067,6 +2068,16 @@ describe("HostsPage", () => {
     render(<HostsPage />);
     expect(screen.getByText("Failed to load host details.")).toBeInTheDocument();
     expect(screen.queryByText("Delete host")).not.toBeInTheDocument();
+  });
+
+  it("says a linked host no longer exists when the API returns 404", () => {
+    mockUseSearch.mockReturnValue({ hostId: "10000000-0000-4000-8000-000000000000", certPort: 443 });
+    mockUseHost.mockReturnValue(makeUseHostResult({
+      data: undefined, isError: true, error: new ApiError(404, { message: "host not found" }),
+    }));
+    render(<HostsPage />);
+    expect(screen.getByText("This host no longer exists.")).toBeInTheDocument();
+    expect(screen.queryByText("Failed to load host details.")).not.toBeInTheDocument();
   });
 
   describe("certificate urgency colors", () => {
