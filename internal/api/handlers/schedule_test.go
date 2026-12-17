@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/gorilla/mux"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
@@ -1209,35 +1210,98 @@ func TestScheduleRequest_JSONMarshaling(t *testing.T) {
 	assert.Equal(t, req.NotifyOnFail, decoded.NotifyOnFail)
 }
 
-func TestPreviewSchedule(t *testing.T) {
+func previewRouter(t *testing.T) *mux.Router {
+	t.Helper()
 	h := createTestScheduleHandler(t)
+	r := mux.NewRouter()
+	// Registered in the order routes.go uses, ahead of /schedules/{id}.
+	r.HandleFunc("/api/v1/schedules/preview", h.PreviewSchedule).Methods(http.MethodGet)
+	r.HandleFunc("/api/v1/schedules/{id}", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusTeapot)
+	}).Methods(http.MethodGet)
+	return r
+}
+
+func TestPreviewSchedule(t *testing.T) {
+	router := previewRouter(t)
 	for _, tc := range []struct {
 		query string
 		want  int
 	}{
 		{"", http.StatusBadRequest},
 		{"invalid", http.StatusBadRequest},
+		{"%40daily", http.StatusBadRequest},
 		{"TZ=Europe", http.StatusBadRequest},
 		{"CRON_TZ=", http.StatusBadRequest},
 		{"TZ=+0+0+*+*+*", http.StatusBadRequest},
 		{"0+0+30+2+*", http.StatusBadRequest},
 		{"*+*+*+*+*", http.StatusOK},
 	} {
-		req := httptest.NewRequest(http.MethodGet, "/schedules/preview?cron_expr="+tc.query, nil)
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/schedules/preview?cron_expr="+tc.query, nil)
 		rec := httptest.NewRecorder()
 		before := time.Now()
-		h.PreviewSchedule(rec, req)
+		router.ServeHTTP(rec, req)
 		require.Equal(t, tc.want, rec.Code, tc.query)
 		require.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
-		if tc.want == http.StatusOK {
-			var got map[string]any
-			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
-			stamp, ok := got["next_run"].(string)
-			require.True(t, ok)
-			next, err := time.Parse(time.RFC3339, stamp)
-			require.NoError(t, err)
-			require.True(t, next.After(before))
-			require.False(t, next.After(time.Now().Add(time.Minute)))
+		if tc.want != http.StatusOK {
+			continue
 		}
+		var got map[string]any
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
+		stamp, ok := got["next_run"].(string)
+		require.True(t, ok)
+		next, err := time.Parse(time.RFC3339, stamp)
+		require.NoError(t, err)
+		require.True(t, next.After(before))
+		require.False(t, next.After(time.Now().Add(time.Minute)))
+
+		runs, ok := got["next_runs"].([]any)
+		require.True(t, ok)
+		require.Len(t, runs, services.PreviewRunCount)
+		assert.Equal(t, stamp, runs[0])
+		assert.NotEmpty(t, got["timezone"])
+	}
+}
+
+func TestPreviewScheduleTimezoneAndRuns(t *testing.T) {
+	router := previewRouter(t)
+	req := httptest.NewRequest(http.MethodGet,
+		"/api/v1/schedules/preview?cron_expr=TZ%3DAmerica/New_York+0+2+*+*+*", nil)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code)
+	var got map[string]any
+	require.NoError(t, json.NewDecoder(rec.Body).Decode(&got))
+	assert.Equal(t, "America/New_York", got["timezone"])
+	runs := got["next_runs"].([]any)
+	prev := time.Time{}
+	for _, r := range runs {
+		at, err := time.Parse(time.RFC3339, r.(string))
+		require.NoError(t, err)
+		assert.Equal(t, 2, at.Hour(), "wall-clock hour stays 02 in the scheduler's zone")
+		assert.True(t, at.After(prev))
+		prev = at
+	}
+}
+
+func TestSchedulePreviewRouteNotShadowedByID(t *testing.T) {
+	router := previewRouter(t)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/schedules/preview?cron_expr=0+2+*+*+*", nil))
+	assert.Equal(t, http.StatusOK, rec.Code)
+}
+
+func TestScheduleResponseTimezoneKey(t *testing.T) {
+	h := createTestScheduleHandler(t)
+	for expr, want := range map[string]string{
+		"TZ=Asia/Tokyo 0 2 * * *": "Asia/Tokyo",
+		"0 2 * * *":               services.SchedulerTimezone(time.Now()),
+	} {
+		resp := h.scheduleToResponse(&db.Schedule{ID: uuid.New(), CronExpression: expr, Enabled: true})
+		raw, err := json.Marshal(resp)
+		require.NoError(t, err)
+		var got map[string]any
+		require.NoError(t, json.Unmarshal(raw, &got))
+		assert.Equal(t, want, got["timezone"], expr)
 	}
 }

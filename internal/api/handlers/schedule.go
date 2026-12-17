@@ -135,22 +135,24 @@ type ScheduleResponse struct {
 	DiscoverFirst bool     `json:"discover_first,omitempty"`
 	// ScoreThreshold, MaxStalenessHours, NetworkCIDR and Limit are a smart
 	// scan schedule's settings.
-	ScoreThreshold    int            `json:"score_threshold,omitempty"`
-	MaxStalenessHours int            `json:"max_staleness_hours,omitempty"`
-	NetworkCIDR       string         `json:"network_cidr,omitempty"`
-	Limit             int            `json:"limit,omitempty"`
-	Status            string         `json:"status"`
-	LastRun           *time.Time     `json:"last_run,omitempty"`
-	NextRun           *time.Time     `json:"next_run,omitempty"`
-	RunCount          int            `json:"run_count"`
-	SuccessCount      int            `json:"success_count"`
-	ErrorCount        int            `json:"error_count"`
-	LastError         string         `json:"last_error,omitempty"`
-	LastDuration      *time.Duration `json:"last_duration,omitempty"`
-	AvgDuration       *time.Duration `json:"avg_duration,omitempty"`
-	CreatedAt         time.Time      `json:"created_at"`
-	UpdatedAt         time.Time      `json:"updated_at"`
-	CreatedBy         string         `json:"created_by,omitempty"`
+	ScoreThreshold    int    `json:"score_threshold,omitempty"`
+	MaxStalenessHours int    `json:"max_staleness_hours,omitempty"`
+	NetworkCIDR       string `json:"network_cidr,omitempty"`
+	Limit             int    `json:"limit,omitempty"`
+	Status            string `json:"status"`
+	// Timezone is the zone the scheduler evaluates cron expressions in.
+	Timezone     string         `json:"timezone"`
+	LastRun      *time.Time     `json:"last_run,omitempty"`
+	NextRun      *time.Time     `json:"next_run,omitempty"`
+	RunCount     int            `json:"run_count"`
+	SuccessCount int            `json:"success_count"`
+	ErrorCount   int            `json:"error_count"`
+	LastError    string         `json:"last_error,omitempty"`
+	LastDuration *time.Duration `json:"last_duration,omitempty"`
+	AvgDuration  *time.Duration `json:"avg_duration,omitempty"`
+	CreatedAt    time.Time      `json:"created_at"`
+	UpdatedAt    time.Time      `json:"updated_at"`
+	CreatedBy    string         `json:"created_by,omitempty"`
 }
 
 // ListSchedules handles GET /api/v1/schedules - list all schedules with pagination.
@@ -1028,6 +1030,15 @@ func responseNextRun(schedule *db.Schedule, now time.Time) *time.Time {
 	return &utc
 }
 
+// scheduleTimezone is the zone expr is evaluated in: its own TZ= prefix, or
+// the scheduler's zone.
+func scheduleTimezone(expr string, now time.Time) string {
+	if loc := services.ExprLocation(expr); loc != nil {
+		return loc.String()
+	}
+	return services.SchedulerTimezone(now)
+}
+
 // scheduleToResponse converts a database schedule to response format.
 func (h *ScheduleHandler) scheduleToResponse(schedule *db.Schedule) ScheduleResponse {
 	resp := ScheduleResponse{
@@ -1044,6 +1055,7 @@ func (h *ScheduleHandler) scheduleToResponse(schedule *db.Schedule) ScheduleResp
 	}
 
 	resp.NextRun = responseNextRun(schedule, time.Now())
+	resp.Timezone = scheduleTimezone(schedule.CronExpression, time.Now())
 
 	// Derive status from enabled + last run info
 	switch {
@@ -1241,9 +1253,14 @@ type ScheduleNextRunResponse struct {
 	NextRun    *time.Time `json:"next_run" extensions:"x-nullable"`
 }
 
-// SchedulePreviewResponse gives the next occurrence of a proposed schedule.
+// SchedulePreviewResponse gives the upcoming executions of a proposed
+// schedule. Times carry the scheduler zone's UTC offset.
 type SchedulePreviewResponse struct {
 	NextRun time.Time `json:"next_run" binding:"required"`
+	// NextRuns lists the next five executions, starting with NextRun.
+	NextRuns []time.Time `json:"next_runs" binding:"required"`
+	// Timezone is the zone the scheduler evaluates the expression in.
+	Timezone string `json:"timezone" binding:"required"`
 }
 
 // PreviewSchedule computes a prospective run in the scheduler's local timezone.
@@ -1260,10 +1277,19 @@ type SchedulePreviewResponse struct {
 // @ID previewSchedule
 func (h *ScheduleHandler) PreviewSchedule(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	next, err := services.PreviewCronExpression(r.URL.Query().Get("cron_expr"), time.Now())
+	now := time.Now()
+	next, err := services.PreviewCronExpression(r.URL.Query().Get("cron_expr"), now)
 	if err != nil {
 		writeError(w, r, http.StatusBadRequest, err)
 		return
 	}
-	writeJSON(w, r, http.StatusOK, SchedulePreviewResponse{NextRun: next})
+	runs, err := services.UpcomingRuns(r.URL.Query().Get("cron_expr"), now, services.PreviewRunCount)
+	if err != nil || len(runs) == 0 {
+		runs = []time.Time{next}
+	}
+	writeJSON(w, r, http.StatusOK, SchedulePreviewResponse{
+		NextRun:  next,
+		NextRuns: runs,
+		Timezone: services.RunTimezone(next),
+	})
 }

@@ -11608,10 +11608,23 @@ const docTemplate = `{
         "handlers.SchedulePreviewResponse": {
             "type": "object",
             "required": [
-                "next_run"
+                "next_run",
+                "next_runs",
+                "timezone"
             ],
             "properties": {
                 "next_run": {
+                    "type": "string"
+                },
+                "next_runs": {
+                    "description": "NextRuns lists the next five executions, starting with NextRun.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "timezone": {
+                    "description": "Timezone is the zone the scheduler evaluates the expression in.",
                     "type": "string"
                 }
             }
@@ -11853,6 +11866,10 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                },
+                "timezone": {
+                    "description": "Timezone is the zone the scheduler evaluates cron expressions in.",
+                    "type": "string"
                 },
                 "type": {
                     "type": "string",
