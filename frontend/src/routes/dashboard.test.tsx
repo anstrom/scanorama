@@ -1,3 +1,4 @@
+import { deserializeFilter } from "../lib/filter-expr";
 import { screen } from "@testing-library/react";
 import { renderWithRouter } from "../test/utils";
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -416,6 +417,14 @@ describe("DashboardPage", () => {
     const { container } = await renderWithRouter(<DashboardPage />);
     const skeletons = container.querySelectorAll(".animate-pulse");
     expect(skeletons.length).toBeGreaterThan(0);
+  });
+
+  it("links only Active Hosts to an up-status filter", async () => {
+    await renderWithRouter(<DashboardPage />);
+    const active = screen.getByText("Active Hosts").closest("a")!;
+    expect(deserializeFilter(new URL(active.href).searchParams.get("filter") ?? undefined))
+      .toEqual({ op: "AND", conditions: [{ field: "status", cmp: "is", value: "up" }] });
+    expect(screen.getByText("Hosts").closest("a")).toHaveAttribute("href", "/hosts");
   });
 
   // ── Hosts by device type ─────────────────────────────────────────────────

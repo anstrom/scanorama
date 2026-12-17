@@ -623,6 +623,12 @@ export function DashboardPage() {
             icon={MonitorCheck}
             loading={activeHostsLoading}
             href="/hosts"
+            search={{
+              filter: serializeFilter({
+                op: "AND",
+                conditions: [{ field: "status", cmp: "is", value: "up" }],
+              }),
+            }}
           />
           {/* Global only: the count matches what the Exclusions page lists.
               Network-scoped exclusions are shown on each network. */}
