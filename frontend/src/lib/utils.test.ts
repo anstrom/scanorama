@@ -78,6 +78,44 @@ describe("formatRelativeTime", () => {
     expect(formatRelativeTime("2024-06-01T12:00:00Z")).toBe("6d ago");
   });
 
+  const FUT = { future: true };
+
+  it('opt-in future: +59 s is "just now", +60 s is "in 1m"', () => {
+    freeze("2024-06-01T12:00:00Z");
+    expect(formatRelativeTime("2024-06-01T12:00:59Z", FUT)).toBe("just now");
+    expect(formatRelativeTime("2024-06-01T12:01:00Z", FUT)).toBe("in 1m");
+  });
+
+  it('opt-in future: minutes, hours and days ahead', () => {
+    freeze("2024-06-01T12:00:00Z");
+    expect(formatRelativeTime("2024-06-01T12:05:00Z", FUT)).toBe("in 5m");
+    expect(formatRelativeTime("2024-06-01T13:00:00Z", FUT)).toBe("in 1h");
+    expect(formatRelativeTime("2024-06-01T15:00:00Z", FUT)).toBe("in 3h");
+    expect(formatRelativeTime("2024-06-03T12:00:00Z", FUT)).toBe("in 2d");
+  });
+
+  it("opt-in future: exactly +7 d falls back to the locale date", () => {
+    freeze("2024-06-01T12:00:00Z");
+    const t = "2024-06-08T12:00:00Z";
+    expect(formatRelativeTime(t, FUT)).toBe(new Date(t).toLocaleDateString());
+  });
+
+  it('clamps future timestamps to "just now" without the opt-in', () => {
+    freeze("2024-06-01T12:00:00Z");
+    expect(formatRelativeTime("2024-06-01T12:05:00Z")).toBe("just now");
+    expect(formatRelativeTime("2024-06-03T12:00:00Z")).toBe("just now");
+  });
+
+  it("keeps sub-minute past rounding: 59.5 s ago is just now", () => {
+    freeze("2024-06-01T12:00:59.500Z");
+    expect(formatRelativeTime("2024-06-01T12:00:00Z")).toBe("just now");
+  });
+
+  it('renders "—" for an invalid date', () => {
+    expect(formatRelativeTime("")).toBe("—");
+    expect(formatRelativeTime("garbage")).toBe("—");
+  });
+
   it("returns a locale date string for 7 days ago (exactly at boundary)", () => {
     freeze("2024-06-08T12:00:00Z");
     const result = formatRelativeTime("2024-06-01T12:00:00Z");
