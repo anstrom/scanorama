@@ -105,7 +105,7 @@ function MetaRow({ label, value }: { label: string; value: React.ReactNode }) {
 function ProfileLastUsedCell({ profileId }: { profileId: string }) {
   const { data: stats, isLoading } = useProfileStats(profileId);
   if (isLoading) return <span className="text-text-muted">…</span>;
-  if (!stats || !stats.last_used) return <span className="text-text-muted">\u2014</span>;
+  if (!stats || !stats.last_used) return <span className="text-text-muted">—</span>;
   return <span>{formatRelativeTime(stats.last_used)}</span>;
 }
 
@@ -524,8 +524,8 @@ export function ProfilesPage() {
             type="text"
             value={search}
             onChange={(e) => handleSearchInput(e.target.value)}
-            placeholder="Search by name\u2026"
-            aria-label="Search by name\u2026"
+            placeholder="Search by name…"
+            aria-label="Search by name…"
             className={cn(
               "w-full pl-3 pr-3 py-1.5 text-xs rounded border border-border",
               "bg-surface text-text-primary placeholder:text-text-muted",
