@@ -36,19 +36,28 @@ func staticExclusions(cidrs ...string) func(context.Context, []string) (db.Exclu
 
 func TestScanNetwork_SkipsExcludedTargets(t *testing.T) {
 	argsFile := argRecordingNmap(t)
+	database, mock := newMockDB(t)
 	var lookedUp []string
 	engine := &Engine{
+		db: database,
 		exclusions: func(_ context.Context, targets []string) (db.ExclusionList, error) {
 			lookedUp = targets
 			// A CIDR exclusion inside the network and a single address.
 			return db.ParseExclusionList([]string{"10.0.1.4/30", "10.0.1.10/32"}), nil
 		},
 	}
+	runID := uuid.New()
+	mock.ExpectExec(`WITH updated AS`).
+		WithArgs(db.HostStatusUp, db.HostStatusGone, "10.0.1.0/28",
+			pq.Array([]string{}), runID, pq.Array([]string{"10.0.1.4/30", "10.0.1.10/32"})).
+		WillReturnResult(sqlmock.NewResult(0, 0))
 
-	found, err := engine.ScanNetwork(context.Background(), &Config{Network: "10.0.1.0/28", Method: methodPing})
+	found, err := engine.ScanNetwork(context.Background(),
+		&Config{Network: "10.0.1.0/28", Method: methodPing}, runID)
 	require.NoError(t, err)
 	assert.Equal(t, 0, found)
 	assert.Equal(t, []string{"10.0.1.0/28"}, lookedUp)
+	require.NoError(t, mock.ExpectationsWereMet(), "excluded hosts are kept from going gone")
 
 	raw, err := os.ReadFile(argsFile)
 	require.NoError(t, err)
@@ -65,7 +74,8 @@ func TestScanNetwork_AllTargetsExcluded_DoesNotRunNmap(t *testing.T) {
 	argsFile := argRecordingNmap(t)
 	engine := &Engine{exclusions: staticExclusions("10.0.1.0/24")}
 
-	found, err := engine.ScanNetwork(context.Background(), &Config{Network: "10.0.1.0/28", Method: methodPing})
+	found, err := engine.ScanNetwork(context.Background(),
+		&Config{Network: "10.0.1.0/28", Method: methodPing}, uuid.New())
 	require.NoError(t, err)
 	assert.Equal(t, 0, found)
 	assert.NoFileExists(t, argsFile, "nmap must not run when every target is excluded")
@@ -78,7 +88,8 @@ func TestScanNetwork_ExclusionLookupFails_DoesNotRunNmap(t *testing.T) {
 		exclusions: func(context.Context, []string) (db.ExclusionList, error) { return nil, lookupErr },
 	}
 
-	_, err := engine.ScanNetwork(context.Background(), &Config{Network: "10.0.1.0/28", Method: methodPing})
+	_, err := engine.ScanNetwork(context.Background(),
+		&Config{Network: "10.0.1.0/28", Method: methodPing}, uuid.New())
 	require.ErrorIs(t, err, lookupErr)
 	assert.NoFileExists(t, argsFile, "discovery must fail closed without its exclusions")
 }

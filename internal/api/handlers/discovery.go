@@ -155,7 +155,7 @@ func (j *discoveryJob) Execute(workerCtx context.Context) error {
 	j.logger.Info("Executing discovery",
 		"job_id", j.jobID, "network", cfg.Network, "method", cfg.Method)
 
-	hostsFound, err := j.engine.ScanNetwork(ctx, cfg)
+	hostsFound, err := j.engine.ScanNetwork(ctx, cfg, j.jobID)
 
 	// A user stop has already ended the row as failed with "stopped by
 	// user" before canceling: leave it, whatever the run returned (a dns
