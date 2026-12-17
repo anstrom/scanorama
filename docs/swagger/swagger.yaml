@@ -1172,6 +1172,30 @@ definitions:
       device_type:
         type: string
     type: object
+  handlers.DeviceTypeEvidenceResponse:
+    properties:
+      detail:
+        description: |-
+          Detail is the matched value: an OS match with its accuracy, a hostname,
+          a port ("8291/tcp"), a vendor or a keyword found in a banner.
+        type: string
+      points:
+        description: Points is what the signal added to the type's score.
+        type: integer
+      source:
+        description: Source is the kind of signal.
+        enum:
+        - os_guess
+        - vendor
+        - hostname
+        - port
+        - port_category
+        - mdns
+        - banner
+        - snmp_sysdescr
+        - snmp_sysobjectid
+        type: string
+    type: object
   handlers.DeviceTypeRequest:
     properties:
       device_type:
@@ -1460,6 +1484,14 @@ definitions:
           DeviceTypeConfidence is the classifier's 0-100 score for inferred types;
           omitted for manual types.
         type: integer
+      device_type_evidence:
+        description: |-
+          DeviceTypeEvidence lists the signals behind an inferred type, most
+          points first. Only on GET /hosts/{id}; omitted for manual, unknown and
+          not yet classified hosts.
+        items:
+          $ref: '#/definitions/handlers.DeviceTypeEvidenceResponse'
+        type: array
       device_type_source:
         description: |-
           DeviceTypeSource is "inferred" (classifier) or "manual" (user override);

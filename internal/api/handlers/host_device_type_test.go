@@ -54,6 +54,7 @@ func TestHostHandler_SetDeviceType_Success(t *testing.T) {
 	assert.Equal(t, "printer", raw["device_type"])
 	assert.Equal(t, "manual", raw["device_type_source"])
 	assert.NotContains(t, raw, "device_type_confidence", "manual types carry no confidence")
+	assert.NotContains(t, raw, "device_type_evidence", "manual types carry no evidence")
 }
 
 func TestHostHandler_SetDeviceType_NullClearsOverride(t *testing.T) {
@@ -67,6 +68,8 @@ func TestHostHandler_SetDeviceType_NullClearsOverride(t *testing.T) {
 		Return(&db.Host{
 			ID: hostID, IPAddress: db.IPAddr{IP: net.ParseIP("192.168.1.21")},
 			DeviceType: &typ, DeviceTypeSource: &source, DeviceTypeConfidence: &conf,
+			DeviceTypeEvidence: db.JSONB(`[{"source":"vendor","detail":"Synology Incorporated","points":50},` +
+				`{"source":"os_guess","detail":"Linux 4.4 (91%)","points":20}]`),
 		}, nil)
 
 	w := httptest.NewRecorder()
@@ -78,6 +81,20 @@ func TestHostHandler_SetDeviceType_NullClearsOverride(t *testing.T) {
 	assert.Equal(t, "nas", raw["device_type"])
 	assert.Equal(t, "inferred", raw["device_type_source"])
 	assert.InDelta(t, 70, raw["device_type_confidence"], 0)
+	evidence, ok := raw["device_type_evidence"].([]any)
+	require.True(t, ok, "device_type_evidence must be an array")
+	require.Len(t, evidence, 2)
+	first, ok := evidence[0].(map[string]any)
+	require.True(t, ok)
+	assert.Equal(t, "vendor", first["source"])
+	assert.Equal(t, "Synology Incorporated", first["detail"])
+	assert.InDelta(t, 50, first["points"], 0)
+}
+
+func TestDeviceTypeEvidence_EmptyOrInvalid(t *testing.T) {
+	assert.Nil(t, deviceTypeEvidence(nil))
+	assert.Nil(t, deviceTypeEvidence(db.JSONB(`[]`)))
+	assert.Nil(t, deviceTypeEvidence(db.JSONB(`{"not":"an array"}`)))
 }
 
 func TestHostHandler_SetDeviceType_BadRequest(t *testing.T) {
