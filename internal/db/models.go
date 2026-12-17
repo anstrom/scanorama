@@ -823,13 +823,15 @@ type SNMPInterface struct {
 
 // HostSNMPData holds SNMP data collected from a network device.
 type HostSNMPData struct {
-	HostID      uuid.UUID `db:"host_id"      json:"host_id"`
-	SysName     *string   `db:"sys_name"     json:"sys_name,omitempty"`
-	SysDescr    *string   `db:"sys_descr"    json:"sys_descr,omitempty"`
-	SysLocation *string   `db:"sys_location" json:"sys_location,omitempty"`
-	SysContact  *string   `db:"sys_contact"  json:"sys_contact,omitempty"`
-	SysUptime   *int64    `db:"sys_uptime"   json:"sys_uptime_cs,omitempty"`
-	IfCount     *int      `db:"if_count"     json:"if_count,omitempty"`
+	HostID   uuid.UUID `db:"host_id"      json:"host_id"`
+	SysName  *string   `db:"sys_name"     json:"sys_name,omitempty"`
+	SysDescr *string   `db:"sys_descr"    json:"sys_descr,omitempty"`
+	// SysObjectID is the vendor's object identifier, e.g. ".1.3.6.1.4.1.9.1.1208".
+	SysObjectID *string `db:"sys_object_id" json:"sys_object_id,omitempty"`
+	SysLocation *string `db:"sys_location" json:"sys_location,omitempty"`
+	SysContact  *string `db:"sys_contact"  json:"sys_contact,omitempty"`
+	SysUptime   *int64  `db:"sys_uptime"   json:"sys_uptime_cs,omitempty"`
+	IfCount     *int    `db:"if_count"     json:"if_count,omitempty"`
 	// Interfaces is a JSON array of SNMPInterface.
 	Interfaces  JSONB     `db:"interfaces"   json:"interfaces,omitempty" swaggertype:"array,object"`
 	Community   *string   `db:"community"    json:"-"`

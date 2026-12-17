@@ -13,6 +13,10 @@
 -- which runs at startup and picks up every host whose device_type_source is
 -- NULL, reclassifies them with the new rules. Until it finishes the cleared
 -- hosts read as unknown. Manual types are left alone.
+--
+-- SNMP enrichment now also stores sysObjectID (#1208), whose enterprise
+-- prefix the classifier scores (Cisco, MikroTik, Synology, HP printers, ...).
+-- Hosts get it at their next SNMP enrichment.
 
 ALTER TABLE hosts DROP CONSTRAINT IF EXISTS hosts_device_type_check;
 
@@ -25,6 +29,11 @@ ALTER TABLE hosts
         'iot', 'smart_home', 'game_console', 'voip',
         'unknown'
     ));
+
+ALTER TABLE host_snmp_data ADD COLUMN IF NOT EXISTS sys_object_id TEXT;
+
+COMMENT ON COLUMN host_snmp_data.sys_object_id IS
+    'SNMP sysObjectID (1.3.6.1.2.1.1.2.0), e.g. .1.3.6.1.4.1.14988.1; NULL when not reported.';
 
 UPDATE hosts
 SET    device_type = NULL,

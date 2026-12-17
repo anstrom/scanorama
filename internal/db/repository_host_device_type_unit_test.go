@@ -21,7 +21,7 @@ import (
 var deviceTypeHostCols = []string{
 	"vendor", "os_family", "os_name", "os_confidence", "device_class", "open_and_closed_tcp",
 	"device_type_source",
-	"hostname", "mdns_name", "custom_name", "sys_descr", "sys_name",
+	"hostname", "mdns_name", "custom_name", "sys_descr", "sys_object_id", "sys_name",
 }
 
 // expectSignals queues the three signal queries for one host.
@@ -30,7 +30,7 @@ func expectSignals(mock sqlmock.Sqlmock, id uuid.UUID, source string) {
 		WithArgs(id).
 		WillReturnRows(sqlmock.NewRows(deviceTypeHostCols).AddRow(
 			"HP Inc.", "Embedded", "HP LaserJet", 97, "printer", "true", source,
-			"npi1a2b3c", "", "Office printer", "HP ETHERNET MULTI-ENVIRONMENT", "",
+			"npi1a2b3c", "", "Office printer", "HP ETHERNET MULTI-ENVIRONMENT", ".1.3.6.1.4.1.11.2.3.9.1", "",
 		))
 	mock.ExpectQuery(`FROM port_scans`).
 		WithArgs(id).
@@ -61,6 +61,7 @@ func TestLoadDeviceTypeSignals_Success(t *testing.T) {
 	assert.True(t, sig.HasClosedPort, "22/tcp is closed")
 	assert.Equal(t, devicetype.OSPortsOpenAndClosed, sig.OSPortEvidence)
 	assert.Equal(t, "HP ETHERNET MULTI-ENVIRONMENT", sig.SNMPSysDescr)
+	assert.Equal(t, ".1.3.6.1.4.1.11.2.3.9.1", sig.SNMPSysObjectID)
 	// Empty names are dropped.
 	assert.Equal(t, []string{"npi1a2b3c", "Office printer"}, sig.Hostnames)
 	assert.Equal(t, []devicetype.Port{
@@ -88,7 +89,7 @@ func TestLoadDeviceTypeSignals_PortQueryError(t *testing.T) {
 	db, mock := newMockDB(t)
 	id := uuid.New()
 	mock.ExpectQuery(`FROM hosts h`).WithArgs(id).
-		WillReturnRows(sqlmock.NewRows(deviceTypeHostCols).AddRow("", "", "", 0, "", "", "", "", "", "", "", ""))
+		WillReturnRows(sqlmock.NewRows(deviceTypeHostCols).AddRow("", "", "", 0, "", "", "", "", "", "", "", "", ""))
 	mock.ExpectQuery(`FROM port_scans`).WithArgs(id).WillReturnError(sql.ErrConnDone)
 
 	_, _, err := NewHostRepository(db).LoadDeviceTypeSignals(context.Background(), id)

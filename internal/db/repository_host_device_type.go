@@ -33,6 +33,7 @@ const deviceTypeHostQuery = `
 		COALESCE(h.mdns_name, ''),
 		COALESCE(h.custom_name, ''),
 		COALESCE(sd.sys_descr, ''),
+		COALESCE(sd.sys_object_id, ''),
 		COALESCE(sd.sys_name, '')
 	FROM hosts h
 	LEFT JOIN host_snmp_data sd ON sd.host_id = h.id
@@ -74,8 +75,8 @@ const deviceTypeBannersQuery = `
 // LoadDeviceTypeSignals gathers the classifier inputs stored for a host and
 // returns them with the host's current device_type_source ("" when unset).
 //
-// mDNS service types and SNMP sysObjectID are not collected yet (#1207,
-// #1208), so those Signals fields stay empty.
+// mDNS service types are not collected yet (#1207), so that Signals field
+// stays empty.
 func (r *HostRepository) LoadDeviceTypeSignals(
 	ctx context.Context, hostID uuid.UUID,
 ) (sig devicetype.Signals, currentSource string, err error) {
@@ -83,7 +84,7 @@ func (r *HostRepository) LoadDeviceTypeSignals(
 	err = r.db.QueryRowContext(ctx, deviceTypeHostQuery, hostID).Scan(
 		&sig.Vendor, &sig.OSFamily, &sig.OSName, &sig.OSAccuracy, &sig.OSDeviceClass, &portEvidence,
 		&currentSource,
-		&hostname, &mdnsName, &customName, &sig.SNMPSysDescr, &sysName,
+		&hostname, &mdnsName, &customName, &sig.SNMPSysDescr, &sig.SNMPSysObjectID, &sysName,
 	)
 	if err != nil {
 		if stderrors.Is(err, sql.ErrNoRows) {
