@@ -669,6 +669,11 @@ export function DiscoveryPage() {
 
   const { mutate: startDiscovery } = useStartDiscovery();
   const { mutate: stopDiscovery } = useStopDiscovery();
+  const { toast } = useToast();
+  // The API's 400 and 409 messages say why a start or stop was refused.
+  const onActionError = {
+    onError: (err: Error) => toast.error(err.message),
+  };
 
   // A job linked via ?job= may be older than the loaded page; fetch it by id.
   const jobInPage = selectedJobId
@@ -827,7 +832,9 @@ export function DiscoveryPage() {
                           <Button
                             variant="secondary"
                             size="sm"
-                            onClick={() => startDiscovery(job.id ?? "")}
+                            onClick={() =>
+                              startDiscovery(job.id ?? "", onActionError)
+                            }
                           >
                             ▶ Start
                           </Button>
@@ -836,7 +843,9 @@ export function DiscoveryPage() {
                           <Button
                             variant="danger"
                             size="sm"
-                            onClick={() => stopDiscovery(job.id ?? "")}
+                            onClick={() =>
+                              stopDiscovery(job.id ?? "", onActionError)
+                            }
                           >
                             ■ Stop
                           </Button>
