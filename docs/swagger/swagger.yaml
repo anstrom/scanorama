@@ -1305,6 +1305,7 @@ definitions:
         - snmp_sysdescr
         - snmp_sysobjectid
         - http_title
+        - openwrt
         type: string
     type: object
   handlers.DeviceTypeRequest:

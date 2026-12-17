@@ -2865,7 +2865,7 @@ export interface components {
              * @description Source is the kind of signal.
              * @enum {string}
              */
-            source?: "os_guess" | "os_manual" | "vendor" | "hostname" | "port" | "port_category" | "mdns" | "banner" | "snmp_sysdescr" | "snmp_sysobjectid" | "http_title";
+            source?: "os_guess" | "os_manual" | "vendor" | "hostname" | "port" | "port_category" | "mdns" | "banner" | "snmp_sysdescr" | "snmp_sysobjectid" | "http_title" | "openwrt";
         };
         "handlers.DeviceTypeRequest": {
             /** @enum {string} */

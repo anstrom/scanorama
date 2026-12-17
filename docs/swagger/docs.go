@@ -11051,7 +11051,8 @@ const docTemplate = `{
                         "banner",
                         "snmp_sysdescr",
                         "snmp_sysobjectid",
-                        "http_title"
+                        "http_title",
+                        "openwrt"
                     ]
                 }
             }

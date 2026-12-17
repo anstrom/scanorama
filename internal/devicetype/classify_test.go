@@ -434,13 +434,13 @@ func TestClassify_FuzzyOSGuesses(t *testing.T) {
 			Appliance,
 		},
 		{
-			"OpenWrt guess with ssh only",
+			"OpenWrt guess with Dropbear ssh only is an access point",
 			func() Signals {
 				s := named(withPorts(openwrt, 95, closedTCP, cat(22, "remote")), "Kjeller")
 				s.Banners = []string{"ssh dropbear_2024.86 SSH dropbear_2024.86"}
 				return s
 			}(),
-			Unknown,
+			AccessPoint,
 		},
 		{
 			"OpenWrt guess loses to Hue hostname",
@@ -827,10 +827,10 @@ func TestClassify_HTTPTitles(t *testing.T) {
 			Banners:    []string{"http nginx/1.24.0 HTTP 200 http - Devialet Configuration"},
 			HTTPTitles: []string{"Devialet Configuration"},
 		}, TVMedia},
-		{"OpenWrt AP named after a room, LuCI title", openwrt("Soverom", "Soverom - LuCI"), Router},
-		{"OpenWrt AP without a title stays unknown", openwrt("Kjeller"), Unknown},
-		{"OpenWrt with an AP host name", openwrt("ap-kjeller", "OpenWrt - LuCI"), AccessPoint},
-		{"OpenWrt with an AP vendor", Signals{Vendor: "Ubiquiti Inc", HTTPTitles: []string{"LuCI"}}, AccessPoint},
+		{"OpenWrt AP with a LuCI title", openwrt("Soverom", "Soverom - LuCI"), AccessPoint},
+		{"LuCI title alone, no DNS or DHCP", Signals{HTTPTitles: []string{"OpenWrt - LuCI"}}, AccessPoint},
+		{"LuCI title on a host serving DNS and DHCP", Signals{HTTPTitles: []string{"OpenWrt - LuCI"},
+			OpenPorts: ports(tcp(22), udp(53), udp(67))}, Router},
 		{"MikroTik", titled("RouterOS router configuration page", web), Router},
 		{"Fritz!Box", titled("FRITZ!Box", web), Router},
 		{"generic router UI", titled("TP-LINK Wireless Router WR841N", web), Router},
@@ -895,4 +895,64 @@ func TestClassify_HTTPTitleCountsOnce(t *testing.T) {
 		HTTPTitles: []string{"Login"},
 	})
 	assert.Positive(t, got.Scores[NAS])
+}
+
+// TestClassify_OpenWrt covers the OpenWrt access points on the live test
+// instance: a stale "OpenWrt Kamikaze" OS guess (no closed-port evidence),
+// a Dropbear banner, ssh and 8080, no MAC, room names.
+func TestClassify_OpenWrt(t *testing.T) {
+	kamikaze := func(name, dropbear string, open ...Port) Signals {
+		s := Signals{OSFamily: "Linux", OSName: "OpenWrt Kamikaze 7.09 (Linux 2.6.22)", OSAccuracy: 95,
+			Hostnames: names(name), OpenPorts: open}
+		if dropbear != "" {
+			s.Banners = []string{"ssh " + dropbear + " SSH " + dropbear + " SHA256:abc"}
+		}
+		return s
+	}
+	ssh := Port{Number: 22, Protocol: "tcp", Category: "remote", Service: "ssh"}
+	web := Port{Number: 8080, Protocol: "tcp", Category: "web", Service: "http-proxy"}
+	// An exact fingerprint (accuracy 100 with an open and a closed port)
+	// counts in full; the DNS/DHCP decision must still win.
+	accurate := func(open ...Port) Signals {
+		return Signals{OSFamily: "Linux", OSName: "OpenWrt 21.02 (Linux 5.4)", OSAccuracy: 100,
+			OSPortEvidence: OSPortsOpenAndClosed, OpenPorts: open,
+			Banners: []string{"ssh dropbear_2022.82 SSH dropbear_2022.82"}}
+	}
+
+	tests := []struct {
+		name   string
+		in     Signals
+		want   Type
+		detail string
+	}{
+		{"Soverom", kamikaze("Soverom", "dropbear_2025.89", ssh, web), AccessPoint, "OpenWrt without DNS/DHCP"},
+		{"Kjeller", kamikaze("Kjeller", "dropbear_2024.86", ssh), AccessPoint, "OpenWrt without DNS/DHCP"},
+		{"Kjellertrapp", kamikaze("Kjellertrapp", "dropbear_2025.89", ssh, web), AccessPoint,
+			"OpenWrt without DNS/DHCP"},
+		{"OpenWrt router serving DNS and DHCP", kamikaze("openwrt", "dropbear_2025.89", ssh,
+			Port{Number: 53, Protocol: "tcp", Category: "network"}, Port{Number: 53, Protocol: "udp"},
+			Port{Number: 67, Protocol: "udp"}), Router, "OpenWrt with DNS/DHCP"},
+		{"Hue bridge with the same OS guess stays smart home", func() Signals {
+			s := kamikaze("Hue-Bridge", "", Port{Number: 80, Protocol: "tcp", Category: "web", Service: "http"},
+				Port{Number: 443, Protocol: "tcp", Category: "web", Service: "https"})
+			s.Banners = []string{"http nginx HTTP 200 http", "https nginx HTTP 200 https"}
+			return s
+		}(), SmartHome, ""},
+		{"accurate OpenWrt fingerprint, no DNS or DHCP", accurate(ssh, tcp(80)), AccessPoint,
+			"OpenWrt without DNS/DHCP"},
+		{"accurate OpenWrt fingerprint serving DNS", accurate(ssh, tcp(80), udp(53)), Router,
+			"OpenWrt with DNS/DHCP"},
+		{"OpenWrt guess without Dropbear is not OpenWrt evidence", kamikaze("Kjeller", "", ssh), Unknown, ""},
+		{"Dropbear without the OpenWrt guess is not OpenWrt evidence",
+			Signals{Banners: []string{"ssh dropbear_2022.83"}, OpenPorts: ports(ssh)}, Unknown, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := Classify(tt.in)
+			assert.Equal(t, tt.want, got.Type, "scores: %v", got.Scores)
+			if tt.detail != "" {
+				assert.Contains(t, got.Evidence, Evidence{Source: EvidenceOpenWrt, Detail: tt.detail, Points: 45})
+			}
+		})
+	}
 }
