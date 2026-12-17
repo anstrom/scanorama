@@ -515,6 +515,11 @@ interface ComparePanelProps {
   onClose: () => void;
 }
 
+/** Identifies the network(s) a run scanned, so runs can be matched. */
+function networkKey(j: DiscoveryJobResponse): string {
+  return [...(j.networks ?? [])].sort().join(",");
+}
+
 function ComparePanel({
   jobs,
   runA,
@@ -536,15 +541,31 @@ function ComparePanel({
       j.method && (DISCOVERY_METHOD_LABELS[j.method] ?? j.method),
       timestamp && new Date(timestamp).toLocaleString(),
     ].filter(Boolean).join(" · ");
-    return { id: j.id ?? "", label };
+    return { id: j.id ?? "", label, networkKey: networkKey(j) };
   });
+  // A run with no recorded network is unknown: it neither restricts nor is restricted.
+  const baselineKey = options.find((o) => o.id === runA)?.networkKey || undefined;
   const counts = new Map<string, number>();
   for (const { label } of options) counts.set(label, (counts.get(label) ?? 0) + 1);
-  const runOptions = options.map(({ id, label }) => (
-    <option key={id} value={id}>
-      {!label ? id : counts.get(label) === 1 ? label : label + " · " + id.slice(0, 8)}
-    </option>
-  ));
+  const renderOptions = (restrictToBaseline: boolean) =>
+    options.map(({ id, label, networkKey: key }) => {
+      const otherNetwork =
+        restrictToBaseline && baselineKey !== undefined && key !== "" && key !== baselineKey;
+      return (
+        <option
+          key={id}
+          value={id}
+          disabled={otherNetwork}
+          title={
+            otherNetwork
+              ? "Different network from the baseline run; only runs of the same network can be compared"
+              : undefined
+          }
+        >
+          {!label ? id : counts.get(label) === 1 ? label : label + " · " + id.slice(0, 8)}
+        </option>
+      );
+    });
 
   return (
     <div className="bg-surface border border-border rounded-lg p-4 space-y-4">
@@ -569,12 +590,21 @@ function ComparePanel({
           <label className="text-xs text-text-muted">Baseline (A)</label>
           <select
             value={runA}
-            onChange={(e) => onRunAChange(e.target.value)}
+            onChange={(e) => {
+              const next = e.target.value;
+              onRunAChange(next);
+              // Drop a current run that is on another network than the new baseline.
+              const nextKey = options.find((o) => o.id === next)?.networkKey;
+              const bKey = options.find((o) => o.id === runB)?.networkKey;
+              if (nextKey && bKey && nextKey !== bKey) {
+                onRunBChange("");
+              }
+            }}
             aria-label="Baseline run A"
             className="bg-surface-raised border border-border rounded px-2 py-1.5 text-xs text-text-secondary focus:outline-none focus:border-accent"
           >
             <option value="">Select a run…</option>
-            {runOptions}
+            {renderOptions(false)}
           </select>
         </div>
 
@@ -589,8 +619,13 @@ function ComparePanel({
             className="bg-surface-raised border border-border rounded px-2 py-1.5 text-xs text-text-secondary focus:outline-none focus:border-accent"
           >
             <option value="">Select a run…</option>
-            {runOptions}
+            {renderOptions(true)}
           </select>
+          {baselineKey !== undefined && (
+            <p className="text-[11px] text-text-muted">
+              Only runs of the baseline&apos;s network can be selected.
+            </p>
+          )}
         </div>
       </div>
 
