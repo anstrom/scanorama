@@ -7,6 +7,7 @@ import (
 	"time"
 
 	nmap "github.com/Ullaakut/nmap/v3"
+	"github.com/anstrom/scanorama/internal/osfamily"
 )
 
 const (
@@ -15,7 +16,6 @@ const (
 	nseScriptSSLCert   = "ssl-cert"
 	nseScriptSMBOSDisc = "smb-os-discovery"
 	nseScriptNBStat    = "nbstat"
-	osWindows          = "Windows"
 )
 
 // parsePortScripts extracts structured NSE data from nmap port-level scripts.
@@ -134,7 +134,8 @@ func applySSBOSDiscovery(s *nmap.Script, host *Host) {
 			if host.OSAccuracy == 0 && host.OSName == "" {
 				host.OSName = e.Value
 				host.OSAccuracy = 60 // SMB OS is reliable but not fingerprint-grade
-				host.OSFamily = osWindows
+				host.OSFamily = osfamily.Windows
+				host.OSMethod = osMethodSMB
 			}
 		case "domain":
 			host.SMBDomain = e.Value
