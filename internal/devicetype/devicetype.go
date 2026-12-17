@@ -12,6 +12,10 @@ package devicetype
 type Type string
 
 // The device types. Unknown is assigned when no type scores above Threshold.
+// Appliance covers household appliances (washers, ovens, fridges, robot
+// vacuums), Climate heating, cooling and ventilation, and Energy EV
+// chargers, solar inverters, home batteries and energy meters. SmartHome
+// keeps hubs, bridges, plugs and voice assistants.
 const (
 	Router      Type = "router"
 	Switch      Type = "switch"
@@ -27,6 +31,9 @@ const (
 	Phone       Type = "phone"
 	Tablet      Type = "tablet"
 	TVMedia     Type = "tv_media"
+	Appliance   Type = "appliance"
+	Climate     Type = "climate"
+	Energy      Type = "energy"
 	IoT         Type = "iot"
 	SmartHome   Type = "smart_home"
 	GameConsole Type = "game_console"
@@ -51,7 +58,7 @@ const (
 // (a NAS is also a server; a laptop is also a workstation).
 var all = []Type{
 	Printer, Camera, NAS, Hypervisor, Firewall, Router, AccessPoint, Switch,
-	VoIP, GameConsole, TVMedia, SmartHome, IoT, Phone, Tablet, Laptop,
+	VoIP, GameConsole, TVMedia, Appliance, Climate, Energy, SmartHome, IoT, Phone, Tablet, Laptop,
 	Workstation, Server, Unknown,
 }
 
