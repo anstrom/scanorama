@@ -168,19 +168,26 @@ vi.mock("@tanstack/react-router", async (importOriginal) => {
     Link: ({
       to,
       params,
+      search,
       children,
       className,
     }: {
       to: string;
       params?: Record<string, string>;
+      search?: Record<string, string | undefined>;
       children: ReactNode;
       className?: string;
     }) => {
       const resolved = params
         ? to.replace(/\$(\w+)/g, (_, k) => params[k] ?? "")
         : to;
+      const query = new URLSearchParams(
+        Object.entries(search ?? {}).filter(
+          (e): e is [string, string] => e[1] != null,
+        ),
+      ).toString();
       return (
-        <a href={`#${resolved}`} className={className}>
+        <a href={`#${resolved}${query ? `?${query}` : ""}`} className={className}>
           {children}
         </a>
       );
@@ -1123,6 +1130,61 @@ describe("HostsPage", () => {
       const panel = await openPanel();
       const cell = within(panel).getByText("10.0.1.1, 10.0.1.2 +10 more");
       expect(cell).toHaveAttribute("title", targets.join(", "));
+    });
+
+    it("tells scans of one host apart by name, type, ports and age", async () => {
+      const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+      mockUseHostScans.mockReturnValue({
+        data: {
+          data: [
+            {
+              id: "11111111-1111-4111-8111-111111111111",
+              name: "smart-scan: os_detection",
+              scan_type: "syn",
+              ports_scanned: "22,80",
+              status: "completed",
+              progress: 100,
+              targets: ["192.168.1.1"],
+              started_at: ago(2 * 24 * 3600 * 1000),
+              completed_at: ago(2 * 24 * 3600 * 1000 - 60000),
+              created_at: ago(2 * 24 * 3600 * 1000),
+            },
+            {
+              id: "22222222-2222-4222-8222-222222222222",
+              name: "smart-scan: ports",
+              scan_type: "connect",
+              ports_scanned: "1-1024",
+              status: "completed",
+              progress: 100,
+              targets: ["192.168.1.1"],
+              started_at: ago(3600 * 1000),
+              created_at: ago(3600 * 1000),
+            },
+          ],
+          pagination: { page: 1, page_size: 5, total_items: 2, total_pages: 1 },
+        },
+        isLoading: false,
+      } as unknown as ReturnType<typeof useHostScans>);
+
+      const panel = await openPanel();
+      const osScan = within(panel).getByRole("link", {
+        name: "smart-scan: os_detection",
+      });
+      const portScan = within(panel).getByRole("link", {
+        name: "smart-scan: ports",
+      });
+      expect(osScan).toHaveAttribute(
+        "href",
+        "#/scans?scan=11111111-1111-4111-8111-111111111111",
+      );
+      expect(portScan).toHaveAttribute(
+        "href",
+        "#/scans?scan=22222222-2222-4222-8222-222222222222",
+      );
+      expect(within(panel).getByText(/syn · 22,80/)).toBeInTheDocument();
+      expect(within(panel).getByText(/connect · 1-1024/)).toBeInTheDocument();
+      expect(within(panel).getByText(/2d ago/)).toBeInTheDocument();
+      expect(within(panel).getByText(/1h ago/)).toBeInTheDocument();
     });
 
     it("advances to the next scan history page when Next is clicked", async () => {

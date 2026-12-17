@@ -30,10 +30,15 @@ const dashboardRoute = createRoute({
   component: DashboardPage,
 });
 
+const scansSearchSchema = z.object({
+  scan: z.string().uuid().optional().catch(undefined),
+});
+
 const scansRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/scans",
   component: ScansPage,
+  validateSearch: scansSearchSchema,
 });
 
 const scanDiffSearchSchema = z.object({

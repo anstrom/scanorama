@@ -4,7 +4,6 @@ package db
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	stderrors "errors"
 	"fmt"
 	"log/slog"
@@ -978,73 +977,6 @@ func (r *HostRepository) getHostScansCount(ctx context.Context, hostID uuid.UUID
 	return total, nil
 }
 
-// processHostScanRow processes a single host scan row from query results.
-func processHostScanRow(rows *sql.Rows) (*Scan, error) {
-	scan := &Scan{}
-	var scheduleID uuid.NullUUID
-	var profileID sql.NullString
-	var description sql.NullString
-	var startedAt sql.NullTime
-	var completedAt sql.NullTime
-	var options string
-	// network::text returns a single CIDR string — scan into a plain string
-	// and wrap it in a slice afterward.
-	var targetsStr string
-	// '[]'::jsonb comes back from the driver as raw []byte — scan into that
-	// and unmarshal afterward; scanning directly into *[]string is unsupported.
-	var tagsJSON []byte
-
-	err := rows.Scan(
-		&scan.ID,
-		&scan.Name,
-		&description,
-		&targetsStr,
-		&scan.ScanType,
-		&scan.Ports,
-		&profileID,
-		&scan.Status,
-		&startedAt,
-		&completedAt,
-		&scan.CreatedAt,
-		&scheduleID,
-		&tagsJSON,
-		&options,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("failed to scan host scan row: %w", err)
-	}
-
-	// Handle nullable fields.
-	scan.Targets = []string{targetsStr}
-
-	// Unmarshal tags JSON; default to empty slice on null/invalid.
-	if len(tagsJSON) > 0 {
-		if err := json.Unmarshal(tagsJSON, &scan.Tags); err != nil {
-			scan.Tags = []string{}
-		}
-	} else {
-		scan.Tags = []string{}
-	}
-
-	if description.Valid {
-		scan.Description = description.String
-	}
-	if profileID.Valid {
-		scan.ProfileID = &profileID.String
-	}
-	if startedAt.Valid {
-		scan.StartedAt = &startedAt.Time
-	}
-	if completedAt.Valid {
-		scan.CompletedAt = &completedAt.Time
-	}
-	if scheduleID.Valid {
-		scan.ScheduleID = &scheduleID.UUID
-	}
-
-	return scan, nil
-}
-
 // GetHostScans retrieves the scans that included a specific host, newest
 // first, with pagination. See hostScansFromWhere for what "included" means.
 func (r *HostRepository) GetHostScans(
@@ -1057,23 +989,24 @@ func (r *HostRepository) GetHostScans(
 	}
 
 	// Get the actual scans with pagination.
+	// The same columns, in the same order, as ListScans, so processScanRow
+	// maps both and a scan reads the same in the two lists.
 	query := `
 		SELECT
 			sj.id,
 			COALESCE(sj.execution_details->>'name', n.name, '')           AS name,
 			COALESCE(sj.execution_details->>'description', n.description) AS description,
-			COALESCE(n.cidr::text, sj.execution_details->'scan_targets'->>0, '') AS targets,
-			COALESCE(sj.execution_details->>'scan_type', sp.scan_type, n.scan_type, 'connect') AS scan_type,
+			n.cidr::text                                                   AS network_cidr,
+			COALESCE(sj.execution_details->>'scan_type', sp.scan_type, n.scan_type, '') AS scan_type,
 			COALESCE(sj.execution_details->>'ports', n.scan_ports, '')    AS ports,
 			sj.profile_id,
 			sj.status,
+			sj.created_at,
 			sj.started_at,
 			sj.completed_at,
-			sj.created_at,
-			-- scan_jobs records no schedule, so there is none to report.
-			NULL::uuid AS schedule_id,
-			'[]'::jsonb AS tags,
-			'{}' AS options` + hostScansFromWhere + `
+			sj.error_message,
+			sj.execution_details::text                                     AS execution_details` +
+		hostScansFromWhere + `
 		ORDER BY sj.created_at DESC, sj.id
 		OFFSET $2 LIMIT $3
 	`
@@ -1090,7 +1023,7 @@ func (r *HostRepository) GetHostScans(
 
 	var scans []*Scan
 	for rows.Next() {
-		scan, err := processHostScanRow(rows)
+		scan, err := processScanRow(rows)
 		if err != nil {
 			return nil, 0, err
 		}

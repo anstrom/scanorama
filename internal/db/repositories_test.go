@@ -1527,6 +1527,73 @@ func TestHostRepository_GetHostScans(t *testing.T) {
 	}
 }
 
+// TestHostRepository_GetHostScans_MatchesScanList checks that a host's scan
+// history returns the same data as the scans list for a scan with several
+// targets and for a failed scan.
+func TestHostRepository_GetHostScans_MatchesScanList(t *testing.T) {
+	db := connectTestDB(t)
+	ctx := context.Background()
+	const (
+		ip   = "203.0.113.171"
+		name = "host-scans-parity-"
+	)
+	cleanup := func() {
+		_, _ = db.ExecContext(ctx, "DELETE FROM scan_jobs WHERE execution_details->>'name' LIKE $1", name+"%")
+		_, _ = db.ExecContext(ctx, "DELETE FROM hosts WHERE ip_address = $1::inet", ip)
+	}
+	cleanup()
+	defer cleanup()
+
+	hostID := uuid.New()
+	hostRepo := NewHostRepository(db)
+	require.NoError(t, hostRepo.CreateOrUpdate(ctx, &Host{
+		ID: hostID, IPAddress: IPAddr{IP: net.ParseIP(ip)}, Status: HostStatusUp,
+	}))
+
+	scanRepo := NewScanRepository(db)
+	multi, err := scanRepo.CreateScan(ctx, CreateScanInput{
+		Name: name + "multi", Targets: []string{ip, "203.0.113.172", "203.0.113.173"},
+		ScanType: "syn", Ports: "22,80",
+	})
+	require.NoError(t, err)
+	failed, err := scanRepo.CreateScan(ctx, CreateScanInput{
+		Name: name + "failed", Targets: []string{ip}, ScanType: "connect", Ports: "443",
+	})
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, `UPDATE scan_jobs SET status = 'completed', started_at = now() - interval '2 minutes',
+		completed_at = now() - interval '1 minute' WHERE id = $1`, multi.ID)
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, `UPDATE scan_jobs SET status = 'failed', started_at = now() - interval '1 minute',
+		completed_at = now(), error_message = 'nmap exited 1' WHERE id = $1`, failed.ID)
+	require.NoError(t, err)
+
+	listed, _, err := scanRepo.ListScans(ctx, ScanFilters{}, 0, 500)
+	require.NoError(t, err)
+	byID := map[uuid.UUID]*Scan{}
+	for _, s := range listed {
+		byID[s.ID] = s
+	}
+
+	hosted, total, err := hostRepo.GetHostScans(ctx, hostID, 0, 10)
+	require.NoError(t, err)
+	require.Equal(t, int64(2), total)
+	require.Len(t, hosted, 2)
+	for _, h := range hosted {
+		want, ok := byID[h.ID]
+		require.True(t, ok, "scan %s missing from the scans list", h.ID)
+		assert.Equal(t, want, h, "scan %s reads differently in host history", h.ID)
+	}
+	for _, h := range hosted {
+		switch h.ID {
+		case multi.ID:
+			assert.Len(t, h.Targets, 3)
+		case failed.ID:
+			require.NotNil(t, h.ErrorMessage)
+			assert.Equal(t, "nmap exited 1", *h.ErrorMessage)
+		}
+	}
+}
+
 // TestHostRepository_GetHostNetworks verifies that the derived membership view
 // returns every registered network whose CIDR contains the host's IP, ordered
 // by longest prefix first, and returns an empty (non-nil) slice when no network

@@ -3364,7 +3364,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Get scans associated with a specific host",
+                "description": "Get scans associated with a specific host, in the same shape as the scans list",
                 "produces": [
                     "application/json"
                 ],
@@ -3412,7 +3412,7 @@ const docTemplate = `{
                                         "data": {
                                             "type": "array",
                                             "items": {
-                                                "$ref": "#/definitions/handlers.HostScanResponse"
+                                                "$ref": "#/definitions/handlers.ScanResponse"
                                             }
                                         }
                                     }
@@ -10141,61 +10141,6 @@ const docTemplate = `{
                 },
                 "vendor": {
                     "type": "string"
-                }
-            }
-        },
-        "handlers.HostScanResponse": {
-            "type": "object",
-            "properties": {
-                "created_at": {
-                    "type": "string"
-                },
-                "duration": {
-                    "type": "string"
-                },
-                "end_time": {
-                    "type": "string"
-                },
-                "id": {
-                    "type": "string"
-                },
-                "name": {
-                    "type": "string"
-                },
-                "ports": {
-                    "type": "string"
-                },
-                "progress": {
-                    "type": "number"
-                },
-                "scan_type": {
-                    "type": "string",
-                    "enum": [
-                        "connect",
-                        "syn",
-                        "ack",
-                        "udp",
-                        "aggressive",
-                        "comprehensive"
-                    ]
-                },
-                "start_time": {
-                    "type": "string"
-                },
-                "status": {
-                    "type": "string",
-                    "enum": [
-                        "pending",
-                        "running",
-                        "completed",
-                        "failed"
-                    ]
-                },
-                "targets": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    }
                 }
             }
         },
