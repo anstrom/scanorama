@@ -689,6 +689,8 @@ func convertNmapHost(h *nmap.Host) *Host {
 		host.OSName = best.Name
 		host.OSAccuracy = best.Accuracy
 		host.OSMethod = osMethodNmap
+		reliable := osPortEvidence(h)
+		host.OSPortEvidence = &reliable
 		if len(best.Classes) > 0 {
 			class := best.Classes[0]
 			host.OSRawFamily = class.Family
