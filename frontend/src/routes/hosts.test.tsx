@@ -678,15 +678,15 @@ describe("HostsPage", () => {
   });
 
   // ── Open port count ───────────────────────────────────────────
-  // Column order: checkbox=0, IP=1, Hostname=2, Status=3, Type=4, OS=5, MAC=6,
-  //               Vendor=7, Open Ports=8, Last Seen=9, Scans=10, action=11
+  // Column order: checkbox=0, IP=1, Hostname=2, Status=3, Type=4, Confidence=5,
+  //               OS=6, MAC=7, Vendor=8, Open Ports=9, Last Seen=10, Scans=11, action=12
 
   it("shows open port count when open_ports is set", () => {
     render(<HostsPage />);
     const rows = screen.getAllByRole("row");
-    // host-1 has open_ports: 3 (observed_ports: 9 is not shown) — Open Ports column is index 8
+    // host-1 has open_ports: 3 (observed_ports: 9 is not shown) — Open Ports column is index 9
     const cells = within(rows[1]).getAllByRole("cell");
-    expect(cells[8]).toHaveTextContent("3");
+    expect(cells[9]).toHaveTextContent("3");
   });
 
   it("shows 0 when a host has observed ports but none open", () => {
@@ -700,7 +700,7 @@ describe("HostsPage", () => {
     );
     render(<HostsPage />);
     const cells = within(screen.getAllByRole("row")[1]).getAllByRole("cell");
-    expect(cells[8]).toHaveTextContent("0");
+    expect(cells[9]).toHaveTextContent("0");
   });
 
   it("shows em-dash for open ports when open_ports is missing", () => {
@@ -708,12 +708,12 @@ describe("HostsPage", () => {
     const rows = screen.getAllByRole("row");
     // host-3 has no open_ports
     const cells = within(rows[3]).getAllByRole("cell");
-    expect(cells[8]).toHaveTextContent("—");
+    expect(cells[9]).toHaveTextContent("—");
   });
 
   // ── OS column ─────────────────────────────────────────────────
-  // Column order: checkbox=0, IP=1, Hostname=2, Status=3, Type=4, OS=5, MAC=6,
-  //               Vendor=7, Open Ports=8, Last Seen=9, Scans=10, action=11
+  // Column order: checkbox=0, IP=1, Hostname=2, Status=3, Type=4, Confidence=5,
+  //               OS=6, MAC=7, Vendor=8, Open Ports=9, Last Seen=10, Scans=11, action=12
 
   it("renders os_family when present", () => {
     render(<HostsPage />);
@@ -726,8 +726,23 @@ describe("HostsPage", () => {
     render(<HostsPage />);
     const rows = screen.getAllByRole("row");
     const cells = within(rows[3]).getAllByRole("cell");
-    // host-3 has no os_family — OS column is index 5
-    expect(cells[5]).toHaveTextContent("—");
+    // host-3 has no os_family — OS column is index 6
+    expect(cells[6]).toHaveTextContent("—");
+  });
+
+  it("marks a manual OS in the OS column", () => {
+    mockUseHosts.mockReturnValue(
+      makeUseHostsResult({
+        data: {
+          data: [{ ...mockHosts[0], os_family: "iOS", os_source: "manual" }],
+          pagination: { page: 1, page_size: 50, total_items: 1, total_pages: 1 },
+        },
+      }),
+    );
+    render(<HostsPage />);
+    const cells = within(screen.getAllByRole("row")[1]).getAllByRole("cell");
+    expect(cells[6]).toHaveTextContent("iOS");
+    expect(within(cells[6]).getByLabelText("set manually")).toBeInTheDocument();
   });
 
   // ── Device type column ────────────────────────────────────────
@@ -746,6 +761,55 @@ describe("HostsPage", () => {
     const rows = screen.getAllByRole("row");
     const cells = within(rows[3]).getAllByRole("cell");
     expect(cells[4]).toHaveTextContent("Unknown");
+  });
+
+  // ── Confidence column and classification filter ───────────────
+
+  it("shows inferred confidence, flags low confidence and marks manual types", () => {
+    mockUseHosts.mockReturnValue(
+      makeUseHostsResult({
+        data: {
+          data: [
+            { ...mockHosts[0], id: "a", device_type_source: "inferred", device_type_confidence: 85 },
+            { ...mockHosts[0], id: "b", device_type_source: "inferred", device_type_confidence: 45 },
+            { ...mockHosts[0], id: "c", device_type_source: "manual" },
+            { ...mockHosts[0], id: "d", device_type_source: undefined, device_type: undefined },
+            { ...mockHosts[0], id: "e", device_type_source: "inferred", device_type_confidence: 0 },
+          ],
+          pagination: { page: 1, page_size: 50, total_items: 5, total_pages: 1 },
+        },
+      }),
+    );
+    render(<HostsPage />);
+    const confidence = (row: number) =>
+      within(screen.getAllByRole("row")[row]).getAllByRole("cell")[5];
+    expect(confidence(1)).toHaveTextContent("85%");
+    expect(confidence(2)).toHaveTextContent("45%");
+    expect(within(confidence(2)).getByText("45%")).toHaveClass("text-warning");
+    expect(confidence(3)).toHaveTextContent("manual");
+    expect(confidence(4)).toHaveTextContent("—");
+    expect(confidence(5)).toHaveTextContent("0%");
+  });
+
+  it("sorts by confidence", async () => {
+    render(<HostsPage />);
+    await userEvent.click(screen.getByRole("columnheader", { name: "Confidence" }));
+    expect(mockUseHosts).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sort_by: "device_type_confidence" }),
+    );
+  });
+
+  it.each([
+    ["low", { max_confidence: 59 }],
+    ["manual", { device_type_source: "manual" }],
+    ["unclassified", { device_type_source: "unclassified" }],
+  ])("passes the %s classification filter to useHosts", async (value, params) => {
+    render(<HostsPage />);
+    await userEvent.selectOptions(
+      screen.getByRole("combobox", { name: /filter by classification/i }),
+      value,
+    );
+    expect(mockUseHosts).toHaveBeenLastCalledWith(expect.objectContaining({ ...params, page: 1 }));
   });
 
   it("passes the device type filter to useHosts", async () => {
