@@ -138,12 +138,28 @@ export function serializeFilter(expr: FilterExpr | null): string | undefined {
   } catch { return undefined; }
 }
 
+/** Encoded Hosts-page `?filter=` value matching hosts that meet every condition. */
+export function hostsFilter(...conditions: FilterCondition[]): string | undefined {
+  return serializeFilter({ op: "AND", conditions });
+}
+
 /** Encoded Hosts-page `?filter=` value matching hosts with `port` open (any protocol). */
 export function openPortHostsFilter(port: number): string | undefined {
-  return serializeFilter({
-    op: "AND",
-    conditions: [{ field: "open_port", cmp: "is", value: String(port) }],
-  });
+  return hostsFilter({ field: "open_port", cmp: "is", value: String(port) });
+}
+
+/** How long a host may go unseen before the dashboard counts it as stale. */
+export const STALE_HOST_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * Encoded Hosts-page `?filter=` value matching the dashboard's stale count:
+ * last seen before the cutoff and not already marked gone.
+ */
+export function staleHostsFilter(now = Date.now()): string | undefined {
+  return hostsFilter(
+    { field: "last_seen", cmp: "lt", value: new Date(now - STALE_HOST_AGE_MS).toISOString() },
+    { field: "status", cmp: "is_not", value: "gone" },
+  );
 }
 
 export function deserializeFilter(encoded: string | undefined): FilterExpr | null {
