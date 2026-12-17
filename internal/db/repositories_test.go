@@ -1800,3 +1800,58 @@ func TestScanRepository_GetScanResults_PagesEveryRowOnce(t *testing.T) {
 		assert.Equal(t, 1, n, "row %s appeared on %d pages", id, n)
 	}
 }
+
+// A partial rescan only supersedes the (port, protocol) pairs it observed.
+func TestListHostsLatestPortState(t *testing.T) {
+	db := connectTestDB(t)
+	ctx := context.Background()
+	hosts := NewHostRepository(db)
+	scans := NewScanRepository(db)
+	const ip = "203.0.113.163"
+	var id uuid.UUID
+	require.NoError(t, db.QueryRowContext(ctx,
+		"INSERT INTO hosts (ip_address, status) VALUES ($1::inet, 'up') RETURNING id", ip).Scan(&id))
+	t.Cleanup(func() { _, _ = db.ExecContext(ctx, "DELETE FROM hosts WHERE id=$1", id) })
+
+	check := func(wantOpen, wantScans int) {
+		t.Helper()
+		listed, _, err := hosts.ListHosts(ctx, &HostFilters{Search: ip, SortBy: "open_ports"}, 0, 10)
+		require.NoError(t, err)
+		require.Len(t, listed, 1)
+		assert.Equal(t, wantOpen, listed[0].TotalPorts)
+		assert.Equal(t, wantScans, listed[0].ScanCount)
+		detail, err := hosts.GetHost(ctx, id)
+		require.NoError(t, err)
+		open := 0
+		for _, p := range detail.Ports {
+			if p.State == "open" {
+				open++
+			}
+		}
+		assert.Equal(t, wantOpen, open)
+	}
+	check(0, 0)
+	for i, state := range []string{"open", "closed"} {
+		job, err := scans.CreateScan(ctx, CreateScanInput{
+			Name: "test-latest-port-state", Targets: []string{ip}, ScanType: "connect", Ports: "53,80",
+		})
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = scans.DeleteScan(ctx, job.ID) })
+		_, err = db.ExecContext(ctx, "UPDATE scan_jobs SET started_at=now(), status='completed' WHERE id=$1", job.ID)
+		require.NoError(t, err)
+		at := time.Now().UTC().Add(time.Duration(i-1) * time.Hour)
+		_, err = db.ExecContext(ctx, `
+			INSERT INTO port_scans (job_id,host_id,port,protocol,state,scanned_at)
+			VALUES ($1,$2,53,'tcp',$3,$4), ($1,$2,80,'tcp','open',$4)`, job.ID, id, state, at)
+		require.NoError(t, err)
+		if i == 0 {
+			_, err = db.ExecContext(ctx, `
+				INSERT INTO port_scans (job_id,host_id,port,protocol,state,scanned_at)
+				VALUES ($1,$2,53,'udp','open',$3),
+            ($1,$2,53,NULL,'open',NULL),
+            ($1,$2,81,NULL,'closed',NULL)`, job.ID, id, at)
+			require.NoError(t, err)
+		}
+		check(3-i, i+1)
+	}
+}
