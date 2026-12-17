@@ -10596,6 +10596,7 @@ const docTemplate = `{
                     }
                 },
                 "os": {
+                    "description": "OS is the OS family. Known names are normalized as scan results are\n(\"FreeBSD\" → \"BSD\", \"Mac OS X\" → \"macOS\"); others are kept as given.",
                     "type": "string"
                 },
                 "os_version": {
@@ -10894,6 +10895,7 @@ const docTemplate = `{
                     "maxLength": 10000
                 },
                 "os": {
+                    "description": "OS is the OS family, normalized like HostRequest.OS; empty leaves it\nunchanged.",
                     "type": "string"
                 },
                 "os_version": {

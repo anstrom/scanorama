@@ -2807,6 +2807,10 @@ export interface components {
             metadata?: {
                 [key: string]: string;
             };
+            /**
+             * @description OS is the OS family. Known names are normalized as scan results are
+             *     ("FreeBSD" → "BSD", "Mac OS X" → "macOS"); others are kept as given.
+             */
             os?: string;
             os_version?: string;
             tags?: string[];
@@ -2936,6 +2940,10 @@ export interface components {
             };
             /** @description Notes sets the free-form host notes; an empty string clears them. */
             notes?: string;
+            /**
+             * @description OS is the OS family, normalized like HostRequest.OS; empty leaves it
+             *     unchanged.
+             */
             os?: string;
             os_version?: string;
             /** @description Tags replaces the tag list; an empty list clears it. */
