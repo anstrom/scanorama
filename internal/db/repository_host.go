@@ -344,11 +344,11 @@ const listHostsBaseQuery = `
 			h.timeout_count,
 			h.tags,
 			h.knowledge_score,
-			CASE WHEN COUNT(DISTINCT ps.id) = 0 THEN NULL
-			     ELSE COUNT(DISTINCT ps.id) FILTER (WHERE ps.state = 'open')
+			CASE WHEN COUNT(ps.id) = 0 THEN NULL
+			     ELSE COUNT(ps.id) FILTER (WHERE ps.latest = 1 AND ps.state = 'open')
 			END AS open_ports,
-			COUNT(DISTINCT ps.id) AS total_ports_scanned,
-			CASE WHEN COUNT(DISTINCT ps.id) = 0 THEN NULL
+			COUNT(ps.id) FILTER (WHERE ps.latest = 1) AS total_ports_scanned,
+			CASE WHEN COUNT(ps.id) = 0 THEN NULL
 			     ELSE COUNT(DISTINCT sj2.id) FILTER (WHERE sj2.status = 'completed')
 			END AS scan_count,
 			h.device_id,
@@ -361,9 +361,15 @@ const listHostsBaseQuery = `
 			h.device_type_source,
 			h.device_type_confidence
 		FROM hosts h
-		LEFT JOIN port_scans ps ON h.id = ps.host_id
-		LEFT JOIN port_scans ps2 ON h.id = ps2.host_id
-		LEFT JOIN scan_jobs sj2 ON sj2.id = ps2.job_id
+		-- Rank per host before aggregation. Keep historical jobs for scan_count
+		-- but count only the latest state of each pair, as in fetchHostPorts.
+		LEFT JOIN LATERAL (
+			SELECT id, job_id, state, ROW_NUMBER() OVER (
+				PARTITION BY port, COALESCE(protocol, 'tcp') ORDER BY scanned_at DESC NULLS LAST, id DESC
+			) AS latest
+			FROM port_scans WHERE host_id = h.id
+		) ps ON true
+		LEFT JOIN scan_jobs sj2 ON sj2.id = ps.job_id
 		LEFT JOIN devices dv ON dv.id = h.device_id
 	`
 
@@ -504,15 +510,15 @@ func (r *HostRepository) CreateHost(ctx context.Context, input CreateHostInput) 
 // and host.TotalPorts.
 func (r *HostRepository) fetchHostPorts(ctx context.Context, hostID uuid.UUID, host *Host) error {
 	portsQuery := `
-		SELECT DISTINCT ON (port, protocol)
+		SELECT DISTINCT ON (port, COALESCE(protocol, 'tcp'))
 			port,
-			protocol,
+			COALESCE(protocol, 'tcp'),
 			state,
 			COALESCE(service_name, '') AS service_name,
 			scanned_at
 		FROM port_scans
 		WHERE host_id = $1
-		ORDER BY port, protocol, scanned_at DESC
+		ORDER BY port, COALESCE(protocol, 'tcp'), scanned_at DESC NULLS LAST, id DESC
 	`
 
 	portRows, err := r.db.QueryContext(ctx, portsQuery, hostID)
@@ -527,9 +533,11 @@ func (r *HostRepository) fetchHostPorts(ctx context.Context, hostID uuid.UUID, h
 
 	for portRows.Next() {
 		var pi PortInfo
-		if err := portRows.Scan(&pi.Port, &pi.Protocol, &pi.State, &pi.Service, &pi.LastSeen); err != nil {
+		var seen sql.NullTime
+		if err := portRows.Scan(&pi.Port, &pi.Protocol, &pi.State, &pi.Service, &seen); err != nil {
 			return fmt.Errorf("failed to scan port row: %w", err)
 		}
+		pi.LastSeen = seen.Time
 		host.TotalPorts++
 		host.Ports = append(host.Ports, pi)
 	}
