@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"net"
 	"net/http"
@@ -80,4 +81,83 @@ func TestHostHandler_ReclassifyDeviceType_Errors(t *testing.T) {
 			assert.Equal(t, tc.want, w.Code)
 		})
 	}
+}
+
+// fakeReclassifyStarter records the filters it was started with.
+type fakeReclassifyStarter struct {
+	n       int
+	err     error
+	filters *db.HostFilters
+}
+
+func (f *fakeReclassifyStarter) Start(_ context.Context, filters *db.HostFilters) (int, error) {
+	f.filters = filters
+	return f.n, f.err
+}
+
+func reclassifyAllRequest(query string) *http.Request {
+	return httptest.NewRequest(http.MethodPost, "/api/v1/hosts/device-type/reclassify"+query, nil)
+}
+
+func TestHostHandler_ReclassifyAllDeviceTypes_Accepted(t *testing.T) {
+	h, _, ctrl := newHostHandlerWithMock(t)
+	defer ctrl.Finish()
+	starter := &fakeReclassifyStarter{n: 12}
+	h.WithDeviceTypeReclassifier(starter)
+
+	w := httptest.NewRecorder()
+	h.ReclassifyAllDeviceTypes(w, reclassifyAllRequest("?device_type=camera&status=up"))
+
+	require.Equal(t, http.StatusAccepted, w.Code)
+	var raw map[string]any
+	require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
+	assert.EqualValues(t, 12, raw["queued"])
+	require.NotNil(t, starter.filters)
+	assert.Equal(t, "camera", starter.filters.DeviceType)
+	assert.Equal(t, "up", starter.filters.Status)
+}
+
+func TestHostHandler_ReclassifyAllDeviceTypes_BadFilter(t *testing.T) {
+	h, _, ctrl := newHostHandlerWithMock(t)
+	defer ctrl.Finish()
+	starter := &fakeReclassifyStarter{}
+	h.WithDeviceTypeReclassifier(starter)
+
+	w := httptest.NewRecorder()
+	h.ReclassifyAllDeviceTypes(w, reclassifyAllRequest("?device_type=toaster"))
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+	assert.Nil(t, starter.filters, "nothing is started for a bad filter")
+}
+
+func TestHostHandler_ReclassifyAllDeviceTypes_Errors(t *testing.T) {
+	cases := []struct {
+		name string
+		err  error
+		want int
+	}{
+		{"already running", errors.ErrConflictWithReason("device type reclassification", "running"),
+			http.StatusConflict},
+		{"database error", assert.AnError, http.StatusInternalServerError},
+		{"shutting down", errors.NewScanError(errors.CodeCanceled, "shutting down"), http.StatusServiceUnavailable},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h, _, ctrl := newHostHandlerWithMock(t)
+			defer ctrl.Finish()
+			h.WithDeviceTypeReclassifier(&fakeReclassifyStarter{err: tc.err})
+
+			w := httptest.NewRecorder()
+			h.ReclassifyAllDeviceTypes(w, reclassifyAllRequest(""))
+			assert.Equal(t, tc.want, w.Code)
+		})
+	}
+}
+
+func TestHostHandler_ReclassifyAllDeviceTypes_Unavailable(t *testing.T) {
+	h, _, ctrl := newHostHandlerWithMock(t)
+	defer ctrl.Finish()
+
+	w := httptest.NewRecorder()
+	h.ReclassifyAllDeviceTypes(w, reclassifyAllRequest(""))
+	assert.Equal(t, http.StatusServiceUnavailable, w.Code)
 }
