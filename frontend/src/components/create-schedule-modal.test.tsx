@@ -13,23 +13,48 @@ import { ScheduleFormModal } from "./create-schedule-modal";
 vi.mock("../api/hooks/use-schedules", () => ({
   useCreateSchedule: vi.fn(),
   useUpdateSchedule: vi.fn(),
+  useCreateSmartScanSchedule: vi.fn(),
+  useUpdateSmartScanSchedule: vi.fn(),
 }));
 
 vi.mock("../api/hooks/use-networks", () => ({
   useNetworks: vi.fn(),
 }));
 
-import { useCreateSchedule, useUpdateSchedule } from "../api/hooks/use-schedules";
+vi.mock("../api/hooks/use-profiles", () => ({
+  useProfiles: vi.fn(),
+}));
+
+vi.mock("../api/hooks/use-dashboard", () => ({
+  useStatsSummary: vi.fn(),
+}));
+
+import {
+  useCreateSchedule,
+  useUpdateSchedule,
+  useCreateSmartScanSchedule,
+  useUpdateSmartScanSchedule,
+} from "../api/hooks/use-schedules";
 import { useNetworks } from "../api/hooks/use-networks";
+import { useProfiles } from "../api/hooks/use-profiles";
+import { useStatsSummary } from "../api/hooks/use-dashboard";
 
 const mockUseCreateSchedule = vi.mocked(useCreateSchedule);
 const mockUseUpdateSchedule = vi.mocked(useUpdateSchedule);
+const mockUseCreateSmart = vi.mocked(useCreateSmartScanSchedule);
+const mockUseUpdateSmart = vi.mocked(useUpdateSmartScanSchedule);
 const mockUseNetworks = vi.mocked(useNetworks);
+const mockUseProfiles = vi.mocked(useProfiles);
+const mockUseStatsSummary = vi.mocked(useStatsSummary);
+
+function mutation(mutateAsync = vi.fn().mockResolvedValue({})) {
+  return { mutateAsync, isPending: false } as never;
+}
 
 // ── Fixtures ──────────────────────────────────────────────────────────────────
 
 const mockNetworksList = [
-  { id: "net-1", name: "Office LAN", cidr: "192.168.1.0/24" },
+  { id: "net-1", name: "Office LAN", cidr: "192.168.1.0/24", discovery_method: "arp" },
 ];
 
 function setupDefaultMocks() {
@@ -50,6 +75,24 @@ function setupDefaultMocks() {
     },
     isLoading: false,
   } as unknown as ReturnType<typeof useNetworks>);
+
+  mockUseCreateSmart.mockReturnValue(mutation());
+  mockUseUpdateSmart.mockReturnValue(mutation());
+
+  mockUseProfiles.mockReturnValue({
+    data: { data: [{ id: "linux-server", name: "Linux server" }] },
+    isLoading: false,
+  } as unknown as ReturnType<typeof useProfiles>);
+
+  mockUseStatsSummary.mockReturnValue({
+    data: {
+      hosts_by_os_family: [
+        { family: "Linux", count: 24 },
+        { family: "embedded", count: 20 },
+        { family: "unknown", count: 9 },
+      ],
+    },
+  } as unknown as ReturnType<typeof useStatsSummary>);
 }
 
 beforeEach(() => {
@@ -100,7 +143,7 @@ describe("ScheduleFormModal — edit mode", () => {
     expect(screen.getByDisplayValue("My Schedule")).toBeInTheDocument();
   });
 
-  it("sends back the settings the form has no fields for", async () => {
+  it("shows a scan schedule's stored settings and sends them back", async () => {
     const user = userEvent.setup();
     const mockUpdateAsync = vi.fn().mockResolvedValue({});
     mockUseUpdateSchedule.mockReturnValue({
@@ -113,7 +156,13 @@ describe("ScheduleFormModal — edit mode", () => {
         mode="edit"
         initial={{
           ...editInitial,
-          preserved: { live_hosts_only: true, profile_id: "linux-server" },
+          settings: {
+            live_hosts_only: true,
+            profile_id: "linux-server",
+            os_family: ["Linux"],
+            max_age_hours: 48,
+            discover_first: true,
+          },
         }}
         onClose={vi.fn()}
       />,
@@ -126,8 +175,12 @@ describe("ScheduleFormModal — edit mode", () => {
         expect.objectContaining({
           body: expect.objectContaining({
             name: "My Schedule",
+            type: "scan",
             live_hosts_only: true,
             profile_id: "linux-server",
+            os_family: ["Linux"],
+            max_age_hours: 48,
+            discover_first: true,
           }),
         }),
       );
@@ -183,4 +236,213 @@ it("blocks invalid cron input and shows the next run after correction", async ()
   await userEvent.type(field, "0 2 * * *");
   expect(field).toHaveAccessibleDescription("Next run: 02:00 UTC");
   expect(submit).toBeEnabled();
+});
+
+// ── Per-type fields ───────────────────────────────────────────────────────────
+
+describe("ScheduleFormModal — scan settings", () => {
+  it("defaults to the Auto profile and offers the families hosts report", () => {
+    render(<ScheduleFormModal mode="create" onClose={vi.fn()} />);
+    expect(screen.getByLabelText("Profile")).toHaveValue("auto");
+    expect(screen.getByLabelText("Linux")).not.toBeChecked();
+    expect(screen.getByLabelText("embedded")).toBeInTheDocument();
+    expect(screen.queryByLabelText("unknown")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Method")).not.toBeInTheDocument();
+  });
+
+  it("creates a scan schedule that discovers first, without a profile_id for Auto", async () => {
+    const user = userEvent.setup();
+    const create = vi.fn().mockResolvedValue({});
+    mockUseCreateSchedule.mockReturnValue(mutation(create));
+    render(<ScheduleFormModal mode="create" onClose={vi.fn()} />);
+
+    await user.type(screen.getByLabelText("Name"), "Nightly");
+    await user.selectOptions(screen.getByLabelText("Network"), "net-1");
+    await user.click(screen.getByLabelText("Discover new hosts first"));
+    await user.click(screen.getByLabelText("embedded"));
+    await user.click(screen.getByRole("button", { name: "Create schedule" }));
+
+    await waitFor(() => expect(create).toHaveBeenCalled());
+    const body = create.mock.calls[0][0];
+    expect(body).toMatchObject({
+      type: "scan",
+      network_id: "net-1",
+      discover_first: true,
+      os_family: ["embedded"],
+      live_hosts_only: false,
+    });
+    expect(body).not.toHaveProperty("profile_id");
+    expect(body).not.toHaveProperty("max_age_hours");
+  });
+
+  it("flags a stored profile that no longer exists", () => {
+    render(
+      <ScheduleFormModal
+        mode="edit"
+        initial={{ id: "s", name: "x", network_id: "net-1", type: "scan", settings: { profile_id: "gone" } }}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.getByLabelText("Profile")).toHaveValue("gone");
+    expect(screen.getByLabelText("Profile")).toHaveAccessibleDescription(
+      "This profile no longer exists. Choose another, or Auto.",
+    );
+  });
+
+  it("rejects a negative max host age", async () => {
+    const user = userEvent.setup();
+    const create = vi.fn();
+    mockUseCreateSchedule.mockReturnValue(mutation(create));
+    render(<ScheduleFormModal mode="create" onClose={vi.fn()} />);
+
+    await user.type(screen.getByLabelText("Name"), "Nightly");
+    await user.selectOptions(screen.getByLabelText("Network"), "net-1");
+    await user.type(screen.getByLabelText("Max host age (hours)"), "-3");
+    await user.click(screen.getByRole("button", { name: "Create schedule" }));
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Max host age must be a whole number of hours.");
+    expect(create).not.toHaveBeenCalled();
+  });
+});
+
+describe("ScheduleFormModal — discovery settings", () => {
+  it("shows the network's own method as the default and sends the chosen one", async () => {
+    const user = userEvent.setup();
+    const create = vi.fn().mockResolvedValue({});
+    mockUseCreateSchedule.mockReturnValue(mutation(create));
+    render(<ScheduleFormModal mode="create" onClose={vi.fn()} />);
+
+    await user.selectOptions(screen.getByLabelText("Type"), "discovery");
+    await user.type(screen.getByLabelText("Name"), "Sweep");
+    await user.selectOptions(screen.getByLabelText("Network"), "net-1");
+    expect(screen.getByRole("option", { name: "Network default (ARP)" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Profile")).not.toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText("Method"), "tcp");
+    await user.click(screen.getByLabelText("Detect operating systems"));
+    await user.click(screen.getByRole("button", { name: "Create schedule" }));
+
+    await waitFor(() => expect(create).toHaveBeenCalled());
+    expect(create.mock.calls[0][0]).toEqual({
+      name: "Sweep",
+      cron_expr: "0 2 * * *",
+      type: "discovery",
+      network_id: "net-1",
+      enabled: true,
+      method: "tcp",
+      detect_os: true,
+    });
+  });
+
+  it("leaves method out for the network default", async () => {
+    const user = userEvent.setup();
+    const update = vi.fn().mockResolvedValue({});
+    mockUseUpdateSchedule.mockReturnValue(mutation(update));
+    render(
+      <ScheduleFormModal
+        mode="edit"
+        initial={{ id: "s", name: "Sweep", network_id: "net-1", type: "discovery", settings: { detect_os: true } }}
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByLabelText("Detect operating systems")).toBeChecked();
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => expect(update).toHaveBeenCalled());
+    expect(update.mock.calls[0][0].body).not.toHaveProperty("method");
+  });
+});
+
+describe("ScheduleFormModal — smart scan", () => {
+  it("creates through the smart scan endpoint, without a network_id", async () => {
+    const user = userEvent.setup();
+    const createSmart = vi.fn().mockResolvedValue({});
+    const create = vi.fn();
+    mockUseCreateSmart.mockReturnValue(mutation(createSmart));
+    mockUseCreateSchedule.mockReturnValue(mutation(create));
+    render(<ScheduleFormModal mode="create" onClose={vi.fn()} />);
+
+    await user.selectOptions(screen.getByLabelText("Type"), "smart_scan");
+    await user.type(screen.getByLabelText("Name"), "Gaps");
+    await user.selectOptions(screen.getByLabelText("Network"), "192.168.1.0/24");
+    await user.type(screen.getByLabelText("Score threshold"), "70");
+    await user.type(screen.getByLabelText("Scans per run"), "25");
+    await user.click(screen.getByRole("button", { name: "Create schedule" }));
+
+    await waitFor(() => expect(createSmart).toHaveBeenCalled());
+    expect(createSmart.mock.calls[0][0]).toEqual({
+      name: "Gaps",
+      cron_expr: "0 2 * * *",
+      enabled: true,
+      score_threshold: 70,
+      max_staleness_hours: 0,
+      network_cidr: "192.168.1.0/24",
+      limit: 25,
+    });
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("rejects a score threshold over 100", async () => {
+    const user = userEvent.setup();
+    const createSmart = vi.fn();
+    mockUseCreateSmart.mockReturnValue(mutation(createSmart));
+    render(<ScheduleFormModal mode="create" onClose={vi.fn()} />);
+
+    await user.selectOptions(screen.getByLabelText("Type"), "smart_scan");
+    await user.type(screen.getByLabelText("Name"), "Gaps");
+    await user.type(screen.getByLabelText("Score threshold"), "101");
+    await user.click(screen.getByRole("button", { name: "Create schedule" }));
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Score threshold must be a whole number from 0 to 100.",
+    );
+    expect(createSmart).not.toHaveBeenCalled();
+  });
+
+  it("edits a smart scan schedule in place and keeps its type", async () => {
+    const user = userEvent.setup();
+    const updateSmart = vi.fn().mockResolvedValue({});
+    mockUseUpdateSmart.mockReturnValue(mutation(updateSmart));
+    render(
+      <ScheduleFormModal
+        mode="edit"
+        initial={{
+          id: "smart-1",
+          name: "Gaps",
+          cron_expr: "0 4 * * *",
+          type: "smart_scan",
+          enabled: false,
+          settings: { score_threshold: 60, max_staleness_hours: 12, network_cidr: "10.9.0.0/16", limit: 5 },
+        }}
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByLabelText("Type")).toBeDisabled();
+    expect(screen.getByLabelText("Score threshold")).toHaveValue(60);
+    expect(screen.getByLabelText("Network")).toHaveValue("10.9.0.0/16");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => expect(updateSmart).toHaveBeenCalled());
+    expect(updateSmart.mock.calls[0][0]).toEqual({
+      id: "smart-1",
+      body: {
+        name: "Gaps",
+        cron_expr: "0 4 * * *",
+        enabled: false,
+        score_threshold: 60,
+        max_staleness_hours: 12,
+        network_cidr: "10.9.0.0/16",
+        limit: 5,
+      },
+    });
+  });
+
+  it("does not offer smart scan when editing another type", () => {
+    render(
+      <ScheduleFormModal mode="edit" initial={{ id: "s", name: "x", type: "scan" }} onClose={vi.fn()} />,
+    );
+    expect(screen.getByRole("option", { name: "Smart scan" })).toBeDisabled();
+  });
 });

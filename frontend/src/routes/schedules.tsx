@@ -10,7 +10,11 @@ import {
   useDeleteSchedule,
 } from "../api/hooks/use-schedules";
 import { Skeleton, PaginationBar } from "../components";
-import { ScheduleFormModal } from "../components/create-schedule-modal";
+import {
+  ScheduleFormModal,
+  type ScheduleType,
+} from "../components/create-schedule-modal";
+import { DISCOVERY_METHOD_LABELS } from "../lib/discovery-methods";
 import { useToast } from "../components/toast-provider";
 import {
   formatRelativeTime,
@@ -93,6 +97,66 @@ function SkeletonRows({ colVis }: { colVis: Record<string, boolean> }) {
   );
 }
 
+// ── Settings ──────────────────────────────────────────────────────────────────
+
+const SCHEDULE_TYPE_LABELS: Record<string, string> = {
+  scan: "Scan",
+  discovery: "Discovery",
+  smart_scan: "Smart scan",
+};
+
+/** What a schedule's run does, by type, in the detail panel. */
+function ScheduleSettingsRows({ s }: { s: ScheduleResponse }) {
+  const type = SCHEDULE_TYPE_LABELS[s.type ?? ""] ?? s.type ?? "—";
+  if (s.type === "discovery") {
+    return (
+      <>
+        <MetaRow label="Type" value={type} />
+        <MetaRow label="Network" value={s.network_name ?? "—"} />
+        <MetaRow
+          label="Method"
+          value={s.method ? (DISCOVERY_METHOD_LABELS[s.method] ?? s.method) : "Network default"}
+        />
+        <MetaRow label="Detect OS" value={s.detect_os ? "Yes" : "No"} />
+      </>
+    );
+  }
+  if (s.type === "smart_scan") {
+    return (
+      <>
+        <MetaRow label="Type" value={type} />
+        <MetaRow label="Network" value={s.network_cidr || "All networks"} />
+        <MetaRow label="Score threshold" value={String(s.score_threshold || 80)} />
+        <MetaRow
+          label="Max staleness"
+          value={s.max_staleness_hours ? `${s.max_staleness_hours} h` : "Off"}
+        />
+        <MetaRow label="Scans per run" value={s.limit ? String(s.limit) : "Default"} />
+      </>
+    );
+  }
+  return (
+    <>
+      <MetaRow label="Type" value={type} />
+      <MetaRow label="Network" value={s.network_name ?? "—"} />
+      <MetaRow
+        label="Profile"
+        value={!s.profile_id || s.profile_id === "auto" ? "Auto (by OS)" : s.profile_id}
+      />
+      <MetaRow label="Discover first" value={s.discover_first ? "Yes" : "No"} />
+      <MetaRow label="Hosts" value={s.live_hosts_only ? "Up only" : "All known"} />
+      <MetaRow
+        label="OS families"
+        value={s.os_family && s.os_family.length > 0 ? s.os_family.join(", ") : "Any"}
+      />
+      <MetaRow
+        label="Max host age"
+        value={s.max_age_hours ? `${s.max_age_hours} h` : "Any"}
+      />
+    </>
+  );
+}
+
 // ── Meta row helper ───────────────────────────────────────────────────────────
 
 function MetaRow({ label, value }: { label: string; value: React.ReactNode }) {
@@ -129,7 +193,6 @@ function ScheduleDetailPanel({
     useDeleteSchedule();
 
   const isToggling = isEnabling || isDisabling;
-  const targetList = (s as unknown as { targets?: string[] }).targets ?? [];
 
   async function handleToggleEnabled() {
     setActionError(null);
@@ -309,33 +372,12 @@ function ScheduleDetailPanel({
             />
           </section>
 
-          {/* Targets */}
+          {/* Settings */}
           <section className="space-y-2">
             <h3 className="text-xs font-semibold text-text-primary uppercase tracking-wide">
-              Targets
+              Settings
             </h3>
-            {targetList.length === 0 ? (
-              <MetaRow label="Targets" value="—" />
-            ) : (
-              <div className="text-xs text-text-secondary font-mono space-y-1">
-                {targetList.map((t, i) => (
-                  <div key={i}>{t}</div>
-                ))}
-              </div>
-            )}
-          </section>
-
-          {/* Profile */}
-          <section className="space-y-2">
-            <h3 className="text-xs font-semibold text-text-primary uppercase tracking-wide">
-              Profile
-            </h3>
-            <MetaRow
-              label="Profile ID"
-              value={
-                (s as unknown as { profile_id?: string }).profile_id ?? "None"
-              }
-            />
+            <ScheduleSettingsRows s={s} />
           </section>
 
           {/* Timestamps */}
@@ -364,15 +406,20 @@ function ScheduleDetailPanel({
             name: s.name,
             cron_expr: s.cron_expr,
             network_id: s.network_id,
-            type: s.type as "scan" | "discovery",
+            type: s.type as ScheduleType,
             enabled: s.enabled,
-            preserved: {
+            settings: {
               method: s.method,
               detect_os: s.detect_os,
               live_hosts_only: s.live_hosts_only,
               profile_id: s.profile_id,
               os_family: s.os_family,
               max_age_hours: s.max_age_hours,
+              discover_first: s.discover_first,
+              score_threshold: s.score_threshold,
+              max_staleness_hours: s.max_staleness_hours,
+              network_cidr: s.network_cidr,
+              limit: s.limit,
             },
           }}
           onClose={() => setShowEditModal(false)}
@@ -546,7 +593,11 @@ export function SchedulesPage() {
               </tr>
             ) : (
               schedules.map((schedule) => {
-                const targetDisplay = schedule.network_name ?? "—";
+                // A smart scan targets a CIDR (or every network), not a saved network.
+                const targetDisplay =
+                  schedule.type === "smart_scan"
+                    ? schedule.network_cidr || "All networks"
+                    : (schedule.network_name ?? "—");
 
                 return (
                   <tr
