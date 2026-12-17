@@ -2,6 +2,8 @@
 package api
 
 import (
+	"strings"
+
 	"github.com/gorilla/mux"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	httpSwagger "github.com/swaggo/http-swagger/v2"
@@ -16,6 +18,43 @@ import (
 	"github.com/anstrom/scanorama/internal/scheduler"
 	"github.com/anstrom/scanorama/internal/services"
 )
+
+// uuidID is the {id} path variable of a collection that also has fixed
+// paths, such as /networks/stats or /scans/export. Matching only UUIDs keeps
+// a fixed path out of the {id} routes, so DELETE /networks/stats is 405, not
+// a 400 "invalid id: stats". A malformed ID in these collections is 404.
+const uuidID = "{id:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}}"
+
+// routeLabel returns a route template without its variables' patterns,
+// "/networks/{id}" for "/networks/{id:[0-9a-fA-F]{8}-...}", to label metrics
+// with.
+func routeLabel(tmpl string) string {
+	var b strings.Builder
+	depth := 0
+	for _, c := range tmpl {
+		switch {
+		case c == '{':
+			if depth == 0 {
+				b.WriteRune(c)
+			}
+			depth++
+		case c == '}':
+			depth--
+			switch depth {
+			case 0: // a variable without a pattern ends
+				b.WriteRune(c)
+			case 1: // a variable's pattern ends
+				b.WriteRune(c)
+				depth = 0
+			}
+		case c == ':' && depth == 1:
+			depth = 2 // a pattern starts: skip it, and the braces in it
+		case depth <= 1:
+			b.WriteRune(c)
+		}
+	}
+	return b.String()
+}
 
 // webhookPublisher returns the webhook service as an interface value, or a
 // true nil when event delivery is off (see scanEnqueuer).
@@ -181,8 +220,6 @@ func (s *Server) setupSmartScanRoutes(api *mux.Router, h *apihandlers.SmartScanH
 }
 
 // setupScanRoutes registers scan CRUD and action endpoints.
-//
-//nolint:dupl // route tables look alike by design; see setupHostRoutes
 func (s *Server) setupScanRoutes(api *mux.Router, h *apihandlers.ScanHandler) {
 	// Fixed-path routes must be registered before /scans/{id} to avoid mux ambiguity.
 	api.HandleFunc("/scans/diff", h.GetScanDiff).Methods("GET")
@@ -190,30 +227,28 @@ func (s *Server) setupScanRoutes(api *mux.Router, h *apihandlers.ScanHandler) {
 	api.HandleFunc("/scans/export", h.ExportScans).Methods("GET")
 	api.HandleFunc("/scans", h.ListScans).Methods("GET")
 	api.HandleFunc("/scans", h.CreateScan).Methods("POST")
-	api.HandleFunc("/scans/{id}", h.GetScan).Methods("GET")
-	api.HandleFunc("/scans/{id}", h.UpdateScan).Methods("PUT")
-	api.HandleFunc("/scans/{id}", h.DeleteScan).Methods("DELETE")
-	api.HandleFunc("/scans/{id}/results", h.GetScanResults).Methods("GET")
-	api.HandleFunc("/scans/{id}/start", h.StartScan).Methods("POST")
-	api.HandleFunc("/scans/{id}/stop", h.StopScan).Methods("POST")
+	api.HandleFunc("/scans/"+uuidID, h.GetScan).Methods("GET")
+	api.HandleFunc("/scans/"+uuidID, h.UpdateScan).Methods("PUT")
+	api.HandleFunc("/scans/"+uuidID, h.DeleteScan).Methods("DELETE")
+	api.HandleFunc("/scans/"+uuidID+"/results", h.GetScanResults).Methods("GET")
+	api.HandleFunc("/scans/"+uuidID+"/start", h.StartScan).Methods("POST")
+	api.HandleFunc("/scans/"+uuidID+"/stop", h.StopScan).Methods("POST")
 }
 
 // setupHostRoutes registers host CRUD endpoints.
-//
-//nolint:dupl // route tables look alike by design; see setupScanRoutes
 func (s *Server) setupHostRoutes(api *mux.Router, h *apihandlers.HostHandler) {
 	// Fixed-path routes must be registered before /hosts/{id} to avoid mux ambiguity.
 	api.HandleFunc("/hosts/export", h.ExportHosts).Methods("GET")
 	api.HandleFunc("/hosts", h.ListHosts).Methods("GET")
 	api.HandleFunc("/hosts", h.CreateHost).Methods("POST")
 	api.HandleFunc("/hosts", h.BulkDeleteHosts).Methods("DELETE")
-	api.HandleFunc("/hosts/{id}", h.GetHost).Methods("GET")
-	api.HandleFunc("/hosts/{id}", h.UpdateHost).Methods("PUT")
-	api.HandleFunc("/hosts/{id}", h.DeleteHost).Methods("DELETE")
-	api.HandleFunc("/hosts/{id}/custom-name", h.UpdateCustomName).Methods("PATCH")
-	api.HandleFunc("/hosts/{id}/device-type", h.SetDeviceType).Methods("PUT")
-	api.HandleFunc("/hosts/{id}/scans", h.GetHostScans).Methods("GET")
-	api.HandleFunc("/hosts/{id}/networks", h.GetHostNetworks).Methods("GET")
+	api.HandleFunc("/hosts/"+uuidID, h.GetHost).Methods("GET")
+	api.HandleFunc("/hosts/"+uuidID, h.UpdateHost).Methods("PUT")
+	api.HandleFunc("/hosts/"+uuidID, h.DeleteHost).Methods("DELETE")
+	api.HandleFunc("/hosts/"+uuidID+"/custom-name", h.UpdateCustomName).Methods("PATCH")
+	api.HandleFunc("/hosts/"+uuidID+"/device-type", h.SetDeviceType).Methods("PUT")
+	api.HandleFunc("/hosts/"+uuidID+"/scans", h.GetHostScans).Methods("GET")
+	api.HandleFunc("/hosts/"+uuidID+"/networks", h.GetHostNetworks).Methods("GET")
 }
 
 // setupDiscoveryRoutes registers discovery job endpoints.
@@ -221,10 +256,10 @@ func (s *Server) setupDiscoveryRoutes(api *mux.Router, h *apihandlers.DiscoveryH
 	api.HandleFunc("/discovery", h.ListDiscoveryJobs).Methods("GET")
 	api.HandleFunc("/discovery", h.CreateDiscoveryJob).Methods("POST")
 	api.HandleFunc("/discovery/compare", h.GetDiscoveryCompare).Methods("GET")
-	api.HandleFunc("/discovery/{id}", h.GetDiscoveryJob).Methods("GET")
-	api.HandleFunc("/discovery/{id}/diff", h.GetDiscoveryDiff).Methods("GET")
-	api.HandleFunc("/discovery/{id}/start", h.StartDiscovery).Methods("POST")
-	api.HandleFunc("/discovery/{id}/stop", h.StopDiscovery).Methods("POST")
+	api.HandleFunc("/discovery/"+uuidID, h.GetDiscoveryJob).Methods("GET")
+	api.HandleFunc("/discovery/"+uuidID+"/diff", h.GetDiscoveryDiff).Methods("GET")
+	api.HandleFunc("/discovery/"+uuidID+"/start", h.StartDiscovery).Methods("POST")
+	api.HandleFunc("/discovery/"+uuidID+"/stop", h.StopDiscovery).Methods("POST")
 }
 
 // setupProfileRoutes registers scan profile CRUD endpoints.
@@ -245,12 +280,12 @@ func (s *Server) setupScheduleRoutes(api *mux.Router, h *apihandlers.ScheduleHan
 	api.HandleFunc("/schedules/smart-scan", h.CreateSmartScanSchedule).Methods("POST")
 	api.HandleFunc("/schedules", h.ListSchedules).Methods("GET")
 	api.HandleFunc("/schedules", h.CreateSchedule).Methods("POST")
-	api.HandleFunc("/schedules/{id}", h.GetSchedule).Methods("GET")
-	api.HandleFunc("/schedules/{id}", h.UpdateSchedule).Methods("PUT")
-	api.HandleFunc("/schedules/{id}", h.DeleteSchedule).Methods("DELETE")
-	api.HandleFunc("/schedules/{id}/enable", h.EnableSchedule).Methods("POST")
-	api.HandleFunc("/schedules/{id}/disable", h.DisableSchedule).Methods("POST")
-	api.HandleFunc("/schedules/{id}/next-run", h.GetScheduleNextRun).Methods("GET")
+	api.HandleFunc("/schedules/"+uuidID, h.GetSchedule).Methods("GET")
+	api.HandleFunc("/schedules/"+uuidID, h.UpdateSchedule).Methods("PUT")
+	api.HandleFunc("/schedules/"+uuidID, h.DeleteSchedule).Methods("DELETE")
+	api.HandleFunc("/schedules/"+uuidID+"/enable", h.EnableSchedule).Methods("POST")
+	api.HandleFunc("/schedules/"+uuidID+"/disable", h.DisableSchedule).Methods("POST")
+	api.HandleFunc("/schedules/"+uuidID+"/next-run", h.GetScheduleNextRun).Methods("GET")
 }
 
 // setupNetworkRoutes registers network CRUD, control, and exclusion endpoints.
@@ -258,17 +293,17 @@ func (s *Server) setupNetworkRoutes(api *mux.Router, h *apihandlers.NetworkHandl
 	api.HandleFunc("/networks", h.ListNetworks).Methods("GET")
 	api.HandleFunc("/networks", h.CreateNetwork).Methods("POST")
 	api.HandleFunc("/networks/stats", h.GetNetworkStats).Methods("GET")
-	api.HandleFunc("/networks/{id}", h.GetNetwork).Methods("GET")
-	api.HandleFunc("/networks/{id}", h.UpdateNetwork).Methods("PUT")
-	api.HandleFunc("/networks/{id}", h.DeleteNetwork).Methods("DELETE")
-	api.HandleFunc("/networks/{id}/enable", h.EnableNetwork).Methods("POST")
-	api.HandleFunc("/networks/{id}/disable", h.DisableNetwork).Methods("POST")
-	api.HandleFunc("/networks/{id}/rename", h.RenameNetwork).Methods("PUT")
-	api.HandleFunc("/networks/{id}/exclusions", h.ListNetworkExclusions).Methods("GET")
-	api.HandleFunc("/networks/{id}/exclusions", h.CreateNetworkExclusion).Methods("POST")
-	api.HandleFunc("/networks/{id}/discover", h.StartNetworkDiscovery).Methods("POST")
-	api.HandleFunc("/networks/{id}/discovery", h.ListNetworkDiscoveryJobs).Methods("GET")
-	api.HandleFunc("/networks/{id}/scan", h.StartNetworkScan).Methods("POST")
+	api.HandleFunc("/networks/"+uuidID, h.GetNetwork).Methods("GET")
+	api.HandleFunc("/networks/"+uuidID, h.UpdateNetwork).Methods("PUT")
+	api.HandleFunc("/networks/"+uuidID, h.DeleteNetwork).Methods("DELETE")
+	api.HandleFunc("/networks/"+uuidID+"/enable", h.EnableNetwork).Methods("POST")
+	api.HandleFunc("/networks/"+uuidID+"/disable", h.DisableNetwork).Methods("POST")
+	api.HandleFunc("/networks/"+uuidID+"/rename", h.RenameNetwork).Methods("PUT")
+	api.HandleFunc("/networks/"+uuidID+"/exclusions", h.ListNetworkExclusions).Methods("GET")
+	api.HandleFunc("/networks/"+uuidID+"/exclusions", h.CreateNetworkExclusion).Methods("POST")
+	api.HandleFunc("/networks/"+uuidID+"/discover", h.StartNetworkDiscovery).Methods("POST")
+	api.HandleFunc("/networks/"+uuidID+"/discovery", h.ListNetworkDiscoveryJobs).Methods("GET")
+	api.HandleFunc("/networks/"+uuidID+"/scan", h.StartNetworkScan).Methods("POST")
 	api.HandleFunc("/exclusions", h.ListGlobalExclusions).Methods("GET")
 	api.HandleFunc("/exclusions", h.CreateGlobalExclusion).Methods("POST")
 	api.HandleFunc("/exclusions/{id}", h.DeleteExclusion).Methods("DELETE")
@@ -279,9 +314,9 @@ func (s *Server) setupTagRoutes(api *mux.Router, h *apihandlers.HostHandler) {
 	api.HandleFunc("/tags", h.ListTags).Methods("GET")
 	// Bulk tag endpoint must be registered BEFORE the {id} pattern to avoid mux ambiguity.
 	api.HandleFunc("/hosts/bulk/tags", h.BulkUpdateTags).Methods("POST")
-	api.HandleFunc("/hosts/{id}/tags", h.ReplaceHostTags).Methods("PUT")
-	api.HandleFunc("/hosts/{id}/tags", h.AddHostTags).Methods("POST")
-	api.HandleFunc("/hosts/{id}/tags", h.DeleteHostTags).Methods("DELETE")
+	api.HandleFunc("/hosts/"+uuidID+"/tags", h.ReplaceHostTags).Methods("PUT")
+	api.HandleFunc("/hosts/"+uuidID+"/tags", h.AddHostTags).Methods("POST")
+	api.HandleFunc("/hosts/"+uuidID+"/tags", h.DeleteHostTags).Methods("DELETE")
 }
 
 // setupDeviceRoutes registers device identity CRUD, host attachment, and suggestion endpoints.
@@ -335,7 +370,7 @@ func (s *Server) setupAlertRoutes(api *mux.Router, h *apihandlers.AlertHandler) 
 	api.HandleFunc("/alerts/{id}", h.GetAlertRule).Methods("GET")
 	api.HandleFunc("/alerts/{id}", h.UpdateAlertRule).Methods("PATCH")
 	api.HandleFunc("/alerts/{id}", h.DeleteAlertRule).Methods("DELETE")
-	api.HandleFunc("/hosts/{id}/alerts", h.ListAlertRulesForHost).Methods("GET")
+	api.HandleFunc("/hosts/"+uuidID+"/alerts", h.ListAlertRulesForHost).Methods("GET")
 }
 
 // setupWebhookRoutes registers webhook CRUD, test, and delivery log endpoints.
