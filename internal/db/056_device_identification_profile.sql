@@ -45,3 +45,14 @@ SET    ports = 'T:21,22,23,25,53,80,110,143,443,445,554,631,1400,3389,5000,7000,
        updated_at = NOW()
 WHERE  id = 'generic'
   AND  ports = 'T:21,22,23,25,53,80,110,143,443,445,3389,8080,8443,U:53,123,161,500';
+
+-- The classifier gained HTTP page titles as a signal and new port rules. As
+-- in migrations 053 and 054, inferred types are cleared so the startup
+-- device type backfill reclassifies every host with the new rules; manual
+-- types are left alone.
+UPDATE hosts
+SET    device_type = NULL,
+       device_type_source = NULL,
+       device_type_confidence = NULL,
+       device_type_evidence = NULL
+WHERE  device_type_source = 'inferred';
