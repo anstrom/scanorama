@@ -1658,6 +1658,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/schedules/{scheduleId}/smart-scan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Update a scheduled Smart Scan
+         * @description Replaces a smart scan schedule's name, cron expression, enabled state and settings.
+         *     A schedule of another type is a conflict.
+         */
+        put: operations["updateSmartScanSchedule"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/search": {
         parameters: {
             query?: never;
@@ -3034,6 +3055,7 @@ export interface components {
             last_duration?: number;
             last_error?: string;
             last_run?: string;
+            limit?: number;
             /**
              * @description LiveHostsOnly, ProfileID, OSFamily and MaxAgeHours apply to scan
              *     schedules: which of the network's hosts to scan, and with which profile.
@@ -3042,6 +3064,7 @@ export interface components {
             max_age_hours?: number;
             max_retries?: number;
             max_run_time?: number;
+            max_staleness_hours?: number;
             /**
              * @description Method and DetectOS apply to discovery schedules. An empty method uses
              *     the network's own discovery method.
@@ -3049,6 +3072,7 @@ export interface components {
              */
             method?: "ping" | "tcp" | "arp" | "icmp" | "dns";
             name?: string;
+            network_cidr?: string;
             network_id?: string;
             network_name?: string;
             next_run?: string;
@@ -3062,6 +3086,11 @@ export interface components {
             retry_delay?: number;
             retry_on_error?: boolean;
             run_count?: number;
+            /**
+             * @description ScoreThreshold, MaxStalenessHours, NetworkCIDR and Limit are a smart
+             *     scan schedule's settings.
+             */
+            score_threshold?: number;
             status?: string;
             success_count?: number;
             tags?: string[];
@@ -3414,6 +3443,12 @@ export interface components {
         "handlers.CloneProfileRequest": {
             content: {
                 "application/json": components["schemas"]["handlers.CloneProfileRequest"];
+            };
+        };
+        /** @description Smart scan schedule config */
+        "handlers.SmartScanScheduleRequest": {
+            content: {
+                "application/json": components["schemas"]["handlers.SmartScanScheduleRequest"];
             };
         };
     };
@@ -9287,12 +9322,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description Smart scan schedule config */
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["handlers.SmartScanScheduleRequest"];
-            };
-        };
+        requestBody: components["requestBodies"]["handlers.SmartScanScheduleRequest"];
         responses: {
             /** @description Created */
             201: {
@@ -9446,6 +9476,15 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description The name is taken, or the schedule is a smart scan */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -9766,6 +9805,65 @@ export interface operations {
             };
             /** @description No scheduler is running */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateSmartScanSchedule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Schedule ID */
+                scheduleId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["handlers.SmartScanScheduleRequest"];
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ScheduleResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Not a smart scan schedule, or the name is taken */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };

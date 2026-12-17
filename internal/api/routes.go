@@ -236,8 +236,6 @@ func (s *Server) setupScanRoutes(api *mux.Router, h *apihandlers.ScanHandler) {
 }
 
 // setupHostRoutes registers host CRUD endpoints.
-//
-//nolint:dupl // route tables are lists of HandleFunc calls; any two of similar length look alike
 func (s *Server) setupHostRoutes(api *mux.Router, h *apihandlers.HostHandler) {
 	// Fixed-path routes must be registered before /hosts/{id} to avoid mux ambiguity.
 	api.HandleFunc("/hosts/export", h.ExportHosts).Methods("GET")
@@ -277,8 +275,6 @@ func (s *Server) setupProfileRoutes(api *mux.Router, h *apihandlers.ProfileHandl
 }
 
 // setupScheduleRoutes registers scheduled job CRUD and control endpoints.
-//
-//nolint:dupl // route tables are lists of HandleFunc calls; any two of similar length look alike
 func (s *Server) setupScheduleRoutes(api *mux.Router, h *apihandlers.ScheduleHandler) {
 	// Fixed-path routes must come before the /{id} pattern.
 	api.HandleFunc("/schedules/preview", h.PreviewSchedule).Methods("GET")
@@ -292,6 +288,7 @@ func (s *Server) setupScheduleRoutes(api *mux.Router, h *apihandlers.ScheduleHan
 	api.HandleFunc("/schedules/"+uuidID+"/disable", h.DisableSchedule).Methods("POST")
 	api.HandleFunc("/schedules/"+uuidID+"/next-run", h.GetScheduleNextRun).Methods("GET")
 	api.HandleFunc("/schedules/"+uuidID+"/run", h.RunSchedule).Methods("POST")
+	api.HandleFunc("/schedules/"+uuidID+"/smart-scan", h.UpdateSmartScanSchedule).Methods("PUT")
 }
 
 // setupNetworkRoutes registers network CRUD, control, and exclusion endpoints.

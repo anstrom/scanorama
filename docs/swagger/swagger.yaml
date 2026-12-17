@@ -2096,6 +2096,8 @@ definitions:
         type: string
       last_run:
         type: string
+      limit:
+        type: integer
       live_hosts_only:
         description: |-
           LiveHostsOnly, ProfileID, OSFamily and MaxAgeHours apply to scan
@@ -2106,6 +2108,8 @@ definitions:
       max_retries:
         type: integer
       max_run_time:
+        type: integer
+      max_staleness_hours:
         type: integer
       method:
         description: |-
@@ -2119,6 +2123,8 @@ definitions:
         - dns
         type: string
       name:
+        type: string
+      network_cidr:
         type: string
       network_id:
         type: string
@@ -2147,6 +2153,11 @@ definitions:
       retry_on_error:
         type: boolean
       run_count:
+        type: integer
+      score_threshold:
+        description: |-
+          ScoreThreshold, MaxStalenessHours, NetworkCIDR and Limit are a smart
+          scan schedule's settings.
         type: integer
       status:
         type: string
@@ -7306,6 +7317,10 @@ paths:
           description: Not Found
           schema:
             $ref: '#/definitions/handlers.ErrorResponse'
+        "409":
+          description: The name is taken, or the schedule is a smart scan
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
@@ -7480,6 +7495,55 @@ paths:
       security:
       - ApiKeyAuth: []
       summary: Run schedule now
+      tags:
+      - Schedules
+  /schedules/{scheduleId}/smart-scan:
+    put:
+      consumes:
+      - application/json
+      description: |-
+        Replaces a smart scan schedule's name, cron expression, enabled state and settings.
+        A schedule of another type is a conflict.
+      operationId: updateSmartScanSchedule
+      parameters:
+      - description: Schedule ID
+        format: uuid
+        in: path
+        name: scheduleId
+        required: true
+        type: string
+      - description: Smart scan schedule config
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.SmartScanScheduleRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.ScheduleResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "409":
+          description: Not a smart scan schedule, or the name is taken
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Update a scheduled Smart Scan
       tags:
       - Schedules
   /schedules/preview:
