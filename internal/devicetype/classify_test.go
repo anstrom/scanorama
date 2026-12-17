@@ -9,11 +9,12 @@ import (
 	"github.com/anstrom/scanorama/internal/oui"
 )
 
-func tcp(n int) Port             { return Port{Number: n, Protocol: "tcp"} }
-func udp(n int) Port             { return Port{Number: n, Protocol: "udp"} }
-func cat(n int, c string) Port   { return Port{Number: n, Protocol: "tcp", Category: c} }
-func ports(p ...Port) []Port     { return p }
-func names(n ...string) []string { return n }
+func tcp(n int) Port                 { return Port{Number: n, Protocol: "tcp"} }
+func udp(n int) Port                 { return Port{Number: n, Protocol: "udp"} }
+func cat(n int, c string) Port       { return Port{Number: n, Protocol: "tcp", Category: c} }
+func pc(n int, proto, c string) Port { return Port{Number: n, Protocol: proto, Category: c} }
+func ports(p ...Port) []Port         { return p }
+func names(n ...string) []string     { return n }
 
 // exact marks the OS match in s as exact: accuracy 100, with the open and
 // closed TCP port nmap needs (port 80 has no rule, so it adds no points).
@@ -259,9 +260,10 @@ func TestClassify_BannersWeighLess(t *testing.T) {
 func TestClassify_SignalsCountOnce(t *testing.T) {
 	once := Classify(Signals{OpenPorts: ports(tcp(9100))})
 	twice := Classify(Signals{OpenPorts: ports(tcp(9100), tcp(9100), cat(631, "printing"), cat(515, "printing"))})
-	// Port 9100 twice counts once; the printing category counts once.
-	assert.Equal(t, once.Scores[Printer]+portRules["631/tcp"][Printer]+portRules["515/tcp"][Printer]+
-		categoryRules["printing"][Printer], twice.Scores[Printer])
+	// Port 9100 twice counts once. The printing category adds nothing: both
+	// of its ports have a printer rule at least as strong (#1416).
+	assert.Equal(t, once.Scores[Printer]+portRules["631/tcp"][Printer]+portRules["515/tcp"][Printer],
+		twice.Scores[Printer])
 
 	multi := Classify(Signals{Hostnames: names("printer-1", "printer-1.lan", "PRINTER-1.local")})
 	assert.Equal(t, 45, multi.Scores[Printer], "a hostname rule fires once across names")
@@ -411,8 +413,8 @@ func TestClassify_FuzzyOSGuesses(t *testing.T) {
 	}
 	openwrt := Signals{OSFamily: "Linux", OSName: "OpenWrt Kamikaze 7.09 (Linux 2.6.22)"}
 	oracleVM := Signals{OSFamily: "Linux", OSName: "Oracle VM Server 3.4.2 (Linux 4.1)"}
-	unifiPorts := ports(Port{53, "tcp", "network"}, Port{53, "udp", "network"}, cat(80, "web"),
-		cat(443, "web"), Port{5353, "udp", "network"}, cat(8080, "web"), cat(8443, "web"))
+	unifiPorts := ports(pc(53, "tcp", "network"), pc(53, "udp", "network"), cat(80, "web"),
+		cat(443, "web"), pc(5353, "udp", "network"), cat(8080, "web"), cat(8443, "web"))
 
 	tests := []struct {
 		name string
@@ -426,8 +428,8 @@ func TestClassify_FuzzyOSGuesses(t *testing.T) {
 		{
 			"appliance guessed as Catalyst switch",
 			named(withPorts(Signals{OSFamily: "Embedded", OSName: "Cisco Catalyst 1900 switch"}, 85, closedTCP,
-				Port{53, "tcp", "network"}, Port{53, "udp", "network"}, cat(80, "web"),
-				Port{123, "udp", "network"}, Port{161, "udp", "network"}, Port{500, "udp", "security"}),
+				pc(53, "tcp", "network"), pc(53, "udp", "network"), cat(80, "web"),
+				pc(123, "udp", "network"), pc(161, "udp", "network"), pc(500, "udp", "security")),
 				"Miele-001D63FFFE89283A"),
 			Appliance,
 		},
@@ -479,7 +481,7 @@ func TestClassify_FuzzyOSGuesses(t *testing.T) {
 			"fuzzy router device class plus DNS",
 			withPorts(Signals{OSFamily: "Embedded", OSName: "Netgear WGR614v7 wireless broadband router",
 				OSDeviceClass: "broadband router"}, 91, closedTCP,
-				Port{53, "tcp", "network"}, Port{53, "udp", "network"}),
+				pc(53, "tcp", "network"), pc(53, "udp", "network")),
 			Router,
 		},
 		// An exact match with port evidence still decides on its own.
@@ -644,4 +646,28 @@ func TestClassify_NamedAfterProduct(t *testing.T) {
 			assert.Equal(t, tt.want, got.Type, "scores: %v", got.Scores)
 		})
 	}
+}
+
+// TestClassify_PortScoresRuleOrCategory pins #1416: a port scores the higher
+// of its port rule and its category, never both, and a category still counts
+// once per host.
+func TestClassify_PortScoresRuleOrCategory(t *testing.T) {
+	camera := categoryRules["camera"][Camera]
+	rule := portRules["37777/tcp"][Camera]
+	require.Greater(t, rule, camera)
+
+	got := Classify(Signals{OpenPorts: ports(cat(37777, "camera"))})
+	assert.Equal(t, rule, got.Scores[Camera], "the rule wins; the category adds nothing")
+
+	// A category port without a rule still adds the category once.
+	got = Classify(Signals{OpenPorts: ports(cat(37777, "camera"), cat(12345, "camera"), cat(23456, "camera"))})
+	assert.Equal(t, rule+camera, got.Scores[Camera])
+
+	// A category stronger than the port's rule adds the difference.
+	got = Classify(Signals{OpenPorts: ports(cat(8554, "camera")), Hostnames: names("cam01")})
+	ruleRTSP := portRules["8554/tcp"][Camera]
+	assert.Equal(t, 45+camera, got.Scores[Camera])
+	assert.Contains(t, got.Evidence, Evidence{Source: EvidencePort, Detail: "8554/tcp", Points: ruleRTSP})
+	assert.Contains(t, got.Evidence, Evidence{Source: EvidencePortCategory, Detail: "camera",
+		Points: camera - ruleRTSP})
 }
