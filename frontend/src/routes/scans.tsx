@@ -1,4 +1,6 @@
-import { useState, useCallback, useEffect } from "react";
+import { useScanDiff } from "../api/hooks/use-scan-diff";
+import { isBadRequest } from "../api/errors";
+import { useState, useCallback, useEffect, useRef } from "react";
 import { ScanLine, GitCompare } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import type { SortOrder } from "../components/sort-header";
@@ -134,11 +136,16 @@ export function ScansPage() {
     });
   }, []);
 
-  const handleCompare = useCallback(() => {
-    const [a, b] = [...compareIds];
-    if (!a || !b) return;
-    void navigate({ to: "/scans/diff", search: { a, b } });
-  }, [compareIds, navigate]);
+  // Target strings can be aliases or ranges. Let the server resolve the hosts
+  // and reuse the cached diff on the comparison page.
+  const baselineCheckbox = useRef<HTMLInputElement>(null);
+  const [a, b] = [...compareIds];
+  const diff = useScanDiff(a, b);
+  function handleCompare() {
+    if (a && b && diff.isSuccess) {
+      void navigate({ to: "/scans/diff", search: { a, b } });
+    }
+  }
 
   const queryParams = {
     page,
@@ -212,6 +219,7 @@ export function ScansPage() {
             {compareIds.size === MAX_COMPARE && (
               <Button
                 onClick={handleCompare}
+                disabled={!diff.isSuccess}
                 icon={<GitCompare className="h-3.5 w-3.5" />}
                 variant="secondary"
               >
@@ -239,6 +247,29 @@ export function ScansPage() {
             />
           </div>
         </div>
+
+        {a && b && diff.isPending && (
+          <p role="status" className="text-sm text-text-muted">Checking comparison…</p>
+        )}
+        {a && b && diff.isError && (
+          <div role="alert" className="flex items-center gap-3 text-sm text-danger">
+            {isBadRequest(diff.error)
+              ? diff.error.message || "Choose two completed scans of the same host."
+              : "Unable to load the comparison."}
+            <Button
+              variant="secondary"
+              onClick={() => {
+                toggleCompare(b);
+                baselineCheckbox.current?.focus();
+              }}
+            >
+              Choose another scan
+            </Button>
+            {!isBadRequest(diff.error) && (
+              <Button variant="secondary" onClick={() => void diff.refetch()}>Retry</Button>
+            )}
+          </div>
+        )}
 
         {/* Table card */}
         <TableCard
@@ -326,6 +357,7 @@ export function ScansPage() {
                           onClick={(e) => e.stopPropagation()}
                         >
                           <input
+                            ref={id === a ? baselineCheckbox : undefined}
                             type="checkbox"
                             checked={isChecked}
                             disabled={isDisabled}
