@@ -288,23 +288,41 @@ func TestCreateSmartScanSchedule_ServiceErrors(t *testing.T) {
 
 func TestScheduleToResponse_NextRun(t *testing.T) {
 	future := time.Now().Add(time.Hour).UTC().Truncate(time.Second)
+	past := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
 	zero := time.Time{}
+	// "0 * * * *" fires at the top of the next hour.
+	computed := func(t *testing.T, got any) {
+		t.Helper()
+		stamp, ok := got.(string)
+		require.True(t, ok, "next_run is computed from the cron expression")
+		next, err := time.Parse(time.RFC3339, stamp)
+		require.NoError(t, err)
+		assert.Zero(t, next.Minute())
+		assert.True(t, next.After(time.Now()))
+		assert.False(t, next.After(time.Now().Add(time.Hour)))
+	}
 	tests := []struct {
 		name    string
 		enabled bool
+		cron    string
 		nextRun *time.Time
-		want    any
+		check   func(t *testing.T, got any)
 	}{
-		{"enabled with a next run", true, &future, future.Format(time.RFC3339)},
-		{"disabled keeps no next run", false, &future, nil},
-		{"zero time is dropped", true, &zero, nil},
-		{"no stored next run", true, nil, nil},
+		{"enabled with a stored next run", true, "0 * * * *", &future,
+			func(t *testing.T, got any) { assert.Equal(t, future.Format(time.RFC3339), got) }},
+		{"disabled keeps no next run", false, "0 * * * *", &future,
+			func(t *testing.T, got any) { assert.Nil(t, got) }},
+		{"zero time is computed", true, "0 * * * *", &zero, computed},
+		{"no stored next run is computed", true, "0 * * * *", nil, computed},
+		{"a stored next run in the past is computed", true, "0 * * * *", &past, computed},
+		{"an unparsable cron has none", true, "not cron", nil,
+			func(t *testing.T, got any) { assert.Nil(t, got) }},
 	}
 	h := createTestScheduleHandler(t)
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			resp := h.scheduleToResponse(&db.Schedule{
-				ID: uuid.New(), Name: "s", CronExpression: "0 * * * *",
+				ID: uuid.New(), Name: "s", CronExpression: tt.cron,
 				Enabled: tt.enabled, NextRun: tt.nextRun,
 				CreatedAt: future, UpdatedAt: future,
 			})
@@ -312,7 +330,7 @@ func TestScheduleToResponse_NextRun(t *testing.T) {
 			require.NoError(t, err)
 			var m map[string]any
 			require.NoError(t, json.Unmarshal(raw, &m))
-			assert.Equal(t, tt.want, m["next_run"])
+			tt.check(t, m["next_run"])
 			assert.NotContains(t, string(raw), "0001-01-01")
 		})
 	}

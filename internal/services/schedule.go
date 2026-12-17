@@ -165,6 +165,9 @@ func (s *ScheduleService) CreateSchedule(
 	if err := ValidateCronExpression(input.CronExpression); err != nil {
 		return nil, err
 	}
+	if input.Enabled {
+		input.NextRun = nextRunFrom(input.CronExpression)
+	}
 	schedule, err := s.repo.CreateSchedule(ctx, input)
 	if err != nil {
 		return nil, err
@@ -211,6 +214,7 @@ func (s *ScheduleService) UpdateSchedule(
 		if err := ValidateCronExpression(*input.CronExpression); err != nil {
 			return nil, err
 		}
+		input.NextRun = nextRunFrom(*input.CronExpression)
 	}
 	schedule, err := s.repo.UpdateSchedule(ctx, id, input)
 	if err != nil {
@@ -234,8 +238,38 @@ func (s *ScheduleService) EnableSchedule(ctx context.Context, id uuid.UUID) erro
 	if err := s.repo.EnableSchedule(ctx, id); err != nil {
 		return err
 	}
+	s.storeNextRun(ctx, id)
 	s.reloadScheduler(ctx, id)
 	return nil
+}
+
+// storeNextRun stores when a just-enabled schedule fires next: the value kept
+// while it was disabled is stale. A failure is logged and not returned: the
+// schedule is enabled, and its response computes next_run anyway.
+func (s *ScheduleService) storeNextRun(ctx context.Context, id uuid.UUID) {
+	schedule, err := s.repo.GetSchedule(ctx, id)
+	if err != nil {
+		s.logger.Warn("Failed to read schedule to store its next run", "schedule_id", id, "error", err)
+		return
+	}
+	next := nextRunFrom(schedule.CronExpression)
+	if next == nil {
+		return
+	}
+	if _, err := s.repo.UpdateSchedule(ctx, id, db.UpdateScheduleInput{NextRun: next}); err != nil {
+		s.logger.Warn("Failed to store schedule's next run", "schedule_id", id, "error", err)
+	}
+}
+
+// nextRunFrom is when cronExpr next fires from now, in UTC, or nil when it
+// cannot be parsed or never fires.
+func nextRunFrom(cronExpr string) *time.Time {
+	next, err := NextRunAfter(cronExpr, time.Now())
+	if err != nil || next == nil {
+		return nil
+	}
+	utc := next.UTC()
+	return &utc
 }
 
 // DisableSchedule prevents a schedule from being run by the scheduler.
@@ -259,15 +293,24 @@ func (s *ScheduleService) NextRun(ctx context.Context, id uuid.UUID) (*time.Time
 		return nil, nil
 	}
 
-	sched, err := parseSchedule(schedule.CronExpression)
+	next, err := NextRunAfter(schedule.CronExpression, time.Now())
 	if err != nil {
 		return nil, errors.NewScanError(
 			errors.CodeValidation,
 			fmt.Sprintf("failed to parse cron expression %q: %s", schedule.CronExpression, err.Error()),
 		)
 	}
+	return next, nil
+}
 
-	next := sched.Next(time.Now())
+// NextRunAfter returns when cronExpr next fires after t, or nil when it never
+// does.
+func NextRunAfter(cronExpr string, t time.Time) (*time.Time, error) {
+	sched, err := parseSchedule(cronExpr)
+	if err != nil {
+		return nil, err
+	}
+	next := sched.Next(t)
 	if next.IsZero() {
 		return nil, nil
 	}

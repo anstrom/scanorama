@@ -110,6 +110,8 @@ type CreateScheduleInput struct {
 	CronExpression string
 	JobConfig      map[string]interface{}
 	Enabled        bool
+	// NextRun is when the schedule first fires; nil stores NULL.
+	NextRun *time.Time
 }
 
 // UpdateScheduleInput holds the optional fields that may be changed on an

@@ -198,6 +198,9 @@ func TestCreateSchedule_Valid_DelegatesToRepo(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, want, got)
+	// The service adds the first run; the rest is passed through unchanged.
+	assert.NotNil(t, gotInput.NextRun)
+	gotInput.NextRun = input.NextRun
 	assert.Equal(t, input, gotInput)
 }
 
@@ -297,6 +300,9 @@ func TestUpdateSchedule_NonNilValidCron_Delegates(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, want, got)
 	assert.Equal(t, id, gotID)
+	// A new cron expression stores its next run; the rest is passed through.
+	assert.NotNil(t, gotInput.NextRun)
+	gotInput.NextRun = input.NextRun
 	assert.Equal(t, input, gotInput)
 }
 
@@ -338,6 +344,12 @@ func TestEnableSchedule_Delegates(t *testing.T) {
 			called = true
 			assert.Equal(t, id, in)
 			return nil
+		},
+		getScheduleFn: func(context.Context, uuid.UUID) (*db.Schedule, error) {
+			return &db.Schedule{ID: id, Enabled: true, CronExpression: "0 * * * *"}, nil
+		},
+		updateScheduleFn: func(context.Context, uuid.UUID, db.UpdateScheduleInput) (*db.Schedule, error) {
+			return &db.Schedule{}, nil
 		},
 	}
 
@@ -599,6 +611,9 @@ func reloadRepo(writeErr error) *mockScheduleRepo {
 				return nil, writeErr
 			}
 			return schedule, nil
+		},
+		getScheduleFn: func(context.Context, uuid.UUID) (*db.Schedule, error) {
+			return &db.Schedule{ID: schedule.ID, Enabled: true, CronExpression: "0 * * * *"}, nil
 		},
 		deleteScheduleFn:  func(context.Context, uuid.UUID) error { return writeErr },
 		enableScheduleFn:  func(context.Context, uuid.UUID) error { return writeErr },

@@ -217,12 +217,12 @@ func (r *ScheduleRepository) CreateSchedule(ctx context.Context, input CreateSch
 	id := uuid.New()
 
 	query := `
-		INSERT INTO scheduled_jobs (id, name, type, cron_expression, config, enabled, created_at)
-		VALUES ($1, $2, $3, $4, $5, $6, NOW())
+		INSERT INTO scheduled_jobs (id, name, type, cron_expression, config, enabled, next_run, created_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
 		RETURNING id, name, type, cron_expression, config, enabled, last_run, next_run, created_at`
 
 	row := r.db.QueryRowContext(ctx, query,
-		id, input.Name, input.JobType, input.CronExpression, configJSON, input.Enabled)
+		id, input.Name, input.JobType, input.CronExpression, configJSON, input.Enabled, input.NextRun)
 	s, err := scanScheduleRow(row)
 	if err != nil {
 		return nil, sanitizeDBError("create schedule", err)
