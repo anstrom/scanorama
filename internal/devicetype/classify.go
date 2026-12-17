@@ -75,6 +75,8 @@ type Signals struct {
 	Hostnames []string
 	// Banners holds service banner text (raw banner, service and version).
 	Banners []string
+	// HTTPTitles holds the page titles of the host's web servers.
+	HTTPTitles []string
 }
 
 // Result is the outcome of Classify.
@@ -105,6 +107,7 @@ const (
 	EvidenceBanner       EvidenceSource = "banner"
 	EvidenceSNMPDescr    EvidenceSource = "snmp_sysdescr"
 	EvidenceSNMPOID      EvidenceSource = "snmp_sysobjectid"
+	EvidenceHTTPTitle    EvidenceSource = "http_title"
 )
 
 // Evidence is one signal that contributed to a classification.
@@ -131,6 +134,7 @@ var (
 	compiledVendorRules   = compileKeywordRules(vendorRules)
 	compiledTextRules     = compileKeywordRules(textRules)
 	compiledHostnameRules = compileHostnameRules(hostnameRules)
+	compiledTitleRules    = compileKeywordRules(titleRules)
 )
 
 func compileKeywordRules(rules []keywordRule) []compiledKeywordRule {
@@ -196,7 +200,7 @@ func Classify(s Signals) Result {
 	scoreVendor(t, s.Vendor)
 	scoreOS(t, s)
 	scoreText(t, EvidenceSNMPDescr, s.SNMPSysDescr, percent)
-	scoreText(t, EvidenceBanner, strings.Join(s.Banners, "\n"), bannerWeightPercent)
+	scoreBannersAndTitles(t, s.Banners, s.HTTPTitles)
 	scoreSysObjectID(t, s.SNMPSysObjectID)
 	scorePorts(t, s.OpenPorts)
 	scoreMDNS(t, s.MDNSServices)
@@ -369,6 +373,38 @@ func scoreText(t *tally, src EvidenceSource, text string, pct int) {
 	for _, r := range compiledTextRules {
 		if m := r.re.FindString(text); m != "" {
 			t.add(src, strings.TrimFunc(m, isNotWordRune), r.add, pct)
+		}
+	}
+}
+
+// scoreBannersAndTitles scores the text rules against banners and the title
+// rules against HTTP titles. A banner can repeat the page title ("HTTP 200
+// http - Devialet Configuration"), so titles are cut out of the banner text
+// first: each title counts once, through the title rules.
+func scoreBannersAndTitles(t *tally, banners, titles []string) {
+	text := strings.Join(banners, "\n")
+	cleaned := make([]string, 0, len(titles))
+	for _, title := range titles {
+		title = strings.TrimSpace(title)
+		if title == "" {
+			continue
+		}
+		cleaned = append(cleaned, title)
+		text = strings.ReplaceAll(text, title, " ")
+	}
+	scoreText(t, EvidenceBanner, text, bannerWeightPercent)
+	scoreKeywords(t, EvidenceHTTPTitle, compiledTitleRules, strings.Join(cleaned, "\n"))
+}
+
+// scoreKeywords applies every rule that matches text once, at full weight.
+// The evidence detail is the keyword that matched.
+func scoreKeywords(t *tally, src EvidenceSource, rules []compiledKeywordRule, text string) {
+	if strings.TrimSpace(text) == "" {
+		return
+	}
+	for _, r := range rules {
+		if m := r.re.FindString(text); m != "" {
+			t.add(src, strings.TrimFunc(m, isNotWordRune), r.add, percent)
 		}
 	}
 }
