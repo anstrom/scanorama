@@ -1,3 +1,4 @@
+import { useCronPreview } from "../api/hooks/use-cron-preview";
 import { useState, useId } from "react";
 import { X } from "lucide-react";
 import { Button } from "./button";
@@ -7,7 +8,7 @@ import {
 } from "../api/hooks/use-schedules";
 import { useNetworks } from "../api/hooks/use-networks";
 import { useToast } from "./toast-provider";
-import { cn, describeCron } from "../lib/utils";
+import { cn } from "../lib/utils";
 import type { DiscoveryMethod } from "../lib/discovery-methods";
 
 export interface ScheduleFormModalProps {
@@ -58,6 +59,8 @@ export function ScheduleFormModal({
     useCreateSchedule();
   const { mutateAsync: updateSchedule, isPending: isUpdating } =
     useUpdateSchedule();
+  const preview = useCronPreview(cronExpr.trim());
+  const canSubmit = !!(preview?.next || preview?.unavailable);
   const isPending = isCreating || isUpdating;
 
   const { data: networksData } = useNetworks({ page: 1, page_size: 100 });
@@ -68,6 +71,7 @@ export function ScheduleFormModal({
     setError(null);
 
     const trimmedName = name.trim();
+    if (!canSubmit) return;
     const trimmedCron = cronExpr.trim();
 
     if (!trimmedName) {
@@ -193,6 +197,8 @@ export function ScheduleFormModal({
             <input
               id={`${id}-cron`}
               type="text"
+              aria-describedby={`${id}-preview`}
+              aria-invalid={!!preview?.error}
               value={cronExpr}
               onChange={(e) => setCronExpr(e.target.value)}
               placeholder="0 2 * * *"
@@ -202,7 +208,11 @@ export function ScheduleFormModal({
                 "focus:outline-none focus:ring-1 focus:ring-border",
               )}
             />
-            <p className="text-xs text-text-muted">{describeCron(cronExpr)}</p>
+            <p id={`${id}-preview`} role="status" className={cn("text-xs", preview?.error ? "text-danger" : "text-text-muted")}>
+              {preview?.unavailable
+                ? "Preview unavailable. The server will validate the schedule on save."
+                : preview?.error ?? (preview?.next ? `Next run: ${preview.next}` : "Checking schedule…")}
+            </p>
           </div>
 
           {/* Type */}
@@ -289,7 +299,7 @@ export function ScheduleFormModal({
             <Button variant="secondary" type="button" onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit" loading={isPending}>
+            <Button type="submit" disabled={!canSubmit} loading={isPending}>
               {mode === "create" ? "Create schedule" : "Save changes"}
             </Button>
           </div>

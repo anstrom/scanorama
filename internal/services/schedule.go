@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -214,8 +215,8 @@ func (s *ScheduleService) DisableSchedule(ctx context.Context, id uuid.UUID) err
 	return nil
 }
 
-// NextRun returns the next time the schedule fires after the current UTC
-// instant. It returns nil when the schedule is disabled, or when its cron
+// NextRun returns the next time the schedule fires in the scheduler timezone.
+// It returns nil when the schedule is disabled, or when its cron
 // expression has no next fire time.
 func (s *ScheduleService) NextRun(ctx context.Context, id uuid.UUID) (*time.Time, error) {
 	schedule, err := s.repo.GetSchedule(ctx, id)
@@ -226,7 +227,7 @@ func (s *ScheduleService) NextRun(ctx context.Context, id uuid.UUID) (*time.Time
 		return nil, nil
 	}
 
-	sched, err := cronParser.Parse(schedule.CronExpression)
+	sched, err := parseSchedule(schedule.CronExpression)
 	if err != nil {
 		return nil, errors.NewScanError(
 			errors.CodeValidation,
@@ -234,7 +235,7 @@ func (s *ScheduleService) NextRun(ctx context.Context, id uuid.UUID) (*time.Time
 		)
 	}
 
-	next := sched.Next(time.Now().UTC())
+	next := sched.Next(time.Now())
 	if next.IsZero() {
 		return nil, nil
 	}
@@ -246,26 +247,45 @@ func (s *ScheduleService) NextRun(ctx context.Context, id uuid.UUID) (*time.Time
 // cronParser parses the standard 5-field cron expressions schedules use.
 var cronParser = cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow)
 
+// parseSchedule guards incomplete timezone prefixes while a user is typing.
+// robfig/cron slices up to the first space before validating the field count.
+func parseSchedule(expr string) (cron.Schedule, error) {
+	if strings.HasPrefix(expr, "TZ=") || strings.HasPrefix(expr, "CRON_TZ=") {
+		prefix, _, ok := strings.Cut(expr, " ")
+		if !ok || strings.HasSuffix(prefix, "=") {
+			return nil, fmt.Errorf("expected a timezone followed by a cron expression")
+		}
+	}
+	return cronParser.Parse(expr)
+}
+
 // ValidateCronExpression checks that cronExpr is a non-empty, syntactically
 // valid standard 5-field cron expression that fires at least once. An
 // expression such as "0 0 30 2 *" (February 30) parses but never fires: the
 // cron library gives up after five years and returns the zero time.
 func ValidateCronExpression(cronExpr string) error {
+	_, err := PreviewCronExpression(cronExpr, time.Now())
+	return err
+}
+
+// PreviewCronExpression validates a schedule and returns its next execution.
+func PreviewCronExpression(cronExpr string, after time.Time) (time.Time, error) {
 	if cronExpr == "" {
-		return errors.NewScanError(errors.CodeValidation, "cron expression is required")
+		return time.Time{}, errors.NewScanError(errors.CodeValidation, "cron expression is required")
 	}
-	sched, err := cronParser.Parse(cronExpr)
+	sched, err := parseSchedule(cronExpr)
 	if err != nil {
-		return errors.NewScanError(
+		return time.Time{}, errors.NewScanError(
 			errors.CodeValidation,
 			fmt.Sprintf("invalid cron expression %q: %s", cronExpr, err.Error()),
 		)
 	}
-	if sched.Next(time.Now().UTC()).IsZero() {
-		return errors.NewScanError(
+	next := sched.Next(after)
+	if next.IsZero() {
+		return time.Time{}, errors.NewScanError(
 			errors.CodeValidation,
 			fmt.Sprintf("cron expression %q never fires", cronExpr),
 		)
 	}
-	return nil
+	return next, nil
 }

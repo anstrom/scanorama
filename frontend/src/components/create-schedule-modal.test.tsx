@@ -1,3 +1,8 @@
+vi.mock("../api/hooks/use-cron-preview", () => ({
+  useCronPreview: (expression: string) => expression === "invalid"
+    ? { error: "Invalid schedule" }
+    : { next: "02:00 UTC" },
+}));
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -164,4 +169,18 @@ describe("ScheduleFormModal — edit mode", () => {
     const createMock = vi.mocked(useCreateSchedule)().mutateAsync;
     expect(createMock).not.toHaveBeenCalled();
   });
+});
+
+it("blocks invalid cron input and shows the next run after correction", async () => {
+  render(<ScheduleFormModal mode="create" onClose={vi.fn()} />);
+  const field = screen.getByLabelText("Cron expression");
+  const submit = screen.getByRole("button", { name: "Create schedule" });
+  await userEvent.clear(field);
+  await userEvent.type(field, "invalid");
+  expect(field).toHaveAccessibleDescription("Invalid schedule");
+  expect(submit).toBeDisabled();
+  await userEvent.clear(field);
+  await userEvent.type(field, "0 2 * * *");
+  expect(field).toHaveAccessibleDescription("Next run: 02:00 UTC");
+  expect(submit).toBeEnabled();
 });

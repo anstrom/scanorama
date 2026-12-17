@@ -1018,3 +1018,30 @@ type ScheduleNextRunResponse struct {
 	ScheduleID uuid.UUID  `json:"schedule_id"`
 	NextRun    *time.Time `json:"next_run" extensions:"x-nullable"`
 }
+
+// SchedulePreviewResponse gives the next occurrence of a proposed schedule.
+type SchedulePreviewResponse struct {
+	NextRun time.Time `json:"next_run" binding:"required"`
+}
+
+// PreviewSchedule computes a prospective run in the scheduler's local timezone.
+//
+// @Summary Preview a cron schedule without saving it
+// @Tags Schedules
+// @Produce json
+// @Param cron_expr query string true "Five-field cron expression"
+// @Success 200 {object} SchedulePreviewResponse
+// @Failure 400 {object} ErrorResponse
+// @Failure 401 {object} ErrorResponse
+// @Security ApiKeyAuth
+// @Router /schedules/preview [get]
+// @ID previewSchedule
+func (h *ScheduleHandler) PreviewSchedule(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	next, err := services.PreviewCronExpression(r.URL.Query().Get("cron_expr"), time.Now())
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, SchedulePreviewResponse{NextRun: next})
+}

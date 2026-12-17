@@ -677,3 +677,26 @@ func TestScheduleService_WithoutSchedulerStillWrites(t *testing.T) {
 		})
 	}
 }
+
+func TestPreviewCronExpression(t *testing.T) {
+	after := time.Date(2026, time.January, 1, 1, 0, 0, 0, time.FixedZone("UTC+2", 7200))
+	next, err := PreviewCronExpression("0 2 * * *", after)
+	if err != nil || !next.Equal(after.Add(time.Hour)) {
+		t.Fatalf("preview = %v, %v", next, err)
+	}
+	for _, expr := range []string{"invalid", "0 0 30 2 *"} {
+		if _, err := PreviewCronExpression(expr, after); err == nil {
+			t.Errorf("accepted %q", expr)
+		}
+	}
+}
+
+func TestPreviewCronSpringForward(t *testing.T) {
+	loc, err := time.LoadLocation("Europe/Oslo")
+	require.NoError(t, err)
+	before := time.Date(2026, time.March, 29, 0, 0, 0, 0, loc)
+	next, err := PreviewCronExpression("30 2 * * *", before)
+	require.NoError(t, err)
+	// The local clock skips 02:30 on the 29th.
+	assert.Equal(t, time.Date(2026, time.March, 30, 2, 30, 0, 0, loc), next)
+}
