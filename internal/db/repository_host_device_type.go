@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	stderrors "errors"
 	"fmt"
 	"log/slog"
@@ -24,6 +25,9 @@ const deviceTypeHostQuery = `
 		COALESCE(h.vendor, ''),
 		COALESCE(h.os_family, ''),
 		COALESCE(h.os_name, ''),
+		COALESCE(h.os_confidence, 0),
+		COALESCE(h.os_details->>'device_class', ''),
+		COALESCE(h.os_details->>'open_and_closed_tcp', ''),
 		COALESCE(h.device_type_source, ''),
 		COALESCE(h.hostname, ''),
 		COALESCE(h.mdns_name, ''),
@@ -34,19 +38,18 @@ const deviceTypeHostQuery = `
 	LEFT JOIN host_snmp_data sd ON sd.host_id = h.id
 	WHERE h.id = $1`
 
-// deviceTypePortsQuery returns ports whose latest observation is open,
-// with their port catalog category when the catalog knows the port.
+// deviceTypePortsQuery returns ports whose latest observation is open or
+// closed, with their port catalog category when the catalog knows the port.
+// Open ports are signals; for hosts whose scan did not record
+// os_details.open_and_closed_tcp, a stored closed TCP port is the fallback
+// evidence that nmap could fingerprint the OS reliably.
 const deviceTypePortsQuery = `
-	SELECT latest.port, latest.protocol, COALESCE(pd.category, '')
-	FROM (
-		SELECT DISTINCT ON (port, protocol) port, COALESCE(protocol, 'tcp') AS protocol, state
-		FROM port_scans
-		WHERE host_id = $1
-		ORDER BY port, protocol, scanned_at DESC NULLS LAST
-	) latest
+	SELECT cps.port, cps.protocol, cps.state, COALESCE(pd.category, '')
+	FROM ` + currentPortScans + ` cps
 	LEFT JOIN port_definitions pd
-		ON pd.port = latest.port AND pd.protocol = latest.protocol
-	WHERE latest.state = 'open'`
+		ON pd.port = cps.port AND pd.protocol = cps.protocol
+	WHERE cps.host_id = $1
+	  AND cps.state IN ('open', 'closed')`
 
 const deviceTypeBannersQuery = `
 	SELECT concat_ws(' ', service, version, LEFT(raw_banner, $2))
@@ -61,9 +64,10 @@ const deviceTypeBannersQuery = `
 func (r *HostRepository) LoadDeviceTypeSignals(
 	ctx context.Context, hostID uuid.UUID,
 ) (sig devicetype.Signals, currentSource string, err error) {
-	var hostname, mdnsName, customName, sysName string
+	var hostname, mdnsName, customName, sysName, portEvidence string
 	err = r.db.QueryRowContext(ctx, deviceTypeHostQuery, hostID).Scan(
-		&sig.Vendor, &sig.OSFamily, &sig.OSName, &currentSource,
+		&sig.Vendor, &sig.OSFamily, &sig.OSName, &sig.OSAccuracy, &sig.OSDeviceClass, &portEvidence,
+		&currentSource,
 		&hostname, &mdnsName, &customName, &sig.SNMPSysDescr, &sysName,
 	)
 	if err != nil {
@@ -72,13 +76,14 @@ func (r *HostRepository) LoadDeviceTypeSignals(
 		}
 		return sig, "", sanitizeDBError("load device type signals", err)
 	}
+	sig.OSPortEvidence = osPortEvidenceFromDetails(portEvidence)
 	for _, n := range []string{hostname, mdnsName, customName, sysName} {
 		if n != "" {
 			sig.Hostnames = append(sig.Hostnames, n)
 		}
 	}
 
-	if sig.OpenPorts, err = r.loadOpenPortsWithCategory(ctx, hostID); err != nil {
+	if sig.OpenPorts, sig.HasClosedPort, err = r.loadPortsWithCategory(ctx, hostID); err != nil {
 		return sig, "", err
 	}
 	if sig.Banners, err = r.loadBannerTexts(ctx, hostID); err != nil {
@@ -87,27 +92,46 @@ func (r *HostRepository) LoadDeviceTypeSignals(
 	return sig, currentSource, nil
 }
 
-func (r *HostRepository) loadOpenPortsWithCategory(
+// osPortEvidenceFromDetails reads os_details.open_and_closed_tcp, which the
+// scanner writes; hosts scanned before it existed have none.
+func osPortEvidenceFromDetails(v string) devicetype.OSPortEvidence {
+	switch v {
+	case "true":
+		return devicetype.OSPortsOpenAndClosed
+	case "false":
+		return devicetype.OSPortsMissing
+	default:
+		return devicetype.OSPortsNotRecorded
+	}
+}
+
+// loadPortsWithCategory returns the host's open ports and whether any TCP
+// port's latest state is closed.
+func (r *HostRepository) loadPortsWithCategory(
 	ctx context.Context, hostID uuid.UUID,
-) ([]devicetype.Port, error) {
+) (open []devicetype.Port, hasClosedTCP bool, err error) {
 	rows, err := r.db.QueryContext(ctx, deviceTypePortsQuery, hostID)
 	if err != nil {
-		return nil, sanitizeDBError("load open ports for device type", err)
+		return nil, false, sanitizeDBError("load ports for device type", err)
 	}
 	defer closeRows(rows)
 
-	var out []devicetype.Port
 	for rows.Next() {
 		var p devicetype.Port
-		if err := rows.Scan(&p.Number, &p.Protocol, &p.Category); err != nil {
-			return nil, fmt.Errorf("scan open port row: %w", err)
+		var state string
+		if err := rows.Scan(&p.Number, &p.Protocol, &state, &p.Category); err != nil {
+			return nil, false, fmt.Errorf("scan port row: %w", err)
 		}
-		out = append(out, p)
+		if state == PortStateOpen {
+			open = append(open, p)
+		} else if p.Protocol == ProtocolTCP {
+			hasClosedTCP = true // the query returns only open and closed
+		}
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate open port rows: %w", err)
+		return nil, false, fmt.Errorf("iterate port rows: %w", err)
 	}
-	return out, nil
+	return open, hasClosedTCP, nil
 }
 
 func (r *HostRepository) loadBannerTexts(ctx context.Context, hostID uuid.UUID) ([]string, error) {
@@ -152,14 +176,19 @@ func (r *HostRepository) RefreshDeviceType(ctx context.Context, hostID uuid.UUID
 		return nil
 	}
 	res := devicetype.Classify(sig)
+	evidence, err := json.Marshal(res.Evidence)
+	if err != nil {
+		return fmt.Errorf("marshal device type evidence: %w", err)
+	}
 	_, err = r.db.ExecContext(ctx, `
 		UPDATE hosts
 		SET device_type = $2,
 		    device_type_source = 'inferred',
-		    device_type_confidence = $3
+		    device_type_confidence = $3,
+		    device_type_evidence = $4
 		WHERE id = $1
 		  AND device_type_source IS DISTINCT FROM 'manual'`,
-		hostID, string(res.Type), res.Confidence)
+		hostID, string(res.Type), res.Confidence, JSONB(evidence))
 	if err != nil {
 		return sanitizeDBError("update inferred device type", err)
 	}
@@ -181,12 +210,14 @@ func (r *HostRepository) SetManualDeviceType(
 	if t != nil {
 		res, err = r.db.ExecContext(ctx, `
 			UPDATE hosts
-			SET device_type = $2, device_type_source = 'manual', device_type_confidence = NULL
+			SET device_type = $2, device_type_source = 'manual', device_type_confidence = NULL,
+			    device_type_evidence = NULL
 			WHERE id = $1`, hostID, string(*t))
 	} else {
 		res, err = r.db.ExecContext(ctx, `
 			UPDATE hosts
-			SET device_type = NULL, device_type_source = NULL, device_type_confidence = NULL
+			SET device_type = NULL, device_type_source = NULL, device_type_confidence = NULL,
+			    device_type_evidence = NULL
 			WHERE id = $1`, hostID)
 	}
 	if err != nil {

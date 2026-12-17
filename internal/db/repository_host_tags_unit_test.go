@@ -380,6 +380,7 @@ func TestHostRepository_GetHost_PopulatesTags(t *testing.T) {
 				nil, nil, nil,                 // device_id, mdns_name, device_name
 				nil, nil, nil, // custom_name, hostname_source, notes
 				nil, nil, nil, // device_type, device_type_source, device_type_confidence
+				nil, // device_type_evidence
 			))
 
 	// fetchHostPorts — no ports.
@@ -426,6 +427,7 @@ func TestHostRepository_GetHost_EmptyTags(t *testing.T) {
 				nil, nil, nil, // device_id, mdns_name, device_name
 				nil, nil, nil, // custom_name, hostname_source, notes
 				nil, nil, nil, // device_type, device_type_source, device_type_confidence
+				nil, // device_type_evidence
 			))
 
 	mock.ExpectQuery("SELECT DISTINCT").
@@ -458,12 +460,14 @@ func TestHostRepository_ScanHostRows_PopulatesTags(t *testing.T) {
 	// columns and the trailing device/identity columns shared with GetHost.
 	// device_id, mdns_name, device_name, custom_name, hostname_source, notes,
 	// device_type, device_type_source, device_type_confidence
+	// The list query does not select device_type_evidence (GetHost only).
 	const trailingCols = 9
-	hostBaseCols := getHostColumns[:len(getHostColumns)-trailingCols]
+	hostCols := getHostColumns[:len(getHostColumns)-1]
+	hostBaseCols := hostCols[:len(hostCols)-trailingCols]
 	listCols := append(append([]string{}, hostBaseCols...),
 		"open_ports", "total_ports_scanned", "scan_count",
 	)
-	listCols = append(listCols, getHostColumns[len(getHostColumns)-trailingCols:]...)
+	listCols = append(listCols, hostCols[len(hostCols)-trailingCols:]...)
 
 	// getHostCount runs first in ListHosts.
 	mock.ExpectQuery("SELECT COUNT").

@@ -3,6 +3,8 @@ package db
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -17,7 +19,8 @@ import (
 )
 
 var deviceTypeHostCols = []string{
-	"vendor", "os_family", "os_name", "device_type_source",
+	"vendor", "os_family", "os_name", "os_confidence", "device_class", "open_and_closed_tcp",
+	"device_type_source",
 	"hostname", "mdns_name", "custom_name", "sys_descr", "sys_name",
 }
 
@@ -26,14 +29,16 @@ func expectSignals(mock sqlmock.Sqlmock, id uuid.UUID, source string) {
 	mock.ExpectQuery(`FROM hosts h\s+LEFT JOIN host_snmp_data`).
 		WithArgs(id).
 		WillReturnRows(sqlmock.NewRows(deviceTypeHostCols).AddRow(
-			"HP Inc.", "embedded", "HP LaserJet", source,
+			"HP Inc.", "Embedded", "HP LaserJet", 97, "printer", "true", source,
 			"npi1a2b3c", "", "Office printer", "HP ETHERNET MULTI-ENVIRONMENT", "",
 		))
 	mock.ExpectQuery(`FROM port_scans`).
 		WithArgs(id).
-		WillReturnRows(sqlmock.NewRows([]string{"port", "protocol", "category"}).
-			AddRow(9100, "tcp", "").
-			AddRow(631, "tcp", "printing"))
+		WillReturnRows(sqlmock.NewRows([]string{"port", "protocol", "state", "category"}).
+			AddRow(9100, "tcp", "open", "").
+			AddRow(631, "tcp", "open", "printing").
+			AddRow(161, "udp", "closed", "network").
+			AddRow(22, "tcp", "closed", "remote"))
 	mock.ExpectQuery(`FROM port_banners`).
 		WithArgs(id, maxBannerChars).
 		WillReturnRows(sqlmock.NewRows([]string{"text"}).AddRow("http HP HTTP Server").AddRow(""))
@@ -48,8 +53,12 @@ func TestLoadDeviceTypeSignals_Success(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "inferred", source)
 	assert.Equal(t, "HP Inc.", sig.Vendor)
-	assert.Equal(t, "embedded", sig.OSFamily)
+	assert.Equal(t, "Embedded", sig.OSFamily)
 	assert.Equal(t, "HP LaserJet", sig.OSName)
+	assert.Equal(t, 97, sig.OSAccuracy)
+	assert.Equal(t, "printer", sig.OSDeviceClass)
+	assert.True(t, sig.HasClosedPort, "22/tcp is closed")
+	assert.Equal(t, devicetype.OSPortsOpenAndClosed, sig.OSPortEvidence)
 	assert.Equal(t, "HP ETHERNET MULTI-ENVIRONMENT", sig.SNMPSysDescr)
 	// Empty names are dropped.
 	assert.Equal(t, []string{"npi1a2b3c", "Office printer"}, sig.Hostnames)
@@ -77,7 +86,7 @@ func TestLoadDeviceTypeSignals_PortQueryError(t *testing.T) {
 	db, mock := newMockDB(t)
 	id := uuid.New()
 	mock.ExpectQuery(`FROM hosts h`).WithArgs(id).
-		WillReturnRows(sqlmock.NewRows(deviceTypeHostCols).AddRow("", "", "", "", "", "", "", "", ""))
+		WillReturnRows(sqlmock.NewRows(deviceTypeHostCols).AddRow("", "", "", 0, "", "", "", "", "", "", "", ""))
 	mock.ExpectQuery(`FROM port_scans`).WithArgs(id).WillReturnError(sql.ErrConnDone)
 
 	_, _, err := NewHostRepository(db).LoadDeviceTypeSignals(context.Background(), id)
@@ -91,11 +100,49 @@ func TestRefreshDeviceType_WritesInferredType(t *testing.T) {
 	expectSignals(mock, id, "")
 	mock.ExpectExec(`UPDATE hosts\s+SET device_type = \$2,\s+device_type_source = 'inferred'.*`+
 		`device_type_source IS DISTINCT FROM 'manual'`).
-		WithArgs(id, "printer", sqlmock.AnyArg()).
+		WithArgs(id, "printer", sqlmock.AnyArg(), sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	require.NoError(t, NewHostRepository(db).RefreshDeviceType(context.Background(), id))
 	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+// evidenceArg matches the device_type_evidence argument of the UPDATE.
+type evidenceArg struct {
+	t    *testing.T
+	want devicetype.Evidence
+}
+
+func (a evidenceArg) Match(v driver.Value) bool {
+	j, ok := v.(string) // JSONB.Value binds as text
+	if !ok {
+		return false
+	}
+	var got []devicetype.Evidence
+	if err := json.Unmarshal([]byte(j), &got); err != nil {
+		return false
+	}
+	return assert.Contains(a.t, got, a.want)
+}
+
+func TestRefreshDeviceType_StoresEvidence(t *testing.T) {
+	db, mock := newMockDB(t)
+	id := uuid.New()
+	expectSignals(mock, id, "inferred")
+	// The fuzzy (97%) OS guess is capped below the threshold.
+	want := devicetype.Evidence{Source: devicetype.EvidenceOSGuess, Detail: "HP LaserJet (97%)", Points: 30}
+	mock.ExpectExec(`device_type_evidence = \$4`).
+		WithArgs(id, "printer", sqlmock.AnyArg(), evidenceArg{t: t, want: want}).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+
+	require.NoError(t, NewHostRepository(db).RefreshDeviceType(context.Background(), id))
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestOSPortEvidenceFromDetails(t *testing.T) {
+	assert.Equal(t, devicetype.OSPortsOpenAndClosed, osPortEvidenceFromDetails("true"))
+	assert.Equal(t, devicetype.OSPortsMissing, osPortEvidenceFromDetails("false"))
+	assert.Equal(t, devicetype.OSPortsNotRecorded, osPortEvidenceFromDetails(""))
 }
 
 func TestRefreshDeviceType_SkipsManual(t *testing.T) {
@@ -181,6 +228,7 @@ func expectGetHost(mock sqlmock.Sqlmock, id uuid.UUID, deviceType, source, confi
 			nil, nil, nil,
 			nil, nil, nil,
 			deviceType, source, confidence,
+			nil,
 		))
 	mock.ExpectQuery(`SELECT DISTINCT`).
 		WillReturnRows(sqlmock.NewRows([]string{"port", "protocol", "state", "service_name", "scanned_at"}))
@@ -192,7 +240,8 @@ func TestSetManualDeviceType_SetsManual(t *testing.T) {
 	db, mock := newMockDB(t)
 	id := uuid.New()
 	typ := devicetype.Camera
-	mock.ExpectExec(`SET device_type = \$2, device_type_source = 'manual', device_type_confidence = NULL`).
+	mock.ExpectExec(`SET device_type = \$2, device_type_source = 'manual', device_type_confidence = NULL,\s+`+
+		`device_type_evidence = NULL`).
 		WithArgs(id, "camera").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	expectGetHost(mock, id, "camera", "manual", nil)
@@ -214,7 +263,7 @@ func TestSetManualDeviceType_ClearReinfers(t *testing.T) {
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	expectSignals(mock, id, "")
 	mock.ExpectExec(`device_type_source = 'inferred'`).
-		WithArgs(id, "printer", sqlmock.AnyArg()).
+		WithArgs(id, "printer", sqlmock.AnyArg(), sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	expectGetHost(mock, id, "printer", "inferred", 60)
 
