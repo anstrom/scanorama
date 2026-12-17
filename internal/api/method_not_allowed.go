@@ -18,7 +18,7 @@ import (
 func (s *Server) apiRouter() *mux.Router {
 	api := s.router.PathPrefix("/api/v1").Subrouter()
 	s.router.MethodNotAllowedHandler = s.methodNotAllowedHandler()
-	api.NotFoundHandler = s.apiNotFoundHandler(func() http.Handler { return s.router.NotFoundHandler })
+	api.NotFoundHandler = s.apiNotFoundHandler()
 	return api
 }
 
@@ -27,36 +27,32 @@ func (s *Server) apiRouter() *mux.Router {
 // path takes. mux runs it without the router's middleware, so it adds the
 // request ID and security headers itself.
 func (s *Server) methodNotAllowedHandler() http.Handler {
-	return withMethodNotAllowedMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return withUnroutedMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.writeMethodNotAllowed(w, r, s.allowedMethods(r))
 	}))
 }
 
-// withMethodNotAllowedMiddleware applies the router middleware a 405 response
-// needs: a request ID and the security headers.
-func withMethodNotAllowedMiddleware(h http.Handler) http.Handler {
+// withUnroutedMiddleware applies the router middleware a response to a
+// request no route matched needs, since mux runs none for it: a request ID
+// and the security headers.
+func withUnroutedMiddleware(h http.Handler) http.Handler {
 	return requestid.Middleware(middleware.SecurityHeaders()(h))
 }
 
 // apiNotFoundHandler is the /api/v1 subrouter's NotFoundHandler. gorilla/mux
 // v1.8.1 loses a method mismatch inside a subrouter (each child route's
 // /api/v1 prefix matcher clears it), so a known path with the wrong method
-// arrives here as not found. It answers 405 when some route serves the path
-// and hands everything else to fallback, the router's own NotFoundHandler.
-func (s *Server) apiNotFoundHandler(fallback func() http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+// arrives here as not found. It answers 405 when some route serves the path,
+// and otherwise a JSON 404 in the API's error shape: an unknown API path,
+// or an ID that is not a UUID where {id} matches only UUIDs.
+func (s *Server) apiNotFoundHandler() http.Handler {
+	return withUnroutedMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if allowed := s.allowedMethods(r); len(allowed) > 0 {
-			withMethodNotAllowedMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				s.writeMethodNotAllowed(w, r, allowed)
-			})).ServeHTTP(w, r)
+			s.writeMethodNotAllowed(w, r, allowed)
 			return
 		}
-		if h := fallback(); h != nil {
-			h.ServeHTTP(w, r)
-			return
-		}
-		http.NotFound(w, r)
-	})
+		apihandlers.WriteError(w, r, http.StatusNotFound, fmt.Errorf("no API route for %s", r.URL.Path))
+	}))
 }
 
 // writeMethodNotAllowed writes the 405 response. It logs at debug level, not
