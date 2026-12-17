@@ -1154,8 +1154,8 @@ export interface paths {
         };
         /**
          * List port host counts
-         * @description Returns the number of distinct hosts with at least one open scan result
-         *     for each port+protocol pair observed in the network.
+         * @description Returns, for each port+protocol pair, the number of distinct hosts whose
+         *     latest scan result for that pair is open.
          */
         get: operations["listPortHostCounts"];
         put?: never;

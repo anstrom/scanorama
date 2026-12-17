@@ -16,6 +16,10 @@ import (
 	"github.com/anstrom/scanorama/internal/db"
 )
 
+// fleetTopPortsQuery matches FleetTopOpenPorts, which reads the latest state
+// of each port from port_scans.
+const fleetTopPortsQuery = `SELECT port\s+FROM \(\s+SELECT DISTINCT ON .* FROM port_scans`
+
 func newResolverMockDB(t *testing.T) (*db.DB, sqlmock.Sqlmock) {
 	t.Helper()
 	sqlDB, mock, err := sqlmock.New()
@@ -58,7 +62,7 @@ func TestPortListResolver_UsesSettingsBaseWhenPresent(t *testing.T) {
 		WillReturnRows(settingRow("smartscan.top_ports_limit", "256"))
 	// No OS family — no port_definitions query
 	// Fleet — empty
-	mock.ExpectQuery(`SELECT port FROM port_scans`).
+	mock.ExpectQuery(fleetTopPortsQuery).
 		WillReturnRows(sqlmock.NewRows([]string{"port"}))
 
 	result := r.Resolve(context.Background(), "os_detection", resolverHost(nil))
@@ -76,7 +80,7 @@ func TestPortListResolver_FallsBackToHardcodedDefaultWhenSettingMissing(t *testi
 	mock.ExpectQuery(`SELECT key`).
 		WithArgs("smartscan.top_ports_limit").
 		WillReturnRows(settingEmpty())
-	mock.ExpectQuery(`SELECT port FROM port_scans`).
+	mock.ExpectQuery(fleetTopPortsQuery).
 		WillReturnRows(sqlmock.NewRows([]string{"port"}))
 
 	result := r.Resolve(context.Background(), "os_detection", resolverHost(nil))
@@ -111,7 +115,7 @@ func TestPortListResolver_MergesOSPortsWhenOSFamilyKnown(t *testing.T) {
 		WillReturnRows(settingRow("smartscan.top_ports_limit", "256"))
 	mock.ExpectQuery(`SELECT port FROM port_definitions`).
 		WillReturnRows(sqlmock.NewRows([]string{"port"}).AddRow(111).AddRow(2049))
-	mock.ExpectQuery(`SELECT port FROM port_scans`).
+	mock.ExpectQuery(fleetTopPortsQuery).
 		WillReturnRows(sqlmock.NewRows([]string{"port"}))
 
 	result := r.Resolve(context.Background(), "os_detection", host)
@@ -130,7 +134,7 @@ func TestPortListResolver_MergesFleetTopPorts(t *testing.T) {
 		WithArgs("smartscan.top_ports_limit").
 		WillReturnRows(settingRow("smartscan.top_ports_limit", "256"))
 	// No OS family
-	mock.ExpectQuery(`SELECT port FROM port_scans`).
+	mock.ExpectQuery(fleetTopPortsQuery).
 		WillReturnRows(sqlmock.NewRows([]string{"port"}).AddRow(80).AddRow(443))
 
 	result := r.Resolve(context.Background(), "identity_enrichment", resolverHost(nil))
@@ -151,7 +155,7 @@ func TestPortListResolver_DeduplicatesOverlappingPorts(t *testing.T) {
 		WillReturnRows(settingRow("smartscan.top_ports_limit", "256"))
 	mock.ExpectQuery(`SELECT port FROM port_definitions`).
 		WillReturnRows(sqlmock.NewRows([]string{"port"}).AddRow(80).AddRow(443))
-	mock.ExpectQuery(`SELECT port FROM port_scans`).
+	mock.ExpectQuery(fleetTopPortsQuery).
 		WillReturnRows(sqlmock.NewRows([]string{"port"}).AddRow(22))
 
 	result := r.Resolve(context.Background(), "os_detection", host)
@@ -171,7 +175,7 @@ func TestPortListResolver_AugmentationCappedAtLimit(t *testing.T) {
 	mock.ExpectQuery(`SELECT key`).
 		WithArgs("smartscan.top_ports_limit").
 		WillReturnRows(settingRow("smartscan.top_ports_limit", "3"))
-	mock.ExpectQuery(`SELECT port FROM port_scans`).
+	mock.ExpectQuery(fleetTopPortsQuery).
 		WillReturnRows(sqlmock.NewRows([]string{"port"}).AddRow(80).AddRow(8080).AddRow(8443))
 
 	result := r.Resolve(context.Background(), "os_detection", resolverHost(nil))
@@ -192,7 +196,7 @@ func TestPortListResolver_BasePortsPreservedBeyondLimit(t *testing.T) {
 	mock.ExpectQuery(`SELECT key`).
 		WithArgs("smartscan.top_ports_limit").
 		WillReturnRows(settingRow("smartscan.top_ports_limit", "3"))
-	mock.ExpectQuery(`SELECT port FROM port_scans`).
+	mock.ExpectQuery(fleetTopPortsQuery).
 		WillReturnRows(sqlmock.NewRows([]string{"port"}).AddRow(9000))
 
 	result := r.Resolve(context.Background(), "os_detection", resolverHost(nil))
@@ -211,7 +215,7 @@ func TestPortListResolver_ZeroLimitSettingPromotedToDefault(t *testing.T) {
 	mock.ExpectQuery(`SELECT key`).
 		WithArgs("smartscan.top_ports_limit").
 		WillReturnRows(settingRow("smartscan.top_ports_limit", "0"))
-	mock.ExpectQuery(`SELECT port FROM port_scans`).
+	mock.ExpectQuery(fleetTopPortsQuery).
 		WillReturnRows(sqlmock.NewRows([]string{"port"}).AddRow(80))
 
 	result := r.Resolve(context.Background(), "os_detection", resolverHost(nil))
@@ -231,7 +235,7 @@ func TestPortListResolver_FallsBackOnBasePortsDBError(t *testing.T) {
 	mock.ExpectQuery(`SELECT key`).
 		WithArgs("smartscan.top_ports_limit").
 		WillReturnRows(settingRow("smartscan.top_ports_limit", "256"))
-	mock.ExpectQuery(`SELECT port FROM port_scans`).
+	mock.ExpectQuery(fleetTopPortsQuery).
 		WillReturnRows(sqlmock.NewRows([]string{"port"}))
 
 	result := r.Resolve(context.Background(), "os_detection", resolverHost(nil))
@@ -265,7 +269,7 @@ func TestPortListResolver_FallsBackOnLimitDBError(t *testing.T) {
 	mock.ExpectQuery(`SELECT key`).
 		WithArgs("smartscan.top_ports_limit").
 		WillReturnError(fmt.Errorf("db error"))
-	mock.ExpectQuery(`SELECT port FROM port_scans`).
+	mock.ExpectQuery(fleetTopPortsQuery).
 		WillReturnRows(sqlmock.NewRows([]string{"port"}).AddRow(80))
 
 	result := r.Resolve(context.Background(), "os_detection", resolverHost(nil))
@@ -284,7 +288,7 @@ func TestPortListResolver_FallsBackOnNonIntegerLimit(t *testing.T) {
 	mock.ExpectQuery(`SELECT key`).
 		WithArgs("smartscan.top_ports_limit").
 		WillReturnRows(settingRow("smartscan.top_ports_limit", `"not-a-number"`))
-	mock.ExpectQuery(`SELECT port FROM port_scans`).
+	mock.ExpectQuery(fleetTopPortsQuery).
 		WillReturnRows(sqlmock.NewRows([]string{"port"}).AddRow(80))
 
 	result := r.Resolve(context.Background(), "os_detection", resolverHost(nil))
@@ -302,7 +306,7 @@ func TestPortListResolver_FallsBackOnNegativeLimit(t *testing.T) {
 	mock.ExpectQuery(`SELECT key`).
 		WithArgs("smartscan.top_ports_limit").
 		WillReturnRows(settingRow("smartscan.top_ports_limit", "-5"))
-	mock.ExpectQuery(`SELECT port FROM port_scans`).
+	mock.ExpectQuery(fleetTopPortsQuery).
 		WillReturnRows(sqlmock.NewRows([]string{"port"}).AddRow(80))
 
 	result := r.Resolve(context.Background(), "os_detection", resolverHost(nil))
@@ -323,7 +327,7 @@ func TestPortListResolver_SkipsOSPortsOnQueryError(t *testing.T) {
 		WillReturnRows(settingRow("smartscan.top_ports_limit", "256"))
 	mock.ExpectQuery(`SELECT port FROM port_definitions`).
 		WillReturnError(fmt.Errorf("db error"))
-	mock.ExpectQuery(`SELECT port FROM port_scans`).
+	mock.ExpectQuery(fleetTopPortsQuery).
 		WillReturnRows(sqlmock.NewRows([]string{"port"}).AddRow(443))
 
 	result := r.Resolve(context.Background(), "os_detection", host)
@@ -348,7 +352,7 @@ func TestPortListResolver_SkipsOSPortsOnIterationError(t *testing.T) {
 	mock.ExpectQuery(`SELECT port FROM port_definitions`).
 		WillReturnRows(sqlmock.NewRows([]string{"port"}).
 			AddRow(111).AddRow(999).RowError(1, fmt.Errorf("cursor error")))
-	mock.ExpectQuery(`SELECT port FROM port_scans`).
+	mock.ExpectQuery(fleetTopPortsQuery).
 		WillReturnRows(sqlmock.NewRows([]string{"port"}).AddRow(443))
 
 	result := r.Resolve(context.Background(), "os_detection", host)
@@ -367,7 +371,7 @@ func TestPortListResolver_SkipsFleetPortsOnQueryError(t *testing.T) {
 	mock.ExpectQuery(`SELECT key`).
 		WithArgs("smartscan.top_ports_limit").
 		WillReturnRows(settingRow("smartscan.top_ports_limit", "256"))
-	mock.ExpectQuery(`SELECT port FROM port_scans`).
+	mock.ExpectQuery(fleetTopPortsQuery).
 		WillReturnError(fmt.Errorf("db error"))
 
 	result := r.Resolve(context.Background(), "os_detection", resolverHost(nil))
@@ -388,7 +392,7 @@ func TestPortListResolver_SkipsFleetPortsOnIterationError(t *testing.T) {
 	mock.ExpectQuery(`SELECT key`).
 		WithArgs("smartscan.top_ports_limit").
 		WillReturnRows(settingRow("smartscan.top_ports_limit", "256"))
-	mock.ExpectQuery(`SELECT port FROM port_scans`).
+	mock.ExpectQuery(fleetTopPortsQuery).
 		WillReturnRows(sqlmock.NewRows([]string{"port"}).
 			AddRow(443).AddRow(80).RowError(1, fmt.Errorf("cursor error")))
 
@@ -422,7 +426,7 @@ func TestPortListResolver_OSPortsCappedAtShareOfLimit(t *testing.T) {
 			mock.ExpectQuery(`SELECT port FROM port_definitions`).
 				WithArgs("linux", tc.wantArg).
 				WillReturnRows(sqlmock.NewRows([]string{"port"}).AddRow(111))
-			mock.ExpectQuery(`SELECT port FROM port_scans`).
+			mock.ExpectQuery(fleetTopPortsQuery).
 				WillReturnRows(sqlmock.NewRows([]string{"port"}).AddRow(80))
 
 			result := r.Resolve(context.Background(), "os_detection", resolverHost(osPtr("linux")))

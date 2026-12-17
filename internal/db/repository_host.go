@@ -1510,7 +1510,7 @@ func (r *HostRepository) GetHostNetworks(ctx context.Context, hostID uuid.UUID) 
 // using a SQL expression that joins enrichment tables directly. The score is
 // a 0–100 integer awarded in five 20-point increments:
 //   - OS family is known
-//   - At least one open port has been observed
+//   - At least one port is open in its latest observation
 //   - At least one port banner with a service name exists
 //   - Host was seen within the last 7 days (freshness)
 //   - Banner or SNMP data is present
@@ -1519,9 +1519,7 @@ func (r *HostRepository) RecalculateKnowledgeScore(ctx context.Context, hostID u
 		UPDATE hosts h
 		SET knowledge_score = (
 			CASE WHEN h.os_family IS NOT NULL AND h.os_family != '' THEN 20 ELSE 0 END +
-			CASE WHEN EXISTS(
-				SELECT 1 FROM port_scans ps WHERE ps.host_id = h.id AND ps.state = 'open'
-			) THEN 20 ELSE 0 END +
+			CASE WHEN ` + hostHasOpenPortSQL + ` THEN 20 ELSE 0 END +
 			CASE WHEN EXISTS(
 				SELECT 1 FROM port_banners pb
 				WHERE pb.host_id = h.id AND pb.service IS NOT NULL AND NOT pb.service_guessed

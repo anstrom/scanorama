@@ -4990,7 +4990,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Returns the number of distinct hosts with at least one open scan result\nfor each port+protocol pair observed in the network.",
+                "description": "Returns, for each port+protocol pair, the number of distinct hosts whose\nlatest scan result for that pair is open.",
                 "produces": [
                     "application/json"
                 ],

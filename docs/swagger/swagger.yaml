@@ -6143,8 +6143,8 @@ paths:
   /ports/host-counts:
     get:
       description: |-
-        Returns the number of distinct hosts with at least one open scan result
-        for each port+protocol pair observed in the network.
+        Returns, for each port+protocol pair, the number of distinct hosts whose
+        latest scan result for that pair is open.
       operationId: listPortHostCounts
       produces:
       - application/json

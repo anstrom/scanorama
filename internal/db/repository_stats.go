@@ -134,13 +134,15 @@ func (r *StatsRepository) HostsByDeviceType(ctx context.Context) ([]DeviceTypeCo
 }
 
 // TopOpenPorts returns the five ports open on the most hosts, largest first.
+// A host counts once per port, whatever the protocol, and only while the
+// port's latest state is open: the rule of the open_port host filter.
 func (r *StatsRepository) TopOpenPorts(ctx context.Context) ([]PortCount, error) {
 	ctx, cancel := context.WithTimeout(ctx, statsQueryTimeout)
 	defer cancel()
 
 	rows, err := r.db.QueryContext(ctx,
-		`SELECT port, COUNT(*) as cnt FROM port_scans
-		WHERE state = 'open' GROUP BY port ORDER BY cnt DESC LIMIT 5`)
+		`SELECT port, COUNT(DISTINCT host_id) AS cnt FROM `+currentPortScans+` cps
+		WHERE state = 'open' GROUP BY port ORDER BY cnt DESC, port LIMIT 5`)
 	if err != nil {
 		return nil, fmt.Errorf("count open ports: %w", err)
 	}

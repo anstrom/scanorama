@@ -337,7 +337,8 @@ func translateGroupMembershipExpr(
 }
 
 // translateOpenPortExpr handles the open_port aggregate field via a correlated EXISTS subquery.
-// Operator "is" checks that the port is open; "is_not" wraps with NOT EXISTS.
+// Operator "is" checks that the port's latest state is open on some protocol; "is_not" wraps
+// with NOT EXISTS. It is the rule the dashboard's top ports count uses.
 func translateOpenPortExpr(
 	expr *FilterExpr,
 	startIdx int,
@@ -350,7 +351,7 @@ func translateOpenPortExpr(
 	}
 
 	subquery := fmt.Sprintf(
-		"EXISTS (SELECT 1 FROM port_scans ps_f"+
+		"EXISTS (SELECT 1 FROM "+currentPortScans+" ps_f"+
 			" WHERE ps_f.host_id = h.id AND ps_f.port = $%d AND ps_f.state = 'open')",
 		startIdx,
 	)

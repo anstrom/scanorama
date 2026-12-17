@@ -42,12 +42,8 @@ func (r *SmartScanRepository) SuggestionCounts(
 		SELECT
 			COUNT(*) FILTER (WHERE status = 'up' AND (os_family IS NULL OR os_family = ''))           AS no_os_info,
 			COUNT(*) FILTER (WHERE os_family IS NOT NULL AND os_family != ''
-			                   AND NOT EXISTS (
-			                       SELECT 1 FROM port_scans ps
-			                       WHERE ps.host_id = h.id AND ps.state = 'open'))                    AS no_ports,
-			COUNT(*) FILTER (WHERE EXISTS (
-			                       SELECT 1 FROM port_scans ps
-			                       WHERE ps.host_id = h.id AND ps.state = 'open')
+			                   AND NOT `+hostHasOpenPortSQL+`)                                     AS no_ports,
+			COUNT(*) FILTER (WHERE `+hostHasOpenPortSQL+`
 			                   AND NOT EXISTS (
 			                       SELECT 1 FROM port_banners pb
 			                       WHERE pb.host_id = h.id
@@ -187,12 +183,13 @@ func (r *SmartScanRepository) FailUnqueuedScan(ctx context.Context, id uuid.UUID
 	return nil
 }
 
-// HostHasOpenPorts reports whether the host has at least one open port.
+// HostHasOpenPorts reports whether the host has at least one port whose
+// latest state is open.
 func (r *SmartScanRepository) HostHasOpenPorts(ctx context.Context, hostID uuid.UUID) (bool, error) {
 	var exists bool
 	err := r.db.QueryRowContext(ctx,
 		`SELECT EXISTS(
-			SELECT 1 FROM port_scans
+			SELECT 1 FROM `+currentPortScans+` cps
 			WHERE host_id = $1 AND state = 'open'
 		)`, hostID,
 	).Scan(&exists)

@@ -272,12 +272,12 @@ type PortHostCount struct {
 	Count    int    `json:"count"`
 }
 
-// ListPortHostCounts returns host counts for all port+protocol pairs that have
-// at least one open port scan result.
+// ListPortHostCounts returns host counts for all port+protocol pairs whose
+// latest state is open on at least one host.
 func (r *PortRepository) ListPortHostCounts(ctx context.Context) ([]PortHostCount, error) {
 	const query = `
 		SELECT port, protocol, COUNT(DISTINCT host_id) AS count
-		FROM port_scans
+		FROM ` + currentPortScans + ` cps
 		WHERE state = 'open'
 		GROUP BY port, protocol
 		ORDER BY count DESC, port ASC`
@@ -343,16 +343,16 @@ func (r *PortRepository) OSFamilyPorts(ctx context.Context, osFamily string, lim
 		LIMIT $2`, osFamily, limit)
 }
 
-// FleetTopOpenPorts returns the limit TCP ports seen open on the most hosts,
+// FleetTopOpenPorts returns the limit TCP ports open now on the most hosts,
 // most common first.
 func (r *PortRepository) FleetTopOpenPorts(ctx context.Context, limit int) ([]int, error) {
 	return r.queryPorts(ctx, "query fleet top ports", `
 		SELECT port
-		FROM port_scans
+		FROM `+currentPortScans+` cps
 		WHERE state = 'open'
 		  AND protocol = 'tcp'
 		GROUP BY port
-		ORDER BY COUNT(DISTINCT host_id) DESC
+		ORDER BY COUNT(DISTINCT host_id) DESC, port
 		LIMIT $1`, limit)
 }
 

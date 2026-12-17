@@ -50,8 +50,8 @@ func TestStatsRepository_TopOSFamilies(t *testing.T) {
 
 func TestStatsRepository_TopOpenPorts(t *testing.T) {
 	database, mock := newMockDB(t)
-	mock.ExpectQuery("SELECT port, COUNT\\(\\*\\) as cnt FROM port_scans\\s+" +
-		"WHERE state = 'open' GROUP BY port ORDER BY cnt DESC LIMIT 5").
+	mock.ExpectQuery(exactSQL(`SELECT port, COUNT(DISTINCT host_id) AS cnt FROM ` + currentPortScans + ` cps
+		WHERE state = 'open' GROUP BY port ORDER BY cnt DESC, port LIMIT 5`)).
 		WillReturnRows(sqlmock.NewRows([]string{"port", "cnt"}).AddRow(80, 12).AddRow(443, 9))
 
 	got, err := NewStatsRepository(database).TopOpenPorts(context.Background())
