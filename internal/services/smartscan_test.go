@@ -917,6 +917,22 @@ func TestFilterByOSFamily_MatchesCaseInsensitive(t *testing.T) {
 	assert.Equal(t, hosts[0].ID, got[0].ID)
 }
 
+func TestFilterByOSFamily_NormalizesFilterValue(t *testing.T) {
+	hosts := []*db.Host{
+		{ID: uuid.New(), OSFamily: strPtr("BSD"), IPAddress: mustParseIP("10.0.0.1")},
+		{ID: uuid.New(), OSFamily: strPtr("macOS"), IPAddress: mustParseIP("10.0.0.2")},
+		{ID: uuid.New(), OSFamily: strPtr("Linux"), IPAddress: mustParseIP("10.0.0.3")},
+	}
+
+	got := filterByOSFamily(hosts, "FreeBSD")
+	require.Len(t, got, 1, "a batch saved as FreeBSD must match hosts now stored as BSD")
+	assert.Equal(t, hosts[0].ID, got[0].ID)
+
+	got = filterByOSFamily(hosts, "Mac OS X")
+	require.Len(t, got, 1)
+	assert.Equal(t, hosts[1].ID, got[0].ID)
+}
+
 func TestFilterByOSFamily_EmptyFamilyReturnsNone(t *testing.T) {
 	// A nil OSFamily host must not match even when the filter is "".
 	// filterByOSFamily is only called with non-empty filter values, but ensure

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/anstrom/scanorama/internal/osfamily"
 	"github.com/google/uuid"
 )
 
@@ -185,12 +186,12 @@ func addScheduledScanFilters(
 
 	if len(f.OSFamily) > 0 {
 		argCount++
-		// Hosts store the family as nmap reports it ("Linux"); a schedule
-		// may say "linux".
+		// Hosts store a normalized family ("Linux", "BSD"); a schedule may
+		// say "linux" or a name from before normalization ("FreeBSD").
 		query += fmt.Sprintf(" AND LOWER(os_family) = ANY($%d)", argCount)
 		families := make([]string, len(f.OSFamily))
 		for i, family := range f.OSFamily {
-			families[i] = strings.ToLower(family)
+			families[i] = strings.ToLower(osfamily.Canonical(family))
 		}
 		args = append(args, families)
 	}
