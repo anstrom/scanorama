@@ -7342,6 +7342,10 @@ paths:
         in: query
         name: type
         type: string
+      - description: Filter by enabled state
+        in: query
+        name: enabled
+        type: boolean
       - description: Sort column
         in: query
         name: sort_by

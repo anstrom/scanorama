@@ -125,7 +125,8 @@ func TestListSchedules_Delegates(t *testing.T) {
 		{ID: uuid.New(), Name: "hourly-discovery", CronExpression: "0 * * * *"},
 	}
 	wantTotal := int64(2)
-	filters := db.ScheduleFilters{Enabled: true, JobType: db.ScheduledJobTypeScan}
+	enabledOnly := true
+	filters := db.ScheduleFilters{Enabled: &enabledOnly, JobType: db.ScheduledJobTypeScan}
 
 	var gotFilters db.ScheduleFilters
 	var gotOffset, gotLimit int

@@ -27,7 +27,8 @@ type Schedule struct {
 
 // ScheduleFilters represents filters for listing schedules.
 type ScheduleFilters struct {
-	Enabled   bool
+	// Enabled filters on the enabled state; nil applies no filter.
+	Enabled   *bool
 	JobType   string
 	SortBy    string
 	SortOrder string
