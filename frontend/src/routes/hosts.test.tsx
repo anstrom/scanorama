@@ -27,6 +27,10 @@ vi.mock("../api/hooks/use-hosts", () => ({
   })),
 }));
 
+vi.mock("../api/hooks/use-dashboard", () => ({
+  useStatsSummary: vi.fn(),
+}));
+
 vi.mock("../api/hooks/use-host-networks", () => ({
   useHostNetworks: vi.fn(() => ({
     data: [],
@@ -90,6 +94,16 @@ import {
   useDeleteHost,
   useBulkDeleteHosts,
 } from "../api/hooks/use-hosts";
+
+import { useStatsSummary } from "../api/hooks/use-dashboard";
+const mockUseStatsSummary = vi.mocked(useStatsSummary);
+
+// The OS filter lists the families the stats summary reports.
+function mockOSFamilies(families: { family: string; count: number }[] | undefined) {
+  mockUseStatsSummary.mockReturnValue({
+    data: families ? { hosts_by_os_family: families } : undefined,
+  } as unknown as ReturnType<typeof useStatsSummary>);
+}
 
 import { useDetachHost } from "../api/hooks/use-devices";
 const mockUseDetachHost = vi.mocked(useDetachHost);
@@ -442,6 +456,10 @@ beforeEach(async () => {
   vi.clearAllMocks();
   mockUseSearch.mockReturnValue({});
   mockUseHosts.mockReturnValue(makeUseHostsResult());
+  mockOSFamilies([
+    { family: "Linux", count: 2 },
+    { family: "Embedded", count: 1 },
+  ]);
   mockUseHost.mockReturnValue(makeUseHostResult());
   mockUseHostScans.mockReturnValue(makeUseHostScansResult());
   mockUseUpdateHost.mockReturnValue(makeMutationResult());
@@ -786,6 +804,50 @@ describe("HostsPage", () => {
     expect(
       screen.getByRole("combobox", { name: /filter by os/i }),
     ).toBeInTheDocument();
+  });
+
+  it("lists the OS families hosts have, then Unknown", () => {
+    mockOSFamilies([
+      { family: "Linux", count: 24 },
+      { family: "Embedded", count: 20 },
+      { family: "iOS", count: 1 },
+    ]);
+    render(<HostsPage />);
+    const osSelect = screen.getByRole("combobox", { name: /filter by os/i });
+    const values = within(osSelect)
+      .getAllByRole("option")
+      .map((o) => (o as HTMLOptionElement).value);
+    expect(values).toEqual(["", "Linux", "Embedded", "iOS", "Unknown"]);
+  });
+
+  it("offers every normalized family when the stats summary is unavailable", () => {
+    mockOSFamilies(undefined);
+    render(<HostsPage />);
+    const osSelect = screen.getByRole("combobox", { name: /filter by os/i });
+    const values = within(osSelect)
+      .getAllByRole("option")
+      .map((o) => (o as HTMLOptionElement).value);
+    expect(values).toEqual([
+      "", "Linux", "Windows", "macOS", "iOS", "Android", "BSD", "Embedded", "Other", "Unknown",
+    ]);
+  });
+
+  it("passes os=Unknown when Unknown is selected", async () => {
+    render(<HostsPage />);
+    const osSelect = screen.getByRole("combobox", { name: /filter by os/i });
+    await userEvent.selectOptions(osSelect, "Unknown");
+    expect(mockUseHosts).toHaveBeenCalledWith(
+      expect.objectContaining({ os: "Unknown" }),
+    );
+  });
+
+  it("passes os=Embedded when Embedded is selected", async () => {
+    render(<HostsPage />);
+    const osSelect = screen.getByRole("combobox", { name: /filter by os/i });
+    await userEvent.selectOptions(osSelect, "Embedded");
+    expect(mockUseHosts).toHaveBeenCalledWith(
+      expect.objectContaining({ os: "Embedded" }),
+    );
   });
 
   it("calls useHosts with os filter when an OS family is selected", async () => {

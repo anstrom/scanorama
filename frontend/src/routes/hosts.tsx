@@ -27,6 +27,7 @@ import {
   useBulkDeleteHosts,
   type HostSortColumn,
 } from "../api/hooks/use-hosts";
+import { useStatsSummary, type OSFamilyCount } from "../api/hooks/use-dashboard";
 import { useToast } from "../components/toast-provider";
 import {
   StatusBadge,
@@ -133,7 +134,35 @@ function SkeletonRows({
 
 // ── OS family filter options ───────────────────────────────────────────────
 
-const OS_FAMILIES = ["Linux", "Windows", "macOS", "FreeBSD", "iOS", "Android"];
+/** The os filter value the API maps to hosts with no OS family. */
+const OS_UNKNOWN = "Unknown";
+
+/** The normalized OS families, offered while the stats summary is unavailable. */
+const OS_FAMILY_FALLBACK = ["Linux", "Windows", "macOS", "iOS", "Android", "BSD", "Embedded", "Other"];
+
+/**
+ * OS filter options: the families hosts actually have (largest first, as the
+ * stats summary returns them), then Unknown. Without a summary (loading or
+ * failed) every normalized family is offered. The current selection stays
+ * listed even if no host has it any more.
+ */
+function osFamilyOptions(
+  counts: OSFamilyCount[] | undefined,
+  selected: string,
+): string[] {
+  if (!counts) {
+    const all = [...OS_FAMILY_FALLBACK];
+    if (selected && selected !== OS_UNKNOWN && !all.includes(selected)) all.push(selected);
+    return [...all, OS_UNKNOWN];
+  }
+  const families = counts
+    .filter((c) => c.count > 0 && c.family && c.family !== OS_UNKNOWN)
+    .map((c) => c.family);
+  if (selected && selected !== OS_UNKNOWN && !families.includes(selected)) {
+    families.push(selected);
+  }
+  return [...families, OS_UNKNOWN];
+}
 
 const HOST_COLUMNS: ColumnDef[] = [
   { key: "ip", label: "IP Address", alwaysVisible: true },
@@ -183,6 +212,11 @@ export function HostsPage() {
     useBulkDeleteHosts();
   const { mutateAsync: bulkAddToGroup, isPending: isBulkAddingToGroup } =
     useAddHostsToGroup();
+  const { data: statsSummary } = useStatsSummary();
+  const osFamilies = useMemo(
+    () => osFamilyOptions(statsSummary?.hosts_by_os_family, osFilter),
+    [statsSummary, osFilter],
+  );
   const { data: allTags = [] } = useTags();
   const { data: allGroups = [] } = useGroups();
   const { mutateAsync: updateHostInline } = useUpdateHost();
@@ -412,7 +446,7 @@ export function HostsPage() {
             aria-label="Filter by OS"
           >
             <option value="">All OS</option>
-            {OS_FAMILIES.map((os) => (
+            {osFamilies.map((os) => (
               <option key={os} value={os}>
                 {os}
               </option>
