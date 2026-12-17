@@ -44,7 +44,8 @@ func newMockService(t *testing.T) (*NetworkService, sqlmock.Sqlmock, func()) {
 var networkColumns = []string{
 	"id", "name", "cidr", "description", "discovery_method",
 	"is_active", "scan_enabled", "last_discovery", "last_scan",
-	"host_count", "active_host_count", "created_at", "updated_at", "created_by",
+	"scan_interval_seconds", "scan_ports", "scan_type", "host_count", "active_host_count",
+	"created_at", "updated_at", "created_by",
 }
 
 // =============================================================================
@@ -157,7 +158,7 @@ func TestNetworkService_CreateNetwork_ValidMethodsAccepted(t *testing.T) {
 				).
 				WillReturnRows(sqlmock.NewRows(networkColumns).AddRow(
 					id, "net-1", "10.0.0.0/8", "desc", stored,
-					true, true, nil, nil, 0, 0, now, now, nil,
+					true, true, nil, nil, 3600, "22,80", "connect", 0, 0, now, now, nil,
 				))
 
 			// Expect the backfill UPDATE … RETURNING query that runs right
@@ -193,7 +194,7 @@ func TestNetworkService_CreateNetwork_StoresNetworkAddress(t *testing.T) {
 		WithArgs("lab", "10.123.0.0/24", "", "ping", true, true).
 		WillReturnRows(sqlmock.NewRows(networkColumns).AddRow(
 			id, "lab", "10.123.0.0/24", "", "ping",
-			true, true, nil, nil, 0, 0, now, now, nil,
+			true, true, nil, nil, 3600, "22,80", "connect", 0, 0, now, now, nil,
 		))
 	mock.ExpectQuery(`UPDATE networks`).
 		WithArgs("10.123.0.0/24", id).
@@ -305,7 +306,7 @@ func TestNetworkService_GetNetworkByID_Success(t *testing.T) {
 		WithArgs(id).
 		WillReturnRows(sqlmock.NewRows(networkColumns).AddRow(
 			id, "net-1", "10.0.0.0/8", "desc", "ping",
-			true, true, nil, nil, 0, 0, now, now, nil,
+			true, true, nil, nil, 3600, "22,80", "connect", 0, 0, now, now, nil,
 		))
 	mock.ExpectQuery(`SELECT`).
 		WithArgs(id).
@@ -334,7 +335,7 @@ func TestNetworkService_GetNetworkByID_ExclusionFetchError(t *testing.T) {
 		WithArgs(id).
 		WillReturnRows(sqlmock.NewRows(networkColumns).AddRow(
 			id, "net-1", "10.0.0.0/8", "desc", "ping",
-			true, true, nil, nil, 0, 0, now, now, nil,
+			true, true, nil, nil, 3600, "22,80", "connect", 0, 0, now, now, nil,
 		))
 	mock.ExpectQuery(`SELECT`).
 		WithArgs(id).
@@ -728,8 +729,10 @@ func TestNetworkService_ListNetworks_All(t *testing.T) {
 
 	mock.ExpectQuery(`SELECT`).
 		WillReturnRows(sqlmock.NewRows(networkColumns).
-			AddRow(id1, "alpha", "10.0.0.0/8", nil, "ping", true, true, nil, nil, 0, 0, now, now, nil).
-			AddRow(id2, "beta", "192.168.0.0/16", nil, "arp", false, false, nil, nil, 0, 0, now, now, nil),
+			AddRow(id1, "alpha", "10.0.0.0/8", nil, "ping", true, true, nil, nil, 3600, "22,80", "connect",
+				0, 0, now, now, nil).
+			AddRow(id2, "beta", "192.168.0.0/16", nil, "arp", false, false, nil, nil, 3600, "22,80",
+				"connect", 0, 0, now, now, nil),
 		)
 
 	networks, err := svc.ListNetworks(context.Background(), false)
@@ -749,7 +752,8 @@ func TestNetworkService_ListNetworks_ActiveOnly(t *testing.T) {
 
 	mock.ExpectQuery(`SELECT`).
 		WillReturnRows(sqlmock.NewRows(networkColumns).
-			AddRow(id1, "alpha", "10.0.0.0/8", nil, "ping", true, true, nil, nil, 5, 3, now, now, nil),
+			AddRow(id1, "alpha", "10.0.0.0/8", nil, "ping", true, true, nil, nil, 3600, "22,80", "connect",
+				5, 3, now, now, nil),
 		)
 
 	networks, err := svc.ListNetworks(context.Background(), true)
@@ -801,7 +805,7 @@ func TestNetworkService_UpdateNetwork_Success(t *testing.T) {
 		WithArgs(id, "net-updated", "10.0.0.0/8", "new desc", "tcp", true, true).
 		WillReturnRows(sqlmock.NewRows(networkColumns).AddRow(
 			id, "net-updated", "10.0.0.0/8", "new desc", "tcp",
-			true, true, nil, nil, 0, 0, now, now, nil,
+			true, true, nil, nil, 3600, "22,80", "connect", 0, 0, now, now, nil,
 		))
 
 	network, err := svc.UpdateNetwork(
@@ -831,7 +835,7 @@ func TestNetworkService_UpdateNetwork_RecountsHostsForCIDR(t *testing.T) {
 		WithArgs(id, "net", "10.0.1.0/24", "", "tcp", true, true).
 		WillReturnRows(sqlmock.NewRows(networkColumns).AddRow(
 			id, "net", "10.0.1.0/24", "", "tcp",
-			true, true, nil, nil, 5, 2, now, now, nil,
+			true, true, nil, nil, 3600, "22,80", "connect", 5, 2, now, now, nil,
 		))
 
 	network, err := svc.UpdateNetwork(context.Background(), id, "net", "10.0.1.0/24", "", "tcp", true, true)
@@ -854,7 +858,7 @@ func TestNetworkService_UpdateNetwork_WritesScanEnabled(t *testing.T) {
 		WithArgs(id, "net", "10.0.1.0/24", "", "tcp", true, false).
 		WillReturnRows(sqlmock.NewRows(networkColumns).AddRow(
 			id, "net", "10.0.1.0/24", "", "tcp",
-			true, false, nil, nil, 0, 0, now, now, nil,
+			true, false, nil, nil, 3600, "22,80", "connect", 0, 0, now, now, nil,
 		))
 
 	network, err := svc.UpdateNetwork(context.Background(), id, "net", "10.0.1.0/24", "", "tcp", true, false)

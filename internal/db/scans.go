@@ -415,3 +415,30 @@ type ScanActivityDay struct {
 	Failed    int    `json:"failed"`
 	Running   int    `json:"running"` // running or pending
 }
+
+// networkTargetedByJobSQL is the condition, on a networks row, that scan job
+// $1 targeted the network itself: its CIDR (or the bare address of a
+// single-host network) is among the job's scan_targets. A scan of one host
+// inside the network is linked to the network but does not match.
+const networkTargetedByJobSQL = `
+	networks.id = (SELECT j.network_id FROM scan_jobs j WHERE j.id = $1)
+	AND EXISTS (
+		SELECT 1
+		FROM scan_jobs j,
+		     jsonb_array_elements_text(COALESCE(j.execution_details->'scan_targets', '[]'::jsonb)) AS t
+		WHERE j.id = $1
+		  AND (t = networks.cidr::text
+		       OR (t = host(networks.cidr)
+		           AND masklen(networks.cidr) = CASE family(networks.cidr) WHEN 4 THEN 32 ELSE 128 END))
+	)`
+
+// StampNetworkLastScan sets last_scan on the network scan job id targeted.
+// It does nothing for a job with no network, or one that scanned only some
+// hosts of its network.
+func (r *ScanJobRepository) StampNetworkLastScan(ctx context.Context, id uuid.UUID) error {
+	if _, err := r.db.ExecContext(ctx,
+		`UPDATE networks SET last_scan = NOW() WHERE `+networkTargetedByJobSQL, id); err != nil {
+		return sanitizeDBError("stamp network last_scan", err)
+	}
+	return nil
+}

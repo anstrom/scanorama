@@ -978,6 +978,9 @@ func createAdhocScanJob(
 		return uuid.Nil, fmt.Errorf("failed to create scan job: %w", err)
 	}
 	logging.Debug("Successfully created scan job", "job_id", scanJob.ID)
+	if err := jobRepo.StampNetworkLastScan(ctx, jobID); err != nil {
+		logging.Error("Failed to stamp network last_scan", "job_id", jobID, "error", err)
+	}
 	return jobID, nil
 }
 
