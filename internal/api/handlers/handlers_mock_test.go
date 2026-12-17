@@ -1602,6 +1602,49 @@ func TestProfileHandler_ListProfiles_Mock(t *testing.T) {
 		assert.Len(t, data, 1)
 	})
 
+	t.Run("returns usage_count and last_used on each profile", func(t *testing.T) {
+		h, store, ctrl := newProfileHandlerWithMock(t)
+		defer ctrl.Finish()
+
+		used := makeProfile("web-scan", "Web Scan")
+		lastUsed := time.Now().UTC().Truncate(time.Second)
+		used.UsageCount = 3
+		used.LastUsed = &lastUsed
+		unused := makeProfile("udp-scan", "UDP Scan")
+
+		store.EXPECT().
+			ListProfiles(gomock.Any(), gomock.Any(), 0, 50).
+			Return([]*db.ScanProfile{used, unused}, int64(2), nil)
+
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/profiles", nil)
+		w := httptest.NewRecorder()
+		h.ListProfiles(w, req)
+
+		require.Equal(t, http.StatusOK, w.Code)
+		var resp struct {
+			Data []map[string]any `json:"data"`
+		}
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+		require.Len(t, resp.Data, 2)
+
+		assert.Equal(t, float64(3), resp.Data[0]["usage_count"])
+		assert.Equal(t, lastUsed.Format(time.RFC3339Nano), resp.Data[0]["last_used"])
+
+		assert.Equal(t, float64(0), resp.Data[1]["usage_count"])
+		assert.NotContains(t, resp.Data[1], "last_used")
+	})
+
+	t.Run("returns 400 on invalid page", func(t *testing.T) {
+		h, _, ctrl := newProfileHandlerWithMock(t)
+		defer ctrl.Finish()
+
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/profiles?page=abc", nil)
+		w := httptest.NewRecorder()
+		h.ListProfiles(w, req)
+
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+	})
+
 	t.Run("returns 500 on store error", func(t *testing.T) {
 		h, store, ctrl := newProfileHandlerWithMock(t)
 		defer ctrl.Finish()

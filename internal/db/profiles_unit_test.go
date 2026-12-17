@@ -125,6 +125,65 @@ func TestListProfiles_Unit(t *testing.T) {
 	})
 }
 
+func TestListProfiles_Usage(t *testing.T) {
+	t.Run("fills usage count and last used from one grouped query", func(t *testing.T) {
+		db, mock := newMockDB(t)
+		now := time.Now().UTC().Truncate(time.Second)
+
+		mock.ExpectQuery(`SELECT COUNT`).
+			WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(2))
+		mock.ExpectQuery(`SELECT id, name, description`).
+			WillReturnRows(sqlmock.NewRows(profileColumns).
+				AddRow(profileRow("p1", "Quick", now)...).
+				AddRow(profileRow("p2", "Full", now)...))
+		mock.ExpectQuery(`GROUP BY profile_id`).
+			WithArgs(sqlmock.AnyArg()).
+			WillReturnRows(sqlmock.NewRows([]string{"profile_id", "count", "max"}).
+				AddRow("p1", 4, now))
+
+		profiles, total, err := NewProfileRepository(db).ListProfiles(context.Background(), ProfileFilters{}, 0, 10)
+		require.NoError(t, err)
+		assert.Equal(t, int64(2), total)
+		require.Len(t, profiles, 2)
+
+		assert.Equal(t, 4, profiles[0].UsageCount)
+		require.NotNil(t, profiles[0].LastUsed)
+		assert.True(t, now.Equal(*profiles[0].LastUsed))
+
+		assert.Equal(t, 0, profiles[1].UsageCount)
+		assert.Nil(t, profiles[1].LastUsed)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("skips the usage query when the page is empty", func(t *testing.T) {
+		db, mock := newMockDB(t)
+
+		mock.ExpectQuery(`SELECT COUNT`).
+			WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
+		mock.ExpectQuery(`SELECT id, name, description`).
+			WillReturnRows(sqlmock.NewRows(profileColumns))
+
+		_, _, err := NewProfileRepository(db).ListProfiles(context.Background(), ProfileFilters{}, 0, 10)
+		require.NoError(t, err)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("usage query error is propagated", func(t *testing.T) {
+		db, mock := newMockDB(t)
+		now := time.Now().UTC()
+
+		mock.ExpectQuery(`SELECT COUNT`).
+			WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
+		mock.ExpectQuery(`SELECT id, name, description`).
+			WillReturnRows(sqlmock.NewRows(profileColumns).AddRow(profileRow("p1", "Quick", now)...))
+		mock.ExpectQuery(`GROUP BY profile_id`).
+			WillReturnError(fmt.Errorf("usage failed"))
+
+		_, _, err := NewProfileRepository(db).ListProfiles(context.Background(), ProfileFilters{}, 0, 10)
+		require.Error(t, err)
+	})
+}
+
 // ── CreateProfile ─────────────────────────────────────────────────────────────
 
 var profileColumns = []string{

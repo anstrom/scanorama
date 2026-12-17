@@ -298,6 +298,10 @@ type ScanProfile struct {
 	BuiltIn     bool           `db:"built_in" json:"built_in"`
 	CreatedAt   time.Time      `db:"created_at" json:"created_at"`
 	UpdatedAt   time.Time      `db:"updated_at" json:"updated_at"`
+	// UsageCount and LastUsed are not columns on scan_profiles. ProfileRepository.ListProfiles
+	// fills them from scan_jobs; other readers leave them zero/nil.
+	UsageCount int        `db:"-" json:"usage_count"`
+	LastUsed   *time.Time `db:"-" json:"last_used,omitempty"`
 }
 
 // ScheduledJob represents a scheduled scanning or discovery job.

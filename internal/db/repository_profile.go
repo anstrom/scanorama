@@ -156,7 +156,69 @@ func (r *ProfileRepository) ListProfiles(ctx context.Context, filters ProfileFil
 		return nil, 0, fmt.Errorf("failed to iterate profile rows: %w", err)
 	}
 
+	if err := r.attachUsage(ctx, profiles); err != nil {
+		return nil, 0, err
+	}
+
 	return profiles, total, nil
+}
+
+// attachUsage sets UsageCount and LastUsed on each profile from scan_jobs using a
+// single grouped query, so a list page costs one usage query regardless of its size.
+// Profiles that were never used keep the zero values.
+func (r *ProfileRepository) attachUsage(ctx context.Context, profiles []*ScanProfile) error {
+	if len(profiles) == 0 {
+		return nil
+	}
+
+	ids := make([]string, 0, len(profiles))
+	for _, p := range profiles {
+		ids = append(ids, p.ID)
+	}
+
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT profile_id, COUNT(*), MAX(created_at)
+		FROM scan_jobs
+		WHERE profile_id = ANY($1)
+		GROUP BY profile_id`, pq.Array(ids))
+	if err != nil {
+		return sanitizeDBError("get profile usage", err)
+	}
+	defer func() {
+		if err := rows.Close(); err != nil {
+			slog.Warn("error closing rows", "error", err)
+		}
+	}()
+
+	type usage struct {
+		count    int
+		lastUsed sql.NullTime
+	}
+	byProfile := make(map[string]usage, len(profiles))
+	for rows.Next() {
+		var profileID string
+		var u usage
+		if err := rows.Scan(&profileID, &u.count, &u.lastUsed); err != nil {
+			return fmt.Errorf("failed to scan profile usage: %w", err)
+		}
+		byProfile[profileID] = u
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("failed to iterate profile usage rows: %w", err)
+	}
+
+	for _, p := range profiles {
+		u, ok := byProfile[p.ID]
+		if !ok {
+			continue
+		}
+		p.UsageCount = u.count
+		if u.lastUsed.Valid {
+			t := u.lastUsed.Time
+			p.LastUsed = &t
+		}
+	}
+	return nil
 }
 
 // CreateProfile creates a new profile.
