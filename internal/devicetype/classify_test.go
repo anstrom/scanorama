@@ -752,3 +752,8 @@ func TestClassify_ManualOSCountsAsReliable(t *testing.T) {
 	assert.Equal(t, EvidenceOSManual, res.Evidence[0].Source)
 	assert.Equal(t, "Apple tvOS", res.Evidence[0].Detail, "no accuracy suffix for a manual OS")
 }
+
+func TestClassify_WatchOS(t *testing.T) {
+	res := Classify(Signals{OSManual: true, OSFamily: "iOS", OSName: "watchOS 10"})
+	assert.Equal(t, Phone, res.Type)
+}

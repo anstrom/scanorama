@@ -164,6 +164,8 @@ var textRules = []keywordRule{
 	// Phones and tablets.
 	{[]string{"iphone"}, weights{Phone: 55}},
 	{[]string{"ipad", "ipados"}, weights{Tablet: 55}},
+	// There is no wearable type; a watch is a personal mobile device.
+	{[]string{"watchos", "apple watch"}, weights{Phone: 45}},
 	{[]string{"android"}, weights{Phone: 35, Tablet: 10}},
 	// TV and media.
 	{[]string{"apple tv", "tvos", "chromecast", "android tv", "google tv", "sonos"}, weights{TVMedia: 55}},
