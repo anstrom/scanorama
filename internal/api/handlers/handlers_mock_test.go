@@ -744,7 +744,8 @@ func TestScheduleHandler_CreateSchedule_Mock(t *testing.T) {
 
 		body := `{"name":"Nightly","cron_expr":"0 2 * * *","type":"scan","enabled":true,` +
 			`"network_id":"550e8400-e29b-41d4-a716-446655440000",` +
-			`"live_hosts_only":true,"profile_id":"linux-server","os_family":["linux"],"max_age_hours":48}`
+			`"live_hosts_only":true,"profile_id":"linux-server","os_family":["linux"],"max_age_hours":48,` +
+			`"discover_first":true}`
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/schedules", bytes.NewBufferString(body))
 		req.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
@@ -755,6 +756,7 @@ func TestScheduleHandler_CreateSchedule_Mock(t *testing.T) {
 		assert.Equal(t, "linux-server", stored.JobConfig["profile_id"])
 		assert.Equal(t, []string{"linux"}, stored.JobConfig["os_family"])
 		assert.Equal(t, 48, stored.JobConfig["max_age_hours"])
+		assert.Equal(t, true, stored.JobConfig["discover_first"])
 		assert.NotContains(t, stored.JobConfig, "method", "discovery settings are not written for a scan")
 
 		var raw map[string]any
@@ -763,6 +765,7 @@ func TestScheduleHandler_CreateSchedule_Mock(t *testing.T) {
 		assert.Equal(t, "linux-server", raw["profile_id"])
 		assert.Equal(t, []any{"linux"}, raw["os_family"])
 		assert.Equal(t, float64(48), raw["max_age_hours"])
+		assert.Equal(t, true, raw["discover_first"])
 	})
 
 	t.Run("returns 409 for a name that is taken", func(t *testing.T) {
@@ -3570,10 +3573,12 @@ func TestBuildScheduleJobConfig_IsWhatTheSchedulerReads(t *testing.T) {
 		roundTrip(t, &ScheduleRequest{
 			Type: scheduleTypeKey, NetworkID: networkID, LiveHostsOnly: true,
 			ProfileID: "linux-server", OSFamily: []string{"linux"}, MaxAgeHours: 48,
+			DiscoverFirst: true,
 		}, &cfg)
 		assert.Equal(t, scheduler.ScanJobConfig{
 			NetworkID: networkID.String(), LiveHostsOnly: true,
 			ProfileID: "linux-server", OSFamily: []string{"linux"}, MaxAge: 48,
+			DiscoverFirst: true,
 		}, cfg)
 	})
 

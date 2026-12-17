@@ -198,6 +198,13 @@ func TestDiscoveryMethods_ScheduleTargeting(t *testing.T) {
 		})
 	}
 
+	t.Run("discover_first only on scan schedules", func(t *testing.T) {
+		require.NoError(t, validateScheduleTargeting(&ScheduleRequest{Type: scheduleTypeKey, DiscoverFirst: true}))
+		err := validateScheduleTargeting(&ScheduleRequest{Type: scheduleDiscoveryKey, DiscoverFirst: true})
+		require.Error(t, err)
+		assert.Equal(t, "discover_first applies only to scan schedules", err.Error())
+	})
+
 	t.Run("rejects an unknown method", func(t *testing.T) {
 		err := validateScheduleTargeting(&ScheduleRequest{Method: "udp"})
 		require.Error(t, err)
