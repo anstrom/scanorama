@@ -382,26 +382,61 @@ func scoreSysObjectID(t *tally, oid string) {
 	}
 }
 
+// scorePorts scores port rules and port categories. Each port counts once,
+// and each category once per host. A port scores the higher of its port rule
+// and its category, not the sum: a category adds only the points its ports'
+// rules did not already add for the same type.
 func scorePorts(t *tally, ports []Port) {
-	seenPort := make(map[string]bool, len(ports))
-	seenCategory := make(map[string]bool)
+	ports = significantPorts(ports)
+	minRule := map[string]map[Type]int{} // category -> type -> lowest rule points among its ports
+	categories := make([]string, 0)
 	for _, p := range ports {
-		key := strconv.Itoa(p.Number) + "/" + strings.ToLower(p.Protocol)
-		if !seenPort[key] {
-			seenPort[key] = true
-			if w, ok := portRules[key]; ok {
-				t.add(EvidencePort, key, w, percent)
-			}
+		key := portKey(p)
+		rule := portRules[key]
+		if rule != nil {
+			t.add(EvidencePort, key, rule, percent)
 		}
 		cat := normaliseCategory(p.Category)
-		if cat == "" || seenCategory[cat] {
+		cw, ok := categoryRules[cat]
+		if !ok {
 			continue
 		}
-		seenCategory[cat] = true
-		if w, ok := categoryRules[cat]; ok {
-			t.add(EvidencePortCategory, cat, w, percent)
+		seen, counted := minRule[cat]
+		if !counted {
+			seen = make(map[Type]int, len(cw))
+			minRule[cat] = seen
+			categories = append(categories, cat)
+		}
+		for typ := range cw {
+			if prev, ok := seen[typ]; !ok || rule[typ] < prev {
+				seen[typ] = rule[typ]
+			}
 		}
 	}
+	for _, cat := range categories {
+		for typ, pts := range categoryRules[cat] {
+			t.addPoints(EvidencePortCategory, cat, typ, pts-minRule[cat][typ])
+		}
+	}
+}
+
+// significantPorts returns ports once each ("port/protocol").
+func significantPorts(ports []Port) []Port {
+	seen := make(map[string]bool, len(ports))
+	out := make([]Port, 0, len(ports))
+	for _, p := range ports {
+		key := portKey(p)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, p)
+	}
+	return out
+}
+
+func portKey(p Port) string {
+	return strconv.Itoa(p.Number) + "/" + strings.ToLower(p.Protocol)
 }
 
 func normaliseCategory(c string) string {
