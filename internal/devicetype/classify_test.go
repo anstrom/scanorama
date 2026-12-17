@@ -799,3 +799,100 @@ func TestClassify_IdentificationPortRules(t *testing.T) {
 		})
 	}
 }
+
+// TestClassify_HTTPTitles covers HTTP page titles as a signal (#1415).
+func TestClassify_HTTPTitles(t *testing.T) {
+	web := Port{Number: 80, Protocol: "tcp", Category: "web", Service: "http"}
+	garmin := Signals{OSFamily: "Embedded", OSName: "Garmin Virb Elite action camera", OSAccuracy: 88}
+	// OpenWrt APs on the live test instance: ssh and a web UI on 8080.
+	openwrt := func(name string, titles ...string) Signals {
+		return Signals{OSFamily: "Linux", OSName: "OpenWrt Kamikaze 7.09 (Linux 2.6.22)", OSAccuracy: 95,
+			Hostnames: names(name), OpenPorts: ports(cat(22, "remote"), cat(8080, "web")), HasClosedPort: true,
+			Banners: []string{"ssh dropbear_2025.89 SSH dropbear_2025.89"}, HTTPTitles: titles}
+	}
+	titled := func(title string, open ...Port) Signals {
+		return Signals{OpenPorts: open, HTTPTitles: []string{title}}
+	}
+	tests := []struct {
+		name string
+		in   Signals
+		want Type
+	}{
+		{"Mill heater: port 80 and its title", Signals{
+			OSFamily: garmin.OSFamily, OSName: garmin.OSName, OSAccuracy: garmin.OSAccuracy,
+			OpenPorts: ports(web), HTTPTitles: []string{"Mill"},
+		}, Climate},
+		{"Devialet Phantom, unnamed", Signals{
+			OpenPorts:  ports(web, cat(7000, "media")),
+			Banners:    []string{"http nginx/1.24.0 HTTP 200 http - Devialet Configuration"},
+			HTTPTitles: []string{"Devialet Configuration"},
+		}, TVMedia},
+		{"OpenWrt AP named after a room, LuCI title", openwrt("Soverom", "Soverom - LuCI"), Router},
+		{"OpenWrt AP without a title stays unknown", openwrt("Kjeller"), Unknown},
+		{"OpenWrt with an AP host name", openwrt("ap-kjeller", "OpenWrt - LuCI"), AccessPoint},
+		{"OpenWrt with an AP vendor", Signals{Vendor: "Ubiquiti Inc", HTTPTitles: []string{"LuCI"}}, AccessPoint},
+		{"MikroTik", titled("RouterOS router configuration page", web), Router},
+		{"Fritz!Box", titled("FRITZ!Box", web), Router},
+		{"generic router UI", titled("TP-LINK Wireless Router WR841N", web), Router},
+		{"UniFi gateway", Signals{
+			Hostnames:  names("unifi"),
+			Banners:    []string{"https nginx HTTP 200 https - UniFi OS"},
+			HTTPTitles: []string{"UniFi OS"},
+		}, Router},
+		{"pfSense", titled("pfSense - Login", web), Firewall},
+		{"switch title alone stays weak", titled("TL-SG108E Easy Smart Switch", web), Unknown},
+		{"smart plug calling itself a switch", titled("Smart Switch", web), Unknown},
+		{"managed switch named so", Signals{Hostnames: names("sw-garage"),
+			OpenPorts: ports(web), HTTPTitles: []string{"TL-SG108E Easy Smart Switch"}}, Switch},
+		{"Netgear ProSAFE", titled("NETGEAR ProSAFE GS108Ev3", web), Switch},
+		{"Envoy alone stays weak", titled("Envoy Admin", web), Unknown},
+		{"Enphase Envoy", titled("Enphase Envoy", web), Energy},
+		{"NVR software alone stays weak", titled("Blue Iris NVR", web), Unknown},
+		{"HP Embedded Web Server alone stays weak", titled("HP Embedded Web Server", web), Unknown},
+		{"HP Embedded Web Server on a JetDirect port", titled("HP Embedded Web Server", web, tcp(9100)), Printer},
+		{"Router Login", titled("Router Login", web), Router},
+		{"Synology", titled("Synology DiskStation - nas01", web), NAS},
+		{"Proxmox", titled("pve - Proxmox Virtual Environment", tcp(8006)), Hypervisor},
+		{"Ricoh printer", titled("Web Image Monitor", web), Printer},
+		{"HP printer", titled("HP Color LaserJet MFP M281fdw", web), Printer},
+		{"Xiongmai DVR", titled("NETSurveillance WEB", web), Camera},
+		{"Home Assistant", titled("Home Assistant", tcp(8123)), SmartHome},
+		{"Shelly relay", titled("Shelly 1PM", web), SmartHome},
+		{"Easee charger", titled("Easee", web), Energy},
+		{"Victron GX", titled("Venus OS", web), Energy},
+		{"robot vacuum on Valetudo", titled("Valetudo", web), Appliance},
+		{"Grandstream phone", titled("Grandstream Device Configuration", web), VoIP},
+		{"APC UPS card", titled("APC | Network Management Card", web), IoT},
+		{"Pi-hole with ssh", titled("Pi-hole - raspberrypi", web, tcp(22)), Server},
+		{"server software alone stays weak", titled("Grafana", tcp(3000)), Unknown},
+		{"unknown title scores nothing", titled("Login", web), Unknown},
+		{"blank titles are ignored", Signals{HTTPTitles: []string{"", "  "}}, Unknown},
+		{"title words inside other words do not match", titled("Windmill Gallery", web), Unknown},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := Classify(tt.in)
+			assert.Equal(t, tt.want, got.Type, "scores: %v", got.Scores)
+		})
+	}
+}
+
+// TestClassify_HTTPTitleCountsOnce pins that a title repeated in a banner
+// scores through the title rules only, and shows as http_title evidence.
+func TestClassify_HTTPTitleCountsOnce(t *testing.T) {
+	titleOnly := Classify(Signals{HTTPTitles: []string{"Synology DiskStation"}})
+	both := Classify(Signals{
+		Banners:    []string{"http nginx HTTP 200 http - Synology DiskStation"},
+		HTTPTitles: []string{"Synology DiskStation"},
+	})
+	assert.Equal(t, titleOnly.Scores[NAS], both.Scores[NAS], "the banner adds nothing for the title")
+	assert.Equal(t, NAS, both.Type)
+	assert.Equal(t, []Evidence{{Source: EvidenceHTTPTitle, Detail: "Synology", Points: 55}}, both.Evidence)
+
+	// The rest of the banner still counts.
+	got := Classify(Signals{
+		Banners:    []string{"ssh OpenSSH Synology", "http HTTP 200 http - Login"},
+		HTTPTitles: []string{"Login"},
+	})
+	assert.Positive(t, got.Scores[NAS])
+}

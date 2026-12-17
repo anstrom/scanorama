@@ -18,6 +18,8 @@ type keywordRule struct {
 
 // vendorRules match the MAC OUI vendor name (e.g. "Hangzhou Hikvision Digital
 // Technology Co.,Ltd.").
+//
+//nolint:goconst // keyword tables repeat brand names on purpose
 var vendorRules = []keywordRule{
 	// Cameras.
 	{[]string{"hikvision", "dahua", "axis communications", "reolink", "foscam", "vivotek", "mobotix"},
@@ -114,6 +116,8 @@ var vendorRules = []keywordRule{
 
 // textRules match free text describing the host: nmap OS family and name,
 // SNMP sysDescr and service banners.
+//
+//nolint:goconst // keyword tables repeat brand names on purpose
 var textRules = []keywordRule{
 	// Routers.
 	// MikroTik RouterOS, not a misspelling of "routers".
@@ -205,6 +209,76 @@ var textRules = []keywordRule{
 	{[]string{"windows"}, weights{Workstation: 30}},
 	{[]string{"mac os x", "macos"}, weights{Workstation: 30, Laptop: 10}},
 	{[]string{"darwin"}, weights{Workstation: 15}},
+}
+
+// titleRules match HTTP page titles (the <title> of a device's web UI).
+// Appliances that open only port 80 often name the product there, so a
+// title is a strong signal; the text rules do not see titles (see
+// scoreBannersAndTitles).
+var titleRules = []keywordRule{
+	// Routers. OpenWrt's LuCI runs on routers and on routers' firmware
+	// reused as access points, so it scores both alike: alone, the tie goes
+	// to router (the order of all), and any other access point signal (a
+	// host name, a vendor) tips it to access point.
+	{[]string{"luci", "openwrt"}, weights{Router: 40, AccessPoint: 40}},
+	// MikroTik's page is "RouterOS router configuration page", not a misspelling.
+	{[]string{"routeros", "dd-wrt", "fritz!box", "edgeos", "edgerouter", "asuswrt", "freshtomato"}, //nolint:misspell
+		weights{Router: 50}},
+	{[]string{"router"}, weights{Router: 40}},
+	// UniFi OS runs on UniFi gateways, but also on Cloud Keys and NVRs.
+	{[]string{"unifi os"}, weights{Router: 25}},
+	// Firewalls.
+	{[]string{"pfsense", "opnsense", "fortigate", "sonicwall"}, weights{Firewall: 55}},
+	// Switches and access points.
+	// A bare "switch" also names smart plugs and relays ("Smart Switch"), so
+	// it needs a second signal; ProSAFE is Netgear's managed switch line.
+	{[]string{"prosafe"}, weights{Switch: 40}},
+	{[]string{"switch"}, weights{Switch: 30}},
+	{[]string{"access point", "airos"}, weights{AccessPoint: 45}},
+	// NAS.
+	{[]string{"synology", "diskstation", "qnap", "qts", "truenas", "freenas", "openmediavault", "unraid",
+		"readynas", "asustor", "terramaster"}, weights{NAS: 55}},
+	// Hypervisors.
+	{[]string{"proxmox virtual environment", "esxi", "xcp-ng"}, weights{Hypervisor: 60}},
+	// Printers: HP, Ricoh, Samsung, Toshiba, Kyocera, Canon and Brother web UIs.
+	{[]string{"laserjet", "officejet", "deskjet", "jetdirect", "web image monitor", "syncthru", "topaccess",
+		"command center rx"}, weights{Printer: 55}},
+	{[]string{"printer", "remote ui", "brother"}, weights{Printer: 45}},
+	// HP's printer UI calls itself the Embedded Web Server, but so do other
+	// devices' UIs: a hint only.
+	{[]string{"embedded web server"}, weights{Printer: 30}},
+	// Cameras. "NETSurveillance" is the Xiongmai DVR/camera web UI.
+	{[]string{"ip camera", "network camera", "netsurveillance", "hikvision", "dahua", "reolink", "amcrest",
+		"foscam"}, weights{Camera: 55}},
+	{[]string{"camera", "webcam"}, weights{Camera: 40}},
+	// NVR and DVR software also runs on servers and NAS: a hint only.
+	{[]string{"nvr", "dvr"}, weights{Camera: 30}},
+	// Smart home.
+	{[]string{"home assistant", "shelly", "tasmota", "philips hue", "deconz", "phoscon"}, weights{SmartHome: 55}},
+	{[]string{"esphome", "openhab", "homey", "zigbee2mqtt", "homebridge"}, weights{SmartHome: 50}},
+	// Climate. Mill panel heaters serve their local API page on port 80.
+	{[]string{"mill", "adax", "nibe", "daikin", "melcloud", "netatmo", "flexit"}, weights{Climate: 45}},
+	// Energy. Venus OS is the Victron GX device's UI.
+	{[]string{"easee", "zaptec", "tibber", "fronius", "solaredge", "victron", "venus os", "enphase",
+		"sunny boy", "sunny webbox", "openwb", "go-echarger", "wallbox"}, weights{Energy: 50}},
+	// Envoy is Enphase's gateway, but also the Envoy proxy's admin page.
+	{[]string{"envoy"}, weights{Energy: 30}},
+	// Appliances. Valetudo is open firmware for robot vacuums.
+	{[]string{"miele", "home connect"}, weights{Appliance: 45}},
+	{[]string{"roborock", "valetudo"}, weights{Appliance: 50}},
+	// TV and media. The Devialet Phantom's page is "Devialet Configuration".
+	{[]string{"devialet", "sonos", "roku", "chromecast", "bravia", "webos", "kodi", "volumio", "moode",
+		"squeezebox", "lyrion", "denon", "marantz"}, weights{TVMedia: 50}},
+	// VoIP.
+	{[]string{"grandstream", "yealink", "polycom", "fanvil", "snom", "gigaset", "cisco ip phone"},
+		weights{VoIP: 55}},
+	{[]string{"freepbx", "asterisk", "3cx"}, weights{VoIP: 45}},
+	// UPS management cards.
+	{[]string{"network management card", "powerchute"}, weights{IoT: 45}},
+	// Server software with a web UI of its own.
+	{[]string{"iis windows server"}, weights{Server: 40}},
+	{[]string{"pi-hole", "adguard home", "portainer", "cockpit", "webmin", "grafana", "nextcloud", "gitlab",
+		"jenkins"}, weights{Server: 35}},
 }
 
 // osFamilyRules match the normalized os_family (lower-cased, see

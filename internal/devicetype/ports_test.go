@@ -52,9 +52,20 @@ func TestIdentificationPortSpec(t *testing.T) {
 	assert.Contains(t, spec, ",U:")
 	assert.Contains(t, spec, "7000")
 	assert.Contains(t, spec, "8291")
-	_, udpPart, ok := strings.Cut(spec, "U:")
+	tcpPart, udpPart, ok := strings.Cut(spec, ",U:")
 	require.True(t, ok)
 	assert.Contains(t, strings.Split(udpPart, ","), "5683")
+
+	// The web UI ports are probed for their page titles, once each.
+	tcpPorts := strings.Split(strings.TrimPrefix(tcpPart, "T:"), ",")
+	for _, p := range []string{"80", "443", "8080", "8443"} {
+		assert.Contains(t, tcpPorts, p)
+	}
+	seen := map[string]bool{}
+	for _, p := range tcpPorts {
+		assert.False(t, seen[p], "tcp port %s listed twice", p)
+		seen[p] = true
+	}
 }
 
 func TestPortSpec(t *testing.T) {
