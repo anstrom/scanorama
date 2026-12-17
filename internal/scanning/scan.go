@@ -399,6 +399,13 @@ func normalizePortSpec(config *ScanConfig) (hasUDP bool) {
 	return hasUDP
 }
 
+// wantsUDPScan reports whether -sU is needed: the port spec has U: ports, or
+// the profile's udp_scan option is set on a scan type that can run it (the
+// connect scan cannot).
+func wantsUDPScan(config *ScanConfig, hasUDPPorts bool) bool {
+	return hasUDPPorts || (config.UDPScan && config.ScanType != scanTypeConnect)
+}
+
 // buildScanOptions creates nmap options based on scan configuration.
 func buildScanOptions(config *ScanConfig) []nmap.Option {
 	hasUDP := normalizePortSpec(config)
@@ -412,7 +419,7 @@ func buildScanOptions(config *ScanConfig) []nmap.Option {
 		options = append(options, nmap.WithPorts(config.Ports))
 	}
 
-	if hasUDP {
+	if wantsUDPScan(config, hasUDP) {
 		options = append(options, nmap.WithUDPScan())
 	}
 

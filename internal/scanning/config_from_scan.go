@@ -85,6 +85,7 @@ func applyRunOptions(cfg *ScanConfig, opts *db.ScanRunOptions) {
 	cfg.Scripts = opts.Scripts
 	cfg.ServiceDetection = opts.ServiceDetection
 	cfg.DefaultScripts = opts.DefaultScripts
+	cfg.UDPScan = opts.UDPScan
 	cfg.MaxRetries = opts.MaxRetries
 	cfg.MaxRatePPS = opts.MaxRatePPS
 	if d, err := time.ParseDuration(opts.ScanDelay); err == nil && d > 0 {

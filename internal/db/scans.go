@@ -310,13 +310,15 @@ type ScanRunOptions struct {
 	MaxRetries *int `json:"max_retries,omitempty"`
 	// MaxRatePPS caps packets per second; 0 means no cap.
 	MaxRatePPS int `json:"max_rate_pps,omitempty"`
+	// UDPScan adds -sU alongside the scan type (profile option udp_scan).
+	UDPScan bool `json:"udp_scan,omitempty"`
 	// ScanDelay is a Go duration string for --scan-delay; empty means none.
 	ScanDelay string `json:"scan_delay,omitempty"`
 }
 
 // IsZero reports whether o carries no settings.
 func (o *ScanRunOptions) IsZero() bool {
-	return o.Timing == "" && len(o.Scripts) == 0 && !o.ServiceDetection && !o.DefaultScripts &&
+	return o.Timing == "" && len(o.Scripts) == 0 && !o.ServiceDetection && !o.DefaultScripts && !o.UDPScan &&
 		o.MaxRetries == nil && o.MaxRatePPS == 0 && o.ScanDelay == ""
 }
 

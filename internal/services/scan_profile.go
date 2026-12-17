@@ -12,6 +12,7 @@ const (
 	profileOptOSDetection      = "os_detection"
 	profileOptServiceDetection = "service_detection"
 	profileOptScriptScan       = "script_scan"
+	profileOptUDPScan          = "udp_scan"
 	profileOptMaxRetries       = "max_retries"
 	profileOptMaxRatePPS       = "max_rate_pps"
 	profileOptScanDelay        = "scan_delay"
@@ -63,6 +64,7 @@ func runOptionsFromProfile(profile *db.ScanProfile, opts map[string]interface{})
 	}
 	ro.ServiceDetection, _ = opts[profileOptServiceDetection].(bool)
 	ro.DefaultScripts, _ = opts[profileOptScriptScan].(bool)
+	ro.UDPScan, _ = opts[profileOptUDPScan].(bool)
 	if n, ok := opts[profileOptMaxRetries].(float64); ok && n > 0 {
 		retries := int(n)
 		ro.MaxRetries = &retries

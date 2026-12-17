@@ -59,6 +59,7 @@ func TestScanService_CreateScan_ProfileOnly(t *testing.T) {
 	assert.Equal(t, []string{"banner"}, got.RunOptions.Scripts)
 	assert.True(t, got.RunOptions.ServiceDetection)
 	assert.False(t, got.RunOptions.DefaultScripts)
+	assert.False(t, got.RunOptions.UDPScan)
 	require.NotNil(t, got.RunOptions.MaxRetries)
 	assert.Equal(t, 2, *got.RunOptions.MaxRetries)
 	assert.Zero(t, got.RunOptions.MaxRatePPS, "a stored 0 rate means no cap")
@@ -133,4 +134,14 @@ func TestScanService_CreateScan_ProfileOSDetectionFallsBackToScanType(t *testing
 	profile = &db.ScanProfile{ID: "plain", ScanType: "syn", Ports: "80"}
 	got = createWithProfile(t, profile, db.CreateScanInput{Name: "S", Targets: []string{"10.0.0.1"}})
 	assert.False(t, got.OSDetection)
+}
+
+func TestScanService_CreateScan_ProfileUDPScan(t *testing.T) {
+	profile := quickProfile()
+	profile.Options = db.JSONB(`{"udp_scan": true}`)
+	got := createWithProfile(t, profile, db.CreateScanInput{
+		Name: "S", Targets: []string{"10.0.0.1"},
+	})
+	require.NotNil(t, got.RunOptions)
+	assert.True(t, got.RunOptions.UDPScan)
 }
