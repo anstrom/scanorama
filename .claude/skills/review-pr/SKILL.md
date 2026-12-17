@@ -50,8 +50,8 @@ Run `make docs` and then `git diff --exit-code docs/swagger/ frontend/src/api/ty
 ```bash
 REPO=$(gh repo view --json nameWithOwner -q .nameWithOwner)
 gh pr checks <PR> --json name,conclusion,detailsUrl | jq '.[] | select(.name | test("codecov"; "i"))'
-gh api repos/${REPO}/issues/<PR>/comments \
-  --jq '[.[] | select(.user.login == "codecov[bot]")] | last | .body' 2>/dev/null
+gh api --paginate repos/${REPO}/issues/<PR>/comments 2>/dev/null \
+  | jq -rs '[.[][] | select(.user.login == "codecov[bot]")] | last | .body'
 ```
 Extract:
 - **Patch coverage** ≥ 40% (informational)
