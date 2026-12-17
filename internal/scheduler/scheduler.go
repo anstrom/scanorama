@@ -1098,52 +1098,112 @@ func (s *Scheduler) processScheduledJob(job *db.ScheduledJob) error {
 
 // addJobToCronScheduler adds a job to the cron scheduler based on its type.
 func (s *Scheduler) addJobToCronScheduler(job *db.ScheduledJob) (cron.EntryID, error) {
+	run, err := s.jobRunner(job)
+	if err != nil {
+		return 0, err
+	}
+	return s.cron.AddFunc(job.CronExpression, run)
+}
+
+// jobRunner returns what one run of job does: what its cron entry calls on
+// each tick, and RunNow calls once.
+func (s *Scheduler) jobRunner(job *db.ScheduledJob) (func(), error) {
 	switch job.Type {
 	case db.ScheduledJobTypeDiscovery:
-		return s.addDiscoveryJobToCron(job)
+		return s.discoveryJobRunner(job)
 	case db.ScheduledJobTypeScan:
-		return s.addScanJobToCron(job)
+		return s.scanJobRunner(job)
 	case db.ScheduledJobTypeSmartScan:
-		return s.addSmartScanJobToCron(job)
+		return s.smartScanJobRunner(job)
 	default:
-		return 0, fmt.Errorf("unknown job type: %s", job.Type)
+		return nil, fmt.Errorf("unknown job type: %s", job.Type)
 	}
 }
 
 // addDiscoveryJobToCron adds a discovery job to the cron scheduler.
 func (s *Scheduler) addDiscoveryJobToCron(job *db.ScheduledJob) (cron.EntryID, error) {
-	var config DiscoveryJobConfig
-	if err := json.Unmarshal([]byte(job.Config), &config); err != nil {
-		return 0, fmt.Errorf("failed to unmarshal discovery config: %w", err)
+	run, err := s.discoveryJobRunner(job)
+	if err != nil {
+		return 0, err
 	}
-
-	return s.cron.AddFunc(job.CronExpression, func() {
-		s.executeDiscoveryJob(job.ID, config)
-	})
+	return s.cron.AddFunc(job.CronExpression, run)
 }
 
 // addScanJobToCron adds a scan job to the cron scheduler.
 func (s *Scheduler) addScanJobToCron(job *db.ScheduledJob) (cron.EntryID, error) {
-	var config ScanJobConfig
-	if err := json.Unmarshal([]byte(job.Config), &config); err != nil {
-		return 0, fmt.Errorf("failed to unmarshal scan config: %w", err)
+	run, err := s.scanJobRunner(job)
+	if err != nil {
+		return 0, err
 	}
-
-	return s.cron.AddFunc(job.CronExpression, func() {
-		s.executeScanJob(job.ID, &config)
-	})
+	return s.cron.AddFunc(job.CronExpression, run)
 }
 
 // addSmartScanJobToCron adds a smart_scan job to the cron scheduler.
 func (s *Scheduler) addSmartScanJobToCron(job *db.ScheduledJob) (cron.EntryID, error) {
+	run, err := s.smartScanJobRunner(job)
+	if err != nil {
+		return 0, err
+	}
+	return s.cron.AddFunc(job.CronExpression, run)
+}
+
+func (s *Scheduler) discoveryJobRunner(job *db.ScheduledJob) (func(), error) {
+	var config DiscoveryJobConfig
+	if err := json.Unmarshal([]byte(job.Config), &config); err != nil {
+		return nil, fmt.Errorf("failed to unmarshal discovery config: %w", err)
+	}
+	return func() { s.executeDiscoveryJob(job.ID, config) }, nil
+}
+
+func (s *Scheduler) scanJobRunner(job *db.ScheduledJob) (func(), error) {
+	var config ScanJobConfig
+	if err := json.Unmarshal([]byte(job.Config), &config); err != nil {
+		return nil, fmt.Errorf("failed to unmarshal scan config: %w", err)
+	}
+	return func() { s.executeScanJob(job.ID, &config) }, nil
+}
+
+func (s *Scheduler) smartScanJobRunner(job *db.ScheduledJob) (func(), error) {
 	var config SmartScanJobConfig
 	if err := json.Unmarshal([]byte(job.Config), &config); err != nil {
-		return 0, fmt.Errorf("failed to unmarshal smart scan config: %w", err)
+		return nil, fmt.Errorf("failed to unmarshal smart scan config: %w", err)
 	}
+	return func() { s.executeSmartScanJob(job.ID, config) }, nil
+}
 
-	return s.cron.AddFunc(job.CronExpression, func() {
-		s.executeSmartScanJob(job.ID, config)
-	})
+// ErrJobNotScheduled is returned by RunNow for a job the scheduler has not
+// loaded: unknown, disabled or deleted.
+var ErrJobNotScheduled = errors.New("schedule is not active in the scheduler")
+
+// ErrJobRunning is returned by RunNow for a job whose previous run has not
+// finished.
+var ErrJobRunning = errors.New("schedule is already running")
+
+// RunNow runs a loaded job once, right away and outside its cron schedule,
+// through the same runner its cron entry calls. It returns as soon as the run
+// has started.
+func (s *Scheduler) RunNow(id uuid.UUID) error {
+	s.mu.RLock()
+	job, ok := s.jobs[id]
+	var config *db.ScheduledJob
+	running, dropped := false, false
+	if ok {
+		config, running, dropped = job.Config, job.Running, job.dropped
+	}
+	s.mu.RUnlock()
+
+	if !ok || dropped {
+		return ErrJobNotScheduled
+	}
+	if running {
+		return ErrJobRunning
+	}
+	run, err := s.jobRunner(config)
+	if err != nil {
+		return err
+	}
+	go run()
+	return nil
 }
 
 // executeSmartScanJob runs a scheduled smart scan by calling QueueBatch.
@@ -1151,6 +1211,17 @@ func (s *Scheduler) executeSmartScanJob(jobID uuid.UUID, config SmartScanJobConf
 	if s.smartScan == nil {
 		log.Printf("Smart scan job %s skipped: no SmartScanService configured", jobID)
 		return
+	}
+
+	// Claim the job like the other types: a second run while this one queues
+	// is refused, and the run is recorded as the job's last run.
+	job, shouldContinue := s.prepareJobExecution(jobID)
+	if !shouldContinue {
+		return
+	}
+	defer s.cleanupJobExecution(jobID)
+	if s.db != nil {
+		defer s.updateJobLastRun(context.Background(), jobID, job.LastRun)
 	}
 
 	ctx, cancel := context.WithTimeout(s.ctx, smartScanJobTimeout)
