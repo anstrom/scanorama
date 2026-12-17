@@ -15,6 +15,7 @@ import (
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/enrichment"
 	apierrors "github.com/anstrom/scanorama/internal/errors"
+	"github.com/anstrom/scanorama/internal/osfamily"
 	"github.com/anstrom/scanorama/internal/profiles"
 	"github.com/anstrom/scanorama/internal/scanning"
 )
@@ -920,12 +921,13 @@ func (s *SmartScanService) resolveHosts(ctx context.Context, filter BatchFilter)
 	return applyKnowledgeFilter(hosts, filter), nil
 }
 
-// filterByOSFamily retains only hosts whose OS family matches the given value
-// (case-insensitive).
+// filterByOSFamily retains only hosts whose OS family matches the given value.
+// Both sides go through osfamily.Equal, so a filter saved before families
+// were normalized ("FreeBSD", "Mac OS X", "linux") still matches.
 func filterByOSFamily(hosts []*db.Host, family string) []*db.Host {
 	out := make([]*db.Host, 0, len(hosts))
 	for _, h := range hosts {
-		if h.OSFamily != nil && strings.EqualFold(*h.OSFamily, family) {
+		if h.OSFamily != nil && *h.OSFamily != "" && osfamily.Equal(*h.OSFamily, family) {
 			out = append(out, h)
 		}
 	}

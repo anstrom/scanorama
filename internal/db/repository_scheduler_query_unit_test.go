@@ -38,6 +38,12 @@ func TestScheduledScanHostQuery(t *testing.T) {
 			wantArgs:     []any{[]string{"linux", "windows"}},
 		},
 		{
+			name:         "os family names from before normalization",
+			filter:       ScheduledScanFilter{OSFamily: []string{"FreeBSD", "Mac OS X", "embedded"}},
+			wantContains: []string{" AND LOWER(os_family) = ANY($1)"},
+			wantArgs:     []any{[]string{"bsd", "macos", "embedded"}},
+		},
+		{
 			name:         "networks",
 			filter:       ScheduledScanFilter{Networks: []string{"192.168.1.0/24", "10.0.0.0/8"}},
 			wantContains: []string{" AND (ip_address <<= $1 OR ip_address <<= $2)"},
