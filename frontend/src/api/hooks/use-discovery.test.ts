@@ -455,6 +455,25 @@ describe("useStartDiscovery", () => {
       expect.objectContaining({ queryKey: ["discovery"] }),
     );
   });
+
+  it("invalidates ['discovery'] queries when the API refuses (409)", async () => {
+    mockPost.mockResolvedValue(failPost("discovery job has already completed"));
+
+    const { result, queryClient, actHook } = renderHookWithQuery(() =>
+      useStartDiscovery(),
+    );
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
+
+    await actHook(async () => {
+      await expect(result.current.mutateAsync("job-1")).rejects.toThrow(
+        "discovery job has already completed",
+      );
+    });
+
+    expect(invalidateSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ queryKey: ["discovery"] }),
+    );
+  });
 });
 
 // ── useStopDiscovery ──────────────────────────────────────────────────────────
@@ -541,6 +560,25 @@ describe("useStopDiscovery", () => {
 
     await actHook(async () => {
       await result.current.mutateAsync("job-2");
+    });
+
+    expect(invalidateSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ queryKey: ["discovery"] }),
+    );
+  });
+
+  it("invalidates ['discovery'] queries when the API refuses (409)", async () => {
+    mockPost.mockResolvedValue(failPost("discovery job has already completed"));
+
+    const { result, queryClient, actHook } = renderHookWithQuery(() =>
+      useStopDiscovery(),
+    );
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
+
+    await actHook(async () => {
+      await expect(result.current.mutateAsync("job-2")).rejects.toThrow(
+        "discovery job has already completed",
+      );
     });
 
     expect(invalidateSpy).toHaveBeenCalledWith(

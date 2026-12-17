@@ -80,7 +80,13 @@ export function NetworkDiscoveriesTab({ network }: NetworkDiscoveriesTabProps) {
             variant="secondary"
             size="sm"
             className="h-6 px-2 text-[11px]"
-            onClick={() => startDiscovery(network.id ?? "")}
+            onClick={() =>
+              startDiscovery(network.id ?? "", {
+                onSuccess: () => toast.success("Discovery job started"),
+                // The API's 400 and 409 messages say why it was refused.
+                onError: (err) => toast.error(err.message),
+              })
+            }
             disabled={!(network.is_active ?? false)}
             title={
               network.is_active

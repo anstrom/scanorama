@@ -2,6 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NetworksPage } from "./networks";
+import { ToastProvider } from "../components/toast-provider";
 
 // ── Mock hooks ────────────────────────────────────────────────────────────────
 
@@ -939,6 +940,23 @@ describe("NetworksPage — discovery job errors", () => {
     last_error: "nmap exited with status 1",
   };
 
+  function renderWithToasts() {
+    return render(
+      <ToastProvider>
+        <NetworksPage />
+      </ToastProvider>,
+    );
+  }
+
+  function failingMutation(message: string) {
+    return {
+      ...idleMutation,
+      mutate: vi.fn((_id: string, opts?: { onError?: (e: Error) => void }) =>
+        opts?.onError?.(new Error(message)),
+      ),
+    };
+  }
+
   async function openDiscoveriesTab(networkName: string) {
     await userEvent.click(screen.getByText(networkName).closest("tr")!);
     const panel = screen.getByRole("dialog", { name: /network details/i });
@@ -968,6 +986,66 @@ describe("NetworksPage — discovery job errors", () => {
     const panel = await openDiscoveriesTab("Office LAN");
     expect(
       within(panel).getByText("nmap exited with status 1"),
+    ).toBeInTheDocument();
+  });
+
+  it("shows the API's message when Start is refused", async () => {
+    mockUseDiscoveryJobs.mockReturnValue(
+      makeUseDiscoveryJobsResult({
+        data: {
+          data: [{ ...completedJob, status: "pending" }],
+          pagination: onePage,
+        },
+      }),
+    );
+    mockUseStartDiscovery.mockReturnValue(
+      failingMutation(
+        "network 192.168.1.0/24 already has a discovery job running; wait for it to finish or stop it",
+      ) as unknown as ReturnType<typeof useStartDiscovery>,
+    );
+    renderWithToasts();
+    await userEvent.click(screen.getByRole("button", { name: /start/i }));
+    expect(
+      await screen.findByText(
+        "network 192.168.1.0/24 already has a discovery job running; wait for it to finish or stop it",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("shows the API's message when Stop is refused", async () => {
+    mockUseDiscoveryJobs.mockReturnValue(
+      makeUseDiscoveryJobsResult({
+        data: {
+          data: [{ ...completedJob, status: "running" }],
+          pagination: onePage,
+        },
+      }),
+    );
+    mockUseStopDiscovery.mockReturnValue(
+      failingMutation(
+        "discovery job has already completed",
+      ) as unknown as ReturnType<typeof useStopDiscovery>,
+    );
+    renderWithToasts();
+    await userEvent.click(screen.getByRole("button", { name: /stop/i }));
+    expect(
+      await screen.findByText("discovery job has already completed"),
+    ).toBeInTheDocument();
+  });
+
+  it("shows the API's message when 'Run new' discovery is refused", async () => {
+    mockUseStartNetworkDiscovery.mockReturnValue(
+      failingMutation(
+        "network size too large (/8), maximum allowed is /16",
+      ) as unknown as ReturnType<typeof useStartNetworkDiscovery>,
+    );
+    renderWithToasts();
+    const panel = await openDiscoveriesTab("Office LAN");
+    await userEvent.click(within(panel).getByRole("button", { name: /run new/i }));
+    expect(
+      await screen.findByText(
+        "network size too large (/8), maximum allowed is /16",
+      ),
     ).toBeInTheDocument();
   });
 });

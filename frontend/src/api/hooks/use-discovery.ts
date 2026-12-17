@@ -124,7 +124,9 @@ export function useStartDiscovery() {
       }
       return data;
     },
-    onSuccess: () => {
+    // Settled, not success: a refused start or stop (409) means the row
+    // is stale, so refresh it either way.
+    onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ["discovery"] });
     },
   });
@@ -145,7 +147,9 @@ export function useStopDiscovery() {
       }
       return data;
     },
-    onSuccess: () => {
+    // Settled, not success: a refused start or stop (409) means the row
+    // is stale, so refresh it either way.
+    onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ["discovery"] });
     },
   });

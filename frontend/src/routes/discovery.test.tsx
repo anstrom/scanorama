@@ -354,14 +354,42 @@ describe("DiscoveryPage", () => {
     render(<DiscoveryPage />);
     const startButton = screen.getByRole("button", { name: /start/i });
     await userEvent.click(startButton);
-    expect(startMutateMock).toHaveBeenCalledWith("job-2");
+    expect(startMutateMock).toHaveBeenCalledWith("job-2", expect.anything());
   });
 
   it("clicking Stop calls stopDiscovery with the job id", async () => {
     render(<DiscoveryPage />);
     const stopButton = screen.getByRole("button", { name: /stop/i });
     await userEvent.click(stopButton);
-    expect(stopMutateMock).toHaveBeenCalledWith("job-3");
+    expect(stopMutateMock).toHaveBeenCalledWith("job-3", expect.anything());
+  });
+
+  it("shows the API's message when Start is refused", async () => {
+    startMutateMock.mockImplementation(
+      (_id: string, opts: { onError: (e: Error) => void }) =>
+        opts.onError(
+          new Error(
+            "network 10.0.0.0/8 already has a discovery job running; wait for it to finish or stop it",
+          ),
+        ),
+    );
+    render(<DiscoveryPage />);
+    await userEvent.click(screen.getByRole("button", { name: /start/i }));
+    expect(mockToastError).toHaveBeenCalledWith(
+      "network 10.0.0.0/8 already has a discovery job running; wait for it to finish or stop it",
+    );
+  });
+
+  it("shows the API's message when Stop is refused", async () => {
+    stopMutateMock.mockImplementation(
+      (_id: string, opts: { onError: (e: Error) => void }) =>
+        opts.onError(new Error("discovery job has already completed")),
+    );
+    render(<DiscoveryPage />);
+    await userEvent.click(screen.getByRole("button", { name: /stop/i }));
+    expect(mockToastError).toHaveBeenCalledWith(
+      "discovery job has already completed",
+    );
   });
 
   it("shows a failed job's last_error in its row and details", async () => {
