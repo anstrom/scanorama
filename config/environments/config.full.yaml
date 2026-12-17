@@ -248,6 +248,11 @@ api:
   # Allowed origins (use ["*"] for all origins in development only)
   cors_origins: ["http://localhost:3000", "https://scanorama.example.com"]
 
+  # Reverse proxies whose X-Forwarded-For / X-Real-IP headers are honored for
+  # the rate limiter and request logs (CIDR blocks or IPs). Empty by default:
+  # the client IP is then always the TCP peer, whatever headers it sends.
+  trusted_proxies: ["127.0.0.1", "::1"]
+
   # Request timeout for API operations
   request_timeout: "60s"
 

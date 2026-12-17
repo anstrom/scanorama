@@ -502,7 +502,9 @@ api:
     key_file: /etc/scanorama/tls/server.key
 ```
 
-Alternatively, terminate TLS at a reverse proxy (nginx, Caddy, etc.) and keep Scanorama bound to `127.0.0.1`.
+Alternatively, terminate TLS at a reverse proxy (nginx, Caddy, etc.) and keep Scanorama bound to `127.0.0.1`. Add the
+proxy to `api.trusted_proxies` (for example `["127.0.0.1", "::1"]`) so the rate limiter and the logs see each
+client's own address instead of the proxy's; see [Trusted Proxies](CONFIGURATION.md#trusted-proxies).
 
 ### Database Credentials
 
