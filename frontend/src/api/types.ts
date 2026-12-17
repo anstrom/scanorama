@@ -2766,11 +2766,17 @@ export interface components {
         };
         "handlers.BulkDeviceTypeRequest": {
             /**
+             * @description AllMatching acts on every host the GET /hosts filters in the query
+             *     string select, at most 500, instead of HostIDs. Without filters that
+             *     is every host (a 400 when there are more than 500).
+             */
+            all_matching?: boolean;
+            /**
              * @description DeviceType is a device type, set as a manual override on every host,
              *     or "automatic", which clears the overrides and reclassifies the hosts.
              * @enum {string}
              */
-            device_type?: "automatic" | "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
+            device_type?: "automatic" | "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "appliance" | "climate" | "energy" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
             /** @description HostIDs lists the hosts to change, at most 500. */
             host_ids?: string[];
         };
@@ -2780,6 +2786,12 @@ export interface components {
             updated?: number;
         };
         "handlers.BulkHostOSRequest": {
+            /**
+             * @description AllMatching acts on every host the GET /hosts filters in the query
+             *     string select, at most 500, instead of HostIDs. Without filters that
+             *     is every host (a 400 when there are more than 500).
+             */
+            all_matching?: boolean;
             automatic?: boolean;
             /**
              * @description Family, Name, Version and Automatic are as in PUT /hosts/{id}/os.
@@ -6441,7 +6453,26 @@ export interface operations {
     };
     bulkSetHostDeviceType: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description With all_matching: filter by status */
+                status?: "up" | "down" | "unknown" | "gone";
+                /** @description With all_matching: filter by device type */
+                device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "appliance" | "climate" | "energy" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
+                /** @description With all_matching: filter by device type source */
+                device_type_source?: "inferred" | "manual" | "unclassified";
+                /** @description With all_matching: inferred hosts at or below this confidence */
+                max_confidence?: number;
+                /** @description With all_matching: filter by OS family */
+                os?: string;
+                /** @description With all_matching: filter by IP address or CIDR range */
+                network?: string;
+                /** @description With all_matching: filter by vendor */
+                vendor?: string;
+                /** @description With all_matching: search IP address and hostname */
+                search?: string;
+                /** @description With all_matching: structured filter expression, JSON-encoded */
+                filter?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -6493,7 +6524,26 @@ export interface operations {
     };
     bulkSetHostOS: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description With all_matching: filter by status */
+                status?: "up" | "down" | "unknown" | "gone";
+                /** @description With all_matching: filter by device type */
+                device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "appliance" | "climate" | "energy" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
+                /** @description With all_matching: filter by device type source */
+                device_type_source?: "inferred" | "manual" | "unclassified";
+                /** @description With all_matching: inferred hosts at or below this confidence */
+                max_confidence?: number;
+                /** @description With all_matching: filter by OS family */
+                os?: string;
+                /** @description With all_matching: filter by IP address or CIDR range */
+                network?: string;
+                /** @description With all_matching: filter by vendor */
+                vendor?: string;
+                /** @description With all_matching: search IP address and hostname */
+                search?: string;
+                /** @description With all_matching: structured filter expression, JSON-encoded */
+                filter?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -6601,7 +6651,7 @@ export interface operations {
                 /** @description Filter by status */
                 status?: "up" | "down" | "unknown" | "gone";
                 /** @description Filter by device type; unknown includes unclassified hosts */
-                device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
+                device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "appliance" | "climate" | "energy" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
                 /** @description Filter by where the device type came from; unclassified selects hosts never classified */
                 device_type_source?: "inferred" | "manual" | "unclassified";
                 /** @description Only inferred hosts whose device type confidence is at most this value */

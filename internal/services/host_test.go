@@ -30,6 +30,7 @@ type mockHostRepo struct {
 	reclassifyFn       func(ctx context.Context, id uuid.UUID) error
 	bulkSetTypeFn      func(ctx context.Context, ids []uuid.UUID, t *devicetype.Type) (int64, error)
 	setOSFn            func(ctx context.Context, id uuid.UUID, os *db.ManualOS) (*db.Host, error)
+	listHostIDsFn      func(ctx context.Context, filters *db.HostFilters, limit int) ([]uuid.UUID, error)
 	bulkSetOSFn        func(ctx context.Context, ids []uuid.UUID, os *db.ManualOS) (int64, error)
 	deleteHostFn       func(ctx context.Context, id uuid.UUID) error
 	bulkDeleteHostsFn  func(ctx context.Context, ids []uuid.UUID) (int64, error)
@@ -90,6 +91,10 @@ func (m *mockHostRepo) SetManualOS(ctx context.Context, id uuid.UUID, os *db.Man
 
 func (m *mockHostRepo) BulkSetOS(ctx context.Context, ids []uuid.UUID, os *db.ManualOS) (int64, error) {
 	return m.bulkSetOSFn(ctx, ids, os)
+}
+
+func (m *mockHostRepo) ListHostIDs(ctx context.Context, filters *db.HostFilters, limit int) ([]uuid.UUID, error) {
+	return m.listHostIDsFn(ctx, filters, limit)
 }
 
 func (m *mockHostRepo) UpdateCustomName(ctx context.Context, id uuid.UUID, name *string) (*db.Host, error) {
@@ -952,4 +957,17 @@ func TestHostService_CreateHost_ValidatesOSFamily(t *testing.T) {
 
 	_, err = svc.CreateHost(context.Background(), db.CreateHostInput{IPAddress: "10.0.0.5", OSFamily: "Plan 9"})
 	assert.True(t, errors.IsCode(err, errors.CodeValidation))
+}
+
+func TestHostService_ListHostIDs(t *testing.T) {
+	ids := []uuid.UUID{uuid.New()}
+	filters := &db.HostFilters{Status: "up"}
+	repo := &mockHostRepo{listHostIDsFn: func(_ context.Context, f *db.HostFilters, limit int) ([]uuid.UUID, error) {
+		assert.Same(t, filters, f)
+		assert.Equal(t, 10, limit)
+		return ids, nil
+	}}
+	got, err := NewHostService(repo, slog.Default()).ListHostIDs(context.Background(), filters, 10)
+	require.NoError(t, err)
+	assert.Equal(t, ids, got)
 }

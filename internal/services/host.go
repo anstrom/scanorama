@@ -30,6 +30,7 @@ type hostRepository interface {
 	ReclassifyDeviceType(ctx context.Context, id uuid.UUID) error
 	BulkSetDeviceType(ctx context.Context, ids []uuid.UUID, t *devicetype.Type) (int64, error)
 	SetManualOS(ctx context.Context, id uuid.UUID, os *db.ManualOS) (*db.Host, error)
+	ListHostIDs(ctx context.Context, filters *db.HostFilters, limit int) ([]uuid.UUID, error)
 	BulkSetOS(ctx context.Context, ids []uuid.UUID, os *db.ManualOS) (int64, error)
 	DeleteHost(ctx context.Context, id uuid.UUID) error
 	BulkDeleteHosts(ctx context.Context, ids []uuid.UUID) (int64, error)
@@ -177,6 +178,12 @@ func (s *HostService) BulkSetDeviceType(
 		return 0, errors.NewScanError(errors.CodeValidation, fmt.Sprintf("unknown device type %q", *t))
 	}
 	return s.repo.BulkSetDeviceType(ctx, ids, t)
+}
+
+// ListHostIDs returns up to limit hosts matching filters, for bulk actions
+// on every host a list filter selects.
+func (s *HostService) ListHostIDs(ctx context.Context, filters *db.HostFilters, limit int) ([]uuid.UUID, error) {
+	return s.repo.ListHostIDs(ctx, filters, limit)
 }
 
 // SetOS sets a manual OS on a host, which scans keep, or hands the OS back

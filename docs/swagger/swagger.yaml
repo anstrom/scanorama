@@ -1096,6 +1096,12 @@ definitions:
     type: object
   handlers.BulkDeviceTypeRequest:
     properties:
+      all_matching:
+        description: |-
+          AllMatching acts on every host the GET /hosts filters in the query
+          string select, at most 500, instead of HostIDs. Without filters that
+          is every host (a 400 when there are more than 500).
+        type: boolean
       device_type:
         description: |-
           DeviceType is a device type, set as a manual override on every host,
@@ -1116,6 +1122,9 @@ definitions:
         - phone
         - tablet
         - tv_media
+        - appliance
+        - climate
+        - energy
         - iot
         - smart_home
         - game_console
@@ -1138,6 +1147,12 @@ definitions:
     type: object
   handlers.BulkHostOSRequest:
     properties:
+      all_matching:
+        description: |-
+          AllMatching acts on every host the GET /hosts filters in the query
+          string select, at most 500, instead of HostIDs. Without filters that
+          is every host (a 400 when there are more than 500).
+        type: boolean
       automatic:
         type: boolean
       family:
@@ -5666,6 +5681,76 @@ paths:
         required: true
         schema:
           $ref: '#/definitions/handlers.BulkDeviceTypeRequest'
+      - description: 'With all_matching: filter by status'
+        enum:
+        - up
+        - down
+        - unknown
+        - gone
+        in: query
+        name: status
+        type: string
+      - description: 'With all_matching: filter by device type'
+        enum:
+        - router
+        - switch
+        - access_point
+        - firewall
+        - server
+        - workstation
+        - laptop
+        - hypervisor
+        - nas
+        - printer
+        - camera
+        - phone
+        - tablet
+        - tv_media
+        - appliance
+        - climate
+        - energy
+        - iot
+        - smart_home
+        - game_console
+        - voip
+        - unknown
+        in: query
+        name: device_type
+        type: string
+      - description: 'With all_matching: filter by device type source'
+        enum:
+        - inferred
+        - manual
+        - unclassified
+        in: query
+        name: device_type_source
+        type: string
+      - description: 'With all_matching: inferred hosts at or below this confidence'
+        in: query
+        maximum: 100
+        minimum: 0
+        name: max_confidence
+        type: integer
+      - description: 'With all_matching: filter by OS family'
+        in: query
+        name: os
+        type: string
+      - description: 'With all_matching: filter by IP address or CIDR range'
+        in: query
+        name: network
+        type: string
+      - description: 'With all_matching: filter by vendor'
+        in: query
+        name: vendor
+        type: string
+      - description: 'With all_matching: search IP address and hostname'
+        in: query
+        name: search
+        type: string
+      - description: 'With all_matching: structured filter expression, JSON-encoded'
+        in: query
+        name: filter
+        type: string
       produces:
       - application/json
       responses:
@@ -5705,6 +5790,76 @@ paths:
         required: true
         schema:
           $ref: '#/definitions/handlers.BulkHostOSRequest'
+      - description: 'With all_matching: filter by status'
+        enum:
+        - up
+        - down
+        - unknown
+        - gone
+        in: query
+        name: status
+        type: string
+      - description: 'With all_matching: filter by device type'
+        enum:
+        - router
+        - switch
+        - access_point
+        - firewall
+        - server
+        - workstation
+        - laptop
+        - hypervisor
+        - nas
+        - printer
+        - camera
+        - phone
+        - tablet
+        - tv_media
+        - appliance
+        - climate
+        - energy
+        - iot
+        - smart_home
+        - game_console
+        - voip
+        - unknown
+        in: query
+        name: device_type
+        type: string
+      - description: 'With all_matching: filter by device type source'
+        enum:
+        - inferred
+        - manual
+        - unclassified
+        in: query
+        name: device_type_source
+        type: string
+      - description: 'With all_matching: inferred hosts at or below this confidence'
+        in: query
+        maximum: 100
+        minimum: 0
+        name: max_confidence
+        type: integer
+      - description: 'With all_matching: filter by OS family'
+        in: query
+        name: os
+        type: string
+      - description: 'With all_matching: filter by IP address or CIDR range'
+        in: query
+        name: network
+        type: string
+      - description: 'With all_matching: filter by vendor'
+        in: query
+        name: vendor
+        type: string
+      - description: 'With all_matching: search IP address and hostname'
+        in: query
+        name: search
+        type: string
+      - description: 'With all_matching: structured filter expression, JSON-encoded'
+        in: query
+        name: filter
+        type: string
       produces:
       - application/json
       responses:
@@ -5800,6 +5955,9 @@ paths:
         - phone
         - tablet
         - tv_media
+        - appliance
+        - climate
+        - energy
         - iot
         - smart_home
         - game_console
