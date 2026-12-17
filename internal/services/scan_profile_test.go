@@ -114,10 +114,10 @@ func TestScanService_CreateScan_NoProfileNoPorts(t *testing.T) {
 }
 
 func TestOptionDuration(t *testing.T) {
-	assert.Equal(t, "1s", optionDuration(float64(1e9)).String())
-	assert.Equal(t, "2s", optionDuration("2s").String())
-	assert.Zero(t, optionDuration("nope"))
-	assert.Zero(t, optionDuration(true))
+	assert.Equal(t, "1s", OptionDuration(float64(1e9)).String())
+	assert.Equal(t, "2s", OptionDuration("2s").String())
+	assert.Zero(t, OptionDuration("nope"))
+	assert.Zero(t, OptionDuration(true))
 }
 
 func TestParseProfileOptions_Malformed(t *testing.T) {

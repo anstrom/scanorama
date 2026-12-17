@@ -1483,6 +1483,16 @@ func TestProfileHandler_ExtractAdditionalOptions(t *testing.T) {
 			expectedScanDelay:   100 * time.Millisecond,
 		},
 		{
+			// How buildProfileOptions stores them: a time.Duration marshals to nanoseconds.
+			name: "durations stored as nanoseconds",
+			options: map[string]interface{}{
+				"host_timeout": float64(30 * time.Second),
+				"scan_delay":   float64(250 * time.Millisecond),
+			},
+			expectedHostTimeout: 30 * time.Second,
+			expectedScanDelay:   250 * time.Millisecond,
+		},
+		{
 			name:                "empty options",
 			options:             map[string]interface{}{},
 			expectedRetries:     0,

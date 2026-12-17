@@ -877,16 +877,8 @@ func extractAdditionalOptions(parsedOptions map[string]interface{}) (
 	if val, ok := parsedOptions["max_rate_pps"].(float64); ok {
 		maxRatePPS = int(val)
 	}
-	if val, ok := parsedOptions["host_timeout"].(string); ok {
-		if duration, err := time.ParseDuration(val); err == nil {
-			hostTimeout = duration
-		}
-	}
-	if val, ok := parsedOptions["scan_delay"].(string); ok {
-		if duration, err := time.ParseDuration(val); err == nil {
-			scanDelay = duration
-		}
-	}
+	hostTimeout = services.OptionDuration(parsedOptions["host_timeout"])
+	scanDelay = services.OptionDuration(parsedOptions["scan_delay"])
 	return maxRetries, maxRatePPS, hostTimeout, scanDelay
 }
 
