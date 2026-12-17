@@ -18,6 +18,11 @@ import (
 	"github.com/anstrom/scanorama/internal/errors"
 )
 
+// DeviceIdentificationProfileID is the built-in profile (migration 056) that
+// probes the device type classifier's ports; smart scan runs it for hosts
+// whose type is unknown or low confidence.
+const DeviceIdentificationProfileID = "device-identification"
+
 // ProfileRepository implements ProfileStore against a *DB connection.
 type ProfileRepository struct {
 	db *DB
