@@ -96,9 +96,10 @@ function ValueInput({ condition, onChange, tagSuggestions = [], groupOptions = [
   if (type === "date") {
     return (
       <div className="flex items-center gap-1">
+        {/* A link may carry a full timestamp; the input shows its date. */}
         <input
           type="date"
-          value={condition.value}
+          value={condition.value.slice(0, 10)}
           onChange={(e) => onChange({ value: e.target.value })}
           className={inputClass}
           aria-label={isBetween ? "From date" : "Filter value"}
@@ -108,7 +109,7 @@ function ValueInput({ condition, onChange, tagSuggestions = [], groupOptions = [
             <span className="text-text-muted text-xs">and</span>
             <input
               type="date"
-              value={condition.value2 ?? ""}
+              value={(condition.value2 ?? "").slice(0, 10)}
               onChange={(e) => onChange({ value2: e.target.value })}
               className={inputClass}
               aria-label="To date"
