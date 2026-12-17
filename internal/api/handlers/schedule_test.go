@@ -1208,3 +1208,36 @@ func TestScheduleRequest_JSONMarshaling(t *testing.T) {
 	assert.Equal(t, req.RetryDelay, decoded.RetryDelay)
 	assert.Equal(t, req.NotifyOnFail, decoded.NotifyOnFail)
 }
+
+func TestPreviewSchedule(t *testing.T) {
+	h := createTestScheduleHandler(t)
+	for _, tc := range []struct {
+		query string
+		want  int
+	}{
+		{"", http.StatusBadRequest},
+		{"invalid", http.StatusBadRequest},
+		{"TZ=Europe", http.StatusBadRequest},
+		{"CRON_TZ=", http.StatusBadRequest},
+		{"TZ=+0+0+*+*+*", http.StatusBadRequest},
+		{"0+0+30+2+*", http.StatusBadRequest},
+		{"*+*+*+*+*", http.StatusOK},
+	} {
+		req := httptest.NewRequest(http.MethodGet, "/schedules/preview?cron_expr="+tc.query, nil)
+		rec := httptest.NewRecorder()
+		before := time.Now()
+		h.PreviewSchedule(rec, req)
+		require.Equal(t, tc.want, rec.Code, tc.query)
+		require.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
+		if tc.want == http.StatusOK {
+			var got map[string]any
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
+			stamp, ok := got["next_run"].(string)
+			require.True(t, ok)
+			next, err := time.Parse(time.RFC3339, stamp)
+			require.NoError(t, err)
+			require.True(t, next.After(before))
+			require.False(t, next.After(time.Now().Add(time.Minute)))
+		}
+	}
+}

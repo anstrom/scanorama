@@ -6631,6 +6631,52 @@ const docTemplate = `{
                 }
             }
         },
+        "/schedules/preview": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Schedules"
+                ],
+                "summary": "Preview a cron schedule without saving it",
+                "operationId": "previewSchedule",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Five-field cron expression",
+                        "name": "cron_expr",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.SchedulePreviewResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/schedules/smart-scan": {
             "post": {
                 "security": [
@@ -10865,6 +10911,17 @@ const docTemplate = `{
                     "x-nullable": true
                 },
                 "schedule_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.SchedulePreviewResponse": {
+            "type": "object",
+            "required": [
+                "next_run"
+            ],
+            "properties": {
+                "next_run": {
                     "type": "string"
                 }
             }

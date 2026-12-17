@@ -277,6 +277,7 @@ func (s *Server) setupProfileRoutes(api *mux.Router, h *apihandlers.ProfileHandl
 // setupScheduleRoutes registers scheduled job CRUD and control endpoints.
 func (s *Server) setupScheduleRoutes(api *mux.Router, h *apihandlers.ScheduleHandler) {
 	// Fixed-path routes must come before the /{id} pattern.
+	api.HandleFunc("/schedules/preview", h.PreviewSchedule).Methods("GET")
 	api.HandleFunc("/schedules/smart-scan", h.CreateSmartScanSchedule).Methods("POST")
 	api.HandleFunc("/schedules", h.ListSchedules).Methods("GET")
 	api.HandleFunc("/schedules", h.CreateSchedule).Methods("POST")

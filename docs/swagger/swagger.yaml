@@ -2017,6 +2017,13 @@ definitions:
       schedule_id:
         type: string
     type: object
+  handlers.SchedulePreviewResponse:
+    properties:
+      next_run:
+        type: string
+    required:
+    - next_run
+    type: object
   handlers.ScheduleRequest:
     properties:
       cron_expr:
@@ -7435,6 +7442,35 @@ paths:
       security:
       - ApiKeyAuth: []
       summary: Get when a schedule runs next
+      tags:
+      - Schedules
+  /schedules/preview:
+    get:
+      operationId: previewSchedule
+      parameters:
+      - description: Five-field cron expression
+        in: query
+        name: cron_expr
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.SchedulePreviewResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Preview a cron schedule without saving it
       tags:
       - Schedules
   /schedules/smart-scan:
