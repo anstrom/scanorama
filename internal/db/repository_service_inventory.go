@@ -408,7 +408,8 @@ func (r *ServiceInventoryRepository) ListServices(
 	// The query text is assembled from fixed fragments, $N placeholders and
 	// whitelisted column names only; every filter value travels in args.
 	var total int64
-	countQ := cte + " SELECT COUNT(*) FROM flagged " + where
+	countQ := cte + // nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
+		" SELECT COUNT(*) FROM flagged " + where
 	if err := r.db.QueryRowContext(ctx, countQ, args.values...).Scan(&total); err != nil {
 		return nil, 0, sanitizeDBError("count services", err)
 	}
@@ -516,7 +517,8 @@ func (r *ServiceInventoryRepository) ListServiceHosts(
 	// The query text is assembled from fixed fragments, $N placeholders and
 	// whitelisted column names only; every filter value travels in args.
 	var total int64
-	countQ := cte + " SELECT COUNT(*) FROM obs " + where
+	countQ := cte + // nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
+		" SELECT COUNT(*) FROM obs " + where
 	if err := r.db.QueryRowContext(ctx, countQ, args.values...).Scan(&total); err != nil {
 		return nil, 0, sanitizeDBError("count service hosts", err)
 	}
@@ -565,7 +567,8 @@ func (r *ServiceInventoryRepository) GetServiceSummary(
 	cte, args := serviceGroupQuery(scope)
 	// The query text is assembled from fixed fragments, $N placeholders and
 	// whitelisted column names only; every filter value travels in args.
-	totalsQ := cte + `
+	totalsQ := cte + // nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
+		`
 		SELECT
 			(SELECT COUNT(*) FROM obs),
 			(SELECT COUNT(DISTINCT host_id) FROM obs),
