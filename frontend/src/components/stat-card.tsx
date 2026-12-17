@@ -10,6 +10,7 @@ interface StatCardProps {
   trend?: { value: number; label?: string };
   loading?: boolean;
   href?: string;
+  search?: { filter?: string };
 }
 
 const cardBase = "bg-surface rounded-lg border border-border p-4";
@@ -24,6 +25,7 @@ export function StatCard({
   trend,
   loading = false,
   href,
+  search,
 }: StatCardProps) {
   if (loading) {
     return (
@@ -71,6 +73,7 @@ export function StatCard({
     return (
       <Link
         to={href}
+        search={search}
         className="block rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-border"
       >
         {body}
