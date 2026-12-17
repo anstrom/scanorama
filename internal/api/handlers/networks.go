@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -1343,7 +1344,7 @@ func (h *NetworkHandler) StartNetworkScan(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	scanName := fmt.Sprintf("Network scan: %s (%d hosts)", network.Name, len(targets))
+	scanName := networkScanName(network.Name, cidr, len(targets))
 	scan, err := h.scanService.CreateScan(r.Context(), req.toCreateScanInput(scanName, targets, &networkID))
 	if err != nil {
 		if errors.IsCode(err, errors.CodeValidation) {
@@ -1376,6 +1377,37 @@ func (h *NetworkHandler) StartNetworkScan(w http.ResponseWriter, r *http.Request
 	})
 
 	recordCRUDMetric(h.metrics, "api_network_scan_created_total", nil)
+}
+
+// networkScanName names a network scan after the network and its CIDR, so
+// the scan reads as a scan of the network although its targets are the
+// network's active hosts, e.g. "Network scan: Lab (10.0.0.0/23, 12 active hosts)".
+// A network name too long for the scan name limit is cut short with "...".
+func networkScanName(network, cidr string, hosts int) string {
+	noun := "hosts"
+	if hosts == 1 {
+		noun = "host"
+	}
+	const format = "Network scan: %s (%s, %d active %s)"
+	budget := services.MaxScanNameLength - len(fmt.Sprintf(format, "", cidr, hosts, noun))
+	return fmt.Sprintf(format, truncateBytes(network, budget), cidr, hosts, noun)
+}
+
+// truncateBytes shortens s to at most limit bytes, cutting on a rune boundary
+// and ending in "..." when it cuts.
+func truncateBytes(s string, limit int) string {
+	const ellipsis = "..."
+	if len(s) <= limit {
+		return s
+	}
+	if limit < len(ellipsis) {
+		return ""
+	}
+	cut := limit - len(ellipsis)
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + ellipsis
 }
 
 // maxNetworkScanTargets caps how many active hosts a network scan lists.
