@@ -360,6 +360,18 @@ deps: ## Download and tidy Go dependencies
 
 
 
+# ─── OUI data ────────────────────────────────────────────────────────────────
+
+# Directory holding the IEEE registry CSVs (oui.csv, mam.csv, oui36.csv, iab.csv),
+# e.g. the usr/share/ieee-data of an extracted Debian ieee-data package.
+IEEE_DATA_DIR ?= /usr/share/ieee-data
+IEEE_DATA_VERSION ?= $(shell dpkg-query -W -f='$${Version}' ieee-data 2>/dev/null)
+
+.PHONY: oui
+oui: ## Refresh the embedded OUI snapshot: make oui IEEE_DATA_DIR=<dir> IEEE_DATA_VERSION=<ver>
+	@test -n "$(IEEE_DATA_VERSION)" || { echo "set IEEE_DATA_VERSION (the ieee-data package version)"; exit 1; }
+	@$(GO) run ./cmd/ouigen -dir "$(IEEE_DATA_DIR)" -source "ieee-data $(IEEE_DATA_VERSION)"
+
 # ─── Docs ────────────────────────────────────────────────────────────────────
 
 .PHONY: docs
