@@ -290,6 +290,7 @@ func (h *DiscoveryHandler) ListDiscoveryJobs(w http.ResponseWriter, r *http.Requ
 //	@Success	201 {object} DiscoveryResponse
 //	@Failure	400 {object} ErrorResponse
 //	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse "network_id names no network"
 //	@Failure	500 {object} ErrorResponse
 //	@Security	ApiKeyAuth
 //	@Router	/discovery [post]
@@ -314,9 +315,13 @@ func (h *DiscoveryHandler) CreateDiscoveryJob(w http.ResponseWriter, r *http.Req
 	// Create discovery job in database
 	job, err := h.database.CreateDiscoveryJob(r.Context(), h.requestToCreateDiscovery(&req))
 	if err != nil {
-		h.logger.Error("Failed to create discovery job", "request_id", requestID, "error", err)
-		writeError(w, r, http.StatusInternalServerError,
-			fmt.Errorf("failed to create discovery job: %w", err))
+		// A network_id naming no network is a 404 for that network, not
+		// for the job; a CIDR mismatch is a 400 (CodeValidation).
+		if apierrors.IsNotFound(err) {
+			writeError(w, r, http.StatusNotFound, err)
+			return
+		}
+		handleDatabaseError(w, r, err, "create", "discovery job", h.logger)
 		return
 	}
 

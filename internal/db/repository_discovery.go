@@ -143,6 +143,11 @@ func (r *DiscoveryRepository) CreateDiscoveryJob(
 	}
 
 	network := input.Networks[0]
+	if input.NetworkID != nil {
+		if err := r.checkJobNetwork(ctx, *input.NetworkID, network); err != nil {
+			return nil, err
+		}
+	}
 
 	jobID := uuid.New()
 	now := time.Now().UTC()
@@ -164,6 +169,27 @@ func (r *DiscoveryRepository) CreateDiscoveryJob(
 	}
 
 	return job, nil
+}
+
+// checkJobNetwork verifies that the saved network a job is linked to exists
+// and has the job's CIDR, so a job is never linked to another network.
+func (r *DiscoveryRepository) checkJobNetwork(ctx context.Context, networkID uuid.UUID, network string) error {
+	var cidr string
+	var matches bool
+	err := r.db.QueryRowContext(ctx,
+		`SELECT cidr::text, cidr = $2::cidr FROM networks WHERE id = $1`, networkID, network,
+	).Scan(&cidr, &matches)
+	if stderrors.Is(err, sql.ErrNoRows) {
+		return errors.ErrNotFoundWithID("network", networkID.String())
+	}
+	if err != nil {
+		return sanitizeDBError("check discovery job network", err)
+	}
+	if !matches {
+		return errors.NewScanError(errors.CodeValidation, fmt.Sprintf(
+			"network_id %s is network %s, not %s", networkID, cidr, network))
+	}
+	return nil
 }
 
 // GetDiscoveryJob retrieves a discovery job by ID.
