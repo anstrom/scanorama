@@ -24,6 +24,7 @@ import (
 	"github.com/anstrom/scanorama/internal/logging"
 	"github.com/anstrom/scanorama/internal/metrics"
 	"github.com/anstrom/scanorama/internal/nmapexec"
+	"github.com/anstrom/scanorama/internal/osfamily"
 )
 
 // Constants for scan configuration validation.
@@ -687,9 +688,14 @@ func convertNmapHost(h *nmap.Host) *Host {
 		best := h.OS.Matches[0]
 		host.OSName = best.Name
 		host.OSAccuracy = best.Accuracy
+		host.OSMethod = osMethodNmap
 		if len(best.Classes) > 0 {
-			host.OSFamily = best.Classes[0].Family
-			host.OSVersion = best.Classes[0].OSGeneration
+			class := best.Classes[0]
+			host.OSRawFamily = class.Family
+			host.OSVendor = class.Vendor
+			host.OSDeviceClass = class.Type
+			host.OSVersion = class.OSGeneration
+			host.OSFamily = osfamily.FromNmap(class.Vendor, class.Family, class.Type, best.Name)
 		}
 	}
 
@@ -1093,6 +1099,16 @@ func processHostForScan(ctx context.Context, database *db.DB, hostRepo *db.HostR
 
 // persistOSData writes OS detection fields from a scan Host onto the db.Host record.
 func persistOSData(ctx context.Context, hostRepo *db.HostRepository, dbHost *db.Host, host *Host) {
+	applyOSData(dbHost, host)
+	if updateErr := hostRepo.CreateOrUpdate(ctx, dbHost); updateErr != nil {
+		logging.Warn("Failed to update OS detection data for host",
+			"address", host.Address, "error", updateErr)
+	}
+}
+
+// applyOSData copies the OS detection fields of a scan Host onto dbHost.
+// Empty fields are left alone so they do not erase stored values.
+func applyOSData(dbHost *db.Host, host *Host) {
 	if host.OSFamily != "" {
 		dbHost.OSFamily = &host.OSFamily
 	}
@@ -1105,9 +1121,11 @@ func persistOSData(ctx context.Context, hostRepo *db.HostRepository, dbHost *db.
 	if host.OSAccuracy > 0 {
 		dbHost.OSConfidence = &host.OSAccuracy
 	}
-	if updateErr := hostRepo.CreateOrUpdate(ctx, dbHost); updateErr != nil {
-		logging.Warn("Failed to update OS detection data for host",
-			"address", host.Address, "error", updateErr)
+	if host.OSMethod != "" {
+		dbHost.OSMethod = &host.OSMethod
+	}
+	if details := marshalOSDetails(host); details != nil {
+		dbHost.OSDetails = db.JSONB(details)
 	}
 }
 

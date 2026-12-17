@@ -34,13 +34,13 @@ func (r *HostRepository) CreateOrUpdate(ctx context.Context, host *Host) error {
 	query := `
 		INSERT INTO hosts (
 			id, ip_address, hostname, mac_address, vendor,
-			os_family, os_name, os_version, os_confidence, status, discovery_method,
-			response_time_ms, discovery_count
+			os_family, os_name, os_version, os_confidence, os_method, os_details,
+			status, discovery_method, response_time_ms, discovery_count
 		)
 		VALUES (
 			:id, :ip_address, :hostname, :mac_address, :vendor,
-			:os_family, :os_name, :os_version, :os_confidence, :status, :discovery_method,
-			:response_time_ms, :discovery_count
+			:os_family, :os_name, :os_version, :os_confidence, :os_method, :os_details,
+			:status, :discovery_method, :response_time_ms, :discovery_count
 		)
 		ON CONFLICT (ip_address)
 		DO UPDATE SET
@@ -51,6 +51,8 @@ func (r *HostRepository) CreateOrUpdate(ctx context.Context, host *Host) error {
 			os_name = COALESCE(EXCLUDED.os_name, hosts.os_name),
 			os_version = COALESCE(EXCLUDED.os_version, hosts.os_version),
 			os_confidence = COALESCE(EXCLUDED.os_confidence, hosts.os_confidence),
+			os_method = COALESCE(EXCLUDED.os_method, hosts.os_method),
+			os_details = COALESCE(EXCLUDED.os_details, hosts.os_details),
 			status = EXCLUDED.status,
 			discovery_method = EXCLUDED.discovery_method,
 			response_time_ms = EXCLUDED.response_time_ms,

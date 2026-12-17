@@ -256,8 +256,17 @@ type Host struct {
 	Ports []Port
 	// OSName is the detected operating system name, if available
 	OSName string
-	// OSFamily is the detected operating system family (e.g. "Linux", "Windows")
+	// OSFamily is the normalized operating system family, one of the
+	// OSFamily* constants (e.g. "Linux", "Embedded").
 	OSFamily string
+	// OSRawFamily, OSVendor and OSDeviceClass are nmap's osclass family,
+	// vendor and type ("2-Series", "Crestron", "specialized") before
+	// normalization. They are stored in hosts.os_details.
+	OSRawFamily   string
+	OSVendor      string
+	OSDeviceClass string
+	// OSMethod says how the OS was detected: "nmap" or "smb".
+	OSMethod string
 	// OSVersion is the detected operating system version, if available
 	OSVersion string
 	// OSAccuracy is the confidence percentage (0-100) of the OS detection
