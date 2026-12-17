@@ -271,6 +271,45 @@ func TestFilterExprTranslate(t *testing.T) {
 		assert.Equal(t, []interface{}{"Linux"}, args)
 	})
 
+	t.Run("os_family_is_unknown_matches_hosts_without_family", func(t *testing.T) {
+		expr := &FilterExpr{Field: "os_family", Cmp: "is", Value: "unknown"}
+		sql, args, err := TranslateFilterExpr(expr, 1)
+		require.NoError(t, err)
+		assert.Equal(t, "COALESCE(NULLIF(h.os_family, ''), 'Unknown') = $1", sql)
+		assert.Equal(t, []interface{}{"Unknown"}, args)
+	})
+
+	t.Run("os_family_is_not_unknown", func(t *testing.T) {
+		expr := &FilterExpr{Field: "os_family", Cmp: "is_not", Value: "Unknown"}
+		sql, args, err := TranslateFilterExpr(expr, 3)
+		require.NoError(t, err)
+		assert.Equal(t, "COALESCE(NULLIF(h.os_family, ''), 'Unknown') != $3", sql)
+		assert.Equal(t, []interface{}{"Unknown"}, args)
+	})
+
+	t.Run("os_family_is_normalizes_the_value", func(t *testing.T) {
+		expr := &FilterExpr{Field: "os_family", Cmp: "is", Value: "FreeBSD"}
+		sql, args, err := TranslateFilterExpr(expr, 1)
+		require.NoError(t, err)
+		assert.Equal(t, "h.os_family = $1", sql)
+		assert.Equal(t, []interface{}{"BSD"}, args)
+	})
+
+	t.Run("os_family_is_not_normalizes_the_value", func(t *testing.T) {
+		expr := &FilterExpr{Field: "os_family", Cmp: "is_not", Value: "Mac OS X"}
+		sql, args, err := TranslateFilterExpr(expr, 2)
+		require.NoError(t, err)
+		assert.Equal(t, "h.os_family != $2", sql)
+		assert.Equal(t, []interface{}{"macOS"}, args)
+	})
+
+	t.Run("os_family_contains_unknown_stays_on_column", func(t *testing.T) {
+		expr := &FilterExpr{Field: "os_family", Cmp: "contains", Value: "unknown"}
+		sql, _, err := TranslateFilterExpr(expr, 1)
+		require.NoError(t, err)
+		assert.Equal(t, "h.os_family ILIKE $1", sql)
+	})
+
 	t.Run("simple_contains", func(t *testing.T) {
 		expr := &FilterExpr{Field: "hostname", Cmp: "contains", Value: "server"}
 		sql, args, err := TranslateFilterExpr(expr, 1)

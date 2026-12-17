@@ -17,6 +17,7 @@ import (
 	"github.com/lib/pq/pqerror"
 
 	"github.com/anstrom/scanorama/internal/errors"
+	"github.com/anstrom/scanorama/internal/osfamily"
 )
 
 // HostRepository handles host operations.
@@ -1071,6 +1072,16 @@ func assignBoolFromPtr(target, source *bool) {
 	}
 }
 
+// osFamilyCondition matches hosts without an OS family when value is
+// OSFamilyUnknown, and otherwise os_family against the normalized value, so
+// a filter written before normalization ("FreeBSD") matches "BSD" hosts.
+func osFamilyCondition(value string) filterCondition {
+	if strings.EqualFold(strings.TrimSpace(value), OSFamilyUnknown) {
+		return filterCondition{filterColOSFamilyOrUnknown, OSFamilyUnknown}
+	}
+	return filterCondition{filterColOSFamily, osfamily.Canonical(value)}
+}
+
 // buildHostFilters creates WHERE clause and args for host filtering.
 func buildHostFilters(filters *HostFilters) (whereClause string, args []interface{}) {
 	var conditions []filterCondition
@@ -1079,7 +1090,7 @@ func buildHostFilters(filters *HostFilters) (whereClause string, args []interfac
 		conditions = append(conditions, filterCondition{filterColStatus, filters.Status})
 	}
 	if filters.OSFamily != "" {
-		conditions = append(conditions, filterCondition{filterColOSFamily, filters.OSFamily})
+		conditions = append(conditions, osFamilyCondition(filters.OSFamily))
 	}
 	if filters.DeviceType != "" {
 		conditions = append(conditions, filterCondition{filterColDeviceType, filters.DeviceType})

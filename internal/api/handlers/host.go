@@ -220,7 +220,7 @@ type NameCandidateResponse struct {
 //	@Param	page_size query int false "Items per page" default(50) maximum(100)
 //	@Param	status query string false "Filter by status" Enums(up,down,unknown,gone)
 //	@Param	device_type query string false "Filter by device type; unknown includes unclassified hosts" Enums(router,switch,access_point,firewall,server,workstation,laptop,hypervisor,nas,printer,camera,phone,tablet,tv_media,iot,smart_home,game_console,voip,unknown)
-//	@Param	os query string false "Filter by OS family, exact match"
+//	@Param	os query string false "Filter by OS family; known names are normalized (FreeBSD matches BSD); Unknown selects hosts with no OS family"
 //	@Param	network query string false "Filter by IP address or CIDR range"
 //	@Param	vendor query string false "Filter by vendor, case-insensitive substring"
 //	@Param	search query string false "Search IP address and hostname"

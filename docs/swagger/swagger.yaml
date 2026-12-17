@@ -4742,7 +4742,8 @@ paths:
         in: query
         name: device_type
         type: string
-      - description: Filter by OS family, exact match
+      - description: Filter by OS family; known names are normalized (FreeBSD matches
+          BSD); Unknown selects hosts with no OS family
         in: query
         name: os
         type: string
@@ -5420,7 +5421,8 @@ paths:
         in: query
         name: status
         type: string
-      - description: Filter by OS family, exact match
+      - description: Filter by OS family; known names are normalized (FreeBSD matches
+          BSD); Unknown selects hosts with no OS family
         in: query
         name: os
         type: string

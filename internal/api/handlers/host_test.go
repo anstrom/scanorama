@@ -242,6 +242,13 @@ func TestHostHandler_GetHostFilters(t *testing.T) {
 			},
 		},
 		{
+			name:        "os Unknown is passed through for hosts without a family",
+			queryParams: "?os=Unknown",
+			expectedFilter: db.HostFilters{
+				OSFamily: "Unknown",
+			},
+		},
+		{
 			name:        "network filter",
 			queryParams: "?network=192.168.1.0/24",
 			expectedFilter: db.HostFilters{
@@ -989,14 +996,14 @@ func TestHostHandler_ListHosts_WithFilters_Integration(t *testing.T) {
 	linuxData := db.CreateHostInput{
 		IPAddress: "192.168.1.240",
 		Hostname:  linuxHost,
-		OSFamily:  "linux",
+		OSFamily:  "Linux", // stored families are normalized
 		Status:    "up",
 	}
 
 	windowsData := db.CreateHostInput{
 		IPAddress: "192.168.1.241",
 		Hostname:  windowsHost,
-		OSFamily:  "windows",
+		OSFamily:  "Windows",
 		Status:    "up",
 	}
 

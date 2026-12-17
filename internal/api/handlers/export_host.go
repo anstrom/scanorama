@@ -36,7 +36,7 @@ const (
 //	@Produce	text/csv,application/json
 //	@Param	format      query  string  false  "Output format: csv (default) or json"  Enums(csv,json)
 //	@Param	status      query  string  false  "Filter by host status" Enums(up,down,unknown,gone)
-//	@Param	os          query  string  false  "Filter by OS family, exact match"
+//	@Param	os          query  string  false  "Filter by OS family; known names are normalized (FreeBSD matches BSD); Unknown selects hosts with no OS family"
 //	@Param	network     query  string  false  "Filter by IP address or CIDR range"
 //	@Param	vendor      query  string  false  "Filter by vendor, case-insensitive substring"
 //	@Param	search      query  string  false  "Search IP address and hostname"
