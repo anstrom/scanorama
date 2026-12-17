@@ -191,4 +191,13 @@ describe("RecentScansTable", () => {
       screen.getByRole("heading", { name: "Recent Scans" }),
     ).toBeInTheDocument();
   });
+
+  it("shows a long target list compactly with the full list as a tooltip", async () => {
+    const targets = Array.from({ length: 12 }, (_, i) => `10.0.1.${i + 1}`);
+    await renderWithRouter(
+      <RecentScansTable scans={[{ ...mockScans[0], id: "many", targets }]} />,
+    );
+    const cell = screen.getByText("10.0.1.1, 10.0.1.2 +10 more");
+    expect(cell).toHaveAttribute("title", targets.join(", "));
+  });
 });

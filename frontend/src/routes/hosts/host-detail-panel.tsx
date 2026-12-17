@@ -24,7 +24,7 @@ import { useHostNetworks } from "../../api/hooks/use-host-networks";
 import { useToast } from "../../components/toast-provider";
 import { StatusBadge, Skeleton } from "../../components";
 import { formatRelativeTime } from "../../lib/utils";
-import { cn } from "../../lib/utils";
+import { cn, formatTargets } from "../../lib/utils";
 import { TagInput } from "../../components/tag-input";
 import { useUpdateHostTags } from "../../api/hooks/use-tags";
 import { useAddHostsToGroup } from "../../api/hooks/use-groups";
@@ -708,9 +708,11 @@ export function HostDetailPanel({
                           className="shrink-0 accent-accent disabled:opacity-30"
                         />
                         <StatusBadge status={scan.status ?? "unknown"} />
-                        <span className="text-xs font-mono text-text-muted truncate">
-                          {(scan.targets as string[] | undefined)?.join(", ") ??
-                            "—"}
+                        <span
+                          className="text-xs font-mono text-text-muted truncate"
+                          title={(scan.targets as string[] | undefined)?.join(", ")}
+                        >
+                          {formatTargets(scan.targets as string[] | undefined)}
                         </span>
                       </div>
                       <span className="text-xs text-text-muted whitespace-nowrap shrink-0">

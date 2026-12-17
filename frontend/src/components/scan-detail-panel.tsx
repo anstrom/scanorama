@@ -12,7 +12,12 @@ import { Skeleton } from "./skeleton";
 import { Button } from "./button";
 import { PaginationBar } from "./pagination-bar";
 import { useToast } from "./toast-provider";
-import { formatRelativeTime, cn } from "../lib/utils";
+import {
+  formatRelativeTime,
+  formatTargets,
+  TARGETS_SHOWN,
+  cn,
+} from "../lib/utils";
 import type { components } from "../api/types";
 
 type ScanResponse = components["schemas"]["handlers.ScanResponse"];
@@ -28,6 +33,22 @@ function MetaRow({ label, value }: { label: string; value: React.ReactNode }) {
       <span className="text-text-muted w-28 shrink-0">{label}</span>
       <span className="text-text-secondary break-all">{value ?? "—"}</span>
     </div>
+  );
+}
+
+// TargetList shows a count of a scan's targets that expands to the full
+// list, for a scan whose header shows only the first few.
+function TargetList({ targets }: { targets: string[] }) {
+  return (
+    <details>
+      <summary className="cursor-pointer">{targets.length} targets</summary>
+      <ul className="mt-1 font-mono columns-2">
+        {targets.map((t, i) => (
+          // An ad-hoc scan may repeat a target, so the index keeps keys unique.
+          <li key={`${i}-${t}`}>{t}</li>
+        ))}
+      </ul>
+    </details>
   );
 }
 
@@ -212,8 +233,11 @@ export function ScanDetailPanel({ scan, onClose }: DetailPanelProps) {
         <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-border shrink-0">
           <div className="flex flex-col gap-1.5 min-w-0">
             <p className="text-xs text-text-muted">Scan targets</p>
-            <p className="text-sm font-mono text-text-primary truncate">
-              {scan.targets?.join(", ") ?? "—"}
+            <p
+              className="text-sm font-mono text-text-primary truncate"
+              title={scan.targets?.join(", ")}
+            >
+              {formatTargets(scan.targets)}
             </p>
             <StatusBadge status={scan.status ?? "unknown"} />
           </div>
@@ -288,6 +312,12 @@ export function ScanDetailPanel({ scan, onClose }: DetailPanelProps) {
             <div className="space-y-2">
               <MetaRow label="ID" value={scan.id} />
               <MetaRow label="Name" value={scan.name} />
+              {(scan.targets?.length ?? 0) > TARGETS_SHOWN && (
+                <MetaRow
+                  label="Targets"
+                  value={<TargetList targets={scan.targets ?? []} />}
+                />
+              )}
               {scan.profile_id && (
                 <MetaRow
                   label="Profile"

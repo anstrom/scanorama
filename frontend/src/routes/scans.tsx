@@ -24,7 +24,7 @@ import {
   RunScanModal,
 } from "../components";
 import { formatRelativeTime } from "../lib/utils";
-import { cn } from "../lib/utils";
+import { cn, formatTargets } from "../lib/utils";
 import { ColumnToggle } from "../components/column-toggle";
 import type { ColumnDef } from "../components/column-toggle";
 import { ExportButton } from "../components/export-button";
@@ -366,8 +366,11 @@ export function ScansPage() {
                             className="cursor-pointer disabled:cursor-not-allowed"
                           />
                         </Td>
-                        <Td className="font-mono text-text-secondary max-w-50 truncate">
-                          {scan.targets?.join(", ") ?? "—"}
+                        <Td
+                          className="font-mono text-text-secondary max-w-50 truncate"
+                          title={scan.targets?.join(", ")}
+                        >
+                          {formatTargets(scan.targets)}
                         </Td>
                         <Td>
                           <StatusBadge status={scan.status ?? "unknown"} />
