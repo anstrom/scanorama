@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/anstrom/scanorama/internal/devicetype"
+	"github.com/anstrom/scanorama/internal/osfamily"
 )
 
 // FilterExpr is a discriminated union representing a structured filter expression.
@@ -89,7 +90,15 @@ const (
 	// filterColDeviceType maps unclassified (NULL) hosts to "unknown" so that
 	// filtering on unknown also finds hosts the classifier has not seen yet.
 	filterColDeviceType = "COALESCE(h.device_type, 'unknown')"
+	// filterColOSFamilyOrUnknown maps hosts without an OS family to
+	// OSFamilyUnknown; used only when filtering on that value, so other
+	// values keep using the os_family index.
+	filterColOSFamilyOrUnknown = "COALESCE(NULLIF(h.os_family, ''), '" + OSFamilyUnknown + "')"
 )
+
+// OSFamilyUnknown is the os filter value that selects hosts with no OS
+// family (case-insensitive).
+const OSFamilyUnknown = "Unknown"
 
 const (
 	filterFieldTags  = "tags"
@@ -412,6 +421,29 @@ func translateScanCountExpr(
 	}
 }
 
+// isOSFamilyUnknownExpr reports whether expr compares os_family with
+// OSFamilyUnknown, which stands for hosts with no OS family, as the os
+// query parameter does.
+func isOSFamilyUnknownExpr(expr *FilterExpr) bool {
+	return expr.Field == filterFieldOSFamily &&
+		(expr.Cmp == filterCmpIs || expr.Cmp == filterCmpIsNot) &&
+		strings.EqualFold(strings.TrimSpace(expr.Value), OSFamilyUnknown)
+}
+
+// normalizeOSFamilyExpr rewrites an os_family is/is_not leaf: Unknown
+// compares hosts without a family, as the os query parameter does, and any
+// other value is normalized ("FreeBSD" → "BSD") like stored families.
+// Other leaves are returned unchanged.
+func normalizeOSFamilyExpr(expr *FilterExpr, col string) (out *FilterExpr, outCol string) {
+	if expr.Field != filterFieldOSFamily || (expr.Cmp != filterCmpIs && expr.Cmp != filterCmpIsNot) {
+		return expr, col
+	}
+	if isOSFamilyUnknownExpr(expr) {
+		return &FilterExpr{Field: expr.Field, Cmp: expr.Cmp, Value: OSFamilyUnknown}, filterColOSFamilyOrUnknown
+	}
+	return &FilterExpr{Field: expr.Field, Cmp: expr.Cmp, Value: osfamily.Canonical(expr.Value)}, col
+}
+
 // translateSimpleExpr handles fields that map directly to a SQL column expression.
 func translateSimpleExpr(
 	expr *FilterExpr,
@@ -421,6 +453,7 @@ func translateSimpleExpr(
 	if !ok {
 		return "", nil, fmt.Errorf("unknown filter field %q", expr.Field)
 	}
+	expr, col = normalizeOSFamilyExpr(expr, col)
 
 	switch expr.Cmp {
 	case filterCmpIs:

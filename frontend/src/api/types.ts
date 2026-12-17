@@ -6053,7 +6053,7 @@ export interface operations {
                 status?: "up" | "down" | "unknown" | "gone";
                 /** @description Filter by device type; unknown includes unclassified hosts */
                 device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
-                /** @description Filter by OS family, exact match */
+                /** @description Filter by OS family; known names are normalized (FreeBSD matches BSD); Unknown selects hosts with no OS family */
                 os?: string;
                 /** @description Filter by IP address or CIDR range */
                 network?: string;
@@ -6286,7 +6286,7 @@ export interface operations {
                 format?: "csv" | "json";
                 /** @description Filter by host status */
                 status?: "up" | "down" | "unknown" | "gone";
-                /** @description Filter by OS family, exact match */
+                /** @description Filter by OS family; known names are normalized (FreeBSD matches BSD); Unknown selects hosts with no OS family */
                 os?: string;
                 /** @description Filter by IP address or CIDR range */
                 network?: string;

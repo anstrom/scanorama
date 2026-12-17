@@ -683,7 +683,7 @@ func TestBuildHostFilters(t *testing.T) {
 		assert.Contains(t, whereClause, "WHERE")
 		assert.Contains(t, whereClause, "os_family")
 		assert.Len(t, args, 1)
-		assert.Equal(t, "linux", args[0])
+		assert.Equal(t, "Linux", args[0], "the value is normalized like stored families")
 	})
 
 	t.Run("network_filter_only", func(t *testing.T) {
@@ -714,7 +714,7 @@ func TestBuildHostFilters(t *testing.T) {
 		// Verify all values are present
 		assert.Len(t, args, 3)
 		assert.Contains(t, args, "up")
-		assert.Contains(t, args, "windows")
+		assert.Contains(t, args, "Windows")
 		assert.Contains(t, args, "10.0.0.0/8")
 	})
 }

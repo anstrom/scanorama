@@ -2662,7 +2662,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Filter by OS family, exact match",
+                        "description": "Filter by OS family; known names are normalized (FreeBSD matches BSD); Unknown selects hosts with no OS family",
                         "name": "os",
                         "in": "query"
                     },
@@ -2984,7 +2984,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Filter by OS family, exact match",
+                        "description": "Filter by OS family; known names are normalized (FreeBSD matches BSD); Unknown selects hosts with no OS family",
                         "name": "os",
                         "in": "query"
                     },

@@ -706,3 +706,23 @@ func TestGetHost_Success(t *testing.T) {
 	assert.Equal(t, 85, *host.DeviceTypeConfidence)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
+
+func TestBuildHostFilters_OSFamily(t *testing.T) {
+	t.Run("exact family uses the column", func(t *testing.T) {
+		where, args := buildHostFilters(&HostFilters{OSFamily: "Embedded"})
+		assert.Equal(t, "WHERE h.os_family = $1", where)
+		assert.Equal(t, []interface{}{"Embedded"}, args)
+	})
+	t.Run("names from before normalization are normalized", func(t *testing.T) {
+		where, args := buildHostFilters(&HostFilters{OSFamily: "FreeBSD"})
+		assert.Equal(t, "WHERE h.os_family = $1", where)
+		assert.Equal(t, []interface{}{"BSD"}, args)
+		_, args = buildHostFilters(&HostFilters{OSFamily: "linux"})
+		assert.Equal(t, []interface{}{"Linux"}, args)
+	})
+	t.Run("unknown selects hosts without a family", func(t *testing.T) {
+		where, args := buildHostFilters(&HostFilters{OSFamily: "unknown"})
+		assert.Equal(t, "WHERE COALESCE(NULLIF(h.os_family, ''), 'Unknown') = $1", where)
+		assert.Equal(t, []interface{}{"Unknown"}, args)
+	})
+}
