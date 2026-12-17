@@ -11,6 +11,11 @@ import {
   useUpdateCustomName,
   useRefreshIdentity,
   useSetDeviceType,
+  useReclassifyDeviceType,
+  useBulkSetDeviceType,
+  useReclassifyAllDeviceTypes,
+  useSetHostOS,
+  useBulkSetHostOS,
 } from "./use-hosts";
 
 vi.mock("../client", () => ({
@@ -789,5 +794,215 @@ describe("useSetDeviceType", () => {
         await result.current.mutateAsync({ hostId: "host-1", deviceType: "camera" });
       }),
     ).rejects.toThrow();
+  });
+});
+
+// ── Reclassification and OS overrides ───────────────────────────────────────
+
+const postOk = (data: unknown) =>
+  ({ data, error: undefined, response: new Response() }) as unknown as Awaited<
+    ReturnType<typeof mockPost>
+  >;
+const postFail = (status: number, message: string) =>
+  ({
+    data: undefined,
+    error: { message },
+    response: new Response(null, { status }),
+  }) as unknown as Awaited<ReturnType<typeof mockPost>>;
+
+describe("useReclassifyDeviceType", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("starts idle", () => {
+    const { result } = renderHookWithQuery(() => useReclassifyDeviceType());
+    expect(result.current.isPending).toBe(false);
+  });
+
+  it("posts to the host's reclassify endpoint and returns the host", async () => {
+    mockPost.mockResolvedValue(postOk({ ...mockHost, device_type: "tv_media" }));
+    const { result, actHook, queryClient } = renderHookWithQuery(() => useReclassifyDeviceType());
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
+
+    let returned: unknown;
+    await actHook(async () => {
+      returned = await result.current.mutateAsync("host-1");
+    });
+
+    expect(mockPost).toHaveBeenCalledWith("/hosts/{id}/device-type/reclassify", {
+      params: { path: { id: "host-1" } },
+    });
+    expect(returned).toMatchObject({ device_type: "tv_media" });
+    expect(invalidateSpy).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ["hosts"] }));
+  });
+
+  it("throws on a conflict", async () => {
+    mockPost.mockResolvedValue(postFail(409, "manual"));
+    const { result, actHook } = renderHookWithQuery(() => useReclassifyDeviceType());
+    await actHook(async () => {
+      await expect(result.current.mutateAsync("host-1")).rejects.toThrow("manual");
+    });
+  });
+});
+
+describe("useBulkSetDeviceType", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("sends listed host IDs", async () => {
+    mockPost.mockResolvedValue(postOk({ updated: 2, device_type: "smart_home" }));
+    const { result, actHook } = renderHookWithQuery(() => useBulkSetDeviceType());
+
+    let returned: unknown;
+    await actHook(async () => {
+      returned = await result.current.mutateAsync({
+        scope: { hostIds: ["a", "b"] },
+        deviceType: "smart_home",
+      });
+    });
+
+    expect(mockPost).toHaveBeenCalledWith("/hosts/bulk/device-type", {
+      params: { query: {} },
+      body: { host_ids: ["a", "b"], device_type: "smart_home" },
+    });
+    expect(returned).toEqual({ updated: 2, device_type: "smart_home" });
+  });
+
+  it("sends the list filters for every matching host", async () => {
+    mockPost.mockResolvedValue(postOk({ updated: 7, device_type: "automatic" }));
+    const { result, actHook } = renderHookWithQuery(() => useBulkSetDeviceType());
+
+    await actHook(async () => {
+      await result.current.mutateAsync({
+        scope: { filters: { device_type: "camera", search: "heater" } },
+        deviceType: "automatic",
+      });
+    });
+
+    expect(mockPost).toHaveBeenCalledWith("/hosts/bulk/device-type", {
+      params: { query: { device_type: "camera", search: "heater" } },
+      body: { all_matching: true, device_type: "automatic" },
+    });
+  });
+
+  it("throws when the request fails", async () => {
+    mockPost.mockResolvedValue(postFail(400, "more than 500 hosts match"));
+    const { result, actHook } = renderHookWithQuery(() => useBulkSetDeviceType());
+    await actHook(async () => {
+      await expect(
+        result.current.mutateAsync({ scope: { filters: {} }, deviceType: "nas" }),
+      ).rejects.toThrow("more than 500 hosts match");
+    });
+  });
+});
+
+describe("useReclassifyAllDeviceTypes", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("passes the filters and returns the queued count", async () => {
+    mockPost.mockResolvedValue(postOk({ queued: 30 }));
+    const { result, actHook } = renderHookWithQuery(() => useReclassifyAllDeviceTypes());
+
+    let returned: unknown;
+    await actHook(async () => {
+      returned = await result.current.mutateAsync({ status: "up" });
+    });
+
+    expect(mockPost).toHaveBeenCalledWith("/hosts/device-type/reclassify", {
+      params: { query: { status: "up" } },
+    });
+    expect(returned).toEqual({ queued: 30 });
+  });
+
+  it("throws when a run is already in progress", async () => {
+    mockPost.mockResolvedValue(postFail(409, "a run is already in progress"));
+    const { result, actHook } = renderHookWithQuery(() => useReclassifyAllDeviceTypes());
+    await actHook(async () => {
+      await expect(result.current.mutateAsync({})).rejects.toThrow("already in progress");
+    });
+  });
+});
+
+describe("useSetHostOS", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("puts a manual OS", async () => {
+    mockPut.mockResolvedValue(putOk({ ...mockHost, os_source: "manual" }));
+    const { result, actHook } = renderHookWithQuery(() => useSetHostOS());
+
+    await actHook(async () => {
+      await result.current.mutateAsync({
+        hostId: "host-1",
+        os: { family: "iOS", name: "Apple tvOS", version: "17" },
+      });
+    });
+
+    expect(mockPut).toHaveBeenCalledWith("/hosts/{id}/os", {
+      params: { path: { id: "host-1" } },
+      body: { family: "iOS", name: "Apple tvOS", version: "17" },
+    });
+  });
+
+  it("sends automatic to restore the detected OS", async () => {
+    mockPut.mockResolvedValue(putOk(mockHost));
+    const { result, actHook } = renderHookWithQuery(() => useSetHostOS());
+
+    await actHook(async () => {
+      await result.current.mutateAsync({ hostId: "host-1", os: "automatic" });
+    });
+
+    expect(mockPut).toHaveBeenCalledWith(
+      "/hosts/{id}/os",
+      expect.objectContaining({ body: { automatic: true } }),
+    );
+  });
+
+  it("throws when the request fails", async () => {
+    mockPut.mockResolvedValue({
+      data: undefined,
+      error: { message: "unknown OS family" },
+      response: new Response(null, { status: 400 }),
+    } as unknown as Awaited<ReturnType<typeof mockPut>>);
+    const { result, actHook } = renderHookWithQuery(() => useSetHostOS());
+    await actHook(async () => {
+      await expect(
+        result.current.mutateAsync({ hostId: "host-1", os: { family: "Linux" } }),
+      ).rejects.toThrow("unknown OS family");
+    });
+  });
+});
+
+describe("useBulkSetHostOS", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("sends the OS with the listed hosts", async () => {
+    mockPost.mockResolvedValue(postOk({ updated: 2 }));
+    const { result, actHook } = renderHookWithQuery(() => useBulkSetHostOS());
+
+    let returned: unknown;
+    await actHook(async () => {
+      returned = await result.current.mutateAsync({
+        scope: { hostIds: ["a", "b"] },
+        os: { family: "Embedded", name: "Shelly" },
+      });
+    });
+
+    expect(mockPost).toHaveBeenCalledWith("/hosts/bulk/os", {
+      params: { query: {} },
+      body: { host_ids: ["a", "b"], family: "Embedded", name: "Shelly" },
+    });
+    expect(returned).toEqual({ updated: 2 });
+  });
+
+  it("sends automatic for every matching host", async () => {
+    mockPost.mockResolvedValue(postOk({ updated: 3 }));
+    const { result, actHook } = renderHookWithQuery(() => useBulkSetHostOS());
+
+    await actHook(async () => {
+      await result.current.mutateAsync({ scope: { filters: { vendor: "shelly" } }, os: "automatic" });
+    });
+
+    expect(mockPost).toHaveBeenCalledWith("/hosts/bulk/os", {
+      params: { query: { vendor: "shelly" } },
+      body: { all_matching: true, automatic: true },
+    });
   });
 });
