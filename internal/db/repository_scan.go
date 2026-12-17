@@ -79,7 +79,52 @@ func buildScanFilters(filters ScanFilters) (whereClause string, args []interface
 		conditions = append(conditions, filterCondition{"sj.profile_id", *filters.ProfileID})
 	}
 
-	return buildWhereClause(conditions)
+	whereClause, args = buildWhereClause(conditions)
+	return appendScanTextFilters(filters, whereClause, args)
+}
+
+// scanOriginResultColumns are the columns processScanRow reads after
+// execution_details: what started the scan and a summary of its result. Every
+// query that feeds processScanRow selects them.
+const scanOriginResultColumns = `
+			sj.source,
+			sj.network_id,
+			NULLIF(sj.scan_stats->>'hosts_up', '')::int                    AS hosts_up,
+			(SELECT COUNT(*) FROM port_scans ps
+				WHERE ps.job_id = sj.id AND ps.state = 'open')             AS open_ports`
+
+// scanNameExpr and scanTargetsExpr are what ?search= matches: the scan's own
+// name (or its network's) and its stored target list or network CIDR.
+const (
+	scanNameExpr    = "COALESCE(sj.execution_details->>'name', n.name, '')"
+	scanTargetsExpr = "COALESCE(sj.execution_details->>'scan_targets', '') || ' ' || COALESCE(n.cidr::text, '')"
+)
+
+// appendScanTextFilters adds the conditions that are not plain equality: the
+// source filters and the name/target search. Values are bound as parameters.
+func appendScanTextFilters(
+	filters ScanFilters, whereClause string, args []interface{},
+) (newWhere string, newArgs []interface{}) {
+	var extra []string
+	if filters.Source != "" {
+		args = append(args, filters.Source)
+		extra = append(extra, fmt.Sprintf("sj.source = $%d", len(args)))
+	}
+	if filters.HideAutomatic {
+		extra = append(extra, fmt.Sprintf("(sj.source IS NULL OR sj.source = '%s')", ScanSourceAPI))
+	}
+	if filters.Search != "" {
+		args = append(args, containsPattern(filters.Search))
+		extra = append(extra, fmt.Sprintf("((%s) ILIKE $%d OR (%s) ILIKE $%d)",
+			scanNameExpr, len(args), scanTargetsExpr, len(args)))
+	}
+	if len(extra) == 0 {
+		return whereClause, args
+	}
+	if whereClause == "" {
+		return "WHERE " + strings.Join(extra, " AND "), args
+	}
+	return whereClause + " AND " + strings.Join(extra, " AND "), args
 }
 
 // scanCountBaseQuery is the invariant part of the COUNT query used by getScanCount.
@@ -113,6 +158,8 @@ func processScanRow(rows *sql.Rows) (*Scan, error) {
 	var profileID *string
 	var description sql.NullString
 	var execDetailsStr sql.NullString
+	var source, networkID sql.NullString
+	var hostsUp, openPorts sql.NullInt64
 
 	err := rows.Scan(
 		&scan.ID,
@@ -128,10 +175,30 @@ func processScanRow(rows *sql.Rows) (*Scan, error) {
 		&scan.CompletedAt,
 		&scan.ErrorMessage,
 		&execDetailsStr,
+		&source,
+		&networkID,
+		&hostsUp,
+		&openPorts,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to scan row: %w", err)
 	}
+
+	if source.Valid {
+		scan.Source = &source.String
+	}
+	if networkID.Valid {
+		id, perr := uuid.Parse(networkID.String)
+		if perr == nil {
+			scan.NetworkID = &id
+		}
+	}
+	if hostsUp.Valid {
+		n := int(hostsUp.Int64)
+		scan.HostsUp = &n
+	}
+	n := int(openPorts.Int64)
+	scan.OpenPorts = &n
 
 	if description.Valid {
 		scan.Description = description.String
@@ -195,7 +262,8 @@ func (r *ScanRepository) ListScans(
 			sj.started_at,
 			sj.completed_at,
 			sj.error_message,
-			sj.execution_details::text                                     AS execution_details
+			sj.execution_details::text                                     AS execution_details,` +
+		scanOriginResultColumns + `
 		FROM scan_jobs sj
 		LEFT JOIN networks n ON sj.network_id = n.id
 		LEFT JOIN scan_profiles sp ON sj.profile_id = sp.id
@@ -209,14 +277,14 @@ func (r *ScanRepository) ListScans(
 	}
 
 	argIndex := len(args)
-	orderByClause := " ORDER BY sj.created_at DESC NULLS LAST"
+	orderByClause := " ORDER BY sj.created_at DESC NULLS LAST, sj.id"
 	if filters.SortBy != "" {
 		if col, ok := validScanSortColumns[filters.SortBy]; ok {
 			dir := sortOrderASC
 			if strings.EqualFold(filters.SortOrder, sortOrderDESC) {
 				dir = sortOrderDESC
 			}
-			orderByClause = fmt.Sprintf(" ORDER BY %s %s NULLS LAST", col, dir)
+			orderByClause = fmt.Sprintf(" ORDER BY %s %s NULLS LAST, sj.id", col, dir)
 		}
 	}
 	listQuery := fmt.Sprintf("%s %s%s LIMIT $%d OFFSET $%d",

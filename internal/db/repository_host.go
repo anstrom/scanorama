@@ -1005,7 +1005,8 @@ func (r *HostRepository) GetHostScans(
 			sj.started_at,
 			sj.completed_at,
 			sj.error_message,
-			sj.execution_details::text                                     AS execution_details` +
+			sj.execution_details::text                                     AS execution_details,` +
+		scanOriginResultColumns +
 		hostScansFromWhere + `
 		ORDER BY sj.created_at DESC, sj.id
 		OFFSET $2 LIMIT $3

@@ -270,7 +270,16 @@ type Scan struct {
 	ErrorMessage *string                `json:"error_message,omitempty" db:"error_message"`
 	DurationStr  *string                `json:"duration,omitempty" db:"-"`
 	DurationMs   *int64                 `json:"duration_ms,omitempty" db:"-"`
-	PortsScanned *string                `json:"ports_scanned,omitempty" db:"-"`
+	// Source, NetworkID, HostsUp and OpenPorts are filled by the scan list queries
+	// (ListScans and GetHostScans); GetScan leaves them unset.
+	// Source is what started the scan (ScanSource*); NetworkID is set for a
+	// scan started for a network; HostsUp comes from the scan's stats and is
+	// nil until it has any; OpenPorts counts the scan's open-port results.
+	Source       *string    `json:"source,omitempty" db:"-"`
+	NetworkID    *uuid.UUID `json:"network_id,omitempty" db:"-"`
+	HostsUp      *int       `json:"hosts_up,omitempty" db:"-"`
+	OpenPorts    *int       `json:"open_ports,omitempty" db:"-"`
+	PortsScanned *string    `json:"ports_scanned,omitempty" db:"-"`
 	// RunOptions is the nmap tuning snapshotted from the scan's profile.
 	// Only GetScan fills it; nil means the scan has none.
 	RunOptions *ScanRunOptions `json:"-" db:"-"`
@@ -317,6 +326,13 @@ type ScanFilters struct {
 	ScanType  string
 	ProfileID *string
 	Tags      []string
+	// Source restricts the list to scans started by one ScanSource*.
+	Source string
+	// HideAutomatic leaves out scans queued by smart scan or a schedule,
+	// keeping those started through the API.
+	HideAutomatic bool
+	// Search matches a scan's name or targets, case-insensitively.
+	Search    string
 	SortBy    string // column to sort by
 	SortOrder string // "asc" or "desc"
 }
