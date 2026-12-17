@@ -940,8 +940,10 @@ func TestScanQueue_Stats_TotalJobDuration(t *testing.T) {
 		t.Fatal("job did not complete in time")
 	}
 
+	// The queue counts a finished job before it adds the job's time: wait for both.
 	ok := waitForCondition(3*time.Second, 10*time.Millisecond, func() bool {
-		return q.Stats().TotalFailed == 1
+		stats := q.Stats()
+		return stats.TotalFailed == 1 && stats.TotalJobDuration > 0
 	})
 	require.True(t, ok, "the failed job should be counted")
 	stats := q.Stats()
@@ -964,8 +966,10 @@ func TestScanQueue_Stats_TotalJobDuration_StoppedJob(t *testing.T) {
 	}
 	require.NoError(t, q.Submit(job))
 
+	// The queue counts a finished job before it adds the job's time: wait for both.
 	ok := waitForCondition(5*time.Second, 10*time.Millisecond, func() bool {
-		return q.Stats().TotalStopped == 1
+		stats := q.Stats()
+		return stats.TotalStopped == 1 && stats.TotalJobDuration > 0
 	})
 	require.True(t, ok, "the stopped job should be counted")
 	stats := q.Stats()
