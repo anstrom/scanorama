@@ -15,6 +15,7 @@ import (
 	"github.com/gorilla/mux"
 
 	apihandlers "github.com/anstrom/scanorama/internal/api/handlers"
+	"github.com/anstrom/scanorama/internal/api/middleware"
 	"github.com/anstrom/scanorama/internal/auth"
 	"github.com/anstrom/scanorama/internal/config"
 	"github.com/anstrom/scanorama/internal/db"
@@ -107,6 +108,7 @@ type Config struct {
 	RateLimitEnabled  bool          `yaml:"rate_limit_enabled" json:"rate_limit_enabled"`
 	RateLimitRequests int           `yaml:"rate_limit_requests" json:"rate_limit_requests"`
 	RateLimitWindow   time.Duration `yaml:"rate_limit_window" json:"rate_limit_window"`
+	TrustedProxies    []string      `yaml:"trusted_proxies" json:"trusted_proxies"`
 	AuthEnabled       bool          `yaml:"auth_enabled" json:"auth_enabled"`
 	APIKeys           []string      `yaml:"api_keys" json:"api_keys"`
 }
@@ -147,6 +149,10 @@ func New(cfg *config.Config, database *db.DB) (*Server, error) {
 
 	// Get API config from main config
 	apiConfig := getAPIConfigFromConfig(cfg)
+	trustedProxies, err := middleware.ParseTrustedProxies(apiConfig.TrustedProxies)
+	if err != nil {
+		return nil, fmt.Errorf("api.trusted_proxies: %w", err)
+	}
 
 	// Create the discovery engine so API-triggered jobs actually run nmap.
 	dnsResolver := internaldns.New(database)
@@ -187,7 +193,7 @@ func New(cfg *config.Config, database *db.DB) (*Server, error) {
 	server.setupRoutes()
 
 	// Setup middleware
-	server.setupMiddleware(&apiConfig)
+	server.setupMiddleware(&apiConfig, trustedProxies)
 
 	// Create HTTP server
 	server.httpServer = &http.Server{
@@ -544,6 +550,7 @@ func getAPIConfigFromConfig(cfg *config.Config) Config {
 	apiConfig.RateLimitEnabled = cfg.API.RateLimitEnabled
 	apiConfig.RateLimitRequests = cfg.API.RateLimitRequests
 	apiConfig.RateLimitWindow = cfg.API.RateLimitWindow
+	apiConfig.TrustedProxies = cfg.API.TrustedProxies
 
 	return apiConfig
 }

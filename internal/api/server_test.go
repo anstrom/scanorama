@@ -108,6 +108,44 @@ func TestNewServer(t *testing.T) {
 		assert.Equal(t, server.router, server.httpServer.Handler)
 	})
 
+	t.Run("rejects an invalid trusted proxy", func(t *testing.T) {
+		cfg := createTestConfig()
+		cfg.API.TrustedProxies = []string{"not-a-cidr"}
+
+		server, err := New(cfg, nil)
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "trusted_proxies")
+		assert.Nil(t, server)
+	})
+
+	t.Run("resolves the client IP before rate limiting", func(t *testing.T) {
+		cfg := createTestConfig()
+		cfg.API.RateLimitRequests = 1
+		cfg.API.TrustedProxies = []string{"10.0.0.0/8"}
+
+		server, err := New(cfg, nil)
+		require.NoError(t, err)
+
+		serve := func(peer, xff string) int {
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/tags", http.NoBody)
+			req.RemoteAddr = peer
+			req.Header.Set("X-Forwarded-For", xff)
+			rec := httptest.NewRecorder()
+			server.router.ServeHTTP(rec, req)
+			return rec.Code
+		}
+
+		// Untrusted peer: a new X-Forwarded-For does not buy a new budget.
+		assert.NotEqual(t, http.StatusTooManyRequests, serve("198.51.100.1:1000", "203.0.113.1"))
+		assert.Equal(t, http.StatusTooManyRequests, serve("198.51.100.1:1000", "203.0.113.2"))
+
+		// Trusted proxy: each forwarded client has its own budget.
+		assert.NotEqual(t, http.StatusTooManyRequests, serve("10.0.0.5:1000", "203.0.113.3"))
+		assert.NotEqual(t, http.StatusTooManyRequests, serve("10.0.0.5:1000", "203.0.113.4"))
+		assert.Equal(t, http.StatusTooManyRequests, serve("10.0.0.5:1000", "203.0.113.3"))
+	})
+
 	t.Run("handles nil database gracefully", func(t *testing.T) {
 		cfg := createTestConfig()
 

@@ -28,10 +28,13 @@ const (
 )
 
 // setupMiddleware configures middleware for the API server.
-func (s *Server) setupMiddleware(apiConfig *Config) {
+func (s *Server) setupMiddleware(apiConfig *Config, trustedProxies *middleware.TrustedProxies) {
 	// Request ID first: every later middleware and handler logs it and puts
 	// it in error responses.
 	s.router.Use(requestid.Middleware)
+
+	// Resolve the client IP before anything logs it or rate-limits on it.
+	s.router.Use(middleware.ClientIP(trustedProxies))
 
 	// Basic recovery middleware to prevent panics
 	s.router.Use(s.recoveryMiddleware)
@@ -105,6 +108,7 @@ func (s *Server) loggingMiddleware(next http.Handler) http.Handler {
 			"status", wrapped.statusCode,
 			"duration", duration,
 			"remote_addr", r.RemoteAddr,
+			"client_ip", middleware.ClientIPFromRequest(r),
 			"user_agent", r.UserAgent())
 
 		// Record metrics

@@ -377,31 +377,6 @@ func GetRequestID(r *http.Request) string {
 	return requestid.FromContext(r.Context())
 }
 
-// getClientIP extracts the real client IP address from the request.
-func getClientIP(r *http.Request) string {
-	// Check X-Forwarded-For header first (for load balancers/proxies)
-	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-		// Take the first IP if multiple are present
-		if ips := strings.Split(xff, ","); len(ips) > 0 {
-			return strings.TrimSpace(ips[0])
-		}
-	}
-
-	// Check X-Real-IP header
-	if xri := r.Header.Get("X-Real-IP"); xri != "" {
-		return xri
-	}
-
-	// Fall back to RemoteAddr
-	if strings.Contains(r.RemoteAddr, ":") {
-		if ip := strings.Split(r.RemoteAddr, ":")[0]; ip != "" {
-			return ip
-		}
-	}
-
-	return unknownValue
-}
-
 // SecurityHeaders adds common security headers.
 func SecurityHeaders() func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
