@@ -10388,6 +10388,10 @@ const docTemplate = `{
                 "timeout": {
                     "type": "integer"
                 },
+                "unprivileged": {
+                    "description": "Unprivileged is true when nmap ran without raw sockets: the run sent\nTCP connect probes only, no ICMP or ARP, and collected no MAC addresses.",
+                    "type": "boolean"
+                },
                 "updated_at": {
                     "type": "string"
                 }

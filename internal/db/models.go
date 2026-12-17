@@ -280,6 +280,9 @@ type DiscoveryJob struct {
 	UpdatedAt       time.Time   `db:"updated_at" json:"updated_at"`
 	// ErrorMessage says why a failed job failed; nil for other jobs.
 	ErrorMessage *string `db:"error_message" json:"error_message,omitempty"`
+	// Unprivileged is set when nmap ran without raw sockets, so the run sent
+	// TCP connect probes only and collected no MAC addresses.
+	Unprivileged bool `db:"unprivileged" json:"unprivileged"`
 }
 
 // ScanProfile represents a scanning profile configuration.

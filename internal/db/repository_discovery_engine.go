@@ -47,14 +47,15 @@ func (h *DiscoveredHost) args() []any {
 func (r *DiscoveryRepository) SaveDiscoveryJob(ctx context.Context, job *DiscoveryJob) error {
 	query := `
 		INSERT INTO discovery_jobs (id, network_id, network, method, status, created_at, completed_at,
-			hosts_discovered, hosts_responsive, error_message)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+			hosts_discovered, hosts_responsive, error_message, unprivileged)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 		ON CONFLICT (id) DO UPDATE SET
 			status = EXCLUDED.status,
 			completed_at = EXCLUDED.completed_at,
 			hosts_discovered = EXCLUDED.hosts_discovered,
 			hosts_responsive = EXCLUDED.hosts_responsive,
-			error_message = EXCLUDED.error_message
+			error_message = EXCLUDED.error_message,
+			unprivileged = EXCLUDED.unprivileged
 		WHERE discovery_jobs.status = 'running'`
 
 	_, err := r.db.ExecContext(ctx, query,
@@ -68,6 +69,7 @@ func (r *DiscoveryRepository) SaveDiscoveryJob(ctx context.Context, job *Discove
 		job.HostsDiscovered,
 		job.HostsResponsive,
 		job.ErrorMessage,
+		job.Unprivileged,
 	)
 	if conflict := discoveryRunningConflict("save discovery job", err); conflict != nil {
 		return conflict

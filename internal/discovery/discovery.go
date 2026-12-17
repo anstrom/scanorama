@@ -192,13 +192,22 @@ func (e *Engine) Discover(ctx context.Context, config *Config) (*db.DiscoveryJob
 	return job, nil
 }
 
+// RunSummary is what ScanNetwork reports about a discovery run.
+type RunSummary struct {
+	// HostsFound is the number of hosts that answered.
+	HostsFound int
+	// Unprivileged is set when nmap ran without raw sockets, so the run sent
+	// TCP connect probes only and collected no MAC addresses.
+	Unprivileged bool
+}
+
 // ScanNetwork performs host discovery for the given config without creating or
 // managing any discovery_jobs DB rows. It validates the config, runs the nmap
 // scan, persists discovered hosts, marks the up hosts of the network it did
-// not find as gone (keyed to runID, the caller's discovery job), and returns
-// the number of hosts found. Callers are responsible for updating the job
-// status and counts in the DB.
-func (e *Engine) ScanNetwork(ctx context.Context, cfg *Config, runID uuid.UUID) (int, error) {
+// not find as gone (keyed to runID, the caller's discovery job), and reports
+// how the run went. Callers are responsible for updating the job status and
+// counts in the DB.
+func (e *Engine) ScanNetwork(ctx context.Context, cfg *Config, runID uuid.UUID) (RunSummary, error) {
 	cfg = withCanonicalMethod(cfg)
 
 	network := cfg.Network
@@ -206,16 +215,16 @@ func (e *Engine) ScanNetwork(ctx context.Context, cfg *Config, runID uuid.UUID) 
 		network = cfg.Networks[0]
 	}
 	if network == "" {
-		return 0, fmt.Errorf("no network specified for discovery")
+		return RunSummary{}, fmt.Errorf("no network specified for discovery")
 	}
 
 	_, ipnet, err := net.ParseCIDR(network)
 	if err != nil {
-		return 0, fmt.Errorf("invalid network CIDR: %w", err)
+		return RunSummary{}, fmt.Errorf("invalid network CIDR: %w", err)
 	}
 
 	if err := e.validateNetworkSize(*ipnet); err != nil {
-		return 0, err
+		return RunSummary{}, err
 	}
 
 	maxHosts := cfg.MaxHosts
@@ -225,16 +234,17 @@ func (e *Engine) ScanNetwork(ctx context.Context, cfg *Config, runID uuid.UUID) 
 
 	found, scanErr := e.discoverHosts(ctx, *ipnet, maxHosts, cfg)
 	if scanErr != nil {
-		return 0, scanErr
+		return RunSummary{}, scanErr
 	}
+	summary := RunSummary{HostsFound: len(found.hosts), Unprivileged: found.unprivileged}
 	if found.hosts == nil {
-		return 0, nil // no targets or no results
+		return summary, nil // no targets or no results
 	}
 
 	e.recordResults(ctx, *ipnet, found.hosts, found.excluded, runID)
 
-	slog.Info("discovery completed", "hosts_discovered", len(found.hosts))
-	return len(found.hosts), nil
+	slog.Info("discovery completed", "hosts_discovered", summary.HostsFound)
+	return summary, nil
 }
 
 // recordResults stores what a discovery run of ipnet found: it saves and
@@ -422,6 +432,7 @@ func (e *Engine) runDiscovery(ctx context.Context, job *db.DiscoveryJob, config 
 		slog.Error("discovery failed", "error", scanErr)
 		return
 	}
+	job.Unprivileged = found.unprivileged
 	if found.hosts == nil {
 		return // no targets — finalizeDiscoveryJob will set status to Completed
 	}

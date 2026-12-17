@@ -148,6 +148,7 @@ type UpdateDiscoveryJobInput struct {
 	HostsResponsive *int
 	StartedAt       *time.Time
 	CompletedAt     *time.Time
+	Unprivileged    *bool
 }
 
 // ── Group inputs ──────────────────────────────────────────────────────────────

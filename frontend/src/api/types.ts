@@ -2747,6 +2747,11 @@ export interface components {
             status?: "pending" | "running" | "completed" | "failed";
             tags?: string[];
             timeout?: number;
+            /**
+             * @description Unprivileged is true when nmap ran without raw sockets: the run sent
+             *     TCP connect probes only, no ICMP or ARP, and collected no MAC addresses.
+             */
+            unprivileged?: boolean;
             updated_at?: string;
         };
         "handlers.ErrorResponse": {

@@ -1137,6 +1137,8 @@ func discoveryJobToResponse(job *db.DiscoveryJob) DiscoveryResponse {
 		CreatedAt:  job.CreatedAt,
 		UpdatedAt:  job.CreatedAt,
 		LastError:  stringValue(job.ErrorMessage),
+
+		Unprivileged: job.Unprivileged,
 	}
 	switch job.Status {
 	case db.DiscoveryJobStatusCompleted:

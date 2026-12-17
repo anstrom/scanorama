@@ -87,7 +87,7 @@ func TestScanNetwork_APIRunMarksMissingHostGone_Integration(t *testing.T) {
 	engine := NewEngine(database)
 	found, err := engine.ScanNetwork(ctx, &Config{Network: cidr, Method: methodPing}, job.ID)
 	require.NoError(t, err)
-	assert.Equal(t, 1, found)
+	assert.Equal(t, 1, found.HostsFound)
 
 	var status string
 	var timeouts int

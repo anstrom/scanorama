@@ -31,6 +31,20 @@ func applyMigrationsBefore(ctx context.Context, t *testing.T, database *DB, name
 	return migrator
 }
 
+// applyMigrationsAfter applies every migration that sorts after name, so the
+// repository code, which reads the current schema, can run against a scratch
+// database migrated step by step.
+func applyMigrationsAfter(ctx context.Context, t *testing.T, database *DB, migrator *Migrator, name string) {
+	t.Helper()
+	files, err := migrator.getMigrationFiles()
+	require.NoError(t, err)
+	for _, f := range files {
+		if f > name {
+			require.NoError(t, migrator.executeMigration(ctx, database.DB, f))
+		}
+	}
+}
+
 // TestMigration045_DiscoveryJobErrorMessage applies migrations 001-044 to a
 // scratch database, seeds a failed job, applies 045 and checks that the old
 // job keeps a NULL reason while a job stopped afterwards stores and returns
@@ -57,6 +71,7 @@ func TestMigration045_DiscoveryJobErrorMessage(t *testing.T) {
 	require.NoError(t, err)
 
 	require.NoError(t, migrator.executeMigration(ctx, database.DB, migration045))
+	applyMigrationsAfter(ctx, t, database, migrator, migration045)
 
 	repo := NewDiscoveryRepository(database)
 	old, err := repo.GetDiscoveryJob(ctx, oldJob)

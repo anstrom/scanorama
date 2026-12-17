@@ -48,7 +48,7 @@ func TestScanNetwork_MarksMissingHostsGone(t *testing.T) {
 		&Config{Network: "10.0.1.0/29", Method: methodPing}, runID)
 
 	require.NoError(t, err)
-	assert.Equal(t, 1, found)
+	assert.Equal(t, 1, found.HostsFound)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -65,7 +65,7 @@ func TestScanNetwork_GonePassFailureKeepsResult(t *testing.T) {
 		&Config{Network: "10.0.1.0/29", Method: methodPing}, uuid.New())
 
 	require.NoError(t, err)
-	assert.Equal(t, 1, found)
+	assert.Equal(t, 1, found.HostsFound)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 

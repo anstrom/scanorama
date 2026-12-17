@@ -155,7 +155,7 @@ func (j *discoveryJob) Execute(workerCtx context.Context) error {
 	j.logger.Info("Executing discovery",
 		"job_id", j.jobID, "network", cfg.Network, "method", cfg.Method)
 
-	hostsFound, err := j.engine.ScanNetwork(ctx, cfg, j.jobID)
+	summary, err := j.engine.ScanNetwork(ctx, cfg, j.jobID)
 
 	// A user stop has already ended the row as failed with "stopped by
 	// user" before canceling: leave it, whatever the run returned (a dns
@@ -177,11 +177,13 @@ func (j *discoveryJob) Execute(workerCtx context.Context) error {
 
 	completed := db.DiscoveryJobStatusCompleted
 	now := time.Now().UTC()
+	hostsFound := summary.HostsFound
 	if _, updateErr := j.database.UpdateDiscoveryJob(dbCtx, j.jobID, db.UpdateDiscoveryJobInput{
 		Status:          &completed,
 		CompletedAt:     &now,
 		HostsDiscovered: &hostsFound,
 		HostsResponsive: &hostsFound,
+		Unprivileged:    &summary.Unprivileged,
 	}); updateErr != nil {
 		j.logger.Error("Failed to mark discovery job as completed",
 			"job_id", j.jobID, "error", updateErr)
@@ -236,10 +238,13 @@ type DiscoveryResponse struct {
 	ErrorCount  int               `json:"error_count"`
 	// LastError says why a failed job failed: the run's error, "stopped by
 	// user", or "interrupted by server restart".
-	LastError string    `json:"last_error,omitempty"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
-	CreatedBy string    `json:"created_by,omitempty"`
+	LastError string `json:"last_error,omitempty"`
+	// Unprivileged is true when nmap ran without raw sockets: the run sent
+	// TCP connect probes only, no ICMP or ARP, and collected no MAC addresses.
+	Unprivileged bool      `json:"unprivileged"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
+	CreatedBy    string    `json:"created_by,omitempty"`
 }
 
 // ListDiscoveryJobs handles GET /api/v1/discovery - list discovery jobs with filtering and pagination.
@@ -767,15 +772,16 @@ func (h *DiscoveryHandler) requestToCreateDiscovery(req *DiscoveryRequest) db.Cr
 // discoveryToResponse converts a database discovery job to response format.
 func (h *DiscoveryHandler) discoveryToResponse(job *db.DiscoveryJob) DiscoveryResponse {
 	resp := DiscoveryResponse{
-		ID:         job.ID,
-		Networks:   []string{job.Network.String()},
-		Method:     job.Method,
-		Enabled:    job.Status != db.DiscoveryJobStatusFailed,
-		Status:     job.Status,
-		HostsFound: job.HostsDiscovered,
-		CreatedAt:  job.CreatedAt,
-		UpdatedAt:  job.UpdatedAt,
-		LastError:  stringValue(job.ErrorMessage),
+		ID:           job.ID,
+		Networks:     []string{job.Network.String()},
+		Method:       job.Method,
+		Enabled:      job.Status != db.DiscoveryJobStatusFailed,
+		Status:       job.Status,
+		HostsFound:   job.HostsDiscovered,
+		CreatedAt:    job.CreatedAt,
+		UpdatedAt:    job.UpdatedAt,
+		LastError:    stringValue(job.ErrorMessage),
+		Unprivileged: job.Unprivileged,
 	}
 
 	// Compute progress from status

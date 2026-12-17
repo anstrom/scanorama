@@ -9,9 +9,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/Ullaakut/nmap/v3"
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/anstrom/scanorama/internal/db"
 )
 
 func rawSockets(available bool) func() RawSocketAccess {
@@ -154,6 +158,44 @@ exit 1`)
 	raw, readErr := os.ReadFile(calls)
 	require.NoError(t, readErr)
 	assert.Len(t, strings.Split(strings.TrimSpace(string(raw)), "\n"), 1)
+}
+
+// ScanNetwork and Discover's background run report an unprivileged sweep, so
+// the job can record it.
+func TestScanNetwork_ReportsUnprivilegedRun(t *testing.T) {
+	argRecordingNmap(t)
+	database, mock := newMockDB(t)
+	engine := &Engine{db: database, exclusions: staticExclusions(), rawSockets: rawSockets(false)}
+	mock.ExpectExec(`WITH updated AS`).WillReturnResult(sqlmock.NewResult(0, 0))
+
+	summary, err := engine.ScanNetwork(context.Background(),
+		&Config{Network: "10.0.1.0/30", Method: methodARP}, uuid.New())
+
+	require.NoError(t, err)
+	assert.True(t, summary.Unprivileged)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestRunDiscovery_RecordsUnprivilegedRun(t *testing.T) {
+	argRecordingNmap(t)
+	database, mock := newMockDB(t)
+	engine := &Engine{db: database, exclusions: staticExclusions(), rawSockets: rawSockets(false)}
+	job := &db.DiscoveryJob{
+		ID:      uuid.New(),
+		Network: db.NetworkAddr{IPNet: mustParseCIDR("10.0.1.0/30")},
+		Method:  methodPing,
+		Status:  db.DiscoveryJobStatusRunning,
+	}
+	mock.ExpectExec(`WITH updated AS`).WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec(discoverJobInsert).
+		WithArgs(job.ID, nil, "10.0.1.0/30", methodPing, db.DiscoveryJobStatusCompleted,
+			sqlmock.AnyArg(), sqlmock.AnyArg(), 0, 0, nil, true).
+		WillReturnResult(sqlmock.NewResult(1, 1))
+
+	engine.runDiscovery(context.Background(), job, &Config{Method: methodPing})
+
+	assert.True(t, job.Unprivileged)
+	require.NoError(t, mock.ExpectationsWereMet())
 }
 
 func TestIsRawSocketError(t *testing.T) {

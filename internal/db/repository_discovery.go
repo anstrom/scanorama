@@ -55,7 +55,7 @@ func discoveryRunningConflict(operation string, err error) error {
 // discoveryJobColumns is the column list every discovery job query returns,
 // in the order scanDiscoveryJob reads it.
 const discoveryJobColumns = `id, network_id, network, method, started_at, completed_at,
-	hosts_discovered, hosts_responsive, status, created_at, updated_at, error_message`
+	hosts_discovered, hosts_responsive, status, created_at, updated_at, error_message, unprivileged`
 
 // scanDiscoveryJob reads one row of discoveryJobColumns.
 func scanDiscoveryJob(row interface{ Scan(dest ...any) error }) (*DiscoveryJob, error) {
@@ -73,6 +73,7 @@ func scanDiscoveryJob(row interface{ Scan(dest ...any) error }) (*DiscoveryJob, 
 		&job.CreatedAt,
 		&job.UpdatedAt,
 		&job.ErrorMessage,
+		&job.Unprivileged,
 	)
 	return job, err
 }
@@ -226,6 +227,11 @@ func (r *DiscoveryRepository) UpdateDiscoveryJob(
 	if input.StartedAt != nil {
 		setParts = append(setParts, fmt.Sprintf("started_at = $%d", argIndex))
 		args = append(args, *input.StartedAt)
+		argIndex++
+	}
+	if input.Unprivileged != nil {
+		setParts = append(setParts, fmt.Sprintf("unprivileged = $%d", argIndex))
+		args = append(args, *input.Unprivileged)
 		argIndex++
 	}
 	if input.CompletedAt != nil {

@@ -19,7 +19,7 @@ import (
 // discoveryJobTestColumns are the columns returned by ListDiscoveryJobs / GetDiscoveryJob queries.
 var discoveryJobTestColumns = []string{
 	"id", "network_id", "network", "method", "started_at", "completed_at",
-	"hosts_discovered", "hosts_responsive", "status", "created_at", "updated_at", "error_message",
+	"hosts_discovered", "hosts_responsive", "status", "created_at", "updated_at", "error_message", "unprivileged",
 }
 
 // ── ListDiscoveryJobs ─────────────────────────────────────────────────────────
@@ -67,7 +67,7 @@ func TestListDiscoveryJobs(t *testing.T) {
 			WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
 		mock.ExpectQuery(`SELECT`).WillReturnRows(
 			sqlmock.NewRows(discoveryJobTestColumns).AddRow(
-				id, nil, nil, "tcp", nil, nil, 0, 0, "pending", now, now, nil,
+				id, nil, nil, "tcp", nil, nil, 0, 0, "pending", now, now, nil, false,
 			))
 
 		jobs, total, err := NewDiscoveryRepository(db).ListDiscoveryJobs(
@@ -111,7 +111,7 @@ func TestCreateDiscoveryJob(t *testing.T) {
 		now := time.Now().UTC()
 		mock.ExpectQuery(`INSERT INTO discovery_jobs`).
 			WillReturnRows(sqlmock.NewRows(discoveryJobTestColumns).AddRow(
-				jobID, nil, "10.0.0.0/8", "tcp", nil, nil, 0, 0, "pending", now, now, nil,
+				jobID, nil, "10.0.0.0/8", "tcp", nil, nil, 0, 0, "pending", now, now, nil, false,
 			))
 
 		job, err := NewDiscoveryRepository(db).CreateDiscoveryJob(context.Background(), validInput)
@@ -131,7 +131,7 @@ func TestCreateDiscoveryJob(t *testing.T) {
 		mock.ExpectQuery(`COALESCE\(\$2::uuid, \(SELECT id FROM networks WHERE cidr = \$3::cidr\)\)`).
 			WithArgs(sqlmock.AnyArg(), nil, "10.0.0.0/8", "tcp", sqlmock.AnyArg()).
 			WillReturnRows(sqlmock.NewRows(discoveryJobTestColumns).AddRow(
-				uuid.New(), networkID, "10.0.0.0/8", "tcp", nil, nil, 0, 0, "pending", now, now, nil,
+				uuid.New(), networkID, "10.0.0.0/8", "tcp", nil, nil, 0, 0, "pending", now, now, nil, false,
 			))
 
 		job, err := NewDiscoveryRepository(db).CreateDiscoveryJob(context.Background(), validInput)
@@ -150,7 +150,7 @@ func TestCreateDiscoveryJob(t *testing.T) {
 		mock.ExpectQuery(`INSERT INTO discovery_jobs`).
 			WithArgs(sqlmock.AnyArg(), &networkID, "10.0.0.0/8", "tcp", sqlmock.AnyArg()).
 			WillReturnRows(sqlmock.NewRows(discoveryJobTestColumns).AddRow(
-				uuid.New(), networkID, "10.0.0.0/8", "tcp", nil, nil, 0, 0, "pending", now, now, nil,
+				uuid.New(), networkID, "10.0.0.0/8", "tcp", nil, nil, 0, 0, "pending", now, now, nil, false,
 			))
 
 		_, err := NewDiscoveryRepository(db).CreateDiscoveryJob(context.Background(), input)
@@ -188,7 +188,7 @@ func TestGetDiscoveryJob(t *testing.T) {
 		mock.ExpectQuery(`SELECT`).WillReturnRows(
 			sqlmock.NewRows(discoveryJobTestColumns).AddRow(
 				id, nil, "10.0.0.0/8", "tcp", nil, nil, 0, 0, "failed", now, now.Add(time.Minute),
-				"network unreachable",
+				"network unreachable", false,
 			))
 
 		job, err := NewDiscoveryRepository(db).GetDiscoveryJob(context.Background(), id)
