@@ -2,6 +2,7 @@ package scanning
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"net"
 	"os"
@@ -845,6 +846,7 @@ func TestAdhocScan_NestedNetworkUsesScheduledNetwork(t *testing.T) {
 		Ports:     "22,80",
 		ScanType:  scanTypeConnect,
 		NetworkID: &scheduled,
+		Source:    db.ScanSourceScheduled,
 	}
 	jobID, err := createAdhocScanJob(ctx, database, db.NewScanJobRepository(database), config,
 		NewScanResult(), `{"hosts_up": 1}`)
@@ -855,6 +857,11 @@ func TestAdhocScan_NestedNetworkUsesScheduledNetwork(t *testing.T) {
 		`SELECT network_id FROM scan_jobs WHERE id = $1`, jobID).Scan(&networkID))
 	assert.Equal(t, scheduled, networkID, "linked to the scheduled network, not the nested one")
 	assert.NotEqual(t, nested, networkID)
+
+	var source sql.NullString
+	require.NoError(t, database.QueryRowContext(ctx,
+		`SELECT source FROM scan_jobs WHERE id = $1`, jobID).Scan(&source))
+	assert.Equal(t, db.ScanSourceScheduled, source.String, "the config's source is recorded")
 
 	scan, err := db.NewScanRepository(database).GetScan(ctx, jobID)
 	require.NoError(t, err)

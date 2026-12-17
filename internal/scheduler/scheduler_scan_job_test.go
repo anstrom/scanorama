@@ -841,6 +841,7 @@ func TestIdentifyHostScan(t *testing.T) {
 		require.NotNil(t, cfg.NetworkID)
 		assert.Equal(t, id, *cfg.NetworkID)
 		assert.Equal(t, "nightly: 10.4.0.9", cfg.Name)
+		assert.Equal(t, db.ScanSourceScheduled, cfg.Source)
 	})
 
 	t.Run("explicit CIDRs leave the network to the lookup", func(t *testing.T) {

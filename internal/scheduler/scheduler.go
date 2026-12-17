@@ -137,6 +137,7 @@ func hostScanName(jobName, hostIP string) string {
 // network rather than the most specific one containing host.
 func identifyHostScan(cfg *scanning.ScanConfig, config *ScanJobConfig, host *db.Host) {
 	cfg.Name = hostScanName(config.Name, host.IPAddress.String())
+	cfg.Source = db.ScanSourceScheduled
 	if config.NetworkID == "" {
 		return
 	}
