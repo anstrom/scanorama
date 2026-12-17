@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { useHostScanRefresh } from "../hooks/use-host-scan-refresh";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -29,6 +30,10 @@ vi.mock("../api/hooks/use-hosts", () => ({
 
 vi.mock("../api/hooks/use-dashboard", () => ({
   useStatsSummary: vi.fn(),
+}));
+
+vi.mock("../hooks/use-host-scan-refresh", () => ({
+  useHostScanRefresh: vi.fn(),
 }));
 
 vi.mock("../api/hooks/use-host-networks", () => ({
@@ -1204,6 +1209,38 @@ describe("HostsPage", () => {
       const panel = await openPanel();
       const cell = within(panel).getByText("10.0.1.1, 10.0.1.2 +10 more");
       expect(cell).toHaveAttribute("title", targets.join(", "));
+    });
+
+    it("keeps the panel refreshing while one of its scans is pending", async () => {
+      mockUseHostScans.mockReturnValue({
+        data: {
+          data: [
+            {
+              id: "scan-pending",
+              name: "Host scan",
+              scan_type: "connect",
+              status: "running",
+              targets: ["192.168.1.1"],
+              created_at: new Date().toISOString(),
+            },
+          ],
+          pagination: { page: 1, page_size: 5, total_items: 1, total_pages: 1 },
+        },
+        isLoading: false,
+      } as unknown as ReturnType<typeof useHostScans>);
+
+      await openPanel();
+      expect(vi.mocked(useHostScanRefresh)).toHaveBeenLastCalledWith(
+        expect.any(String),
+        true,
+      );
+    });
+
+    it("stops the pending-scan poll once every scan has finished", async () => {
+      await openPanel();
+      const calls = vi.mocked(useHostScanRefresh).mock.calls;
+      expect(calls.length).toBeGreaterThan(0);
+      expect(calls[calls.length - 1][1]).toBe(false);
     });
 
     it("tells scans of one host apart by name, type, ports and age", async () => {

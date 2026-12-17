@@ -2,6 +2,7 @@ import { waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHookWithQuery } from "../../test/utils";
 import {
+  useTriggerSmartScan,
   useSmartScanSuggestions,
   useTriggerSmartScanBatch,
 } from "./use-smart-scan";
@@ -75,6 +76,32 @@ describe("useSmartScanSuggestions", () => {
     mockGet.mockReturnValue(fail("db down"));
     const { result } = renderHookWithQuery(() => useSmartScanSuggestions());
     await waitFor(() => expect(result.current.isError).toBe(true));
+  });
+});
+
+describe("useTriggerSmartScan", () => {
+  it("refreshes host queries so the host panel shows the queued scan", async () => {
+    mockPost.mockReturnValue(
+      ok({ queued: true, stage: "ports" }) as unknown as ReturnType<
+        typeof mockPost
+      >,
+    );
+    const { result, actHook, queryClient } = renderHookWithQuery(() =>
+      useTriggerSmartScan(),
+    );
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+    await actHook(async () => {
+      await result.current.mutateAsync("host-1");
+    });
+    expect(mockPost).toHaveBeenCalledWith("/smart-scan/hosts/{id}/trigger", {
+      params: { path: { id: "host-1" } },
+    });
+    expect(invalidate).toHaveBeenCalledWith(
+      expect.objectContaining({ queryKey: ["hosts"] }),
+    );
+    expect(invalidate).toHaveBeenCalledWith(
+      expect.objectContaining({ queryKey: ["scans"] }),
+    );
   });
 });
 

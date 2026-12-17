@@ -514,6 +514,10 @@ describe("useCreateScan", () => {
     expect(invalidateSpy).toHaveBeenCalledWith(
       expect.objectContaining({ queryKey: ["scans"] }),
     );
+    // The open host panel's scan history lives under ["hosts", id].
+    expect(invalidateSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ queryKey: ["hosts"] }),
+    );
   });
 });
 
@@ -578,6 +582,10 @@ describe("useStartScan", () => {
 
     expect(invalidateSpy).toHaveBeenCalledWith(
       expect.objectContaining({ queryKey: ["scans"] }),
+    );
+    // The open host panel's scan history lives under ["hosts", id].
+    expect(invalidateSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ queryKey: ["hosts"] }),
     );
   });
 

@@ -65,6 +65,8 @@ export function useTriggerSmartScan() {
       return data as TriggerHostResponse;
     },
     onSuccess: () => {
+      // Host scan history and the open host panel list scans too.
+      queryClient.invalidateQueries({ queryKey: ["hosts"] });
       queryClient.invalidateQueries({ queryKey: ["scans"] });
       queryClient.invalidateQueries({ queryKey: ["smart-scan"] });
     },
@@ -103,6 +105,8 @@ export function useTriggerSmartScanBatch() {
       return data as BatchResult;
     },
     onSuccess: () => {
+      // Host scan history and the open host panel list scans too.
+      queryClient.invalidateQueries({ queryKey: ["hosts"] });
       queryClient.invalidateQueries({ queryKey: ["scans"] });
       queryClient.invalidateQueries({ queryKey: ["smart-scan"] });
     },
