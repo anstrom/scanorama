@@ -48,9 +48,13 @@ func (r *HostRepository) CreateOrUpdate(ctx context.Context, host *Host) error {
 			hostname = EXCLUDED.hostname,
 			mac_address = COALESCE(EXCLUDED.mac_address, hosts.mac_address),
 			vendor = COALESCE(EXCLUDED.vendor, hosts.vendor),
-			os_family = COALESCE(EXCLUDED.os_family, hosts.os_family),
-			os_name = COALESCE(EXCLUDED.os_name, hosts.os_name),
-			os_version = COALESCE(EXCLUDED.os_version, hosts.os_version),
+			-- A manual OS survives scans; os_details still records nmap's match.
+			os_family = CASE WHEN hosts.os_source = 'manual' THEN hosts.os_family
+				ELSE COALESCE(EXCLUDED.os_family, hosts.os_family) END,
+			os_name = CASE WHEN hosts.os_source = 'manual' THEN hosts.os_name
+				ELSE COALESCE(EXCLUDED.os_name, hosts.os_name) END,
+			os_version = CASE WHEN hosts.os_source = 'manual' THEN hosts.os_version
+				ELSE COALESCE(EXCLUDED.os_version, hosts.os_version) END,
 			os_confidence = COALESCE(EXCLUDED.os_confidence, hosts.os_confidence),
 			os_method = COALESCE(EXCLUDED.os_method, hosts.os_method),
 			os_details = COALESCE(EXCLUDED.os_details, hosts.os_details),
@@ -361,7 +365,8 @@ const listHostsBaseQuery = `
 			h.notes,
 			h.device_type,
 			h.device_type_source,
-			h.device_type_confidence
+			h.device_type_confidence,
+			h.os_source
 		FROM hosts h
 		-- Rank per host before aggregation. Keep historical jobs for scan_count
 		-- but count only the latest state of each pair, as in fetchHostPorts.
@@ -384,7 +389,7 @@ const listHostsGroupBy = `
 			h.ignore_scanning, h.first_seen, h.last_seen, h.status,
 			h.status_changed_at, h.previous_status, h.timeout_count, h.tags, h.knowledge_score,
 			h.device_id, h.mdns_name, dv.name, h.custom_name, h.hostname_source, h.notes,
-			h.device_type, h.device_type_source, h.device_type_confidence
+			h.device_type, h.device_type_source, h.device_type_confidence, h.os_source
 	`
 
 // ListHosts retrieves hosts with filtering and pagination.
@@ -472,6 +477,10 @@ func (r *HostRepository) CreateHost(ctx context.Context, input CreateHostInput) 
 	addStr(filterFieldOSFamily, input.OSFamily)
 	addStr("os_name", input.OSName)
 	addStr("os_version", input.OSVersion)
+	// An OS a user enters is a manual override, which scans keep.
+	if input.OSFamily != "" || input.OSName != "" || input.OSVersion != "" {
+		addStr("os_source", osSourceManual)
+	}
 	addStr(filterFieldStatus, input.Status)
 
 	// Always include tags (defaults to empty array if nil/empty).
@@ -608,7 +617,8 @@ const getHostQuery = `
 			h.device_type,
 			h.device_type_source,
 			h.device_type_confidence,
-			h.device_type_evidence
+			h.device_type_evidence,
+			h.os_source
 		FROM hosts h
 		LEFT JOIN devices dv ON dv.id = h.device_id
 		WHERE h.id = $1
@@ -638,6 +648,7 @@ type hostScanVars struct {
 	deviceType, deviceTypeSource          *string
 	deviceTypeConfidence                  *int
 	deviceTypeEvidence                    JSONB
+	osSource                              *string
 }
 
 // applyHostScanVars copies the scanned nullable fields from vars into host,
@@ -669,6 +680,7 @@ func applyHostScanVars(host *Host, vars hostScanVars) {
 	assignStringPtr(&host.DeviceTypeSource, vars.deviceTypeSource)
 	assignIntPtr(&host.DeviceTypeConfidence, vars.deviceTypeConfidence)
 	host.DeviceTypeEvidence = vars.deviceTypeEvidence
+	assignStringPtr(&host.OSSource, vars.osSource)
 }
 
 func (r *HostRepository) GetHost(ctx context.Context, id uuid.UUID) (*Host, error) {
@@ -714,6 +726,7 @@ func (r *HostRepository) GetHost(ctx context.Context, id uuid.UUID) (*Host, erro
 		&vars.deviceTypeSource,
 		&vars.deviceTypeConfidence,
 		&vars.deviceTypeEvidence,
+		&vars.osSource,
 	)
 	if err != nil {
 		if stderrors.Is(err, sql.ErrNoRows) {
@@ -825,6 +838,10 @@ func buildHostUpdateSet(input UpdateHostInput) (setParts []string, args []interf
 	addStr(filterFieldOSFamily, input.OSFamily)
 	addStr("os_name", input.OSName)
 	addStr("os_version", input.OSVersion)
+	// An OS a user saves is a manual override, which scans keep.
+	if input.OSFamily != nil || input.OSName != nil || input.OSVersion != nil {
+		setParts = append(setParts, "os_source = '"+osSourceManual+"'")
+	}
 	addStr(filterFieldStatus, input.Status)
 
 	if input.IgnoreScanning != nil {
@@ -1228,6 +1245,7 @@ func scanSingleHostRow(rows *sql.Rows) (*Host, error) {
 		&vars.deviceType,
 		&vars.deviceTypeSource,
 		&vars.deviceTypeConfidence,
+		&vars.osSource,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to scan host row: %w", err)

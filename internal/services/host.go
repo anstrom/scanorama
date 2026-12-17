@@ -7,12 +7,14 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strings"
 
 	"github.com/google/uuid"
 
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/devicetype"
 	"github.com/anstrom/scanorama/internal/errors"
+	"github.com/anstrom/scanorama/internal/osfamily"
 )
 
 // hostRepository defines the data-access operations required by HostService.
@@ -27,6 +29,8 @@ type hostRepository interface {
 	SetManualDeviceType(ctx context.Context, id uuid.UUID, t *devicetype.Type) (*db.Host, error)
 	ReclassifyDeviceType(ctx context.Context, id uuid.UUID) error
 	BulkSetDeviceType(ctx context.Context, ids []uuid.UUID, t *devicetype.Type) (int64, error)
+	SetManualOS(ctx context.Context, id uuid.UUID, os *db.ManualOS) (*db.Host, error)
+	BulkSetOS(ctx context.Context, ids []uuid.UUID, os *db.ManualOS) (int64, error)
 	DeleteHost(ctx context.Context, id uuid.UUID) error
 	BulkDeleteHosts(ctx context.Context, ids []uuid.UUID) (int64, error)
 	GetHostScans(ctx context.Context, hostID uuid.UUID, offset, limit int) ([]*db.Scan, int64, error)
@@ -66,6 +70,16 @@ func (s *HostService) CreateHost(ctx context.Context, input db.CreateHostInput) 
 	if input.IPAddress == "" {
 		return nil, errors.NewScanError(errors.CodeValidation, "host IP is required")
 	}
+	if input.OSFamily != "" {
+		// An OS given at creation is a manual override; hold it to the
+		// same families as SetOS.
+		fam, ok := osfamily.Known(input.OSFamily)
+		if !ok {
+			return nil, errors.NewScanError(errors.CodeValidation, fmt.Sprintf(
+				"unknown OS family %q: must be one of %s", input.OSFamily, strings.Join(osfamily.Families(), ", ")))
+		}
+		input.OSFamily = fam
+	}
 
 	return s.repo.CreateHost(ctx, input)
 }
@@ -75,9 +89,63 @@ func (s *HostService) GetHost(ctx context.Context, id uuid.UUID) (*db.Host, erro
 	return s.repo.GetHost(ctx, id)
 }
 
-// UpdateHost applies the provided changes to an existing host record.
+// UpdateHost applies the provided changes to an existing host record. OS
+// fields make the OS a manual override, as SetOS does: the family must be a
+// known one, a name or version not given is cleared rather than left as
+// nmap's, and the device type is reclassified. Without a family in input,
+// the host's current family is kept.
 func (s *HostService) UpdateHost(ctx context.Context, id uuid.UUID, input db.UpdateHostInput) (*db.Host, error) {
-	return s.repo.UpdateHost(ctx, id, input)
+	if input.OSFamily == nil && input.OSName == nil && input.OSVersion == nil {
+		return s.repo.UpdateHost(ctx, id, input)
+	}
+	os, err := s.manualOSFromUpdate(ctx, id, input)
+	if err != nil {
+		return nil, err
+	}
+	input.OSFamily, input.OSName, input.OSVersion = nil, nil, nil
+	if !updateInputIsEmpty(input) {
+		if _, err := s.repo.UpdateHost(ctx, id, input); err != nil {
+			return nil, err
+		}
+	}
+	return s.repo.SetManualOS(ctx, id, os)
+}
+
+// manualOSFromUpdate builds the manual OS an update's OS fields set.
+func (s *HostService) manualOSFromUpdate(
+	ctx context.Context, id uuid.UUID, input db.UpdateHostInput,
+) (*db.ManualOS, error) {
+	os := &db.ManualOS{}
+	if input.OSFamily != nil {
+		os.Family = *input.OSFamily
+	} else {
+		host, err := s.repo.GetHost(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		if host.OSFamily == nil || *host.OSFamily == "" {
+			return nil, errors.NewScanError(errors.CodeValidation,
+				"the host has no OS family: send os along with os_version")
+		}
+		os.Family = *host.OSFamily
+	}
+	if input.OSName != nil {
+		os.Name = *input.OSName
+	}
+	if input.OSVersion != nil {
+		os.Version = *input.OSVersion
+	}
+	if err := normalizeManualOS(os); err != nil {
+		return nil, err
+	}
+	return os, nil
+}
+
+// updateInputIsEmpty reports whether input changes no field.
+func updateInputIsEmpty(input db.UpdateHostInput) bool {
+	return input.Hostname == nil && input.Vendor == nil && input.OSFamily == nil && input.OSName == nil &&
+		input.OSVersion == nil && input.IgnoreScanning == nil && input.Status == nil && input.Tags == nil &&
+		input.Notes == nil
 }
 
 // UpdateCustomName sets or clears the user-defined display-name override for
@@ -109,6 +177,41 @@ func (s *HostService) BulkSetDeviceType(
 		return 0, errors.NewScanError(errors.CodeValidation, fmt.Sprintf("unknown device type %q", *t))
 	}
 	return s.repo.BulkSetDeviceType(ctx, ids, t)
+}
+
+// SetOS sets a manual OS on a host, which scans keep, or hands the OS back
+// to detection when os is nil. The family is normalized ("FreeBSD" → "BSD")
+// and must be one of the known families.
+func (s *HostService) SetOS(ctx context.Context, id uuid.UUID, os *db.ManualOS) (*db.Host, error) {
+	if err := normalizeManualOS(os); err != nil {
+		return nil, err
+	}
+	return s.repo.SetManualOS(ctx, id, os)
+}
+
+// BulkSetOS is SetOS for many hosts; it returns how many of them exist.
+func (s *HostService) BulkSetOS(ctx context.Context, ids []uuid.UUID, os *db.ManualOS) (int64, error) {
+	if err := normalizeManualOS(os); err != nil {
+		return 0, err
+	}
+	return s.repo.BulkSetOS(ctx, ids, os)
+}
+
+// normalizeManualOS maps os.Family to its normalized family and rejects one
+// outside osfamily.Families. A nil os (automatic) is left alone.
+func normalizeManualOS(os *db.ManualOS) error {
+	if os == nil {
+		return nil
+	}
+	fam, ok := osfamily.Known(os.Family)
+	if !ok {
+		return errors.NewScanError(errors.CodeValidation, fmt.Sprintf(
+			"unknown OS family %q: must be one of %s", os.Family, strings.Join(osfamily.Families(), ", ")))
+	}
+	os.Family = fam
+	os.Name = strings.TrimSpace(os.Name)
+	os.Version = strings.TrimSpace(os.Version)
+	return nil
 }
 
 // ReclassifyDeviceType re-runs the device type classifier for one host now

@@ -89,6 +89,7 @@ type HostRequest struct {
 	Description string `json:"description,omitempty"`
 	// OS is the OS family. Known names are normalized as scan results are
 	// ("FreeBSD" → "BSD", "Mac OS X" → "macOS"); others are kept as given.
+	// An OS given here is a manual override, which scans keep.
 	OS        string            `json:"os,omitempty"`
 	OSVersion string            `json:"os_version,omitempty"`
 	Tags      []string          `json:"tags,omitempty"`
@@ -105,7 +106,11 @@ type HostUpdateRequest struct {
 	// Hostname sets the hostname; an empty string clears it.
 	Hostname *string `json:"hostname,omitempty"`
 	// OS is the OS family, normalized like HostRequest.OS; empty leaves it
-	// unchanged.
+	// unchanged. Setting os or os_version makes the OS a manual override,
+	// which scans keep, as PUT /hosts/{id}/os does: the family must be a
+	// known one, os_version sets the OS name, and a name not sent is
+	// cleared. PUT /hosts/{id}/os also sets the version and can switch back
+	// to automatic.
 	OS        *string `json:"os,omitempty"`
 	OSVersion *string `json:"os_version,omitempty"`
 	// Tags replaces the tag list; an empty list clears it.
@@ -139,18 +144,25 @@ type HostResponse struct {
 	OSName string `json:"os_name,omitempty"`
 	// OSVersion is the OS generation / version string returned by nmap.
 	OSVersion string `json:"os_version_detail,omitempty"`
-	// OSConfidence is the nmap detection confidence percentage (0–100).
-	OSConfidence *int                  `json:"os_confidence,omitempty"`
-	Tags         []string              `json:"tags,omitempty"`
-	Groups       []db.HostGroupSummary `json:"groups,omitempty"`
-	Metadata     map[string]string     `json:"metadata,omitempty"`
-	Status       string                `json:"status" enums:"up,down,unknown,gone"`
-	MACAddress   string                `json:"mac_address,omitempty"`
-	Ports        []db.PortInfo         `json:"ports,omitempty"`
-	FirstSeen    time.Time             `json:"first_seen"`
-	LastSeen     *time.Time            `json:"last_seen,omitempty"`
-	LastScanID   *int64                `json:"last_scan_id,omitempty"`
-	ScanCount    int                   `json:"scan_count"`
+	// OSConfidence is the nmap detection confidence percentage (0–100);
+	// omitted when the OS is set manually.
+	OSConfidence *int `json:"os_confidence,omitempty"`
+	// OSSource is "manual" when a user set the OS, which scans keep;
+	// omitted for a detected OS.
+	OSSource string `json:"os_source,omitempty" enums:"manual"`
+	// OSDetected is nmap's last OS match, kept while the OS is set
+	// manually; omitted when the OS is detected or nmap recorded no match.
+	OSDetected *DetectedOSResponse   `json:"os_detected,omitempty"`
+	Tags       []string              `json:"tags,omitempty"`
+	Groups     []db.HostGroupSummary `json:"groups,omitempty"`
+	Metadata   map[string]string     `json:"metadata,omitempty"`
+	Status     string                `json:"status" enums:"up,down,unknown,gone"`
+	MACAddress string                `json:"mac_address,omitempty"`
+	Ports      []db.PortInfo         `json:"ports,omitempty"`
+	FirstSeen  time.Time             `json:"first_seen"`
+	LastSeen   *time.Time            `json:"last_seen,omitempty"`
+	LastScanID *int64                `json:"last_scan_id,omitempty"`
+	ScanCount  int                   `json:"scan_count"`
 	// OpenPorts counts the ports whose latest state is open.
 	OpenPorts int `json:"open_ports"`
 	// ObservedPorts counts every port ever observed, whatever its latest state.
@@ -210,11 +222,20 @@ type HostResponse struct {
 	NameCandidates []NameCandidateResponse `json:"name_candidates"`
 }
 
+// DetectedOSResponse is the OS nmap matched last, as recorded in os_details.
+type DetectedOSResponse struct {
+	Family     string `json:"family,omitempty"`
+	Name       string `json:"name,omitempty"`
+	Generation string `json:"generation,omitempty"`
+	// Confidence is nmap's accuracy for the match (0-100).
+	Confidence *int `json:"confidence,omitempty"`
+}
+
 // DeviceTypeEvidenceResponse is one signal that added points to a host's
 // inferred device type.
 type DeviceTypeEvidenceResponse struct {
 	// Source is the kind of signal.
-	Source string `json:"source" enums:"os_guess,vendor,hostname,port,port_category,mdns,banner,snmp_sysdescr,snmp_sysobjectid"` //nolint:lll // swagger enum list
+	Source string `json:"source" enums:"os_guess,os_manual,vendor,hostname,port,port_category,mdns,banner,snmp_sysdescr,snmp_sysobjectid"` //nolint:lll // swagger enum list
 	// Detail is the matched value: an OS match with its accuracy, a hostname,
 	// a port ("8291/tcp"), a vendor or a keyword found in a banner.
 	Detail string `json:"detail"`
@@ -1113,6 +1134,33 @@ func (h *HostHandler) requestToUpdateHost(req *HostUpdateRequest) db.UpdateHostI
 
 // hostToResponse converts a database host to response format.
 // populateOSFields fills OS-related fields on the response from the host model.
+// osSourceManual is hosts.os_source for an OS a user set.
+const osSourceManual = "manual"
+
+// detectedOS reads nmap's last match from os_details. Details recorded
+// before the match name was stored have no name or family; then nil.
+func detectedOS(host *db.Host) *DetectedOSResponse {
+	if len(host.OSDetails) == 0 {
+		return nil
+	}
+	var d struct {
+		Name       string `json:"name"`
+		OSFamily   string `json:"os_family"`
+		Generation string `json:"generation"`
+		Accuracy   *int   `json:"accuracy"`
+	}
+	if err := json.Unmarshal(host.OSDetails, &d); err != nil || (d.Name == "" && d.OSFamily == "") {
+		return nil
+	}
+	// Details written before the accuracy was stored in them fall back to
+	// os_confidence, which scans keep updating under a manual OS.
+	conf := d.Accuracy
+	if conf == nil {
+		conf = host.OSConfidence
+	}
+	return &DetectedOSResponse{Family: d.OSFamily, Name: d.Name, Generation: d.Generation, Confidence: conf}
+}
+
 func populateOSFields(r *HostResponse, host *db.Host) {
 	if host.OSFamily != nil {
 		r.OSFamily = *host.OSFamily
@@ -1124,7 +1172,10 @@ func populateOSFields(r *HostResponse, host *db.Host) {
 	if host.OSVersion != nil {
 		r.OSVersion = *host.OSVersion
 	}
-	if host.OSConfidence != nil {
+	if host.OSSource != nil && *host.OSSource == osSourceManual {
+		r.OSSource = osSourceManual
+		r.OSDetected = detectedOS(host)
+	} else if host.OSConfidence != nil {
 		r.OSConfidence = host.OSConfidence
 	}
 	switch {

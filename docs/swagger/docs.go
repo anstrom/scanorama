@@ -2945,6 +2945,64 @@ const docTemplate = `{
                 }
             }
         },
+        "/hosts/bulk/os": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Sets the same manual OS on every listed host, or, with \"automatic\", restores their\ndetected OS. Their device types are reclassified. Unknown host IDs are skipped.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Hosts"
+                ],
+                "summary": "Set or clear the manual OS of several hosts",
+                "operationId": "bulkSetHostOS",
+                "parameters": [
+                    {
+                        "description": "Hosts and OS",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.BulkHostOSRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.BulkHostOSResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/hosts/bulk/tags": {
             "post": {
                 "security": [
@@ -4104,6 +4162,78 @@ const docTemplate = `{
                     },
                     "409": {
                         "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/hosts/{id}/os": {
+            "put": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Set the OS family, name and version by hand. Scans keep a manual OS (they still record\nnmap's match in os_details), and the device type classifier trusts it. Send\n{\"automatic\": true} to restore the last detected OS. The device type is reclassified.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Hosts"
+                ],
+                "summary": "Set or clear a host's manual OS",
+                "operationId": "setHostOS",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Host UUID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "OS payload",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.HostOSRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.HostResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -10456,6 +10586,52 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.BulkHostOSRequest": {
+            "type": "object",
+            "properties": {
+                "automatic": {
+                    "type": "boolean"
+                },
+                "family": {
+                    "description": "Family, Name, Version and Automatic are as in PUT /hosts/{id}/os.",
+                    "type": "string",
+                    "enum": [
+                        "Linux",
+                        "Windows",
+                        "macOS",
+                        "iOS",
+                        "Android",
+                        "BSD",
+                        "Embedded",
+                        "Other"
+                    ]
+                },
+                "host_ids": {
+                    "description": "HostIDs lists the hosts to change, at most 500.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "name": {
+                    "type": "string",
+                    "maxLength": 100
+                },
+                "version": {
+                    "type": "string",
+                    "maxLength": 100
+                }
+            }
+        },
+        "handlers.BulkHostOSResponse": {
+            "type": "object",
+            "properties": {
+                "updated": {
+                    "description": "Updated counts the listed hosts that exist and were changed.",
+                    "type": "integer"
+                }
+            }
+        },
         "handlers.BulkTagResponse": {
             "type": "object",
             "properties": {
@@ -10555,6 +10731,24 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.DetectedOSResponse": {
+            "type": "object",
+            "properties": {
+                "confidence": {
+                    "description": "Confidence is nmap's accuracy for the match (0-100).",
+                    "type": "integer"
+                },
+                "family": {
+                    "type": "string"
+                },
+                "generation": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                }
+            }
+        },
         "handlers.DeviceListResponse": {
             "type": "object",
             "properties": {
@@ -10593,6 +10787,7 @@ const docTemplate = `{
                     "type": "string",
                     "enum": [
                         "os_guess",
+                        "os_manual",
                         "vendor",
                         "hostname",
                         "port",
@@ -10835,6 +11030,39 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.HostOSRequest": {
+            "type": "object",
+            "properties": {
+                "automatic": {
+                    "description": "Automatic clears the manual OS; the last detected values come back.",
+                    "type": "boolean"
+                },
+                "family": {
+                    "description": "Family is a normalized OS family; known aliases such as \"FreeBSD\" or\n\"Mac OS X\" are accepted and normalized.",
+                    "type": "string",
+                    "enum": [
+                        "Linux",
+                        "Windows",
+                        "macOS",
+                        "iOS",
+                        "Android",
+                        "BSD",
+                        "Embedded",
+                        "Other"
+                    ]
+                },
+                "name": {
+                    "description": "Name is the full OS name, e.g. \"Apple tvOS\".",
+                    "type": "string",
+                    "maxLength": 100
+                },
+                "version": {
+                    "description": "Version is the OS version, e.g. \"17.4\".",
+                    "type": "string",
+                    "maxLength": 100
+                }
+            }
+        },
         "handlers.HostRequest": {
             "type": "object",
             "required": [
@@ -10861,7 +11089,7 @@ const docTemplate = `{
                     }
                 },
                 "os": {
-                    "description": "OS is the OS family. Known names are normalized as scan results are\n(\"FreeBSD\" → \"BSD\", \"Mac OS X\" → \"macOS\"); others are kept as given.",
+                    "description": "OS is the OS family. Known names are normalized as scan results are\n(\"FreeBSD\" → \"BSD\", \"Mac OS X\" → \"macOS\"); others are kept as given.\nAn OS given here is a manual override, which scans keep.",
                     "type": "string"
                 },
                 "os_version": {
@@ -11058,8 +11286,16 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "os_confidence": {
-                    "description": "OSConfidence is the nmap detection confidence percentage (0–100).",
+                    "description": "OSConfidence is the nmap detection confidence percentage (0–100);\nomitted when the OS is set manually.",
                     "type": "integer"
+                },
+                "os_detected": {
+                    "description": "OSDetected is nmap's last OS match, kept while the OS is set\nmanually; omitted when the OS is detected or nmap recorded no match.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/handlers.DetectedOSResponse"
+                        }
+                    ]
                 },
                 "os_family": {
                     "description": "OSFamily is the broad OS family detected by nmap (e.g. \"Linux\", \"Windows\").",
@@ -11068,6 +11304,13 @@ const docTemplate = `{
                 "os_name": {
                     "description": "OSName is the full OS name returned by nmap (e.g. \"Linux 5.15\").",
                     "type": "string"
+                },
+                "os_source": {
+                    "description": "OSSource is \"manual\" when a user set the OS, which scans keep;\nomitted for a detected OS.",
+                    "type": "string",
+                    "enum": [
+                        "manual"
+                    ]
                 },
                 "os_version": {
                     "description": "Deprecated: use OSName / OSVersion instead.",
@@ -11163,7 +11406,7 @@ const docTemplate = `{
                     "maxLength": 10000
                 },
                 "os": {
-                    "description": "OS is the OS family, normalized like HostRequest.OS; empty leaves it\nunchanged.",
+                    "description": "OS is the OS family, normalized like HostRequest.OS; empty leaves it\nunchanged. Setting os or os_version makes the OS a manual override,\nwhich scans keep, as PUT /hosts/{id}/os does: the family must be a\nknown one, os_version sets the OS name, and a name not sent is\ncleared. PUT /hosts/{id}/os also sets the version and can switch back\nto automatic.",
                     "type": "string"
                 },
                 "os_version": {

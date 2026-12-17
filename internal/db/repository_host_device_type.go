@@ -15,6 +15,9 @@ import (
 	"github.com/anstrom/scanorama/internal/errors"
 )
 
+// osSourceManual is hosts.os_source for an OS set by a user.
+const osSourceManual = "manual"
+
 // maxBannerChars bounds how much of each raw banner is fed to the device
 // type classifier; HTTP banners can run to kilobytes of HTML.
 const maxBannerChars = 512
@@ -29,6 +32,7 @@ const deviceTypeHostQuery = `
 		COALESCE(h.os_confidence, 0),
 		COALESCE(h.os_details->>'device_class', ''),
 		COALESCE(h.os_details->>'open_and_closed_tcp', ''),
+		COALESCE(h.os_source, ''),
 		COALESCE(h.device_type_source, ''),
 		COALESCE(h.hostname, ''),
 		COALESCE(h.mdns_name, ''),
@@ -81,10 +85,10 @@ const deviceTypeBannersQuery = `
 func (r *HostRepository) LoadDeviceTypeSignals(
 	ctx context.Context, hostID uuid.UUID,
 ) (sig devicetype.Signals, currentSource string, err error) {
-	var hostname, mdnsName, customName, sysName, portEvidence string
+	var hostname, mdnsName, customName, sysName, portEvidence, osSource string
 	err = r.db.QueryRowContext(ctx, deviceTypeHostQuery, hostID).Scan(
 		&sig.Vendor, &sig.OSFamily, &sig.OSName, &sig.OSAccuracy, &sig.OSDeviceClass, &portEvidence,
-		&currentSource,
+		&osSource, &currentSource,
 		&hostname, &mdnsName, &customName, &sig.SNMPSysDescr, &sig.SNMPSysObjectID, &sysName,
 	)
 	if err != nil {
@@ -94,6 +98,13 @@ func (r *HostRepository) LoadDeviceTypeSignals(
 		return sig, "", sanitizeDBError("load device type signals", err)
 	}
 	sig.OSPortEvidence = osPortEvidenceFromDetails(portEvidence)
+	if osSource == osSourceManual {
+		// A user set the OS: it is reliable, and nmap's accuracy and device
+		// class describe the guess it replaced.
+		sig.OSManual = true
+		sig.OSAccuracy = 0
+		sig.OSDeviceClass = ""
+	}
 	for _, n := range []string{hostname, mdnsName, customName, sysName} {
 		if n != "" {
 			sig.Hostnames = append(sig.Hostnames, n)

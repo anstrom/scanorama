@@ -58,18 +58,35 @@ func TestApplyOSData_KeepsNmapClassInOSDetails(t *testing.T) {
 	assert.Equal(t, "Xbox 360", raw["family"])
 	assert.Equal(t, "Microsoft", raw["vendor"])
 	assert.Equal(t, "game console", raw["device_class"])
+	assert.Equal(t, "Microsoft Xbox 360 Dashboard", raw["name"], "kept for hosts with a manual OS")
+	assert.Equal(t, osfamily.Embedded, raw["os_family"], "kept for hosts with a manual OS")
 	assert.NotContains(t, raw, "generation", "empty fields are omitted")
 }
 
-func TestApplyOSData_NoClassLeavesDetailsAlone(t *testing.T) {
-	existing := db.JSONB(`{"family":"Linux"}`)
+func TestApplyOSData_SMBReplacesAnOlderNmapMatch(t *testing.T) {
+	// #1411: an SMB-only detection used to leave os_details alone, so the
+	// panel showed SMB's OS next to an older nmap match.
+	existing := db.JSONB(`{"name":"Linux 2.6.32","os_family":"Linux","family":"Linux"}`)
 	dbHost := &db.Host{OSDetails: existing}
 
-	applyOSData(dbHost, &Host{OSName: "Windows 10", OSFamily: osfamily.Windows, OSMethod: osMethodSMB})
+	applyOSData(dbHost, &Host{
+		OSName: "Windows 10 Pro 19045", OSFamily: osfamily.Windows, OSMethod: osMethodSMB, OSAccuracy: 60,
+	})
 
-	assert.Equal(t, existing, dbHost.OSDetails)
+	var raw map[string]any
+	require.NoError(t, json.Unmarshal(dbHost.OSDetails, &raw))
+	assert.Equal(t, map[string]any{
+		"name": "Windows 10 Pro 19045", "os_family": "Windows", "method": "smb", "accuracy": float64(60),
+	}, raw)
 	require.NotNil(t, dbHost.OSMethod)
 	assert.Equal(t, "smb", *dbHost.OSMethod)
+}
+
+func TestApplyOSData_NoDetectionLeavesDetailsAlone(t *testing.T) {
+	existing := db.JSONB(`{"family":"Linux"}`)
+	dbHost := &db.Host{OSDetails: existing}
+	applyOSData(dbHost, &Host{})
+	assert.Equal(t, existing, dbHost.OSDetails)
 	assert.Nil(t, dbHost.OSConfidence, "zero accuracy must not be stored")
 }
 

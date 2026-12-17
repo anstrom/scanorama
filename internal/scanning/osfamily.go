@@ -15,8 +15,17 @@ const (
 
 // osDetails is the JSON stored in hosts.os_details: nmap's best osclass
 // before normalization, so the product line and device class stay available,
-// and whether nmap had the ports it needs for a reliable fingerprint.
+// and whether nmap had the ports it needs for a reliable fingerprint. Name,
+// OSFamily, Method and Accuracy repeat the detected OS (nmap -O or SMB), so
+// it is still known when a user has overridden the OS (os_source =
+// 'manual'), which scans leave alone; clearing the override restores it
+// from here. Every detection rewrites the whole object, so an SMB result
+// does not sit next to an older nmap match.
 type osDetails struct {
+	Name        string `json:"name,omitempty"`
+	OSFamily    string `json:"os_family,omitempty"`
+	Method      string `json:"method,omitempty"`
+	Accuracy    int    `json:"accuracy,omitempty"`
 	Vendor      string `json:"vendor,omitempty"`
 	Family      string `json:"family,omitempty"`
 	Generation  string `json:"generation,omitempty"`
@@ -26,17 +35,22 @@ type osDetails struct {
 	OpenAndClosedTCP *bool `json:"open_and_closed_tcp,omitempty"`
 }
 
-// marshalOSDetails returns the os_details JSON for host, or nil when nmap
-// reported no class attributes.
+// marshalOSDetails returns the os_details JSON for host, or nil when the
+// scan detected no OS.
 func marshalOSDetails(host *Host) []byte {
 	d := osDetails{
+		Name:             host.OSName,
+		OSFamily:         host.OSFamily,
+		Method:           host.OSMethod,
+		Accuracy:         host.OSAccuracy,
 		Vendor:           host.OSVendor,
 		Family:           host.OSRawFamily,
 		Generation:       host.OSVersion,
 		DeviceClass:      host.OSDeviceClass,
 		OpenAndClosedTCP: host.OSPortEvidence,
 	}
-	if d == (osDetails{}) {
+	if d.Name == "" && d.OSFamily == "" && d.Vendor == "" && d.Family == "" && d.DeviceClass == "" &&
+		d.Generation == "" && d.OpenAndClosedTCP == nil {
 		return nil
 	}
 	b, err := json.Marshal(d)

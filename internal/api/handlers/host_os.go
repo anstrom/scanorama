@@ -1,0 +1,148 @@
+package handlers
+
+import (
+	"fmt"
+	"net/http"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/anstrom/scanorama/internal/db"
+)
+
+// HostOSRequest is the body of PUT /hosts/{id}/os. Send a family (with an
+// optional name and version) to set a manual OS, which scans keep, or
+// {"automatic": true} to hand the OS back to detection.
+type HostOSRequest struct {
+	// Family is a normalized OS family; known aliases such as "FreeBSD" or
+	// "Mac OS X" are accepted and normalized.
+	Family string `json:"family,omitempty" enums:"Linux,Windows,macOS,iOS,Android,BSD,Embedded,Other"`
+	// Name is the full OS name, e.g. "Apple tvOS".
+	Name string `json:"name,omitempty" maxLength:"100"`
+	// Version is the OS version, e.g. "17.4".
+	Version string `json:"version,omitempty" maxLength:"100"`
+	// Automatic clears the manual OS; the last detected values come back.
+	Automatic bool `json:"automatic,omitempty"`
+}
+
+// toManualOS validates the request and returns the manual OS it sets, or
+// nil for automatic. The service checks and normalizes the family.
+func (req *HostOSRequest) toManualOS() (*db.ManualOS, error) {
+	family := strings.TrimSpace(req.Family)
+	if req.Automatic {
+		if family != "" || req.Name != "" || req.Version != "" {
+			return nil, fmt.Errorf("automatic takes no family, name or version")
+		}
+		return nil, nil
+	}
+	if family == "" {
+		return nil, fmt.Errorf(`family is required (or send {"automatic": true})`)
+	}
+	if utf8.RuneCountInString(req.Name) > maxOSInfoLength {
+		return nil, fmt.Errorf("name too long (max %d characters)", maxOSInfoLength)
+	}
+	if utf8.RuneCountInString(req.Version) > maxOSVersionLength {
+		return nil, fmt.Errorf("version too long (max %d characters)", maxOSVersionLength)
+	}
+	return &db.ManualOS{Family: family, Name: req.Name, Version: req.Version}, nil
+}
+
+// SetHostOS handles PUT /api/v1/hosts/{id}/os.
+//
+//	@Summary	Set or clear a host's manual OS
+//	@Description	Set the OS family, name and version by hand. Scans keep a manual OS (they still record
+//	@Description	nmap's match in os_details), and the device type classifier trusts it. Send
+//	@Description	{"automatic": true} to restore the last detected OS. The device type is reclassified.
+//	@Tags	Hosts
+//	@Accept	json
+//	@Produce	json
+//	@Param	id path string true "Host UUID" format(uuid)
+//	@Param	body body HostOSRequest true "OS payload"
+//	@Success	200 {object} HostResponse
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/hosts/{id}/os [put]
+//	@ID	setHostOS
+func (h *HostHandler) SetHostOS(w http.ResponseWriter, r *http.Request) {
+	hostID, err := extractUUIDFromPath(r)
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, err)
+		return
+	}
+	var req HostOSRequest
+	if err := parseJSON(r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, err)
+		return
+	}
+	os, err := req.toManualOS()
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, err)
+		return
+	}
+	host, err := h.service.SetOS(r.Context(), hostID, os)
+	if err != nil {
+		handleDatabaseError(w, r, err, "set OS of", entityTypeHost, h.logger)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, h.hostToResponse(host))
+}
+
+// BulkHostOSRequest is the body of POST /hosts/bulk/os.
+type BulkHostOSRequest struct {
+	// HostIDs lists the hosts to change, at most 500.
+	HostIDs []string `json:"host_ids" maxItems:"500"`
+	// Family, Name, Version and Automatic are as in PUT /hosts/{id}/os.
+	Family    string `json:"family,omitempty" enums:"Linux,Windows,macOS,iOS,Android,BSD,Embedded,Other"`
+	Name      string `json:"name,omitempty" maxLength:"100"`
+	Version   string `json:"version,omitempty" maxLength:"100"`
+	Automatic bool   `json:"automatic,omitempty"`
+}
+
+// BulkHostOSResponse reports a bulk OS change.
+type BulkHostOSResponse struct {
+	// Updated counts the listed hosts that exist and were changed.
+	Updated int `json:"updated"`
+}
+
+// BulkSetHostOS handles POST /api/v1/hosts/bulk/os.
+//
+//	@Summary	Set or clear the manual OS of several hosts
+//	@Description	Sets the same manual OS on every listed host, or, with "automatic", restores their
+//	@Description	detected OS. Their device types are reclassified. Unknown host IDs are skipped.
+//	@Tags	Hosts
+//	@Accept	json
+//	@Produce	json
+//	@Param	body body BulkHostOSRequest true "Hosts and OS"
+//	@Success	200 {object} BulkHostOSResponse
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/hosts/bulk/os [post]
+//	@ID	bulkSetHostOS
+func (h *HostHandler) BulkSetHostOS(w http.ResponseWriter, r *http.Request) {
+	var req BulkHostOSRequest
+	if err := parseJSON(r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, err)
+		return
+	}
+	ids, err := parseBulkHostIDs(req.HostIDs)
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, err)
+		return
+	}
+	single := HostOSRequest{Family: req.Family, Name: req.Name, Version: req.Version, Automatic: req.Automatic}
+	os, err := single.toManualOS()
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, err)
+		return
+	}
+	n, err := h.service.BulkSetOS(r.Context(), ids, os)
+	if err != nil {
+		handleDatabaseError(w, r, err, "set OS of", entityTypeHosts, h.logger)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, BulkHostOSResponse{Updated: int(n)})
+}

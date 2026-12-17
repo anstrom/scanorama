@@ -20,7 +20,7 @@ import (
 
 var deviceTypeHostCols = []string{
 	"vendor", "os_family", "os_name", "os_confidence", "device_class", "open_and_closed_tcp",
-	"device_type_source",
+	"os_source", "device_type_source",
 	"hostname", "mdns_name", "custom_name", "sys_descr", "sys_object_id", "sys_name",
 }
 
@@ -29,7 +29,7 @@ func expectSignals(mock sqlmock.Sqlmock, id uuid.UUID, source string) {
 	mock.ExpectQuery(`FROM hosts h\s+LEFT JOIN host_snmp_data`).
 		WithArgs(id).
 		WillReturnRows(sqlmock.NewRows(deviceTypeHostCols).AddRow(
-			"HP Inc.", "Embedded", "HP LaserJet", 97, "printer", "true", source,
+			"HP Inc.", "Embedded", "HP LaserJet", 97, "printer", "true", "", source,
 			"npi1a2b3c", "", "Office printer", "HP ETHERNET MULTI-ENVIRONMENT", ".1.3.6.1.4.1.11.2.3.9.1", "",
 		))
 	mock.ExpectQuery(`FROM port_scans`).
@@ -89,7 +89,8 @@ func TestLoadDeviceTypeSignals_PortQueryError(t *testing.T) {
 	db, mock := newMockDB(t)
 	id := uuid.New()
 	mock.ExpectQuery(`FROM hosts h`).WithArgs(id).
-		WillReturnRows(sqlmock.NewRows(deviceTypeHostCols).AddRow("", "", "", 0, "", "", "", "", "", "", "", "", ""))
+		WillReturnRows(sqlmock.NewRows(deviceTypeHostCols).
+			AddRow("", "", "", 0, "", "", "", "", "", "", "", "", "", ""))
 	mock.ExpectQuery(`FROM port_scans`).WithArgs(id).WillReturnError(sql.ErrConnDone)
 
 	_, _, err := NewHostRepository(db).LoadDeviceTypeSignals(context.Background(), id)
@@ -276,7 +277,7 @@ func expectGetHost(mock sqlmock.Sqlmock, id uuid.UUID, deviceType, source, confi
 			nil, nil, nil,
 			nil, nil, nil,
 			deviceType, source, confidence,
-			nil,
+			nil, nil,
 		))
 	mock.ExpectQuery(`SELECT DISTINCT`).
 		WillReturnRows(sqlmock.NewRows([]string{"port", "protocol", "state", "service_name", "scanned_at"}))
@@ -420,4 +421,28 @@ func TestListReclassifiableHostIDs_DBError(t *testing.T) {
 
 	_, err := NewHostRepository(db).ListReclassifiableHostIDs(context.Background(), &HostFilters{})
 	require.Error(t, err)
+}
+
+func TestLoadDeviceTypeSignals_ManualOSIsReliable(t *testing.T) {
+	db, mock := newMockDB(t)
+	id := uuid.New()
+	mock.ExpectQuery(`FROM hosts h\s+LEFT JOIN host_snmp_data`).
+		WithArgs(id).
+		WillReturnRows(sqlmock.NewRows(deviceTypeHostCols).AddRow(
+			"Apple, Inc.", "iOS", "Apple tvOS", 100, "game console", "false", "manual", "inferred",
+			"stua", "", "", "", "", "",
+		))
+	mock.ExpectQuery(`FROM port_scans`).WithArgs(id).
+		WillReturnRows(sqlmock.NewRows([]string{"port", "protocol", "state", "category", "service"}))
+	mock.ExpectQuery(`FROM port_banners`).WithArgs(id, maxBannerChars).
+		WillReturnRows(sqlmock.NewRows([]string{"text"}))
+
+	sig, _, err := NewHostRepository(db).LoadDeviceTypeSignals(context.Background(), id)
+	require.NoError(t, err)
+	assert.True(t, sig.OSManual)
+	assert.Equal(t, "Apple tvOS", sig.OSName)
+	assert.Zero(t, sig.OSAccuracy, "nmap's accuracy belongs to the guess the user replaced")
+	assert.Empty(t, sig.OSDeviceClass, "nmap's device class belongs to the guess the user replaced")
+	assert.Equal(t, devicetype.TVMedia, devicetype.Classify(sig).Type)
+	assert.NoError(t, mock.ExpectationsWereMet())
 }

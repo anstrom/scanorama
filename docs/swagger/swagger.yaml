@@ -1136,6 +1136,40 @@ definitions:
         description: Updated counts the listed hosts that exist and were changed.
         type: integer
     type: object
+  handlers.BulkHostOSRequest:
+    properties:
+      automatic:
+        type: boolean
+      family:
+        description: Family, Name, Version and Automatic are as in PUT /hosts/{id}/os.
+        enum:
+        - Linux
+        - Windows
+        - macOS
+        - iOS
+        - Android
+        - BSD
+        - Embedded
+        - Other
+        type: string
+      host_ids:
+        description: HostIDs lists the hosts to change, at most 500.
+        items:
+          type: string
+        type: array
+      name:
+        maxLength: 100
+        type: string
+      version:
+        maxLength: 100
+        type: string
+    type: object
+  handlers.BulkHostOSResponse:
+    properties:
+      updated:
+        description: Updated counts the listed hosts that exist and were changed.
+        type: integer
+    type: object
   handlers.BulkTagResponse:
     properties:
       action:
@@ -1206,6 +1240,18 @@ definitions:
       custom_name:
         type: string
     type: object
+  handlers.DetectedOSResponse:
+    properties:
+      confidence:
+        description: Confidence is nmap's accuracy for the match (0-100).
+        type: integer
+      family:
+        type: string
+      generation:
+        type: string
+      name:
+        type: string
+    type: object
   handlers.DeviceListResponse:
     properties:
       devices:
@@ -1234,6 +1280,7 @@ definitions:
         description: Source is the kind of signal.
         enum:
         - os_guess
+        - os_manual
         - vendor
         - hostname
         - port
@@ -1420,6 +1467,35 @@ definitions:
         maxLength: 100
         type: string
     type: object
+  handlers.HostOSRequest:
+    properties:
+      automatic:
+        description: Automatic clears the manual OS; the last detected values come
+          back.
+        type: boolean
+      family:
+        description: |-
+          Family is a normalized OS family; known aliases such as "FreeBSD" or
+          "Mac OS X" are accepted and normalized.
+        enum:
+        - Linux
+        - Windows
+        - macOS
+        - iOS
+        - Android
+        - BSD
+        - Embedded
+        - Other
+        type: string
+      name:
+        description: Name is the full OS name, e.g. "Apple tvOS".
+        maxLength: 100
+        type: string
+      version:
+        description: Version is the OS version, e.g. "17.4".
+        maxLength: 100
+        type: string
+    type: object
   handlers.HostRequest:
     properties:
       active:
@@ -1441,6 +1517,7 @@ definitions:
         description: |-
           OS is the OS family. Known names are normalized as scan results are
           ("FreeBSD" → "BSD", "Mac OS X" → "macOS"); others are kept as given.
+          An OS given here is a manual override, which scans keep.
         type: string
       os_version:
         type: string
@@ -1610,14 +1687,29 @@ definitions:
         description: 'Deprecated: use OSFamily instead.'
         type: string
       os_confidence:
-        description: OSConfidence is the nmap detection confidence percentage (0–100).
+        description: |-
+          OSConfidence is the nmap detection confidence percentage (0–100);
+          omitted when the OS is set manually.
         type: integer
+      os_detected:
+        allOf:
+        - $ref: '#/definitions/handlers.DetectedOSResponse'
+        description: |-
+          OSDetected is nmap's last OS match, kept while the OS is set
+          manually; omitted when the OS is detected or nmap recorded no match.
       os_family:
         description: OSFamily is the broad OS family detected by nmap (e.g. "Linux",
           "Windows").
         type: string
       os_name:
         description: OSName is the full OS name returned by nmap (e.g. "Linux 5.15").
+        type: string
+      os_source:
+        description: |-
+          OSSource is "manual" when a user set the OS, which scans keep;
+          omitted for a detected OS.
+        enum:
+        - manual
         type: string
       os_version:
         description: 'Deprecated: use OSName / OSVersion instead.'
@@ -1690,7 +1782,11 @@ definitions:
       os:
         description: |-
           OS is the OS family, normalized like HostRequest.OS; empty leaves it
-          unchanged.
+          unchanged. Setting os or os_version makes the OS a manual override,
+          which scans keep, as PUT /hosts/{id}/os does: the family must be a
+          known one, os_version sets the OS name, and a name not sent is
+          cleared. PUT /hosts/{id}/os also sets the version and can switch back
+          to automatic.
         type: string
       os_version:
         type: string
@@ -5488,6 +5584,56 @@ paths:
       summary: Reclassify a host's device type now
       tags:
       - Hosts
+  /hosts/{id}/os:
+    put:
+      consumes:
+      - application/json
+      description: |-
+        Set the OS family, name and version by hand. Scans keep a manual OS (they still record
+        nmap's match in os_details), and the device type classifier trusts it. Send
+        {"automatic": true} to restore the last detected OS. The device type is reclassified.
+      operationId: setHostOS
+      parameters:
+      - description: Host UUID
+        format: uuid
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: OS payload
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.HostOSRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.HostResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Set or clear a host's manual OS
+      tags:
+      - Hosts
   /hosts/bulk/device-type:
     post:
       consumes:
@@ -5525,6 +5671,45 @@ paths:
       security:
       - ApiKeyAuth: []
       summary: Set or clear the device type of several hosts
+      tags:
+      - Hosts
+  /hosts/bulk/os:
+    post:
+      consumes:
+      - application/json
+      description: |-
+        Sets the same manual OS on every listed host, or, with "automatic", restores their
+        detected OS. Their device types are reclassified. Unknown host IDs are skipped.
+      operationId: bulkSetHostOS
+      parameters:
+      - description: Hosts and OS
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.BulkHostOSRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.BulkHostOSResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Set or clear the manual OS of several hosts
       tags:
       - Hosts
   /hosts/bulk/tags:

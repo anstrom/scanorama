@@ -737,3 +737,18 @@ func TestClassify_RandomHighPorts(t *testing.T) {
 		assert.Equal(t, portRules["62078/tcp"][Phone], got.Scores[Phone])
 	})
 }
+
+func TestClassify_ManualOSCountsAsReliable(t *testing.T) {
+	// stua: nmap had no open and closed port pair, so its OS guess barely
+	// counts. A user correcting the OS to tvOS makes it decisive.
+	guess := Signals{OSFamily: "iOS", OSName: "Apple tvOS", OSAccuracy: 100, OSPortEvidence: OSPortsMissing}
+	assert.NotEqual(t, TVMedia, Classify(guess).Type, "an unreliable guess alone stays below the threshold")
+
+	manual := guess
+	manual.OSManual = true
+	res := Classify(manual)
+	assert.Equal(t, TVMedia, res.Type)
+	require.NotEmpty(t, res.Evidence)
+	assert.Equal(t, EvidenceOSManual, res.Evidence[0].Source)
+	assert.Equal(t, "Apple tvOS", res.Evidence[0].Detail, "no accuracy suffix for a manual OS")
+}
