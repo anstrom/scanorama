@@ -231,6 +231,9 @@ func TestDiscoveryHandler_StopDiscovery(t *testing.T) {
 		store.EXPECT().
 			StopDiscoveryJob(gomock.Any(), jobID, "stopped by user").
 			Return(errors.NewDatabaseError(errors.CodeNotFound, "not found"))
+		store.EXPECT().
+			GetDiscoveryJob(gomock.Any(), jobID).
+			Return(nil, errors.NewDatabaseError(errors.CodeNotFound, "not found"))
 
 		req := httptest.NewRequest("POST", "/discovery/"+jobID.String()+"/stop", nil)
 		w := httptest.NewRecorder()

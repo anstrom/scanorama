@@ -490,7 +490,7 @@ export interface paths {
         put?: never;
         /**
          * Stop discovery
-         * @description Stop a running discovery job
+         * @description Stop a running discovery job. Returns 409 when the job exists but is not running.
          */
         post: operations["stopDiscovery"];
         delete?: never;
@@ -5097,6 +5097,15 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

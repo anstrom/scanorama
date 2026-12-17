@@ -183,3 +183,79 @@ func TestDiscoveryHandler_StopDiscovery_EndsRowBeforeCancelling(t *testing.T) {
 		assert.NoError(t, runCtx.Err(), "a run whose row is still running must keep going")
 	})
 }
+
+// Stopping a job that is not running is 409 when the job exists and 404 when
+// it does not.
+func TestDiscoveryHandler_StopDiscovery_NotRunning(t *testing.T) {
+	stopRoute := func(h *DiscoveryHandler) *mux.Router {
+		r := mux.NewRouter()
+		r.HandleFunc("/discovery/{id}/stop", h.StopDiscovery).Methods("POST")
+		return r
+	}
+
+	tests := []struct {
+		name        string
+		job         *db.DiscoveryJob
+		getErr      error
+		wantCode    int
+		wantMessage string
+	}{
+		{
+			name:        "completed job is 409",
+			job:         &db.DiscoveryJob{Status: db.DiscoveryJobStatusCompleted},
+			wantCode:    http.StatusConflict,
+			wantMessage: "discovery job has already completed",
+		},
+		{
+			name:        "failed job is 409",
+			job:         &db.DiscoveryJob{Status: db.DiscoveryJobStatusFailed},
+			wantCode:    http.StatusConflict,
+			wantMessage: "discovery job is not running (status failed)",
+		},
+		{
+			name:        "pending job is 409",
+			job:         &db.DiscoveryJob{Status: db.DiscoveryJobStatusPending},
+			wantCode:    http.StatusConflict,
+			wantMessage: "discovery job is not running (status pending)",
+		},
+		{
+			name:        "job started meanwhile is 409",
+			job:         &db.DiscoveryJob{Status: db.DiscoveryJobStatusRunning},
+			wantCode:    http.StatusConflict,
+			wantMessage: "discovery job started while it was being stopped; try again",
+		},
+		{
+			name:     "missing job is 404",
+			getErr:   errors.ErrNotFoundWithID("discovery job", "x"),
+			wantCode: http.StatusNotFound,
+		},
+		{
+			name:     "database error on the lookup is 500",
+			getErr:   errors.NewDatabaseError(errors.CodeDatabaseQuery, "db error"),
+			wantCode: http.StatusInternalServerError,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h, store, ctrl := newDiscoveryHandlerMock(t)
+			defer ctrl.Finish()
+
+			jobID := uuid.New()
+			store.EXPECT().
+				StopDiscoveryJob(gomock.Any(), jobID, "stopped by user").
+				Return(errors.ErrNotFoundWithID("discovery job", jobID.String()))
+			store.EXPECT().GetDiscoveryJob(gomock.Any(), jobID).Return(tt.job, tt.getErr)
+
+			w := httptest.NewRecorder()
+			stopRoute(h).ServeHTTP(w, httptest.NewRequest("POST", "/discovery/"+jobID.String()+"/stop", nil))
+
+			require.Equal(t, tt.wantCode, w.Code)
+			var raw map[string]any
+			require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
+			if tt.wantMessage != "" {
+				assert.Equal(t, "Conflict", raw["error"])
+				assert.Equal(t, tt.wantMessage, raw["message"])
+			}
+		})
+	}
+}
