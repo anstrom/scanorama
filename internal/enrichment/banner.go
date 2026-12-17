@@ -40,7 +40,7 @@ const (
 	maxExtendedProbesPerHost = 20
 
 	zgrabUserAgent    = "Mozilla/5.0 zgrab/0.x"
-	zgrabMaxSizeKB    = 256
+	zgrabMaxSizeKB    = 64
 	zgrabMaxRedirects = 3
 
 	serviceSSH   = "ssh"
@@ -790,18 +790,32 @@ func (g *BannerGrabber) storeZGrabHTTPBanner(
 		banner.Version = &serverHdr
 	}
 
-	var raw string
-	if resp.StatusCode > 0 {
-		raw = fmt.Sprintf("HTTP %d %s", resp.StatusCode, svc)
-	} else {
-		raw = svc
+	if httpTitleStatus(resp.StatusCode) {
+		if title := extractHTTPTitle(resp.BodyText); title != "" {
+			banner.HTTPTitle = &title
+		}
 	}
+
+	raw := buildHTTPBanner(resp.StatusCode, svc, banner.HTTPTitle)
 	banner.RawBanner = &raw
 
 	if err := g.repo.UpsertHTTPPortData(ctx, banner); err != nil {
 		g.logger.Warn("failed to store HTTP banner",
 			"host", t.IP, "port", port, "error", err)
 	}
+}
+
+// buildHTTPBanner returns the short banner text for an HTTP response: the
+// status code and service, followed by the page title when there is one.
+func buildHTTPBanner(status int, svc string, title *string) string {
+	raw := svc
+	if status > 0 {
+		raw = fmt.Sprintf("HTTP %d %s", status, svc)
+	}
+	if title != nil && *title != "" {
+		raw += " - " + *title
+	}
+	return raw
 }
 
 // extractHeaders returns a JSON-encoded map of interesting HTTP headers.

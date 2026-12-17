@@ -495,6 +495,7 @@ func TestBannerRepository_UpsertHTTPPortData_OK(t *testing.T) {
 	svc := "https"
 	var sc int16 = 200
 	redirect := "https://example.com/"
+	title := "Example Domain"
 	b := &PortBanner{
 		ID:             uuid.New(),
 		HostID:         hostID,
@@ -504,13 +505,14 @@ func TestBannerRepository_UpsertHTTPPortData_OK(t *testing.T) {
 		Service:        &svc,
 		HTTPStatusCode: &sc,
 		HTTPRedirect:   &redirect,
+		HTTPTitle:      &title,
 	}
 
 	mock.ExpectExec("INSERT INTO port_banners").
 		WithArgs(
 			b.ID, b.HostID, b.Port, b.Protocol,
 			b.RawBanner, b.Service, b.Version,
-			b.HTTPStatusCode, b.HTTPRedirect, b.HTTPResponseHeaders,
+			b.HTTPStatusCode, b.HTTPRedirect, b.HTTPResponseHeaders, b.HTTPTitle,
 			sqlmock.AnyArg(),
 		).
 		WillReturnResult(sqlmock.NewResult(1, 1))
@@ -535,7 +537,7 @@ func TestBannerRepository_UpsertHTTPPortData_AssignsID(t *testing.T) {
 		WithArgs(
 			sqlmock.AnyArg(), b.HostID, b.Port, b.Protocol,
 			b.RawBanner, b.Service, b.Version,
-			b.HTTPStatusCode, b.HTTPRedirect, b.HTTPResponseHeaders,
+			b.HTTPStatusCode, b.HTTPRedirect, b.HTTPResponseHeaders, b.HTTPTitle,
 			sqlmock.AnyArg(),
 		).
 		WillReturnResult(sqlmock.NewResult(1, 1))
