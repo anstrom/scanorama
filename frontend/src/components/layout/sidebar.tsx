@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useRouterState } from "@tanstack/react-router";
 import { cn } from "../../lib/utils";
 import {
   LayoutDashboard,
@@ -42,22 +43,6 @@ const mainNav: NavItem[] = [
 
 const adminNav: NavItem[] = [{ label: "Admin", href: "#/admin", icon: Shield }];
 
-function useHashPath(): string {
-  const [path, setPath] = useState(
-    () => window.location.hash.replace(/^#/, "") || "/",
-  );
-
-  useEffect(() => {
-    const onHashChange = () => {
-      setPath(window.location.hash.replace(/^#/, "") || "/");
-    };
-    window.addEventListener("hashchange", onHashChange);
-    return () => window.removeEventListener("hashchange", onHashChange);
-  }, []);
-
-  return path;
-}
-
 function NavLink({
   item,
   collapsed,
@@ -89,7 +74,10 @@ function NavLink({
 
 export function Sidebar() {
   const [collapsed, setCollapsed] = useState(false);
-  const currentPath = useHashPath();
+  // The router's location, not window.location.hash: in-app navigation
+  // (navigate(), links) updates the URL with history.pushState, which fires
+  // no hashchange event, so a hash listener left the old page highlighted.
+  const currentPath = useRouterState({ select: (st) => st.location.pathname });
   const { signedIn } = useAuth();
   const queryClient = useQueryClient();
   const { toast } = useToast();
@@ -107,8 +95,9 @@ export function Sidebar() {
       const active =
         routePath === "/"
           ? currentPath === "/"
-          : currentPath.startsWith(routePath) ||
-            (routePath === "/networks" && currentPath.split("?")[0] === "/discovery");
+          : currentPath === routePath ||
+            currentPath.startsWith(`${routePath}/`) ||
+            (routePath === "/networks" && currentPath === "/discovery");
       return (
         <NavLink
           key={item.href}
