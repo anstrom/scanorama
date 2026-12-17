@@ -1,0 +1,58 @@
+import { useEffect, useState } from "react";
+
+function durationLabel(ms: number): string {
+  const seconds = Math.ceil(ms / 1000);
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m ${seconds % 60}s`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ${minutes % 60}m`;
+  return `${Math.floor(hours / 24)}d ${hours % 24}h`;
+}
+
+export function CertificateLifetime({ start, end }: { start: string; end: string }) {
+  const lifetime = Date.parse(end) - Date.parse(start);
+  return lifetime > 0 ? <div>Lifetime: {durationLabel(lifetime)}</div> : null;
+}
+
+export function CertificateTime({ value }: { value: string }) {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return <>Unknown</>;
+  return (
+    <time dateTime={date.toISOString()} title={date.toISOString()}>
+      {date.toLocaleString(undefined, {
+        year: "numeric", month: "short", day: "numeric",
+        hour: "numeric", minute: "2-digit", second: "2-digit", timeZoneName: "short",
+      })}
+    </time>
+  );
+}
+
+export function CertificateExpiry({ value, observed }: { value: string; observed?: string }) {
+  // A rotated certificate must start with a fresh clock, even if its
+  // predecessor expired and the timer stopped while the panel was open.
+  return <Countdown key={value} value={value} observed={observed} />;
+}
+
+function Countdown({ value, observed }: { value: string; observed?: string }) {
+  const [now, setNow] = useState(Date.now);
+  const end = Date.parse(value);
+  const remaining = end - now;
+  // Refresh only this label. Switch to second precision for the final hour.
+  const interval = remaining > 0 ? (remaining <= 3600000 ? 1000 : 60000) : 0;
+  useEffect(() => {
+    if (!interval) return;
+    const timer = setInterval(() => setNow(Date.now()), interval);
+    return () => clearInterval(timer);
+  }, [interval, value]);
+
+  if (!Number.isFinite(end)) return <>Unknown</>;
+  const elapsed = observed && Date.parse(observed) >= end
+    ? "expired when observed"
+    : "past expiry · recheck needed";
+  return (
+    <time dateTime={value} title={new Date(end).toISOString()}>
+      {remaining > 0 ? durationLabel(remaining) : elapsed}
+    </time>
+  );
+}

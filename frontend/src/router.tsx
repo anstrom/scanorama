@@ -49,6 +49,8 @@ const scanDiffRoute = createRoute({
 });
 
 const hostsSearchSchema = z.object({
+  hostId: z.string().uuid().optional().catch(undefined),
+  certPort: z.number().int().min(1).max(65535).optional().catch(undefined),
   filter: z.string().optional(),
 });
 

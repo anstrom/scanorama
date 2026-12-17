@@ -166,7 +166,7 @@ export function HostsPage() {
   const [deviceTypeFilter, setDeviceTypeFilter] = useState<DeviceType | "">("");
   const [vendorFilter, setVendorFilter] = useState("");
   const [scanIP, setScanIP] = useState<string | null>(null);
-  const [selectedHost, setSelectedHost] = useState<HostResponse | null>(null);
+  const [rowHost, setRowHost] = useState<HostResponse | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [bulkScanIPs, setBulkScanIPs] = useState<string[] | null>(null);
   const [bulkGroupOpen, setBulkGroupOpen] = useState(false);
@@ -188,6 +188,15 @@ export function HostsPage() {
   const { mutateAsync: updateHostInline } = useUpdateHost();
   const { toast } = useToast();
   const navigate = useNavigate();
+
+  // Certificate links can target hosts outside the current inventory page.
+  const selectedHost: HostResponse | null = search.hostId ? { id: search.hostId } : rowHost;
+  function closeHost() {
+    setRowHost(null);
+    if (search.hostId) {
+      void navigate({ to: "/hosts", search: { filter: search.filter }, replace: true });
+    }
+  }
 
   // Debounce search input ~300ms
   // Use the functional updater form to compare against the previous debounced
@@ -278,12 +287,12 @@ export function HostsPage() {
 
   const { containerProps, isFocused, setFocusedIndex } = useTableKeyNav({
     items: hosts,
-    onActivate: (host) => setSelectedHost(host),
+    onActivate: (host) => setRowHost(host),
     onSelect: (host) => {
       const id = host.id ?? "";
       toggleSelect(id, !selectedIds.has(id));
     },
-    onEscape: () => setSelectedHost(null),
+    onEscape: closeHost,
   });
 
   const visibleColCount =
@@ -342,7 +351,7 @@ export function HostsPage() {
       );
       // Close the detail panel if the selected host was deleted
       if (selectedHost && selectedIds.has(selectedHost.id ?? "")) {
-        setSelectedHost(null);
+        setRowHost(null);
       }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Bulk delete failed.");
@@ -730,7 +739,7 @@ export function HostsPage() {
                       <tr
                         key={host.id}
                         onClick={() => {
-                          setSelectedHost(host);
+                          setRowHost(host);
                           setFocusedIndex(idx);
                         }}
                         className={cn(
@@ -918,7 +927,8 @@ export function HostsPage() {
         <HostDetailPanel
           key={selectedHost.id}
           host={selectedHost}
-          onClose={() => setSelectedHost(null)}
+          certPort={search.hostId ? search.certPort : undefined}
+          onClose={closeHost}
           onScan={(ip) => setScanIP(ip)}
           allTags={allTags}
           onTagFilter={(tag) => {
