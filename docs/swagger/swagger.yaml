@@ -784,6 +784,121 @@ definitions:
       total:
         type: integer
     type: object
+  db.ServiceAttentionCounts:
+    properties:
+      cleartext:
+        type: integer
+      database:
+        type: integer
+      new:
+        type: integer
+      single_host:
+        type: integer
+      version_spread:
+        type: integer
+    type: object
+  db.ServiceGroup:
+    properties:
+      category:
+        description: Category is the port catalog category of the group's ports.
+        type: string
+      first_seen:
+        type: string
+      host_count:
+        type: integer
+      last_seen:
+        type: string
+      port_count:
+        type: integer
+      ports:
+        description: Ports lists the distinct "port/protocol" pairs, lowest port first.
+        items:
+          type: string
+        type: array
+      product:
+        type: string
+      service:
+        type: string
+      service_host_count:
+        description: |-
+          ServiceHostCount is the number of hosts running the service name in any
+          product or version.
+        type: integer
+      signals:
+        description: Signals lists the attention signals the group carries.
+        items:
+          type: string
+        type: array
+      version:
+        type: string
+      version_count:
+        description: VersionCount is the number of distinct versions of the product.
+        type: integer
+    type: object
+  db.ServiceHost:
+    properties:
+      banner:
+        type: string
+      first_seen:
+        type: string
+      host_id:
+        type: string
+      hostname:
+        type: string
+      ip_address:
+        type: string
+      last_seen:
+        type: string
+      port:
+        type: integer
+      product:
+        type: string
+      protocol:
+        type: string
+      service:
+        type: string
+      status:
+        type: string
+      version:
+        type: string
+    type: object
+  db.ServiceSummary:
+    properties:
+      attention:
+        $ref: '#/definitions/db.ServiceAttentionCounts'
+      hosts:
+        type: integer
+      open_ports:
+        type: integer
+      products:
+        type: integer
+      services:
+        type: integer
+      version_spread:
+        items:
+          $ref: '#/definitions/db.ServiceVersionSpread'
+        type: array
+    type: object
+  db.ServiceVersionCount:
+    properties:
+      host_count:
+        type: integer
+      version:
+        type: string
+    type: object
+  db.ServiceVersionSpread:
+    properties:
+      host_count:
+        type: integer
+      product:
+        type: string
+      service:
+        type: string
+      versions:
+        items:
+          $ref: '#/definitions/db.ServiceVersionCount'
+        type: array
+    type: object
   db.Setting:
     properties:
       description:
@@ -2208,6 +2323,24 @@ definitions:
         type: string
       timestamp:
         type: string
+    type: object
+  handlers.ServiceHostListResponse:
+    properties:
+      data:
+        items:
+          $ref: '#/definitions/db.ServiceHost'
+        type: array
+      pagination:
+        $ref: '#/definitions/handlers.PaginationInfo'
+    type: object
+  handlers.ServiceListResponse:
+    properties:
+      data:
+        items:
+          $ref: '#/definitions/db.ServiceGroup'
+        type: array
+      pagination:
+        $ref: '#/definitions/handlers.PaginationInfo'
     type: object
   handlers.SmartScanScheduleRequest:
     properties:
@@ -7653,6 +7786,227 @@ paths:
       summary: Unified cross-entity search
       tags:
       - Search
+  /services:
+    get:
+      description: |-
+        Groups the currently open ports of all hosts by service, product and version.
+        Only the latest state of each host, port and protocol counts, so the numbers
+        match the host inventory. Product and version come from nmap service detection
+        or, failing that, from the port banner. Each group lists the attention signals
+        it carries: cleartext (unencrypted remote access or file transfer), database
+        (a port in the catalog's database category), single_host (the service name runs
+        on one host), new (first seen open within new_days on a host that was scanned
+        before) and version_spread (the product runs in three or more versions).
+        new cannot tell a port that opened from one an earlier, narrower scan did not
+        cover, so widening a scan profile also marks the ports it adds.
+        Counts and signals are computed inside network_id, port and protocol.
+      operationId: listServices
+      parameters:
+      - description: Exact service name (ssh, http, ...)
+        in: query
+        name: service
+        type: string
+      - description: Product contains
+        in: query
+        name: product
+        type: string
+      - description: Version contains
+        in: query
+        name: version
+        type: string
+      - description: Service, product or version contains
+        in: query
+        name: search
+        type: string
+      - description: Only this port
+        in: query
+        name: port
+        type: integer
+      - description: Only this protocol
+        enum:
+        - tcp
+        - udp
+        in: query
+        name: protocol
+        type: string
+      - description: Only hosts inside this network
+        format: uuid
+        in: query
+        name: network_id
+        type: string
+      - description: Only groups with this signal
+        enum:
+        - cleartext
+        - database
+        - single_host
+        - new
+        - version_spread
+        in: query
+        name: attention
+        type: string
+      - description: Look-back window of the new signal in days (1-90, default 7)
+        in: query
+        name: new_days
+        type: integer
+      - description: Sort field (default host_count desc)
+        enum:
+        - host_count
+        - service
+        - product
+        - version
+        - first_seen
+        - last_seen
+        in: query
+        name: sort_by
+        type: string
+      - description: Sort direction
+        enum:
+        - asc
+        - desc
+        in: query
+        name: sort_order
+        type: string
+      - description: Page number
+        in: query
+        name: page
+        type: integer
+      - description: Results per page
+        in: query
+        name: page_size
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.ServiceListResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: List services open on the network
+      tags:
+      - services
+  /services/hosts:
+    get:
+      description: |-
+        Returns the open ports that run a service, with host, product, version and banner.
+        product and version match exactly; pass them empty (product=) to select the
+        ports without a detected product or version, or leave them out to match any.
+      operationId: listServiceHosts
+      parameters:
+      - description: Exact service name
+        in: query
+        name: service
+        required: true
+        type: string
+      - description: Exact product; empty selects ports without one
+        in: query
+        name: product
+        type: string
+      - description: Exact version; empty selects ports without one
+        in: query
+        name: version
+        type: string
+      - description: Only this port
+        in: query
+        name: port
+        type: integer
+      - description: Only this protocol
+        enum:
+        - tcp
+        - udp
+        in: query
+        name: protocol
+        type: string
+      - description: Only hosts inside this network
+        format: uuid
+        in: query
+        name: network_id
+        type: string
+      - description: Page number
+        in: query
+        name: page
+        type: integer
+      - description: Results per page
+        in: query
+        name: page_size
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.ServiceHostListResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: List the hosts running a service
+      tags:
+      - services
+  /services/summary:
+    get:
+      description: |-
+        Returns the number of open ports, hosts, service names and products, the number
+        of service groups per attention signal, and the products that run in more than
+        one version with their versions ordered oldest first.
+      operationId: getServiceSummary
+      parameters:
+      - description: Only this port
+        in: query
+        name: port
+        type: integer
+      - description: Only this protocol
+        enum:
+        - tcp
+        - udp
+        in: query
+        name: protocol
+        type: string
+      - description: Only hosts inside this network
+        format: uuid
+        in: query
+        name: network_id
+        type: string
+      - description: Look-back window of the new signal in days (1-90, default 7)
+        in: query
+        name: new_days
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/db.ServiceSummary'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Summarize the service inventory
+      tags:
+      - services
   /smart-scan/hosts/{id}/refresh-identity:
     post:
       description: |-

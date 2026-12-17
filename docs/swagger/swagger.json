@@ -7300,6 +7300,311 @@
                 }
             }
         },
+        "/services": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Groups the currently open ports of all hosts by service, product and version.\nOnly the latest state of each host, port and protocol counts, so the numbers\nmatch the host inventory. Product and version come from nmap service detection\nor, failing that, from the port banner. Each group lists the attention signals\nit carries: cleartext (unencrypted remote access or file transfer), database\n(a port in the catalog's database category), single_host (the service name runs\non one host), new (first seen open within new_days on a host that was scanned\nbefore) and version_spread (the product runs in three or more versions).\nnew cannot tell a port that opened from one an earlier, narrower scan did not\ncover, so widening a scan profile also marks the ports it adds.\nCounts and signals are computed inside network_id, port and protocol.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "services"
+                ],
+                "summary": "List services open on the network",
+                "operationId": "listServices",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Exact service name (ssh, http, ...)",
+                        "name": "service",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Product contains",
+                        "name": "product",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Version contains",
+                        "name": "version",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Service, product or version contains",
+                        "name": "search",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Only this port",
+                        "name": "port",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "tcp",
+                            "udp"
+                        ],
+                        "type": "string",
+                        "description": "Only this protocol",
+                        "name": "protocol",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Only hosts inside this network",
+                        "name": "network_id",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "cleartext",
+                            "database",
+                            "single_host",
+                            "new",
+                            "version_spread"
+                        ],
+                        "type": "string",
+                        "description": "Only groups with this signal",
+                        "name": "attention",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Look-back window of the new signal in days (1-90, default 7)",
+                        "name": "new_days",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "host_count",
+                            "service",
+                            "product",
+                            "version",
+                            "first_seen",
+                            "last_seen"
+                        ],
+                        "type": "string",
+                        "description": "Sort field (default host_count desc)",
+                        "name": "sort_by",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "asc",
+                            "desc"
+                        ],
+                        "type": "string",
+                        "description": "Sort direction",
+                        "name": "sort_order",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page number",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Results per page",
+                        "name": "page_size",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ServiceListResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/services/hosts": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Returns the open ports that run a service, with host, product, version and banner.\nproduct and version match exactly; pass them empty (product=) to select the\nports without a detected product or version, or leave them out to match any.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "services"
+                ],
+                "summary": "List the hosts running a service",
+                "operationId": "listServiceHosts",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Exact service name",
+                        "name": "service",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Exact product; empty selects ports without one",
+                        "name": "product",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Exact version; empty selects ports without one",
+                        "name": "version",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Only this port",
+                        "name": "port",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "tcp",
+                            "udp"
+                        ],
+                        "type": "string",
+                        "description": "Only this protocol",
+                        "name": "protocol",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Only hosts inside this network",
+                        "name": "network_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page number",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Results per page",
+                        "name": "page_size",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ServiceHostListResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/services/summary": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Returns the number of open ports, hosts, service names and products, the number\nof service groups per attention signal, and the products that run in more than\none version with their versions ordered oldest first.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "services"
+                ],
+                "summary": "Summarize the service inventory",
+                "operationId": "getServiceSummary",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Only this port",
+                        "name": "port",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "tcp",
+                            "udp"
+                        ],
+                        "type": "string",
+                        "description": "Only this protocol",
+                        "name": "protocol",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Only hosts inside this network",
+                        "name": "network_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Look-back window of the new signal in days (1-90, default 7)",
+                        "name": "new_days",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/db.ServiceSummary"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/smart-scan/hosts/{id}/refresh-identity": {
             "post": {
                 "security": [
@@ -9322,6 +9627,176 @@
                 }
             }
         },
+        "db.ServiceAttentionCounts": {
+            "type": "object",
+            "properties": {
+                "cleartext": {
+                    "type": "integer"
+                },
+                "database": {
+                    "type": "integer"
+                },
+                "new": {
+                    "type": "integer"
+                },
+                "single_host": {
+                    "type": "integer"
+                },
+                "version_spread": {
+                    "type": "integer"
+                }
+            }
+        },
+        "db.ServiceGroup": {
+            "type": "object",
+            "properties": {
+                "category": {
+                    "description": "Category is the port catalog category of the group's ports.",
+                    "type": "string"
+                },
+                "first_seen": {
+                    "type": "string"
+                },
+                "host_count": {
+                    "type": "integer"
+                },
+                "last_seen": {
+                    "type": "string"
+                },
+                "port_count": {
+                    "type": "integer"
+                },
+                "ports": {
+                    "description": "Ports lists the distinct \"port/protocol\" pairs, lowest port first.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "product": {
+                    "type": "string"
+                },
+                "service": {
+                    "type": "string"
+                },
+                "service_host_count": {
+                    "description": "ServiceHostCount is the number of hosts running the service name in any\nproduct or version.",
+                    "type": "integer"
+                },
+                "signals": {
+                    "description": "Signals lists the attention signals the group carries.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "version": {
+                    "type": "string"
+                },
+                "version_count": {
+                    "description": "VersionCount is the number of distinct versions of the product.",
+                    "type": "integer"
+                }
+            }
+        },
+        "db.ServiceHost": {
+            "type": "object",
+            "properties": {
+                "banner": {
+                    "type": "string"
+                },
+                "first_seen": {
+                    "type": "string"
+                },
+                "host_id": {
+                    "type": "string"
+                },
+                "hostname": {
+                    "type": "string"
+                },
+                "ip_address": {
+                    "type": "string"
+                },
+                "last_seen": {
+                    "type": "string"
+                },
+                "port": {
+                    "type": "integer"
+                },
+                "product": {
+                    "type": "string"
+                },
+                "protocol": {
+                    "type": "string"
+                },
+                "service": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "version": {
+                    "type": "string"
+                }
+            }
+        },
+        "db.ServiceSummary": {
+            "type": "object",
+            "properties": {
+                "attention": {
+                    "$ref": "#/definitions/db.ServiceAttentionCounts"
+                },
+                "hosts": {
+                    "type": "integer"
+                },
+                "open_ports": {
+                    "type": "integer"
+                },
+                "products": {
+                    "type": "integer"
+                },
+                "services": {
+                    "type": "integer"
+                },
+                "version_spread": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/db.ServiceVersionSpread"
+                    }
+                }
+            }
+        },
+        "db.ServiceVersionCount": {
+            "type": "object",
+            "properties": {
+                "host_count": {
+                    "type": "integer"
+                },
+                "version": {
+                    "type": "string"
+                }
+            }
+        },
+        "db.ServiceVersionSpread": {
+            "type": "object",
+            "properties": {
+                "host_count": {
+                    "type": "integer"
+                },
+                "product": {
+                    "type": "string"
+                },
+                "service": {
+                    "type": "string"
+                },
+                "versions": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/db.ServiceVersionCount"
+                    }
+                }
+            }
+        },
         "db.Setting": {
             "type": "object",
             "properties": {
@@ -11318,6 +11793,34 @@
                 },
                 "timestamp": {
                     "type": "string"
+                }
+            }
+        },
+        "handlers.ServiceHostListResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/db.ServiceHost"
+                    }
+                },
+                "pagination": {
+                    "$ref": "#/definitions/handlers.PaginationInfo"
+                }
+            }
+        },
+        "handlers.ServiceListResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/db.ServiceGroup"
+                    }
+                },
+                "pagination": {
+                    "$ref": "#/definitions/handlers.PaginationInfo"
                 }
             }
         },

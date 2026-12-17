@@ -1701,6 +1701,80 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/services": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List services open on the network
+         * @description Groups the currently open ports of all hosts by service, product and version.
+         *     Only the latest state of each host, port and protocol counts, so the numbers
+         *     match the host inventory. Product and version come from nmap service detection
+         *     or, failing that, from the port banner. Each group lists the attention signals
+         *     it carries: cleartext (unencrypted remote access or file transfer), database
+         *     (a port in the catalog's database category), single_host (the service name runs
+         *     on one host), new (first seen open within new_days on a host that was scanned
+         *     before) and version_spread (the product runs in three or more versions).
+         *     new cannot tell a port that opened from one an earlier, narrower scan did not
+         *     cover, so widening a scan profile also marks the ports it adds.
+         *     Counts and signals are computed inside network_id, port and protocol.
+         */
+        get: operations["listServices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/services/hosts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the hosts running a service
+         * @description Returns the open ports that run a service, with host, product, version and banner.
+         *     product and version match exactly; pass them empty (product=) to select the
+         *     ports without a detected product or version, or leave them out to match any.
+         */
+        get: operations["listServiceHosts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/services/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Summarize the service inventory
+         * @description Returns the number of open ports, hosts, service names and products, the number
+         *     of service groups per attention signal, and the products that run in more than
+         *     one version with their versions ordered oldest first.
+         */
+        get: operations["getServiceSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/smart-scan/hosts/{id}/refresh-identity": {
         parameters: {
             query?: never;
@@ -2417,6 +2491,67 @@ export interface components {
             };
             total?: number;
         };
+        "db.ServiceAttentionCounts": {
+            cleartext?: number;
+            database?: number;
+            new?: number;
+            single_host?: number;
+            version_spread?: number;
+        };
+        "db.ServiceGroup": {
+            /** @description Category is the port catalog category of the group's ports. */
+            category?: string;
+            first_seen?: string;
+            host_count?: number;
+            last_seen?: string;
+            port_count?: number;
+            /** @description Ports lists the distinct "port/protocol" pairs, lowest port first. */
+            ports?: string[];
+            product?: string;
+            service?: string;
+            /**
+             * @description ServiceHostCount is the number of hosts running the service name in any
+             *     product or version.
+             */
+            service_host_count?: number;
+            /** @description Signals lists the attention signals the group carries. */
+            signals?: string[];
+            version?: string;
+            /** @description VersionCount is the number of distinct versions of the product. */
+            version_count?: number;
+        };
+        "db.ServiceHost": {
+            banner?: string;
+            first_seen?: string;
+            host_id?: string;
+            hostname?: string;
+            ip_address?: string;
+            last_seen?: string;
+            port?: number;
+            product?: string;
+            protocol?: string;
+            service?: string;
+            status?: string;
+            version?: string;
+        };
+        "db.ServiceSummary": {
+            attention?: components["schemas"]["db.ServiceAttentionCounts"];
+            hosts?: number;
+            open_ports?: number;
+            products?: number;
+            services?: number;
+            version_spread?: components["schemas"]["db.ServiceVersionSpread"][];
+        };
+        "db.ServiceVersionCount": {
+            host_count?: number;
+            version?: string;
+        };
+        "db.ServiceVersionSpread": {
+            host_count?: number;
+            product?: string;
+            service?: string;
+            versions?: components["schemas"]["db.ServiceVersionCount"][];
+        };
         "db.Setting": {
             description?: string;
             key?: string;
@@ -3114,6 +3249,14 @@ export interface components {
             /** @enum {string} */
             status?: "enabled" | "disabled";
             timestamp?: string;
+        };
+        "handlers.ServiceHostListResponse": {
+            data?: components["schemas"]["db.ServiceHost"][];
+            pagination?: components["schemas"]["handlers.PaginationInfo"];
+        };
+        "handlers.ServiceListResponse": {
+            data?: components["schemas"]["db.ServiceGroup"][];
+            pagination?: components["schemas"]["handlers.PaginationInfo"];
         };
         "handlers.SmartScanScheduleRequest": {
             cron_expr?: string;
@@ -9894,6 +10037,173 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["db.SearchResults"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    listServices: {
+        parameters: {
+            query?: {
+                /** @description Exact service name (ssh, http, ...) */
+                service?: string;
+                /** @description Product contains */
+                product?: string;
+                /** @description Version contains */
+                version?: string;
+                /** @description Service, product or version contains */
+                search?: string;
+                /** @description Only this port */
+                port?: number;
+                /** @description Only this protocol */
+                protocol?: "tcp" | "udp";
+                /** @description Only hosts inside this network */
+                network_id?: string;
+                /** @description Only groups with this signal */
+                attention?: "cleartext" | "database" | "single_host" | "new" | "version_spread";
+                /** @description Look-back window of the new signal in days (1-90, default 7) */
+                new_days?: number;
+                /** @description Sort field (default host_count desc) */
+                sort_by?: "host_count" | "service" | "product" | "version" | "first_seen" | "last_seen";
+                /** @description Sort direction */
+                sort_order?: "asc" | "desc";
+                /** @description Page number */
+                page?: number;
+                /** @description Results per page */
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ServiceListResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    listServiceHosts: {
+        parameters: {
+            query: {
+                /** @description Exact service name */
+                service: string;
+                /** @description Exact product; empty selects ports without one */
+                product?: string;
+                /** @description Exact version; empty selects ports without one */
+                version?: string;
+                /** @description Only this port */
+                port?: number;
+                /** @description Only this protocol */
+                protocol?: "tcp" | "udp";
+                /** @description Only hosts inside this network */
+                network_id?: string;
+                /** @description Page number */
+                page?: number;
+                /** @description Results per page */
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ServiceHostListResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    getServiceSummary: {
+        parameters: {
+            query?: {
+                /** @description Only this port */
+                port?: number;
+                /** @description Only this protocol */
+                protocol?: "tcp" | "udp";
+                /** @description Only hosts inside this network */
+                network_id?: string;
+                /** @description Look-back window of the new signal in days (1-90, default 7) */
+                new_days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["db.ServiceSummary"];
                 };
             };
             /** @description Bad Request */
