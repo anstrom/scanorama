@@ -996,6 +996,24 @@ describe("NetworksPage — discovery job errors", () => {
     ).toBeInTheDocument();
   });
 
+  it("marks an unprivileged run in the table and a network's Discoveries tab", async () => {
+    const unprivilegedJob = { ...completedJob, unprivileged: true };
+    mockUseDiscoveryJobs.mockReturnValue(
+      makeUseDiscoveryJobsResult({
+        data: { data: [unprivilegedJob], pagination: onePage },
+      }),
+    );
+    mockUseNetworkDiscoveryJobs.mockReturnValue(
+      makeUseNetworkDiscoveryJobsResult({
+        data: { data: [unprivilegedJob], pagination: onePage },
+      }),
+    );
+    render(<NetworksPage />);
+    expect(screen.getByText("TCP probes only")).toBeInTheDocument();
+    const panel = await openDiscoveriesTab("Office LAN");
+    expect(within(panel).getByText("TCP probes only")).toBeInTheDocument();
+  });
+
   it("shows the API's message when Start is refused", async () => {
     mockUseDiscoveryJobs.mockReturnValue(
       makeUseDiscoveryJobsResult({

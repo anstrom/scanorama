@@ -10,6 +10,7 @@ import {
 import { PaginationBar, StatusBadge } from "../../components";
 import { CreateDiscoveryModal } from "../../components/create-discovery-modal";
 import { DiscoveryJobError } from "../../components/discovery-job-error";
+import { DiscoveryUnprivilegedNote } from "../../components/discovery-unprivileged-note";
 import { useToast } from "../../components/toast-provider";
 import { formatRelativeTime, cn } from "../../lib/utils";
 import {
@@ -143,6 +144,10 @@ export function DiscoverySection() {
                         {job.method
                           ? (DISCOVERY_METHOD_LABELS[job.method] ?? job.method)
                           : "—"}
+                        <DiscoveryUnprivilegedNote
+                          unprivileged={job.unprivileged}
+                          className="block mt-1"
+                        />
                       </td>
                       <td className="py-2.5 pr-4">
                         <StatusBadge status={job.status ?? "unknown"} />
