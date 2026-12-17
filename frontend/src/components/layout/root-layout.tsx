@@ -14,6 +14,9 @@ import type { WsMessage } from "../../lib/ws";
 const routeTitles: Record<string, string> = {
   "/": "Dashboard",
   "/scans": "Scans",
+  "/scans/diff": "Scan Comparison",
+  "/groups": "Groups",
+  "/exclusions": "Exclusions",
   "/hosts": "Hosts",
   "/discovery": "Discovery",
   "/networks": "Networks",
