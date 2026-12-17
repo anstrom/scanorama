@@ -20,6 +20,7 @@ import (
 	"github.com/anstrom/scanorama/internal/db"
 	internaldns "github.com/anstrom/scanorama/internal/dns"
 	"github.com/anstrom/scanorama/internal/nmapexec"
+	"github.com/anstrom/scanorama/internal/oui"
 )
 
 const (
@@ -103,7 +104,7 @@ type Result struct {
 	OSInfo       string        `json:"os_info"`
 	Method       string        `json:"method"`
 	Error        string        `json:"error,omitempty"`
-	Vendor       string        `json:"vendor,omitempty"`      // from MAC address OUI lookup (nmap)
+	Vendor       string        `json:"vendor,omitempty"`      // from MAC address OUI lookup
 	MACAddress   string        `json:"mac_address,omitempty"` // raw MAC address string
 }
 
@@ -788,9 +789,7 @@ func (e *Engine) convertNmapResultsToDiscovery(nmapResult *nmap.Run, method stri
 		for _, addr := range host.Addresses {
 			if addr.AddrType == addrTypeMac {
 				result.MACAddress = addr.Addr
-				if addr.Vendor != "" {
-					result.Vendor = addr.Vendor
-				}
+				result.Vendor = resolveVendor(oui.Init(""), addr.Addr, addr.Vendor)
 			}
 		}
 
@@ -878,6 +877,26 @@ func sleepUntil(ctx context.Context, deadline time.Time, interval time.Duration)
 		return nil
 	}
 }
+
+// resolveVendor picks the vendor for a MAC. nmap's vendor wins when it has
+// one, because stored vendors are what saved filters match and IEEE spells
+// names differently ("Apple, Inc." vs "Apple"); the exception is a 28- or
+// 36-bit IEEE assignment, which names a more specific holder than nmap's
+// 24-bit list can. With no nmap vendor the IEEE lookup answers, and a
+// locally administered MAC nothing names is labeled randomized.
+func resolveVendor(tbl *oui.Table, mac, nmapVendor string) string {
+	v, bits, ok := tbl.LookupBits(mac)
+	if nmapVendor != "" && (!ok || bits <= ouiBaseBits) {
+		return nmapVendor
+	}
+	if ok {
+		return v
+	}
+	return tbl.VendorFor(mac)
+}
+
+// ouiBaseBits is the size of an MA-L assignment, the only kind nmap knows.
+const ouiBaseBits = 24
 
 // classifyDiscoveredHosts re-runs the device type classifier for discovered
 // hosts that reported a MAC vendor, the one classifier signal discovery adds.
