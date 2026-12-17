@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/anstrom/scanorama/internal/db"
@@ -234,16 +235,16 @@ func hostToCSVRow(host *db.Host) []string {
 	}
 	return []string{
 		host.IPAddress.String(),
-		hostname,
+		csvSafe(hostname),
 		mac,
-		vendor,
-		osFamily,
+		csvSafe(vendor),
+		csvSafe(osFamily),
 		host.Status,
 		host.FirstSeen.UTC().Format(time.RFC3339),
 		host.LastSeen.UTC().Format(time.RFC3339),
 		strconv.Itoa(host.OpenPorts),
 		exportDeviceType(host),
-		stringValue(host.Notes),
+		csvSafe(stringValue(host.Notes)),
 	}
 }
 
@@ -253,4 +254,15 @@ func exportDeviceType(host *db.Host) string {
 		return *host.DeviceType
 	}
 	return string(devicetype.Unknown)
+}
+
+// csvSafe neutralizes a free-text CSV cell for spreadsheets: a cell starting
+// with =, +, -, @, tab or CR is read as a formula, so it gets a leading
+// apostrophe. Hostnames and vendors come from the network and can be
+// attacker-controlled.
+func csvSafe(s string) string {
+	if s != "" && strings.ContainsRune("=+-@\t\r", rune(s[0])) {
+		return "'" + s
+	}
+	return s
 }

@@ -80,3 +80,10 @@ func TestScanToExportJSON_CarriesDurationMs(t *testing.T) {
 	csvRow := scanToCSVRow(&db.Scan{ID: uuid.New(), DurationMs: &ms})
 	assert.Equal(t, "1563", csvRow[len(csvRow)-1])
 }
+
+func TestScanToCSVRow_NeutralizesFormulas(t *testing.T) {
+	ports := "=1+1"
+	row := scanToCSVRow(&db.Scan{ID: uuid.New(), Targets: []string{"=cmd", "10.0.0.1"}, PortsScanned: &ports})
+	assert.Equal(t, "'=cmd;10.0.0.1", row[1])
+	assert.Equal(t, "'=1+1", row[6])
+}
