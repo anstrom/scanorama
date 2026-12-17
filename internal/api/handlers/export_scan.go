@@ -186,12 +186,12 @@ func scanToCSVRow(scan *db.Scan) []string {
 	}
 	return []string{
 		scan.ID.String(),
-		strings.Join(scan.Targets, ";"),
-		profileID,
+		csvSafe(strings.Join(scan.Targets, ";")),
+		csvSafe(profileID),
 		scan.Status,
 		startedAt,
 		duration,
-		portsScanned,
+		csvSafe(portsScanned),
 		durationMs,
 	}
 }

@@ -246,3 +246,43 @@ func TestHostHandler_ExportHosts_RejectsInvalidNetworkFilter(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, w.Code)
 	assert.Contains(t, w.Body.String(), "not an IP address or CIDR range")
 }
+
+func TestCSVSafe(t *testing.T) {
+	for in, want := range map[string]string{
+		"":                  "",
+		"plain":             "plain",
+		"=1+1":              "'=1+1",
+		"+cmd":              "'+cmd",
+		"-2":                "'-2",
+		"@SUM(A1)":          "'@SUM(A1)",
+		"\tx":               "'\tx",
+		"\rx":               "'\rx",
+		"a=b":               "a=b",
+		"10.0.0.0/24;=evil": "10.0.0.0/24;=evil",
+	} {
+		assert.Equal(t, want, csvSafe(in), "input %q", in)
+	}
+}
+
+func TestHostHandler_ExportHosts_CSVNeutralizesFormulas(t *testing.T) {
+	h, store, ctrl := newHostHandlerWithMock(t)
+	defer ctrl.Finish()
+
+	host := sampleHost("192.168.1.9")
+	evil := "=HYPERLINK(\"http://evil\")"
+	host.Hostname = &evil
+	notes := "@notes"
+	host.Notes = &notes
+	store.EXPECT().
+		ListHosts(gomock.Any(), gomock.Any(), 0, exportPageSize).
+		Return([]*db.Host{host}, int64(1), nil)
+
+	w := httptest.NewRecorder()
+	h.ExportHosts(w, httptest.NewRequest(http.MethodGet, "/api/v1/hosts/export?format=csv", nil))
+
+	rows, err := csv.NewReader(strings.NewReader(w.Body.String())).ReadAll()
+	require.NoError(t, err)
+	require.Len(t, rows, 2)
+	assert.Equal(t, "'"+evil, rows[1][1])
+	assert.Equal(t, "'@notes", rows[1][10])
+}
