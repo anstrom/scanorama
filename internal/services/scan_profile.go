@@ -70,7 +70,7 @@ func runOptionsFromProfile(profile *db.ScanProfile, opts map[string]interface{})
 	if n, ok := opts[profileOptMaxRatePPS].(float64); ok && n > 0 {
 		ro.MaxRatePPS = int(n)
 	}
-	if d := optionDuration(opts[profileOptScanDelay]); d > 0 {
+	if d := OptionDuration(opts[profileOptScanDelay]); d > 0 {
 		ro.ScanDelay = d.String()
 	}
 	if ro.IsZero() {
@@ -79,9 +79,10 @@ func runOptionsFromProfile(profile *db.ScanProfile, opts map[string]interface{})
 	return ro
 }
 
-// optionDuration reads a duration stored either as nanoseconds (how the
-// profile API marshals time.Duration) or as a Go duration string.
-func optionDuration(v interface{}) time.Duration {
+// OptionDuration reads a profile duration option stored either as
+// nanoseconds (how the profile API marshals time.Duration) or as a Go
+// duration string. Anything else reads as zero.
+func OptionDuration(v interface{}) time.Duration {
 	switch d := v.(type) {
 	case float64:
 		return time.Duration(int64(d))
