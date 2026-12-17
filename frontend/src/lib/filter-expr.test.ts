@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { pruneEmptyConditions } from "./filter-expr";
+import { parseFilterParam, pruneEmptyConditions, serializeFilter } from "./filter-expr";
 
 describe("pruneEmptyConditions", () => {
   it("keeps filled conditions and drops empty ones", () => {
@@ -54,5 +54,41 @@ describe("pruneEmptyConditions", () => {
         conditions: [{ field: "status", cmp: "is", value: "" }],
       }),
     ).toBeNull();
+  });
+});
+
+describe("parseFilterParam", () => {
+  const enc = (v: unknown) => serializeFilter(v as never);
+  const cond = { field: "status", cmp: "is", value: "up" };
+
+  it("reads a well-formed group", () => {
+    const group = { op: "OR", conditions: [cond, { op: "AND", conditions: [cond] }] };
+    expect(parseFilterParam(enc(group))).toEqual(group);
+  });
+
+  it.each([
+    ["nothing", undefined],
+    ["text that is not base64", "!!!"],
+    ["a number", "NQ"],
+    ["null conditions", enc({ op: "AND", conditions: null })],
+    ["no conditions", enc({ op: "AND", conditions: [] })],
+    ["an unknown operator", enc({ op: "XOR", conditions: [cond] })],
+    ["a lone condition", enc(cond)],
+    ["a condition without a value", enc({ op: "AND", conditions: [{ field: "status", cmp: "is" }] })],
+    ["an unknown comparison", enc({ op: "AND", conditions: [{ ...cond, cmp: "drop" }] })],
+    ["a non-object condition", enc({ op: "AND", conditions: [5] })],
+    ["an array", enc([cond])],
+    ["too many conditions", enc({ op: "AND", conditions: Array.from({ length: 21 }, () => cond) })],
+    ["a long value", enc({ op: "AND", conditions: [{ ...cond, value: "x".repeat(300) }] })],
+    [
+      "too deep nesting",
+      enc({
+        op: "AND",
+        conditions: [{ op: "AND", conditions: [{ op: "AND", conditions: [{ op: "AND", conditions: [{ op: "AND", conditions: [cond] }] }] }] }],
+      }),
+    ],
+    ["an oversized value", "A".repeat(9000)],
+  ])("rejects %s", (_name, encoded) => {
+    expect(parseFilterParam(encoded)).toBeNull();
   });
 });

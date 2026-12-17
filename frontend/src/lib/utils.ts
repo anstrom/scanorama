@@ -272,3 +272,19 @@ export function formatTargets(
   const rest = targets.length - shown;
   return rest > 0 ? `${head} +${rest} more` : head;
 }
+
+/**
+ * "58 hosts", or "12 of 58 hosts" when a filter narrows the list and the
+ * unfiltered total is known.
+ */
+export function countSummary(
+  total: number,
+  unfilteredTotal: number | undefined,
+  noun: string,
+): string {
+  const label = (n: number) => `${n} ${noun}${n === 1 ? "" : "s"}`;
+  if (unfilteredTotal !== undefined && unfilteredTotal > total) {
+    return `${total} of ${label(unfilteredTotal)}`;
+  }
+  return label(total);
+}

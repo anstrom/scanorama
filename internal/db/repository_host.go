@@ -467,7 +467,8 @@ func (r *HostRepository) ListHosts(
 	if strings.EqualFold(filters.SortOrder, sortOrderASC) {
 		orderDir = sortOrderASC
 	}
-	orderClause := fmt.Sprintf(" ORDER BY %s %s NULLS LAST", orderCol, orderDir)
+	// h.id breaks ties, so a page boundary never repeats or skips a host.
+	orderClause := fmt.Sprintf(" ORDER BY %s %s NULLS LAST, h.id", orderCol, orderDir)
 
 	// Combine query parts.
 	fullQuery := baseQuery + whereClause + groupByClause + orderClause + " LIMIT $" +

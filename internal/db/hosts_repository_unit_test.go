@@ -599,6 +599,26 @@ func TestListHosts_WithVendorFilter(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
+// A sort by a column with many equal values needs a tiebreaker, or hosts
+// repeat or vanish across page boundaries.
+func TestListHosts_OrdersTiesByID(t *testing.T) {
+	for _, sortBy := range []string{"", "status", "vendor"} {
+		t.Run("sort_by="+sortBy, func(t *testing.T) {
+			db, mock := newMockDB(t)
+			mock.ExpectQuery("SELECT COUNT").
+				WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
+			mock.ExpectQuery(`ORDER BY \S+ (ASC|DESC) NULLS LAST, h\.id LIMIT`).
+				WillReturnRows(sqlmock.NewRows([]string{"id"}))
+
+			_, _, err := NewHostRepository(db).ListHosts(
+				context.Background(), &HostFilters{SortBy: sortBy}, 0, 10)
+
+			require.NoError(t, err)
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
+}
+
 // ── GetHost success path (exercises applyHostScanVars) ────────────────────────
 
 // getHostColumns lists the columns returned by the GetHost SELECT in the

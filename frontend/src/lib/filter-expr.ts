@@ -162,6 +162,50 @@ export function staleHostsFilter(now = Date.now()): string | undefined {
   );
 }
 
+const FILTER_CMPS: readonly string[] = ["is", "is_not", "contains", "gt", "lt", "between"];
+/** The limits the API enforces, so a hostile link fails here rather than there. */
+const MAX_FILTER_DEPTH = 3;
+const MAX_FILTER_CONDITIONS = 20;
+const MAX_FILTER_TEXT = 256;
+const MAX_ENCODED_FILTER = 8192;
+
+function isWellFormedExpr(expr: unknown, depth: number): boolean {
+  if (typeof expr !== "object" || expr === null || Array.isArray(expr)) return false;
+  const e = expr as Record<string, unknown>;
+  if ("conditions" in e || "op" in e) {
+    if (depth > MAX_FILTER_DEPTH) return false;
+    return (
+      (e.op === "AND" || e.op === "OR") &&
+      Array.isArray(e.conditions) &&
+      e.conditions.length > 0 &&
+      e.conditions.length <= MAX_FILTER_CONDITIONS &&
+      e.conditions.every((c) => isWellFormedExpr(c, depth + 1))
+    );
+  }
+  const text = (v: unknown) => typeof v === "string" && v.length <= MAX_FILTER_TEXT;
+  return (
+    text(e.field) &&
+    typeof e.cmp === "string" &&
+    FILTER_CMPS.includes(e.cmp) &&
+    text(e.value) &&
+    (e.value2 === undefined || text(e.value2))
+  );
+}
+
+/**
+ * The group a `?filter=` value encodes, or null when it is missing, not
+ * decodable or not a well-formed group (an AND/OR of conditions within the
+ * API's size limits). Links are untrusted, so use this, not deserializeFilter,
+ * for the URL.
+ */
+export function parseFilterParam(encoded: string | undefined): FilterGroup | null {
+  if (!encoded || encoded.length > MAX_ENCODED_FILTER) return null;
+  const expr = deserializeFilter(encoded);
+  return expr && typeof expr === "object" && isFilterGroup(expr) && isWellFormedExpr(expr, 0)
+    ? expr
+    : null;
+}
+
 export function deserializeFilter(encoded: string | undefined): FilterExpr | null {
   if (!encoded) return null;
   try {
