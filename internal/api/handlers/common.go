@@ -227,6 +227,13 @@ func writeError(w http.ResponseWriter, r *http.Request, statusCode int, err erro
 	writeJSON(w, r, statusCode, response)
 }
 
+// WriteError writes the standard error body, {"error": status text,
+// "message": err}, for code outside this package: the server's own 405, 415
+// and panic responses share the shape the handlers use.
+func WriteError(w http.ResponseWriter, r *http.Request, statusCode int, err error) {
+	writeError(w, r, statusCode, err)
+}
+
 // writePaginatedResponse writes a paginated response.
 func writePaginatedResponse(
 	w http.ResponseWriter,

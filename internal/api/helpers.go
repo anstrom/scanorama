@@ -4,24 +4,17 @@ package api
 import (
 	"encoding/json"
 	"net/http"
-	"time"
 
+	apihandlers "github.com/anstrom/scanorama/internal/api/handlers"
 	"github.com/anstrom/scanorama/internal/api/middleware"
 	"github.com/anstrom/scanorama/internal/api/requestid"
 )
 
-// ErrorResponse represents a standard API error response.
-type ErrorResponse struct {
-	Error     string    `json:"error"`
-	Timestamp time.Time `json:"timestamp"`
-	RequestID string    `json:"request_id,omitempty"`
-}
-
-// writeError writes a standardized error response.
+// writeError logs err and writes the standard error response, the same
+// {"error", "message"} body the handlers write.
 func (s *Server) writeError(w http.ResponseWriter, r *http.Request, statusCode int, err error) {
-	requestID := requestid.FromContext(r.Context())
 	s.logger.Error("API error",
-		"request_id", requestID,
+		"request_id", requestid.FromContext(r.Context()),
 		"method", r.Method,
 		"path", r.URL.Path,
 		"status", statusCode,
@@ -29,18 +22,7 @@ func (s *Server) writeError(w http.ResponseWriter, r *http.Request, statusCode i
 		"remote_addr", r.RemoteAddr,
 		"client_ip", middleware.ClientIPFromRequest(r))
 
-	response := ErrorResponse{
-		Error:     err.Error(),
-		Timestamp: time.Now().UTC(),
-		RequestID: requestID,
-	}
-
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(statusCode)
-
-	if encodeErr := json.NewEncoder(w).Encode(response); encodeErr != nil {
-		s.logger.Error("Failed to encode error response", "error", encodeErr)
-	}
+	apihandlers.WriteError(w, r, statusCode, err)
 }
 
 // WriteJSON writes a JSON response.

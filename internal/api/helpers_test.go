@@ -53,13 +53,12 @@ func TestErrorHandling(t *testing.T) {
 		assert.Equal(t, http.StatusBadRequest, rec.Code)
 		assert.Equal(t, "application/json", rec.Header().Get("Content-Type"))
 
-		var response ErrorResponse
-		err := json.Unmarshal(rec.Body.Bytes(), &response)
-		require.NoError(t, err)
+		var raw map[string]any
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &raw))
 
-		assert.Equal(t, "test error message", response.Error)
-		assert.NotEmpty(t, response.Timestamp)
-		assert.NotEmpty(t, response.RequestID)
+		assert.Equal(t, "Bad Request", raw["error"])
+		assert.Equal(t, "test error message", raw["message"])
+		assert.NotEmpty(t, raw["timestamp"])
 	})
 }
 
