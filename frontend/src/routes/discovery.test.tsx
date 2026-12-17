@@ -708,6 +708,24 @@ describe("DiscoveryPage", () => {
     ).toBeInTheDocument();
   });
 
+  it("distinguishes unnamed runs with identical times in both selectors", async () => {
+    const started_at = "2026-01-02T12:34:56Z";
+    const jobs = ["aaaaaaaa-1", "bbbbbbbb-2"].map((id) => ({
+      ...mockJobs[0], id, name: "", networks: ["192.0.2.0/24"], method: "tcp", started_at,
+    }));
+    mockUseDiscoveryJobs.mockReturnValue(makeUseDiscoveryJobsResult({ data: { data: jobs } }));
+    render(<DiscoveryPage />);
+    await userEvent.click(screen.getByRole("button", { name: /compare runs/i }));
+    for (const name of [/baseline run a/i, /current run b/i]) {
+      const selector = within(screen.getByRole("combobox", { name }));
+      const option = selector.getByRole("option", { name: /aaaaaaaa/ });
+      expect(option).toHaveTextContent("192.0.2.0/24");
+      expect(option).toHaveTextContent("TCP");
+      expect(option).toHaveTextContent(new Date(started_at).toLocaleString());
+      expect(selector.getByRole("option", { name: /bbbbbbbb/ })).toHaveValue("bbbbbbbb-2");
+    }
+  });
+
   it("hides compare panel when close button clicked", async () => {
     render(<DiscoveryPage />);
     const compareButton = screen.getByRole("button", { name: /compare runs/i });
