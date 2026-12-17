@@ -750,6 +750,76 @@ func TestProfileCatalog_ReadsProfileWithoutDescription(t *testing.T) {
 	assert.True(t, contains(linux), "ListForOSFamily must include the profile")
 }
 
+func TestProfileRepository_UpdateProfile_MergesOptions(t *testing.T) {
+	db := connectTestDB(t)
+	ctx := context.Background()
+	profileRepo := NewProfileRepository(db)
+
+	profile, err := profileRepo.CreateProfile(ctx, CreateProfileInput{
+		Name:     "test-profile-merge-" + uuid.NewString(),
+		ScanType: "connect",
+		Ports:    "22",
+		Options: map[string]interface{}{
+			"max_retries":  3,
+			"host_timeout": "30s",
+			"os_detection": true,
+			"udp_scan":     true,
+		},
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = profileRepo.DeleteProfile(ctx, profile.ID) })
+
+	storedOptions := func() map[string]any {
+		t.Helper()
+		got, err := profileRepo.GetProfile(ctx, profile.ID)
+		require.NoError(t, err)
+		var opts map[string]any
+		require.NoError(t, json.Unmarshal(got.Options, &opts))
+		return opts
+	}
+
+	// An update without options leaves them as they are.
+	name := profile.Name + "-renamed"
+	_, err = profileRepo.UpdateProfile(ctx, profile.ID, UpdateProfileInput{Name: &name})
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{
+		"max_retries": float64(3), "host_timeout": "30s", "os_detection": true, "udp_scan": true,
+	}, storedOptions())
+
+	// An update that changes one option keeps the others.
+	_, err = profileRepo.UpdateProfile(ctx, profile.ID, UpdateProfileInput{
+		Options: map[string]interface{}{"udp_scan": false, "max_rate_pps": 100},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{
+		"max_retries": float64(3), "host_timeout": "30s", "os_detection": true,
+		"udp_scan": false, "max_rate_pps": float64(100),
+	}, storedOptions())
+}
+
+func TestProfileRepository_UpdateProfile_OptionsOnNullColumn(t *testing.T) {
+	db := connectTestDB(t)
+	ctx := context.Background()
+	profileRepo := NewProfileRepository(db)
+
+	profile, err := profileRepo.CreateProfile(ctx, CreateProfileInput{
+		Name: "test-profile-null-options-" + uuid.NewString(), ScanType: "connect", Ports: "22",
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = profileRepo.DeleteProfile(ctx, profile.ID) })
+	_, err = db.ExecContext(ctx, "UPDATE scan_profiles SET options = NULL WHERE id = $1", profile.ID)
+	require.NoError(t, err)
+
+	_, err = profileRepo.UpdateProfile(ctx, profile.ID, UpdateProfileInput{
+		Options: map[string]interface{}{"os_detection": true},
+	})
+	require.NoError(t, err)
+
+	got, err := profileRepo.GetProfile(ctx, profile.ID)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"os_detection": true}`, string(got.Options))
+}
+
 func TestProfileRepository_UpdateBuiltIn_Rejected(t *testing.T) {
 	db := connectTestDB(t)
 

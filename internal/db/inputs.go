@@ -89,7 +89,7 @@ type CreateProfileInput struct {
 
 // UpdateProfileInput holds the optional fields that may be changed on an
 // existing profile.  A nil pointer / nil map means "leave this field
-// unchanged".
+// unchanged".  Options are merged into the stored options key by key.
 type UpdateProfileInput struct {
 	Name        *string
 	Description *string

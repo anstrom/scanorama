@@ -368,7 +368,8 @@ func buildProfileUpdateSetParts(input UpdateProfileInput) (setParts []string, ar
 		if optionsJSON, err = json.Marshal(input.Options); err != nil {
 			return nil, nil, fmt.Errorf("failed to marshal options: %w", err)
 		}
-		setParts = append(setParts, fmt.Sprintf("options = $%d", argCount))
+		// Merge into the stored options: keys the update leaves out keep their values.
+		setParts = append(setParts, fmt.Sprintf("options = COALESCE(options, '{}'::jsonb) || $%d::jsonb", argCount))
 		args = append(args, optionsJSON)
 		argCount++
 	}

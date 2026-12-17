@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"fmt"
+	"regexp"
 	"testing"
 	"time"
 
@@ -278,6 +279,26 @@ func TestUpdateProfile_Unit(t *testing.T) {
 			UpdateProfileInput{Name: &name})
 		require.NoError(t, err)
 		assert.Equal(t, "Renamed", profile.Name)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("options are merged into the stored options", func(t *testing.T) {
+		db, mock := newMockDB(t)
+		mock.ExpectBegin()
+		mock.ExpectQuery("SELECT COUNT").
+			WillReturnRows(sqlmock.NewRows([]string{"exists", "built_in"}).AddRow(true, false))
+		mock.ExpectExec(regexp.QuoteMeta(
+			`UPDATE scan_profiles SET options = COALESCE(options, '{}'::jsonb) || $1::jsonb, updated_at = $2`)).
+			WithArgs([]byte(`{"os_detection":true}`), sqlmock.AnyArg(), profileID).
+			WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectCommit()
+		mock.ExpectQuery(`SELECT`).
+			WillReturnRows(sqlmock.NewRows(profileColumns).
+				AddRow(profileRow(profileID, "p", time.Now().UTC())...))
+
+		_, err := NewProfileRepository(db).UpdateProfile(context.Background(), profileID,
+			UpdateProfileInput{Options: map[string]interface{}{"os_detection": true}})
+		require.NoError(t, err)
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 
