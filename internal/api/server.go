@@ -275,12 +275,7 @@ func (s *Server) Start(ctx context.Context) error {
 	s.startDeviceTypeBackfill(ctx)
 
 	// Start background Prometheus system metrics updates
-	var metricsCancel context.CancelFunc
-	if s.prom != nil {
-		var mctx context.Context
-		mctx, metricsCancel = context.WithCancel(context.Background())
-		go s.prom.StartPeriodicUpdates(mctx, prometheusUpdateInterval)
-	}
+	metricsCancel := s.startMetricsUpdates()
 
 	hostStatusCancel := s.startLiveEvents()
 
@@ -582,4 +577,39 @@ func (s *Server) backfillDeviceTypes(ctx context.Context) {
 	if n > 0 {
 		s.logger.Info("Device type backfill complete", "classified", n)
 	}
+}
+
+// metricsQueryTimeout bounds the running-discovery count read for the gauge.
+const metricsQueryTimeout = 2 * time.Second
+
+// wireMetricSources points the connection and discovery gauges at the
+// database pool statistics and the running discovery jobs.
+func (s *Server) wireMetricSources() {
+	if s.database == nil || s.database.DB == nil {
+		return
+	}
+	s.prom.SetDatabaseStatsSource(s.database.Stats)
+	repo := db.NewDiscoveryRepository(s.database)
+	s.prom.SetActiveDiscoverySource(func() int {
+		ctx, cancel := context.WithTimeout(context.Background(), metricsQueryTimeout)
+		defer cancel()
+		n, err := repo.CountRunningDiscoveryJobs(ctx)
+		if err != nil {
+			s.logger.Debug("Failed to count running discovery jobs for metrics", "error", err)
+			return 0
+		}
+		return n
+	})
+}
+
+// startMetricsUpdates starts the background Prometheus updates and returns
+// the function that stops them, or nil when metrics are off.
+func (s *Server) startMetricsUpdates() context.CancelFunc {
+	if s.prom == nil {
+		return nil
+	}
+	s.wireMetricSources()
+	mctx, cancel := context.WithCancel(context.Background())
+	go s.prom.StartPeriodicUpdates(mctx, prometheusUpdateInterval)
+	return cancel
 }

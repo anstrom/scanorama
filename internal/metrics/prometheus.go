@@ -5,6 +5,7 @@ package metrics
 
 import (
 	"context"
+	"database/sql"
 	"runtime"
 	"sync"
 	"time"
@@ -69,6 +70,12 @@ type PrometheusMetrics struct {
 	lastUpdate time.Time
 	mu         sync.RWMutex
 	registry   *prometheus.Registry
+
+	// Sources read on every periodic update, set by SetDatabaseStatsSource
+	// and SetActiveDiscoverySource.
+	srcMu           sync.RWMutex
+	dbStatsSource   func() sql.DBStats
+	discoverySource func() int
 }
 
 // NewPrometheusMetrics creates a new Prometheus metrics instance with all collectors
@@ -517,6 +524,8 @@ func (pm *PrometheusMetrics) IncrementHTTPErrors(method, path, errorType string)
 
 // UpdateSystemMetrics updates all system metrics with current values
 func (pm *PrometheusMetrics) UpdateSystemMetrics() {
+	pm.updateSourceGauges()
+
 	pm.mu.Lock()
 	defer pm.mu.Unlock()
 
@@ -535,6 +544,36 @@ func (pm *PrometheusMetrics) UpdateSystemMetrics() {
 
 	// Update last update time
 	pm.lastUpdate = time.Now()
+}
+
+// SetDatabaseStatsSource makes the periodic update set the database
+// connections gauge from stats().InUse.
+func (pm *PrometheusMetrics) SetDatabaseStatsSource(stats func() sql.DBStats) {
+	pm.srcMu.Lock()
+	defer pm.srcMu.Unlock()
+	pm.dbStatsSource = stats
+}
+
+// SetActiveDiscoverySource makes the periodic update set the active
+// discovery gauge from running().
+func (pm *PrometheusMetrics) SetActiveDiscoverySource(running func() int) {
+	pm.srcMu.Lock()
+	defer pm.srcMu.Unlock()
+	pm.discoverySource = running
+}
+
+// updateSourceGauges refreshes the gauges that follow an outside source.
+func (pm *PrometheusMetrics) updateSourceGauges() {
+	pm.srcMu.RLock()
+	stats, running := pm.dbStatsSource, pm.discoverySource
+	pm.srcMu.RUnlock()
+
+	if stats != nil {
+		pm.SetActiveConnections(stats().InUse)
+	}
+	if running != nil {
+		pm.SetActiveDiscovery(running())
+	}
 }
 
 // SetCPUUsage sets the CPU usage percentage

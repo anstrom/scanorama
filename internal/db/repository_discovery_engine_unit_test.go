@@ -174,3 +174,25 @@ func TestDiscoveryRepository_InsertDiscoveredHost(t *testing.T) {
 
 	require.NoError(t, mock.ExpectationsWereMet())
 }
+
+func TestDiscoveryRepository_CountRunningDiscoveryJobs(t *testing.T) {
+	t.Run("returns the count", func(t *testing.T) {
+		db, mock := newMockDB(t)
+		mock.ExpectQuery(`SELECT COUNT\(\*\) FROM discovery_jobs WHERE status = \$1`).
+			WithArgs(DiscoveryJobStatusRunning).
+			WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(2))
+
+		n, err := NewDiscoveryRepository(db).CountRunningDiscoveryJobs(context.Background())
+		require.NoError(t, err)
+		assert.Equal(t, 2, n)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("database error is wrapped", func(t *testing.T) {
+		db, mock := newMockDB(t)
+		mock.ExpectQuery(`SELECT COUNT`).WillReturnError(errors.New("boom"))
+
+		_, err := NewDiscoveryRepository(db).CountRunningDiscoveryJobs(context.Background())
+		require.Error(t, err)
+	})
+}
