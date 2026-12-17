@@ -985,8 +985,8 @@ func (h *ProfileHandler) profileToResponse(profile *db.ScanProfile) ProfileRespo
 	// Convert scripts array to tags (as placeholder)
 	response.Tags = []string(profile.Scripts)
 
-	// Set usage count (not stored in database yet)
-	response.UsageCount = 0
+	response.UsageCount = profile.UsageCount
+	response.LastUsed = profile.LastUsed
 
 	return response
 }
