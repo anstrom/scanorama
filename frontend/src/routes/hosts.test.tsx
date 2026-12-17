@@ -31,6 +31,10 @@ vi.mock("../api/hooks/use-hosts", () => ({
     mutateAsync: vi.fn(),
     isPending: false,
   })),
+  useSetHostOS: vi.fn(() => ({
+    mutateAsync: vi.fn(),
+    isPending: false,
+  })),
 }));
 
 vi.mock("../api/hooks/use-dashboard", () => ({
@@ -1189,7 +1193,7 @@ describe("HostsPage", () => {
       ).not.toBeInTheDocument();
     });
 
-    it("hides the OS section when no OS data is present", async () => {
+    it("offers to set the OS when none is known", async () => {
       mockUseHost.mockReturnValue(
         makeUseHostResult({
           data: {
@@ -1201,7 +1205,28 @@ describe("HostsPage", () => {
         }),
       );
       const panel = await openPanel();
-      expect(within(panel).queryByText("OS Detection")).not.toBeInTheDocument();
+      expect(within(panel).getByText("Operating system")).toBeInTheDocument();
+      expect(within(panel).getByRole("button", { name: /set os/i })).toBeInTheDocument();
+    });
+
+    it("marks a manual OS and shows nmap's guess beside it", async () => {
+      mockUseHost.mockReturnValue(
+        makeUseHostResult({
+          data: {
+            ...mockFullHost,
+            os_family: "iOS",
+            os_name: "Apple tvOS",
+            os_source: "manual",
+            os_detected: { family: "Embedded", name: "Microsoft Xbox 360 Dashboard" },
+          } as unknown as typeof mockFullHost,
+        }),
+      );
+      const panel = await openPanel();
+      expect(within(panel).getByText("set manually")).toBeInTheDocument();
+      expect(
+        within(panel).getByText("nmap guessed: Microsoft Xbox 360 Dashboard (Embedded)"),
+      ).toBeInTheDocument();
+      expect(within(panel).getByRole("button", { name: "Automatic" })).toBeInTheDocument();
     });
 
     it("shows open ports from the full host response", async () => {
