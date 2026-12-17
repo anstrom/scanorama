@@ -64,6 +64,19 @@ export {
   useScanActivity,
 } from "./use-scans";
 export { useExpiringCerts } from "./use-expiring-certs";
+export {
+  useServices,
+  useServiceHosts,
+  useServiceSummary,
+} from "./use-services";
+export type {
+  ServiceGroup,
+  ServiceHost,
+  ServiceSummary,
+  ServiceVersionSpread,
+  ServiceSignal,
+  ServiceSortColumn,
+} from "./use-services";
 export type {
   ExpiringCertificate,
   ExpiringCertificatesResponse,
