@@ -1,5 +1,5 @@
 import { useSearch, Link } from "@tanstack/react-router";
-import { ArrowLeft, GitCompare } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { useScanDiff } from "../api/hooks/use-scan-diff";
 import type { ScanDiffEntry } from "../api/hooks/use-scan-diff";
 import { Skeleton } from "../components";
@@ -140,11 +140,6 @@ export function ScanDiffPage() {
           <ArrowLeft size={14} />
           Back to scans
         </Link>
-      </div>
-
-      <div className="flex items-center gap-2">
-        <GitCompare size={20} className="text-accent shrink-0" />
-        <h1 className="text-lg font-semibold text-text-primary">Scan Comparison</h1>
       </div>
 
       {/* Scan ID pills */}
