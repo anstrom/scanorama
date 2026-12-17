@@ -11,7 +11,10 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strconv"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -94,6 +97,14 @@ type ScanResponse struct {
 	CreatedBy    string            `json:"created_by,omitempty"`
 	ErrorMessage *string           `json:"error_message,omitempty"`
 	PortsScanned *string           `json:"ports_scanned,omitempty"`
+	// Source is what started the scan; NetworkID is set for a scan started for
+	// a network. HostsUp and OpenPorts summarize the result. All four are set
+	// by the list endpoints (GET /scans and GET /hosts/{id}/scans) only, not by
+	// GET /scans/{id}.
+	Source    *string    `json:"source,omitempty" enums:"api,auto,scheduled"`
+	NetworkID *uuid.UUID `json:"network_id,omitempty"`
+	HostsUp   *int       `json:"hosts_up,omitempty"`
+	OpenPorts *int       `json:"open_ports,omitempty"`
 }
 
 // ScanResultsResponse represents one page of a scan's results.
@@ -140,6 +151,9 @@ type ScanResult struct {
 //	@Param	status query string false "Filter by status" Enums(pending,running,completed,failed)
 //	@Param	scan_type query string false "Filter by scan type" Enums(connect,syn,ack,udp,aggressive,comprehensive)
 //	@Param	profile_id query string false "Filter by profile ID"
+//	@Param	source query string false "Only scans started by this source" Enums(api,auto,scheduled)
+//	@Param	hide_automatic query bool false "Leave out scans queued by the smart-scan follow-up (auto) or by a schedule; a smart scan started through the API still lists" default(false)
+//	@Param	search query string false "Match a scan's name or targets, case-insensitively"
 //	@Param	sort_by query string false "Sort column; without it, scans sort by created_at descending" Enums(status,created_at,started_at,completed_at,duration,scan_type)
 //	@Param	sort_order query string false "Sort direction, applied with sort_by" Enums(asc,desc) default(asc)
 //	@Success	200 {object} PaginatedResponse{data=[]ScanResponse}
@@ -628,6 +642,29 @@ func validateScanListParams(r *http.Request) error {
 		return fmt.Errorf(
 			"unknown scan_type %q: must be one of connect, syn, ack, udp, aggressive, comprehensive", scanType)
 	}
+	return validateScanSourceParams(r)
+}
+
+// maxScanSearchLength bounds ?search=, which is bound as a LIKE pattern.
+const maxScanSearchLength = 255
+
+// validateScanSourceParams rejects an unknown ?source=, a ?hide_automatic=
+// that is not a boolean, and an over-long ?search=.
+func validateScanSourceParams(r *http.Request) error {
+	q := r.URL.Query()
+	switch src := q.Get("source"); src {
+	case "", db.ScanSourceAPI, db.ScanSourceAuto, db.ScanSourceScheduled:
+	default:
+		return fmt.Errorf("unknown source %q: must be one of api, auto, scheduled", src)
+	}
+	if v := q.Get("hide_automatic"); v != "" {
+		if _, err := strconv.ParseBool(v); err != nil {
+			return fmt.Errorf("invalid hide_automatic %q: must be true or false", v)
+		}
+	}
+	if utf8.RuneCountInString(q.Get("search")) > maxScanSearchLength {
+		return fmt.Errorf("search too long (max %d characters)", maxScanSearchLength)
+	}
 	return nil
 }
 
@@ -667,6 +704,10 @@ func (h *ScanHandler) getScanFilters(r *http.Request) db.ScanFilters {
 	if profileID := r.URL.Query().Get("profile_id"); profileID != "" {
 		filters.ProfileID = &profileID
 	}
+
+	filters.Source = r.URL.Query().Get("source")
+	filters.HideAutomatic, _ = strconv.ParseBool(r.URL.Query().Get("hide_automatic"))
+	filters.Search = strings.TrimSpace(r.URL.Query().Get("search"))
 
 	if sortBy := r.URL.Query().Get("sort_by"); sortBy != "" {
 		filters.SortBy = sortBy
@@ -774,6 +815,10 @@ func scanToScanResponse(scan *db.Scan) ScanResponse {
 
 	resp.ErrorMessage = scan.ErrorMessage
 	resp.PortsScanned = scan.PortsScanned
+	resp.Source = scan.Source
+	resp.NetworkID = scan.NetworkID
+	resp.HostsUp = scan.HostsUp
+	resp.OpenPorts = scan.OpenPorts
 
 	return resp
 }

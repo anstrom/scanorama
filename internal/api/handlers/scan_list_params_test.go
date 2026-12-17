@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
@@ -103,5 +105,110 @@ func TestScanHandler_ListScans_AcceptsEveryStatus(t *testing.T) {
 
 			assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
 		})
+	}
+}
+
+// #1387: origin, result summary and the automatic-scan filters.
+func TestScanHandler_ListScans_PassesSourceSearchFilters(t *testing.T) {
+	h, store, ctrl := newScanHandlerWithMock(t)
+	defer ctrl.Finish()
+
+	var got db.ScanFilters
+	store.EXPECT().ListScans(gomock.Any(), gomock.Any(), 0, gomock.Any()).DoAndReturn(
+		func(_ context.Context, f db.ScanFilters, _, _ int) ([]*db.Scan, int64, error) {
+			got = f
+			return []*db.Scan{}, 0, nil
+		})
+
+	req := httptest.NewRequest(http.MethodGet,
+		"/api/v1/scans?source=auto&hide_automatic=true&search=%20lab%20", nil)
+	w := httptest.NewRecorder()
+	h.ListScans(w, req)
+
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assert.Equal(t, "auto", got.Source)
+	assert.True(t, got.HideAutomatic)
+	assert.Equal(t, "lab", got.Search)
+	assert.Equal(t, "[]", gjsonData(t, w.Body.Bytes()))
+}
+
+// gjsonData returns the raw "data" member of a list response.
+func gjsonData(t *testing.T, body []byte) string {
+	t.Helper()
+	var raw map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(body, &raw))
+	return string(raw["data"])
+}
+
+func TestScanHandler_ListScans_SearchLengthCountsRunes(t *testing.T) {
+	h, store, ctrl := newScanHandlerWithMock(t)
+	defer ctrl.Finish()
+	store.EXPECT().ListScans(gomock.Any(), gomock.Any(), 0, gomock.Any()).Return([]*db.Scan{}, int64(0), nil)
+
+	// 255 two-byte characters are 510 bytes but within the limit.
+	w := httptest.NewRecorder()
+	h.ListScans(w, httptest.NewRequest(http.MethodGet,
+		"/api/v1/scans?search="+strings.Repeat("%C3%A9", maxScanSearchLength), nil))
+	assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
+}
+
+func TestScanHandler_ListScans_RejectsBadSourceParams(t *testing.T) {
+	for name, tc := range map[string]struct{ query, want string }{
+		"unknown source":        {"source=bogus", `unknown source "bogus"`},
+		"non-boolean hide":      {"hide_automatic=maybe", `invalid hide_automatic "maybe"`},
+		"search over the limit": {"search=" + strings.Repeat("a", maxScanSearchLength+1), "search too long"},
+	} {
+		for _, path := range []string{"/api/v1/scans", "/api/v1/scans/export"} {
+			t.Run(name+" "+path, func(t *testing.T) {
+				h, _, ctrl := newScanHandlerWithMock(t)
+				defer ctrl.Finish()
+
+				w := httptest.NewRecorder()
+				req := httptest.NewRequest(http.MethodGet, path+"?"+tc.query, nil)
+				if path == "/api/v1/scans/export" {
+					h.ExportScans(w, req)
+				} else {
+					h.ListScans(w, req)
+				}
+
+				require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+				var raw map[string]any
+				require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
+				assert.Contains(t, raw["message"], tc.want)
+			})
+		}
+	}
+}
+
+func TestScanHandler_ListScans_OriginAndResultKeys(t *testing.T) {
+	h, store, ctrl := newScanHandlerWithMock(t)
+	defer ctrl.Finish()
+
+	src, networkID := db.ScanSourceAPI, uuid.New()
+	hostsUp, openPorts := 12, 7
+	store.EXPECT().ListScans(gomock.Any(), gomock.Any(), 0, gomock.Any()).Return(
+		[]*db.Scan{
+			{ID: uuid.New(), Name: "Network scan: lab", Status: "completed",
+				Source: &src, NetworkID: &networkID, HostsUp: &hostsUp, OpenPorts: &openPorts},
+			{ID: uuid.New(), Name: "old", Status: "pending"},
+		}, int64(2), nil)
+
+	w := httptest.NewRecorder()
+	h.ListScans(w, httptest.NewRequest(http.MethodGet, "/api/v1/scans", nil))
+
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var raw map[string]any
+	require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
+	items := raw["data"].([]any)
+
+	first := items[0].(map[string]any)
+	assert.Equal(t, "api", first["source"])
+	assert.Equal(t, networkID.String(), first["network_id"])
+	assert.Equal(t, float64(12), first["hosts_up"])
+	assert.Equal(t, float64(7), first["open_ports"])
+
+	second := items[1].(map[string]any)
+	for _, key := range []string{"source", "network_id", "hosts_up", "open_ports"} {
+		assert.NotContains(t, second, key)
 	}
 }
