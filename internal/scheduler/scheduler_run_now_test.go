@@ -103,3 +103,20 @@ func TestExecuteSmartScanJob_SkipsWhileRunning(t *testing.T) {
 	assert.Zero(t, queued, "a run already in progress keeps the job")
 	assert.ErrorIs(t, s.RunNow(jobID), ErrJobRunning)
 }
+
+// A smart scan schedule without a score threshold uses the documented
+// default, as its detail panel shows, rather than no score filter at all.
+func TestExecuteSmartScanJob_DefaultScoreThreshold(t *testing.T) {
+	var got services.BatchFilter
+	s, jobID := schedulerWithJob(t, true)
+	s.smartScan = &mockSmartScanBatcher{
+		queueBatchFn: func(_ context.Context, f services.BatchFilter) (*services.BatchResult, error) {
+			got = f
+			return &services.BatchResult{}, nil
+		},
+	}
+
+	s.executeSmartScanJob(jobID, SmartScanJobConfig{})
+
+	assert.Equal(t, defaultSmartScanScoreThreshold, got.ScoreThreshold)
+}

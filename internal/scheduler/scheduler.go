@@ -1212,6 +1212,20 @@ func (s *Scheduler) RunNow(id uuid.UUID) error {
 	return nil
 }
 
+// defaultSmartScanScoreThreshold is the knowledge score below which a smart
+// scan schedule re-scans hosts when it sets no threshold of its own.
+const defaultSmartScanScoreThreshold = 80
+
+// smartScanScoreThreshold applies SmartScanJobConfig's documented default:
+// a schedule with no threshold uses defaultSmartScanScoreThreshold. The batch
+// itself would read 0 as "no score filter".
+func smartScanScoreThreshold(threshold int) int {
+	if threshold <= 0 {
+		return defaultSmartScanScoreThreshold
+	}
+	return threshold
+}
+
 // executeSmartScanJob runs a scheduled smart scan by calling QueueBatch.
 func (s *Scheduler) executeSmartScanJob(jobID uuid.UUID, config SmartScanJobConfig) {
 	if s.smartScan == nil {
@@ -1250,7 +1264,7 @@ func (s *Scheduler) executeSmartScanJob(jobID uuid.UUID, config SmartScanJobConf
 		NetworkCIDR:       config.NetworkCIDR,
 		Limit:             config.Limit,
 		Source:            db.ScanSourceScheduled,
-		ScoreThreshold:    config.ScoreThreshold,
+		ScoreThreshold:    smartScanScoreThreshold(config.ScoreThreshold),
 		MaxStalenessHours: config.MaxStalenessHours,
 	}
 
