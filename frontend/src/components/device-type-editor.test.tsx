@@ -6,16 +6,26 @@ import { DeviceTypeEditor } from "./device-type-editor";
 
 vi.mock("../api/hooks/use-hosts", () => ({
   useSetDeviceType: vi.fn(),
+  useReclassifyDeviceType: vi.fn(),
 }));
 
-import { useSetDeviceType } from "../api/hooks/use-hosts";
+import { useReclassifyDeviceType, useSetDeviceType } from "../api/hooks/use-hosts";
 const mockUseSetDeviceType = vi.mocked(useSetDeviceType);
+const mockUseReclassify = vi.mocked(useReclassifyDeviceType);
 
-function setup(mutateAsync = vi.fn().mockResolvedValue({}), isPending = false) {
+function setup(
+  mutateAsync = vi.fn().mockResolvedValue({}),
+  isPending = false,
+  reclassify = vi.fn().mockResolvedValue({ device_type: "tv_media" }),
+) {
   mockUseSetDeviceType.mockReturnValue({
     mutateAsync,
     isPending,
   } as unknown as ReturnType<typeof useSetDeviceType>);
+  mockUseReclassify.mockReturnValue({
+    mutateAsync: reclassify,
+    isPending: false,
+  } as unknown as ReturnType<typeof useReclassifyDeviceType>);
   return mutateAsync;
 }
 
@@ -100,5 +110,27 @@ describe("DeviceTypeEditor", () => {
     setup(vi.fn(), true);
     renderEditor();
     expect(screen.getByRole("combobox", { name: /device type/i })).toBeDisabled();
+  });
+
+  it("reclassifies an inferred type on demand", async () => {
+    const reclassify = vi.fn().mockResolvedValue({ device_type: "tv_media" });
+    setup(undefined, false, reclassify);
+    renderEditor();
+    await userEvent.click(screen.getByRole("button", { name: /reclassify/i }));
+    expect(reclassify).toHaveBeenCalledWith("h1");
+    expect(await screen.findByText(/Reclassified: TV \/ media/i)).toBeInTheDocument();
+  });
+
+  it("shows an error toast when reclassifying fails", async () => {
+    setup(undefined, false, vi.fn().mockRejectedValue(new Error("boom")));
+    renderEditor();
+    await userEvent.click(screen.getByRole("button", { name: /reclassify/i }));
+    expect(await screen.findByText("boom")).toBeInTheDocument();
+  });
+
+  it("offers no reclassify for a manual type", () => {
+    setup();
+    renderEditor({ type: "nas", source: "manual", confidence: null });
+    expect(screen.queryByRole("button", { name: /reclassify/i })).not.toBeInTheDocument();
   });
 });

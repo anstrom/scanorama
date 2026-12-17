@@ -27,6 +27,10 @@ vi.mock("../api/hooks/use-hosts", () => ({
     mutateAsync: vi.fn(),
     isPending: false,
   })),
+  useReclassifyDeviceType: vi.fn(() => ({
+    mutateAsync: vi.fn(),
+    isPending: false,
+  })),
 }));
 
 vi.mock("../api/hooks/use-dashboard", () => ({
