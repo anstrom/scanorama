@@ -756,6 +756,61 @@ describe("DiscoveryPage", () => {
     }
   });
 
+  it("disables current-run options from another network than the baseline", async () => {
+    const jobs = [
+      { ...mockJobs[0], id: "lan-1", name: "LAN one", networks: ["10.1.0.0/24"], status: "completed" },
+      { ...mockJobs[0], id: "lan-2", name: "LAN two", networks: ["10.1.0.0/24"], status: "completed" },
+      { ...mockJobs[0], id: "dmz-1", name: "DMZ one", networks: ["10.2.0.0/24"], status: "completed" },
+    ];
+    mockUseDiscoveryJobs.mockReturnValue(makeUseDiscoveryJobsResult({ data: { data: jobs } }));
+    render(<DiscoveryPage />);
+    await userEvent.click(screen.getByRole("button", { name: /compare runs/i }));
+    const b = within(screen.getByRole("combobox", { name: /current run b/i }));
+    // Nothing is disabled before a baseline is chosen.
+    expect(b.getByRole("option", { name: /DMZ one/ })).not.toBeDisabled();
+
+    await userEvent.selectOptions(
+      screen.getByRole("combobox", { name: /baseline run a/i }),
+      "lan-1",
+    );
+    const dmz = b.getByRole("option", { name: /DMZ one/ });
+    expect(dmz).toBeDisabled();
+    expect(dmz).toHaveAttribute("title", expect.stringMatching(/different network/i));
+    expect(b.getByRole("option", { name: /LAN two/ })).not.toBeDisabled();
+  });
+
+  it("does not disable anything when the baseline has no recorded network", async () => {
+    const jobs = [
+      { ...mockJobs[0], id: "none-1", name: "No net", networks: [], status: "completed" },
+      { ...mockJobs[0], id: "lan-1", name: "LAN one", networks: ["10.1.0.0/24"], status: "completed" },
+    ];
+    mockUseDiscoveryJobs.mockReturnValue(makeUseDiscoveryJobsResult({ data: { data: jobs } }));
+    render(<DiscoveryPage />);
+    await userEvent.click(screen.getByRole("button", { name: /compare runs/i }));
+    await userEvent.selectOptions(
+      screen.getByRole("combobox", { name: /baseline run a/i }),
+      "none-1",
+    );
+    const b = within(screen.getByRole("combobox", { name: /current run b/i }));
+    expect(b.getByRole("option", { name: /LAN one/ })).not.toBeDisabled();
+  });
+
+  it("clears the current run when a new baseline is on another network", async () => {
+    const jobs = [
+      { ...mockJobs[0], id: "lan-1", name: "LAN one", networks: ["10.1.0.0/24"], status: "completed" },
+      { ...mockJobs[0], id: "dmz-1", name: "DMZ one", networks: ["10.2.0.0/24"], status: "completed" },
+    ];
+    mockUseDiscoveryJobs.mockReturnValue(makeUseDiscoveryJobsResult({ data: { data: jobs } }));
+    render(<DiscoveryPage />);
+    await userEvent.click(screen.getByRole("button", { name: /compare runs/i }));
+    const a = screen.getByRole("combobox", { name: /baseline run a/i });
+    const b = screen.getByRole("combobox", { name: /current run b/i });
+    await userEvent.selectOptions(a, "lan-1");
+    await userEvent.selectOptions(b, "lan-1");
+    await userEvent.selectOptions(a, "dmz-1");
+    expect(b).toHaveValue("");
+  });
+
   it("hides compare panel when close button clicked", async () => {
     render(<DiscoveryPage />);
     const compareButton = screen.getByRole("button", { name: /compare runs/i });
