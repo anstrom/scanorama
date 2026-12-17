@@ -39,8 +39,12 @@ export interface RunScanModalProps {
    */
   initialTargets?: string[];
   onClose: () => void;
-  /** Called after the scan is successfully submitted, with the new scan ID. */
-  onSubmitted?: (scanId?: string) => void;
+  /**
+   * Called after the scan is submitted, with the new scan ID. started is
+   * false when the scan was created but could not be started, so it stays
+   * pending.
+   */
+  onSubmitted?: (scanId?: string, started?: boolean) => void;
 }
 
 export function RunScanModal({
@@ -221,12 +225,12 @@ export function RunScanModal({
         setError(
           'Scan was created but could not be started. It will appear as "pending" in the Scans page.',
         );
-        onSubmitted?.(scanId?.toString());
+        onSubmitted?.(scanId?.toString(), false);
         return;
       }
     }
 
-    onSubmitted?.(scanId ?? undefined);
+    onSubmitted?.(scanId ?? undefined, true);
     onClose();
   }
 
@@ -234,7 +238,9 @@ export function RunScanModal({
     <>
       {/* Backdrop */}
       <div
-        className="fixed inset-0 bg-black/50 z-40"
+        // z-50 like the dialog: opened from a host panel (also z-50), the
+        // backdrop must cover that panel too.
+        className="fixed inset-0 bg-black/50 z-50"
         onClick={onClose}
         aria-hidden="true"
       />

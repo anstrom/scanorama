@@ -56,6 +56,7 @@ export function HostDetailPanel({
   certPort,
   onClose,
   onScan,
+  onScanStarted,
   allTags,
   onTagFilter,
   allGroups,
@@ -64,6 +65,8 @@ export function HostDetailPanel({
   host: HostResponse;
   onClose: () => void;
   onScan: (ip: string) => void;
+  /** A smart scan was queued for this host; receives the new scan ID. */
+  onScanStarted?: (scanId: string) => void;
   allTags: string[];
   onTagFilter: (tag: string) => void;
   allGroups: Array<{ id: string; name: string; color?: string }>;
@@ -156,6 +159,7 @@ export function HostDetailPanel({
         toast.success("No scan needed — host knowledge is sufficient.");
       } else {
         toast.success("Smart Scan queued.");
+        if (typed.scan_id) onScanStarted?.(typed.scan_id);
       }
     } catch (err) {
       toast.error(
@@ -806,10 +810,8 @@ export function HostDetailPanel({
           <div className="flex gap-2">
             <Button
               icon={<ScanLine className="h-3.5 w-3.5" />}
-              onClick={() => {
-                onClose();
-                onScan(h.ip_address ?? "");
-              }}
+              // Keep the panel open: the scan opens beside it once started.
+              onClick={() => onScan(h.ip_address ?? "")}
               className="flex-1 justify-center"
             >
               Scan

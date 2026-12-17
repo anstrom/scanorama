@@ -56,6 +56,7 @@ import {
 } from "../lib/device-types";
 import type { HostResponse, HostWithDetails } from "./hosts/types";
 import { HostDetailPanel } from "./hosts/host-detail-panel";
+import { HostScanPanel } from "./hosts/host-scan-panel";
 
 const PAGE_SIZE = 25;
 
@@ -195,6 +196,12 @@ export function HostsPage() {
   const [deviceTypeFilter, setDeviceTypeFilter] = useState<DeviceType | "">("");
   const [vendorFilter, setVendorFilter] = useState("");
   const [scanIP, setScanIP] = useState<string | null>(null);
+  // A scan started from the host details panel, shown beside it until the
+  // user closes it or opens another host.
+  const [hostScan, setHostScan] = useState<{
+    hostId: string;
+    scanId: string;
+  } | null>(null);
   const [rowHost, setRowHost] = useState<HostResponse | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [bulkScanIPs, setBulkScanIPs] = useState<string[] | null>(null);
@@ -225,6 +232,11 @@ export function HostsPage() {
 
   // Certificate links can target hosts outside the current inventory page.
   const selectedHost: HostResponse | null = search.hostId ? { id: search.hostId } : rowHost;
+  // Drop the docked scan once its host is no longer the open one (closed or
+  // replaced), so reopening the host later doesn't bring it back.
+  if (hostScan && hostScan.hostId !== selectedHost?.id) {
+    setHostScan(null);
+  }
   function closeHost() {
     setRowHost(null);
     if (search.hostId) {
@@ -945,10 +957,6 @@ export function HostsPage() {
         </TableCard>
       </div>
 
-      {scanIP !== null && (
-        <RunScanModal initialTarget={scanIP} onClose={() => setScanIP(null)} />
-      )}
-
       {bulkScanIPs !== null && (
         <RunScanModal
           initialTargets={bulkScanIPs}
@@ -968,6 +976,9 @@ export function HostsPage() {
           certPort={search.hostId ? search.certPort : undefined}
           onClose={closeHost}
           onScan={(ip) => setScanIP(ip)}
+          onScanStarted={(scanId) =>
+            setHostScan({ hostId: selectedHost.id ?? "", scanId })
+          }
           allTags={allTags}
           onTagFilter={(tag) => {
             handleApplyFilter({
@@ -977,6 +988,29 @@ export function HostsPage() {
             setShowFilterBuilder(true);
           }}
           allGroups={allGroups}
+        />
+      )}
+
+      {selectedHost && hostScan && hostScan.hostId === selectedHost.id && (
+        <HostScanPanel
+          key={hostScan.scanId}
+          scanId={hostScan.scanId}
+          onClose={() => setHostScan(null)}
+        />
+      )}
+
+      {/* After the panels, so the dialog stacks above the host panel. */}
+      {scanIP !== null && (
+        <RunScanModal
+          initialTarget={scanIP}
+          onClose={() => setScanIP(null)}
+          onSubmitted={(scanId, started) => {
+            // Started with a host panel open: follow the scan beside it.
+            // A scan that could not be started stays pending; don't dock it.
+            if (scanId && started && selectedHost?.id) {
+              setHostScan({ hostId: selectedHost.id, scanId });
+            }
+          }}
         />
       )}
     </>

@@ -572,6 +572,8 @@ describe("RunScanModal", () => {
 
     // List should refresh so the pending scan is visible.
     expect(onSubmitted).toHaveBeenCalledTimes(1);
+    // Created but not started: the caller must not treat it as running.
+    expect(onSubmitted).toHaveBeenCalledWith(expect.any(String), false);
     // Modal must stay open so the user sees the error message.
     expect(onClose).not.toHaveBeenCalled();
     // Error message must mention the pending state.
@@ -703,7 +705,7 @@ describe("RunScanModal", () => {
     await user.selectOptions(screen.getByLabelText("Select profile"), "p1");
     await user.click(screen.getByRole("button", { name: "Run scan" }));
 
-    expect(onSubmitted).toHaveBeenCalledWith("bulk-scan-2");
+    expect(onSubmitted).toHaveBeenCalledWith("bulk-scan-2", true);
   });
 
   it("treats an empty initialTargets array the same as no prop (shows target input)", () => {
