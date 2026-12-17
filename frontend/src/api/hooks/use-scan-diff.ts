@@ -30,6 +30,7 @@ export function useScanDiff(
       return data as ScanDiff;
     },
     enabled: !!scanAId && !!scanBId,
+    retry: false,
     staleTime: 60_000,
   });
 }

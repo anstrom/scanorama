@@ -1,3 +1,8 @@
+import { ApiError } from "../api/errors";
+import { useScanDiff } from "../api/hooks/use-scan-diff";
+vi.mock("../api/hooks/use-scan-diff", () => ({
+  useScanDiff: vi.fn(() => ({ isSuccess: true })),
+}));
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -185,6 +190,7 @@ function makeUseProfileResult(overrides = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(useScanDiff).mockReset();
   mockUseScans.mockReturnValue(makeUseScansResult());
   mockUseScanResults.mockReturnValue(makeUseScanResultsResult());
   mockUseProfile.mockReturnValue(makeUseProfileResult());
@@ -774,6 +780,59 @@ describe("ScansPage", () => {
       expect(screen.queryByRole("button", { name: /compare/i })).not.toBeInTheDocument();
       await userEvent.click(checkboxes[3]); // scan-4
       expect(screen.getByRole("button", { name: /compare/i })).toBeInTheDocument();
+    });
+
+    it("shows a pending check and blocks Compare until the result arrives", async () => {
+      vi.mocked(useScanDiff).mockReturnValue({
+        isPending: true,
+        isSuccess: false,
+      } as ReturnType<typeof useScanDiff>);
+      render(<ScansPage />);
+      const boxes = screen.getAllByRole("checkbox");
+      await userEvent.click(boxes[0]);
+      expect(screen.queryByText("Checking comparison…")).not.toBeInTheDocument();
+      await userEvent.click(boxes[3]);
+      expect(screen.getByText("Checking comparison…")).toHaveAttribute("role", "status");
+      expect(screen.getByRole("button", { name: "Compare" })).toBeDisabled();
+    });
+
+    it("retries a transient error without losing either selected scan", async () => {
+      const refetch = vi.fn();
+      vi.mocked(useScanDiff).mockReturnValue({
+        isError: true,
+        error: new ApiError(503, {}),
+        refetch,
+      } as unknown as ReturnType<typeof useScanDiff>);
+      render(<ScansPage />);
+      const boxes = screen.getAllByRole("checkbox");
+      await userEvent.click(boxes[0]);
+      await userEvent.click(boxes[3]);
+      expect(screen.getByRole("alert")).toHaveTextContent("Unable to load the comparison.");
+      await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+      expect(refetch).toHaveBeenCalledOnce();
+      expect(boxes[0]).toBeChecked();
+      expect(boxes[3]).toBeChecked();
+      expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
+    it("keeps the baseline and blocks navigation for incompatible scans", async () => {
+      vi.mocked(useScanDiff).mockImplementation((a, b) => ({
+        isError: !!(a && b),
+        error: new ApiError(400, { message: "scans belong to different hosts" }),
+      }) as unknown as ReturnType<typeof useScanDiff>);
+      render(<ScansPage />);
+      const boxes = screen.getAllByRole("checkbox");
+      await userEvent.click(boxes[0]);
+      await userEvent.click(boxes[3]);
+      expect(useScanDiff).toHaveBeenCalledWith("scan-1", "scan-4");
+      expect(screen.getByRole("alert")).toHaveTextContent("scans belong to different hosts");
+      expect(screen.getByRole("button", { name: "Compare" })).toBeDisabled();
+      await userEvent.click(screen.getByRole("button", { name: "Choose another scan" }));
+      expect(boxes[0]).toBeChecked();
+      expect(boxes[0]).toHaveFocus();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(boxes[3]).not.toBeChecked();
+      expect(mockNavigate).not.toHaveBeenCalled();
     });
 
     it("navigates to /scans/diff with correct a and b params on Compare click", async () => {
