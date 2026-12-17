@@ -66,6 +66,18 @@ describe("DeviceTypeEditor", () => {
     expect(items[1]).toHaveTextContent("from OS guess: OpenWrt Kamikaze 7.09 (Linux 2.6.22) (96%)");
   });
 
+  it("labels HTTP title evidence", () => {
+    setup();
+    renderEditor({
+      type: "tv_media",
+      source: "inferred",
+      confidence: 50,
+      evidence: [{ source: "http_title", detail: "Devialet", points: 50 }],
+    });
+    const list = screen.getByRole("list", { name: /device type evidence/i });
+    expect(within(list).getByRole("listitem")).toHaveTextContent("from web page title: Devialet");
+  });
+
   it("shows no evidence for a manual type", () => {
     setup();
     renderEditor({

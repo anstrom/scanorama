@@ -11050,7 +11050,8 @@ const docTemplate = `{
                         "mdns",
                         "banner",
                         "snmp_sysdescr",
-                        "snmp_sysobjectid"
+                        "snmp_sysobjectid",
+                        "http_title"
                     ]
                 }
             }
