@@ -58,7 +58,7 @@ import { HostDetailPanel } from "./hosts/host-detail-panel";
 
 const PAGE_SIZE = 25;
 
-type HostStatus = "all" | "up" | "down" | "unknown";
+type HostStatus = "all" | "up" | "down" | "unknown" | "gone";
 
 function SkeletonRows({
   count,
@@ -398,6 +398,7 @@ export function HostsPage() {
             <option value="up">Up</option>
             <option value="down">Down</option>
             <option value="unknown">Unknown</option>
+            <option value="gone">Gone</option>
           </select>
 
           {/* OS family select */}

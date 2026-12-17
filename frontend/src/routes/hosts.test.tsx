@@ -487,7 +487,19 @@ describe("HostsPage", () => {
     const select = screen.getByRole("combobox", { name: /filter by status/i });
     const options = within(select).getAllByRole("option");
     const values = options.map((o) => (o as HTMLOptionElement).value);
-    expect(values).toEqual(["all", "up", "down", "unknown"]);
+    expect(values).toEqual(["all", "up", "down", "unknown", "gone"]);
+  });
+
+  // #1375: hosts a discovery no longer finds are gone.
+  it("filters hosts by the gone status", async () => {
+    render(<HostsPage />);
+    await userEvent.selectOptions(
+      screen.getByRole("combobox", { name: /filter by status/i }),
+      "gone",
+    );
+    expect(mockUseHosts).toHaveBeenLastCalledWith(
+      expect.objectContaining({ status: "gone" }),
+    );
   });
 
   // ── Loading state ────────────────────────────────────────────
