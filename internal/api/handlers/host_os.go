@@ -22,6 +22,9 @@ type HostOSRequest struct {
 	Version string `json:"version,omitempty" maxLength:"100"`
 	// Automatic clears the manual OS; the last detected values come back.
 	Automatic bool `json:"automatic,omitempty"`
+	// Reason says why the OS was chosen; it is kept with the manual OS and
+	// returned as os_reason. Not with automatic.
+	Reason string `json:"reason,omitempty" maxLength:"500"`
 }
 
 // toManualOS validates the request and returns the manual OS it sets, or
@@ -29,8 +32,8 @@ type HostOSRequest struct {
 func (req *HostOSRequest) toManualOS() (*db.ManualOS, error) {
 	family := strings.TrimSpace(req.Family)
 	if req.Automatic {
-		if family != "" || req.Name != "" || req.Version != "" {
-			return nil, fmt.Errorf("automatic takes no family, name or version")
+		if family != "" || req.Name != "" || req.Version != "" || req.Reason != "" {
+			return nil, fmt.Errorf("automatic takes no family, name, version or reason")
 		}
 		return nil, nil
 	}
@@ -43,7 +46,11 @@ func (req *HostOSRequest) toManualOS() (*db.ManualOS, error) {
 	if utf8.RuneCountInString(req.Version) > maxOSVersionLength {
 		return nil, fmt.Errorf("version too long (max %d characters)", maxOSVersionLength)
 	}
-	return &db.ManualOS{Family: family, Name: req.Name, Version: req.Version}, nil
+	reason, err := validateOverrideReason(req.Reason)
+	if err != nil {
+		return nil, err
+	}
+	return &db.ManualOS{Family: family, Name: req.Name, Version: req.Version, Reason: reason}, nil
 }
 
 // SetHostOS handles PUT /api/v1/hosts/{id}/os.

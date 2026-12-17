@@ -50,7 +50,8 @@ func TestHostRepository_ManualOS_SurvivesScans(t *testing.T) {
 	stored, err := repo.GetByIP(ctx, ip)
 	require.NoError(t, err)
 
-	got, err := repo.SetManualOS(ctx, stored.ID, &ManualOS{Family: "iOS", Name: "Apple tvOS", Version: "17"})
+	got, err := repo.SetManualOS(ctx, stored.ID,
+		&ManualOS{Family: "iOS", Name: "Apple tvOS", Version: "17", Reason: "AirPlay on 7000/tcp"})
 	require.NoError(t, err)
 	assert.Equal(t, "iOS", *got.OSFamily)
 	assert.Equal(t, "Apple tvOS", *got.OSName)
@@ -70,6 +71,7 @@ func TestHostRepository_ManualOS_SurvivesScans(t *testing.T) {
 	var details map[string]any
 	require.NoError(t, json.Unmarshal(got.OSDetails, &details))
 	assert.Equal(t, "Microsoft Xbox One", details["name"], "the scan's raw match is still recorded")
+	assert.Equal(t, "AirPlay on 7000/tcp", details["manual_reason"], "the scan must keep the reason")
 
 	require.NoError(t, repo.RefreshDeviceType(ctx, stored.ID))
 	got, err = repo.GetHost(ctx, stored.ID)
@@ -83,6 +85,9 @@ func TestHostRepository_ManualOS_SurvivesScans(t *testing.T) {
 	assert.Equal(t, "Embedded", *got.OSFamily)
 	assert.Equal(t, "Microsoft Xbox One", *got.OSName)
 	assert.Nil(t, got.OSVersion)
+	details = nil
+	require.NoError(t, json.Unmarshal(got.OSDetails, &details))
+	assert.NotContains(t, details, "manual_reason", "automatic drops the reason")
 
 	// And the next scan updates them again.
 	scanReportsOS(t, repo, ip, "Linux", "Linux 5.4")

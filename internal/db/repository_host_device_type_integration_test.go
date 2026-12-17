@@ -62,12 +62,20 @@ func TestHostRepository_DeviceType_RoundTrip(t *testing.T) {
 
 	// Manual override, and inference leaves it alone.
 	camera := devicetype.Camera
-	got, err = repo.SetManualDeviceType(ctx, stored.ID, &camera)
+	got, err = repo.SetManualDeviceType(ctx, stored.ID, &camera, "")
 	require.NoError(t, err)
 	assert.Equal(t, "camera", *got.DeviceType)
 	assert.Equal(t, "manual", *got.DeviceTypeSource)
 	assert.Nil(t, got.DeviceTypeConfidence)
 	assert.Nil(t, got.DeviceTypeEvidence, "a manual type has no evidence")
+
+	got, err = repo.SetManualDeviceType(ctx, stored.ID, &camera, "RTSP on 554/tcp")
+	require.NoError(t, err)
+	evidence = nil
+	require.NoError(t, json.Unmarshal(got.DeviceTypeEvidence, &evidence))
+	require.Len(t, evidence, 1, "a manual type keeps only its reason")
+	assert.Equal(t, "manual_reason", evidence[0]["source"])
+	assert.Equal(t, "RTSP on 554/tcp", evidence[0]["detail"])
 
 	require.NoError(t, repo.RefreshDeviceType(ctx, stored.ID))
 	got, err = repo.GetHost(ctx, stored.ID)
@@ -81,7 +89,7 @@ func TestHostRepository_DeviceType_RoundTrip(t *testing.T) {
 	assert.Equal(t, "camera", *listed[0].DeviceType)
 
 	// Clearing hands the host back to the classifier.
-	got, err = repo.SetManualDeviceType(ctx, stored.ID, nil)
+	got, err = repo.SetManualDeviceType(ctx, stored.ID, nil, "")
 	require.NoError(t, err)
 	assert.Equal(t, "nas", *got.DeviceType)
 	assert.Equal(t, "inferred", *got.DeviceTypeSource)

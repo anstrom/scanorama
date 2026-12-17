@@ -280,7 +280,7 @@ const (
 	setManualDeviceTypeSQL = `
 		UPDATE hosts
 		SET device_type = $2, device_type_source = 'manual', device_type_confidence = NULL,
-		    device_type_evidence = NULL
+		    device_type_evidence = $3
 		WHERE id = ANY($1::uuid[])`
 	clearDeviceTypeSQL = `
 		UPDATE hosts
@@ -290,14 +290,20 @@ const (
 )
 
 // SetManualDeviceType sets a user-chosen device type, or clears the
-// override when t is nil. Clearing hands the host back to the classifier,
-// which re-infers a type straight away; if that fails the clear still
-// stands (the host reads as unknown until the next scan or backfill), so the
-// error is logged rather than returned. Returns the updated host.
+// override when t is nil. A non-empty reason is kept with a manual type as
+// its only evidence entry (source manual_reason). Clearing hands the host
+// back to the classifier, which re-infers a type straight away; if that
+// fails the clear still stands (the host reads as unknown until the next
+// scan or backfill), so the error is logged rather than returned. Returns
+// the updated host.
 func (r *HostRepository) SetManualDeviceType(
-	ctx context.Context, hostID uuid.UUID, t *devicetype.Type,
+	ctx context.Context, hostID uuid.UUID, t *devicetype.Type, reason string,
 ) (*Host, error) {
-	n, err := r.BulkSetDeviceType(ctx, []uuid.UUID{hostID}, t)
+	evidence, err := manualReasonEvidence(reason)
+	if err != nil {
+		return nil, err
+	}
+	n, err := r.setDeviceType(ctx, []uuid.UUID{hostID}, t, evidence)
 	if err != nil {
 		return nil, err
 	}
@@ -315,6 +321,26 @@ func (r *HostRepository) SetManualDeviceType(
 func (r *HostRepository) BulkSetDeviceType(
 	ctx context.Context, ids []uuid.UUID, t *devicetype.Type,
 ) (int64, error) {
+	return r.setDeviceType(ctx, ids, t, nil)
+}
+
+// manualReasonEvidence is the evidence JSON stored with a manual type: one
+// manual_reason entry, or NULL without a reason.
+func manualReasonEvidence(reason string) (JSONB, error) {
+	if reason == "" {
+		return nil, nil
+	}
+	b, err := json.Marshal([]devicetype.Evidence{{Source: devicetype.EvidenceManualReason, Detail: reason}})
+	if err != nil {
+		return nil, fmt.Errorf("marshal manual device type reason: %w", err)
+	}
+	return JSONB(b), nil
+}
+
+// setDeviceType is BulkSetDeviceType with the evidence a manual type keeps.
+func (r *HostRepository) setDeviceType(
+	ctx context.Context, ids []uuid.UUID, t *devicetype.Type, evidence JSONB,
+) (int64, error) {
 	if len(ids) == 0 {
 		return 0, nil
 	}
@@ -323,7 +349,7 @@ func (r *HostRepository) BulkSetDeviceType(
 		err error
 	)
 	if t != nil {
-		res, err = r.db.ExecContext(ctx, setManualDeviceTypeSQL, pq.Array(ids), string(*t))
+		res, err = r.db.ExecContext(ctx, setManualDeviceTypeSQL, pq.Array(ids), string(*t), evidence)
 	} else {
 		res, err = r.db.ExecContext(ctx, clearDeviceTypeSQL, pq.Array(ids))
 	}

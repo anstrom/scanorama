@@ -26,7 +26,7 @@ type mockHostRepo struct {
 	getHostFn          func(ctx context.Context, id uuid.UUID) (*db.Host, error)
 	updateHostFn       func(ctx context.Context, id uuid.UUID, input db.UpdateHostInput) (*db.Host, error)
 	updateCustomNameFn func(ctx context.Context, id uuid.UUID, name *string) (*db.Host, error)
-	setDeviceTypeFn    func(ctx context.Context, id uuid.UUID, t *devicetype.Type) (*db.Host, error)
+	setDeviceTypeFn    func(ctx context.Context, id uuid.UUID, t *devicetype.Type, reason string) (*db.Host, error)
 	reclassifyFn       func(ctx context.Context, id uuid.UUID) error
 	bulkSetTypeFn      func(ctx context.Context, ids []uuid.UUID, t *devicetype.Type) (int64, error)
 	setOSFn            func(ctx context.Context, id uuid.UUID, os *db.ManualOS) (*db.Host, error)
@@ -70,9 +70,9 @@ func (m *mockHostRepo) UpdateHost(ctx context.Context, id uuid.UUID, input db.Up
 }
 
 func (m *mockHostRepo) SetManualDeviceType(
-	ctx context.Context, id uuid.UUID, t *devicetype.Type,
+	ctx context.Context, id uuid.UUID, t *devicetype.Type, reason string,
 ) (*db.Host, error) {
-	return m.setDeviceTypeFn(ctx, id, t)
+	return m.setDeviceTypeFn(ctx, id, t, reason)
 }
 
 func (m *mockHostRepo) ReclassifyDeviceType(ctx context.Context, id uuid.UUID) error {
@@ -701,13 +701,13 @@ func TestHostService_SetDeviceType(t *testing.T) {
 	t.Run("sets a valid type", func(t *testing.T) {
 		var got *devicetype.Type
 		repo := &mockHostRepo{setDeviceTypeFn: func(
-			_ context.Context, _ uuid.UUID, typ *devicetype.Type,
+			_ context.Context, _ uuid.UUID, typ *devicetype.Type, _ string,
 		) (*db.Host, error) {
 			got = typ
 			return &db.Host{ID: id}, nil
 		}}
 		typ := devicetype.Printer
-		host, err := NewHostService(repo, slog.Default()).SetDeviceType(context.Background(), id, &typ)
+		host, err := NewHostService(repo, slog.Default()).SetDeviceType(context.Background(), id, &typ, "")
 		require.NoError(t, err)
 		assert.Equal(t, id, host.ID)
 		require.NotNil(t, got)
@@ -717,33 +717,53 @@ func TestHostService_SetDeviceType(t *testing.T) {
 	t.Run("nil clears the override", func(t *testing.T) {
 		called := false
 		repo := &mockHostRepo{setDeviceTypeFn: func(
-			_ context.Context, _ uuid.UUID, typ *devicetype.Type,
+			_ context.Context, _ uuid.UUID, typ *devicetype.Type, _ string,
 		) (*db.Host, error) {
 			called = true
 			assert.Nil(t, typ)
 			return &db.Host{ID: id}, nil
 		}}
-		_, err := NewHostService(repo, slog.Default()).SetDeviceType(context.Background(), id, nil)
+		_, err := NewHostService(repo, slog.Default()).SetDeviceType(context.Background(), id, nil, "")
 		require.NoError(t, err)
 		assert.True(t, called)
+	})
+
+	t.Run("passes the reason to the repo", func(t *testing.T) {
+		var got string
+		repo := &mockHostRepo{setDeviceTypeFn: func(
+			_ context.Context, _ uuid.UUID, _ *devicetype.Type, reason string,
+		) (*db.Host, error) {
+			got = reason
+			return &db.Host{ID: id}, nil
+		}}
+		typ := devicetype.TVMedia
+		_, err := NewHostService(repo, slog.Default()).SetDeviceType(context.Background(), id, &typ, "AirPlay")
+		require.NoError(t, err)
+		assert.Equal(t, "AirPlay", got)
+	})
+
+	t.Run("rejects a reason without a type", func(t *testing.T) {
+		repo := &mockHostRepo{}
+		_, err := NewHostService(repo, slog.Default()).SetDeviceType(context.Background(), id, nil, "why")
+		assert.True(t, errors.IsCode(err, errors.CodeValidation))
 	})
 
 	t.Run("rejects an unknown type without touching the repo", func(t *testing.T) {
 		repo := &mockHostRepo{}
 		typ := devicetype.Type("toaster")
-		_, err := NewHostService(repo, slog.Default()).SetDeviceType(context.Background(), id, &typ)
+		_, err := NewHostService(repo, slog.Default()).SetDeviceType(context.Background(), id, &typ, "")
 		require.Error(t, err)
 		assert.True(t, errors.IsCode(err, errors.CodeValidation))
 	})
 
 	t.Run("passes through not found", func(t *testing.T) {
 		repo := &mockHostRepo{setDeviceTypeFn: func(
-			_ context.Context, _ uuid.UUID, _ *devicetype.Type,
+			_ context.Context, _ uuid.UUID, _ *devicetype.Type, _ string,
 		) (*db.Host, error) {
 			return nil, errors.ErrNotFoundWithID("host", id.String())
 		}}
 		typ := devicetype.NAS
-		_, err := NewHostService(repo, slog.Default()).SetDeviceType(context.Background(), id, &typ)
+		_, err := NewHostService(repo, slog.Default()).SetDeviceType(context.Background(), id, &typ, "")
 		assert.True(t, errors.IsNotFound(err))
 	})
 }

@@ -26,7 +26,7 @@ type hostRepository interface {
 	GetHost(ctx context.Context, id uuid.UUID) (*db.Host, error)
 	UpdateHost(ctx context.Context, id uuid.UUID, input db.UpdateHostInput) (*db.Host, error)
 	UpdateCustomName(ctx context.Context, id uuid.UUID, name *string) (*db.Host, error)
-	SetManualDeviceType(ctx context.Context, id uuid.UUID, t *devicetype.Type) (*db.Host, error)
+	SetManualDeviceType(ctx context.Context, id uuid.UUID, t *devicetype.Type, reason string) (*db.Host, error)
 	ReclassifyDeviceType(ctx context.Context, id uuid.UUID) error
 	BulkSetDeviceType(ctx context.Context, ids []uuid.UUID, t *devicetype.Type) (int64, error)
 	SetManualOS(ctx context.Context, id uuid.UUID, os *db.ManualOS) (*db.Host, error)
@@ -157,15 +157,19 @@ func (s *HostService) UpdateCustomName(
 	return s.repo.UpdateCustomName(ctx, id, name)
 }
 
-// SetDeviceType sets a manual device type for a host, or clears the manual
-// override when t is nil so the classifier takes over again.
+// SetDeviceType sets a manual device type for a host, kept with an optional
+// reason, or clears the manual override when t is nil so the classifier
+// takes over again. A reason needs a type.
 func (s *HostService) SetDeviceType(
-	ctx context.Context, id uuid.UUID, t *devicetype.Type,
+	ctx context.Context, id uuid.UUID, t *devicetype.Type, reason string,
 ) (*db.Host, error) {
 	if t != nil && !devicetype.Valid(string(*t)) {
 		return nil, errors.NewScanError(errors.CodeValidation, fmt.Sprintf("unknown device type %q", *t))
 	}
-	return s.repo.SetManualDeviceType(ctx, id, t)
+	if t == nil && reason != "" {
+		return nil, errors.NewScanError(errors.CodeValidation, "a reason needs a device type")
+	}
+	return s.repo.SetManualDeviceType(ctx, id, t, reason)
 }
 
 // BulkSetDeviceType sets a manual device type on every listed host, or,

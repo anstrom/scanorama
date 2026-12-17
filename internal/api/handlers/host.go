@@ -153,7 +153,10 @@ type HostResponse struct {
 	OSSource string `json:"os_source,omitempty" enums:"manual"`
 	// OSDetected is nmap's last OS match, kept while the OS is set
 	// manually; omitted when the OS is detected or nmap recorded no match.
-	OSDetected *DetectedOSResponse   `json:"os_detected,omitempty"`
+	OSDetected *DetectedOSResponse `json:"os_detected,omitempty"`
+	// OSReason is the reason given with a manual OS; omitted for a detected
+	// OS and a manual OS set without one.
+	OSReason   string                `json:"os_reason,omitempty"`
 	Tags       []string              `json:"tags,omitempty"`
 	Groups     []db.HostGroupSummary `json:"groups,omitempty"`
 	Metadata   map[string]string     `json:"metadata,omitempty"`
@@ -216,6 +219,9 @@ type HostResponse struct {
 	// points first. Only on GET /hosts/{id}; omitted for manual, unknown and
 	// not yet classified hosts.
 	DeviceTypeEvidence []DeviceTypeEvidenceResponse `json:"device_type_evidence,omitempty"`
+	// DeviceTypeReason is the reason given with a manual device type;
+	// omitted for inferred types and manual types set without one.
+	DeviceTypeReason string `json:"device_type_reason,omitempty"`
 	// NameCandidates is every automatic name candidate (usable or not) observed
 	// for this host. Always present — make([]..., 0) rather than nil so it
 	// serializes as [] not null. Empty on list responses (computed only on
@@ -547,6 +553,9 @@ func (h *HostHandler) UpdateCustomName(w http.ResponseWriter, r *http.Request) {
 // back to the classifier.
 type DeviceTypeRequest struct {
 	DeviceType *string `json:"device_type" enums:"router,switch,access_point,firewall,server,workstation,laptop,hypervisor,nas,printer,camera,phone,tablet,tv_media,appliance,climate,energy,iot,smart_home,game_console,voip,unknown"` //nolint:lll // swagger enum list
+	// Reason says why the type was chosen; it is kept with the manual type
+	// and returned as device_type_reason. Only with a device type.
+	Reason string `json:"reason,omitempty" maxLength:"500"`
 	// present records whether the body had a device_type key at all, so an
 	// empty body is rejected rather than read as "clear the override".
 	present bool
@@ -560,8 +569,13 @@ func (d *DeviceTypeRequest) UnmarshalJSON(b []byte) error {
 		return fmt.Errorf("request body must be a JSON object")
 	}
 	for k := range raw {
-		if k != deviceTypeKey {
+		if k != deviceTypeKey && k != reasonKey {
 			return fmt.Errorf("unknown field %q", k)
+		}
+	}
+	if r, ok := raw[reasonKey]; ok {
+		if err := json.Unmarshal(r, &d.Reason); err != nil {
+			return fmt.Errorf("reason must be a string")
 		}
 	}
 	v, ok := raw[deviceTypeKey]
@@ -583,6 +597,23 @@ func (d *DeviceTypeRequest) UnmarshalJSON(b []byte) error {
 
 // deviceTypeKey is the JSON key and query parameter for a host's device type.
 const deviceTypeKey = "device_type"
+
+// reasonKey is the JSON key for the reason a manual override was set with.
+const reasonKey = "reason"
+
+// maxOverrideReasonLength caps the reason stored with a manual device type
+// or OS.
+const maxOverrideReasonLength = 500
+
+// validateOverrideReason trims a manual override's reason and checks its
+// length.
+func validateOverrideReason(reason string) (string, error) {
+	reason = strings.TrimSpace(reason)
+	if utf8.RuneCountInString(reason) > maxOverrideReasonLength {
+		return "", fmt.Errorf("reason too long (max %d characters)", maxOverrideReasonLength)
+	}
+	return reason, nil
+}
 
 // Query parameters that filter hosts by where their device type came from
 // and by the classifier's confidence.
@@ -696,8 +727,17 @@ func (h *HostHandler) SetDeviceType(w http.ResponseWriter, r *http.Request) {
 		t := devicetype.Type(*req.DeviceType)
 		typ = &t
 	}
+	reason, err := validateOverrideReason(req.Reason)
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, err)
+		return
+	}
+	if typ == nil && reason != "" {
+		writeError(w, r, http.StatusBadRequest, fmt.Errorf("reason needs a device_type; null takes none"))
+		return
+	}
 
-	host, err := h.service.SetDeviceType(r.Context(), hostID, typ)
+	host, err := h.service.SetDeviceType(r.Context(), hostID, typ, reason)
 	if err != nil {
 		if errors.IsNotFound(err) {
 			writeError(w, r, http.StatusNotFound, err)
@@ -722,7 +762,17 @@ func populateDeviceTypeFields(r *HostResponse, host *db.Host) {
 		r.DeviceTypeSource = *host.DeviceTypeSource
 	}
 	r.DeviceTypeConfidence = host.DeviceTypeConfidence
-	r.DeviceTypeEvidence = deviceTypeEvidence(host.DeviceTypeEvidence)
+	evidence := deviceTypeEvidence(host.DeviceTypeEvidence)
+	if r.DeviceTypeSource != db.DeviceTypeSourceManual {
+		r.DeviceTypeEvidence = evidence
+		return
+	}
+	// A manual type keeps only the reason it was set with.
+	for _, e := range evidence {
+		if e.Source == string(devicetype.EvidenceManualReason) {
+			r.DeviceTypeReason = e.Detail
+		}
+	}
 }
 
 // deviceTypeEvidence decodes the stored evidence JSON. Evidence only
@@ -1203,6 +1253,21 @@ func detectedOS(host *db.Host) *DetectedOSResponse {
 	return &DetectedOSResponse{Family: d.OSFamily, Name: d.Name, Generation: d.Generation, Confidence: conf}
 }
 
+// manualOSReason reads the reason a manual OS was set with from
+// os_details.manual_reason.
+func manualOSReason(host *db.Host) string {
+	if len(host.OSDetails) == 0 {
+		return ""
+	}
+	var d struct {
+		Reason string `json:"manual_reason"`
+	}
+	if err := json.Unmarshal(host.OSDetails, &d); err != nil {
+		return ""
+	}
+	return d.Reason
+}
+
 func populateOSFields(r *HostResponse, host *db.Host) {
 	if host.OSFamily != nil {
 		r.OSFamily = *host.OSFamily
@@ -1217,6 +1282,7 @@ func populateOSFields(r *HostResponse, host *db.Host) {
 	if host.OSSource != nil && *host.OSSource == osSourceManual {
 		r.OSSource = osSourceManual
 		r.OSDetected = detectedOS(host)
+		r.OSReason = manualOSReason(host)
 	} else if host.OSConfidence != nil {
 		r.OSConfidence = host.OSConfidence
 	}
