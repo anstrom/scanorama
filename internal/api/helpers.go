@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/anstrom/scanorama/internal/api/middleware"
 	"github.com/anstrom/scanorama/internal/api/requestid"
 )
 
@@ -25,7 +26,8 @@ func (s *Server) writeError(w http.ResponseWriter, r *http.Request, statusCode i
 		"path", r.URL.Path,
 		"status", statusCode,
 		"error", err,
-		"remote_addr", r.RemoteAddr)
+		"remote_addr", r.RemoteAddr,
+		"client_ip", middleware.ClientIPFromRequest(r))
 
 	response := ErrorResponse{
 		Error:     err.Error(),

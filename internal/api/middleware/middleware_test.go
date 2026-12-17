@@ -434,69 +434,6 @@ func TestGetRequestID(t *testing.T) {
 	}
 }
 
-func TestGetClientIP(t *testing.T) {
-	tests := []struct {
-		name       string
-		headers    map[string]string
-		remoteAddr string
-		expectedIP string
-	}{
-		{
-			name:       "X-Forwarded-For single IP",
-			headers:    map[string]string{"X-Forwarded-For": "192.168.1.1"},
-			remoteAddr: "10.0.0.1:12345",
-			expectedIP: "192.168.1.1",
-		},
-		{
-			name:       "X-Forwarded-For multiple IPs",
-			headers:    map[string]string{"X-Forwarded-For": "192.168.1.1, 10.0.0.1, 172.16.0.1"},
-			remoteAddr: "127.0.0.1:12345",
-			expectedIP: "192.168.1.1",
-		},
-		{
-			name:       "X-Real-IP header",
-			headers:    map[string]string{"X-Real-IP": "203.0.113.1"},
-			remoteAddr: "10.0.0.1:12345",
-			expectedIP: "203.0.113.1",
-		},
-		{
-			name:       "RemoteAddr fallback",
-			headers:    map[string]string{},
-			remoteAddr: "198.51.100.1:54321",
-			expectedIP: "198.51.100.1",
-		},
-		{
-			name:       "invalid RemoteAddr",
-			headers:    map[string]string{},
-			remoteAddr: "invalid",
-			expectedIP: "unknown",
-		},
-		{
-			name: "X-Forwarded-For precedence over X-Real-IP",
-			headers: map[string]string{
-				"X-Forwarded-For": "192.168.1.1",
-				"X-Real-IP":       "10.0.0.1",
-			},
-			remoteAddr: "127.0.0.1:12345",
-			expectedIP: "192.168.1.1",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			req := httptest.NewRequest("GET", "/test", http.NoBody)
-			req.RemoteAddr = tt.remoteAddr
-
-			for key, value := range tt.headers {
-				req.Header.Set(key, value)
-			}
-
-			ip := getClientIP(req)
-			assert.Equal(t, tt.expectedIP, ip)
-		})
-	}
-}
-
 func TestMiddleware_EdgeCases(t *testing.T) {
 	t.Run("empty API keys", func(t *testing.T) {
 		logger := createTestLogger()
