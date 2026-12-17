@@ -31,6 +31,9 @@ type Port struct {
 	Protocol string // "tcp" or "udp"
 	// Category is the port_definitions.category for the port, if any.
 	Category string
+	// Service is the service name the scan or banner enrichment recorded
+	// for the port; empty (or "unknown") when nothing identified it.
+	Service string
 }
 
 // Signals is everything the classifier knows about one host. Every field is
@@ -382,6 +385,17 @@ func scoreSysObjectID(t *tally, oid string) {
 	}
 }
 
+// The Linux ephemeral port range. A full or wide scan of a device with a
+// streaming or RPC stack can find many listeners bound to random ports in it;
+// once a host has randomPortsMin of them with no identified service, those
+// ports say nothing about the device, even when one happens to equal a port a
+// rule knows (37777 is also Dahua's camera port).
+const (
+	ephemeralPortLow  = 32768
+	ephemeralPortHigh = 60999
+	randomPortsMin    = 5
+)
+
 // scorePorts scores port rules and port categories. Each port counts once,
 // and each category once per host. A port scores the higher of its port rule
 // and its category, not the sum: a category adds only the points its ports'
@@ -420,10 +434,12 @@ func scorePorts(t *tally, ports []Port) {
 	}
 }
 
-// significantPorts returns ports once each ("port/protocol").
+// significantPorts returns ports once each ("port/protocol"), without the
+// unidentified ephemeral ports of a host that has randomPortsMin or more.
 func significantPorts(ports []Port) []Port {
 	seen := make(map[string]bool, len(ports))
 	out := make([]Port, 0, len(ports))
+	random := 0
 	for _, p := range ports {
 		key := portKey(p)
 		if seen[key] {
@@ -431,8 +447,30 @@ func significantPorts(ports []Port) []Port {
 		}
 		seen[key] = true
 		out = append(out, p)
+		if isRandomPort(p) {
+			random++
+		}
 	}
-	return out
+	if random < randomPortsMin {
+		return out
+	}
+	kept := out[:0]
+	for _, p := range out {
+		if !isRandomPort(p) {
+			kept = append(kept, p)
+		}
+	}
+	return kept
+}
+
+// isRandomPort reports whether p lies in the ephemeral range with no
+// identified service.
+func isRandomPort(p Port) bool {
+	if p.Number < ephemeralPortLow || p.Number > ephemeralPortHigh {
+		return false
+	}
+	svc := strings.ToLower(strings.TrimSpace(p.Service))
+	return svc == "" || svc == "unknown"
 }
 
 func portKey(p Port) string {
