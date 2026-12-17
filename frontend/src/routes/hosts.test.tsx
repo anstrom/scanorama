@@ -37,13 +37,18 @@ vi.mock("./hosts/host-scan-panel", () => ({
   HostScanPanel: ({
     scanId,
     onClose,
+    onScanAgain,
   }: {
     scanId: string;
     onClose: () => void;
+    onScanAgain?: (targets: string[]) => void;
   }) => (
     <div data-testid="host-scan-panel">
       {scanId}
       <button onClick={onClose}>Close scan panel</button>
+      <button onClick={() => onScanAgain?.(["10.0.0.1", "10.0.0.2"])}>
+        Rescan targets
+      </button>
     </div>
   ),
 }));
@@ -177,7 +182,9 @@ vi.mock("../components", async (importOriginal) => {
       onClose,
       onSubmitted,
       initialTargets,
+      initialTarget,
     }: {
+      initialTarget?: string;
       onClose: () => void;
       onSubmitted?: (scanId?: string, started?: boolean) => void;
       initialTargets?: string[];
@@ -199,6 +206,7 @@ vi.mock("../components", async (importOriginal) => {
             {initialTargets.join(",")}
           </span>
         )}
+        <span data-testid="run-scan-target">{initialTarget}</span>
         <button onClick={onClose}>Close scan modal</button>
       </div>
     ),
@@ -1597,6 +1605,39 @@ describe("HostsPage", () => {
       expect(
         screen.getByRole("dialog", { name: /host details/i }),
       ).toBeInTheDocument();
+    });
+
+    it("opens the run-scan dialog prefilled when the scan panel offers a rescan", async () => {
+      mockUseTriggerSmartScan.mockReturnValue({
+        mutateAsync: vi
+          .fn()
+          .mockResolvedValue({ queued: true, scan_id: "scan-123" }),
+        isPending: false,
+      } as unknown as ReturnType<typeof useTriggerSmartScan>);
+      mockUseSmartScanStage.mockReturnValue({
+        data: {
+          stage: "port_expansion",
+          scan_type: "connect",
+          ports: "1-1024",
+          reason: "no ports",
+        },
+        isLoading: false,
+      } as unknown as ReturnType<typeof useSmartScanStage>);
+
+      await openPanel();
+      await userEvent.click(
+        screen.getByRole("button", { name: /smart scan/i }),
+      );
+      await userEvent.click(
+        screen.getByRole("button", { name: /run smart scan/i }),
+      );
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Rescan targets" }),
+      );
+
+      expect(screen.getByTestId("run-scan-target")).toHaveTextContent(
+        "10.0.0.1, 10.0.0.2",
+      );
     });
 
     it("opens no scan panel when the smart scan was not needed", async () => {

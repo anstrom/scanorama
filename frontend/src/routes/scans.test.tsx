@@ -37,6 +37,18 @@ vi.mock("../components", async (importOriginal) => {
   return {
     ...actual,
     ColumnToggle: () => null,
+    RunScanModal: ({
+      initialTarget,
+      onClose,
+    }: {
+      initialTarget?: string;
+      onClose: () => void;
+    }) => (
+      <div data-testid="run-scan-modal">
+        <span data-testid="run-scan-target">{initialTarget}</span>
+        <button onClick={onClose}>Close scan dialog</button>
+      </div>
+    ),
   };
 });
 
@@ -1059,6 +1071,181 @@ describe("ScansPage", () => {
   });
 
   // ── Compare button ────────────────────────────────────────────
+  describe("New scan prefill", () => {
+    it("opens a blank dialog when no scans are ticked", async () => {
+      render(<ScansPage />);
+      await userEvent.click(screen.getByRole("button", { name: "New scan" }));
+      expect(screen.getByTestId("run-scan-target")).toHaveTextContent(/^$/);
+    });
+
+    it("prefills the targets of the ticked scans, merged", async () => {
+      render(<ScansPage />);
+      const checkboxes = scanCheckboxes();
+      await userEvent.click(checkboxes[0]); // scan-1: 192.168.1.0/24
+      await userEvent.click(checkboxes[3]); // scan-4: 10.0.0.0/8
+      await userEvent.click(
+        screen.getByRole("button", { name: "Scan selected targets (2)" }),
+      );
+      expect(screen.getByTestId("run-scan-target")).toHaveTextContent(
+        "192.168.1.0/24, 10.0.0.0/8",
+      );
+    });
+
+    it("goes back to a blank dialog once the boxes are cleared", async () => {
+      render(<ScansPage />);
+      const checkboxes = scanCheckboxes();
+      await userEvent.click(checkboxes[0]);
+      await userEvent.click(checkboxes[0]);
+      expect(
+        screen.queryByRole("button", { name: /scan selected targets/i }),
+      ).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "New scan" }));
+      expect(screen.getByTestId("run-scan-target")).toHaveTextContent(/^$/);
+    });
+
+    it("keeps the selection across pages", async () => {
+      const pageOf = (page: number, data: typeof mockScans) =>
+        makeUseScansResult({
+          data: {
+            data,
+            pagination: {
+              page,
+              page_size: 25,
+              total_items: 50,
+              total_pages: 2,
+            },
+          },
+        });
+      mockUseScans.mockImplementation(((params: { page?: number }) =>
+        params?.page === 2
+          ? pageOf(2, [mockScans[3]])
+          : pageOf(1, mockScans)) as unknown as typeof useScans);
+      render(<ScansPage />);
+      await userEvent.click(scanCheckboxes()[0]); // scan-1 on page 1
+      await userEvent.click(screen.getByRole("button", { name: /next/i }));
+      expect(screen.getByText("Page 2 of 2")).toBeInTheDocument();
+      await userEvent.click(
+        screen.getByRole("button", { name: "Scan selected targets (1)" }),
+      );
+      expect(screen.getByTestId("run-scan-target")).toHaveTextContent(
+        "192.168.1.0/24",
+      );
+    });
+
+    it("opens a blank dialog for the n shortcut even with scans ticked", async () => {
+      render(<ScansPage />);
+      await userEvent.click(scanCheckboxes()[0]);
+      act(() => {
+        document.dispatchEvent(new Event("new-scan-requested"));
+      });
+      expect(screen.getByTestId("run-scan-target")).toHaveTextContent(/^$/);
+    });
+
+    it("disables the button, with the reason, when the targets exceed one scan's limit", async () => {
+      const many = Array.from({ length: 150 }, (_, i) => `10.0.${Math.floor(i / 250)}.${i}`);
+      mockUseScans.mockReturnValue(
+        makeUseScansResult({
+          data: {
+            data: [{ ...mockScans[0], targets: many }],
+            pagination: { page: 1, page_size: 25, total_items: 1, total_pages: 1 },
+          },
+        }),
+      );
+      render(<ScansPage />);
+      await userEvent.click(scanCheckboxes()[0]);
+      const btn = screen.getByRole("button", { name: "Scan selected targets (1)" });
+      expect(btn).toBeDisabled();
+      expect(btn).toHaveAttribute(
+        "title",
+        "This scan has 150 targets; a scan takes at most 100. Scan the network from the Networks page instead.",
+      );
+    });
+
+    it("ignores empty targets of a legacy scan", async () => {
+      mockUseScans.mockReturnValue(
+        makeUseScansResult({
+          data: {
+            data: [{ ...mockScans[0], targets: [""] }],
+            pagination: { page: 1, page_size: 25, total_items: 1, total_pages: 1 },
+          },
+        }),
+      );
+      render(<ScansPage />);
+      await userEvent.click(scanCheckboxes()[0]);
+      expect(
+        screen.queryByRole("button", { name: /scan selected targets/i }),
+      ).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "New scan" })).toBeInTheDocument();
+    });
+
+    it("clears the selection with Clear selection", async () => {
+      render(<ScansPage />);
+      expect(
+        screen.queryByRole("button", { name: "Clear selection" }),
+      ).not.toBeInTheDocument();
+      await userEvent.click(scanCheckboxes()[0]);
+      await userEvent.click(screen.getByRole("button", { name: "Clear selection" }));
+      expect(screen.getByRole("button", { name: "New scan" })).toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: "Clear selection" }),
+      ).not.toBeInTheDocument();
+      expect(scanCheckboxes()[0]).not.toBeChecked();
+    });
+
+    it("opens a blank dialog after closing a prefilled one", async () => {
+      render(<ScansPage />);
+      await userEvent.click(scanCheckboxes()[0]);
+      await userEvent.click(
+        screen.getByRole("button", { name: "Scan selected targets (1)" }),
+      );
+      await userEvent.click(
+        screen.getByRole("button", { name: "Close scan dialog" }),
+      );
+      await userEvent.click(screen.getByRole("button", { name: "Clear selection" }));
+      await userEvent.click(screen.getByRole("button", { name: "New scan" }));
+      expect(screen.getByTestId("run-scan-target")).toHaveTextContent(/^$/);
+    });
+
+    it("drops a scan from the selection when it is deleted from the panel", async () => {
+      mockUseDeleteScan.mockReturnValue({
+        mutateAsync: vi.fn().mockResolvedValue(undefined),
+        isPending: false,
+      } as unknown as ReturnType<typeof useDeleteScan>);
+      mockSearch = { scan: "scan-1" };
+      try {
+        render(<ScansPage />);
+        await userEvent.click(scanCheckboxes()[0]);
+        expect(
+          screen.getByRole("button", { name: "Scan selected targets (1)" }),
+        ).toBeInTheDocument();
+        const dialog = screen.getByRole("dialog", { name: /scan details/i });
+        await userEvent.click(within(dialog).getByRole("button", { name: /delete/i }));
+        await userEvent.click(within(dialog).getByRole("button", { name: /confirm|yes/i }));
+        expect(
+          await screen.findByRole("button", { name: "New scan" }),
+        ).toBeInTheDocument();
+      } finally {
+        mockSearch = {};
+      }
+    });
+
+    it("offers Rescan targets on a finished scan, prefilled with its targets", async () => {
+      mockSearch = { scan: "scan-1" };
+      try {
+        render(<ScansPage />);
+        const dialog = screen.getByRole("dialog", { name: /scan details/i });
+        await userEvent.click(
+          within(dialog).getByRole("button", { name: /rescan targets/i }),
+        );
+        expect(screen.getByTestId("run-scan-target")).toHaveTextContent(
+          "192.168.1.0/24",
+        );
+      } finally {
+        mockSearch = {};
+      }
+    });
+  });
+
   describe("Compare button", () => {
     beforeEach(() => mockNavigate.mockClear());
 

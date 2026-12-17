@@ -7,6 +7,7 @@ import { useToast } from "../../components/toast-provider";
 interface HostScanPanelProps {
   scanId: string;
   onClose: () => void;
+  onScanAgain?: (targets: string[]) => void;
 }
 
 const isActive = (status?: string) =>
@@ -17,7 +18,11 @@ const isActive = (status?: string) =>
  * useScan polls while the scan is pending or running, so the panel follows
  * the scan to its result without leaving the host.
  */
-export function HostScanPanel({ scanId, onClose }: HostScanPanelProps) {
+export function HostScanPanel({
+  scanId,
+  onClose,
+  onScanAgain,
+}: HostScanPanelProps) {
   const { data: scan, isError } = useScan(scanId);
   const queryClient = useQueryClient();
   const { toast } = useToast();
@@ -49,5 +54,12 @@ export function HostScanPanel({ scanId, onClose }: HostScanPanelProps) {
   }, [isError, onClose, toast]);
 
   if (!scan) return null;
-  return <ScanDetailPanel scan={scan} onClose={onClose} besideHostPanel />;
+  return (
+    <ScanDetailPanel
+      scan={scan}
+      onClose={onClose}
+      besideHostPanel
+      onScanAgain={onScanAgain}
+    />
+  );
 }
