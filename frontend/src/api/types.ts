@@ -2685,6 +2685,10 @@ export interface components {
             name_candidates?: components["schemas"]["handlers.NameCandidateResponse"][];
             /** @description Notes is the free-form user notes for the host; omitted when unset. */
             notes?: string;
+            /** @description ObservedPorts counts every port ever observed, whatever its latest state. */
+            observed_ports?: number;
+            /** @description OpenPorts counts the ports whose latest state is open. */
+            open_ports?: number;
             /** @description Deprecated: use OSFamily instead. */
             os?: string;
             /** @description OSConfidence is the nmap detection confidence percentage (0–100). */
@@ -2710,7 +2714,6 @@ export interface components {
             status_changed_at?: string;
             tags?: string[];
             timeout_count?: number;
-            total_ports?: number;
             updated_at?: string;
             vendor?: string;
         };

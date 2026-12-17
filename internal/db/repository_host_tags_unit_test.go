@@ -499,5 +499,7 @@ func TestHostRepository_ScanHostRows_PopulatesTags(t *testing.T) {
 	require.Len(t, hosts, 1)
 	require.Len(t, hosts[0].Tags, 1)
 	assert.Equal(t, "staging", hosts[0].Tags[0])
+	assert.Equal(t, 2, hosts[0].OpenPorts)
+	assert.Equal(t, 3, hosts[0].ObservedPorts)
 	require.NoError(t, mock.ExpectationsWereMet())
 }

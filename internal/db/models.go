@@ -399,10 +399,13 @@ type Host struct {
 	KnowledgeScore int `db:"knowledge_score" json:"knowledge_score"`
 	// Computed from port_scans — latest known state per (port, protocol).
 	// Ports holds the full PortInfo for every distinct (port, protocol) seen.
-	// TotalPorts is the count of distinct (port, protocol) pairs ever seen.
-	Ports      []PortInfo `db:"-" json:"-"`
-	TotalPorts int        `db:"-" json:"-"`
-	ScanCount  int        `db:"-" json:"-"`
+	// OpenPorts counts the (port, protocol) pairs whose latest state is open.
+	// ObservedPorts counts every distinct (port, protocol) pair ever seen,
+	// whatever its latest state, so OpenPorts <= ObservedPorts.
+	Ports         []PortInfo `db:"-" json:"-"`
+	OpenPorts     int        `db:"-" json:"-"`
+	ObservedPorts int        `db:"-" json:"-"`
+	ScanCount     int        `db:"-" json:"-"`
 	// Groups the host belongs to. Populated by GetHost (detail view only, not list).
 	Groups []HostGroupSummary `db:"-" json:"groups,omitempty"`
 	// DeviceID is the stable device this host is currently attached to, if any.

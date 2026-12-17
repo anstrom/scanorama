@@ -10056,6 +10056,14 @@ const docTemplate = `{
                     "description": "Notes is the free-form user notes for the host; omitted when unset.",
                     "type": "string"
                 },
+                "observed_ports": {
+                    "description": "ObservedPorts counts every port ever observed, whatever its latest state.",
+                    "type": "integer"
+                },
+                "open_ports": {
+                    "description": "OpenPorts counts the ports whose latest state is open.",
+                    "type": "integer"
+                },
                 "os": {
                     "description": "Deprecated: use OSFamily instead.",
                     "type": "string"
@@ -10126,9 +10134,6 @@ const docTemplate = `{
                     }
                 },
                 "timeout_count": {
-                    "type": "integer"
-                },
-                "total_ports": {
                     "type": "integer"
                 },
                 "updated_at": {

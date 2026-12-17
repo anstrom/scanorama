@@ -230,7 +230,8 @@ const mockHosts = [
     os_name: "Linux 5.4",
     device_type: "router" as const,
     device_type_source: "manual" as const,
-    total_ports: 3,
+    open_ports: 3,
+    observed_ports: 9,
     ports: [
       {
         port: 22,
@@ -315,7 +316,8 @@ const mockHosts = [
     mac_address: undefined,
     os_family: undefined,
     os_name: undefined,
-    total_ports: undefined,
+    open_ports: undefined,
+    observed_ports: undefined,
     ports: undefined,
     last_seen: undefined,
     scan_count: undefined,
@@ -592,18 +594,32 @@ describe("HostsPage", () => {
   // Column order: checkbox=0, IP=1, Hostname=2, Status=3, Type=4, OS=5, MAC=6,
   //               Vendor=7, Open Ports=8, Last Seen=9, Scans=10, action=11
 
-  it("shows open port count when total_ports is set", () => {
+  it("shows open port count when open_ports is set", () => {
     render(<HostsPage />);
     const rows = screen.getAllByRole("row");
-    // host-1 has total_ports: 3 — Open Ports column is index 8
+    // host-1 has open_ports: 3 (observed_ports: 9 is not shown) — Open Ports column is index 8
     const cells = within(rows[1]).getAllByRole("cell");
     expect(cells[8]).toHaveTextContent("3");
   });
 
-  it("shows em-dash for open ports when total_ports is missing", () => {
+  it("shows 0 when a host has observed ports but none open", () => {
+    mockUseHosts.mockReturnValue(
+      makeUseHostsResult({
+        data: {
+          data: [{ ...mockHosts[0], open_ports: 0, observed_ports: 4 }],
+          pagination: { page: 1, page_size: 50, total_items: 1, total_pages: 1 },
+        },
+      }),
+    );
+    render(<HostsPage />);
+    const cells = within(screen.getAllByRole("row")[1]).getAllByRole("cell");
+    expect(cells[8]).toHaveTextContent("0");
+  });
+
+  it("shows em-dash for open ports when open_ports is missing", () => {
     render(<HostsPage />);
     const rows = screen.getAllByRole("row");
-    // host-3 has no total_ports
+    // host-3 has no open_ports
     const cells = within(rows[3]).getAllByRole("cell");
     expect(cells[8]).toHaveTextContent("—");
   });

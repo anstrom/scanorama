@@ -1195,19 +1195,29 @@ func TestHostHandler_HostToResponse_NewFields(t *testing.T) {
 		assert.Equal(t, 42, resp.ScanCount)
 	})
 
-	t.Run("TotalPorts mapped from host.TotalPorts", func(t *testing.T) {
+	t.Run("open and observed ports are separate keys on the wire", func(t *testing.T) {
 		host := &db.Host{
-			ID:         uuid.New(),
-			IPAddress:  db.IPAddr{IP: net.ParseIP("10.0.0.4")},
-			Status:     "up",
-			FirstSeen:  now,
-			LastSeen:   now,
-			TotalPorts: 7,
+			ID:            uuid.New(),
+			IPAddress:     db.IPAddr{IP: net.ParseIP("10.0.0.4")},
+			Status:        "up",
+			FirstSeen:     now,
+			LastSeen:      now,
+			OpenPorts:     5,
+			ObservedPorts: 21,
 		}
 
 		resp := handler.hostToResponse(host)
 
-		assert.Equal(t, 7, resp.TotalPorts)
+		assert.Equal(t, 5, resp.OpenPorts)
+		assert.Equal(t, 21, resp.ObservedPorts)
+
+		body, err := json.Marshal(resp)
+		require.NoError(t, err)
+		var raw map[string]any
+		require.NoError(t, json.Unmarshal(body, &raw))
+		assert.Equal(t, float64(5), raw["open_ports"])
+		assert.Equal(t, float64(21), raw["observed_ports"])
+		assert.NotContains(t, raw, "total_ports")
 	})
 
 	t.Run("OSName populated when host.OSName is non-nil", func(t *testing.T) {

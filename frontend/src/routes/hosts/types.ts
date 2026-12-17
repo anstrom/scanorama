@@ -39,8 +39,10 @@ export type TLSCertificate = {
 
 export type HostWithDetails = HostResponse & {
   ports?: PortInfo[];
-  /** Open port count from the list query (not populated in detail view). */
-  total_ports?: number;
+  /** Ports whose latest state is open (list and detail agree). */
+  open_ports?: number;
+  /** Every port ever observed, whatever its latest state. */
+  observed_ports?: number;
   os_family?: string;
   os_name?: string;
   os_version_detail?: string;

@@ -24,14 +24,14 @@ func sampleHost(ip string) *db.Host {
 	vendor := "Acme Corp"
 	osFamily := "Linux"
 	return &db.Host{
-		IPAddress:  db.IPAddr{IP: net.ParseIP(ip)},
-		Hostname:   &hostname,
-		Vendor:     &vendor,
-		OSFamily:   &osFamily,
-		Status:     "up",
-		TotalPorts: 3,
-		FirstSeen:  time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
-		LastSeen:   time.Date(2026, 5, 18, 0, 0, 0, 0, time.UTC),
+		IPAddress: db.IPAddr{IP: net.ParseIP(ip)},
+		Hostname:  &hostname,
+		Vendor:    &vendor,
+		OSFamily:  &osFamily,
+		Status:    "up",
+		OpenPorts: 3,
+		FirstSeen: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+		LastSeen:  time.Date(2026, 5, 18, 0, 0, 0, 0, time.UTC),
 	}
 }
 
@@ -86,7 +86,7 @@ func TestHostHandler_ExportHosts_CSVFormat(t *testing.T) {
 	assert.Equal(t, "192.168.1.1", data[0])
 	assert.Equal(t, "testhost.local", data[1])
 	assert.Equal(t, "up", data[5])
-	assert.Equal(t, "3", data[8]) // open_port_count field (TotalPorts)
+	assert.Equal(t, "3", data[8]) // open_port_count field (OpenPorts)
 	assert.Equal(t, "unknown", data[9], "unclassified hosts export as unknown")
 }
 

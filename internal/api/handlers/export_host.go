@@ -193,7 +193,7 @@ func hostToExportJSON(host *db.Host) hostExportRow {
 		Status:        host.Status,
 		FirstSeen:     host.FirstSeen.UTC().Format(time.RFC3339),
 		LastSeen:      host.LastSeen.UTC().Format(time.RFC3339),
-		OpenPortCount: host.TotalPorts,
+		OpenPortCount: host.OpenPorts,
 		DeviceType:    exportDeviceType(host),
 	}
 	if host.Hostname != nil {
@@ -237,7 +237,7 @@ func hostToCSVRow(host *db.Host) []string {
 		host.Status,
 		host.FirstSeen.UTC().Format(time.RFC3339),
 		host.LastSeen.UTC().Format(time.RFC3339),
-		strconv.Itoa(host.TotalPorts),
+		strconv.Itoa(host.OpenPorts),
 		exportDeviceType(host),
 	}
 }
