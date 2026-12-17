@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -25,6 +26,14 @@ type mockProfileWriteServicer struct {
 	nilProfileServicer
 	createProfileFn func(ctx context.Context, input db.CreateProfileInput) (*db.ScanProfile, error)
 	updateProfileFn func(ctx context.Context, id string, input db.UpdateProfileInput) (*db.ScanProfile, error)
+	getProfileFn    func(ctx context.Context, id string) (*db.ScanProfile, error)
+}
+
+func (m *mockProfileWriteServicer) GetProfile(ctx context.Context, id string) (*db.ScanProfile, error) {
+	if m.getProfileFn == nil {
+		return m.nilProfileServicer.GetProfile(ctx, id)
+	}
+	return m.getProfileFn(ctx, id)
 }
 
 func (m *mockProfileWriteServicer) CreateProfile(
@@ -253,6 +262,78 @@ func TestProfileHandler_UpdateProfile_RejectsBadBodies(t *testing.T) {
 
 			assert.Equal(t, tt.wantCode, w.Code)
 			assert.Contains(t, decodeErrorBody(t, w), tt.wantMsg)
+		})
+	}
+}
+
+func TestProfileHandler_UpdateProfile_ChecksHostGroupSizeAgainstStored(t *testing.T) {
+	stored := &db.ScanProfile{
+		ID: "custom-1", Name: "p", ScanType: "connect",
+		Options: db.JSONB(`{"min_host_group_size": 8, "max_host_group_size": 64}`),
+	}
+	tests := []struct {
+		name     string
+		body     map[string]any
+		wantCode int
+	}{
+		{"min above stored max", map[string]any{"min_host_group_size": 100}, http.StatusBadRequest},
+		{"max below stored min", map[string]any{"max_host_group_size": 4}, http.StatusBadRequest},
+		{"min within stored max", map[string]any{"min_host_group_size": 10}, http.StatusOK},
+		{"max zero lifts the cap", map[string]any{"max_host_group_size": 0}, http.StatusOK},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			updated := false
+			svc := &mockProfileWriteServicer{
+				getProfileFn: func(_ context.Context, id string) (*db.ScanProfile, error) {
+					assert.Equal(t, "custom-1", id)
+					return stored, nil
+				},
+				updateProfileFn: func(_ context.Context, _ string, _ db.UpdateProfileInput) (*db.ScanProfile, error) {
+					updated = true
+					return stored, nil
+				},
+			}
+
+			w := sendProfile(t, svc, http.MethodPut, "custom-1", tt.body)
+
+			assert.Equal(t, tt.wantCode, w.Code, w.Body.String())
+			assert.Equal(t, tt.wantCode == http.StatusOK, updated)
+			if tt.wantCode == http.StatusBadRequest {
+				assert.Contains(t, decodeErrorBody(t, w), "min host group size cannot be greater")
+			}
+		})
+	}
+}
+
+func TestProfileHandler_UpdateProfile_BothHostGroupSizesSkipLookup(t *testing.T) {
+	// getProfileFn is nil, so a lookup panics: a request with both sizes is checked on its own.
+	got := updateInputFor(t, map[string]any{"min_host_group_size": 4, "max_host_group_size": 16})
+
+	assert.Equal(t, 4, got.Options["min_host_group_size"])
+	assert.Equal(t, 16, got.Options["max_host_group_size"])
+}
+
+func TestProfileHandler_UpdateProfile_HostGroupLookupErrors(t *testing.T) {
+	tests := []struct {
+		name     string
+		err      error
+		wantCode int
+	}{
+		{"not found", apierrors.ErrNotFound("profile"), http.StatusNotFound},
+		{"db failure", errors.New("connection refused"), http.StatusInternalServerError},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := &mockProfileWriteServicer{
+				getProfileFn: func(_ context.Context, _ string) (*db.ScanProfile, error) {
+					return nil, tt.err
+				},
+			}
+
+			w := sendProfile(t, svc, http.MethodPut, "custom-1", map[string]any{"min_host_group_size": 2})
+
+			assert.Equal(t, tt.wantCode, w.Code)
 		})
 	}
 }

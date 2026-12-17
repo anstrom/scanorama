@@ -4,7 +4,9 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
+	stderrors "errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -325,20 +327,20 @@ func (h *ProfileHandler) UpdateProfile(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, err)
 		return
 	}
+	invalid, err := h.validateStoredHostGroupSizes(r.Context(), profileID, &req, fields)
+	if err != nil {
+		h.writeProfileUpdateError(w, r, err)
+		return
+	}
+	if invalid != nil {
+		writeError(w, r, http.StatusBadRequest, invalid)
+		return
+	}
 
 	// Update profile in database
 	profile, err := h.service.UpdateProfile(r.Context(), profileID, h.requestToUpdateProfile(&req, fields))
 	if err != nil {
-		if errors.IsNotFound(err) {
-			writeError(w, r, http.StatusNotFound, fmt.Errorf("profile not found"))
-			return
-		}
-		if errors.IsForbidden(err) {
-			writeError(w, r, http.StatusForbidden, err)
-			return
-		}
-		h.logger.Error("Failed to update profile", "request_id", requestID, "error", err)
-		writeError(w, r, http.StatusInternalServerError, fmt.Errorf("failed to update profile: %w", err))
+		h.writeProfileUpdateError(w, r, err)
 		return
 	}
 
@@ -349,6 +351,59 @@ func (h *ProfileHandler) UpdateProfile(w http.ResponseWriter, r *http.Request) {
 	if h.metrics != nil {
 		h.metrics.Counter("api_profiles_updated_total", nil)
 	}
+}
+
+// writeProfileUpdateError maps an error from reading or updating a profile
+// during PUT /profiles/{id} to its HTTP status.
+func (h *ProfileHandler) writeProfileUpdateError(w http.ResponseWriter, r *http.Request, err error) {
+	switch {
+	case errors.IsNotFound(err):
+		writeError(w, r, http.StatusNotFound, fmt.Errorf("profile not found"))
+	case errors.IsForbidden(err):
+		writeError(w, r, http.StatusForbidden, err)
+	default:
+		h.logger.Error("Failed to update profile",
+			"request_id", getRequestIDFromContext(r.Context()), "error", err)
+		writeError(w, r, http.StatusInternalServerError, fmt.Errorf("failed to update profile: %w", err))
+	}
+}
+
+// validateStoredHostGroupSizes checks an update that sends only one of the
+// host group sizes against the stored size it pairs with, which the options
+// merge keeps. It returns invalid for a pair that create would reject, and err
+// when the stored profile cannot be read.
+func (h *ProfileHandler) validateStoredHostGroupSizes(
+	ctx context.Context, id string, req *ProfileRequest, fields map[string]json.RawMessage,
+) (invalid, err error) {
+	_, minSent := fields[optMinHostGroupSize]
+	_, maxSent := fields[optMaxHostGroupSize]
+	if minSent == maxSent {
+		// Both sent: validateHostGroupSizes has checked the pair. Neither: nothing changes.
+		return nil, nil
+	}
+	profile, err := h.service.GetProfile(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	_, stored := parseProfileOptions(string(profile.Options))
+	minSize, maxSize := req.MinHostGroupSize, req.MaxHostGroupSize
+	if minSent {
+		maxSize = storedInt(stored[optMaxHostGroupSize])
+	} else {
+		minSize = storedInt(stored[optMinHostGroupSize])
+	}
+	if maxSize > 0 && minSize > maxSize {
+		return errMinAboveMaxHostGroup, nil
+	}
+	return nil, nil
+}
+
+// storedInt reads an integer option, which JSON holds as a number.
+func storedInt(v interface{}) int {
+	if n, ok := v.(float64); ok {
+		return int(n)
+	}
+	return 0
 }
 
 // DeleteProfile handles DELETE /api/v1/profiles/{id} - delete a profile.
@@ -692,7 +747,7 @@ func (h *ProfileHandler) validateHostGroupSizes(req *ProfileRequest) error {
 		return fmt.Errorf("min host group size cannot be negative")
 	}
 	if req.MinHostGroupSize > req.MaxHostGroupSize && req.MaxHostGroupSize > 0 {
-		return fmt.Errorf("min host group size cannot be greater than max host group size")
+		return errMinAboveMaxHostGroup
 	}
 	return nil
 }
@@ -748,12 +803,21 @@ func buildProfileOptions(req *ProfileRequest) map[string]interface{} {
 	return options
 }
 
+// Option keys for the host group sizes, which are validated as a pair.
+const (
+	optMinHostGroupSize = "min_host_group_size"
+	optMaxHostGroupSize = "max_host_group_size"
+)
+
+// errMinAboveMaxHostGroup rejects a min host group size above the max.
+var errMinAboveMaxHostGroup = stderrors.New("min host group size cannot be greater than max host group size")
+
 // profileOptionKeys are the request fields that are stored in a profile's
 // options column, by their JSON names.
 var profileOptionKeys = []string{
 	"service_detection", "os_detection", "script_scan", "udp_scan",
 	"max_retries", "host_timeout", "scan_delay", "max_rate_pps",
-	"max_host_group_size", "min_host_group_size", "default",
+	optMaxHostGroupSize, optMinHostGroupSize, "default",
 }
 
 // buildProfileUpdateOptions returns the options an update changes: the
