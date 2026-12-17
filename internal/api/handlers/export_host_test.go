@@ -59,6 +59,8 @@ func TestHostHandler_ExportHosts_CSVFormat(t *testing.T) {
 	defer ctrl.Finish()
 
 	host := sampleHost("192.168.1.1")
+	notes := "rack 4, \"spare\"\nline two"
+	host.Notes = &notes
 
 	// One host returned on first page — loop stops without a second call.
 	store.EXPECT().
@@ -81,6 +83,7 @@ func TestHostHandler_ExportHosts_CSVFormat(t *testing.T) {
 	assert.Equal(t, "hostname", header[1])
 	assert.Equal(t, "open_port_count", header[8])
 	assert.Equal(t, "device_type", header[9])
+	assert.Equal(t, "notes", header[10])
 
 	data := rows[1]
 	assert.Equal(t, "192.168.1.1", data[0])
@@ -88,6 +91,7 @@ func TestHostHandler_ExportHosts_CSVFormat(t *testing.T) {
 	assert.Equal(t, "up", data[5])
 	assert.Equal(t, "3", data[8]) // open_port_count field (OpenPorts)
 	assert.Equal(t, "unknown", data[9], "unclassified hosts export as unknown")
+	assert.Equal(t, "rack 4, \"spare\"\nline two", data[10])
 }
 
 func TestHostHandler_ExportHosts_JSONFormat(t *testing.T) {
@@ -119,6 +123,27 @@ func TestHostHandler_ExportHosts_JSONFormat(t *testing.T) {
 	assert.Equal(t, "up", rows[0]["status"])
 	assert.Equal(t, float64(3), rows[0]["open_port_count"])
 	assert.Equal(t, "unknown", rows[0]["device_type"])
+	assert.Equal(t, "", rows[0]["notes"], "a host without notes exports an empty string")
+}
+
+func TestHostHandler_ExportHosts_JSONIncludesNotes(t *testing.T) {
+	h, store, ctrl := newHostHandlerWithMock(t)
+	defer ctrl.Finish()
+
+	host := sampleHost("10.1.2.4")
+	notes := "swap the disk"
+	host.Notes = &notes
+	store.EXPECT().
+		ListHosts(gomock.Any(), gomock.Any(), 0, exportPageSize).
+		Return([]*db.Host{host}, int64(1), nil)
+
+	w := httptest.NewRecorder()
+	h.ExportHosts(w, httptest.NewRequest(http.MethodGet, "/api/v1/hosts/export?format=json", nil))
+
+	var rows []map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &rows))
+	require.Len(t, rows, 1)
+	assert.Equal(t, "swap the disk", rows[0]["notes"])
 }
 
 func TestHostHandler_ExportHosts_ContentDispositionFilename(t *testing.T) {

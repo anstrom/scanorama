@@ -31,6 +31,8 @@ const (
 //
 //	@Summary	Export hosts as CSV or JSON
 //	@Description	Streams all hosts matching the active filters as a file download.
+//	@Description	Columns: ip, hostname, mac, vendor, os, status, first_seen, last_seen,
+//	@Description	open_port_count, device_type, notes.
 //	@Description	Uses chunked DB reads so large exports do not buffer in memory.
 //	@Tags	Hosts
 //	@Produce	text/csv,application/json
@@ -104,7 +106,7 @@ func (h *HostHandler) exportHostsCSV(w http.ResponseWriter, ctx context.Context,
 	// Write header row.
 	header := []string{
 		"ip", exportColHostname, "mac", "vendor", "os",
-		responseKeyStatus, "first_seen", "last_seen", "open_port_count", deviceTypeKey,
+		responseKeyStatus, "first_seen", "last_seen", "open_port_count", deviceTypeKey, "notes",
 	}
 	if err := cw.Write(header); err != nil {
 		return
@@ -185,6 +187,7 @@ type hostExportRow struct {
 	LastSeen      string `json:"last_seen"`
 	OpenPortCount int    `json:"open_port_count"`
 	DeviceType    string `json:"device_type"`
+	Notes         string `json:"notes"`
 }
 
 func hostToExportJSON(host *db.Host) hostExportRow {
@@ -195,6 +198,7 @@ func hostToExportJSON(host *db.Host) hostExportRow {
 		LastSeen:      host.LastSeen.UTC().Format(time.RFC3339),
 		OpenPortCount: host.OpenPorts,
 		DeviceType:    exportDeviceType(host),
+		Notes:         stringValue(host.Notes),
 	}
 	if host.Hostname != nil {
 		row.Hostname = *host.Hostname
@@ -239,6 +243,7 @@ func hostToCSVRow(host *db.Host) []string {
 		host.LastSeen.UTC().Format(time.RFC3339),
 		strconv.Itoa(host.OpenPorts),
 		exportDeviceType(host),
+		stringValue(host.Notes),
 	}
 }
 

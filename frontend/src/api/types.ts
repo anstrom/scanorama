@@ -680,6 +680,8 @@ export interface paths {
         /**
          * Export hosts as CSV or JSON
          * @description Streams all hosts matching the active filters as a file download.
+         *     Columns: ip, hostname, mac, vendor, os, status, first_seen, last_seen,
+         *     open_port_count, device_type, notes.
          *     Uses chunked DB reads so large exports do not buffer in memory.
          */
         get: operations["exportHosts"];
