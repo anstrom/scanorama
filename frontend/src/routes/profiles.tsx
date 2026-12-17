@@ -424,6 +424,7 @@ function ProfileDetailPanel({
             description: p.description,
             scan_type: p.scan_type,
             ports: p.ports,
+            udp_scan: p.udp_scan,
           }}
           onClose={() => setShowEditModal(false)}
           onSaved={() => setShowEditModal(false)}

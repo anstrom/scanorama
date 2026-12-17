@@ -25,6 +25,7 @@ export interface ProfileFormModalProps {
     description?: string;
     scan_type?: string;
     ports?: string;
+    udp_scan?: boolean;
   };
   onClose: () => void;
   onSaved?: () => void;
@@ -43,7 +44,12 @@ export function ProfileFormModal({
   const [scanType, setScanType] = useState(initial?.scan_type ?? "connect");
   const [ports, setPorts] = useState(initial?.ports ?? "");
   const [description, setDescription] = useState(initial?.description ?? "");
+  const [udpScan, setUdpScan] = useState(initial?.udp_scan ?? false);
   const [error, setError] = useState<string | null>(null);
+
+  // The Connect scan cannot run -sU, so the option does not apply to it.
+  const udpUnavailable = scanType === "connect";
+  const hasUdpPorts = /(^|[^A-Za-z])U:/i.test(ports);
 
   const { toast } = useToast();
   const { mutateAsync: createProfile, isPending: isCreating } =
@@ -67,6 +73,7 @@ export function ProfileFormModal({
       scan_type: scanType as CreateProfileRequest["scan_type"],
       ports: ports.trim() || undefined,
       description: description.trim() || undefined,
+      udp_scan: udpScan && !udpUnavailable,
     };
 
     try {
@@ -184,6 +191,34 @@ export function ProfileFormModal({
                 </option>
               ))}
             </select>
+          </div>
+
+          {/* Include UDP */}
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <input
+                id={`${id}-udp`}
+                type="checkbox"
+                checked={udpScan && !udpUnavailable}
+                disabled={udpUnavailable}
+                aria-describedby={`${id}-udp-hint`}
+                onChange={(e) => setUdpScan(e.target.checked)}
+                className="rounded border-border"
+              />
+              <label
+                htmlFor={`${id}-udp`}
+                className="text-xs font-medium text-text-primary"
+              >
+                Include UDP (-sU)
+              </label>
+            </div>
+            <p id={`${id}-udp-hint`} className="text-xs text-text-muted">
+              {udpUnavailable
+                ? "UDP needs raw sockets, so it is not available with a Connect scan. Choose SYN, ACK, Aggressive or Comprehensive."
+                : udpScan && !hasUdpPorts
+                  ? "Without U: ports nmap scans its top 1000 UDP ports, which is slow. Add U: ports, for example T:80,443,U:53,161."
+                  : "Also scans UDP ports. Slower than TCP and needs raw sockets."}
+            </p>
           </div>
 
           {/* Ports */}
