@@ -348,6 +348,7 @@ func TestGrabZGrabHTTP_RedirectToOtherIP(t *testing.T) {
 			&sc,              // http_status_code: 302
 			&otherURL,        // http_redirect: the refused target
 			sqlmock.AnyArg(), // http_response_headers
+			sqlmock.AnyArg(), // http_title
 			sqlmock.AnyArg(), // scanned_at
 		).WillReturnResult(sqlmock.NewResult(1, 1))
 
@@ -396,6 +397,7 @@ func TestGrabZGrabHTTP_RedirectToSameIP(t *testing.T) {
 			&sc,              // http_status_code: 200 from the followed redirect
 			&final,           // http_redirect: the final URL
 			sqlmock.AnyArg(), // http_response_headers
+			sqlmock.AnyArg(), // http_title
 			sqlmock.AnyArg(), // scanned_at
 		).WillReturnResult(sqlmock.NewResult(1, 1))
 
@@ -435,6 +437,7 @@ func TestGrabZGrabHTTP_RedirectToHostname(t *testing.T) {
 			&sc,              // http_status_code: 302
 			&redirect,        // http_redirect: the Location target
 			sqlmock.AnyArg(), // http_response_headers
+			sqlmock.AnyArg(), // http_title
 			sqlmock.AnyArg(), // scanned_at
 		).WillReturnResult(sqlmock.NewResult(1, 1))
 
@@ -919,8 +922,8 @@ func TestGrabOne_UnknownService_CapExceeded(t *testing.T) {
 // ── storeZGrabHTTPBanner — response variants ──────────────────────────────────
 
 // UpsertHTTPPortData args: id, host_id, port, protocol, raw_banner, service,
-// version, http_status_code, http_redirect, http_response_headers, scanned_at.
-// ($1 through $11 — see repository_banners.go:UpsertHTTPPortData)
+// version, http_status_code, http_redirect, http_response_headers, http_title, scanned_at.
+// ($1 through $12 — see repository_banners.go:UpsertHTTPPortData)
 
 // TestStoreZGrabHTTPBanner_HTTP200 verifies that a plain-HTTP 200 response
 // stores service="http" and http_status_code=200.
@@ -943,6 +946,7 @@ func TestStoreZGrabHTTPBanner_HTTP200(t *testing.T) {
 			&sc,              // http_status_code: 200
 			(*string)(nil),   // http_redirect
 			sqlmock.AnyArg(), // http_response_headers
+			sqlmock.AnyArg(), // http_title
 			sqlmock.AnyArg(), // scanned_at
 		).WillReturnResult(sqlmock.NewResult(1, 1))
 
@@ -979,6 +983,7 @@ func TestStoreZGrabHTTPBanner_UnfollowedRedirect(t *testing.T) {
 			&sc,              // http_status_code: 302
 			&redirect,        // http_redirect: the Location target
 			sqlmock.AnyArg(), // http_response_headers
+			sqlmock.AnyArg(), // http_title
 			sqlmock.AnyArg(), // scanned_at
 		).WillReturnResult(sqlmock.NewResult(1, 1))
 
@@ -1043,6 +1048,7 @@ func TestStoreZGrabHTTPBanner_HTTPS(t *testing.T) {
 			&sc,              // http_status_code: 200
 			(*string)(nil),   // http_redirect
 			sqlmock.AnyArg(), // http_response_headers
+			sqlmock.AnyArg(), // http_title
 			sqlmock.AnyArg(), // scanned_at
 		).WillReturnResult(sqlmock.NewResult(1, 1))
 
@@ -1081,6 +1087,7 @@ func TestStoreZGrabHTTPBanner_ServerHeader(t *testing.T) {
 			&sc,              // http_status_code: 200
 			(*string)(nil),   // http_redirect
 			sqlmock.AnyArg(), // http_response_headers (includes Server)
+			sqlmock.AnyArg(), // http_title
 			sqlmock.AnyArg(), // scanned_at
 		).WillReturnResult(sqlmock.NewResult(1, 1))
 

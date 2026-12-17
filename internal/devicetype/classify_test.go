@@ -80,6 +80,7 @@ func TestClassify_EachType(t *testing.T) {
 		{"nas: Synology vendor", Signals{Vendor: "Synology Incorporated"}, NAS},
 		{"nas: DS hostname + iSCSI", Signals{Hostnames: names("ds920"), OpenPorts: ports(tcp(3260))}, NAS},
 		{"nas: TrueNAS banner", Signals{Banners: []string{"TrueNAS SCALE web interface"}}, NAS},
+		{"nas: HTTP banner with page title", Signals{Banners: []string{"HTTP 200 http - Synology DiskStation"}}, NAS},
 		{"nas: QNAP OID", Signals{SNMPSysObjectID: "1.3.6.1.4.1.24681.1"}, NAS},
 
 		// Peripherals and personal devices.

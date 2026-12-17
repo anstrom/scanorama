@@ -74,10 +74,11 @@ func (r *BannerRepository) UpsertNSEPortData(ctx context.Context, b *PortBanner)
 }
 
 // UpsertHTTPPortData writes HTTP-specific banner fields (status code, redirect,
-// response headers, raw banner, service, version) for a port. The service is
-// identified from the response, so service_guessed is cleared. On conflict it
-// overwrites all HTTP-related columns but leaves http_title and
-// ssh_key_fingerprint untouched (those are owned by NSE storage).
+// response headers, raw banner, service, version, title) for a port. The
+// service is identified from the response, so service_guessed is cleared. On
+// conflict it overwrites all HTTP-related columns. http_title is replaced only
+// by a new non-null title, so a title from NSE storage survives a response
+// without one; ssh_key_fingerprint is left untouched.
 func (r *BannerRepository) UpsertHTTPPortData(ctx context.Context, b *PortBanner) error {
 	if b.ID == uuid.Nil {
 		b.ID = uuid.New()
@@ -87,8 +88,8 @@ func (r *BannerRepository) UpsertHTTPPortData(ctx context.Context, b *PortBanner
 	_, err := r.db.ExecContext(ctx, `
 		INSERT INTO port_banners
 			(id, host_id, port, protocol, raw_banner, service, version,
-			 http_status_code, http_redirect, http_response_headers, scanned_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+			 http_status_code, http_redirect, http_response_headers, http_title, scanned_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 		ON CONFLICT (host_id, port, protocol) DO UPDATE SET
 			raw_banner            = EXCLUDED.raw_banner,
 			service               = EXCLUDED.service,
@@ -97,9 +98,10 @@ func (r *BannerRepository) UpsertHTTPPortData(ctx context.Context, b *PortBanner
 			http_status_code      = EXCLUDED.http_status_code,
 			http_redirect         = EXCLUDED.http_redirect,
 			http_response_headers = EXCLUDED.http_response_headers,
+			http_title            = COALESCE(EXCLUDED.http_title, port_banners.http_title),
 			scanned_at            = EXCLUDED.scanned_at`,
 		b.ID, b.HostID, b.Port, b.Protocol, b.RawBanner, b.Service, b.Version,
-		b.HTTPStatusCode, b.HTTPRedirect, b.HTTPResponseHeaders, b.ScannedAt)
+		b.HTTPStatusCode, b.HTTPRedirect, b.HTTPResponseHeaders, b.HTTPTitle, b.ScannedAt)
 	if err != nil {
 		return sanitizeDBError("upsert http port data", err)
 	}
