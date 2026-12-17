@@ -2162,8 +2162,18 @@ definitions:
     properties:
       next_run:
         type: string
+      next_runs:
+        description: NextRuns lists the next five executions, starting with NextRun.
+        items:
+          type: string
+        type: array
+      timezone:
+        description: Timezone is the zone the scheduler evaluates the expression in.
+        type: string
     required:
     - next_run
+    - next_runs
+    - timezone
     type: object
   handlers.ScheduleRequest:
     properties:
@@ -2342,6 +2352,10 @@ definitions:
         items:
           type: string
         type: array
+      timezone:
+        description: Timezone is the zone the scheduler evaluates cron expressions
+          in.
+        type: string
       type:
         enum:
         - scan

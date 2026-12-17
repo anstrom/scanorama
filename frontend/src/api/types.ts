@@ -3180,6 +3180,10 @@ export interface components {
         };
         "handlers.SchedulePreviewResponse": {
             next_run: string;
+            /** @description NextRuns lists the next five executions, starting with NextRun. */
+            next_runs: string[];
+            /** @description Timezone is the zone the scheduler evaluates the expression in. */
+            timezone: string;
         };
         "handlers.ScheduleRequest": {
             cron_expr: string;
@@ -3273,6 +3277,8 @@ export interface components {
             status?: string;
             success_count?: number;
             tags?: string[];
+            /** @description Timezone is the zone the scheduler evaluates cron expressions in. */
+            timezone?: string;
             /** @enum {string} */
             type?: "scan" | "discovery" | "smart_scan";
             updated_at?: string;

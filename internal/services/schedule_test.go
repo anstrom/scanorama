@@ -715,3 +715,94 @@ func TestPreviewCronSpringForward(t *testing.T) {
 	// The local clock skips 02:30 on the 29th.
 	assert.Equal(t, time.Date(2026, time.March, 30, 2, 30, 0, 0, loc), next)
 }
+
+func TestPreviewCronRejectsDescriptors(t *testing.T) {
+	for _, expr := range []string{"@daily", "@every 5m", " @hourly"} {
+		_, err := PreviewCronExpression(expr, time.Now())
+		require.Error(t, err, expr)
+		assert.Contains(t, err.Error(), "descriptors")
+	}
+	assert.Error(t, ValidateCronExpression("@daily"))
+}
+
+func TestPreviewCronEmptyExpression(t *testing.T) {
+	_, err := PreviewCronExpression("", time.Now())
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "required")
+}
+
+func TestUpcomingRuns(t *testing.T) {
+	after := time.Date(2026, time.January, 1, 1, 0, 0, 0, time.UTC)
+	runs, err := UpcomingRuns("TZ=UTC 0 2 * * *", after, PreviewRunCount)
+	require.NoError(t, err)
+	require.Len(t, runs, PreviewRunCount)
+	for i, run := range runs {
+		assert.Equal(t, time.Date(2026, time.January, 1+i, 2, 0, 0, 0, time.UTC), run)
+	}
+	_, err = UpcomingRuns("invalid", after, PreviewRunCount)
+	assert.Error(t, err)
+	runs, err = UpcomingRuns("0 0 30 2 *", after, PreviewRunCount)
+	require.NoError(t, err)
+	assert.Empty(t, runs)
+}
+
+func TestUpcomingRunsDSTFallBack(t *testing.T) {
+	loc, err := time.LoadLocation("Europe/Oslo")
+	require.NoError(t, err)
+	// Clocks go back at 03:00 CEST on 2026-10-25, so 02:30 happens twice.
+	before := time.Date(2026, time.October, 24, 12, 0, 0, 0, loc)
+	runs, err := UpcomingRuns("TZ=Europe/Oslo 30 2 * * *", before, 3)
+	require.NoError(t, err)
+	require.Len(t, runs, 3)
+	// The scheduler's library fires on both 02:30s, an hour apart, then
+	// resumes daily. The preview must show what the scheduler will do.
+	assert.Equal(t, "2026-10-25 02:30 +0200", runs[0].In(loc).Format("2006-01-02 15:04 -0700"))
+	assert.Equal(t, "2026-10-25 02:30 +0100", runs[1].In(loc).Format("2006-01-02 15:04 -0700"))
+	assert.Equal(t, time.Hour, runs[1].Sub(runs[0]))
+	assert.Equal(t, "2026-10-26 02:30 +0100", runs[2].In(loc).Format("2006-01-02 15:04 -0700"))
+	assert.Equal(t, "Europe/Oslo", RunTimezone(runs[0]))
+
+	hourly, err := UpcomingRuns("TZ=Europe/Oslo 0 * * * *", time.Date(2026, time.October, 25, 0, 30, 0, 0, time.UTC), 6)
+	require.NoError(t, err)
+	for i := 1; i < len(hourly); i++ {
+		assert.True(t, hourly[i].After(hourly[i-1]), "runs must strictly increase")
+	}
+}
+
+func TestResolveSchedulerZone(t *testing.T) {
+	oslo, err := time.LoadLocation("Europe/Oslo")
+	require.NoError(t, err)
+	now := time.Date(2026, time.June, 1, 12, 0, 0, 0, time.UTC)
+	osloPath := "/usr/share/zoneinfo/Europe/Oslo"
+	kolkata := time.FixedZone("IST", 5*3600+1800)
+	for name, tc := range map[string]struct {
+		tz, link string
+		set      bool
+		local    *time.Location
+		want     string
+	}{
+		"TZ names a zone":             {tz: "Europe/Oslo", set: true, local: oslo, want: "Europe/Oslo"},
+		"TZ with colon":               {tz: ":Europe/Oslo", set: true, local: oslo, want: "Europe/Oslo"},
+		"TZ absolute zoneinfo path":   {tz: osloPath, set: true, local: oslo, want: "Europe/Oslo"},
+		"TZ set but empty is UTC":     {tz: "", set: true, local: time.UTC, want: "UTC"},
+		"TZ unknown is UTC":           {tz: "Not/AZone", set: true, local: time.UTC, want: "UTC"},
+		"TZ wins over localtime link": {tz: "", set: true, link: osloPath, local: time.UTC, want: "UTC"},
+		"link used when TZ unset":     {link: osloPath, local: oslo, want: "Europe/Oslo"},
+		"link disagrees with local":   {link: osloPath, local: time.UTC, want: "UTC"},
+		"nothing configured":          {local: time.UTC, want: "UTC"},
+		"whole-hour fixed zone":       {local: time.FixedZone("X", 2*3600), want: "Etc/GMT-2"},
+		"half-hour fixed zone":        {local: kolkata, want: "+05:30"},
+		"negative whole hour":         {local: time.FixedZone("X", -5*3600), want: "Etc/GMT+5"},
+		"abbreviation is never sent":  {tz: "CEST", set: true, local: oslo, want: "Etc/GMT-2"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tc.want, resolveSchedulerZone(tc.tz, tc.set, tc.link, tc.local, now))
+		})
+	}
+}
+
+func TestExprLocation(t *testing.T) {
+	assert.Equal(t, "Europe/Oslo", ExprLocation("TZ=Europe/Oslo 0 2 * * *").String())
+	assert.Equal(t, "Asia/Tokyo", ExprLocation("CRON_TZ=Asia/Tokyo 0 2 * * *").String())
+	assert.Nil(t, ExprLocation("0 2 * * *"))
+}

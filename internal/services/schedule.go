@@ -8,7 +8,9 @@ import (
 	stderrors "errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -325,6 +327,12 @@ var cronParser = cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month 
 // parseSchedule guards incomplete timezone prefixes while a user is typing.
 // robfig/cron slices up to the first space before validating the field count.
 func parseSchedule(expr string) (cron.Schedule, error) {
+	if strings.HasPrefix(strings.TrimSpace(expr), "@") {
+		// The scheduler's parser would accept @daily and @every, but schedules
+		// are stored as five-field expressions only, so reject descriptors
+		// here with a message that says why.
+		return nil, fmt.Errorf("descriptors such as @daily are not supported; use a five-field expression")
+	}
 	if strings.HasPrefix(expr, "TZ=") || strings.HasPrefix(expr, "CRON_TZ=") {
 		prefix, _, ok := strings.Cut(expr, " ")
 		if !ok || strings.HasSuffix(prefix, "=") {
@@ -362,5 +370,143 @@ func PreviewCronExpression(cronExpr string, after time.Time) (time.Time, error) 
 			fmt.Sprintf("cron expression %q never fires", cronExpr),
 		)
 	}
-	return next, nil
+	return next.In(exprLocation(cronExpr, next.Location())), nil
+}
+
+// PreviewRunCount is how many upcoming executions a schedule preview lists.
+const PreviewRunCount = 5
+
+var (
+	schedulerZoneOnce sync.Once
+	schedulerZoneName string
+)
+
+// SchedulerTimezone names the zone the scheduler evaluates cron expressions
+// in, resolved once at first use. The result is an IANA name or fixed offset a
+// browser's Intl accepts, and it reads the same offsets as time.Local.
+func SchedulerTimezone(_ time.Time) string {
+	schedulerZoneOnce.Do(func() {
+		tz, set := os.LookupEnv("TZ")
+		link, _ := os.Readlink("/etc/localtime")
+		schedulerZoneName = resolveSchedulerZone(tz, set, link, time.Local, time.Now())
+	})
+	return schedulerZoneName
+}
+
+// resolveSchedulerZone mirrors how Go picks time.Local: TZ wins when set (empty
+// or unknown means UTC), and /etc/localtime applies only when TZ is unset. A
+// candidate name is used only if it has the same offsets as local in winter
+// and summer; otherwise the zone is reported as a fixed offset.
+func resolveSchedulerZone(tz string, tzSet bool, localtimeLink string, local *time.Location, now time.Time) string {
+	var candidate string
+	switch {
+	case tzSet && tz == "":
+		return "UTC"
+	case tzSet:
+		candidate = zoneNameFromPath(strings.TrimPrefix(tz, ":"))
+	default:
+		candidate = zoneNameFromPath(localtimeLink)
+	}
+	if candidate != "" && candidate != "Local" {
+		if loc, err := time.LoadLocation(candidate); err == nil && sameOffsets(loc, local, now) {
+			return candidate
+		}
+	}
+	return fixedZoneName(local, now)
+}
+
+// zoneNameFromPath turns "/usr/share/zoneinfo/Europe/Oslo" into "Europe/Oslo".
+func zoneNameFromPath(v string) string {
+	if _, name, ok := strings.Cut(v, "zoneinfo/"); ok {
+		return name
+	}
+	if strings.HasPrefix(v, "/") {
+		return ""
+	}
+	return v
+}
+
+func sameOffsets(a, b *time.Location, now time.Time) bool {
+	for _, m := range []time.Month{time.January, time.July} {
+		at := time.Date(now.Year(), m, 15, 12, 0, 0, 0, time.UTC)
+		_, oa := at.In(a).Zone()
+		_, ob := at.In(b).Zone()
+		if oa != ob {
+			return false
+		}
+	}
+	return true
+}
+
+// fixedZoneName names loc's current offset: "UTC", "Etc/GMT-2" (the sign is
+// inverted in that family) for whole hours, or "+05:30".
+func fixedZoneName(loc *time.Location, now time.Time) string {
+	_, off := now.In(loc).Zone()
+	const secsPerHour = 3600
+	const minsPerHour = 60
+	switch {
+	case off == 0:
+		return "UTC"
+	case off%secsPerHour == 0 && off/secsPerHour >= -12 && off/secsPerHour <= 14:
+		return fmt.Sprintf("Etc/GMT%+d", -off/secsPerHour)
+	default:
+		sign := '+'
+		if off < 0 {
+			sign, off = '-', -off
+		}
+		return fmt.Sprintf("%c%02d:%02d", sign, off/secsPerHour, off%secsPerHour/minsPerHour)
+	}
+}
+
+// UpcomingRuns returns the next n times cronExpr fires after t, in the zone
+// the scheduler evaluates it in. Each run is computed from the previous one.
+// When a zone repeats an hour, the cron library fires in both, as the
+// scheduler does.
+func UpcomingRuns(cronExpr string, t time.Time, n int) ([]time.Time, error) {
+	sched, err := parseSchedule(cronExpr)
+	if err != nil {
+		return nil, err
+	}
+	loc := exprLocation(cronExpr, t.Location())
+	runs := make([]time.Time, 0, n)
+	for len(runs) < n {
+		next := sched.Next(t)
+		if next.IsZero() {
+			break
+		}
+		runs = append(runs, next.In(loc))
+		t = next
+	}
+	return runs, nil
+}
+
+// RunTimezone names the zone run is expressed in: the zone from a TZ= prefix
+// in the expression, or else the scheduler's own.
+func RunTimezone(run time.Time) string {
+	if name := run.Location().String(); name != "Local" && name != "" {
+		return name
+	}
+	return SchedulerTimezone(run)
+}
+
+// exprLocation is the zone a prefix names, or fallback. The cron library
+// returns times in the caller's zone, not the expression's.
+func exprLocation(expr string, fallback *time.Location) *time.Location {
+	if loc := ExprLocation(expr); loc != nil {
+		return loc
+	}
+	return fallback
+}
+
+// ExprLocation is the zone a TZ= or CRON_TZ= prefix names, or nil.
+func ExprLocation(expr string) *time.Location {
+	prefix, _, _ := strings.Cut(strings.TrimSpace(expr), " ")
+	for _, key := range []string{"TZ=", "CRON_TZ="} {
+		if name, ok := strings.CutPrefix(prefix, key); ok {
+			if loc, err := time.LoadLocation(name); err == nil {
+				return loc
+			}
+		}
+	}
+	return nil
 }
