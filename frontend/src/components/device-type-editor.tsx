@@ -1,4 +1,5 @@
-import { useSetDeviceType } from "../api/hooks/use-hosts";
+import { RefreshCw } from "lucide-react";
+import { useReclassifyDeviceType, useSetDeviceType } from "../api/hooks/use-hosts";
 import type { components } from "../api/types";
 import { getErrorMessage } from "../api/errors";
 import { cn } from "../lib/utils";
@@ -56,6 +57,7 @@ export function DeviceTypeEditor({
 }: DeviceTypeEditorProps) {
   const { toast } = useToast();
   const { mutateAsync, isPending } = useSetDeviceType();
+  const { mutateAsync: reclassify, isPending: isReclassifying } = useReclassifyDeviceType();
   const manual = source === "manual";
   const current = manual ? toDeviceType(type) : AUTOMATIC;
 
@@ -73,6 +75,18 @@ export function DeviceTypeEditor({
         ? `Device type set to ${DEVICE_TYPE_META[deviceType].label}.`
         : "Device type is detected automatically again.",
     );
+  }
+
+  async function handleReclassify() {
+    let label: string;
+    try {
+      const host = await reclassify(hostId);
+      label = DEVICE_TYPE_META[toDeviceType(host?.device_type)].label;
+    } catch (err) {
+      toast.error(getErrorMessage(err, "Failed to reclassify the device type."));
+      return;
+    }
+    toast.success(`Reclassified: ${label}.`);
   }
 
   return (
@@ -97,9 +111,21 @@ export function DeviceTypeEditor({
           ))}
         </select>
       </div>
-      <p className="text-[11px] text-text-muted">
-        {deviceTypeProvenance(source, confidence)}
-      </p>
+      <div className="flex items-center gap-2 text-[11px] text-text-muted">
+        <span>{deviceTypeProvenance(source, confidence)}</span>
+        {!manual && (
+          <button
+            type="button"
+            onClick={() => void handleReclassify()}
+            disabled={isReclassifying}
+            title="Run the classifier on this host's stored signals now"
+            className="ml-auto inline-flex items-center gap-1 hover:text-accent disabled:opacity-50 transition-colors"
+          >
+            <RefreshCw className={cn("h-3 w-3", isReclassifying && "animate-spin")} aria-hidden="true" />
+            Reclassify
+          </button>
+        )}
+      </div>
       {!manual && evidence && evidence.length > 0 && (
         <ul aria-label="Device type evidence" className="space-y-0.5 text-[11px] text-text-muted">
           {evidence.map((e, i) => (
