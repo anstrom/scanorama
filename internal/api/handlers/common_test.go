@@ -106,6 +106,10 @@ func (nilScheduleServicer) ValidateReferences(_ context.Context, _ uuid.UUID, _ 
 	panic("nilScheduleServicer: ValidateReferences called unexpectedly")
 }
 
+func (nilScheduleServicer) RunSchedule(_ context.Context, _ uuid.UUID) error {
+	panic("nilScheduleServicer: RunSchedule called unexpectedly")
+}
+
 // nilDiscoveryStore is a DiscoveryStore that panics if any method is called.
 type nilDiscoveryStore struct{}
 

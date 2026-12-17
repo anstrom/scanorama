@@ -4,6 +4,7 @@
 package handlers
 
 import (
+	stderrors "errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -1012,6 +1013,78 @@ func applyJobTargetingToScheduleResponse(cfg map[string]interface{}, resp *Sched
 				resp.OSFamily = append(resp.OSFamily, name)
 			}
 		}
+	}
+}
+
+// ScheduleRunResponse confirms that a schedule's run has started.
+type ScheduleRunResponse struct {
+	ScheduleID uuid.UUID `json:"schedule_id"`
+	Status     string    `json:"status" enums:"started"`
+	Message    string    `json:"message"`
+	Timestamp  time.Time `json:"timestamp"`
+	RequestID  string    `json:"request_id"`
+}
+
+// RunSchedule handles POST /api/v1/schedules/{id}/run - start a schedule now.
+//
+//	@Summary	Run schedule now
+//	@Description	Start one run of an enabled schedule right away, outside its cron schedule,
+//	@Description	with its stored settings. Returns as soon as the run has started.
+//	@Tags	Schedules
+//	@Produce	json
+//	@Param	scheduleId path string true "Schedule ID" format(uuid)
+//	@Success	202 {object} ScheduleRunResponse
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	409 {object} ErrorResponse "The schedule is disabled or already running"
+//	@Failure	500 {object} ErrorResponse
+//	@Failure	503 {object} ErrorResponse "No scheduler is running"
+//	@Security	ApiKeyAuth
+//	@Router	/schedules/{scheduleId}/run [post]
+//	@ID	runSchedule
+func (h *ScheduleHandler) RunSchedule(w http.ResponseWriter, r *http.Request) {
+	requestID := getRequestIDFromContext(r.Context())
+
+	scheduleID, err := extractUUIDFromPath(r)
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, err)
+		return
+	}
+
+	h.logger.Info("Running schedule now", "request_id", requestID, "schedule_id", scheduleID)
+
+	if err := h.service.RunSchedule(r.Context(), scheduleID); err != nil {
+		h.writeRunScheduleError(w, r, scheduleID, err)
+		return
+	}
+
+	writeJSON(w, r, http.StatusAccepted, ScheduleRunResponse{
+		ScheduleID: scheduleID,
+		Status:     "started",
+		Message:    "Schedule run started",
+		Timestamp:  time.Now().UTC(),
+		RequestID:  requestID,
+	})
+}
+
+// writeRunScheduleError answers a RunSchedule failure with its status code.
+// A conflict carries the reason without its error-code prefix.
+func (h *ScheduleHandler) writeRunScheduleError(
+	w http.ResponseWriter, r *http.Request, scheduleID uuid.UUID, err error,
+) {
+	var scanErr *errors.ScanError
+	switch {
+	case errors.IsNotFound(err):
+		writeError(w, r, http.StatusNotFound, fmt.Errorf("schedule not found"))
+	case errors.IsConflict(err) && stderrors.As(err, &scanErr):
+		writeError(w, r, http.StatusConflict, stderrors.New(scanErr.Message))
+	case stderrors.Is(err, services.ErrSchedulerUnavailable):
+		writeError(w, r, http.StatusServiceUnavailable, err)
+	default:
+		h.logger.Error("Failed to run schedule", "request_id", getRequestIDFromContext(r.Context()),
+			"schedule_id", scheduleID, "error", err)
+		writeError(w, r, http.StatusInternalServerError, fmt.Errorf("failed to run schedule: %w", err))
 	}
 }
 

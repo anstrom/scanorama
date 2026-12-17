@@ -61,6 +61,10 @@ type ScheduleServicer interface {
 	// schedule names exist. uuid.Nil skips the network; an empty or "auto"
 	// profileID skips the profile.
 	ValidateReferences(ctx context.Context, networkID uuid.UUID, profileID string) error
+	// RunSchedule starts one run of an enabled schedule now. A disabled or
+	// already running schedule is a conflict; services.ErrSchedulerUnavailable
+	// means no scheduler is running.
+	RunSchedule(ctx context.Context, id uuid.UUID) error
 }
 
 // DiscoveryStore is the subset of *db.DB used by DiscoveryHandler.

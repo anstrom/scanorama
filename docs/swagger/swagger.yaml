@@ -2165,6 +2165,21 @@ definitions:
       updated_at:
         type: string
     type: object
+  handlers.ScheduleRunResponse:
+    properties:
+      message:
+        type: string
+      request_id:
+        type: string
+      schedule_id:
+        type: string
+      status:
+        enum:
+        - started
+        type: string
+      timestamp:
+        type: string
+    type: object
   handlers.ScheduleStateResponse:
     properties:
       message:
@@ -7416,6 +7431,55 @@ paths:
       security:
       - ApiKeyAuth: []
       summary: Get when a schedule runs next
+      tags:
+      - Schedules
+  /schedules/{scheduleId}/run:
+    post:
+      description: |-
+        Start one run of an enabled schedule right away, outside its cron schedule,
+        with its stored settings. Returns as soon as the run has started.
+      operationId: runSchedule
+      parameters:
+      - description: Schedule ID
+        format: uuid
+        in: path
+        name: scheduleId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            $ref: '#/definitions/handlers.ScheduleRunResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "409":
+          description: The schedule is disabled or already running
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "503":
+          description: No scheduler is running
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Run schedule now
       tags:
       - Schedules
   /schedules/preview:
