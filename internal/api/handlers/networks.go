@@ -335,6 +335,23 @@ func exclusionWithinNetwork(excludedCIDR string, network *db.Network) error {
 	return nil
 }
 
+// exclusionsWithinNetwork returns an error naming every exclusion that would
+// lie outside network's new CIDR. Such an exclusion would stay stored but no
+// longer take effect, so a CIDR change that strands one is refused.
+func exclusionsWithinNetwork(exclusions []*db.NetworkExclusion, network *db.Network) error {
+	outside := make([]string, 0)
+	for _, ex := range exclusions {
+		if exclusionWithinNetwork(ex.ExcludedCIDR, network) != nil {
+			outside = append(outside, ex.ExcludedCIDR)
+		}
+	}
+	if len(outside) == 0 {
+		return nil
+	}
+	return fmt.Errorf("cidr %s does not contain the network's exclusions %s; delete them first",
+		network.CIDR.String(), strings.Join(outside, ", "))
+}
+
 // hostCIDR returns ip as a single-host range: /32 for IPv4 (including an
 // IPv4-mapped address), /128 for IPv6.
 func hostCIDR(ip net.IP) string {
@@ -505,7 +522,8 @@ func (h *NetworkHandler) GetNetwork(w http.ResponseWriter, r *http.Request) {
 // UpdateNetwork handles PUT /api/v1/networks/{id}.
 //
 //	@Summary	Update network
-//	@Description	Update network configuration
+//	@Description	Update network configuration. Returns 400 when a new cidr would leave any of the
+//	@Description	network's exclusions outside it.
 //	@Tags	Networks
 //	@Accept	json
 //	@Produce	json
@@ -545,7 +563,14 @@ func (h *NetworkHandler) UpdateNetwork(w http.ResponseWriter, r *http.Request) {
 	}
 
 	network := h.convertNetworkWithExclusionsToNetwork(networkWithExclusions)
+	oldCIDR := network.CIDR.String()
 	h.updateNetworkFields(network, &req)
+	if network.CIDR.String() != oldCIDR {
+		if err := exclusionsWithinNetwork(networkWithExclusions.Exclusions, network); err != nil {
+			writeError(w, r, http.StatusBadRequest, err)
+			return
+		}
+	}
 
 	description := ""
 	if network.Description != nil {

@@ -4173,7 +4173,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Update network configuration",
+                "description": "Update network configuration. Returns 400 when a new cidr would leave any of the\nnetwork's exclusions outside it.",
                 "consumes": [
                     "application/json"
                 ],

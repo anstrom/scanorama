@@ -2114,6 +2114,86 @@ func TestNetworkHandler_UpdateNetwork_Mock(t *testing.T) {
 		assert.Equal(t, "10.0.1.0/24", resp["cidr"])
 	})
 
+	t.Run("returns 400 naming exclusions a new cidr leaves outside", func(t *testing.T) {
+		h, svc, ctrl := newNetworkHandlerWithMock(t)
+		defer ctrl.Finish()
+
+		id := uuid.New()
+		nwe := &services.NetworkWithExclusions{
+			Network: makeNetwork(id, "Net", "10.0.0.0/16"),
+			Exclusions: []*db.NetworkExclusion{
+				{ExcludedCIDR: "10.0.1.5/32"},
+				{ExcludedCIDR: "10.0.2.0/24"},
+				{ExcludedCIDR: "10.0.3.0/24"},
+			},
+		}
+		svc.EXPECT().GetNetworkByID(gomock.Any(), id).Return(nwe, nil)
+		// No UpdateNetwork call: the change is refused before it is stored.
+
+		body := `{"cidr":"10.0.1.0/24"}`
+		router, _ := routerWithID(http.MethodPut, "/api/v1/networks/{id}", h.UpdateNetwork)
+		req := httptest.NewRequest(http.MethodPut, "/api/v1/networks/"+id.String(), bytes.NewBufferString(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+
+		require.Equal(t, http.StatusBadRequest, w.Code)
+		var raw map[string]any
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
+		assert.Equal(t, "cidr 10.0.1.0/24 does not contain the network's exclusions "+
+			"10.0.2.0/24, 10.0.3.0/24; delete them first", raw["message"])
+	})
+
+	t.Run("allows a new cidr that keeps every exclusion inside", func(t *testing.T) {
+		h, svc, ctrl := newNetworkHandlerWithMock(t)
+		defer ctrl.Finish()
+
+		id := uuid.New()
+		nwe := &services.NetworkWithExclusions{
+			Network:    makeNetwork(id, "Net", "10.0.1.0/24"),
+			Exclusions: []*db.NetworkExclusion{{ExcludedCIDR: "10.0.1.5/32"}},
+		}
+		svc.EXPECT().GetNetworkByID(gomock.Any(), id).Return(nwe, nil)
+		svc.EXPECT().
+			UpdateNetwork(gomock.Any(), id, "Net", "10.0.0.0/16", "", "ping", true, true).
+			Return(makeNetwork(id, "Net", "10.0.0.0/16"), nil)
+
+		body := `{"cidr":"10.0.0.0/16"}`
+		router, _ := routerWithID(http.MethodPut, "/api/v1/networks/{id}", h.UpdateNetwork)
+		req := httptest.NewRequest(http.MethodPut, "/api/v1/networks/"+id.String(), bytes.NewBufferString(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusOK, w.Code)
+	})
+
+	t.Run("leaves an unchanged cidr unchecked", func(t *testing.T) {
+		h, svc, ctrl := newNetworkHandlerWithMock(t)
+		defer ctrl.Finish()
+
+		id := uuid.New()
+		// An exclusion stored outside the network before the create-time check
+		// existed must not block a rename.
+		nwe := &services.NetworkWithExclusions{
+			Network:    makeNetwork(id, "Net", "10.0.1.0/24"),
+			Exclusions: []*db.NetworkExclusion{{ExcludedCIDR: "192.168.0.0/24"}},
+		}
+		svc.EXPECT().GetNetworkByID(gomock.Any(), id).Return(nwe, nil)
+		svc.EXPECT().
+			UpdateNetwork(gomock.Any(), id, "Renamed", "10.0.1.0/24", "", "ping", true, true).
+			Return(makeNetwork(id, "Renamed", "10.0.1.0/24"), nil)
+
+		body := `{"name":"Renamed","cidr":"10.0.1.0/24"}`
+		router, _ := routerWithID(http.MethodPut, "/api/v1/networks/{id}", h.UpdateNetwork)
+		req := httptest.NewRequest(http.MethodPut, "/api/v1/networks/"+id.String(), bytes.NewBufferString(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusOK, w.Code)
+	})
+
 	t.Run("returns 409 when the new cidr is taken", func(t *testing.T) {
 		h, svc, ctrl := newNetworkHandlerWithMock(t)
 		defer ctrl.Finish()
