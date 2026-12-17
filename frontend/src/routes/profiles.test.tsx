@@ -42,10 +42,11 @@ vi.mock("../components/column-toggle", () => ({
   ),
 }));
 
-import { useProfiles, useDeleteProfile } from "../api/hooks/use-profiles";
+import { useProfiles, useDeleteProfile, useProfileStats } from "../api/hooks/use-profiles";
 
 const mockUseProfiles = vi.mocked(useProfiles);
 const mockUseDeleteProfile = vi.mocked(useDeleteProfile);
+const mockUseProfileStats = vi.mocked(useProfileStats);
 
 // ── Fixtures ──────────────────────────────────────────────────────────────────
 
@@ -56,6 +57,8 @@ const mockProfiles = [
     scan_type: "connect",
     ports: "22,80,443",
     description: "Fast TCP connect scan",
+    usage_count: 4,
+    last_used: new Date(Date.now() - 7_200_000).toISOString(),
     created_at: "2024-01-01T00:00:00Z",
     updated_at: new Date(Date.now() - 3_600_000).toISOString(),
   },
@@ -241,10 +244,19 @@ describe("ProfilesPage — row data", () => {
     expect(cells[5].textContent).toMatch(/ago|just now/i);
   });
 
-  it("shows an em-dash in the Last Used cell when a profile has never been used", () => {
+  it("shows Last Used from the list response without a per-row stats request", () => {
     render(<ProfilesPage />);
     const rows = screen.getAllByRole("row");
     const cells = within(rows[1]).getAllByRole("cell");
+    expect(cells[4].textContent).toMatch(/ago/i);
+    expect(mockUseProfileStats).not.toHaveBeenCalled();
+  });
+
+  it("shows an em-dash in the Last Used cell when a profile has never been used", () => {
+    render(<ProfilesPage />);
+    const rows = screen.getAllByRole("row");
+    // "Full scan" has no last_used in the list response
+    const cells = within(rows[2]).getAllByRole("cell");
     // columns: Name(0), Scan Type(1), Ports(2), Description(3), Last Used(4), Updated(5)
     expect(cells[4]).toHaveTextContent("\u2014");
     expect(cells[4].textContent).not.toMatch(/\\u20/);
