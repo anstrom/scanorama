@@ -356,6 +356,36 @@ func TestBuildScanOptions_UDPPortSpec_ConnectScan_StripsPrefix(t *testing.T) {
 		"port spec should have T:/U: prefixes stripped; args=%v", args)
 }
 
+func TestBuildScanOptions_UDPScanOption(t *testing.T) {
+	for _, scanType := range []string{"syn", "ack", "aggressive", "comprehensive"} {
+		t.Run(scanType+" adds -sU", func(t *testing.T) {
+			cfg := &ScanConfig{Targets: []string{"127.0.0.1"}, Ports: "53,161", ScanType: scanType, UDPScan: true}
+			args := scanArgs(t, buildScanOptions(cfg))
+			assert.True(t, hasArg(args, "-sU"), "args=%v", args)
+		})
+	}
+	t.Run("connect ignores it", func(t *testing.T) {
+		cfg := &ScanConfig{Targets: []string{"127.0.0.1"}, Ports: "53", ScanType: scanTypeConnect, UDPScan: true}
+		args := scanArgs(t, buildScanOptions(cfg))
+		assert.False(t, hasArg(args, "-sU"), "args=%v", args)
+	})
+	t.Run("off by default", func(t *testing.T) {
+		cfg := &ScanConfig{Targets: []string{"127.0.0.1"}, Ports: "53", ScanType: "syn"}
+		assert.False(t, hasArg(scanArgs(t, buildScanOptions(cfg)), "-sU"))
+	})
+	t.Run("not duplicated with a U: port spec", func(t *testing.T) {
+		cfg := &ScanConfig{Targets: []string{"127.0.0.1"}, Ports: "T:80,U:53", ScanType: "syn", UDPScan: true}
+		args := scanArgs(t, buildScanOptions(cfg))
+		count := 0
+		for _, a := range args {
+			if a == "-sU" {
+				count++
+			}
+		}
+		assert.Equal(t, 1, count, "args=%v", args)
+	})
+}
+
 func TestBuildScanOptions_TCPOnlyPortSpec_NoUDPFlag(t *testing.T) {
 	cfg := &ScanConfig{
 		Targets:  []string{"127.0.0.1"},

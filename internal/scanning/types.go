@@ -86,6 +86,9 @@ type ScanConfig struct {
 	Scripts []string
 	// ServiceDetection adds -sV for scan types that don't already include it.
 	ServiceDetection bool
+	// UDPScan adds -sU for TCP scan types whose port spec has no U: ports.
+	// The connect scan cannot run -sU, so it ignores this.
+	UDPScan bool
 	// DefaultScripts adds -sC for scan types that don't already include it.
 	DefaultScripts bool
 	// MaxRetries caps port-probe retransmissions (--max-retries); nil leaves
