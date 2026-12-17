@@ -190,7 +190,7 @@ type HostResponse struct {
 	Notes string `json:"notes,omitempty"`
 	// DeviceType is the kind of device. Always set; "unknown" when the host
 	// has not been classified or no type scored high enough.
-	DeviceType string `json:"device_type" enums:"router,switch,access_point,firewall,server,workstation,laptop,hypervisor,nas,printer,camera,phone,tablet,tv_media,iot,smart_home,game_console,voip,unknown"` //nolint:lll // swagger enum list
+	DeviceType string `json:"device_type" enums:"router,switch,access_point,firewall,server,workstation,laptop,hypervisor,nas,printer,camera,phone,tablet,tv_media,appliance,climate,energy,iot,smart_home,game_console,voip,unknown"` //nolint:lll // swagger enum list
 	// DeviceTypeSource is "inferred" (classifier) or "manual" (user override);
 	// omitted for hosts that have not been classified yet.
 	DeviceTypeSource string `json:"device_type_source,omitempty" enums:"inferred,manual"`
@@ -240,7 +240,7 @@ type NameCandidateResponse struct {
 //	@Param	page query int false "Page number" default(1)
 //	@Param	page_size query int false "Items per page" default(50) maximum(100)
 //	@Param	status query string false "Filter by status" Enums(up,down,unknown,gone)
-//	@Param	device_type query string false "Filter by device type; unknown includes unclassified hosts" Enums(router,switch,access_point,firewall,server,workstation,laptop,hypervisor,nas,printer,camera,phone,tablet,tv_media,iot,smart_home,game_console,voip,unknown)
+//	@Param	device_type query string false "Filter by device type; unknown includes unclassified hosts" Enums(router,switch,access_point,firewall,server,workstation,laptop,hypervisor,nas,printer,camera,phone,tablet,tv_media,appliance,climate,energy,iot,smart_home,game_console,voip,unknown)
 //	@Param	os query string false "Filter by OS family; known names are normalized (FreeBSD matches BSD); Unknown selects hosts with no OS family"
 //	@Param	network query string false "Filter by IP address or CIDR range"
 //	@Param	vendor query string false "Filter by vendor, case-insensitive substring"
@@ -520,7 +520,7 @@ func (h *HostHandler) UpdateCustomName(w http.ResponseWriter, r *http.Request) {
 // A device type sets a manual override; null clears it, handing the host
 // back to the classifier.
 type DeviceTypeRequest struct {
-	DeviceType *string `json:"device_type" enums:"router,switch,access_point,firewall,server,workstation,laptop,hypervisor,nas,printer,camera,phone,tablet,tv_media,iot,smart_home,game_console,voip,unknown"` //nolint:lll // swagger enum list
+	DeviceType *string `json:"device_type" enums:"router,switch,access_point,firewall,server,workstation,laptop,hypervisor,nas,printer,camera,phone,tablet,tv_media,appliance,climate,energy,iot,smart_home,game_console,voip,unknown"` //nolint:lll // swagger enum list
 	// present records whether the body had a device_type key at all, so an
 	// empty body is rejected rather than read as "clear the override".
 	present bool

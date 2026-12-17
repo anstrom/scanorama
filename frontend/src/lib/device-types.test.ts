@@ -11,8 +11,8 @@ import {
 
 describe("device type metadata", () => {
   it("lists every backend type once, unknown last", () => {
-    expect(DEVICE_TYPES).toHaveLength(19);
-    expect(new Set(DEVICE_TYPES).size).toBe(19);
+    expect(DEVICE_TYPES).toHaveLength(22);
+    expect(new Set(DEVICE_TYPES).size).toBe(22);
     expect(DEVICE_TYPES[DEVICE_TYPES.length - 1]).toBe("unknown");
     for (const t of DEVICE_TYPES) {
       expect(DEVICE_TYPE_META[t].label).not.toBe("");
@@ -32,6 +32,12 @@ describe("device type metadata", () => {
     expect(toDeviceType("toaster")).toBe("unknown");
     expect(deviceTypeLabel("tv_media")).toBe("TV / media");
     expect(deviceTypeLabel(undefined)).toBe("Unknown");
+  });
+
+  it("labels the household types", () => {
+    expect(deviceTypeLabel("appliance")).toBe("Appliance");
+    expect(deviceTypeLabel("climate")).toBe("Climate");
+    expect(deviceTypeLabel("energy")).toBe("Energy");
   });
 });
 

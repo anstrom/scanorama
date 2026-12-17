@@ -63,7 +63,7 @@ type AttachedHostSummary struct {
 	LastSeen   time.Time `json:"last_seen"`
 	// DeviceType is the host's device type; "unknown" when unclassified.
 	//nolint:lll // the enum list is one struct tag
-	DeviceType string `json:"device_type" enums:"router,switch,access_point,firewall,server,workstation,laptop,hypervisor,nas,printer,camera,phone,tablet,tv_media,iot,smart_home,game_console,voip,unknown"`
+	DeviceType string `json:"device_type" enums:"router,switch,access_point,firewall,server,workstation,laptop,hypervisor,nas,printer,camera,phone,tablet,tv_media,appliance,climate,energy,iot,smart_home,game_console,voip,unknown"`
 	// DeviceTypeSource is "inferred" or "manual"; omitted when unclassified.
 	DeviceTypeSource *string `json:"device_type_source,omitempty" enums:"inferred,manual"`
 }
