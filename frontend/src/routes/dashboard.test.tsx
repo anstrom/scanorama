@@ -1,5 +1,5 @@
 import { deserializeFilter } from "../lib/filter-expr";
-import { screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import { renderWithRouter } from "../test/utils";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { DashboardPage } from "./dashboard";
@@ -468,6 +468,33 @@ describe("DashboardPage", () => {
     expect(screen.getByText("Hosts by Device Type")).toBeInTheDocument();
     expect(screen.getByText("Printer")).toBeInTheDocument();
     expect(screen.getByText("Unknown")).toBeInTheDocument();
+  });
+
+  // ── Avg scan time ────────────────────────────────────────────────────────
+
+  it.each([
+    [0, "—"],
+    [0.047, "47 ms"],
+    [2, "2.0 s"],
+    [24.2, "24.2 s"],
+    [185, "3 m 5 s"],
+  ])("formats the average scan time %d s as %s", async (seconds, want) => {
+    mockUseStatsSummary.mockReturnValue({
+      data: {
+        hosts_by_status: { up: 3 },
+        hosts_by_os_family: [],
+        top_ports: [],
+        stale_host_count: 0,
+        avg_scan_duration_s: seconds,
+        avg_knowledge_score: 0,
+        knowledge_score_distribution: { "0_25": 0, "25_50": 0, "50_75": 0, "75_100": 0 },
+        hosts_by_device_type: [],
+      },
+      isLoading: false,
+    } as unknown as ReturnType<typeof useStatsSummary>);
+    await renderWithRouter(<DashboardPage />);
+    const card = screen.getByText("Avg Scan Time").closest("div")!.parentElement!;
+    expect(within(card).getByText(want)).toBeInTheDocument();
   });
 
   // ── Drill-down links ─────────────────────────────────────────────────────

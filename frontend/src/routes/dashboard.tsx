@@ -39,7 +39,7 @@ import {
   staleHostsFilter,
   STALE_HOST_AGE_MS,
 } from "../lib/filter-expr";
-import { formatRelativeTime, cn } from "../lib/utils";
+import { formatDuration, formatRelativeTime, cn } from "../lib/utils";
 import type { components } from "../api/types";
 
 type ScanResponse = components["schemas"]["handlers.ScanResponse"];
@@ -427,14 +427,6 @@ function AvgDurationCard({
   seconds: number;
   loading: boolean;
 }) {
-  function format(s: number): string {
-    if (s === 0) return "—";
-    if (s < 60) return `${Math.round(s)}s`;
-    const m = Math.floor(s / 60);
-    const rem = Math.round(s % 60);
-    return rem > 0 ? `${m}m ${rem}s` : `${m}m`;
-  }
-
   return (
     <div className="bg-surface rounded-lg border border-border p-4">
       <div className="flex items-center gap-2 mb-1">
@@ -446,7 +438,7 @@ function AvgDurationCard({
         <Skeleton className="h-6 w-16" />
       ) : (
         <p className="text-lg font-mono font-semibold text-text-primary">
-          {format(seconds)}
+          {seconds > 0 ? formatDuration(seconds * 1000) : "—"}
         </p>
       )}
     </div>
