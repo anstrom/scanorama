@@ -1,0 +1,707 @@
+// Package db provides the service inventory: which services, products and
+// versions are currently open across all hosts.
+package db
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/lib/pq"
+)
+
+// Attention filters select service groups that carry one signal.
+const (
+	// ServiceSignalCleartext marks remote access or file transfer without
+	// encryption (telnet, ftp, rsh, VNC, ...).
+	ServiceSignalCleartext = "cleartext"
+	// ServiceSignalDatabase marks a service on a port the port catalog files
+	// under the database category.
+	ServiceSignalDatabase = "database"
+	// ServiceSignalSingleHost marks a service name that runs on one host only.
+	ServiceSignalSingleHost = "single_host"
+	// ServiceSignalNew marks a service that first appeared on an already
+	// scanned host within the look-back window.
+	ServiceSignalNew = "new"
+	// ServiceSignalVersionSpread marks a product that runs in
+	// ServiceVersionSpreadThreshold or more versions.
+	ServiceSignalVersionSpread = "version_spread"
+)
+
+const (
+	// ServiceVersionSpreadThreshold is how many distinct versions of one
+	// product raise the version_spread signal.
+	ServiceVersionSpreadThreshold = 3
+	// DefaultServiceNewDays is the default look-back window of the new signal.
+	DefaultServiceNewDays = 7
+	// maxServiceVersionSpreads caps the products in a summary's version spread.
+	maxServiceVersionSpreads = 20
+	// minSpreadVersions is how many versions a product needs to be listed in
+	// the summary's version spread.
+	minSpreadVersions = 2
+)
+
+// ServiceSignals lists the valid attention filter values.
+var ServiceSignals = []string{
+	ServiceSignalCleartext,
+	ServiceSignalDatabase,
+	ServiceSignalSingleHost,
+	ServiceSignalNew,
+	ServiceSignalVersionSpread,
+}
+
+// cleartextServices are the nmap service names of remote access and file
+// transfer protocols that send credentials unencrypted.
+var cleartextServices = []string{
+	"telnet", "ftp", "tftp", "login", "rlogin", "shell", "rsh", "exec", "rexec", "vnc", "vnc-http",
+}
+
+// ServiceScope narrows the open ports an inventory query looks at. Counts and
+// signals are computed inside the scope.
+type ServiceScope struct {
+	NetworkID *uuid.UUID // only hosts inside this network's CIDR
+	Port      int        // 0 = any port
+	Protocol  string     // "" = any protocol
+	NewDays   int        // look-back window of the new signal; 0 = default
+}
+
+// ServiceListFilters selects and orders service groups.
+type ServiceListFilters struct {
+	ServiceScope
+	Service   string // exact service name, case-insensitive
+	Product   string // substring, case-insensitive
+	Version   string // substring, case-insensitive
+	Search    string // substring of service, product or version
+	Attention string // one of ServiceSignals
+	SortBy    string
+	SortOrder string
+}
+
+// ServiceHostFilters selects the hosts behind one service group. Product and
+// Version match exactly when set; a non-nil pointer to "" selects the rows
+// without a product or version.
+type ServiceHostFilters struct {
+	ServiceScope
+	Service string
+	Product *string
+	Version *string
+}
+
+// ServiceGroup is one service, product and version with the hosts running it.
+type ServiceGroup struct {
+	Service string `json:"service"`
+	Product string `json:"product"`
+	Version string `json:"version"`
+	// Category is the port catalog category of the group's ports.
+	Category string `json:"category"`
+	// Ports lists the distinct "port/protocol" pairs, lowest port first.
+	Ports     []string `json:"ports"`
+	HostCount int      `json:"host_count"`
+	PortCount int      `json:"port_count"`
+	// ServiceHostCount is the number of hosts running the service name in any
+	// product or version.
+	ServiceHostCount int `json:"service_host_count"`
+	// VersionCount is the number of distinct versions of the product.
+	VersionCount int        `json:"version_count"`
+	FirstSeen    *time.Time `json:"first_seen"`
+	LastSeen     *time.Time `json:"last_seen"`
+	// Signals lists the attention signals the group carries.
+	Signals []string `json:"signals"`
+}
+
+// ServiceHost is one open port of a host that runs a service.
+type ServiceHost struct {
+	HostID    uuid.UUID  `json:"host_id"`
+	IPAddress string     `json:"ip_address"`
+	Hostname  string     `json:"hostname"`
+	Status    string     `json:"status"`
+	Port      int        `json:"port"`
+	Protocol  string     `json:"protocol"`
+	Service   string     `json:"service"`
+	Product   string     `json:"product"`
+	Version   string     `json:"version"`
+	Banner    string     `json:"banner"`
+	FirstSeen *time.Time `json:"first_seen"`
+	LastSeen  *time.Time `json:"last_seen"`
+}
+
+// ServiceAttentionCounts holds the number of service groups per signal.
+type ServiceAttentionCounts struct {
+	Cleartext     int `json:"cleartext"`
+	Database      int `json:"database"`
+	SingleHost    int `json:"single_host"`
+	New           int `json:"new"`
+	VersionSpread int `json:"version_spread"`
+}
+
+// ServiceVersionCount is one version of a product and the hosts running it.
+type ServiceVersionCount struct {
+	Version   string `json:"version"`
+	HostCount int    `json:"host_count"`
+}
+
+// ServiceVersionSpread lists the versions one product runs in, oldest first.
+type ServiceVersionSpread struct {
+	Service   string                `json:"service"`
+	Product   string                `json:"product"`
+	HostCount int                   `json:"host_count"`
+	Versions  []ServiceVersionCount `json:"versions"`
+}
+
+// ServiceSummary holds the inventory totals and the products that run in
+// more than one version.
+type ServiceSummary struct {
+	OpenPorts     int                    `json:"open_ports"`
+	Hosts         int                    `json:"hosts"`
+	Services      int                    `json:"services"`
+	Products      int                    `json:"products"`
+	Attention     ServiceAttentionCounts `json:"attention"`
+	VersionSpread []ServiceVersionSpread `json:"version_spread"`
+}
+
+// ServiceInventoryRepository reads the service inventory.
+type ServiceInventoryRepository struct {
+	db *DB
+}
+
+// NewServiceInventoryRepository creates a new ServiceInventoryRepository.
+func NewServiceInventoryRepository(db *DB) *ServiceInventoryRepository {
+	return &ServiceInventoryRepository{db: db}
+}
+
+// serviceObsCTE yields one row per currently open port. "Open" is the latest
+// state of each host, port and protocol (scanned_at DESC, id DESC), the same
+// rule as the host inventory, so a port that closed later is not counted.
+//
+// The service name comes from the port scan, then from a recognized banner.
+// Product and version come from nmap service detection when present;
+// otherwise they are split out of the banner's version string
+// ("OpenSSH_9.6p1", "nginx/1.24.0 (Ubuntu)") at the first separator that is
+// followed by a digit. A leading FTP or SMTP reply code ("220 ProFTPD 1.3.5")
+// is dropped first, and a greeting that names no version yields neither. A
+// bare version number ("8.0.33") comes from a banner fingerprint, whose
+// service field holds the product ("MySQL").
+//
+// A port is new when it was first seen open inside the look-back window and
+// was not open in the first scan job that reported the host: on a host that
+// was only just scanned, nothing is new. The rule cannot tell a port that
+// opened from one the earlier jobs did not cover, so a wider scan profile also
+// marks the ports it adds.
+//
+// Placeholders: $1 new-signal window in days, then the scope arguments. The
+// single %s takes extra AND conditions.
+const serviceObsCTE = `
+	WITH scans AS (
+		SELECT ps.*, COALESCE(ps.protocol, 'tcp') AS proto,
+			FIRST_VALUE(ps.job_id) OVER (
+				PARTITION BY ps.host_id ORDER BY ps.scanned_at ASC NULLS LAST, ps.id ASC
+			) AS host_first_job
+		FROM port_scans ps
+	),
+	ranked AS (
+		SELECT s.host_id, s.port, s.proto AS protocol, s.state,
+			s.service_name, s.service_product, s.service_version, s.banner, s.scanned_at,
+			ROW_NUMBER() OVER (
+				PARTITION BY s.host_id, s.port, s.proto ORDER BY s.scanned_at DESC NULLS LAST, s.id DESC
+			) AS rn,
+			MIN(s.scanned_at) FILTER (WHERE s.state = 'open') OVER port_history AS first_seen,
+			BOOL_OR(s.state = 'open' AND s.job_id = s.host_first_job) OVER port_history AS open_in_first_job
+		FROM scans s
+		WINDOW port_history AS (PARTITION BY s.host_id, s.port, s.proto)
+	),
+	obs AS (
+		SELECT r.host_id, r.port, r.protocol, r.first_seen, r.scanned_at AS last_seen,
+			h.ip_address, h.status,
+			COALESCE(NULLIF(h.custom_name, ''), NULLIF(h.hostname, ''), NULLIF(h.mdns_name, ''), '') AS hostname,
+			COALESCE(
+				NULLIF(LOWER(BTRIM(r.service_name)), ''),
+				CASE WHEN NOT COALESCE(b.service_guessed, false) THEN NULLIF(LOWER(BTRIM(b.service)), '') END,
+				'unknown'
+			) AS service,
+			CASE
+				WHEN BTRIM(COALESCE(r.service_product, '')) <> '' THEN BTRIM(r.service_product)
+				WHEN BTRIM(COALESCE(r.service_version, '')) <> '' THEN ''
+				WHEN v.parts IS NOT NULL THEN v.parts[1]
+				WHEN bv.text ~ '^[0-9]' AND NOT bv.coded AND NOT COALESCE(b.service_guessed, false)
+					THEN BTRIM(COALESCE(b.service, ''))
+				WHEN bv.text ~ '^[0-9]' OR bv.coded THEN ''
+				ELSE COALESCE(bv.text, '')
+			END AS product,
+			CASE
+				WHEN BTRIM(COALESCE(r.service_product, '')) <> ''
+					OR BTRIM(COALESCE(r.service_version, '')) <> '' THEN BTRIM(COALESCE(r.service_version, ''))
+				WHEN v.parts IS NOT NULL THEN v.parts[2]
+				WHEN bv.text ~ '^[0-9]' AND NOT bv.coded THEN SUBSTRING(bv.text FROM '^[^ ,;()]+')
+				ELSE ''
+			END AS version,
+			COALESCE(NULLIF(b.raw_banner, ''), NULLIF(r.banner, ''), '') AS banner,
+			COALESCE(pd.category, '') AS category,
+			COALESCE(
+				NOT r.open_in_first_job AND r.first_seen >= NOW() - MAKE_INTERVAL(days => $1::int),
+				false
+			) AS is_new
+		FROM ranked r
+		JOIN hosts h ON h.id = r.host_id
+		LEFT JOIN port_banners b ON b.host_id = r.host_id AND b.port = r.port AND b.protocol = r.protocol
+		LEFT JOIN port_definitions pd ON pd.port = r.port AND pd.protocol = r.protocol
+		LEFT JOIN LATERAL (
+			SELECT REGEXP_REPLACE(BTRIM(b.version), '^[0-9]{3}[- ]+\(?', '') AS text,
+				COALESCE(BTRIM(b.version) ~ '^[0-9]{3}[- ]', false) AS coded
+		) bv ON true
+		LEFT JOIN LATERAL (
+			SELECT REGEXP_MATCH(
+				bv.text,
+				'^((?:[^/_ ]|[/_ ](?!v?[0-9]))+)[/_ ]v?([0-9][^ ,;()]*)'
+			) AS parts
+		) v ON true
+		WHERE r.rn = 1 AND r.state = 'open' %s
+	)`
+
+// serviceGroupCTEs groups the open ports by service, product and version and
+// attaches the signals. It follows serviceObsCTE; the %d verbs take the
+// placeholder index of the cleartext service names and the version spread
+// threshold.
+const serviceGroupCTEs = `,
+	svc AS (
+		SELECT service, COUNT(DISTINCT host_id) AS service_host_count FROM obs GROUP BY service
+	),
+	prod AS (
+		SELECT service, product, COUNT(DISTINCT version) FILTER (WHERE version <> '') AS version_count
+		FROM obs WHERE product <> '' GROUP BY service, product
+	),
+	grp AS (
+		SELECT service, product, version,
+			COUNT(DISTINCT host_id) AS host_count,
+			COUNT(*) AS port_count,
+			ARRAY_AGG(DISTINCT port || '/' || protocol) AS ports,
+			MIN(first_seen) AS first_seen,
+			MAX(last_seen) AS last_seen,
+			COALESCE(MIN(category) FILTER (WHERE category <> ''), '') AS category,
+			BOOL_OR(category = 'database') AS is_database,
+			BOOL_OR(is_new) AS is_new
+		FROM obs GROUP BY service, product, version
+	),
+	flagged AS (
+		SELECT g.*, s.service_host_count, COALESCE(p.version_count, 0) AS version_count,
+			g.service = ANY($%d) AS is_cleartext,
+			s.service_host_count = 1 AS is_single_host,
+			COALESCE(p.version_count, 0) >= %d AS is_version_spread
+		FROM grp g
+		JOIN svc s ON s.service = g.service
+		LEFT JOIN prod p ON p.service = g.service AND p.product = g.product
+	)`
+
+// serviceSignalColumns maps an attention filter to its flag column.
+var serviceSignalColumns = map[string]string{
+	ServiceSignalCleartext:     "is_cleartext",
+	ServiceSignalDatabase:      "is_database",
+	ServiceSignalSingleHost:    "is_single_host",
+	ServiceSignalNew:           "is_new",
+	ServiceSignalVersionSpread: "is_version_spread",
+}
+
+// ServiceSortColumns lists the valid sort_by values of the service list.
+var ServiceSortColumns = map[string]string{
+	"host_count": "host_count",
+	"service":    "service",
+	"product":    "product",
+	"version":    "version",
+	"first_seen": "first_seen",
+	"last_seen":  "last_seen",
+}
+
+// sqlArgs collects query arguments and hands out their placeholders. The
+// inventory queries put caller-supplied values into SQL through add only, so
+// the query text never contains them.
+type sqlArgs struct {
+	values []any
+}
+
+func (a *sqlArgs) add(v any) string {
+	a.values = append(a.values, v)
+	return "$" + strconv.Itoa(len(a.values))
+}
+
+// serviceObsQuery renders serviceObsCTE for scope and returns the arguments
+// it consumed.
+func serviceObsQuery(scope ServiceScope) (string, *sqlArgs) {
+	args := &sqlArgs{}
+	days := scope.NewDays
+	if days <= 0 {
+		days = DefaultServiceNewDays
+	}
+	args.add(days)
+
+	var conds []string
+	if scope.NetworkID != nil {
+		conds = append(conds,
+			"AND h.ip_address <<= (SELECT n.cidr FROM networks n WHERE n.id = "+args.add(*scope.NetworkID)+")")
+	}
+	if scope.Port > 0 {
+		conds = append(conds, "AND r.port = "+args.add(scope.Port))
+	}
+	if scope.Protocol != "" {
+		conds = append(conds, "AND r.protocol = "+args.add(scope.Protocol))
+	}
+	return fmt.Sprintf(serviceObsCTE, strings.Join(conds, " ")), args
+}
+
+// serviceGroupQuery renders the CTE chain up to the flagged service groups.
+func serviceGroupQuery(scope ServiceScope) (string, *sqlArgs) {
+	obs, args := serviceObsQuery(scope)
+	args.add(pq.Array(cleartextServices))
+	return obs + fmt.Sprintf(serviceGroupCTEs, len(args.values), ServiceVersionSpreadThreshold), args
+}
+
+// serviceListWhere builds the WHERE clause over the flagged groups.
+func serviceListWhere(f *ServiceListFilters, args *sqlArgs) string {
+	var where []string
+	if f.Service != "" {
+		where = append(where, "service = "+args.add(strings.ToLower(f.Service)))
+	}
+	if f.Product != "" {
+		where = append(where, "product ILIKE "+args.add(containsPattern(f.Product)))
+	}
+	if f.Version != "" {
+		where = append(where, "version ILIKE "+args.add(containsPattern(f.Version)))
+	}
+	if f.Search != "" {
+		p := args.add(containsPattern(f.Search))
+		where = append(where, fmt.Sprintf("(service ILIKE %s OR product ILIKE %s OR version ILIKE %s)", p, p, p))
+	}
+	if col, ok := serviceSignalColumns[f.Attention]; ok {
+		where = append(where, col)
+	}
+	if len(where) == 0 {
+		return ""
+	}
+	return "WHERE " + strings.Join(where, " AND ")
+}
+
+// serviceListOrder returns the ORDER BY clause. Service, product and version
+// identify a group, so they close every order and keep pages stable.
+func serviceListOrder(f *ServiceListFilters) string {
+	col, ok := ServiceSortColumns[f.SortBy]
+	if !ok {
+		return "ORDER BY host_count DESC, service ASC, product ASC, version ASC"
+	}
+	dir := sortOrderASC
+	if strings.EqualFold(f.SortOrder, sortOrderDESC) {
+		dir = sortOrderDESC
+	}
+	return fmt.Sprintf("ORDER BY %s %s NULLS LAST, service ASC, product ASC, version ASC", col, dir)
+}
+
+// ListServices returns one page of service groups and the total number of
+// groups that match the filters.
+func (r *ServiceInventoryRepository) ListServices(
+	ctx context.Context, filters *ServiceListFilters, offset, limit int,
+) ([]ServiceGroup, int64, error) {
+	cte, args := serviceGroupQuery(filters.ServiceScope)
+	where := serviceListWhere(filters, args)
+
+	// The query text is assembled from fixed fragments, $N placeholders and
+	// whitelisted column names only; every filter value travels in args.
+	var total int64
+	countQ := cte + " SELECT COUNT(*) FROM flagged " + where
+	if err := r.db.QueryRowContext(ctx, countQ, args.values...).Scan(&total); err != nil {
+		return nil, 0, sanitizeDBError("count services", err)
+	}
+
+	listQ := cte + `
+		SELECT service, product, version, category, ports, host_count, port_count,
+			service_host_count, version_count, first_seen, last_seen,
+			is_cleartext, is_database, is_single_host, is_new, is_version_spread
+		FROM flagged ` + where + " " + serviceListOrder(filters) +
+		" LIMIT " + args.add(limit) + " OFFSET " + args.add(offset)
+
+	rows, err := r.db.QueryContext(ctx, listQ, args.values...)
+	if err != nil {
+		return nil, 0, sanitizeDBError("list services", err)
+	}
+	defer closeRows(rows)
+
+	groups := make([]ServiceGroup, 0)
+	for rows.Next() {
+		g, err := scanServiceGroup(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		groups = append(groups, g)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, fmt.Errorf("failed to iterate service rows: %w", err)
+	}
+	return groups, total, nil
+}
+
+// rowScanner is the part of *sql.Rows that the row scanners use.
+type rowScanner interface {
+	Scan(dest ...any) error
+}
+
+func scanServiceGroup(rows rowScanner) (ServiceGroup, error) {
+	var (
+		g         ServiceGroup
+		ports     pq.StringArray
+		firstSeen sql.NullTime
+		lastSeen  sql.NullTime
+		flags     [5]bool
+	)
+	err := rows.Scan(
+		&g.Service, &g.Product, &g.Version, &g.Category, &ports, &g.HostCount, &g.PortCount,
+		&g.ServiceHostCount, &g.VersionCount, &firstSeen, &lastSeen,
+		&flags[0], &flags[1], &flags[2], &flags[3], &flags[4],
+	)
+	if err != nil {
+		return g, fmt.Errorf("failed to scan service row: %w", err)
+	}
+	g.Ports = sortPortLabels(ports)
+	g.FirstSeen = nullTimePtr(firstSeen)
+	g.LastSeen = nullTimePtr(lastSeen)
+	g.Signals = make([]string, 0, len(ServiceSignals))
+	for i, signal := range ServiceSignals {
+		if flags[i] {
+			g.Signals = append(g.Signals, signal)
+		}
+	}
+	return g, nil
+}
+
+func nullTimePtr(t sql.NullTime) *time.Time {
+	if !t.Valid {
+		return nil
+	}
+	return &t.Time
+}
+
+// sortPortLabels orders "port/protocol" labels by port number, then protocol.
+func sortPortLabels(labels []string) []string {
+	out := make([]string, len(labels))
+	copy(out, labels)
+	portOf := func(label string) int {
+		num, _, _ := strings.Cut(label, "/")
+		n, _ := strconv.Atoi(num)
+		return n
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		pi, pj := portOf(out[i]), portOf(out[j])
+		if pi != pj {
+			return pi < pj
+		}
+		return out[i] < out[j]
+	})
+	return out
+}
+
+// ListServiceHosts returns one page of the open ports that run a service, and
+// the total number of matching ports.
+func (r *ServiceInventoryRepository) ListServiceHosts(
+	ctx context.Context, filters *ServiceHostFilters, offset, limit int,
+) ([]ServiceHost, int64, error) {
+	cte, args := serviceObsQuery(filters.ServiceScope)
+	where := "WHERE service = " + args.add(strings.ToLower(filters.Service))
+	if filters.Product != nil {
+		where += " AND product = " + args.add(*filters.Product)
+	}
+	if filters.Version != nil {
+		where += " AND version = " + args.add(*filters.Version)
+	}
+
+	// The query text is assembled from fixed fragments, $N placeholders and
+	// whitelisted column names only; every filter value travels in args.
+	var total int64
+	countQ := cte + " SELECT COUNT(*) FROM obs " + where
+	if err := r.db.QueryRowContext(ctx, countQ, args.values...).Scan(&total); err != nil {
+		return nil, 0, sanitizeDBError("count service hosts", err)
+	}
+
+	listQ := cte + `
+		SELECT host_id, HOST(ip_address), hostname, status, port, protocol,
+			service, product, version, banner, first_seen, last_seen
+		FROM obs ` + where + `
+		ORDER BY ip_address ASC, port ASC, protocol ASC
+		LIMIT ` + args.add(limit) + " OFFSET " + args.add(offset)
+
+	rows, err := r.db.QueryContext(ctx, listQ, args.values...)
+	if err != nil {
+		return nil, 0, sanitizeDBError("list service hosts", err)
+	}
+	defer closeRows(rows)
+
+	hosts := make([]ServiceHost, 0)
+	for rows.Next() {
+		var (
+			h         ServiceHost
+			firstSeen sql.NullTime
+			lastSeen  sql.NullTime
+		)
+		if err := rows.Scan(
+			&h.HostID, &h.IPAddress, &h.Hostname, &h.Status, &h.Port, &h.Protocol,
+			&h.Service, &h.Product, &h.Version, &h.Banner, &firstSeen, &lastSeen,
+		); err != nil {
+			return nil, 0, fmt.Errorf("failed to scan service host row: %w", err)
+		}
+		h.FirstSeen = nullTimePtr(firstSeen)
+		h.LastSeen = nullTimePtr(lastSeen)
+		hosts = append(hosts, h)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, fmt.Errorf("failed to iterate service host rows: %w", err)
+	}
+	return hosts, total, nil
+}
+
+// GetServiceSummary returns the inventory totals, the number of service
+// groups per signal and the products that run in more than one version.
+func (r *ServiceInventoryRepository) GetServiceSummary(
+	ctx context.Context, scope ServiceScope,
+) (*ServiceSummary, error) {
+	cte, args := serviceGroupQuery(scope)
+	// The query text is assembled from fixed fragments, $N placeholders and
+	// whitelisted column names only; every filter value travels in args.
+	totalsQ := cte + `
+		SELECT
+			(SELECT COUNT(*) FROM obs),
+			(SELECT COUNT(DISTINCT host_id) FROM obs),
+			(SELECT COUNT(*) FROM svc),
+			(SELECT COUNT(*) FROM prod),
+			COUNT(*) FILTER (WHERE is_cleartext),
+			COUNT(*) FILTER (WHERE is_database),
+			COUNT(*) FILTER (WHERE is_single_host),
+			COUNT(*) FILTER (WHERE is_new),
+			COUNT(*) FILTER (WHERE is_version_spread)
+		FROM flagged`
+
+	s := &ServiceSummary{}
+	err := r.db.QueryRowContext(ctx, totalsQ, args.values...).Scan(
+		&s.OpenPorts, &s.Hosts, &s.Services, &s.Products,
+		&s.Attention.Cleartext, &s.Attention.Database, &s.Attention.SingleHost,
+		&s.Attention.New, &s.Attention.VersionSpread,
+	)
+	if err != nil {
+		return nil, sanitizeDBError("summarize services", err)
+	}
+
+	s.VersionSpread, err = r.versionSpread(ctx, scope)
+	if err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+// versionSpread returns the products seen in at least minSpreadVersions
+// versions, the widest spread first, each with its versions oldest first.
+func (r *ServiceInventoryRepository) versionSpread(
+	ctx context.Context, scope ServiceScope,
+) ([]ServiceVersionSpread, error) {
+	cte, args := serviceObsQuery(scope)
+	// The (service, product) grouping set carries the distinct host count of
+	// the product; its version column is NULL.
+	query := cte + `
+		SELECT service, product, version, COUNT(DISTINCT host_id)
+		FROM obs
+		WHERE product <> '' AND version <> ''
+		GROUP BY GROUPING SETS ((service, product, version), (service, product))
+		ORDER BY service ASC, product ASC, version ASC NULLS FIRST`
+
+	rows, err := r.db.QueryContext(ctx, query, args.values...)
+	if err != nil {
+		return nil, sanitizeDBError("list service version spread", err)
+	}
+	defer closeRows(rows)
+
+	spreads := make([]ServiceVersionSpread, 0)
+	for rows.Next() {
+		var (
+			service, product string
+			version          *string
+			hosts            int
+		)
+		if err := rows.Scan(&service, &product, &version, &hosts); err != nil {
+			return nil, fmt.Errorf("failed to scan service version row: %w", err)
+		}
+		if version == nil {
+			spreads = append(spreads, ServiceVersionSpread{
+				Service: service, Product: product, HostCount: hosts, Versions: make([]ServiceVersionCount, 0),
+			})
+			continue
+		}
+		if len(spreads) == 0 {
+			continue // a version row always follows its product row
+		}
+		last := &spreads[len(spreads)-1]
+		last.Versions = append(last.Versions, ServiceVersionCount{Version: *version, HostCount: hosts})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("failed to iterate service version rows: %w", err)
+	}
+	return widestSpreads(spreads), nil
+}
+
+// widestSpreads keeps the products with at least minSpreadVersions versions,
+// orders each product's versions oldest first and the products by version
+// count, and caps the list at maxServiceVersionSpreads.
+func widestSpreads(spreads []ServiceVersionSpread) []ServiceVersionSpread {
+	out := make([]ServiceVersionSpread, 0, len(spreads))
+	for _, s := range spreads {
+		if len(s.Versions) < minSpreadVersions {
+			continue
+		}
+		sort.SliceStable(s.Versions, func(i, j int) bool {
+			return CompareVersions(s.Versions[i].Version, s.Versions[j].Version) < 0
+		})
+		out = append(out, s)
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if len(out[i].Versions) != len(out[j].Versions) {
+			return len(out[i].Versions) > len(out[j].Versions)
+		}
+		return out[i].HostCount > out[j].HostCount
+	})
+	if len(out) > maxServiceVersionSpreads {
+		out = out[:maxServiceVersionSpreads]
+	}
+	return out
+}
+
+// CompareVersions orders version strings naturally: runs of digits compare as
+// numbers, everything else as text, so "9.6p1" sorts before "10.0p2". It
+// returns a negative number, zero or a positive number.
+func CompareVersions(a, b string) int {
+	for a != "" && b != "" {
+		ca, ra := versionChunk(a)
+		cb, rb := versionChunk(b)
+		if c := compareVersionChunks(ca, cb); c != 0 {
+			return c
+		}
+		a, b = ra, rb
+	}
+	return len(a) - len(b)
+}
+
+func isDigit(c byte) bool { return c >= '0' && c <= '9' }
+
+// versionChunk splits off the leading run of digits or of non-digits.
+func versionChunk(s string) (chunk, rest string) {
+	i := 1
+	for i < len(s) && isDigit(s[i]) == isDigit(s[0]) {
+		i++
+	}
+	return s[:i], s[i:]
+}
+
+func compareVersionChunks(a, b string) int {
+	if isDigit(a[0]) && isDigit(b[0]) {
+		a, b = strings.TrimLeft(a, "0"), strings.TrimLeft(b, "0")
+		if len(a) != len(b) {
+			return len(a) - len(b)
+		}
+	}
+	return strings.Compare(a, b)
+}
