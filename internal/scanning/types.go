@@ -69,6 +69,9 @@ type ScanConfig struct {
 	// linked to the same UUID exposed to the API client via GetScanResults.
 	// When nil a fresh UUID is generated (scheduler path).
 	ScanID *uuid.UUID
+	// Source records what started the scan (db.ScanSource*) on a scan job
+	// created after the run. Empty leaves it unrecorded.
+	Source string
 	// Name is the name stored for a scan job created after the run (ScanID
 	// nil); empty names it after its targets.
 	Name string

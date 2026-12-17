@@ -953,6 +953,9 @@ func createAdhocScanJob(
 	if networkID != uuid.Nil {
 		scanJob.NetworkID = &networkID
 	}
+	if config.Source != "" {
+		scanJob.Source = &config.Source
+	}
 
 	logging.Debug("Creating scan job", "job_id", scanJob.ID, "network_id", scanJob.NetworkID)
 	if err := jobRepo.Create(ctx, scanJob); err != nil {
