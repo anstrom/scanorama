@@ -6261,6 +6261,10 @@ export interface operations {
                 status?: "up" | "down" | "unknown" | "gone";
                 /** @description Filter by device type; unknown includes unclassified hosts */
                 device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "appliance" | "climate" | "energy" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
+                /** @description Filter by where the device type came from; unclassified selects hosts never classified */
+                device_type_source?: "inferred" | "manual" | "unclassified";
+                /** @description Only inferred hosts whose device type confidence is at most this value */
+                max_confidence?: number;
                 /** @description Filter by OS family; known names are normalized (FreeBSD matches BSD); Unknown selects hosts with no OS family */
                 os?: string;
                 /** @description Filter by IP address or CIDR range */
@@ -6270,7 +6274,7 @@ export interface operations {
                 /** @description Search IP address and hostname */
                 search?: string;
                 /** @description Sort column; an unknown column sorts by last_seen */
-                sort_by?: "ip_address" | "hostname" | "os_family" | "status" | "last_seen" | "first_seen" | "vendor" | "device_type" | "open_ports" | "scan_count" | "response_time_ms" | "response_time_avg_ms";
+                sort_by?: "ip_address" | "hostname" | "os_family" | "status" | "last_seen" | "first_seen" | "vendor" | "device_type" | "device_type_confidence" | "open_ports" | "scan_count" | "response_time_ms" | "response_time_avg_ms";
                 /** @description Sort direction */
                 sort_order?: "asc" | "desc";
                 /** @description Structured filter expression, JSON-encoded */
@@ -6598,6 +6602,10 @@ export interface operations {
                 status?: "up" | "down" | "unknown" | "gone";
                 /** @description Filter by device type; unknown includes unclassified hosts */
                 device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
+                /** @description Filter by where the device type came from; unclassified selects hosts never classified */
+                device_type_source?: "inferred" | "manual" | "unclassified";
+                /** @description Only inferred hosts whose device type confidence is at most this value */
+                max_confidence?: number;
                 /** @description Filter by OS family */
                 os?: string;
                 /** @description Filter by IP address or CIDR range */
@@ -6687,11 +6695,15 @@ export interface operations {
                 /** @description Search IP address and hostname */
                 search?: string;
                 /** @description Sort column; an unknown column sorts by last_seen */
-                sort_by?: "ip_address" | "hostname" | "os_family" | "status" | "last_seen" | "first_seen" | "vendor" | "device_type" | "open_ports" | "scan_count" | "response_time_ms" | "response_time_avg_ms";
+                sort_by?: "ip_address" | "hostname" | "os_family" | "status" | "last_seen" | "first_seen" | "vendor" | "device_type" | "device_type_confidence" | "open_ports" | "scan_count" | "response_time_ms" | "response_time_avg_ms";
                 /** @description Sort direction */
                 sort_order?: "asc" | "desc";
                 /** @description Filter by device type; unknown includes unclassified hosts */
                 device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "appliance" | "climate" | "energy" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
+                /** @description Filter by where the device type came from; unclassified selects hosts never classified */
+                device_type_source?: "inferred" | "manual" | "unclassified";
+                /** @description Only inferred hosts whose device type confidence is at most this value */
+                max_confidence?: number;
                 /** @description Structured filter expression, JSON-encoded */
                 filter?: string;
             };
