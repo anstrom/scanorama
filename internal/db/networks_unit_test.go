@@ -121,6 +121,42 @@ func TestCreateDiscoveryJob(t *testing.T) {
 		assert.Equal(t, "tcp", job.Method)
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
+
+	// #1377: a job without a network_id is linked to the saved network with
+	// the same CIDR; an explicit network_id wins.
+	t.Run("links the saved network with the same CIDR", func(t *testing.T) {
+		db, mock := newMockDB(t)
+		networkID := uuid.New()
+		now := time.Now().UTC()
+		mock.ExpectQuery(`COALESCE\(\$2::uuid, \(SELECT id FROM networks WHERE cidr = \$3::cidr\)\)`).
+			WithArgs(sqlmock.AnyArg(), nil, "10.0.0.0/8", "tcp", sqlmock.AnyArg()).
+			WillReturnRows(sqlmock.NewRows(discoveryJobTestColumns).AddRow(
+				uuid.New(), networkID, "10.0.0.0/8", "tcp", nil, nil, 0, 0, "pending", now, now, nil,
+			))
+
+		job, err := NewDiscoveryRepository(db).CreateDiscoveryJob(context.Background(), validInput)
+		require.NoError(t, err)
+		require.NotNil(t, job.NetworkID)
+		assert.Equal(t, networkID, *job.NetworkID)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("passes an explicit network_id", func(t *testing.T) {
+		db, mock := newMockDB(t)
+		networkID := uuid.New()
+		now := time.Now().UTC()
+		input := validInput
+		input.NetworkID = &networkID
+		mock.ExpectQuery(`INSERT INTO discovery_jobs`).
+			WithArgs(sqlmock.AnyArg(), &networkID, "10.0.0.0/8", "tcp", sqlmock.AnyArg()).
+			WillReturnRows(sqlmock.NewRows(discoveryJobTestColumns).AddRow(
+				uuid.New(), networkID, "10.0.0.0/8", "tcp", nil, nil, 0, 0, "pending", now, now, nil,
+			))
+
+		_, err := NewDiscoveryRepository(db).CreateDiscoveryJob(context.Background(), input)
+		require.NoError(t, err)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
 }
 
 // ── GetDiscoveryJob ───────────────────────────────────────────────────────────

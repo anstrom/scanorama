@@ -146,10 +146,14 @@ func (r *DiscoveryRepository) CreateDiscoveryJob(
 	jobID := uuid.New()
 	now := time.Now().UTC()
 
+	// A job without a network_id is linked to the saved network whose CIDR
+	// it targets exactly, so its run updates that network's last discovery
+	// and appears in its discovery history whichever client created it.
 	query := `
 		INSERT INTO discovery_jobs
 		    (id, network_id, network, method, status, created_at, hosts_discovered, hosts_responsive)
-		VALUES ($1, $2, $3, $4, 'pending', $5, 0, 0)
+		VALUES ($1, COALESCE($2::uuid, (SELECT id FROM networks WHERE cidr = $3::cidr)),
+		        $3, $4, 'pending', $5, 0, 0)
 		RETURNING ` + discoveryJobColumns + `
 	`
 
