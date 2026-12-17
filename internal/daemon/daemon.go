@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -23,6 +24,7 @@ import (
 	"github.com/anstrom/scanorama/internal/api"
 	"github.com/anstrom/scanorama/internal/config"
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/services"
 )
 
 const (
@@ -72,6 +74,10 @@ type Daemon struct {
 	// cleanup waits on it so the server has drained before the database is
 	// closed.
 	apiWG sync.WaitGroup
+	// backgroundWG tracks one-off background work that uses the database
+	// (the device type backfill); cleanup waits for it before closing the
+	// database.
+	backgroundWG sync.WaitGroup
 	// reloadMu serializes SIGHUP reloads with each other and with run's
 	// initial API server launch, so at most one server is ever live.
 	reloadMu sync.Mutex
@@ -517,11 +523,36 @@ func (d *Daemon) initDatabase() error {
 	return nil
 }
 
+// startDeviceTypeBackfill classifies, in the background, every host without
+// a device type. api.Server runs the same backfill when it starts; this
+// covers a daemon with the API disabled, so a migration that clears
+// inferred types (053_device_type_evidence.sql) is followed by
+// reclassification whichever way the daemon runs.
+func (d *Daemon) startDeviceTypeBackfill() {
+	database := d.getDatabase()
+	if database == nil {
+		return
+	}
+	d.backgroundWG.Add(1)
+	go func() {
+		defer d.backgroundWG.Done()
+		n, err := services.BackfillDeviceTypes(d.ctx, db.NewHostRepository(database), slog.Default())
+		if err != nil {
+			d.logger.Printf("Device type backfill stopped early after %d hosts: %v", n, err)
+			return
+		}
+		if n > 0 {
+			d.logger.Printf("Device type backfill complete: %d hosts classified", n)
+		}
+	}()
+}
+
 // initAPIServer initializes the API server.
 func (d *Daemon) initAPIServer() error {
 	cfg := d.getConfig()
 	if !cfg.IsAPIEnabled() {
 		d.logger.Println("API server disabled, skipping initialization")
+		d.startDeviceTypeBackfill()
 		return nil
 	}
 
@@ -680,6 +711,8 @@ func (d *Daemon) doCleanup() {
 	// Wait for API server goroutines to finish draining requests and scans
 	// before the database they use is closed.
 	d.apiWG.Wait()
+	// The context is already cancelled, so background work returns promptly.
+	d.backgroundWG.Wait()
 
 	// Close database connection
 	if database != nil {

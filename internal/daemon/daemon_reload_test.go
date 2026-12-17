@@ -4,12 +4,16 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
+	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/anstrom/scanorama/internal/api"
 	"github.com/anstrom/scanorama/internal/config"
+	"github.com/anstrom/scanorama/internal/db"
 )
 
 // ---------------------------------------------------------------------------
@@ -103,6 +107,53 @@ func TestInitAPIServer_Disabled_ReturnsNil(t *testing.T) {
 	err := d.initAPIServer()
 	assert.NoError(t, err, "initAPIServer with API disabled must return nil")
 	assert.Nil(t, d.apiServer, "apiServer must remain nil when API is disabled")
+}
+
+// With the API disabled no api.Server runs the device type backfill, so the
+// daemon must: migration 053 clears inferred types and relies on it.
+func TestInitAPIServer_Disabled_RunsDeviceTypeBackfill(t *testing.T) {
+	sqlDB, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	mock.ExpectQuery(`WHERE device_type_source IS NULL`).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}))
+
+	d := newSilentDaemon(t)
+	d.config.API.Enabled = false
+	d.database = &db.DB{DB: sqlx.NewDb(sqlDB, "sqlmock")}
+
+	require.NoError(t, d.initAPIServer())
+	assert.Eventually(t, func() bool { return mock.ExpectationsWereMet() == nil },
+		time.Second, 10*time.Millisecond, "the backfill must list unclassified hosts")
+}
+
+// Cleanup must wait for background work such as the device type backfill
+// before it closes the database that work uses.
+func TestCleanup_WaitsForBackgroundWork(t *testing.T) {
+	sqlDB, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	mock.ExpectClose()
+
+	d := newSilentDaemon(t)
+	d.database = &db.DB{DB: sqlx.NewDb(sqlDB, "sqlmock")}
+	d.backgroundWG.Add(1) // a backfill still running
+
+	cleaned := make(chan struct{})
+	go func() {
+		d.cleanup()
+		close(cleaned)
+	}()
+
+	select {
+	case <-cleaned:
+		t.Fatal("cleanup must not close the database while background work runs")
+	case <-time.After(50 * time.Millisecond):
+	}
+	require.Error(t, mock.ExpectationsWereMet(), "database still open")
+
+	d.backgroundWG.Done()
+	waitClosed(t, cleaned, "cleanup")
+	assert.NoError(t, mock.ExpectationsWereMet(), "database closed once the work finished")
 }
 
 // ---------------------------------------------------------------------------
