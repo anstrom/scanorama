@@ -326,8 +326,28 @@ func TestHostHandler_RequestToDBHost(t *testing.T) {
 
 	assert.Equal(t, request.IP, result.IPAddress)
 	assert.Equal(t, request.Hostname, result.Hostname)
-	assert.Equal(t, request.OS, result.OSFamily)
+	assert.Equal(t, "Linux", result.OSFamily, "the os field is normalized like scan results")
 	assert.Equal(t, request.OSVersion, result.OSName)
+}
+
+func TestHostHandler_RequestToUpdateHost_NormalizesOS(t *testing.T) {
+	handler := NewHostHandler(nilHostServicer{}, createTestLogger(), metrics.NewRegistry())
+	tests := map[string]string{
+		"FreeBSD":  "BSD",
+		"Mac OS X": "macOS",
+		"windows":  "Windows",
+		"Xbox 360": "Xbox 360", // unknown names are kept as typed
+	}
+	for in, want := range tests {
+		os := in
+		input := handler.requestToUpdateHost(&HostUpdateRequest{OS: &os})
+		require.NotNil(t, input.OSFamily, in)
+		assert.Equal(t, want, *input.OSFamily, in)
+	}
+
+	empty := ""
+	input := handler.requestToUpdateHost(&HostUpdateRequest{OS: &empty})
+	assert.Nil(t, input.OSFamily, "an empty os leaves the family unchanged")
 }
 
 func TestHostHandler_HostToResponse(t *testing.T) {

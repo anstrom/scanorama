@@ -19,6 +19,7 @@ import (
 	"github.com/anstrom/scanorama/internal/devicetype"
 	"github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/metrics"
+	"github.com/anstrom/scanorama/internal/osfamily"
 	"github.com/anstrom/scanorama/internal/services"
 )
 
@@ -81,13 +82,15 @@ func (h *HostHandler) WithSNMPRepository(repo *db.SNMPRepository) *HostHandler {
 
 // HostRequest represents a host creation/update request.
 type HostRequest struct {
-	IP          string            `json:"ip_address" validate:"required,ip"`
-	Hostname    string            `json:"hostname,omitempty"`
-	Description string            `json:"description,omitempty"`
-	OS          string            `json:"os,omitempty"`
-	OSVersion   string            `json:"os_version,omitempty"`
-	Tags        []string          `json:"tags,omitempty"`
-	Metadata    map[string]string `json:"metadata,omitempty"`
+	IP          string `json:"ip_address" validate:"required,ip"`
+	Hostname    string `json:"hostname,omitempty"`
+	Description string `json:"description,omitempty"`
+	// OS is the OS family. Known names are normalized as scan results are
+	// ("FreeBSD" → "BSD", "Mac OS X" → "macOS"); others are kept as given.
+	OS        string            `json:"os,omitempty"`
+	OSVersion string            `json:"os_version,omitempty"`
+	Tags      []string          `json:"tags,omitempty"`
+	Metadata  map[string]string `json:"metadata,omitempty"`
 	// Active controls scanning (ignore_scanning = !active). Omitted or null
 	// means active: a created host is scanned unless the client opts out.
 	Active *bool `json:"active,omitempty"`
@@ -98,7 +101,9 @@ type HostRequest struct {
 // send partial updates such as {"hostname": "web-01"}.
 type HostUpdateRequest struct {
 	// Hostname sets the hostname; an empty string clears it.
-	Hostname  *string `json:"hostname,omitempty"`
+	Hostname *string `json:"hostname,omitempty"`
+	// OS is the OS family, normalized like HostRequest.OS; empty leaves it
+	// unchanged.
 	OS        *string `json:"os,omitempty"`
 	OSVersion *string `json:"os_version,omitempty"`
 	// Tags replaces the tag list; an empty list clears it.
@@ -1050,7 +1055,7 @@ func (h *HostHandler) requestToCreateHost(req *HostRequest) db.CreateHostInput {
 		input.Hostname = req.Hostname
 	}
 	if req.OS != "" {
-		input.OSFamily = req.OS
+		input.OSFamily = osfamily.Canonical(req.OS)
 	}
 	if req.OSVersion != "" {
 		input.OSName = req.OSVersion
@@ -1092,7 +1097,8 @@ func (h *HostHandler) requestToUpdateHost(req *HostUpdateRequest) db.UpdateHostI
 	}
 	// Empty OS strings have always meant "leave unchanged"; keep that.
 	if req.OS != nil && *req.OS != "" {
-		input.OSFamily = req.OS
+		family := osfamily.Canonical(*req.OS)
+		input.OSFamily = &family
 	}
 	if req.OSVersion != nil && *req.OSVersion != "" {
 		input.OSName = req.OSVersion
