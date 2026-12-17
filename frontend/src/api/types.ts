@@ -749,7 +749,7 @@ export interface paths {
         };
         /**
          * Get host scans
-         * @description Get scans associated with a specific host
+         * @description Get scans associated with a specific host, in the same shape as the scans list
          */
         get: operations["getHostScans"];
         put?: never;
@@ -2716,21 +2716,6 @@ export interface components {
             timeout_count?: number;
             updated_at?: string;
             vendor?: string;
-        };
-        "handlers.HostScanResponse": {
-            created_at?: string;
-            duration?: string;
-            end_time?: string;
-            id?: string;
-            name?: string;
-            ports?: string;
-            progress?: number;
-            /** @enum {string} */
-            scan_type?: "connect" | "syn" | "ack" | "udp" | "aggressive" | "comprehensive";
-            start_time?: string;
-            /** @enum {string} */
-            status?: "pending" | "running" | "completed" | "failed";
-            targets?: string[];
         };
         "handlers.HostUpdateRequest": {
             /** @description Active toggles scanning (ignore_scanning = !active). */
@@ -6382,7 +6367,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["handlers.PaginatedResponse"] & {
-                        data?: components["schemas"]["handlers.HostScanResponse"][];
+                        data?: components["schemas"]["handlers.ScanResponse"][];
                     };
                 };
             };

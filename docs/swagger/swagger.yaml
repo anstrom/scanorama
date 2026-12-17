@@ -1488,45 +1488,6 @@ definitions:
       vendor:
         type: string
     type: object
-  handlers.HostScanResponse:
-    properties:
-      created_at:
-        type: string
-      duration:
-        type: string
-      end_time:
-        type: string
-      id:
-        type: string
-      name:
-        type: string
-      ports:
-        type: string
-      progress:
-        type: number
-      scan_type:
-        enum:
-        - connect
-        - syn
-        - ack
-        - udp
-        - aggressive
-        - comprehensive
-        type: string
-      start_time:
-        type: string
-      status:
-        enum:
-        - pending
-        - running
-        - completed
-        - failed
-        type: string
-      targets:
-        items:
-          type: string
-        type: array
-    type: object
   handlers.HostUpdateRequest:
     properties:
       active:
@@ -4883,7 +4844,8 @@ paths:
       - Hosts
   /hosts/{hostId}/scans:
     get:
-      description: Get scans associated with a specific host
+      description: Get scans associated with a specific host, in the same shape as
+        the scans list
       operationId: getHostScans
       parameters:
       - description: Host ID
@@ -4914,7 +4876,7 @@ paths:
             - properties:
                 data:
                   items:
-                    $ref: '#/definitions/handlers.HostScanResponse'
+                    $ref: '#/definitions/handlers.ScanResponse'
                   type: array
               type: object
         "400":

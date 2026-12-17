@@ -1474,124 +1474,6 @@ func TestGetHostScansCount_Unit(t *testing.T) {
 	})
 }
 
-// ── processHostScanRow ────────────────────────────────────────────────────────
-
-var hostScanColumns = []string{
-	"id", "name", "description", "targets", "scan_type", "ports",
-	"profile_id", "status", "started_at", "completed_at", "created_at",
-	"schedule_id", "tags", "options",
-}
-
-func TestProcessHostScanRow(t *testing.T) {
-	now := time.Now().UTC()
-	id := uuid.New()
-
-	t.Run("minimal row", func(t *testing.T) {
-		db, mock := newMockDB(t)
-		mock.ExpectQuery("SELECT").WillReturnRows(
-			sqlmock.NewRows(hostScanColumns).AddRow(
-				id, "HostScan", sql.NullString{Valid: false}, "10.0.0.0/8",
-				"connect", "22", sql.NullString{Valid: false}, "completed",
-				sql.NullTime{Valid: false}, sql.NullTime{Valid: false}, now,
-				uuid.NullUUID{}, []byte("[]"), "{}",
-			))
-
-		rows, err := db.QueryContext(context.Background(), "SELECT 1")
-		require.NoError(t, err)
-		defer rows.Close()
-		require.True(t, rows.Next())
-
-		scan, err := processHostScanRow(rows)
-		require.NoError(t, err)
-		assert.Equal(t, id, scan.ID)
-		assert.Equal(t, "HostScan", scan.Name)
-		assert.Equal(t, []string{"10.0.0.0/8"}, scan.Targets)
-		assert.Empty(t, scan.Tags)
-		assert.Nil(t, scan.StartedAt)
-		assert.Nil(t, scan.CompletedAt)
-		assert.Nil(t, scan.ProfileID)
-		assert.Nil(t, scan.ScheduleID)
-	})
-
-	t.Run("all optional fields populated", func(t *testing.T) {
-		db, mock := newMockDB(t)
-		started := now.Add(-time.Minute)
-		completed := now
-		profile := "linux-server"
-		scheduleID := uuid.New()
-
-		mock.ExpectQuery("SELECT").WillReturnRows(
-			sqlmock.NewRows(hostScanColumns).AddRow(
-				id, "Full", sql.NullString{String: "desc", Valid: true},
-				"192.168.1.0/24", "version", "80,443",
-				sql.NullString{String: profile, Valid: true}, "completed",
-				sql.NullTime{Time: started, Valid: true},
-				sql.NullTime{Time: completed, Valid: true},
-				now,
-				uuid.NullUUID{UUID: scheduleID, Valid: true},
-				[]byte(`["web","infra"]`), "{}",
-			))
-
-		rows, err := db.QueryContext(context.Background(), "SELECT 1")
-		require.NoError(t, err)
-		defer rows.Close()
-		require.True(t, rows.Next())
-
-		scan, err := processHostScanRow(rows)
-		require.NoError(t, err)
-		assert.Equal(t, "desc", scan.Description)
-		require.NotNil(t, scan.ProfileID)
-		assert.Equal(t, "linux-server", *scan.ProfileID)
-		require.NotNil(t, scan.StartedAt)
-		assert.Equal(t, started, *scan.StartedAt)
-		require.NotNil(t, scan.CompletedAt)
-		assert.Equal(t, completed, *scan.CompletedAt)
-		require.NotNil(t, scan.ScheduleID)
-		assert.Equal(t, scheduleID, *scan.ScheduleID)
-		assert.Equal(t, []string{"web", "infra"}, scan.Tags)
-	})
-
-	t.Run("invalid tags JSON falls back to empty slice", func(t *testing.T) {
-		db, mock := newMockDB(t)
-		mock.ExpectQuery("SELECT").WillReturnRows(
-			sqlmock.NewRows(hostScanColumns).AddRow(
-				id, "Scan", sql.NullString{Valid: false}, "10.0.0.0/8",
-				"connect", "", sql.NullString{Valid: false}, "pending",
-				sql.NullTime{Valid: false}, sql.NullTime{Valid: false}, now,
-				uuid.NullUUID{}, []byte("{invalid json}"), "{}",
-			))
-
-		rows, err := db.QueryContext(context.Background(), "SELECT 1")
-		require.NoError(t, err)
-		defer rows.Close()
-		require.True(t, rows.Next())
-
-		scan, err := processHostScanRow(rows)
-		require.NoError(t, err)
-		assert.Equal(t, []string{}, scan.Tags)
-	})
-
-	t.Run("null tags JSON returns empty slice", func(t *testing.T) {
-		db, mock := newMockDB(t)
-		mock.ExpectQuery("SELECT").WillReturnRows(
-			sqlmock.NewRows(hostScanColumns).AddRow(
-				id, "Scan", sql.NullString{Valid: false}, "10.0.0.0/8",
-				"connect", "", sql.NullString{Valid: false}, "pending",
-				sql.NullTime{Valid: false}, sql.NullTime{Valid: false}, now,
-				uuid.NullUUID{}, []byte(nil), "{}",
-			))
-
-		rows, err := db.QueryContext(context.Background(), "SELECT 1")
-		require.NoError(t, err)
-		defer rows.Close()
-		require.True(t, rows.Next())
-
-		scan, err := processHostScanRow(rows)
-		require.NoError(t, err)
-		assert.Equal(t, []string{}, scan.Tags)
-	})
-}
-
 // ── GetHostScans ──────────────────────────────────────────────────────────────
 
 func TestListScans_Sorting(t *testing.T) {
@@ -1711,7 +1593,7 @@ func TestGetHostScans_Unit(t *testing.T) {
 		mock.ExpectQuery(hostScansCountQuery).
 			WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
 		mock.ExpectQuery(hostScansListQuery).
-			WillReturnRows(sqlmock.NewRows(hostScanColumns))
+			WillReturnRows(sqlmock.NewRows(scanColumns))
 
 		scans, total, err := NewHostRepository(db).GetHostScans(context.Background(), hostID, 0, 10)
 		require.NoError(t, err)
@@ -1725,13 +1607,8 @@ func TestGetHostScans_Unit(t *testing.T) {
 		mock.ExpectQuery(hostScansCountQuery).
 			WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
 		mock.ExpectQuery(hostScansListQuery).WillReturnRows(
-			sqlmock.NewRows(hostScanColumns).AddRow(
-				scanID, "HostScan", sql.NullString{Valid: false},
-				"10.0.0.0/8", "connect", "22",
-				sql.NullString{Valid: false}, "completed",
-				sql.NullTime{Valid: false}, sql.NullTime{Valid: false}, now,
-				uuid.NullUUID{}, []byte("[]"), "{}",
-			))
+			sqlmock.NewRows(scanColumns).AddRow(
+				scanRow(scanID, "HostScan", "192.168.1.0/24", "syn", "22", "completed", now)...))
 
 		scans, total, err := NewHostRepository(db).GetHostScans(context.Background(), hostID, 0, 10)
 		require.NoError(t, err)
@@ -1742,25 +1619,37 @@ func TestGetHostScans_Unit(t *testing.T) {
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 
-	t.Run("a scan on a network with schedules is read once, with no schedule", func(t *testing.T) {
-		db, mock := newMockDB(t)
-		mock.ExpectQuery(hostScansCountQuery).
-			WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
-		mock.ExpectQuery(`NULL::uuid AS schedule_id(?s:.*)ORDER BY sj\.created_at DESC`).WillReturnRows(
-			sqlmock.NewRows(hostScanColumns).AddRow(
-				scanID, "Network scan", sql.NullString{Valid: false},
-				"10.0.0.0/24", "connect", "22",
-				sql.NullString{Valid: false}, "completed",
-				sql.NullTime{Valid: false}, sql.NullTime{Valid: false}, now,
-				nil, []byte("[]"), "{}",
-			))
+	t.Run("a multi-target failed scan maps exactly as ListScans maps it", func(t *testing.T) {
+		errMsg := "nmap exited 1"
+		started := now.Add(-time.Minute)
+		details := `{"scan_targets":["10.0.0.1","10.0.0.2","10.0.0.3"],"name":"multi"}`
+		row := func() []driver.Value {
+			return driverValues([]interface{}{
+				scanID, "multi", sql.NullString{Valid: false}, nil, "syn", "22,80",
+				"linux-server", "failed", now, started, now, errMsg, details,
+			})
+		}
 
-		scans, total, err := NewHostRepository(db).GetHostScans(context.Background(), hostID, 0, 10)
+		listDB, listMock := newMockDB(t)
+		listMock.ExpectQuery(`SELECT COUNT`).WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
+		listMock.ExpectQuery(`ORDER BY`).WillReturnRows(sqlmock.NewRows(scanColumns).AddRow(row()...))
+		listed, _, err := NewScanRepository(listDB).ListScans(context.Background(), ScanFilters{}, 0, 10)
 		require.NoError(t, err)
-		assert.Equal(t, int64(1), total)
-		require.Len(t, scans, 1)
-		assert.Nil(t, scans[0].ScheduleID)
-		require.NoError(t, mock.ExpectationsWereMet())
+		require.Len(t, listed, 1)
+
+		hostDB, hostMock := newMockDB(t)
+		hostMock.ExpectQuery(hostScansCountQuery).WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
+		hostMock.ExpectQuery(hostScansListQuery).WillReturnRows(sqlmock.NewRows(scanColumns).AddRow(row()...))
+		hosted, _, err := NewHostRepository(hostDB).GetHostScans(context.Background(), hostID, 0, 10)
+		require.NoError(t, err)
+		require.Len(t, hosted, 1)
+
+		assert.Equal(t, listed[0], hosted[0])
+		assert.Equal(t, []string{"10.0.0.1", "10.0.0.2", "10.0.0.3"}, hosted[0].Targets)
+		require.NotNil(t, hosted[0].ErrorMessage)
+		assert.Equal(t, errMsg, *hosted[0].ErrorMessage)
+		require.NotNil(t, hosted[0].PortsScanned)
+		assert.Equal(t, "22,80", *hosted[0].PortsScanned)
 	})
 }
 

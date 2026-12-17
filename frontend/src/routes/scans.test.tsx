@@ -9,13 +9,19 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { ScansPage } from "./scans";
 
 const mockNavigate = vi.fn();
+let mockSearch: { scan?: string } = {};
 
 vi.mock("@tanstack/react-router", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@tanstack/react-router")>();
-  return { ...actual, useNavigate: () => mockNavigate };
+  return {
+    ...actual,
+    useNavigate: () => mockNavigate,
+    useSearch: () => mockSearch,
+  };
 });
 
 vi.mock("../api/hooks/use-scans", () => ({
+  useScan: vi.fn(),
   useScans: vi.fn(),
   useScanResults: vi.fn(),
   useStopScan: vi.fn(),
@@ -44,6 +50,7 @@ vi.mock("../hooks/use-table-key-nav", () => ({
 }));
 
 import {
+  useScan,
   useScans,
   useScanResults,
   useStopScan,
@@ -52,6 +59,7 @@ import {
 import { useProfile } from "../api/hooks/use-profiles";
 
 const mockUseScans = vi.mocked(useScans);
+const mockUseScan = vi.mocked(useScan);
 const mockUseScanResults = vi.mocked(useScanResults);
 const mockUseStopScan = vi.mocked(useStopScan);
 const mockUseDeleteScan = vi.mocked(useDeleteScan);
@@ -194,6 +202,9 @@ beforeEach(() => {
   mockUseScans.mockReturnValue(makeUseScansResult());
   mockUseScanResults.mockReturnValue(makeUseScanResultsResult());
   mockUseProfile.mockReturnValue(makeUseProfileResult());
+  mockUseScan.mockReturnValue({
+    data: undefined,
+  } as unknown as ReturnType<typeof useScan>);
   mockUseStopScan.mockReturnValue({
     mutateAsync: vi.fn(),
     isPending: false,
@@ -370,6 +381,72 @@ describe("ScansPage", () => {
     const lastCall =
       mockUseScans.mock.calls[mockUseScans.mock.calls.length - 1][0];
     expect(lastCall).not.toHaveProperty("status");
+  });
+
+  // ── Deep link ────────────────────────────────────────────────
+  it("opens the detail panel for the scan named in ?scan=", () => {
+    mockSearch = { scan: "scan-1" };
+    try {
+      render(<ScansPage />);
+      expect(
+        screen.getByRole("dialog", { name: /scan details/i }),
+      ).toBeInTheDocument();
+    } finally {
+      mockSearch = {};
+    }
+  });
+
+  it("fetches a ?scan= scan that is not on the current page", () => {
+    const off = "99999999-9999-4999-8999-999999999999";
+    mockSearch = { scan: off };
+    mockUseScan.mockImplementation(
+      (id: string) =>
+        ({
+          data: id === off ? { ...mockScans[0], id: off } : undefined,
+        }) as unknown as ReturnType<typeof useScan>,
+    );
+    try {
+      render(<ScansPage />);
+      expect(mockUseScan).toHaveBeenCalledWith(off);
+      expect(
+        screen.getByRole("dialog", { name: /scan details/i }),
+      ).toBeInTheDocument();
+    } finally {
+      mockSearch = {};
+    }
+  });
+
+  it("does not fetch a scan that is on the current page", () => {
+    mockSearch = { scan: "scan-1" };
+    try {
+      render(<ScansPage />);
+      expect(mockUseScan).not.toHaveBeenCalledWith("scan-1");
+    } finally {
+      mockSearch = {};
+    }
+  });
+
+  it("clears ?scan= when the detail panel closes", async () => {
+    mockSearch = { scan: "scan-1" };
+    try {
+      render(<ScansPage />);
+      const dialog = screen.getByRole("dialog", { name: /scan details/i });
+      await userEvent.click(
+        within(dialog).getByRole("button", { name: /close/i }),
+      );
+      expect(mockNavigate).toHaveBeenCalledWith({
+        to: "/scans",
+        search: {},
+        replace: true,
+      });
+    } finally {
+      mockSearch = {};
+    }
+  });
+
+  it("opens no detail panel without ?scan=", () => {
+    render(<ScansPage />);
+    expect(screen.queryByRole("dialog", { name: /scan details/i })).toBeNull();
   });
 
   // ── Detail panel: open on row click ──────────────────────────

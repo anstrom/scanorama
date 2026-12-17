@@ -2,7 +2,7 @@ import { useScanDiff } from "../api/hooks/use-scan-diff";
 import { isBadRequest } from "../api/errors";
 import { useState, useCallback, useEffect, useRef } from "react";
 import { ScanLine, GitCompare } from "lucide-react";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useSearch } from "@tanstack/react-router";
 import type { SortOrder } from "../components/sort-header";
 import {
   DataTable,
@@ -15,7 +15,11 @@ import {
 } from "../components/data-table";
 import { controlStyles, tableStyles } from "../lib/table-styles";
 import { Button } from "../components/button";
-import { useScans, type ScanSortColumn } from "../api/hooks/use-scans";
+import {
+  useScan,
+  useScans,
+  type ScanSortColumn,
+} from "../api/hooks/use-scans";
 import {
   StatusBadge,
   Skeleton,
@@ -93,7 +97,11 @@ export function ScansPage() {
   const [statusFilter, setStatusFilter] = useState<ScanStatus>("all");
   const [sortBy, setSortBy] = useState<ScanSortColumn>("created_at");
   const [sortOrder, setSortOrder] = useState<SortOrder>("desc");
-  const [selectedScanId, setSelectedScanId] = useState<string | null>(null);
+  // /scans?scan=<id> opens that scan's detail, e.g. from a host's scan history.
+  const search = useSearch({ strict: false }) as { scan?: string };
+  const [selectedScanId, setSelectedScanId] = useState<string | null>(
+    search.scan ?? null,
+  );
   const [showRunScan, setShowRunScan] = useState(false);
   const [compareIds, setCompareIds] = useState<Set<string>>(new Set());
   const [colVis, setColVis] = useState<Record<string, boolean>>(() =>
@@ -161,10 +169,25 @@ export function ScansPage() {
   const pagination = data?.pagination;
   const totalPages = pagination?.total_pages ?? 0;
 
+  // A scan opened by ?scan=<id> may not be on the current page; fetch it.
+  const pageScan = selectedScanId
+    ? scans.find((s) => s.id === selectedScanId)
+    : undefined;
+  const { data: fetchedScan } = useScan(
+    selectedScanId && !pageScan && !isLoading ? selectedScanId : "",
+  );
+
+  const closeDetail = () => {
+    setSelectedScanId(null);
+    if (search.scan) {
+      void navigate({ to: "/scans", search: {}, replace: true });
+    }
+  };
+
   const { containerProps, isFocused, setFocusedIndex } = useTableKeyNav({
     items: scans,
     onActivate: (scan) => setSelectedScanId(scan.id ?? null),
-    onEscape: () => setSelectedScanId(null),
+    onEscape: closeDetail,
   });
 
   // +1 for the always-present checkbox column
@@ -407,14 +430,9 @@ export function ScansPage() {
 
       {/* Detail panel */}
       {(() => {
-        const liveScan = selectedScanId
-          ? (scans.find((s) => s.id === selectedScanId) ?? null)
-          : null;
+        const liveScan = pageScan ?? (selectedScanId ? fetchedScan : null);
         return liveScan ? (
-          <ScanDetailPanel
-            scan={liveScan}
-            onClose={() => setSelectedScanId(null)}
-          />
+          <ScanDetailPanel scan={liveScan} onClose={closeDetail} />
         ) : null;
       })()}
 

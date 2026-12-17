@@ -210,21 +210,6 @@ type NameCandidateResponse struct {
 	ObservedAt      *time.Time `json:"observed_at,omitempty"`
 }
 
-// HostScanResponse represents a scan associated with a host.
-type HostScanResponse struct {
-	ID        string     `json:"id"`
-	Name      string     `json:"name"`
-	ScanType  string     `json:"scan_type" enums:"connect,syn,ack,udp,aggressive,comprehensive"`
-	Ports     string     `json:"ports,omitempty"`
-	Targets   []string   `json:"targets,omitempty"`
-	Status    string     `json:"status" enums:"pending,running,completed,failed"`
-	Progress  float64    `json:"progress"`
-	StartTime *time.Time `json:"start_time,omitempty"`
-	EndTime   *time.Time `json:"end_time,omitempty"`
-	Duration  *string    `json:"duration,omitempty"`
-	CreatedAt time.Time  `json:"created_at"`
-}
-
 // ListHosts handles GET /api/v1/hosts - list all hosts with pagination.
 //
 //	@Summary	List hosts
@@ -768,13 +753,13 @@ func (h *HostHandler) BulkDeleteHosts(w http.ResponseWriter, r *http.Request) {
 // GetHostScans handles GET /api/v1/hosts/{id}/scans - get scans for a specific host.
 //
 //	@Summary	Get host scans
-//	@Description	Get scans associated with a specific host
+//	@Description	Get scans associated with a specific host, in the same shape as the scans list
 //	@Tags	Hosts
 //	@Produce	json
 //	@Param	hostId path string true "Host ID" format(uuid)
 //	@Param	page query int false "Page number" default(1)
 //	@Param	page_size query int false "Items per page" default(50) maximum(100)
-//	@Success	200 {object} PaginatedResponse{data=[]HostScanResponse}
+//	@Success	200 {object} PaginatedResponse{data=[]ScanResponse}
 //	@Failure	400 {object} ErrorResponse
 //	@Failure	401 {object} ErrorResponse
 //	@Failure	404 {object} ErrorResponse
@@ -831,9 +816,9 @@ func (h *HostHandler) GetHostScans(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Convert to response format
-	responses := make([]HostScanResponse, len(scans))
+	responses := make([]ScanResponse, len(scans))
 	for i, scan := range scans {
-		responses[i] = h.scanToHostScanResponse(scan)
+		responses[i] = scanToScanResponse(scan)
 	}
 
 	// Write paginated response
@@ -1209,35 +1194,6 @@ func (h *HostHandler) hostToResponse(host *db.Host) HostResponse {
 	populateResponseTimeFields(&response, host)
 
 	response.KnowledgeScore = host.KnowledgeScore
-
-	return response
-}
-
-// scanToHostScanResponse converts a scan to host scan response format.
-func (h *HostHandler) scanToHostScanResponse(scan *db.Scan) HostScanResponse {
-	response := HostScanResponse{
-		ID:        scan.ID.String(),
-		Name:      scan.Name,
-		ScanType:  scan.ScanType,
-		Ports:     scan.Ports,
-		Targets:   scan.Targets,
-		Status:    scan.Status,
-		Progress:  0.0, // would need live progress tracking to populate
-		CreatedAt: scan.CreatedAt,
-	}
-
-	if scan.StartedAt != nil {
-		response.StartTime = scan.StartedAt
-	}
-
-	if scan.CompletedAt != nil {
-		response.EndTime = scan.CompletedAt
-		if scan.StartedAt != nil {
-			duration := scan.CompletedAt.Sub(*scan.StartedAt)
-			durationStr := duration.String()
-			response.Duration = &durationStr
-		}
-	}
 
 	return response
 }

@@ -722,6 +722,12 @@ func (h *ScanHandler) requestToUpdateScan(req *ScanRequest) db.UpdateScanInput {
 
 // scanToResponse converts a database scan to response format.
 func (h *ScanHandler) scanToResponse(scan *db.Scan) ScanResponse {
+	return scanToScanResponse(scan)
+}
+
+// scanToScanResponse converts a database scan to the shape shared by every
+// endpoint that lists scans, so one scan reads the same wherever it appears.
+func scanToScanResponse(scan *db.Scan) ScanResponse {
 	resp := ScanResponse{
 		ID:          scan.ID,
 		Name:        scan.Name,

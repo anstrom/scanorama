@@ -695,7 +695,7 @@ export function HostDetailPanel({
                       <div className="flex items-center gap-2 min-w-0">
                         <input
                           type="checkbox"
-                          aria-label={`Select scan ${scanId}`}
+                          aria-label={`Select scan ${scan.name || scanId}`}
                           checked={isSelected}
                           disabled={isDisabled}
                           onChange={() => {
@@ -708,16 +708,32 @@ export function HostDetailPanel({
                           className="shrink-0 accent-accent disabled:opacity-30"
                         />
                         <StatusBadge status={scan.status ?? "unknown"} />
-                        <span
-                          className="text-xs font-mono text-text-muted truncate"
-                          title={(scan.targets as string[] | undefined)?.join(", ")}
-                        >
-                          {formatTargets(scan.targets as string[] | undefined)}
-                        </span>
+                        <div className="min-w-0">
+                          <Link
+                            to="/scans"
+                            search={{ scan: scanId }}
+                            className="block text-xs text-text-primary hover:underline truncate"
+                          >
+                            {scan.name || "Unnamed scan"}
+                          </Link>
+                          <span className="block text-[11px] text-text-muted truncate">
+                            {[scan.scan_type, scan.ports_scanned ?? scan.ports]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </span>
+                          <span
+                            className="block text-[11px] font-mono text-text-muted truncate"
+                            title={(scan.targets as string[] | undefined)?.join(", ")}
+                          >
+                            {formatTargets(scan.targets as string[] | undefined)}
+                          </span>
+                        </div>
                       </div>
                       <span className="text-xs text-text-muted whitespace-nowrap shrink-0">
-                        {scan.start_time
-                          ? formatRelativeTime(scan.start_time)
+                        {scan.started_at || scan.created_at
+                          ? formatRelativeTime(
+                              (scan.started_at ?? scan.created_at) as string,
+                            )
                           : "—"}
                       </span>
                     </div>
