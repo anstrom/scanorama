@@ -19,7 +19,7 @@ import (
 // scheduleColumns are the columns returned by scheduled_jobs queries.
 var scheduleColumns = []string{
 	"id", "name", "type", "cron_expression", "config",
-	"enabled", "last_run", "next_run", "created_at",
+	"enabled", "last_run", "next_run", "created_at", "updated_at",
 }
 
 // ── GetSchedule ───────────────────────────────────────────────────────────────
@@ -57,7 +57,7 @@ func TestGetSchedule_Unit(t *testing.T) {
 		mock.ExpectQuery("SELECT").WillReturnRows(
 			sqlmock.NewRows(scheduleColumns).AddRow(
 				id, "Daily Scan", "scan", "0 0 * * *", []byte("{}"),
-				true, nil, nil, now,
+				true, nil, nil, now, now.Add(time.Minute),
 			),
 		)
 
@@ -66,6 +66,7 @@ func TestGetSchedule_Unit(t *testing.T) {
 		require.NoError(t, err)
 		require.NotNil(t, s)
 		assert.Equal(t, "scan", s.JobType)
+		assert.Equal(t, now.Add(time.Minute), s.UpdatedAt, "updated_at is read from its column")
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 }
@@ -115,7 +116,8 @@ func TestEnableSchedule_Unit(t *testing.T) {
 
 	t.Run("success", func(t *testing.T) {
 		db, mock := newMockDB(t)
-		mock.ExpectExec("UPDATE scheduled_jobs").WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectExec(`UPDATE scheduled_jobs SET enabled = true, updated_at = NOW\(\)`).
+			WillReturnResult(sqlmock.NewResult(0, 1))
 
 		err := NewScheduleRepository(db).EnableSchedule(context.Background(), id)
 
@@ -153,7 +155,8 @@ func TestDisableSchedule_Unit(t *testing.T) {
 
 	t.Run("success", func(t *testing.T) {
 		db, mock := newMockDB(t)
-		mock.ExpectExec("UPDATE scheduled_jobs").WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectExec(`UPDATE scheduled_jobs SET enabled = false, updated_at = NOW\(\)`).
+			WillReturnResult(sqlmock.NewResult(0, 1))
 
 		err := NewScheduleRepository(db).DisableSchedule(context.Background(), id)
 
@@ -214,7 +217,7 @@ func TestCreateSchedule_Unit(t *testing.T) {
 		mock.ExpectQuery("INSERT INTO scheduled_jobs").WillReturnRows(
 			sqlmock.NewRows(scheduleColumns).AddRow(
 				id, "S", "scan", "* * * * *", []byte("{}"),
-				true, nil, nil, now,
+				true, nil, nil, now, now.Add(time.Minute),
 			),
 		)
 
@@ -297,4 +300,27 @@ func TestListSchedules_Sorting(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
+}
+
+// ── UpdateSchedule ────────────────────────────────────────────────────────────
+
+func TestUpdateSchedule_SetsUpdatedAt(t *testing.T) {
+	db, mock := newMockDB(t)
+	id := uuid.New()
+	now := time.Now()
+	name := "Weekly"
+
+	mock.ExpectQuery(`SELECT EXISTS`).WithArgs(id).
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+	mock.ExpectQuery(`UPDATE scheduled_jobs SET name = \$1, updated_at = NOW\(\) WHERE id = \$2`).
+		WithArgs(name, id).
+		WillReturnRows(sqlmock.NewRows(scheduleColumns).AddRow(
+			id, name, "scan", "0 0 * * *", []byte("{}"), true, nil, nil, now, now.Add(time.Minute),
+		))
+
+	s, err := NewScheduleRepository(db).UpdateSchedule(context.Background(), id, UpdateScheduleInput{Name: &name})
+
+	require.NoError(t, err)
+	assert.Equal(t, now.Add(time.Minute), s.UpdatedAt)
+	require.NoError(t, mock.ExpectationsWereMet())
 }

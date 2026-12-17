@@ -27,7 +27,7 @@ func NewScheduleRepository(db *DB) *ScheduleRepository {
 }
 
 // scanScheduleRow scans a single row from the scheduled_jobs table into a Schedule.
-// The DB columns are: id, name, type, cron_expression, config, enabled, last_run, next_run, created_at
+// The DB columns are id, name, type, cron_expression, config, enabled, last_run, next_run, created_at, updated_at.
 // The Schedule struct keeps JobType / JobConfig field names but maps from the DB columns correctly.
 func scanScheduleRow(row interface {
 	Scan(dest ...interface{}) error
@@ -47,6 +47,7 @@ func scanScheduleRow(row interface {
 		&s.LastRun,
 		&s.NextRun,
 		&s.CreatedAt,
+		&s.UpdatedAt,
 	); err != nil {
 		return nil, err
 	}
@@ -168,7 +169,7 @@ func (r *ScheduleRepository) ListSchedules(
 		}
 	}
 	listQuery := fmt.Sprintf(`
-		SELECT id, name, type, cron_expression, config, enabled, last_run, next_run, created_at
+		SELECT id, name, type, cron_expression, config, enabled, last_run, next_run, created_at, updated_at
 		FROM scheduled_jobs %s%s
 		LIMIT $%d OFFSET $%d`, whereClause, orderByClause, argIdx, argIdx+1)
 
@@ -219,7 +220,7 @@ func (r *ScheduleRepository) CreateSchedule(ctx context.Context, input CreateSch
 	query := `
 		INSERT INTO scheduled_jobs (id, name, type, cron_expression, config, enabled, next_run, created_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
-		RETURNING id, name, type, cron_expression, config, enabled, last_run, next_run, created_at`
+		RETURNING id, name, type, cron_expression, config, enabled, last_run, next_run, created_at, updated_at`
 
 	row := r.db.QueryRowContext(ctx, query,
 		id, input.Name, input.JobType, input.CronExpression, configJSON, input.Enabled, input.NextRun)
@@ -234,7 +235,7 @@ func (r *ScheduleRepository) CreateSchedule(ctx context.Context, input CreateSch
 // GetSchedule retrieves a schedule by ID.
 func (r *ScheduleRepository) GetSchedule(ctx context.Context, id uuid.UUID) (*Schedule, error) {
 	query := `
-		SELECT id, name, type, cron_expression, config, enabled, last_run, next_run, created_at
+		SELECT id, name, type, cron_expression, config, enabled, last_run, next_run, created_at, updated_at
 		FROM scheduled_jobs
 		WHERE id = $1`
 
@@ -273,6 +274,7 @@ func (r *ScheduleRepository) UpdateSchedule(
 	if len(setParts) == 0 {
 		return nil, fmt.Errorf("no valid fields to update")
 	}
+	setParts = append(setParts, "updated_at = NOW()")
 
 	args = append(args, id)
 	argIndex := len(args)
@@ -283,7 +285,7 @@ func (r *ScheduleRepository) UpdateSchedule(
 	queryBuilder.WriteString(" WHERE id = $")
 	queryBuilder.WriteString(strconv.Itoa(argIndex))
 	queryBuilder.WriteString(`
-		RETURNING id, name, type, cron_expression, config, enabled, last_run, next_run, created_at`)
+		RETURNING id, name, type, cron_expression, config, enabled, last_run, next_run, created_at, updated_at`)
 
 	row := r.db.QueryRowContext(ctx, queryBuilder.String(), args...)
 	s, err := scanScheduleRow(row)
@@ -316,7 +318,7 @@ func (r *ScheduleRepository) DeleteSchedule(ctx context.Context, id uuid.UUID) e
 // EnableSchedule enables a schedule.
 func (r *ScheduleRepository) EnableSchedule(ctx context.Context, id uuid.UUID) error {
 	result, err := r.db.ExecContext(ctx,
-		"UPDATE scheduled_jobs SET enabled = true WHERE id = $1", id)
+		"UPDATE scheduled_jobs SET enabled = true, updated_at = NOW() WHERE id = $1", id)
 	if err != nil {
 		return sanitizeDBError("enable schedule", err)
 	}
@@ -336,7 +338,7 @@ func (r *ScheduleRepository) EnableSchedule(ctx context.Context, id uuid.UUID) e
 // DisableSchedule disables a schedule.
 func (r *ScheduleRepository) DisableSchedule(ctx context.Context, id uuid.UUID) error {
 	result, err := r.db.ExecContext(ctx,
-		"UPDATE scheduled_jobs SET enabled = false WHERE id = $1", id)
+		"UPDATE scheduled_jobs SET enabled = false, updated_at = NOW() WHERE id = $1", id)
 	if err != nil {
 		return sanitizeDBError("disable schedule", err)
 	}
