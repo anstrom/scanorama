@@ -908,6 +908,27 @@ func (h *ScheduleHandler) requestToUpdateSchedule(req *ScheduleRequest) db.Updat
 	return input
 }
 
+// responseNextRun is when an enabled schedule fires next. The scheduler stores
+// next_run only after a run, and a stored one goes stale while the server is
+// down, so a missing or past value is computed from the cron expression. A
+// disabled schedule does not run, whatever next_run was last stored for it.
+func responseNextRun(schedule *db.Schedule, now time.Time) *time.Time {
+	if !schedule.Enabled {
+		return nil
+	}
+	if schedule.NextRun != nil && schedule.NextRun.After(now) {
+		stored := schedule.NextRun.UTC()
+		return &stored
+	}
+	next, err := services.NextRunAfter(schedule.CronExpression, now)
+	if err != nil || next == nil {
+		return nil
+	}
+	// UTC like a stored value, so both read the same.
+	utc := next.UTC()
+	return &utc
+}
+
 // scheduleToResponse converts a database schedule to response format.
 func (h *ScheduleHandler) scheduleToResponse(schedule *db.Schedule) ScheduleResponse {
 	resp := ScheduleResponse{
@@ -922,11 +943,7 @@ func (h *ScheduleHandler) scheduleToResponse(schedule *db.Schedule) ScheduleResp
 		UpdatedAt:   schedule.UpdatedAt,
 	}
 
-	// A disabled schedule does not run, whatever next_run the scheduler
-	// last stored for it.
-	if schedule.Enabled && schedule.NextRun != nil && !schedule.NextRun.IsZero() {
-		resp.NextRun = schedule.NextRun
-	}
+	resp.NextRun = responseNextRun(schedule, time.Now())
 
 	// Derive status from enabled + last run info
 	switch {
