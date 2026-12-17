@@ -5,6 +5,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/anstrom/scanorama/internal/oui"
 )
 
 func tcp(n int) Port             { return Port{Number: n, Protocol: "tcp"} }
@@ -521,4 +523,14 @@ func TestClassify_Evidence(t *testing.T) {
 		assert.NotNil(t, got.Evidence)
 		assert.Empty(t, got.Evidence)
 	})
+}
+
+func TestClassify_RandomizedMACLabelIsNotAVendorSignal(t *testing.T) {
+	withLabel := Classify(Signals{Vendor: oui.RandomizedLabel})
+	without := Classify(Signals{})
+	assert.Equal(t, without.Type, withLabel.Type)
+	assert.Equal(t, without.Confidence, withLabel.Confidence)
+	for _, e := range withLabel.Evidence {
+		assert.NotEqual(t, EvidenceVendor, e.Source)
+	}
 }
