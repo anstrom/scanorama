@@ -5301,7 +5301,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Update scan profile configuration. Fields that are sent are validated as on create;\nan invalid value returns 400.",
+                "description": "Update scan profile configuration. Fields that are sent are validated as on create;\nan invalid value returns 400. Fields the body leaves out keep their stored values,\nand the options sent are merged into the stored options: an option can be changed\nbut not removed.",
                 "consumes": [
                     "application/json"
                 ],

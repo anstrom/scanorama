@@ -287,7 +287,9 @@ func (h *ProfileHandler) GetProfile(w http.ResponseWriter, r *http.Request) {
 //
 //	@Summary	Update profile
 //	@Description	Update scan profile configuration. Fields that are sent are validated as on create;
-//	@Description	an invalid value returns 400.
+//	@Description	an invalid value returns 400. Fields the body leaves out keep their stored values,
+//	@Description	and the options sent are merged into the stored options: an option can be changed
+//	@Description	but not removed.
 //	@Tags	Profiles
 //	@Accept	json
 //	@Produce	json
@@ -314,7 +316,8 @@ func (h *ProfileHandler) UpdateProfile(w http.ResponseWriter, r *http.Request) {
 
 	// Parse request body
 	var req ProfileRequest
-	if err := parseJSON(r, &req); err != nil {
+	fields, err := parseJSONWithFields(r, &req)
+	if err != nil {
 		writeError(w, r, http.StatusBadRequest, err)
 		return
 	}
@@ -324,7 +327,7 @@ func (h *ProfileHandler) UpdateProfile(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Update profile in database
-	profile, err := h.service.UpdateProfile(r.Context(), profileID, h.requestToUpdateProfile(&req))
+	profile, err := h.service.UpdateProfile(r.Context(), profileID, h.requestToUpdateProfile(&req, fields))
 	if err != nil {
 		if errors.IsNotFound(err) {
 			writeError(w, r, http.StatusNotFound, fmt.Errorf("profile not found"))
@@ -745,6 +748,38 @@ func buildProfileOptions(req *ProfileRequest) map[string]interface{} {
 	return options
 }
 
+// profileOptionKeys are the request fields that are stored in a profile's
+// options column, by their JSON names.
+var profileOptionKeys = []string{
+	"service_detection", "os_detection", "script_scan", "udp_scan",
+	"max_retries", "host_timeout", "scan_delay", "max_rate_pps",
+	"max_host_group_size", "min_host_group_size", "default",
+}
+
+// buildProfileUpdateOptions returns the options an update changes: the
+// request's free-form options plus each option field the body contains. The
+// repository merges them into the stored options, so a field the client left
+// out keeps its stored value. It returns nil when the update changes none.
+func buildProfileUpdateOptions(req *ProfileRequest, fields map[string]json.RawMessage) map[string]interface{} {
+	all := buildProfileOptions(req)
+	options := make(map[string]interface{})
+	for k, v := range req.Options {
+		options[k] = v
+	}
+	for _, key := range profileOptionKeys {
+		if _, sent := fields[key]; sent {
+			options[key] = all[key]
+		} else {
+			// A free-form option never stands in for an option field, as on create.
+			delete(options, key)
+		}
+	}
+	if len(options) == 0 {
+		return nil
+	}
+	return options
+}
+
 // requestToCreateProfile converts a ProfileRequest to a typed CreateProfileInput for the DB layer.
 func (h *ProfileHandler) requestToCreateProfile(req *ProfileRequest) db.CreateProfileInput {
 	return db.CreateProfileInput{
@@ -758,10 +793,13 @@ func (h *ProfileHandler) requestToCreateProfile(req *ProfileRequest) db.CreatePr
 }
 
 // requestToUpdateProfile converts a ProfileRequest to a typed UpdateProfileInput for the DB layer.
-// Only non-empty / non-nil fields are set so that absent values don't overwrite existing data.
-func (h *ProfileHandler) requestToUpdateProfile(req *ProfileRequest) db.UpdateProfileInput {
+// Only non-empty fields are set, and options only for the fields the body
+// contains, so that absent values don't overwrite existing data.
+func (h *ProfileHandler) requestToUpdateProfile(
+	req *ProfileRequest, fields map[string]json.RawMessage,
+) db.UpdateProfileInput {
 	input := db.UpdateProfileInput{
-		Options: buildProfileOptions(req),
+		Options: buildProfileUpdateOptions(req, fields),
 	}
 	if req.Name != "" {
 		input.Name = &req.Name

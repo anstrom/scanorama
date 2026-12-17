@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gorilla/mux"
 	"github.com/stretchr/testify/assert"
@@ -173,4 +174,85 @@ func TestProfileHandler_UpdateProfile_NotFound(t *testing.T) {
 	w := sendProfile(t, svc, http.MethodPut, "missing", map[string]any{"ports": "22"})
 
 	assert.Equal(t, http.StatusNotFound, w.Code)
+}
+
+// updateInputFor sends body as PUT /profiles/custom-1 and returns the input
+// the handler passed to the service.
+func updateInputFor(t *testing.T, body map[string]any) db.UpdateProfileInput {
+	t.Helper()
+	var got db.UpdateProfileInput
+	svc := &mockProfileWriteServicer{
+		updateProfileFn: func(_ context.Context, id string, input db.UpdateProfileInput) (*db.ScanProfile, error) {
+			got = input
+			return &db.ScanProfile{ID: id, Name: "p", ScanType: "connect"}, nil
+		},
+	}
+	w := sendProfile(t, svc, http.MethodPut, "custom-1", body)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	return got
+}
+
+func TestProfileHandler_UpdateProfile_FormBodyLeavesOptionsAlone(t *testing.T) {
+	// The fields the profile form sends: none of them is stored in options.
+	got := updateInputFor(t, map[string]any{
+		"name": "web", "scan_type": "syn", "ports": "22,80", "description": "edited",
+	})
+
+	assert.Nil(t, got.Options, "an update that sends no option must not touch the stored options")
+	require.NotNil(t, got.Name)
+	assert.Equal(t, "web", *got.Name)
+}
+
+func TestProfileHandler_UpdateProfile_SendsOnlyOptionsInBody(t *testing.T) {
+	got := updateInputFor(t, map[string]any{
+		"os_detection": false,
+		"max_retries":  0,
+		"host_timeout": "30s",
+	})
+
+	// Zero values that are sent are kept: they clear the stored value on purpose.
+	assert.Equal(t, map[string]any{
+		"os_detection": false,
+		"max_retries":  0,
+		"host_timeout": 30 * time.Second,
+	}, got.Options)
+}
+
+func TestProfileHandler_UpdateProfile_FreeFormOptionsMerge(t *testing.T) {
+	got := updateInputFor(t, map[string]any{
+		"options": map[string]any{"min_parallelism": "4", "os_detection": "yes"},
+	})
+
+	// A free-form option named like an option field is dropped, as on create,
+	// where the field overwrites it.
+	assert.Equal(t, map[string]any{"min_parallelism": "4"}, got.Options)
+}
+
+func TestProfileHandler_UpdateProfile_RejectsBadBodies(t *testing.T) {
+	tests := []struct {
+		name     string
+		body     string
+		wantCode int
+		wantMsg  string
+	}{
+		{"array", `[1]`, http.StatusBadRequest, "invalid JSON"},
+		{"null", `null`, http.StatusBadRequest, "must be an object"},
+		{"unknown field", `{"bogus":1}`, http.StatusBadRequest, "unknown field"},
+		{"trailing data", `{"name":"x"} {}`, http.StatusBadRequest, "unexpected data after the JSON value"},
+		{"too large", `{"description":"` + strings.Repeat("a", maxRequestBodySize) + `"}`,
+			http.StatusRequestEntityTooLarge, "too large"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			handler := NewProfileHandler(nilProfileServicer{}, createTestLogger(), metrics.NewRegistry())
+			req := httptest.NewRequest(http.MethodPut, "/api/v1/profiles/custom-1", strings.NewReader(tt.body))
+			w := httptest.NewRecorder()
+
+			// nilProfileServicer panics if called: parsing must stop the request first.
+			handler.UpdateProfile(w, mux.SetURLVars(req, map[string]string{"id": "custom-1"}))
+
+			assert.Equal(t, tt.wantCode, w.Code)
+			assert.Contains(t, decodeErrorBody(t, w), tt.wantMsg)
+		})
+	}
 }
