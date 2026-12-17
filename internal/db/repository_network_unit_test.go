@@ -21,7 +21,8 @@ import (
 // The statements the repository must send, pinned in full.
 const wantGetNetworkSQL = `
 	SELECT id, name, cidr, description, discovery_method, is_active, scan_enabled, last_discovery,
-	last_scan, host_count, active_host_count, created_at, updated_at, created_by FROM networks WHERE id
+	last_scan, scan_interval_seconds, scan_ports, scan_type, host_count, active_host_count,
+	created_at, updated_at, created_by FROM networks WHERE id
 	= $1`
 
 const wantGlobalExclusionsSQL = `
@@ -59,7 +60,8 @@ const wantExclusionStatsSQL = `
 const wantInsertNetworkSQL = `
 	INSERT INTO networks ( name, cidr, description, discovery_method, is_active, scan_enabled ) VALUES (
 	$1, $2, $3, $4, $5, $6 ) RETURNING id, name, cidr, description, discovery_method, is_active,
-	scan_enabled, last_discovery, last_scan, host_count, active_host_count, created_at, updated_at,
+	scan_enabled, last_discovery, last_scan, scan_interval_seconds, scan_ports, scan_type, host_count,
+	active_host_count, created_at, updated_at,
 	created_by`
 
 const wantBackfillCountsSQL = `
@@ -72,7 +74,8 @@ const wantUpdateNetworkSQL = `
 	scan_enabled = $7, host_count = ( SELECT COUNT(*) FROM hosts WHERE ip_address <<= $3::cidr ),
 	active_host_count = ( SELECT COUNT(*) FROM hosts WHERE ip_address <<= $3::cidr AND status = 'up' ),
 	updated_at = NOW() WHERE id = $1 RETURNING id, name, cidr, description, discovery_method, is_active,
-	scan_enabled, last_discovery, last_scan, host_count, active_host_count, created_at, updated_at,
+	scan_enabled, last_discovery, last_scan, scan_interval_seconds, scan_ports, scan_type, host_count,
+	active_host_count, created_at, updated_at,
 	created_by`
 
 const wantDeleteNetworkSQL = `
@@ -80,17 +83,21 @@ const wantDeleteNetworkSQL = `
 
 const wantListNetworksSQL = `
 	SELECT id, name, cidr, description, discovery_method, is_active, scan_enabled, last_discovery,
-	last_scan, host_count, active_host_count, created_at, updated_at, created_by FROM networks`
+	last_scan, scan_interval_seconds, scan_ports, scan_type, host_count, active_host_count,
+	created_at, updated_at, created_by FROM networks`
 
 const wantSearchNetworksSQL = `
 	SELECT id, name, cidr, description, discovery_method, is_active, scan_enabled, last_discovery,
-	last_scan, host_count, active_host_count, created_at, updated_at, created_by FROM networks WHERE
+	last_scan, scan_interval_seconds, scan_ports, scan_type, host_count, active_host_count,
+	created_at, updated_at, created_by FROM networks WHERE
 	name ILIKE $1 OR cidr::text ILIKE $1 ORDER BY name LIMIT $2`
 
 var (
 	networkCols = []string{
 		"id", "name", "cidr", "description", "discovery_method", "is_active", "scan_enabled",
-		"last_discovery", "last_scan", "host_count", "active_host_count", "created_at", "updated_at", "created_by",
+		"last_discovery", "last_scan", "scan_interval_seconds", "scan_ports", "scan_type", "host_count",
+		"active_host_count",
+		"created_at", "updated_at", "created_by",
 	}
 	exclusionCols = []string{
 		"id", "network_id", "excluded_cidr", "reason", "enabled", "created_at", "updated_at", "created_by",
@@ -100,7 +107,8 @@ var (
 
 func networkRepoRow(id uuid.UUID, name, cidr string) []driver.Value {
 	now := time.Now()
-	return []driver.Value{id.String(), name, cidr, nil, "ping", true, true, nil, nil, 4, 3, now, now, nil}
+	return []driver.Value{id.String(), name, cidr, nil, "ping", true, true, nil, nil, 3600, "22,80",
+		"connect", 4, 3, now, now, nil}
 }
 
 func exclusionRow(id uuid.UUID, networkID *uuid.UUID, cidr string) []driver.Value {
@@ -152,7 +160,8 @@ func TestNetworkRepository_ListExclusions(t *testing.T) {
 	assert.Equal(t, "10.0.0.1/32", global[0].ExcludedCIDR)
 
 	mock.ExpectQuery(exactSQL(wantNetworkExclusionsSQL)).WithArgs(networkID).
-		WillReturnRows(sqlmock.NewRows(exclusionCols).AddRow(exclusionRow(uuid.New(), &networkID, "10.0.0.9/32")...))
+		WillReturnRows(sqlmock.NewRows(exclusionCols).AddRow(exclusionRow(uuid.New(), &networkID,
+			"10.0.0.9/32")...))
 	scoped, err := repo.ListExclusions(context.Background(), &networkID)
 	require.NoError(t, err)
 	require.Len(t, scoped, 1)
@@ -268,7 +277,8 @@ func TestNetworkRepository_Stats_Errors(t *testing.T) {
 			func() *sqlmock.ExpectedQuery { return mock.ExpectQuery(exactSQL(wantExclusionStatsSQL)) },
 		}
 		rows := []*sqlmock.Rows{
-			sqlmock.NewRows([]string{"total_networks", "active_networks", "scan_enabled_networks"}).AddRow(1, 1, 1),
+			sqlmock.NewRows([]string{"total_networks", "active_networks",
+				"scan_enabled_networks"}).AddRow(1, 1, 1),
 			sqlmock.NewRows([]string{"count", "count"}).AddRow(1, 1),
 		}
 		for i := range failAt {
@@ -314,7 +324,8 @@ func TestNetworkRepository_InsertNetwork_Errors(t *testing.T) {
 		database, mock := newMockDB(t)
 		mock.ExpectQuery(exactSQL(wantInsertNetworkSQL)).WillReturnError(errNetworkRepo)
 
-		_, err := NewNetworkRepository(database).InsertNetwork(ctx, "office", "10.0.0.0/24", "", "ping", true, true)
+		_, err := NewNetworkRepository(database).InsertNetwork(ctx, "office", "10.0.0.0/24", "", "ping",
+			true, true)
 
 		require.ErrorIs(t, err, errNetworkRepo)
 		assert.Contains(t, err.Error(), "insert network")
@@ -326,7 +337,8 @@ func TestNetworkRepository_InsertNetwork_Errors(t *testing.T) {
 		database, mock := newMockDB(t)
 		mock.ExpectQuery(exactSQL(wantInsertNetworkSQL)).WillReturnError(&pq.Error{Code: "23505"})
 
-		_, err := NewNetworkRepository(database).InsertNetwork(ctx, "office", "10.0.0.0/24", "", "ping", true, true)
+		_, err := NewNetworkRepository(database).InsertNetwork(ctx, "office", "10.0.0.0/24", "", "ping",
+			true, true)
 
 		assert.True(t, apierrors.IsConflict(err), "a duplicate is a conflict, got %v", err)
 		require.NoError(t, mock.ExpectationsWereMet())
@@ -339,7 +351,8 @@ func TestNetworkRepository_InsertNetwork_Errors(t *testing.T) {
 		mock.ExpectQuery(exactSQL(wantInsertNetworkSQL)).
 			WillReturnError(&pq.Error{Code: "22P02", Message: `invalid cidr value: "10.0.0.5/24"`})
 
-		_, err := NewNetworkRepository(database).InsertNetwork(ctx, "office", "10.0.0.5/24", "", "ping", true, true)
+		_, err := NewNetworkRepository(database).InsertNetwork(ctx, "office", "10.0.0.5/24", "", "ping",
+			true, true)
 
 		assert.True(t, apierrors.IsCode(err, apierrors.CodeValidation), "got %v", err)
 		assert.NotContains(t, err.Error(), "invalid cidr value")
@@ -349,10 +362,12 @@ func TestNetworkRepository_InsertNetwork_Errors(t *testing.T) {
 	t.Run("backfill", func(t *testing.T) {
 		database, mock := newMockDB(t)
 		mock.ExpectQuery(exactSQL(wantInsertNetworkSQL)).
-			WillReturnRows(sqlmock.NewRows(networkCols).AddRow(networkRepoRow(uuid.New(), "office", "10.0.0.0/24")...))
+			WillReturnRows(sqlmock.NewRows(networkCols).AddRow(networkRepoRow(uuid.New(), "office",
+				"10.0.0.0/24")...))
 		mock.ExpectQuery(exactSQL(wantBackfillCountsSQL)).WillReturnError(errNetworkRepo)
 
-		_, err := NewNetworkRepository(database).InsertNetwork(ctx, "office", "10.0.0.0/24", "", "ping", true, true)
+		_, err := NewNetworkRepository(database).InsertNetwork(ctx, "office", "10.0.0.0/24", "", "ping",
+			true, true)
 
 		require.ErrorIs(t, err, errNetworkRepo)
 		assert.Contains(t, err.Error(), "failed to backfill host counts")

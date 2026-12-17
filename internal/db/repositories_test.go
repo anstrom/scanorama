@@ -210,6 +210,81 @@ func TestScanRepository_StartCompleteScan(t *testing.T) {
 	assert.NotNil(t, completed.DurationStr)
 }
 
+func TestScanRepository_CompleteScanStampsNetworkLastScan(t *testing.T) {
+	db := connectTestDB(t)
+	ctx := context.Background()
+
+	var networkID uuid.UUID
+	require.NoError(t, db.QueryRowContext(ctx, `
+		INSERT INTO networks (name, cidr, discovery_method)
+		VALUES ('last-scan-test', '127.0.9.0/24', 'tcp') RETURNING id`).Scan(&networkID))
+	t.Cleanup(func() { _, _ = db.ExecContext(ctx, "DELETE FROM networks WHERE id = $1", networkID) })
+
+	netRepo := NewNetworkRepository(db)
+	lastScan := func() *time.Time {
+		n, err := netRepo.GetNetwork(ctx, networkID)
+		require.NoError(t, err)
+		return n.LastScan
+	}
+	newJob := func(targets string) uuid.UUID {
+		var id uuid.UUID
+		require.NoError(t, db.QueryRowContext(ctx, `
+			INSERT INTO scan_jobs (network_id, status, started_at, execution_details)
+			VALUES ($1, 'running', NOW(), jsonb_build_object('scan_targets', $2::jsonb)) RETURNING id`,
+			networkID, targets).Scan(&id))
+		return id
+	}
+
+	n, err := netRepo.GetNetwork(ctx, networkID)
+	require.NoError(t, err)
+	assert.Nil(t, n.LastScan)
+	assert.Equal(t, 3600, n.ScanIntervalSeconds)
+	assert.Equal(t, "connect", n.ScanType)
+	assert.Equal(t, "22,80,443,8080", n.ScanPorts)
+
+	repo := NewScanRepository(db)
+
+	// A scan of one host inside the network does not count as a scan of it.
+	require.NoError(t, repo.CompleteScan(ctx, newJob(`["127.0.9.5"]`)))
+	assert.Nil(t, lastScan())
+
+	// A scan of the network's CIDR does.
+	require.NoError(t, repo.CompleteScan(ctx, newJob(`["127.0.9.0/24"]`)))
+	assert.NotNil(t, lastScan())
+}
+
+func TestScanJobRepository_StampNetworkLastScan(t *testing.T) {
+	db := connectTestDB(t)
+	ctx := context.Background()
+
+	var networkID uuid.UUID
+	require.NoError(t, db.QueryRowContext(ctx, `
+		INSERT INTO networks (name, cidr, discovery_method)
+		VALUES ('stamp-test', '127.0.8.0/24', 'tcp') RETURNING id`).Scan(&networkID))
+	t.Cleanup(func() { _, _ = db.ExecContext(ctx, "DELETE FROM networks WHERE id = $1", networkID) })
+
+	netRepo := NewNetworkRepository(db)
+	repo := NewScanJobRepository(db)
+	newJob := func(targets string) uuid.UUID {
+		var id uuid.UUID
+		require.NoError(t, db.QueryRowContext(ctx, `
+			INSERT INTO scan_jobs (network_id, status, started_at, completed_at, execution_details)
+			VALUES ($1, 'completed', NOW(), NOW(), jsonb_build_object('scan_targets', $2::jsonb)) RETURNING id`,
+			networkID, targets).Scan(&id))
+		return id
+	}
+
+	require.NoError(t, repo.StampNetworkLastScan(ctx, newJob(`["127.0.8.7"]`)))
+	n, err := netRepo.GetNetwork(ctx, networkID)
+	require.NoError(t, err)
+	assert.Nil(t, n.LastScan, "a single host scan leaves last_scan alone")
+
+	require.NoError(t, repo.StampNetworkLastScan(ctx, newJob(`["127.0.8.0/24"]`)))
+	n, err = netRepo.GetNetwork(ctx, networkID)
+	require.NoError(t, err)
+	assert.NotNil(t, n.LastScan)
+}
+
 func TestScanRepository_StopScan(t *testing.T) {
 	db := connectTestDB(t)
 

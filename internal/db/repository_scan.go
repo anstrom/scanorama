@@ -1101,7 +1101,14 @@ func (r *ScanRepository) ListQueuedScanIDs(ctx context.Context, limit int) ([]uu
 // was stopped while it ran is already failed and stays so: the call returns a
 // conflict.
 func (r *ScanRepository) CompleteScan(ctx context.Context, id uuid.UUID) error {
+	// The CTE stamps the scanned network's last_scan in the same statement,
+	// when the scan targeted the network itself.
 	result, err := r.db.ExecContext(ctx, `
+		WITH stamp AS (
+			UPDATE networks SET last_scan = NOW()
+			WHERE `+networkTargetedByJobSQL+`
+			  AND EXISTS (SELECT 1 FROM scan_jobs WHERE id = $1 AND status = 'running')
+		)
 		UPDATE scan_jobs
 		SET status = 'completed', completed_at = NOW()
 		WHERE id = $1 AND status = 'running'
