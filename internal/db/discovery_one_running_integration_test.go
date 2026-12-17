@@ -183,6 +183,7 @@ func TestMigration046_OneRunningPerNetwork(t *testing.T) {
 	adHocB := insert(nil, "running", time.Hour)
 
 	require.NoError(t, migrator.executeMigration(ctx, database.DB, migration046))
+	applyMigrationsAfter(ctx, t, database, migrator, migration046)
 
 	repo := NewDiscoveryRepository(database)
 	status := func(id uuid.UUID) (string, *string) {

@@ -55,7 +55,7 @@ func TestScanNetwork_SkipsExcludedTargets(t *testing.T) {
 	found, err := engine.ScanNetwork(context.Background(),
 		&Config{Network: "10.0.1.0/28", Method: methodPing}, runID)
 	require.NoError(t, err)
-	assert.Equal(t, 0, found)
+	assert.Equal(t, 0, found.HostsFound)
 	assert.Equal(t, []string{"10.0.1.0/28"}, lookedUp)
 	require.NoError(t, mock.ExpectationsWereMet(), "excluded hosts are kept from going gone")
 
@@ -77,7 +77,7 @@ func TestScanNetwork_AllTargetsExcluded_DoesNotRunNmap(t *testing.T) {
 	found, err := engine.ScanNetwork(context.Background(),
 		&Config{Network: "10.0.1.0/28", Method: methodPing}, uuid.New())
 	require.NoError(t, err)
-	assert.Equal(t, 0, found)
+	assert.Equal(t, 0, found.HostsFound)
 	assert.NoFileExists(t, argsFile, "nmap must not run when every target is excluded")
 }
 

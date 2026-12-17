@@ -454,6 +454,13 @@ nmap requires root or Linux capabilities for raw-socket scan types:
 | `version` | No |
 | `comprehensive` | Yes |
 
+Host discovery needs raw sockets too: with them a `ping`, `icmp` or `arp` discovery sends ICMP and ARP
+probes and records the MAC address and vendor of hosts on the scanner's own segment. scanorama checks
+at runtime whether nmap has `CAP_NET_RAW` (root, ambient capabilities, or the nmap file capability
+below) and passes `--privileged` when it does. Without it, discovery runs nmap `--unprivileged`: only
+TCP connect probes, no MAC addresses. It logs a warning and marks the discovery job `unprivileged`.
+The check runs once per process, so restart scanorama after changing nmap's capabilities.
+
 **Recommended approach:** Run the daemon as a dedicated non-root user (`scanorama`) and grant the
 **nmap** binary the capabilities. scanorama never needs elevated privileges itself — it executes `nmap`
 as a child process, and only that child requires raw-socket access:

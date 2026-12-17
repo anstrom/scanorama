@@ -310,6 +310,27 @@ func TestDiscoveryHandler_GetDiscoveryJob_UpdatedAt(t *testing.T) {
 		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
 		assert.Equal(t, created.Format(time.RFC3339), raw["created_at"])
 		assert.Equal(t, updated.Format(time.RFC3339), raw["updated_at"])
+		assert.Equal(t, false, raw["unprivileged"])
+	})
+
+	// #1376: a run whose nmap had no raw sockets says so.
+	t.Run("reports an unprivileged run", func(t *testing.T) {
+		h, store, ctrl := newDiscoveryHandlerMock(t)
+		defer ctrl.Finish()
+
+		jobID := uuid.New()
+		job := buildDiscoveryJob(jobID, db.DiscoveryJobStatusCompleted, time.Now().UTC())
+		job.Unprivileged = true
+		store.EXPECT().GetDiscoveryJob(gomock.Any(), jobID).Return(job, nil)
+
+		req := httptest.NewRequest("GET", "/discovery/"+jobID.String(), nil)
+		w := httptest.NewRecorder()
+		route(h).ServeHTTP(w, req)
+
+		require.Equal(t, http.StatusOK, w.Code)
+		var raw map[string]any
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
+		assert.Equal(t, true, raw["unprivileged"])
 	})
 
 	t.Run("returns 400 for an invalid ID", func(t *testing.T) {
@@ -337,4 +358,12 @@ func TestDiscoveryHandler_GetDiscoveryJob_UpdatedAt(t *testing.T) {
 
 		assert.Equal(t, http.StatusNotFound, w.Code)
 	})
+}
+
+// A network's discovery history says which runs had no raw sockets (#1376).
+func TestDiscoveryJobToResponse_Unprivileged(t *testing.T) {
+	job := buildDiscoveryJob(uuid.New(), db.DiscoveryJobStatusCompleted, time.Now().UTC())
+	assert.False(t, discoveryJobToResponse(job).Unprivileged)
+	job.Unprivileged = true
+	assert.True(t, discoveryJobToResponse(job).Unprivileged)
 }
