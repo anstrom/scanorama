@@ -25,6 +25,10 @@ import {
 import { StatusBadge, Skeleton, PaginationBar } from "../components";
 import { CreateDiscoveryModal } from "../components/create-discovery-modal";
 import { DiscoveryJobError } from "../components/discovery-job-error";
+import {
+  DiscoveryUnprivilegedNote,
+  UNPRIVILEGED_DISCOVERY_HINT,
+} from "../components/discovery-unprivileged-note";
 import { formatRelativeTime } from "../lib/utils";
 import { cn } from "../lib/utils";
 import type { components } from "../api/types";
@@ -453,6 +457,9 @@ function DiscoveryDetailPanel({
                     }
                   />
                   <MetaRow label="Status" value={job.status} />
+                  {job.unprivileged && (
+                    <MetaRow label="Probes" value={UNPRIVILEGED_DISCOVERY_HINT} />
+                  )}
                 </div>
               </section>
 
@@ -809,6 +816,10 @@ export function DiscoveryPage() {
                         {job.method
                           ? (DISCOVERY_METHOD_LABELS[job.method] ?? job.method)
                           : "—"}
+                        <DiscoveryUnprivilegedNote
+                          unprivileged={job.unprivileged}
+                          className="block mt-1"
+                        />
                       </td>
                       <td className="py-3 pr-4">
                         <StatusBadge status={job.status ?? "unknown"} />

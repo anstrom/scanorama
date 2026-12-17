@@ -9,6 +9,7 @@ import { useRerunDiscovery } from "../../api/hooks/use-discovery";
 import { Skeleton, PaginationBar, StatusBadge } from "../../components";
 import { useToast } from "../../components/toast-provider";
 import { DiscoveryJobError } from "../../components/discovery-job-error";
+import { DiscoveryUnprivilegedNote } from "../../components/discovery-unprivileged-note";
 import { formatRelativeTime } from "../../lib/utils";
 import {
   DISCOVERY_METHOD_LABELS,
@@ -132,6 +133,7 @@ export function NetworkDiscoveriesTab({ network }: NetworkDiscoveriesTabProps) {
                         ? (DISCOVERY_METHOD_LABELS[job.method] ?? job.method)
                         : "—"}
                     </span>
+                    <DiscoveryUnprivilegedNote unprivileged={job.unprivileged} />
                     {job.hosts_found != null && (
                       <span className="text-[11px] text-text-secondary">
                         <span className="font-medium text-text-primary">

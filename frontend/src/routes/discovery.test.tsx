@@ -424,6 +424,36 @@ describe("DiscoveryPage", () => {
     expect(screen.queryByText("stopped by user")).not.toBeInTheDocument();
   });
 
+  // #1376: a run without raw sockets sent no ICMP or ARP.
+  it("marks an unprivileged run in its row and details", async () => {
+    mockUseDiscoveryJobs.mockReturnValue(
+      makeUseDiscoveryJobsResult({
+        data: {
+          data: [{ ...mockJobs[0], unprivileged: true }],
+          pagination: { page: 1, page_size: 20, total_items: 1, total_pages: 1 },
+        },
+      }),
+    );
+    render(<DiscoveryPage />);
+    expect(screen.getByText("TCP probes only")).toHaveAttribute(
+      "title",
+      expect.stringContaining("no ICMP or ARP"),
+    );
+
+    await userEvent.click(screen.getAllByRole("row")[1]);
+    const dialog = screen.getByRole("dialog", {
+      name: /discovery job details/i,
+    });
+    expect(
+      within(dialog).getByText(/collected no MAC addresses/),
+    ).toBeInTheDocument();
+  });
+
+  it("does not mark a privileged run", () => {
+    render(<DiscoveryPage />);
+    expect(screen.queryByText("TCP probes only")).not.toBeInTheDocument();
+  });
+
   it("clicking Start does not open the detail panel", async () => {
     render(<DiscoveryPage />);
     const startButton = screen.getByRole("button", { name: /start/i });
