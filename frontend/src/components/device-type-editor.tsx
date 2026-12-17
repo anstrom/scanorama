@@ -34,6 +34,7 @@ const EVIDENCE_LABELS: Record<EvidenceSource, string> = {
   snmp_sysdescr: "SNMP description",
   snmp_sysobjectid: "SNMP object ID",
   http_title: "web page title",
+  openwrt: "OpenWrt",
 };
 
 interface DeviceTypeEditorProps {

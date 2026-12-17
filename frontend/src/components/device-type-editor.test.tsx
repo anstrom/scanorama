@@ -78,6 +78,18 @@ describe("DeviceTypeEditor", () => {
     expect(within(list).getByRole("listitem")).toHaveTextContent("from web page title: Devialet");
   });
 
+  it("labels OpenWrt evidence", () => {
+    setup();
+    renderEditor({
+      type: "access_point",
+      source: "inferred",
+      confidence: 75,
+      evidence: [{ source: "openwrt", detail: "OpenWrt without DNS/DHCP", points: 45 }],
+    });
+    const list = screen.getByRole("list", { name: /device type evidence/i });
+    expect(within(list).getByRole("listitem")).toHaveTextContent("from OpenWrt: OpenWrt without DNS/DHCP");
+  });
+
   it("shows no evidence for a manual type", () => {
     setup();
     renderEditor({

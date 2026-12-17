@@ -216,11 +216,8 @@ var textRules = []keywordRule{
 // title is a strong signal; the text rules do not see titles (see
 // scoreBannersAndTitles).
 var titleRules = []keywordRule{
-	// Routers. OpenWrt's LuCI runs on routers and on routers' firmware
-	// reused as access points, so it scores both alike: alone, the tie goes
-	// to router (the order of all), and any other access point signal (a
-	// host name, a vendor) tips it to access point.
-	{[]string{"luci", "openwrt"}, weights{Router: 40, AccessPoint: 40}},
+	// Routers. LuCI/OpenWrt titles are not scored here: they are OpenWrt
+	// evidence for scoreOpenWrt, which tells routers from access points.
 	// MikroTik's page is "RouterOS router configuration page", not a misspelling.
 	{[]string{"routeros", "dd-wrt", "fritz!box", "edgeos", "edgerouter", "asuswrt", "freshtomato"}, //nolint:misspell
 		weights{Router: 50}},

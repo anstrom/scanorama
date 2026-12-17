@@ -108,6 +108,7 @@ const (
 	EvidenceSNMPDescr    EvidenceSource = "snmp_sysdescr"
 	EvidenceSNMPOID      EvidenceSource = "snmp_sysobjectid"
 	EvidenceHTTPTitle    EvidenceSource = "http_title"
+	EvidenceOpenWrt      EvidenceSource = "openwrt"
 )
 
 // Evidence is one signal that contributed to a classification.
@@ -197,14 +198,18 @@ func (t *tally) addPoints(src EvidenceSource, detail string, typ Type, pts int) 
 // give the same result.
 func Classify(s Signals) Result {
 	t := newTally()
+	openWrt := hasOpenWrtEvidence(s)
 	scoreVendor(t, s.Vendor)
-	scoreOS(t, s)
+	scoreOS(t, s, openWrt)
 	scoreText(t, EvidenceSNMPDescr, s.SNMPSysDescr, percent)
-	scoreBannersAndTitles(t, s.Banners, s.HTTPTitles)
+	scoreBannersAndTitles(t, s.Banners, s.HTTPTitles, openWrt)
 	scoreSysObjectID(t, s.SNMPSysObjectID)
 	scorePorts(t, s.OpenPorts)
 	scoreMDNS(t, s.MDNSServices)
 	scoreHostnames(t, s.Hostnames)
+	if openWrt {
+		scoreOpenWrt(t, s.OpenPorts)
+	}
 	return pick(t)
 }
 
@@ -317,10 +322,12 @@ func osPortEvidence(s Signals) portEvidence {
 // adds each type's total, weighted by osWeight, as one piece of evidence.
 // Text rules see only the OS name: the normalized family ("Embedded",
 // "Linux") is repeated there when it means anything, and feeding it in
-// would give every appliance the "embedded" IoT points.
-func scoreOS(t *tally, s Signals) {
+// would give every appliance the "embedded" IoT points. With OpenWrt
+// evidence the word "OpenWrt" is left to scoreOpenWrt, so the OS name does
+// not count it as a router.
+func scoreOS(t *tally, s Signals, openWrt bool) {
 	raw := newTally()
-	scoreText(raw, EvidenceOSGuess, s.OSName, percent)
+	scoreText(raw, EvidenceOSGuess, withoutOpenWrt(s.OSName, openWrt), percent)
 	if w, ok := osClassRules[strings.ToLower(strings.TrimSpace(s.OSDeviceClass))]; ok {
 		raw.add(EvidenceOSGuess, "", w, percent)
 	}
@@ -381,8 +388,8 @@ func scoreText(t *tally, src EvidenceSource, text string, pct int) {
 // rules against HTTP titles. A banner can repeat the page title ("HTTP 200
 // http - Devialet Configuration"), so titles are cut out of the banner text
 // first: each title counts once, through the title rules.
-func scoreBannersAndTitles(t *tally, banners, titles []string) {
-	text := strings.Join(banners, "\n")
+func scoreBannersAndTitles(t *tally, banners, titles []string, openWrt bool) {
+	text := withoutOpenWrt(strings.Join(banners, "\n"), openWrt)
 	cleaned := make([]string, 0, len(titles))
 	for _, title := range titles {
 		title = strings.TrimSpace(title)
@@ -605,4 +612,70 @@ func pick(t *tally) Result {
 		return res.Evidence[i].Points > res.Evidence[j].Points
 	})
 	return res
+}
+
+// openWrtPoints is what OpenWrt evidence adds to router or access point.
+const openWrtPoints = 45
+
+var (
+	openWrtTitle = regexp.MustCompile(`(?i)(?:^|\W)(?:luci|openwrt)(?:\W|$)`)
+	openWrtOS    = regexp.MustCompile(`(?i)(?:^|\W)openwrt(?:\W|$)`)
+)
+
+// scoreOpenWrt tells OpenWrt routers from OpenWrt access points and mesh
+// nodes, which run the same firmware; the caller has found OpenWrt evidence
+// (see hasOpenWrtEvidence). A host that serves DNS or DHCP is the router; one
+// that does not is an access point. The text rules' router points for the
+// word "OpenWrt" are left out in that case (withoutOpenWrt), so an accurate
+// OpenWrt fingerprint does not outvote this decision.
+//
+// Only scanned ports count: a host whose 53 and 67 were never probed reads
+// as "without DNS/DHCP", and an access point that runs dnsmasq for DNS reads
+// as a router.
+func scoreOpenWrt(t *tally, open []Port) {
+	if servesDNSOrDHCP(open) {
+		t.addPoints(EvidenceOpenWrt, "OpenWrt with DNS/DHCP", Router, openWrtPoints)
+		return
+	}
+	t.addPoints(EvidenceOpenWrt, "OpenWrt without DNS/DHCP", AccessPoint, openWrtPoints)
+}
+
+// withoutOpenWrt removes the word "OpenWrt" from text when drop is set.
+func withoutOpenWrt(text string, drop bool) string {
+	if !drop {
+		return text
+	}
+	return openWrtOS.ReplaceAllString(text, " ")
+}
+
+// hasOpenWrtEvidence reports a LuCI or OpenWrt page title, or an OpenWrt OS
+// guess together with a Dropbear SSH banner (OpenWrt's SSH server). The OS
+// guess alone is a stale fingerprint nmap also gives Hue bridges, and
+// Dropbear alone also runs on cameras and NAS.
+func hasOpenWrtEvidence(s Signals) bool {
+	for _, title := range s.HTTPTitles {
+		if openWrtTitle.MatchString(title) {
+			return true
+		}
+	}
+	if !openWrtOS.MatchString(s.OSName) {
+		return false
+	}
+	for _, b := range s.Banners {
+		if strings.Contains(strings.ToLower(b), "dropbear") {
+			return true
+		}
+	}
+	return false
+}
+
+// servesDNSOrDHCP reports whether 53/tcp, 53/udp or 67/udp is open.
+func servesDNSOrDHCP(ports []Port) bool {
+	for _, p := range ports {
+		switch portKey(p) {
+		case "53/tcp", "53/udp", "67/udp":
+			return true
+		}
+	}
+	return false
 }
