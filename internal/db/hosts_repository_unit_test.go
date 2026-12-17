@@ -744,3 +744,22 @@ func TestBuildHostUpdateSet_OSFieldsMarkTheOSManual(t *testing.T) {
 	parts, _ = buildHostUpdateSet(UpdateHostInput{Notes: &notes})
 	assert.NotContains(t, parts, "os_source = 'manual'", "other fields leave the OS source alone")
 }
+
+func TestBuildHostFilters_DeviceTypeSourceAndConfidence(t *testing.T) {
+	maxConf := 59
+	where, args := buildHostFilters(&HostFilters{Status: "up", DeviceTypeSource: "inferred", MaxConfidence: &maxConf})
+	assert.Equal(t, "WHERE h.status = $1 AND h.device_type_source = $2 AND "+
+		"h.device_type_source = 'inferred' AND COALESCE(h.device_type_confidence, 0) <= $3", where)
+	assert.Equal(t, []interface{}{"up", "inferred", 59}, args)
+
+	where, args = buildHostFilters(&HostFilters{DeviceTypeSource: "unclassified"})
+	assert.Equal(t, "WHERE h.device_type_source IS NULL", where)
+	assert.Empty(t, args)
+
+	where, _ = buildHostFilters(&HostFilters{DeviceTypeSource: "manual"})
+	assert.Equal(t, "WHERE h.device_type_source = $1", where)
+}
+
+func TestValidHostSortColumns_DeviceTypeConfidence(t *testing.T) {
+	assert.Equal(t, "h.device_type_confidence", validHostSortColumns["device_type_confidence"])
+}

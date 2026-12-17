@@ -153,3 +153,40 @@ func assertUnknownFormat(t *testing.T, w *httptest.ResponseRecorder) {
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
 	assert.Equal(t, `unknown format "xml": must be csv or json`, raw["message"])
 }
+
+func TestHostHandler_ListHosts_DeviceTypeSourceAndConfidence(t *testing.T) {
+	h, store, ctrl := newHostHandlerWithMock(t)
+	defer ctrl.Finish()
+
+	store.EXPECT().
+		ListHosts(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+		DoAndReturn(func(_ context.Context, f *db.HostFilters, _, _ int) ([]*db.Host, int64, error) {
+			assert.Equal(t, "inferred", f.DeviceTypeSource)
+			require.NotNil(t, f.MaxConfidence)
+			assert.Equal(t, 59, *f.MaxConfidence)
+			assert.Equal(t, "device_type_confidence", f.SortBy)
+			return []*db.Host{}, 0, nil
+		})
+
+	req := httptest.NewRequest(http.MethodGet,
+		"/api/v1/hosts?device_type_source=inferred&max_confidence=59&sort_by=device_type_confidence", nil)
+	w := httptest.NewRecorder()
+	h.ListHosts(w, req)
+	assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
+}
+
+func TestHostHandler_ListAndExport_RejectBadDeviceTypeSourceParams(t *testing.T) {
+	for _, q := range []string{
+		"device_type_source=guessed", "max_confidence=101", "max_confidence=-1", "max_confidence=low",
+	} {
+		for _, path := range hostListPaths {
+			t.Run(q+" "+path, func(t *testing.T) {
+				h, _, ctrl := newHostHandlerWithMock(t)
+				defer ctrl.Finish()
+				w := httptest.NewRecorder()
+				serveHostList(h, path, w, httptest.NewRequest(http.MethodGet, path+"?"+q, nil))
+				assert.Equal(t, http.StatusBadRequest, w.Code)
+			})
+		}
+	}
+}

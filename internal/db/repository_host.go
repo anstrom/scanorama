@@ -290,7 +290,15 @@ type HostFilters struct {
 	Vendor    string // filter by vendor name (partial match)
 	// DeviceType filters by device type; "unknown" also matches unclassified hosts.
 	DeviceType string
-	Expr       *FilterExpr // structured JSON filter expression (optional)
+	// DeviceTypeSource filters by where the device type came from:
+	// DeviceTypeSourceInferred, DeviceTypeSourceManual or
+	// DeviceTypeSourceUnclassified (never classified).
+	DeviceTypeSource string
+	// MaxConfidence, when set, keeps inferred hosts whose device type
+	// confidence is at most this value (0-100); manual and unclassified
+	// hosts have no confidence and are left out.
+	MaxConfidence *int
+	Expr          *FilterExpr // structured JSON filter expression (optional)
 }
 
 const (
@@ -299,7 +307,43 @@ const (
 	sortColResponseTimeAvgMS   = "response_time_avg_ms"
 	filterColResponseTimeAvgMS = "h.response_time_avg_ms"
 	sortColIgnoreScanning      = "ignore_scanning"
+	sortColDeviceTypeConf      = "device_type_confidence"
 )
+
+// HostFilters.DeviceTypeSource values.
+const (
+	DeviceTypeSourceInferred     = "inferred"
+	DeviceTypeSourceManual       = "manual"
+	DeviceTypeSourceUnclassified = "unclassified"
+)
+
+// appendWhere adds fragment to a WHERE clause built so far.
+func appendWhere(whereClause, fragment string) string {
+	if whereClause == "" {
+		return "WHERE " + fragment
+	}
+	return whereClause + " AND " + fragment
+}
+
+// appendDeviceTypeFilters adds the device type source and confidence
+// filters, numbering placeholders after args.
+func appendDeviceTypeFilters(
+	filters *HostFilters, whereClause string, args []interface{},
+) (newWhere string, newArgs []interface{}) {
+	switch filters.DeviceTypeSource {
+	case DeviceTypeSourceUnclassified:
+		whereClause = appendWhere(whereClause, "h.device_type_source IS NULL")
+	case DeviceTypeSourceInferred, DeviceTypeSourceManual:
+		args = append(args, filters.DeviceTypeSource)
+		whereClause = appendWhere(whereClause, fmt.Sprintf("h.device_type_source = $%d", len(args)))
+	}
+	if filters.MaxConfidence != nil {
+		args = append(args, *filters.MaxConfidence)
+		whereClause = appendWhere(whereClause, fmt.Sprintf(
+			"h.device_type_source = 'inferred' AND COALESCE(h.device_type_confidence, 0) <= $%d", len(args)))
+	}
+	return whereClause, args
+}
 
 // validHostSortColumns is the allowlist of columns that may be used in ORDER BY.
 var validHostSortColumns = map[string]string{
@@ -311,6 +355,7 @@ var validHostSortColumns = map[string]string{
 	filterFieldFirstSeen:  filterColFirstSeen,
 	filterFieldVendor:     filterColVendor,
 	filterFieldDeviceType: filterColDeviceType,
+	sortColDeviceTypeConf: "h.device_type_confidence",
 	// Aggregate aliases from the SELECT clause — valid in PostgreSQL ORDER BY.
 	// These return NULL for unscanned hosts (see CASE WHEN below), so NULLS LAST
 	// naturally pushes them to the bottom without any workaround.
@@ -1161,6 +1206,8 @@ func buildHostFilters(filters *HostFilters) (whereClause string, args []interfac
 		}
 		args = append(args, pattern)
 	}
+
+	whereClause, args = appendDeviceTypeFilters(filters, whereClause, args)
 
 	// Apply structured filter expression if present.
 	if filters.Expr != nil {

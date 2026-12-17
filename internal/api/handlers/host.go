@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -264,11 +265,13 @@ type NameCandidateResponse struct {
 //	@Param	page_size query int false "Items per page" default(50) maximum(100)
 //	@Param	status query string false "Filter by status" Enums(up,down,unknown,gone)
 //	@Param	device_type query string false "Filter by device type; unknown includes unclassified hosts" Enums(router,switch,access_point,firewall,server,workstation,laptop,hypervisor,nas,printer,camera,phone,tablet,tv_media,appliance,climate,energy,iot,smart_home,game_console,voip,unknown)
+//	@Param	device_type_source query string false "Filter by where the device type came from; unclassified selects hosts never classified" Enums(inferred,manual,unclassified)
+//	@Param	max_confidence query int false "Only inferred hosts whose device type confidence is at most this value" minimum(0) maximum(100)
 //	@Param	os query string false "Filter by OS family; known names are normalized (FreeBSD matches BSD); Unknown selects hosts with no OS family"
 //	@Param	network query string false "Filter by IP address or CIDR range"
 //	@Param	vendor query string false "Filter by vendor, case-insensitive substring"
 //	@Param	search query string false "Search IP address and hostname"
-//	@Param	sort_by query string false "Sort column; an unknown column sorts by last_seen" Enums(ip_address,hostname,os_family,status,last_seen,first_seen,vendor,device_type,open_ports,scan_count,response_time_ms,response_time_avg_ms) default(last_seen)
+//	@Param	sort_by query string false "Sort column; an unknown column sorts by last_seen" Enums(ip_address,hostname,os_family,status,last_seen,first_seen,vendor,device_type,device_type_confidence,open_ports,scan_count,response_time_ms,response_time_avg_ms) default(last_seen)
 //	@Param	sort_order query string false "Sort direction" Enums(asc,desc) default(desc)
 //	@Param	filter query string false "Structured filter expression, JSON-encoded"
 //	@Success	200 {object} PaginatedResponse{data=[]HostResponse}
@@ -581,6 +584,36 @@ func (d *DeviceTypeRequest) UnmarshalJSON(b []byte) error {
 // deviceTypeKey is the JSON key and query parameter for a host's device type.
 const deviceTypeKey = "device_type"
 
+// Query parameters that filter hosts by where their device type came from
+// and by the classifier's confidence.
+const (
+	deviceTypeSourceKey = "device_type_source"
+	maxConfidenceKey    = "max_confidence"
+	maxConfidenceValue  = 100
+)
+
+// validDeviceTypeSources are the values ?device_type_source= accepts.
+var validDeviceTypeSources = map[string]bool{
+	db.DeviceTypeSourceInferred:     true,
+	db.DeviceTypeSourceManual:       true,
+	db.DeviceTypeSourceUnclassified: true,
+}
+
+// validateDeviceTypeSourceParams rejects an unknown ?device_type_source= and
+// a ?max_confidence= that is not a whole number from 0 to 100.
+func validateDeviceTypeSourceParams(r *http.Request) error {
+	if src := r.URL.Query().Get(deviceTypeSourceKey); src != "" && !validDeviceTypeSources[src] {
+		return fmt.Errorf("unknown device_type_source %q: must be inferred, manual or unclassified", src)
+	}
+	if v := r.URL.Query().Get(maxConfidenceKey); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 || n > maxConfidenceValue {
+			return fmt.Errorf("max_confidence %q must be a whole number from 0 to 100", v)
+		}
+	}
+	return nil
+}
+
 // validHostStatuses are the values of hosts.status, the only ones ?status=
 // can match.
 var validHostStatuses = map[string]bool{
@@ -602,6 +635,9 @@ func validateHostFilterParams(r *http.Request) error {
 	}
 	if dt := r.URL.Query().Get(deviceTypeKey); dt != "" && !devicetype.Valid(dt) {
 		return fmt.Errorf("unknown device_type %q", dt)
+	}
+	if err := validateDeviceTypeSourceParams(r); err != nil {
+		return err
 	}
 	if network := strings.TrimSpace(r.URL.Query().Get("network")); network != "" && !isIPOrCIDR(network) {
 		return fmt.Errorf("network %q is not an IP address or CIDR range", network)
@@ -1025,8 +1061,14 @@ func (h *HostHandler) getHostFilters(r *http.Request) *db.HostFilters {
 		filters.Vendor = vendor
 	}
 
-	// Callers validate it first with validateHostFilterParams.
+	// Callers validate these first with validateHostFilterParams.
 	filters.DeviceType = r.URL.Query().Get(deviceTypeKey)
+	filters.DeviceTypeSource = r.URL.Query().Get(deviceTypeSourceKey)
+	if v := r.URL.Query().Get(maxConfidenceKey); v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			filters.MaxConfidence = &n
+		}
+	}
 
 	// Callers reject an invalid expression first with validateHostFilterParams.
 	if filterJSON := r.URL.Query().Get("filter"); filterJSON != "" {

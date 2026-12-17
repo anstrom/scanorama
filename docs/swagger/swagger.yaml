@@ -4919,6 +4919,22 @@ paths:
         in: query
         name: device_type
         type: string
+      - description: Filter by where the device type came from; unclassified selects
+          hosts never classified
+        enum:
+        - inferred
+        - manual
+        - unclassified
+        in: query
+        name: device_type_source
+        type: string
+      - description: Only inferred hosts whose device type confidence is at most this
+          value
+        in: query
+        maximum: 100
+        minimum: 0
+        name: max_confidence
+        type: integer
       - description: Filter by OS family; known names are normalized (FreeBSD matches
           BSD); Unknown selects hosts with no OS family
         in: query
@@ -4947,6 +4963,7 @@ paths:
         - first_seen
         - vendor
         - device_type
+        - device_type_confidence
         - open_ports
         - scan_count
         - response_time_ms
@@ -5791,6 +5808,22 @@ paths:
         in: query
         name: device_type
         type: string
+      - description: Filter by where the device type came from; unclassified selects
+          hosts never classified
+        enum:
+        - inferred
+        - manual
+        - unclassified
+        in: query
+        name: device_type_source
+        type: string
+      - description: Only inferred hosts whose device type confidence is at most this
+          value
+        in: query
+        maximum: 100
+        minimum: 0
+        name: max_confidence
+        type: integer
       - description: Filter by OS family
         in: query
         name: os
@@ -5896,6 +5929,7 @@ paths:
         - first_seen
         - vendor
         - device_type
+        - device_type_confidence
         - open_ports
         - scan_count
         - response_time_ms
@@ -5938,6 +5972,22 @@ paths:
         in: query
         name: device_type
         type: string
+      - description: Filter by where the device type came from; unclassified selects
+          hosts never classified
+        enum:
+        - inferred
+        - manual
+        - unclassified
+        in: query
+        name: device_type_source
+        type: string
+      - description: Only inferred hosts whose device type confidence is at most this
+          value
+        in: query
+        maximum: 100
+        minimum: 0
+        name: max_confidence
+        type: integer
       - description: Structured filter expression, JSON-encoded
         in: query
         name: filter

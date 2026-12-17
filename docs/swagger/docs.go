@@ -2664,6 +2664,25 @@ const docTemplate = `{
                         "in": "query"
                     },
                     {
+                        "enum": [
+                            "inferred",
+                            "manual",
+                            "unclassified"
+                        ],
+                        "type": "string",
+                        "description": "Filter by where the device type came from; unclassified selects hosts never classified",
+                        "name": "device_type_source",
+                        "in": "query"
+                    },
+                    {
+                        "maximum": 100,
+                        "minimum": 0,
+                        "type": "integer",
+                        "description": "Only inferred hosts whose device type confidence is at most this value",
+                        "name": "max_confidence",
+                        "in": "query"
+                    },
+                    {
                         "type": "string",
                         "description": "Filter by OS family; known names are normalized (FreeBSD matches BSD); Unknown selects hosts with no OS family",
                         "name": "os",
@@ -2697,6 +2716,7 @@ const docTemplate = `{
                             "first_seen",
                             "vendor",
                             "device_type",
+                            "device_type_confidence",
                             "open_ports",
                             "scan_count",
                             "response_time_ms",
@@ -3118,6 +3138,25 @@ const docTemplate = `{
                         "in": "query"
                     },
                     {
+                        "enum": [
+                            "inferred",
+                            "manual",
+                            "unclassified"
+                        ],
+                        "type": "string",
+                        "description": "Filter by where the device type came from; unclassified selects hosts never classified",
+                        "name": "device_type_source",
+                        "in": "query"
+                    },
+                    {
+                        "maximum": 100,
+                        "minimum": 0,
+                        "type": "integer",
+                        "description": "Only inferred hosts whose device type confidence is at most this value",
+                        "name": "max_confidence",
+                        "in": "query"
+                    },
+                    {
                         "type": "string",
                         "description": "Filter by OS family",
                         "name": "os",
@@ -3262,6 +3301,7 @@ const docTemplate = `{
                             "first_seen",
                             "vendor",
                             "device_type",
+                            "device_type_confidence",
                             "open_ports",
                             "scan_count",
                             "response_time_ms",
@@ -3312,6 +3352,25 @@ const docTemplate = `{
                         "type": "string",
                         "description": "Filter by device type; unknown includes unclassified hosts",
                         "name": "device_type",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "inferred",
+                            "manual",
+                            "unclassified"
+                        ],
+                        "type": "string",
+                        "description": "Filter by where the device type came from; unclassified selects hosts never classified",
+                        "name": "device_type_source",
+                        "in": "query"
+                    },
+                    {
+                        "maximum": 100,
+                        "minimum": 0,
+                        "type": "integer",
+                        "description": "Only inferred hosts whose device type confidence is at most this value",
+                        "name": "max_confidence",
                         "in": "query"
                     },
                     {
