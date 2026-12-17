@@ -1998,6 +1998,11 @@ definitions:
         type: string
       detect_os:
         type: boolean
+      discover_first:
+        description: |-
+          DiscoverFirst, for scan schedules, runs the network's discovery before
+          each scan so new hosts are scanned in the same run.
+        type: boolean
       enabled:
         type: boolean
       live_hosts_only:
@@ -2076,6 +2081,8 @@ definitions:
       description:
         type: string
       detect_os:
+        type: boolean
+      discover_first:
         type: boolean
       enabled:
         type: boolean

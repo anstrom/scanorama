@@ -10894,6 +10894,10 @@ const docTemplate = `{
                 "detect_os": {
                     "type": "boolean"
                 },
+                "discover_first": {
+                    "description": "DiscoverFirst, for scan schedules, runs the network's discovery before\neach scan so new hosts are scanned in the same run.",
+                    "type": "boolean"
+                },
                 "enabled": {
                     "type": "boolean"
                 },
@@ -10993,6 +10997,9 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "detect_os": {
+                    "type": "boolean"
+                },
+                "discover_first": {
                     "type": "boolean"
                 },
                 "enabled": {

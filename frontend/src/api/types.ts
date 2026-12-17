@@ -2964,6 +2964,11 @@ export interface components {
             cron_expr: string;
             description?: string;
             detect_os?: boolean;
+            /**
+             * @description DiscoverFirst, for scan schedules, runs the network's discovery before
+             *     each scan so new hosts are scanned in the same run.
+             */
+            discover_first?: boolean;
             enabled?: boolean;
             /**
              * @description LiveHostsOnly, ProfileID, OSFamily and MaxAgeHours apply to scan
@@ -3001,6 +3006,7 @@ export interface components {
             cron_expr?: string;
             description?: string;
             detect_os?: boolean;
+            discover_first?: boolean;
             enabled?: boolean;
             error_count?: number;
             id?: string;

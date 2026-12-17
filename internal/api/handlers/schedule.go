@@ -41,6 +41,7 @@ const (
 	scheduleJobConfigProfileID = "profile_id"
 	scheduleJobConfigOSFamily  = "os_family"
 	scheduleJobConfigMaxAge    = "max_age_hours"
+	scheduleJobConfigDiscover  = "discover_first"
 	scheduleJobConfigRetry     = "retry_on_error"
 	scheduleJobConfigNotify    = "notify_on_fail"
 	scheduleJobConfigMaxRetry  = "max_retries"
@@ -94,6 +95,9 @@ type ScheduleRequest struct {
 	ProfileID     string   `json:"profile_id,omitempty"`
 	OSFamily      []string `json:"os_family,omitempty"`
 	MaxAgeHours   int      `json:"max_age_hours,omitempty"`
+	// DiscoverFirst, for scan schedules, runs the network's discovery before
+	// each scan so new hosts are scanned in the same run.
+	DiscoverFirst bool `json:"discover_first,omitempty"`
 }
 
 // ScheduleResponse represents a schedule response.
@@ -124,6 +128,7 @@ type ScheduleResponse struct {
 	ProfileID     string         `json:"profile_id,omitempty"`
 	OSFamily      []string       `json:"os_family,omitempty"`
 	MaxAgeHours   int            `json:"max_age_hours,omitempty"`
+	DiscoverFirst bool           `json:"discover_first,omitempty"`
 	Status        string         `json:"status"`
 	LastRun       *time.Time     `json:"last_run,omitempty"`
 	NextRun       *time.Time     `json:"next_run,omitempty"`
@@ -745,6 +750,9 @@ func validateScheduleTargeting(req *ScheduleRequest) error {
 	if req.MaxAgeHours < 0 {
 		return fmt.Errorf("max_age_hours cannot be negative")
 	}
+	if req.DiscoverFirst && req.Type != scheduleTypeKey {
+		return fmt.Errorf("discover_first applies only to scan schedules")
+	}
 	return nil
 }
 
@@ -861,6 +869,9 @@ func buildScheduleJobConfig(req *ScheduleRequest) map[string]interface{} {
 		}
 		if req.MaxAgeHours > 0 {
 			jobConfig[scheduleJobConfigMaxAge] = req.MaxAgeHours
+		}
+		if req.DiscoverFirst {
+			jobConfig[scheduleJobConfigDiscover] = true
 		}
 	}
 	return jobConfig
@@ -991,6 +1002,9 @@ func applyJobTargetingToScheduleResponse(cfg map[string]interface{}, resp *Sched
 	}
 	if v, ok := cfg[scheduleJobConfigMaxAge].(float64); ok {
 		resp.MaxAgeHours = int(v)
+	}
+	if v, ok := cfg[scheduleJobConfigDiscover].(bool); ok {
+		resp.DiscoverFirst = v
 	}
 	if families, ok := cfg[scheduleJobConfigOSFamily].([]interface{}); ok {
 		for _, f := range families {
