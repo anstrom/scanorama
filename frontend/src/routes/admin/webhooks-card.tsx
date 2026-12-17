@@ -212,15 +212,26 @@ function WebhookRow({
             >
               {endpoint.enabled ? "Disable" : "Enable"}
             </Button>
-            <Button
-              onClick={() => void handleTest()}
-              loading={testPending}
-              icon={<FlaskConical className="h-3 w-3" />}
-              className="text-[10px] h-6 px-2"
-              title={WEBHOOK_TEST_HINT}
+            {/* Browsers show no title on a disabled button, so the span
+                carries it. The API refuses a test delivery to a disabled
+                webhook (409). */}
+            <span
+              title={
+                endpoint.enabled
+                  ? WEBHOOK_TEST_HINT
+                  : "Enable this webhook to send a test delivery"
+              }
             >
-              Test
-            </Button>
+              <Button
+                onClick={() => void handleTest()}
+                loading={testPending}
+                disabled={!endpoint.enabled}
+                icon={<FlaskConical className="h-3 w-3" />}
+                className="text-[10px] h-6 px-2"
+              >
+                Test
+              </Button>
+            </span>
             <Button
               onClick={() => void handleDelete()}
               loading={deletePending}

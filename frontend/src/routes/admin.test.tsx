@@ -271,7 +271,9 @@ describe("AdminPage", () => {
 
     it("explains what Test does in its tooltip", () => {
       render(<AdminPage />);
-      expect(screen.getByRole("button", { name: /^test$/i })).toHaveAttribute(
+      expect(
+        screen.getByRole("button", { name: /^test$/i }).parentElement,
+      ).toHaveAttribute(
         "title",
         expect.stringMatching(/sample webhook\.test event/),
       );
@@ -293,6 +295,27 @@ describe("AdminPage", () => {
       expect(await screen.findByRole("alert")).toHaveTextContent(
         "Test delivery failed: http post: dial tcp 127.0.0.1:18099: connect: connection refused",
       );
+    });
+
+    it("disables Test for a disabled webhook, which the API refuses", () => {
+      mockUseWebhooks.mockReturnValue({
+        data: [{ ...endpoint, enabled: false }],
+        isLoading: false,
+        isError: false,
+      } as any);
+
+      render(<AdminPage />);
+      const button = screen.getByRole("button", { name: /^test$/i });
+      expect(button).toBeDisabled();
+      expect(button.parentElement).toHaveAttribute(
+        "title",
+        "Enable this webhook to send a test delivery",
+      );
+    });
+
+    it("enables Test for an enabled webhook", () => {
+      render(<AdminPage />);
+      expect(screen.getByRole("button", { name: /^test$/i })).toBeEnabled();
     });
 
     it("clears the error after a later test succeeds", async () => {
