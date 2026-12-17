@@ -151,6 +151,8 @@ linters:
 
     misspell:
       locale: US
+      ignore-rules:
+        - devialet # speaker brand, matched by the device type rules
 
     staticcheck:
       checks: ["all"]

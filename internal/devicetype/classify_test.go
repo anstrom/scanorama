@@ -447,8 +447,13 @@ func TestClassify_FuzzyOSGuesses(t *testing.T) {
 		},
 		{
 			"Oracle VM Server guess is not a hypervisor",
-			named(withPorts(oracleVM, 99, closedTCP, unifiPorts...), "unifi"),
+			withPorts(oracleVM, 99, closedTCP, unifiPorts...),
 			Unknown,
+		},
+		{
+			"UniFi gateway by its default name",
+			named(withPorts(oracleVM, 99, closedTCP, unifiPorts...), "unifi"),
+			Router,
 		},
 		{
 			"gateway named by the user stays a router",
@@ -596,6 +601,42 @@ func TestClassify_HouseholdHosts(t *testing.T) {
 			Banners:   []string{"http Fronius Solar API"},
 		}, Energy},
 		{"Modbus alone is not enough", Signals{OpenPorts: ports(cat(502, "iot"))}, Unknown},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := Classify(tt.in)
+			assert.Equal(t, tt.want, got.Type, "scores: %v", got.Scores)
+		})
+	}
+}
+
+// TestClassify_NamedAfterProduct covers hosts from the live test instance
+// that lost their type when #1403 capped fuzzy OS guesses, and other names
+// the rules now know (#1409).
+func TestClassify_NamedAfterProduct(t *testing.T) {
+	linux := Signals{OSFamily: "Linux", OSName: "Linux 3.2 - 4.9", OSAccuracy: 100}
+	with := func(s Signals, name string, open ...Port) Signals {
+		s.Hostnames, s.OpenPorts = names(name), open
+		return s
+	}
+	tests := []struct {
+		name string
+		in   Signals
+		want Type
+	}{
+		{"Switch24PoE", with(linux, "Switch24PoE", cat(22, "remote")), Switch},
+		{"USW-Flex-2", with(Signals{OSFamily: "Embedded", OSName: "British Gas GS-Z3 data logger", OSAccuracy: 95},
+			"USW-Flex-2", cat(22, "remote")), Switch},
+		{"bare switch name", with(Signals{}, "switch"), Switch},
+		{"sw abbreviation alone stays weak", with(Signals{}, "sw01"), Unknown},
+		{"UniFi Dream Machine", with(Signals{}, "UDM-Pro"), Router},
+		{"UniFi Cloud Gateway", with(Signals{}, "ucg-ultra"), Router},
+		{"unifi as a prefix is not a gateway", with(Signals{Vendor: "Ubiquiti Inc"}, "unifi-ap-office"), AccessPoint},
+		{"Denon AV receiver", with(Signals{OSFamily: "Linux", OSName: "Linux 3.10 - 4.11", OSAccuracy: 97},
+			"Denon-AVC-X4800H", cat(23, "remote"), cat(80, "web"), cat(443, "web"), cat(8080, "web")), TVMedia},
+		{"Marantz receiver", with(Signals{}, "Marantz-SR8015"), TVMedia},
+		{"Devialet Phantom", with(Signals{}, "Phantom108dB-Q25P002884U14", tcp(7000)), TVMedia},
+		{"Devialet vendor", Signals{Vendor: "Devialet SA"}, TVMedia},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

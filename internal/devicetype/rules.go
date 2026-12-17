@@ -71,6 +71,7 @@ var vendorRules = []keywordRule{
 	{[]string{"sonos", "roku"}, weights{TVMedia: 55}},
 	{[]string{"vizio"}, weights{TVMedia: 50}},
 	{[]string{"bose"}, weights{TVMedia: 45}},
+	{[]string{"devialet"}, weights{TVMedia: 50}},
 	{[]string{"hisense", "denon", "sound united"}, weights{TVMedia: 40}},
 	{[]string{"lg electronics", "tcl"}, weights{TVMedia: 30}},
 	{[]string{"yamaha"}, weights{TVMedia: 25}},
@@ -477,13 +478,25 @@ var hostnameRules = []hostnameRule{
 	{b + `ds[0-9]{3,4}`, weights{NAS: 40}},
 	{b + `(?:fw|firewall|pfsense|opnsense|fortigate|sonicwall)` + e, weights{Firewall: 45}},
 	{b + `(?:router|gateway|gw|edgerouter|mikrotik|fritz)` + e, weights{Router: 40}},
+	// UniFi gateways: the console's default name "unifi", and the UDM, UCG
+	// and UXG models. UniFi access points and switches have their own
+	// prefixes (UAP, U6, USW).
+	{`^unifi$|` + b + `(?:udm|ucg|uxg)` + e, weights{Router: 45}},
 	{b + `(?:ap|uap|wap|access-?point)` + e, weights{AccessPoint: 35}},
-	{b + `(?:sw|switch|usw)` + e, weights{Switch: 35}},
+	// "switch" and Ubiquiti's "usw" prefix (USW-Flex-2, Switch24PoE) say
+	// more than the "sw" abbreviation.
+	{b + `(?:switch|usw)` + e, weights{Switch: 45}},
+	{b + `sw` + e, weights{Switch: 35}},
 	{b + `(?:esxi?|pve|proxmox|hyper-?v|xenserver|xcp-ng)` + e, weights{Hypervisor: 45}},
 	{b + `(?:srv|server|db|sql|web|www|mail|smtp|ns|dc|ldap|k8s|kube|docker)` + e, weights{Server: 30}},
 	{`playstation|nintendo|steamdeck|xbox|` + b + `(?:ps4|ps5)` + e, weights{GameConsole: 55}},
 	{`chromecast|appletv|apple-tv|firetv|fire-tv|lgwebos|bravia|` +
 		b + `(?:roku|shield|sonos|webos|tv|plex|kodi|htpc|roon)` + e, weights{TVMedia: 45}},
+	// AV receivers: Denon-AVC-X4800H, Marantz-SR8015, AVR-X3700H.
+	{b + `(?:denon|marantz|avc|avr)` + e, weights{TVMedia: 45}},
+	// Devialet speakers name themselves Phantom108dB-<serial>, Phantom-...
+	// or Devialet-....
+	{b + `(?:devialet|phantom)` + e, weights{TVMedia: 50}},
 	{`homeassistant|home-assistant|google-?home|shelly|tasmota|esphome|smartthings|` +
 		b + `(?:echo|alexa|nest|hue|hass|tuya|sonoff|wemo|homey)` + e, weights{SmartHome: 45}},
 	// Appliances. Home Connect devices are named <BRAND>-<model>-<hex>
