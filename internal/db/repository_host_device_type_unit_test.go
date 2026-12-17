@@ -446,3 +446,16 @@ func TestLoadDeviceTypeSignals_ManualOSIsReliable(t *testing.T) {
 	assert.Equal(t, devicetype.TVMedia, devicetype.Classify(sig).Type)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
+
+func TestListHostIDs_AppliesFiltersAndLimit(t *testing.T) {
+	db, mock := newMockDB(t)
+	a := uuid.New()
+	mock.ExpectQuery(`WHERE h.status = \$1\s+GROUP BY h.id, h.last_seen\s+ORDER BY h.last_seen DESC LIMIT \$2`).
+		WithArgs("up", 501).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(a))
+
+	ids, err := NewHostRepository(db).ListHostIDs(context.Background(), &HostFilters{Status: "up"}, 501)
+	require.NoError(t, err)
+	assert.Equal(t, []uuid.UUID{a}, ids)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}

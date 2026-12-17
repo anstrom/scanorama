@@ -69,7 +69,11 @@ func (h *HostHandler) ReclassifyDeviceType(w http.ResponseWriter, r *http.Reques
 // BulkDeviceTypeRequest is the body of POST /hosts/bulk/device-type.
 type BulkDeviceTypeRequest struct {
 	// HostIDs lists the hosts to change, at most 500.
-	HostIDs []string `json:"host_ids" maxItems:"500"`
+	HostIDs []string `json:"host_ids,omitempty" maxItems:"500"`
+	// AllMatching acts on every host the GET /hosts filters in the query
+	// string select, at most 500, instead of HostIDs. Without filters that
+	// is every host (a 400 when there are more than 500).
+	AllMatching bool `json:"all_matching,omitempty"`
 	// DeviceType is a device type, set as a manual override on every host,
 	// or "automatic", which clears the overrides and reclassifies the hosts.
 	DeviceType string `json:"device_type" enums:"automatic,router,switch,access_point,firewall,server,workstation,laptop,hypervisor,nas,printer,camera,phone,tablet,tv_media,appliance,climate,energy,iot,smart_home,game_console,voip,unknown"` //nolint:lll // swagger enum list
@@ -91,6 +95,15 @@ type BulkDeviceTypeResponse struct {
 //	@Accept	json
 //	@Produce	json
 //	@Param	body body BulkDeviceTypeRequest true "Hosts and device type"
+//	@Param	status query string false "With all_matching: filter by status" Enums(up,down,unknown,gone)
+//	@Param	device_type query string false "With all_matching: filter by device type" Enums(router,switch,access_point,firewall,server,workstation,laptop,hypervisor,nas,printer,camera,phone,tablet,tv_media,appliance,climate,energy,iot,smart_home,game_console,voip,unknown)
+//	@Param	device_type_source query string false "With all_matching: filter by device type source" Enums(inferred,manual,unclassified)
+//	@Param	max_confidence query int false "With all_matching: inferred hosts at or below this confidence" minimum(0) maximum(100)
+//	@Param	os query string false "With all_matching: filter by OS family"
+//	@Param	network query string false "With all_matching: filter by IP address or CIDR range"
+//	@Param	vendor query string false "With all_matching: filter by vendor"
+//	@Param	search query string false "With all_matching: search IP address and hostname"
+//	@Param	filter query string false "With all_matching: structured filter expression, JSON-encoded"
 //	@Success	200 {object} BulkDeviceTypeResponse
 //	@Failure	400 {object} ErrorResponse
 //	@Failure	401 {object} ErrorResponse
@@ -104,9 +117,8 @@ func (h *HostHandler) BulkSetDeviceType(w http.ResponseWriter, r *http.Request) 
 		writeError(w, r, http.StatusBadRequest, err)
 		return
 	}
-	ids, err := parseBulkHostIDs(req.HostIDs)
-	if err != nil {
-		writeError(w, r, http.StatusBadRequest, err)
+	ids, ok := h.resolveBulkHostIDs(w, r, req.HostIDs, req.AllMatching)
+	if !ok {
 		return
 	}
 	var typ *devicetype.Type
@@ -127,6 +139,43 @@ func (h *HostHandler) BulkSetDeviceType(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	writeJSON(w, r, http.StatusOK, BulkDeviceTypeResponse{Updated: int(n), DeviceType: req.DeviceType})
+}
+
+// resolveBulkHostIDs returns the hosts a bulk request acts on: the listed
+// host_ids, or, with all_matching, every host the GET /hosts filters in the
+// query string select. Either way at most maxBulkHostIDs. It writes a 400
+// or 500 and returns false when the request is invalid or the lookup fails.
+func (h *HostHandler) resolveBulkHostIDs(
+	w http.ResponseWriter, r *http.Request, raw []string, allMatching bool,
+) ([]uuid.UUID, bool) {
+	if !allMatching {
+		ids, err := parseBulkHostIDs(raw)
+		if err != nil {
+			writeError(w, r, http.StatusBadRequest, err)
+			return nil, false
+		}
+		return ids, true
+	}
+	if len(raw) > 0 {
+		writeError(w, r, http.StatusBadRequest, fmt.Errorf("send host_ids or all_matching, not both"))
+		return nil, false
+	}
+	if err := validateHostFilterParams(r); err != nil {
+		writeError(w, r, http.StatusBadRequest, err)
+		return nil, false
+	}
+	// One more than the cap tells "exactly 500" from "too many".
+	ids, err := h.service.ListHostIDs(r.Context(), h.getHostFilters(r), maxBulkHostIDs+1)
+	if err != nil {
+		handleDatabaseError(w, r, err, "list", entityTypeHosts, h.logger)
+		return nil, false
+	}
+	if len(ids) > maxBulkHostIDs {
+		writeError(w, r, http.StatusBadRequest, fmt.Errorf(
+			"more than %d hosts match: narrow the filter", maxBulkHostIDs))
+		return nil, false
+	}
+	return ids, true
 }
 
 // parseBulkHostIDs checks a bulk request's host_ids: at least one, at most

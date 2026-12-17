@@ -359,15 +359,27 @@ func (r *HostRepository) ListUnclassifiedHostIDs(ctx context.Context, limit int)
 // first. filters takes the same fields as ListHosts; sorting and paging
 // are ignored.
 func (r *HostRepository) ListReclassifiableHostIDs(ctx context.Context, filters *HostFilters) ([]uuid.UUID, error) {
+	return r.listHostIDs(ctx, filters, "h.device_type_source IS DISTINCT FROM 'manual'", 0)
+}
+
+// ListHostIDs returns up to limit hosts matching filters (the ListHosts
+// fields; sorting and paging are ignored), most recently seen first. Bulk
+// actions use it to act on every host a list filter selects.
+func (r *HostRepository) ListHostIDs(ctx context.Context, filters *HostFilters, limit int) ([]uuid.UUID, error) {
+	return r.listHostIDs(ctx, filters, "", limit)
+}
+
+// listHostIDs selects the IDs of hosts matching filters and the extra
+// condition (none when ""), at most limit of them (no limit when 0).
+func (r *HostRepository) listHostIDs(
+	ctx context.Context, filters *HostFilters, extra string, limit int,
+) ([]uuid.UUID, error) {
 	if filters == nil {
 		filters = &HostFilters{}
 	}
 	whereClause, args := buildHostFilters(filters)
-	const notManual = "h.device_type_source IS DISTINCT FROM 'manual'"
-	if whereClause == "" {
-		whereClause = "WHERE " + notManual
-	} else {
-		whereClause += " AND " + notManual
+	if extra != "" {
+		whereClause = appendWhere(whereClause, extra)
 	}
 	// The join matches getHostCount, so expressions on port data still work.
 	query := `SELECT h.id FROM hosts h
@@ -375,9 +387,13 @@ func (r *HostRepository) ListReclassifiableHostIDs(ctx context.Context, filters 
 		` + whereClause + `
 		GROUP BY h.id, h.last_seen
 		ORDER BY h.last_seen DESC`
+	if limit > 0 {
+		args = append(args, limit)
+		query += fmt.Sprintf(" LIMIT $%d", len(args))
+	}
 	rows, err := r.db.QueryContext(ctx, query, args...)
 	if err != nil {
-		return nil, sanitizeDBError("list reclassifiable hosts", err)
+		return nil, sanitizeDBError("list host ids", err)
 	}
 	defer closeRows(rows)
 

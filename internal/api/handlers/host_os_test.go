@@ -215,3 +215,17 @@ func TestDetectedOS_PrefersTheAccuracyRecordedWithTheMatch(t *testing.T) {
 
 	assert.Nil(t, detectedOS(&db.Host{OSDetails: db.JSONB(`{"family":"Linux"}`)}), "no match recorded")
 }
+
+func TestHostHandler_BulkSetHostOS_AllMatching(t *testing.T) {
+	h, store, ctrl := newHostHandlerWithMock(t)
+	defer ctrl.Finish()
+	ids := []uuid.UUID{uuid.New()}
+	store.EXPECT().ListHostIDs(gomock.Any(), gomock.Any(), maxBulkHostIDs+1).Return(ids, nil)
+	store.EXPECT().BulkSetOS(gomock.Any(), ids, gomock.Any()).Return(int64(1), nil)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/hosts/bulk/os?vendor=shelly",
+		bytes.NewReader([]byte(`{"all_matching":true,"family":"Embedded"}`)))
+	w := httptest.NewRecorder()
+	h.BulkSetHostOS(w, req)
+	assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
+}

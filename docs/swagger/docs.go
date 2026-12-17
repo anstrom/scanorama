@@ -2935,6 +2935,97 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/handlers.BulkDeviceTypeRequest"
                         }
+                    },
+                    {
+                        "enum": [
+                            "up",
+                            "down",
+                            "unknown",
+                            "gone"
+                        ],
+                        "type": "string",
+                        "description": "With all_matching: filter by status",
+                        "name": "status",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "router",
+                            "switch",
+                            "access_point",
+                            "firewall",
+                            "server",
+                            "workstation",
+                            "laptop",
+                            "hypervisor",
+                            "nas",
+                            "printer",
+                            "camera",
+                            "phone",
+                            "tablet",
+                            "tv_media",
+                            "appliance",
+                            "climate",
+                            "energy",
+                            "iot",
+                            "smart_home",
+                            "game_console",
+                            "voip",
+                            "unknown"
+                        ],
+                        "type": "string",
+                        "description": "With all_matching: filter by device type",
+                        "name": "device_type",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "inferred",
+                            "manual",
+                            "unclassified"
+                        ],
+                        "type": "string",
+                        "description": "With all_matching: filter by device type source",
+                        "name": "device_type_source",
+                        "in": "query"
+                    },
+                    {
+                        "maximum": 100,
+                        "minimum": 0,
+                        "type": "integer",
+                        "description": "With all_matching: inferred hosts at or below this confidence",
+                        "name": "max_confidence",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "With all_matching: filter by OS family",
+                        "name": "os",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "With all_matching: filter by IP address or CIDR range",
+                        "name": "network",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "With all_matching: filter by vendor",
+                        "name": "vendor",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "With all_matching: search IP address and hostname",
+                        "name": "search",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "With all_matching: structured filter expression, JSON-encoded",
+                        "name": "filter",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -2993,6 +3084,97 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/handlers.BulkHostOSRequest"
                         }
+                    },
+                    {
+                        "enum": [
+                            "up",
+                            "down",
+                            "unknown",
+                            "gone"
+                        ],
+                        "type": "string",
+                        "description": "With all_matching: filter by status",
+                        "name": "status",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "router",
+                            "switch",
+                            "access_point",
+                            "firewall",
+                            "server",
+                            "workstation",
+                            "laptop",
+                            "hypervisor",
+                            "nas",
+                            "printer",
+                            "camera",
+                            "phone",
+                            "tablet",
+                            "tv_media",
+                            "appliance",
+                            "climate",
+                            "energy",
+                            "iot",
+                            "smart_home",
+                            "game_console",
+                            "voip",
+                            "unknown"
+                        ],
+                        "type": "string",
+                        "description": "With all_matching: filter by device type",
+                        "name": "device_type",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "inferred",
+                            "manual",
+                            "unclassified"
+                        ],
+                        "type": "string",
+                        "description": "With all_matching: filter by device type source",
+                        "name": "device_type_source",
+                        "in": "query"
+                    },
+                    {
+                        "maximum": 100,
+                        "minimum": 0,
+                        "type": "integer",
+                        "description": "With all_matching: inferred hosts at or below this confidence",
+                        "name": "max_confidence",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "With all_matching: filter by OS family",
+                        "name": "os",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "With all_matching: filter by IP address or CIDR range",
+                        "name": "network",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "With all_matching: filter by vendor",
+                        "name": "vendor",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "With all_matching: search IP address and hostname",
+                        "name": "search",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "With all_matching: structured filter expression, JSON-encoded",
+                        "name": "filter",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -3126,6 +3308,9 @@ const docTemplate = `{
                             "phone",
                             "tablet",
                             "tv_media",
+                            "appliance",
+                            "climate",
+                            "energy",
                             "iot",
                             "smart_home",
                             "game_console",
@@ -10598,6 +10783,10 @@ const docTemplate = `{
         "handlers.BulkDeviceTypeRequest": {
             "type": "object",
             "properties": {
+                "all_matching": {
+                    "description": "AllMatching acts on every host the GET /hosts filters in the query\nstring select, at most 500, instead of HostIDs. Without filters that\nis every host (a 400 when there are more than 500).",
+                    "type": "boolean"
+                },
                 "device_type": {
                     "description": "DeviceType is a device type, set as a manual override on every host,\nor \"automatic\", which clears the overrides and reclassifies the hosts.",
                     "type": "string",
@@ -10617,6 +10806,9 @@ const docTemplate = `{
                         "phone",
                         "tablet",
                         "tv_media",
+                        "appliance",
+                        "climate",
+                        "energy",
                         "iot",
                         "smart_home",
                         "game_console",
@@ -10648,6 +10840,10 @@ const docTemplate = `{
         "handlers.BulkHostOSRequest": {
             "type": "object",
             "properties": {
+                "all_matching": {
+                    "description": "AllMatching acts on every host the GET /hosts filters in the query\nstring select, at most 500, instead of HostIDs. Without filters that\nis every host (a 400 when there are more than 500).",
+                    "type": "boolean"
+                },
                 "automatic": {
                     "type": "boolean"
                 },

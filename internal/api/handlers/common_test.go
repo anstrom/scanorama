@@ -183,6 +183,9 @@ func (nilHostServicer) SetOS(_ context.Context, _ uuid.UUID, _ *db.ManualOS) (*d
 func (nilHostServicer) BulkSetOS(_ context.Context, _ []uuid.UUID, _ *db.ManualOS) (int64, error) {
 	panic("nilHostServicer: BulkSetOS called unexpectedly")
 }
+func (nilHostServicer) ListHostIDs(_ context.Context, _ *db.HostFilters, _ int) ([]uuid.UUID, error) {
+	panic("nilHostServicer: ListHostIDs called unexpectedly")
+}
 func (nilHostServicer) DeleteHost(_ context.Context, _ uuid.UUID) error {
 	panic("nilHostServicer: DeleteHost called unexpectedly")
 }

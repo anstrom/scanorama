@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
+	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/devicetype"
 )
 
@@ -96,5 +97,69 @@ func TestHostHandler_BulkSetDeviceType_ServiceError(t *testing.T) {
 
 	w := httptest.NewRecorder()
 	h.BulkSetDeviceType(w, bulkDeviceTypeRequest(fmt.Sprintf(`{"host_ids":[%q],"device_type":"nas"}`, uuid.New())))
+	assert.Equal(t, http.StatusInternalServerError, w.Code)
+}
+
+func TestHostHandler_BulkSetDeviceType_AllMatching(t *testing.T) {
+	h, store, ctrl := newHostHandlerWithMock(t)
+	defer ctrl.Finish()
+
+	ids := []uuid.UUID{uuid.New(), uuid.New()}
+	store.EXPECT().ListHostIDs(gomock.Any(), gomock.Any(), maxBulkHostIDs+1).
+		DoAndReturn(func(_ context.Context, f *db.HostFilters, _ int) ([]uuid.UUID, error) {
+			assert.Equal(t, "camera", f.DeviceType)
+			assert.Equal(t, "heater", f.Search)
+			return ids, nil
+		})
+	store.EXPECT().BulkSetDeviceType(gomock.Any(), ids, gomock.Any()).Return(int64(2), nil)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/hosts/bulk/device-type?device_type=camera&search=heater",
+		bytes.NewReader([]byte(`{"all_matching":true,"device_type":"smart_home"}`)))
+	w := httptest.NewRecorder()
+	h.BulkSetDeviceType(w, req)
+
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var raw map[string]any
+	require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
+	assert.EqualValues(t, 2, raw["updated"])
+}
+
+func TestHostHandler_BulkSetDeviceType_AllMatchingTooMany(t *testing.T) {
+	h, store, ctrl := newHostHandlerWithMock(t)
+	defer ctrl.Finish()
+	store.EXPECT().ListHostIDs(gomock.Any(), gomock.Any(), maxBulkHostIDs+1).
+		Return(make([]uuid.UUID, maxBulkHostIDs+1), nil)
+
+	w := httptest.NewRecorder()
+	h.BulkSetDeviceType(w, bulkDeviceTypeRequest(`{"all_matching":true,"device_type":"nas"}`))
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+	assert.Contains(t, w.Body.String(), "narrow the filter")
+}
+
+func TestHostHandler_BulkSetDeviceType_AllMatchingBadRequest(t *testing.T) {
+	cases := map[string]*http.Request{
+		"ids and all_matching": bulkDeviceTypeRequest(
+			fmt.Sprintf(`{"host_ids":[%q],"all_matching":true,"device_type":"nas"}`, uuid.New())),
+		"bad filter": httptest.NewRequest(http.MethodPost, "/api/v1/hosts/bulk/device-type?status=sideways",
+			bytes.NewReader([]byte(`{"all_matching":true,"device_type":"nas"}`))),
+	}
+	for name, req := range cases {
+		t.Run(name, func(t *testing.T) {
+			h, _, ctrl := newHostHandlerWithMock(t)
+			defer ctrl.Finish()
+			w := httptest.NewRecorder()
+			h.BulkSetDeviceType(w, req)
+			assert.Equal(t, http.StatusBadRequest, w.Code)
+		})
+	}
+}
+
+func TestHostHandler_BulkSetDeviceType_AllMatchingLookupError(t *testing.T) {
+	h, store, ctrl := newHostHandlerWithMock(t)
+	defer ctrl.Finish()
+	store.EXPECT().ListHostIDs(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil, assert.AnError)
+
+	w := httptest.NewRecorder()
+	h.BulkSetDeviceType(w, bulkDeviceTypeRequest(`{"all_matching":true,"device_type":"nas"}`))
 	assert.Equal(t, http.StatusInternalServerError, w.Code)
 }

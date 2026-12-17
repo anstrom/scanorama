@@ -92,7 +92,11 @@ func (h *HostHandler) SetHostOS(w http.ResponseWriter, r *http.Request) {
 // BulkHostOSRequest is the body of POST /hosts/bulk/os.
 type BulkHostOSRequest struct {
 	// HostIDs lists the hosts to change, at most 500.
-	HostIDs []string `json:"host_ids" maxItems:"500"`
+	HostIDs []string `json:"host_ids,omitempty" maxItems:"500"`
+	// AllMatching acts on every host the GET /hosts filters in the query
+	// string select, at most 500, instead of HostIDs. Without filters that
+	// is every host (a 400 when there are more than 500).
+	AllMatching bool `json:"all_matching,omitempty"`
 	// Family, Name, Version and Automatic are as in PUT /hosts/{id}/os.
 	Family    string `json:"family,omitempty" enums:"Linux,Windows,macOS,iOS,Android,BSD,Embedded,Other"`
 	Name      string `json:"name,omitempty" maxLength:"100"`
@@ -115,6 +119,15 @@ type BulkHostOSResponse struct {
 //	@Accept	json
 //	@Produce	json
 //	@Param	body body BulkHostOSRequest true "Hosts and OS"
+//	@Param	status query string false "With all_matching: filter by status" Enums(up,down,unknown,gone)
+//	@Param	device_type query string false "With all_matching: filter by device type" Enums(router,switch,access_point,firewall,server,workstation,laptop,hypervisor,nas,printer,camera,phone,tablet,tv_media,appliance,climate,energy,iot,smart_home,game_console,voip,unknown)
+//	@Param	device_type_source query string false "With all_matching: filter by device type source" Enums(inferred,manual,unclassified)
+//	@Param	max_confidence query int false "With all_matching: inferred hosts at or below this confidence" minimum(0) maximum(100)
+//	@Param	os query string false "With all_matching: filter by OS family"
+//	@Param	network query string false "With all_matching: filter by IP address or CIDR range"
+//	@Param	vendor query string false "With all_matching: filter by vendor"
+//	@Param	search query string false "With all_matching: search IP address and hostname"
+//	@Param	filter query string false "With all_matching: structured filter expression, JSON-encoded"
 //	@Success	200 {object} BulkHostOSResponse
 //	@Failure	400 {object} ErrorResponse
 //	@Failure	401 {object} ErrorResponse
@@ -128,9 +141,8 @@ func (h *HostHandler) BulkSetHostOS(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, err)
 		return
 	}
-	ids, err := parseBulkHostIDs(req.HostIDs)
-	if err != nil {
-		writeError(w, r, http.StatusBadRequest, err)
+	ids, ok := h.resolveBulkHostIDs(w, r, req.HostIDs, req.AllMatching)
+	if !ok {
 		return
 	}
 	single := HostOSRequest{Family: req.Family, Name: req.Name, Version: req.Version, Automatic: req.Automatic}
