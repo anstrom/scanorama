@@ -6,6 +6,7 @@ package db
 
 import (
 	"context"
+	"encoding/json"
 	"net"
 	"testing"
 
@@ -52,6 +53,11 @@ func TestHostRepository_DeviceType_RoundTrip(t *testing.T) {
 	assert.Equal(t, "inferred", *got.DeviceTypeSource)
 	require.NotNil(t, got.DeviceTypeConfidence)
 	assert.GreaterOrEqual(t, *got.DeviceTypeConfidence, devicetype.Threshold)
+	var evidence []map[string]any
+	require.NoError(t, json.Unmarshal(got.DeviceTypeEvidence, &evidence))
+	require.Len(t, evidence, 1)
+	assert.Equal(t, "vendor", evidence[0]["source"])
+	assert.Equal(t, vendor, evidence[0]["detail"])
 
 	// Manual override, and inference leaves it alone.
 	camera := devicetype.Camera
@@ -60,6 +66,7 @@ func TestHostRepository_DeviceType_RoundTrip(t *testing.T) {
 	assert.Equal(t, "camera", *got.DeviceType)
 	assert.Equal(t, "manual", *got.DeviceTypeSource)
 	assert.Nil(t, got.DeviceTypeConfidence)
+	assert.Nil(t, got.DeviceTypeEvidence, "a manual type has no evidence")
 
 	require.NoError(t, repo.RefreshDeviceType(ctx, stored.ID))
 	got, err = repo.GetHost(ctx, stored.ID)

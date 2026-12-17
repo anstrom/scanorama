@@ -433,6 +433,9 @@ type Host struct {
 	DeviceTypeSource *string `db:"device_type_source" json:"device_type_source,omitempty"`
 	// DeviceTypeConfidence is the classifier's 0-100 score; NULL for manual.
 	DeviceTypeConfidence *int `db:"device_type_confidence" json:"device_type_confidence,omitempty"`
+	// DeviceTypeEvidence is the JSON array of devicetype.Evidence behind an
+	// inferred type; NULL for manual and not yet classified hosts.
+	DeviceTypeEvidence JSONB `db:"device_type_evidence" json:"device_type_evidence,omitempty"`
 }
 
 // GetOSFingerprint returns the OS fingerprint information.

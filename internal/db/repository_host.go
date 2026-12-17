@@ -607,7 +607,8 @@ const getHostQuery = `
 			h.notes,
 			h.device_type,
 			h.device_type_source,
-			h.device_type_confidence
+			h.device_type_confidence,
+			h.device_type_evidence
 		FROM hosts h
 		LEFT JOIN devices dv ON dv.id = h.device_id
 		WHERE h.id = $1
@@ -636,6 +637,7 @@ type hostScanVars struct {
 	notes                                 *string
 	deviceType, deviceTypeSource          *string
 	deviceTypeConfidence                  *int
+	deviceTypeEvidence                    JSONB
 }
 
 // applyHostScanVars copies the scanned nullable fields from vars into host,
@@ -666,6 +668,7 @@ func applyHostScanVars(host *Host, vars hostScanVars) {
 	assignStringPtr(&host.DeviceType, vars.deviceType)
 	assignStringPtr(&host.DeviceTypeSource, vars.deviceTypeSource)
 	assignIntPtr(&host.DeviceTypeConfidence, vars.deviceTypeConfidence)
+	host.DeviceTypeEvidence = vars.deviceTypeEvidence
 }
 
 func (r *HostRepository) GetHost(ctx context.Context, id uuid.UUID) (*Host, error) {
@@ -710,6 +713,7 @@ func (r *HostRepository) GetHost(ctx context.Context, id uuid.UUID) (*Host, erro
 		&vars.deviceType,
 		&vars.deviceTypeSource,
 		&vars.deviceTypeConfidence,
+		&vars.deviceTypeEvidence,
 	)
 	if err != nil {
 		if stderrors.Is(err, sql.ErrNoRows) {

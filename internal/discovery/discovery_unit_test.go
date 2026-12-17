@@ -1115,14 +1115,14 @@ func TestClassifyDiscoveredHosts_ClassifiesVendorHost(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(id))
 	mock.ExpectQuery(`FROM hosts h\s+LEFT JOIN host_snmp_data`).
 		WithArgs(id).
-		WillReturnRows(sqlmock.NewRows([]string{"a", "b", "c", "d", "e", "f", "g", "h", "i"}).
-			AddRow("Synology Incorporated", "", "", "", "", "", "", "", ""))
+		WillReturnRows(sqlmock.NewRows([]string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"}).
+			AddRow("Synology Incorporated", "", "", 0, "", "", "", "", "", "", "", ""))
 	mock.ExpectQuery(`FROM port_scans`).WithArgs(id).
-		WillReturnRows(sqlmock.NewRows([]string{"port", "protocol", "category"}))
+		WillReturnRows(sqlmock.NewRows([]string{"port", "protocol", "state", "category"}))
 	mock.ExpectQuery(`FROM port_banners`).
 		WillReturnRows(sqlmock.NewRows([]string{"text"}))
 	mock.ExpectExec(`UPDATE hosts`).
-		WithArgs(id, "nas", sqlmock.AnyArg()).
+		WithArgs(id, "nas", sqlmock.AnyArg(), sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	engine.classifyDiscoveredHosts(context.Background(), []Result{

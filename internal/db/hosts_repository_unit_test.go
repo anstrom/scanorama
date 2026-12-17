@@ -617,6 +617,7 @@ var getHostColumns = []string{
 	"device_id", "mdns_name", "device_name",
 	"custom_name", "hostname_source", "notes",
 	"device_type", "device_type_source", "device_type_confidence",
+	"device_type_evidence",
 }
 
 func TestGetHost_Success(t *testing.T) {
@@ -661,6 +662,7 @@ func TestGetHost_Success(t *testing.T) {
 			nil,                       // hostname_source
 			&notes,                    // notes
 			"printer", "inferred", 85, // device_type, device_type_source, device_type_confidence
+			[]byte(`[{"source":"port","detail":"9100/tcp","points":25}]`), // device_type_evidence
 		))
 
 	// fetchHostPorts — return empty result set (no ports for this host).
@@ -704,6 +706,7 @@ func TestGetHost_Success(t *testing.T) {
 	assert.Equal(t, "inferred", *host.DeviceTypeSource)
 	require.NotNil(t, host.DeviceTypeConfidence)
 	assert.Equal(t, 85, *host.DeviceTypeConfidence)
+	assert.JSONEq(t, `[{"source":"port","detail":"9100/tcp","points":25}]`, string(host.DeviceTypeEvidence))
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
