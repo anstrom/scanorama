@@ -757,3 +757,45 @@ func TestClassify_WatchOS(t *testing.T) {
 	res := Classify(Signals{OSManual: true, OSFamily: "iOS", OSName: "watchOS 10"})
 	assert.Equal(t, Phone, res.Type)
 }
+
+// TestClassify_IdentificationPortRules covers the port rules added for the
+// identification profile (#1415).
+func TestClassify_IdentificationPortRules(t *testing.T) {
+	// stua on the live test instance is an Apple TV that nmap took for an
+	// Xbox 360 when it had no open port; the identification scan finds
+	// AirPlay. The guess was made without an open port, so it barely counts.
+	xbox := Signals{OSFamily: "Embedded", OSName: "Microsoft Xbox 360 Dashboard", OSAccuracy: 100,
+		OSPortEvidence: OSPortsMissing, Hostnames: names("stua")}
+	with := func(s Signals, open ...Port) Signals {
+		s.OpenPorts = open
+		return s
+	}
+	tests := []struct {
+		name string
+		in   Signals
+		want Type
+	}{
+		{"stua: AirPlay 7000 and 7100", with(xbox, cat(7000, "media"), tcp(7100)), TVMedia},
+		{"AirPlay pair alone", Signals{OpenPorts: ports(tcp(7000), tcp(7100))}, TVMedia},
+		{"Apple TV with lockdownd", Signals{OpenPorts: ports(tcp(7000), tcp(7100), tcp(62078))}, TVMedia},
+		{"iPhone: lockdownd alone", Signals{OpenPorts: ports(tcp(62078))}, Phone},
+		{"AirPlay receiver port alone stays weak", Signals{OpenPorts: ports(tcp(7000))}, Unknown},
+		{"Android TV remote", Signals{OpenPorts: ports(tcp(6466), tcp(8008), tcp(8009))}, TVMedia},
+		{"Android TV pairing port alone", Signals{OpenPorts: ports(tcp(6467))}, TVMedia},
+		{"Ubiquiti discovery alone stays weak", Signals{OpenPorts: ports(udp(10001))}, Unknown},
+		{"Ubiquiti discovery with vendor", Signals{Vendor: "Ubiquiti Inc", OpenPorts: ports(udp(10001))},
+			AccessPoint},
+		{"UniFi switch named so", Signals{Hostnames: names("USW-Lite-8"), OpenPorts: ports(udp(10001))}, Switch},
+		{"weak media ports alone", Signals{OpenPorts: ports(tcp(5000), tcp(49152), tcp(4070))}, Unknown},
+		{"Spotify Connect speaker named so", Signals{Hostnames: names("sonos-kitchen"),
+			OpenPorts: ports(tcp(4070))}, TVMedia},
+		{"Synology on 5000 with its name", Signals{Hostnames: names("diskstation"),
+			OpenPorts: ports(tcp(5000), tcp(5001))}, NAS},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := Classify(tt.in)
+			assert.Equal(t, tt.want, got.Type, "scores: %v", got.Scores)
+		})
+	}
+}

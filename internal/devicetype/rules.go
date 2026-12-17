@@ -300,13 +300,28 @@ var portRules = map[string]weights{
 	"500/udp":  {Firewall: 20, Router: 10},
 	"4500/udp": {Firewall: 15, Router: 5},
 	"1194/udp": {Firewall: 15, Router: 10},
+	// Ubiquiti discovery: UniFi and airMAX access points, switches and
+	// gateways all answer it, so it needs a second signal to pick one.
+	"10001/udp": {AccessPoint: 30, Switch: 20, Router: 10},
 	// TV and media.
-	"8060/tcp":  {TVMedia: 45},
-	"1400/tcp":  {TVMedia: 40},
-	"8009/tcp":  {TVMedia: 35},
-	"8008/tcp":  {TVMedia: 30},
-	"7000/tcp":  {TVMedia: 20},
-	"7100/tcp":  {TVMedia: 15},
+	"8060/tcp": {TVMedia: 45},
+	"1400/tcp": {TVMedia: 40},
+	"8009/tcp": {TVMedia: 35},
+	"8008/tcp": {TVMedia: 30},
+	// Android TV remote protocol (v2 on 6466, pairing on 6467).
+	"6466/tcp": {TVMedia: 40},
+	"6467/tcp": {TVMedia: 40},
+	// AirPlay: 7000 is the receiver, 7100 screen mirroring. Together they
+	// clear Threshold and outweigh 62078, which Apple TVs open like iPhones;
+	// macOS opens 7000 for its own AirPlay receiver too.
+	"7000/tcp": {TVMedia: 20},
+	"7100/tcp": {TVMedia: 30},
+	// Weak media hints. 5000 is AirPlay on older Apple TVs, but also UPnP
+	// and Synology DSM; 49152 is the first port UPnP stacks and AirPlay bind
+	// (and Windows RPC); 4070 is Spotify Connect.
+	"5000/tcp":  {TVMedia: 10, NAS: 10},
+	"49152/tcp": {TVMedia: 10},
+	"4070/tcp":  {TVMedia: 15},
 	"3689/tcp":  {TVMedia: 15},
 	"32400/tcp": {TVMedia: 15, Server: 15, NAS: 5},
 	// Smart home and IoT.
