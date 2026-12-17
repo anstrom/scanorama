@@ -1,7 +1,9 @@
 import { useDialogDismiss } from "../hooks/use-dialog-dismiss";
 import { useState, useId } from "react";
+import { useNetworks } from "../api/hooks/use-networks";
 import { X } from "lucide-react";
 import { Button } from "./button";
+import { PaginationBar } from "./pagination-bar";
 import {
   useCreateDiscoveryJob,
   useStartDiscovery,
@@ -26,7 +28,22 @@ export function CreateDiscoveryModal({
   const dismissProps = useDialogDismiss(onClose);
 
   const [name, setName] = useState("");
-  const [network, setNetwork] = useState("");
+  const [manualTarget, setManualTarget] = useState("");
+  const [networkId, setNetworkId] = useState("");
+  const [networkPage, setNetworkPage] = useState(1);
+  const { data, isLoading, isError } = useNetworks({ page: networkPage, page_size: 100 });
+  const totalPages = Math.max(networkPage, data?.pagination?.total_pages ?? 1);
+
+  function changeNetworkPage(page: number) {
+    setNetworkId("");
+    setNetworkPage(page);
+    setError(null);
+  }
+
+  const networks = data?.data ?? [];
+  const network = networkId
+    ? networks.find((n) => n.id === networkId)?.cidr ?? ""
+    : manualTarget;
   const [method, setMethod] = useState<DiscoveryMethod>("tcp");
   const [startImmediately, setStartImmediately] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -88,7 +105,7 @@ export function CreateDiscoveryModal({
         aria-labelledby={`${id}-title`}
         className={cn(
           "fixed z-50 inset-0 m-auto",
-          "w-full max-w-md h-fit",
+          "w-full max-w-md h-fit max-h-[95dvh] overflow-y-auto",
           "bg-surface border border-border rounded-lg shadow-xl",
           "flex flex-col",
         )}
@@ -137,6 +154,45 @@ export function CreateDiscoveryModal({
             />
           </div>
 
+          <div className="space-y-1.5">
+            <label htmlFor={`${id}-source`} className="block text-xs font-medium text-text-primary">
+              Saved network
+            </label>
+            <select
+              id={`${id}-source`}
+              value={networkId}
+              disabled={isLoading}
+              aria-describedby={isError ? `${id}-source-error` : undefined}
+              onChange={(event) => {
+                setNetworkId(event.target.value);
+                setManualTarget("");
+                setError(null);
+              }}
+              className="w-full px-3 py-1.5 text-xs rounded border border-border bg-surface text-text-primary"
+            >
+              <option value="">Enter manually</option>
+              {networks.map((n) => n.id && n.cidr && (
+                <option key={n.id} value={n.id}>
+                  {n.name ? `${n.name} — ${n.cidr}` : n.cidr}
+                </option>
+              ))}
+            </select>
+            {totalPages > 1 && (
+              <PaginationBar
+                page={networkPage}
+                totalPages={totalPages}
+                onPrev={() => changeNetworkPage(networkPage - 1)}
+                onNext={() => changeNetworkPage(networkPage + 1)}
+                className="border-0 pt-0"
+              />
+            )}
+            {isError && (
+              <p id={`${id}-source-error`} className="text-xs text-text-muted">
+                Saved networks unavailable. Enter a target manually.
+              </p>
+            )}
+          </div>
+
           {/* Network / Target */}
           <div className="space-y-1.5">
             <label
@@ -149,7 +205,8 @@ export function CreateDiscoveryModal({
               id={`${id}-network`}
               type="text"
               value={network}
-              onChange={(e) => setNetwork(e.target.value)}
+              readOnly={!!networkId}
+              onChange={(e) => setManualTarget(e.target.value)}
               placeholder="192.168.1.0/24"
               className={cn(
                 "w-full px-3 py-1.5 text-xs rounded border border-border font-mono",
