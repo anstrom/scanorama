@@ -2709,8 +2709,6 @@ export interface components {
             device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
         };
         "handlers.DiscoveryRequest": {
-            description?: string;
-            enabled?: boolean;
             /**
              * @description Method is the discovery method: ping, tcp, arp, icmp or dns. tcp_connect
              *     is accepted as an alias for tcp and stored as tcp.
@@ -2719,23 +2717,19 @@ export interface components {
             method: "ping" | "tcp" | "arp" | "icmp" | "dns" | "tcp_connect";
             /** @description Name is accepted and ignored: discovery jobs have no name. */
             name?: string;
+            /** @description NetworkID links the job to a saved network. */
             network_id?: string;
+            /**
+             * @description Networks holds the one network to discover, as a CIDR or a single IP.
+             *     More than one entry is rejected with 400.
+             */
             networks: string[];
-            options?: {
-                [key: string]: string;
-            };
-            ports?: string;
-            retries?: number;
-            schedule_id?: number;
-            tags?: string[];
-            timeout?: number;
         };
         "handlers.DiscoveryResponse": {
+            /** @description CompletedAt is when the job finished; omitted while it runs. */
+            completed_at?: string;
             created_at?: string;
-            created_by?: string;
-            description?: string;
             enabled?: boolean;
-            error_count?: number;
             hosts_found?: number;
             id?: string;
             /**
@@ -2746,21 +2740,13 @@ export interface components {
             /** @enum {string} */
             method?: "ping" | "tcp" | "arp" | "icmp" | "dns";
             name?: string;
+            /** @description NetworkID is the saved network the job belongs to; omitted when none. */
+            network_id?: string;
             networks?: string[];
-            next_run?: string;
-            options?: {
-                [key: string]: string;
-            };
-            ports?: string;
             progress?: number;
-            retries?: number;
-            run_count?: number;
-            schedule_id?: number;
             started_at?: string;
             /** @enum {string} */
             status?: "pending" | "running" | "completed" | "failed";
-            tags?: string[];
-            timeout?: number;
             /**
              * @description Unprivileged is true when nmap ran without raw sockets: the run sent
              *     TCP connect probes only, no ICMP or ARP, and collected no MAC addresses.

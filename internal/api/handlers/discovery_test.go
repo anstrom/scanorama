@@ -65,7 +65,6 @@ func TestDiscoveryHandler_ValidateDiscoveryRequest(t *testing.T) {
 				Name:     "Test Discovery",
 				Networks: []string{"192.168.1.0/24"},
 				Method:   "ping",
-				Enabled:  true,
 			},
 			expectError: false,
 		},
@@ -75,7 +74,6 @@ func TestDiscoveryHandler_ValidateDiscoveryRequest(t *testing.T) {
 				Name:     "ARP Discovery",
 				Networks: []string{"10.0.0.0/24"},
 				Method:   "arp",
-				Enabled:  true,
 			},
 			expectError: false,
 		},
@@ -85,7 +83,6 @@ func TestDiscoveryHandler_ValidateDiscoveryRequest(t *testing.T) {
 				Name:     "ICMP Discovery",
 				Networks: []string{"172.16.0.0/16"},
 				Method:   "icmp",
-				Enabled:  true,
 			},
 			expectError: false,
 		},
@@ -95,8 +92,6 @@ func TestDiscoveryHandler_ValidateDiscoveryRequest(t *testing.T) {
 				Name:     "TCP Discovery",
 				Networks: []string{"192.168.1.0/24"},
 				Method:   "tcp_connect",
-				Ports:    "80,443",
-				Enabled:  true,
 			},
 			expectError: false,
 		},
@@ -160,48 +155,13 @@ func TestDiscoveryHandler_ValidateDiscoveryRequest(t *testing.T) {
 			errorMsg:    "invalid format",
 		},
 		{
-			name: "retries too high",
-			request: &DiscoveryRequest{
-				Name:     "Test Discovery",
-				Networks: []string{"192.168.1.0/24"},
-				Method:   "ping",
-				Retries:  15,
-			},
-			expectError: true,
-			errorMsg:    "too many retries",
-		},
-		{
-			name: "negative retries",
-			request: &DiscoveryRequest{
-				Name:     "Test Discovery",
-				Networks: []string{"192.168.1.0/24"},
-				Method:   "ping",
-				Retries:  -1,
-			},
-			expectError: true,
-			errorMsg:    "cannot be negative",
-		},
-		{
 			name: "valid request with tags",
 			request: &DiscoveryRequest{
 				Name:     "Tagged Discovery",
 				Networks: []string{"192.168.1.0/24"},
 				Method:   "ping",
-				Tags:     []string{"production", "internal"},
-				Enabled:  true,
 			},
 			expectError: false,
-		},
-		{
-			name: "tag too long",
-			request: &DiscoveryRequest{
-				Name:     "Test Discovery",
-				Networks: []string{"192.168.1.0/24"},
-				Method:   "ping",
-				Tags:     []string{string(make([]byte, 51))},
-			},
-			expectError: true,
-			errorMsg:    "too long",
 		},
 	}
 
@@ -233,9 +193,8 @@ func TestDiscoveryHandler_ValidateBasicFields(t *testing.T) {
 		{
 			name: "valid basic fields",
 			request: &DiscoveryRequest{
-				Name:        "Test Discovery",
-				Description: "Test description",
-				Networks:    []string{"192.168.1.0/24"},
+				Name:     "Test Discovery",
+				Networks: []string{"192.168.1.0/24"},
 			},
 			expectError: false,
 		},
@@ -371,128 +330,46 @@ func TestDiscoveryHandler_ValidateNetworks(t *testing.T) {
 	}
 }
 
-func TestDiscoveryHandler_ValidateLimits(t *testing.T) {
-	logger := createTestLogger()
-	handler := NewDiscoveryHandler(nilDiscoveryStore{}, logger, metrics.NewRegistry())
+func TestDiscoveryHandler_ValidateDiscoveryRequest_RejectsMultipleNetworks(t *testing.T) {
+	handler := NewDiscoveryHandler(nilDiscoveryStore{}, createTestLogger(), metrics.NewRegistry())
 
-	tests := []struct {
-		name        string
-		retries     int
-		timeout     time.Duration
-		expectError bool
-		errorMsg    string
-	}{
-		{
-			name:        "valid limits",
-			retries:     3,
-			timeout:     5 * time.Second,
-			expectError: false,
-		},
-		{
-			name:        "zero retries",
-			retries:     0,
-			timeout:     5 * time.Second,
-			expectError: false,
-		},
-		{
-			name:        "max retries",
-			retries:     10,
-			timeout:     5 * time.Second,
-			expectError: false,
-		},
-		{
-			name:        "retries too high",
-			retries:     11,
-			timeout:     5 * time.Second,
-			expectError: true,
-			errorMsg:    "too many retries",
-		},
-		{
-			name:        "negative retries",
-			retries:     -1,
-			timeout:     5 * time.Second,
-			expectError: true,
-			errorMsg:    "cannot be negative",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			err := handler.validateLimits(tt.timeout, tt.retries)
-			if tt.expectError {
-				assert.Error(t, err)
-				if tt.errorMsg != "" {
-					assert.Contains(t, err.Error(), tt.errorMsg)
-				}
-			} else {
-				assert.NoError(t, err)
-			}
-		})
-	}
+	err := handler.validateDiscoveryRequest(&DiscoveryRequest{
+		Networks: []string{"192.168.1.0/24", "10.0.0.0/24"},
+		Method:   "ping",
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "only one network")
 }
 
-func TestDiscoveryHandler_ValidateTags(t *testing.T) {
-	logger := createTestLogger()
-	handler := NewDiscoveryHandler(nilDiscoveryStore{}, logger, metrics.NewRegistry())
+func TestDiscoveryHandler_DiscoveryToResponse_NetworkIDAndCompletedAt(t *testing.T) {
+	handler := NewDiscoveryHandler(nilDiscoveryStore{}, createTestLogger(), metrics.NewRegistry())
+	_, ipnet, err := net.ParseCIDR("192.168.1.0/24")
+	require.NoError(t, err)
+	networkID := uuid.New()
+	started := time.Now().Add(-3 * time.Second)
+	completed := started.Add(2 * time.Second)
 
-	tests := []struct {
-		name        string
-		tags        []string
-		expectError bool
-		errorMsg    string
-	}{
-		{
-			name:        "valid tags",
-			tags:        []string{"production", "internal"},
-			expectError: false,
-		},
-		{
-			name:        "empty tags",
-			tags:        []string{},
-			expectError: false,
-		},
-		{
-			name:        "nil tags",
-			tags:        nil,
-			expectError: false,
-		},
-		{
-			name:        "single tag",
-			tags:        []string{"test"},
-			expectError: false,
-		},
-		{
-			name:        "tag at max length",
-			tags:        []string{string(make([]byte, 50))},
-			expectError: false,
-		},
-		{
-			name:        "tag too long",
-			tags:        []string{string(make([]byte, 51))},
-			expectError: true,
-			errorMsg:    "too long",
-		},
-		{
-			name:        "multiple tags with one too long",
-			tags:        []string{"valid", string(make([]byte, 51))},
-			expectError: true,
-			errorMsg:    "too long",
-		},
+	encode := func(job *db.DiscoveryJob) map[string]any {
+		body, err := json.Marshal(handler.discoveryToResponse(job))
+		require.NoError(t, err)
+		var raw map[string]any
+		require.NoError(t, json.Unmarshal(body, &raw))
+		return raw
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			err := handler.validateTags(tt.tags)
-			if tt.expectError {
-				assert.Error(t, err)
-				if tt.errorMsg != "" {
-					assert.Contains(t, err.Error(), tt.errorMsg)
-				}
-			} else {
-				assert.NoError(t, err)
-			}
-		})
-	}
+	done := encode(&db.DiscoveryJob{
+		ID: uuid.New(), NetworkID: &networkID, Network: db.NetworkAddr{IPNet: *ipnet}, Method: "arp",
+		Status: db.DiscoveryJobStatusCompleted, StartedAt: &started, CompletedAt: &completed,
+	})
+	assert.Equal(t, networkID.String(), done["network_id"])
+	assert.Contains(t, done, "completed_at")
+
+	running := encode(&db.DiscoveryJob{
+		ID: uuid.New(), Network: db.NetworkAddr{IPNet: *ipnet}, Method: "arp",
+		Status: db.DiscoveryJobStatusRunning, StartedAt: &started,
+	})
+	assert.NotContains(t, running, "network_id")
+	assert.NotContains(t, running, "completed_at")
 }
 
 func TestDiscoveryHandler_GetDiscoveryFilters(t *testing.T) {
@@ -576,62 +453,10 @@ func TestDiscoveryHandler_RequestToDBDiscovery(t *testing.T) {
 				Name:     "Test Discovery",
 				Networks: []string{"192.168.1.0/24"},
 				Method:   "ping",
-				Enabled:  true,
 			},
 			validate: func(t *testing.T, result db.CreateDiscoveryJobInput) {
 				assert.Equal(t, []string{"192.168.1.0/24"}, result.Networks)
 				assert.Equal(t, "ping", result.Method)
-			},
-		},
-		{
-			name: "multiple networks – all networks preserved",
-			request: &DiscoveryRequest{
-				Name:     "Multi-net Discovery",
-				Networks: []string{"192.168.1.0/24", "10.0.0.0/8"},
-				Method:   "tcp",
-			},
-			validate: func(t *testing.T, result db.CreateDiscoveryJobInput) {
-				assert.Equal(t, []string{"192.168.1.0/24", "10.0.0.0/8"}, result.Networks)
-				assert.Equal(t, "tcp", result.Method)
-			},
-		},
-		{
-			name: "request with all fields – extra keys absent",
-			request: &DiscoveryRequest{
-				Name:        "Full Discovery",
-				Description: "Complete test",
-				Networks:    []string{"192.168.1.0/24"},
-				Method:      "arp",
-				Ports:       "80,443",
-				Timeout:     5 * time.Second,
-				Retries:     3,
-				Options:     map[string]string{"key": "value"},
-				Tags:        []string{"test", "prod"},
-				Enabled:     true,
-			},
-			validate: func(t *testing.T, result db.CreateDiscoveryJobInput) {
-				// The typed struct ensures only Networks and Method are exposed to the DB layer.
-				assert.Equal(t, []string{"192.168.1.0/24"}, result.Networks)
-				assert.Equal(t, "arp", result.Method)
-			},
-		},
-		{
-			name: "no forbidden keys present",
-			request: &DiscoveryRequest{
-				Name:        "Forbidden Key Check",
-				Description: "Should not appear in map",
-				Networks:    []string{"172.16.0.0/12"},
-				Method:      "icmp",
-				Ports:       "22",
-				Retries:     2,
-				Tags:        []string{"infra"},
-				Enabled:     false,
-			},
-			validate: func(t *testing.T, result db.CreateDiscoveryJobInput) {
-				// The typed struct eliminates forbidden-key concerns:
-				// only Networks and Method fields exist on CreateDiscoveryJobInput.
-				assert.Equal(t, []string{"172.16.0.0/12"}, result.Networks)
-				assert.Equal(t, "icmp", result.Method)
 			},
 		},
 		{
@@ -708,6 +533,23 @@ func TestDiscoveryHandler_CreateDiscoveryJob_ValidationErrors(t *testing.T) {
 				"name":     "Test",
 				"networks": []string{"192.168.1.0/33"},
 				"method":   "ping",
+			},
+			expectedStatus: http.StatusBadRequest,
+		},
+		{
+			name: "two networks",
+			requestBody: map[string]interface{}{
+				"networks": []string{"192.168.1.0/24", "10.0.0.0/24"},
+				"method":   "ping",
+			},
+			expectedStatus: http.StatusBadRequest,
+		},
+		{
+			name: "removed field",
+			requestBody: map[string]interface{}{
+				"networks": []string{"192.168.1.0/24"},
+				"method":   "ping",
+				"tags":     []string{"x"},
 			},
 			expectedStatus: http.StatusBadRequest,
 		},
@@ -888,4 +730,34 @@ func TestDiscoveryHandler_DiscoveryToResponse_Failed(t *testing.T) {
 	assert.Equal(t, "failed", response.Status)
 	assert.Equal(t, 0.0, response.Progress)
 	assert.False(t, response.Enabled) // failed jobs are not enabled
+}
+
+func TestDiscoveryJobToResponse_NetworkIDAndCompletedAtKeys(t *testing.T) {
+	_, ipnet, err := net.ParseCIDR("10.0.0.0/24")
+	require.NoError(t, err)
+	networkID := uuid.New()
+	started := time.Now().Add(-time.Minute)
+	completed := started.Add(time.Second)
+
+	encode := func(job *db.DiscoveryJob) map[string]any {
+		body, err := json.Marshal(discoveryJobToResponse(job))
+		require.NoError(t, err)
+		var raw map[string]any
+		require.NoError(t, json.Unmarshal(body, &raw))
+		return raw
+	}
+
+	done := encode(&db.DiscoveryJob{
+		ID: uuid.New(), NetworkID: &networkID, Network: db.NetworkAddr{IPNet: *ipnet}, Method: "arp",
+		Status: db.DiscoveryJobStatusCompleted, StartedAt: &started, CompletedAt: &completed,
+	})
+	assert.Equal(t, networkID.String(), done["network_id"])
+	assert.Contains(t, done, "completed_at")
+
+	running := encode(&db.DiscoveryJob{
+		ID: uuid.New(), Network: db.NetworkAddr{IPNet: *ipnet}, Method: "arp",
+		Status: db.DiscoveryJobStatusRunning, StartedAt: &started,
+	})
+	assert.NotContains(t, running, "network_id")
+	assert.NotContains(t, running, "completed_at")
 }

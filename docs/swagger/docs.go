@@ -10321,12 +10321,6 @@ const docTemplate = `{
                 "networks"
             ],
             "properties": {
-                "description": {
-                    "type": "string"
-                },
-                "enabled": {
-                    "type": "boolean"
-                },
                 "method": {
                     "description": "Method is the discovery method: ping, tcp, arp, icmp or dns. tcp_connect\nis accepted as an alias for tcp and stored as tcp.",
                     "type": "string",
@@ -10345,58 +10339,32 @@ const docTemplate = `{
                     "maxLength": 255
                 },
                 "network_id": {
+                    "description": "NetworkID links the job to a saved network.",
                     "type": "string"
                 },
                 "networks": {
+                    "description": "Networks holds the one network to discover, as a CIDR or a single IP.\nMore than one entry is rejected with 400.",
                     "type": "array",
+                    "maxItems": 1,
                     "minItems": 1,
                     "items": {
                         "type": "string"
                     }
-                },
-                "options": {
-                    "type": "object",
-                    "additionalProperties": {
-                        "type": "string"
-                    }
-                },
-                "ports": {
-                    "type": "string"
-                },
-                "retries": {
-                    "type": "integer"
-                },
-                "schedule_id": {
-                    "type": "integer"
-                },
-                "tags": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    }
-                },
-                "timeout": {
-                    "type": "integer"
                 }
             }
         },
         "handlers.DiscoveryResponse": {
             "type": "object",
             "properties": {
+                "completed_at": {
+                    "description": "CompletedAt is when the job finished; omitted while it runs.",
+                    "type": "string"
+                },
                 "created_at": {
-                    "type": "string"
-                },
-                "created_by": {
-                    "type": "string"
-                },
-                "description": {
                     "type": "string"
                 },
                 "enabled": {
                     "type": "boolean"
-                },
-                "error_count": {
-                    "type": "integer"
                 },
                 "hosts_found": {
                     "type": "integer"
@@ -10421,35 +10389,18 @@ const docTemplate = `{
                 "name": {
                     "type": "string"
                 },
+                "network_id": {
+                    "description": "NetworkID is the saved network the job belongs to; omitted when none.",
+                    "type": "string"
+                },
                 "networks": {
                     "type": "array",
                     "items": {
                         "type": "string"
                     }
                 },
-                "next_run": {
-                    "type": "string"
-                },
-                "options": {
-                    "type": "object",
-                    "additionalProperties": {
-                        "type": "string"
-                    }
-                },
-                "ports": {
-                    "type": "string"
-                },
                 "progress": {
                     "type": "number"
-                },
-                "retries": {
-                    "type": "integer"
-                },
-                "run_count": {
-                    "type": "integer"
-                },
-                "schedule_id": {
-                    "type": "integer"
                 },
                 "started_at": {
                     "type": "string"
@@ -10462,15 +10413,6 @@ const docTemplate = `{
                         "completed",
                         "failed"
                     ]
-                },
-                "tags": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    }
-                },
-                "timeout": {
-                    "type": "integer"
                 },
                 "unprivileged": {
                     "description": "Unprivileged is true when nmap ran without raw sockets: the run sent\nTCP connect probes only, no ICMP or ARP, and collected no MAC addresses.",
