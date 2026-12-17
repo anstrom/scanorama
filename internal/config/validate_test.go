@@ -577,6 +577,20 @@ func TestValidateAPIConfig_InvalidPort(t *testing.T) {
 	}
 }
 
+func TestValidateAPIConfig_TrustedProxies(t *testing.T) {
+	cfg := validAPIConfig()
+	cfg.TrustedProxies = []string{"10.0.0.0/8", "192.0.2.7", "2001:db8::/32", "::1"}
+	assertNoError(t, ValidateAPIConfig(cfg), "trusted_proxies")
+
+	for _, bad := range []string{"proxy.example", "10.0.0.0/33", "10.0.0.1:80", ""} {
+		t.Run(bad, func(t *testing.T) {
+			cfg := validAPIConfig()
+			cfg.TrustedProxies = []string{bad}
+			assertHasError(t, ValidateAPIConfig(cfg), "trusted_proxies")
+		})
+	}
+}
+
 func TestValidateAPIConfig_PrivilegedPortWarning(t *testing.T) {
 	cfg := validAPIConfig()
 	cfg.Port = 443
