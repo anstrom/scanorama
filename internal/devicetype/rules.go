@@ -188,13 +188,35 @@ var textRules = []keywordRule{
 	{[]string{"darwin"}, weights{Workstation: 15}},
 }
 
-// osFamilyRules match the exact nmap os_family (lower-cased). They cover
-// families that free-text matching cannot tell apart: nmap reports both
-// Apple's iOS and Cisco's IOS as "iOS"/"IOS", so the Apple rule is applied
-// only when the OS name does not mention Cisco (see scoreOS).
+// osFamilyRules match the normalized os_family (lower-cased, see
+// internal/osfamily). Families are coarse, so only iOS, which nmap reports
+// for iPhones and iPads alike, scores here; the OS name tells iPadOS apart
+// through textRules. Cisco IOS is normalized to Embedded, but rows stored
+// before normalization may still say "IOS", hence the guard in scoreOS.
 var osFamilyRules = map[string]weights{
-	"ios":    {Phone: 30, Tablet: 15},
-	"ipados": {Tablet: 50},
+	"ios": {Phone: 30, Tablet: 15},
+}
+
+// osClassRules match the nmap osclass type of the best OS match
+// (lower-cased). They are part of the OS guess, so osWeight discounts them
+// like the OS name. Types spelled like a device type reuse its constant.
+var osClassRules = map[string]weights{
+	string(Router):     {Router: 30},
+	"broadband router": {Router: 30},
+	string(Switch):     {Switch: 30},
+	"wap":              {AccessPoint: 30},
+	string(Firewall):   {Firewall: 30},
+	string(Printer):    {Printer: 30},
+	"print server":     {Printer: 25},
+	"webcam":           {Camera: 30},
+	"media device":     {TVMedia: 30},
+	"game console":     {GameConsole: 30},
+	string(Phone):      {Phone: 30},
+	"voip phone":       {VoIP: 30},
+	"voip adapter":     {VoIP: 30},
+	"pbx":              {VoIP: 25},
+	"storage-misc":     {NAS: 30},
+	"power-device":     {IoT: 20},
 }
 
 // portRules match an open port, keyed "port/protocol".
@@ -445,6 +467,8 @@ var hostnameRules = []hostnameRule{
 		b + `(?:roku|shield|sonos|webos|tv|plex|kodi|htpc|roon)` + e, weights{TVMedia: 45}},
 	{`homeassistant|home-assistant|google-?home|shelly|tasmota|esphome|smartthings|` +
 		b + `(?:echo|alexa|nest|hue|hass|tuya|sonoff|wemo|homey)` + e, weights{SmartHome: 45}},
-	{b + `(?:esp|espressif|iot|sensor|zigbee|mqtt)` + e, weights{IoT: 35}},
+	// "espressif" is the default DHCP hostname of ESP-IDF firmware.
+	{b + `espressif` + e, weights{IoT: 45}},
+	{b + `(?:esp|iot|sensor|zigbee|mqtt)` + e, weights{IoT: 35}},
 	{b + `(?:voip|sip|polycom|yealink|grandstream|snom|phone)` + e, weights{VoIP: 40}},
 }
