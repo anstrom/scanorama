@@ -28,8 +28,9 @@ export type ServiceSignal = NonNullable<ServiceListParams["attention"]>;
 export type ServiceSortColumn = NonNullable<ServiceListParams["sort_by"]>;
 
 /** One page of service groups: service, product and version with host counts. */
-export function useServices(params: ServiceListParams = {}) {
+export function useServices(params: ServiceListParams = {}, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: ["services", "list", params],
     queryFn: async () => {
       const { data, error, response } = await api.GET("/services", {
@@ -65,8 +66,12 @@ export function useServiceHosts(params: ServiceHostParams, enabled = true) {
 }
 
 /** Inventory totals, group counts per signal and the version spread. */
-export function useServiceSummary(params: ServiceSummaryParams = {}) {
+export function useServiceSummary(
+  params: ServiceSummaryParams = {},
+  enabled = true,
+) {
   return useQuery({
+    enabled,
     queryKey: ["services", "summary", params],
     queryFn: async () => {
       const { data, error, response } = await api.GET("/services/summary", {

@@ -349,6 +349,68 @@ describe("ServicesPage", () => {
     expect(lastListParams().port).toBeUndefined();
   });
 
+  it.each(["0", "65536", "99999", "abc"])(
+    "shows an invalid-port state instead of the list for %s",
+    async (value) => {
+      vi.useFakeTimers();
+      await renderWithRouter(<ServicesPage />);
+      fireEvent.change(screen.getByLabelText("Filter by port"), {
+        target: { value },
+      });
+      await act(async () => {
+        vi.advanceTimersByTime(300);
+      });
+      expect(screen.getByRole("alert")).toHaveTextContent(/1 to 65535/);
+      expect(screen.getByText(/Invalid port filter/)).toBeInTheDocument();
+      expect(
+        within(screen.getByRole("table", { name: "Services" })).queryByText(
+          "OpenSSH",
+        ),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByText("No services match the current filters."),
+      ).not.toBeInTheDocument();
+    },
+  );
+
+  it("hides counts, pager, stat cards and version spread while the port is invalid", async () => {
+    vi.useFakeTimers();
+    mockUseServices.mockReturnValue(
+      servicesResult({
+        data: {
+          data: GROUPS,
+          pagination: { page: 1, page_size: 50, total_items: 120, total_pages: 3 },
+        },
+      }),
+    );
+    await renderWithRouter(<ServicesPage />);
+    expect(screen.getByText("120 entries")).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Filter by port"), {
+      target: { value: "70000" },
+    });
+    expect(screen.queryByText("120 entries")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /next/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Version spread" })).not.toBeInTheDocument();
+    expect(screen.queryByText("80")).not.toBeInTheDocument();
+    // Both queries are disabled while the port is invalid.
+    expect(mockUseServices.mock.calls.at(-1)?.[1]).toBe(false);
+    expect(mockUseServiceSummary.mock.calls.at(-1)?.[1]).toBe(false);
+  });
+
+  it.each(["1", "65535"])("accepts port %s as a valid filter", async (value) => {
+    vi.useFakeTimers();
+    await renderWithRouter(<ServicesPage />);
+    fireEvent.change(screen.getByLabelText("Filter by port"), {
+      target: { value },
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(lastListParams().port).toBe(Number(value));
+  });
+
   it("sorts by a clicked column and flips the order on a second click", async () => {
     await renderWithRouter(<ServicesPage />);
 

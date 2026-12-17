@@ -146,6 +146,7 @@ func TestServiceInventory_ListServices_BadRequest(t *testing.T) {
 		"port not a number":     "port=ssh",
 		"port out of range":     "port=70000",
 		"port zero":             "port=0",
+		"port just above max":   "port=65536",
 		"unknown protocol":      "protocol=sctp",
 		"network_id not a UUID": "network_id=lan",
 		"unknown attention":     "attention=scary",
