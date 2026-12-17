@@ -1,5 +1,6 @@
 import { ChevronDown, ChevronRight, FileText, ShieldCheck } from "lucide-react";
 import { CertificateExpiry, CertificateTime, CertificateLifetime } from "../../components/certificate-expiry";
+import { certificateUrgency } from "../../lib/certificate-urgency";
 import { Skeleton } from "../../components";
 import { cn, formatRelativeTime } from "../../lib/utils";
 import type { HostWithDetails } from "./types";
@@ -69,22 +70,11 @@ export function PortsAndServicesSection({
                         const hasBanner = !!banner;
                         const hasCert = !!cert;
                         const isExpanded = expandedBanners.has(portKey);
-                        const certDaysLeft = cert?.not_after
-                          ? Math.floor(
-                              (new Date(cert.not_after).getTime() - now) /
-                                86400000,
-                            )
-                          : null;
-                        const certUrgent =
-                          certDaysLeft !== null && certDaysLeft <= 30;
-                        const certColor =
-                          certDaysLeft === null
-                            ? ""
-                            : certDaysLeft <= 7
-                              ? "text-danger"
-                              : certDaysLeft <= 14
-                                ? "text-[#f97316]"
-                                : "text-warning";
+                        const certUrgency = certificateUrgency(
+                          cert?.not_after,
+                          now,
+                        );
+                        const certUrgent = certUrgency?.urgent ?? false;
 
                         return (
                           <div key={portKey}>
@@ -213,13 +203,7 @@ export function PortsAndServicesSection({
                                         <span className="text-text-muted w-14 shrink-0">
                                           Expires
                                         </span>
-                                        <span
-                                          className={cn(
-                                            certDaysLeft !== null && certDaysLeft <= 30
-                                              ? certColor
-                                              : "text-text-secondary",
-                                          )}
-                                        >
+                                        <span>
                                           <CertificateTime value={cert.not_after} />{" "}
                                           (<CertificateExpiry value={cert.not_after} observed={cert.scanned_at} />)
                                         </span>
@@ -336,23 +320,6 @@ export function PortsAndServicesSection({
                 </h3>
                 <div className="space-y-2">
                   {(h as HostWithDetails).certificates!.map((cert) => {
-                    const expiry = cert.not_after
-                      ? new Date(cert.not_after)
-                      : null;
-                    const daysLeft = expiry
-                      ? Math.floor(
-                          (expiry.getTime() - now) / 86400000,
-                        )
-                      : null;
-                    const expiryClass =
-                      daysLeft === null
-                        ? ""
-                        : daysLeft <= 0
-                          ? "text-danger"
-                          : daysLeft < 30
-                            ? "text-warning"
-                            : "text-text-secondary";
-
                     return (
                       <div
                         key={cert.id}
@@ -390,7 +357,7 @@ export function PortsAndServicesSection({
                           <div>Last observed: <CertificateTime value={cert.scanned_at} /></div>
                         )}
                         {cert.not_after && (
-                          <div className={expiryClass}>
+                          <div>
                             Expires:{" "}
                             <CertificateTime value={cert.not_after} />{" "}
                             (<CertificateExpiry value={cert.not_after} observed={cert.scanned_at} />)

@@ -1,6 +1,10 @@
 import { act, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, expect, it, vi } from "vitest";
 import { CertificateExpiry, CertificateTime, CertificateLifetime } from "./certificate-expiry";
+
+// Pin a non-UTC zone so local-midnight behavior is exercised.
+vi.stubEnv("TZ", "America/Los_Angeles");
+afterAll(() => { vi.unstubAllEnvs(); });
 
 const start = "2026-01-01T23:59:59Z";
 const end = "2026-01-02T01:00:01+01:00";
@@ -39,4 +43,13 @@ it("starts a fresh clock after rotation while a panel remains open", () => {
   act(() => { vi.advanceTimersByTime(60_000); });
   rerender(<CertificateExpiry value="2026-01-02T00:01:01Z" />);
   expect(screen.getByText("2s")).toBeInTheDocument();
+});
+
+it("colors the countdown by urgency and turns red the moment it expires", () => {
+  const soon = new Date(Date.parse(start) + 3_000).toISOString();
+  render(<CertificateExpiry value={soon} />);
+  const time = screen.getByText("3s");
+  expect(time).toHaveClass("text-danger");
+  act(() => { vi.advanceTimersByTime(3000); });
+  expect(screen.getByText(/recheck needed/)).toHaveClass("text-danger");
 });

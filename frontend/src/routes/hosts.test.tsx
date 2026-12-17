@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 import { useHostScanRefresh } from "../hooks/use-host-scan-refresh";
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { useSearch } from "@tanstack/react-router";
 import { HostsPage } from "./hosts";
 import { serializeFilter, type FilterGroup } from "../lib/filter-expr";
@@ -2067,6 +2067,46 @@ describe("HostsPage", () => {
     render(<HostsPage />);
     expect(screen.getByText("Failed to load host details.")).toBeInTheDocument();
     expect(screen.queryByText("Delete host")).not.toBeInTheDocument();
+  });
+
+  describe("certificate urgency colors", () => {
+    const id = "10000000-0000-4000-8000-000000000000";
+    const DAY = 86_400_000;
+    const NOW = Date.parse("2026-03-01T12:00:00Z");
+
+    function hostWithCert(notAfter: string) {
+      return makeUseHostResult({ data: {
+        ...mockFullHost, id,
+        ports: [{ port: 443, protocol: "tcp", state: "open", service: "https" }],
+        certificates: [{ id: "c", port: 443, subject_cn: "a.test", not_after: notAfter,
+          scanned_at: "2026-02-01T00:00:00Z" }],
+      } });
+    }
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+      vi.setSystemTime(NOW);
+      mockUseSearch.mockReturnValue({ hostId: id });
+    });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it("tints the TLS list and port row countdowns with the shared urgency color", () => {
+      mockUseHost.mockReturnValue(hostWithCert(new Date(NOW + 10 * DAY).toISOString()));
+      render(<HostsPage />);
+      const times = Array.from(document.querySelectorAll("time.text-\\[\\#f97316\\]"));
+      expect(times.length).toBeGreaterThan(0);
+      expect(screen.getByText("TLS Certificates")).toBeInTheDocument();
+    });
+
+    it("flips the port-row badge to urgent after the clock ticks into the 30-day window", () => {
+      // 31 days and 30 seconds left: not urgent yet.
+      mockUseHost.mockReturnValue(hostWithCert(new Date(NOW + 31 * DAY + 30_000).toISOString()));
+      render(<HostsPage />);
+      const badge = () => screen.getByTitle("Show certificate details");
+      expect(badge().className).not.toContain("text-warning");
+      act(() => { vi.advanceTimersByTime(60_000); });
+      expect(badge().className).toContain("text-warning");
+    });
   });
 
   it("reports a missing certificate on a host that still exists", () => {

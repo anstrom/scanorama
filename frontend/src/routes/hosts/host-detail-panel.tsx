@@ -1,3 +1,4 @@
+import { useNow } from "../../lib/certificate-urgency";
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { isNotFound } from "../../api/errors";
@@ -73,9 +74,8 @@ export function HostDetailPanel({
 }) {
   const { data: full, isLoading, isError, error } = useHost(host.id ?? "");
   const h = (full ?? host) as HostWithDetails;
-  // Reference time for certificate expiry, captured once per panel mount so
-  // render stays pure.
-  const [now] = useState(() => Date.now());
+  // Reference time for certificate urgency, refreshed every minute.
+  const now = useNow();
   const bannerExpansion = useBannerExpansion();
 
   // Active detail tab. "interfaces" is only shown when SNMP interface data is
