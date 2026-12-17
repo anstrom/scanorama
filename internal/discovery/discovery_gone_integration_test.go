@@ -85,6 +85,7 @@ func TestScanNetwork_APIRunMarksMissingHostGone_Integration(t *testing.T) {
 
 	oneHostUpNmap(t, present)
 	engine := NewEngine(database)
+	engine.rawSockets = rawSockets(true)
 	found, err := engine.ScanNetwork(ctx, &Config{Network: cidr, Method: methodPing}, job.ID)
 	require.NoError(t, err)
 	assert.Equal(t, 1, found.HostsFound)

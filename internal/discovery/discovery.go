@@ -241,21 +241,23 @@ func (e *Engine) ScanNetwork(ctx context.Context, cfg *Config, runID uuid.UUID) 
 		return summary, nil // no targets or no results
 	}
 
-	e.recordResults(ctx, *ipnet, found.hosts, found.excluded, runID)
+	e.recordResults(ctx, *ipnet, cfg.Method, found, runID)
 
 	slog.Info("discovery completed", "hosts_discovered", summary.HostsFound)
 	return summary, nil
 }
 
-// recordResults stores what a discovery run of ipnet found: it saves and
-// classifies the hosts that answered, then marks the up hosts of ipnet that
-// did not answer as gone, recording a timeout event keyed to runID.
-// Excluded addresses were never probed, so they are left alone. Every
-// discovery path (Discover and ScanNetwork) goes through here, so they agree
-// on which hosts are gone. Errors are logged: the run itself succeeded.
+// recordResults stores what a discovery run of ipnet with method found: it
+// saves and classifies the hosts that answered, then, when the sweep could
+// have seen every host of ipnet (see goneSkipReason), marks the up hosts that
+// did not answer as gone, recording a timeout event keyed to runID. Excluded
+// addresses were never probed, so they are left alone. Every discovery path
+// (Discover and ScanNetwork) goes through here, so they agree on which hosts
+// are gone. Errors are logged: the run itself succeeded.
 func (e *Engine) recordResults(
-	ctx context.Context, ipnet net.IPNet, found []Result, excluded db.ExclusionList, runID uuid.UUID,
+	ctx context.Context, ipnet net.IPNet, method string, result sweep, runID uuid.UUID,
 ) {
+	found := result.hosts
 	if len(found) > 0 {
 		if saveErr := e.saveDiscoveredHosts(ctx, found); saveErr != nil {
 			slog.Warn("failed to save some discovered hosts", "error", saveErr)
@@ -268,17 +270,41 @@ func (e *Engine) recordResults(
 	if ipnet.IP == nil {
 		return
 	}
+	if reason := goneSkipReason(ctx, method, result); reason != "" {
+		slog.Warn("not marking missing hosts gone", "network", ipnet.String(), "reason", reason)
+		return
+	}
 	foundIPs := make([]string, 0, len(found))
 	for i := range found {
 		foundIPs = append(foundIPs, found[i].IPAddress.String())
 	}
 	network := ipnet.String()
-	goneCount, err := db.NewHostRepository(e.db).MarkGoneHosts(ctx, network, foundIPs, excluded.Strings(), runID)
+	goneCount, err := db.NewHostRepository(e.db).MarkGoneHosts(
+		ctx, network, foundIPs, result.excluded.Strings(), runID)
 	if err != nil {
 		slog.Warn("failed to mark gone hosts", "network", network, "error", err)
 	} else if goneCount > 0 {
 		slog.Info("marked hosts as gone", "count", goneCount, "network", network)
 	}
+}
+
+// goneSkipReason says why a sweep cannot tell which hosts of its network are
+// gone, or returns "" when it can. A host that did not answer is only gone
+// when the sweep probed it the way it was found before.
+func goneSkipReason(ctx context.Context, method string, result sweep) string {
+	switch {
+	case ctx.Err() != nil:
+		return "the run was stopped"
+	case method == methodDNS:
+		return "a DNS sweep finds only hosts with PTR records"
+	case result.truncated:
+		return "the sweep probed only part of the network (max hosts)"
+	case result.unprivileged && (method == methodPing || method == methodICMP || method == methodARP):
+		return "nmap had no raw sockets, so no " + method + " probes were sent"
+	case len(result.hosts) == 0:
+		return "no host answered, which more likely means the sweep failed than that every host left"
+	}
+	return ""
 }
 
 // withCanonicalMethod returns a copy of cfg whose Method is the canonical name,
@@ -334,6 +360,9 @@ type sweep struct {
 	// unprivileged is set when nmap ran without raw sockets, so it sent TCP
 	// connect probes only and reported no MAC addresses.
 	unprivileged bool
+	// truncated is set when the network has more addresses than the sweep
+	// probed (the max-hosts limit).
+	truncated bool
 }
 
 // discoverHosts sweeps ipnet with the configured method, skipping excluded
@@ -348,12 +377,13 @@ func (e *Engine) discoverHosts(
 		return sweep{}, fmt.Errorf("failed to load exclusions: %w", err)
 	}
 
-	result := sweep{excluded: excluded}
+	var result sweep
 	if cfg.Method == methodDNS {
 		result.hosts, err = e.dnsScan(ctx, ipnet, maxHosts, excluded)
 	} else {
-		result.hosts, result.unprivileged, err = e.nmapScan(ctx, ipnet, maxHosts, cfg, excluded)
+		result, err = e.nmapScan(ctx, ipnet, maxHosts, cfg, excluded)
 	}
+	result.excluded = excluded
 	return result, err
 }
 
@@ -381,20 +411,29 @@ func (e *Engine) dnsScan(
 // excluded). Excluded addresses are removed from the targets before nmap runs.
 func (e *Engine) nmapScan(
 	ctx context.Context, ipnet net.IPNet, maxHosts int, cfg *Config, excluded db.ExclusionList,
-) (results []Result, unprivileged bool, err error) {
-	targets, err := e.generateTargetsFromCIDR(ipnet, maxHosts)
+) (sweep, error) {
+	// One target more than the limit tells whether the network was cut short.
+	targets, err := e.generateTargetsFromCIDR(ipnet, maxHosts+1)
 	if err != nil {
-		return nil, false, fmt.Errorf("failed to generate targets: %w", err)
+		return sweep{}, fmt.Errorf("failed to generate targets: %w", err)
+	}
+	var result sweep
+	if len(targets) > maxHosts {
+		targets = targets[:maxHosts]
+		result.truncated = true
+		slog.Warn("discovery probes only part of the network",
+			"network", ipnet.String(), "max_hosts", maxHosts)
 	}
 	targets = dropExcludedTargets(targets, excluded)
 	if len(targets) == 0 {
 		slog.Info("no targets to discover")
-		return nil, false, nil
+		return result, nil
 	}
 	dynamicTimeout := e.calculateDynamicTimeout(len(targets), cfg.Timeout)
 	slog.Info("starting nmap discovery",
 		"targets", len(targets), "method", cfg.Method, "timeout", dynamicTimeout)
-	return e.nmapDiscoveryWithTargets(ctx, targets, cfg, dynamicTimeout)
+	result.hosts, result.unprivileged, err = e.nmapDiscoveryWithTargets(ctx, targets, cfg, dynamicTimeout)
+	return result, err
 }
 
 // runDiscovery executes the actual discovery process using nmap.
@@ -439,7 +478,7 @@ func (e *Engine) runDiscovery(ctx context.Context, job *db.DiscoveryJob, config 
 
 	job.HostsResponsive = len(found.hosts)
 	job.HostsDiscovered = len(found.hosts)
-	e.recordResults(ctx, job.Network.IPNet, found.hosts, found.excluded, job.ID)
+	e.recordResults(ctx, job.Network.IPNet, config.Method, found, job.ID)
 
 	slog.Info("discovery completed", "hosts_discovered", job.HostsDiscovered)
 }

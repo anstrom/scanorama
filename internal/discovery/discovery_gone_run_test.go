@@ -2,6 +2,7 @@ package discovery
 
 import (
 	"context"
+	"net"
 	"testing"
 
 	"github.com/DATA-DOG/go-sqlmock"
@@ -35,7 +36,7 @@ func expectKnownHostSeen(mock sqlmock.Sqlmock, ip string) {
 func TestScanNetwork_MarksMissingHostsGone(t *testing.T) {
 	oneHostUpNmap(t, "10.0.1.1")
 	database, mock := newMockDB(t)
-	engine := &Engine{db: database, exclusions: staticExclusions()}
+	engine := &Engine{db: database, exclusions: staticExclusions(), rawSockets: rawSockets(true)}
 	runID := uuid.New()
 
 	expectKnownHostSeen(mock, "10.0.1.1")
@@ -56,7 +57,7 @@ func TestScanNetwork_MarksMissingHostsGone(t *testing.T) {
 func TestScanNetwork_GonePassFailureKeepsResult(t *testing.T) {
 	oneHostUpNmap(t, "10.0.1.1")
 	database, mock := newMockDB(t)
-	engine := &Engine{db: database, exclusions: staticExclusions()}
+	engine := &Engine{db: database, exclusions: staticExclusions(), rawSockets: rawSockets(true)}
 
 	expectKnownHostSeen(mock, "10.0.1.1")
 	mock.ExpectExec(`WITH updated AS`).WillReturnError(assert.AnError)
@@ -74,7 +75,7 @@ func TestScanNetwork_GonePassFailureKeepsResult(t *testing.T) {
 func TestRunDiscovery_MarksMissingHostsGone(t *testing.T) {
 	oneHostUpNmap(t, "10.0.1.1")
 	database, mock := newMockDB(t)
-	engine := &Engine{db: database, exclusions: staticExclusions()}
+	engine := &Engine{db: database, exclusions: staticExclusions(), rawSockets: rawSockets(true)}
 	job := &db.DiscoveryJob{
 		ID:      uuid.New(),
 		Network: db.NetworkAddr{IPNet: mustParseCIDR("10.0.1.0/29")},
@@ -94,4 +95,130 @@ func TestRunDiscovery_MarksMissingHostsGone(t *testing.T) {
 	assert.Equal(t, db.DiscoveryJobStatusCompleted, job.Status)
 	assert.Equal(t, 1, job.HostsDiscovered)
 	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestGoneSkipReason(t *testing.T) {
+	answered := []Result{{Status: "up"}}
+	stopped, stop := context.WithCancel(context.Background())
+	stop()
+	tests := []struct {
+		name   string
+		ctx    context.Context
+		method string
+		result sweep
+		skip   bool
+	}{
+		{"privileged ping sweep", context.Background(), methodPing, sweep{hosts: answered}, false},
+		{"unprivileged tcp sweep", context.Background(), methodTCP, sweep{hosts: answered, unprivileged: true}, false},
+		{"stopped run", stopped, methodPing, sweep{hosts: answered}, true},
+		{"dns sweep", context.Background(), methodDNS, sweep{hosts: answered}, true},
+		{"truncated sweep", context.Background(), methodTCP, sweep{hosts: answered, truncated: true}, true},
+		{"unprivileged ping", context.Background(), methodPing, sweep{hosts: answered, unprivileged: true}, true},
+		{"unprivileged icmp", context.Background(), methodICMP, sweep{hosts: answered, unprivileged: true}, true},
+		{"unprivileged arp", context.Background(), methodARP, sweep{hosts: answered, unprivileged: true}, true},
+		{"nothing answered", context.Background(), methodTCP, sweep{hosts: []Result{}}, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.skip, goneSkipReason(tt.ctx, tt.method, tt.result) != "")
+		})
+	}
+}
+
+// assertGonePassSkipped checks that the expected gone pass, set up last, was
+// never run: every earlier expectation was met and only it is left.
+func assertGonePassSkipped(t *testing.T, mock sqlmock.Sqlmock) {
+	t.Helper()
+	err := mock.ExpectationsWereMet()
+	require.Error(t, err, "the gone pass must not run")
+	assert.Contains(t, err.Error(), "WITH updated AS")
+}
+
+// A /28 probed only up to MaxHosts leaves the rest of the network unprobed,
+// so nobody there may go gone.
+func TestScanNetwork_TruncatedSweepSkipsGonePass(t *testing.T) {
+	argsFile := argRecordingNmapUp(t, "10.0.1.1")
+	database, mock := newMockDB(t)
+	engine := &Engine{db: database, exclusions: staticExclusions(), rawSockets: rawSockets(true)}
+	expectKnownHostSeen(mock, "10.0.1.1")
+	mock.ExpectExec(`WITH updated AS`).WillReturnResult(sqlmock.NewResult(0, 0))
+
+	found, err := engine.ScanNetwork(context.Background(),
+		&Config{Network: "10.0.1.0/28", Method: methodTCP, MaxHosts: 4}, uuid.New())
+
+	require.NoError(t, err)
+	assert.Equal(t, 1, found.HostsFound)
+	assertGonePassSkipped(t, mock)
+	args := readArgs(t, argsFile)
+	assert.Contains(t, args, "10.0.1.4")
+	assert.NotContains(t, args, "10.0.1.5", "only MaxHosts targets are probed")
+}
+
+// Without raw sockets a ping sweep sends TCP connect probes, which hosts
+// found by ICMP or ARP may not answer.
+func TestScanNetwork_UnprivilegedPingSkipsGonePass(t *testing.T) {
+	argRecordingNmapUp(t, "10.0.1.1")
+	database, mock := newMockDB(t)
+	engine := &Engine{db: database, exclusions: staticExclusions(), rawSockets: rawSockets(false)}
+	expectKnownHostSeen(mock, "10.0.1.1")
+	mock.ExpectExec(`WITH updated AS`).WillReturnResult(sqlmock.NewResult(0, 0))
+
+	_, err := engine.ScanNetwork(context.Background(),
+		&Config{Network: "10.0.1.0/29", Method: methodPing}, uuid.New())
+
+	require.NoError(t, err)
+	assertGonePassSkipped(t, mock)
+}
+
+func TestScanNetwork_NoHostAnsweredSkipsGonePass(t *testing.T) {
+	argRecordingNmap(t)
+	database, mock := newMockDB(t)
+	engine := &Engine{db: database, exclusions: staticExclusions(), rawSockets: rawSockets(true)}
+	mock.ExpectExec(`WITH updated AS`).WillReturnResult(sqlmock.NewResult(0, 0))
+
+	found, err := engine.ScanNetwork(context.Background(),
+		&Config{Network: "10.0.1.0/29", Method: methodTCP}, uuid.New())
+
+	require.NoError(t, err)
+	assert.Equal(t, 0, found.HostsFound)
+	assertGonePassSkipped(t, mock)
+}
+
+func TestScanNetwork_FailedSweepSkipsGonePass(t *testing.T) {
+	writeFakeNmap(t, `echo "Failed to resolve given hostname/IP" >&2; exit 1`)
+	database, mock := newMockDB(t)
+	engine := &Engine{db: database, exclusions: staticExclusions(), rawSockets: rawSockets(true)}
+	mock.ExpectExec(`WITH updated AS`).WillReturnResult(sqlmock.NewResult(0, 0))
+
+	_, err := engine.ScanNetwork(context.Background(),
+		&Config{Network: "10.0.1.0/29", Method: methodTCP}, uuid.New())
+
+	require.Error(t, err)
+	assertGonePassSkipped(t, mock)
+}
+
+func TestScanNetwork_StoppedRunSkipsGonePass(t *testing.T) {
+	argRecordingNmapUp(t, "10.0.1.1")
+	database, mock := newMockDB(t)
+	engine := &Engine{db: database, exclusions: staticExclusions(), rawSockets: rawSockets(true)}
+	mock.ExpectExec(`WITH updated AS`).WillReturnResult(sqlmock.NewResult(0, 0))
+	ctx, stop := context.WithCancel(context.Background())
+	stop()
+
+	_, _ = engine.ScanNetwork(ctx, &Config{Network: "10.0.1.0/29", Method: methodTCP}, uuid.New())
+
+	assertGonePassSkipped(t, mock)
+}
+
+// A DNS sweep only finds hosts with PTR records, so it never marks hosts gone.
+func TestRecordResults_DNSSweepSkipsGonePass(t *testing.T) {
+	database, mock := newMockDB(t)
+	engine := &Engine{db: database}
+	expectKnownHostSeen(mock, "10.0.1.2")
+	mock.ExpectExec(`WITH updated AS`).WillReturnResult(sqlmock.NewResult(0, 0))
+	found := sweep{hosts: []Result{{IPAddress: net.ParseIP("10.0.1.2"), Status: "up", Method: methodDNS}}}
+
+	engine.recordResults(context.Background(), mustParseCIDR("10.0.1.0/29"), methodDNS, found, uuid.New())
+
+	assertGonePassSkipped(t, mock)
 }
