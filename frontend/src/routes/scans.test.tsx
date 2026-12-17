@@ -3,7 +3,7 @@ import { useScanDiff } from "../api/hooks/use-scan-diff";
 vi.mock("../api/hooks/use-scan-diff", () => ({
   useScanDiff: vi.fn(() => ({ isSuccess: true })),
 }));
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { ScansPage } from "./scans";
@@ -77,6 +77,10 @@ const mockScans = [
     created_at: new Date().toISOString(),
     completed_at: new Date().toISOString(),
     name: "Weekly LAN scan",
+    source: "api" as const,
+    network_id: undefined,
+    hosts_up: 12,
+    open_ports: 7,
     scan_type: "connect" as const,
     ports: "22,80,443",
     profile_id: "profile-abc",
@@ -85,6 +89,7 @@ const mockScans = [
   {
     id: "scan-2",
     status: "running" as const,
+    source: "auto" as const,
     targets: ["10.0.0.0/8", "172.16.0.0/12"],
     hosts_discovered: 10,
     ports_scanned: undefined,
@@ -101,6 +106,7 @@ const mockScans = [
   {
     id: "scan-3",
     status: "failed" as const,
+    source: "scheduled" as const,
     targets: undefined,
     hosts_discovered: undefined,
     ports_scanned: undefined,
@@ -117,6 +123,10 @@ const mockScans = [
   {
     id: "scan-4",
     status: "completed" as const,
+    source: "api" as const,
+    network_id: "net-1",
+    hosts_up: 1,
+    open_ports: 0,
     targets: ["10.0.0.0/8"],
     hosts_discovered: 5,
     ports_scanned: "22",
@@ -131,6 +141,25 @@ const mockScans = [
     error_message: undefined,
   },
 ];
+
+// The per-row comparison checkboxes, without the filter bar's.
+function scanCheckboxes() {
+  return within(
+    screen.getByRole("region", { name: "Scans table" }),
+  ).getAllByRole("checkbox");
+}
+
+// Cell index of each column in a data row; the checkbox is cell 0.
+const COL = {
+  targets: 1,
+  name: 2,
+  status: 3,
+  origin: 4,
+  result: 5,
+  ports: 6,
+  duration: 7,
+  started: 8,
+} as const;
 
 const mockResultsData = {
   scan_id: "scan-1",
@@ -257,7 +286,7 @@ describe("ScansPage", () => {
   });
 
   // ── Empty state ──────────────────────────────────────────────
-  it("shows 'No scans found.' when the scan list is empty", () => {
+  it("says automatic scans are hidden when the filtered list is empty", () => {
     mockUseScans.mockReturnValue(
       makeUseScansResult({
         data: {
@@ -272,6 +301,27 @@ describe("ScansPage", () => {
       }),
     );
     render(<ScansPage />);
+    expect(screen.getByText("No scans found. Automatic scans are hidden.")).toBeInTheDocument();
+  });
+
+  it("shows 'No scans found.' when the list is empty and automatic scans are shown", async () => {
+    mockUseScans.mockReturnValue(
+      makeUseScansResult({
+        data: {
+          data: [],
+          pagination: {
+            page: 1,
+            page_size: 25,
+            total_items: 0,
+            total_pages: 0,
+          },
+        },
+      }),
+    );
+    render(<ScansPage />);
+    await userEvent.click(
+      screen.getByRole("checkbox", { name: "Hide automatic scans" }),
+    );
     expect(screen.getByText("No scans found.")).toBeInTheDocument();
   });
 
@@ -342,8 +392,7 @@ describe("ScansPage", () => {
     const rows = screen.getAllByRole("row");
     // scan-2 is index 2
     const cells = within(rows[2]).getAllByRole("cell");
-    // Ports is index 3 (checkbox, Targets, Status, Ports, Duration, Started)
-    expect(cells[3]).toHaveTextContent("—");
+    expect(cells[COL.ports]).toHaveTextContent("—");
   });
 
   it("shows em-dash for missing duration", () => {
@@ -351,8 +400,7 @@ describe("ScansPage", () => {
     const rows = screen.getAllByRole("row");
     // scan-2 is index 2
     const cells = within(rows[2]).getAllByRole("cell");
-    // Duration is index 4 (checkbox, Targets, Status, Ports, Duration, Started)
-    expect(cells[4]).toHaveTextContent("—");
+    expect(cells[COL.duration]).toHaveTextContent("—");
   });
 
   it("shows em-dash for missing started_at", () => {
@@ -360,8 +408,91 @@ describe("ScansPage", () => {
     const rows = screen.getAllByRole("row");
     // scan-3 is index 3 — no started_at
     const cells = within(rows[3]).getAllByRole("cell");
-    // Started is index 5 (checkbox, Targets, Status, Ports, Duration, Started)
-    expect(cells[5]).toHaveTextContent("—");
+    expect(cells[COL.started]).toHaveTextContent("—");
+  });
+
+  // ── Name, origin and result (#1387) ───────────────────────────
+  it("renders the name, origin and result columns", () => {
+    render(<ScansPage />);
+    for (const name of ["Name", "Origin", "Result"]) {
+      expect(
+        screen.getByRole("columnheader", { name }),
+      ).toBeInTheDocument();
+    }
+  });
+
+  it("shows each scan's name and origin", () => {
+    render(<ScansPage />);
+    const rows = screen.getAllByRole("row");
+    const cell = (row: number, col: number) =>
+      within(rows[row]).getAllByRole("cell")[col];
+    expect(cell(1, COL.name)).toHaveTextContent("Weekly LAN scan");
+    expect(cell(2, COL.name)).toHaveTextContent("—");
+    expect(cell(1, COL.origin)).toHaveTextContent("Manual");
+    expect(cell(2, COL.origin)).toHaveTextContent("Smart scan");
+    expect(cell(3, COL.origin)).toHaveTextContent("Scheduled");
+    expect(cell(4, COL.origin)).toHaveTextContent("Network");
+  });
+
+  it("summarizes the result: hosts up and open ports, an error, or nothing yet", () => {
+    render(<ScansPage />);
+    const rows = screen.getAllByRole("row");
+    const result = (row: number) =>
+      within(rows[row]).getAllByRole("cell")[COL.result];
+    expect(result(1)).toHaveTextContent("12 hosts up · 7 open");
+    expect(result(2)).toHaveTextContent("—"); // still running
+    expect(result(3)).toHaveTextContent("Connection refused");
+    expect(result(4)).toHaveTextContent("1 host up · 0 open");
+  });
+
+  // ── Automatic scans and search (#1387) ────────────────────────
+  it("hides automatic scans by default", () => {
+    render(<ScansPage />);
+    expect(
+      screen.getByRole("checkbox", { name: "Hide automatic scans" }),
+    ).toBeChecked();
+    expect(mockUseScans).toHaveBeenLastCalledWith(
+      expect.objectContaining({ hide_automatic: true }),
+    );
+  });
+
+  it("requests every scan once automatic scans are shown", async () => {
+    render(<ScansPage />);
+    await userEvent.click(
+      screen.getByRole("checkbox", { name: "Hide automatic scans" }),
+    );
+    const lastCall =
+      mockUseScans.mock.calls[mockUseScans.mock.calls.length - 1][0];
+    expect(lastCall).not.toHaveProperty("hide_automatic");
+    expect(lastCall).toHaveProperty("page", 1);
+  });
+
+  it("searches by name or target after a pause in typing", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      render(<ScansPage />);
+      const box = screen.getByRole("textbox", { name: "Search scans" });
+      await userEvent.type(box, " 10.0.0.5 ");
+      expect(mockUseScans).not.toHaveBeenCalledWith(
+        expect.objectContaining({ search: expect.anything() }),
+      );
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(400);
+      });
+      expect(mockUseScans).toHaveBeenLastCalledWith(
+        expect.objectContaining({ search: "10.0.0.5", page: 1 }),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("sorts by duration from the column header", async () => {
+    render(<ScansPage />);
+    await userEvent.click(screen.getByRole("columnheader", { name: /Duration/ }));
+    expect(mockUseScans).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sort_by: "duration" }),
+    );
   });
 
   // ── Status filter interaction ─────────────────────────────────
@@ -412,6 +543,31 @@ describe("ScansPage", () => {
       expect(
         screen.getByRole("dialog", { name: /scan details/i }),
       ).toBeInTheDocument();
+    } finally {
+      mockSearch = {};
+    }
+  });
+
+  it("opens a linked automatic scan the default filter leaves off the page", () => {
+    const auto = "88888888-8888-4888-8888-888888888888";
+    mockSearch = { scan: auto };
+    mockUseScan.mockImplementation(
+      (id: string) =>
+        ({
+          data:
+            id === auto
+              ? { ...mockScans[1], id: auto, name: "Smart Scan: 10.0.0.9" }
+              : undefined,
+        }) as unknown as ReturnType<typeof useScan>,
+    );
+    try {
+      render(<ScansPage />);
+      expect(
+        screen.getByRole("checkbox", { name: "Hide automatic scans" }),
+      ).toBeChecked();
+      expect(mockUseScan).toHaveBeenCalledWith(auto);
+      const dialog = screen.getByRole("dialog", { name: /scan details/i });
+      expect(within(dialog).getByText("Smart Scan: 10.0.0.9")).toBeInTheDocument();
     } finally {
       mockSearch = {};
     }
@@ -913,7 +1069,7 @@ describe("ScansPage", () => {
 
     it("shows Compare button when exactly 2 completed scans are checked", async () => {
       render(<ScansPage />);
-      const checkboxes = screen.getAllByRole("checkbox");
+      const checkboxes = scanCheckboxes();
       // scan-1 (idx 0) and scan-4 (idx 3) are completed; scan-2 (idx 1) and scan-3 (idx 2) are disabled
       await userEvent.click(checkboxes[0]); // scan-1
       expect(screen.queryByRole("button", { name: /compare/i })).not.toBeInTheDocument();
@@ -927,7 +1083,7 @@ describe("ScansPage", () => {
         isSuccess: false,
       } as ReturnType<typeof useScanDiff>);
       render(<ScansPage />);
-      const boxes = screen.getAllByRole("checkbox");
+      const boxes = scanCheckboxes();
       await userEvent.click(boxes[0]);
       expect(screen.queryByText("Checking comparison…")).not.toBeInTheDocument();
       await userEvent.click(boxes[3]);
@@ -943,7 +1099,7 @@ describe("ScansPage", () => {
         refetch,
       } as unknown as ReturnType<typeof useScanDiff>);
       render(<ScansPage />);
-      const boxes = screen.getAllByRole("checkbox");
+      const boxes = scanCheckboxes();
       await userEvent.click(boxes[0]);
       await userEvent.click(boxes[3]);
       expect(screen.getByRole("alert")).toHaveTextContent("Unable to load the comparison.");
@@ -960,7 +1116,7 @@ describe("ScansPage", () => {
         error: new ApiError(400, { message: "scans belong to different hosts" }),
       }) as unknown as ReturnType<typeof useScanDiff>);
       render(<ScansPage />);
-      const boxes = screen.getAllByRole("checkbox");
+      const boxes = scanCheckboxes();
       await userEvent.click(boxes[0]);
       await userEvent.click(boxes[3]);
       expect(useScanDiff).toHaveBeenCalledWith("scan-1", "scan-4");
@@ -976,7 +1132,7 @@ describe("ScansPage", () => {
 
     it("navigates to /scans/diff with correct a and b params on Compare click", async () => {
       render(<ScansPage />);
-      const checkboxes = screen.getAllByRole("checkbox");
+      const checkboxes = scanCheckboxes();
       await userEvent.click(checkboxes[0]); // scan-1
       await userEvent.click(checkboxes[3]); // scan-4
       await userEvent.click(screen.getByRole("button", { name: /compare/i }));
@@ -988,7 +1144,7 @@ describe("ScansPage", () => {
 
     it("disables checkboxes for non-completed scans", () => {
       render(<ScansPage />);
-      const checkboxes = screen.getAllByRole("checkbox");
+      const checkboxes = scanCheckboxes();
       // scan-2 is running, scan-3 is failed — both disabled
       const disabled = checkboxes.filter(
         (cb) => (cb as HTMLInputElement).disabled,

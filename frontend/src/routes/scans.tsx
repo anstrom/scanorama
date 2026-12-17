@@ -1,7 +1,7 @@
 import { useScanDiff } from "../api/hooks/use-scan-diff";
 import { isBadRequest } from "../api/errors";
 import { useState, useCallback, useEffect, useRef } from "react";
-import { ScanLine, GitCompare } from "lucide-react";
+import { ScanLine, GitCompare, Search } from "lucide-react";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import type { SortOrder } from "../components/sort-header";
 import {
@@ -29,18 +29,27 @@ import {
 } from "../components";
 import { formatDuration, formatRelativeTime } from "../lib/utils";
 import { cn, formatTargets } from "../lib/utils";
+import {
+  SCAN_ORIGIN_LABELS,
+  scanOrigin,
+  scanResultSummary,
+} from "../lib/scan-origin";
 import { ColumnToggle } from "../components/column-toggle";
 import type { ColumnDef } from "../components/column-toggle";
 import { ExportButton } from "../components/export-button";
 import { useTableKeyNav } from "../hooks/use-table-key-nav";
 
 const PAGE_SIZE = 25;
+const SEARCH_DEBOUNCE_MS = 300;
 
 type ScanStatus = "all" | "pending" | "running" | "completed" | "failed";
 
 const SCAN_COLUMNS: ColumnDef[] = [
   { key: "targets", label: "Targets", alwaysVisible: true },
+  { key: "name", label: "Name" },
   { key: "status", label: "Status", alwaysVisible: true },
+  { key: "origin", label: "Origin" },
+  { key: "result", label: "Result" },
   { key: "ports", label: "Ports" },
   { key: "duration", label: "Duration" },
   { key: "started", label: "Started" },
@@ -61,9 +70,24 @@ function SkeletonRows({
           <Td>
             <Skeleton className="h-3 w-40" />
           </Td>
+          {colVis.name && (
+            <Td>
+              <Skeleton className="h-3 w-32" />
+            </Td>
+          )}
           <Td>
             <Skeleton className="h-4 w-20" />
           </Td>
+          {colVis.origin && (
+            <Td>
+              <Skeleton className="h-3 w-16" />
+            </Td>
+          )}
+          {colVis.result && (
+            <Td>
+              <Skeleton className="h-3 w-24" />
+            </Td>
+          )}
           {colVis.ports && (
             <Td>
               <Skeleton className="h-3 w-12" />
@@ -85,6 +109,26 @@ function SkeletonRows({
   );
 }
 
+function ResultCell({
+  scan,
+}: {
+  scan: Parameters<typeof scanResultSummary>[0];
+}) {
+  const result = scanResultSummary(scan);
+  if (!result) return <Td className="text-text-muted">—</Td>;
+  return (
+    <Td
+      className={cn(
+        "max-w-64 truncate tabular-nums",
+        result.tone === "danger" ? "text-danger" : "text-text-secondary",
+      )}
+      title={result.text}
+    >
+      {result.text}
+    </Td>
+  );
+}
+
 // ──────────────────────────────────────────────
 // Main page
 // ──────────────────────────────────────────────
@@ -95,6 +139,11 @@ export function ScansPage() {
   const navigate = useNavigate();
   const [page, setPage] = useState(1);
   const [statusFilter, setStatusFilter] = useState<ScanStatus>("all");
+  // Most scans on a busy instance are queued by smart scan or a schedule, so
+  // the list starts with only the ones an operator started.
+  const [hideAutomatic, setHideAutomatic] = useState(true);
+  const [searchInput, setSearchInput] = useState("");
+  const [nameSearch, setNameSearch] = useState("");
   const [sortBy, setSortBy] = useState<ScanSortColumn>("created_at");
   const [sortOrder, setSortOrder] = useState<SortOrder>("desc");
   // /scans?scan=<id> opens that scan's detail, e.g. from a host's scan history.
@@ -118,6 +167,15 @@ export function ScansPage() {
     setStatusFilter(value);
     setPage(1);
   }, []);
+
+  // Debounce the search box so each keystroke is not a request.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setNameSearch(searchInput.trim());
+      setPage(1);
+    }, SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
 
   const handleSort = useCallback(
     (column: ScanSortColumn) => {
@@ -161,6 +219,8 @@ export function ScansPage() {
     sort_by: sortBy,
     sort_order: sortOrder,
     ...(statusFilter !== "all" ? { status: statusFilter } : {}),
+    ...(hideAutomatic ? { hide_automatic: true } : {}),
+    ...(nameSearch ? { search: nameSearch } : {}),
   };
 
   const { data, isLoading, isError } = useScans(queryParams);
@@ -197,7 +257,7 @@ export function ScansPage() {
   // Reset keyboard focus when page/filters change
   useEffect(() => {
     setFocusedIndex(-1);
-  }, [page, statusFilter, sortBy, sortOrder, setFocusedIndex]);
+  }, [page, statusFilter, hideAutomatic, nameSearch, sortBy, sortOrder, setFocusedIndex]);
 
   // Clamp page back when a filter change reduces total_pages below current page.
   // Must be in useEffect — calling setPage during render causes an infinite loop.
@@ -225,6 +285,18 @@ export function ScansPage() {
       <div className="space-y-3">
         {/* Filter bar */}
         <div className={controlStyles.bar}>
+          <div className="relative flex-1 min-w-40 max-w-sm">
+            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-text-muted pointer-events-none" />
+            <input
+              type="text"
+              placeholder="Search by name or target…"
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              className={cn(controlStyles.field, "w-full pl-8")}
+              aria-label="Search scans"
+            />
+          </div>
+
           <select
             value={statusFilter}
             onChange={(e) => handleStatusChange(e.target.value as ScanStatus)}
@@ -237,6 +309,19 @@ export function ScansPage() {
             <option value="completed">Completed</option>
             <option value="failed">Failed</option>
           </select>
+
+          <label className="flex items-center gap-1.5 text-xs text-text-secondary cursor-pointer">
+            <input
+              type="checkbox"
+              checked={hideAutomatic}
+              onChange={(e) => {
+                setHideAutomatic(e.target.checked);
+                setPage(1);
+              }}
+              className="cursor-pointer"
+            />
+            Hide automatic scans
+          </label>
 
           <div className="flex items-center gap-2 sm:ml-auto">
             {compareIds.size === MAX_COMPARE && (
@@ -261,6 +346,8 @@ export function ScansPage() {
                 sort_by: sortBy,
                 sort_order: sortOrder,
                 ...(statusFilter !== "all" ? { status: statusFilter } : {}),
+                ...(hideAutomatic ? { hide_automatic: "true" } : {}),
+                ...(nameSearch ? { search: nameSearch } : {}),
               }}
             />
             <ColumnToggle
@@ -324,6 +411,7 @@ export function ScansPage() {
                   aria-label="Select for comparison"
                 />
                 <Th>Targets</Th>
+                {colVis.name && <Th>Name</Th>}
                 <SortTh
                   label="Status"
                   column="status"
@@ -331,8 +419,18 @@ export function ScansPage() {
                   sortOrder={sortOrder}
                   onSort={handleSort}
                 />
+                {colVis.origin && <Th>Origin</Th>}
+                {colVis.result && <Th>Result</Th>}
                 {colVis.ports && <Th>Ports</Th>}
-                {colVis.duration && <Th>Duration</Th>}
+                {colVis.duration && (
+                  <SortTh
+                    label="Duration"
+                    column="duration"
+                    sortBy={sortBy}
+                    sortOrder={sortOrder}
+                    onSort={handleSort}
+                  />
+                )}
                 {colVis.started && (
                   <SortTh
                     label="Started"
@@ -352,7 +450,7 @@ export function ScansPage() {
                   <SkeletonRows count={8} colVis={colVis} />
                 ) : scans.length === 0 ? (
                   <TableMessage colSpan={visibleColCount}>
-                    No scans found.
+                    {hideAutomatic ? "No scans found. Automatic scans are hidden." : "No scans found."}
                   </TableMessage>
                 ) : (
                   scans.map((scan, idx) => {
@@ -395,9 +493,23 @@ export function ScansPage() {
                         >
                           {formatTargets(scan.targets)}
                         </Td>
+                        {colVis.name && (
+                          <Td
+                            className="text-text-primary max-w-56 truncate"
+                            title={scan.name || undefined}
+                          >
+                            {scan.name || "—"}
+                          </Td>
+                        )}
                         <Td>
                           <StatusBadge status={scan.status ?? "unknown"} />
                         </Td>
+                        {colVis.origin && (
+                          <Td className="text-text-secondary whitespace-nowrap">
+                            {SCAN_ORIGIN_LABELS[scanOrigin(scan)]}
+                          </Td>
+                        )}
+                        {colVis.result && <ResultCell scan={scan} />}
                         {colVis.ports && (
                           <Td
                             className="text-text-secondary tabular-nums max-w-64 truncate"
