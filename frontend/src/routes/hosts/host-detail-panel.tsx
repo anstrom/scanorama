@@ -284,6 +284,7 @@ export function HostDetailPanel({
                 type={h.device_type}
                 source={h.device_type_source}
                 confidence={h.device_type_confidence}
+                evidence={h.device_type_evidence}
               />
             )}
           </section>

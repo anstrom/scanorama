@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { ToastProvider } from "./toast-provider";
@@ -35,6 +35,42 @@ describe("DeviceTypeEditor", () => {
     renderEditor({ type: "nas", source: "manual", confidence: null });
     expect(screen.getByRole("combobox", { name: /device type/i })).toHaveValue("nas");
     expect(screen.getByText("Set manually")).toBeInTheDocument();
+  });
+
+  it("lists the evidence behind an inferred type", () => {
+    setup();
+    renderEditor({
+      type: "router",
+      source: "inferred",
+      confidence: 70,
+      evidence: [
+        { source: "hostname", detail: "gw-D8E7", points: 40 },
+        { source: "os_guess", detail: "OpenWrt Kamikaze 7.09 (Linux 2.6.22) (96%)", points: 30 },
+      ],
+    });
+    const list = screen.getByRole("list", { name: /device type evidence/i });
+    const items = within(list).getAllByRole("listitem");
+    expect(items).toHaveLength(2);
+    expect(items[0]).toHaveTextContent("from hostname: gw-D8E7");
+    expect(items[0]).toHaveTextContent("+40");
+    expect(items[1]).toHaveTextContent("from OS guess: OpenWrt Kamikaze 7.09 (Linux 2.6.22) (96%)");
+  });
+
+  it("shows no evidence for a manual type", () => {
+    setup();
+    renderEditor({
+      type: "nas",
+      source: "manual",
+      confidence: null,
+      evidence: [{ source: "vendor", detail: "Synology", points: 50 }],
+    });
+    expect(screen.queryByRole("list", { name: /device type evidence/i })).not.toBeInTheDocument();
+  });
+
+  it("shows no evidence list when there is none", () => {
+    setup();
+    renderEditor({ type: "unknown", source: "inferred", confidence: 0, evidence: undefined });
+    expect(screen.queryByRole("list", { name: /device type evidence/i })).not.toBeInTheDocument();
   });
 
   it("shows a success toast after saving", async () => {

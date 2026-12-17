@@ -1,4 +1,5 @@
 import { useSetDeviceType } from "../api/hooks/use-hosts";
+import type { components } from "../api/types";
 import { getErrorMessage } from "../api/errors";
 import { cn } from "../lib/utils";
 import { controlStyles } from "../lib/table-styles";
@@ -15,11 +16,30 @@ import { useToast } from "./toast-provider";
 /** Select value meaning "no manual override; let the classifier decide". */
 const AUTOMATIC = "";
 
+/** One signal behind an inferred device type, as the API returns it. */
+type DeviceTypeEvidence = components["schemas"]["handlers.DeviceTypeEvidenceResponse"];
+type EvidenceSource = NonNullable<DeviceTypeEvidence["source"]>;
+
+/** How each evidence source reads in the panel ("from OS guess: ..."). */
+const EVIDENCE_LABELS: Record<EvidenceSource, string> = {
+  os_guess: "OS guess",
+  vendor: "MAC vendor",
+  hostname: "hostname",
+  port: "open port",
+  port_category: "port category",
+  mdns: "mDNS service",
+  banner: "banner",
+  snmp_sysdescr: "SNMP description",
+  snmp_sysobjectid: "SNMP object ID",
+};
+
 interface DeviceTypeEditorProps {
   hostId: string;
   type?: string | null;
   source?: string | null;
   confidence?: number | null;
+  /** Signals behind an inferred type, most points first. */
+  evidence?: DeviceTypeEvidence[] | null;
 }
 
 /**
@@ -31,6 +51,7 @@ export function DeviceTypeEditor({
   type,
   source,
   confidence,
+  evidence,
 }: DeviceTypeEditorProps) {
   const { toast } = useToast();
   const { mutateAsync, isPending } = useSetDeviceType();
@@ -78,6 +99,20 @@ export function DeviceTypeEditor({
       <p className="text-[11px] text-text-muted">
         {deviceTypeProvenance(source, confidence)}
       </p>
+      {!manual && evidence && evidence.length > 0 && (
+        <ul aria-label="Device type evidence" className="space-y-0.5 text-[11px] text-text-muted">
+          {evidence.map((e, i) => (
+            <li key={`${e.source}-${e.detail}-${i}`} className="flex gap-2">
+              <span className="min-w-0 break-words">
+                from {e.source ? EVIDENCE_LABELS[e.source] : "signal"}: {e.detail}
+              </span>
+              {e.points != null && (
+                <span className="ml-auto shrink-0 tabular-nums">+{e.points}</span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
