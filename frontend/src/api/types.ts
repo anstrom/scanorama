@@ -9371,6 +9371,8 @@ export interface operations {
                 page_size?: number;
                 /** @description Filter by schedule type */
                 type?: "scan" | "discovery" | "smart_scan";
+                /** @description Filter by enabled state */
+                enabled?: boolean;
                 /** @description Sort column */
                 sort_by?: string;
                 /** @description Sort direction */

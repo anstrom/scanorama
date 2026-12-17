@@ -138,14 +138,8 @@ func (r *ScheduleRepository) ListSchedules(
 	filters ScheduleFilters,
 	offset, limit int,
 ) ([]*Schedule, int64, error) {
-	// Build WHERE conditions dynamically so a zero-value Enabled bool is not
-	// mistakenly treated as "filter for disabled rows".  The handler only sets
-	// Enabled when the query-param is explicitly provided, so we use a
-	// separate EnabledSet sentinel via the JobType / Enabled zero-value logic:
-	// we always include the enabled filter in the query but guard it with an
-	// extra boolean arg ($3 for count, $3 for list) that says whether to apply it.
-	//
-	// Simpler approach: build the WHERE clause as a plain string conditionally.
+	// The WHERE clause is built from the filters that are set; Enabled is a
+	// pointer so that false filters for disabled rows and nil applies no filter.
 	conditions := []string{}
 	args := []interface{}{}
 	argIdx := 1
@@ -153,6 +147,12 @@ func (r *ScheduleRepository) ListSchedules(
 	if filters.JobType != "" {
 		conditions = append(conditions, fmt.Sprintf("type = $%d", argIdx))
 		args = append(args, filters.JobType)
+		argIdx++
+	}
+
+	if filters.Enabled != nil {
+		conditions = append(conditions, fmt.Sprintf("enabled = $%d", argIdx))
+		args = append(args, *filters.Enabled)
 		argIdx++
 	}
 

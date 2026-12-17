@@ -6572,6 +6572,12 @@ const docTemplate = `{
                         "in": "query"
                     },
                     {
+                        "type": "boolean",
+                        "description": "Filter by enabled state",
+                        "name": "enabled",
+                        "in": "query"
+                    },
+                    {
                         "type": "string",
                         "description": "Sort column",
                         "name": "sort_by",

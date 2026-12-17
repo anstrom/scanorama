@@ -246,6 +246,36 @@ func TestListSchedules_Sorting(t *testing.T) {
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 
+	t.Run("filters on enabled when set", func(t *testing.T) {
+		for _, want := range []bool{true, false} {
+			db, mock := newMockDB(t)
+			mock.ExpectQuery(`SELECT COUNT\(\*\) FROM scheduled_jobs WHERE type = \$1 AND enabled = \$2`).
+				WithArgs("scan", want).
+				WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
+			mock.ExpectQuery(`WHERE type = \$1 AND enabled = \$2`).
+				WithArgs("scan", want, 10, 0).
+				WillReturnRows(sqlmock.NewRows(scheduleColumns))
+
+			enabled := want
+			_, _, err := NewScheduleRepository(db).ListSchedules(context.Background(),
+				ScheduleFilters{JobType: "scan", Enabled: &enabled}, 0, 10)
+			require.NoError(t, err)
+			require.NoError(t, mock.ExpectationsWereMet())
+		}
+	})
+
+	t.Run("applies no enabled filter when unset", func(t *testing.T) {
+		db, mock := newMockDB(t)
+		mock.ExpectQuery(`SELECT COUNT\(\*\) FROM scheduled_jobs$`).
+			WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
+		mock.ExpectQuery(`FROM scheduled_jobs ORDER BY`).
+			WillReturnRows(sqlmock.NewRows(scheduleColumns))
+
+		_, _, err := NewScheduleRepository(db).ListSchedules(context.Background(), ScheduleFilters{}, 0, 10)
+		require.NoError(t, err)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
 	t.Run("sorts by enabled desc when requested", func(t *testing.T) {
 		db, mock := newMockDB(t)
 		mock.ExpectQuery(`SELECT COUNT`).

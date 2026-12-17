@@ -662,43 +662,37 @@ func TestScheduleHandler_getScheduleFilters(t *testing.T) {
 		name            string
 		queryParams     map[string]string
 		expectedType    string
-		expectedEnabled bool
+		expectedEnabled *bool
 	}{
 		{
 			name:            "no filters",
 			queryParams:     map[string]string{},
 			expectedType:    "",
-			expectedEnabled: false,
+			expectedEnabled: nil,
 		},
 		{
 			name:            "type filter only",
 			queryParams:     map[string]string{"type": "scan"},
 			expectedType:    "scan",
-			expectedEnabled: false,
+			expectedEnabled: nil,
 		},
 		{
 			name:            "enabled filter true",
 			queryParams:     map[string]string{"enabled": "true"},
 			expectedType:    "",
-			expectedEnabled: true,
+			expectedEnabled: boolPtr(true),
 		},
 		{
 			name:            "enabled filter false",
 			queryParams:     map[string]string{"enabled": "false"},
 			expectedType:    "",
-			expectedEnabled: false,
+			expectedEnabled: boolPtr(false),
 		},
 		{
 			name:            "both filters",
 			queryParams:     map[string]string{"type": "discovery", "enabled": "true"},
 			expectedType:    "discovery",
-			expectedEnabled: true,
-		},
-		{
-			name:            "invalid enabled value ignored",
-			queryParams:     map[string]string{"enabled": "invalid"},
-			expectedType:    "",
-			expectedEnabled: false,
+			expectedEnabled: boolPtr(true),
 		},
 	}
 
@@ -1304,4 +1298,17 @@ func TestScheduleResponseTimezoneKey(t *testing.T) {
 		require.NoError(t, json.Unmarshal(raw, &got))
 		assert.Equal(t, want, got["timezone"], expr)
 	}
+}
+
+func TestScheduleHandler_ListSchedules_InvalidEnabledIs400(t *testing.T) {
+	handler := createTestScheduleHandler(t)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/schedules?enabled=abc", nil)
+	w := httptest.NewRecorder()
+	handler.ListSchedules(w, req)
+
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+	var raw map[string]any
+	require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
+	assert.Contains(t, raw["message"], "enabled")
 }

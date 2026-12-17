@@ -164,6 +164,7 @@ type ScheduleResponse struct {
 //	@Param	page query int false "Page number" default(1)
 //	@Param	page_size query int false "Items per page" default(50) maximum(100)
 //	@Param	type query string false "Filter by schedule type" Enums(scan,discovery,smart_scan)
+//	@Param	enabled query bool false "Filter by enabled state"
 //	@Param	sort_by query string false "Sort column"
 //	@Param	sort_order query string false "Sort direction" Enums(asc,desc)
 //	@Success	200 {object} PaginatedResponse{data=[]ScheduleResponse}
@@ -174,6 +175,12 @@ type ScheduleResponse struct {
 //	@Router	/schedules [get]
 //	@ID	listSchedules
 func (h *ScheduleHandler) ListSchedules(w http.ResponseWriter, r *http.Request) {
+	if v := r.URL.Query().Get("enabled"); v != "" {
+		if _, err := strconv.ParseBool(v); err != nil {
+			writeError(w, r, http.StatusBadRequest, fmt.Errorf("invalid enabled %q: must be true or false", v))
+			return
+		}
+	}
 	listOp := &ListOperation[*db.Schedule, db.ScheduleFilters]{
 		EntityType: "schedules",
 		MetricName: "api_schedules_listed_total",
@@ -924,7 +931,7 @@ func (h *ScheduleHandler) getScheduleFilters(r *http.Request) db.ScheduleFilters
 
 	if enabled := r.URL.Query().Get("enabled"); enabled != "" {
 		if enabledVal, err := strconv.ParseBool(enabled); err == nil {
-			filters.Enabled = enabledVal
+			filters.Enabled = &enabledVal
 		}
 	}
 
