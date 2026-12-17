@@ -79,6 +79,7 @@ Scanorama is a self-hosted network scanning and discovery tool. It discovers hos
 | **Go** | 1.27+ | Backend build (exact toolchain pinned in `go.mod`) |
 | **PostgreSQL** | 14+ | Persistence |
 | **nmap** | 7.0+ | Required at runtime |
+| **ieee-data** | any | Optional (`apt install ieee-data`). MAC vendor names come from an IEEE registry snapshot embedded in the binary; the system copy in `/usr/share/ieee-data` (override: `SCANORAMA_IEEE_DATA_DIR`) is used as the primary source only when it is newer, since LTS distros lag. Refresh the embedded snapshot with `make oui IEEE_DATA_DIR=<dir> IEEE_DATA_VERSION=<ver>` |
 | **Node.js** | see `.nvmrc` | Builds the embedded web UI |
 
 ---
@@ -637,3 +638,6 @@ scanorama/
 ## License
 
 MIT — see [LICENSE](LICENSE) for details.
+The embedded MAC vendor snapshot (`internal/oui/oui.tsv.gz`) is derived from the public
+OUI registries (MA-L, MA-M, MA-S, IAB) published by the IEEE Registration Authority,
+as packaged by Debian's `ieee-data`.
