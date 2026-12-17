@@ -241,6 +241,31 @@ describe("ProfilesPage — row data", () => {
     expect(cells[5].textContent).toMatch(/ago|just now/i);
   });
 
+  it("shows an em-dash in the Last Used cell when a profile has never been used", () => {
+    render(<ProfilesPage />);
+    const rows = screen.getAllByRole("row");
+    const cells = within(rows[1]).getAllByRole("cell");
+    // columns: Name(0), Scan Type(1), Ports(2), Description(3), Last Used(4), Updated(5)
+    expect(cells[4]).toHaveTextContent("\u2014");
+    expect(cells[4].textContent).not.toMatch(/\\u20/);
+  });
+
+  it("renders the search placeholder and label with a real ellipsis", () => {
+    render(<ProfilesPage />);
+    const input = screen.getByPlaceholderText("Search by name\u2026");
+    expect(input).toHaveAttribute("aria-label", "Search by name\u2026");
+  });
+
+  it("renders no backslash escape sequences in visible text or attributes", () => {
+    const { container } = render(<ProfilesPage />);
+    expect(container.textContent ?? "").not.toMatch(/\\u[0-9a-fA-F]{4}/);
+    for (const el of Array.from(container.querySelectorAll("*"))) {
+      for (const attr of Array.from(el.attributes)) {
+        expect(attr.value, `${el.tagName}[${attr.name}]`).not.toMatch(/\\u[0-9a-fA-F]{4}/);
+      }
+    }
+  });
+
   it("shows em-dash for missing updated_at", () => {
     render(<ProfilesPage />);
     const rows = screen.getAllByRole("row");
