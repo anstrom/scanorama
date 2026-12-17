@@ -18,6 +18,7 @@ import (
 
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/discovery"
+	apierrors "github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/profiles"
 	"github.com/anstrom/scanorama/internal/scanning"
 	"github.com/anstrom/scanorama/internal/services"
@@ -1172,12 +1173,17 @@ func (s *Scheduler) smartScanJobRunner(job *db.ScheduledJob) (func(), error) {
 }
 
 // ErrJobNotScheduled is returned by RunNow for a job the scheduler has not
-// loaded: unknown, disabled or deleted.
-var ErrJobNotScheduled = errors.New("schedule is not active in the scheduler")
+// loaded: unknown, disabled or deleted. Its code is CodeConflict.
+var ErrJobNotScheduled error = apierrors.NewScanError(apierrors.CodeConflict,
+	"schedule is not active in the scheduler")
 
 // ErrJobRunning is returned by RunNow for a job whose previous run has not
-// finished.
-var ErrJobRunning = errors.New("schedule is already running")
+// finished. Its code is CodeConflict.
+var ErrJobRunning error = apierrors.NewScanError(apierrors.CodeConflict, "schedule is already running")
+
+// The schedule service starts runs through this interface; a type assertion
+// there would otherwise fail silently if RunNow's signature drifted.
+var _ services.ScheduleRunner = (*Scheduler)(nil)
 
 // RunNow runs a loaded job once, right away and outside its cron schedule,
 // through the same runner its cron entry calls. It returns as soon as the run

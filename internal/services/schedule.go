@@ -5,6 +5,7 @@ package services
 
 import (
 	"context"
+	stderrors "errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -61,6 +62,15 @@ const schedulerReloadTimeout = 10 * time.Second
 type ScheduleReloader interface {
 	Reload(ctx context.Context) error
 }
+
+// ScheduleRunner starts one run of a schedule's job right away. The running
+// scheduler implements it; its refusals carry CodeConflict.
+type ScheduleRunner interface {
+	RunNow(id uuid.UUID) error
+}
+
+// ErrSchedulerUnavailable means no running scheduler can start a schedule.
+var ErrSchedulerUnavailable = stderrors.New("the scheduler is not running")
 
 // NewScheduleService creates a new ScheduleService backed by the given repository.
 func NewScheduleService(repo scheduleRepository, logger *slog.Logger) *ScheduleService {
@@ -166,6 +176,28 @@ func (s *ScheduleService) CreateSchedule(
 // GetSchedule retrieves a single schedule by its ID.
 func (s *ScheduleService) GetSchedule(ctx context.Context, id uuid.UUID) (*db.Schedule, error) {
 	return s.repo.GetSchedule(ctx, id)
+}
+
+// RunSchedule starts one run of an enabled schedule right away, outside its
+// cron schedule, with its stored settings. It returns once the run has
+// started. A disabled schedule is a conflict, as is one the scheduler refuses
+// (already running, or not loaded yet).
+func (s *ScheduleService) RunSchedule(ctx context.Context, id uuid.UUID) error {
+	schedule, err := s.repo.GetSchedule(ctx, id)
+	if err != nil {
+		return err
+	}
+	if !schedule.Enabled {
+		return errors.NewScanError(errors.CodeConflict, "schedule is disabled; enable it to run it")
+	}
+	runner, ok := s.scheduler.(ScheduleRunner)
+	if !ok {
+		return ErrSchedulerUnavailable
+	}
+	if err := runner.RunNow(id); err != nil {
+		return fmt.Errorf("failed to run schedule %s: %w", id, err)
+	}
+	return nil
 }
 
 // UpdateSchedule validates the cron expression if it is being changed, then
