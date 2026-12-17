@@ -35,7 +35,7 @@ func TestNew_ScheduleChangeReloadsTheScheduler(t *testing.T) {
 	mock.ExpectQuery(enabledJobs).WillReturnRows(sqlmock.NewRows(jobCols))
 	mock.ExpectQuery(enabledJobs).WillReturnRows(sqlmock.NewRows(jobCols))
 	id := uuid.New()
-	mock.ExpectExec(`UPDATE scheduled_jobs SET enabled = false WHERE id = \$1`).
+	mock.ExpectExec(`UPDATE scheduled_jobs SET enabled = false, updated_at = NOW\(\) WHERE id = \$1`).
 		WithArgs(id).WillReturnResult(sqlmock.NewResult(0, 1))
 
 	srv, err := New(createTestConfig(), &db.DB{DB: sqlx.NewDb(mockDB, "sqlmock")})
