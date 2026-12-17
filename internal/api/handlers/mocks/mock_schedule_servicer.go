@@ -314,6 +314,44 @@ func (c *MockScheduleServicerNextRunCall) DoAndReturn(f func(context.Context, uu
 	return c
 }
 
+// RunSchedule mocks base method.
+func (m *MockScheduleServicer) RunSchedule(ctx context.Context, id uuid.UUID) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "RunSchedule", ctx, id)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// RunSchedule indicates an expected call of RunSchedule.
+func (mr *MockScheduleServicerMockRecorder) RunSchedule(ctx, id any) *MockScheduleServicerRunScheduleCall {
+	mr.mock.ctrl.T.Helper()
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RunSchedule", reflect.TypeOf((*MockScheduleServicer)(nil).RunSchedule), ctx, id)
+	return &MockScheduleServicerRunScheduleCall{Call: call}
+}
+
+// MockScheduleServicerRunScheduleCall wrap *gomock.Call
+type MockScheduleServicerRunScheduleCall struct {
+	*gomock.Call
+}
+
+// Return rewrite *gomock.Call.Return
+func (c *MockScheduleServicerRunScheduleCall) Return(arg0 error) *MockScheduleServicerRunScheduleCall {
+	c.Call = c.Call.Return(arg0)
+	return c
+}
+
+// Do rewrite *gomock.Call.Do
+func (c *MockScheduleServicerRunScheduleCall) Do(f func(context.Context, uuid.UUID) error) *MockScheduleServicerRunScheduleCall {
+	c.Call = c.Call.Do(f)
+	return c
+}
+
+// DoAndReturn rewrite *gomock.Call.DoAndReturn
+func (c *MockScheduleServicerRunScheduleCall) DoAndReturn(f func(context.Context, uuid.UUID) error) *MockScheduleServicerRunScheduleCall {
+	c.Call = c.Call.DoAndReturn(f)
+	return c
+}
+
 // UpdateSchedule mocks base method.
 func (m *MockScheduleServicer) UpdateSchedule(ctx context.Context, id uuid.UUID, input db.UpdateScheduleInput) (*db.Schedule, error) {
 	m.ctrl.T.Helper()
