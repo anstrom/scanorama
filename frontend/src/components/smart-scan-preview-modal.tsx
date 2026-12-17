@@ -10,6 +10,7 @@ const STAGE_LABELS: Record<string, string> = {
   os_detection: "OS Detection",
   port_expansion: "Port Expansion",
   service_scan: "Service Scan",
+  device_identification: "Device Identification",
   refresh: "Refresh",
   skip: "No action needed",
 };

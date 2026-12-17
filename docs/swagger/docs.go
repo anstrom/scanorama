@@ -13291,6 +13291,7 @@ const docTemplate = `{
                         "port_expansion",
                         "service_scan",
                         "identity_enrichment",
+                        "device_identification",
                         "refresh"
                     ]
                 }
@@ -13515,23 +13516,23 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "os_detection": {
-                    "description": "whether to enable OS fingerprinting",
+                    "description": "OSDetection is whether to enable OS fingerprinting.",
                     "type": "boolean"
                 },
                 "ports": {
-                    "description": "port specification",
+                    "description": "Ports is the port specification.",
                     "type": "string"
                 },
                 "profile_id": {
-                    "description": "profile to attribute the scan to (may be nil)",
+                    "description": "ProfileID is the profile to attribute the scan to (may be nil).",
                     "type": "string"
                 },
                 "reason": {
-                    "description": "human-readable explanation",
+                    "description": "Reason is a human-readable explanation.",
                     "type": "string"
                 },
                 "scan_type": {
-                    "description": "nmap scan type to use",
+                    "description": "ScanType is the nmap scan type to use.",
                     "type": "string"
                 },
                 "stage": {
@@ -13542,6 +13543,7 @@ const docTemplate = `{
                         "port_expansion",
                         "service_scan",
                         "identity_enrichment",
+                        "device_identification",
                         "refresh",
                         "skip"
                     ]

@@ -3689,7 +3689,7 @@ export interface components {
              * @description Stage limits the batch to one stage; empty means every eligible stage.
              * @enum {string}
              */
-            stage?: "os_detection" | "port_expansion" | "service_scan" | "identity_enrichment" | "refresh";
+            stage?: "os_detection" | "port_expansion" | "service_scan" | "identity_enrichment" | "device_identification" | "refresh";
         };
         "handlers.triggerHostResponse": {
             host_id?: string;
@@ -3771,21 +3771,21 @@ export interface components {
             profile_name?: string;
         };
         "services.ScanStage": {
-            /** @description whether to enable OS fingerprinting */
+            /** @description OSDetection is whether to enable OS fingerprinting. */
             os_detection?: boolean;
-            /** @description port specification */
+            /** @description Ports is the port specification. */
             ports?: string;
-            /** @description profile to attribute the scan to (may be nil) */
+            /** @description ProfileID is the profile to attribute the scan to (may be nil). */
             profile_id?: string;
-            /** @description human-readable explanation */
+            /** @description Reason is a human-readable explanation. */
             reason?: string;
-            /** @description nmap scan type to use */
+            /** @description ScanType is the nmap scan type to use. */
             scan_type?: string;
             /**
              * @description Stage is the recommended next step; skip means nothing is needed.
              * @enum {string}
              */
-            stage?: "os_detection" | "port_expansion" | "service_scan" | "identity_enrichment" | "refresh" | "skip";
+            stage?: "os_detection" | "port_expansion" | "service_scan" | "identity_enrichment" | "device_identification" | "refresh" | "skip";
         };
         "services.SuggestionGroup": {
             /** @description matches ScanStage.Stage */
