@@ -26,6 +26,12 @@ type ScanResponse = components["schemas"]["handlers.ScanResponse"];
 interface DetailPanelProps {
   scan: ScanResponse;
   onClose: () => void;
+  /**
+   * Open next to the host details panel instead of over the page: no
+   * backdrop of its own, and on wide screens it sits left of the host panel
+   * so both stay visible.
+   */
+  besideHostPanel?: boolean;
 }
 
 function MetaRow({ label, value }: { label: string; value: React.ReactNode }) {
@@ -111,7 +117,11 @@ function pagePortCounts(results: ScanResult[]): [string, number][] {
   return Object.entries(counts).sort(([a], [b]) => a.localeCompare(b));
 }
 
-export function ScanDetailPanel({ scan, onClose }: DetailPanelProps) {
+export function ScanDetailPanel({
+  scan,
+  onClose,
+  besideHostPanel = false,
+}: DetailPanelProps) {
   const { data: profileData, isLoading: profileLoading } = useProfile(
     scan.profile_id,
   );
@@ -211,12 +221,14 @@ export function ScanDetailPanel({ scan, onClose }: DetailPanelProps) {
 
   return (
     <>
-      {/* Backdrop */}
-      <div
-        className="fixed inset-0 bg-black/40 z-40"
-        onClick={onClose}
-        aria-hidden="true"
-      />
+      {/* Backdrop; beside the host panel, that panel's backdrop serves both. */}
+      {!besideHostPanel && (
+        <div
+          className="fixed inset-0 bg-black/40 z-40"
+          onClick={onClose}
+          aria-hidden="true"
+        />
+      )}
 
       {/* Panel */}
       <div
@@ -224,6 +236,10 @@ export function ScanDetailPanel({ scan, onClose }: DetailPanelProps) {
         aria-label="Scan details"
         className={cn(
           "fixed top-0 right-0 bottom-0 z-50",
+          // The host panel is max-w-105 (420px) wide and this one 480px: dock
+          // left of it only from lg (1024px), where both fit; narrower
+          // windows keep the overlay.
+          besideHostPanel && "lg:right-105 lg:border-r",
           "w-full max-w-120",
           "bg-surface border-l border-border",
           "flex flex-col overflow-hidden",

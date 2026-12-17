@@ -48,7 +48,20 @@ export function useScan(id: string) {
       return data;
     },
     enabled: !!id,
+    // Follow a pending or running scan until it finishes, so a detail panel
+    // opened for a scan that was just started shows its progress and result.
+    refetchInterval: (query) =>
+      isActiveScanStatus(query.state.data?.status)
+        ? ACTIVE_SCAN_POLL_MS
+        : false,
   });
+}
+
+/** Poll interval for a pending or running scan's detail. */
+export const ACTIVE_SCAN_POLL_MS = 3_000;
+
+function isActiveScanStatus(status: string | undefined): boolean {
+  return status === "pending" || status === "running";
 }
 
 export function useStartScan() {

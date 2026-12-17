@@ -32,6 +32,21 @@ vi.mock("../api/hooks/use-dashboard", () => ({
   useStatsSummary: vi.fn(),
 }));
 
+vi.mock("./hosts/host-scan-panel", () => ({
+  HostScanPanel: ({
+    scanId,
+    onClose,
+  }: {
+    scanId: string;
+    onClose: () => void;
+  }) => (
+    <div data-testid="host-scan-panel">
+      {scanId}
+      <button onClick={onClose}>Close scan panel</button>
+    </div>
+  ),
+}));
+
 vi.mock("../hooks/use-host-scan-refresh", () => ({
   useHostScanRefresh: vi.fn(),
 }));
@@ -159,12 +174,25 @@ vi.mock("../components", async (importOriginal) => {
     ...actual,
     RunScanModal: ({
       onClose,
+      onSubmitted,
       initialTargets,
     }: {
       onClose: () => void;
+      onSubmitted?: (scanId?: string, started?: boolean) => void;
       initialTargets?: string[];
     }) => (
       <div data-testid="run-scan-modal">
+        <button
+          onClick={() => {
+            onSubmitted?.("scan-new", true);
+            onClose();
+          }}
+        >
+          Submit scan
+        </button>
+        <button onClick={() => onSubmitted?.("scan-unstarted", false)}>
+          Submit scan that fails to start
+        </button>
         {initialTargets && initialTargets.length > 0 && (
           <span data-testid="bulk-scan-targets">
             {initialTargets.join(",")}
@@ -1236,7 +1264,7 @@ describe("HostsPage", () => {
       );
     });
 
-    it("stops the pending-scan poll once every scan has finished", async () => {
+    it("does not poll when none of the host's scans is pending", async () => {
       await openPanel();
       const calls = vi.mocked(useHostScanRefresh).mock.calls;
       expect(calls.length).toBeGreaterThan(0);
@@ -1534,6 +1562,119 @@ describe("HostsPage", () => {
         screen.getByRole("button", { name: /run smart scan/i }),
       );
       expect(mockTrigger).toHaveBeenCalledWith("host-1");
+    });
+
+    it("opens the queued smart scan beside the host panel", async () => {
+      mockUseTriggerSmartScan.mockReturnValue({
+        mutateAsync: vi
+          .fn()
+          .mockResolvedValue({ queued: true, scan_id: "scan-123" }),
+        isPending: false,
+      } as unknown as ReturnType<typeof useTriggerSmartScan>);
+      mockUseSmartScanStage.mockReturnValue({
+        data: {
+          stage: "port_expansion",
+          scan_type: "connect",
+          ports: "1-1024",
+          reason: "no ports",
+        },
+        isLoading: false,
+      } as unknown as ReturnType<typeof useSmartScanStage>);
+
+      await openPanel();
+      await userEvent.click(
+        screen.getByRole("button", { name: /smart scan/i }),
+      );
+      await userEvent.click(
+        screen.getByRole("button", { name: /run smart scan/i }),
+      );
+
+      expect(await screen.findByTestId("host-scan-panel")).toHaveTextContent(
+        "scan-123",
+      );
+      // The host panel stays open next to it.
+      expect(
+        screen.getByRole("dialog", { name: /host details/i }),
+      ).toBeInTheDocument();
+    });
+
+    it("opens no scan panel when the smart scan was not needed", async () => {
+      mockUseTriggerSmartScan.mockReturnValue({
+        mutateAsync: vi.fn().mockResolvedValue({ queued: false }),
+        isPending: false,
+      } as unknown as ReturnType<typeof useTriggerSmartScan>);
+      mockUseSmartScanStage.mockReturnValue({
+        data: {
+          stage: "port_expansion",
+          scan_type: "connect",
+          ports: "1-1024",
+          reason: "no ports",
+        },
+        isLoading: false,
+      } as unknown as ReturnType<typeof useSmartScanStage>);
+
+      await openPanel();
+      await userEvent.click(
+        screen.getByRole("button", { name: /smart scan/i }),
+      );
+      await userEvent.click(
+        screen.getByRole("button", { name: /run smart scan/i }),
+      );
+
+      expect(screen.queryByTestId("host-scan-panel")).not.toBeInTheDocument();
+    });
+
+    it("drops the docked scan when the host panel closes, so reopening shows none", async () => {
+      const panel = await openPanel();
+      await userEvent.click(
+        within(panel).getByRole("button", { name: /^scan$/i }),
+      );
+      await userEvent.click(
+        screen.getByRole("button", { name: /^submit scan$/i }),
+      );
+      expect(screen.getByTestId("host-scan-panel")).toBeInTheDocument();
+
+      await userEvent.click(
+        within(screen.getByRole("dialog", { name: /host details/i })).getByRole(
+          "button",
+          { name: /close/i },
+        ),
+      );
+      await openPanel();
+      expect(screen.queryByTestId("host-scan-panel")).not.toBeInTheDocument();
+    });
+
+    it("does not dock a scan that was created but could not be started", async () => {
+      const panel = await openPanel();
+      await userEvent.click(
+        within(panel).getByRole("button", { name: /^scan$/i }),
+      );
+      await userEvent.click(
+        screen.getByRole("button", { name: /fails to start/i }),
+      );
+      expect(screen.queryByTestId("host-scan-panel")).not.toBeInTheDocument();
+    });
+
+    it("opens a scan started from the host panel beside it, until closed", async () => {
+      const panel = await openPanel();
+      await userEvent.click(
+        within(panel).getByRole("button", { name: /^scan$/i }),
+      );
+      await userEvent.click(
+        screen.getByRole("button", { name: /^submit scan$/i }),
+      );
+
+      expect(screen.getByTestId("host-scan-panel")).toHaveTextContent(
+        "scan-new",
+      );
+      // The host panel stays open while the scan runs.
+      expect(
+        screen.getByRole("dialog", { name: /host details/i }),
+      ).toBeInTheDocument();
+      await userEvent.click(
+        screen.getByRole("button", { name: /close scan panel/i }),
+      );
+      expect(screen.queryByTestId("host-scan-panel")).not.toBeInTheDocument();
     });
 
     // ── Device card ────────────────────────────────────────────────
