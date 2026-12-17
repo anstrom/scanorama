@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+
+	"github.com/anstrom/scanorama/internal/oui"
 )
 
 // Threshold is the minimum score the best type needs; below it the host is
@@ -195,7 +197,8 @@ func Classify(s Signals) Result {
 }
 
 func scoreVendor(t *tally, vendor string) {
-	if vendor == "" {
+	// The randomized-MAC label names no manufacturer: it is not evidence.
+	if vendor == "" || oui.IsPlaceholder(vendor) {
 		return
 	}
 	for _, r := range compiledVendorRules {
