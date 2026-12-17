@@ -991,6 +991,27 @@ describe("DiscoveryPage — ?job= deep link", () => {
     expect(within(panel).getByText("Old sweep")).toBeInTheDocument();
   });
 
+  it("opens a completed job on the Changes tab when ?tab=changes", () => {
+    mockUseSearch.mockReturnValue({ job: "job-1", tab: "changes" });
+    mockUseDiscoveryDiff.mockReturnValue({
+      data: { job_id: "job-1", new_hosts: [], gone_hosts: [], changed_hosts: [],
+        unchanged_count: 5 },
+      isLoading: false,
+      isError: false,
+    } as unknown as ReturnType<typeof useDiscoveryDiff>);
+    render(<DiscoveryPage />);
+    const panel = screen.getByRole("dialog", { name: "Discovery job details" });
+    expect(within(panel).getByText("5 hosts unchanged")).toBeInTheDocument();
+  });
+
+  it("opens a job that has not completed on the Overview tab", () => {
+    mockUseSearch.mockReturnValue({ job: "job-2", tab: "changes" });
+    render(<DiscoveryPage />);
+    const panel = screen.getByRole("dialog", { name: "Discovery job details" });
+    expect(within(panel).queryByText(/hosts unchanged/)).not.toBeInTheDocument();
+    expect(within(panel).getByRole("button", { name: "Changes" })).toBeDisabled();
+  });
+
   it("shows no details while the linked job has not loaded", () => {
     mockUseSearch.mockReturnValue({ job: "older-job" });
     render(<DiscoveryPage />);

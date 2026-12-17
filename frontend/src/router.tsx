@@ -75,6 +75,8 @@ const exclusionsRoute = createRoute({
 
 const discoverySearchSchema = z.object({
   job: z.string().optional(),
+  // Opens the job's panel on this tab; the dashboard links to "changes".
+  tab: z.enum(["overview", "changes"]).optional().catch(undefined),
 });
 
 const discoveryRoute = createRoute({
