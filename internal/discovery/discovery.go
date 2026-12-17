@@ -69,6 +69,8 @@ type Engine struct {
 	observer    JobObserver
 	// exclusions overrides the exclusion lookup; tests only
 	exclusions func(ctx context.Context, targets []string) (db.ExclusionList, error)
+	// rawSockets overrides the raw-socket detection; tests only
+	rawSockets func() RawSocketAccess
 }
 
 // JobObserver is told when a discovery run by Discover starts and ends.
@@ -221,18 +223,18 @@ func (e *Engine) ScanNetwork(ctx context.Context, cfg *Config, runID uuid.UUID) 
 		maxHosts = 10000
 	}
 
-	discovered, excluded, scanErr := e.discoverHosts(ctx, *ipnet, maxHosts, cfg)
+	found, scanErr := e.discoverHosts(ctx, *ipnet, maxHosts, cfg)
 	if scanErr != nil {
 		return 0, scanErr
 	}
-	if discovered == nil {
+	if found.hosts == nil {
 		return 0, nil // no targets or no results
 	}
 
-	e.recordResults(ctx, *ipnet, discovered, excluded, runID)
+	e.recordResults(ctx, *ipnet, found.hosts, found.excluded, runID)
 
-	slog.Info("discovery completed", "hosts_discovered", len(discovered))
-	return len(discovered), nil
+	slog.Info("discovery completed", "hosts_discovered", len(found.hosts))
+	return len(found.hosts), nil
 }
 
 // recordResults stores what a discovery run of ipnet found: it saves and
@@ -313,26 +315,36 @@ func (e *Engine) loadExclusions(ctx context.Context, ipnet net.IPNet) (db.Exclus
 	return db.NewNetworkRepository(e.db).ApplicableExclusions(ctx, targets)
 }
 
+// sweep is what one discovery sweep of a network found.
+type sweep struct {
+	// hosts are the hosts that answered; nil means there was nothing to do.
+	hosts []Result
+	// excluded are the exclusions the sweep honored.
+	excluded db.ExclusionList
+	// unprivileged is set when nmap ran without raw sockets, so it sent TCP
+	// connect probes only and reported no MAC addresses.
+	unprivileged bool
+}
+
 // discoverHosts sweeps ipnet with the configured method, skipping excluded
-// addresses, and returns the hosts found and the exclusions applied. A nil
-// result means there was nothing to do.
+// addresses.
 func (e *Engine) discoverHosts(
 	ctx context.Context, ipnet net.IPNet, maxHosts int, cfg *Config,
-) ([]Result, db.ExclusionList, error) {
+) (sweep, error) {
 	// Fail closed: without the exclusions the sweep could probe hosts the
 	// user asked never to touch.
 	excluded, err := e.loadExclusions(ctx, ipnet)
 	if err != nil {
-		return nil, nil, fmt.Errorf("failed to load exclusions: %w", err)
+		return sweep{}, fmt.Errorf("failed to load exclusions: %w", err)
 	}
 
-	var results []Result
+	result := sweep{excluded: excluded}
 	if cfg.Method == methodDNS {
-		results, err = e.dnsScan(ctx, ipnet, maxHosts, excluded)
+		result.hosts, err = e.dnsScan(ctx, ipnet, maxHosts, excluded)
 	} else {
-		results, err = e.nmapScan(ctx, ipnet, maxHosts, cfg, excluded)
+		result.hosts, result.unprivileged, err = e.nmapScan(ctx, ipnet, maxHosts, cfg, excluded)
 	}
-	return results, excluded, err
+	return result, err
 }
 
 // dnsScan runs a DNS PTR sweep over ipnet and returns the discovered hosts. It
@@ -359,15 +371,15 @@ func (e *Engine) dnsScan(
 // excluded). Excluded addresses are removed from the targets before nmap runs.
 func (e *Engine) nmapScan(
 	ctx context.Context, ipnet net.IPNet, maxHosts int, cfg *Config, excluded db.ExclusionList,
-) ([]Result, error) {
+) (results []Result, unprivileged bool, err error) {
 	targets, err := e.generateTargetsFromCIDR(ipnet, maxHosts)
 	if err != nil {
-		return nil, fmt.Errorf("failed to generate targets: %w", err)
+		return nil, false, fmt.Errorf("failed to generate targets: %w", err)
 	}
 	targets = dropExcludedTargets(targets, excluded)
 	if len(targets) == 0 {
 		slog.Info("no targets to discover")
-		return nil, nil
+		return nil, false, nil
 	}
 	dynamicTimeout := e.calculateDynamicTimeout(len(targets), cfg.Timeout)
 	slog.Info("starting nmap discovery",
@@ -403,20 +415,20 @@ func (e *Engine) runDiscovery(ctx context.Context, job *db.DiscoveryJob, config 
 		maxHosts = 10000
 	}
 
-	discoveredHosts, excluded, scanErr := e.discoverHosts(ctx, job.Network.IPNet, maxHosts, config)
+	found, scanErr := e.discoverHosts(ctx, job.Network.IPNet, maxHosts, config)
 	if scanErr != nil {
 		job.Status = db.DiscoveryJobStatusFailed
 		runErr = scanErr
 		slog.Error("discovery failed", "error", scanErr)
 		return
 	}
-	if discoveredHosts == nil {
+	if found.hosts == nil {
 		return // no targets — finalizeDiscoveryJob will set status to Completed
 	}
 
-	job.HostsResponsive = len(discoveredHosts)
-	job.HostsDiscovered = len(discoveredHosts)
-	e.recordResults(ctx, job.Network.IPNet, discoveredHosts, excluded, job.ID)
+	job.HostsResponsive = len(found.hosts)
+	job.HostsDiscovered = len(found.hosts)
+	e.recordResults(ctx, job.Network.IPNet, found.hosts, found.excluded, job.ID)
 
 	slog.Info("discovery completed", "hosts_discovered", job.HostsDiscovered)
 }
@@ -534,15 +546,49 @@ func (e *Engine) nextIP(ip net.IP) net.IP {
 	return next
 }
 
-// nmapDiscoveryWithTargets performs nmap discovery on specific targets.
+// nmapDiscoveryWithTargets performs nmap discovery on specific targets. It
+// runs nmap with raw sockets (--privileged) when nmap has them, so the sweep
+// sends ICMP and ARP probes and learns MAC addresses; otherwise, or when a
+// privileged run fails for lack of them, it runs nmap --unprivileged and logs
+// a warning. unprivileged reports which way the sweep ran.
 func (e *Engine) nmapDiscoveryWithTargets(ctx context.Context, targets []string, config *Config,
-	timeout time.Duration) ([]Result, error) {
+	timeout time.Duration) (results []Result, unprivileged bool, err error) {
 	if len(targets) == 0 {
-		return []Result{}, nil
+		return []Result{}, false, nil
 	}
 
-	// Build nmap options using the library
-	options := e.buildNmapLibraryOptions(targets, config, timeout)
+	// A retry shares the run's time budget instead of getting a fresh one.
+	deadline := time.Now().Add(timeout)
+	access := e.rawSocketAccess()
+	retry := access.Available
+	if access.Available {
+		results, warnings, runErr := e.runNmapDiscovery(ctx, targets, config, timeout, true)
+		if runErr == nil || !isRawSocketError(runErr, warnings) || ctx.Err() != nil {
+			return results, false, runErr
+		}
+		access = RawSocketAccess{Reason: "privileged nmap run failed: " + runErr.Error()}
+		slog.Warn("nmap could not open raw sockets; retrying discovery unprivileged",
+			"reason", access.Reason, "warnings", warnings)
+	}
+
+	slog.Warn(unprivilegedWarning, "method", config.Method, "reason", access.Reason)
+	runTimeout := timeout
+	if retry { // a privileged run failed first
+		runTimeout = time.Until(deadline)
+		if runTimeout <= 0 {
+			return nil, true, fmt.Errorf("nmap discovery of %d targets timed out after %s: %w",
+				len(targets), timeout, nmap.ErrScanTimeout)
+		}
+	}
+	results, _, err = e.runNmapDiscovery(ctx, targets, config, runTimeout, false)
+	return results, true, err
+}
+
+// runNmapDiscovery runs one nmap host-discovery sweep of targets and returns
+// the hosts that answered and nmap's warnings.
+func (e *Engine) runNmapDiscovery(ctx context.Context, targets []string, config *Config,
+	timeout time.Duration, privileged bool) ([]Result, []string, error) {
+	options := e.buildNmapLibraryOptions(targets, config, timeout, privileged)
 
 	// Bound the whole run by the computed timeout. nmapexec kills the
 	// process when the context expires (or on cancel) and reports
@@ -554,26 +600,30 @@ func (e *Engine) nmapDiscoveryWithTargets(ctx context.Context, targets []string,
 	if stderrors.Is(err, nmap.ErrScanTimeout) {
 		if ctx.Err() != nil {
 			// The caller's own deadline fired before ours.
-			return nil, fmt.Errorf("nmap discovery of %d targets: caller deadline exceeded: %w", len(targets), err)
+			return nil, warnings, fmt.Errorf(
+				"nmap discovery of %d targets: caller deadline exceeded: %w", len(targets), err)
 		}
-		return nil, fmt.Errorf("nmap discovery of %d targets timed out after %s: %w", len(targets), timeout, err)
+		return nil, warnings, fmt.Errorf(
+			"nmap discovery of %d targets timed out after %s: %w", len(targets), timeout, err)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("nmap scan failed: %w", err)
+		return nil, warnings, fmt.Errorf("nmap scan failed: %w", err)
 	}
 
 	if len(warnings) > 0 {
 		slog.Warn("discovery scan completed with warnings", "warnings", warnings)
 	}
 
-	// Convert nmap results to discovery results
-	results := e.convertNmapResultsToDiscovery(result, config.Method)
-
-	return results, nil
+	return e.convertNmapResultsToDiscovery(result, config.Method), warnings, nil
 }
 
-// buildNmapLibraryOptions constructs nmap options using the library for target discovery.
-func (e *Engine) buildNmapLibraryOptions(targets []string, config *Config, timeout time.Duration) []nmap.Option {
+// buildNmapLibraryOptions constructs nmap options using the library for
+// target discovery. privileged says whether nmap has raw sockets: nmap does
+// not detect file capabilities itself, so it is told with --privileged, or
+// told not to try with --unprivileged.
+func (e *Engine) buildNmapLibraryOptions(
+	targets []string, config *Config, timeout time.Duration, privileged bool,
+) []nmap.Option {
 	options := []nmap.Option{
 		nmap.WithTargets(targets...),
 		nmap.WithPingScan(), // Host discovery only (equivalent to -sn)
@@ -595,6 +645,12 @@ func (e *Engine) buildNmapLibraryOptions(targets []string, config *Config, timeo
 	// Add OS detection if requested
 	if config.DetectOS {
 		options = append(options, nmap.WithOSDetection())
+	}
+
+	if privileged {
+		options = append(options, nmap.WithPrivileged())
+	} else {
+		options = append(options, nmap.WithUnprivileged())
 	}
 
 	options = append(options,

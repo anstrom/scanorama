@@ -35,7 +35,7 @@ func TestNmapDiscoveryWithTargets_EnforcesTimeout(t *testing.T) {
 
 	start := time.Now()
 	// The parent context has no deadline: the timeout must come from the engine.
-	results, err := engine.nmapDiscoveryWithTargets(context.Background(),
+	results, _, err := engine.nmapDiscoveryWithTargets(context.Background(),
 		[]string{"10.0.0.1"}, &Config{Method: methodPing}, scanTimeout)
 	elapsed := time.Since(start)
 
@@ -53,7 +53,7 @@ func TestNmapDiscoveryWithTargets_CompletesWithinTimeout(t *testing.T) {
 	writeFakeNmap(t, "printf '%s' '"+xml+"'")
 	engine := &Engine{}
 
-	results, err := engine.nmapDiscoveryWithTargets(context.Background(),
+	results, _, err := engine.nmapDiscoveryWithTargets(context.Background(),
 		[]string{"10.0.0.5", "10.0.0.6"}, &Config{Method: methodPing}, 10*time.Second)
 
 	require.NoError(t, err)
@@ -68,7 +68,7 @@ func TestNmapDiscoveryWithTargets_ParentDeadlineReported(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
 
-	_, err := engine.nmapDiscoveryWithTargets(ctx,
+	_, _, err := engine.nmapDiscoveryWithTargets(ctx,
 		[]string{"10.0.0.1"}, &Config{Method: methodPing}, time.Minute)
 
 	require.Error(t, err)

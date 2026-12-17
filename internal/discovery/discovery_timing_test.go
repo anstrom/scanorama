@@ -70,7 +70,7 @@ func TestBuildNmapLibraryOptions_TimingIndependentOfNetworkSize(t *testing.T) {
 				targets := makeTargets(n)
 				timeout := engine.calculateDynamicTimeout(n, defaultTimeoutSeconds*time.Second)
 
-				args := nmapArgs(engine.buildNmapLibraryOptions(targets, &Config{Method: m.method}, timeout))
+				args := nmapArgs(engine.buildNmapLibraryOptions(targets, &Config{Method: m.method}, timeout, false))
 
 				assert.Equal(t, []string{m.timing}, timingArgs(args))
 				assert.Equal(t, "15000ms", argValue(args, "--host-timeout"),
@@ -82,7 +82,7 @@ func TestBuildNmapLibraryOptions_TimingIndependentOfNetworkSize(t *testing.T) {
 
 func TestBuildNmapLibraryOptions_NeverPolite(t *testing.T) {
 	engine := &Engine{}
-	args := nmapArgs(engine.buildNmapLibraryOptions(makeTargets(510), &Config{Method: methodPing}, maxTimeout))
+	args := nmapArgs(engine.buildNmapLibraryOptions(makeTargets(510), &Config{Method: methodPing}, maxTimeout, false))
 
 	assert.NotContains(t, args, "-T2")
 	assert.NotContains(t, args, "-T1")
@@ -93,7 +93,7 @@ func TestBuildNmapLibraryOptions_OSDetectionHostTimeout(t *testing.T) {
 	engine := &Engine{}
 	cfg := &Config{Method: methodTCP, DetectOS: true}
 
-	args := nmapArgs(engine.buildNmapLibraryOptions(makeTargets(254), cfg, maxTimeout))
+	args := nmapArgs(engine.buildNmapLibraryOptions(makeTargets(254), cfg, maxTimeout, false))
 
 	assert.Contains(t, args, "-O")
 	assert.Equal(t, "60000ms", argValue(args, "--host-timeout"))
@@ -128,7 +128,7 @@ func TestWithCanonicalMethod(t *testing.T) {
 	assert.Equal(t, methodTCP, out.Method)
 	assert.Equal(t, "tcp_connect", in.Method, "the caller's config is not modified")
 
-	args := nmapArgs((&Engine{}).buildNmapLibraryOptions(makeTargets(1), out, maxTimeout))
+	args := nmapArgs((&Engine{}).buildNmapLibraryOptions(makeTargets(1), out, maxTimeout, false))
 	assert.Contains(t, strings.Join(args, " "), "-PS")
 
 	assert.Equal(t, "bogus", withCanonicalMethod(&Config{Method: "bogus"}).Method)

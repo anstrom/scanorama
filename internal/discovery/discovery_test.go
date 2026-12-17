@@ -200,7 +200,7 @@ func TestBuildNmapLibraryOptions(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			options := engine.buildNmapLibraryOptions(targets, &tt.config, 60*time.Second)
+			options := engine.buildNmapLibraryOptions(targets, &tt.config, 60*time.Second, false)
 
 			// Should have options
 			assert.NotEmpty(t, options)
@@ -429,7 +429,7 @@ func TestDiscoveryMethodValidation(t *testing.T) {
 	methods := []string{"tcp", "ping", "arp"}
 	for _, method := range methods {
 		config := Config{Method: method}
-		options := engine.buildNmapLibraryOptions(targets, &config, timeout)
+		options := engine.buildNmapLibraryOptions(targets, &config, timeout, false)
 		assert.NotEmpty(t, options)
 	}
 }
@@ -495,7 +495,7 @@ func TestDiscoveryMethodSpecificOptions(t *testing.T) {
 	for _, method := range methods {
 		t.Run(method, func(t *testing.T) {
 			config := &Config{Method: method}
-			options := engine.buildNmapLibraryOptions(targets, config, timeout)
+			options := engine.buildNmapLibraryOptions(targets, config, timeout, false)
 			assert.NotEmpty(t, options)
 			// Each method should generate different options
 		})
@@ -521,7 +521,7 @@ func TestOSDetectionOption(t *testing.T) {
 				Method:   "tcp",
 				DetectOS: tt.detectOS,
 			}
-			options := engine.buildNmapLibraryOptions(targets, config, timeout)
+			options := engine.buildNmapLibraryOptions(targets, config, timeout, false)
 			assert.NotEmpty(t, options)
 			// OS detection should be included when requested
 		})
@@ -565,7 +565,7 @@ func TestNmapDiscoveryWithTargetsError(t *testing.T) {
 	cancelCtx, cancel := context.WithCancel(context.Background())
 	cancel() // Cancel immediately
 
-	results, err := engine.nmapDiscoveryWithTargets(cancelCtx,
+	results, _, err := engine.nmapDiscoveryWithTargets(cancelCtx,
 		[]string{"192.168.1.1"}, &Config{Method: "tcp"}, time.Second)
 
 	require.Error(t, err)
@@ -753,7 +753,7 @@ func TestNmapLibraryOptionsGeneration(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			options := engine.buildNmapLibraryOptions(targets, &tt.config, tt.timeout)
+			options := engine.buildNmapLibraryOptions(targets, &tt.config, tt.timeout, false)
 			assert.NotEmpty(t, options)
 			// Note: We can't easily inspect nmap.Option internals,
 			// but we can verify that options are generated
@@ -766,7 +766,7 @@ func TestNmapDiscoveryWithTargetsEmptyCase(t *testing.T) {
 	ctx := context.Background()
 
 	// Test empty targets case - this should return immediately without nmap execution
-	results, err := engine.nmapDiscoveryWithTargets(ctx, []string{}, &Config{Method: "tcp"}, 30*time.Second)
+	results, _, err := engine.nmapDiscoveryWithTargets(ctx, []string{}, &Config{Method: "tcp"}, 30*time.Second)
 	assert.NoError(t, err)
 	assert.Empty(t, results)
 }
@@ -895,7 +895,7 @@ func TestHostTimeoutCalculation(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			options := engine.buildNmapLibraryOptions(targets, config, tt.timeout)
+			options := engine.buildNmapLibraryOptions(targets, config, tt.timeout, false)
 			assert.NotEmpty(t, options)
 			// The host timeout calculation is internal to the function
 			// but this exercises the code path
