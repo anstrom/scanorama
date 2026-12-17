@@ -456,19 +456,26 @@ export function ServicesPage() {
   // The selected network stays selectable while another page is listed.
   const selectedOffPage =
     networkId !== "" && !networks.some((n) => n.id === networkId);
-  const summary = useServiceSummary(scope);
-  const { data, isLoading, isError } = useServices({
-    ...scope,
-    search: debounced.search.trim() || undefined,
-    service: debounced.service.trim() || undefined,
-    product: debounced.product.trim() || undefined,
-    version: debounced.version.trim() || undefined,
-    attention: attention || undefined,
-    sort_by: sortBy,
-    sort_order: sortOrder,
-    page,
-    page_size: PAGE_SIZE,
-  });
+  const summary = useServiceSummary(scope, !portInvalid);
+  const list = useServices(
+    {
+      ...scope,
+      search: debounced.search.trim() || undefined,
+      service: debounced.service.trim() || undefined,
+      product: debounced.product.trim() || undefined,
+      version: debounced.version.trim() || undefined,
+      attention: attention || undefined,
+      sort_by: sortBy,
+      sort_order: sortOrder,
+      page,
+      page_size: PAGE_SIZE,
+    },
+    !portInvalid,
+  );
+  const { isLoading, isError } = list;
+  // While the port is invalid nothing from the (unfiltered) cache is shown.
+  const data = portInvalid ? undefined : list.data;
+  const summaryData = portInvalid ? undefined : summary.data;
 
   function changeText(patch: Partial<TextFilters>) {
     setText((t) => ({ ...t, ...patch }));
@@ -508,7 +515,7 @@ export function ServicesPage() {
   const groups = data?.data ?? [];
   const total = data?.pagination?.total_items ?? 0;
   const totalPages = Math.max(1, data?.pagination?.total_pages ?? 1);
-  const counts = summary.data?.attention;
+  const counts = summaryData?.attention;
   const sortProps = { sortBy, sortOrder, onSort: handleSort };
 
   return (
@@ -523,12 +530,12 @@ export function ServicesPage() {
 
       {/* Totals */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <StatCard label="Open ports" value={summary.data?.open_ports ?? 0} loading={summary.isLoading} />
-        <StatCard label="Hosts with open ports" value={summary.data?.hosts ?? 0} loading={summary.isLoading} />
-        <StatCard label="Services" value={summary.data?.services ?? 0} loading={summary.isLoading} />
-        <StatCard label="Products identified" value={summary.data?.products ?? 0} loading={summary.isLoading} />
+        <StatCard label="Open ports" value={portInvalid ? "—" : (summaryData?.open_ports ?? 0)} loading={summary.isLoading && !portInvalid} />
+        <StatCard label="Hosts with open ports" value={portInvalid ? "—" : (summaryData?.hosts ?? 0)} loading={summary.isLoading && !portInvalid} />
+        <StatCard label="Services" value={portInvalid ? "—" : (summaryData?.services ?? 0)} loading={summary.isLoading && !portInvalid} />
+        <StatCard label="Products identified" value={portInvalid ? "—" : (summaryData?.products ?? 0)} loading={summary.isLoading && !portInvalid} />
       </div>
-      {summary.isError && (
+      {summary.isError && !portInvalid && (
         <p className="text-xs text-danger">Failed to load the service summary.</p>
       )}
 
@@ -566,7 +573,7 @@ export function ServicesPage() {
       </div>
 
       <VersionSpreadStrip
-        spreads={summary.data?.version_spread ?? []}
+        spreads={summaryData?.version_spread ?? []}
         onSelect={(service, product, version) =>
           changeText({ service, product, version })
         }
@@ -621,6 +628,11 @@ export function ServicesPage() {
           className={cn(controlStyles.field, "w-20", portInvalid && "border-danger")}
           aria-label="Filter by port"
         />
+        {portInvalid && (
+          <span role="alert" className="text-xs text-danger">
+            Port must be a number from 1 to {MAX_PORT}.
+          </span>
+        )}
         <select
           value={protocol}
           onChange={(e) => {
@@ -728,7 +740,12 @@ export function ServicesPage() {
             <Th>Signals</Th>
           </TableHead>
           <tbody>
-            {isLoading ? (
+            {portInvalid ? (
+              <TableMessage colSpan={COLUMN_COUNT} tone="danger">
+                Invalid port filter: enter a number from 1 to {MAX_PORT}. No
+                results are shown until it is fixed.
+              </TableMessage>
+            ) : isLoading ? (
               <SkeletonRows />
             ) : isError ? (
               <TableMessage colSpan={COLUMN_COUNT} tone="danger">
