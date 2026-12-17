@@ -1,0 +1,84 @@
+package devicetype
+
+import (
+	"sort"
+	"strconv"
+	"strings"
+)
+
+// IdentificationPorts returns every port the classifier has a port rule for,
+// once each: TCP ports first, then UDP, each in ascending order. A scan of
+// these ports collects all the port evidence the classifier can use, and the
+// set follows the rules, so a new port rule is probed without further changes.
+func IdentificationPorts() []Port {
+	out := make([]Port, 0, len(portRules))
+	for key := range portRules {
+		num, proto, ok := strings.Cut(key, "/")
+		if !ok {
+			continue
+		}
+		n, err := strconv.Atoi(num)
+		if err != nil {
+			continue
+		}
+		out = append(out, Port{Number: n, Protocol: proto})
+	}
+	sortPorts(out)
+	return out
+}
+
+// IdentificationPortSpec returns IdentificationPorts as an nmap port list,
+// "T:22,80,...,U:53,161,...".
+func IdentificationPortSpec() string {
+	return PortSpec(IdentificationPorts())
+}
+
+// PortSpec formats ports as an nmap port list with T: and U: sections, in
+// the order given. Protocols other than tcp and udp are left out.
+func PortSpec(ports []Port) string {
+	var tcpPorts, udpPorts []string
+	for _, p := range ports {
+		switch strings.ToLower(p.Protocol) {
+		case protoTCP:
+			tcpPorts = append(tcpPorts, strconv.Itoa(p.Number))
+		case protoUDP:
+			udpPorts = append(udpPorts, strconv.Itoa(p.Number))
+		}
+	}
+	parts := make([]string, 0, 2)
+	if len(tcpPorts) > 0 {
+		parts = append(parts, "T:"+strings.Join(tcpPorts, ","))
+	}
+	if len(udpPorts) > 0 {
+		parts = append(parts, "U:"+strings.Join(udpPorts, ","))
+	}
+	return strings.Join(parts, ",")
+}
+
+const (
+	protoTCP = "tcp"
+	protoUDP = "udp"
+)
+
+// sortPorts orders ports TCP first, then UDP, then by number.
+func sortPorts(ports []Port) {
+	sort.Slice(ports, func(i, j int) bool {
+		ri, rj := protoRank(ports[i].Protocol), protoRank(ports[j].Protocol)
+		if ri != rj {
+			return ri < rj
+		}
+		return ports[i].Number < ports[j].Number
+	})
+}
+
+// protoRank orders protocols in port lists: tcp, udp, anything else.
+func protoRank(proto string) int {
+	switch strings.ToLower(proto) {
+	case protoTCP:
+		return 0
+	case protoUDP:
+		return 1
+	default:
+		return 2
+	}
+}
