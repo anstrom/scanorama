@@ -472,6 +472,45 @@ func (c *MockHostServicerListTagsCall) DoAndReturn(f func(context.Context) ([]st
 	return c
 }
 
+// ReclassifyDeviceType mocks base method.
+func (m *MockHostServicer) ReclassifyDeviceType(ctx context.Context, id uuid.UUID) (*db.Host, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReclassifyDeviceType", ctx, id)
+	ret0, _ := ret[0].(*db.Host)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ReclassifyDeviceType indicates an expected call of ReclassifyDeviceType.
+func (mr *MockHostServicerMockRecorder) ReclassifyDeviceType(ctx, id any) *MockHostServicerReclassifyDeviceTypeCall {
+	mr.mock.ctrl.T.Helper()
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReclassifyDeviceType", reflect.TypeOf((*MockHostServicer)(nil).ReclassifyDeviceType), ctx, id)
+	return &MockHostServicerReclassifyDeviceTypeCall{Call: call}
+}
+
+// MockHostServicerReclassifyDeviceTypeCall wrap *gomock.Call
+type MockHostServicerReclassifyDeviceTypeCall struct {
+	*gomock.Call
+}
+
+// Return rewrite *gomock.Call.Return
+func (c *MockHostServicerReclassifyDeviceTypeCall) Return(arg0 *db.Host, arg1 error) *MockHostServicerReclassifyDeviceTypeCall {
+	c.Call = c.Call.Return(arg0, arg1)
+	return c
+}
+
+// Do rewrite *gomock.Call.Do
+func (c *MockHostServicerReclassifyDeviceTypeCall) Do(f func(context.Context, uuid.UUID) (*db.Host, error)) *MockHostServicerReclassifyDeviceTypeCall {
+	c.Call = c.Call.Do(f)
+	return c
+}
+
+// DoAndReturn rewrite *gomock.Call.DoAndReturn
+func (c *MockHostServicerReclassifyDeviceTypeCall) DoAndReturn(f func(context.Context, uuid.UUID) (*db.Host, error)) *MockHostServicerReclassifyDeviceTypeCall {
+	c.Call = c.Call.DoAndReturn(f)
+	return c
+}
+
 // RemoveHostTags mocks base method.
 func (m *MockHostServicer) RemoveHostTags(ctx context.Context, id uuid.UUID, tags []string) error {
 	m.ctrl.T.Helper()
