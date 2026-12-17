@@ -1,8 +1,20 @@
 package handlers
 
 import (
+	"fmt"
 	"net/http"
+
+	"github.com/google/uuid"
+
+	"github.com/anstrom/scanorama/internal/devicetype"
 )
+
+// maxBulkHostIDs caps how many hosts one bulk request may name.
+const maxBulkHostIDs = 500
+
+// deviceTypeAutomatic is the bulk device_type value that clears manual
+// overrides and hands the hosts back to the classifier.
+const deviceTypeAutomatic = "automatic"
 
 // ReclassifyDeviceType handles POST /api/v1/hosts/{id}/device-type/reclassify.
 //
@@ -35,4 +47,87 @@ func (h *HostHandler) ReclassifyDeviceType(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	writeJSON(w, r, http.StatusOK, h.hostToResponse(host))
+}
+
+// BulkDeviceTypeRequest is the body of POST /hosts/bulk/device-type.
+type BulkDeviceTypeRequest struct {
+	// HostIDs lists the hosts to change, at most 500.
+	HostIDs []string `json:"host_ids" maxItems:"500"`
+	// DeviceType is a device type, set as a manual override on every host,
+	// or "automatic", which clears the overrides and reclassifies the hosts.
+	DeviceType string `json:"device_type" enums:"automatic,router,switch,access_point,firewall,server,workstation,laptop,hypervisor,nas,printer,camera,phone,tablet,tv_media,appliance,climate,energy,iot,smart_home,game_console,voip,unknown"` //nolint:lll // swagger enum list
+}
+
+// BulkDeviceTypeResponse reports a bulk device type change.
+type BulkDeviceTypeResponse struct {
+	// Updated counts the listed hosts that exist and were changed.
+	Updated    int    `json:"updated"`
+	DeviceType string `json:"device_type"`
+}
+
+// BulkSetDeviceType handles POST /api/v1/hosts/bulk/device-type.
+//
+//	@Summary	Set or clear the device type of several hosts
+//	@Description	Sets the given device type as a manual override on every listed host, or, with
+//	@Description	"automatic", clears their overrides and reclassifies them. Unknown host IDs are skipped.
+//	@Tags	Hosts
+//	@Accept	json
+//	@Produce	json
+//	@Param	body body BulkDeviceTypeRequest true "Hosts and device type"
+//	@Success	200 {object} BulkDeviceTypeResponse
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/hosts/bulk/device-type [post]
+//	@ID	bulkSetHostDeviceType
+func (h *HostHandler) BulkSetDeviceType(w http.ResponseWriter, r *http.Request) {
+	var req BulkDeviceTypeRequest
+	if err := parseJSON(r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, err)
+		return
+	}
+	ids, err := parseBulkHostIDs(req.HostIDs)
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, err)
+		return
+	}
+	var typ *devicetype.Type
+	switch {
+	case req.DeviceType == deviceTypeAutomatic:
+	case devicetype.Valid(req.DeviceType):
+		t := devicetype.Type(req.DeviceType)
+		typ = &t
+	default:
+		writeError(w, r, http.StatusBadRequest,
+			fmt.Errorf("unknown device_type %q (use a device type or %q)", req.DeviceType, deviceTypeAutomatic))
+		return
+	}
+
+	n, err := h.service.BulkSetDeviceType(r.Context(), ids, typ)
+	if err != nil {
+		handleDatabaseError(w, r, err, "set device type of", entityTypeHosts, h.logger)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, BulkDeviceTypeResponse{Updated: int(n), DeviceType: req.DeviceType})
+}
+
+// parseBulkHostIDs checks a bulk request's host_ids: at least one, at most
+// maxBulkHostIDs, each a UUID.
+func parseBulkHostIDs(raw []string) ([]uuid.UUID, error) {
+	if len(raw) == 0 {
+		return nil, fmt.Errorf("host_ids must not be empty")
+	}
+	if len(raw) > maxBulkHostIDs {
+		return nil, fmt.Errorf("too many host_ids: maximum %d per request", maxBulkHostIDs)
+	}
+	ids := make([]uuid.UUID, 0, len(raw))
+	for _, s := range raw {
+		id, err := uuid.Parse(s)
+		if err != nil {
+			return nil, fmt.Errorf("invalid host ID %q: %w", s, err)
+		}
+		ids = append(ids, id)
+	}
+	return ids, nil
 }

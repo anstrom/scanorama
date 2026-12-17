@@ -1094,6 +1094,48 @@ definitions:
       deleted:
         type: integer
     type: object
+  handlers.BulkDeviceTypeRequest:
+    properties:
+      device_type:
+        description: |-
+          DeviceType is a device type, set as a manual override on every host,
+          or "automatic", which clears the overrides and reclassifies the hosts.
+        enum:
+        - automatic
+        - router
+        - switch
+        - access_point
+        - firewall
+        - server
+        - workstation
+        - laptop
+        - hypervisor
+        - nas
+        - printer
+        - camera
+        - phone
+        - tablet
+        - tv_media
+        - iot
+        - smart_home
+        - game_console
+        - voip
+        - unknown
+        type: string
+      host_ids:
+        description: HostIDs lists the hosts to change, at most 500.
+        items:
+          type: string
+        type: array
+    type: object
+  handlers.BulkDeviceTypeResponse:
+    properties:
+      device_type:
+        type: string
+      updated:
+        description: Updated counts the listed hosts that exist and were changed.
+        type: integer
+    type: object
   handlers.BulkTagResponse:
     properties:
       action:
@@ -5438,6 +5480,45 @@ paths:
       security:
       - ApiKeyAuth: []
       summary: Reclassify a host's device type now
+      tags:
+      - Hosts
+  /hosts/bulk/device-type:
+    post:
+      consumes:
+      - application/json
+      description: |-
+        Sets the given device type as a manual override on every listed host, or, with
+        "automatic", clears their overrides and reclassifies them. Unknown host IDs are skipped.
+      operationId: bulkSetHostDeviceType
+      parameters:
+      - description: Hosts and device type
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.BulkDeviceTypeRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.BulkDeviceTypeResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Set or clear the device type of several hosts
       tags:
       - Hosts
   /hosts/bulk/tags:

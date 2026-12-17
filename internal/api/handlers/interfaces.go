@@ -96,6 +96,7 @@ type HostServicer interface {
 	UpdateCustomName(ctx context.Context, id uuid.UUID, name *string) (*db.Host, error)
 	SetDeviceType(ctx context.Context, id uuid.UUID, t *devicetype.Type) (*db.Host, error)
 	ReclassifyDeviceType(ctx context.Context, id uuid.UUID) (*db.Host, error)
+	BulkSetDeviceType(ctx context.Context, ids []uuid.UUID, t *devicetype.Type) (int64, error)
 	DeleteHost(ctx context.Context, id uuid.UUID) error
 	BulkDeleteHosts(ctx context.Context, ids []uuid.UUID) (int64, error)
 	GetHostScans(ctx context.Context, hostID uuid.UUID, offset, limit int) ([]*db.Scan, int64, error)

@@ -754,10 +754,9 @@ func (h *HostHandler) BulkDeleteHosts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	const maxBulkDelete = 500
-	if len(req.IDs) > maxBulkDelete {
+	if len(req.IDs) > maxBulkHostIDs {
 		writeError(w, r, http.StatusBadRequest,
-			fmt.Errorf("too many ids: maximum %d per request", maxBulkDelete))
+			fmt.Errorf("too many ids: maximum %d per request", maxBulkHostIDs))
 		return
 	}
 

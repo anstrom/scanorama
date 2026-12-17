@@ -9,6 +9,7 @@ import (
 	"log/slog"
 
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 
 	"github.com/anstrom/scanorama/internal/devicetype"
 	"github.com/anstrom/scanorama/internal/errors"
@@ -243,6 +244,22 @@ func (r *HostRepository) refreshDeviceType(ctx context.Context, hostID uuid.UUID
 	return n > 0, nil
 }
 
+// Device type override statements, shared by the single-host and bulk
+// paths. Setting a type makes it manual; clearing hands the host back to
+// the classifier.
+const (
+	setManualDeviceTypeSQL = `
+		UPDATE hosts
+		SET device_type = $2, device_type_source = 'manual', device_type_confidence = NULL,
+		    device_type_evidence = NULL
+		WHERE id = ANY($1::uuid[])`
+	clearDeviceTypeSQL = `
+		UPDATE hosts
+		SET device_type = NULL, device_type_source = NULL, device_type_confidence = NULL,
+		    device_type_evidence = NULL
+		WHERE id = ANY($1::uuid[])`
+)
+
 // SetManualDeviceType sets a user-chosen device type, or clears the
 // override when t is nil. Clearing hands the host back to the classifier,
 // which re-infers a type straight away; if that fails the clear still
@@ -251,40 +268,52 @@ func (r *HostRepository) refreshDeviceType(ctx context.Context, hostID uuid.UUID
 func (r *HostRepository) SetManualDeviceType(
 	ctx context.Context, hostID uuid.UUID, t *devicetype.Type,
 ) (*Host, error) {
+	n, err := r.BulkSetDeviceType(ctx, []uuid.UUID{hostID}, t)
+	if err != nil {
+		return nil, err
+	}
+	if n == 0 {
+		return nil, errors.ErrNotFoundWithID("host", hostID.String())
+	}
+	return r.GetHost(ctx, hostID)
+}
+
+// BulkSetDeviceType sets a manual device type on every listed host, or
+// clears their overrides when t is nil and reclassifies each of them.
+// A failed reclassification leaves that host unclassified (it reads as
+// unknown until the next scan or backfill) and is logged, not returned.
+// Returns how many of the hosts exist.
+func (r *HostRepository) BulkSetDeviceType(
+	ctx context.Context, ids []uuid.UUID, t *devicetype.Type,
+) (int64, error) {
+	if len(ids) == 0 {
+		return 0, nil
+	}
 	var (
 		res sql.Result
 		err error
 	)
 	if t != nil {
-		res, err = r.db.ExecContext(ctx, `
-			UPDATE hosts
-			SET device_type = $2, device_type_source = 'manual', device_type_confidence = NULL,
-			    device_type_evidence = NULL
-			WHERE id = $1`, hostID, string(*t))
+		res, err = r.db.ExecContext(ctx, setManualDeviceTypeSQL, pq.Array(ids), string(*t))
 	} else {
-		res, err = r.db.ExecContext(ctx, `
-			UPDATE hosts
-			SET device_type = NULL, device_type_source = NULL, device_type_confidence = NULL,
-			    device_type_evidence = NULL
-			WHERE id = $1`, hostID)
+		res, err = r.db.ExecContext(ctx, clearDeviceTypeSQL, pq.Array(ids))
 	}
 	if err != nil {
-		return nil, sanitizeDBError("set manual device type", err)
+		return 0, sanitizeDBError("set manual device type", err)
 	}
 	n, err := res.RowsAffected()
 	if err != nil {
-		return nil, fmt.Errorf("set manual device type: rows affected: %w", err)
+		return 0, fmt.Errorf("set manual device type: rows affected: %w", err)
 	}
-	if n == 0 {
-		return nil, errors.ErrNotFoundWithID("host", hostID.String())
-	}
-	if t == nil {
-		if err := r.RefreshDeviceType(ctx, hostID); err != nil {
-			slog.Warn("device type re-inference after clearing override failed",
-				"host_id", hostID, "error", err)
+	if t == nil && n > 0 {
+		for _, id := range ids {
+			if err := r.RefreshDeviceType(ctx, id); err != nil && !errors.IsNotFound(err) {
+				slog.Warn("device type re-inference after clearing override failed",
+					"host_id", id, "error", err)
+			}
 		}
 	}
-	return r.GetHost(ctx, hostID)
+	return n, nil
 }
 
 // ListUnclassifiedHostIDs returns up to limit hosts that have never been

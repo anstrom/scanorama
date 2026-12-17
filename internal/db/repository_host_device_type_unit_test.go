@@ -218,7 +218,7 @@ func TestSetManualDeviceType_NotFound(t *testing.T) {
 	id := uuid.New()
 	typ := devicetype.NAS
 	mock.ExpectExec(`device_type_source = 'manual'`).
-		WithArgs(id, "nas").
+		WithArgs(pq.Array([]uuid.UUID{id}), "nas").
 		WillReturnResult(sqlmock.NewResult(0, 0))
 
 	_, err := NewHostRepository(db).SetManualDeviceType(context.Background(), id, &typ)
@@ -230,7 +230,7 @@ func TestSetManualDeviceType_NotFound(t *testing.T) {
 func TestSetManualDeviceType_DBError(t *testing.T) {
 	db, mock := newMockDB(t)
 	id := uuid.New()
-	mock.ExpectExec(`device_type = NULL`).WithArgs(id).WillReturnError(sql.ErrConnDone)
+	mock.ExpectExec(`device_type = NULL`).WithArgs(pq.Array([]uuid.UUID{id})).WillReturnError(sql.ErrConnDone)
 
 	_, err := NewHostRepository(db).SetManualDeviceType(context.Background(), id, nil)
 	require.Error(t, err)
@@ -290,7 +290,7 @@ func TestSetManualDeviceType_SetsManual(t *testing.T) {
 	typ := devicetype.Camera
 	mock.ExpectExec(`SET device_type = \$2, device_type_source = 'manual', device_type_confidence = NULL,\s+`+
 		`device_type_evidence = NULL`).
-		WithArgs(id, "camera").
+		WithArgs(pq.Array([]uuid.UUID{id}), "camera").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	expectGetHost(mock, id, "camera", "manual", nil)
 
@@ -307,7 +307,7 @@ func TestSetManualDeviceType_ClearReinfers(t *testing.T) {
 	db, mock := newMockDB(t)
 	id := uuid.New()
 	mock.ExpectExec(`SET device_type = NULL, device_type_source = NULL`).
-		WithArgs(id).
+		WithArgs(pq.Array([]uuid.UUID{id})).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	expectSignals(mock, id, "")
 	mock.ExpectExec(`device_type_source = 'inferred'`).
@@ -326,7 +326,7 @@ func TestSetManualDeviceType_ClearSucceedsWhenReinferenceFails(t *testing.T) {
 	db, mock := newMockDB(t)
 	id := uuid.New()
 	mock.ExpectExec(`SET device_type = NULL, device_type_source = NULL`).
-		WithArgs(id).
+		WithArgs(pq.Array([]uuid.UUID{id})).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectQuery(`FROM hosts h\s+LEFT JOIN host_snmp_data`).WithArgs(id).WillReturnError(sql.ErrConnDone)
 	expectGetHost(mock, id, nil, nil, nil)
@@ -334,5 +334,56 @@ func TestSetManualDeviceType_ClearSucceedsWhenReinferenceFails(t *testing.T) {
 	host, err := NewHostRepository(db).SetManualDeviceType(context.Background(), id, nil)
 	require.NoError(t, err, "the clear was saved, so the caller must not see a failure")
 	assert.Nil(t, host.DeviceType)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestBulkSetDeviceType_SetsManualOnEveryHost(t *testing.T) {
+	db, mock := newMockDB(t)
+	ids := []uuid.UUID{uuid.New(), uuid.New(), uuid.New()}
+	typ := devicetype.SmartHome
+	mock.ExpectExec(`device_type_source = 'manual'.*WHERE id = ANY\(\$1::uuid\[\]\)`).
+		WithArgs(pq.Array(ids), "smart_home").
+		WillReturnResult(sqlmock.NewResult(0, 2)) // one id is gone
+
+	n, err := NewHostRepository(db).BulkSetDeviceType(context.Background(), ids, &typ)
+	require.NoError(t, err)
+	assert.EqualValues(t, 2, n)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestBulkSetDeviceType_AutomaticClearsAndReclassifiesEach(t *testing.T) {
+	db, mock := newMockDB(t)
+	a, b := uuid.New(), uuid.New()
+	mock.ExpectExec(`SET device_type = NULL, device_type_source = NULL`).
+		WithArgs(pq.Array([]uuid.UUID{a, b})).
+		WillReturnResult(sqlmock.NewResult(0, 2))
+	for _, id := range []uuid.UUID{a, b} {
+		expectSignals(mock, id, "")
+		mock.ExpectExec(`device_type_source = 'inferred'`).
+			WithArgs(id, "printer", sqlmock.AnyArg(), sqlmock.AnyArg()).
+			WillReturnResult(sqlmock.NewResult(0, 1))
+	}
+
+	n, err := NewHostRepository(db).BulkSetDeviceType(context.Background(), []uuid.UUID{a, b}, nil)
+	require.NoError(t, err)
+	assert.EqualValues(t, 2, n)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestBulkSetDeviceType_Empty(t *testing.T) {
+	db, mock := newMockDB(t)
+	n, err := NewHostRepository(db).BulkSetDeviceType(context.Background(), nil, nil)
+	require.NoError(t, err)
+	assert.Zero(t, n)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestBulkSetDeviceType_DBError(t *testing.T) {
+	db, mock := newMockDB(t)
+	typ := devicetype.NAS
+	mock.ExpectExec(`UPDATE hosts`).WillReturnError(sql.ErrConnDone)
+
+	_, err := NewHostRepository(db).BulkSetDeviceType(context.Background(), []uuid.UUID{uuid.New()}, &typ)
+	require.Error(t, err)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }

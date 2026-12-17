@@ -315,6 +315,7 @@ func (s *Server) setupNetworkRoutes(api *mux.Router, h *apihandlers.NetworkHandl
 // setupHostDeviceTypeRoutes registers the device type override and
 // reclassification endpoints.
 func (s *Server) setupHostDeviceTypeRoutes(api *mux.Router, h *apihandlers.HostHandler) {
+	api.HandleFunc("/hosts/bulk/device-type", h.BulkSetDeviceType).Methods("POST")
 	api.HandleFunc("/hosts/"+uuidID+"/device-type", h.SetDeviceType).Methods("PUT")
 	api.HandleFunc("/hosts/"+uuidID+"/device-type/reclassify", h.ReclassifyDeviceType).Methods("POST")
 }
