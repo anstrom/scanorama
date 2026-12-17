@@ -320,6 +320,29 @@ func TestProfileHandler_ProfileToResponse(t *testing.T) {
 	assert.Equal(t, testProfile.ID, response.ID) // Use actual profile ID
 }
 
+func TestProfileHandler_ProfileToResponse_HostGroupSizes(t *testing.T) {
+	handler := NewProfileHandler(nilProfileServicer{}, createTestLogger(), metrics.NewRegistry())
+
+	stored := &db.ScanProfile{
+		ID: "p1", Name: "p", ScanType: "connect",
+		Options: db.JSONB(`{"min_host_group_size":10,"max_host_group_size":100}`),
+	}
+	body, err := json.Marshal(handler.profileToResponse(stored))
+	require.NoError(t, err)
+	var raw map[string]any
+	require.NoError(t, json.Unmarshal(body, &raw))
+	assert.InDelta(t, 10, raw["min_host_group_size"], 0)
+	assert.InDelta(t, 100, raw["max_host_group_size"], 0)
+
+	unset := &db.ScanProfile{ID: "p2", Name: "p", ScanType: "connect"}
+	body, err = json.Marshal(handler.profileToResponse(unset))
+	require.NoError(t, err)
+	raw = nil
+	require.NoError(t, json.Unmarshal(body, &raw))
+	assert.NotContains(t, raw, "min_host_group_size")
+	assert.NotContains(t, raw, "max_host_group_size")
+}
+
 func TestProfileHandler_CreateProfile_ValidationErrors(t *testing.T) {
 	logger := createTestLogger()
 	handler := NewProfileHandler(nilProfileServicer{}, logger, metrics.NewRegistry())

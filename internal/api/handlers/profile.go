@@ -980,6 +980,9 @@ func (h *ProfileHandler) profileToResponse(profile *db.ScanProfile) ProfileRespo
 	response.MaxRetries, response.MaxRatePPS, response.HostTimeout, response.ScanDelay =
 		extractAdditionalOptions(parsedOptions)
 
+	response.MinHostGroupSize = storedInt(parsedOptions[optMinHostGroupSize])
+	response.MaxHostGroupSize = storedInt(parsedOptions[optMaxHostGroupSize])
+
 	// Convert scripts array to tags (as placeholder)
 	response.Tags = []string(profile.Scripts)
 
