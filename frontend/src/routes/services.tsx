@@ -431,6 +431,7 @@ export function ServicesPage() {
   const [sortOrder, setSortOrder] = useState<SortOrder>("desc");
   const [page, setPage] = useState(1);
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
+  const [drillNotice, setDrillNotice] = useState("");
 
   const debounced = useDebouncedValue(text, DEBOUNCE_MS);
   const port = parsePort(debounced.port);
@@ -483,6 +484,28 @@ export function ServicesPage() {
     setExpandedKey(null);
   }
 
+  // A version-spread click replaces the filters that would hide the chosen
+  // version (the attention chip and the free-text search) and says so.
+  function drillDown(service: string, product: string, version: string) {
+    const cleared: string[] = [];
+    // The version_spread chip cannot hide a version from the strip, so it stays.
+    if (attention && attention !== "version_spread") {
+      cleared.push(
+        `"${SIGNAL_BY_ID.get(attention)?.label ?? attention}" attention filter`,
+      );
+      setAttention("");
+    }
+    if (text.search.trim()) {
+      cleared.push("search");
+    }
+    setDrillNotice(
+      cleared.length > 0
+        ? `Cleared the ${cleared.join(" and ")} so ${product} ${version} is listed.`
+        : "",
+    );
+    changeText({ service, product, version, search: "" });
+  }
+
   function resetPaging() {
     setPage(1);
     setExpandedKey(null);
@@ -499,6 +522,7 @@ export function ServicesPage() {
   }
 
   function clearFilters() {
+    setDrillNotice("");
     setText(EMPTY_TEXT);
     setProtocol("");
     setNetworkId("");
@@ -553,6 +577,7 @@ export function ServicesPage() {
               title={s.description}
               onClick={() => {
                 setAttention(active ? "" : s.id);
+                setDrillNotice("");
                 resetPaging();
               }}
               className={cn(
@@ -574,10 +599,11 @@ export function ServicesPage() {
 
       <VersionSpreadStrip
         spreads={summaryData?.version_spread ?? []}
-        onSelect={(service, product, version) =>
-          changeText({ service, product, version })
-        }
+        onSelect={drillDown}
       />
+      <p role="status" className="text-xs text-text-secondary empty:hidden">
+        {drillNotice}
+      </p>
 
       {/* Filters */}
       <div className={controlStyles.bar}>
@@ -587,7 +613,10 @@ export function ServicesPage() {
             type="text"
             placeholder="Search service, product or version…"
             value={text.search}
-            onChange={(e) => changeText({ search: e.target.value })}
+            onChange={(e) => {
+              setDrillNotice("");
+              changeText({ search: e.target.value });
+            }}
             className={cn(controlStyles.field, "w-full pl-8")}
             aria-label="Search services"
           />

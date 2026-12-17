@@ -411,6 +411,68 @@ describe("ServicesPage", () => {
     expect(lastListParams().port).toBe(Number(value));
   });
 
+  it("replaces a conflicting attention filter and search on a version drill-down", async () => {
+    vi.useFakeTimers();
+    await renderWithRouter(<ServicesPage />);
+    fireEvent.click(screen.getByRole("button", { name: /^Single host/ }));
+    fireEvent.change(screen.getByLabelText("Search services"), {
+      target: { value: "nginx" },
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(lastListParams().attention).toBe("single_host");
+
+    const strip = screen.getByRole("region", { name: "Version spread" });
+    fireEvent.click(within(strip).getByRole("button", { name: /7\.4p1/ }));
+    await act(async () => {
+      vi.advanceTimersByTime(300);
+    });
+
+    expect(lastListParams()).toMatchObject({
+      version: "7.4p1",
+      attention: undefined,
+      search: undefined,
+    });
+    expect(screen.getByRole("status")).toHaveTextContent(
+      /Cleared the "Single host" attention filter and search/,
+    );
+  });
+
+  it("keeps the status region mounted and drops a stale drill-down notice", async () => {
+    vi.useFakeTimers();
+    await renderWithRouter(<ServicesPage />);
+    expect(screen.getByRole("status")).toHaveTextContent("");
+    fireEvent.click(screen.getByRole("button", { name: /^Single host/ }));
+    const strip = screen.getByRole("region", { name: "Version spread" });
+    fireEvent.click(within(strip).getByRole("button", { name: /7\.4p1/ }));
+    expect(screen.getByRole("status")).toHaveTextContent(/Cleared the/);
+
+    fireEvent.click(screen.getByRole("button", { name: /^New in 7 days/ }));
+    expect(screen.getByRole("status")).toHaveTextContent("");
+
+    fireEvent.click(screen.getByRole("button", { name: /^Single host/ }));
+    fireEvent.click(within(strip).getByRole("button", { name: /9\.6p1/ }));
+    expect(screen.getByRole("status")).toHaveTextContent(/Cleared the/);
+    fireEvent.change(screen.getByLabelText("Search services"), {
+      target: { value: "x" },
+    });
+    expect(screen.getByRole("status")).toHaveTextContent("");
+  });
+
+  it("does not clear the version spread attention filter on a drill-down", async () => {
+    vi.useFakeTimers();
+    await renderWithRouter(<ServicesPage />);
+    fireEvent.click(screen.getByRole("button", { name: /^Version spread/ }));
+    const strip = screen.getByRole("region", { name: "Version spread" });
+    fireEvent.click(within(strip).getByRole("button", { name: /7\.4p1/ }));
+    await act(async () => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(lastListParams().attention).toBe("version_spread");
+    expect(screen.getByRole("status")).toHaveTextContent("");
+  });
+
   it("sorts by a clicked column and flips the order on a second click", async () => {
     await renderWithRouter(<ServicesPage />);
 
