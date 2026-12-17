@@ -1,15 +1,14 @@
 package api
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/gorilla/mux"
 
+	apihandlers "github.com/anstrom/scanorama/internal/api/handlers"
 	"github.com/anstrom/scanorama/internal/api/middleware"
 	"github.com/anstrom/scanorama/internal/api/requestid"
 )
@@ -71,13 +70,8 @@ func (s *Server) writeMethodNotAllowed(w http.ResponseWriter, r *http.Request, a
 	if len(allowed) > 0 {
 		w.Header().Set("Allow", strings.Join(allowed, ", "))
 	}
-	w.Header().Set("Content-Type", contentTypeJSON)
-	w.WriteHeader(http.StatusMethodNotAllowed)
-	_ = json.NewEncoder(w).Encode(ErrorResponse{
-		Error:     fmt.Sprintf("method %s not allowed on %s", r.Method, r.URL.Path),
-		Timestamp: time.Now().UTC(),
-		RequestID: requestID,
-	})
+	apihandlers.WriteError(w, r, http.StatusMethodNotAllowed,
+		fmt.Errorf("method %s not allowed on %s", r.Method, r.URL.Path))
 }
 
 // allowedMethods lists, sorted, the methods of every route whose other

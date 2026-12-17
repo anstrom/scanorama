@@ -35,7 +35,8 @@ func TestRouter_WrongMethodIs405WithAllow(t *testing.T) {
 
 			var raw map[string]any
 			require.NoError(t, json.NewDecoder(rec.Body).Decode(&raw))
-			assert.Contains(t, raw["error"], "method "+tt.method+" not allowed")
+			assert.Equal(t, "Method Not Allowed", raw["error"])
+			assert.Equal(t, "method "+tt.method+" not allowed on "+tt.path, raw["message"])
 			assert.NotEmpty(t, raw["request_id"])
 			assert.Equal(t, raw["request_id"], rec.Header().Get("X-Request-ID"))
 			assert.Equal(t, "nosniff", rec.Header().Get("X-Content-Type-Options"))
