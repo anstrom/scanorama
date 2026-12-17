@@ -75,6 +75,7 @@ describe("Sidebar navigation", () => {
     renderSidebar();
     expect(screen.getByText("Networks & Discovery").closest("a")).toHaveAttribute("href", "#/networks");
     expect(screen.getByText("Hosts").closest("a")).toHaveAttribute("href", "#/hosts");
+    expect(screen.getByText("Services").closest("a")).toHaveAttribute("href", "#/services");
   });
 
   it("keeps Networks active for a linked discovery job", () => {
