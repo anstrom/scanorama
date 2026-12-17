@@ -63,3 +63,50 @@ func TestRouter_UnknownAPIPathStays404(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, rec.Code)
 	assert.Empty(t, rec.Header().Get("Allow"))
 }
+
+// A fixed path beside an {id} route is not taken for an ID: a method the
+// fixed path does not serve is 405, not a 400 "invalid id".
+func TestRouter_FixedPathBesideIDRouteIs405(t *testing.T) {
+	server, err := New(createTestConfig(), nil)
+	require.NoError(t, err)
+
+	tests := []struct {
+		method, path, allow string
+	}{
+		{http.MethodDelete, "/api/v1/networks/stats", "GET"},
+		{http.MethodPut, "/api/v1/networks/stats", "GET"},
+		{http.MethodDelete, "/api/v1/scans/export", "GET"},
+		{http.MethodPut, "/api/v1/scans/diff", "GET"},
+		{http.MethodDelete, "/api/v1/scans/activity", "GET"},
+		{http.MethodDelete, "/api/v1/hosts/export", "GET"},
+		{http.MethodPut, "/api/v1/hosts/bulk/tags", "POST"},
+		{http.MethodGet, "/api/v1/schedules/smart-scan", "POST"},
+		{http.MethodDelete, "/api/v1/schedules/smart-scan", "POST"},
+		{http.MethodPost, "/api/v1/discovery/compare", "GET"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.method+" "+tt.path, func(t *testing.T) {
+			rec := serve(t, server, tt.method, tt.path, nil)
+
+			assert.Equal(t, http.StatusMethodNotAllowed, rec.Code)
+			assert.Equal(t, tt.allow, rec.Header().Get("Allow"))
+			var raw map[string]any
+			require.NoError(t, json.NewDecoder(rec.Body).Decode(&raw))
+			assert.Equal(t, "Method Not Allowed", raw["error"])
+		})
+	}
+}
+
+// In a collection with fixed paths, an ID that is not a UUID matches no
+// route; a UUID still reaches the {id} routes.
+func TestRouter_IDRoutesMatchOnlyUUIDs(t *testing.T) {
+	server, err := New(createTestConfig(), nil)
+	require.NoError(t, err)
+
+	rec := serve(t, server, http.MethodDelete, "/api/v1/networks/not-a-uuid", nil)
+	assert.Equal(t, http.StatusNotFound, rec.Code)
+
+	rec = serve(t, server, http.MethodPatch, "/api/v1/networks/00000000-0000-0000-0000-000000000001", nil)
+	assert.Equal(t, http.StatusMethodNotAllowed, rec.Code)
+	assert.Equal(t, "DELETE, GET, PUT", rec.Header().Get("Allow"))
+}

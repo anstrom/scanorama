@@ -266,7 +266,7 @@ func TestRouter_RequestID(t *testing.T) {
 	}
 
 	t.Run("handler error carries the generated ID", func(t *testing.T) {
-		rec := serve(t, server, http.MethodGet, "/api/v1/scans/not-a-uuid", nil)
+		rec := serve(t, server, http.MethodGet, "/api/v1/groups/not-a-uuid", nil)
 
 		require.Equal(t, http.StatusBadRequest, rec.Code)
 		id := rec.Header().Get(requestid.Header)
@@ -276,7 +276,7 @@ func TestRouter_RequestID(t *testing.T) {
 	})
 
 	t.Run("handler error carries the client's ID", func(t *testing.T) {
-		rec := serve(t, server, http.MethodGet, "/api/v1/scans/not-a-uuid",
+		rec := serve(t, server, http.MethodGet, "/api/v1/groups/not-a-uuid",
 			map[string]string{requestid.Header: "client-req-1"})
 
 		require.Equal(t, http.StatusBadRequest, rec.Code)

@@ -3,7 +3,6 @@ package api
 import (
 	"encoding/json"
 	"net/http"
-	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -29,13 +28,26 @@ var undocumentedRoutes = map[string]string{
 	"ANY /swagger/": "swagger UI",
 }
 
-// pathParam matches a path parameter, with or without a mux regexp.
-var pathParam = regexp.MustCompile(`\{[^}]*\}`)
-
-// normalizePath blanks parameter names, which differ between the routes
-// ({id}) and the spec ({scanId}).
+// normalizePath blanks path parameters, whose names differ between the routes
+// ({id}) and the spec ({scanId}). A mux parameter's regexp may hold braces of
+// its own ({id:[0-9a-f]{8}-...}), so it skips to the matching close brace.
 func normalizePath(p string) string {
-	return pathParam.ReplaceAllString(p, "{}")
+	var b strings.Builder
+	depth := 0
+	for _, c := range p {
+		switch {
+		case c == '{':
+			if depth == 0 {
+				b.WriteString("{}")
+			}
+			depth++
+		case c == '}':
+			depth--
+		case depth == 0:
+			b.WriteRune(c)
+		}
+	}
+	return b.String()
 }
 
 // documentedOperations returns "METHOD /api/v1/path" for every operation in

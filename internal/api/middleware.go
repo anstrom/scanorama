@@ -126,7 +126,7 @@ func (s *Server) loggingMiddleware(next http.Handler) http.Handler {
 			pathLabel := r.URL.Path
 			if route := mux.CurrentRoute(r); route != nil {
 				if tmpl, err := route.GetPathTemplate(); err == nil && tmpl != "" {
-					pathLabel = tmpl
+					pathLabel = routeLabel(tmpl)
 				}
 			}
 			s.prom.IncrementHTTPRequests(r.Method, pathLabel, fmt.Sprintf("%d", wrapped.statusCode))
