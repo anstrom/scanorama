@@ -2,6 +2,7 @@ import { useDialogDismiss } from "../hooks/use-dialog-dismiss";
 import { useState, useId } from "react";
 import { X, Loader2, Network } from "lucide-react";
 import { Button } from "./button";
+import { PaginationBar } from "./pagination-bar";
 import { useNetworks } from "../api/hooks/use-networks";
 import { useCreateScan, useStartScan } from "../api/hooks/use-scans";
 import {
@@ -67,10 +68,17 @@ export function RunScanModal({
   const [error, setError] = useState<string | null>(null);
   const { toast } = useToast();
 
+  const [networkPage, setNetworkPage] = useState(1);
   const { data: networksData, isLoading: networksLoading } = useNetworks({
-    page: 1,
-    page_size: 200,
+    page: networkPage,
+    page_size: 100,
   });
+  const totalNetworkPages = Math.max(networkPage, networksData?.pagination?.total_pages ?? 1);
+  function changeNetworkPage(page: number) {
+    setSelectedNetworkId("");
+    setNetworkPage(page);
+    setError(null);
+  }
   const networks = networksData?.data ?? [];
   const selectedNetwork =
     networks.find((n) => n.id === selectedNetworkId) ?? null;
@@ -387,6 +395,15 @@ export function RunScanModal({
                     </select>
                   )}
 
+                  {totalNetworkPages > 1 && (
+                    <PaginationBar
+                      page={networkPage}
+                      totalPages={totalNetworkPages}
+                      onPrev={() => changeNetworkPage(networkPage - 1)}
+                      onNext={() => changeNetworkPage(networkPage + 1)}
+                      className="border-0 pt-0"
+                    />
+                  )}
                   {/* Selected network info pill */}
                   {selectedNetwork && (
                     <div className="flex items-center gap-2 px-3 py-2 rounded bg-surface-raised border border-border/50 text-xs">

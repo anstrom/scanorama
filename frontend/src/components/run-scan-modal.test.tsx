@@ -1019,3 +1019,22 @@ describe("RunScanModal Smart", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 });
+
+it("allows a later network page and drops the previous selection", async () => {
+  const user = userEvent.setup();
+  mockUseNetworks.mockImplementation(({ page = 1 } = {}) => ({
+    data: {
+      data: [{ id: "network-" + page, cidr: "192.0.2.0/24" }],
+      pagination: { page, total_pages: 2, total_items: 101 },
+    },
+    isLoading: false,
+  } as unknown as ReturnType<typeof useNetworks>));
+  render(<RunScanModal onClose={vi.fn()} />);
+  await user.click(screen.getByRole("radio", { name: "Network" }));
+  await user.selectOptions(screen.getByLabelText("Select network"), "network-1");
+  await user.click(screen.getByRole("button", { name: "Next page" }));
+  expect(mockUseNetworks).toHaveBeenLastCalledWith({ page: 2, page_size: 100 });
+  expect(screen.getByLabelText("Select network")).toHaveValue("");
+  await user.selectOptions(screen.getByLabelText("Select network"), "network-2");
+  expect(screen.getByLabelText("Select network")).toHaveValue("network-2");
+});
