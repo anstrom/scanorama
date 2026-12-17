@@ -374,7 +374,7 @@ func TestBuildSSHBanner(t *testing.T) {
 func TestKeyTypeFromPublicKey(t *testing.T) {
 	ecKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
-	assert.Equal(t, "ECDSA", keyTypeFromPublicKey(ecKey.Public()))
+	assert.Equal(t, "ECDSA P-256", keyTypeFromPublicKey(ecKey.Public()))
 	assert.Equal(t, "", keyTypeFromPublicKey(nil))
 	assert.Equal(t, "", keyTypeFromPublicKey("unknown"))
 }

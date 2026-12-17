@@ -5,6 +5,7 @@ package enrichment
 import (
 	"context"
 	"crypto/ecdsa"
+	"crypto/ed25519"
 	"crypto/rsa"
 	"crypto/tls"
 	"crypto/x509"
@@ -20,6 +21,8 @@ import (
 
 	"github.com/google/uuid"
 
+	zcrypto_rsa "github.com/zmap/zcrypto/rsa"
+	zcrypto_tls "github.com/zmap/zcrypto/tls"
 	zcrypto_x509 "github.com/zmap/zcrypto/x509"
 	"github.com/zmap/zgrab2"
 	zgrabhttp_lib "github.com/zmap/zgrab2/lib/http"
@@ -50,11 +53,15 @@ const (
 
 	srvProtoTCP = "tcp"
 
-	tlsVersion10 = "TLS 1.0"
-	tlsVersion11 = "TLS 1.1"
-	tlsVersion12 = "TLS 1.2"
-	tlsVersion13 = "TLS 1.3"
+	tlsVersionSSL30 = "SSL 3.0"
+	tlsVersion10    = "TLS 1.0"
+	tlsVersion11    = "TLS 1.1"
+	tlsVersion12    = "TLS 1.2"
+	tlsVersion13    = "TLS 1.3"
 )
+
+// versionSSL30 is the SSL 3.0 protocol version; crypto/tls dropped its constant.
+const versionSSL30 uint16 = 0x0300
 
 // tlsPorts is the set of port numbers that should receive a TLS/HTTPS probe.
 var tlsPorts = map[int]bool{
@@ -715,14 +722,13 @@ func (g *BannerGrabber) storeZGrabCert(ctx context.Context, t BannerTarget, port
 		Port:   port,
 	}
 
-	// Cipher suite and TLS version from ServerHello.
+	// Cipher suite and negotiated TLS version from ServerHello.
 	if hs.ServerHello != nil {
 		cs := hs.ServerHello.CipherSuite.String()
 		if cs != "" {
 			cert.CipherSuite = &cs
 		}
-		tlsVer := hs.ServerHello.Version.String()
-		if tlsVer != "" {
+		if tlsVer := zgrabTLSVersion(hs.ServerHello); tlsVer != "" {
 			cert.TLSVersion = &tlsVer
 		}
 	}
@@ -888,23 +894,57 @@ func keyTypeFromCert(cert *x509.Certificate) string {
 	return keyTypeFromPublicKey(cert.PublicKey)
 }
 
-// keyTypeFromPublicKey returns a short string describing the public key algorithm
-// for any public key value (handles both stdlib and zcrypto certificates, since
-// both use stdlib crypto/rsa and crypto/ecdsa key types).
+// keyTypeFromPublicKey describes a public key as algorithm plus size or curve:
+// "RSA-2048", "ECDSA P-256", "Ed25519". It handles stdlib and zcrypto keys
+// (zcrypto has its own RSA type and wraps ECDSA keys in AugmentedECDSA) and returns "" for any other
+// key type.
 func keyTypeFromPublicKey(pub any) string {
-	switch pub.(type) {
+	switch k := pub.(type) {
 	case *rsa.PublicKey:
-		return "RSA"
+		return fmt.Sprintf("RSA-%d", k.N.BitLen())
+	case *zcrypto_rsa.PublicKey: // zcrypto parses RSA keys into its own type
+		return fmt.Sprintf("RSA-%d", k.N.BitLen())
 	case *ecdsa.PublicKey:
-		return "ECDSA"
+		return ecdsaKeyType(k)
+	case *zcrypto_x509.AugmentedECDSA:
+		return ecdsaKeyType(k.Pub)
+	case ed25519.PublicKey:
+		return "Ed25519"
 	default:
 		return ""
 	}
 }
 
+// ecdsaKeyType returns "ECDSA <curve>", or "ECDSA" when the curve is unknown.
+func ecdsaKeyType(k *ecdsa.PublicKey) string {
+	if k == nil || k.Curve == nil || k.Params() == nil || k.Params().Name == "" {
+		return "ECDSA"
+	}
+	return "ECDSA " + k.Params().Name
+}
+
+// zgrabTLSVersion returns the TLS version a zgrab2 handshake negotiated, in the
+// same format as tlsVersionString. In TLS 1.3 ServerHello.Version is the legacy
+// value 1.2; the negotiated version is in the supported_versions extension.
+func zgrabTLSVersion(sh *zcrypto_tls.ServerHello) string {
+	if sh == nil {
+		return ""
+	}
+	v := sh.Version
+	if sh.SupportedVersions != nil && sh.SupportedVersions.SelectedVersion != 0 {
+		v = sh.SupportedVersions.SelectedVersion
+	}
+	if v == 0 {
+		return ""
+	}
+	return tlsVersionString(uint16(v))
+}
+
 // tlsVersionString converts a tls.Version uint16 to a readable string.
 func tlsVersionString(v uint16) string {
 	switch v {
+	case versionSSL30:
+		return tlsVersionSSL30
 	case tls.VersionTLS10:
 		return tlsVersion10
 	case tls.VersionTLS11:
