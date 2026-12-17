@@ -6862,6 +6862,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
+                    "409": {
+                        "description": "The name is taken, or the schedule is a smart scan",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
@@ -7168,6 +7174,78 @@ const docTemplate = `{
                     },
                     "503": {
                         "description": "No scheduler is running",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/schedules/{scheduleId}/smart-scan": {
+            "put": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Replaces a smart scan schedule's name, cron expression, enabled state and settings.\nA schedule of another type is a conflict.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Schedules"
+                ],
+                "summary": "Update a scheduled Smart Scan",
+                "operationId": "updateSmartScanSchedule",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Schedule ID",
+                        "name": "scheduleId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Smart scan schedule config",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.SmartScanScheduleRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ScheduleResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Not a smart scan schedule, or the name is taken",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -11092,6 +11170,9 @@ const docTemplate = `{
                 "last_run": {
                     "type": "string"
                 },
+                "limit": {
+                    "type": "integer"
+                },
                 "live_hosts_only": {
                     "description": "LiveHostsOnly, ProfileID, OSFamily and MaxAgeHours apply to scan\nschedules: which of the network's hosts to scan, and with which profile.",
                     "type": "boolean"
@@ -11103,6 +11184,9 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "max_run_time": {
+                    "type": "integer"
+                },
+                "max_staleness_hours": {
                     "type": "integer"
                 },
                 "method": {
@@ -11117,6 +11201,9 @@ const docTemplate = `{
                     ]
                 },
                 "name": {
+                    "type": "string"
+                },
+                "network_cidr": {
                     "type": "string"
                 },
                 "network_id": {
@@ -11159,6 +11246,10 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "run_count": {
+                    "type": "integer"
+                },
+                "score_threshold": {
+                    "description": "ScoreThreshold, MaxStalenessHours, NetworkCIDR and Limit are a smart\nscan schedule's settings.",
                     "type": "integer"
                 },
                 "status": {

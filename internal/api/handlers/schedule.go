@@ -50,6 +50,9 @@ const (
 	scheduleJobConfigTags      = "tags"
 	scheduleJobConfigOptions   = "options"
 	scheduleJobConfigLimit     = "limit"
+	scheduleJobConfigScore     = "score_threshold"
+	scheduleJobConfigStaleness = "max_staleness_hours"
+	scheduleJobConfigCIDR      = "network_cidr"
 )
 
 // ScheduleHandler handles schedule-related API endpoints.
@@ -125,23 +128,29 @@ type ScheduleResponse struct {
 	DetectOS bool   `json:"detect_os,omitempty"`
 	// LiveHostsOnly, ProfileID, OSFamily and MaxAgeHours apply to scan
 	// schedules: which of the network's hosts to scan, and with which profile.
-	LiveHostsOnly bool           `json:"live_hosts_only,omitempty"`
-	ProfileID     string         `json:"profile_id,omitempty"`
-	OSFamily      []string       `json:"os_family,omitempty"`
-	MaxAgeHours   int            `json:"max_age_hours,omitempty"`
-	DiscoverFirst bool           `json:"discover_first,omitempty"`
-	Status        string         `json:"status"`
-	LastRun       *time.Time     `json:"last_run,omitempty"`
-	NextRun       *time.Time     `json:"next_run,omitempty"`
-	RunCount      int            `json:"run_count"`
-	SuccessCount  int            `json:"success_count"`
-	ErrorCount    int            `json:"error_count"`
-	LastError     string         `json:"last_error,omitempty"`
-	LastDuration  *time.Duration `json:"last_duration,omitempty"`
-	AvgDuration   *time.Duration `json:"avg_duration,omitempty"`
-	CreatedAt     time.Time      `json:"created_at"`
-	UpdatedAt     time.Time      `json:"updated_at"`
-	CreatedBy     string         `json:"created_by,omitempty"`
+	LiveHostsOnly bool     `json:"live_hosts_only,omitempty"`
+	ProfileID     string   `json:"profile_id,omitempty"`
+	OSFamily      []string `json:"os_family,omitempty"`
+	MaxAgeHours   int      `json:"max_age_hours,omitempty"`
+	DiscoverFirst bool     `json:"discover_first,omitempty"`
+	// ScoreThreshold, MaxStalenessHours, NetworkCIDR and Limit are a smart
+	// scan schedule's settings.
+	ScoreThreshold    int            `json:"score_threshold,omitempty"`
+	MaxStalenessHours int            `json:"max_staleness_hours,omitempty"`
+	NetworkCIDR       string         `json:"network_cidr,omitempty"`
+	Limit             int            `json:"limit,omitempty"`
+	Status            string         `json:"status"`
+	LastRun           *time.Time     `json:"last_run,omitempty"`
+	NextRun           *time.Time     `json:"next_run,omitempty"`
+	RunCount          int            `json:"run_count"`
+	SuccessCount      int            `json:"success_count"`
+	ErrorCount        int            `json:"error_count"`
+	LastError         string         `json:"last_error,omitempty"`
+	LastDuration      *time.Duration `json:"last_duration,omitempty"`
+	AvgDuration       *time.Duration `json:"avg_duration,omitempty"`
+	CreatedAt         time.Time      `json:"created_at"`
+	UpdatedAt         time.Time      `json:"updated_at"`
+	CreatedBy         string         `json:"created_by,omitempty"`
 }
 
 // ListSchedules handles GET /api/v1/schedules - list all schedules with pagination.
@@ -278,6 +287,7 @@ func (h *ScheduleHandler) GetSchedule(w http.ResponseWriter, r *http.Request) {
 //	@Failure	404 {object} ErrorResponse
 //	@Failure	500 {object} ErrorResponse
 //	@Security	ApiKeyAuth
+//	@Failure	409 {object} ErrorResponse "The name is taken, or the schedule is a smart scan"
 //	@Router	/schedules/{scheduleId} [put]
 //	@ID	updateSchedule
 func (h *ScheduleHandler) UpdateSchedule(w http.ResponseWriter, r *http.Request) {
@@ -571,12 +581,7 @@ func (h *ScheduleHandler) CreateSmartScanSchedule(w http.ResponseWriter, r *http
 		JobType:        db.ScheduledJobTypeSmartScan,
 		CronExpression: req.CronExpr,
 		Enabled:        req.Enabled,
-		JobConfig: map[string]interface{}{
-			"score_threshold":      req.ScoreThreshold,
-			"max_staleness_hours":  req.MaxStalenessHours,
-			"network_cidr":         req.NetworkCIDR,
-			scheduleJobConfigLimit: req.Limit,
-		},
+		JobConfig:      smartScanJobConfig(&req),
 	}
 	schedule, err := h.service.CreateSchedule(r.Context(), input)
 	if err != nil {
@@ -597,6 +602,95 @@ func (h *ScheduleHandler) CreateSmartScanSchedule(w http.ResponseWriter, r *http
 	writeJSON(w, r, http.StatusCreated, h.scheduleToResponse(schedule))
 	if h.metrics != nil {
 		h.metrics.Counter("api_smart_scan_schedules_created_total", nil)
+	}
+}
+
+// smartScanJobConfig is the job config the scheduler reads as
+// scheduler.SmartScanJobConfig.
+func smartScanJobConfig(req *SmartScanScheduleRequest) map[string]interface{} {
+	return map[string]interface{}{
+		scheduleJobConfigScore:     req.ScoreThreshold,
+		scheduleJobConfigStaleness: req.MaxStalenessHours,
+		scheduleJobConfigCIDR:      req.NetworkCIDR,
+		scheduleJobConfigLimit:     req.Limit,
+	}
+}
+
+// UpdateSmartScanSchedule handles PUT /api/v1/schedules/{id}/smart-scan —
+// updates a smart scan schedule's name, cron expression, enabled state and
+// settings.
+//
+//	@Summary		Update a scheduled Smart Scan
+//	@Description	Replaces a smart scan schedule's name, cron expression, enabled state and settings.
+//	@Description	A schedule of another type is a conflict.
+//	@Tags			Schedules
+//	@Accept			json
+//	@Produce		json
+//	@Param			scheduleId	path		string						true	"Schedule ID"	format(uuid)
+//	@Param			body		body		SmartScanScheduleRequest	true	"Smart scan schedule config"
+//	@Success		200			{object}	ScheduleResponse
+//	@Failure		400			{object}	ErrorResponse
+//	@Failure		404			{object}	ErrorResponse
+//	@Failure		409			{object}	ErrorResponse	"Not a smart scan schedule, or the name is taken"
+//	@Failure		500			{object}	ErrorResponse
+//	@Security		ApiKeyAuth
+//	@Router			/schedules/{scheduleId}/smart-scan [put]
+//	@ID				updateSmartScanSchedule
+func (h *ScheduleHandler) UpdateSmartScanSchedule(w http.ResponseWriter, r *http.Request) {
+	scheduleID, err := extractUUIDFromPath(r)
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, err)
+		return
+	}
+	var req SmartScanScheduleRequest
+	if err := parseJSON(r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, err)
+		return
+	}
+	if err := h.validateSmartScanScheduleRequest(&req); err != nil {
+		writeError(w, r, http.StatusBadRequest, err)
+		return
+	}
+	existing, err := h.service.GetSchedule(r.Context(), scheduleID)
+	if err != nil {
+		h.writeSmartScanUpdateError(w, r, &req, err)
+		return
+	}
+	if existing.JobType != db.ScheduledJobTypeSmartScan {
+		writeError(w, r, http.StatusConflict, fmt.Errorf("schedule is not a smart scan schedule"))
+		return
+	}
+	schedule, err := h.service.UpdateSchedule(r.Context(), scheduleID, db.UpdateScheduleInput{
+		Name:           &req.Name,
+		CronExpression: &req.CronExpr,
+		Enabled:        &req.Enabled,
+		JobConfig:      smartScanJobConfig(&req),
+	})
+	if err != nil {
+		h.writeSmartScanUpdateError(w, r, &req, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, h.scheduleToResponse(schedule))
+	if h.metrics != nil {
+		h.metrics.Counter("api_schedules_updated_total", nil)
+	}
+}
+
+// writeSmartScanUpdateError answers a failed smart scan schedule update.
+func (h *ScheduleHandler) writeSmartScanUpdateError(
+	w http.ResponseWriter, r *http.Request, req *SmartScanScheduleRequest, err error,
+) {
+	switch {
+	case errors.IsCode(err, errors.CodeValidation):
+		writeError(w, r, http.StatusBadRequest, err)
+	case errors.IsNotFound(err):
+		writeError(w, r, http.StatusNotFound, fmt.Errorf("schedule not found"))
+	case errors.IsConflict(err):
+		writeError(w, r, http.StatusConflict, fmt.Errorf("a schedule named %q already exists", req.Name))
+	default:
+		h.logger.Error("Failed to update smart scan schedule",
+			"request_id", getRequestIDFromContext(r.Context()), "error", err)
+		writeError(w, r, http.StatusInternalServerError, fmt.Errorf("failed to update smart scan schedule: %w", err))
 	}
 }
 
@@ -678,6 +772,11 @@ func (h *ScheduleHandler) checkChangedScheduleReferences(
 		h.logger.Error("Failed to load schedule for update",
 			"request_id", getRequestIDFromContext(r.Context()), "error", err)
 		writeError(w, r, http.StatusInternalServerError, fmt.Errorf("failed to update schedule: %w", err))
+		return false
+	}
+	if existing.JobType == db.ScheduledJobTypeSmartScan {
+		writeError(w, r, http.StatusConflict,
+			fmt.Errorf("a smart scan schedule is updated with PUT /schedules/{id}/smart-scan"))
 		return false
 	}
 	var stored ScheduleResponse
@@ -1023,6 +1122,24 @@ func applyJobTargetingToScheduleResponse(cfg map[string]interface{}, resp *Sched
 	}
 	if v, ok := cfg[scheduleJobConfigDiscover].(bool); ok {
 		resp.DiscoverFirst = v
+	}
+	applySmartScanSettingsToResponse(cfg, resp)
+}
+
+// applySmartScanSettingsToResponse copies a smart scan schedule's settings
+// back onto the response.
+func applySmartScanSettingsToResponse(cfg map[string]interface{}, resp *ScheduleResponse) {
+	if v, ok := cfg[scheduleJobConfigScore].(float64); ok {
+		resp.ScoreThreshold = int(v)
+	}
+	if v, ok := cfg[scheduleJobConfigStaleness].(float64); ok {
+		resp.MaxStalenessHours = int(v)
+	}
+	if v, ok := cfg[scheduleJobConfigCIDR].(string); ok {
+		resp.NetworkCIDR = v
+	}
+	if v, ok := cfg[scheduleJobConfigLimit].(float64); ok {
+		resp.Limit = int(v)
 	}
 	if families, ok := cfg[scheduleJobConfigOSFamily].([]interface{}); ok {
 		for _, f := range families {
