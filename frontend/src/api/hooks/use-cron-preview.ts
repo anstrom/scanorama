@@ -1,7 +1,19 @@
 import { useEffect, useState } from "react";
 import { api } from "../client";
+import { formatSchedulerTime } from "../../lib/utils";
 
-type Preview = { expression: string; next?: string; error?: string; unavailable?: boolean };
+export const PREVIEW_TIMEOUT_MS = 5000;
+const DEBOUNCE_MS = 300;
+
+export type PreviewRun = { scheduler: string; local: string | null };
+type Preview = {
+  expression: string;
+  next?: string;
+  runs?: PreviewRun[];
+  timezone?: string;
+  error?: string;
+  unavailable?: boolean;
+};
 
 export function useCronPreview(expression: string) {
   const [preview, setPreview] = useState<Preview>();
@@ -9,29 +21,38 @@ export function useCronPreview(expression: string) {
     if (!expression) return;
     const controller = new AbortController();
     const { signal } = controller;
+    let timedOut = false;
+    let timeout: ReturnType<typeof setTimeout> | undefined;
     async function load() {
+      // A hung request must not leave the form on "Checking schedule…".
+      timeout = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, PREVIEW_TIMEOUT_MS);
       try {
         const { data, response } = await api.GET("/schedules/preview", {
           params: { query: { cron_expr: expression } },
           signal,
         });
-        if (signal.aborted) return;
+        if (signal.aborted && !timedOut) return;
         if (response.status === 400) {
           setPreview({ expression, error: "Enter a valid five-field cron expression that can occur." });
           return;
         }
-        if (!data?.next_run) throw new Error();
-        const date = new Date(data.next_run);
-        if (!Number.isFinite(date.getTime())) throw new Error();
-        const next = date.toLocaleString(undefined, { timeZoneName: "short" });
-        if (!signal.aborted) setPreview({ expression, next });
+        const stamps = data?.next_runs?.length ? data.next_runs : data?.next_run ? [data.next_run] : [];
+        if (stamps.some((s) => !Number.isFinite(new Date(s).getTime())) || stamps.length === 0) throw new Error();
+        const runs = stamps.map((s) => formatSchedulerTime(s, data?.timezone));
+        setPreview({ expression, next: runs[0].scheduler, runs, timezone: data?.timezone });
       } catch {
-        if (!signal.aborted) setPreview({ expression, unavailable: true });
+        if (!signal.aborted || timedOut) setPreview({ expression, unavailable: true });
+      } finally {
+        clearTimeout(timeout);
       }
     }
-    const timer = setTimeout(load, 300);
+    const timer = setTimeout(load, DEBOUNCE_MS);
     return () => {
       clearTimeout(timer);
+      clearTimeout(timeout);
       controller.abort();
     };
   }, [expression]);

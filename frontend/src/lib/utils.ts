@@ -67,6 +67,39 @@ export function formatAbsoluteTime(date: string | Date): string {
   return new Date(date).toLocaleString();
 }
 
+// formatInZone renders an instant in an IANA zone with its short name, e.g.
+// "12/18/2026, 2:00:00 AM CET". An unknown zone falls back to UTC, labeled.
+export function formatInZone(date: string | Date, timeZone?: string): string {
+  const d = new Date(date);
+  if (Number.isNaN(d.getTime())) return "—";
+  try {
+    return d.toLocaleString(undefined, { timeZone, timeZoneName: "short" });
+  } catch {
+    return d.toLocaleString(undefined, { timeZone: "UTC", timeZoneName: "short" });
+  }
+}
+
+// formatSchedulerTime renders an instant the way the scheduler sees it, and
+// adds the browser-local equivalent only when it reads differently.
+export function formatSchedulerTime(
+  date: string | Date,
+  schedulerZone?: string,
+): { scheduler: string; local: string | null } {
+  const scheduler = formatInZone(date, schedulerZone);
+  if (!schedulerZone) return { scheduler, local: null };
+  const d = new Date(date);
+  if (Number.isNaN(d.getTime())) return { scheduler, local: null };
+  let zoned: string;
+  try {
+    zoned = d.toLocaleString(undefined, { timeZone: schedulerZone, hour12: false });
+  } catch {
+    // An unknown zone was already shown as UTC by formatInZone.
+    zoned = d.toLocaleString(undefined, { timeZone: "UTC", hour12: false });
+  }
+  const sameClock = zoned === d.toLocaleString(undefined, { hour12: false });
+  return { scheduler, local: sameClock ? null : formatInZone(date) };
+}
+
 export function describeCron(expr: string): string {
   const parts = expr.trim().split(/\s+/);
   if (parts.length !== 5) return expr;
@@ -86,12 +119,21 @@ export function describeCron(expr: string): string {
   const timeStr = (h: string, m: string) =>
     `${h.padStart(2, "0")}:${m.padStart(2, "0")}`;
 
+  const step = (v: string) => /^\*\/([1-9]\d*)$/.exec(v)?.[1];
+  const plural = (n: string, unit: string) =>
+    n === "1" ? `Every ${unit}` : `Every ${n} ${unit}s`;
+  if (step(min) && [hr, dom, month, dow].every(allStar))
+    return plural(step(min)!, "minute");
+  if (min === "0" && step(hr) && [dom, month, dow].every(allStar))
+    return plural(step(hr)!, "hour");
+
   if ([min, hr, dom, month, dow].every(allStar)) return "Every minute";
   if (allStar(min) && [hr, dom, month, dow].every(allStar))
     return "Every minute"; // same
-  if (!allStar(hr) && min === "0" && [dom, month, dow].every(allStar))
+  const num = (v: string) => /^\d+$/.test(v);
+  if (num(hr) && min === "0" && [dom, month, dow].every(allStar))
     return `Every day at ${timeStr(hr, "0")}`;
-  if (!allStar(min) && !allStar(hr) && [dom, month, dow].every(allStar))
+  if (num(min) && num(hr) && [dom, month, dow].every(allStar))
     return `Every day at ${timeStr(hr, min)}`;
   if (!allStar(min) && allStar(hr) && [dom, month, dow].every(allStar))
     return `Every hour at :${min.padStart(2, "0")}`;

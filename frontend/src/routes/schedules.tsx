@@ -20,6 +20,7 @@ import { useToast } from "../components/toast-provider";
 import {
   formatRelativeTime,
   formatAbsoluteTime,
+  formatSchedulerTime,
   cn,
   describeCron,
 } from "../lib/utils";
@@ -45,6 +46,26 @@ const SCHEDULE_COLUMNS: ColumnDef[] = [
 type StatusFilter = "all" | "enabled" | "disabled";
 
 // ── Badge ─────────────────────────────────────────────────────────────────────
+
+// schedulerTitle is a tooltip with the instant in scheduler time and, when it
+// reads differently, in the browser's time.
+function schedulerTitle(date: string, timezone?: string): string {
+  const { scheduler, local } = formatSchedulerTime(date, timezone);
+  return local
+    ? `Scheduler time: ${scheduler}\nYour time: ${local}`
+    : `Scheduler time: ${scheduler}`;
+}
+
+function NextRunText({ nextRun, timezone }: { nextRun: string; timezone?: string }) {
+  const { scheduler, local } = formatSchedulerTime(nextRun, timezone);
+  return (
+    <span title={schedulerTitle(nextRun, timezone)}>
+      {formatRelativeTime(nextRun, { future: true })}
+      <span className="block">Scheduler time: {scheduler}</span>
+      {local && <span className="block">Your time: {local}</span>}
+    </span>
+  );
+}
 
 function ScheduleEnabledBadge({ enabled }: { enabled: boolean }) {
   return (
@@ -430,10 +451,7 @@ function ScheduleDetailPanel({
               label="Next run"
               value={
                 s.next_run ? (
-                  <span title={formatAbsoluteTime(s.next_run)}>
-                    {formatRelativeTime(s.next_run, { future: true })} (
-                    {formatAbsoluteTime(s.next_run)})
-                  </span>
+                  <NextRunText nextRun={s.next_run} timezone={s.timezone} />
                 ) : (
                   "—"
                 )
@@ -701,7 +719,7 @@ export function SchedulesPage() {
                         className="px-4 py-2.5 text-text-muted whitespace-nowrap"
                         title={
                           schedule.next_run
-                            ? formatAbsoluteTime(schedule.next_run)
+                            ? schedulerTitle(schedule.next_run, schedule.timezone)
                             : undefined
                         }
                       >

@@ -331,9 +331,10 @@ describe("SchedulesPage — row data", () => {
     const row = rows.find((r) => within(r).queryByText(/^in (59m|1h)$/));
     expect(row).toBeTruthy();
     const cell = within(row!).getByText(/^in (59m|1h)$/).closest("td");
-    expect(cell?.getAttribute("title")).toBe(
-      formatAbsoluteTime(mockSchedules[0].next_run as string),
+    expect(cell?.getAttribute("title")).toContain(
+      formatAbsoluteTime(mockSchedules[0].next_run as string).split(",")[0],
     );
+    expect(cell?.getAttribute("title")).toMatch(/^Scheduler time: /);
   });
 
   it("shows em-dash for missing next_run and last_run", () => {
@@ -382,6 +383,41 @@ describe("SchedulesPage — filter", () => {
 });
 
 // ── Detail panel ──────────────────────────────────────────────────────────────
+
+describe("SchedulesPage — scheduler time", () => {
+  function withTimezone(timezone: string) {
+    mockUseSchedules.mockReturnValue(
+      makeUseSchedulesResult({
+        data: {
+          data: mockSchedules.map((s) => ({ ...s, timezone })),
+          pagination: mockPagination,
+        },
+      }),
+    );
+  }
+
+  it("shows scheduler time and your time in the detail panel", async () => {
+    withTimezone("Pacific/Kiritimati");
+    render(<SchedulesPage />);
+    await userEvent.click(screen.getByText("Daily Scan").closest("tr")!);
+    const panel = screen.getByRole("dialog", { name: /schedule details/i });
+    expect(panel).toHaveTextContent(/Scheduler time: .*GMT\+14/);
+    expect(panel).toHaveTextContent("Your time:");
+  });
+
+  it.each(["CEST", "posix/Europe/Oslo", "Not/AZone"])(
+    "falls back to UTC instead of crashing for the zone %s",
+    async (zone) => {
+      withTimezone(zone);
+      render(<SchedulesPage />);
+      const row = screen.getByText("Daily Scan").closest("tr")!;
+      expect(row.querySelector('td[title^="Scheduler time"]')?.getAttribute("title")).toMatch(/UTC/);
+      await userEvent.click(row);
+      const panel = screen.getByRole("dialog", { name: /schedule details/i });
+      expect(panel).toHaveTextContent(/Scheduler time: .*UTC/);
+    },
+  );
+});
 
 describe("SchedulesPage — detail panel", () => {
   it("opens the detail panel when a row is clicked", async () => {
