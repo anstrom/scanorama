@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/devicetype"
 	"github.com/anstrom/scanorama/internal/enrichment"
 	apierrors "github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/osfamily"
@@ -39,12 +40,20 @@ const maxBatchHostsQuery = 500
 // for a specific host.
 type ScanStage struct {
 	// Stage is the recommended next step; skip means nothing is needed.
-	Stage       string  `json:"stage" enums:"os_detection,port_expansion,service_scan,identity_enrichment,refresh,skip"`
-	ScanType    string  `json:"scan_type"`            // nmap scan type to use
-	Ports       string  `json:"ports"`                // port specification
-	OSDetection bool    `json:"os_detection"`         // whether to enable OS fingerprinting
-	ProfileID   *string `json:"profile_id,omitempty"` // profile to attribute the scan to (may be nil)
-	Reason      string  `json:"reason"`               // human-readable explanation
+	Stage string `json:"stage" enums:"os_detection,port_expansion,service_scan,identity_enrichment,device_identification,refresh,skip"` //nolint:lll // swagger enum list
+	// ScanType is the nmap scan type to use.
+	ScanType string `json:"scan_type"`
+	// Ports is the port specification.
+	Ports string `json:"ports"`
+	// OSDetection is whether to enable OS fingerprinting.
+	OSDetection bool `json:"os_detection"`
+	// ProfileID is the profile to attribute the scan to (may be nil).
+	ProfileID *string `json:"profile_id,omitempty"`
+	// Reason is a human-readable explanation.
+	Reason string `json:"reason"`
+	// runOptions is the nmap tuning the stage takes from its profile
+	// (timing, -sV, scripts); nil for none.
+	runOptions *db.ScanRunOptions
 }
 
 // SuggestionGroup aggregates hosts that share the same knowledge gap.
@@ -141,6 +150,21 @@ const (
 	stagePortExpansion = "port_expansion"
 	stageServiceScan   = "service_scan"
 	stageRefresh       = "refresh"
+	// stageDeviceIdentification probes the device type classifier's ports
+	// on a host whose type is unknown or low confidence.
+	stageDeviceIdentification = "device_identification"
+)
+
+// Device identification stage tuning.
+const (
+	// deviceTypeLowConfidence is the classifier confidence below which a
+	// host's type is uncertain enough to probe for more evidence. One rule
+	// alone (a host name, a vendor) scores 40-49.
+	deviceTypeLowConfidence = 50
+	// identificationRetryInterval is how long after a device identification
+	// scan the stage is not recommended again for the host: what the scan
+	// could not identify, a rerun soon after will not either.
+	identificationRetryInterval = 7 * 24 * time.Hour
 )
 
 // Stage-specific fallback port strings. Referenced by both SmartScanService
@@ -399,30 +423,25 @@ func (s *SmartScanService) evaluateHost(
 	}
 
 	hasOS := host.OSFamily != nil && *host.OSFamily != ""
-
-	hasOpenPorts, err := s.hasOpenPortsFn(ctx, host.ID)
-	if err != nil {
-		s.logger.Warn("Failed to check open ports", "host_id", host.ID, "error", err)
-		hasOpenPorts = false
-	}
-
-	hasServices, err := s.hasServicesFn(ctx, host.ID)
-	if err != nil {
-		s.logger.Warn("Failed to check service data", "host_id", host.ID, "error", err)
-		hasServices = false
-	}
-
+	hasOpenPorts, hasServices := s.portKnowledge(ctx, host)
 	isStale := time.Since(host.LastSeen) > staleThreshold
+	identify := host.Status == "up" && needsDeviceIdentification(host)
+
+	if !hasOS && host.Status == "up" {
+		return s.stageOSDetection(ctx, host), nil
+	}
+	// A host whose device type is uncertain moves past a gap stage that was
+	// already tried, so an unnamed host or one whose port or service scan
+	// found nothing still reaches device identification.
+	for _, gap := range gapStages(host, hasOS, hasOpenPorts, hasServices) {
+		if !identify || !s.stageTriedRecently(ctx, host, gap) {
+			return s.stageForGap(ctx, host, gap), nil
+		}
+	}
 
 	switch {
-	case !hasOS && host.Status == "up":
-		return s.stageOSDetection(ctx, host), nil
-	case host.Status == "up" && !hasUsableHostName(host):
-		return s.stageIdentityEnrichment(ctx, host), nil
-	case hasOS && !hasOpenPorts:
-		return s.stageWithProfile(ctx, host, stagePortExpansion), nil
-	case hasOpenPorts && !hasServices:
-		return s.stageWithProfile(ctx, host, stageServiceScan), nil
+	case identify && !s.stageTriedRecently(ctx, host, stageDeviceIdentification):
+		return s.stageDeviceIdentification(ctx), nil
 	case isStale:
 		ports := portListStr(ctx, s.portListResolver, stageRefresh, host, refreshPorts)
 		return &ScanStage{
@@ -434,6 +453,133 @@ func (s *SmartScanService) evaluateHost(
 	default:
 		return &ScanStage{Stage: stageSkip, Reason: "host knowledge is sufficient"}, nil
 	}
+}
+
+// portKnowledge reports whether the host has an open port and an identified
+// service. A failed check counts as no.
+func (s *SmartScanService) portKnowledge(ctx context.Context, host *db.Host) (hasOpenPorts, hasServices bool) {
+	hasOpenPorts, err := s.hasOpenPortsFn(ctx, host.ID)
+	if err != nil {
+		s.logger.Warn("Failed to check open ports", "host_id", host.ID, "error", err)
+		hasOpenPorts = false
+	}
+	hasServices, err = s.hasServicesFn(ctx, host.ID)
+	if err != nil {
+		s.logger.Warn("Failed to check service data", "host_id", host.ID, "error", err)
+		hasServices = false
+	}
+	return hasOpenPorts, hasServices
+}
+
+// needsDeviceIdentification reports whether the host's device type is
+// unknown or low confidence and may be re-inferred: a manual type is the
+// user's call.
+func needsDeviceIdentification(host *db.Host) bool {
+	if host.DeviceTypeSource != nil && *host.DeviceTypeSource == string(devicetype.SourceManual) {
+		return false
+	}
+	if host.DeviceType == nil || *host.DeviceType == "" || *host.DeviceType == string(devicetype.Unknown) {
+		return true
+	}
+	return host.DeviceTypeConfidence == nil || *host.DeviceTypeConfidence < deviceTypeLowConfidence
+}
+
+// gapStages returns the knowledge-gap stages that apply to the host, in the
+// order smart scan runs them: identity enrichment, port expansion, service
+// scan.
+func gapStages(host *db.Host, hasOS, hasOpenPorts, hasServices bool) []string {
+	gaps := make([]string, 0, 3) //nolint:mnd // one per gap stage
+	if host.Status == "up" && !hasUsableHostName(host) {
+		gaps = append(gaps, stageIdentityEnrichment)
+	}
+	if hasOS && !hasOpenPorts {
+		gaps = append(gaps, stagePortExpansion)
+	}
+	if hasOpenPorts && !hasServices {
+		gaps = append(gaps, stageServiceScan)
+	}
+	return gaps
+}
+
+// stageForGap returns the ScanStage for one of gapStages.
+func (s *SmartScanService) stageForGap(ctx context.Context, host *db.Host, gap string) *ScanStage {
+	if gap == stageIdentityEnrichment {
+		return s.stageIdentityEnrichment(ctx, host)
+	}
+	return s.stageWithProfile(ctx, host, gap)
+}
+
+// stageTriedRecently reports whether a smart scan of stage for the host is
+// pending or running, or ran within identificationRetryInterval. On a query
+// error it reports true, so the host moves on rather than being probed again.
+func (s *SmartScanService) stageTriedRecently(ctx context.Context, host *db.Host, stage string) bool {
+	if s.stageTakenFn == nil {
+		return false
+	}
+	name := smartScanName(host.IPAddress.String(), stage)
+	taken, err := s.stageTakenFn(ctx, name, time.Now().Add(-identificationRetryInterval))
+	if err != nil {
+		s.logger.Warn("Smart scan stage check failed", "host_id", host.ID, "stage", stage, "error", err)
+		return true
+	}
+	return taken
+}
+
+// evaluateDeviceIdentification is evaluateHost for a batch limited to the
+// device_identification stage: any up host whose type is uncertain and that
+// had no identification scan within identificationRetryInterval, whatever
+// other gaps it has.
+func (s *SmartScanService) evaluateDeviceIdentification(
+	ctx context.Context, host *db.Host, excluded db.ExclusionList,
+) *ScanStage {
+	if reason := skipReason(host, excluded); reason != "" {
+		return &ScanStage{Stage: stageSkip, Reason: reason}
+	}
+	if host.Status != "up" || !needsDeviceIdentification(host) ||
+		s.stageTriedRecently(ctx, host, stageDeviceIdentification) {
+		return &ScanStage{Stage: stageSkip, Reason: "device type is known or was probed recently"}
+	}
+	return s.stageDeviceIdentification(ctx)
+}
+
+// stageDeviceIdentification returns a ScanStage that probes the device type
+// classifier's ports with service detection and page titles. The ports come
+// from the classifier itself, so a new port rule is probed at once; the
+// built-in Device identification profile, when present, supplies the scan
+// type and tuning and is recorded on the scan.
+func (s *SmartScanService) stageDeviceIdentification(ctx context.Context) *ScanStage {
+	stage := &ScanStage{
+		Stage:    stageDeviceIdentification,
+		ScanType: scanTypeSYN,
+		Ports:    devicetype.IdentificationPortSpec(),
+		Reason:   "device type unknown or uncertain — probing identifying ports",
+		runOptions: &db.ScanRunOptions{
+			Timing:           "polite",
+			ServiceDetection: true,
+			Scripts:          []string{"http-title"},
+		},
+	}
+	if s.profileManager == nil {
+		return stage
+	}
+	profile, err := s.profileManager.GetByID(ctx, db.DeviceIdentificationProfileID)
+	if err != nil || profile == nil {
+		s.logger.Warn("Device identification profile not found; using defaults", "error", err)
+		return stage
+	}
+	// Only the built-in profile: a user profile could hold the same id.
+	if !profile.BuiltIn {
+		s.logger.Warn("Device identification profile is not built in; using defaults",
+			"profile_id", profile.ID)
+		return stage
+	}
+	profileID := profile.ID
+	stage.ProfileID = &profileID
+	if profile.ScanType != "" {
+		stage.ScanType = profile.ScanType
+	}
+	stage.runOptions = runOptionsFromProfile(profile, parseProfileOptions(profile.Options))
+	return stage
 }
 
 // stageIdentityEnrichment returns a ScanStage that probes the ports most
@@ -625,7 +771,7 @@ func (s *SmartScanService) QueueBatch(ctx context.Context, filter BatchFilter) (
 			break
 		}
 
-		stage, err := s.evaluateHost(ctx, host, excluded)
+		stage, err := s.evaluateBatchHost(ctx, host, excluded, filter.Stage)
 		if err != nil {
 			s.logger.Warn("Failed to evaluate host for batch smart scan",
 				"host_id", host.ID, "error", err)
@@ -661,6 +807,18 @@ func (s *SmartScanService) QueueBatch(ctx context.Context, filter BatchFilter) (
 	}
 
 	return result, nil
+}
+
+// evaluateBatchHost evaluates host for a batch. A batch limited to the
+// device_identification stage asks for that stage directly, so hosts with
+// earlier gaps are reached too.
+func (s *SmartScanService) evaluateBatchHost(
+	ctx context.Context, host *db.Host, excluded db.ExclusionList, stage string,
+) (*ScanStage, error) {
+	if stage == stageDeviceIdentification {
+		return s.evaluateDeviceIdentification(ctx, host, excluded), nil
+	}
+	return s.evaluateHost(ctx, host, excluded)
 }
 
 // reasonStageInFlight explains why a batch skipped a host: a scan of the
@@ -988,6 +1146,7 @@ func (s *SmartScanService) createAndQueueScan(
 		Ports:       stage.Ports,
 		OSDetection: stage.OSDetection,
 		ProfileID:   stage.ProfileID,
+		RunOptions:  stage.runOptions,
 		Source:      &src,
 	}
 
@@ -1012,14 +1171,11 @@ func (s *SmartScanService) createAndQueueScan(
 	}
 
 	scanID := scan.ID
-	scanConfig := &scanning.ScanConfig{
-		Targets:     scan.Targets,
-		Ports:       scan.Ports,
-		ScanType:    scan.ScanType,
-		TimeoutSec:  scanning.CalculateTimeout(scan.Ports, len(scan.Targets), scan.ScanType),
-		OSDetection: stage.OSDetection,
-		ScanID:      &scanID,
+	if scan.RunOptions == nil {
+		scan.RunOptions = stage.runOptions
 	}
+	scanConfig := scanning.ConfigFromScan(scan, stage.ScanType)
+	scanConfig.OSDetection = stage.OSDetection
 
 	repo := s.scanRepo
 	logger := s.logger

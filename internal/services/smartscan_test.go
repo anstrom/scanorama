@@ -147,17 +147,23 @@ func mustParseIP(s string) db.IPAddr {
 
 // hostUp returns a minimal up host seen recently (not stale). Hostname is
 // set to a name that passes enrichment.DNSNameIsUsable so the identity
-// enrichment stage does not fire in tests that care about other stages.
-// Tests that want the no-name path should clear Hostname explicitly.
+// enrichment stage does not fire in tests that care about other stages, and
+// the device type is confidently inferred so the device identification stage
+// does not either. Tests that want those paths clear the fields explicitly.
 func hostUp(ip string) *db.Host {
 	return &db.Host{
-		ID:        uuid.New(),
-		IPAddress: mustParseIP(ip),
-		Status:    "up",
-		LastSeen:  time.Now(),
-		Hostname:  strPtr("srv.example.com"),
+		ID:                   uuid.New(),
+		IPAddress:            mustParseIP(ip),
+		Status:               "up",
+		LastSeen:             time.Now(),
+		Hostname:             strPtr("srv.example.com"),
+		DeviceType:           strPtr("server"),
+		DeviceTypeSource:     strPtr("inferred"),
+		DeviceTypeConfidence: intPtr(80),
 	}
 }
+
+func intPtr(n int) *int { return &n }
 
 // hostStale returns an up host whose last_seen is beyond the stale threshold.
 func hostStale(ip string) *db.Host {
