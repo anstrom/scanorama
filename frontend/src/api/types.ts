@@ -1225,7 +1225,9 @@ export interface paths {
         /**
          * Update profile
          * @description Update scan profile configuration. Fields that are sent are validated as on create;
-         *     an invalid value returns 400.
+         *     an invalid value returns 400. Fields the body leaves out keep their stored values,
+         *     and the options sent are merged into the stored options: an option can be changed
+         *     but not removed.
          */
         put: operations["updateProfile"];
         post?: never;

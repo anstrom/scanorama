@@ -4,6 +4,7 @@
 package handlers
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	stderrors "errors"
@@ -291,6 +292,33 @@ func parseJSON(r *http.Request, dest interface{}) error {
 	}
 
 	return nil
+}
+
+// parseJSONWithFields parses the request body like parseJSON and also returns
+// the body's top-level keys, so a partial update can tell a field the client
+// omitted from one it set to its zero value.
+func parseJSONWithFields(r *http.Request, dest interface{}) (map[string]json.RawMessage, error) {
+	if r.Body == nil {
+		return nil, fmt.Errorf("request body is empty")
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(nil, r.Body, maxRequestBodySize))
+	if err != nil {
+		var tooLarge *http.MaxBytesError
+		if stderrors.As(err, &tooLarge) {
+			return nil, errRequestBodyTooLarge
+		}
+		return nil, fmt.Errorf("failed to read request body: %w", err)
+	}
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	if err := parseJSON(r, dest); err != nil {
+		return nil, err
+	}
+	// parseJSON accepts an object or null; null leaves fields nil.
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(body, &fields); err != nil || fields == nil {
+		return nil, fmt.Errorf("invalid JSON: request body must be an object")
+	}
+	return fields, nil
 }
 
 // CRUD operation patterns
