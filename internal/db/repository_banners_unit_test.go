@@ -438,7 +438,8 @@ func TestBannerRepository_ListExpiringCertificatesWithHosts_OK(t *testing.T) {
 	rows := sqlmock.NewRows(expiringWithHostsCols).
 		AddRow(hostID, "192.168.1.100", "server01.local", 443, "server01.local", notAfter)
 
-	mock.ExpectQuery("SELECT").
+	// host() strips the /32 or /128 netmask that ::text would include.
+	mock.ExpectQuery(`host\(h\.ip_address\)`).
 		WithArgs(30).
 		WillReturnRows(rows)
 
