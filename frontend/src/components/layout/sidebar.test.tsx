@@ -1,6 +1,14 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router";
 
 vi.mock("../../api/session", () => ({ signOut: vi.fn() }));
 
@@ -16,15 +24,36 @@ import { createTestQueryClient } from "../../test/utils";
 
 const mockSignOut = vi.mocked(signOut);
 
-function renderSidebar() {
+// The sidebar reads the router's location, so it renders inside a memory
+// router with stub routes for the pages it links to.
+async function renderSidebar(url = "/") {
   const queryClient = createTestQueryClient();
   const clear = vi.spyOn(queryClient, "clear");
+  const rootRoute = createRootRoute({
+    component: () => (
+      <>
+        <Sidebar />
+        <Outlet />
+      </>
+    ),
+  });
+  const paths = ["/", "/hosts", "/scans", "/scans/diff", "/networks", "/discovery", "/services"];
+  const router = createRouter({
+    routeTree: rootRoute.addChildren(
+      paths.map((path) =>
+        createRoute({ getParentRoute: () => rootRoute, path, component: () => null }),
+      ),
+    ),
+    history: createMemoryHistory({ initialEntries: [url] }),
+  });
   render(
     <QueryClientProvider client={queryClient}>
-      <Sidebar />
+      <RouterProvider router={router} />
     </QueryClientProvider>,
   );
-  return { clear };
+  // The router mounts asynchronously; wait for the sidebar.
+  await screen.findByText("Hosts");
+  return { clear, router };
 }
 
 describe("Sidebar sign-out", () => {
@@ -34,14 +63,14 @@ describe("Sidebar sign-out", () => {
     resetAuthForTests();
   });
 
-  it("is hidden when not signed in (auth disabled)", () => {
-    renderSidebar();
+  it("is hidden when not signed in (auth disabled)", async () => {
+    await renderSidebar();
     expect(screen.queryByText("Sign out")).not.toBeInTheDocument();
   });
 
   it("ends the session and clears cached data", async () => {
     act(() => markSignedIn());
-    const { clear } = renderSidebar();
+    const { clear } = await renderSidebar();
     fireEvent.click(screen.getByText("Sign out"));
     await waitFor(() => expect(clear).toHaveBeenCalled());
     expect(mockSignOut).toHaveBeenCalledTimes(1);
@@ -50,7 +79,7 @@ describe("Sidebar sign-out", () => {
   it("warns and still clears data when the server could not end the session", async () => {
     mockSignOut.mockResolvedValue({ ok: false, signedOut: true, message: "server kept it" });
     act(() => markSignedIn());
-    const { clear } = renderSidebar();
+    const { clear } = await renderSidebar();
     fireEvent.click(screen.getByText("Sign out"));
     await waitFor(() => expect(mockToastError).toHaveBeenCalledWith("server kept it"));
     expect(clear).toHaveBeenCalled();
@@ -59,7 +88,7 @@ describe("Sidebar sign-out", () => {
   it("warns and keeps data when the server is unreachable", async () => {
     mockSignOut.mockResolvedValue({ ok: false, signedOut: false, message: "unreachable" });
     act(() => markSignedIn());
-    const { clear } = renderSidebar();
+    const { clear } = await renderSidebar();
     fireEvent.click(screen.getByText("Sign out"));
     await waitFor(() => expect(mockToastError).toHaveBeenCalledWith("unreachable"));
     expect(clear).not.toHaveBeenCalled();
@@ -71,26 +100,50 @@ describe("Sidebar navigation", () => {
     resetAuthForTests();
   });
 
-  it("links the main pages", () => {
-    renderSidebar();
+  it("links the main pages", async () => {
+    await renderSidebar();
     expect(screen.getByText("Networks & Discovery").closest("a")).toHaveAttribute("href", "#/networks");
     expect(screen.getByText("Hosts").closest("a")).toHaveAttribute("href", "#/hosts");
     expect(screen.getByText("Services").closest("a")).toHaveAttribute("href", "#/services");
   });
 
-  it("keeps Networks active for a linked discovery job", () => {
-    const original = window.location.href;
-    try {
-      window.history.replaceState(null, "", "#/discovery?job=example");
-      renderSidebar();
-      expect(screen.getByRole("link", { name: "Networks & Discovery" })).toHaveAttribute("aria-current", "page");
-    } finally {
-      window.history.replaceState(null, "", original);
-    }
+  it("keeps Networks active for a linked discovery job", async () => {
+    await renderSidebar("/discovery?job=example");
+    expect(
+      await screen.findByRole("link", { name: "Networks & Discovery" }),
+    ).toHaveAttribute("aria-current", "page");
   });
 
-  it("has no Discovery entry", () => {
-    renderSidebar();
+  it("follows in-app navigation, which fires no hashchange", async () => {
+    const { router } = await renderSidebar("/hosts");
+    expect(await screen.findByRole("link", { name: "Hosts" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+
+    await act(() => router.navigate({ to: "/scans" }));
+
+    await waitFor(() =>
+      expect(screen.getByRole("link", { name: "Scans" })).toHaveAttribute(
+        "aria-current",
+        "page",
+      ),
+    );
+    expect(screen.getByRole("link", { name: "Hosts" })).not.toHaveAttribute(
+      "aria-current",
+    );
+  });
+
+  it("keeps a section active on its nested pages", async () => {
+    await renderSidebar("/scans/diff");
+    expect(screen.getByRole("link", { name: "Scans" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+  });
+
+  it("has no Discovery entry", async () => {
+    await renderSidebar();
     expect(screen.queryByText("Discovery")).not.toBeInTheDocument();
     expect(document.querySelector('a[href="#/discovery"]')).toBeNull();
   });
