@@ -28,14 +28,14 @@ describe("DeviceTypeDistribution", () => {
         loading={false}
       />,
     );
-    const link = screen.getByRole("link", { name: /Server\s*7/ });
+    const link = screen.getByRole("link", { name: "7 hosts: Server" });
     const url = new URL(link.getAttribute("href") ?? "", "http://x");
     expect(url.pathname).toBe("/hosts");
     expect(deserializeFilter(url.searchParams.get("filter") ?? undefined)).toEqual({
       op: "AND",
       conditions: [{ field: "device_type", cmp: "is", value: "server" }],
     });
-    expect(screen.getByRole("link", { name: /Camera\s*2/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "2 hosts: Camera" })).toBeInTheDocument();
   });
 
   it("sums types beyond the limit into Other", async () => {
@@ -54,5 +54,17 @@ describe("DeviceTypeDistribution", () => {
     expect(screen.getByText("Other")).toBeInTheDocument();
     expect(screen.getByText("3", { selector: ".tabular-nums.text-text-muted" })).toBeInTheDocument();
     expect(screen.queryByText("NAS")).not.toBeInTheDocument();
+
+    // Other lists every host whose type is not one of the rows above it.
+    const other = screen.getByRole("link", { name: "3 hosts: other device types" });
+    const url = new URL(other.getAttribute("href") ?? "", "http://x");
+    expect(url.pathname).toBe("/hosts");
+    expect(deserializeFilter(url.searchParams.get("filter") ?? undefined)).toEqual({
+      op: "AND",
+      conditions: [
+        { field: "device_type", cmp: "is_not", value: "server" },
+        { field: "device_type", cmp: "is_not", value: "printer" },
+      ],
+    });
   });
 });

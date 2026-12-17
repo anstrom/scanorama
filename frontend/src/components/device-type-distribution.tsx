@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { Skeleton } from "./skeleton";
 import { DEVICE_TYPE_META, toDeviceType } from "../lib/device-types";
-import { serializeFilter } from "../lib/filter-expr";
+import { hostsFilter } from "../lib/filter-expr";
 import type { DeviceTypeCount } from "../api/hooks/use-dashboard";
 
 interface DeviceTypeDistributionProps {
@@ -14,12 +14,19 @@ interface DeviceTypeDistributionProps {
 // Literal class names so Tailwind's scanner generates them.
 const SKELETON_WIDTHS = ["w-40", "w-32", "w-24", "w-24", "w-12"];
 
+const rowLink =
+  "flex items-center gap-2 rounded hover:bg-surface-raised -mx-1 px-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-border";
+
 /** Hosts-list search param that filters to one device type. */
 function hostsFilterFor(type: string) {
-  return serializeFilter({
-    op: "AND",
-    conditions: [{ field: "device_type", cmp: "is", value: type }],
-  });
+  return hostsFilter({ field: "device_type", cmp: "is", value: type });
+}
+
+/** Hosts-list search param for "Other": every type not listed above it. */
+function otherHostsFilter(listed: string[]) {
+  return hostsFilter(
+    ...listed.map((type) => ({ field: "device_type", cmp: "is_not" as const, value: type })),
+  );
 }
 
 /** Dashboard card: host counts per device type, each linking to the hosts list. */
@@ -57,7 +64,8 @@ export function DeviceTypeDistribution({
                 key={device_type}
                 to="/hosts"
                 search={{ filter: hostsFilterFor(t) }}
-                className="flex items-center gap-2 rounded hover:bg-surface-raised -mx-1 px-1"
+                className={rowLink}
+                aria-label={`${count} ${count === 1 ? "host" : "hosts"}: ${label}`}
               >
                 <Icon className="h-3.5 w-3.5 text-text-muted shrink-0" aria-hidden="true" />
                 <span className="text-xs text-text-secondary truncate flex-1 min-w-0">
@@ -76,12 +84,17 @@ export function DeviceTypeDistribution({
             );
           })}
           {otherCount > 0 && (
-            <div className="flex items-center gap-2 px-1 -mx-1">
+            <Link
+              to="/hosts"
+              search={{ filter: otherHostsFilter(top.map((r) => toDeviceType(r.device_type))) }}
+              className={rowLink}
+              aria-label={`${otherCount} ${otherCount === 1 ? "host" : "hosts"}: other device types`}
+            >
               <span className="h-3.5 w-3.5 shrink-0" />
               <span className="text-xs text-text-muted flex-1">Other</span>
               <span className="text-xs text-text-muted tabular-nums">{otherCount}</span>
               <span className="w-20 shrink-0" />
-            </div>
+            </Link>
           )}
         </div>
       )}

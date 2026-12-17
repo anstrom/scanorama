@@ -33,11 +33,22 @@ import {
 import { Button } from "../components/button";
 import { RunScanModal } from "../components";
 import { DeviceTypeDistribution } from "../components/device-type-distribution";
-import { serializeFilter } from "../lib/filter-expr";
+import {
+  hostsFilter,
+  openPortHostsFilter,
+  staleHostsFilter,
+  STALE_HOST_AGE_MS,
+} from "../lib/filter-expr";
 import { formatRelativeTime, cn } from "../lib/utils";
 import type { components } from "../api/types";
 
 type ScanResponse = components["schemas"]["handlers.ScanResponse"];
+
+/** A count row that opens the hosts behind it. */
+const countRowLink =
+  "flex items-center gap-2 rounded -mx-1 px-1 hover:bg-surface-raised focus:outline-none focus-visible:ring-2 focus-visible:ring-border";
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 // ── Recent Discovery Changes widget ───────────────────────────────────────────
 
@@ -95,15 +106,34 @@ function RecentDiscoveryChanges() {
           : ""}
       </p>
       <div className="flex items-center gap-4 text-xs flex-wrap">
-        <span className="text-success">● {diff.new_hosts.length} new</span>
-        <span className="text-danger">● {diff.gone_hosts.length} gone</span>
-        <span
-          className={
-            diff.changed_hosts.length > 0 ? "text-warning" : "text-text-muted"
-          }
+        {/* The run's Changes tab lists the new, gone and changed hosts. */}
+        <Link
+          to="/discovery"
+          search={{ job: latestJob.id, tab: "changes" }}
+          className="text-success hover:underline"
+          aria-label={`${plural(diff.new_hosts.length, "new host")} in the last discovery run`}
+        >
+          ● {diff.new_hosts.length} new
+        </Link>
+        <Link
+          to="/discovery"
+          search={{ job: latestJob.id, tab: "changes" }}
+          className="text-danger hover:underline"
+          aria-label={`${plural(diff.gone_hosts.length, "gone host")} in the last discovery run`}
+        >
+          ● {diff.gone_hosts.length} gone
+        </Link>
+        <Link
+          to="/discovery"
+          search={{ job: latestJob.id, tab: "changes" }}
+          className={cn(
+            "hover:underline",
+            diff.changed_hosts.length > 0 ? "text-warning" : "text-text-muted",
+          )}
+          aria-label={`${plural(diff.changed_hosts.length, "changed host")} in the last discovery run`}
         >
           ○ {diff.changed_hosts.length} changed
-        </span>
+        </Link>
         <span className="text-text-muted">
           {diff.unchanged_count} unchanged
         </span>
@@ -152,7 +182,15 @@ function StatusBreakdown({
             const pct = total > 0 ? Math.round((count / total) * 100) : 0;
             const color = STATUS_COLORS[status] ?? "#94a3b8";
             return (
-              <div key={status} className="flex items-center gap-2">
+              <Link
+                key={status}
+                to="/hosts"
+                search={{
+                  filter: hostsFilter({ field: "status", cmp: "is", value: status }),
+                }}
+                className={countRowLink}
+                aria-label={`${plural(count, "host")} with status ${status}`}
+              >
                 <span
                   className="h-2 w-2 rounded-full shrink-0"
                   style={{ backgroundColor: color }}
@@ -169,12 +207,15 @@ function StatusBreakdown({
                     style={{ width: `${pct}%`, backgroundColor: color }}
                   />
                 </div>
-              </div>
+              </Link>
             );
           })}
-          <p className="text-[10px] text-text-muted pt-1">
+          <Link
+            to="/hosts"
+            className="block text-[10px] text-text-muted pt-1 hover:underline w-fit"
+          >
             {total} total hosts
-          </p>
+          </Link>
         </div>
       )}
     </div>
@@ -211,7 +252,15 @@ function OSDistribution({
           {top.map(({ family, count }) => {
             const pct = Math.round((count / maxCount) * 100);
             return (
-              <div key={family} className="flex items-center gap-2">
+              <Link
+                key={family}
+                to="/hosts"
+                search={{
+                  filter: hostsFilter({ field: "os_family", cmp: "is", value: family }),
+                }}
+                className={countRowLink}
+                aria-label={`${plural(count, "host")} with OS family ${family}`}
+              >
                 <span className="text-xs text-text-secondary truncate flex-1 min-w-0">
                   {family}
                 </span>
@@ -224,7 +273,7 @@ function OSDistribution({
                     style={{ width: `${pct}%` }}
                   />
                 </div>
-              </div>
+              </Link>
             );
           })}
         </div>
@@ -262,7 +311,13 @@ function TopPorts({
           {data.map(({ port, count }) => {
             const pct = Math.round((count / maxCount) * 100);
             return (
-              <div key={port} className="flex items-center gap-2">
+              <Link
+                key={port}
+                to="/hosts"
+                search={{ filter: openPortHostsFilter(port) }}
+                className={countRowLink}
+                aria-label={`${plural(count, "host")} with port ${port} open`}
+              >
                 <span className="text-xs font-mono text-text-secondary shrink-0 w-10 text-right">
                   {port}
                 </span>
@@ -275,7 +330,7 @@ function TopPorts({
                 <span className="text-xs text-text-muted tabular-nums shrink-0 w-8 text-right">
                   {count}
                 </span>
-              </div>
+              </Link>
             );
           })}
         </div>
@@ -289,31 +344,23 @@ function TopPorts({
 function QuickActions({
   onQuickScan,
   staleCount,
+  countedAt,
   loading,
 }: {
   onQuickScan: () => void;
   staleCount: number;
+  /** When the stale count was fetched (ms since epoch); 0 when unknown. */
+  countedAt: number;
   loading: boolean;
 }) {
   const navigate = useNavigate();
 
   function viewNewHosts() {
-    const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().split("T")[0]!;
-    const filter = serializeFilter({
-      op: "AND",
-      conditions: [{ field: "first_seen", cmp: "gt", value: since }],
-    });
+    const since = new Date(Date.now() - STALE_HOST_AGE_MS).toISOString().split("T")[0]!;
+    const filter = hostsFilter({ field: "first_seen", cmp: "gt", value: since });
     void navigate({ to: "/hosts", search: { filter }, replace: false });
   }
 
-  function viewStaleHosts() {
-    const cutoff = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().split("T")[0]!;
-    const filter = serializeFilter({
-      op: "AND",
-      conditions: [{ field: "last_seen", cmp: "lt", value: cutoff }],
-    });
-    void navigate({ to: "/hosts", search: { filter }, replace: false });
-  }
 
   return (
     <div className="bg-surface rounded-lg border border-border p-4">
@@ -345,11 +392,14 @@ function QuickActions({
           New Hosts
         </Button>
         {(loading || staleCount > 0) && (
-          <button
-            type="button"
-            onClick={viewStaleHosts}
+          // Same rule as the stale count, with the cutoff taken from when the
+          // count was fetched, so the list matches the number on screen.
+          <Link
+            to="/hosts"
+            search={{ filter: staleHostsFilter(countedAt || undefined) }}
             className={cn(
               "flex items-center gap-1.5 text-xs px-3 h-7 rounded border transition-colors",
+              "focus:outline-none focus-visible:ring-2 focus-visible:ring-border",
               staleCount > 0
                 ? "border-warning/50 text-warning bg-warning/10 hover:bg-warning/15"
                 : "border-border text-text-muted",
@@ -359,9 +409,9 @@ function QuickActions({
             {loading ? (
               <Skeleton className="h-3 w-16 inline-block" />
             ) : (
-              `${staleCount} stale host${staleCount !== 1 ? "s" : ""}`
+              plural(staleCount, "stale host")
             )}
-          </button>
+          </Link>
         )}
       </div>
     </div>
@@ -542,9 +592,26 @@ function ProfileRecommendationsWidget() {
                 key={family}
                 className="flex items-center gap-2 px-1 py-0.5"
               >
-                <span className="text-xs font-mono text-text-secondary shrink-0 w-6 text-right tabular-nums">
+                {/* host_count counts the family's hosts that are up. */}
+                {family ? (
+                <Link
+                  to="/hosts"
+                  search={{
+                    filter: hostsFilter(
+                      { field: "os_family", cmp: "is", value: family },
+                      { field: "status", cmp: "is", value: "up" },
+                    ),
+                  }}
+                  className="text-xs font-mono text-text-secondary shrink-0 w-6 text-right tabular-nums rounded hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-border"
+                  aria-label={`${plural(rec.host_count ?? 0, "up host")} with OS family ${family}`}
+                >
                   {rec.host_count ?? 0}
-                </span>
+                </Link>
+                ) : (
+                  <span className="text-xs font-mono text-text-secondary shrink-0 w-6 text-right tabular-nums">
+                    {rec.host_count ?? 0}
+                  </span>
+                )}
                 <span className="text-xs text-text-secondary capitalize flex-1 truncate">
                   {family}
                 </span>
@@ -580,7 +647,11 @@ export function DashboardPage() {
   const { data: recentScans, isLoading: scansLoading } = useRecentScans();
   const { data: activeHostCount, isLoading: activeHostsLoading } =
     useActiveHostCount();
-  const { data: summary, isLoading: summaryLoading } = useStatsSummary();
+  const {
+    data: summary,
+    isLoading: summaryLoading,
+    dataUpdatedAt: summaryUpdatedAt,
+  } = useStatsSummary();
 
   const [selectedScan, setSelectedScan] = useState<ScanResponse | null>(null);
   const [showScanModal, setShowScanModal] = useState(false);
@@ -615,10 +686,7 @@ export function DashboardPage() {
             loading={activeHostsLoading}
             href="/hosts"
             search={{
-              filter: serializeFilter({
-                op: "AND",
-                conditions: [{ field: "status", cmp: "is", value: "up" }],
-              }),
+              filter: hostsFilter({ field: "status", cmp: "is", value: "up" }),
             }}
           />
           {/* Global only: the count matches what the Exclusions page lists.
@@ -638,6 +706,7 @@ export function DashboardPage() {
         <QuickActions
           onQuickScan={() => setShowScanModal(true)}
           staleCount={summary?.stale_host_count ?? 0}
+          countedAt={summaryUpdatedAt}
           loading={summaryLoading}
         />
       </div>

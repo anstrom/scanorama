@@ -469,4 +469,125 @@ describe("DashboardPage", () => {
     expect(screen.getByText("Printer")).toBeInTheDocument();
     expect(screen.getByText("Unknown")).toBeInTheDocument();
   });
+
+  // ── Drill-down links ─────────────────────────────────────────────────────
+
+  describe("host count links", () => {
+    function linkTarget(name: string) {
+      const href = screen.getByRole("link", { name }).getAttribute("href") ?? "";
+      const url = new URL(href, "http://x");
+      return {
+        path: url.pathname,
+        filter: deserializeFilter(url.searchParams.get("filter") ?? undefined),
+        search: Object.fromEntries(url.searchParams),
+      };
+    }
+
+    function mockSummary(overrides: Record<string, unknown> = {}, query: Record<string, unknown> = {}) {
+      mockUseStatsSummary.mockReturnValue({
+        data: {
+          hosts_by_status: { up: 3, down: 1 },
+          hosts_by_os_family: [{ family: "Linux", count: 2 }],
+          top_ports: [{ port: 22, count: 15 }],
+          stale_host_count: 2,
+          avg_scan_duration_s: 0,
+          avg_knowledge_score: 0,
+          knowledge_score_distribution: { "0_25": 0, "25_50": 0, "50_75": 0, "75_100": 0 },
+          hosts_by_device_type: [],
+          ...overrides,
+        },
+        isLoading: false,
+        ...query,
+      } as unknown as ReturnType<typeof useStatsSummary>);
+    }
+
+    it("links each host status to that status", async () => {
+      mockSummary();
+      await renderWithRouter(<DashboardPage />);
+      expect(linkTarget("3 hosts with status up")).toMatchObject({
+        path: "/hosts",
+        filter: { op: "AND", conditions: [{ field: "status", cmp: "is", value: "up" }] },
+      });
+      expect(linkTarget("1 host with status down").filter).toEqual({
+        op: "AND",
+        conditions: [{ field: "status", cmp: "is", value: "down" }],
+      });
+      expect(screen.getByRole("link", { name: "4 total hosts" })).toHaveAttribute("href", "/hosts");
+    });
+
+    it("links each OS family to that family", async () => {
+      mockSummary();
+      await renderWithRouter(<DashboardPage />);
+      expect(linkTarget("2 hosts with OS family Linux")).toMatchObject({
+        path: "/hosts",
+        filter: { op: "AND", conditions: [{ field: "os_family", cmp: "is", value: "Linux" }] },
+      });
+    });
+
+    it("links each top port to hosts with that port open", async () => {
+      mockSummary();
+      await renderWithRouter(<DashboardPage />);
+      expect(linkTarget("15 hosts with port 22 open")).toMatchObject({
+        path: "/hosts",
+        filter: { op: "AND", conditions: [{ field: "open_port", cmp: "is", value: "22" }] },
+      });
+    });
+
+    it("opens stale hosts with the rule the count uses", async () => {
+      const fetchedAt = Date.parse("2026-12-17T12:00:00Z");
+      mockSummary({}, { dataUpdatedAt: fetchedAt });
+      await renderWithRouter(<DashboardPage />);
+      const { path, filter: expr } = linkTarget("2 stale hosts");
+      expect(path).toBe("/hosts");
+      const filter = expr as { conditions: Array<{ field: string; cmp: string; value: string }> };
+      expect(filter.conditions[1]).toEqual({ field: "status", cmp: "is_not", value: "gone" });
+      const cutoff = filter.conditions[0]!;
+      expect(cutoff).toMatchObject({ field: "last_seen", cmp: "lt" });
+      // The cutoff is 7 days before the count was fetched, not before now.
+      expect(cutoff.value).toBe("2026-12-10T12:00:00.000Z");
+    });
+
+    it("links new, gone and changed hosts to the run's changes", async () => {
+      mockUseDiscoveryJobs.mockReturnValue({
+        data: { data: [{ id: "job-9", networks: ["10.0.0.0/24"], status: "completed" }] },
+        isLoading: false,
+      } as unknown as ReturnType<typeof useDiscoveryJobs>);
+      const host = { id: "h", ip_address: "10.0.0.1", status: "up", last_seen: "", first_seen: "" };
+      mockUseDiscoveryDiff.mockReturnValue({
+        data: { job_id: "job-9", new_hosts: [host], gone_hosts: [], changed_hosts: [host, host],
+          unchanged_count: 0 },
+        isLoading: false,
+        isError: false,
+      } as unknown as ReturnType<typeof useDiscoveryDiff>);
+      await renderWithRouter(<DashboardPage />);
+      for (const name of [
+        "1 new host in the last discovery run",
+        "0 gone hosts in the last discovery run",
+        "2 changed hosts in the last discovery run",
+      ]) {
+        expect(linkTarget(name)).toMatchObject({
+          path: "/discovery",
+          search: { job: "job-9", tab: "changes" },
+        });
+      }
+    });
+
+    it("links a profile recommendation's count to that family's up hosts", async () => {
+      mockUseProfileRecommendations.mockReturnValue({
+        data: [{ os_family: "windows", host_count: 4, profile_name: "Windows" }],
+        isLoading: false,
+      } as unknown as ReturnType<typeof useProfileRecommendations>);
+      await renderWithRouter(<DashboardPage />);
+      expect(linkTarget("4 up hosts with OS family windows")).toMatchObject({
+        path: "/hosts",
+        filter: {
+          op: "AND",
+          conditions: [
+            { field: "os_family", cmp: "is", value: "windows" },
+            { field: "status", cmp: "is", value: "up" },
+          ],
+        },
+      });
+    });
+  });
 });
