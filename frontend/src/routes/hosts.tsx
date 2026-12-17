@@ -8,6 +8,7 @@ import {
   Play,
   SlidersHorizontal,
   Plus,
+  RefreshCw,
 } from "lucide-react";
 import {
   DataTable,
@@ -25,6 +26,8 @@ import {
   useHosts,
   useUpdateHost,
   useBulkDeleteHosts,
+  type BulkHostScope,
+  type HostListFilters,
   type HostSortColumn,
 } from "../api/hooks/use-hosts";
 import { useStatsSummary } from "../api/hooks/use-dashboard";
@@ -55,6 +58,11 @@ import {
 } from "../lib/device-types";
 import { ConfidenceCell, SkeletonRows } from "./hosts/list-parts";
 import {
+  BulkDeviceTypeDialog,
+  BulkOSDialog,
+  ReclassifyAllDialog,
+} from "./hosts/bulk-classify";
+import {
   CLASSIFICATION_FILTERS,
   isClassificationFilter,
   osFamilyOptions,
@@ -65,6 +73,9 @@ import { HostDetailPanel } from "./hosts/host-detail-panel";
 import { HostScanPanel } from "./hosts/host-scan-panel";
 
 const PAGE_SIZE = 25;
+
+/** The most hosts one bulk request may change (the API's cap). */
+const MAX_BULK_HOSTS = 500;
 
 type HostStatus = "all" | "up" | "down" | "unknown" | "gone";
 
@@ -111,6 +122,16 @@ export function HostsPage() {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [bulkScanIPs, setBulkScanIPs] = useState<string[] | null>(null);
   const [bulkGroupOpen, setBulkGroupOpen] = useState(false);
+  const [bulkDialog, setBulkDialog] = useState<"device_type" | "os" | "reclassify" | null>(null);
+  // The list filters (as a JSON key) for which the user chose "all matching
+  // hosts" instead of the selected page; any filter change drops it.
+  const [allMatchingKey, setAllMatchingKey] = useState<string | null>(null);
+  // Clearing or replacing the selection also drops "all matching hosts",
+  // so selecting the page again never widens the scope by itself.
+  const clearSelection = useCallback(() => {
+    setSelectedIds(new Set());
+    setAllMatchingKey(null);
+  }, []);
   const [colVis, setColVis] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(HOST_COLUMNS.map((c) => [c.key, true])),
   );
@@ -157,21 +178,21 @@ export function HostsPage() {
     const timer = setTimeout(() => {
       setDebouncedSearch((prev) => {
         if (prev !== searchInput) {
-          setSelectedIds(new Set());
+          clearSelection();
         }
         return searchInput;
       });
       setPage(1);
     }, 300);
     return () => clearTimeout(timer);
-  }, [searchInput]);
+  }, [searchInput, clearSelection]);
 
   // Reset page when filter changes
   const handleStatusChange = useCallback((value: HostStatus) => {
     setStatusFilter(value);
     setPage(1);
-    setSelectedIds(new Set());
-  }, []);
+    clearSelection();
+  }, [clearSelection]);
 
   const handleSort = useCallback(
     (column: HostSortColumn) => {
@@ -187,6 +208,7 @@ export function HostsPage() {
   );
 
   const toggleSelect = useCallback((id: string, checked: boolean) => {
+    setAllMatchingKey(null);
     setSelectedIds((prev) => {
       const next = new Set(prev);
       if (checked) next.add(id);
@@ -201,11 +223,9 @@ export function HostsPage() {
     setColVis((prev) => ({ ...prev, [key]: !prev[key] }));
   }, []);
 
-  const queryParams = {
-    page,
-    page_size: PAGE_SIZE,
-    sort_by: sortBy,
-    sort_order: sortOrder,
+  // The list filters, without paging and sorting: what the bulk actions and
+  // Reclassify apply to when they act on every matching host.
+  const filterParams: HostListFilters = {
     ...(statusFilter !== "all" ? { status: statusFilter } : {}),
     ...(debouncedSearch ? { search: debouncedSearch } : {}),
     ...(osFilter ? { os: osFilter } : {}),
@@ -215,12 +235,20 @@ export function HostsPage() {
     // Advanced filter — send the raw JSON expression to the backend
     ...(activeFilter ? { filter: JSON.stringify(activeFilter) } : {}),
   };
+  const filterKey = JSON.stringify(filterParams);
+  const queryParams = {
+    page,
+    page_size: PAGE_SIZE,
+    sort_by: sortBy,
+    sort_order: sortOrder,
+    ...filterParams,
+  };
 
   const handleApplyFilter = useCallback(
     (filter: FilterGroup | null) => {
       setActiveFilter(filter);
       setPage(1);
-      setSelectedIds(new Set());
+      clearSelection();
       // Persist to URL so the filter is shareable
       void navigate({
         to: "/hosts",
@@ -228,7 +256,7 @@ export function HostsPage() {
         replace: true,
       });
     },
-    [navigate],
+    [navigate, clearSelection],
   );
 
   const { data, isLoading, isError } = useHosts(queryParams);
@@ -277,13 +305,24 @@ export function HostsPage() {
     }
   }, [isLoading, page, totalPages, setPage]);
 
+  const totalMatching = pagination?.total_items ?? hosts.length;
+  const pageSelected = hosts.length > 0 && selectedIds.size === hosts.length;
+  // Bulk classification acts on every matching host only while the whole
+  // page is still selected under the filters it was chosen for.
+  const allMatching = allMatchingKey === filterKey && pageSelected;
+  const bulkScope: BulkHostScope = allMatching
+    ? { filters: filterParams }
+    : { hostIds: Array.from(selectedIds) };
+  const bulkCount = allMatching ? totalMatching : selectedIds.size;
+
   const toggleSelectAll = useCallback(() => {
     if (selectedIds.size === hosts.length && hosts.length > 0) {
-      setSelectedIds(new Set());
+      clearSelection();
     } else {
+      setAllMatchingKey(null);
       setSelectedIds(new Set(hosts.map((h) => h.id ?? "")));
     }
-  }, [selectedIds, hosts]);
+  }, [selectedIds, hosts, clearSelection]);
 
   function handleScanSelected() {
     const ips = hosts
@@ -298,7 +337,7 @@ export function HostsPage() {
     const ids = Array.from(selectedIds);
     try {
       const result = await bulkDeleteHosts(ids);
-      setSelectedIds(new Set());
+      clearSelection();
       toast.success(
         `Deleted ${result?.deleted ?? ids.length} host${(result?.deleted ?? ids.length) !== 1 ? "s" : ""}`,
       );
@@ -451,6 +490,14 @@ export function HostsPage() {
             >
               New scan
             </Button>
+            <Button
+              variant="secondary"
+              onClick={() => setBulkDialog("reclassify")}
+              icon={<RefreshCw className="h-3.5 w-3.5" />}
+              title="Re-run the device type classifier for the hosts matching the filter"
+            >
+              Reclassify
+            </Button>
             <ExportButton
               basePath="/api/v1/hosts/export"
               params={{
@@ -510,16 +557,46 @@ export function HostsPage() {
         {selectedIds.size > 0 && (
           <div className="flex items-center gap-3 px-4 py-2 rounded-lg border border-border bg-surface-raised text-xs flex-wrap">
             <span className="text-text-secondary font-medium">
-              {selectedIds.size} selected
+              {allMatching
+                ? `All ${totalMatching} matching hosts selected`
+                : `${selectedIds.size} selected`}
             </span>
+            {pageSelected && totalMatching > hosts.length &&
+              (totalMatching <= MAX_BULK_HOSTS ? (
+                <button
+                  type="button"
+                  onClick={() => setAllMatchingKey(allMatching ? null : filterKey)}
+                  className="text-accent hover:underline"
+                >
+                  {allMatching
+                    ? `Select only this page (${hosts.length})`
+                    : `Select all ${totalMatching} matching hosts`}
+                </button>
+              ) : (
+                <span className="text-text-muted">
+                  {totalMatching} hosts match; narrow the filter to {MAX_BULK_HOSTS} or fewer to change them
+                  all at once.
+                </span>
+              ))}
             <Button
-              icon={<Play className="h-3.5 w-3.5" />}
-              onClick={handleScanSelected}
+              onClick={() => setBulkDialog("device_type")}
               className="text-xs h-7 px-2"
             >
-              Scan selected
+              Set device type…
             </Button>
-            {allGroups.length > 0 && (
+            <Button onClick={() => setBulkDialog("os")} className="text-xs h-7 px-2">
+              Set OS…
+            </Button>
+            {!allMatching && (
+              <Button
+                icon={<Play className="h-3.5 w-3.5" />}
+                onClick={handleScanSelected}
+                className="text-xs h-7 px-2"
+              >
+                Scan selected
+              </Button>
+            )}
+            {!allMatching && allGroups.length > 0 && (
               <div className="relative">
                 <Button
                   icon={<Plus className="h-3.5 w-3.5" />}
@@ -549,18 +626,20 @@ export function HostsPage() {
                 )}
               </div>
             )}
-            <Button
-              variant="danger"
-              icon={<Trash2 className="h-3.5 w-3.5" />}
-              loading={isBulkDeleting}
-              onClick={() => void handleBulkDelete()}
-              className="text-xs h-7 px-2"
-            >
-              Delete selected
-            </Button>
+            {!allMatching && (
+              <Button
+                variant="danger"
+                icon={<Trash2 className="h-3.5 w-3.5" />}
+                loading={isBulkDeleting}
+                onClick={() => void handleBulkDelete()}
+                className="text-xs h-7 px-2"
+              >
+                Delete selected
+              </Button>
+            )}
             <button
               type="button"
-              onClick={() => setSelectedIds(new Set())}
+              onClick={clearSelection}
               className="text-text-muted hover:text-text-primary transition-colors"
             >
               Clear
@@ -595,7 +674,7 @@ export function HostsPage() {
                 <Th className={tableStyles.checkCell}>
                   <input
                     type="checkbox"
-                    aria-label="Select all hosts"
+                    aria-label="Select all hosts on this page"
                     checked={
                       hosts.length > 0 && selectedIds.size === hosts.length
                     }
@@ -901,13 +980,43 @@ export function HostsPage() {
         </TableCard>
       </div>
 
+      {bulkDialog === "device_type" && (
+        <BulkDeviceTypeDialog
+          scope={bulkScope}
+          count={bulkCount}
+          onClose={() => setBulkDialog(null)}
+          onDone={() => {
+            setBulkDialog(null);
+            clearSelection();
+          }}
+        />
+      )}
+      {bulkDialog === "os" && (
+        <BulkOSDialog
+          scope={bulkScope}
+          count={bulkCount}
+          onClose={() => setBulkDialog(null)}
+          onDone={() => {
+            setBulkDialog(null);
+            clearSelection();
+          }}
+        />
+      )}
+      {bulkDialog === "reclassify" && (
+        <ReclassifyAllDialog
+          filters={filterParams}
+          count={totalMatching}
+          onClose={() => setBulkDialog(null)}
+        />
+      )}
+
       {bulkScanIPs !== null && (
         <RunScanModal
           initialTargets={bulkScanIPs}
           onClose={() => setBulkScanIPs(null)}
           onSubmitted={() => {
             setBulkScanIPs(null);
-            setSelectedIds(new Set());
+            clearSelection();
             void navigate({ to: "/scans" });
           }}
         />

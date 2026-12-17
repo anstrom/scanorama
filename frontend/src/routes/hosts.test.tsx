@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { useHostScanRefresh } from "../hooks/use-host-scan-refresh";
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { useSearch } from "@tanstack/react-router";
@@ -35,6 +35,12 @@ vi.mock("../api/hooks/use-hosts", () => ({
     mutateAsync: vi.fn(),
     isPending: false,
   })),
+  useBulkSetDeviceType: vi.fn(),
+  useBulkSetHostOS: vi.fn(() => ({
+    mutateAsync: vi.fn(),
+    isPending: false,
+  })),
+  useReclassifyAllDeviceTypes: vi.fn(),
 }));
 
 vi.mock("../api/hooks/use-dashboard", () => ({
@@ -2300,5 +2306,124 @@ describe("HostsPage", () => {
     expect(mockUseHosts).not.toHaveBeenCalledWith(
       expect.objectContaining({ filter: expect.anything() }),
     );
+  });
+
+  // ── Bulk classification (#1413, #1414, #1350) ─────────────────
+
+  describe("bulk classification", () => {
+    async function setupBulkMocks() {
+      const hooks = await import("../api/hooks/use-hosts");
+      const setType = vi.fn().mockResolvedValue({ updated: 3, device_type: "smart_home" });
+      const reclassifyAll = vi.fn().mockResolvedValue({ queued: 42 });
+      vi.mocked(hooks.useBulkSetDeviceType).mockReturnValue({
+        mutateAsync: setType,
+        isPending: false,
+      } as unknown as ReturnType<typeof hooks.useBulkSetDeviceType>);
+      vi.mocked(hooks.useReclassifyAllDeviceTypes).mockReturnValue({
+        mutateAsync: reclassifyAll,
+        isPending: false,
+      } as unknown as ReturnType<typeof hooks.useReclassifyAllDeviceTypes>);
+      return { setType, reclassifyAll };
+    }
+
+    it("sets the device type of the selected hosts", async () => {
+      const { setType } = await setupBulkMocks();
+      render(<HostsPage />);
+      await userEvent.click(screen.getByLabelText("Select 192.168.1.1"));
+      await userEvent.click(screen.getByRole("button", { name: "Set device type…" }));
+      const dialog = screen.getByRole("dialog", { name: "Set device type" });
+      expect(within(dialog).getByText(/1 host selected on this page/)).toBeInTheDocument();
+      await userEvent.selectOptions(within(dialog).getByRole("combobox"), "smart_home");
+      await userEvent.click(within(dialog).getByRole("button", { name: "Apply to 1 host" }));
+      expect(setType).toHaveBeenCalledWith({
+        scope: { hostIds: ["host-1"] },
+        deviceType: "smart_home",
+      });
+    });
+
+    it("offers every matching host once the whole page is selected", async () => {
+      const { setType } = await setupBulkMocks();
+      mockUseHosts.mockReturnValue(
+        makeUseHostsResult({
+          data: {
+            data: mockHosts,
+            pagination: { page: 1, page_size: 25, total_items: 60, total_pages: 3 },
+          },
+        }),
+      );
+      render(<HostsPage />);
+      await userEvent.click(screen.getByLabelText("Select all hosts on this page"));
+      expect(screen.getByText("3 selected")).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Select all 60 matching hosts" }));
+
+      expect(screen.getByText("All 60 matching hosts selected")).toBeInTheDocument();
+      // Page-only actions are hidden while the selection covers every match.
+      expect(screen.queryByRole("button", { name: /scan selected/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /delete selected/i })).not.toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole("button", { name: "Set device type…" }));
+      const dialog = screen.getByRole("dialog", { name: "Set device type" });
+      expect(within(dialog).getByText(/every host matching the current filter/)).toBeInTheDocument();
+      await userEvent.click(within(dialog).getByRole("button", { name: "Apply to 60 hosts" }));
+      expect(setType).toHaveBeenCalledWith({ scope: { filters: {} }, deviceType: "automatic" });
+      // A successful change clears the selection.
+      await waitFor(() => expect(screen.queryByText(/selected/)).not.toBeInTheDocument());
+    });
+
+    function manyMatches(total: number) {
+      mockUseHosts.mockReturnValue(
+        makeUseHostsResult({
+          data: {
+            data: mockHosts,
+            pagination: { page: 1, page_size: 25, total_items: total, total_pages: 3 },
+          },
+        }),
+      );
+    }
+
+    it("goes back to the page selection", async () => {
+      await setupBulkMocks();
+      manyMatches(60);
+      render(<HostsPage />);
+      await userEvent.click(screen.getByLabelText("Select all hosts on this page"));
+      await userEvent.click(screen.getByRole("button", { name: "Select all 60 matching hosts" }));
+      await userEvent.click(screen.getByRole("button", { name: "Select only this page (3)" }));
+      expect(screen.getByText("3 selected")).toBeInTheDocument();
+    });
+
+    it("does not bring back every matching host after the selection is cleared", async () => {
+      await setupBulkMocks();
+      manyMatches(60);
+      render(<HostsPage />);
+      const pageBox = screen.getByLabelText("Select all hosts on this page");
+      await userEvent.click(pageBox);
+      await userEvent.click(screen.getByRole("button", { name: "Select all 60 matching hosts" }));
+      await userEvent.click(screen.getByRole("button", { name: "Clear" }));
+      await userEvent.click(pageBox);
+      expect(screen.getByText("3 selected")).toBeInTheDocument();
+      expect(screen.queryByText(/All 60 matching hosts selected/)).not.toBeInTheDocument();
+    });
+
+    it("asks to narrow the filter when more hosts match than one change allows", async () => {
+      await setupBulkMocks();
+      manyMatches(501);
+      render(<HostsPage />);
+      await userEvent.click(screen.getByLabelText("Select all hosts on this page"));
+      expect(screen.queryByRole("button", { name: /select all 501/i })).not.toBeInTheDocument();
+      expect(screen.getByText(/501 hosts match; narrow the filter to 500 or fewer/)).toBeInTheDocument();
+    });
+
+    it("reclassifies every host matching the filter", async () => {
+      const { reclassifyAll } = await setupBulkMocks();
+      render(<HostsPage />);
+      await userEvent.selectOptions(screen.getByRole("combobox", { name: /filter by status/i }), "up");
+      await userEvent.click(screen.getByRole("button", { name: "Reclassify" }));
+      const dialog = screen.getByRole("dialog", { name: "Reclassify device types" });
+      await userEvent.click(within(dialog).getByRole("button", { name: "Reclassify" }));
+      expect(reclassifyAll).toHaveBeenCalledWith({ status: "up" });
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog", { name: "Reclassify device types" })).not.toBeInTheDocument(),
+      );
+    });
   });
 });
