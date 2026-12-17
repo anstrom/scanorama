@@ -1,4 +1,6 @@
-FROM alpine:latest
+# Pulled from the Docker Official Images mirror on ECR Public: anonymous
+# Docker Hub pulls in the release job hit its rate limit (429).
+FROM public.ecr.aws/docker/library/alpine:3.25.1
 
 # Install runtime dependencies
 RUN apk add --no-cache \
