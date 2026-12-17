@@ -188,3 +188,19 @@ export function cidrTooLargeToScan(cidr: string): boolean {
   const bits = cidr.includes(":") ? 128 : 32;
   return bits - prefix > MAX_SCAN_ADDRESS_BITS;
 }
+
+// TARGETS_SHOWN is how many scan targets formatTargets lists before it
+// summarizes the rest.
+export const TARGETS_SHOWN = 2;
+
+// formatTargets renders scan targets compactly: up to TARGETS_SHOWN of them,
+// then "+N more", so a scan of many hosts fits on one line. No targets is "—".
+export function formatTargets(
+  targets: readonly string[] | null | undefined,
+  shown = TARGETS_SHOWN,
+): string {
+  if (!targets || targets.length === 0) return "—";
+  const head = targets.slice(0, shown).join(", ");
+  const rest = targets.length - shown;
+  return rest > 0 ? `${head} +${rest} more` : head;
+}

@@ -1084,6 +1084,31 @@ describe("HostsPage", () => {
       expect(within(panel).getByText("completed")).toBeInTheDocument();
     });
 
+    it("shows a long scan target list compactly in the scan history", async () => {
+      const targets = Array.from({ length: 12 }, (_, i) => `10.0.1.${i + 1}`);
+      mockUseHostScans.mockReturnValue({
+        data: {
+          data: [
+            {
+              id: "scan-many",
+              name: "Network scan: Lab (10.0.0.0/23, 12 active hosts)",
+              scan_type: "connect",
+              status: "completed",
+              targets,
+              started_at: new Date().toISOString(),
+              created_at: new Date().toISOString(),
+            },
+          ],
+          pagination: { page: 1, page_size: 5, total_items: 1, total_pages: 1 },
+        },
+        isLoading: false,
+      } as unknown as ReturnType<typeof useHostScans>);
+
+      const panel = await openPanel();
+      const cell = within(panel).getByText("10.0.1.1, 10.0.1.2 +10 more");
+      expect(cell).toHaveAttribute("title", targets.join(", "));
+    });
+
     it("advances to the next scan history page when Next is clicked", async () => {
       mockUseHostScans.mockReturnValue({
         data: {

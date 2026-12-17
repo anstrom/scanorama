@@ -391,6 +391,59 @@ describe("ScansPage", () => {
     expect(within(dialog).getByText("192.168.1.0/24")).toBeInTheDocument();
   });
 
+  // ── Long target lists (a network scan of its active hosts) ───
+  const manyTargets = Array.from({ length: 12 }, (_, i) => `10.0.1.${i + 1}`);
+  function renderLongTargetScan() {
+    mockUseScans.mockReturnValue(
+      makeUseScansResult({
+        data: {
+          data: [
+            {
+              ...mockScans[0],
+              id: "scan-many",
+              name: "Network scan: Lab (10.0.0.0/23, 12 active hosts)",
+              targets: manyTargets,
+            },
+          ],
+          pagination: {
+            page: 1,
+            page_size: 25,
+            total_items: 1,
+            total_pages: 1,
+          },
+        },
+      }),
+    );
+    render(<ScansPage />);
+  }
+
+  it("shows a long target list compactly in the table", () => {
+    renderLongTargetScan();
+    const cell = screen.getByText("10.0.1.1, 10.0.1.2 +10 more");
+    expect(cell).toHaveAttribute("title", manyTargets.join(", "));
+    expect(screen.queryByText(manyTargets.join(", "))).not.toBeInTheDocument();
+  });
+
+  it("lists every target of a long target list in the detail panel", async () => {
+    renderLongTargetScan();
+    await userEvent.click(screen.getAllByRole("row")[1]);
+    const dialog = screen.getByRole("dialog", { name: /scan details/i });
+    expect(
+      within(dialog).getByText("10.0.1.1, 10.0.1.2 +10 more"),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByText("12 targets")).toBeInTheDocument();
+    for (const t of manyTargets) {
+      expect(within(dialog).getByText(t)).toBeInTheDocument();
+    }
+  });
+
+  it("shows no expandable target list for a scan with few targets", async () => {
+    render(<ScansPage />);
+    await userEvent.click(screen.getAllByRole("row")[1]);
+    const dialog = screen.getByRole("dialog", { name: /scan details/i });
+    expect(within(dialog).queryByText(/\d+ targets/)).not.toBeInTheDocument();
+  });
+
   it("shows the scan status badge in the detail panel", async () => {
     render(<ScansPage />);
     const rows = screen.getAllByRole("row");

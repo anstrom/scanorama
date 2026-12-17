@@ -5,6 +5,7 @@ import {
   formatRelativeTime,
   formatAbsoluteTime,
   formatJobDuration,
+  formatTargets,
   describeCron,
   generateId,
 } from "./utils";
@@ -239,5 +240,29 @@ describe("describeGroupAdd", () => {
 
   it("says so when every host was already a member", () => {
     expect(describeGroupAdd(0)).toBe("The selected hosts are already in the group.");
+  });
+});
+
+// ── formatTargets ─────────────────────────────────────────────────────────────
+
+describe("formatTargets", () => {
+  it("renders an em-dash for no targets", () => {
+    expect(formatTargets(undefined)).toBe("—");
+    expect(formatTargets(null)).toBe("—");
+    expect(formatTargets([])).toBe("—");
+  });
+
+  it("lists up to two targets in full", () => {
+    expect(formatTargets(["10.0.0.0/23"])).toBe("10.0.0.0/23");
+    expect(formatTargets(["10.0.0.1", "10.0.0.2"])).toBe("10.0.0.1, 10.0.0.2");
+  });
+
+  it("summarizes targets past the first two", () => {
+    const targets = Array.from({ length: 12 }, (_, i) => `10.0.1.${i + 1}`);
+    expect(formatTargets(targets)).toBe("10.0.1.1, 10.0.1.2 +10 more");
+  });
+
+  it("honors a custom count of targets shown", () => {
+    expect(formatTargets(["a", "b", "c", "d"], 3)).toBe("a, b, c +1 more");
   });
 });

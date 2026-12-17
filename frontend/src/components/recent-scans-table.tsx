@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { formatRelativeTime } from "../lib/utils";
-import { cn } from "../lib/utils";
+import { cn, formatTargets } from "../lib/utils";
 import { StatusBadge } from "./status-badge";
 import { Skeleton } from "./skeleton";
 
@@ -92,8 +92,11 @@ export function RecentScansTable({
                   <td className="py-2 pr-4">
                     <StatusBadge status={scan.status ?? "unknown"} />
                   </td>
-                  <td className="py-2 pr-4 text-text-secondary font-mono max-w-48 truncate">
-                    {scan.targets?.join(", ") ?? "—"}
+                  <td
+                    className="py-2 pr-4 text-text-secondary font-mono max-w-48 truncate"
+                    title={scan.targets?.join(", ")}
+                  >
+                    {formatTargets(scan.targets)}
                   </td>
                   <td className="py-2 pr-4 text-right text-text-secondary tabular-nums">
                     {scan.ports_scanned ?? "—"}
