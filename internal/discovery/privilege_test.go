@@ -166,7 +166,6 @@ func TestScanNetwork_ReportsUnprivilegedRun(t *testing.T) {
 	argRecordingNmap(t)
 	database, mock := newMockDB(t)
 	engine := &Engine{db: database, exclusions: staticExclusions(), rawSockets: rawSockets(false)}
-	mock.ExpectExec(`WITH updated AS`).WillReturnResult(sqlmock.NewResult(0, 0))
 
 	summary, err := engine.ScanNetwork(context.Background(),
 		&Config{Network: "10.0.1.0/30", Method: methodARP}, uuid.New())
@@ -186,7 +185,6 @@ func TestRunDiscovery_RecordsUnprivilegedRun(t *testing.T) {
 		Method:  methodPing,
 		Status:  db.DiscoveryJobStatusRunning,
 	}
-	mock.ExpectExec(`WITH updated AS`).WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec(discoverJobInsert).
 		WithArgs(job.ID, nil, "10.0.1.0/30", methodPing, db.DiscoveryJobStatusCompleted,
 			sqlmock.AnyArg(), sqlmock.AnyArg(), 0, 0, nil, true).

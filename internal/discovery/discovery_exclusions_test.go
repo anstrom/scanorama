@@ -21,10 +21,20 @@ import (
 // line, to the returned file and reports no hosts up.
 func argRecordingNmap(t *testing.T) (argsFile string) {
 	t.Helper()
+	return argRecordingNmapUp(t)
+}
+
+// argRecordingNmapUp is argRecordingNmap reporting the given hosts up.
+func argRecordingNmapUp(t *testing.T, upIPs ...string) (argsFile string) {
+	t.Helper()
 	argsFile = filepath.Join(t.TempDir(), "args")
+	hosts := ""
+	for _, ip := range upIPs {
+		hosts += `<host><status state="up"/><address addr="` + ip + `" addrtype="ipv4"/></host>`
+	}
 	writeFakeNmap(t,
 		`printf '%s\n' "$@" > '`+argsFile+`'`+"\n"+
-			`printf '%s' '<?xml version="1.0"?><nmaprun></nmaprun>'`)
+			`printf '%s' '<?xml version="1.0"?><nmaprun>`+hosts+`</nmaprun>'`)
 	return argsFile
 }
 
@@ -35,11 +45,12 @@ func staticExclusions(cidrs ...string) func(context.Context, []string) (db.Exclu
 }
 
 func TestScanNetwork_SkipsExcludedTargets(t *testing.T) {
-	argsFile := argRecordingNmap(t)
+	argsFile := argRecordingNmapUp(t, "10.0.1.1")
 	database, mock := newMockDB(t)
 	var lookedUp []string
 	engine := &Engine{
-		db: database,
+		db:         database,
+		rawSockets: rawSockets(true),
 		exclusions: func(_ context.Context, targets []string) (db.ExclusionList, error) {
 			lookedUp = targets
 			// A CIDR exclusion inside the network and a single address.
@@ -47,15 +58,16 @@ func TestScanNetwork_SkipsExcludedTargets(t *testing.T) {
 		},
 	}
 	runID := uuid.New()
+	expectKnownHostSeen(mock, "10.0.1.1")
 	mock.ExpectExec(`WITH updated AS`).
 		WithArgs(db.HostStatusUp, db.HostStatusGone, "10.0.1.0/28",
-			pq.Array([]string{}), runID, pq.Array([]string{"10.0.1.4/30", "10.0.1.10/32"})).
+			pq.Array([]string{"10.0.1.1"}), runID, pq.Array([]string{"10.0.1.4/30", "10.0.1.10/32"})).
 		WillReturnResult(sqlmock.NewResult(0, 0))
 
 	found, err := engine.ScanNetwork(context.Background(),
 		&Config{Network: "10.0.1.0/28", Method: methodPing}, runID)
 	require.NoError(t, err)
-	assert.Equal(t, 0, found.HostsFound)
+	assert.Equal(t, 1, found.HostsFound)
 	assert.Equal(t, []string{"10.0.1.0/28"}, lookedUp)
 	require.NoError(t, mock.ExpectationsWereMet(), "excluded hosts are kept from going gone")
 
@@ -95,10 +107,11 @@ func TestScanNetwork_ExclusionLookupFails_DoesNotRunNmap(t *testing.T) {
 }
 
 func TestRunDiscovery_KeepsExcludedHostsFromGoingGone(t *testing.T) {
-	argRecordingNmap(t)
+	argRecordingNmapUp(t, "10.0.1.1")
 	database, mock := newMockDB(t)
 	engine := &Engine{
 		db:         database,
+		rawSockets: rawSockets(true),
 		exclusions: staticExclusions("10.0.1.4/30", "10.0.1.10/32"),
 	}
 	job := &db.DiscoveryJob{
@@ -108,11 +121,12 @@ func TestRunDiscovery_KeepsExcludedHostsFromGoingGone(t *testing.T) {
 		Status:  db.DiscoveryJobStatusRunning,
 	}
 
-	// Nothing answered, so every up host in the network is a candidate for
-	// "gone" except the excluded ones, which were never probed.
+	// Every up host in the network but the one that answered is a candidate
+	// for "gone", except the excluded ones, which were never probed.
+	expectKnownHostSeen(mock, "10.0.1.1")
 	mock.ExpectExec(`WITH updated AS`).
 		WithArgs(db.HostStatusUp, db.HostStatusGone, "10.0.1.0/28",
-			pq.Array([]string{}), job.ID, pq.Array([]string{"10.0.1.4/30", "10.0.1.10/32"})).
+			pq.Array([]string{"10.0.1.1"}), job.ID, pq.Array([]string{"10.0.1.4/30", "10.0.1.10/32"})).
 		WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec(`INSERT INTO discovery_jobs`).WillReturnResult(sqlmock.NewResult(1, 1))
 
