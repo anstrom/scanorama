@@ -1130,6 +1130,7 @@ func discoveryJobToResponse(job *db.DiscoveryJob) DiscoveryResponse {
 	resp := DiscoveryResponse{
 		ID:         job.ID,
 		Networks:   []string{job.Network.String()},
+		NetworkID:  job.NetworkID,
 		Method:     job.Method,
 		Enabled:    job.Status != db.DiscoveryJobStatusFailed,
 		Status:     job.Status,
@@ -1146,9 +1147,8 @@ func discoveryJobToResponse(job *db.DiscoveryJob) DiscoveryResponse {
 	case db.DiscoveryJobStatusRunning:
 		resp.Progress = 5.0 // minimal progress indicator; real progress is in DiscoveryHandler
 	}
-	if job.StartedAt != nil {
-		resp.StartedAt = job.StartedAt
-	}
+	resp.StartedAt = job.StartedAt
+	resp.CompletedAt = job.CompletedAt
 	return resp
 }
 

@@ -29,8 +29,6 @@ const (
 	maxDescriptionLength    = 255
 	maxPortsStringLength    = 50
 	maxValidationErrors     = 100
-	maxRetries              = 10
-	maxTagLength            = 50
 	discoveryJobTypeStr     = "discovery"
 	discoveryStatusComplete = "completed"
 
@@ -195,47 +193,36 @@ func (j *discoveryJob) Execute(workerCtx context.Context) error {
 	return nil
 }
 
-// DiscoveryRequest represents a discovery job creation/update request.
+// DiscoveryRequest represents a discovery job creation request.
 type DiscoveryRequest struct {
 	// Name is accepted and ignored: discovery jobs have no name.
-	Name        string   `json:"name,omitempty" validate:"max=255"`
-	Description string   `json:"description,omitempty"`
-	Networks    []string `json:"networks" validate:"required,min=1"`
+	Name string `json:"name,omitempty" validate:"max=255"`
+	// Networks holds the one network to discover, as a CIDR or a single IP.
+	// More than one entry is rejected with 400.
+	Networks []string `json:"networks" validate:"required,min=1,max=1"`
 	// Method is the discovery method: ping, tcp, arp, icmp or dns. tcp_connect
 	// is accepted as an alias for tcp and stored as tcp.
 	//nolint:lll // struct tags
-	Method     string            `json:"method" validate:"required,oneof=ping tcp arp icmp dns tcp_connect" enums:"ping,tcp,arp,icmp,dns,tcp_connect"`
-	Ports      string            `json:"ports,omitempty"`
-	Timeout    time.Duration     `json:"timeout,omitempty"`
-	Retries    int               `json:"retries,omitempty"`
-	Options    map[string]string `json:"options,omitempty"`
-	ScheduleID *int64            `json:"schedule_id,omitempty"`
-	Tags       []string          `json:"tags,omitempty"`
-	Enabled    bool              `json:"enabled"`
-	NetworkID  *uuid.UUID        `json:"network_id,omitempty"`
+	Method string `json:"method" validate:"required,oneof=ping tcp arp icmp dns tcp_connect" enums:"ping,tcp,arp,icmp,dns,tcp_connect"`
+	// NetworkID links the job to a saved network.
+	NetworkID *uuid.UUID `json:"network_id,omitempty"`
 }
 
 // DiscoveryResponse represents a discovery job response.
 type DiscoveryResponse struct {
-	ID          uuid.UUID         `json:"id"`
-	Name        string            `json:"name"`
-	Description string            `json:"description,omitempty"`
-	Networks    []string          `json:"networks"`
-	Method      string            `json:"method" enums:"ping,tcp,arp,icmp,dns"`
-	Ports       string            `json:"ports,omitempty"`
-	Timeout     time.Duration     `json:"timeout,omitempty"`
-	Retries     int               `json:"retries,omitempty"`
-	Options     map[string]string `json:"options,omitempty"`
-	ScheduleID  *int64            `json:"schedule_id,omitempty"`
-	Tags        []string          `json:"tags,omitempty"`
-	Enabled     bool              `json:"enabled"`
-	Status      string            `json:"status" enums:"pending,running,completed,failed"`
-	Progress    float64           `json:"progress"`
-	HostsFound  int               `json:"hosts_found"`
-	StartedAt   *time.Time        `json:"started_at,omitempty"`
-	NextRun     *time.Time        `json:"next_run,omitempty"`
-	RunCount    int               `json:"run_count"`
-	ErrorCount  int               `json:"error_count"`
+	ID       uuid.UUID `json:"id"`
+	Name     string    `json:"name"`
+	Networks []string  `json:"networks"`
+	// NetworkID is the saved network the job belongs to; omitted when none.
+	NetworkID  *uuid.UUID `json:"network_id,omitempty"`
+	Method     string     `json:"method" enums:"ping,tcp,arp,icmp,dns"`
+	Enabled    bool       `json:"enabled"`
+	Status     string     `json:"status" enums:"pending,running,completed,failed"`
+	Progress   float64    `json:"progress"`
+	HostsFound int        `json:"hosts_found"`
+	StartedAt  *time.Time `json:"started_at,omitempty"`
+	// CompletedAt is when the job finished; omitted while it runs.
+	CompletedAt *time.Time `json:"completed_at,omitempty"`
 	// LastError says why a failed job failed: the run's error, "stopped by
 	// user", or "interrupted by server restart".
 	LastError string `json:"last_error,omitempty"`
@@ -244,7 +231,6 @@ type DiscoveryResponse struct {
 	Unprivileged bool      `json:"unprivileged"`
 	CreatedAt    time.Time `json:"created_at"`
 	UpdatedAt    time.Time `json:"updated_at"`
-	CreatedBy    string    `json:"created_by,omitempty"`
 }
 
 // ListDiscoveryJobs handles GET /api/v1/discovery - list discovery jobs with filtering and pagination.
@@ -674,10 +660,7 @@ func (h *DiscoveryHandler) validateDiscoveryRequest(req *DiscoveryRequest) error
 	if err := h.validateNetworks(req.Networks); err != nil {
 		return err
 	}
-	if err := h.validateLimits(req.Timeout, req.Retries); err != nil {
-		return err
-	}
-	return h.validateTags(req.Tags)
+	return nil
 }
 
 func (h *DiscoveryHandler) validateBasicFields(req *DiscoveryRequest) error {
@@ -686,6 +669,9 @@ func (h *DiscoveryHandler) validateBasicFields(req *DiscoveryRequest) error {
 	}
 	if len(req.Networks) == 0 {
 		return fmt.Errorf("at least one network is required")
+	}
+	if len(req.Networks) > 1 {
+		return fmt.Errorf("only one network per discovery job is supported, got %d", len(req.Networks))
 	}
 	return nil
 }
@@ -706,31 +692,6 @@ func (h *DiscoveryHandler) validateNetworks(networks []string) error {
 		}
 		if len(network) > maxDescriptionLength {
 			return fmt.Errorf("network %d too long (max %d characters)", i+1, maxDescriptionLength)
-		}
-	}
-	return nil
-}
-
-func (h *DiscoveryHandler) validateLimits(timeout time.Duration, retries int) error {
-	if timeout < 0 {
-		return fmt.Errorf("timeout cannot be negative")
-	}
-	if retries < 0 {
-		return fmt.Errorf("retries cannot be negative")
-	}
-	if retries > maxRetries {
-		return fmt.Errorf("too many retries (max %d)", maxRetries)
-	}
-	return nil
-}
-
-func (h *DiscoveryHandler) validateTags(tags []string) error {
-	for i, tag := range tags {
-		if tag == "" {
-			return fmt.Errorf("tag %d is empty", i+1)
-		}
-		if len(tag) > maxTagLength {
-			return fmt.Errorf("tag %d too long (max %d characters)", i+1, maxTagLength)
 		}
 	}
 	return nil
@@ -779,6 +740,7 @@ func (h *DiscoveryHandler) discoveryToResponse(job *db.DiscoveryJob) DiscoveryRe
 	resp := DiscoveryResponse{
 		ID:           job.ID,
 		Networks:     []string{job.Network.String()},
+		NetworkID:    job.NetworkID,
 		Method:       job.Method,
 		Enabled:      job.Status != db.DiscoveryJobStatusFailed,
 		Status:       job.Status,
@@ -799,9 +761,8 @@ func (h *DiscoveryHandler) discoveryToResponse(job *db.DiscoveryJob) DiscoveryRe
 		resp.Progress = 0.0
 	}
 
-	if job.StartedAt != nil {
-		resp.StartedAt = job.StartedAt
-	}
+	resp.StartedAt = job.StartedAt
+	resp.CompletedAt = job.CompletedAt
 
 	return resp
 }

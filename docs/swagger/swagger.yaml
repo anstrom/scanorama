@@ -1223,10 +1223,6 @@ definitions:
     type: object
   handlers.DiscoveryRequest:
     properties:
-      description:
-        type: string
-      enabled:
-        type: boolean
       method:
         description: |-
           Method is the discovery method: ping, tcp, arp, icmp or dns. tcp_connect
@@ -1244,44 +1240,30 @@ definitions:
         maxLength: 255
         type: string
       network_id:
+        description: NetworkID links the job to a saved network.
         type: string
       networks:
+        description: |-
+          Networks holds the one network to discover, as a CIDR or a single IP.
+          More than one entry is rejected with 400.
         items:
           type: string
+        maxItems: 1
         minItems: 1
         type: array
-      options:
-        additionalProperties:
-          type: string
-        type: object
-      ports:
-        type: string
-      retries:
-        type: integer
-      schedule_id:
-        type: integer
-      tags:
-        items:
-          type: string
-        type: array
-      timeout:
-        type: integer
     required:
     - method
     - networks
     type: object
   handlers.DiscoveryResponse:
     properties:
+      completed_at:
+        description: CompletedAt is when the job finished; omitted while it runs.
+        type: string
       created_at:
-        type: string
-      created_by:
-        type: string
-      description:
         type: string
       enabled:
         type: boolean
-      error_count:
-        type: integer
       hosts_found:
         type: integer
       id:
@@ -1301,26 +1283,16 @@ definitions:
         type: string
       name:
         type: string
+      network_id:
+        description: NetworkID is the saved network the job belongs to; omitted when
+          none.
+        type: string
       networks:
         items:
           type: string
         type: array
-      next_run:
-        type: string
-      options:
-        additionalProperties:
-          type: string
-        type: object
-      ports:
-        type: string
       progress:
         type: number
-      retries:
-        type: integer
-      run_count:
-        type: integer
-      schedule_id:
-        type: integer
       started_at:
         type: string
       status:
@@ -1330,12 +1302,6 @@ definitions:
         - completed
         - failed
         type: string
-      tags:
-        items:
-          type: string
-        type: array
-      timeout:
-        type: integer
       unprivileged:
         description: |-
           Unprivileged is true when nmap ran without raw sockets: the run sent
