@@ -2,7 +2,9 @@ import { useEffect, useState } from "react";
 import { certificateUrgency } from "../lib/certificate-urgency";
 
 function durationLabel(ms: number): string {
-  const seconds = Math.ceil(ms / 1000);
+  // Round down so a countdown never reads longer than the time left (23h59m59.5s
+  // must not show as "1d 0h").
+  const seconds = Math.floor(ms / 1000);
   if (seconds < 60) return `${seconds}s`;
   const minutes = Math.floor(seconds / 60);
   if (minutes < 60) return `${minutes}m ${seconds % 60}s`;
@@ -54,7 +56,7 @@ function Countdown({ value, observed }: { value: string; observed?: string }) {
     : "past expiry · recheck needed";
   return (
     <time
-      dateTime={value}
+      dateTime={new Date(end).toISOString()}
       title={new Date(end).toISOString()}
       className={urgency?.className}
     >
