@@ -296,6 +296,46 @@ not count toward the limit, so health checks keep working while a client on the 
 `rate_limit_requests` for scripted bulk work, or set `rate_limit_enabled: false` when only trusted clients
 reach the API.
 
+#### Trusted Proxies
+
+| Setting | YAML Key | Type | Default | Description |
+|---------|----------|------|---------|-------------|
+| Trusted Proxies | `trusted_proxies` | []string | `[]` | CIDR blocks or IP addresses of reverse proxies whose forwarded headers are honored. |
+
+The rate limiter and the request logs identify a client by its IP address. By default that is the address of
+the TCP peer, and `X-Forwarded-For` and `X-Real-IP` are ignored: any client can set them, so honoring them
+would let one client claim a fresh address on every request and escape the rate limit.
+
+When scanorama runs behind a reverse proxy (nginx, Caddy, a load balancer), every request arrives from the
+proxy's address and all clients share one rate-limit budget. List the proxy in `trusted_proxies` to key them
+by their own address instead:
+
+- Forwarded headers are read only when the TCP peer is inside one of the listed networks.
+- `X-Forwarded-For` is read from the right: scanorama skips addresses that are themselves trusted proxies and
+  takes the first one that is not. The leftmost entry is whatever the client sent and is never taken on its
+  own word. When every hop is trusted, the leftmost is the client.
+- Without `X-Forwarded-For`, `X-Real-IP` from a trusted proxy is used.
+
+Two rules keep this safe:
+
+- **Every trusted proxy must set or append `X-Forwarded-For` itself** (nginx:
+  `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`; Caddy does this by default). A proxy that
+  sets only `X-Real-IP` passes the client's own `X-Forwarded-For` through unchanged, and since
+  `X-Forwarded-For` wins, the client picks its address again.
+- **List proxy addresses only, never a subnet your clients live in.** A client whose own address is inside a
+  trusted range is treated as a proxy, so whatever it puts in `X-Forwarded-For` is believed. Prefer bare IPs
+  (one host each); use a CIDR block such as `10.0.0.0/8` only for a range that holds nothing but proxies.
+
+`trusted_proxies` is read at startup; restart scanorama after changing it.
+
+```yaml
+api:
+  host: 127.0.0.1
+  trusted_proxies:
+    - 127.0.0.1    # nginx on the same host
+    - ::1
+```
+
 ```yaml
 api:
   enabled: true
@@ -324,6 +364,8 @@ api:
   rate_limit_enabled: true
   rate_limit_requests: 100
   rate_limit_window: 1m
+
+  trusted_proxies: []
 ```
 
 ---
@@ -490,6 +532,12 @@ Skipped when `rate_limit_enabled` is `false`.
 |------|-------|
 | `rate_limit_requests` must be > 0 | `rate limit requests must be positive when rate limiting is enabled` |
 | `rate_limit_window` must be > 0 | `rate limit window must be positive when rate limiting is enabled` |
+
+### API Trusted Proxies Validation (`validateAPITrustedProxies`)
+
+| Rule | Error |
+|------|-------|
+| Each `trusted_proxies` entry must be an IP address or CIDR block | `invalid trusted proxy "<entry>": must be an IP address or CIDR block` |
 
 ### TLS Validation (`validateTLS`)
 
@@ -689,6 +737,10 @@ api:
   rate_limit_enabled: true
   rate_limit_requests: 100
   rate_limit_window: 1m
+
+  trusted_proxies:            # the reverse proxy in front of scanorama
+    - 127.0.0.1
+    - ::1
 
 discovery:
   auto_seed: true
