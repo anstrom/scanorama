@@ -26,8 +26,17 @@ func NewScheduleRepository(db *DB) *ScheduleRepository {
 	return &ScheduleRepository{db: db}
 }
 
+// scheduleSelectColumns are the columns every schedule query returns, in
+// scanScheduleRow's order. network_name comes from the network the config's
+// network_id names; a scalar subquery rather than a join keeps the other
+// columns unqualified, and works in RETURNING too.
+const scheduleSelectColumns = `id, name, type, cron_expression, config, enabled, last_run, next_run,
+		created_at, updated_at,
+		COALESCE((SELECT n.name FROM networks n WHERE n.id::text = scheduled_jobs.config->>'network_id'), '')
+			AS network_name`
+
 // scanScheduleRow scans a single row from the scheduled_jobs table into a Schedule.
-// The DB columns are id, name, type, cron_expression, config, enabled, last_run, next_run, created_at, updated_at.
+// The columns are scheduleSelectColumns.
 // The Schedule struct keeps JobType / JobConfig field names but maps from the DB columns correctly.
 func scanScheduleRow(row interface {
 	Scan(dest ...interface{}) error
@@ -48,6 +57,7 @@ func scanScheduleRow(row interface {
 		&s.NextRun,
 		&s.CreatedAt,
 		&s.UpdatedAt,
+		&s.NetworkName,
 	); err != nil {
 		return nil, err
 	}
@@ -169,9 +179,9 @@ func (r *ScheduleRepository) ListSchedules(
 		}
 	}
 	listQuery := fmt.Sprintf(`
-		SELECT id, name, type, cron_expression, config, enabled, last_run, next_run, created_at, updated_at
+		SELECT %s
 		FROM scheduled_jobs %s%s
-		LIMIT $%d OFFSET $%d`, whereClause, orderByClause, argIdx, argIdx+1)
+		LIMIT $%d OFFSET $%d`, scheduleSelectColumns, whereClause, orderByClause, argIdx, argIdx+1)
 
 	args = append(args, limit, offset)
 	listArgs := args
@@ -220,7 +230,7 @@ func (r *ScheduleRepository) CreateSchedule(ctx context.Context, input CreateSch
 	query := `
 		INSERT INTO scheduled_jobs (id, name, type, cron_expression, config, enabled, next_run, created_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
-		RETURNING id, name, type, cron_expression, config, enabled, last_run, next_run, created_at, updated_at`
+		RETURNING ` + scheduleSelectColumns
 
 	row := r.db.QueryRowContext(ctx, query,
 		id, input.Name, input.JobType, input.CronExpression, configJSON, input.Enabled, input.NextRun)
@@ -235,7 +245,7 @@ func (r *ScheduleRepository) CreateSchedule(ctx context.Context, input CreateSch
 // GetSchedule retrieves a schedule by ID.
 func (r *ScheduleRepository) GetSchedule(ctx context.Context, id uuid.UUID) (*Schedule, error) {
 	query := `
-		SELECT id, name, type, cron_expression, config, enabled, last_run, next_run, created_at, updated_at
+		SELECT ` + scheduleSelectColumns + `
 		FROM scheduled_jobs
 		WHERE id = $1`
 
@@ -285,7 +295,7 @@ func (r *ScheduleRepository) UpdateSchedule(
 	queryBuilder.WriteString(" WHERE id = $")
 	queryBuilder.WriteString(strconv.Itoa(argIndex))
 	queryBuilder.WriteString(`
-		RETURNING id, name, type, cron_expression, config, enabled, last_run, next_run, created_at, updated_at`)
+		RETURNING ` + scheduleSelectColumns)
 
 	row := r.db.QueryRowContext(ctx, queryBuilder.String(), args...)
 	s, err := scanScheduleRow(row)

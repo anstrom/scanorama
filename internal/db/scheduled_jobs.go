@@ -20,6 +20,9 @@ type Schedule struct {
 	UpdatedAt      time.Time              `json:"updated_at" db:"updated_at"`
 	LastRun        *time.Time             `json:"last_run" db:"last_run"`
 	NextRun        *time.Time             `json:"next_run" db:"next_run"`
+	// NetworkName is the name of the network the config's network_id names;
+	// empty when the schedule targets none, or the network is gone.
+	NetworkName string `json:"network_name" db:"network_name"`
 }
 
 // ScheduleFilters represents filters for listing schedules.

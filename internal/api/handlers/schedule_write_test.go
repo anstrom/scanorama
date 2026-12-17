@@ -335,3 +335,19 @@ func TestScheduleToResponse_NextRun(t *testing.T) {
 		})
 	}
 }
+
+// #1380: the list's Network column reads network_name.
+func TestScheduleToResponse_NetworkName(t *testing.T) {
+	h := createTestScheduleHandler(t)
+	resp := h.scheduleToResponse(&db.Schedule{
+		ID: uuid.New(), Name: "s", JobType: "scan", CronExpression: "0 * * * *",
+		NetworkName: "Office LAN",
+		JobConfig:   map[string]interface{}{"network_id": "550e8400-e29b-41d4-a716-446655440000"},
+	})
+	raw, err := json.Marshal(resp)
+	require.NoError(t, err)
+	var m map[string]any
+	require.NoError(t, json.Unmarshal(raw, &m))
+	assert.Equal(t, "Office LAN", m["network_name"])
+	assert.Equal(t, "550e8400-e29b-41d4-a716-446655440000", m["network_id"])
+}

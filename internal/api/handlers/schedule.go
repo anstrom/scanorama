@@ -1040,6 +1040,7 @@ func (h *ScheduleHandler) scheduleToResponse(schedule *db.Schedule) ScheduleResp
 		LastRun:     schedule.LastRun,
 		CreatedAt:   schedule.CreatedAt,
 		UpdatedAt:   schedule.UpdatedAt,
+		NetworkName: schedule.NetworkName,
 	}
 
 	resp.NextRun = responseNextRun(schedule, time.Now())
