@@ -292,9 +292,12 @@ function ChangesTab({ diff, isLoading, isError }: ChangesTabProps) {
 
 // ── Detail panel ──────────────────────────────────────────────────────────────
 
+type DetailTab = "overview" | "changes";
+
 interface DetailPanelProps {
   job: DiscoveryJobResponse;
   onClose: () => void;
+  initialTab?: DetailTab;
 }
 
 function MetaRow({ label, value }: { label: string; value?: React.ReactNode }) {
@@ -307,11 +310,17 @@ function MetaRow({ label, value }: { label: string; value?: React.ReactNode }) {
   );
 }
 
-function DiscoveryDetailPanel({ job, onClose }: DetailPanelProps) {
+function DiscoveryDetailPanel({
+  job,
+  onClose,
+  initialTab = "overview",
+}: DetailPanelProps) {
   const title = job.name || `Discovery #${job.id}`;
-  const [tab, setTab] = useState<"overview" | "changes">("overview");
-
   const isCompleted = job.status === "completed";
+  // Only a completed run has changes to show.
+  const [tab, setTab] = useState<DetailTab>(
+    isCompleted ? initialTab : "overview",
+  );
 
   const {
     data: diff,
@@ -883,6 +892,7 @@ export function DiscoveryPage() {
         <DiscoveryDetailPanel
           job={selectedJob}
           onClose={() => setSelectedJobId(null)}
+          initialTab={selectedJobId === search.job ? search.tab : undefined}
         />
       )}
 
