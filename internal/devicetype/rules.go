@@ -78,8 +78,22 @@ var vendorRules = []keywordRule{
 	// Game consoles.
 	{[]string{"nintendo", "sony interactive"}, weights{GameConsole: 55}},
 	{[]string{"valve"}, weights{GameConsole: 40}},
+	// Appliances. BSH (Bosch, Siemens, Gaggenau, Neff, Thermador) and Miele
+	// are brand defaults: 45 clears Threshold alone, but a product-specific
+	// rule or a distinctive port outweighs it. Bare "bosch" and "siemens"
+	// are left out: Bosch Security Systems makes cameras and Siemens makes
+	// industrial controllers.
+	{[]string{"bsh hausgeräte", "bsh hausgeraete", "bsh home appliances", "miele"}, weights{Appliance: 45}},
+	{[]string{"electrolux", "whirlpool", "irobot", "roborock", "ecovacs", "dreame"}, weights{Appliance: 45}},
+	// Climate.
+	{[]string{"mill international", "adax", "glamox", "nibe", "daikin", "tado", "netatmo", "ecobee"},
+		weights{Climate: 45}},
+	{[]string{"mitsubishi electric"}, weights{Climate: 30}},
+	// Energy.
+	{[]string{"easee", "zaptec", "fronius", "sma solar", "solaredge", "victron", "enphase"}, weights{Energy: 50}},
+	{[]string{"tesla"}, weights{Energy: 35}},
 	// Smart home.
-	{[]string{"signify", "philips lighting", "lifx", "ecobee", "nest labs", "allterco", "shelly", "athom"},
+	{[]string{"signify", "philips lighting", "lifx", "nest labs", "allterco", "shelly", "athom"},
 		weights{SmartHome: 50}},
 	{[]string{"tuya", "itead", "lumi united", "aqara"}, weights{SmartHome: 45}},
 	{[]string{"ikea"}, weights{SmartHome: 40}},
@@ -163,6 +177,8 @@ var textRules = []keywordRule{
 	{[]string{"home assistant", "homeassistant", "esphome", "smartthings", "sonoff"}, weights{SmartHome: 50}},
 	{[]string{"openhab", "homey", "tuya"}, weights{SmartHome: 45}},
 	{[]string{"zigbee2mqtt"}, weights{SmartHome: 40}},
+	// Energy.
+	{[]string{"fronius", "solaredge", "enphase", "victron", "sunny webbox", "sunny boy"}, weights{Energy: 50}},
 	// IoT.
 	{[]string{"esp8266", "esp32"}, weights{IoT: 50}},
 	{[]string{"espressif"}, weights{IoT: 45}},
@@ -297,6 +313,9 @@ var portRules = map[string]weights{
 	"5683/udp":  {IoT: 35},
 	"1883/tcp":  {IoT: 20, SmartHome: 10, Server: 5},
 	"8883/tcp":  {IoT: 20, SmartHome: 10, Server: 5},
+	// Energy. Modbus TCP is how inverters, batteries and meters are read,
+	// but industrial controllers use it too, so it needs a second signal.
+	"502/tcp": {Energy: 30},
 	// Phones (Apple lockdownd / iTunes Wi-Fi sync).
 	"62078/tcp": {Phone: 45, Tablet: 20},
 	// Game consoles.
@@ -467,6 +486,19 @@ var hostnameRules = []hostnameRule{
 		b + `(?:roku|shield|sonos|webos|tv|plex|kodi|htpc|roon)` + e, weights{TVMedia: 45}},
 	{`homeassistant|home-assistant|google-?home|shelly|tasmota|esphome|smartthings|` +
 		b + `(?:echo|alexa|nest|hue|hass|tuya|sonoff|wemo|homey)` + e, weights{SmartHome: 45}},
+	// Appliances. Home Connect devices are named <BRAND>-<model>-<hex>
+	// ("GAGGENAU-RB472305-68A40E8C1865") and Miele devices Miele-<id>. Brand
+	// names are defaults at 45; the kind of appliance scores more.
+	{`^(?:bosch|siemens|gaggenau|neff|thermador|miele|electrolux|aeg|whirlpool)-|` +
+		b + `(?:miele|gaggenau|thermador|electrolux|whirlpool)` + e, weights{Appliance: 45}},
+	{b + `(?:dish-?washer|washer|washing-?machine|dryer|tumble-?dryer|oven|fridge|refrigerator|freezer|` +
+		`vacuum|roborock|roomba|irobot|ecovacs|deebot|dreame)` + e, weights{Appliance: 50}},
+	// Climate.
+	{b + `(?:heater|heat-?pump|thermostat|air-?con|mill|adax|glamox|nibe|daikin|melcloud|panasonic-ac|tado|` +
+		`netatmo|ecobee|flexit)` + e, weights{Climate: 45}},
+	// Energy. The Tibber Pulse names itself Pulse<MAC>.
+	{b + `(?:easee|zaptec|wallbox|tibber|fronius|sma|solaredge|victron|powerwall|envoy|inverter|charger|` +
+		`ev-?charger)` + e + `|^pulse[0-9a-f]{6,}$`, weights{Energy: 45}},
 	// "espressif" is the default DHCP hostname of ESP-IDF firmware.
 	{b + `espressif` + e, weights{IoT: 45}},
 	{b + `(?:esp|iot|sensor|zigbee|mqtt)` + e, weights{IoT: 35}},

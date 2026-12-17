@@ -309,6 +309,10 @@ func TestClassify_HostnameBoundaries(t *testing.T) {
 	assert.Zero(t, Classify(Signals{Hostnames: names("annas-iphone")}).Scores[VoIP], "phone inside iphone")
 	assert.Zero(t, Classify(Signals{Hostnames: names("campaign")}).Scores[Camera], "cam inside a word")
 	assert.Positive(t, Classify(Signals{Hostnames: names("cam01")}).Scores[Camera])
+	assert.Zero(t, Classify(Signals{Hostnames: names("smartphone")}).Scores[Energy], "sma inside a word")
+	assert.Zero(t, Classify(Signals{Hostnames: names("proven-01")}).Scores[Appliance], "oven inside a word")
+	assert.Zero(t, Classify(Signals{Hostnames: names("pulseaudio")}).Scores[Energy], "pulse needs a MAC")
+	assert.Zero(t, Classify(Signals{Hostnames: names("milling-01")}).Scores[Climate], "mill inside a word")
 }
 
 func TestValid(t *testing.T) {
@@ -322,7 +326,7 @@ func TestValid(t *testing.T) {
 
 func TestAll_ReturnsCopy(t *testing.T) {
 	a := All()
-	require.Len(t, a, 19)
+	require.Len(t, a, 22)
 	assert.Equal(t, Unknown, a[len(a)-1])
 	a[0] = "mutated"
 	assert.Equal(t, Printer, All()[0])
@@ -415,8 +419,9 @@ func TestClassify_FuzzyOSGuesses(t *testing.T) {
 		in   Signals
 		want Type
 	}{
-		{"camera guess, no open port", named(withPorts(garmin, 96, closedTCP), "Easee-EH447300"), Unknown},
-		{"camera guess, only 80 open", named(withPorts(garmin, 88, closedTCP, cat(80, "web")), "heater"), Unknown},
+		// #1409: the host name decides once a rule knows it.
+		{"camera guess, no open port", named(withPorts(garmin, 96, closedTCP), "Easee-EH447300"), Energy},
+		{"camera guess, only 80 open", named(withPorts(garmin, 88, closedTCP, cat(80, "web")), "heater"), Climate},
 		{"camera guess, unnamed", withPorts(garmin, 88, closedTCP, cat(80, "web")), Unknown},
 		{
 			"appliance guessed as Catalyst switch",
@@ -424,7 +429,7 @@ func TestClassify_FuzzyOSGuesses(t *testing.T) {
 				Port{53, "tcp", "network"}, Port{53, "udp", "network"}, cat(80, "web"),
 				Port{123, "udp", "network"}, Port{161, "udp", "network"}, Port{500, "udp", "security"}),
 				"Miele-001D63FFFE89283A"),
-			Unknown,
+			Appliance,
 		},
 		{
 			"OpenWrt guess with ssh only",
@@ -532,5 +537,70 @@ func TestClassify_RandomizedMACLabelIsNotAVendorSignal(t *testing.T) {
 	assert.Equal(t, without.Confidence, withLabel.Confidence)
 	for _, e := range withLabel.Evidence {
 		assert.NotEqual(t, EvidenceVendor, e.Source)
+	}
+}
+
+// TestClassify_HouseholdHosts replays household devices from the live test
+// instance (#1409), with the signals stored for them, under the names they
+// have there.
+func TestClassify_HouseholdHosts(t *testing.T) {
+	garmin := func(acc int, open ...Port) Signals {
+		return Signals{OSFamily: "Embedded", OSName: "Garmin Virb Elite action camera", OSAccuracy: acc,
+			OSDeviceClass: "specialized", OpenPorts: open}
+	}
+	helios := Signals{OSFamily: "Embedded", OSName: "2N Helios IP VoIP doorbell", OSAccuracy: 96}
+	named := func(s Signals, n string) Signals {
+		s.Hostnames = names(n)
+		return s
+	}
+	web := cat(80, "web")
+
+	tests := []struct {
+		name string
+		in   Signals
+		want Type
+	}{
+		{"Gaggenau dishwasher", named(Signals{OSFamily: "Linux", OSName: "Linux 3.2 - 4.9", OSAccuracy: 96,
+			OpenPorts: ports(udp(53), udp(123), udp(161), cat(443, "web"), udp(500))},
+			"gaggenau-dishwasher-012100630270001296"), Appliance},
+		{"Gaggenau fridge", named(Signals{OSFamily: "Embedded", OSName: "Crestron XPanel control system",
+			OSAccuracy: 97, OpenPorts: ports(web)}, "GAGGENAU-RB472305-68A40E8C1865"), Appliance},
+		{"Miele appliance", named(Signals{OSFamily: "Embedded", OSName: "British Gas GS-Z3 data logger",
+			OSAccuracy: 95, OpenPorts: ports(web)}, "Miele-001D63FFFE6E2864"), Appliance},
+		{"robot vacuum", named(Signals{}, "roborock-vacuum-a70"), Appliance},
+		{"Tibber Pulse", named(helios, "Pulsef4ab1b5b20"), Energy},
+		{"heater, first", named(garmin(88, web), "heater"), Climate},
+		{"Easee charger", named(garmin(96), "Easee-EH447300"), Energy},
+		{"ChargeR3 charger", named(garmin(96), "ChargeR3"), Energy},
+		// Brand defaults (#1409).
+		{"Home Connect brand alone", named(Signals{}, "BOSCH-WAV28G44-68A40E8C1865"), Appliance},
+		{"Neff brand alone", named(Signals{}, "neff-oven-1234"), Appliance},
+		{"Siemens brand with a fuzzy camera guess", named(garmin(96, web), "SIEMENS-KI86SADE0-1234"), Appliance},
+		{"Bosch camera with camera ports and banner", Signals{
+			Hostnames: names("BOSCH-DINION-5000"),
+			OpenPorts: ports(tcp(554), web),
+			Banners:   []string{"Bosch network camera DINION IP 5000"},
+		}, Camera},
+		{"Bosch Security Systems vendor is not an appliance", Signals{Vendor: "Bosch Security Systems"}, Unknown},
+		{"Siemens AG vendor is not an appliance", Signals{Vendor: "Siemens AG"}, Unknown},
+		{"BSH vendor", Signals{Vendor: "BSH Hausgeräte GmbH"}, Appliance},
+		{"BSH vendor, ASCII spelling", Signals{Vendor: "BSH Hausgeraete GmbH"}, Appliance},
+		{"Miele vendor", Signals{Vendor: "Miele & Cie. KG"}, Appliance},
+		// Other household rules.
+		{"panel heater vendor", Signals{Vendor: "Mill International AS"}, Climate},
+		{"heat pump name", named(Signals{}, "nibe-s1255"), Climate},
+		{"ecobee is a thermostat", Signals{Vendor: "ecobee inc"}, Climate},
+		{"Zaptec charger vendor", Signals{Vendor: "Zaptec AS"}, Energy},
+		{"Fronius inverter banner with Modbus", Signals{
+			OpenPorts: ports(web, cat(502, "iot")),
+			Banners:   []string{"http Fronius Solar API"},
+		}, Energy},
+		{"Modbus alone is not enough", Signals{OpenPorts: ports(cat(502, "iot"))}, Unknown},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := Classify(tt.in)
+			assert.Equal(t, tt.want, got.Type, "scores: %v", got.Scores)
+		})
 	}
 }
