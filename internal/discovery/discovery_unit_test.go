@@ -1121,6 +1121,8 @@ func TestClassifyDiscoveredHosts_ClassifiesVendorHost(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"port", "protocol", "state", "category"}))
 	mock.ExpectQuery(`FROM port_banners`).
 		WillReturnRows(sqlmock.NewRows([]string{"text"}))
+	mock.ExpectQuery(`http_title`).
+		WillReturnRows(sqlmock.NewRows([]string{"http_title"}))
 	mock.ExpectExec(`UPDATE hosts`).
 		WithArgs(id, "nas", sqlmock.AnyArg(), sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 1))

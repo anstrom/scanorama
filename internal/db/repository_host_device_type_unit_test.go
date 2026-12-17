@@ -43,6 +43,9 @@ func expectSignals(mock sqlmock.Sqlmock, id uuid.UUID, source string) {
 	mock.ExpectQuery(`FROM port_banners`).
 		WithArgs(id, maxBannerChars).
 		WillReturnRows(sqlmock.NewRows([]string{"text"}).AddRow("http HP HTTP Server").AddRow(""))
+	mock.ExpectQuery(`SELECT DISTINCT LEFT\(BTRIM\(http_title\), \$2\)\s+FROM port_banners`).
+		WithArgs(id, maxTitleChars).
+		WillReturnRows(sqlmock.NewRows([]string{"http_title"}).AddRow("HP Color LaserJet MFP M281fdw"))
 }
 
 func TestLoadDeviceTypeSignals_Success(t *testing.T) {
@@ -71,6 +74,25 @@ func TestLoadDeviceTypeSignals_Success(t *testing.T) {
 	}, sig.OpenPorts)
 	// Empty banners are dropped.
 	assert.Equal(t, []string{"http HP HTTP Server"}, sig.Banners)
+	assert.Equal(t, []string{"HP Color LaserJet MFP M281fdw"}, sig.HTTPTitles)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestLoadDeviceTypeSignals_TitleQueryError(t *testing.T) {
+	db, mock := newMockDB(t)
+	id := uuid.New()
+	mock.ExpectQuery(`FROM hosts h`).WithArgs(id).
+		WillReturnRows(sqlmock.NewRows(deviceTypeHostCols).
+			AddRow("", "", "", 0, "", "", "", "", "", "", "", "", "", ""))
+	mock.ExpectQuery(`FROM port_scans`).WithArgs(id).
+		WillReturnRows(sqlmock.NewRows([]string{"port", "protocol", "state", "category", "service"}))
+	mock.ExpectQuery(`FROM port_banners`).WithArgs(id, maxBannerChars).
+		WillReturnRows(sqlmock.NewRows([]string{"text"}))
+	mock.ExpectQuery(`http_title`).WithArgs(id, maxTitleChars).WillReturnError(sql.ErrConnDone)
+
+	_, _, err := NewHostRepository(db).LoadDeviceTypeSignals(context.Background(), id)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "HTTP titles")
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -436,6 +458,8 @@ func TestLoadDeviceTypeSignals_ManualOSIsReliable(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"port", "protocol", "state", "category", "service"}))
 	mock.ExpectQuery(`FROM port_banners`).WithArgs(id, maxBannerChars).
 		WillReturnRows(sqlmock.NewRows([]string{"text"}))
+	mock.ExpectQuery(`http_title`).WithArgs(id, maxTitleChars).
+		WillReturnRows(sqlmock.NewRows([]string{"http_title"}))
 
 	sig, _, err := NewHostRepository(db).LoadDeviceTypeSignals(context.Background(), id)
 	require.NoError(t, err)

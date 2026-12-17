@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"net"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -154,4 +155,34 @@ func TestHostRepository_LoadDeviceTypeSignals_PortServices(t *testing.T) {
 		40004: "",     // neither says anything
 		41000: "",     // nmap's "unknown" is not a service
 	}, services)
+}
+
+func TestHostRepository_LoadDeviceTypeSignals_HTTPTitles(t *testing.T) {
+	db := connectTestDB(t)
+	repo := NewHostRepository(db)
+	ctx := context.Background()
+
+	const ipStr = "203.0.113.43"
+	_, _ = db.ExecContext(ctx, `DELETE FROM hosts WHERE ip_address = $1::inet`, ipStr)
+	t.Cleanup(func() {
+		_, _ = db.ExecContext(context.Background(), `DELETE FROM hosts WHERE ip_address = $1::inet`, ipStr)
+	})
+	var hostID uuid.UUID
+	require.NoError(t, db.QueryRowContext(ctx,
+		`INSERT INTO hosts (ip_address, status) VALUES ($1::inet, 'up') RETURNING id`, ipStr,
+	).Scan(&hostID))
+	_, err := db.ExecContext(ctx, `
+		INSERT INTO port_banners (host_id, port, protocol, raw_banner, http_title) VALUES
+			($1, 80,   'tcp', 'HTTP 200 http - Devialet Configuration', '  Devialet Configuration '),
+			($1, 443,  'tcp', NULL, 'Devialet Configuration'),
+			($1, 8080, 'tcp', NULL, '   '),
+			($1, 8443, 'tcp', NULL, NULL),
+			($1, 9000, 'tcp', NULL, repeat('x', 300))`, hostID)
+	require.NoError(t, err)
+
+	sig, _, err := repo.LoadDeviceTypeSignals(ctx, hostID)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"Devialet Configuration", strings.Repeat("x", maxTitleChars)}, sig.HTTPTitles,
+		"titles are trimmed, de-duplicated and capped; blank and NULL titles are dropped")
+	assert.Equal(t, devicetype.TVMedia, devicetype.Classify(sig).Type)
 }

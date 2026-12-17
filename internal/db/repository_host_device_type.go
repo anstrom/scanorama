@@ -22,6 +22,9 @@ const osSourceManual = "manual"
 // type classifier; HTTP banners can run to kilobytes of HTML.
 const maxBannerChars = 512
 
+// maxTitleChars bounds each HTTP page title fed to the classifier.
+const maxTitleChars = 200
+
 // deviceTypeHostQuery loads the per-host scalar signals. The current
 // device_type_source comes back too so callers can skip manual hosts.
 const deviceTypeHostQuery = `
@@ -77,6 +80,13 @@ const deviceTypeBannersQuery = `
 	FROM port_banners
 	WHERE host_id = $1`
 
+// deviceTypeTitlesQuery returns the host's distinct HTTP page titles.
+const deviceTypeTitlesQuery = `
+	SELECT DISTINCT LEFT(BTRIM(http_title), $2)
+	FROM port_banners
+	WHERE host_id = $1 AND BTRIM(COALESCE(http_title, '')) <> ''
+	ORDER BY 1`
+
 // LoadDeviceTypeSignals gathers the classifier inputs stored for a host and
 // returns them with the host's current device_type_source ("" when unset).
 //
@@ -114,7 +124,10 @@ func (r *HostRepository) LoadDeviceTypeSignals(
 	if sig.OpenPorts, sig.HasClosedPort, err = r.loadPortsWithCategory(ctx, hostID); err != nil {
 		return sig, "", err
 	}
-	if sig.Banners, err = r.loadBannerTexts(ctx, hostID); err != nil {
+	if sig.Banners, err = r.loadTexts(ctx, "banners", deviceTypeBannersQuery, hostID, maxBannerChars); err != nil {
+		return sig, "", err
+	}
+	if sig.HTTPTitles, err = r.loadTexts(ctx, "HTTP titles", deviceTypeTitlesQuery, hostID, maxTitleChars); err != nil {
 		return sig, "", err
 	}
 	return sig, currentSource, nil
@@ -162,10 +175,15 @@ func (r *HostRepository) loadPortsWithCategory(
 	return open, hasClosedTCP, nil
 }
 
-func (r *HostRepository) loadBannerTexts(ctx context.Context, hostID uuid.UUID) ([]string, error) {
-	rows, err := r.db.QueryContext(ctx, deviceTypeBannersQuery, hostID, maxBannerChars)
+// loadTexts runs a one-column text query for the host, with maxChars as its
+// second argument, and returns the non-empty values. what names the values
+// in errors.
+func (r *HostRepository) loadTexts(
+	ctx context.Context, what, query string, hostID uuid.UUID, maxChars int,
+) ([]string, error) {
+	rows, err := r.db.QueryContext(ctx, query, hostID, maxChars)
 	if err != nil {
-		return nil, sanitizeDBError("load banners for device type", err)
+		return nil, sanitizeDBError("load "+what+" for device type", err)
 	}
 	defer closeRows(rows)
 
@@ -173,14 +191,14 @@ func (r *HostRepository) loadBannerTexts(ctx context.Context, hostID uuid.UUID) 
 	for rows.Next() {
 		var s string
 		if err := rows.Scan(&s); err != nil {
-			return nil, fmt.Errorf("scan banner row: %w", err)
+			return nil, fmt.Errorf("scan %s row: %w", what, err)
 		}
 		if s != "" {
 			out = append(out, s)
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate banner rows: %w", err)
+		return nil, fmt.Errorf("iterate %s rows: %w", what, err)
 	}
 	return out, nil
 }
