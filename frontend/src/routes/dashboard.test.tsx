@@ -445,6 +445,22 @@ describe("DashboardPage", () => {
     expect(Object.fromEntries(url.searchParams)).toEqual({ hostId: id, certPort: "443" });
   });
 
+  it.each([
+    [3, "text-danger"],
+    [10, "text-[#f97316]"],
+    [20, "text-warning"],
+  ])("tints a certificate expiring in %i days with %s", async (days, cls) => {
+    const notAfter = new Date(Date.now() + days * 86_400_000 + 60_000).toISOString();
+    mockUseExpiringCerts.mockReturnValue({
+      data: { certificates: [{ host_id: "10000000-0000-4000-8000-000000000000",
+        host_ip: "192.0.2.1", port: 443, hostname: "", not_after: notAfter, days_left: days }] },
+      isLoading: false,
+    } as unknown as ReturnType<typeof useExpiringCerts>);
+    await renderWithRouter(<DashboardPage />);
+    const time = screen.getByText("192.0.2.1").closest("a")!.querySelector("time")!;
+    expect(time).toHaveClass(cls);
+  });
+
   // ── Hosts by device type ─────────────────────────────────────────────────
 
   it("shows the hosts-by-device-type widget with counts", async () => {

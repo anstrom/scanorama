@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { certificateUrgency } from "../lib/certificate-urgency";
 
 function durationLabel(ms: number): string {
   const seconds = Math.ceil(ms / 1000);
@@ -47,11 +48,16 @@ function Countdown({ value, observed }: { value: string; observed?: string }) {
   }, [interval, value]);
 
   if (!Number.isFinite(end)) return <>Unknown</>;
+  const urgency = certificateUrgency(value, now);
   const elapsed = observed && Date.parse(observed) >= end
     ? "expired when observed"
     : "past expiry · recheck needed";
   return (
-    <time dateTime={value} title={new Date(end).toISOString()}>
+    <time
+      dateTime={value}
+      title={new Date(end).toISOString()}
+      className={urgency?.className}
+    >
       {remaining > 0 ? durationLabel(remaining) : elapsed}
     </time>
   );

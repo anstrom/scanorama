@@ -1,4 +1,5 @@
 import { CertificateExpiry } from "../components/certificate-expiry";
+import { certificateUrgency, useNow } from "../lib/certificate-urgency";
 import { useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useVersion } from "../api/hooks/use-system";
@@ -447,23 +448,19 @@ function AvgDurationCard({
 
 // ── Expiring TLS certificates widget ──────────────────────────────────────────
 
-function certUrgencyClass(daysLeft: number): string {
-  if (daysLeft <= 7) return "text-danger";
-  if (daysLeft <= 14) return "text-[#f97316]"; // orange-500
-  return "text-warning";
-}
-
 function ExpiringCertsWidget() {
   const { data, isLoading } = useExpiringCerts(30);
+  const now = useNow();
 
   // Render nothing when there are no expiring certs and we're done loading.
   if (!isLoading && (!data || data.certificates.length === 0)) return null;
 
   const certs = data?.certificates ?? [];
-  const criticalCount = certs.filter((c) => c.days_left <= 7).length;
-  const warningCount = certs.filter(
-    (c) => c.days_left > 7 && c.days_left <= 14,
+  const levels = certs.map((c) => certificateUrgency(c.not_after, now)?.level);
+  const criticalCount = levels.filter(
+    (l) => l === "expired" || l === "critical",
   ).length;
+  const warningCount = levels.filter((l) => l === "high").length;
 
   return (
     <div className="mt-6 bg-surface rounded-lg border border-border p-4">
@@ -511,7 +508,6 @@ function ExpiringCertsWidget() {
               <span
                 className={cn(
                   "text-xs font-mono shrink-0 min-w-14 text-right",
-                  certUrgencyClass(cert.days_left),
                 )}
               >
                 <CertificateExpiry value={cert.not_after} />
