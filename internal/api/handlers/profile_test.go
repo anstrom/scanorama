@@ -1433,7 +1433,8 @@ func TestProfileHandler_ExtractScanFlags(t *testing.T) {
 			expectedDetect: true,
 			expectedOS:     true,
 			expectedScript: true,
-			expectedUDP:    true,
+			// Comprehensive is -sS -sV with scripts; it does not scan UDP.
+			expectedUDP: false,
 		},
 		{
 			name:    "empty options with connect scan",

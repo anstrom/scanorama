@@ -925,8 +925,6 @@ func extractScanFlags(parsedOptions map[string]interface{}, profile *db.ScanProf
 
 	if val, ok := parsedOptions["udp_scan"].(bool); ok {
 		udp = val
-	} else {
-		udp = profile.ScanType == scanTypeComprehensive
 	}
 
 	return service, os, script, udp
