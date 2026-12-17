@@ -5,6 +5,8 @@ import type { components } from "../types";
 
 type CreateScheduleRequest =
   components["schemas"]["handlers.ScheduleRequest"];
+export type SmartScanScheduleRequest =
+  components["schemas"]["handlers.SmartScanScheduleRequest"];
 
 interface ScheduleListParams {
   page?: number;
@@ -129,6 +131,48 @@ export function useDisableSchedule() {
         "/schedules/{scheduleId}/disable",
         {
           params: { path: { scheduleId } },
+        },
+      );
+      if (error) throw new ApiError(response.status, error);
+      return data;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["schedules"] });
+    },
+  });
+}
+
+export function useCreateSmartScanSchedule() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: SmartScanScheduleRequest) => {
+      const { data, error, response } = await api.POST("/schedules/smart-scan", {
+        body,
+      });
+      if (error) throw new ApiError(response.status, error);
+      return data;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["schedules"] });
+    },
+  });
+}
+
+export function useUpdateSmartScanSchedule() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      id,
+      body,
+    }: {
+      id: string;
+      body: SmartScanScheduleRequest;
+    }) => {
+      const { data, error, response } = await api.PUT(
+        "/schedules/{scheduleId}/smart-scan",
+        {
+          params: { path: { scheduleId: id } },
+          body,
         },
       );
       if (error) throw new ApiError(response.status, error);

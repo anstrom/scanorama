@@ -9,6 +9,8 @@ import {
   useDeleteSchedule,
   useEnableSchedule,
   useDisableSchedule,
+  useCreateSmartScanSchedule,
+  useUpdateSmartScanSchedule,
 } from "./use-schedules";
 
 vi.mock("../client", () => ({
@@ -503,5 +505,76 @@ describe("useDisableSchedule", () => {
     expect(invalidateSpy).toHaveBeenCalledWith(
       expect.objectContaining({ queryKey: ["schedules"] }),
     );
+  });
+});
+
+// ── Smart scan schedules ──────────────────────────────────────────────────────
+
+const smartBody = {
+  name: "Nightly smart",
+  cron_expr: "0 3 * * *",
+  enabled: true,
+  score_threshold: 70,
+  max_staleness_hours: 48,
+  network_cidr: "10.0.0.0/23",
+  limit: 25,
+};
+
+describe("useCreateSmartScanSchedule", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("calls api.POST /schedules/smart-scan with the body", async () => {
+    mockPost.mockResolvedValue(okPost({ ...mockSchedule, type: "smart_scan" }));
+    const { result, actHook } = renderHookWithQuery(() => useCreateSmartScanSchedule());
+    await actHook(async () => {
+      await result.current.mutateAsync(smartBody);
+    });
+    expect(mockPost).toHaveBeenCalledWith("/schedules/smart-scan", { body: smartBody });
+  });
+
+  it("throws on failure", async () => {
+    mockPost.mockResolvedValue(failPost("score_threshold must be between 0 and 100"));
+    const { result, actHook } = renderHookWithQuery(() => useCreateSmartScanSchedule());
+    await actHook(async () => {
+      await expect(result.current.mutateAsync(smartBody)).rejects.toThrow(
+        "score_threshold must be between 0 and 100",
+      );
+    });
+  });
+});
+
+describe("useUpdateSmartScanSchedule", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("calls api.PUT /schedules/{scheduleId}/smart-scan", async () => {
+    mockPut.mockResolvedValue(okPut({ ...mockSchedule, type: "smart_scan" }));
+    const { result, queryClient, actHook } = renderHookWithQuery(() =>
+      useUpdateSmartScanSchedule(),
+    );
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
+    await actHook(async () => {
+      await result.current.mutateAsync({ id: "sched-1", body: smartBody });
+    });
+    expect(mockPut).toHaveBeenCalledWith("/schedules/{scheduleId}/smart-scan", {
+      params: { path: { scheduleId: "sched-1" } },
+      body: smartBody,
+    });
+    expect(invalidateSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ queryKey: ["schedules"] }),
+    );
+  });
+
+  it("throws on failure", async () => {
+    mockPut.mockResolvedValue(failPut("schedule is not a smart scan schedule"));
+    const { result, actHook } = renderHookWithQuery(() => useUpdateSmartScanSchedule());
+    await actHook(async () => {
+      await expect(
+        result.current.mutateAsync({ id: "sched-1", body: smartBody }),
+      ).rejects.toThrow("schedule is not a smart scan schedule");
+    });
   });
 });

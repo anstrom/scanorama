@@ -83,6 +83,8 @@ const mockSchedules = [
     created_at: "2024-01-01T00:00:00Z",
     updated_at: "2024-06-01T00:00:00Z",
     profile_id: "profile-1",
+    type: "scan",
+    discover_first: true,
   },
   {
     id: "sched-2",
@@ -484,5 +486,39 @@ describe("SchedulesPage — column visibility", () => {
     expect(
       screen.queryByRole("columnheader", { name: "Next Run" }),
     ).not.toBeInTheDocument();
+  });
+});
+
+// ── Settings ──────────────────────────────────────────────────────────────────
+
+describe("SchedulesPage — settings", () => {
+  it("shows what a scan schedule's run does in the detail panel", async () => {
+    const user = userEvent.setup();
+    render(<SchedulesPage />);
+    await user.click(screen.getByText("Daily Scan"));
+    const panel = screen.getByRole("dialog", { name: "Schedule details" });
+
+    expect(within(panel).getByText("Settings")).toBeInTheDocument();
+    expect(within(panel).getByText("profile-1")).toBeInTheDocument();
+    expect(within(panel).getByText("Discover first").nextSibling).toHaveTextContent("Yes");
+  });
+});
+
+describe("SchedulesPage — smart scan rows", () => {
+  it("shows a smart scan's CIDR, or All networks, in the Network column", () => {
+    mockUseSchedules.mockReturnValue(
+      makeUseSchedulesResult({
+        data: {
+          data: [
+            { id: "s1", name: "Gaps", cron_expr: "0 4 * * *", enabled: true, type: "smart_scan", network_cidr: "10.0.0.0/23" },
+            { id: "s2", name: "Everything", cron_expr: "0 5 * * *", enabled: true, type: "smart_scan" },
+          ],
+          pagination: mockPagination,
+        },
+      }),
+    );
+    render(<SchedulesPage />);
+    expect(screen.getByText("10.0.0.0/23")).toBeInTheDocument();
+    expect(screen.getByText("All networks")).toBeInTheDocument();
   });
 });
