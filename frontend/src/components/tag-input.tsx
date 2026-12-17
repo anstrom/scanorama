@@ -74,6 +74,7 @@ export function TagInput({
     } else if (e.key === "Backspace" && input === "" && tags.length > 0) {
       removeTag(tags[tags.length - 1]!);
     } else if (e.key === "Escape") {
+      if (open && dropdownItems.length > 0) e.preventDefault();
       setOpen(false);
       setActiveIndex(-1);
     }

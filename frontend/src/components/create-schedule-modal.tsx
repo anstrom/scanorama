@@ -2,6 +2,7 @@ import { useCronPreview } from "../api/hooks/use-cron-preview";
 import { useState, useId } from "react";
 import { X } from "lucide-react";
 import { Button } from "./button";
+import { useDialogDismiss } from "../hooks/use-dialog-dismiss";
 import {
   useCreateSchedule,
   useUpdateSchedule,
@@ -44,6 +45,7 @@ export function ScheduleFormModal({
   onSaved,
 }: ScheduleFormModalProps) {
   const id = useId();
+  const dismissProps = useDialogDismiss(onClose);
   const { toast } = useToast();
 
   const [name, setName] = useState(initial?.name ?? "");
@@ -134,6 +136,7 @@ export function ScheduleFormModal({
       {/* Dialog */}
       <div
         role="dialog"
+        {...dismissProps}
         aria-modal="true"
         aria-labelledby={`${id}-title`}
         className={cn(

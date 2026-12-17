@@ -1,3 +1,4 @@
+import { useDialogDismiss } from "../hooks/use-dialog-dismiss";
 import { useState, useId } from "react";
 import { X } from "lucide-react";
 import { Button } from "./button";
@@ -22,6 +23,7 @@ export function CreateDiscoveryModal({
   onCreated,
 }: CreateDiscoveryModalProps) {
   const id = useId();
+  const dismissProps = useDialogDismiss(onClose);
 
   const [name, setName] = useState("");
   const [network, setNetwork] = useState("");
@@ -81,6 +83,7 @@ export function CreateDiscoveryModal({
       {/* Dialog */}
       <div
         role="dialog"
+        {...dismissProps}
         aria-modal="true"
         aria-labelledby={`${id}-title`}
         className={cn(
