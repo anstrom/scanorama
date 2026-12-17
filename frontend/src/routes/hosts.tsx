@@ -996,6 +996,7 @@ export function HostsPage() {
           key={hostScan.scanId}
           scanId={hostScan.scanId}
           onClose={() => setHostScan(null)}
+          onScanAgain={(targets) => setScanIP(targets.join(", "))}
         />
       )}
 

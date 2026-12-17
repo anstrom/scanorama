@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { X, Square, Trash2 } from "lucide-react";
+import { X, Square, Trash2, RotateCw } from "lucide-react";
 import { useProfile } from "../api/hooks/use-profiles";
 import {
   useScanResults,
@@ -32,6 +32,13 @@ interface DetailPanelProps {
    * so both stay visible.
    */
   besideHostPanel?: boolean;
+  /**
+   * Offers "Rescan targets" on a finished scan; receives the scan's targets so
+   * the caller can open the run-scan dialog prefilled with them.
+   */
+  onScanAgain?: (targets: string[]) => void;
+  /** Called with the scan id after it is deleted from the panel. */
+  onDeleted?: (id: string) => void;
 }
 
 function MetaRow({ label, value }: { label: string; value: React.ReactNode }) {
@@ -121,6 +128,8 @@ export function ScanDetailPanel({
   scan,
   onClose,
   besideHostPanel = false,
+  onScanAgain,
+  onDeleted,
 }: DetailPanelProps) {
   const { data: profileData, isLoading: profileLoading } = useProfile(
     scan.profile_id,
@@ -154,10 +163,13 @@ export function ScanDetailPanel({
     }
   }
 
+  const rescanTargets = (scan.targets ?? []).filter(Boolean);
+
   async function handleDelete() {
     try {
       await deleteScan(scan.id ?? "");
       toast.success("Scan deleted");
+      onDeleted?.(scan.id ?? "");
       onClose();
     } catch (err) {
       toast.error(
@@ -280,6 +292,16 @@ export function ScanDetailPanel({
                 onClick={handleStop}
               >
                 Stop scan
+              </Button>
+            )}
+            {isTerminal && onScanAgain && rescanTargets.length > 0 && (
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={<RotateCw className="h-3 w-3" />}
+                onClick={() => onScanAgain(rescanTargets)}
+              >
+                Rescan targets
               </Button>
             )}
             {isTerminal &&

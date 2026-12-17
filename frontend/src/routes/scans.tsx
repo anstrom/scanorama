@@ -15,6 +15,7 @@ import {
 } from "../components/data-table";
 import { controlStyles, tableStyles } from "../lib/table-styles";
 import { Button } from "../components/button";
+import { MAX_SCAN_TARGETS } from "../components/run-scan-modal";
 import {
   useScan,
   useScans,
@@ -151,8 +152,13 @@ export function ScansPage() {
   const [selectedScanId, setSelectedScanId] = useState<string | null>(
     search.scan ?? null,
   );
-  const [showRunScan, setShowRunScan] = useState(false);
+  // The run-scan dialog: null when closed, else the targets to prefill
+  // ("" for a blank dialog).
+  const [runScanTargets, setRunScanTargets] = useState<string | null>(null);
   const [compareIds, setCompareIds] = useState<Set<string>>(new Set());
+  const [tickedTargets, setTickedTargets] = useState<Record<string, string[]>>(
+    {},
+  );
   const [colVis, setColVis] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(SCAN_COLUMNS.map((c) => [c.key, true])),
   );
@@ -226,6 +232,17 @@ export function ScansPage() {
   const { data, isLoading, isError } = useScans(queryParams);
 
   const scans = data?.data ?? [];
+  // Targets of the ticked scans, merged without duplicates, to prefill
+  // "New scan". Recorded when a box is ticked, so a selection kept across
+  // pages still has its targets.
+  const selectedTargets = [
+    ...new Set(
+      [...compareIds].flatMap((id) =>
+        (tickedTargets[id] ?? []).filter(Boolean),
+      ),
+    ),
+  ];
+  const tooManyTargets = selectedTargets.length > MAX_SCAN_TARGETS;
   const pagination = data?.pagination;
   const totalPages = pagination?.total_pages ?? 0;
 
@@ -273,7 +290,7 @@ export function ScansPage() {
   // Open the new-scan modal when the keyboard shortcut `n` fires on this page.
   useEffect(() => {
     function handleNewScanRequested() {
-      setShowRunScan(true);
+      setRunScanTargets("");
     }
     document.addEventListener("new-scan-requested", handleNewScanRequested);
     return () =>
@@ -334,11 +351,26 @@ export function ScansPage() {
                 Compare
               </Button>
             )}
+            {compareIds.size > 0 && (
+              <Button variant="ghost" onClick={() => setCompareIds(new Set())}>
+                Clear selection
+              </Button>
+            )}
             <Button
-              onClick={() => setShowRunScan(true)}
+              onClick={() => setRunScanTargets(selectedTargets.join(", "))}
+              disabled={tooManyTargets}
               icon={<ScanLine className="h-3.5 w-3.5" />}
+              title={
+                tooManyTargets
+                  ? `This scan has ${selectedTargets.length} targets; a scan takes at most ${MAX_SCAN_TARGETS}. Scan the network from the Networks page instead.`
+                  : selectedTargets.length > 0
+                    ? `Prefilled with the targets of the ${compareIds.size} selected scan${compareIds.size === 1 ? "" : "s"}`
+                    : undefined
+              }
             >
-              New scan
+              {selectedTargets.length > 0
+                ? `Scan selected targets (${compareIds.size})`
+                : "New scan"}
             </Button>
             <ExportButton
               basePath="/api/v1/scans/export"
@@ -482,7 +514,13 @@ export function ScansPage() {
                             type="checkbox"
                             checked={isChecked}
                             disabled={isDisabled}
-                            onChange={() => toggleCompare(id)}
+                            onChange={() => {
+                              toggleCompare(id);
+                              setTickedTargets((prev) => ({
+                                ...prev,
+                                [id]: scan.targets ?? [],
+                              }));
+                            }}
                             aria-label={`Select scan ${id} for comparison`}
                             className="cursor-pointer disabled:cursor-not-allowed"
                           />
@@ -546,12 +584,29 @@ export function ScansPage() {
       {(() => {
         const liveScan = pageScan ?? (selectedScanId ? fetchedScan : null);
         return liveScan ? (
-          <ScanDetailPanel scan={liveScan} onClose={closeDetail} />
+          <ScanDetailPanel
+            scan={liveScan}
+            onClose={closeDetail}
+            onScanAgain={(targets) => setRunScanTargets(targets.join(", "))}
+            onDeleted={(id) =>
+              setCompareIds((prev) => {
+                if (!prev.has(id)) return prev;
+                const next = new Set(prev);
+                next.delete(id);
+                return next;
+              })
+            }
+          />
         ) : null;
       })()}
 
       {/* Run scan modal */}
-      {showRunScan && <RunScanModal onClose={() => setShowRunScan(false)} />}
+      {runScanTargets !== null && (
+        <RunScanModal
+          initialTarget={runScanTargets}
+          onClose={() => setRunScanTargets(null)}
+        />
+      )}
     </>
   );
 }

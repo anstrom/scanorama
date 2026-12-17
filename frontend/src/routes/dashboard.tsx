@@ -643,6 +643,7 @@ export function DashboardPage() {
 
   const [selectedScan, setSelectedScan] = useState<ScanResponse | null>(null);
   const [showScanModal, setShowScanModal] = useState(false);
+  const [scanTargets, setScanTargets] = useState("");
 
   return (
     <>
@@ -757,10 +758,20 @@ export function DashboardPage() {
         <ScanDetailPanel
           scan={selectedScan}
           onClose={() => setSelectedScan(null)}
+          onScanAgain={(targets) => {
+            setScanTargets(targets.join(", "));
+            setShowScanModal(true);
+          }}
         />
       )}
       {showScanModal && (
-        <RunScanModal onClose={() => setShowScanModal(false)} />
+        <RunScanModal
+          initialTarget={scanTargets}
+          onClose={() => {
+            setShowScanModal(false);
+            setScanTargets("");
+          }}
+        />
       )}
     </>
   );

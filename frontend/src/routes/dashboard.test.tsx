@@ -1,5 +1,6 @@
 import { deserializeFilter } from "../lib/filter-expr";
 import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { renderWithRouter } from "../test/utils";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { DashboardPage } from "./dashboard";
@@ -38,6 +39,33 @@ vi.mock("../api/hooks/use-expiring-certs", () => ({
 vi.mock("../api/hooks/use-smart-scan", () => ({
   useProfileRecommendations: vi.fn(),
   useTriggerSmartScanBatch: vi.fn(),
+}));
+
+vi.mock("../components/scan-detail-panel", () => ({
+  ScanDetailPanel: ({
+    onScanAgain,
+  }: {
+    onScanAgain?: (targets: string[]) => void;
+  }) => (
+    <button onClick={() => onScanAgain?.(["10.1.1.1", "10.1.1.2"])}>
+      Rescan targets
+    </button>
+  ),
+}));
+
+vi.mock("../components/run-scan-modal", () => ({
+  RunScanModal: ({
+    initialTarget,
+    onClose,
+  }: {
+    initialTarget?: string;
+    onClose: () => void;
+  }) => (
+    <div data-testid="run-scan-modal">
+      <span data-testid="run-scan-target">{initialTarget}</span>
+      <button onClick={onClose}>Close scan dialog</button>
+    </div>
+  ),
 }));
 
 vi.mock("../components/activity-feed", () => ({
@@ -309,6 +337,19 @@ describe("DashboardPage", () => {
     await renderWithRouter(<DashboardPage />);
     expect(screen.getByText("completed")).toBeInTheDocument();
     expect(screen.getByText("192.168.1.0/24")).toBeInTheDocument();
+  });
+
+  it("opens the run-scan dialog prefilled when a scan's panel offers a rescan", async () => {
+    await renderWithRouter(<DashboardPage />);
+    await userEvent.click(screen.getByText("192.168.1.0/24"));
+    await userEvent.click(screen.getByRole("button", { name: "Rescan targets" }));
+    expect(screen.getByTestId("run-scan-target")).toHaveTextContent(
+      "10.1.1.1, 10.1.1.2",
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Close scan dialog" }),
+    );
+    expect(screen.queryByTestId("run-scan-modal")).not.toBeInTheDocument();
   });
 
   it("shows No scans found when scan list is empty", async () => {

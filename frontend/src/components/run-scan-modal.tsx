@@ -29,6 +29,9 @@ function parseTargets(text: string): string[] {
     .filter(Boolean);
 }
 
+/** The most targets one scan accepts. */
+export const MAX_SCAN_TARGETS = 100;
+
 export interface RunScanModalProps {
   /** Pre-fill the target field (e.g. a host IP from the Hosts page). */
   initialTarget?: string;
@@ -184,9 +187,11 @@ export function RunScanModal({
         return;
       }
       effectiveTargets = parseTargets(trimmedTarget);
-      if (effectiveTargets.length > 100) {
+      if (effectiveTargets.length > MAX_SCAN_TARGETS) {
         setError(
-          "Too many targets (" + effectiveTargets.length + "). Maximum is 100.",
+          "Too many targets (" + effectiveTargets.length + "). Maximum is " +
+            MAX_SCAN_TARGETS +
+            ".",
         );
         return;
       }
