@@ -1,6 +1,7 @@
 import { render, screen, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi } from "vitest";
+import { useDialogDismiss } from "../hooks/use-dialog-dismiss";
 import { TagInput } from "./tag-input";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -25,6 +26,28 @@ function setup(
 // ── Rendering ─────────────────────────────────────────────────────────────────
 
 describe("TagInput", () => {
+  it("uses the first Escape for suggestions and the next for the dialog", async () => {
+    const user = userEvent.setup();
+    const close = vi.fn();
+    function TagDialog() {
+      const dismiss = useDialogDismiss(close);
+      return (
+        <div role="dialog" {...dismiss}>
+          <TagInput tags={[]} allTags={["web"]} onChange={vi.fn()} />
+        </div>
+      );
+    }
+    render(<TagDialog />);
+    await user.click(screen.getByRole("textbox"));
+    expect(screen.getByRole("listbox")).toBeVisible();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(close).not.toHaveBeenCalled();
+    await user.keyboard("{Escape}");
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+
   describe("rendering", () => {
     it("renders existing tags", () => {
       setup(["prod", "web"]);

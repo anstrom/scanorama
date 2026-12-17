@@ -1,3 +1,4 @@
+import { useDialogDismiss } from "../hooks/use-dialog-dismiss";
 import { useState, useId } from "react";
 import { X, Loader2 } from "lucide-react";
 import { Button } from "./button";
@@ -29,6 +30,7 @@ export function EditNetworkModal({
   onSaved,
 }: EditNetworkModalProps) {
   const id = useId();
+  const dismissProps = useDialogDismiss(onClose);
   const { toast } = useToast();
 
   const [name, setName] = useState(network.name ?? "");
@@ -102,6 +104,7 @@ export function EditNetworkModal({
       {/* Dialog */}
       <div
         role="dialog"
+        {...dismissProps}
         aria-modal="true"
         aria-labelledby={`${id}-title`}
         className={cn(

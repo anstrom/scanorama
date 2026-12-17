@@ -1,3 +1,4 @@
+import { useDialogDismiss } from "../hooks/use-dialog-dismiss";
 import { useId, useState } from "react";
 import { X, Loader2 } from "lucide-react";
 import { Button } from "./button";
@@ -36,6 +37,7 @@ export function ScanNetworkModal({
   onSubmitted,
 }: ScanNetworkModalProps) {
   const id = useId();
+  const dismissProps = useDialogDismiss(onClose);
   const { toast } = useToast();
   // Custom with the server's defaults keeps the one-click "scan these hosts".
   const scanHow = useScanHow({
@@ -142,6 +144,7 @@ export function ScanNetworkModal({
       />
       <div
         role="dialog"
+        {...dismissProps}
         aria-modal="true"
         aria-labelledby={`${id}-title`}
         className={cn(

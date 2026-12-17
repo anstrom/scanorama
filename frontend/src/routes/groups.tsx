@@ -1,3 +1,4 @@
+import { useDialogDismiss } from "../hooks/use-dialog-dismiss";
 import { useState, useCallback } from "react";
 import { X, Plus, Pencil, Trash2, Users, Search } from "lucide-react";
 import { Button } from "../components/button";
@@ -39,6 +40,7 @@ interface GroupFormModalProps {
 }
 
 function GroupFormModal({ group, onClose }: GroupFormModalProps) {
+  const dismissProps = useDialogDismiss(onClose);
   const { toast } = useToast();
   const [name, setName] = useState(group?.name ?? "");
   const [description, setDescription] = useState(group?.description ?? "");
@@ -80,6 +82,7 @@ function GroupFormModal({ group, onClose }: GroupFormModalProps) {
       />
       <div
         role="dialog"
+        {...dismissProps}
         aria-label={group ? "Edit group" : "Create group"}
         className={cn(
           "fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-50",

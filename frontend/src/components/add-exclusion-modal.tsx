@@ -1,3 +1,4 @@
+import { useDialogDismiss } from "../hooks/use-dialog-dismiss";
 import { useState, useId } from "react";
 import { X, Loader2 } from "lucide-react";
 import { Button } from "./button";
@@ -24,6 +25,7 @@ export function AddExclusionModal({
   onCreated,
 }: AddExclusionModalProps) {
   const id = useId();
+  const dismissProps = useDialogDismiss(onClose);
   const { toast } = useToast();
 
   const [cidr, setCidr] = useState("");
@@ -92,6 +94,7 @@ export function AddExclusionModal({
       {/* Dialog */}
       <div
         role="dialog"
+        {...dismissProps}
         aria-modal="true"
         aria-labelledby={`${id}-title`}
         className={cn(

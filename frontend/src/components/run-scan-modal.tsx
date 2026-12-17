@@ -1,3 +1,4 @@
+import { useDialogDismiss } from "../hooks/use-dialog-dismiss";
 import { useState, useId } from "react";
 import { X, Loader2, Network } from "lucide-react";
 import { Button } from "./button";
@@ -48,6 +49,7 @@ export function RunScanModal({
   onSubmitted,
 }: RunScanModalProps) {
   const id = useId();
+  const dismissProps = useDialogDismiss(onClose);
 
   // When initialTargets is provided the source UI is locked to those IPs.
   const lockedTargets =
@@ -232,6 +234,7 @@ export function RunScanModal({
       {/* Dialog */}
       <div
         role="dialog"
+        {...dismissProps}
         aria-modal="true"
         aria-labelledby={`${id}-title`}
         className={cn(

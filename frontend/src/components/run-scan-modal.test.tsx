@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -121,6 +122,30 @@ beforeEach(() => {
 // ── rendering ─────────────────────────────────────────────────────────────────
 
 describe("RunScanModal", () => {
+  it.each([["textbox", "Target"], ["radio", "Custom"]])(
+    "dismisses from a %s with Escape and restores the opener",
+    async (role, name) => {
+      const user = userEvent.setup();
+      function Launcher() {
+        const [open, setOpen] = useState(false);
+        return (
+          <>
+            <button onClick={() => setOpen(true)}>Open scan</button>
+            {open && <RunScanModal onClose={() => setOpen(false)} />}
+          </>
+        );
+      }
+      render(<Launcher />);
+      const opener = screen.getByText("Open scan");
+      await user.click(opener);
+      await user.click(screen.getByRole(role, { name }));
+      await user.keyboard("{Escape}");
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(opener).toHaveFocus();
+    },
+  );
+
+
   it("renders the dialog with the Run Scan heading", () => {
     render(<RunScanModal onClose={vi.fn()} />);
     expect(
