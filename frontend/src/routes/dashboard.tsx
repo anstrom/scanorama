@@ -334,7 +334,7 @@ function QuickActions({
           onClick={() => void navigate({ to: "/discovery" })}
           className="text-xs h-7 px-3"
         >
-          Run Discovery
+          Discovery history
         </Button>
         <Button
           variant="secondary"

@@ -19,7 +19,7 @@ const routeTitles: Record<string, string> = {
   "/exclusions": "Exclusions",
   "/hosts": "Hosts",
   "/discovery": "Discovery",
-  "/networks": "Networks",
+  "/networks": "Networks & Discovery",
   "/profiles": "Profiles",
   "/schedules": "Schedules",
   "/ports": "Port Database",
