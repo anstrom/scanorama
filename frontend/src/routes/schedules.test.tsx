@@ -2,6 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { SchedulesPage } from "./schedules";
+import { formatAbsoluteTime } from "../lib/utils";
 
 // ── Mock hooks ────────────────────────────────────────────────────────────────
 
@@ -324,6 +325,17 @@ describe("SchedulesPage — row data", () => {
     expect(cells[5].textContent).toBe("—");
   });
 
+  it("shows a future next_run as 'in …' with the exact time as title", () => {
+    render(<SchedulesPage />);
+    const rows = screen.getAllByRole("row");
+    const row = rows.find((r) => within(r).queryByText(/^in (59m|1h)$/));
+    expect(row).toBeTruthy();
+    const cell = within(row!).getByText(/^in (59m|1h)$/).closest("td");
+    expect(cell?.getAttribute("title")).toBe(
+      formatAbsoluteTime(mockSchedules[0].next_run as string),
+    );
+  });
+
   it("shows em-dash for missing next_run and last_run", () => {
     render(<SchedulesPage />);
     const rows = screen.getAllByRole("row");
@@ -379,6 +391,15 @@ describe("SchedulesPage — detail panel", () => {
     expect(
       screen.getByRole("dialog", { name: /schedule details/i }),
     ).toBeInTheDocument();
+  });
+
+  it("shows the next run relative and absolute in the detail panel", async () => {
+    render(<SchedulesPage />);
+    await userEvent.click(screen.getByText("Daily Scan").closest("tr")!);
+    const panel = screen.getByRole("dialog", { name: /schedule details/i });
+    const next = mockSchedules[0].next_run as string;
+    expect(panel).toHaveTextContent(/in (59m|1h)/);
+    expect(panel).toHaveTextContent(formatAbsoluteTime(next));
   });
 
   it("shows the schedule name in the detail panel", async () => {

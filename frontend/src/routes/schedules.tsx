@@ -428,7 +428,16 @@ function ScheduleDetailPanel({
             </h3>
             <MetaRow
               label="Next run"
-              value={s.next_run ? formatRelativeTime(s.next_run) : "—"}
+              value={
+                s.next_run ? (
+                  <span title={formatAbsoluteTime(s.next_run)}>
+                    {formatRelativeTime(s.next_run, { future: true })} (
+                    {formatAbsoluteTime(s.next_run)})
+                  </span>
+                ) : (
+                  "—"
+                )
+              }
             />
             <MetaRow
               label="Last run"
@@ -688,9 +697,16 @@ export function SchedulesPage() {
                         : "—"}
                     </td>
                     {colVis.next_run && (
-                      <td className="px-4 py-2.5 text-text-muted whitespace-nowrap">
+                      <td
+                        className="px-4 py-2.5 text-text-muted whitespace-nowrap"
+                        title={
+                          schedule.next_run
+                            ? formatAbsoluteTime(schedule.next_run)
+                            : undefined
+                        }
+                      >
                         {schedule.next_run
-                          ? formatRelativeTime(schedule.next_run)
+                          ? formatRelativeTime(schedule.next_run, { future: true })
                           : "—"}
                       </td>
                     )}

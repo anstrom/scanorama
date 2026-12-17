@@ -5,16 +5,33 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
-export function formatRelativeTime(date: string | Date): string {
-  const now = new Date();
-  const then = new Date(date);
-  const seconds = Math.floor((now.getTime() - then.getTime()) / 1000);
+const SECS_MINUTE = 60;
+const SECS_HOUR = 3600;
+const SECS_DAY = 86400;
+const SECS_WEEK = 604800;
 
-  if (seconds < 60) return "just now";
-  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`;
-  if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`;
-  if (seconds < 604800) return `${Math.floor(seconds / 86400)}d ago`;
-  return then.toLocaleDateString();
+// formatRelativeTime renders a timestamp relative to now: "5m ago" for the
+// past. A future timestamp is clock skew and reads "just now" unless the
+// caller opts in with { future: true } (schedule next runs), which gives
+// "in 5m". An unparseable date renders "—".
+export function formatRelativeTime(
+  date: string | Date,
+  opts: { future?: boolean } = {},
+): string {
+  const then = new Date(date);
+  const ms = then.getTime();
+  if (Number.isNaN(ms)) return "—";
+  const delta = Math.trunc((ms - Date.now()) / 1000);
+  const future = delta > 0;
+  const seconds = Math.abs(delta);
+
+  if (seconds < SECS_MINUTE || (future && !opts.future)) return "just now";
+  if (seconds >= SECS_WEEK) return then.toLocaleDateString();
+  let value: string;
+  if (seconds < SECS_HOUR) value = `${Math.floor(seconds / SECS_MINUTE)}m`;
+  else if (seconds < SECS_DAY) value = `${Math.floor(seconds / SECS_HOUR)}h`;
+  else value = `${Math.floor(seconds / SECS_DAY)}d`;
+  return future ? `in ${value}` : `${value} ago`;
 }
 
 const NS_PER_MS = 1e6;
