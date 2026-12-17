@@ -32,3 +32,16 @@ VALUES (
     TRUE
 )
 ON CONFLICT (id) DO NOTHING;
+
+-- Generic, the default profile for hosts of unknown OS, gains the cheap TCP
+-- ports with strong device type signals: RTSP cameras (554), IPP and
+-- JetDirect printers (631, 9100), Sonos (1400), AirPlay (5000, 7000, 7100,
+-- 49152), Chromecast (8008, 8009), Roku (8060), Home Assistant (8123) and
+-- Apple lockdownd (62078). 37777 (Dahua) is left out: it is in the Linux
+-- ephemeral port range, and alone it would read a random listener as a
+-- camera. Only an unchanged Generic is updated.
+UPDATE scan_profiles
+SET    ports = 'T:21,22,23,25,53,80,110,143,443,445,554,631,1400,3389,5000,7000,7100,8008,8009,8060,8080,8123,8443,9100,49152,62078,U:53,123,161,500',
+       updated_at = NOW()
+WHERE  id = 'generic'
+  AND  ports = 'T:21,22,23,25,53,80,110,143,443,445,3389,8080,8443,U:53,123,161,500';
