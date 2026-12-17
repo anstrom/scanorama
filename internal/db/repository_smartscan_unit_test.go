@@ -15,9 +15,9 @@ import (
 // The statements the repository must send, pinned in full.
 const wantSuggestionCountsSQL = `
 	SELECT COUNT(*) FILTER (WHERE status = 'up' AND (os_family IS NULL OR os_family = '')) AS
-	no_os_info, COUNT(*) FILTER (WHERE os_family IS NOT NULL AND os_family != '' AND NOT EXISTS ( SELECT
-	1 FROM port_scans ps WHERE ps.host_id = h.id AND ps.state = 'open')) AS no_ports, COUNT(*) FILTER
-	(WHERE EXISTS ( SELECT 1 FROM port_scans ps WHERE ps.host_id = h.id AND ps.state = 'open') AND NOT
+	no_os_info, COUNT(*) FILTER (WHERE os_family IS NOT NULL AND os_family != '' AND NOT ` +
+	hostHasOpenPortSQL + `) AS no_ports, COUNT(*) FILTER
+	(WHERE ` + hostHasOpenPortSQL + ` AND NOT
 	EXISTS ( SELECT 1 FROM port_banners pb WHERE pb.host_id = h.id AND pb.service IS NOT NULL AND
 	pb.service != '' AND NOT pb.service_guessed)) AS no_services, COUNT(*) FILTER (WHERE last_seen < $1
 	AND status <> 'gone') AS stale, COUNT(*) FILTER (WHERE knowledge_score >= 80) AS well_known,
@@ -211,7 +211,8 @@ func TestSmartScanRepository_HostChecks(t *testing.T) {
 	hostID := uuid.New()
 	dbErr := errors.New("connection reset")
 
-	mock.ExpectQuery("SELECT 1 FROM port_scans\\s+WHERE host_id = \\$1 AND state = 'open'").
+	mock.ExpectQuery("SELECT 1 FROM \\(\\s+SELECT DISTINCT ON \\(host_id, port.*FROM port_scans.*\\) cps\\s+" +
+		"WHERE host_id = \\$1 AND state = 'open'").
 		WithArgs(hostID).WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
 	open, err := repo.HostHasOpenPorts(context.Background(), hostID)
 	require.NoError(t, err)

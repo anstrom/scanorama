@@ -155,8 +155,8 @@ func (h *PortHandler) GetPort(w http.ResponseWriter, r *http.Request) {
 // ListPortHostCounts handles GET /api/v1/ports/host-counts — returns per-port open host counts.
 //
 //	@Summary	List port host counts
-//	@Description	Returns the number of distinct hosts with at least one open scan result
-//	@Description	for each port+protocol pair observed in the network.
+//	@Description	Returns, for each port+protocol pair, the number of distinct hosts whose
+//	@Description	latest scan result for that pair is open.
 //	@Tags	ports
 //	@Produce	json
 //	@Success	200 {array} db.PortHostCount
