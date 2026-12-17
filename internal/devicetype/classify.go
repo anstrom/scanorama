@@ -2,8 +2,10 @@ package devicetype
 
 import (
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 // Threshold is the minimum score the best type needs; below it the host is
@@ -35,9 +37,24 @@ type Signals struct {
 	OpenPorts []Port
 	// Vendor is the MAC OUI vendor name.
 	Vendor string
-	// OSFamily and OSName come from nmap OS detection.
-	OSFamily string
-	OSName   string
+	// OSFamily, OSName, OSAccuracy and OSDeviceClass come from nmap OS
+	// detection: the normalized family, the best match's name, its accuracy
+	// (0-100; 0 when unknown) and the osclass type ("router", "printer",
+	// "general purpose", ...). An OS match is a guess unless its accuracy is
+	// 100 and the host had an open and a closed TCP port; see osWeight.
+	OSFamily      string
+	OSName        string
+	OSAccuracy    int
+	OSDeviceClass string
+	// OSPortEvidence records whether nmap had an open and a closed TCP port
+	// when it fingerprinted the OS, as the scanner stored it. Hosts scanned
+	// before it was recorded have OSPortsNotRecorded.
+	OSPortEvidence OSPortEvidence
+	// HasClosedPort reports whether a TCP port's latest stored state is
+	// closed. Used only when OSPortEvidence is not recorded: closed ports
+	// folded into nmap's <extraports> are never stored, so its absence
+	// proves nothing.
+	HasClosedPort bool
 	// SNMPSysDescr and SNMPSysObjectID come from SNMP enrichment.
 	SNMPSysDescr    string
 	SNMPSysObjectID string
@@ -59,6 +76,35 @@ type Result struct {
 	// Scores holds the raw score of every type that scored, for tests and
 	// debugging.
 	Scores map[Type]int
+	// Evidence lists the signals that added points to Type, most points
+	// first. Empty for Unknown. Always non-nil.
+	Evidence []Evidence
+}
+
+// EvidenceSource names the kind of signal an Evidence entry came from.
+type EvidenceSource string
+
+// Evidence sources.
+const (
+	EvidenceOSGuess      EvidenceSource = "os_guess"
+	EvidenceVendor       EvidenceSource = "vendor"
+	EvidenceHostname     EvidenceSource = "hostname"
+	EvidencePort         EvidenceSource = "port"
+	EvidencePortCategory EvidenceSource = "port_category"
+	EvidenceMDNS         EvidenceSource = "mdns"
+	EvidenceBanner       EvidenceSource = "banner"
+	EvidenceSNMPDescr    EvidenceSource = "snmp_sysdescr"
+	EvidenceSNMPOID      EvidenceSource = "snmp_sysobjectid"
+)
+
+// Evidence is one signal that contributed to a classification.
+type Evidence struct {
+	Source EvidenceSource `json:"source"`
+	// Detail is the matched value: the OS match name, a hostname, a port
+	// ("8291/tcp"), a vendor or the keyword found in a banner.
+	Detail string `json:"detail"`
+	// Points is what the signal added to the winning type's score.
+	Points int `json:"points"`
 }
 
 type compiledKeywordRule struct {
@@ -101,62 +147,219 @@ func compileHostnameRules(rules []hostnameRule) []compiledHostnameRule {
 // scores accumulates points per type.
 type scores map[Type]int
 
-func (s scores) add(w weights, pct int) {
-	for t, pts := range w {
-		s[t] += pts * pct / percent
+// tally accumulates points per type and remembers which signal added them,
+// so the winning type can be explained.
+type tally struct {
+	scores   scores
+	evidence map[Type][]Evidence
+}
+
+func newTally() *tally {
+	return &tally{scores: scores{}, evidence: map[Type][]Evidence{}}
+}
+
+// add scores w scaled by pct and records it as evidence from src/detail.
+func (t *tally) add(src EvidenceSource, detail string, w weights, pct int) {
+	for typ, pts := range w {
+		t.addPoints(src, detail, typ, pts*pct/percent)
 	}
+}
+
+func (t *tally) addPoints(src EvidenceSource, detail string, typ Type, pts int) {
+	if pts <= 0 {
+		return
+	}
+	t.scores[typ] += pts
+	for i, e := range t.evidence[typ] {
+		if e.Source == src && e.Detail == detail {
+			t.evidence[typ][i].Points += pts
+			return
+		}
+	}
+	t.evidence[typ] = append(t.evidence[typ], Evidence{Source: src, Detail: detail, Points: pts})
 }
 
 // Classify infers a device type from s. It is pure: the same signals always
 // give the same result.
 func Classify(s Signals) Result {
-	sc := scores{}
-	scoreVendor(sc, s.Vendor)
-	scoreOS(sc, s.OSFamily, s.OSName)
-	scoreText(sc, s.SNMPSysDescr, percent)
-	scoreText(sc, strings.Join(s.Banners, "\n"), bannerWeightPercent)
-	scoreSysObjectID(sc, s.SNMPSysObjectID)
-	scorePorts(sc, s.OpenPorts)
-	scoreMDNS(sc, s.MDNSServices)
-	scoreHostnames(sc, s.Hostnames)
-	return pick(sc)
+	t := newTally()
+	scoreVendor(t, s.Vendor)
+	scoreOS(t, s)
+	scoreText(t, EvidenceSNMPDescr, s.SNMPSysDescr, percent)
+	scoreText(t, EvidenceBanner, strings.Join(s.Banners, "\n"), bannerWeightPercent)
+	scoreSysObjectID(t, s.SNMPSysObjectID)
+	scorePorts(t, s.OpenPorts)
+	scoreMDNS(t, s.MDNSServices)
+	scoreHostnames(t, s.Hostnames)
+	return pick(t)
 }
 
-func scoreVendor(sc scores, vendor string) {
+func scoreVendor(t *tally, vendor string) {
 	if vendor == "" {
 		return
 	}
 	for _, r := range compiledVendorRules {
 		if r.re.MatchString(vendor) {
-			sc.add(r.add, percent)
+			t.add(EvidenceVendor, vendor, r.add, percent)
 		}
 	}
 }
 
-func scoreOS(sc scores, family, name string) {
-	scoreText(sc, strings.TrimSpace(family+" "+name), percent)
-	fam := strings.ToLower(strings.TrimSpace(family))
-	if fam == "ios" && strings.Contains(strings.ToLower(name), "cisco") {
-		return // Cisco IOS, not Apple iOS; textRules already scored "cisco ios".
+// OS guess weighting. nmap always names a best match, even for a TCP stack
+// it has only seen on a different device, so an OS match counts in full only
+// when it is exact (accuracy 100) and the host offered nmap an open and a
+// closed TCP port. Otherwise the OS guess adds at most fuzzyOSCap points per
+// type, scaled by its accuracy, which keeps a guess alone below Threshold: it
+// needs a second signal (port, banner, vendor, hostname, mDNS, SNMP). Without
+// an open and a closed port nmap itself flags the result as unreliable, and
+// the guess adds at most unreliableOSCap points.
+const (
+	fuzzyOSCap          = Threshold - 10
+	unreliableOSCap     = 10
+	unreliableOSPercent = 25
+	noOSCap             = -1
+)
+
+// OSPortEvidence says whether nmap had an open and a closed TCP port to
+// fingerprint an OS against.
+type OSPortEvidence int
+
+// OSPortEvidence values.
+const (
+	// OSPortsNotRecorded: the scan predates recording it; osWeight infers
+	// what it can from the stored ports.
+	OSPortsNotRecorded OSPortEvidence = iota
+	// OSPortsOpenAndClosed: nmap had both, so an exact match is reliable.
+	OSPortsOpenAndClosed
+	// OSPortsMissing: nmap lacked an open or a closed TCP port and itself
+	// warns that the result is unreliable.
+	OSPortsMissing
+)
+
+// portEvidence is what osWeight knows about the ports behind an OS match.
+type portEvidence int
+
+const (
+	portsReliable portEvidence = iota
+	portsUnreliable
+	portsUndetermined
+)
+
+// osWeight returns the percentage OS rule points are scaled by and the most
+// points the OS guess may add to one type (noOSCap for none).
+func osWeight(s Signals) (pct, maxPoints int) {
+	acc := s.OSAccuracy
+	if acc <= 0 || acc > percent {
+		acc = percent // accuracy unknown: rely on the cap alone
 	}
-	if w, ok := osFamilyRules[fam]; ok {
-		sc.add(w, percent)
+	switch osPortEvidence(s) {
+	case portsUnreliable:
+		return acc * unreliableOSPercent / percent, unreliableOSCap
+	case portsReliable:
+		if s.OSAccuracy >= percent {
+			return percent, noOSCap
+		}
+	case portsUndetermined:
+	}
+	return acc, fuzzyOSCap
+}
+
+// osPortEvidence decides whether the OS match had the open and closed TCP
+// port nmap needs. A recorded value wins. Otherwise no stored open TCP port
+// means nmap had none (open ports are always listed); a stored closed TCP
+// port next to an open one means it had both; an open port alone is
+// undetermined, because the closed ones may have been folded into
+// <extraports>, so the match is treated as a guess but not as unreliable.
+func osPortEvidence(s Signals) portEvidence {
+	switch s.OSPortEvidence {
+	case OSPortsOpenAndClosed:
+		return portsReliable
+	case OSPortsMissing:
+		return portsUnreliable
+	case OSPortsNotRecorded:
+	}
+	openTCP := false
+	for _, p := range s.OpenPorts {
+		if strings.EqualFold(p.Protocol, "tcp") {
+			openTCP = true
+			break
+		}
+	}
+	switch {
+	case !openTCP:
+		return portsUnreliable
+	case s.HasClosedPort:
+		return portsReliable
+	default:
+		return portsUndetermined
 	}
 }
 
+// scoreOS scores the OS name, family and nmap device class together, then
+// adds each type's total, weighted by osWeight, as one piece of evidence.
+// Text rules see only the OS name: the normalized family ("Embedded",
+// "Linux") is repeated there when it means anything, and feeding it in
+// would give every appliance the "embedded" IoT points.
+func scoreOS(t *tally, s Signals) {
+	raw := newTally()
+	scoreText(raw, EvidenceOSGuess, s.OSName, percent)
+	if w, ok := osClassRules[strings.ToLower(strings.TrimSpace(s.OSDeviceClass))]; ok {
+		raw.add(EvidenceOSGuess, "", w, percent)
+	}
+	fam := strings.ToLower(strings.TrimSpace(s.OSFamily))
+	// Cisco IOS, not Apple iOS; textRules already scored "cisco ios".
+	if fam != "ios" || !strings.Contains(strings.ToLower(s.OSName), "cisco") {
+		if w, ok := osFamilyRules[fam]; ok {
+			raw.add(EvidenceOSGuess, "", w, percent)
+		}
+	}
+	if len(raw.scores) == 0 {
+		return
+	}
+	pct, maxPoints := osWeight(s)
+	detail := osDetail(s)
+	for typ, pts := range raw.scores {
+		pts = pts * pct / percent
+		if maxPoints != noOSCap {
+			pts = min(pts, maxPoints)
+		}
+		t.addPoints(EvidenceOSGuess, detail, typ, pts)
+	}
+}
+
+// osDetail describes an OS guess: "Cisco Catalyst 1900 switch (85%)".
+func osDetail(s Signals) string {
+	d := strings.TrimSpace(s.OSName)
+	if d == "" {
+		d = strings.TrimSpace(s.OSFamily)
+	}
+	if d == "" {
+		d = strings.TrimSpace(s.OSDeviceClass)
+	}
+	if s.OSAccuracy > 0 {
+		d += " (" + strconv.Itoa(s.OSAccuracy) + "%)"
+	}
+	return d
+}
+
 // scoreText applies every text rule that matches text once, scaled by pct.
-func scoreText(sc scores, text string, pct int) {
+// The evidence detail is the keyword that matched.
+func scoreText(t *tally, src EvidenceSource, text string, pct int) {
 	if strings.TrimSpace(text) == "" {
 		return
 	}
 	for _, r := range compiledTextRules {
-		if r.re.MatchString(text) {
-			sc.add(r.add, pct)
+		if m := r.re.FindString(text); m != "" {
+			t.add(src, strings.TrimFunc(m, isNotWordRune), r.add, pct)
 		}
 	}
 }
 
-func scoreSysObjectID(sc scores, oid string) {
+func isNotWordRune(r rune) bool {
+	return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+}
+
+func scoreSysObjectID(t *tally, oid string) {
 	oid = strings.TrimPrefix(strings.TrimSpace(oid), ".")
 	if oid == "" {
 		return
@@ -172,11 +375,11 @@ func scoreSysObjectID(sc scores, oid string) {
 		}
 	}
 	if best != nil {
-		sc.add(best.add, percent)
+		t.add(EvidenceSNMPOID, oid, best.add, percent)
 	}
 }
 
-func scorePorts(sc scores, ports []Port) {
+func scorePorts(t *tally, ports []Port) {
 	seenPort := make(map[string]bool, len(ports))
 	seenCategory := make(map[string]bool)
 	for _, p := range ports {
@@ -184,7 +387,7 @@ func scorePorts(sc scores, ports []Port) {
 		if !seenPort[key] {
 			seenPort[key] = true
 			if w, ok := portRules[key]; ok {
-				sc.add(w, percent)
+				t.add(EvidencePort, key, w, percent)
 			}
 		}
 		cat := normaliseCategory(p.Category)
@@ -193,7 +396,7 @@ func scorePorts(sc scores, ports []Port) {
 		}
 		seenCategory[cat] = true
 		if w, ok := categoryRules[cat]; ok {
-			sc.add(w, percent)
+			t.add(EvidencePortCategory, cat, w, percent)
 		}
 	}
 }
@@ -210,7 +413,7 @@ func normaliseService(s string) string {
 	return strings.TrimSuffix(s, ".local")
 }
 
-func scoreMDNS(sc scores, services []string) {
+func scoreMDNS(t *tally, services []string) {
 	seen := make(map[string]bool, len(services))
 	for _, svc := range services {
 		key := normaliseService(svc)
@@ -219,7 +422,7 @@ func scoreMDNS(sc scores, services []string) {
 		}
 		seen[key] = true
 		if w, ok := mdnsRules[key]; ok {
-			sc.add(w, percent)
+			t.add(EvidenceMDNS, key, w, percent)
 		}
 	}
 }
@@ -228,7 +431,7 @@ func scoreMDNS(sc scores, services []string) {
 // the host's names match it. Rules see only the host label of a DNS name, so
 // the domain does not count: every host behind a Fritz!Box resolves to
 // <name>.fritz.box, and that suffix says nothing about the host itself.
-func scoreHostnames(sc scores, names []string) {
+func scoreHostnames(t *tally, names []string) {
 	labels := make([]string, 0, len(names))
 	for _, n := range names {
 		if l := hostLabel(n); l != "" {
@@ -238,7 +441,7 @@ func scoreHostnames(sc scores, names []string) {
 	for _, r := range compiledHostnameRules {
 		for _, n := range labels {
 			if r.re.MatchString(n) {
-				sc.add(r.add, percent)
+				t.add(EvidenceHostname, n, r.add, percent)
 				break
 			}
 		}
@@ -259,18 +462,23 @@ func hostLabel(name string) string {
 
 // pick returns the highest-scoring type, breaking ties by the order of all.
 // Below Threshold the result is Unknown with zero confidence.
-func pick(sc scores) Result {
+func pick(t *tally) Result {
+	sc := t.scores
 	best, bestScore := Unknown, 0
-	for _, t := range all {
-		if sc[t] > bestScore {
-			best, bestScore = t, sc[t]
+	for _, typ := range all {
+		if sc[typ] > bestScore {
+			best, bestScore = typ, sc[typ]
 		}
 	}
-	res := Result{Type: Unknown, Scores: map[Type]int(sc)}
+	res := Result{Type: Unknown, Scores: map[Type]int(sc), Evidence: make([]Evidence, 0)}
 	if bestScore < Threshold {
 		return res
 	}
 	res.Type = best
 	res.Confidence = min(bestScore, maxConfidence)
+	res.Evidence = append(res.Evidence, t.evidence[best]...)
+	sort.SliceStable(res.Evidence, func(i, j int) bool {
+		return res.Evidence[i].Points > res.Evidence[j].Points
+	})
 	return res
 }

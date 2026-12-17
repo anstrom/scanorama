@@ -13,6 +13,15 @@ func cat(n int, c string) Port   { return Port{Number: n, Protocol: "tcp", Categ
 func ports(p ...Port) []Port     { return p }
 func names(n ...string) []string { return n }
 
+// exact marks the OS match in s as exact: accuracy 100, with the open and
+// closed TCP port nmap needs (port 80 has no rule, so it adds no points).
+func exact(s Signals) Signals {
+	s.OSAccuracy = 100
+	s.OSPortEvidence = OSPortsOpenAndClosed
+	s.OpenPorts = append(s.OpenPorts, tcp(80))
+	return s
+}
+
 func TestClassify_EachType(t *testing.T) {
 	tests := []struct {
 		name string
@@ -20,7 +29,7 @@ func TestClassify_EachType(t *testing.T) {
 		want Type
 	}{
 		// Network infrastructure.
-		{"router: RouterOS from nmap", Signals{OSFamily: "RouterOS", OSName: "MikroTik RouterOS 6.X"}, Router},
+		{"router: RouterOS from nmap", exact(Signals{OSFamily: "Embedded", OSName: "MikroTik RouterOS 6.X"}), Router},
 		{"router: winbox port", Signals{OpenPorts: ports(tcp(8291), tcp(22))}, Router},
 		{"router: SNMP sysObjectID MikroTik", Signals{SNMPSysObjectID: ".1.3.6.1.4.1.14988.1"}, Router},
 		{"router: hostname fritz.box", Signals{Hostnames: names("fritz.box")}, Router},
@@ -39,7 +48,7 @@ func TestClassify_EachType(t *testing.T) {
 		},
 		{"access point: Ruckus OID", Signals{SNMPSysObjectID: "1.3.6.1.4.1.25053.3.1.4"}, AccessPoint},
 		{"access point: Aironet sysDescr", Signals{SNMPSysDescr: "Cisco Aironet 1850 Series"}, AccessPoint},
-		{"firewall: pfSense OS", Signals{OSFamily: "FreeBSD", OSName: "pfSense 2.7"}, Firewall},
+		{"firewall: pfSense OS", exact(Signals{OSFamily: "BSD", OSName: "pfSense 2.7"}), Firewall},
 		{"firewall: Fortinet vendor", Signals{Vendor: "Fortinet, Inc."}, Firewall},
 		{"firewall: Palo Alto OID", Signals{SNMPSysObjectID: "1.3.6.1.4.1.25461.2.3.40"}, Firewall},
 
@@ -49,23 +58,33 @@ func TestClassify_EachType(t *testing.T) {
 			Signals{OSFamily: "Linux", OpenPorts: ports(tcp(22), cat(5432, "database"))},
 			Server,
 		},
-		{"server: Windows Server", Signals{OSFamily: "Windows", OSName: "Microsoft Windows Server 2019"}, Server},
+		{
+			"server: Windows Server",
+			exact(Signals{OSFamily: "Windows", OSName: "Microsoft Windows Server 2019"}),
+			Server,
+		},
 		{
 			"server: domain controller ports",
 			Signals{OpenPorts: ports(tcp(88), tcp(389), tcp(445))},
 			Server,
 		},
-		{"server: hostname db01 on Linux", Signals{OSFamily: "Linux", Hostnames: names("db01.corp.lan")}, Server},
+		{
+			"server: hostname db01 on Linux",
+			exact(Signals{OSFamily: "Linux", OSName: "Linux 5.15", Hostnames: names("db01.corp.lan")}),
+			Server,
+		},
 		{
 			"workstation: Windows 10 with RDP",
-			Signals{OSFamily: "Windows", OSName: "Microsoft Windows 10 1809", OpenPorts: ports(tcp(3389), tcp(445))},
+			exact(Signals{
+				OSFamily: "Windows", OSName: "Microsoft Windows 10 1809", OpenPorts: ports(tcp(3389), tcp(445)),
+			}),
 			Workstation,
 		},
 		{"workstation: DESKTOP- hostname", Signals{Hostnames: names("DESKTOP-4F2K9QZ")}, Workstation},
 		{"workstation: iMac hostname", Signals{Hostnames: names("Annas-iMac.local")}, Workstation},
 		{
 			"workstation: macOS",
-			Signals{OSFamily: "Mac OS X", OSName: "Apple macOS 13", Vendor: "Apple, Inc."},
+			exact(Signals{OSFamily: "macOS", OSName: "Apple macOS 13", Vendor: "Apple, Inc."}),
 			Workstation,
 		},
 		{
@@ -89,7 +108,11 @@ func TestClassify_EachType(t *testing.T) {
 		{"printer: Brother hostname", Signals{Hostnames: names("BRW0080927AFBEA")}, Printer},
 		{"printer: mDNS ipp", Signals{MDNSServices: []string{"_ipp._tcp.local."}}, Printer},
 		{"printer: HP printer OID beats generic HP", Signals{SNMPSysObjectID: "1.3.6.1.4.1.11.2.3.9.1"}, Printer},
-		{"printer: LaserJet OS name", Signals{OSFamily: "embedded", OSName: "HP LaserJet M402 printer"}, Printer},
+		{
+			"printer: LaserJet OS name",
+			exact(Signals{OSFamily: "Embedded", OSName: "HP LaserJet M402 printer"}),
+			Printer,
+		},
 		{"camera: Hikvision vendor", Signals{Vendor: "Hangzhou Hikvision Digital Technology Co.,Ltd."}, Camera},
 		{"camera: rtsp + cam hostname", Signals{OpenPorts: ports(tcp(554)), Hostnames: names("cam-garage")}, Camera},
 		{"camera: Dahua port", Signals{OpenPorts: ports(tcp(37777), tcp(80))}, Camera},
@@ -101,9 +124,13 @@ func TestClassify_EachType(t *testing.T) {
 			Phone,
 		},
 		{"phone: Android OS", Signals{OSFamily: "Android", OSName: "Android 13", Vendor: "OnePlus Technology"}, Phone},
-		{"phone: Apple iOS family", Signals{OSFamily: "iOS", OSName: "Apple iOS 16", Vendor: "Apple, Inc."}, Phone},
+		{
+			"phone: Apple iOS family",
+			exact(Signals{OSFamily: "iOS", OSName: "Apple iOS 16", Vendor: "Apple, Inc."}),
+			Phone,
+		},
 		{"tablet: iPad hostname", Signals{Hostnames: names("Kids-iPad")}, Tablet},
-		{"tablet: iPadOS", Signals{OSFamily: "iPadOS", OSName: "Apple iPadOS 17"}, Tablet},
+		{"tablet: iPadOS", exact(Signals{OSFamily: "iOS", OSName: "Apple iPadOS 17"}), Tablet},
 		{"tv_media: Chromecast mDNS", Signals{MDNSServices: []string{"_googlecast._tcp"}}, TVMedia},
 		{"tv_media: Roku port", Signals{OpenPorts: ports(tcp(8060))}, TVMedia},
 		{"tv_media: Sonos vendor", Signals{Vendor: "Sonos, Inc."}, TVMedia},
@@ -120,7 +147,7 @@ func TestClassify_EachType(t *testing.T) {
 			},
 			IoT,
 		},
-		{"iot: CoAP", Signals{OpenPorts: ports(udp(5683)), OSFamily: "embedded"}, IoT},
+		{"iot: CoAP", exact(Signals{OpenPorts: ports(udp(5683)), OSFamily: "Embedded", OSName: "Contiki OS"}), IoT},
 		{"smart_home: Home Assistant", Signals{OSFamily: "Linux", OpenPorts: ports(tcp(8123))}, SmartHome},
 		{"smart_home: HomeKit mDNS", Signals{MDNSServices: []string{"_hap._tcp"}}, SmartHome},
 		{
@@ -131,7 +158,7 @@ func TestClassify_EachType(t *testing.T) {
 		{"smart_home: Hue vendor", Signals{Vendor: "Signify Netherlands B.V."}, SmartHome},
 		{"game_console: Nintendo vendor", Signals{Vendor: "Nintendo Co.,Ltd"}, GameConsole},
 		{"game_console: Xbox hostname", Signals{Hostnames: names("XboxOne")}, GameConsole},
-		{"game_console: PlayStation OS", Signals{OSName: "Sony PlayStation 4"}, GameConsole},
+		{"game_console: PlayStation OS", exact(Signals{OSName: "Sony PlayStation 4"}), GameConsole},
 		{"game_console: Nintendo Switch beats switch", Signals{Hostnames: names("nintendo-switch")}, GameConsole},
 		{"voip: Yealink vendor", Signals{Vendor: "Yealink(Xiamen) Network Technology Co.,Ltd."}, VoIP},
 		{
@@ -204,7 +231,7 @@ func TestClassify_EveryTypeHasRules(t *testing.T) {
 }
 
 func TestClassify_CiscoIOSIsNotApple(t *testing.T) {
-	got := Classify(Signals{OSFamily: "IOS", OSName: "Cisco IOS 15.X"})
+	got := Classify(exact(Signals{OSFamily: "IOS", OSName: "Cisco IOS 15.X"}))
 	assert.Zero(t, got.Scores[Phone], "Cisco IOS must not score as an Apple phone")
 	assert.Positive(t, got.Scores[Router])
 }
@@ -222,7 +249,7 @@ func TestClassify_ConfidenceCapped(t *testing.T) {
 }
 
 func TestClassify_BannersWeighLess(t *testing.T) {
-	fromOS := Classify(Signals{OSName: "pfSense"})
+	fromOS := Classify(exact(Signals{OSName: "pfSense"}))
 	fromBanner := Classify(Signals{Banners: []string{"pfSense"}})
 	assert.Greater(t, fromOS.Scores[Firewall], fromBanner.Scores[Firewall])
 }
@@ -249,7 +276,7 @@ func TestClassify_CategoryNormalisation(t *testing.T) {
 
 func TestClassify_TieBreakFollowsOrder(t *testing.T) {
 	// Both NAS and Server reach 50; NAS is listed first in all.
-	got := pick(scores{Server: 50, NAS: 50})
+	got := pick(&tally{scores: scores{Server: 50, NAS: 50}, evidence: map[Type][]Evidence{}})
 	assert.Equal(t, NAS, got.Type)
 	assert.Equal(t, 50, got.Confidence)
 }
@@ -313,4 +340,185 @@ func TestShouldApply_ManualOverride(t *testing.T) {
 			assert.Equal(t, tt.want, ShouldApply(tt.source))
 		})
 	}
+}
+
+// closedTCP is the closed-port evidence nmap needs for a reliable OS match.
+const closedTCP = true
+
+func TestOSWeight(t *testing.T) {
+	open := ports(tcp(80))
+	recorded := func(e OSPortEvidence, acc int, p ...Port) Signals {
+		return Signals{OSAccuracy: acc, OSPortEvidence: e, OpenPorts: p}
+	}
+	tests := []struct {
+		name    string
+		in      Signals
+		wantPct int
+		wantMax int
+	}{
+		// Recorded at scan time.
+		{"exact, recorded open and closed", recorded(OSPortsOpenAndClosed, 100, open...), 100, noOSCap},
+		{"fuzzy guess scaled and capped", recorded(OSPortsOpenAndClosed, 85, open...), 85, fuzzyOSCap},
+		{"unknown accuracy is capped", recorded(OSPortsOpenAndClosed, 0, open...), 100, fuzzyOSCap},
+		{"recorded as missing", recorded(OSPortsMissing, 100, open...), 25, unreliableOSCap},
+		// Not recorded (scanned before it was stored): inferred from ports.
+		{"legacy: open and closed stored", Signals{OSAccuracy: 100, OpenPorts: open, HasClosedPort: closedTCP},
+			100, noOSCap},
+		{"legacy: no open port", Signals{OSAccuracy: 100, HasClosedPort: closedTCP}, 25, unreliableOSCap},
+		{"legacy: only a udp port open", Signals{OSAccuracy: 100, OpenPorts: ports(udp(53)), HasClosedPort: closedTCP},
+			25, unreliableOSCap},
+		{"legacy: open port, closed ones maybe folded away", Signals{OSAccuracy: 96, OpenPorts: open}, 96, fuzzyOSCap},
+		{"legacy: exact match, undetermined ports", Signals{OSAccuracy: 100, OpenPorts: open}, 100, fuzzyOSCap},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			pct, maxPoints := osWeight(tt.in)
+			assert.Equal(t, tt.wantPct, pct)
+			assert.Equal(t, tt.wantMax, maxPoints)
+		})
+	}
+}
+
+func TestClassify_FamilyIsNotScoredAsText(t *testing.T) {
+	got := Classify(exact(Signals{OSFamily: "Embedded", OSName: "Crestron XPanel control system"}))
+	assert.Zero(t, got.Scores[IoT], "the normalized family Embedded must not add IoT points")
+}
+
+func TestClassify_IPadFromOSName(t *testing.T) {
+	got := Classify(exact(Signals{OSFamily: "iOS", OSName: "Apple iPadOS 17"}))
+	assert.Equal(t, Tablet, got.Type)
+	phone := Classify(exact(Signals{OSFamily: "iOS", OSName: "Apple iOS 17"}))
+	assert.Greater(t, phone.Scores[Phone], phone.Scores[Tablet])
+}
+
+// TestClassify_FuzzyOSGuesses replays hosts from the live test instance
+// (#1383) whose types came from a fuzzy nmap OS guess alone.
+func TestClassify_FuzzyOSGuesses(t *testing.T) {
+	garmin := Signals{OSFamily: "Embedded", OSName: "Garmin Virb Elite action camera", OSDeviceClass: "specialized"}
+	withPorts := func(s Signals, acc int, closed bool, open ...Port) Signals {
+		s.OSAccuracy, s.HasClosedPort, s.OpenPorts = acc, closed, open
+		return s
+	}
+	named := func(s Signals, n ...string) Signals {
+		s.Hostnames = n
+		return s
+	}
+	openwrt := Signals{OSFamily: "Linux", OSName: "OpenWrt Kamikaze 7.09 (Linux 2.6.22)"}
+	oracleVM := Signals{OSFamily: "Linux", OSName: "Oracle VM Server 3.4.2 (Linux 4.1)"}
+	unifiPorts := ports(Port{53, "tcp", "network"}, Port{53, "udp", "network"}, cat(80, "web"),
+		cat(443, "web"), Port{5353, "udp", "network"}, cat(8080, "web"), cat(8443, "web"))
+
+	tests := []struct {
+		name string
+		in   Signals
+		want Type
+	}{
+		{"camera guess, no open port", named(withPorts(garmin, 96, closedTCP), "Easee-EH447300"), Unknown},
+		{"camera guess, only 80 open", named(withPorts(garmin, 88, closedTCP, cat(80, "web")), "heater"), Unknown},
+		{"camera guess, unnamed", withPorts(garmin, 88, closedTCP, cat(80, "web")), Unknown},
+		{
+			"appliance guessed as Catalyst switch",
+			named(withPorts(Signals{OSFamily: "Embedded", OSName: "Cisco Catalyst 1900 switch"}, 85, closedTCP,
+				Port{53, "tcp", "network"}, Port{53, "udp", "network"}, cat(80, "web"),
+				Port{123, "udp", "network"}, Port{161, "udp", "network"}, Port{500, "udp", "security"}),
+				"Miele-001D63FFFE89283A"),
+			Unknown,
+		},
+		{
+			"OpenWrt guess with ssh only",
+			func() Signals {
+				s := named(withPorts(openwrt, 95, closedTCP, cat(22, "remote")), "Kjeller")
+				s.Banners = []string{"ssh dropbear_2024.86 SSH dropbear_2024.86"}
+				return s
+			}(),
+			Unknown,
+		},
+		{
+			"OpenWrt guess loses to Hue hostname",
+			named(withPorts(openwrt, 98, closedTCP, cat(80, "web"), cat(443, "web"), cat(8080, "web")), "Hue-Bridge"),
+			SmartHome,
+		},
+		{
+			"Oracle VM Server guess is not a hypervisor",
+			named(withPorts(oracleVM, 99, closedTCP, unifiPorts...), "unifi"),
+			Unknown,
+		},
+		{
+			"gateway named by the user stays a router",
+			named(withPorts(oracleVM, 99, closedTCP, unifiPorts...), "unifi", "Core Gateway"),
+			Router,
+		},
+		{
+			"exact Xbox match without an open port",
+			named(withPorts(Signals{OSFamily: "Embedded", OSName: "Microsoft Xbox 360 Dashboard"}, 100, closedTCP),
+				"stua"),
+			Unknown,
+		},
+		{
+			"ESP-IDF default hostname without an open port",
+			named(withPorts(Signals{OSFamily: "Embedded", OSName: "2N Helios IP VoIP doorbell"}, 96, closedTCP),
+				"espressif"),
+			IoT,
+		},
+		// A fuzzy guess still counts once a second signal agrees.
+		{"OpenWrt guess plus gateway hostname", named(withPorts(openwrt, 96, closedTCP, cat(22, "remote")), "gw-D8E7"),
+			Router},
+		{
+			"fuzzy router device class plus DNS",
+			withPorts(Signals{OSFamily: "Embedded", OSName: "Netgear WGR614v7 wireless broadband router",
+				OSDeviceClass: "broadband router"}, 91, closedTCP,
+				Port{53, "tcp", "network"}, Port{53, "udp", "network"}),
+			Router,
+		},
+		// An exact match with port evidence still decides on its own.
+		{"exact Catalyst match", exact(Signals{OSFamily: "Embedded", OSName: "Cisco Catalyst 2960 switch"}), Switch},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := Classify(tt.in)
+			assert.Equal(t, tt.want, got.Type, "scores: %v", got.Scores)
+		})
+	}
+}
+
+func TestClassify_FuzzyOSGuessAloneStaysBelowThreshold(t *testing.T) {
+	// The strongest OS text rules plus a matching device class, at 99%.
+	got := Classify(Signals{
+		OSName: "Sony PlayStation 4 game console", OSDeviceClass: "game console", OSAccuracy: 99,
+		OpenPorts: ports(tcp(80)), HasClosedPort: closedTCP,
+	})
+	assert.Equal(t, Unknown, got.Type)
+	assert.Equal(t, fuzzyOSCap, got.Scores[GameConsole])
+}
+
+func TestClassify_Evidence(t *testing.T) {
+	t.Run("lists the signals behind the type, most points first", func(t *testing.T) {
+		got := Classify(Signals{
+			OSFamily: "Linux", OSName: "OpenWrt Kamikaze 7.09 (Linux 2.6.22)", OSAccuracy: 96,
+			OpenPorts: ports(cat(22, "remote")), HasClosedPort: closedTCP,
+			Hostnames: names("gw-D8E7.fritz.box"),
+		})
+		require.Equal(t, Router, got.Type)
+		assert.Equal(t, []Evidence{
+			{Source: EvidenceHostname, Detail: "gw-D8E7", Points: 40},
+			{Source: EvidenceOSGuess, Detail: "OpenWrt Kamikaze 7.09 (Linux 2.6.22) (96%)", Points: fuzzyOSCap},
+		}, got.Evidence)
+	})
+	t.Run("ports, vendor and banner keywords", func(t *testing.T) {
+		got := Classify(Signals{
+			Vendor:    "Routerboard.com",
+			OpenPorts: ports(tcp(8291)),
+			Banners:   []string{"MikroTik RouterOS 7.12"},
+		})
+		require.Equal(t, Router, got.Type)
+		assert.Contains(t, got.Evidence, Evidence{Source: EvidencePort, Detail: "8291/tcp", Points: 55})
+		assert.Contains(t, got.Evidence, Evidence{Source: EvidenceVendor, Detail: "Routerboard.com", Points: 45})
+		assert.Contains(t, got.Evidence, Evidence{Source: EvidenceBanner, Detail: "RouterOS", Points: 40})
+	})
+	t.Run("unknown has no evidence", func(t *testing.T) {
+		got := Classify(Signals{OSName: "Garmin Virb Elite action camera", OSAccuracy: 96})
+		assert.Equal(t, Unknown, got.Type)
+		assert.NotNil(t, got.Evidence)
+		assert.Empty(t, got.Evidence)
+	})
 }
