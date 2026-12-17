@@ -1,5 +1,5 @@
 import { useState, useCallback } from "react";
-import { Plus, X, Pencil } from "lucide-react";
+import { Plus, X, Pencil, Play } from "lucide-react";
 import { SortHeader } from "../components/sort-header";
 import type { SortOrder } from "../components/sort-header";
 import { Button } from "../components/button";
@@ -8,6 +8,7 @@ import {
   useEnableSchedule,
   useDisableSchedule,
   useDeleteSchedule,
+  useRunSchedule,
 } from "../api/hooks/use-schedules";
 import { Skeleton, PaginationBar } from "../components";
 import {
@@ -91,13 +92,74 @@ function SkeletonRows({ colVis }: { colVis: Record<string, boolean> }) {
               <Skeleton className="h-3 w-28" />
             </td>
           )}
+          <td className="px-4 py-2.5" />
         </tr>
       ))}
     </>
   );
 }
 
-// ── Settings ──────────────────────────────────────────────────────────────────
+// ── Run now ───────────────────────────────────────────────────────────────────
+
+/**
+ * Starts one run of the schedule now, with its stored settings. A disabled
+ * schedule cannot run; the button says why.
+ */
+function RunNowButton({
+  schedule,
+  compact = false,
+}: {
+  schedule: ScheduleResponse;
+  compact?: boolean;
+}) {
+  const { mutateAsync: runSchedule, isPending } = useRunSchedule();
+  const { toast } = useToast();
+  const disabled = !schedule.enabled;
+  const reason = disabled ? "Enable the schedule to run it" : "Run now";
+
+  async function handleRun(e: React.MouseEvent) {
+    // The row opens the detail panel on click; running must not.
+    e.stopPropagation();
+    try {
+      await runSchedule(schedule.id ?? "");
+      toast.success(`Started "${schedule.name ?? "schedule"}"`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not start the schedule.");
+    }
+  }
+
+  if (compact) {
+    return (
+      <button
+        type="button"
+        onClick={(e) => void handleRun(e)}
+        disabled={disabled || isPending}
+        aria-label={`Run ${schedule.name ?? "schedule"} now`}
+        title={reason}
+        className={cn(
+          "p-1 rounded text-text-muted transition-colors",
+          "hover:text-accent hover:bg-surface-raised",
+          "disabled:opacity-40 disabled:hover:text-text-muted disabled:hover:bg-transparent",
+        )}
+      >
+        <Play className="h-3.5 w-3.5" />
+      </button>
+    );
+  }
+  return (
+    <Button
+      variant="secondary"
+      onClick={(e) => void handleRun(e)}
+      disabled={disabled}
+      loading={isPending}
+      title={reason}
+      className="text-xs h-7 px-3"
+    >
+      <Play className="h-3 w-3 mr-1" />
+      Run now
+    </Button>
+  );
+}
 
 const SCHEDULE_TYPE_LABELS: Record<string, string> = {
   scan: "Scan",
@@ -269,6 +331,8 @@ function ScheduleDetailPanel({
 
         {/* Action bar */}
         <div className="flex items-center gap-2 px-5 py-3 border-b border-border shrink-0">
+          <RunNowButton schedule={s} />
+
           <Button
             variant="secondary"
             onClick={() => void handleToggleEnabled()}
@@ -577,6 +641,9 @@ export function SchedulesPage() {
                   Network
                 </th>
               )}
+              <th className="px-2 py-2.5 w-10">
+                <span className="sr-only">Actions</span>
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -644,6 +711,9 @@ export function SchedulesPage() {
                         {targetDisplay}
                       </td>
                     )}
+                    <td className="px-2 py-1.5 text-right">
+                      <RunNowButton schedule={schedule} compact />
+                    </td>
                   </tr>
                 );
               })

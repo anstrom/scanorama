@@ -142,6 +142,27 @@ export function useDisableSchedule() {
   });
 }
 
+/** Starts one run of an enabled schedule now, with its stored settings. */
+export function useRunSchedule() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (scheduleId: string) => {
+      const { data, error, response } = await api.POST(
+        "/schedules/{scheduleId}/run",
+        {
+          params: { path: { scheduleId } },
+        },
+      );
+      if (error) throw new ApiError(response.status, error);
+      return data;
+    },
+    onSuccess: () => {
+      // The run updates last_run and the schedule's status.
+      queryClient.invalidateQueries({ queryKey: ["schedules"] });
+    },
+  });
+}
+
 export function useCreateSmartScanSchedule() {
   const queryClient = useQueryClient();
   return useMutation({

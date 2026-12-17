@@ -11,6 +11,13 @@ vi.mock("../api/hooks/use-schedules", () => ({
   useDisableSchedule: vi.fn(),
   useDeleteSchedule: vi.fn(),
   useUpdateSchedule: vi.fn(),
+  useRunSchedule: vi.fn(),
+}));
+
+const toastSuccess = vi.fn();
+const toastError = vi.fn();
+vi.mock("../components/toast-provider", () => ({
+  useToast: () => ({ toast: { success: toastSuccess, error: toastError } }),
 }));
 
 vi.mock("../components/create-schedule-modal", () => ({
@@ -61,6 +68,7 @@ import {
   useDisableSchedule,
   useDeleteSchedule,
   useUpdateSchedule,
+  useRunSchedule,
 } from "../api/hooks/use-schedules";
 
 const mockUseSchedules = vi.mocked(useSchedules);
@@ -68,6 +76,8 @@ const mockUseEnableSchedule = vi.mocked(useEnableSchedule);
 const mockUseDisableSchedule = vi.mocked(useDisableSchedule);
 const mockUseDeleteSchedule = vi.mocked(useDeleteSchedule);
 const mockUseUpdateSchedule = vi.mocked(useUpdateSchedule);
+const mockUseRunSchedule = vi.mocked(useRunSchedule);
+const mockRunAsync = vi.fn();
 
 // ── Fixtures ──────────────────────────────────────────────────────────────────
 
@@ -153,6 +163,11 @@ beforeEach(() => {
   mockUseUpdateSchedule.mockReturnValue(
     idleMutation as unknown as ReturnType<typeof useUpdateSchedule>,
   );
+  mockRunAsync.mockResolvedValue({ status: "started" });
+  mockUseRunSchedule.mockReturnValue({
+    ...idleMutation,
+    mutateAsync: mockRunAsync,
+  } as unknown as ReturnType<typeof useRunSchedule>);
 });
 
 // ── Toolbar ───────────────────────────────────────────────────────────────────
@@ -520,5 +535,48 @@ describe("SchedulesPage — smart scan rows", () => {
     render(<SchedulesPage />);
     expect(screen.getByText("10.0.0.0/23")).toBeInTheDocument();
     expect(screen.getByText("All networks")).toBeInTheDocument();
+  });
+});
+
+// ── Run now ───────────────────────────────────────────────────────────────────
+
+describe("SchedulesPage — run now", () => {
+  it("runs an enabled schedule from its row without opening the panel", async () => {
+    const user = userEvent.setup();
+    render(<SchedulesPage />);
+
+    await user.click(screen.getByRole("button", { name: "Run Daily Scan now" }));
+
+    expect(mockRunAsync).toHaveBeenCalledWith("sched-1");
+    expect(toastSuccess).toHaveBeenCalledWith('Started "Daily Scan"');
+    expect(screen.queryByRole("dialog", { name: "Schedule details" })).not.toBeInTheDocument();
+  });
+
+  it("disables the play button of a disabled schedule and says why", () => {
+    render(<SchedulesPage />);
+    const button = screen.getByRole("button", { name: "Run Weekly Recon now" });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute("title", "Enable the schedule to run it");
+  });
+
+  it("shows the server's reason when the run is refused", async () => {
+    const user = userEvent.setup();
+    mockRunAsync.mockRejectedValue(new Error("schedule is already running"));
+    render(<SchedulesPage />);
+
+    await user.click(screen.getByRole("button", { name: "Run Daily Scan now" }));
+
+    expect(toastError).toHaveBeenCalledWith("schedule is already running");
+  });
+
+  it("offers Run now in the detail panel", async () => {
+    const user = userEvent.setup();
+    render(<SchedulesPage />);
+    await user.click(screen.getByText("Daily Scan"));
+    const panel = screen.getByRole("dialog", { name: "Schedule details" });
+
+    await user.click(within(panel).getByRole("button", { name: /run now/i }));
+
+    expect(mockRunAsync).toHaveBeenCalledWith("sched-1");
   });
 });

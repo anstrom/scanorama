@@ -9,6 +9,7 @@ import {
   useDeleteSchedule,
   useEnableSchedule,
   useDisableSchedule,
+  useRunSchedule,
   useCreateSmartScanSchedule,
   useUpdateSmartScanSchedule,
 } from "./use-schedules";
@@ -498,6 +499,52 @@ describe("useDisableSchedule", () => {
     const { result, queryClient, actHook } = renderHookWithQuery(() =>
       useDisableSchedule(),
     );
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
+    await actHook(async () => {
+      await result.current.mutateAsync("sched-1");
+    });
+    expect(invalidateSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ queryKey: ["schedules"] }),
+    );
+  });
+});
+
+// ── useRunSchedule ────────────────────────────────────────────────────────────
+
+describe("useRunSchedule", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("calls api.POST with /schedules/{scheduleId}/run", async () => {
+    mockPost.mockResolvedValue(
+      okPost({ schedule_id: "sched-1", status: "started", message: "Schedule run started" }),
+    );
+    const { result, actHook } = renderHookWithQuery(() => useRunSchedule());
+    let started: unknown;
+    await actHook(async () => {
+      started = await result.current.mutateAsync("sched-1");
+    });
+    expect(mockPost).toHaveBeenCalledWith(
+      "/schedules/{scheduleId}/run",
+      expect.objectContaining({ params: { path: { scheduleId: "sched-1" } } }),
+    );
+    expect(started).toMatchObject({ status: "started" });
+  });
+
+  it("throws the server's reason on failure", async () => {
+    mockPost.mockResolvedValue(failPost("schedule is already running"));
+    const { result, actHook } = renderHookWithQuery(() => useRunSchedule());
+    await actHook(async () => {
+      await expect(result.current.mutateAsync("sched-1")).rejects.toThrow(
+        "schedule is already running",
+      );
+    });
+  });
+
+  it("invalidates ['schedules'] on success", async () => {
+    mockPost.mockResolvedValue(okPost({ status: "started" }));
+    const { result, queryClient, actHook } = renderHookWithQuery(() => useRunSchedule());
     const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
     await actHook(async () => {
       await result.current.mutateAsync("sched-1");
