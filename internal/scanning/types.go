@@ -267,6 +267,9 @@ type Host struct {
 	OSDeviceClass string
 	// OSMethod says how the OS was detected: "nmap" or "smb".
 	OSMethod string
+	// OSPortEvidence is whether nmap had an open and a closed TCP port for
+	// OS detection; nil when nmap reported no OS match.
+	OSPortEvidence *bool
 	// OSVersion is the detected operating system version, if available
 	OSVersion string
 	// OSAccuracy is the confidence percentage (0-100) of the OS detection
