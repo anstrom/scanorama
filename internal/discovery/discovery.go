@@ -192,9 +192,11 @@ func (e *Engine) Discover(ctx context.Context, config *Config) (*db.DiscoveryJob
 
 // ScanNetwork performs host discovery for the given config without creating or
 // managing any discovery_jobs DB rows. It validates the config, runs the nmap
-// scan, persists discovered hosts, and returns the number of hosts found.
-// Callers are responsible for updating the job status and counts in the DB.
-func (e *Engine) ScanNetwork(ctx context.Context, cfg *Config) (int, error) {
+// scan, persists discovered hosts, marks the up hosts of the network it did
+// not find as gone (keyed to runID, the caller's discovery job), and returns
+// the number of hosts found. Callers are responsible for updating the job
+// status and counts in the DB.
+func (e *Engine) ScanNetwork(ctx context.Context, cfg *Config, runID uuid.UUID) (int, error) {
 	cfg = withCanonicalMethod(cfg)
 
 	network := cfg.Network
@@ -219,7 +221,7 @@ func (e *Engine) ScanNetwork(ctx context.Context, cfg *Config) (int, error) {
 		maxHosts = 10000
 	}
 
-	discovered, _, scanErr := e.discoverHosts(ctx, *ipnet, maxHosts, cfg)
+	discovered, excluded, scanErr := e.discoverHosts(ctx, *ipnet, maxHosts, cfg)
 	if scanErr != nil {
 		return 0, scanErr
 	}
@@ -227,17 +229,44 @@ func (e *Engine) ScanNetwork(ctx context.Context, cfg *Config) (int, error) {
 		return 0, nil // no targets or no results
 	}
 
-	if len(discovered) > 0 {
-		if saveErr := e.saveDiscoveredHosts(ctx, discovered); saveErr != nil {
-			slog.Warn("failed to save some discovered hosts", "error", saveErr)
-		} else {
-			slog.Info("saved discovered hosts to database", "count", len(discovered))
-		}
-		e.classifyDiscoveredHosts(ctx, discovered)
-	}
+	e.recordResults(ctx, *ipnet, discovered, excluded, runID)
 
 	slog.Info("discovery completed", "hosts_discovered", len(discovered))
 	return len(discovered), nil
+}
+
+// recordResults stores what a discovery run of ipnet found: it saves and
+// classifies the hosts that answered, then marks the up hosts of ipnet that
+// did not answer as gone, recording a timeout event keyed to runID.
+// Excluded addresses were never probed, so they are left alone. Every
+// discovery path (Discover and ScanNetwork) goes through here, so they agree
+// on which hosts are gone. Errors are logged: the run itself succeeded.
+func (e *Engine) recordResults(
+	ctx context.Context, ipnet net.IPNet, found []Result, excluded db.ExclusionList, runID uuid.UUID,
+) {
+	if len(found) > 0 {
+		if saveErr := e.saveDiscoveredHosts(ctx, found); saveErr != nil {
+			slog.Warn("failed to save some discovered hosts", "error", saveErr)
+		} else {
+			slog.Info("saved discovered hosts to database", "count", len(found))
+		}
+		e.classifyDiscoveredHosts(ctx, found)
+	}
+
+	if ipnet.IP == nil {
+		return
+	}
+	foundIPs := make([]string, 0, len(found))
+	for i := range found {
+		foundIPs = append(foundIPs, found[i].IPAddress.String())
+	}
+	network := ipnet.String()
+	goneCount, err := db.NewHostRepository(e.db).MarkGoneHosts(ctx, network, foundIPs, excluded.Strings(), runID)
+	if err != nil {
+		slog.Warn("failed to mark gone hosts", "network", network, "error", err)
+	} else if goneCount > 0 {
+		slog.Info("marked hosts as gone", "count", goneCount, "network", network)
+	}
 }
 
 // withCanonicalMethod returns a copy of cfg whose Method is the canonical name,
@@ -385,38 +414,9 @@ func (e *Engine) runDiscovery(ctx context.Context, job *db.DiscoveryJob, config 
 		return // no targets — finalizeDiscoveryJob will set status to Completed
 	}
 
-	// Save discovered hosts to database
-	if len(discoveredHosts) > 0 {
-		if saveErr := e.saveDiscoveredHosts(ctx, discoveredHosts); saveErr != nil {
-			slog.Warn("failed to save some discovered hosts", "error", saveErr)
-		} else {
-			slog.Info("saved discovered hosts to database", "count", len(discoveredHosts))
-		}
-		e.classifyDiscoveredHosts(ctx, discoveredHosts)
-	}
-
-	// Update job with results.
 	job.HostsResponsive = len(discoveredHosts)
 	job.HostsDiscovered = len(discoveredHosts)
-
-	// Mark previously-up hosts that were not found in this run as "gone".
-	// Only do this when we have a known network CIDR to scope the query.
-	if job.Network.IP != nil {
-		discoveredIPs := make([]string, 0, len(discoveredHosts))
-		for i := range discoveredHosts {
-			discoveredIPs = append(discoveredIPs, discoveredHosts[i].IPAddress.String())
-		}
-
-		hostRepo := db.NewHostRepository(e.db)
-		goneCount, gErr := hostRepo.MarkGoneHosts(ctx, job.Network.String(), discoveredIPs, excluded.Strings(), job.ID)
-		if gErr != nil {
-			slog.Warn("failed to mark gone hosts",
-				"network", job.Network.String(), "error", gErr)
-		} else if goneCount > 0 {
-			slog.Info("marked hosts as gone",
-				"count", goneCount, "network", job.Network.String())
-		}
-	}
+	e.recordResults(ctx, job.Network.IPNet, discoveredHosts, excluded, job.ID)
 
 	slog.Info("discovery completed", "hosts_discovered", job.HostsDiscovered)
 }
