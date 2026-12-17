@@ -691,6 +691,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/hosts/device-type/reclassify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reclassify the device type of every inferred host
+         * @description Re-runs the device type classifier, in the background, for every host whose type is inferred or
+         *     not yet classified, optionally limited by the GET /hosts filters. Manual types are never touched.
+         *     Answers 202 with the number of hosts queued; a log line says when the run finishes. One run at a
+         *     time: a second request while one is in progress gets 409, and one during shutdown gets 503.
+         */
+        post: operations["reclassifyAllHostDeviceTypes"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/hosts/export": {
         parameters: {
             query?: never;
@@ -3135,6 +3158,10 @@ export interface components {
             profile_id?: string;
             total_scans?: number;
             unique_hosts?: number;
+        };
+        "handlers.ReclassifyAllResponse": {
+            /** @description Queued counts the hosts the background run will reclassify. */
+            queued?: number;
         };
         "handlers.RenameNetworkRequest": {
             new_name: string;
@@ -6404,6 +6431,86 @@ export interface operations {
             };
             /** @description Internal Server Error */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    reclassifyAllHostDeviceTypes: {
+        parameters: {
+            query?: {
+                /** @description Filter by status */
+                status?: "up" | "down" | "unknown" | "gone";
+                /** @description Filter by device type; unknown includes unclassified hosts */
+                device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
+                /** @description Filter by OS family */
+                os?: string;
+                /** @description Filter by IP address or CIDR range */
+                network?: string;
+                /** @description Filter by vendor, case-insensitive substring */
+                vendor?: string;
+                /** @description Search IP address and hostname */
+                search?: string;
+                /** @description Structured filter expression, JSON-encoded */
+                filter?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ReclassifyAllResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

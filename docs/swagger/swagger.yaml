@@ -1982,6 +1982,12 @@ definitions:
       unique_hosts:
         type: integer
     type: object
+  handlers.ReclassifyAllResponse:
+    properties:
+      queued:
+        description: Queued counts the hosts the background run will reclassify.
+        type: integer
+    type: object
   handlers.RenameNetworkRequest:
     properties:
       new_name:
@@ -5558,6 +5564,100 @@ paths:
       summary: Change tags on several hosts
       tags:
       - Tags
+  /hosts/device-type/reclassify:
+    post:
+      description: |-
+        Re-runs the device type classifier, in the background, for every host whose type is inferred or
+        not yet classified, optionally limited by the GET /hosts filters. Manual types are never touched.
+        Answers 202 with the number of hosts queued; a log line says when the run finishes. One run at a
+        time: a second request while one is in progress gets 409, and one during shutdown gets 503.
+      operationId: reclassifyAllHostDeviceTypes
+      parameters:
+      - description: Filter by status
+        enum:
+        - up
+        - down
+        - unknown
+        - gone
+        in: query
+        name: status
+        type: string
+      - description: Filter by device type; unknown includes unclassified hosts
+        enum:
+        - router
+        - switch
+        - access_point
+        - firewall
+        - server
+        - workstation
+        - laptop
+        - hypervisor
+        - nas
+        - printer
+        - camera
+        - phone
+        - tablet
+        - tv_media
+        - iot
+        - smart_home
+        - game_console
+        - voip
+        - unknown
+        in: query
+        name: device_type
+        type: string
+      - description: Filter by OS family
+        in: query
+        name: os
+        type: string
+      - description: Filter by IP address or CIDR range
+        in: query
+        name: network
+        type: string
+      - description: Filter by vendor, case-insensitive substring
+        in: query
+        name: vendor
+        type: string
+      - description: Search IP address and hostname
+        in: query
+        name: search
+        type: string
+      - description: Structured filter expression, JSON-encoded
+        in: query
+        name: filter
+        type: string
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            $ref: '#/definitions/handlers.ReclassifyAllResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Reclassify the device type of every inferred host
+      tags:
+      - Hosts
   /hosts/export:
     get:
       description: |-

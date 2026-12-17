@@ -342,3 +342,44 @@ func (r *HostRepository) ListUnclassifiedHostIDs(ctx context.Context, limit int)
 	}
 	return ids, nil
 }
+
+// ListReclassifiableHostIDs returns every host matching filters whose device
+// type is not manual (inferred or never classified), most recently seen
+// first. filters takes the same fields as ListHosts; sorting and paging
+// are ignored.
+func (r *HostRepository) ListReclassifiableHostIDs(ctx context.Context, filters *HostFilters) ([]uuid.UUID, error) {
+	if filters == nil {
+		filters = &HostFilters{}
+	}
+	whereClause, args := buildHostFilters(filters)
+	const notManual = "h.device_type_source IS DISTINCT FROM 'manual'"
+	if whereClause == "" {
+		whereClause = "WHERE " + notManual
+	} else {
+		whereClause += " AND " + notManual
+	}
+	// The join matches getHostCount, so expressions on port data still work.
+	query := `SELECT h.id FROM hosts h
+		LEFT JOIN port_scans ps ON h.id = ps.host_id
+		` + whereClause + `
+		GROUP BY h.id, h.last_seen
+		ORDER BY h.last_seen DESC`
+	rows, err := r.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, sanitizeDBError("list reclassifiable hosts", err)
+	}
+	defer closeRows(rows)
+
+	ids := make([]uuid.UUID, 0)
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("scan host id: %w", err)
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate host ids: %w", err)
+	}
+	return ids, nil
+}

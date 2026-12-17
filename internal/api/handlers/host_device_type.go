@@ -1,13 +1,30 @@
 package handlers
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 
 	"github.com/google/uuid"
 
+	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/devicetype"
+	"github.com/anstrom/scanorama/internal/errors"
 )
+
+// DeviceTypeReclassifyStarter starts a background reclassification of every
+// inferred or unclassified host matching the filters and returns how many
+// hosts it queued. services.DeviceTypeReclassifier implements it.
+type DeviceTypeReclassifyStarter interface {
+	Start(ctx context.Context, filters *db.HostFilters) (int, error)
+}
+
+// WithDeviceTypeReclassifier sets what POST /hosts/device-type/reclassify
+// starts; without it that endpoint answers 503.
+func (h *HostHandler) WithDeviceTypeReclassifier(r DeviceTypeReclassifyStarter) *HostHandler {
+	h.reclassifier = r
+	return h
+}
 
 // maxBulkHostIDs caps how many hosts one bulk request may name.
 const maxBulkHostIDs = 500
@@ -130,4 +147,58 @@ func parseBulkHostIDs(raw []string) ([]uuid.UUID, error) {
 		ids = append(ids, id)
 	}
 	return ids, nil
+}
+
+// ReclassifyAllResponse is the body of a 202 from
+// POST /hosts/device-type/reclassify.
+type ReclassifyAllResponse struct {
+	// Queued counts the hosts the background run will reclassify.
+	Queued int `json:"queued"`
+}
+
+// ReclassifyAllDeviceTypes handles POST /api/v1/hosts/device-type/reclassify.
+//
+//	@Summary	Reclassify the device type of every inferred host
+//	@Description	Re-runs the device type classifier, in the background, for every host whose type is inferred or
+//	@Description	not yet classified, optionally limited by the GET /hosts filters. Manual types are never touched.
+//	@Description	Answers 202 with the number of hosts queued; a log line says when the run finishes. One run at a
+//	@Description	time: a second request while one is in progress gets 409, and one during shutdown gets 503.
+//	@Tags	Hosts
+//	@Produce	json
+//	@Param	status query string false "Filter by status" Enums(up,down,unknown,gone)
+//	@Param	device_type query string false "Filter by device type; unknown includes unclassified hosts" Enums(router,switch,access_point,firewall,server,workstation,laptop,hypervisor,nas,printer,camera,phone,tablet,tv_media,appliance,climate,energy,iot,smart_home,game_console,voip,unknown)
+//	@Param	os query string false "Filter by OS family"
+//	@Param	network query string false "Filter by IP address or CIDR range"
+//	@Param	vendor query string false "Filter by vendor, case-insensitive substring"
+//	@Param	search query string false "Search IP address and hostname"
+//	@Param	filter query string false "Structured filter expression, JSON-encoded"
+//	@Success	202 {object} ReclassifyAllResponse
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	409 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Failure	503 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/hosts/device-type/reclassify [post]
+//	@ID	reclassifyAllHostDeviceTypes
+func (h *HostHandler) ReclassifyAllDeviceTypes(w http.ResponseWriter, r *http.Request) {
+	if h.reclassifier == nil {
+		writeError(w, r, http.StatusServiceUnavailable, fmt.Errorf("device type reclassification is not available"))
+		return
+	}
+	if err := validateHostFilterParams(r); err != nil {
+		writeError(w, r, http.StatusBadRequest, err)
+		return
+	}
+	n, err := h.reclassifier.Start(r.Context(), h.getHostFilters(r))
+	if errors.IsCode(err, errors.CodeCanceled) {
+		writeError(w, r, http.StatusServiceUnavailable, err)
+		return
+	}
+	if err != nil {
+		handleDatabaseError(w, r, err, "reclassify", entityTypeHosts, h.logger)
+		return
+	}
+	h.logger.Info("Device type reclassification started", "hosts", n)
+	writeJSON(w, r, http.StatusAccepted, ReclassifyAllResponse{Queued: n})
 }

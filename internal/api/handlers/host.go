@@ -49,6 +49,8 @@ type HostHandler struct {
 	dnsRepo    *db.DNSRepository    // optional; nil = DNS records not included in responses
 	bannerRepo *db.BannerRepository // optional; nil = banners/certs not included in responses
 	snmpRepo   *db.SNMPRepository   // optional; nil = SNMP data not included in responses
+	// reclassifier runs POST /hosts/device-type/reclassify; optional.
+	reclassifier DeviceTypeReclassifyStarter
 }
 
 // WithBannerRepository sets an optional banner/certificate repository for

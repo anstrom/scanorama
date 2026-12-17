@@ -387,3 +387,37 @@ func TestBulkSetDeviceType_DBError(t *testing.T) {
 	require.Error(t, err)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
+
+func TestListReclassifiableHostIDs_SkipsManualAndAppliesFilters(t *testing.T) {
+	db, mock := newMockDB(t)
+	a, b := uuid.New(), uuid.New()
+	mock.ExpectQuery(`WHERE h.status = \$1 AND .*COALESCE\(h.device_type, 'unknown'\) = \$2`+
+		`.* AND h.device_type_source IS DISTINCT FROM 'manual'\s+GROUP BY h.id`).
+		WithArgs("up", "camera").
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(a).AddRow(b))
+
+	ids, err := NewHostRepository(db).ListReclassifiableHostIDs(context.Background(),
+		&HostFilters{Status: "up", DeviceType: "camera"})
+	require.NoError(t, err)
+	assert.Equal(t, []uuid.UUID{a, b}, ids)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestListReclassifiableHostIDs_NoFilters(t *testing.T) {
+	db, mock := newMockDB(t)
+	mock.ExpectQuery(`WHERE h.device_type_source IS DISTINCT FROM 'manual'`).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}))
+
+	ids, err := NewHostRepository(db).ListReclassifiableHostIDs(context.Background(), nil)
+	require.NoError(t, err)
+	assert.Equal(t, []uuid.UUID{}, ids)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestListReclassifiableHostIDs_DBError(t *testing.T) {
+	db, mock := newMockDB(t)
+	mock.ExpectQuery(`SELECT h.id FROM hosts h`).WillReturnError(sql.ErrConnDone)
+
+	_, err := NewHostRepository(db).ListReclassifiableHostIDs(context.Background(), &HostFilters{})
+	require.Error(t, err)
+}

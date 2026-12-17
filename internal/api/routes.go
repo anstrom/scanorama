@@ -83,10 +83,7 @@ func (s *Server) setupRoutes() {
 	d := s.deps
 	scanHandler := apihandlers.NewScanHandler(d.scanSvc, s.logger, s.metrics)
 	scanHandler.SetScanDispatcher(s.scanEnqueuer())
-	hostHandler := apihandlers.NewHostHandler(d.hostSvc, s.logger, s.metrics).
-		WithBannerRepository(d.bannerRepo).
-		WithSNMPRepository(db.NewSNMPRepository(s.database)).
-		WithDNSRepository(db.NewDNSRepository(s.database))
+	hostHandler := s.newHostHandler()
 	discoveryHandler := apihandlers.NewDiscoveryHandler(d.discoveryRepo, s.logger, s.metrics).
 		WithEngine(s.discoveryEngine)
 	profileHandler := apihandlers.NewProfileHandler(
@@ -164,6 +161,19 @@ func (s *Server) setupRoutes() {
 	// limiting do not apply, and route-less request logging would label metrics
 	// by raw path. Security headers are applied explicitly.
 	s.router.NotFoundHandler = middleware.SecurityHeaders()(frontend.Handler())
+}
+
+// newHostHandler builds the host handler with its optional enrichment
+// repositories and the background device type reclassifier.
+func (s *Server) newHostHandler() *apihandlers.HostHandler {
+	h := apihandlers.NewHostHandler(s.deps.hostSvc, s.logger, s.metrics).
+		WithBannerRepository(s.deps.bannerRepo).
+		WithSNMPRepository(db.NewSNMPRepository(s.database)).
+		WithDNSRepository(db.NewDNSRepository(s.database))
+	if s.reclassifier != nil {
+		h = h.WithDeviceTypeReclassifier(s.reclassifier)
+	}
+	return h
 }
 
 // setupLiveRoutes registers the WebSocket endpoints and feeds the dashboard
@@ -316,6 +326,7 @@ func (s *Server) setupNetworkRoutes(api *mux.Router, h *apihandlers.NetworkHandl
 // reclassification endpoints.
 func (s *Server) setupHostDeviceTypeRoutes(api *mux.Router, h *apihandlers.HostHandler) {
 	api.HandleFunc("/hosts/bulk/device-type", h.BulkSetDeviceType).Methods("POST")
+	api.HandleFunc("/hosts/device-type/reclassify", h.ReclassifyAllDeviceTypes).Methods("POST")
 	api.HandleFunc("/hosts/"+uuidID+"/device-type", h.SetDeviceType).Methods("PUT")
 	api.HandleFunc("/hosts/"+uuidID+"/device-type/reclassify", h.ReclassifyDeviceType).Methods("POST")
 }

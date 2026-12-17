@@ -101,6 +101,10 @@ type Server struct {
 
 	// scheduler runs cron-based discovery, scan, and smart-scan jobs.
 	scheduler *scheduler.Scheduler
+
+	// reclassifier runs POST /hosts/device-type/reclassify in the
+	// background; stopWorkers stops it. Nil without a database.
+	reclassifier *services.DeviceTypeReclassifier
 }
 
 // Config holds API server configuration.
@@ -197,6 +201,7 @@ func New(cfg *config.Config, database *db.DB) (*Server, error) {
 			server.deps.scanRepo, scanQueue, database, logger,
 		).WithDefaultScanType(cfg.Scanning.ScanMode)
 		server.deps.scanSvc.WithRunCanceller(server.scanDispatcher)
+		server.reclassifier = services.NewDeviceTypeReclassifier(server.deps.hostRepo, logger)
 	}
 
 	// Setup routes
@@ -381,6 +386,9 @@ func (s *Server) stopWorkers() {
 	if s.scanQueue != nil {
 		s.scanQueue.Stop()
 		s.logger.Info("Scan queue stopped")
+	}
+	if s.reclassifier != nil {
+		s.reclassifier.Stop()
 	}
 	// After the queue: the jobs it just stopped publish their final events.
 	s.closeWebhooks()
