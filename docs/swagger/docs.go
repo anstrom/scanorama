@@ -1823,7 +1823,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Stop a running discovery job",
+                "description": "Stop a running discovery job. Returns 409 when the job exists but is not running.",
                 "produces": [
                     "application/json"
                 ],
@@ -1863,6 +1863,12 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }

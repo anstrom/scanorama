@@ -18,6 +18,7 @@ import (
 
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/discovery"
+	apierrors "github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/metrics"
 	"github.com/anstrom/scanorama/internal/scanning"
 )
@@ -575,7 +576,7 @@ func (h *DiscoveryHandler) submitDiscoveryJob(ctx context.Context, djob *discove
 // StopDiscovery handles POST /api/v1/discovery/{id}/stop - stop a running discovery job.
 //
 //	@Summary	Stop discovery
-//	@Description	Stop a running discovery job
+//	@Description	Stop a running discovery job. Returns 409 when the job exists but is not running.
 //	@Tags	Discovery
 //	@Produce	json
 //	@Param	discoveryId path string true "Discovery Job ID" format(uuid)
@@ -583,6 +584,7 @@ func (h *DiscoveryHandler) submitDiscoveryJob(ctx context.Context, djob *discove
 //	@Failure	400 {object} ErrorResponse
 //	@Failure	401 {object} ErrorResponse
 //	@Failure	404 {object} ErrorResponse
+//	@Failure	409 {object} ErrorResponse
 //	@Failure	500 {object} ErrorResponse
 //	@Security	ApiKeyAuth
 //	@Router	/discovery/{discoveryId}/stop [post]
@@ -601,6 +603,10 @@ func (h *DiscoveryHandler) StopDiscovery(w http.ResponseWriter, r *http.Request)
 	// user". The row is updated whether or not a run is found here, since
 	// the job may have been started by a previous process.
 	if err := h.database.StopDiscoveryJob(r.Context(), jobID, discoveryStoppedByUser); err != nil {
+		if apierrors.IsNotFound(err) {
+			h.writeStopNotRunning(w, r, jobID)
+			return
+		}
 		handleDatabaseError(w, r, err, "stop", "discovery job", h.logger)
 		return
 	}
@@ -624,7 +630,24 @@ func (h *DiscoveryHandler) StopDiscovery(w http.ResponseWriter, r *http.Request)
 	h.logger.Info("Discovery job stopped", "request_id", requestID, "job_id", jobID)
 }
 
-// Helper methods
+// writeStopNotRunning answers a stop that ended no running row: 409 when the
+// job exists in another state, 404 when there is no such job.
+func (h *DiscoveryHandler) writeStopNotRunning(w http.ResponseWriter, r *http.Request, jobID uuid.UUID) {
+	job, err := h.database.GetDiscoveryJob(r.Context(), jobID)
+	if err != nil {
+		handleDatabaseError(w, r, err, "stop", "discovery job", h.logger)
+		return
+	}
+	switch job.Status {
+	case db.DiscoveryJobStatusCompleted:
+		writeError(w, r, http.StatusConflict, fmt.Errorf("discovery job has already completed"))
+	case db.DiscoveryJobStatusRunning:
+		// A pending job started between the stop and this lookup.
+		writeError(w, r, http.StatusConflict, fmt.Errorf("discovery job started while it was being stopped; try again"))
+	default:
+		writeError(w, r, http.StatusConflict, fmt.Errorf("discovery job is not running (status %s)", job.Status))
+	}
+}
 
 // Helper methods
 
