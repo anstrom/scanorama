@@ -133,30 +133,33 @@ type HostResponse struct {
 	// OSVersion is the OS generation / version string returned by nmap.
 	OSVersion string `json:"os_version_detail,omitempty"`
 	// OSConfidence is the nmap detection confidence percentage (0–100).
-	OSConfidence      *int                  `json:"os_confidence,omitempty"`
-	Tags              []string              `json:"tags,omitempty"`
-	Groups            []db.HostGroupSummary `json:"groups,omitempty"`
-	Metadata          map[string]string     `json:"metadata,omitempty"`
-	Status            string                `json:"status" enums:"up,down,unknown,gone"`
-	MACAddress        string                `json:"mac_address,omitempty"`
-	Ports             []db.PortInfo         `json:"ports,omitempty"`
-	FirstSeen         time.Time             `json:"first_seen"`
-	LastSeen          *time.Time            `json:"last_seen,omitempty"`
-	LastScanID        *int64                `json:"last_scan_id,omitempty"`
-	ScanCount         int                   `json:"scan_count"`
-	TotalPorts        int                   `json:"total_ports"`
-	CreatedAt         time.Time             `json:"created_at"`
-	UpdatedAt         time.Time             `json:"updated_at"`
-	DiscoveredBy      string                `json:"discovered_by,omitempty"`
-	StatusChangedAt   *time.Time            `json:"status_changed_at,omitempty"`
-	PreviousStatus    string                `json:"previous_status,omitempty"`
-	Vendor            string                `json:"vendor,omitempty"`
-	ResponseTimeMS    *int                  `json:"response_time_ms,omitempty"`
-	ResponseTimeMinMS *int                  `json:"response_time_min_ms,omitempty"`
-	ResponseTimeMaxMS *int                  `json:"response_time_max_ms,omitempty"`
-	ResponseTimeAvgMS *int                  `json:"response_time_avg_ms,omitempty"`
-	TimeoutCount      int                   `json:"timeout_count"`
-	DNSRecords        []db.DNSRecord        `json:"dns_records,omitempty"`
+	OSConfidence *int                  `json:"os_confidence,omitempty"`
+	Tags         []string              `json:"tags,omitempty"`
+	Groups       []db.HostGroupSummary `json:"groups,omitempty"`
+	Metadata     map[string]string     `json:"metadata,omitempty"`
+	Status       string                `json:"status" enums:"up,down,unknown,gone"`
+	MACAddress   string                `json:"mac_address,omitempty"`
+	Ports        []db.PortInfo         `json:"ports,omitempty"`
+	FirstSeen    time.Time             `json:"first_seen"`
+	LastSeen     *time.Time            `json:"last_seen,omitempty"`
+	LastScanID   *int64                `json:"last_scan_id,omitempty"`
+	ScanCount    int                   `json:"scan_count"`
+	// OpenPorts counts the ports whose latest state is open.
+	OpenPorts int `json:"open_ports"`
+	// ObservedPorts counts every port ever observed, whatever its latest state.
+	ObservedPorts     int            `json:"observed_ports"`
+	CreatedAt         time.Time      `json:"created_at"`
+	UpdatedAt         time.Time      `json:"updated_at"`
+	DiscoveredBy      string         `json:"discovered_by,omitempty"`
+	StatusChangedAt   *time.Time     `json:"status_changed_at,omitempty"`
+	PreviousStatus    string         `json:"previous_status,omitempty"`
+	Vendor            string         `json:"vendor,omitempty"`
+	ResponseTimeMS    *int           `json:"response_time_ms,omitempty"`
+	ResponseTimeMinMS *int           `json:"response_time_min_ms,omitempty"`
+	ResponseTimeMaxMS *int           `json:"response_time_max_ms,omitempty"`
+	ResponseTimeAvgMS *int           `json:"response_time_avg_ms,omitempty"`
+	TimeoutCount      int            `json:"timeout_count"`
+	DNSRecords        []db.DNSRecord `json:"dns_records,omitempty"`
 	// IgnoreScanning is true when the host is excluded from automatic scans.
 	IgnoreScanning bool `json:"ignore_scanning"`
 	// DiscoveryMethod is how the host was first found.
@@ -1178,7 +1181,8 @@ func (h *HostHandler) hostToResponse(host *db.Host) HostResponse {
 		response.MACAddress = host.MACAddress.String()
 	}
 
-	response.TotalPorts = host.TotalPorts
+	response.OpenPorts = host.OpenPorts
+	response.ObservedPorts = host.ObservedPorts
 	response.ScanCount = host.ScanCount
 	if host.Ports != nil {
 		response.Ports = host.Ports

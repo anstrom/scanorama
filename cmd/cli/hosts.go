@@ -151,7 +151,7 @@ type hostRecord struct {
 	OSName          string     `json:"os_name"`
 	LastSeen        *time.Time `json:"last_seen"`
 	IsIgnored       bool       `json:"ignore_scanning"`
-	OpenPorts       int        `json:"total_ports"`
+	OpenPorts       int        `json:"open_ports"`
 	DiscoveryMethod string     `json:"discovery_method"`
 }
 

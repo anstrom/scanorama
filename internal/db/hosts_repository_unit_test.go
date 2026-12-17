@@ -282,18 +282,21 @@ func TestFetchHostPorts_Unit(t *testing.T) {
 		assert.Contains(t, err.Error(), "failed to scan port row")
 	})
 
-	t.Run("populates ports and increments TotalPorts", func(t *testing.T) {
+	t.Run("populates ports and counts open and observed ports", func(t *testing.T) {
 		db, mock := newMockDB(t)
 		mock.ExpectQuery(`SELECT DISTINCT`).WillReturnRows(
 			sqlmock.NewRows(portCols).
 				AddRow(80, "tcp", "open", "http", now).
-				AddRow(443, "tcp", "open", "https", now))
+				AddRow(443, "tcp", "open", "https", now).
+				AddRow(8080, "tcp", "closed", "", now).
+				AddRow(53, "udp", "filtered", "", now))
 
 		host := &Host{}
 		err := NewHostRepository(db).fetchHostPorts(context.Background(), hostID, host)
 		require.NoError(t, err)
-		assert.Equal(t, 2, host.TotalPorts)
-		assert.Len(t, host.Ports, 2)
+		assert.Equal(t, 2, host.OpenPorts)
+		assert.Equal(t, 4, host.ObservedPorts)
+		assert.Len(t, host.Ports, 4)
 		assert.Equal(t, 80, host.Ports[0].Port)
 		assert.Equal(t, "http", host.Ports[0].Service)
 	})

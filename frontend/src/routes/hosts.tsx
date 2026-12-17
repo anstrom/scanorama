@@ -825,8 +825,11 @@ export function HostsPage() {
                           <Td className="tabular-nums text-text-secondary">
                             {(() => {
                               const count = (host as HostWithDetails)
-                                .total_ports;
-                              return count != null && count > 0 ? (
+                                .open_ports;
+                              const observed = (host as HostWithDetails)
+                                .observed_ports;
+                              return (count != null && count > 0) ||
+                                (count === 0 && (observed ?? 0) > 0) ? (
                                 count
                               ) : (
                                 <span className="text-text-muted">—</span>

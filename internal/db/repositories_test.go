@@ -1818,7 +1818,7 @@ func TestListHostsLatestPortState(t *testing.T) {
 		listed, _, err := hosts.ListHosts(ctx, &HostFilters{Search: ip, SortBy: "open_ports"}, 0, 10)
 		require.NoError(t, err)
 		require.Len(t, listed, 1)
-		assert.Equal(t, wantOpen, listed[0].TotalPorts)
+		assert.Equal(t, wantOpen, listed[0].OpenPorts)
 		assert.Equal(t, wantScans, listed[0].ScanCount)
 		detail, err := hosts.GetHost(ctx, id)
 		require.NoError(t, err)
@@ -1829,6 +1829,11 @@ func TestListHostsLatestPortState(t *testing.T) {
 			}
 		}
 		assert.Equal(t, wantOpen, open)
+		// The list and the detail count the same host the same way.
+		assert.Equal(t, listed[0].OpenPorts, detail.OpenPorts)
+		assert.Equal(t, listed[0].ObservedPorts, detail.ObservedPorts)
+		assert.Equal(t, len(detail.Ports), detail.ObservedPorts)
+		assert.LessOrEqual(t, detail.OpenPorts, detail.ObservedPorts)
 	}
 	check(0, 0)
 	for i, state := range []string{"open", "closed"} {

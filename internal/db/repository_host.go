@@ -507,7 +507,7 @@ func (r *HostRepository) CreateHost(ctx context.Context, input CreateHostInput) 
 
 // fetchHostPorts runs the DISTINCT ON query to retrieve the latest known state
 // for each (port, protocol) pair on the given host, and populates host.Ports
-// and host.TotalPorts.
+// host.OpenPorts and host.ObservedPorts.
 func (r *HostRepository) fetchHostPorts(ctx context.Context, hostID uuid.UUID, host *Host) error {
 	portsQuery := `
 		SELECT DISTINCT ON (port, COALESCE(protocol, 'tcp'))
@@ -538,7 +538,10 @@ func (r *HostRepository) fetchHostPorts(ctx context.Context, hostID uuid.UUID, h
 			return fmt.Errorf("failed to scan port row: %w", err)
 		}
 		pi.LastSeen = seen.Time
-		host.TotalPorts++
+		host.ObservedPorts++
+		if pi.State == PortStateOpen {
+			host.OpenPorts++
+		}
 		host.Ports = append(host.Ports, pi)
 	}
 	if err := portRows.Err(); err != nil {
@@ -1285,7 +1288,8 @@ func scanSingleHostRow(rows *sql.Rows) (*Host, error) {
 	// Aggregated port counts are list-specific; when NULL (host has never
 	// been scanned) leave the zero value so the frontend renders "—".
 	if openPorts.Valid {
-		host.TotalPorts = int(openPorts.Int64)
+		host.OpenPorts = int(openPorts.Int64)
+		host.ObservedPorts = int(totalPortsScanned)
 	}
 	if scanCount.Valid {
 		host.ScanCount = int(scanCount.Int64)
