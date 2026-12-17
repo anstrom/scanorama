@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -62,6 +63,19 @@ func TestRouter_UnknownAPIPathStays404(t *testing.T) {
 
 	assert.Equal(t, http.StatusNotFound, rec.Code)
 	assert.Empty(t, rec.Header().Get("Allow"))
+	assertJSONNotFound(t, rec, "/api/v1/no-such-thing")
+}
+
+// assertJSONNotFound checks a 404 has the API's error shape and a request ID.
+func assertJSONNotFound(t *testing.T, rec *httptest.ResponseRecorder, path string) {
+	t.Helper()
+	assert.Equal(t, "application/json", rec.Header().Get("Content-Type"))
+	assert.NotEmpty(t, rec.Header().Get("X-Request-ID"))
+	var raw map[string]any
+	require.NoError(t, json.NewDecoder(rec.Body).Decode(&raw))
+	assert.Equal(t, "Not Found", raw["error"])
+	assert.Equal(t, "no API route for "+path, raw["message"])
+	assert.Equal(t, rec.Header().Get("X-Request-ID"), raw["request_id"])
 }
 
 // A fixed path beside an {id} route is not taken for an ID: a method the
@@ -105,6 +119,7 @@ func TestRouter_IDRoutesMatchOnlyUUIDs(t *testing.T) {
 
 	rec := serve(t, server, http.MethodDelete, "/api/v1/networks/not-a-uuid", nil)
 	assert.Equal(t, http.StatusNotFound, rec.Code)
+	assertJSONNotFound(t, rec, "/api/v1/networks/not-a-uuid")
 
 	rec = serve(t, server, http.MethodPatch, "/api/v1/networks/00000000-0000-0000-0000-000000000001", nil)
 	assert.Equal(t, http.StatusMethodNotAllowed, rec.Code)
