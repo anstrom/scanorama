@@ -3089,8 +3089,11 @@ export interface components {
             description?: string;
             duration_ms?: number;
             error_message?: string;
+            hosts_up?: number;
             id?: string;
             name?: string;
+            network_id?: string;
+            open_ports?: number;
             options?: {
                 [key: string]: string;
             };
@@ -3101,6 +3104,14 @@ export interface components {
             /** @enum {string} */
             scan_type?: "connect" | "syn" | "ack" | "udp" | "aggressive" | "comprehensive";
             schedule_id?: string;
+            /**
+             * @description Source is what started the scan; NetworkID is set for a scan started for
+             *     a network. HostsUp and OpenPorts summarize the result. All four are set
+             *     by the list endpoints (GET /scans and GET /hosts/{id}/scans) only, not by
+             *     GET /scans/{id}.
+             * @enum {string}
+             */
+            source?: "api" | "auto" | "scheduled";
             started_at?: string;
             /** @enum {string} */
             status?: "pending" | "running" | "completed" | "failed";
@@ -8647,6 +8658,12 @@ export interface operations {
                 scan_type?: "connect" | "syn" | "ack" | "udp" | "aggressive" | "comprehensive";
                 /** @description Filter by profile ID */
                 profile_id?: string;
+                /** @description Only scans started by this source */
+                source?: "api" | "auto" | "scheduled";
+                /** @description Leave out scans queued by the smart-scan follow-up (auto) or by a schedule; a smart scan started through the API still lists */
+                hide_automatic?: boolean;
+                /** @description Match a scan's name or targets, case-insensitively */
+                search?: string;
                 /** @description Sort column; without it, scans sort by created_at descending */
                 sort_by?: "status" | "created_at" | "started_at" | "completed_at" | "duration" | "scan_type";
                 /** @description Sort direction, applied with sort_by */
@@ -8881,8 +8898,14 @@ export interface operations {
                 scan_type?: "connect" | "syn" | "ack" | "udp" | "aggressive" | "comprehensive";
                 /** @description Filter by profile ID */
                 profile_id?: string;
+                /** @description Only scans started by this source */
+                source?: "api" | "auto" | "scheduled";
+                /** @description Leave out scans queued by the smart-scan follow-up (auto) or by a schedule; a smart scan started through the API still lists */
+                hide_automatic?: boolean;
+                /** @description Match a scan's name or targets, case-insensitively */
+                search?: string;
                 /** @description Sort column; without it, scans sort by created_at descending */
-                sort_by?: "status" | "created_at" | "started_at" | "completed_at" | "scan_type";
+                sort_by?: "status" | "created_at" | "started_at" | "completed_at" | "duration" | "scan_type";
                 /** @description Sort direction, applied with sort_by */
                 sort_order?: "asc" | "desc";
             };

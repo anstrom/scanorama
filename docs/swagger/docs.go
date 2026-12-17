@@ -5719,6 +5719,30 @@ const docTemplate = `{
                     },
                     {
                         "enum": [
+                            "api",
+                            "auto",
+                            "scheduled"
+                        ],
+                        "type": "string",
+                        "description": "Only scans started by this source",
+                        "name": "source",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "default": false,
+                        "description": "Leave out scans queued by the smart-scan follow-up (auto) or by a schedule; a smart scan started through the API still lists",
+                        "name": "hide_automatic",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Match a scan's name or targets, case-insensitively",
+                        "name": "search",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
                             "status",
                             "created_at",
                             "started_at",
@@ -6036,10 +6060,35 @@ const docTemplate = `{
                     },
                     {
                         "enum": [
+                            "api",
+                            "auto",
+                            "scheduled"
+                        ],
+                        "type": "string",
+                        "description": "Only scans started by this source",
+                        "name": "source",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "default": false,
+                        "description": "Leave out scans queued by the smart-scan follow-up (auto) or by a schedule; a smart scan started through the API still lists",
+                        "name": "hide_automatic",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Match a scan's name or targets, case-insensitively",
+                        "name": "search",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
                             "status",
                             "created_at",
                             "started_at",
                             "completed_at",
+                            "duration",
                             "scan_type"
                         ],
                         "type": "string",
@@ -11340,11 +11389,20 @@ const docTemplate = `{
                 "error_message": {
                     "type": "string"
                 },
+                "hosts_up": {
+                    "type": "integer"
+                },
                 "id": {
                     "type": "string"
                 },
                 "name": {
                     "type": "string"
+                },
+                "network_id": {
+                    "type": "string"
+                },
+                "open_ports": {
+                    "type": "integer"
                 },
                 "options": {
                     "type": "object",
@@ -11377,6 +11435,15 @@ const docTemplate = `{
                 },
                 "schedule_id": {
                     "type": "string"
+                },
+                "source": {
+                    "description": "Source is what started the scan; NetworkID is set for a scan started for\na network. HostsUp and OpenPorts summarize the result. All four are set\nby the list endpoints (GET /scans and GET /hosts/{id}/scans) only, not by\nGET /scans/{id}.",
+                    "type": "string",
+                    "enum": [
+                        "api",
+                        "auto",
+                        "scheduled"
+                    ]
                 },
                 "started_at": {
                     "type": "string"
