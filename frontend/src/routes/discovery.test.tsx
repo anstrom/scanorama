@@ -364,6 +364,38 @@ describe("DiscoveryPage", () => {
     expect(stopMutateMock).toHaveBeenCalledWith("job-3");
   });
 
+  it("shows a failed job's last_error in its row and details", async () => {
+    mockUseDiscoveryJobs.mockReturnValue(
+      makeUseDiscoveryJobsResult({
+        data: {
+          data: [
+            {
+              ...mockJobs[0],
+              status: "failed",
+              last_error: "stopped by user",
+            },
+          ],
+          pagination: { page: 1, page_size: 20, total_items: 1, total_pages: 1 },
+        },
+      }),
+    );
+    render(<DiscoveryPage />);
+    expect(screen.getByText("stopped by user")).toBeInTheDocument();
+
+    await userEvent.click(screen.getAllByRole("row")[1]);
+    const dialog = screen.getByRole("dialog", {
+      name: /discovery job details/i,
+    });
+    expect(within(dialog).getByRole("alert")).toHaveTextContent(
+      "stopped by user",
+    );
+  });
+
+  it("shows no error for a job without last_error", () => {
+    render(<DiscoveryPage />);
+    expect(screen.queryByText("stopped by user")).not.toBeInTheDocument();
+  });
+
   it("clicking Start does not open the detail panel", async () => {
     render(<DiscoveryPage />);
     const startButton = screen.getByRole("button", { name: /start/i });

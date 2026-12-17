@@ -8,6 +8,7 @@ import {
 import { useRerunDiscovery } from "../../api/hooks/use-discovery";
 import { Skeleton, PaginationBar, StatusBadge } from "../../components";
 import { useToast } from "../../components/toast-provider";
+import { DiscoveryJobError } from "../../components/discovery-job-error";
 import { formatRelativeTime } from "../../lib/utils";
 import {
   DISCOVERY_METHOD_LABELS,
@@ -147,6 +148,10 @@ export function NetworkDiscoveriesTab({ network }: NetworkDiscoveriesTabProps) {
                       </div>
                     )}
                   </div>
+                  <DiscoveryJobError
+                    error={job.last_error}
+                    className="mt-0.5"
+                  />
                 </div>
                 <div className="shrink-0 flex items-center gap-3">
                 <DiscoveryJobDetailsButton job={job} onOpen={openJob} />

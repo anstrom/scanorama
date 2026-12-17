@@ -931,3 +931,43 @@ describe("NetworksPage — discovery job links", () => {
     expect(mockNavigate).not.toHaveBeenCalled();
   });
 });
+
+describe("NetworksPage — discovery job errors", () => {
+  const failedJob = {
+    ...completedJob,
+    status: "failed",
+    last_error: "nmap exited with status 1",
+  };
+
+  async function openDiscoveriesTab(networkName: string) {
+    await userEvent.click(screen.getByText(networkName).closest("tr")!);
+    const panel = screen.getByRole("dialog", { name: /network details/i });
+    await userEvent.click(
+      within(panel).getByRole("button", { name: /^discoveries$/i }),
+    );
+    return panel;
+  }
+
+  it("shows a failed job's last_error in the Discovery Jobs table", () => {
+    mockUseDiscoveryJobs.mockReturnValue(
+      makeUseDiscoveryJobsResult({
+        data: { data: [failedJob], pagination: onePage },
+      }),
+    );
+    render(<NetworksPage />);
+    expect(screen.getByText("nmap exited with status 1")).toBeInTheDocument();
+  });
+
+  it("shows a failed job's last_error in a network's Discoveries tab", async () => {
+    mockUseNetworkDiscoveryJobs.mockReturnValue(
+      makeUseNetworkDiscoveryJobsResult({
+        data: { data: [failedJob], pagination: onePage },
+      }),
+    );
+    render(<NetworksPage />);
+    const panel = await openDiscoveriesTab("Office LAN");
+    expect(
+      within(panel).getByText("nmap exited with status 1"),
+    ).toBeInTheDocument();
+  });
+});

@@ -24,6 +24,7 @@ import {
 } from "../api/hooks/use-devices";
 import { StatusBadge, Skeleton, PaginationBar } from "../components";
 import { CreateDiscoveryModal } from "../components/create-discovery-modal";
+import { DiscoveryJobError } from "../components/discovery-job-error";
 import { formatRelativeTime } from "../lib/utils";
 import { cn } from "../lib/utils";
 import type { components } from "../api/types";
@@ -414,6 +415,18 @@ function DiscoveryDetailPanel({ job, onClose }: DetailPanelProps) {
                 </section>
               )}
 
+              {/* Why a failed job ended */}
+              {job.last_error && (
+                <section>
+                  <h3 className="text-xs font-medium text-text-primary mb-2">
+                    Error
+                  </h3>
+                  <p role="alert" className="text-xs text-danger break-words">
+                    {job.last_error}
+                  </p>
+                </section>
+              )}
+
               {/* Details */}
               <section>
                 <h3 className="text-xs font-medium text-text-primary mb-3">
@@ -779,6 +792,10 @@ export function DiscoveryPage() {
                       </td>
                       <td className="py-3 pr-4">
                         <StatusBadge status={job.status ?? "unknown"} />
+                        <DiscoveryJobError
+                          error={job.last_error}
+                          className="mt-1"
+                        />
                       </td>
                       <td className="py-3 pr-4">
                         {job.status === "running" ? (
