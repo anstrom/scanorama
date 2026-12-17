@@ -215,6 +215,10 @@ type APIConfig struct {
 	RateLimitRequests int           `yaml:"rate_limit_requests" json:"rate_limit_requests"`
 	RateLimitWindow   time.Duration `yaml:"rate_limit_window" json:"rate_limit_window"`
 
+	// TrustedProxies lists the CIDR blocks or IPs of reverse proxies whose
+	// X-Forwarded-For and X-Real-IP headers are honored. Empty trusts nobody.
+	TrustedProxies []string `yaml:"trusted_proxies" json:"trusted_proxies"`
+
 	// Request timeout (deprecated, use ReadTimeout)
 	RequestTimeout time.Duration `yaml:"request_timeout" json:"request_timeout"`
 

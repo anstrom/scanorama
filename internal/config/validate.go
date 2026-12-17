@@ -682,6 +682,7 @@ func ValidateAPIConfig(cfg *APIConfig) *ValidationResult {
 
 	validateAPIAuth(cfg, section, result)
 	validateAPIRateLimit(cfg, section, result)
+	validateAPITrustedProxies(cfg, section, result)
 	validateAPICORS(cfg, section, result)
 
 	return result
@@ -846,6 +847,28 @@ func validateAPIRateLimit(
 			section, "rate_limit_window",
 			"rate limit window must be positive"+
 				" when rate limiting is enabled",
+		)
+	}
+}
+
+// validateAPITrustedProxies checks that each trusted proxy is a CIDR block
+// or a bare IP address.
+func validateAPITrustedProxies(
+	cfg *APIConfig,
+	section string,
+	result *ValidationResult,
+) {
+	for _, entry := range cfg.TrustedProxies {
+		entry = strings.TrimSpace(entry)
+		if _, _, err := net.ParseCIDR(entry); err == nil {
+			continue
+		}
+		if net.ParseIP(entry) != nil {
+			continue
+		}
+		result.addError(
+			section, "trusted_proxies",
+			fmt.Sprintf("invalid trusted proxy %q: must be an IP address or CIDR block", entry),
 		)
 	}
 }
