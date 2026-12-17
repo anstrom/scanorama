@@ -722,35 +722,55 @@ func (e *Engine) saveDiscoveryJob(ctx context.Context, job *db.DiscoveryJob) err
 	return db.NewDiscoveryRepository(e.db).SaveDiscoveryJob(ctx, job)
 }
 
-// WaitForCompletion waits for a discovery job to complete or timeout.
+// WaitForCompletion waits for a discovery job to complete, fail or time out.
+// It polls the job's status, and returns ctx's error as soon as ctx ends.
 func (e *Engine) WaitForCompletion(ctx context.Context, jobID uuid.UUID, timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
 	repo := db.NewDiscoveryRepository(e.db)
 
 	for time.Now().Before(deadline) {
 		status, _, err := repo.DiscoveryJobStatus(ctx, jobID)
-
-		if err != nil {
-			if stderrors.Is(err, sql.ErrNoRows) {
-				time.Sleep(retryInterval)
-				continue
+		switch {
+		case stderrors.Is(err, sql.ErrNoRows):
+			// The job row is not written yet; poll again.
+		case err != nil:
+			if ctx.Err() != nil {
+				return ctx.Err()
 			}
 			return fmt.Errorf("failed to check job status: %w", err)
+		case status == db.DiscoveryJobStatusCompleted:
+			return nil
+		case status == db.DiscoveryJobStatusFailed:
+			return fmt.Errorf("discovery job failed")
+		case status != db.DiscoveryJobStatusRunning:
+			return fmt.Errorf("unknown job status: %s", status)
 		}
 
-		switch status {
-		case db.DiscoveryJobStatusCompleted:
-			return nil
-		case db.DiscoveryJobStatusFailed:
-			return fmt.Errorf("discovery job failed")
-		case db.DiscoveryJobStatusRunning:
-			time.Sleep(retryInterval)
-		default:
-			return fmt.Errorf("unknown job status: %s", status)
+		if err := sleepUntil(ctx, deadline, retryInterval); err != nil {
+			return err
 		}
 	}
 
 	return fmt.Errorf("discovery job did not complete within %v", timeout)
+}
+
+// sleepUntil waits for interval, or until deadline if that is sooner. It
+// returns ctx's error if ctx ends first.
+func sleepUntil(ctx context.Context, deadline time.Time, interval time.Duration) error {
+	if remaining := time.Until(deadline); remaining < interval {
+		interval = remaining
+	}
+	if interval <= 0 {
+		return nil
+	}
+	timer := time.NewTimer(interval)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
 }
 
 // classifyDiscoveredHosts re-runs the device type classifier for discovered

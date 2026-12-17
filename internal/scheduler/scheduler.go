@@ -43,6 +43,11 @@ const (
 	defaultMaxConcurrentScans = 5
 	// smartScanJobTimeout is the per-execution deadline for a smart-scan cron job.
 	smartScanJobTimeout = 5 * time.Minute
+	// discoverFirstTimeout bounds the wait for the discovery a scan job with
+	// DiscoverFirst runs before it scans; the scan goes ahead after it. About
+	// twice the discovery engine's own cap, so a discovery job left "running"
+	// cannot hold the schedule for long.
+	discoverFirstTimeout = 10 * time.Minute
 )
 
 // Scheduler manages scheduled discovery and scanning jobs.
@@ -50,7 +55,7 @@ type Scheduler struct {
 	db                 *db.DB
 	store              *db.SchedulerRepository
 	cron               *cron.Cron
-	discovery          *discovery.Engine
+	discovery          networkDiscoverer
 	profiles           *profiles.Manager
 	smartScan          smartScanBatcher // optional: enables smart_scan job type
 	jobs               map[uuid.UUID]*ScheduledJob
@@ -62,6 +67,13 @@ type Scheduler struct {
 	maxConcurrentScans int                      // bounded parallelism for per-host scans
 	scanQueue          *scanning.ScanQueue      // optional queue-based scan execution
 	scanRunner         scanning.ScanJobExecutor // injectable for tests; defaults to RunScanWithContext
+}
+
+// networkDiscoverer starts a discovery and waits for it to finish.
+// *discovery.Engine is one; tests substitute their own.
+type networkDiscoverer interface {
+	Discover(ctx context.Context, config *discovery.Config) (*db.DiscoveryJob, error)
+	WaitForCompletion(ctx context.Context, jobID uuid.UUID, timeout time.Duration) error
 }
 
 // smartScanBatcher is the subset of services.SmartScanService used by the
@@ -102,6 +114,9 @@ type ScanJobConfig struct {
 	ProfileID     string   `json:"profile_id,omitempty"`
 	MaxAge        int      `json:"max_age_hours"`
 	OSFamily      []string `json:"os_family,omitempty"`
+	// DiscoverFirst runs the network's discovery before each scan, so hosts
+	// that joined since the last discovery are scanned in the same run.
+	DiscoverFirst bool `json:"discover_first,omitempty"`
 	// Name is the scheduled job's name, set per run; each host's scan is
 	// stored under it.
 	Name string `json:"-"`
@@ -578,6 +593,11 @@ func (s *Scheduler) executeScanJob(jobID uuid.UUID, config *ScanJobConfig) {
 			return
 		}
 		runCfg.Networks = []string{cidr}
+	}
+
+	if runCfg.DiscoverFirst {
+		// The scheduler's own context, so stopping it ends the wait.
+		s.discoverBeforeScan(s.lifetimeContext(), &runCfg)
 	}
 
 	// Get hosts to scan based on configuration
@@ -1163,6 +1183,56 @@ func (s *Scheduler) executeSmartScanJob(jobID uuid.UUID, config SmartScanJobConf
 		return
 	}
 	log.Printf("Smart scan job %s queued %d scans, skipped %d", jobID, result.Queued, result.Skipped)
+}
+
+// lifetimeContext is canceled when the scheduler stops.
+func (s *Scheduler) lifetimeContext() context.Context {
+	if s.ctx == nil {
+		return context.Background()
+	}
+	return s.ctx
+}
+
+// discoverBeforeScan runs the discovery of a DiscoverFirst scan job's network
+// and waits for it, so the hosts it finds are scanned in this run. The
+// network's own discovery method is used. Every failure is logged and the
+// scan goes ahead on the hosts already known: a missed discovery must not
+// also cost the scan.
+func (s *Scheduler) discoverBeforeScan(ctx context.Context, config *ScanJobConfig) {
+	target := DiscoveryJobConfig{NetworkID: config.NetworkID}
+	if target.NetworkID == "" && len(config.Networks) > 0 {
+		target.Network = config.Networks[0]
+	}
+	network, method, ok := s.resolveDiscoveryTarget(config.Name, target)
+	if !ok {
+		return
+	}
+	if s.discovery == nil {
+		log.Printf("Scan job '%s': no discovery engine; scanning known hosts only", config.Name)
+		return
+	}
+
+	discoveryConfig := discovery.Config{Network: network, Method: method}
+	if id, err := uuid.Parse(config.NetworkID); err == nil {
+		discoveryConfig.NetworkID = &id
+	}
+	job, err := s.discovery.Discover(ctx, &discoveryConfig)
+	if errors.Is(err, db.ErrDiscoveryAlreadyRunning) {
+		log.Printf("Scan job '%s': network %s already has a discovery running; scanning known hosts",
+			config.Name, network)
+		return
+	}
+	if err != nil {
+		log.Printf("Scan job '%s': discovery of %s failed to start: %v; scanning known hosts",
+			config.Name, network, err)
+		return
+	}
+	if err := s.discovery.WaitForCompletion(ctx, job.ID, discoverFirstTimeout); err != nil {
+		log.Printf("Scan job '%s': discovery of %s did not complete: %v; scanning known hosts",
+			config.Name, network, err)
+		return
+	}
+	log.Printf("Scan job '%s': discovery of %s completed before the scan", config.Name, network)
 }
 
 // resolveDiscoveryTarget returns the CIDR and method a discovery job should
