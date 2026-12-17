@@ -5007,6 +5007,15 @@ export interface operations {
                     "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
+            /** @description network_id names no network */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
             /** @description Internal Server Error */
             500: {
                 headers: {

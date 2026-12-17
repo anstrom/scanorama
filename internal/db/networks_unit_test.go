@@ -147,6 +147,7 @@ func TestCreateDiscoveryJob(t *testing.T) {
 		now := time.Now().UTC()
 		input := validInput
 		input.NetworkID = &networkID
+		expectJobNetwork(mock, networkID, "10.0.0.0/8", true)
 		mock.ExpectQuery(`INSERT INTO discovery_jobs`).
 			WithArgs(sqlmock.AnyArg(), &networkID, "10.0.0.0/8", "tcp", sqlmock.AnyArg()).
 			WillReturnRows(sqlmock.NewRows(discoveryJobTestColumns).AddRow(
@@ -155,6 +156,50 @@ func TestCreateDiscoveryJob(t *testing.T) {
 
 		_, err := NewDiscoveryRepository(db).CreateDiscoveryJob(context.Background(), input)
 		require.NoError(t, err)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+}
+
+func expectJobNetwork(mock sqlmock.Sqlmock, networkID uuid.UUID, network string, matches bool) {
+	mock.ExpectQuery(`SELECT cidr::text, cidr = \$2::cidr FROM networks WHERE id = \$1`).
+		WithArgs(networkID, network).
+		WillReturnRows(sqlmock.NewRows([]string{"cidr", "matches"}).AddRow("10.0.0.0/8", matches))
+}
+
+// A client-supplied network_id must name an existing network with the job's
+// CIDR (#1377 review).
+func TestCreateDiscoveryJob_ChecksNetworkID(t *testing.T) {
+	networkID := uuid.New()
+	input := CreateDiscoveryJobInput{Networks: []string{"10.1.0.0/16"}, Method: "tcp", NetworkID: &networkID}
+
+	t.Run("missing network is not found", func(t *testing.T) {
+		db, mock := newMockDB(t)
+		mock.ExpectQuery(`FROM networks WHERE id = \$1`).WillReturnError(sql.ErrNoRows)
+
+		_, err := NewDiscoveryRepository(db).CreateDiscoveryJob(context.Background(), input)
+		require.Error(t, err)
+		assert.True(t, errors.IsNotFound(err))
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("network with another CIDR is a validation error", func(t *testing.T) {
+		db, mock := newMockDB(t)
+		expectJobNetwork(mock, networkID, "10.1.0.0/16", false)
+
+		_, err := NewDiscoveryRepository(db).CreateDiscoveryJob(context.Background(), input)
+		require.Error(t, err)
+		assert.True(t, errors.IsCode(err, errors.CodeValidation))
+		assert.Contains(t, err.Error(), "is network 10.0.0.0/8, not 10.1.0.0/16")
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("lookup failure is a database error", func(t *testing.T) {
+		db, mock := newMockDB(t)
+		mock.ExpectQuery(`FROM networks WHERE id = \$1`).WillReturnError(fmt.Errorf("connection reset"))
+
+		_, err := NewDiscoveryRepository(db).CreateDiscoveryJob(context.Background(), input)
+		require.Error(t, err)
+		assert.False(t, errors.IsNotFound(err))
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 }

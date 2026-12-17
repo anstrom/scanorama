@@ -7,8 +7,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/anstrom/scanorama/internal/errors"
 )
 
 // TestCreateDiscoveryJob_LinksSavedNetworkByCIDR covers #1377: a job created
@@ -35,6 +38,16 @@ func TestCreateDiscoveryJob_LinksSavedNetworkByCIDR(t *testing.T) {
 		require.NoError(t, err)
 		assert.Nil(t, other.NetworkID, "%s is not a saved network", cidr)
 	}
+
+	_, err = repo.CreateDiscoveryJob(ctx, CreateDiscoveryJobInput{
+		Networks: []string{"10.48.0.0/24"}, Method: "ping", NetworkID: &networkID,
+	})
+	assert.True(t, errors.IsCode(err, errors.CodeValidation), "a network_id with another CIDR is refused: %v", err)
+	missing := uuid.New()
+	_, err = repo.CreateDiscoveryJob(ctx, CreateDiscoveryJobInput{
+		Networks: []string{"10.47.0.0/24"}, Method: "ping", NetworkID: &missing,
+	})
+	assert.True(t, errors.IsNotFound(err), "a network_id naming no network is not found: %v", err)
 
 	require.NoError(t, repo.StartDiscoveryJob(ctx, job.ID))
 	completed := DiscoveryJobStatusCompleted
