@@ -3087,7 +3087,7 @@ export interface components {
             created_at?: string;
             created_by?: string;
             description?: string;
-            duration?: string;
+            duration_ms?: number;
             error_message?: string;
             id?: string;
             name?: string;
@@ -8648,7 +8648,7 @@ export interface operations {
                 /** @description Filter by profile ID */
                 profile_id?: string;
                 /** @description Sort column; without it, scans sort by created_at descending */
-                sort_by?: "status" | "created_at" | "started_at" | "completed_at" | "scan_type";
+                sort_by?: "status" | "created_at" | "started_at" | "completed_at" | "duration" | "scan_type";
                 /** @description Sort direction, applied with sort_by */
                 sort_order?: "asc" | "desc";
             };

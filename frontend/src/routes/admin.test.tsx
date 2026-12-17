@@ -208,7 +208,7 @@ describe("AdminPage", () => {
       isError: false,
     } as any);
     render(<AdminPage />);
-    expect(screen.getByText(/avg job 12\.4s/)).toBeInTheDocument();
+    expect(screen.getByText(/avg job 12\.4 s/)).toBeInTheDocument();
   });
 
   it("omits the average job duration before any job has run", () => {

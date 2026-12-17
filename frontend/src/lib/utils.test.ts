@@ -4,6 +4,7 @@ import {
   cidrTooLargeToScan,
   formatRelativeTime,
   formatAbsoluteTime,
+  formatDuration,
   formatJobDuration,
   formatTargets,
   describeCron,
@@ -206,12 +207,37 @@ describe("generateId", () => {
 describe("formatJobDuration", () => {
   it.each([
     [850_000_000, "850 ms"],
-    [12_400_000_000, "12.4s"],
-    [185_000_000_000, "3m 5s"],
-    [4_800_000_000_000, "1h 20m"],
+    [12_400_000_000, "12.4 s"],
+    [185_000_000_000, "3 m 5 s"],
+    [4_800_000_000_000, "1 h 20 m"],
   ])("formats %d ns as %s", (ns, want) => {
     expect(formatJobDuration(ns)).toBe(want);
   });
+});
+
+describe("formatDuration", () => {
+  it.each([
+    [0, "0 ms"],
+    [46.932, "47 ms"],
+    [999, "999 ms"],
+    [1000, "1.0 s"],
+    [1563, "1.6 s"],
+    [24199, "24.2 s"],
+    [59_949, "59.9 s"],
+    [59_960, "1 m 0 s"],
+    [185_000, "3 m 5 s"],
+    [3_599_000, "59 m 59 s"],
+    [4_800_000, "1 h 20 m"],
+  ])("formats %d ms as %s", (ms, want) => {
+    expect(formatDuration(ms)).toBe(want);
+  });
+
+  it.each([-1, Number.NaN, Number.POSITIVE_INFINITY])(
+    "renders %s as an em-dash",
+    (ms) => {
+      expect(formatDuration(ms)).toBe("—");
+    },
+  );
 });
 
 describe("cidrTooLargeToScan", () => {

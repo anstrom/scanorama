@@ -22,19 +22,28 @@ const MS_PER_SECOND = 1000;
 const SECONDS_PER_MINUTE = 60;
 const SECONDS_PER_HOUR = 3600;
 
-// formatJobDuration renders a Go time.Duration, which the API sends as
-// nanoseconds, as "850 ms", "12.4s", "3m 5s" or "1h 20m".
-export function formatJobDuration(ns: number): string {
-  const ms = ns / NS_PER_MS;
+// formatDuration renders a length of time given in milliseconds as "47 ms",
+// "24.2 s", "3 m 5 s" or "1 h 20 m". It is the one duration format used across
+// the UI.
+export function formatDuration(ms: number): string {
+  if (!Number.isFinite(ms) || ms < 0) return "—";
   if (ms < MS_PER_SECOND) return `${Math.round(ms)} ms`;
-  const seconds = ms / MS_PER_SECOND;
-  if (seconds < SECONDS_PER_MINUTE) return `${seconds.toFixed(1)}s`;
-  const whole = Math.round(seconds);
+  // Round to tenths first so 59.96 s becomes "1 m 0 s" rather than "60.0 s".
+  const tenths = Math.round(ms / (MS_PER_SECOND / 10));
+  const seconds = tenths / 10;
+  if (seconds < SECONDS_PER_MINUTE) return `${seconds.toFixed(1)} s`;
+  const whole = Math.round(ms / MS_PER_SECOND);
   if (whole < SECONDS_PER_HOUR) {
-    return `${Math.floor(whole / SECONDS_PER_MINUTE)}m ${whole % SECONDS_PER_MINUTE}s`;
+    return `${Math.floor(whole / SECONDS_PER_MINUTE)} m ${whole % SECONDS_PER_MINUTE} s`;
   }
   const minutes = Math.floor((whole % SECONDS_PER_HOUR) / SECONDS_PER_MINUTE);
-  return `${Math.floor(whole / SECONDS_PER_HOUR)}h ${minutes}m`;
+  return `${Math.floor(whole / SECONDS_PER_HOUR)} h ${minutes} m`;
+}
+
+// formatJobDuration renders a Go time.Duration, which the API sends as
+// nanoseconds.
+export function formatJobDuration(ns: number): string {
+  return formatDuration(ns / NS_PER_MS);
 }
 
 export function formatAbsoluteTime(date: string | Date): string {

@@ -5723,6 +5723,7 @@ const docTemplate = `{
                             "created_at",
                             "started_at",
                             "completed_at",
+                            "duration",
                             "scan_type"
                         ],
                         "type": "string",
@@ -11333,8 +11334,8 @@ const docTemplate = `{
                 "description": {
                     "type": "string"
                 },
-                "duration": {
-                    "type": "string"
+                "duration_ms": {
+                    "type": "integer"
                 },
                 "error_message": {
                     "type": "string"

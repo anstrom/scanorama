@@ -269,10 +269,21 @@ type Scan struct {
 	CompletedAt  *time.Time             `json:"completed_at" db:"completed_at"`
 	ErrorMessage *string                `json:"error_message,omitempty" db:"error_message"`
 	DurationStr  *string                `json:"duration,omitempty" db:"-"`
+	DurationMs   *int64                 `json:"duration_ms,omitempty" db:"-"`
 	PortsScanned *string                `json:"ports_scanned,omitempty" db:"-"`
 	// RunOptions is the nmap tuning snapshotted from the scan's profile.
 	// Only GetScan fills it; nil means the scan has none.
 	RunOptions *ScanRunOptions `json:"-" db:"-"`
+}
+
+// DurationMs returns the milliseconds between start and end, or nil while
+// either is unset or end precedes start.
+func DurationMs(start, end *time.Time) *int64 {
+	if start == nil || end == nil || end.Before(*start) {
+		return nil
+	}
+	ms := end.Sub(*start).Milliseconds()
+	return &ms
 }
 
 // ScanRunOptions is the nmap tuning a scan inherits from its profile, beyond

@@ -11,7 +11,7 @@ interface Scan {
   ports_scanned?: string;
   started_at?: string;
   created_at?: string;
-  duration?: string;
+  duration_ms?: number;
 }
 
 interface RecentScansTableProps {

@@ -79,7 +79,8 @@ func TestHostHandler_GetHostScans_SharesScanListShape(t *testing.T) {
 	assert.Equal(t, started.Format(time.RFC3339Nano), row["started_at"])
 	assert.Equal(t, completed.Format(time.RFC3339Nano), row["completed_at"])
 	assert.NotEmpty(t, row["updated_at"])
-	assert.NotEmpty(t, row["duration"])
+	assert.Equal(t, float64(5*60*1000), row["duration_ms"])
+	assert.NotContains(t, row, "duration")
 	assert.NotContains(t, row, "start_time")
 	assert.NotContains(t, row, "end_time")
 
