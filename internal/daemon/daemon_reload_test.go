@@ -115,6 +115,8 @@ func TestInitAPIServer_Disabled_RunsDeviceTypeBackfill(t *testing.T) {
 	sqlDB, mock, err := sqlmock.New()
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = sqlDB.Close() })
+	mock.ExpectQuery(`vendor IS NULL OR vendor = ''`).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "mac_address"}))
 	mock.ExpectQuery(`WHERE device_type_source IS NULL`).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}))
 

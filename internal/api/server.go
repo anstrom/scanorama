@@ -24,6 +24,7 @@ import (
 	"github.com/anstrom/scanorama/internal/logging"
 	"github.com/anstrom/scanorama/internal/metrics"
 	"github.com/anstrom/scanorama/internal/nmapexec"
+	"github.com/anstrom/scanorama/internal/oui"
 	"github.com/anstrom/scanorama/internal/scanning"
 	"github.com/anstrom/scanorama/internal/scheduler"
 	"github.com/anstrom/scanorama/internal/services"
@@ -134,6 +135,7 @@ func DefaultConfig() Config {
 
 // New creates a new API server instance.
 func New(cfg *config.Config, database *db.DB) (*Server, error) {
+	oui.Init("") // load the vendor table now so the log names its sources up front, not mid-Start
 	rb := logging.NewRingBuffer(0)
 	wrappedLogger := slog.New(logging.TeeHandler(logging.Default().Handler(), rb.Handler()))
 	logger := wrappedLogger.With("component", "api")
@@ -567,6 +569,11 @@ func (s *Server) startDeviceTypeBackfill(ctx context.Context) {
 // backfillDeviceTypes runs the one-off device type backfill and logs the
 // outcome. Errors never stop the server.
 func (s *Server) backfillDeviceTypes(ctx context.Context) {
+	if n, err := services.BackfillVendors(ctx, s.deps.hostRepo, oui.RegistryVendor, s.logger); err != nil {
+		s.logger.Warn("Vendor backfill stopped early", "filled", n, "error", err)
+	} else if n > 0 {
+		s.logger.Info("Vendor backfill complete", "filled", n)
+	}
 	n, err := services.BackfillDeviceTypes(ctx, s.deps.hostRepo, s.logger)
 	if err != nil {
 		s.logger.Warn("Device type backfill stopped early", "classified", n, "error", err)

@@ -24,6 +24,7 @@ import (
 	"github.com/anstrom/scanorama/internal/api"
 	"github.com/anstrom/scanorama/internal/config"
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/oui"
 	"github.com/anstrom/scanorama/internal/services"
 )
 
@@ -529,6 +530,7 @@ func (d *Daemon) initDatabase() error {
 // inferred types (053_device_type_evidence.sql) is followed by
 // reclassification whichever way the daemon runs.
 func (d *Daemon) startDeviceTypeBackfill() {
+	oui.Init("") // load the vendor table now so the log names its sources up front
 	database := d.getDatabase()
 	if database == nil {
 		return
@@ -536,6 +538,12 @@ func (d *Daemon) startDeviceTypeBackfill() {
 	d.backgroundWG.Add(1)
 	go func() {
 		defer d.backgroundWG.Done()
+		repo := db.NewHostRepository(database)
+		if n, err := services.BackfillVendors(d.ctx, repo, oui.RegistryVendor, slog.Default()); err != nil {
+			d.logger.Printf("Vendor backfill stopped early after %d hosts: %v", n, err)
+		} else if n > 0 {
+			d.logger.Printf("Vendor backfill complete: %d hosts", n)
+		}
 		n, err := services.BackfillDeviceTypes(d.ctx, db.NewHostRepository(database), slog.Default())
 		if err != nil {
 			d.logger.Printf("Device type backfill stopped early after %d hosts: %v", n, err)
