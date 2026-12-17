@@ -13,7 +13,7 @@ import { useNetworks } from "../api/hooks/use-networks";
 import { useProfiles } from "../api/hooks/use-profiles";
 import { useStatsSummary } from "../api/hooks/use-dashboard";
 import { useToast } from "./toast-provider";
-import { cn } from "../lib/utils";
+import { cn, describeCron } from "../lib/utils";
 import {
   DISCOVERY_METHODS,
   DISCOVERY_METHOD_LABELS,
@@ -391,15 +391,37 @@ export function ScheduleFormModal({
               placeholder="0 2 * * *"
               className={cn(fieldClass, "font-mono")}
             />
-            <p
+            <div
               id={`${id}-preview`}
               role="status"
-              className={cn("text-xs", preview?.error ? "text-danger" : "text-text-muted")}
+              aria-live="polite"
+              aria-atomic="true"
+              className={cn("text-xs space-y-1", preview?.error ? "text-danger" : "text-text-muted")}
             >
-              {preview?.unavailable
-                ? "Preview unavailable. The server will validate the schedule on save."
-                : (preview?.error ?? (preview?.next ? `Next run: ${preview.next}` : "Checking schedule…"))}
-            </p>
+              {preview?.unavailable ? (
+                <p>Preview unavailable. The server will validate the schedule on save.</p>
+              ) : preview?.error ? (
+                <p>{preview.error}</p>
+              ) : preview?.runs ? (
+                <>
+                  <p>
+                    {describeCron(cronExpr.trim())} · scheduler time
+                    {preview.timezone ? ` (${preview.timezone})` : ""}
+                  </p>
+                  <p>Next run: {preview.next}</p>
+                  <ol className="list-decimal pl-4 space-y-0.5" aria-label="Next five executions">
+                    {preview.runs.map((run, i) => (
+                      <li key={i}>
+                        {run.scheduler}
+                        {run.local ? <span> · your time: {run.local}</span> : null}
+                      </li>
+                    ))}
+                  </ol>
+                </>
+              ) : (
+                <p>Checking schedule…</p>
+              )}
+            </div>
           </div>
 
           {/* Type */}

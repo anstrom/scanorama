@@ -8,6 +8,8 @@ import {
   formatJobDuration,
   formatTargets,
   describeCron,
+  formatSchedulerTime,
+  formatInZone,
   generateId,
 } from "./utils";
 
@@ -182,6 +184,48 @@ describe("formatAbsoluteTime", () => {
 });
 
 // ── describeCron ──────────────────────────────────────────────────────────────
+
+describe("formatSchedulerTime", () => {
+  it("shows the scheduler hour and the browser-local equivalent", () => {
+    const { scheduler, local } = formatSchedulerTime("2030-01-01T02:00:00Z", "UTC");
+    expect(scheduler).toMatch(/2:00:00\s?AM UTC|02:00:00 UTC/);
+    // Vitest runs in the host's zone; local is null only when it is UTC.
+    const hostOffset = new Date("2030-01-01T02:00:00Z").getTimezoneOffset();
+    expect(local === null).toBe(hostOffset === 0);
+  });
+
+  it("uses the scheduler's zone, not the browser's, for the hour", () => {
+    const { scheduler } = formatSchedulerTime("2030-07-01T00:00:00Z", "Asia/Tokyo");
+    expect(scheduler).toMatch(/9:00:00\s?AM|09:00:00/);
+  });
+
+  it("falls back to UTC for an unknown zone name", () => {
+    expect(formatInZone("2030-01-01T02:00:00Z", "Not/AZone")).toMatch(/UTC/);
+  });
+});
+
+describe("formatSchedulerTime with an invalid zone", () => {
+  it("does not throw and reads as UTC", () => {
+    for (const zone of ["CEST", "posix/Europe/Oslo"]) {
+      const { scheduler } = formatSchedulerTime("2030-01-01T02:00:00Z", zone);
+      expect(scheduler).toMatch(/UTC/);
+    }
+  });
+});
+
+describe("describeCron steps", () => {
+  it("uses singular units for a step of 1", () => {
+    expect(describeCron("*/1 * * * *")).toBe("Every minute");
+    expect(describeCron("0 */1 * * *")).toBe("Every hour");
+  });
+  it("does not splice a step into a fixed-time summary", () => {
+    expect(describeCron("*/5 9 * * *")).toBe("*/5 9 * * *");
+  });
+  it("summarizes step expressions", () => {
+    expect(describeCron("*/5 * * * *")).toBe("Every 5 minutes");
+    expect(describeCron("0 */6 * * *")).toBe("Every 6 hours");
+  });
+});
 
 describe("describeCron", () => {
   it('returns "Every minute" for "* * * * *"', () => {

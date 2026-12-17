@@ -1,7 +1,14 @@
 vi.mock("../api/hooks/use-cron-preview", () => ({
   useCronPreview: (expression: string) => expression === "invalid"
     ? { error: "Invalid schedule" }
-    : { next: "02:00 UTC" },
+    : {
+      next: "02:00 UTC",
+      timezone: "UTC",
+      runs: [
+        { scheduler: "02:00 UTC", local: "03:00 CET" },
+        { scheduler: "02:00 UTC next day", local: null },
+      ],
+    },
 }));
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -234,8 +241,22 @@ it("blocks invalid cron input and shows the next run after correction", async ()
   expect(submit).toBeDisabled();
   await userEvent.clear(field);
   await userEvent.type(field, "0 2 * * *");
-  expect(field).toHaveAccessibleDescription("Next run: 02:00 UTC");
+  expect(field).toHaveAccessibleDescription(
+    expect.stringContaining("Next run: 02:00 UTC"),
+  );
   expect(submit).toBeEnabled();
+});
+
+it("labels preview times as scheduler time, lists the runs and announces updates", async () => {
+  render(<ScheduleFormModal mode="create" onClose={vi.fn()} />);
+  const field = screen.getByLabelText("Cron expression");
+  await userEvent.clear(field);
+  await userEvent.type(field, "0 2 * * *");
+  const region = screen.getByRole("status");
+  expect(region).toHaveAttribute("aria-live", "polite");
+  expect(region).toHaveTextContent("Every day at 02:00 · scheduler time (UTC)");
+  expect(screen.getAllByRole("listitem")).toHaveLength(2);
+  expect(region).toHaveTextContent("your time: 03:00 CET");
 });
 
 // ── Per-type fields ───────────────────────────────────────────────────────────
