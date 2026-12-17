@@ -512,17 +512,23 @@ function ComparePanel({
 }: ComparePanelProps) {
   const completedJobs = jobs.filter((j) => j.status === "completed");
 
-  const renderOption = (j: DiscoveryJobResponse) => {
-    const label: string = j.name ?? j.networks?.join(", ") ?? j.id ?? "";
-    const date = j.started_at
-      ? new Date(j.started_at).toLocaleDateString()
-      : "—";
-    return (
-      <option key={j.id} value={j.id ?? ""}>
-        {label} · {date}
-      </option>
-    );
-  };
+  const options = completedJobs.map((j) => {
+    const timestamp = j.started_at || j.created_at;
+    const label = [
+      j.name?.trim(),
+      j.networks?.join(", "),
+      j.method && (DISCOVERY_METHOD_LABELS[j.method] ?? j.method),
+      timestamp && new Date(timestamp).toLocaleString(),
+    ].filter(Boolean).join(" · ");
+    return { id: j.id ?? "", label };
+  });
+  const counts = new Map<string, number>();
+  for (const { label } of options) counts.set(label, (counts.get(label) ?? 0) + 1);
+  const runOptions = options.map(({ id, label }) => (
+    <option key={id} value={id}>
+      {!label ? id : counts.get(label) === 1 ? label : label + " · " + id.slice(0, 8)}
+    </option>
+  ));
 
   return (
     <div className="bg-surface border border-border rounded-lg p-4 space-y-4">
@@ -552,7 +558,7 @@ function ComparePanel({
             className="bg-surface-raised border border-border rounded px-2 py-1.5 text-xs text-text-secondary focus:outline-none focus:border-accent"
           >
             <option value="">Select a run…</option>
-            {completedJobs.map(renderOption)}
+            {runOptions}
           </select>
         </div>
 
@@ -567,7 +573,7 @@ function ComparePanel({
             className="bg-surface-raised border border-border rounded px-2 py-1.5 text-xs text-text-secondary focus:outline-none focus:border-accent"
           >
             <option value="">Select a run…</option>
-            {completedJobs.map(renderOption)}
+            {runOptions}
           </select>
         </div>
       </div>
