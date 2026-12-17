@@ -55,6 +55,10 @@ type Signals struct {
 	// when it fingerprinted the OS, as the scanner stored it. Hosts scanned
 	// before it was recorded have OSPortsNotRecorded.
 	OSPortEvidence OSPortEvidence
+	// OSManual reports that a user set the OS family and name. A manual
+	// OS counts as reliable: it scores like an exact match with port
+	// evidence, whatever OSAccuracy and OSPortEvidence say.
+	OSManual bool
 	// HasClosedPort reports whether a TCP port's latest stored state is
 	// closed. Used only when OSPortEvidence is not recorded: closed ports
 	// folded into nmap's <extraports> are never stored, so its absence
@@ -92,6 +96,7 @@ type EvidenceSource string
 // Evidence sources.
 const (
 	EvidenceOSGuess      EvidenceSource = "os_guess"
+	EvidenceOSManual     EvidenceSource = "os_manual"
 	EvidenceVendor       EvidenceSource = "vendor"
 	EvidenceHostname     EvidenceSource = "hostname"
 	EvidencePort         EvidenceSource = "port"
@@ -254,6 +259,9 @@ const (
 // osWeight returns the percentage OS rule points are scaled by and the most
 // points the OS guess may add to one type (noOSCap for none).
 func osWeight(s Signals) (pct, maxPoints int) {
+	if s.OSManual {
+		return percent, noOSCap
+	}
 	acc := s.OSAccuracy
 	if acc <= 0 || acc > percent {
 		acc = percent // accuracy unknown: rely on the cap alone
@@ -324,12 +332,16 @@ func scoreOS(t *tally, s Signals) {
 	}
 	pct, maxPoints := osWeight(s)
 	detail := osDetail(s)
+	src := EvidenceOSGuess
+	if s.OSManual {
+		src = EvidenceOSManual
+	}
 	for typ, pts := range raw.scores {
 		pts = pts * pct / percent
 		if maxPoints != noOSCap {
 			pts = min(pts, maxPoints)
 		}
-		t.addPoints(EvidenceOSGuess, detail, typ, pts)
+		t.addPoints(src, detail, typ, pts)
 	}
 }
 
@@ -342,7 +354,7 @@ func osDetail(s Signals) string {
 	if d == "" {
 		d = strings.TrimSpace(s.OSDeviceClass)
 	}
-	if s.OSAccuracy > 0 {
+	if s.OSAccuracy > 0 && !s.OSManual {
 		d += " (" + strconv.Itoa(s.OSAccuracy) + "%)"
 	}
 	return d

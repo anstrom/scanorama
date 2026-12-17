@@ -618,6 +618,7 @@ var getHostColumns = []string{
 	"custom_name", "hostname_source", "notes",
 	"device_type", "device_type_source", "device_type_confidence",
 	"device_type_evidence",
+	"os_source",
 }
 
 func TestGetHost_Success(t *testing.T) {
@@ -663,6 +664,7 @@ func TestGetHost_Success(t *testing.T) {
 			&notes,                    // notes
 			"printer", "inferred", 85, // device_type, device_type_source, device_type_confidence
 			[]byte(`[{"source":"port","detail":"9100/tcp","points":25}]`), // device_type_evidence
+			"manual", // os_source
 		))
 
 	// fetchHostPorts — return empty result set (no ports for this host).
@@ -707,6 +709,8 @@ func TestGetHost_Success(t *testing.T) {
 	require.NotNil(t, host.DeviceTypeConfidence)
 	assert.Equal(t, 85, *host.DeviceTypeConfidence)
 	assert.JSONEq(t, `[{"source":"port","detail":"9100/tcp","points":25}]`, string(host.DeviceTypeEvidence))
+	require.NotNil(t, host.OSSource)
+	assert.Equal(t, "manual", *host.OSSource)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -728,4 +732,15 @@ func TestBuildHostFilters_OSFamily(t *testing.T) {
 		assert.Equal(t, "WHERE COALESCE(NULLIF(h.os_family, ''), 'Unknown') = $1", where)
 		assert.Equal(t, []interface{}{"Unknown"}, args)
 	})
+}
+
+func TestBuildHostUpdateSet_OSFieldsMarkTheOSManual(t *testing.T) {
+	family := "Linux"
+	parts, args := buildHostUpdateSet(UpdateHostInput{OSFamily: &family})
+	assert.Equal(t, []string{"os_family = $1", "os_source = 'manual'"}, parts)
+	assert.Equal(t, []interface{}{"Linux"}, args)
+
+	notes := "x"
+	parts, _ = buildHostUpdateSet(UpdateHostInput{Notes: &notes})
+	assert.NotContains(t, parts, "os_source = 'manual'", "other fields leave the OS source alone")
 }

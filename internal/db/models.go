@@ -367,18 +367,21 @@ type PortInfo struct {
 
 // Host represents a discovered host.
 type Host struct {
-	ID                uuid.UUID  `db:"id" json:"id"`
-	IPAddress         IPAddr     `db:"ip_address" json:"ip_address"`
-	Hostname          *string    `db:"hostname" json:"hostname,omitempty"`
-	MACAddress        *MACAddr   `db:"mac_address" json:"mac_address,omitempty"`
-	Vendor            *string    `db:"vendor" json:"vendor,omitempty"`
-	OSFamily          *string    `db:"os_family" json:"os_family,omitempty"`
-	OSName            *string    `db:"os_name" json:"os_name,omitempty"`
-	OSVersion         *string    `db:"os_version" json:"os_version,omitempty"`
-	OSConfidence      *int       `db:"os_confidence" json:"os_confidence,omitempty"`
-	OSDetectedAt      *time.Time `db:"os_detected_at" json:"os_detected_at,omitempty"`
-	OSMethod          *string    `db:"os_method" json:"os_method,omitempty"`
-	OSDetails         JSONB      `db:"os_details" json:"os_details,omitempty"`
+	ID           uuid.UUID  `db:"id" json:"id"`
+	IPAddress    IPAddr     `db:"ip_address" json:"ip_address"`
+	Hostname     *string    `db:"hostname" json:"hostname,omitempty"`
+	MACAddress   *MACAddr   `db:"mac_address" json:"mac_address,omitempty"`
+	Vendor       *string    `db:"vendor" json:"vendor,omitempty"`
+	OSFamily     *string    `db:"os_family" json:"os_family,omitempty"`
+	OSName       *string    `db:"os_name" json:"os_name,omitempty"`
+	OSVersion    *string    `db:"os_version" json:"os_version,omitempty"`
+	OSConfidence *int       `db:"os_confidence" json:"os_confidence,omitempty"`
+	OSDetectedAt *time.Time `db:"os_detected_at" json:"os_detected_at,omitempty"`
+	OSMethod     *string    `db:"os_method" json:"os_method,omitempty"`
+	OSDetails    JSONB      `db:"os_details" json:"os_details,omitempty"`
+	// OSSource is "manual" when a user set the OS, which scans keep, and
+	// "detected" or nil when it comes from scans.
+	OSSource          *string    `db:"os_source" json:"os_source,omitempty"`
 	DiscoveryMethod   *string    `db:"discovery_method" json:"discovery_method,omitempty"`
 	ResponseTimeMS    *int       `db:"response_time_ms" json:"response_time_ms,omitempty"`
 	DiscoveryCount    int        `db:"discovery_count" json:"discovery_count"`

@@ -96,6 +96,27 @@ func Canonical(name string) string {
 	return name
 }
 
+// families lists the normalized families in display order.
+var families = []string{Linux, Windows, MacOS, IOS, Android, BSD, Embedded, Other}
+
+// Families returns the normalized OS families, the values a user may pick
+// for a manual OS.
+func Families() []string {
+	return append([]string(nil), families...)
+}
+
+// Known returns the normalized family name denotes, and whether it is one
+// of Families: "FreeBSD" gives "BSD", true; "Plan 9" gives "Plan 9", false.
+func Known(name string) (string, bool) {
+	c := Canonical(name)
+	for _, f := range families {
+		if c == f {
+			return f, true
+		}
+	}
+	return c, false
+}
+
 // Equal reports whether two family names denote the same normalized family.
 func Equal(a, b string) bool {
 	return strings.EqualFold(Canonical(a), Canonical(b))

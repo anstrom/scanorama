@@ -127,3 +127,39 @@ func TestMigrationAliases_SkipsConditionalArms(t *testing.T) {
 	assert.Equal(t, BSD, got["dragonfly bsd"], "an arm whose THEN is on the next line")
 	assert.Equal(t, Other, got["haiku"], "an IN list spanning two lines")
 }
+
+func TestKnown(t *testing.T) {
+	for _, tc := range []struct {
+		in   string
+		want string
+		ok   bool
+	}{
+		{"Linux", Linux, true},
+		{" freebsd ", BSD, true},
+		{"Mac OS X", MacOS, true},
+		{"ipados", IOS, true},
+		{"Plan 9", "Plan 9", false},
+		{"", "", false},
+	} {
+		got, ok := Known(tc.in)
+		if got != tc.want || ok != tc.ok {
+			t.Errorf("Known(%q) = %q, %v; want %q, %v", tc.in, got, ok, tc.want, tc.ok)
+		}
+	}
+}
+
+func TestFamilies_EveryFamilyIsKnown(t *testing.T) {
+	fams := Families()
+	if len(fams) == 0 {
+		t.Fatal("no families")
+	}
+	for _, f := range fams {
+		if got, ok := Known(f); !ok || got != f {
+			t.Errorf("Known(%q) = %q, %v", f, got, ok)
+		}
+	}
+	fams[0] = "mutated"
+	if Families()[0] == "mutated" {
+		t.Error("Families must return a copy")
+	}
+}

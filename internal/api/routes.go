@@ -322,13 +322,15 @@ func (s *Server) setupNetworkRoutes(api *mux.Router, h *apihandlers.NetworkHandl
 	api.HandleFunc("/exclusions/{id}", h.DeleteExclusion).Methods("DELETE")
 }
 
-// setupHostDeviceTypeRoutes registers the device type override and
-// reclassification endpoints.
+// setupHostDeviceTypeRoutes registers the device type and OS override
+// endpoints and device type reclassification.
 func (s *Server) setupHostDeviceTypeRoutes(api *mux.Router, h *apihandlers.HostHandler) {
 	api.HandleFunc("/hosts/bulk/device-type", h.BulkSetDeviceType).Methods("POST")
 	api.HandleFunc("/hosts/device-type/reclassify", h.ReclassifyAllDeviceTypes).Methods("POST")
 	api.HandleFunc("/hosts/"+uuidID+"/device-type", h.SetDeviceType).Methods("PUT")
 	api.HandleFunc("/hosts/"+uuidID+"/device-type/reclassify", h.ReclassifyDeviceType).Methods("POST")
+	api.HandleFunc("/hosts/bulk/os", h.BulkSetHostOS).Methods("POST")
+	api.HandleFunc("/hosts/"+uuidID+"/os", h.SetHostOS).Methods("PUT")
 }
 
 // setupTagRoutes registers tag management endpoints.

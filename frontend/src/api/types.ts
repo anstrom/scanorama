@@ -671,6 +671,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/hosts/bulk/os": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set or clear the manual OS of several hosts
+         * @description Sets the same manual OS on every listed host, or, with "automatic", restores their
+         *     detected OS. Their device types are reclassified. Unknown host IDs are skipped.
+         */
+        post: operations["bulkSetHostOS"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/hosts/bulk/tags": {
         parameters: {
             query?: never;
@@ -902,6 +923,28 @@ export interface paths {
          *     override first.
          */
         post: operations["reclassifyHostDeviceType"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hosts/{id}/os": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set or clear a host's manual OS
+         * @description Set the OS family, name and version by hand. Scans keep a manual OS (they still record
+         *     nmap's match in os_details), and the device type classifier trusts it. Send
+         *     {"automatic": true} to restore the last detected OS. The device type is reclassified.
+         */
+        put: operations["setHostOS"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2736,6 +2779,22 @@ export interface components {
             /** @description Updated counts the listed hosts that exist and were changed. */
             updated?: number;
         };
+        "handlers.BulkHostOSRequest": {
+            automatic?: boolean;
+            /**
+             * @description Family, Name, Version and Automatic are as in PUT /hosts/{id}/os.
+             * @enum {string}
+             */
+            family?: "Linux" | "Windows" | "macOS" | "iOS" | "Android" | "BSD" | "Embedded" | "Other";
+            /** @description HostIDs lists the hosts to change, at most 500. */
+            host_ids?: string[];
+            name?: string;
+            version?: string;
+        };
+        "handlers.BulkHostOSResponse": {
+            /** @description Updated counts the listed hosts that exist and were changed. */
+            updated?: number;
+        };
         "handlers.BulkTagResponse": {
             /** @enum {string} */
             action?: "add" | "remove" | "set";
@@ -2768,6 +2827,13 @@ export interface components {
         "handlers.CustomNameRequest": {
             custom_name?: string;
         };
+        "handlers.DetectedOSResponse": {
+            /** @description Confidence is nmap's accuracy for the match (0-100). */
+            confidence?: number;
+            family?: string;
+            generation?: string;
+            name?: string;
+        };
         "handlers.DeviceListResponse": {
             devices?: components["schemas"]["db.DeviceSummary"][];
         };
@@ -2787,7 +2853,7 @@ export interface components {
              * @description Source is the kind of signal.
              * @enum {string}
              */
-            source?: "os_guess" | "vendor" | "hostname" | "port" | "port_category" | "mdns" | "banner" | "snmp_sysdescr" | "snmp_sysobjectid";
+            source?: "os_guess" | "os_manual" | "vendor" | "hostname" | "port" | "port_category" | "mdns" | "banner" | "snmp_sysdescr" | "snmp_sysobjectid";
         };
         "handlers.DeviceTypeRequest": {
             /** @enum {string} */
@@ -2866,6 +2932,20 @@ export interface components {
             description?: string;
             name?: string;
         };
+        "handlers.HostOSRequest": {
+            /** @description Automatic clears the manual OS; the last detected values come back. */
+            automatic?: boolean;
+            /**
+             * @description Family is a normalized OS family; known aliases such as "FreeBSD" or
+             *     "Mac OS X" are accepted and normalized.
+             * @enum {string}
+             */
+            family?: "Linux" | "Windows" | "macOS" | "iOS" | "Android" | "BSD" | "Embedded" | "Other";
+            /** @description Name is the full OS name, e.g. "Apple tvOS". */
+            name?: string;
+            /** @description Version is the OS version, e.g. "17.4". */
+            version?: string;
+        };
         "handlers.HostRequest": {
             /**
              * @description Active controls scanning (ignore_scanning = !active). Omitted or null
@@ -2881,6 +2961,7 @@ export interface components {
             /**
              * @description OS is the OS family. Known names are normalized as scan results are
              *     ("FreeBSD" → "BSD", "Mac OS X" → "macOS"); others are kept as given.
+             *     An OS given here is a manual override, which scans keep.
              */
             os?: string;
             os_version?: string;
@@ -2968,12 +3049,26 @@ export interface components {
             open_ports?: number;
             /** @description Deprecated: use OSFamily instead. */
             os?: string;
-            /** @description OSConfidence is the nmap detection confidence percentage (0–100). */
+            /**
+             * @description OSConfidence is the nmap detection confidence percentage (0–100);
+             *     omitted when the OS is set manually.
+             */
             os_confidence?: number;
+            /**
+             * @description OSDetected is nmap's last OS match, kept while the OS is set
+             *     manually; omitted when the OS is detected or nmap recorded no match.
+             */
+            os_detected?: components["schemas"]["handlers.DetectedOSResponse"];
             /** @description OSFamily is the broad OS family detected by nmap (e.g. "Linux", "Windows"). */
             os_family?: string;
             /** @description OSName is the full OS name returned by nmap (e.g. "Linux 5.15"). */
             os_name?: string;
+            /**
+             * @description OSSource is "manual" when a user set the OS, which scans keep;
+             *     omitted for a detected OS.
+             * @enum {string}
+             */
+            os_source?: "manual";
             /** @description Deprecated: use OSName / OSVersion instead. */
             os_version?: string;
             /** @description OSVersion is the OS generation / version string returned by nmap. */
@@ -3013,7 +3108,11 @@ export interface components {
             notes?: string;
             /**
              * @description OS is the OS family, normalized like HostRequest.OS; empty leaves it
-             *     unchanged.
+             *     unchanged. Setting os or os_version makes the OS a manual override,
+             *     which scans keep, as PUT /hosts/{id}/os does: the family must be a
+             *     known one, os_version sets the OS name, and a name not sent is
+             *     cleared. PUT /hosts/{id}/os also sets the version and can switch back
+             *     to automatic.
              */
             os?: string;
             os_version?: string;
@@ -6388,6 +6487,58 @@ export interface operations {
             };
         };
     };
+    bulkSetHostOS: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Hosts and OS */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["handlers.BulkHostOSRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.BulkHostOSResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
     bulkUpdateTags: {
         parameters: {
             query?: never;
@@ -7293,6 +7444,70 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    setHostOS: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Host UUID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description OS payload */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["handlers.HostOSRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.HostResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

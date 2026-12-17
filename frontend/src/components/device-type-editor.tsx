@@ -23,6 +23,7 @@ type EvidenceSource = NonNullable<DeviceTypeEvidence["source"]>;
 /** How each evidence source reads in the panel ("from OS guess: ..."). */
 const EVIDENCE_LABELS: Record<EvidenceSource, string> = {
   os_guess: "OS guess",
+  os_manual: "OS set manually",
   vendor: "MAC vendor",
   hostname: "hostname",
   port: "open port",

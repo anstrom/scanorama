@@ -159,6 +159,45 @@ func (c *MockHostServicerBulkSetDeviceTypeCall) DoAndReturn(f func(context.Conte
 	return c
 }
 
+// BulkSetOS mocks base method.
+func (m *MockHostServicer) BulkSetOS(ctx context.Context, ids []uuid.UUID, os *db.ManualOS) (int64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "BulkSetOS", ctx, ids, os)
+	ret0, _ := ret[0].(int64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// BulkSetOS indicates an expected call of BulkSetOS.
+func (mr *MockHostServicerMockRecorder) BulkSetOS(ctx, ids, os any) *MockHostServicerBulkSetOSCall {
+	mr.mock.ctrl.T.Helper()
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "BulkSetOS", reflect.TypeOf((*MockHostServicer)(nil).BulkSetOS), ctx, ids, os)
+	return &MockHostServicerBulkSetOSCall{Call: call}
+}
+
+// MockHostServicerBulkSetOSCall wrap *gomock.Call
+type MockHostServicerBulkSetOSCall struct {
+	*gomock.Call
+}
+
+// Return rewrite *gomock.Call.Return
+func (c *MockHostServicerBulkSetOSCall) Return(arg0 int64, arg1 error) *MockHostServicerBulkSetOSCall {
+	c.Call = c.Call.Return(arg0, arg1)
+	return c
+}
+
+// Do rewrite *gomock.Call.Do
+func (c *MockHostServicerBulkSetOSCall) Do(f func(context.Context, []uuid.UUID, *db.ManualOS) (int64, error)) *MockHostServicerBulkSetOSCall {
+	c.Call = c.Call.Do(f)
+	return c
+}
+
+// DoAndReturn rewrite *gomock.Call.DoAndReturn
+func (c *MockHostServicerBulkSetOSCall) DoAndReturn(f func(context.Context, []uuid.UUID, *db.ManualOS) (int64, error)) *MockHostServicerBulkSetOSCall {
+	c.Call = c.Call.DoAndReturn(f)
+	return c
+}
+
 // BulkUpdateTags mocks base method.
 func (m *MockHostServicer) BulkUpdateTags(ctx context.Context, ids []uuid.UUID, tags []string, action string) (int64, error) {
 	m.ctrl.T.Helper()
@@ -623,6 +662,45 @@ func (c *MockHostServicerSetDeviceTypeCall) Do(f func(context.Context, uuid.UUID
 
 // DoAndReturn rewrite *gomock.Call.DoAndReturn
 func (c *MockHostServicerSetDeviceTypeCall) DoAndReturn(f func(context.Context, uuid.UUID, *devicetype.Type) (*db.Host, error)) *MockHostServicerSetDeviceTypeCall {
+	c.Call = c.Call.DoAndReturn(f)
+	return c
+}
+
+// SetOS mocks base method.
+func (m *MockHostServicer) SetOS(ctx context.Context, id uuid.UUID, os *db.ManualOS) (*db.Host, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SetOS", ctx, id, os)
+	ret0, _ := ret[0].(*db.Host)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// SetOS indicates an expected call of SetOS.
+func (mr *MockHostServicerMockRecorder) SetOS(ctx, id, os any) *MockHostServicerSetOSCall {
+	mr.mock.ctrl.T.Helper()
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetOS", reflect.TypeOf((*MockHostServicer)(nil).SetOS), ctx, id, os)
+	return &MockHostServicerSetOSCall{Call: call}
+}
+
+// MockHostServicerSetOSCall wrap *gomock.Call
+type MockHostServicerSetOSCall struct {
+	*gomock.Call
+}
+
+// Return rewrite *gomock.Call.Return
+func (c *MockHostServicerSetOSCall) Return(arg0 *db.Host, arg1 error) *MockHostServicerSetOSCall {
+	c.Call = c.Call.Return(arg0, arg1)
+	return c
+}
+
+// Do rewrite *gomock.Call.Do
+func (c *MockHostServicerSetOSCall) Do(f func(context.Context, uuid.UUID, *db.ManualOS) (*db.Host, error)) *MockHostServicerSetOSCall {
+	c.Call = c.Call.Do(f)
+	return c
+}
+
+// DoAndReturn rewrite *gomock.Call.DoAndReturn
+func (c *MockHostServicerSetOSCall) DoAndReturn(f func(context.Context, uuid.UUID, *db.ManualOS) (*db.Host, error)) *MockHostServicerSetOSCall {
 	c.Call = c.Call.DoAndReturn(f)
 	return c
 }

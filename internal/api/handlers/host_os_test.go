@@ -1,0 +1,217 @@
+package handlers
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/gorilla/mux"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
+
+	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/errors"
+)
+
+func hostOSRequest(hostID, body string) *http.Request {
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/hosts/"+hostID+"/os", bytes.NewReader([]byte(body)))
+	req.Header.Set("Content-Type", "application/json")
+	return mux.SetURLVars(req, map[string]string{"id": hostID})
+}
+
+func strPtr(s string) *string { return &s }
+
+func TestHostHandler_SetHostOS_Manual(t *testing.T) {
+	h, store, ctrl := newHostHandlerWithMock(t)
+	defer ctrl.Finish()
+
+	hostID := uuid.New()
+	acc := 100
+	store.EXPECT().SetOS(gomock.Any(), hostID, gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ uuid.UUID, os *db.ManualOS) (*db.Host, error) {
+			require.NotNil(t, os)
+			assert.Equal(t, db.ManualOS{Family: "iOS", Name: "Apple tvOS", Version: "17"}, *os)
+			return &db.Host{
+				ID: hostID, IPAddress: db.IPAddr{IP: net.ParseIP("192.168.1.40")}, Status: db.HostStatusUp,
+				OSFamily: strPtr("iOS"), OSName: strPtr("Apple tvOS"), OSVersion: strPtr("17"),
+				OSSource: strPtr("manual"), OSConfidence: &acc,
+				OSDetails: db.JSONB(
+					`{"name":"Microsoft Xbox 360 Dashboard","os_family":"Embedded","family":"Xbox 360"}`),
+			}, nil
+		})
+
+	w := httptest.NewRecorder()
+	h.SetHostOS(w, hostOSRequest(hostID.String(), `{"family":"iOS","name":"Apple tvOS","version":"17"}`))
+
+	require.Equal(t, http.StatusOK, w.Code)
+	var raw map[string]any
+	require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
+	assert.Equal(t, "iOS", raw["os_family"])
+	assert.Equal(t, "Apple tvOS", raw["os_name"])
+	assert.Equal(t, "17", raw["os_version_detail"])
+	assert.Equal(t, "manual", raw["os_source"])
+	assert.NotContains(t, raw, "os_confidence", "nmap's accuracy does not describe a manual OS")
+	detected, ok := raw["os_detected"].(map[string]any)
+	require.True(t, ok, "nmap's match is reported next to a manual OS")
+	assert.Equal(t, "Microsoft Xbox 360 Dashboard", detected["name"])
+	assert.Equal(t, "Embedded", detected["family"])
+	assert.EqualValues(t, 100, detected["confidence"])
+}
+
+func TestHostHandler_SetHostOS_Automatic(t *testing.T) {
+	h, store, ctrl := newHostHandlerWithMock(t)
+	defer ctrl.Finish()
+
+	hostID := uuid.New()
+	acc := 90
+	store.EXPECT().SetOS(gomock.Any(), hostID, gomock.Nil()).Return(&db.Host{
+		ID: hostID, IPAddress: db.IPAddr{IP: net.ParseIP("192.168.1.41")},
+		OSFamily: strPtr("Linux"), OSConfidence: &acc,
+		OSDetails: db.JSONB(`{"name":"Linux 5.4","os_family":"Linux"}`),
+	}, nil)
+
+	w := httptest.NewRecorder()
+	h.SetHostOS(w, hostOSRequest(hostID.String(), `{"automatic":true}`))
+
+	require.Equal(t, http.StatusOK, w.Code)
+	var raw map[string]any
+	require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
+	assert.NotContains(t, raw, "os_source")
+	assert.NotContains(t, raw, "os_detected", "a detected OS is the match itself")
+	assert.EqualValues(t, 90, raw["os_confidence"])
+}
+
+func TestHostHandler_SetHostOS_BadRequest(t *testing.T) {
+	long := strings.Repeat("x", maxOSInfoLength+1)
+	cases := map[string]string{
+		"missing family":          `{"name":"Apple tvOS"}`,
+		"automatic with a family": `{"automatic":true,"family":"Linux"}`,
+		"name too long":           `{"family":"Linux","name":"` + long + `"}`,
+		"version too long":        `{"family":"Linux","version":"` + long + `"}`,
+		"unknown field":           `{"family":"Linux","os":"x"}`,
+		"not json":                `{`,
+	}
+	for name, body := range cases {
+		t.Run(name, func(t *testing.T) {
+			h, _, ctrl := newHostHandlerWithMock(t)
+			defer ctrl.Finish()
+			w := httptest.NewRecorder()
+			h.SetHostOS(w, hostOSRequest(uuid.New().String(), body))
+			assert.Equal(t, http.StatusBadRequest, w.Code)
+		})
+	}
+
+	t.Run("bad id", func(t *testing.T) {
+		h, _, ctrl := newHostHandlerWithMock(t)
+		defer ctrl.Finish()
+		w := httptest.NewRecorder()
+		h.SetHostOS(w, hostOSRequest("nope", `{"family":"Linux"}`))
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+	})
+}
+
+func TestHostHandler_SetHostOS_ServiceErrors(t *testing.T) {
+	cases := []struct {
+		name string
+		err  error
+		want int
+	}{
+		{"unknown family", errors.NewScanError(errors.CodeValidation, "unknown OS family"), http.StatusBadRequest},
+		{"not found", errors.ErrNotFoundWithID("host", "x"), http.StatusNotFound},
+		{"database error", assert.AnError, http.StatusInternalServerError},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h, store, ctrl := newHostHandlerWithMock(t)
+			defer ctrl.Finish()
+			hostID := uuid.New()
+			store.EXPECT().SetOS(gomock.Any(), hostID, gomock.Any()).Return(nil, tc.err)
+
+			w := httptest.NewRecorder()
+			h.SetHostOS(w, hostOSRequest(hostID.String(), `{"family":"Plan 9"}`))
+			assert.Equal(t, tc.want, w.Code)
+		})
+	}
+}
+
+func bulkOSRequest(body string) *http.Request {
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/hosts/bulk/os", bytes.NewReader([]byte(body)))
+	req.Header.Set("Content-Type", "application/json")
+	return req
+}
+
+func TestHostHandler_BulkSetHostOS(t *testing.T) {
+	h, store, ctrl := newHostHandlerWithMock(t)
+	defer ctrl.Finish()
+
+	a, b := uuid.New(), uuid.New()
+	store.EXPECT().BulkSetOS(gomock.Any(), []uuid.UUID{a, b}, &db.ManualOS{Family: "Embedded", Name: "Shelly"}).
+		Return(int64(2), nil)
+
+	w := httptest.NewRecorder()
+	h.BulkSetHostOS(w, bulkOSRequest(fmt.Sprintf(`{"host_ids":[%q,%q],"family":"Embedded","name":"Shelly"}`, a, b)))
+
+	require.Equal(t, http.StatusOK, w.Code)
+	var raw map[string]any
+	require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
+	assert.EqualValues(t, 2, raw["updated"])
+}
+
+func TestHostHandler_BulkSetHostOS_Automatic(t *testing.T) {
+	h, store, ctrl := newHostHandlerWithMock(t)
+	defer ctrl.Finish()
+	a := uuid.New()
+	store.EXPECT().BulkSetOS(gomock.Any(), []uuid.UUID{a}, gomock.Nil()).Return(int64(1), nil)
+
+	w := httptest.NewRecorder()
+	h.BulkSetHostOS(w, bulkOSRequest(fmt.Sprintf(`{"host_ids":[%q],"automatic":true}`, a)))
+	assert.Equal(t, http.StatusOK, w.Code)
+}
+
+func TestHostHandler_BulkSetHostOS_BadRequest(t *testing.T) {
+	cases := map[string]string{
+		"empty host_ids": `{"host_ids":[],"family":"Linux"}`,
+		"bad uuid":       `{"host_ids":["nope"],"family":"Linux"}`,
+		"missing family": fmt.Sprintf(`{"host_ids":[%q]}`, uuid.New()),
+	}
+	for name, body := range cases {
+		t.Run(name, func(t *testing.T) {
+			h, _, ctrl := newHostHandlerWithMock(t)
+			defer ctrl.Finish()
+			w := httptest.NewRecorder()
+			h.BulkSetHostOS(w, bulkOSRequest(body))
+			assert.Equal(t, http.StatusBadRequest, w.Code)
+		})
+	}
+}
+
+func TestHostHandler_BulkSetHostOS_ServiceError(t *testing.T) {
+	h, store, ctrl := newHostHandlerWithMock(t)
+	defer ctrl.Finish()
+	store.EXPECT().BulkSetOS(gomock.Any(), gomock.Any(), gomock.Any()).Return(int64(0), assert.AnError)
+
+	w := httptest.NewRecorder()
+	h.BulkSetHostOS(w, bulkOSRequest(fmt.Sprintf(`{"host_ids":[%q],"family":"Linux"}`, uuid.New())))
+	assert.Equal(t, http.StatusInternalServerError, w.Code)
+}
+
+func TestDetectedOS_PrefersTheAccuracyRecordedWithTheMatch(t *testing.T) {
+	stale := 100
+	got := detectedOS(&db.Host{
+		OSConfidence: &stale,
+		OSDetails:    db.JSONB(`{"name":"Windows 10","os_family":"Windows","method":"smb","accuracy":60}`),
+	})
+	require.NotNil(t, got)
+	require.NotNil(t, got.Confidence)
+	assert.Equal(t, 60, *got.Confidence)
+
+	assert.Nil(t, detectedOS(&db.Host{OSDetails: db.JSONB(`{"family":"Linux"}`)}), "no match recorded")
+}

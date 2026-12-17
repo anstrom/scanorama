@@ -29,6 +29,8 @@ type mockHostRepo struct {
 	setDeviceTypeFn    func(ctx context.Context, id uuid.UUID, t *devicetype.Type) (*db.Host, error)
 	reclassifyFn       func(ctx context.Context, id uuid.UUID) error
 	bulkSetTypeFn      func(ctx context.Context, ids []uuid.UUID, t *devicetype.Type) (int64, error)
+	setOSFn            func(ctx context.Context, id uuid.UUID, os *db.ManualOS) (*db.Host, error)
+	bulkSetOSFn        func(ctx context.Context, ids []uuid.UUID, os *db.ManualOS) (int64, error)
 	deleteHostFn       func(ctx context.Context, id uuid.UUID) error
 	bulkDeleteHostsFn  func(ctx context.Context, ids []uuid.UUID) (int64, error)
 	getHostScansFn     func(ctx context.Context, hostID uuid.UUID, offset, limit int) ([]*db.Scan, int64, error)
@@ -80,6 +82,14 @@ func (m *mockHostRepo) BulkSetDeviceType(
 	ctx context.Context, ids []uuid.UUID, t *devicetype.Type,
 ) (int64, error) {
 	return m.bulkSetTypeFn(ctx, ids, t)
+}
+
+func (m *mockHostRepo) SetManualOS(ctx context.Context, id uuid.UUID, os *db.ManualOS) (*db.Host, error) {
+	return m.setOSFn(ctx, id, os)
+}
+
+func (m *mockHostRepo) BulkSetOS(ctx context.Context, ids []uuid.UUID, os *db.ManualOS) (int64, error) {
+	return m.bulkSetOSFn(ctx, ids, os)
 }
 
 func (m *mockHostRepo) UpdateCustomName(ctx context.Context, id uuid.UUID, name *string) (*db.Host, error) {
@@ -798,4 +808,148 @@ func TestHostService_BulkSetDeviceType(t *testing.T) {
 		_, err := NewHostService(&mockHostRepo{}, slog.Default()).BulkSetDeviceType(context.Background(), ids, &typ)
 		assert.True(t, errors.IsCode(err, errors.CodeValidation))
 	})
+}
+
+func TestHostService_SetOS(t *testing.T) {
+	id := uuid.New()
+
+	t.Run("normalizes the family and trims the text", func(t *testing.T) {
+		var got *db.ManualOS
+		repo := &mockHostRepo{setOSFn: func(_ context.Context, _ uuid.UUID, os *db.ManualOS) (*db.Host, error) {
+			got = os
+			return &db.Host{ID: id}, nil
+		}}
+		_, err := NewHostService(repo, slog.Default()).SetOS(context.Background(), id,
+			&db.ManualOS{Family: "ipados", Name: " Apple tvOS ", Version: " 17 "})
+		require.NoError(t, err)
+		require.NotNil(t, got)
+		assert.Equal(t, db.ManualOS{Family: "iOS", Name: "Apple tvOS", Version: "17"}, *got)
+	})
+
+	t.Run("nil hands the OS back to detection", func(t *testing.T) {
+		called := false
+		repo := &mockHostRepo{setOSFn: func(_ context.Context, _ uuid.UUID, os *db.ManualOS) (*db.Host, error) {
+			called = true
+			assert.Nil(t, os)
+			return &db.Host{ID: id}, nil
+		}}
+		_, err := NewHostService(repo, slog.Default()).SetOS(context.Background(), id, nil)
+		require.NoError(t, err)
+		assert.True(t, called)
+	})
+
+	t.Run("rejects an unknown family", func(t *testing.T) {
+		_, err := NewHostService(&mockHostRepo{}, slog.Default()).SetOS(context.Background(), id,
+			&db.ManualOS{Family: "Plan 9"})
+		assert.True(t, errors.IsCode(err, errors.CodeValidation))
+	})
+}
+
+func TestHostService_BulkSetOS(t *testing.T) {
+	ids := []uuid.UUID{uuid.New()}
+	repo := &mockHostRepo{bulkSetOSFn: func(_ context.Context, got []uuid.UUID, os *db.ManualOS) (int64, error) {
+		assert.Equal(t, ids, got)
+		assert.Equal(t, "BSD", os.Family)
+		return 1, nil
+	}}
+	n, err := NewHostService(repo, slog.Default()).BulkSetOS(context.Background(), ids, &db.ManualOS{Family: "FreeBSD"})
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, n)
+
+	_, err = NewHostService(&mockHostRepo{}, slog.Default()).BulkSetOS(context.Background(), ids,
+		&db.ManualOS{Family: "toaster"})
+	assert.True(t, errors.IsCode(err, errors.CodeValidation))
+}
+
+func TestHostService_UpdateHost_OSIsAManualOverride(t *testing.T) {
+	id := uuid.New()
+
+	t.Run("os and os_version go through SetManualOS, other fields through UpdateHost", func(t *testing.T) {
+		var updated *db.UpdateHostInput
+		var setOS *db.ManualOS
+		repo := &mockHostRepo{
+			updateHostFn: func(_ context.Context, _ uuid.UUID, in db.UpdateHostInput) (*db.Host, error) {
+				updated = &in
+				return &db.Host{ID: id}, nil
+			},
+			setOSFn: func(_ context.Context, _ uuid.UUID, os *db.ManualOS) (*db.Host, error) {
+				setOS = os
+				return &db.Host{ID: id}, nil
+			},
+		}
+		family, name, notes := "freebsd", "FreeBSD 14", "rack 3"
+		_, err := NewHostService(repo, slog.Default()).UpdateHost(context.Background(), id,
+			db.UpdateHostInput{OSFamily: &family, OSName: &name, Notes: &notes})
+		require.NoError(t, err)
+		require.NotNil(t, updated)
+		assert.Nil(t, updated.OSFamily, "the OS does not go through the plain update")
+		assert.Equal(t, &notes, updated.Notes)
+		require.NotNil(t, setOS)
+		assert.Equal(t, db.ManualOS{Family: "BSD", Name: "FreeBSD 14"}, *setOS,
+			"the family is normalized and an omitted version is cleared")
+	})
+
+	t.Run("os alone clears nmap's name and skips the plain update", func(t *testing.T) {
+		var setOS *db.ManualOS
+		repo := &mockHostRepo{setOSFn: func(_ context.Context, _ uuid.UUID, os *db.ManualOS) (*db.Host, error) {
+			setOS = os
+			return &db.Host{ID: id}, nil
+		}}
+		family := "Windows"
+		_, err := NewHostService(repo, slog.Default()).UpdateHost(context.Background(), id,
+			db.UpdateHostInput{OSFamily: &family})
+		require.NoError(t, err)
+		assert.Equal(t, db.ManualOS{Family: "Windows"}, *setOS)
+	})
+
+	t.Run("os_version alone keeps the current family", func(t *testing.T) {
+		var setOS *db.ManualOS
+		current := "Linux"
+		repo := &mockHostRepo{
+			getHostFn: func(_ context.Context, _ uuid.UUID) (*db.Host, error) {
+				return &db.Host{ID: id, OSFamily: &current}, nil
+			},
+			setOSFn: func(_ context.Context, _ uuid.UUID, os *db.ManualOS) (*db.Host, error) {
+				setOS = os
+				return &db.Host{ID: id}, nil
+			},
+		}
+		name := "Debian 12"
+		_, err := NewHostService(repo, slog.Default()).UpdateHost(context.Background(), id,
+			db.UpdateHostInput{OSName: &name})
+		require.NoError(t, err)
+		assert.Equal(t, db.ManualOS{Family: "Linux", Name: "Debian 12"}, *setOS)
+	})
+
+	t.Run("os_version without any family is a validation error", func(t *testing.T) {
+		repo := &mockHostRepo{getHostFn: func(_ context.Context, _ uuid.UUID) (*db.Host, error) {
+			return &db.Host{ID: id}, nil
+		}}
+		name := "Debian 12"
+		_, err := NewHostService(repo, slog.Default()).UpdateHost(context.Background(), id,
+			db.UpdateHostInput{OSName: &name})
+		assert.True(t, errors.IsCode(err, errors.CodeValidation))
+	})
+
+	t.Run("an unknown family is rejected", func(t *testing.T) {
+		family := "Plan 9"
+		_, err := NewHostService(&mockHostRepo{}, slog.Default()).UpdateHost(context.Background(), id,
+			db.UpdateHostInput{OSFamily: &family})
+		assert.True(t, errors.IsCode(err, errors.CodeValidation))
+	})
+}
+
+func TestHostService_CreateHost_ValidatesOSFamily(t *testing.T) {
+	var got db.CreateHostInput
+	repo := &mockHostRepo{createHostFn: func(_ context.Context, in db.CreateHostInput) (*db.Host, error) {
+		got = in
+		return &db.Host{}, nil
+	}}
+	svc := NewHostService(repo, slog.Default())
+	_, err := svc.CreateHost(context.Background(), db.CreateHostInput{IPAddress: "10.0.0.5", OSFamily: "mac os x"})
+	require.NoError(t, err)
+	assert.Equal(t, "macOS", got.OSFamily)
+
+	_, err = svc.CreateHost(context.Background(), db.CreateHostInput{IPAddress: "10.0.0.5", OSFamily: "Plan 9"})
+	assert.True(t, errors.IsCode(err, errors.CodeValidation))
 }
