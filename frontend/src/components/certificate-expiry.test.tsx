@@ -53,3 +53,12 @@ it("colors the countdown by urgency and turns red the moment it expires", () => 
   act(() => { vi.advanceTimersByTime(3000); });
   expect(screen.getByText(/recheck needed/)).toHaveClass("text-danger");
 });
+
+it("rounds the countdown down and normalizes dateTime to UTC ISO", () => {
+  vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
+  // 23h 59m 59.5s left: must read hours, not "1d 0h".
+  const value = "2026-01-01T23:59:59.5+00:00";
+  render(<CertificateExpiry value={value} />);
+  expect(screen.getByText("23h 59m")).toBeInTheDocument();
+  expect(document.querySelector("time")).toHaveAttribute("datetime", "2026-01-01T23:59:59.500Z");
+});
