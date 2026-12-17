@@ -88,7 +88,7 @@ type ScanResponse struct {
 	Progress     float64           `json:"progress"`
 	StartTime    *time.Time        `json:"started_at,omitempty"`
 	EndTime      *time.Time        `json:"completed_at,omitempty"`
-	Duration     *string           `json:"duration,omitempty"`
+	DurationMs   *int64            `json:"duration_ms,omitempty"`
 	CreatedAt    time.Time         `json:"created_at"`
 	UpdatedAt    time.Time         `json:"updated_at"`
 	CreatedBy    string            `json:"created_by,omitempty"`
@@ -140,7 +140,7 @@ type ScanResult struct {
 //	@Param	status query string false "Filter by status" Enums(pending,running,completed,failed)
 //	@Param	scan_type query string false "Filter by scan type" Enums(connect,syn,ack,udp,aggressive,comprehensive)
 //	@Param	profile_id query string false "Filter by profile ID"
-//	@Param	sort_by query string false "Sort column; without it, scans sort by created_at descending" Enums(status,created_at,started_at,completed_at,scan_type)
+//	@Param	sort_by query string false "Sort column; without it, scans sort by created_at descending" Enums(status,created_at,started_at,completed_at,duration,scan_type)
 //	@Param	sort_order query string false "Sort direction, applied with sort_by" Enums(asc,desc) default(asc)
 //	@Success	200 {object} PaginatedResponse{data=[]ScanResponse}
 //	@Failure	400 {object} ErrorResponse
@@ -770,11 +770,7 @@ func scanToScanResponse(scan *db.Scan) ScanResponse {
 		resp.Progress = 0.0
 	}
 
-	// Compute duration if start and end times are available
-	if scan.StartedAt != nil && scan.CompletedAt != nil {
-		d := scan.CompletedAt.Sub(*scan.StartedAt).String()
-		resp.Duration = &d
-	}
+	resp.DurationMs = db.DurationMs(scan.StartedAt, scan.CompletedAt)
 
 	resp.ErrorMessage = scan.ErrorMessage
 	resp.PortsScanned = scan.PortsScanned

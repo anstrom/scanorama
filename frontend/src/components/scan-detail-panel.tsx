@@ -13,6 +13,7 @@ import { Button } from "./button";
 import { PaginationBar } from "./pagination-bar";
 import { useToast } from "./toast-provider";
 import {
+  formatDuration,
   formatRelativeTime,
   formatTargets,
   TARGETS_SHOWN,
@@ -361,7 +362,12 @@ export function ScanDetailPanel({ scan, onClose }: DetailPanelProps) {
                     : undefined
                 }
               />
-              <MetaRow label="Duration" value={scan.duration} />
+              <MetaRow label="Duration" value={
+                  scan.duration_ms != null
+                    ? formatDuration(scan.duration_ms)
+                    : undefined
+                }
+              />
               <MetaRow
                 label="Ports scanned"
                 value={

@@ -467,6 +467,8 @@ func TestProcessScanRow(t *testing.T) {
 		require.NoError(t, err)
 		require.NotNil(t, scan.DurationStr)
 		assert.Contains(t, *scan.DurationStr, "1m30s")
+		require.NotNil(t, scan.DurationMs)
+		assert.Equal(t, int64(90000), *scan.DurationMs)
 		assert.Equal(t, completed, scan.UpdatedAt)
 	})
 
@@ -1698,4 +1700,39 @@ func TestFailUnqueuedScans_Unit(t *testing.T) {
 		require.Error(t, err)
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
+}
+
+func TestDurationMs(t *testing.T) {
+	start := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	at := func(d time.Duration) *time.Time { t := start.Add(d); return &t }
+
+	for name, tc := range map[string]struct {
+		start, end *time.Time
+		want       *int64
+	}{
+		"sub-second": {&start, at(46932 * time.Microsecond), ptrInt64(46)},
+		"seconds":    {&start, at(24199 * time.Millisecond), ptrInt64(24199)},
+		"minutes":    {&start, at(185 * time.Second), ptrInt64(185000)},
+		"unfinished": {&start, nil, nil},
+		"unstarted":  {nil, at(time.Second), nil},
+		"negative":   {at(time.Second), &start, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tc.want, DurationMs(tc.start, tc.end))
+		})
+	}
+}
+
+func ptrInt64(v int64) *int64 { return &v }
+
+func TestListScans_SortByDuration(t *testing.T) {
+	db, mock := newMockDB(t)
+	mock.ExpectQuery(`SELECT COUNT`).WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
+	mock.ExpectQuery(`ORDER BY \(sj\.completed_at - sj\.started_at\) DESC NULLS LAST`).
+		WillReturnRows(sqlmock.NewRows(scanColumns))
+
+	_, _, err := NewScanRepository(db).ListScans(context.Background(),
+		ScanFilters{SortBy: "duration", SortOrder: "desc"}, 0, 10)
+	require.NoError(t, err)
+	require.NoError(t, mock.ExpectationsWereMet())
 }

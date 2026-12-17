@@ -72,7 +72,7 @@ const mockScans = [
     targets: ["192.168.1.0/24"],
     hosts_discovered: 25,
     ports_scanned: "22,80,443",
-    duration: "14m30s",
+    duration_ms: 870000,
     started_at: new Date().toISOString(),
     created_at: new Date().toISOString(),
     completed_at: new Date().toISOString(),
@@ -88,7 +88,7 @@ const mockScans = [
     targets: ["10.0.0.0/8", "172.16.0.0/12"],
     hosts_discovered: 10,
     ports_scanned: undefined,
-    duration: undefined,
+    duration_ms: undefined,
     started_at: new Date().toISOString(),
     created_at: new Date().toISOString(),
     completed_at: undefined,
@@ -104,7 +104,7 @@ const mockScans = [
     targets: undefined,
     hosts_discovered: undefined,
     ports_scanned: undefined,
-    duration: undefined,
+    duration_ms: undefined,
     started_at: undefined,
     created_at: new Date().toISOString(),
     completed_at: undefined,
@@ -120,7 +120,7 @@ const mockScans = [
     targets: ["10.0.0.0/8"],
     hosts_discovered: 5,
     ports_scanned: "22",
-    duration: "2m10s",
+    duration_ms: 130000,
     started_at: new Date().toISOString(),
     created_at: new Date().toISOString(),
     completed_at: new Date().toISOString(),
@@ -165,7 +165,7 @@ const mockResultsData = {
     total_ports: 4,
     open_ports: 4,
     closed_ports: 0,
-    duration: "14m30s",
+    duration_ms: 870000,
   },
 };
 
@@ -323,7 +323,8 @@ describe("ScansPage", () => {
 
   it("renders duration when present", () => {
     render(<ScansPage />);
-    expect(screen.getByText("14m30s")).toBeInTheDocument();
+    expect(screen.getByText("14 m 30 s")).toBeInTheDocument();
+    expect(screen.getByText("2 m 10 s")).toBeInTheDocument();
   });
 
   // ── Em-dash for missing fields ────────────────────────────────
@@ -545,6 +546,14 @@ describe("ScansPage", () => {
     await userEvent.click(rows[1]);
     const dialog = screen.getByRole("dialog", { name: /scan details/i });
     expect(within(dialog).getByText("Weekly LAN scan")).toBeInTheDocument();
+  });
+
+  it("formats the duration in the detail panel", async () => {
+    render(<ScansPage />);
+    const rows = screen.getAllByRole("row");
+    await userEvent.click(rows[1]);
+    const dialog = screen.getByRole("dialog", { name: /scan details/i });
+    expect(within(dialog).getByText("14 m 30 s")).toBeInTheDocument();
   });
 
   it("shows the scan type in the detail panel when present", async () => {

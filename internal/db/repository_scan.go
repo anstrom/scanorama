@@ -26,6 +26,7 @@ const (
 // colName constants are DB column name strings shared across repository files.
 const (
 	colCreatedAt      = "created_at"
+	colDuration       = "duration"
 	colUpdatedAt      = "updated_at"
 	colStartedAt      = "started_at"
 	colCompletedAt    = "completed_at"
@@ -156,6 +157,7 @@ func processScanRow(rows *sql.Rows) (*Scan, error) {
 	if scan.StartedAt != nil && scan.CompletedAt != nil {
 		d := scan.CompletedAt.Sub(*scan.StartedAt).String()
 		scan.DurationStr = &d
+		scan.DurationMs = DurationMs(scan.StartedAt, scan.CompletedAt)
 	}
 
 	if scan.Ports != "" {
@@ -172,6 +174,7 @@ var validScanSortColumns = map[string]string{
 	colCreatedAt:   "sj.created_at",
 	colStartedAt:   "sj.started_at",
 	colCompletedAt: "sj.completed_at",
+	colDuration:    "(sj.completed_at - sj.started_at)",
 	colScanType:    "COALESCE(sj.execution_details->>'scan_type', sp.scan_type, n.scan_type, '')",
 }
 
@@ -521,6 +524,7 @@ func (r *ScanRepository) GetScan(ctx context.Context, id uuid.UUID) (*Scan, erro
 	if scan.StartedAt != nil && scan.CompletedAt != nil {
 		d := scan.CompletedAt.Sub(*scan.StartedAt).String()
 		scan.DurationStr = &d
+		scan.DurationMs = DurationMs(scan.StartedAt, scan.CompletedAt)
 	}
 
 	if scan.Ports != "" {

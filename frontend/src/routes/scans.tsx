@@ -27,7 +27,7 @@ import {
   PaginationBar,
   RunScanModal,
 } from "../components";
-import { formatRelativeTime } from "../lib/utils";
+import { formatDuration, formatRelativeTime } from "../lib/utils";
 import { cn, formatTargets } from "../lib/utils";
 import { ColumnToggle } from "../components/column-toggle";
 import type { ColumnDef } from "../components/column-toggle";
@@ -408,7 +408,9 @@ export function ScansPage() {
                         )}
                         {colVis.duration && (
                           <Td className="text-text-muted">
-                            {scan.duration ?? "—"}
+                            {scan.duration_ms != null
+                              ? formatDuration(scan.duration_ms)
+                              : "—"}
                           </Td>
                         )}
                         {colVis.started && (

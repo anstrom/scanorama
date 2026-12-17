@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -56,7 +57,7 @@ func (h *ScanHandler) exportScansCSV(w http.ResponseWriter, ctx context.Context,
 	// Write header row.
 	header := []string{
 		"scan_id", "targets", "profile_id", responseKeyStatus,
-		"started_at", "duration", "ports_scanned",
+		"started_at", "duration", "ports_scanned", "duration_ms",
 	}
 	if err := cw.Write(header); err != nil {
 		return
@@ -134,6 +135,7 @@ type scanExportRow struct {
 	StartedAt    string `json:"started_at"`
 	Duration     string `json:"duration"`
 	PortsScanned string `json:"ports_scanned"`
+	DurationMs   *int64 `json:"duration_ms"`
 }
 
 func scanToExportJSON(scan *db.Scan) scanExportRow {
@@ -154,6 +156,7 @@ func scanToExportJSON(scan *db.Scan) scanExportRow {
 	if scan.PortsScanned != nil {
 		row.PortsScanned = *scan.PortsScanned
 	}
+	row.DurationMs = scan.DurationMs
 	return row
 }
 
@@ -174,6 +177,10 @@ func scanToCSVRow(scan *db.Scan) []string {
 	if scan.PortsScanned != nil {
 		portsScanned = *scan.PortsScanned
 	}
+	durationMs := ""
+	if scan.DurationMs != nil {
+		durationMs = strconv.FormatInt(*scan.DurationMs, 10)
+	}
 	return []string{
 		scan.ID.String(),
 		strings.Join(scan.Targets, ";"),
@@ -182,5 +189,6 @@ func scanToCSVRow(scan *db.Scan) []string {
 		startedAt,
 		duration,
 		portsScanned,
+		durationMs,
 	}
 }

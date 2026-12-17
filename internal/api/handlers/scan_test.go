@@ -360,7 +360,7 @@ func TestScanHandler_ScanToResponse(t *testing.T) {
 	assert.Equal(t, 50.0, response.Progress) // running → 50%
 	assert.Equal(t, &now, response.StartTime)
 	assert.Nil(t, response.EndTime)
-	assert.Nil(t, response.Duration)
+	assert.Nil(t, response.DurationMs)
 }
 
 func TestScanHandler_ScanToResponse_Completed(t *testing.T) {
@@ -383,8 +383,8 @@ func TestScanHandler_ScanToResponse_Completed(t *testing.T) {
 	response := handler.scanToResponse(testScan)
 
 	assert.Equal(t, 100.0, response.Progress)
-	assert.NotNil(t, response.Duration)
-	assert.Equal(t, end.Sub(start).String(), *response.Duration)
+	assert.NotNil(t, response.DurationMs)
+	assert.Equal(t, end.Sub(start).Milliseconds(), *response.DurationMs)
 }
 
 func TestScanHandler_ScanToResponse_WithOptions(t *testing.T) {
