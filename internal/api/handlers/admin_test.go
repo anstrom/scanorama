@@ -300,8 +300,11 @@ func TestGetWorkerStatus(t *testing.T) {
 		require.NoError(t, q.Submit(job))
 		<-done
 
+		// The queue counts a finished job before it adds the job's time, so a
+		// poll can see the job counted with no time yet: wait for both. The
+		// time lands in one atomic add, so once it shows it is the whole run.
 		resp := waitForWorkerStatus(t, handler, func(r WorkerStatusResponse) bool {
-			return r.ProcessedJobs == 1
+			return r.ProcessedJobs == 1 && r.AvgJobDuration > 0
 		})
 		assert.GreaterOrEqual(t, resp.AvgJobDuration, jobDuration)
 	})
