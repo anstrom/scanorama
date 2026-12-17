@@ -263,7 +263,7 @@ func TestGetScanSummary_Unit(t *testing.T) {
 var scanColumns = []string{
 	"id", "name", "description", "network_cidr", "scan_type", "ports",
 	"profile_id", "status", "created_at", "started_at", "completed_at",
-	"error_message", "execution_details",
+	"error_message", "execution_details", "source", "network_id", "hosts_up", "open_ports",
 }
 
 // getScanColumns are the columns returned by GetScan: same as scanColumns but
@@ -299,6 +299,10 @@ func scanRow(id uuid.UUID, name, cidr, scanType, ports, status string, now time.
 		nil, // completed_at
 		nil, // error_message
 		nil, // execution_details
+		nil, // source
+		nil, // network_id
+		nil, // hosts_up
+		0,   // open_ports
 	})
 }
 
@@ -411,7 +415,8 @@ func TestProcessScanRow(t *testing.T) {
 			id, "Scan", sql.NullString{String: "my desc", Valid: true},
 			"192.168.1.0/24", "syn", "22", nil, "pending",
 			now, nil, nil, nil,
-			nil, // execution_details
+			nil,              // execution_details
+			nil, nil, nil, 0, // source, network_id, hosts_up, open_ports
 		})
 		mock.ExpectQuery("SELECT").WillReturnRows(sqlmock.NewRows(scanColumns).AddRow(row...))
 
@@ -431,7 +436,8 @@ func TestProcessScanRow(t *testing.T) {
 			id, "Scan", sql.NullString{Valid: false},
 			"10.0.0.0/8", "connect", "22,80,443", nil, "pending",
 			now, nil, nil, nil,
-			nil, // execution_details
+			nil,              // execution_details
+			nil, nil, nil, 0, // source, network_id, hosts_up, open_ports
 		})
 		mock.ExpectQuery("SELECT").WillReturnRows(sqlmock.NewRows(scanColumns).AddRow(row...))
 
@@ -454,7 +460,8 @@ func TestProcessScanRow(t *testing.T) {
 			id, "Scan", sql.NullString{Valid: false},
 			"10.0.0.0/8", "connect", "", nil, "completed",
 			now, started, completed, nil,
-			nil, // execution_details
+			nil,              // execution_details
+			nil, nil, nil, 0, // source, network_id, hosts_up, open_ports
 		})
 		mock.ExpectQuery("SELECT").WillReturnRows(sqlmock.NewRows(scanColumns).AddRow(row...))
 
@@ -479,7 +486,8 @@ func TestProcessScanRow(t *testing.T) {
 			id, "Scan", sql.NullString{Valid: false},
 			"10.0.0.0/8", "connect", "", nil, "running",
 			now, started, nil, nil,
-			nil, // execution_details
+			nil,              // execution_details
+			nil, nil, nil, 0, // source, network_id, hosts_up, open_ports
 		})
 		mock.ExpectQuery("SELECT").WillReturnRows(sqlmock.NewRows(scanColumns).AddRow(row...))
 
@@ -501,7 +509,8 @@ func TestProcessScanRow(t *testing.T) {
 			id, "Scan", sql.NullString{Valid: false},
 			"10.0.0.0/8", "connect", "", &profile, "pending",
 			now, nil, nil, nil,
-			nil, // execution_details
+			nil,              // execution_details
+			nil, nil, nil, 0, // source, network_id, hosts_up, open_ports
 		})
 		mock.ExpectQuery("SELECT").WillReturnRows(sqlmock.NewRows(scanColumns).AddRow(row...))
 
@@ -1628,7 +1637,7 @@ func TestGetHostScans_Unit(t *testing.T) {
 		row := func() []driver.Value {
 			return driverValues([]interface{}{
 				scanID, "multi", sql.NullString{Valid: false}, nil, "syn", "22,80",
-				"linux-server", "failed", now, started, now, errMsg, details,
+				"linux-server", "failed", now, started, now, errMsg, details, nil, nil, nil, int64(0),
 			})
 		}
 
@@ -1733,6 +1742,84 @@ func TestListScans_SortByDuration(t *testing.T) {
 
 	_, _, err := NewScanRepository(db).ListScans(context.Background(),
 		ScanFilters{SortBy: "duration", SortOrder: "desc"}, 0, 10)
+	require.NoError(t, err)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestListScans_OriginAndResultColumns(t *testing.T) {
+	now := time.Now().UTC()
+	id := uuid.New()
+	networkID := uuid.New()
+
+	db, mock := newMockDB(t)
+	mock.ExpectQuery(`SELECT COUNT`).WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
+	mock.ExpectQuery(`SELECT.*sj\.source.*scan_stats.*FROM port_scans`).WillReturnRows(
+		sqlmock.NewRows(scanColumns).AddRow(driverValues([]interface{}{
+			id, "Network scan: lab", sql.NullString{}, "10.0.0.0/24", "connect", "22", nil, "completed",
+			now, nil, nil, nil, nil, "api", networkID.String(), int64(12), int64(7),
+		})...).AddRow(driverValues([]interface{}{
+			uuid.New(), "Smart Scan", sql.NullString{}, "10.0.0.5/32", "connect", "22", nil, "pending",
+			now, nil, nil, nil, nil, "auto", nil, nil, int64(0),
+		})...))
+
+	scans, _, err := NewScanRepository(db).ListScans(context.Background(), ScanFilters{}, 0, 10)
+	require.NoError(t, err)
+	require.Len(t, scans, 2)
+
+	require.NotNil(t, scans[0].Source)
+	assert.Equal(t, ScanSourceAPI, *scans[0].Source)
+	require.NotNil(t, scans[0].NetworkID)
+	assert.Equal(t, networkID, *scans[0].NetworkID)
+	require.NotNil(t, scans[0].HostsUp)
+	assert.Equal(t, 12, *scans[0].HostsUp)
+	require.NotNil(t, scans[0].OpenPorts)
+	assert.Equal(t, 7, *scans[0].OpenPorts)
+
+	assert.Equal(t, ScanSourceAuto, *scans[1].Source)
+	assert.Nil(t, scans[1].NetworkID)
+	assert.Nil(t, scans[1].HostsUp, "no scan_stats yet")
+	assert.Equal(t, 0, *scans[1].OpenPorts)
+}
+
+func TestBuildScanFilters_SourceAndSearch(t *testing.T) {
+	t.Run("source is bound as a parameter", func(t *testing.T) {
+		where, args := buildScanFilters(ScanFilters{Status: "completed", Source: ScanSourceAuto})
+		assert.Equal(t, "WHERE sj.status = $1 AND sj.source = $2", where)
+		assert.Equal(t, []interface{}{"completed", ScanSourceAuto}, args)
+	})
+
+	t.Run("hide automatic keeps api and unrecorded sources", func(t *testing.T) {
+		where, args := buildScanFilters(ScanFilters{HideAutomatic: true})
+		assert.Equal(t, "WHERE (sj.source IS NULL OR sj.source = 'api')", where)
+		assert.Empty(t, args)
+	})
+
+	t.Run("search escapes wildcards and matches name and targets", func(t *testing.T) {
+		where, args := buildScanFilters(ScanFilters{Status: "failed", Search: "10.0_%"})
+		assert.Contains(t, where, "sj.status = $1 AND ((COALESCE(sj.execution_details->>'name'")
+		assert.Contains(t, where, "ILIKE $2")
+		assert.NotContains(t, where, "$3")
+		assert.Equal(t, []interface{}{"failed", `%10.0\_\%%`}, args)
+	})
+
+	t.Run("no filters leaves the query unrestricted", func(t *testing.T) {
+		where, args := buildScanFilters(ScanFilters{})
+		assert.Empty(t, where)
+		assert.Empty(t, args)
+	})
+}
+
+func TestListScans_AppliesSourceAndSearchToBothQueries(t *testing.T) {
+	db, mock := newMockDB(t)
+	mock.ExpectQuery(`SELECT COUNT.*sj\.source = \$1.*ILIKE \$2`).
+		WithArgs(ScanSourceScheduled, "%lab%").
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
+	mock.ExpectQuery(`SELECT.*sj\.source = \$1.*ILIKE \$2.*LIMIT \$3 OFFSET \$4`).
+		WithArgs(ScanSourceScheduled, "%lab%", 10, 0).
+		WillReturnRows(sqlmock.NewRows(scanColumns))
+
+	_, _, err := NewScanRepository(db).ListScans(context.Background(),
+		ScanFilters{Source: ScanSourceScheduled, Search: "lab"}, 0, 10)
 	require.NoError(t, err)
 	require.NoError(t, mock.ExpectationsWereMet())
 }

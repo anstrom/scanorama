@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"strings"
 	"testing"
 	"time"
 
@@ -1396,6 +1397,71 @@ func TestScanRepository_ListScans_WithScanTypeFilter(t *testing.T) {
 		}
 	}
 	assert.True(t, found, "created scan should appear in ListScans with scan_type filter")
+}
+
+func TestScanRepository_ListScans_SourceSearchAndResults(t *testing.T) {
+	db := connectTestDB(t)
+	ctx := context.Background()
+	repo := NewScanRepository(db)
+
+	// A prefix unique to this run keeps rows left by other runs out of the results.
+	prefix := "insight-" + uuid.NewString()[:8]
+	mk := func(name, target, source string) *Scan {
+		src := source
+		scan, err := repo.CreateScan(ctx, CreateScanInput{
+			Name: name, Targets: []string{target}, ScanType: "connect", Ports: "80", Source: &src,
+		})
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = repo.DeleteScan(ctx, scan.ID) })
+		return scan
+	}
+	manual := mk(prefix+"-manual", "10.211.0.1", ScanSourceAPI)
+	smart := mk(prefix+"-smart", "10.211.0.2", ScanSourceAuto)
+	sched := mk(prefix+"-sched", "10.211.0.3", ScanSourceScheduled)
+
+	_, err := db.ExecContext(ctx,
+		`UPDATE scan_jobs SET scan_stats = '{"hosts_up": 3}' WHERE id = $1`, manual.ID)
+	require.NoError(t, err)
+
+	ids := func(f ScanFilters) map[uuid.UUID]*Scan {
+		f.Search = prefix
+		got, _, err := repo.ListScans(ctx, f, 0, 100)
+		require.NoError(t, err)
+		out := map[uuid.UUID]*Scan{}
+		for _, s := range got {
+			out[s.ID] = s
+		}
+		return out
+	}
+
+	all := ids(ScanFilters{})
+	assert.Len(t, all, 3, "name search finds all three")
+	require.NotNil(t, all[manual.ID].HostsUp)
+	assert.Equal(t, 3, *all[manual.ID].HostsUp)
+	assert.Nil(t, all[smart.ID].HostsUp)
+	assert.Equal(t, 0, *all[smart.ID].OpenPorts)
+	assert.Equal(t, ScanSourceAuto, *all[smart.ID].Source)
+
+	manualOnly := ids(ScanFilters{HideAutomatic: true})
+	assert.Len(t, manualOnly, 1)
+	assert.Contains(t, manualOnly, manual.ID)
+
+	onlySched := ids(ScanFilters{Source: ScanSourceScheduled})
+	assert.Len(t, onlySched, 1)
+	assert.Contains(t, onlySched, sched.ID)
+
+	byTarget, _, err := repo.ListScans(ctx, ScanFilters{Search: "10.211.0.2"}, 0, 100)
+	require.NoError(t, err)
+	var targetIDs []uuid.UUID
+	for _, s := range byTarget {
+		targetIDs = append(targetIDs, s.ID)
+	}
+	assert.Contains(t, targetIDs, smart.ID, "target search finds the scan")
+
+	byName, _, err := repo.ListScans(ctx, ScanFilters{Search: strings.ToUpper(prefix) + "-SMART"}, 0, 100)
+	require.NoError(t, err)
+	require.Len(t, byName, 1)
+	assert.Equal(t, smart.ID, byName[0].ID)
 }
 
 // ── Additional HostRepository tests ──────────────────────────────────────────
