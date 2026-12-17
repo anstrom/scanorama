@@ -39,15 +39,30 @@ const deviceTypeHostQuery = `
 	WHERE h.id = $1`
 
 // deviceTypePortsQuery returns ports whose latest observation is open or
-// closed, with their port catalog category when the catalog knows the port.
-// Open ports are signals; for hosts whose scan did not record
-// os_details.open_and_closed_tcp, a stored closed TCP port is the fallback
-// evidence that nmap could fingerprint the OS reliably.
+// closed, with their port catalog category when the catalog knows the port
+// and the service that identified it, if any. Open ports are signals; for
+// hosts whose scan did not record os_details.open_and_closed_tcp, a stored
+// closed TCP port is the fallback evidence that nmap could fingerprint the
+// OS reliably.
+//
+// The service is the latest scan's service name unless nmap left it empty
+// or "unknown", else the banner enrichment's service unless that is only a
+// port catalog guess (service_guessed). The scan's name is not always an
+// identification either: without version detection, or when it fails, nmap
+// names an open port after its own port table (7000/tcp is
+// "afs3-fileserver"), and port_scans does not keep nmap's method that would
+// tell the two apart (#1435).
 const deviceTypePortsQuery = `
-	SELECT cps.port, cps.protocol, cps.state, COALESCE(pd.category, '')
+	SELECT cps.port, cps.protocol, cps.state, COALESCE(pd.category, ''),
+	       COALESCE(
+	           NULLIF(NULLIF(LOWER(BTRIM(cps.service_name)), 'unknown'), ''),
+	           CASE WHEN NOT COALESCE(pb.service_guessed, false) THEN NULLIF(BTRIM(pb.service), '') END,
+	           '')
 	FROM ` + currentPortScans + ` cps
 	LEFT JOIN port_definitions pd
 		ON pd.port = cps.port AND pd.protocol = cps.protocol
+	LEFT JOIN port_banners pb
+		ON pb.host_id = cps.host_id AND pb.port = cps.port AND pb.protocol = cps.protocol
 	WHERE cps.host_id = $1
 	  AND cps.state IN ('open', 'closed')`
 
@@ -119,7 +134,7 @@ func (r *HostRepository) loadPortsWithCategory(
 	for rows.Next() {
 		var p devicetype.Port
 		var state string
-		if err := rows.Scan(&p.Number, &p.Protocol, &state, &p.Category); err != nil {
+		if err := rows.Scan(&p.Number, &p.Protocol, &state, &p.Category, &p.Service); err != nil {
 			return nil, false, fmt.Errorf("scan port row: %w", err)
 		}
 		if state == PortStateOpen {

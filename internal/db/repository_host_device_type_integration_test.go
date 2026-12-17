@@ -89,3 +89,69 @@ func TestHostRepository_DeviceType_RoundTrip(t *testing.T) {
 	_, err = db.ExecContext(ctx, `UPDATE hosts SET device_type = 'toaster' WHERE id = $1`, stored.ID)
 	assert.Error(t, err)
 }
+
+// TestHostRepository_LoadDeviceTypeSignals_PortServices pins the port
+// service the classifier sees (#1416): the latest scan's service name, else
+// the banner enrichment's service, else empty.
+func TestHostRepository_LoadDeviceTypeSignals_PortServices(t *testing.T) {
+	db := connectTestDB(t)
+	repo := NewHostRepository(db)
+	ctx := context.Background()
+
+	const ipStr = "203.0.113.42"
+	_, _ = db.ExecContext(ctx, `DELETE FROM hosts WHERE ip_address = $1::inet`, ipStr)
+	t.Cleanup(func() {
+		_, _ = db.ExecContext(context.Background(), `DELETE FROM hosts WHERE ip_address = $1::inet`, ipStr)
+	})
+	var hostID uuid.UUID
+	require.NoError(t, db.QueryRowContext(ctx,
+		`INSERT INTO hosts (ip_address, status) VALUES ($1::inet, 'up') RETURNING id`, ipStr,
+	).Scan(&hostID))
+
+	newScan := func(name string) uuid.UUID {
+		scans := NewScanRepository(db)
+		scan, err := scans.CreateScan(ctx, CreateScanInput{
+			Name: name, Targets: []string{ipStr}, ScanType: "connect", Ports: "22",
+		})
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = scans.DeleteScan(context.Background(), scan.ID) })
+		return scan.ID
+	}
+	older, latest := newScan("test-device-type-services-older"), newScan("test-device-type-services-latest")
+
+	_, err := db.ExecContext(ctx, `
+		INSERT INTO port_scans (job_id, host_id, port, protocol, state, service_name, scanned_at) VALUES
+			($1, $3, 37777, 'tcp', 'open', 'dvr',     NOW() - INTERVAL '1 hour'),
+			($2, $3, 22,    'tcp', 'open', 'ssh',     NOW()),
+			($2, $3, 37777, 'tcp', 'open', '',        NOW()),
+			($2, $3, 40001, 'tcp', 'open', 'unknown', NOW()),
+			($2, $3, 40002, 'tcp', 'open', 'unknown', NOW()),
+			($2, $3, 40003, 'tcp', 'open', NULL,      NOW()),
+			($2, $3, 40004, 'tcp', 'open', NULL,      NOW()),
+			($2, $3, 41000, 'tcp', 'open', 'unknown', NOW())`,
+		older, latest, hostID)
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, `
+		INSERT INTO port_banners (host_id, port, protocol, service, service_guessed) VALUES
+			($1, 40001, 'tcp', 'http',  false),
+			($1, 40002, 'tcp', 'dahua', true),
+			($1, 40003, 'tcp', 'rtsp',  false),
+			($1, 40004, 'tcp', '',      false)`, hostID)
+	require.NoError(t, err)
+
+	sig, _, err := repo.LoadDeviceTypeSignals(ctx, hostID)
+	require.NoError(t, err)
+	services := map[int]string{}
+	for _, p := range sig.OpenPorts {
+		services[p.Number] = p.Service
+	}
+	assert.Equal(t, map[int]string{
+		22:    "ssh",  // from the scan
+		37777: "",     // the latest scan identified nothing
+		40001: "http", // scan said unknown; banner enrichment identified it
+		40002: "",     // scan said unknown; the banner's service is a catalog guess
+		40003: "rtsp", // no scan service; banner enrichment identified it
+		40004: "",     // neither says anything
+		41000: "",     // nmap's "unknown" is not a service
+	}, services)
+}

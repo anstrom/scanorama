@@ -34,11 +34,12 @@ func expectSignals(mock sqlmock.Sqlmock, id uuid.UUID, source string) {
 		))
 	mock.ExpectQuery(`FROM port_scans`).
 		WithArgs(id).
-		WillReturnRows(sqlmock.NewRows([]string{"port", "protocol", "state", "category"}).
-			AddRow(9100, "tcp", "open", "").
-			AddRow(631, "tcp", "open", "printing").
-			AddRow(161, "udp", "closed", "network").
-			AddRow(22, "tcp", "closed", "remote"))
+		WillReturnRows(sqlmock.NewRows([]string{"port", "protocol", "state", "category", "service"}).
+			AddRow(9100, "tcp", "open", "", "jetdirect").
+			AddRow(631, "tcp", "open", "printing", "ipp").
+			AddRow(161, "udp", "closed", "network", "snmp").
+			AddRow(22, "tcp", "closed", "remote", "ssh").
+			AddRow(37777, "tcp", "open", "camera", ""))
 	mock.ExpectQuery(`FROM port_banners`).
 		WithArgs(id, maxBannerChars).
 		WillReturnRows(sqlmock.NewRows([]string{"text"}).AddRow("http HP HTTP Server").AddRow(""))
@@ -63,8 +64,9 @@ func TestLoadDeviceTypeSignals_Success(t *testing.T) {
 	// Empty names are dropped.
 	assert.Equal(t, []string{"npi1a2b3c", "Office printer"}, sig.Hostnames)
 	assert.Equal(t, []devicetype.Port{
-		{Number: 9100, Protocol: "tcp"},
-		{Number: 631, Protocol: "tcp", Category: "printing"},
+		{Number: 9100, Protocol: "tcp", Service: "jetdirect"},
+		{Number: 631, Protocol: "tcp", Category: "printing", Service: "ipp"},
+		{Number: 37777, Protocol: "tcp", Category: "camera"},
 	}, sig.OpenPorts)
 	// Empty banners are dropped.
 	assert.Equal(t, []string{"http HP HTTP Server"}, sig.Banners)

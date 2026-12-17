@@ -671,3 +671,69 @@ func TestClassify_PortScoresRuleOrCategory(t *testing.T) {
 	assert.Contains(t, got.Evidence, Evidence{Source: EvidencePortCategory, Detail: "camera",
 		Points: camera - ruleRTSP})
 }
+
+// TestClassify_RandomHighPorts pins #1416: unidentified listeners on random
+// ports in the Linux ephemeral range do not score once a host has several.
+func TestClassify_RandomHighPorts(t *testing.T) {
+	// nmap names a port it cannot identify "unknown".
+	high := func(n ...int) []Port {
+		out := make([]Port, 0, len(n))
+		for _, p := range n {
+			out = append(out, Port{Number: p, Protocol: "tcp", Service: "unknown"})
+		}
+		return out
+	}
+	// The Devialet Phantom on the live test instance (192.168.0.134).
+	phantomPorts := append(ports(
+		Port{Number: 22, Protocol: "tcp", Category: "remote", Service: "ssh"},
+		Port{Number: 80, Protocol: "tcp", Category: "web", Service: "http"},
+		Port{Number: 7000, Protocol: "tcp", Category: "media", Service: "afs3-fileserver"},
+		Port{Number: 8090, Protocol: "tcp", Category: "web", Service: "opsmessaging"},
+		Port{Number: 24243, Protocol: "tcp", Service: "unknown"},
+		Port{Number: 37777, Protocol: "tcp", Category: "camera", Service: "unknown"},
+	), high(33889, 33997, 34217, 35463, 35765, 36023, 37087, 37195, 37523, 37695, 38039, 38113, 39675,
+		41583, 43295, 46427)...)
+
+	t.Run("Phantom is tv_media, never camera", func(t *testing.T) {
+		got := Classify(Signals{
+			OSFamily: "Linux", OSName: "Linux 3.2 - 4.9", OSAccuracy: 100,
+			Hostnames: names("Phantom108dB-Q25P002884U14"), OpenPorts: phantomPorts,
+		})
+		assert.Equal(t, TVMedia, got.Type, "scores: %v", got.Scores)
+		assert.Zero(t, got.Scores[Camera])
+	})
+	t.Run("unnamed Phantom is not a camera either", func(t *testing.T) {
+		got := Classify(Signals{OpenPorts: phantomPorts})
+		assert.Zero(t, got.Scores[Camera], "scores: %v", got.Scores)
+	})
+	t.Run("Dahua camera with few high ports stays camera", func(t *testing.T) {
+		got := Classify(Signals{
+			OpenPorts: ports(cat(80, "web"), cat(554, "network"), cat(37777, "camera"), tcp(40001)),
+			Banners:   []string{"http DNVRS-Webs"},
+		})
+		assert.Equal(t, Camera, got.Type, "scores: %v", got.Scores)
+	})
+	t.Run("Dahua vendor and many random ports", func(t *testing.T) {
+		got := Classify(Signals{
+			Vendor:    "Zhejiang Dahua Technology Co., Ltd.",
+			OpenPorts: append(ports(cat(37777, "camera")), high(33001, 33002, 33003, 33004, 33005)...),
+		})
+		assert.Equal(t, Camera, got.Type, "the vendor still decides")
+		assert.Equal(t, 50, got.Scores[Camera], "37777 is ignored among random ports")
+	})
+	t.Run("an identified service in the range still counts", func(t *testing.T) {
+		got := Classify(Signals{OpenPorts: append(
+			ports(Port{Number: 37777, Protocol: "tcp", Category: "camera", Service: "dvr"}),
+			high(33001, 33002, 33003, 33004, 33005)...,
+		)})
+		assert.Equal(t, portRules["37777/tcp"][Camera], got.Scores[Camera])
+	})
+	t.Run("fewer than five random ports count", func(t *testing.T) {
+		got := Classify(Signals{OpenPorts: append(ports(cat(37777, "camera")), high(33001, 33002, 33003)...)})
+		assert.Equal(t, portRules["37777/tcp"][Camera], got.Scores[Camera])
+	})
+	t.Run("ports above the range are not random", func(t *testing.T) {
+		got := Classify(Signals{OpenPorts: append(ports(tcp(62078)), high(33001, 33002, 33003, 33004, 33005)...)})
+		assert.Equal(t, portRules["62078/tcp"][Phone], got.Scores[Phone])
+	})
+}
