@@ -356,7 +356,7 @@ func (r *DeviceRepository) FindDevicesByName(ctx context.Context, name, source s
 }
 
 // AllDevicesWithSignals returns every device with its known MACs and names.
-// Used by DeviceMatcher to avoid N+1 lookups.
+// It has no production caller since the device matcher was removed (#1141).
 //
 // Two separate queries are used — one for MACs and one for names — to avoid a
 // cartesian-product multiplication when a device has M MACs and N names.

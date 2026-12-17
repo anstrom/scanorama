@@ -37,7 +37,7 @@ type DeviceKnownName struct {
 }
 
 // DeviceSuggestion is a low-confidence host↔device match candidate produced by
-// DeviceMatcher and surfaced to the user for accept/dismiss.
+// device matching and surfaced to the user for accept/dismiss.
 type DeviceSuggestion struct {
 	ID               uuid.UUID `db:"id"                json:"id"`
 	HostID           uuid.UUID `db:"host_id"           json:"host_id"`
@@ -98,7 +98,7 @@ type UpdateDeviceInput struct {
 }
 
 // DeviceSignals bundles a device with its known MACs and names for bulk matching.
-// Used by DeviceMatcher to score candidates without N+1 queries.
+// Used to score candidates without N+1 queries.
 type DeviceSignals struct {
 	Device     Device
 	KnownMACs  []string
