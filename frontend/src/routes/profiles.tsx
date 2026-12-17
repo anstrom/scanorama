@@ -100,15 +100,6 @@ function MetaRow({ label, value }: { label: string; value: React.ReactNode }) {
   );
 }
 
-// ── Per-row last-used cell ────────────────────────────────────────────────────
-
-function ProfileLastUsedCell({ profileId }: { profileId: string }) {
-  const { data: stats, isLoading } = useProfileStats(profileId);
-  if (isLoading) return <span className="text-text-muted">…</span>;
-  if (!stats || !stats.last_used) return <span className="text-text-muted">—</span>;
-  return <span>{formatRelativeTime(stats.last_used)}</span>;
-}
-
 // ── Profile detail panel ──────────────────────────────────────────────────────
 
 interface ProfileDetailPanelProps {
@@ -646,7 +637,11 @@ export function ProfilesPage() {
                   )}
                   {colVis.last_used && (
                     <td className="px-4 py-2.5 text-text-muted whitespace-nowrap">
-                      <ProfileLastUsedCell profileId={profile.id ?? ""} />
+                      {profile.last_used ? (
+                        formatRelativeTime(profile.last_used)
+                      ) : (
+                        <span className="text-text-muted">—</span>
+                      )}
                     </td>
                   )}
                   {colVis.updated && (
