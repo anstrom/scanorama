@@ -9,6 +9,7 @@ import { RootLayout } from "./components/layout/root-layout";
 import { DashboardPage } from "./routes/dashboard";
 import { ScansPage } from "./routes/scans";
 import { HostsPage } from "./routes/hosts";
+import { hostsSearchSchema } from "./routes/hosts/search";
 import { NetworksPage } from "./routes/networks";
 import { ExclusionsPage } from "./routes/exclusions";
 import { DiscoveryPage } from "./routes/discovery";
@@ -52,12 +53,6 @@ const scanDiffRoute = createRoute({
   path: "/scans/diff",
   component: ScanDiffPage,
   validateSearch: scanDiffSearchSchema,
-});
-
-const hostsSearchSchema = z.object({
-  hostId: z.string().uuid().optional().catch(undefined),
-  certPort: z.number().int().min(1).max(65535).optional().catch(undefined),
-  filter: z.string().optional(),
 });
 
 const hostsRoute = createRoute({

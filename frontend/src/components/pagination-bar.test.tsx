@@ -120,4 +120,41 @@ describe("PaginationBar", () => {
     );
     expect(container.firstChild).toHaveClass("mt-4");
   });
+
+  it("shows the summary beside the page number", () => {
+    render(
+      <PaginationBar
+        page={1}
+        totalPages={3}
+        onPrev={vi.fn()}
+        onNext={vi.fn()}
+        summary="12 of 58 hosts"
+      />,
+    );
+    expect(screen.getByText("12 of 58 hosts")).toBeInTheDocument();
+  });
+
+  it("offers a page size select that reports the chosen size", async () => {
+    const onPageSizeChange = vi.fn();
+    render(
+      <PaginationBar
+        page={1}
+        totalPages={3}
+        onPrev={vi.fn()}
+        onNext={vi.fn()}
+        pageSize={25}
+        pageSizes={[25, 50, 100]}
+        onPageSizeChange={onPageSizeChange}
+      />,
+    );
+    const select = screen.getByRole("combobox", { name: "Rows per page" });
+    expect(select).toHaveValue("25");
+    await userEvent.selectOptions(select, "50");
+    expect(onPageSizeChange).toHaveBeenCalledWith(50);
+  });
+
+  it("has no page size select unless one is configured", () => {
+    render(<PaginationBar page={1} totalPages={3} onPrev={vi.fn()} onNext={vi.fn()} />);
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+  });
 });

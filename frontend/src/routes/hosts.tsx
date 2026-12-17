@@ -34,7 +34,8 @@ import {
   PaginationBar,
   RunScanModal,
 } from "../components";
-import { describeGroupAdd, formatRelativeTime } from "../lib/utils";
+import { useUrlText } from "../lib/url-state";
+import { countSummary, describeGroupAdd, formatRelativeTime } from "../lib/utils";
 import { cn } from "../lib/utils";
 import { ColumnToggle } from "../components/column-toggle";
 import type { ColumnDef } from "../components/column-toggle";
@@ -65,12 +66,18 @@ import {
   osFamilyOptions,
   type ClassificationFilter,
 } from "./hosts/list-filters";
+import {
+  DEFAULT_HOST_ORDER,
+  DEFAULT_HOST_PAGE_SIZE,
+  DEFAULT_HOST_SORT,
+  HOST_PAGE_SIZES,
+  patchHostsSearch,
+  type HostsSearch,
+} from "./hosts/search";
 import type { HostResponse, HostWithDetails } from "./hosts/types";
 import { BulkActionBar } from "./hosts/bulk-bar";
 import { HostDetailPanel } from "./hosts/host-detail-panel";
 import { HostScanPanel } from "./hosts/host-scan-panel";
-
-const PAGE_SIZE = 25;
 
 type HostStatus = "all" | "up" | "down" | "unknown" | "gone";
 
@@ -96,16 +103,44 @@ function filterGroupFromParam(encoded: string | undefined): FilterGroup | null {
 }
 
 export function HostsPage() {
-  const [page, setPage] = useState(1);
-  const [statusFilter, setStatusFilter] = useState<HostStatus>("all");
-  const [searchInput, setSearchInput] = useState("");
-  const [debouncedSearch, setDebouncedSearch] = useState("");
-  const [sortBy, setSortBy] = useState<HostSortColumn>("last_seen");
-  const [sortOrder, setSortOrder] = useState<SortOrder>("desc");
-  const [osFilter, setOsFilter] = useState("");
-  const [deviceTypeFilter, setDeviceTypeFilter] = useState<DeviceType | "">("");
-  const [vendorFilter, setVendorFilter] = useState("");
-  const [classificationFilter, setClassificationFilter] = useState<ClassificationFilter>("");
+  // The list's filters, sort, page and the open host live in the URL (see
+  // hosts/search.ts), so a view can be bookmarked and Back/Forward restore it.
+  const search = useSearch({ from: "/hosts" });
+  const navigate = useNavigate();
+  /**
+   * Updates the URL. Discrete changes push a history entry (Back undoes
+   * them); `replace` is for typed text and clamping.
+   */
+  const updateSearch = useCallback(
+    (patch: Partial<HostsSearch>, opts?: { replace?: boolean }) =>
+      navigate({
+        to: "/hosts",
+        search: (prev: HostsSearch) => patchHostsSearch(prev, patch),
+        replace: opts?.replace ?? false,
+      }),
+    [navigate],
+  );
+  const page = search.page ?? 1;
+  const pageSize = search.size ?? DEFAULT_HOST_PAGE_SIZE;
+  const statusFilter = search.status ?? "all";
+  const debouncedSearch = search.q ?? "";
+  const sortBy: HostSortColumn = search.sort ?? DEFAULT_HOST_SORT;
+  const sortOrder: SortOrder = search.order ?? DEFAULT_HOST_ORDER;
+  const osFilter = search.os ?? "";
+  const deviceTypeFilter: DeviceType | "" = isDeviceType(search.type) ? search.type : "";
+  const vendorFilter = search.vendor ?? "";
+  const classificationFilter: ClassificationFilter = search.class ?? "";
+  const activeFilter = useMemo(() => filterGroupFromParam(search.filter), [search.filter]);
+  const commitSearchText = useCallback(
+    (q: string) => void updateSearch({ q: q || undefined }, { replace: true }),
+    [updateSearch],
+  );
+  const [searchInput, setSearchInput] = useUrlText(debouncedSearch, commitSearchText);
+  const commitVendor = useCallback(
+    (vendor: string) => void updateSearch({ vendor: vendor || undefined }, { replace: true }),
+    [updateSearch],
+  );
+  const [vendorInput, setVendorInput] = useUrlText(vendorFilter, commitVendor);
   const [scanIP, setScanIP] = useState<string | null>(null);
   // A scan started from the host details panel, shown beside it until the
   // user closes it or opens another host.
@@ -113,7 +148,6 @@ export function HostsPage() {
     hostId: string;
     scanId: string;
   } | null>(null);
-  const [rowHost, setRowHost] = useState<HostResponse | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [bulkScanIPs, setBulkScanIPs] = useState<string[] | null>(null);
   const [bulkDialog, setBulkDialog] = useState<"device_type" | "os" | "reclassify" | null>(null);
@@ -129,11 +163,6 @@ export function HostsPage() {
   const [colVis, setColVis] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(HOST_COLUMNS.map((c) => [c.key, true])),
   );
-  const search = useSearch({ from: "/hosts" });
-  // Initialise the active filter from the URL ?filter= param on first render.
-  const [activeFilter, setActiveFilter] = useState<FilterGroup | null>(() =>
-    filterGroupFromParam(search.filter),
-  );
   const [showFilterBuilder, setShowFilterBuilder] = useState(activeFilter !== null);
   const { mutateAsync: bulkDeleteHosts, isPending: isBulkDeleting } =
     useBulkDeleteHosts();
@@ -148,57 +177,80 @@ export function HostsPage() {
   const { data: allGroups = [] } = useGroups();
   const { mutateAsync: updateHostInline } = useUpdateHost();
   const { toast } = useToast();
-  const navigate = useNavigate();
+  // The list filters, without paging and sorting: what the bulk actions and
+  // Reclassify apply to when they act on every matching host.
+  const filterParams: HostListFilters = {
+    ...(statusFilter !== "all" ? { status: statusFilter } : {}),
+    ...(debouncedSearch ? { search: debouncedSearch } : {}),
+    ...(osFilter ? { os: osFilter } : {}),
+    ...(deviceTypeFilter ? { device_type: deviceTypeFilter } : {}),
+    ...(vendorFilter ? { vendor: vendorFilter } : {}),
+    ...CLASSIFICATION_FILTERS[classificationFilter].params,
+    // Advanced filter — send the raw JSON expression to the backend
+    ...(activeFilter ? { filter: JSON.stringify(activeFilter) } : {}),
+  };
+  const filterKey = JSON.stringify(filterParams);
+  const isFiltered = Object.keys(filterParams).length > 0;
+  // Changing the filters (by hand, or with Back/Forward) drops the selection.
+  const [selectionFilterKey, setSelectionFilterKey] = useState(filterKey);
+  if (selectionFilterKey !== filterKey) {
+    setSelectionFilterKey(filterKey);
+    clearSelection();
+  }
+  const { data, isLoading, isError } = useHosts({
+    page,
+    page_size: pageSize,
+    sort_by: sortBy,
+    sort_order: sortOrder,
+    ...filterParams,
+  });
 
-  // Certificate links can target hosts outside the current inventory page.
-  const selectedHost: HostResponse | null = search.hostId ? { id: search.hostId } : rowHost;
+  const hosts = useMemo(() => data?.data ?? [], [data]);
+  const pagination = data?.pagination;
+  const totalPages = pagination?.total_pages ?? 0;
+
+  // The open host comes from ?hostId=. The list row, when the host is on
+  // this page, shows its details at once; certificate links can also target
+  // hosts outside the current page.
+  const selectedHost: HostResponse | null = search.hostId
+    ? (hosts.find((h) => h.id === search.hostId) ?? { id: search.hostId })
+    : null;
   // Drop the docked scan once its host is no longer the open one (closed or
   // replaced), so reopening the host later doesn't bring it back.
   if (hostScan && hostScan.hostId !== selectedHost?.id) {
     setHostScan(null);
   }
+  // Opening a host pushes an entry, so Back closes the panel before it
+  // leaves the page; closing pushes too, so Forward reopens it.
+  const openHost = useCallback(
+    (host: HostResponse) => {
+      if (host.id) void navigate({ to: "/hosts", search: (prev: HostsSearch) => ({ ...prev, hostId: host.id }) });
+    },
+    [navigate],
+  );
   function closeHost() {
-    setRowHost(null);
     if (search.hostId) {
-      void navigate({ to: "/hosts", search: { filter: search.filter }, replace: true });
+      void navigate({
+        to: "/hosts",
+        search: (prev: HostsSearch) => ({ ...prev, hostId: undefined, certPort: undefined }),
+      });
     }
   }
 
-  // Debounce search input ~300ms
-  // Use the functional updater form to compare against the previous debounced
-  // value — this prevents the timer from clearing selection on mount (when both
-  // searchInput and debouncedSearch are still "").
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setDebouncedSearch((prev) => {
-        if (prev !== searchInput) {
-          clearSelection();
-        }
-        return searchInput;
-      });
-      setPage(1);
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [searchInput, clearSelection]);
-
-  // Reset page when filter changes
-  const handleStatusChange = useCallback((value: HostStatus) => {
-    setStatusFilter(value);
-    setPage(1);
-    clearSelection();
-  }, [clearSelection]);
+  const handleStatusChange = useCallback(
+    (value: HostStatus) => void updateSearch({ status: value === "all" ? undefined : value }),
+    [updateSearch],
+  );
 
   const handleSort = useCallback(
     (column: HostSortColumn) => {
       if (sortBy === column) {
-        setSortOrder((o) => (o === "asc" ? "desc" : "asc"));
+        void updateSearch({ sort: column, order: sortOrder === "asc" ? "desc" : "asc" });
       } else {
-        setSortBy(column);
-        setSortOrder("desc");
+        void updateSearch({ sort: column, order: "desc" });
       }
-      setPage(1);
     },
-    [sortBy],
+    [sortBy, sortOrder, updateSearch],
   );
 
   const toggleSelect = useCallback((id: string, checked: boolean) => {
@@ -217,51 +269,14 @@ export function HostsPage() {
     setColVis((prev) => ({ ...prev, [key]: !prev[key] }));
   }, []);
 
-  // The list filters, without paging and sorting: what the bulk actions and
-  // Reclassify apply to when they act on every matching host.
-  const filterParams: HostListFilters = {
-    ...(statusFilter !== "all" ? { status: statusFilter } : {}),
-    ...(debouncedSearch ? { search: debouncedSearch } : {}),
-    ...(osFilter ? { os: osFilter } : {}),
-    ...(deviceTypeFilter ? { device_type: deviceTypeFilter } : {}),
-    ...(vendorFilter ? { vendor: vendorFilter } : {}),
-    ...CLASSIFICATION_FILTERS[classificationFilter].params,
-    // Advanced filter — send the raw JSON expression to the backend
-    ...(activeFilter ? { filter: JSON.stringify(activeFilter) } : {}),
-  };
-  const filterKey = JSON.stringify(filterParams);
-  const queryParams = {
-    page,
-    page_size: PAGE_SIZE,
-    sort_by: sortBy,
-    sort_order: sortOrder,
-    ...filterParams,
-  };
-
   const handleApplyFilter = useCallback(
-    (filter: FilterGroup | null) => {
-      setActiveFilter(filter);
-      setPage(1);
-      clearSelection();
-      // Persist to URL so the filter is shareable
-      void navigate({
-        to: "/hosts",
-        search: { filter: serializeFilter(filter) },
-        replace: true,
-      });
-    },
-    [navigate, clearSelection],
+    (filter: FilterGroup | null) => void updateSearch({ filter: serializeFilter(filter) }),
+    [updateSearch],
   );
-
-  const { data, isLoading, isError } = useHosts(queryParams);
-
-  const hosts = useMemo(() => data?.data ?? [], [data]);
-  const pagination = data?.pagination;
-  const totalPages = pagination?.total_pages ?? 0;
 
   const { containerProps, isFocused, setFocusedIndex } = useTableKeyNav({
     items: hosts,
-    onActivate: (host) => setRowHost(host),
+    onActivate: openHost,
     onSelect: (host) => {
       const id = host.id ?? "";
       toggleSelect(id, !selectedIds.has(id));
@@ -277,6 +292,7 @@ export function HostsPage() {
     setFocusedIndex(-1);
   }, [
     page,
+    pageSize,
     statusFilter,
     debouncedSearch,
     sortBy,
@@ -288,18 +304,19 @@ export function HostsPage() {
     setFocusedIndex,
   ]);
 
-  // Clamp page back when a filter/search change reduces total_pages below current page.
-  // Must be in useEffect — calling setPage during render causes an infinite loop.
+  // Clamp the page back when the result shrinks below it (a URL with a page
+  // past the end, or deletes), replacing the entry so Back skips it.
   useEffect(() => {
     if (!isLoading && totalPages > 0 && page > totalPages) {
-      // Reacts to server-reported total_pages shrinking (e.g. after deletes);
-      // a render-time setPage loops while the query result is unchanged.
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setPage(totalPages);
+      void updateSearch({ page: totalPages }, { replace: true });
     }
-  }, [isLoading, page, totalPages, setPage]);
+  }, [isLoading, page, totalPages, updateSearch]);
 
   const totalMatching = pagination?.total_items ?? hosts.length;
+  // Every host, for "12 of 58 hosts" while a filter narrows the list.
+  const unfilteredTotal = statsSummary?.hosts_by_status
+    ? Object.values(statsSummary.hosts_by_status).reduce((a, b) => a + b, 0)
+    : undefined;
   const pageSelected = hosts.length > 0 && selectedIds.size === hosts.length;
   // Bulk classification acts on every matching host only while the whole
   // page is still selected under the filters it was chosen for.
@@ -337,7 +354,7 @@ export function HostsPage() {
       );
       // Close the detail panel if the selected host was deleted
       if (selectedHost && selectedIds.has(selectedHost.id ?? "")) {
-        setRowHost(null);
+        closeHost();
       }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Bulk delete failed.");
@@ -389,10 +406,7 @@ export function HostsPage() {
           {/* OS family select */}
           <select
             value={osFilter}
-            onChange={(e) => {
-              setOsFilter(e.target.value);
-              setPage(1);
-            }}
+            onChange={(e) => void updateSearch({ os: e.target.value || undefined })}
             className={controlStyles.field}
             aria-label="Filter by OS"
           >
@@ -409,8 +423,7 @@ export function HostsPage() {
             value={deviceTypeFilter}
             onChange={(e) => {
               const v = e.target.value;
-              setDeviceTypeFilter(isDeviceType(v) ? v : "");
-              setPage(1);
+              void updateSearch({ type: isDeviceType(v) ? v : undefined });
             }}
             className={controlStyles.field}
             aria-label="Filter by device type"
@@ -428,8 +441,9 @@ export function HostsPage() {
             value={classificationFilter}
             onChange={(e) => {
               const v = e.target.value;
-              setClassificationFilter(isClassificationFilter(v) ? v : "");
-              setPage(1);
+              void updateSearch({
+                class: isClassificationFilter(v) && v !== "" ? v : undefined,
+              });
             }}
             className={controlStyles.field}
             aria-label="Filter by classification"
@@ -445,11 +459,8 @@ export function HostsPage() {
           <input
             type="text"
             placeholder="Filter by vendor…"
-            value={vendorFilter}
-            onChange={(e) => {
-              setVendorFilter(e.target.value);
-              setPage(1);
-            }}
+            value={vendorInput}
+            onChange={(e) => setVendorInput(e.target.value)}
             className={cn(controlStyles.field, "min-w-36")}
             aria-label="Filter by vendor"
           />
@@ -493,19 +504,7 @@ export function HostsPage() {
             </Button>
             <ExportButton
               basePath="/api/v1/hosts/export"
-              params={{
-                sort_by: sortBy,
-                sort_order: sortOrder,
-                ...(statusFilter !== "all" ? { status: statusFilter } : {}),
-                ...(debouncedSearch ? { search: debouncedSearch } : {}),
-                ...(osFilter ? { os: osFilter } : {}),
-                ...(deviceTypeFilter ? { device_type: deviceTypeFilter } : {}),
-                ...(vendorFilter ? { vendor: vendorFilter } : {}),
-                ...CLASSIFICATION_FILTERS[classificationFilter].params,
-                ...(activeFilter
-                  ? { filter: JSON.stringify(activeFilter) }
-                  : {}),
-              }}
+              params={{ sort_by: sortBy, sort_order: sortOrder, ...filterParams }}
             />
             <ColumnToggle
               columns={HOST_COLUMNS}
@@ -575,8 +574,12 @@ export function HostsPage() {
               <PaginationBar
                 page={page}
                 totalPages={totalPages}
-                onPrev={() => setPage((p) => Math.max(1, p - 1))}
-                onNext={() => setPage((p) => Math.min(totalPages, p + 1))}
+                onPrev={() => void updateSearch({ page: Math.max(1, page - 1) })}
+                onNext={() => void updateSearch({ page: Math.min(totalPages, page + 1) })}
+                summary={countSummary(totalMatching, isFiltered ? unfilteredTotal : undefined, "host")}
+                pageSize={pageSize}
+                pageSizes={HOST_PAGE_SIZES}
+                onPageSizeChange={(size) => void updateSearch({ size })}
                 className="pt-2"
               />
             )
@@ -720,7 +723,7 @@ export function HostsPage() {
                       <tr
                         key={host.id}
                         onClick={() => {
-                          setRowHost(host);
+                          openHost(host);
                           setFocusedIndex(idx);
                         }}
                         className={cn(

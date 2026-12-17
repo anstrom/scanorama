@@ -1,0 +1,98 @@
+// The Hosts page's URL search params: validation, defaults and pruning.
+
+import { z } from "zod";
+import type { HostSortColumn } from "../../api/hooks/use-hosts";
+import { parseFilterParam } from "../../lib/filter-expr";
+import { isDeviceType } from "../../lib/device-types";
+import { compact, enumParam, positiveIntParam, textParam } from "../../lib/url-state";
+
+export const HOST_STATUSES = ["up", "down", "unknown", "gone"] as const;
+export const HOST_CLASSIFICATIONS = ["low", "inferred", "manual", "unclassified"] as const;
+export const HOST_PAGE_SIZES = [25, 50, 100] as const;
+export const HOST_SORT_COLUMNS = [
+  "ip_address",
+  "hostname",
+  "os_family",
+  "status",
+  "last_seen",
+  "first_seen",
+  "vendor",
+  "device_type",
+  "device_type_confidence",
+  "open_ports",
+  "scan_count",
+  "response_time_ms",
+  "response_time_avg_ms",
+] as const satisfies readonly HostSortColumn[];
+
+export const DEFAULT_HOST_SORT: HostSortColumn = "last_seen";
+export const DEFAULT_HOST_ORDER = "desc";
+export const DEFAULT_HOST_PAGE_SIZE = HOST_PAGE_SIZES[0];
+
+/**
+ * Search params of /hosts. Short keys, and only non-default values appear:
+ * q (search text), status, os, type (device type), vendor, class
+ * (classification), sort, order, page, size, filter (advanced expression),
+ * hostId (open host) and certPort. Invalid values fall back to the default.
+ */
+export const hostsSearchSchema = z.object({
+  hostId: z.string().uuid().optional().catch(undefined),
+  certPort: z.number().int().min(1).max(65535).optional().catch(undefined),
+  // Links are untrusted: anything that is not a well-formed filter is dropped.
+  filter: z.string().refine((f) => parseFilterParam(f) !== null).optional().catch(undefined),
+  q: textParam,
+  status: enumParam(HOST_STATUSES),
+  os: textParam,
+  type: z.string().refine(isDeviceType).optional().catch(undefined),
+  vendor: textParam,
+  class: enumParam(HOST_CLASSIFICATIONS),
+  sort: enumParam(HOST_SORT_COLUMNS),
+  order: enumParam(["asc", "desc"] as const),
+  page: positiveIntParam,
+  size: z
+    .number()
+    .refine((n) => (HOST_PAGE_SIZES as readonly number[]).includes(n))
+    .optional()
+    .catch(undefined),
+});
+
+export type HostsSearch = z.infer<typeof hostsSearchSchema>;
+
+/** The params that narrow the list; changing one returns to page 1. */
+export const HOST_FILTER_KEYS = [
+  "q",
+  "status",
+  "os",
+  "type",
+  "vendor",
+  "class",
+  "filter",
+] as const satisfies readonly (keyof HostsSearch)[];
+
+/** Removes defaults (page 1, default sort and size) and empty values. */
+export function pruneHostsSearch(s: HostsSearch): HostsSearch {
+  const defaultSort =
+    (s.sort ?? DEFAULT_HOST_SORT) === DEFAULT_HOST_SORT &&
+    (s.order ?? DEFAULT_HOST_ORDER) === DEFAULT_HOST_ORDER;
+  return compact({
+    ...s,
+    sort: defaultSort ? undefined : s.sort,
+    order: defaultSort ? undefined : s.order,
+    page: s.page === 1 ? undefined : s.page,
+    size: s.size === DEFAULT_HOST_PAGE_SIZE ? undefined : s.size,
+    q: s.q || undefined,
+    os: s.os || undefined,
+    vendor: s.vendor || undefined,
+    filter: s.filter || undefined,
+  });
+}
+
+/** Applies a change to the search params: filter changes reset the page. */
+export function patchHostsSearch(prev: HostsSearch, patch: Partial<HostsSearch>): HostsSearch {
+  const next = { ...prev, ...patch };
+  const narrows = HOST_FILTER_KEYS.some((k) => k in patch);
+  if (narrows || "size" in patch || "sort" in patch || "order" in patch) {
+    if (!("page" in patch)) next.page = undefined;
+  }
+  return pruneHostsSearch(next);
+}

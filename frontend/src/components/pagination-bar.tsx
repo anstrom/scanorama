@@ -5,6 +5,12 @@ interface PaginationBarProps {
   totalPages: number;
   onPrev: () => void;
   onNext: () => void;
+  /** Shown beside the page number, e.g. "12 of 58 hosts". */
+  summary?: string;
+  /** With pageSizes and onPageSizeChange, shows a rows-per-page select. */
+  pageSize?: number;
+  pageSizes?: readonly number[];
+  onPageSizeChange?: (size: number) => void;
   className?: string;
 }
 
@@ -13,6 +19,10 @@ export function PaginationBar({
   totalPages,
   onPrev,
   onNext,
+  summary,
+  pageSize,
+  pageSizes,
+  onPageSizeChange,
   className,
 }: PaginationBarProps) {
   const isFirst = page <= 1;
@@ -41,8 +51,25 @@ export function PaginationBar({
         Previous
       </button>
 
-      <span className="text-xs text-text-muted tabular-nums">
-        Page {page} of {totalPages}
+      <span className="flex items-center gap-3 text-xs text-text-muted tabular-nums">
+        {summary && <span>{summary}</span>}
+        <span>
+          Page {page} of {totalPages}
+        </span>
+        {pageSizes && pageSize !== undefined && onPageSizeChange && (
+          <select
+            value={pageSize}
+            onChange={(e) => onPageSizeChange(Number(e.target.value))}
+            aria-label="Rows per page"
+            className="h-6 rounded border border-border bg-surface px-1 text-xs text-text-secondary"
+          >
+            {pageSizes.map((n) => (
+              <option key={n} value={n}>
+                {n} per page
+              </option>
+            ))}
+          </select>
+        )}
       </span>
 
       <button

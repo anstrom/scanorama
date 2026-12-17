@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import {
+  countSummary,
   describeGroupAdd,
   cidrTooLargeToScan,
   formatRelativeTime,
@@ -372,5 +373,22 @@ describe("formatTargets", () => {
 
   it("honors a custom count of targets shown", () => {
     expect(formatTargets(["a", "b", "c", "d"], 3)).toBe("a, b, c +1 more");
+  });
+});
+
+describe("countSummary", () => {
+  it("counts the items", () => {
+    expect(countSummary(58, undefined, "host")).toBe("58 hosts");
+    expect(countSummary(1, undefined, "host")).toBe("1 host");
+    expect(countSummary(0, undefined, "host")).toBe("0 hosts");
+  });
+
+  it("shows how many of all items match while a filter narrows the list", () => {
+    expect(countSummary(12, 58, "host")).toBe("12 of 58 hosts");
+    expect(countSummary(1, 58, "host")).toBe("1 of 58 hosts");
+  });
+
+  it("shows a plain count when the filter matches everything", () => {
+    expect(countSummary(58, 58, "host")).toBe("58 hosts");
   });
 });
