@@ -53,8 +53,13 @@ import {
   isDeviceType,
   type DeviceType,
 } from "../lib/device-types";
-import { SkeletonRows } from "./hosts/list-parts";
-import { osFamilyOptions } from "./hosts/list-filters";
+import { ConfidenceCell, SkeletonRows } from "./hosts/list-parts";
+import {
+  CLASSIFICATION_FILTERS,
+  isClassificationFilter,
+  osFamilyOptions,
+  type ClassificationFilter,
+} from "./hosts/list-filters";
 import type { HostResponse, HostWithDetails } from "./hosts/types";
 import { HostDetailPanel } from "./hosts/host-detail-panel";
 import { HostScanPanel } from "./hosts/host-scan-panel";
@@ -68,6 +73,7 @@ const HOST_COLUMNS: ColumnDef[] = [
   { key: "hostname", label: "Hostname" },
   { key: "status", label: "Status", alwaysVisible: true },
   { key: "device_type", label: "Type" },
+  { key: "confidence", label: "Confidence" },
   { key: "os", label: "OS" },
   { key: "mac", label: "MAC Address" },
   { key: "vendor", label: "Vendor" },
@@ -93,6 +99,7 @@ export function HostsPage() {
   const [osFilter, setOsFilter] = useState("");
   const [deviceTypeFilter, setDeviceTypeFilter] = useState<DeviceType | "">("");
   const [vendorFilter, setVendorFilter] = useState("");
+  const [classificationFilter, setClassificationFilter] = useState<ClassificationFilter>("");
   const [scanIP, setScanIP] = useState<string | null>(null);
   // A scan started from the host details panel, shown beside it until the
   // user closes it or opens another host.
@@ -204,6 +211,7 @@ export function HostsPage() {
     ...(osFilter ? { os: osFilter } : {}),
     ...(deviceTypeFilter ? { device_type: deviceTypeFilter } : {}),
     ...(vendorFilter ? { vendor: vendorFilter } : {}),
+    ...CLASSIFICATION_FILTERS[classificationFilter].params,
     // Advanced filter — send the raw JSON expression to the backend
     ...(activeFilter ? { filter: JSON.stringify(activeFilter) } : {}),
   };
@@ -254,6 +262,7 @@ export function HostsPage() {
     osFilter,
     deviceTypeFilter,
     vendorFilter,
+    classificationFilter,
     setFocusedIndex,
   ]);
 
@@ -382,6 +391,24 @@ export function HostsPage() {
             ))}
           </select>
 
+          {/* Classification select */}
+          <select
+            value={classificationFilter}
+            onChange={(e) => {
+              const v = e.target.value;
+              setClassificationFilter(isClassificationFilter(v) ? v : "");
+              setPage(1);
+            }}
+            className={controlStyles.field}
+            aria-label="Filter by classification"
+          >
+            {Object.entries(CLASSIFICATION_FILTERS).map(([value, f]) => (
+              <option key={value} value={value}>
+                {f.label}
+              </option>
+            ))}
+          </select>
+
           {/* Vendor filter */}
           <input
             type="text"
@@ -434,6 +461,7 @@ export function HostsPage() {
                 ...(osFilter ? { os: osFilter } : {}),
                 ...(deviceTypeFilter ? { device_type: deviceTypeFilter } : {}),
                 ...(vendorFilter ? { vendor: vendorFilter } : {}),
+                ...CLASSIFICATION_FILTERS[classificationFilter].params,
                 ...(activeFilter
                   ? { filter: JSON.stringify(activeFilter) }
                   : {}),
@@ -613,6 +641,15 @@ export function HostsPage() {
                     onSort={handleSort}
                   />
                 )}
+                {colVis.confidence && (
+                  <SortTh
+                    label="Confidence"
+                    column="device_type_confidence"
+                    sortBy={sortBy}
+                    sortOrder={sortOrder}
+                    onSort={handleSort}
+                  />
+                )}
                 {colVis.os && (
                   <SortTh
                     label="OS"
@@ -741,15 +778,24 @@ export function HostsPage() {
                             />
                           </Td>
                         )}
+                        {colVis.confidence && (
+                          <Td>
+                            <ConfidenceCell host={host} />
+                          </Td>
+                        )}
                         {colVis.os && (
                           <Td className="text-text-secondary whitespace-nowrap">
-                            {(host as HostWithDetails).os_family ? (
-                              <span
-                                title={
-                                  (host as HostWithDetails).os_name ?? undefined
-                                }
-                              >
-                                {(host as HostWithDetails).os_family}
+                            {host.os_family ? (
+                              <span title={host.os_name ?? undefined}>
+                                {host.os_family}
+                                {host.os_source === "manual" && (
+                                  <span
+                                    className="text-[10px] text-text-muted"
+                                    aria-label="set manually"
+                                  >
+                                    {" "}·&nbsp;manual
+                                  </span>
+                                )}
                               </span>
                             ) : (
                               <span className="text-text-muted">—</span>

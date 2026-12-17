@@ -34,3 +34,32 @@ export function osFamilyOptions(
   }
   return [...families, OS_UNKNOWN];
 }
+
+// ── Classification filter ─────────────────────────────────────────────────
+
+/** Inferred types at or below this confidence count as low confidence. */
+export const LOW_CONFIDENCE = 59;
+
+/** The classification filter choices and the GET /hosts params each sends. */
+export const CLASSIFICATION_FILTERS = {
+  "": { label: "Any classification", params: {} },
+  low: {
+    label: `Low confidence (≤ ${LOW_CONFIDENCE}%)`,
+    params: { max_confidence: LOW_CONFIDENCE },
+  },
+  inferred: { label: "Inferred", params: { device_type_source: "inferred" } },
+  manual: { label: "Set manually", params: { device_type_source: "manual" } },
+  unclassified: { label: "Not classified", params: { device_type_source: "unclassified" } },
+} as const satisfies Record<
+  string,
+  {
+    label: string;
+    params: { max_confidence?: number; device_type_source?: "inferred" | "manual" | "unclassified" };
+  }
+>;
+
+export type ClassificationFilter = keyof typeof CLASSIFICATION_FILTERS;
+
+export function isClassificationFilter(v: string): v is ClassificationFilter {
+  return v in CLASSIFICATION_FILTERS;
+}
