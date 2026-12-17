@@ -71,6 +71,9 @@ export function CreateDiscoveryModal({
         name: name.trim() || undefined,
         networks: [trimmedNetwork],
         method,
+        // Link the job to the saved network so its Last Discovery and
+        // discovery history include the run.
+        network_id: networkId || undefined,
       });
 
       if (startImmediately && result?.id) {

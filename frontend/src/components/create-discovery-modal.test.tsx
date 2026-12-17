@@ -78,8 +78,19 @@ describe("CreateDiscoveryModal", () => {
     await user.type(screen.getByLabelText("Network / Target"), "192.0.2.0/24");
     await user.click(screen.getByRole("button", { name: "Create" }));
     expect(mockCreate).toHaveBeenCalledWith(expect.objectContaining({ networks: ["192.0.2.0/24"] }));
+    expect(mockCreate.mock.calls[0][0]).not.toHaveProperty("network_id", expect.anything());
   });
 
+  // #1377: a discovery of a saved network is linked to it.
+  it("sends the saved network's id with its CIDR", async () => {
+    const user = userEvent.setup();
+    render(<CreateDiscoveryModal onClose={vi.fn()} />);
+    await user.selectOptions(screen.getByLabelText("Saved network"), "example");
+    await user.click(screen.getByRole("button", { name: "Create" }));
+    expect(mockCreate).toHaveBeenCalledWith(
+      expect.objectContaining({ networks: ["192.0.2.0/24"], network_id: "example" }),
+    );
+  });
 
   it("clears stale manual input and preserves the start setting when switching networks", async () => {
     const user = userEvent.setup();
