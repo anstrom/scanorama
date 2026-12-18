@@ -18,7 +18,8 @@ import (
 const wantSaveDiscoveryJobSQL = `
 	INSERT INTO discovery_jobs (id, network_id, network, method, status, created_at, completed_at,
 	hosts_discovered, hosts_responsive, error_message, unprivileged)
-	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+	VALUES ($1, COALESCE($2::uuid, (SELECT id FROM networks WHERE cidr = $3::cidr)),
+	$3, $4, $5, $6, $7, $8, $9, $10, $11)
 	ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, completed_at = EXCLUDED.completed_at,
 	hosts_discovered = EXCLUDED.hosts_discovered, hosts_responsive = EXCLUDED.hosts_responsive,
 	error_message = EXCLUDED.error_message, unprivileged = EXCLUDED.unprivileged

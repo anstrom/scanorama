@@ -4,6 +4,7 @@ package db
 
 import (
 	"context"
+	"net"
 	"testing"
 	"time"
 
@@ -59,4 +60,46 @@ func TestCreateDiscoveryJob_LinksSavedNetworkByCIDR(t *testing.T) {
 	require.NoError(t, database.QueryRowContext(ctx,
 		`SELECT last_discovery FROM networks WHERE id = $1`, networkID).Scan(&lastDiscovery))
 	assert.NotNil(t, lastDiscovery, "a finished linked run stamps the network's last discovery")
+}
+
+// TestSaveDiscoveryJob_LinksSavedNetworkByCIDR: a job the discovery engine
+// inserts without a network_id (an ad-hoc run of a CIDR) is linked to the
+// saved network with that exact CIDR, so finishing it stamps the network's
+// last discovery. A CIDR that only overlaps a saved network stays unlinked.
+func TestSaveDiscoveryJob_LinksSavedNetworkByCIDR(t *testing.T) {
+	ctx := context.Background()
+	database, _ := newDiscoveryScratchDB(ctx, t, "")
+	repo := NewDiscoveryRepository(database)
+	networkID := insertDiscoveryTestNetwork(ctx, t, database, "engine-linked", "10.46.0.0/24")
+
+	save := func(cidr string) *DiscoveryJob {
+		_, ipnet, err := net.ParseCIDR(cidr)
+		require.NoError(t, err)
+		job := &DiscoveryJob{
+			ID: uuid.New(), Network: NetworkAddr{IPNet: *ipnet}, Method: DiscoveryMethodPing,
+			Status: DiscoveryJobStatusRunning, CreatedAt: time.Now().UTC(),
+		}
+		require.NoError(t, repo.SaveDiscoveryJob(ctx, job))
+		now := time.Now().UTC()
+		job.Status = DiscoveryJobStatusCompleted
+		job.CompletedAt = &now
+		require.NoError(t, repo.SaveDiscoveryJob(ctx, job))
+		return job
+	}
+
+	linked := save("10.46.0.0/24")
+	got, err := repo.GetDiscoveryJob(ctx, linked.ID)
+	require.NoError(t, err)
+	require.NotNil(t, got.NetworkID, "an engine job for a saved network's CIDR must be linked")
+	assert.Equal(t, networkID, *got.NetworkID)
+
+	var lastDiscovery *time.Time
+	require.NoError(t, database.QueryRowContext(ctx,
+		`SELECT last_discovery FROM networks WHERE id = $1`, networkID).Scan(&lastDiscovery))
+	assert.NotNil(t, lastDiscovery, "a finished linked run stamps the network's last discovery")
+
+	other := save("10.46.0.0/25")
+	got, err = repo.GetDiscoveryJob(ctx, other.ID)
+	require.NoError(t, err)
+	assert.Nil(t, got.NetworkID, "a CIDR that only overlaps a saved network stays unlinked")
 }
