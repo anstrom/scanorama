@@ -32,6 +32,7 @@ const (
 	livenessPathV1   = "/api/v1/liveness"
 	// authSessionPathV1 is the web UI sign-in endpoint; it authenticates itself.
 	authSessionPathV1 = "/api/v1/auth/session"
+	apiPrefixV1       = "/api/v1"
 	unknownValue      = "unknown"
 )
 
@@ -43,6 +44,9 @@ const (
 	StartTimeKey ContextKey = "start_time"
 	// APIKeyInfoKey is the context key for API key information.
 	APIKeyInfoKey ContextKey = "api_key_info"
+	// SessionInfoKey is the context key for the *auth.SessionInfo of a
+	// request authenticated by a web UI session.
+	SessionInfoKey ContextKey = "session_info"
 )
 
 // RateLimiter implements a simple in-memory rate limiter.
@@ -218,7 +222,8 @@ func authenticateSession(
 	a *auth.Authenticator, logger *slog.Logger, next http.Handler,
 	w http.ResponseWriter, r *http.Request, token string,
 ) {
-	if !a.ValidateSession(r.Context(), token) {
+	info, ok := a.Session(r.Context(), token)
+	if !ok {
 		logger.Info("API request with invalid or expired session",
 			"request_id", GetRequestID(r),
 			"path", r.URL.Path,
@@ -237,7 +242,20 @@ func authenticateSession(
 		writeAuthError(w, r, http.StatusForbidden, "Cross-origin request rejected", "")
 		return
 	}
-	next.ServeHTTP(w, r)
+	// OIDC sessions carry a role and get exactly its permissions; API key
+	// sessions carry none and keep the key's unrestricted access.
+	if info.Role != "" && !auth.RoleAllows(info.Role, r.Method, strings.TrimPrefix(r.URL.Path, apiPrefixV1)) {
+		logger.Warn("Request denied by session role",
+			"request_id", GetRequestID(r),
+			"method", r.Method,
+			"path", r.URL.Path,
+			"role", info.Role,
+			"remote_addr", getClientIP(r))
+		writeAuthError(w, r, http.StatusForbidden, "Your role does not allow this action",
+			"Signed in as "+info.Role)
+		return
+	}
+	next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), SessionInfoKey, info)))
 }
 
 // crossOriginUnsafe reports a state-changing request sent from another

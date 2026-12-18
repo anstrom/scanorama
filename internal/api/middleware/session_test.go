@@ -183,3 +183,56 @@ func TestAuthenticationWith_SessionEndpointRejectsCrossOrigin(t *testing.T) {
 	h.ServeHTTP(w, req)
 	assert.Equal(t, http.StatusOK, w.Code)
 }
+
+func TestAuthenticationWith_OIDCSessionRole(t *testing.T) {
+	const issuer = "https://idp.example/tenant"
+	a := auth.NewAuthenticatorWith(true, []string{"cfg-key"}, nil, &memSessions{byHash: map[string]*auth.Session{}}).
+		WithOIDCIssuer(issuer)
+	var seen *auth.SessionInfo
+	h := AuthenticationWith(a, createTestLogger())(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen, _ = r.Context().Value(SessionInfoKey).(*auth.SessionInfo)
+		w.WriteHeader(http.StatusOK)
+	}))
+	login := func(role string) string {
+		token, _, err := a.LoginOIDC(context.Background(),
+			auth.OIDCIdentity{Issuer: issuer, Subject: "u-" + role, DisplayName: role, Role: role}, time.Hour)
+		require.NoError(t, err)
+		return token
+	}
+	keyToken, _, err := a.Login(context.Background(), "cfg-key", time.Hour)
+	require.NoError(t, err)
+	reader, operator, admin := login(auth.RoleReadonly), login(auth.RoleOperator), login(auth.RoleAdmin)
+
+	tests := []struct {
+		name, method, path, token string
+		status                    int
+	}{
+		{"reader reads", http.MethodGet, "/api/v1/hosts", reader, http.StatusOK},
+		{"reader cannot write", http.MethodPost, "/api/v1/scans", reader, http.StatusForbidden},
+		{"reader cannot delete", http.MethodDelete, "/api/v1/hosts/1", reader, http.StatusForbidden},
+		{"reader cannot list sessions", http.MethodGet, "/api/v1/auth/sessions", reader, http.StatusForbidden},
+		{"operator starts a scan", http.MethodPost, "/api/v1/scans/1/start", operator, http.StatusOK},
+		{"operator cannot change settings", http.MethodPut, "/api/v1/admin/settings", operator, http.StatusForbidden},
+		{"admin changes settings", http.MethodPut, "/api/v1/admin/settings", admin, http.StatusOK},
+		{"admin revokes sessions", http.MethodDelete, "/api/v1/auth/sessions/1", admin, http.StatusOK},
+		{"API key session is not limited", http.MethodPut, "/api/v1/admin/settings", keyToken, http.StatusOK},
+		{"reader can sign out", http.MethodDelete, "/api/v1/auth/session", reader, http.StatusOK},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(tt.method, tt.path, http.NoBody)
+			req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: tt.token})
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, req)
+			assert.Equal(t, tt.status, w.Code)
+		})
+	}
+
+	t.Run("session info reaches the handler", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/hosts", http.NoBody)
+		req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: operator})
+		h.ServeHTTP(httptest.NewRecorder(), req)
+		require.NotNil(t, seen)
+		assert.Equal(t, auth.RoleOperator, seen.Role)
+	})
+}
