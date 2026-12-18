@@ -20,6 +20,7 @@ import (
 var scheduleColumns = []string{
 	"id", "name", "type", "cron_expression", "config",
 	"enabled", "last_run", "next_run", "created_at", "updated_at", "network_name",
+	"run_count", "success_count", "error_count", "last_run_duration_ms", "last_error",
 }
 
 // ── GetSchedule ───────────────────────────────────────────────────────────────
@@ -58,6 +59,7 @@ func TestGetSchedule_Unit(t *testing.T) {
 			sqlmock.NewRows(scheduleColumns).AddRow(
 				id, "Daily Scan", "scan", "0 0 * * *", []byte("{}"),
 				true, nil, nil, now, now.Add(time.Minute), "Office LAN",
+				5, 3, 1, 2500, "1 of 4 host scans failed",
 			),
 		)
 
@@ -68,6 +70,12 @@ func TestGetSchedule_Unit(t *testing.T) {
 		assert.Equal(t, "scan", s.JobType)
 		assert.Equal(t, now.Add(time.Minute), s.UpdatedAt, "updated_at is read from its column")
 		assert.Equal(t, "Office LAN", s.NetworkName, "the network's name is read")
+		assert.Equal(t, 5, s.RunCount)
+		assert.Equal(t, 3, s.SuccessCount)
+		assert.Equal(t, 1, s.ErrorCount)
+		require.NotNil(t, s.LastRunDurationMs)
+		assert.Equal(t, 2500, *s.LastRunDurationMs)
+		assert.Equal(t, "1 of 4 host scans failed", s.LastError)
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 }
@@ -218,7 +226,7 @@ func TestCreateSchedule_Unit(t *testing.T) {
 		mock.ExpectQuery("INSERT INTO scheduled_jobs").WillReturnRows(
 			sqlmock.NewRows(scheduleColumns).AddRow(
 				id, "S", "scan", "* * * * *", []byte("{}"),
-				true, nil, nil, now, now.Add(time.Minute), "Office LAN",
+				true, nil, nil, now, now.Add(time.Minute), "Office LAN", 0, 0, 0, nil, "",
 			),
 		)
 
@@ -347,6 +355,7 @@ func TestUpdateSchedule_SetsUpdatedAt(t *testing.T) {
 		WithArgs(name, id).
 		WillReturnRows(sqlmock.NewRows(scheduleColumns).AddRow(
 			id, name, "scan", "0 0 * * *", []byte("{}"), true, nil, nil, now, now.Add(time.Minute), "Office LAN",
+			0, 0, 0, nil, "",
 		))
 
 	s, err := NewScheduleRepository(db).UpdateSchedule(context.Background(), id, UpdateScheduleInput{Name: &name})

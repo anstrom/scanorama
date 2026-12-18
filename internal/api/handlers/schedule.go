@@ -141,13 +141,22 @@ type ScheduleResponse struct {
 	Limit             int    `json:"limit,omitempty"`
 	Status            string `json:"status"`
 	// Timezone is the zone the scheduler evaluates cron expressions in.
-	Timezone     string         `json:"timezone"`
-	LastRun      *time.Time     `json:"last_run,omitempty"`
-	NextRun      *time.Time     `json:"next_run,omitempty"`
-	RunCount     int            `json:"run_count"`
-	SuccessCount int            `json:"success_count"`
-	ErrorCount   int            `json:"error_count"`
-	LastError    string         `json:"last_error,omitempty"`
+	Timezone string     `json:"timezone"`
+	LastRun  *time.Time `json:"last_run,omitempty"`
+	NextRun  *time.Time `json:"next_run,omitempty"`
+	// RunCount counts the schedule's runs, including skipped ones (its network
+	// was disabled or gone, or already being discovered).
+	RunCount int `json:"run_count"`
+	// SuccessCount counts runs that succeeded: a scan run whose host scans all
+	// succeeded, a discovery run whose discovery completed, a smart scan run
+	// whose batch was queued (the queued scans are not waited for).
+	SuccessCount int `json:"success_count"`
+	// ErrorCount counts runs that failed.
+	ErrorCount int `json:"error_count"`
+	// LastError is why the last run failed; absent when it did not.
+	LastError string `json:"last_error,omitempty"`
+	// LastDuration is how long the last run took, in nanoseconds: for a
+	// smart scan run, until its batch was queued.
 	LastDuration *time.Duration `json:"last_duration,omitempty"`
 	AvgDuration  *time.Duration `json:"avg_duration,omitempty"`
 	CreatedAt    time.Time      `json:"created_at"`
@@ -1066,6 +1075,15 @@ func (h *ScheduleHandler) scheduleToResponse(schedule *db.Schedule) ScheduleResp
 		CreatedAt:   schedule.CreatedAt,
 		UpdatedAt:   schedule.UpdatedAt,
 		NetworkName: schedule.NetworkName,
+
+		RunCount:     schedule.RunCount,
+		SuccessCount: schedule.SuccessCount,
+		ErrorCount:   schedule.ErrorCount,
+		LastError:    schedule.LastError,
+	}
+	if schedule.LastRunDurationMs != nil {
+		d := time.Duration(*schedule.LastRunDurationMs) * time.Millisecond
+		resp.LastDuration = &d
 	}
 
 	resp.NextRun = responseNextRun(schedule, time.Now())

@@ -79,3 +79,34 @@ func TestUpdateScheduledJobRun_Counts(t *testing.T) {
 	assert.Equal(t, 2, s.errors)
 	assert.Equal(t, 0, s.fail, "a success ends the failure streak")
 }
+
+// TestGetSchedule_ReturnsRunCounts: a schedule read back carries the counts,
+// duration and error its runs recorded.
+func TestGetSchedule_ReturnsRunCounts(t *testing.T) {
+	ctx := context.Background()
+	database, _ := newDiscoveryScratchDB(ctx, t, "")
+	id := uuid.New()
+	require.NoError(t, NewSchedulerRepository(database).InsertScheduledJob(ctx, &ScheduledJob{
+		ID: id, Name: "read-back", Type: ScheduledJobTypeScan, CronExpression: "0 2 * * *",
+		Config: JSONB(`{}`), Enabled: true, CreatedAt: time.Now(),
+	}))
+
+	schedules := NewScheduleRepository(database)
+	fresh, err := schedules.GetSchedule(ctx, id)
+	require.NoError(t, err)
+	assert.Equal(t, 0, fresh.RunCount)
+	assert.Nil(t, fresh.LastRunDurationMs)
+	assert.Empty(t, fresh.LastError)
+
+	require.NoError(t, NewSchedulerRepository(database).UpdateScheduledJobRun(ctx, id, ScheduledJobRun{
+		LastRun: time.Now(), Status: ScheduledRunFailed, Duration: 1200 * time.Millisecond, Error: "boom",
+	}))
+	got, err := schedules.GetSchedule(ctx, id)
+	require.NoError(t, err)
+	assert.Equal(t, 1, got.RunCount)
+	assert.Equal(t, 0, got.SuccessCount)
+	assert.Equal(t, 1, got.ErrorCount)
+	require.NotNil(t, got.LastRunDurationMs)
+	assert.Equal(t, 1200, *got.LastRunDurationMs)
+	assert.Equal(t, "boom", got.LastError)
+}

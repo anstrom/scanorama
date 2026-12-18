@@ -33,7 +33,8 @@ func NewScheduleRepository(db *DB) *ScheduleRepository {
 const scheduleSelectColumns = `id, name, type, cron_expression, config, enabled, last_run, next_run,
 		created_at, updated_at,
 		COALESCE((SELECT n.name FROM networks n WHERE n.id::text = scheduled_jobs.config->>'network_id'), '')
-			AS network_name`
+			AS network_name,
+		run_count, success_count, error_count, last_run_duration_ms, COALESCE(last_error, '')`
 
 // scanScheduleRow scans a single row from the scheduled_jobs table into a Schedule.
 // The columns are scheduleSelectColumns.
@@ -58,6 +59,11 @@ func scanScheduleRow(row interface {
 		&s.CreatedAt,
 		&s.UpdatedAt,
 		&s.NetworkName,
+		&s.RunCount,
+		&s.SuccessCount,
+		&s.ErrorCount,
+		&s.LastRunDurationMs,
+		&s.LastError,
 	); err != nil {
 		return nil, err
 	}

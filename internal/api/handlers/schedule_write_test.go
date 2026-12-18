@@ -351,3 +351,42 @@ func TestScheduleToResponse_NetworkName(t *testing.T) {
 	assert.Equal(t, "Office LAN", m["network_name"])
 	assert.Equal(t, "550e8400-e29b-41d4-a716-446655440000", m["network_id"])
 }
+
+// #1461: a schedule's run counters, last duration and last error are returned.
+func TestScheduleHandler_GetSchedule_RunCounts(t *testing.T) {
+	h, store, ctrl := newScheduleHandlerWithMock(t)
+	defer ctrl.Finish()
+
+	id := uuid.New()
+	schedule := makeSchedule(id, "Daily")
+	durationMs := 2500
+	schedule.RunCount, schedule.SuccessCount, schedule.ErrorCount = 5, 3, 1
+	schedule.LastRunDurationMs = &durationMs
+	schedule.LastError = "1 of 4 host scans failed"
+	store.EXPECT().GetSchedule(gomock.Any(), id).Return(schedule, nil)
+
+	router, _ := routerWithID(http.MethodGet, "/api/v1/schedules/{id}", h.GetSchedule)
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/schedules/"+id.String(), nil))
+
+	require.Equal(t, http.StatusOK, w.Code)
+	var raw map[string]any
+	require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
+	assert.Equal(t, float64(5), raw["run_count"])
+	assert.Equal(t, float64(3), raw["success_count"])
+	assert.Equal(t, float64(1), raw["error_count"])
+	assert.Equal(t, "1 of 4 host scans failed", raw["last_error"])
+	assert.Equal(t, float64(2500*time.Millisecond), raw["last_duration"])
+}
+
+// A schedule that never ran has zero counts and no last duration or error.
+func TestScheduleToResponse_NeverRun(t *testing.T) {
+	h := createTestScheduleHandler(t)
+	raw, err := json.Marshal(h.scheduleToResponse(makeSchedule(uuid.New(), "New")))
+	require.NoError(t, err)
+	var m map[string]any
+	require.NoError(t, json.Unmarshal(raw, &m))
+	assert.Equal(t, float64(0), m["run_count"])
+	assert.NotContains(t, m, "last_duration")
+	assert.NotContains(t, m, "last_error")
+}
