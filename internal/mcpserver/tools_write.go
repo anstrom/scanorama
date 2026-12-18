@@ -1,0 +1,376 @@
+package mcpserver
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/google/jsonschema-go/jsonschema"
+	"github.com/google/uuid"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/anstrom/scanorama/internal/api/handlers"
+)
+
+// Limits on write tool input.
+const (
+	// reasonPrefix marks a reason stored by this server, so the host panel
+	// reads "Set by an assistant: …".
+	reasonPrefix = "Set by an assistant: "
+	// maxReasonRunes keeps the prefixed reason within the API's 500.
+	maxReasonRunes     = 450
+	maxReclassifyHosts = 25
+	maxTagsPerCall     = 20
+	maxNotesRunes      = 10000
+	maxCustomNameRunes = 255
+	// automatic is the device_type and OS value that hands a host back to
+	// detection.
+	automatic = "automatic"
+)
+
+// SetDeviceTypeInput is set_device_type's input.
+type SetDeviceTypeInput struct {
+	HostID     string `json:"host_id" jsonschema:"the host's UUID"`
+	DeviceType string `json:"device_type" jsonschema:"the device type, or automatic to clear a manual type"`
+	Reason     string `json:"reason,omitempty" jsonschema:"the evidence the type rests on; required unless automatic"`
+}
+
+// SetOSInput is set_os's input.
+type SetOSInput struct {
+	HostID    string `json:"host_id" jsonschema:"the host's UUID"`
+	Family    string `json:"family,omitempty" jsonschema:"the OS family; required unless automatic"`
+	Name      string `json:"name,omitempty" jsonschema:"the full OS name, e.g. Apple tvOS"`
+	Version   string `json:"version,omitempty" jsonschema:"the OS version, e.g. 17.4"`
+	Automatic bool   `json:"automatic,omitempty" jsonschema:"clear a manual OS and restore the detected one"`
+	Reason    string `json:"reason,omitempty" jsonschema:"the evidence the OS rests on; required unless automatic"`
+}
+
+// SetCustomNameInput is set_custom_name's input.
+type SetCustomNameInput struct {
+	HostID string `json:"host_id" jsonschema:"the host's UUID"`
+	Name   string `json:"name" jsonschema:"the display name; empty clears it"`
+}
+
+// TagsInput is add_tags' and remove_tags' input.
+type TagsInput struct {
+	HostID string   `json:"host_id" jsonschema:"the host's UUID"`
+	Tags   []string `json:"tags" jsonschema:"the tags"`
+}
+
+// SetNotesInput is set_notes' input.
+type SetNotesInput struct {
+	HostID string `json:"host_id" jsonschema:"the host's UUID"`
+	Notes  string `json:"notes" jsonschema:"the notes, replacing the current ones; empty clears them"`
+}
+
+// ReclassifyInput is reclassify's input.
+type ReclassifyInput struct {
+	HostIDs []string `json:"host_ids" jsonschema:"the hosts' UUIDs"`
+}
+
+// StartHostScanInput is start_host_scan's input.
+type StartHostScanInput struct {
+	HostID    string `json:"host_id" jsonschema:"the host's UUID"`
+	ProfileID string `json:"profile_id,omitempty" jsonschema:"scan profile ID; omit for the Smart Scan's choice"`
+}
+
+func hostIDSchema(p map[string]*jsonschema.Schema) {
+	p["host_id"].Format = "uuid"
+}
+
+func (t *tools) addWriteTools(s *mcp.Server) {
+	mcp.AddTool(s, &mcp.Tool{
+		Name: "set_device_type",
+		Description: "Set a host's device type by hand, with the reason, or pass automatic to hand the host " +
+			"back to the classifier. A manual type is never overwritten by scans. The reason is shown in " +
+			"the host panel as \"Set by an assistant: ...\". Ask the user before calling.",
+		Annotations: overwrite("Set device type"),
+		InputSchema: schemaFor[SetDeviceTypeInput](func(p map[string]*jsonschema.Schema) {
+			hostIDSchema(p)
+			p[keyDeviceType].Enum = append(deviceTypeEnum(), automatic)
+			p["reason"].MaxLength = intPtr(maxReasonRunes)
+		}),
+	}, t.setDeviceType)
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name: "set_os",
+		Description: "Set a host's OS by hand (family, name, version) with the reason, or pass automatic " +
+			"to restore the detected OS. Scans keep a manual OS, and the device type is reclassified. " +
+			"Ask the user before calling.",
+		Annotations: overwrite("Set OS"),
+		InputSchema: schemaFor[SetOSInput](func(p map[string]*jsonschema.Schema) {
+			hostIDSchema(p)
+			p["family"].Enum = osFamilyEnum()
+			p["name"].MaxLength = intPtr(100)    //nolint:mnd // API limit
+			p["version"].MaxLength = intPtr(100) //nolint:mnd // API limit
+			p["reason"].MaxLength = intPtr(maxReasonRunes)
+		}),
+	}, t.setOS)
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "set_custom_name",
+		Description: "Set the name a host is shown with, or clear it with an empty name. Ask the user first.",
+		Annotations: overwrite("Set custom name"),
+		InputSchema: schemaFor[SetCustomNameInput](func(p map[string]*jsonschema.Schema) {
+			hostIDSchema(p)
+			p["name"].MaxLength = intPtr(maxCustomNameRunes)
+		}),
+	}, t.setCustomName)
+
+	tagSchema := schemaFor[TagsInput](func(p map[string]*jsonschema.Schema) {
+		hostIDSchema(p)
+		p["tags"].MinItems, p["tags"].MaxItems = intPtr(1), intPtr(maxTagsPerCall)
+	})
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "add_tags",
+		Description: "Add tags to a host; existing tags stay. Ask the user first.",
+		Annotations: &mcp.ToolAnnotations{
+			Title: "Add tags", DestructiveHint: additive, IdempotentHint: true, OpenWorldHint: closedWorld,
+		},
+		InputSchema: tagSchema,
+	}, t.tags(http.MethodPost))
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "remove_tags",
+		Description: "Remove tags from a host. Ask the user first.",
+		Annotations: overwrite("Remove tags"),
+		InputSchema: tagSchema,
+	}, t.tags(http.MethodDelete))
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "set_notes",
+		Description: "Replace a host's free-form notes, or clear them with empty notes. Ask the user first.",
+		Annotations: overwrite("Set notes"),
+		InputSchema: schemaFor[SetNotesInput](func(p map[string]*jsonschema.Schema) {
+			hostIDSchema(p)
+			p["notes"].MaxLength = intPtr(maxNotesRunes)
+		}),
+	}, t.setNotes)
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name: "reclassify",
+		Description: "Re-run the device type classifier now on hosts whose type is inferred, from their " +
+			"stored evidence. Hosts with a manual type are reported and left alone. Ask the user first.",
+		Annotations: overwrite("Reclassify"),
+		InputSchema: schemaFor[ReclassifyInput](func(p map[string]*jsonschema.Schema) {
+			p["host_ids"].MinItems, p["host_ids"].MaxItems = intPtr(1), intPtr(maxReclassifyHosts)
+		}),
+	}, t.reclassify)
+}
+
+func (t *tools) addScanTools(s *mcp.Server) {
+	mcp.AddTool(s, &mcp.Tool{
+		Name: "start_host_scan",
+		Description: "Queue a scan of one host: with a profile ID, that profile's scan; without, the Smart " +
+			"Scan's next step for what the host is missing. A scan sends traffic on the network. Ask the " +
+			"user first.",
+		Annotations: &mcp.ToolAnnotations{Title: "Start host scan", DestructiveHint: additive},
+		InputSchema: schemaFor[StartHostScanInput](func(p map[string]*jsonschema.Schema) {
+			hostIDSchema(p)
+			p["profile_id"].MinLength = intPtr(1)
+		}),
+	}, t.startHostScan)
+}
+
+// validHostID checks a host ID before it goes into a URL path.
+func validHostID(id string) error {
+	if _, err := uuid.Parse(id); err != nil {
+		return fmt.Errorf("host_id %q is not a UUID", id)
+	}
+	return nil
+}
+
+// assistantReason checks a reason and marks it as an assistant's. It is
+// cleaned like device text, since it often quotes it.
+func assistantReason(reason string) (string, error) {
+	if utf8.RuneCountInString(reason) > maxReasonRunes {
+		return "", fmt.Errorf("reason too long (max %d characters)", maxReasonRunes)
+	}
+	reason = cleanN(reason, maxReasonRunes)
+	if reason == "" {
+		return "", errors.New("reason is required: name the evidence the choice rests on")
+	}
+	return reasonPrefix + reason, nil
+}
+
+// writeResult reports the host after a change.
+func writeResult(h *handlers.HostResponse) (*mcp.CallToolResult, any, error) {
+	return result(struct {
+		Host hostSummary `json:"host"`
+	}{summarize(h)}, true)
+}
+
+// put sends a write for one host and returns the updated host.
+func (t *tools) put(ctx context.Context, method, hostID, path string, body any) (*mcp.CallToolResult, any, error) {
+	if err := validHostID(hostID); err != nil {
+		return nil, nil, err
+	}
+	if err := t.requireAuth(ctx); err != nil {
+		return nil, nil, err
+	}
+	var h handlers.HostResponse
+	if err := t.c.send(ctx, method, "/hosts/"+hostID+path, body, &h); err != nil {
+		return nil, nil, err
+	}
+	return writeResult(&h)
+}
+
+func (t *tools) setDeviceType(ctx context.Context, _ *mcp.CallToolRequest, in SetDeviceTypeInput) (
+	*mcp.CallToolResult, any, error,
+) {
+	if in.DeviceType == automatic {
+		if strings.TrimSpace(in.Reason) != "" {
+			return nil, nil, errors.New("automatic takes no reason")
+		}
+		return t.put(ctx, http.MethodPut, in.HostID, "/device-type", map[string]any{keyDeviceType: nil})
+	}
+	reason, err := assistantReason(in.Reason)
+	if err != nil {
+		return nil, nil, err
+	}
+	return t.put(ctx, http.MethodPut, in.HostID, "/device-type",
+		map[string]any{keyDeviceType: in.DeviceType, "reason": reason})
+}
+
+func (t *tools) setOS(ctx context.Context, _ *mcp.CallToolRequest, in SetOSInput) (
+	*mcp.CallToolResult, any, error,
+) {
+	if in.Automatic {
+		if in.Family != "" || in.Name != "" || in.Version != "" || strings.TrimSpace(in.Reason) != "" {
+			return nil, nil, errors.New("automatic takes no family, name, version or reason")
+		}
+		return t.put(ctx, http.MethodPut, in.HostID, "/os", handlers.HostOSRequest{Automatic: true})
+	}
+	if in.Family == "" {
+		return nil, nil, errors.New("family is required (or set automatic)")
+	}
+	reason, err := assistantReason(in.Reason)
+	if err != nil {
+		return nil, nil, err
+	}
+	return t.put(ctx, http.MethodPut, in.HostID, "/os", handlers.HostOSRequest{
+		Family: in.Family, Name: in.Name, Version: in.Version, Reason: reason,
+	})
+}
+
+func (t *tools) setCustomName(ctx context.Context, _ *mcp.CallToolRequest, in SetCustomNameInput) (
+	*mcp.CallToolResult, any, error,
+) {
+	var name *string
+	if n := strings.TrimSpace(in.Name); n != "" {
+		name = &n
+	}
+	return t.put(ctx, http.MethodPatch, in.HostID, "/custom-name", handlers.CustomNameRequest{CustomName: name})
+}
+
+func (t *tools) tags(method string) mcp.ToolHandlerFor[TagsInput, any] {
+	return func(ctx context.Context, _ *mcp.CallToolRequest, in TagsInput) (*mcp.CallToolResult, any, error) {
+		tags := make([]string, 0, len(in.Tags))
+		for _, tag := range in.Tags {
+			if tag = strings.TrimSpace(tag); tag != "" {
+				tags = append(tags, tag)
+			}
+		}
+		if len(tags) == 0 {
+			return nil, nil, errors.New("tags must name at least one tag")
+		}
+		return t.put(ctx, method, in.HostID, "/tags", map[string][]string{"tags": tags})
+	}
+}
+
+func (t *tools) setNotes(ctx context.Context, _ *mcp.CallToolRequest, in SetNotesInput) (
+	*mcp.CallToolResult, any, error,
+) {
+	notes := in.Notes
+	return t.put(ctx, http.MethodPut, in.HostID, "", handlers.HostUpdateRequest{Notes: &notes})
+}
+
+// reclassifyOutcome is one host's result in reclassify.
+type reclassifyOutcome struct {
+	HostID string       `json:"host_id"`
+	Host   *hostSummary `json:"host,omitempty"`
+	Error  string       `json:"error,omitempty"`
+}
+
+func (t *tools) reclassify(ctx context.Context, _ *mcp.CallToolRequest, in ReclassifyInput) (
+	*mcp.CallToolResult, any, error,
+) {
+	for _, id := range in.HostIDs {
+		if err := validHostID(id); err != nil {
+			return nil, nil, err
+		}
+	}
+	if err := t.requireAuth(ctx); err != nil {
+		return nil, nil, err
+	}
+	out := make([]reclassifyOutcome, 0, len(in.HostIDs))
+	for _, id := range in.HostIDs {
+		var h handlers.HostResponse
+		err := t.c.send(ctx, http.MethodPost, "/hosts/"+id+"/device-type/reclassify", nil, &h)
+		switch {
+		case err == nil:
+			s := summarize(&h)
+			out = append(out, reclassifyOutcome{HostID: id, Host: &s})
+		case isStatus(err, http.StatusConflict), isStatus(err, http.StatusNotFound):
+			// Expected per host: a manual type, or an unknown ID.
+			out = append(out, reclassifyOutcome{HostID: id, Error: err.Error()})
+		default:
+			return nil, nil, err
+		}
+	}
+	return result(struct {
+		Results []reclassifyOutcome `json:"results"`
+	}{out}, true)
+}
+
+func (t *tools) startHostScan(ctx context.Context, _ *mcp.CallToolRequest, in StartHostScanInput) (
+	*mcp.CallToolResult, any, error,
+) {
+	if err := validHostID(in.HostID); err != nil {
+		return nil, nil, err
+	}
+	if err := t.requireAuth(ctx); err != nil {
+		return nil, nil, err
+	}
+	if in.ProfileID == "" {
+		var trig struct {
+			Queued  bool   `json:"queued"`
+			ScanID  string `json:"scan_id,omitempty"`
+			Message string `json:"message,omitempty"`
+		}
+		err := t.c.send(ctx, http.MethodPost, "/smart-scan/hosts/"+in.HostID+"/trigger", nil, &trig)
+		if err != nil {
+			return nil, nil, err
+		}
+		return result(trig, false)
+	}
+
+	h, err := t.fetchHost(ctx, in.HostID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if h.IgnoreScanning {
+		return nil, nil, errors.New("this host is excluded from scanning (ignore_scanning); " +
+			"the user has to include it again first")
+	}
+	profile := in.ProfileID
+	var scan handlers.ScanResponse
+	err = t.c.send(ctx, http.MethodPost, "/scans", handlers.ScanRequest{
+		Name:      "Assistant scan: " + h.IPAddress,
+		Targets:   []string{h.IPAddress},
+		ProfileID: &profile,
+	}, &scan)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := t.c.send(ctx, http.MethodPost, "/scans/"+scan.ID.String()+"/start", nil, &scan); err != nil {
+		return nil, nil, fmt.Errorf("scan %s was created but not started: %w", scan.ID, err)
+	}
+	return result(struct {
+		Queued bool   `json:"queued"`
+		ScanID string `json:"scan_id"`
+		Status string `json:"status"`
+	}{true, scan.ID.String(), scan.Status}, false)
+}
