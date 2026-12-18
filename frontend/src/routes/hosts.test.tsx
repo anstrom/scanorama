@@ -1464,7 +1464,7 @@ describe("HostsPage", () => {
       } as unknown as ReturnType<typeof useHostScans>);
 
       const panel = await openPanel();
-      const nextBtn = within(panel).getByRole("button", { name: /next/i });
+      const nextBtn = within(panel).getByRole("button", { name: "Next →" });
       await userEvent.click(nextBtn);
 
       expect(mockUseHostScans).toHaveBeenCalledWith(
@@ -2671,5 +2671,148 @@ describe("HostsPage URL state", () => {
     await userEvent.click(screen.getByLabelText("Select all hosts on this page"));
     await userEvent.click(screen.getByRole("button", { name: /next page/i }));
     expect(screen.getByText("3 selected")).toBeInTheDocument();
+  });
+
+  // ── Previous / next host ─────────────────────────────────────
+
+  describe("previous and next host", () => {
+    // Five hosts on two pages of three and two; the mock follows the page param.
+    const page1 = mockHosts.slice(0, 3);
+    const page2 = [
+      { ...mockHosts[0]!, id: "host-4", ip_address: "192.168.1.4" },
+      { ...mockHosts[0]!, id: "host-5", ip_address: "192.168.1.5" },
+    ];
+    function twoPages() {
+      mockUseHosts.mockImplementation(((params: { page?: number }) =>
+        makeUseHostsResult({
+          data: {
+            data: params.page === 2 ? page2 : page1,
+            pagination: {
+              page: params.page ?? 1,
+              page_size: 3,
+              total_items: 5,
+              total_pages: 2,
+            },
+          },
+        })) as never);
+    }
+    const prev = () => screen.getByRole("button", { name: "Previous host" });
+    const next = () => screen.getByRole("button", { name: "Next host" });
+
+    it("shows the position and disables Previous on the first host", () => {
+      urlState.reset({ hostId: "host-1", size: 3 });
+      twoPages();
+      render(<HostsPage />);
+      expect(within(screen.getByRole("dialog", { name: /host details/i })).getByText("1 of 5")).toBeInTheDocument();
+      expect(prev()).toBeDisabled();
+      expect(next()).toBeEnabled();
+    });
+
+    it("moves to the next host, keeping the list view and replacing the entry", async () => {
+      urlState.reset({ status: "up", size: 3 });
+      twoPages();
+      render(<HostsPage />);
+      await userEvent.click(screen.getAllByRole("row")[1]!);
+      const entries = urlState.length;
+      await userEvent.click(next());
+      expect(urlState.search).toEqual({ status: "up", size: 3, hostId: "host-2" });
+      expect(urlState.length).toBe(entries);
+      expect(screen.getByText("2 of 5")).toBeInTheDocument();
+      await userEvent.click(prev());
+      expect(urlState.search).toEqual({ status: "up", size: 3, hostId: "host-1" });
+    });
+
+    it("Back closes the panel after stepping through hosts", async () => {
+      twoPages();
+      render(<HostsPage />);
+      await userEvent.click(screen.getAllByRole("row")[1]!);
+      await userEvent.click(next());
+      await userEvent.click(next());
+      act(() => urlState.back());
+      expect(urlState.search).toEqual({});
+      expect(screen.queryByRole("dialog", { name: /host details/i })).not.toBeInTheDocument();
+    });
+
+    it("continues on the next page from the last host of a page", async () => {
+      urlState.reset({ hostId: "host-3", size: 3 });
+      twoPages();
+      render(<HostsPage />);
+      expect(screen.getByText("3 of 5")).toBeInTheDocument();
+      await userEvent.click(next());
+      await waitFor(() =>
+        expect(urlState.search).toEqual({ size: 3, page: 2, hostId: "host-4" }),
+      );
+      expect(screen.getByText("4 of 5")).toBeInTheDocument();
+    });
+
+    it("continues on the previous page from the first host of a page", async () => {
+      urlState.reset({ hostId: "host-4", page: 2, size: 3 });
+      twoPages();
+      render(<HostsPage />);
+      await userEvent.click(prev());
+      await waitFor(() => expect(urlState.search).toEqual({ size: 3, hostId: "host-3" }));
+    });
+
+    it("disables Next on the last host of the last page", () => {
+      urlState.reset({ hostId: "host-5", page: 2, size: 3 });
+      twoPages();
+      render(<HostsPage />);
+      expect(screen.getByText("5 of 5")).toBeInTheDocument();
+      expect(next()).toBeDisabled();
+      expect(prev()).toBeEnabled();
+    });
+
+    it("offers no stepping for a host that is not in the list", () => {
+      urlState.reset({ hostId: "host-elsewhere" });
+      render(<HostsPage />);
+      expect(screen.getByRole("dialog", { name: /host details/i })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Next host" })).not.toBeInTheDocument();
+    });
+
+    it("drops the certificate port when switching to another host", async () => {
+      urlState.reset({ hostId: "host-1", certPort: 443, size: 3 });
+      twoPages();
+      render(<HostsPage />);
+      await userEvent.click(next());
+      expect(urlState.search).toEqual({ size: 3, hostId: "host-2" });
+    });
+
+    it("drops the certificate port when opening a host from the list", async () => {
+      urlState.reset({ hostId: "host-1", certPort: 443 });
+      render(<HostsPage />);
+      await userEvent.click(
+        within(screen.getByRole("dialog", { name: /host details/i })).getByRole("button", { name: "Close panel" }),
+      );
+      await userEvent.click(screen.getAllByRole("row")[2]!);
+      expect(urlState.search).toEqual({ hostId: "host-2" });
+    });
+
+    it("does not open a host on the next page after the panel was closed", async () => {
+      urlState.reset({ hostId: "host-3", size: 3 });
+      mockUseHosts.mockImplementation(((params: { page?: number }) =>
+        makeUseHostsResult({
+          data: {
+            data: params.page === 2 ? page2 : page1,
+            // The next page loads late: it still reports page 1.
+            pagination: { page: 1, page_size: 3, total_items: 5, total_pages: 2 },
+          },
+        })) as never);
+      render(<HostsPage />);
+      await userEvent.click(next());
+      expect(urlState.search).toEqual({ size: 3, page: 2, hostId: "host-3" });
+      await userEvent.click(
+        within(screen.getByRole("dialog", { name: /host details/i })).getByRole("button", { name: "Close panel" }),
+      );
+      // The page now reports itself as loaded.
+      mockUseHosts.mockImplementation(((params: { page?: number }) =>
+        makeUseHostsResult({
+          data: {
+            data: params.page === 2 ? page2 : page1,
+            pagination: { page: params.page ?? 1, page_size: 3, total_items: 5, total_pages: 2 },
+          },
+        })) as never);
+      await userEvent.selectOptions(screen.getByRole("combobox", { name: /filter by status/i }), "up");
+      expect(urlState.search.hostId).toBeUndefined();
+    });
   });
 });

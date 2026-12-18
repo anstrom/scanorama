@@ -43,7 +43,7 @@ import { ExportButton } from "../components/export-button";
 import { useTableKeyNav } from "../hooks/use-table-key-nav";
 import { FilterBuilder } from "../components/filter-builder";
 import type { FilterGroup } from "../lib/filter-expr";
-import { deserializeFilter, serializeFilter } from "../lib/filter-expr";
+import { parseFilterParam, serializeFilter } from "../lib/filter-expr";
 import { useTags } from "../api/hooks/use-tags";
 import { useGroups, useAddHostsToGroup } from "../api/hooks/use-groups";
 import { InlineEditText } from "../components/inline-edit-text";
@@ -76,7 +76,7 @@ import {
 } from "./hosts/search";
 import type { HostResponse, HostWithDetails } from "./hosts/types";
 import { BulkActionBar } from "./hosts/bulk-bar";
-import { HostDetailPanel } from "./hosts/host-detail-panel";
+import { HostDetailPanel, type HostListNav } from "./hosts/host-detail-panel";
 import { HostScanPanel } from "./hosts/host-scan-panel";
 
 type HostStatus = "all" | "up" | "down" | "unknown" | "gone";
@@ -95,12 +95,6 @@ const HOST_COLUMNS: ColumnDef[] = [
   { key: "last_seen", label: "Last Seen" },
   { key: "scans", label: "Scans" },
 ];
-
-function filterGroupFromParam(encoded: string | undefined): FilterGroup | null {
-  if (!encoded) return null;
-  const expr = deserializeFilter(encoded);
-  return expr && "op" in expr && "conditions" in expr ? (expr as FilterGroup) : null;
-}
 
 export function HostsPage() {
   // The list's filters, sort, page and the open host live in the URL (see
@@ -130,7 +124,7 @@ export function HostsPage() {
   const deviceTypeFilter: DeviceType | "" = isDeviceType(search.type) ? search.type : "";
   const vendorFilter = search.vendor ?? "";
   const classificationFilter: ClassificationFilter = search.class ?? "";
-  const activeFilter = useMemo(() => filterGroupFromParam(search.filter), [search.filter]);
+  const activeFilter = useMemo(() => parseFilterParam(search.filter), [search.filter]);
   const commitSearchText = useCallback(
     (q: string) => void updateSearch({ q: q || undefined }, { replace: true }),
     [updateSearch],
@@ -208,6 +202,7 @@ export function HostsPage() {
   const hosts = useMemo(() => data?.data ?? [], [data]);
   const pagination = data?.pagination;
   const totalPages = pagination?.total_pages ?? 0;
+  const totalMatching = pagination?.total_items ?? hosts.length;
 
   // The open host comes from ?hostId=. The list row, when the host is on
   // this page, shows its details at once; certificate links can also target
@@ -224,11 +219,17 @@ export function HostsPage() {
   // leaves the page; closing pushes too, so Forward reopens it.
   const openHost = useCallback(
     (host: HostResponse) => {
-      if (host.id) void navigate({ to: "/hosts", search: (prev: HostsSearch) => ({ ...prev, hostId: host.id }) });
+      if (host.id) {
+        void navigate({
+          to: "/hosts",
+          search: (prev: HostsSearch) => ({ ...prev, hostId: host.id, certPort: undefined }),
+        });
+      }
     },
     [navigate],
   );
   function closeHost() {
+    setEdgeAfterLoad(null);
     if (search.hostId) {
       void navigate({
         to: "/hosts",
@@ -236,6 +237,55 @@ export function HostsPage() {
       });
     }
   }
+
+  // Previous/next host step through the list as it is filtered and sorted,
+  // replacing the open entry so Back still leaves the panel in one step. At
+  // the end of a page they continue on the neighboring page: the page
+  // changes first, and the host at that edge opens once the page is loaded.
+  const hostIndex = hosts.findIndex((h) => h.id === search.hostId);
+  // Set while a step waits for the neighboring page; it applies only to the
+  // filters it was started under, and only while a host is open.
+  const [edgeAfterLoad, setEdgeAfterLoad] = useState<{
+    edge: "first" | "last";
+    filterKey: string;
+  } | null>(null);
+  const showHost = useCallback(
+    (hostId: string, patch: Partial<HostsSearch> = {}) =>
+      navigate({
+        to: "/hosts",
+        search: (prev: HostsSearch) => ({ ...prev, ...patch, hostId, certPort: undefined }),
+        replace: true,
+      }),
+    [navigate],
+  );
+  useEffect(() => {
+    if (!edgeAfterLoad) return;
+    if (!search.hostId || edgeAfterLoad.filterKey !== filterKey) {
+      setEdgeAfterLoad(null);
+      return;
+    }
+    if (pagination?.page !== page || hosts.length === 0) return;
+    setEdgeAfterLoad(null);
+    const target = edgeAfterLoad.edge === "first" ? hosts[0] : hosts[hosts.length - 1];
+    if (target?.id) void showHost(target.id);
+  }, [edgeAfterLoad, hosts, pagination?.page, page, showHost, search.hostId, filterKey]);
+  function stepHost(step: -1 | 1) {
+    const next = hosts[hostIndex + step];
+    if (next?.id) {
+      void showHost(next.id);
+    } else {
+      setEdgeAfterLoad({ edge: step === 1 ? "first" : "last", filterKey });
+      void updateSearch({ page: page + step }, { replace: true });
+    }
+  }
+  const listNav: HostListNav | undefined =
+    hostIndex < 0
+      ? undefined
+      : {
+          position: `${(page - 1) * pageSize + hostIndex + 1} of ${totalMatching}`,
+          onPrev: hostIndex > 0 || page > 1 ? () => stepHost(-1) : undefined,
+          onNext: hostIndex < hosts.length - 1 || page < totalPages ? () => stepHost(1) : undefined,
+        };
 
   const handleStatusChange = useCallback(
     (value: HostStatus) => void updateSearch({ status: value === "all" ? undefined : value }),
@@ -312,7 +362,6 @@ export function HostsPage() {
     }
   }, [isLoading, page, totalPages, updateSearch]);
 
-  const totalMatching = pagination?.total_items ?? hosts.length;
   // Every host, for "12 of 58 hosts" while a filter narrows the list.
   const unfilteredTotal = statsSummary?.hosts_by_status
     ? Object.values(statsSummary.hosts_by_status).reduce((a, b) => a + b, 0)
@@ -964,6 +1013,7 @@ export function HostsPage() {
             setShowFilterBuilder(true);
           }}
           allGroups={allGroups}
+          listNav={listNav}
         />
       )}
 
