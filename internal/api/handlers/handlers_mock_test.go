@@ -628,6 +628,26 @@ func TestScheduleHandler_ListSchedules_Mock(t *testing.T) {
 		assert.Len(t, data, 1)
 	})
 
+	t.Run("filters by a valid type", func(t *testing.T) {
+		types := []string{db.ScheduledJobTypeScan, db.ScheduledJobTypeDiscovery, db.ScheduledJobTypeSmartScan}
+		for _, typ := range types {
+			h, store, ctrl := newScheduleHandlerWithMock(t)
+			store.EXPECT().
+				ListSchedules(gomock.Any(), db.ScheduleFilters{JobType: typ}, 0, 50).
+				Return([]*db.Schedule{}, int64(0), nil)
+
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/schedules?type="+typ, nil)
+			w := httptest.NewRecorder()
+			h.ListSchedules(w, req)
+
+			assert.Equal(t, http.StatusOK, w.Code, typ)
+			var resp map[string]any
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+			assert.Equal(t, []any{}, resp["data"], typ)
+			ctrl.Finish()
+		}
+	})
+
 	t.Run("returns 500 on store error", func(t *testing.T) {
 		h, store, ctrl := newScheduleHandlerWithMock(t)
 		defer ctrl.Finish()
