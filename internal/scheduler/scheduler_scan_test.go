@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"sync"
@@ -248,7 +249,7 @@ func TestScheduler_UpdateJobLastRun(t *testing.T) {
 		// registered in the in-memory map, calculateNextRun returns time.Time{};
 		// use AnyArg() so the mock matches regardless of the computed value.
 		mock.ExpectExec("UPDATE scheduled_jobs SET last_run").
-			WithArgs(lastRun, sqlmock.AnyArg(), jobID).
+			WithArgs(lastRun, sqlmock.AnyArg(), db.ScheduledRunFailed, sqlmock.AnyArg(), "boom", jobID).
 			WillReturnResult(sqlmock.NewResult(0, 1))
 
 		// Create scheduler
@@ -257,7 +258,7 @@ func TestScheduler_UpdateJobLastRun(t *testing.T) {
 
 		// Execute - this method doesn't return an error, it just logs
 		ctx := context.Background()
-		s.updateJobLastRun(ctx, jobID, lastRun)
+		s.updateJobLastRun(ctx, jobID, lastRun, runFailed(errors.New("boom")))
 
 		// Verify all expectations were met
 		assert.NoError(t, mock.ExpectationsWereMet())
@@ -274,7 +275,7 @@ func TestScheduler_UpdateJobLastRun(t *testing.T) {
 
 		// Expect the update query to fail — next_run arg matched with AnyArg().
 		mock.ExpectExec("UPDATE scheduled_jobs SET last_run").
-			WithArgs(lastRun, sqlmock.AnyArg(), jobID).
+			WithArgs(lastRun, sqlmock.AnyArg(), db.ScheduledRunSuccess, sqlmock.AnyArg(), nil, jobID).
 			WillReturnError(sql.ErrConnDone)
 
 		// Create scheduler
@@ -284,7 +285,7 @@ func TestScheduler_UpdateJobLastRun(t *testing.T) {
 		// Execute - should not panic even on error
 		ctx := context.Background()
 		assert.NotPanics(t, func() {
-			s.updateJobLastRun(ctx, jobID, lastRun)
+			s.updateJobLastRun(ctx, jobID, lastRun, runSucceeded())
 		})
 
 		// Verify all expectations were met
@@ -647,13 +648,13 @@ func TestUpdateJobLastRun_UpdatesNextRun(t *testing.T) {
 	// Expected next_run: 2024-03-10 11:00:00 UTC (one hour after lastRun).
 	expectedNextRun := time.Date(2024, 3, 10, 11, 0, 0, 0, time.UTC)
 
-	// The query now takes three args: last_run, next_run, job_id.
+	// last_run, next_run, status, duration, error, job_id.
 	mock.ExpectExec("UPDATE scheduled_jobs SET last_run").
-		WithArgs(lastRun, expectedNextRun, jobID).
+		WithArgs(lastRun, expectedNextRun, db.ScheduledRunSkipped, sqlmock.AnyArg(), nil, jobID).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	ctx := context.Background()
-	s.updateJobLastRun(ctx, jobID, lastRun)
+	s.updateJobLastRun(ctx, jobID, lastRun, runSkipped())
 
 	require.NoError(t, mock.ExpectationsWereMet())
 
