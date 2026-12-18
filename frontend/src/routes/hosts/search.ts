@@ -7,6 +7,12 @@ import { isDeviceType } from "../../lib/device-types";
 import { compact, enumParam, positiveIntParam, textParam } from "../../lib/url-state";
 
 export const HOST_STATUSES = ["up", "down", "unknown", "gone"] as const;
+export type HostStatus = (typeof HOST_STATUSES)[number];
+
+export function isHostStatus(v: unknown): v is HostStatus {
+  return (HOST_STATUSES as readonly unknown[]).includes(v);
+}
+
 export const HOST_CLASSIFICATIONS = ["low", "inferred", "manual", "unclassified"] as const;
 export const HOST_PAGE_SIZES = [25, 50, 100] as const;
 export const HOST_SORT_COLUMNS = [
