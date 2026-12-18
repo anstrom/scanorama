@@ -1,0 +1,138 @@
+import { useState } from "react";
+import { Play, Plus, Trash2 } from "lucide-react";
+import { Button } from "../../components/button";
+
+/** The most hosts one bulk request may change (the API's cap). */
+const MAX_BULK_HOSTS = 500;
+
+/** The bar above the hosts table while hosts are selected. */
+export function BulkActionBar({
+  selectedCount,
+  pageCount,
+  pageSelected,
+  totalMatching,
+  allMatching,
+  groups,
+  deleting,
+  addingToGroup,
+  onToggleAllMatching,
+  onDeviceType,
+  onOS,
+  onScan,
+  onAddToGroup,
+  onDelete,
+  onClear,
+}: {
+  selectedCount: number;
+  /** Hosts on the current page. */
+  pageCount: number;
+  pageSelected: boolean;
+  totalMatching: number;
+  /** The selection stands for every host matching the filters. */
+  allMatching: boolean;
+  groups: Array<{ id: string; name: string; color?: string }>;
+  deleting: boolean;
+  addingToGroup: boolean;
+  onToggleAllMatching: () => void;
+  onDeviceType: () => void;
+  onOS: () => void;
+  onScan: () => void;
+  onAddToGroup: (groupId: string) => void;
+  onDelete: () => void;
+  onClear: () => void;
+}) {
+  const [groupOpen, setGroupOpen] = useState(false);
+
+  return (
+    <div className="flex items-center gap-3 px-4 py-2 rounded-lg border border-border bg-surface-raised text-xs flex-wrap">
+      <span className="text-text-secondary font-medium">
+        {allMatching
+          ? `All ${totalMatching} matching hosts selected`
+          : `${selectedCount} selected`}
+      </span>
+      {pageSelected && totalMatching > pageCount &&
+        (totalMatching <= MAX_BULK_HOSTS ? (
+          <button
+            type="button"
+            onClick={onToggleAllMatching}
+            className="text-accent hover:underline"
+          >
+            {allMatching
+              ? `Select only this page (${pageCount})`
+              : `Select all ${totalMatching} matching hosts`}
+          </button>
+        ) : (
+          <span className="text-text-muted">
+            {totalMatching} hosts match; narrow the filter to {MAX_BULK_HOSTS} or fewer to change them
+            all at once.
+          </span>
+        ))}
+      <Button onClick={onDeviceType} className="text-xs h-7 px-2">
+        Set device type…
+      </Button>
+      <Button onClick={onOS} className="text-xs h-7 px-2">
+        Set OS…
+      </Button>
+      {!allMatching && (
+        <Button
+          icon={<Play className="h-3.5 w-3.5" />}
+          onClick={onScan}
+          className="text-xs h-7 px-2"
+        >
+          Scan selected
+        </Button>
+      )}
+      {!allMatching && groups.length > 0 && (
+        <div className="relative">
+          <Button
+            icon={<Plus className="h-3.5 w-3.5" />}
+            onClick={() => setGroupOpen((o) => !o)}
+            loading={addingToGroup}
+            className="text-xs h-7 px-2"
+          >
+            Add to group
+          </Button>
+          {groupOpen && (
+            <div className="absolute left-0 top-full mt-1 z-30 w-44 bg-surface border border-border rounded-md shadow-lg py-1 max-h-48 overflow-y-auto">
+              {groups.map((g) => (
+                <button
+                  key={g.id}
+                  type="button"
+                  onClick={() => {
+                    setGroupOpen(false);
+                    onAddToGroup(g.id);
+                  }}
+                  className="w-full text-left px-3 py-1.5 text-xs hover:bg-surface-raised flex items-center gap-2"
+                >
+                  <span
+                    className="h-2 w-2 rounded-full shrink-0"
+                    style={{ backgroundColor: g.color ?? "#64748b" }}
+                  />
+                  <span className="truncate">{g.name}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+      {!allMatching && (
+        <Button
+          variant="danger"
+          icon={<Trash2 className="h-3.5 w-3.5" />}
+          loading={deleting}
+          onClick={onDelete}
+          className="text-xs h-7 px-2"
+        >
+          Delete selected
+        </Button>
+      )}
+      <button
+        type="button"
+        onClick={onClear}
+        className="text-text-muted hover:text-text-primary transition-colors"
+      >
+        Clear
+      </button>
+    </div>
+  );
+}
