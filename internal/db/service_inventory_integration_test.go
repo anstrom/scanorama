@@ -419,3 +419,29 @@ func TestServiceInventoryDB_EmptyDatabase(t *testing.T) {
 	assert.Equal(t, 0, s.OpenPorts)
 	assert.NotNil(t, s.VersionSpread)
 }
+
+// TestServiceInventoryDB_ListServices_CategoryIsTheMostCommon: a group takes
+// the category most of its ports have, not the alphabetically first one (a
+// lone 37777/tcp, "camera", must not label generic http as a camera).
+func TestServiceInventoryDB_ListServices_CategoryIsTheMostCommon(t *testing.T) {
+	f, hosts := newServiceFixture(t)
+	repo := NewServiceInventoryRepository(f.db)
+	ctx := context.Background()
+
+	// http: 8080/tcp is "web" on two hosts, 37777/tcp is "camera" on one.
+	f.portScan(f.jobNew, hosts[0], 8080, "tcp", "open", "http", "", "")
+	f.portScan(f.jobNew, hosts[1], 8080, "tcp", "open", "http", "", "")
+	f.portScan(f.jobNew, hosts[2], 37777, "tcp", "open", "http", "", "")
+	// tied: one "web" and one "camera" observation.
+	f.portScan(f.jobNew, hosts[0], 8081, "tcp", "open", "tied", "", "")
+	f.portScan(f.jobNew, hosts[1], 37777, "tcp", "open", "tied", "", "")
+	_, err := f.db.ExecContext(ctx, `
+		INSERT INTO port_definitions (port, protocol, service, category) VALUES (8081, 'tcp', 'tied', 'web')
+		ON CONFLICT (port, protocol) DO UPDATE SET category = 'web'`)
+	require.NoError(t, err)
+
+	groups, _, err := repo.ListServices(ctx, &ServiceListFilters{}, 0, 50)
+	require.NoError(t, err)
+	assert.Equal(t, "web", findGroup(t, groups, "http||").Category)
+	assert.Equal(t, "camera", findGroup(t, groups, "tied||").Category, "a tie is broken alphabetically")
+}
