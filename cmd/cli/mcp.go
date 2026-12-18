@@ -44,6 +44,8 @@ they refuse to run against a server with authentication disabled.
   scanorama mcp --server https://scanorama.example.com --allow-writes`,
 	Args: cobra.NoArgs,
 	RunE: runMCP,
+	// A runtime error (no key, server unreachable) is not a usage mistake.
+	SilenceUsage: true,
 }
 
 func init() {

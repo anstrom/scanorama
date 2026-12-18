@@ -43,7 +43,13 @@ func TestRunMCP_RequiresAnAPIKey(t *testing.T) {
 	t.Setenv("SCANORAMA_API_KEY_FILE", "")
 	err := runMCP(mcpCmd, nil)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "API key")
+	for _, env := range []string{"SCANORAMA_API_KEY", "SCANORAMA_CLI_API_KEY", "SCANORAMA_API_KEY_FILE"} {
+		assert.Contains(t, err.Error(), env, "the error names every way to give the key")
+	}
+}
+
+func TestMCPCommand_SilencesUsageOnRuntimeErrors(t *testing.T) {
+	assert.True(t, mcpCmd.SilenceUsage)
 }
 
 // TestMCP_VerboseLogsStayOffStdout pins that config initialization logs to
