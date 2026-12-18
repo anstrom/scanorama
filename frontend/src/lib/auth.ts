@@ -7,12 +7,23 @@ import { useSyncExternalStore } from "react";
 // - authRequired: the server needs a sign-in (a request got 401, or the
 //   session check on load found none). Opens the sign-in prompt.
 // - signedIn: this browser holds a valid session. Shows "Sign out".
-// With auth disabled on the server, both stay false and nothing changes.
+// - user: who is signed in (name and, for OIDC users, role), when known.
+// - oidcLabel: set when the server offers OIDC sign-in; completes the
+//   "Sign in with ..." button.
+// With auth disabled on the server, both flags stay false and nothing changes.
 // The calls that change this state live in api/session.ts.
+
+export interface SessionUser {
+  display_name?: string;
+  auth_method?: "api_key" | "oidc";
+  role?: "admin" | "operator" | "readonly";
+}
 
 export interface AuthState {
   authRequired: boolean;
   signedIn: boolean;
+  user?: SessionUser;
+  oidcLabel?: string;
 }
 
 const INITIAL: AuthState = { authRequired: false, signedIn: false };
@@ -42,13 +53,30 @@ export function authGeneration(): number {
 export function markAuthRequired(startedIn?: number): void {
   if (startedIn !== undefined && startedIn !== generation) return;
   if (state.authRequired) return;
-  setState({ authRequired: true, signedIn: false });
+  setState({ authRequired: true, signedIn: false, oidcLabel: state.oidcLabel });
 }
 
-/** This browser holds a valid session. */
-export function markSignedIn(): void {
+/** This browser holds a valid session, of user when known. */
+export function markSignedIn(user?: SessionUser): void {
   generation++;
-  setState({ authRequired: false, signedIn: true });
+  setState({
+    authRequired: false,
+    signedIn: true,
+    user,
+    oidcLabel: state.oidcLabel,
+  });
+}
+
+/** Records who is signed in, without starting a new sign-in generation. */
+export function setSessionUser(user: SessionUser | undefined): void {
+  if (!state.signedIn) return;
+  setState({ ...state, user });
+}
+
+/** The server offers OIDC sign-in with this button label (undefined: not). */
+export function setOIDCLabel(label: string | undefined): void {
+  if (state.oidcLabel === label) return;
+  setState({ ...state, oidcLabel: label });
 }
 
 export function subscribe(listener: () => void): () => void {
