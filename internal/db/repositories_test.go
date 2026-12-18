@@ -537,6 +537,35 @@ func TestScanJobRepository_CreateAndGet(t *testing.T) {
 	assert.Equal(t, ScanJobStatusPending, got.Status)
 }
 
+// TestScanJobRepository_CreateAtStartTime: a job stored once it has run, as a
+// scheduled host scan is, is created at its start time rather than after it
+// completed; a job with no start time is created now.
+func TestScanJobRepository_CreateAtStartTime(t *testing.T) {
+	db := connectTestDB(t)
+	ctx := context.Background()
+	jobRepo := NewScanJobRepository(db)
+
+	started := time.Now().Add(-time.Minute).UTC().Truncate(time.Microsecond)
+	completed := started.Add(30 * time.Second)
+	ran := &ScanJob{
+		ID: uuid.New(), Status: ScanJobStatusCompleted, StartedAt: &started, CompletedAt: &completed,
+	}
+	require.NoError(t, jobRepo.Create(ctx, ran))
+	pending := &ScanJob{ID: uuid.New(), Status: ScanJobStatusPending}
+	before := time.Now()
+	require.NoError(t, jobRepo.Create(ctx, pending))
+	t.Cleanup(func() {
+		_, _ = db.ExecContext(ctx, "DELETE FROM scan_jobs WHERE id IN ($1, $2)", ran.ID, pending.ID)
+	})
+
+	assert.True(t, ran.CreatedAt.Equal(started), "created_at %v, want started_at %v", ran.CreatedAt, started)
+	got, err := jobRepo.GetByID(ctx, ran.ID)
+	require.NoError(t, err)
+	assert.False(t, got.CreatedAt.After(*got.StartedAt), "created_at must not be later than started_at")
+
+	assert.WithinDuration(t, before, pending.CreatedAt, time.Minute)
+}
+
 func TestScanJobRepository_UpdateStatus(t *testing.T) {
 	db := connectTestDB(t)
 
