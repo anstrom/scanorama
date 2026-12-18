@@ -8135,6 +8135,144 @@
                 }
             }
         },
+        "/services/export": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Streams all service groups matching the active filters as a file download.\nColumns: service, product, version, category, ports, host_count, port_count,\nfirst_seen, last_seen, signals. Ports and signals are separated by semicolons.\nTakes the same filters and sort as GET /services.",
+                "produces": [
+                    "text/csv",
+                    "application/json"
+                ],
+                "tags": [
+                    "services"
+                ],
+                "summary": "Export the service inventory as CSV or JSON",
+                "operationId": "exportServices",
+                "parameters": [
+                    {
+                        "enum": [
+                            "csv",
+                            "json"
+                        ],
+                        "type": "string",
+                        "description": "Output format: csv (default) or json",
+                        "name": "format",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Exact service name (ssh, http, ...)",
+                        "name": "service",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Product contains",
+                        "name": "product",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Version contains",
+                        "name": "version",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Service, product or version contains",
+                        "name": "search",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Only this port",
+                        "name": "port",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "tcp",
+                            "udp"
+                        ],
+                        "type": "string",
+                        "description": "Only this protocol",
+                        "name": "protocol",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Only hosts inside this network",
+                        "name": "network_id",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "cleartext",
+                            "database",
+                            "single_host",
+                            "new",
+                            "version_spread"
+                        ],
+                        "type": "string",
+                        "description": "Only groups with this signal",
+                        "name": "attention",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Look-back window of the new signal in days (1-90, default 7)",
+                        "name": "new_days",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "host_count",
+                            "service",
+                            "product",
+                            "version",
+                            "first_seen",
+                            "last_seen"
+                        ],
+                        "type": "string",
+                        "description": "Sort field (default host_count desc)",
+                        "name": "sort_by",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "asc",
+                            "desc"
+                        ],
+                        "type": "string",
+                        "description": "Sort direction",
+                        "name": "sort_order",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "CSV or JSON file download"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/services/hosts": {
             "get": {
                 "security": [

@@ -88,6 +88,21 @@ func TestServiceInventory_ListServices_MapsRows(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
+func TestServiceInventory_ListServices_SkipTotalRunsNoCountQuery(t *testing.T) {
+	db, mock := newMockDB(t)
+	// Only the list query is expected: a COUNT would fail the mock.
+	mock.ExpectQuery("FROM flagged").WillReturnRows(sqlmock.NewRows(serviceGroupCols).
+		AddRow("ssh", "", "", "remote", "{22/tcp}", 1, 1, 1, 0, nil, nil, false, false, false, false, false))
+
+	groups, total, err := NewServiceInventoryRepository(db).
+		ListServices(context.Background(), &ServiceListFilters{SkipTotal: true}, 0, 50)
+
+	require.NoError(t, err)
+	assert.Len(t, groups, 1)
+	assert.Equal(t, int64(0), total)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
 func TestServiceInventory_ListServices_Empty(t *testing.T) {
 	db, mock := newMockDB(t)
 	mock.ExpectQuery("SELECT COUNT").WillReturnRows(countRows(0))

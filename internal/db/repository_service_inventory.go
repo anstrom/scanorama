@@ -80,6 +80,9 @@ type ServiceListFilters struct {
 	Attention string // one of ServiceSignals
 	SortBy    string
 	SortOrder string
+	// SkipTotal leaves out the COUNT query and returns a total of 0, for
+	// callers that page through every group, like the export.
+	SkipTotal bool
 }
 
 // ServiceHostFilters selects the hosts behind one service group. Product and
@@ -408,10 +411,12 @@ func (r *ServiceInventoryRepository) ListServices(
 	// The query text is assembled from fixed fragments, $N placeholders and
 	// whitelisted column names only; every filter value travels in args.
 	var total int64
-	countQ := cte + // nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
-		" SELECT COUNT(*) FROM flagged " + where
-	if err := r.db.QueryRowContext(ctx, countQ, args.values...).Scan(&total); err != nil {
-		return nil, 0, sanitizeDBError("count services", err)
+	if !filters.SkipTotal {
+		countQ := cte + // nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
+			" SELECT COUNT(*) FROM flagged " + where
+		if err := r.db.QueryRowContext(ctx, countQ, args.values...).Scan(&total); err != nil {
+			return nil, 0, sanitizeDBError("count services", err)
+		}
 	}
 
 	listQ := cte + `

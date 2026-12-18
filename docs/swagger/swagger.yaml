@@ -8648,6 +8648,105 @@ paths:
       summary: List services open on the network
       tags:
       - services
+  /services/export:
+    get:
+      description: |-
+        Streams all service groups matching the active filters as a file download.
+        Columns: service, product, version, category, ports, host_count, port_count,
+        first_seen, last_seen, signals. Ports and signals are separated by semicolons.
+        Takes the same filters and sort as GET /services.
+      operationId: exportServices
+      parameters:
+      - description: 'Output format: csv (default) or json'
+        enum:
+        - csv
+        - json
+        in: query
+        name: format
+        type: string
+      - description: Exact service name (ssh, http, ...)
+        in: query
+        name: service
+        type: string
+      - description: Product contains
+        in: query
+        name: product
+        type: string
+      - description: Version contains
+        in: query
+        name: version
+        type: string
+      - description: Service, product or version contains
+        in: query
+        name: search
+        type: string
+      - description: Only this port
+        in: query
+        name: port
+        type: integer
+      - description: Only this protocol
+        enum:
+        - tcp
+        - udp
+        in: query
+        name: protocol
+        type: string
+      - description: Only hosts inside this network
+        format: uuid
+        in: query
+        name: network_id
+        type: string
+      - description: Only groups with this signal
+        enum:
+        - cleartext
+        - database
+        - single_host
+        - new
+        - version_spread
+        in: query
+        name: attention
+        type: string
+      - description: Look-back window of the new signal in days (1-90, default 7)
+        in: query
+        name: new_days
+        type: integer
+      - description: Sort field (default host_count desc)
+        enum:
+        - host_count
+        - service
+        - product
+        - version
+        - first_seen
+        - last_seen
+        in: query
+        name: sort_by
+        type: string
+      - description: Sort direction
+        enum:
+        - asc
+        - desc
+        in: query
+        name: sort_order
+        type: string
+      produces:
+      - text/csv
+      - application/json
+      responses:
+        "200":
+          description: CSV or JSON file download
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Export the service inventory as CSV or JSON
+      tags:
+      - services
   /services/hosts:
     get:
       description: |-
