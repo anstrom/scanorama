@@ -405,6 +405,9 @@ export function ServicesPage() {
         to: "/services",
         search: (prev: ServicesSearch) => patchServicesSearch(prev, patch),
         replace: opts?.replace ?? false,
+        // Only a new page goes back to the top; a filter, sort or expanded
+        // row leaves the view where it is.
+        resetScroll: "page" in patch,
       }),
     [navigate],
   );
