@@ -226,12 +226,16 @@ func TestScanRepository_CompleteScanStampsNetworkLastScan(t *testing.T) {
 		require.NoError(t, err)
 		return n.LastScan
 	}
-	newJob := func(targets string) uuid.UUID {
+	newJob := func(targets string, source ...string) uuid.UUID {
+		var src *string
+		if len(source) > 0 {
+			src = &source[0]
+		}
 		var id uuid.UUID
 		require.NoError(t, db.QueryRowContext(ctx, `
-			INSERT INTO scan_jobs (network_id, status, started_at, execution_details)
-			VALUES ($1, 'running', NOW(), jsonb_build_object('scan_targets', $2::jsonb)) RETURNING id`,
-			networkID, targets).Scan(&id))
+			INSERT INTO scan_jobs (network_id, status, started_at, execution_details, source)
+			VALUES ($1, 'running', NOW(), jsonb_build_object('scan_targets', $2::jsonb), $3) RETURNING id`,
+			networkID, targets, src).Scan(&id))
 		return id
 	}
 
@@ -251,6 +255,12 @@ func TestScanRepository_CompleteScanStampsNetworkLastScan(t *testing.T) {
 	// A scan of the network's CIDR does.
 	require.NoError(t, repo.CompleteScan(ctx, newJob(`["127.0.9.0/24"]`)))
 	assert.NotNil(t, lastScan())
+
+	// So does one host scan of a scheduled scan of the network.
+	_, err = db.ExecContext(ctx, "UPDATE networks SET last_scan = NULL WHERE id = $1", networkID)
+	require.NoError(t, err)
+	require.NoError(t, repo.CompleteScan(ctx, newJob(`["127.0.9.5"]`, ScanSourceScheduled)))
+	assert.NotNil(t, lastScan())
 }
 
 func TestScanJobRepository_StampNetworkLastScan(t *testing.T) {
@@ -265,24 +275,33 @@ func TestScanJobRepository_StampNetworkLastScan(t *testing.T) {
 
 	netRepo := NewNetworkRepository(db)
 	repo := NewScanJobRepository(db)
-	newJob := func(targets string) uuid.UUID {
+	newJob := func(targets, source string) uuid.UUID {
 		var id uuid.UUID
 		require.NoError(t, db.QueryRowContext(ctx, `
-			INSERT INTO scan_jobs (network_id, status, started_at, completed_at, execution_details)
-			VALUES ($1, 'completed', NOW(), NOW(), jsonb_build_object('scan_targets', $2::jsonb)) RETURNING id`,
-			networkID, targets).Scan(&id))
+			INSERT INTO scan_jobs (network_id, status, started_at, completed_at, execution_details, source)
+			VALUES ($1, 'completed', NOW(), NOW(), jsonb_build_object('scan_targets', $2::jsonb), $3)
+			RETURNING id`,
+			networkID, targets, source).Scan(&id))
 		return id
 	}
 
-	require.NoError(t, repo.StampNetworkLastScan(ctx, newJob(`["127.0.8.7"]`)))
+	require.NoError(t, repo.StampNetworkLastScan(ctx, newJob(`["127.0.8.7"]`, ScanSourceAPI)))
 	n, err := netRepo.GetNetwork(ctx, networkID)
 	require.NoError(t, err)
-	assert.Nil(t, n.LastScan, "a single host scan leaves last_scan alone")
+	assert.Nil(t, n.LastScan, "an ad-hoc single host scan leaves last_scan alone")
 
-	require.NoError(t, repo.StampNetworkLastScan(ctx, newJob(`["127.0.8.0/24"]`)))
+	require.NoError(t, repo.StampNetworkLastScan(ctx, newJob(`["127.0.8.0/24"]`, ScanSourceAPI)))
 	n, err = netRepo.GetNetwork(ctx, networkID)
 	require.NoError(t, err)
 	assert.NotNil(t, n.LastScan)
+
+	// A host scan of a scheduled scan of the network is part of scanning it.
+	_, err = db.ExecContext(ctx, "UPDATE networks SET last_scan = NULL WHERE id = $1", networkID)
+	require.NoError(t, err)
+	require.NoError(t, repo.StampNetworkLastScan(ctx, newJob(`["127.0.8.7"]`, ScanSourceScheduled)))
+	n, err = netRepo.GetNetwork(ctx, networkID)
+	require.NoError(t, err)
+	assert.NotNil(t, n.LastScan, "a scheduled host scan of the network stamps last_scan")
 }
 
 func TestScanRepository_StopScan(t *testing.T) {
