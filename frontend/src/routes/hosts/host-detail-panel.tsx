@@ -10,6 +10,7 @@ import {
   Activity,
   Plus,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   Zap,
 } from "lucide-react";
@@ -49,6 +50,15 @@ import { PortsAndServicesSection } from "./services-section";
 import { InterfacesSection, SNMPSection } from "./snmp-section";
 import { useBannerExpansion } from "./use-banner-expansion";
 
+/** Position in the hosts list, and how to step to the host before or after. */
+export interface HostListNav {
+  /** E.g. "3 of 58". */
+  position: string;
+  /** Undefined when there is no host before (or after). */
+  onPrev?: () => void;
+  onNext?: () => void;
+}
+
 // ──────────────────────────────────────────────
 // Host detail panel
 // ──────────────────────────────────────────────
@@ -62,6 +72,7 @@ export function HostDetailPanel({
   allTags,
   onTagFilter,
   allGroups,
+  listNav,
 }: {
   certPort?: number;
   host: HostResponse;
@@ -72,6 +83,8 @@ export function HostDetailPanel({
   allTags: string[];
   onTagFilter: (tag: string) => void;
   allGroups: Array<{ id: string; name: string; color?: string }>;
+  /** Steps through the hosts of the list the panel was opened from. */
+  listNav?: HostListNav;
 }) {
   const { data: full, isLoading, isError, error } = useHost(host.id ?? "");
   const h = (full ?? host) as HostWithDetails;
@@ -214,14 +227,39 @@ export function HostDetailPanel({
             </p>
             <StatusBadge status={h.status ?? "unknown"} />
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close panel"
-            className="shrink-0 p-1 rounded text-text-muted hover:text-text-primary hover:bg-surface-raised transition-colors"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          <div className="flex items-center gap-1 shrink-0">
+            {listNav && (
+              <>
+                <span className="mr-1 text-xs text-text-muted tabular-nums">{listNav.position}</span>
+                <button
+                  type="button"
+                  onClick={listNav.onPrev}
+                  disabled={!listNav.onPrev}
+                  aria-label="Previous host"
+                  className="p-1 rounded text-text-muted hover:text-text-primary hover:bg-surface-raised transition-colors disabled:opacity-40 disabled:pointer-events-none"
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={listNav.onNext}
+                  disabled={!listNav.onNext}
+                  aria-label="Next host"
+                  className="p-1 rounded text-text-muted hover:text-text-primary hover:bg-surface-raised transition-colors disabled:opacity-40 disabled:pointer-events-none"
+                >
+                  <ChevronRight className="h-4 w-4" />
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close panel"
+              className="p-1 rounded text-text-muted hover:text-text-primary hover:bg-surface-raised transition-colors"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
         </div>
 
         {!host.ip_address && !full ? (
