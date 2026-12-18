@@ -114,6 +114,8 @@ func (r *ProfileRepository) ListProfiles(ctx context.Context, filters ProfileFil
 	}
 
 	// Get total count.
+	// whereClause holds fixed column names; filter values are bound as $N.
+	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
 	countQuery := fmt.Sprintf("SELECT COUNT(*) FROM scan_profiles %s", whereClause)
 
 	var total int64

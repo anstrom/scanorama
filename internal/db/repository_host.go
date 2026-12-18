@@ -1539,6 +1539,8 @@ func (r *HostRepository) GetHostNetworks(ctx context.Context, hostID uuid.UUID) 
 //   - Host was seen within the last 7 days (freshness)
 //   - Banner or SNMP data is present
 func (r *HostRepository) RecalculateKnowledgeScore(ctx context.Context, hostID uuid.UUID) error {
+	// hostHasOpenPortSQL is a compile-time constant; the host ID is bound as $1.
+	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
 	const query = `
 		UPDATE hosts h
 		SET knowledge_score = (

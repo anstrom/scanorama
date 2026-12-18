@@ -255,7 +255,9 @@ func (r *APIKeyRepository) UpdateAPIKey(keyID string, updates map[string]interfa
 	// Add WHERE clause
 	args = append(args, keyID)
 
-	query := fmt.Sprintf(`
+	// SET columns come from the whitelisted update fields above; every value is bound as $N.
+	query := fmt.Sprintf( // nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
+		`
 		UPDATE api_keys
 		SET %s
 		WHERE id = $%d OR key_prefix LIKE $%d || '%%'`,

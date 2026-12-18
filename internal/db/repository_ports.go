@@ -113,7 +113,9 @@ func (r *PortRepository) ListPortDefinitions(
 	whereClause, args := buildPortFilterClause(filters)
 
 	var total int64
-	countQ := fmt.Sprintf("SELECT COUNT(*) FROM port_definitions %s", whereClause)
+	// whereClause holds fixed column names; filter values are bound as $N.
+	countQ := fmt.Sprintf( // nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
+		"SELECT COUNT(*) FROM port_definitions %s", whereClause)
 	if err := r.db.QueryRowContext(ctx, countQ, args...).Scan(&total); err != nil {
 		return nil, 0, sanitizeDBError("count port definitions", err)
 	}
@@ -275,6 +277,8 @@ type PortHostCount struct {
 // ListPortHostCounts returns host counts for all port+protocol pairs whose
 // latest state is open on at least one host.
 func (r *PortRepository) ListPortHostCounts(ctx context.Context) ([]PortHostCount, error) {
+	// currentPortScans is a compile-time constant; the query takes no input.
+	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
 	const query = `
 		SELECT port, protocol, COUNT(DISTINCT host_id) AS count
 		FROM ` + currentPortScans + ` cps
