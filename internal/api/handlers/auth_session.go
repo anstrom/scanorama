@@ -177,6 +177,8 @@ func (h *AuthSessionHandler) DeleteSession(w http.ResponseWriter, r *http.Reques
 // connection is HTTPS: browsers drop Secure cookies on plain HTTP, which would
 // make sign-in impossible on a LAN deployment without TLS.
 func sessionCookie(r *http.Request, value string) *http.Cookie {
+	// Secure follows isHTTPS, which is true on every HTTPS request; false only on plain-HTTP LAN installs.
+	// nosemgrep: go.lang.security.audit.net.cookie-missing-secure.cookie-missing-secure
 	return &http.Cookie{ //nolint:gosec // G124: Secure is conditional by design, see above
 		Name:     auth.SessionCookieName,
 		Value:    value,
@@ -188,7 +190,29 @@ func sessionCookie(r *http.Request, value string) *http.Cookie {
 }
 
 // isHTTPS reports whether the client reached us over TLS, directly or via a
-// TLS-terminating reverse proxy.
+// TLS-terminating reverse proxy that sets X-Forwarded-Proto (the nginx in
+// front of a production install sends $scheme). Any hop of a comma-separated
+// or repeated header counts.
+//
+// Unlike X-Forwarded-For, the header is honored from any peer, not only from
+// api.trusted_proxies: it can only add Secure, never remove it from a TLS
+// connection, and a client that forges it over plain HTTP only gets a cookie
+// its own browser refuses. Requiring a trusted peer would instead drop Secure
+// on HTTPS whenever trusted_proxies is left unset behind a proxy.
+//
+// Because it trusts a client-supplied header, use it only to add the cookie
+// Secure flag. Never base a redirect, an absolute or OIDC callback URL, or any
+// security decision on it.
 func isHTTPS(r *http.Request) bool {
-	return r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+	if r.TLS != nil {
+		return true
+	}
+	for _, v := range r.Header.Values("X-Forwarded-Proto") {
+		for _, proto := range strings.Split(v, ",") {
+			if strings.EqualFold(strings.TrimSpace(proto), "https") {
+				return true
+			}
+		}
+	}
+	return false
 }

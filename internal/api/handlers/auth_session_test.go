@@ -97,6 +97,51 @@ func TestAuthSession_GetSession(t *testing.T) {
 	})
 }
 
+// TestSessionCookie_Secure pins when the session cookie carries Secure: on
+// every request that reached the server over HTTPS, directly or through a
+// TLS-terminating proxy, and never on plain HTTP.
+func TestSessionCookie_Secure(t *testing.T) {
+	tests := []struct {
+		name       string
+		remoteAddr string
+		tls        bool
+		proto      []string
+		want       bool
+	}{
+		{name: "direct HTTP", remoteAddr: "192.0.2.10:51000", want: false},
+		{name: "direct TLS", remoteAddr: "192.0.2.10:51000", tls: true, want: true},
+		{name: "nginx on loopback forwards https", remoteAddr: "127.0.0.1:41000",
+			proto: []string{"https"}, want: true},
+		{name: "nginx on loopback forwards http", remoteAddr: "127.0.0.1:41000",
+			proto: []string{"http"}, want: false},
+		{name: "header value is case-insensitive", remoteAddr: "127.0.0.1:41000",
+			proto: []string{"HTTPS"}, want: true},
+		{name: "any hop of a proxy chain was https", remoteAddr: "127.0.0.1:41000",
+			proto: []string{"https, http"}, want: true},
+		{name: "repeated header", remoteAddr: "127.0.0.1:41000",
+			proto: []string{"http", "https"}, want: true},
+		{name: "forwarded http never downgrades TLS", remoteAddr: "192.0.2.10:51000", tls: true,
+			proto: []string{"http"}, want: true},
+		// An untrusted peer can only make its own cookie stricter: its browser
+		// refuses a Secure cookie over plain HTTP, nobody else is affected.
+		{name: "untrusted peer forging https gets Secure", remoteAddr: "198.51.100.7:51000",
+			proto: []string{"https"}, want: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/session", http.NoBody)
+			req.RemoteAddr = tt.remoteAddr
+			if tt.tls {
+				req.TLS = &tls.ConnectionState{}
+			}
+			for _, p := range tt.proto {
+				req.Header.Add("X-Forwarded-Proto", p)
+			}
+			assert.Equal(t, tt.want, sessionCookie(req, "tok").Secure)
+		})
+	}
+}
+
 func TestAuthSession_CreateSession(t *testing.T) {
 	exp := time.Now().Add(auth.RememberedSessionTTL)
 	var gotTTL time.Duration
