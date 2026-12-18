@@ -1,0 +1,88 @@
+package auth
+
+import (
+	"net/http"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+)
+
+func TestRoleAllows(t *testing.T) {
+	tests := []struct {
+		name, role, method, path string
+		want                     bool
+	}{
+		{"reader reads hosts", RoleReadonly, http.MethodGet, "/hosts", true},
+		{"reader reads settings", RoleReadonly, http.MethodGet, "/admin/settings", true},
+		{"reader cannot start a scan", RoleReadonly, http.MethodPost, "/scans/1/start", false},
+		{"reader cannot delete a host", RoleReadonly, http.MethodDelete, "/hosts/1", false},
+		{"reader cannot list sessions", RoleReadonly, http.MethodGet, "/auth/sessions", false},
+		{"operator creates a scan", RoleOperator, http.MethodPost, "/scans", true},
+		{"operator triggers smart scan", RoleOperator, http.MethodPost, "/smart-scan/trigger-batch", true},
+		{"operator edits a schedule", RoleOperator, http.MethodPut, "/schedules/1", true},
+		{"operator starts discovery", RoleOperator, http.MethodPost, "/discovery/1/start", true},
+		{"operator discovers a network", RoleOperator, http.MethodPost, "/networks/1/discover", true},
+		{"operator scans a network", RoleOperator, http.MethodPost, "/networks/1/scan", true},
+		{"operator writes profiles", RoleOperator, http.MethodPost, "/profiles", true},
+		{"operator cannot delete profiles", RoleOperator, http.MethodDelete, "/profiles/x", false},
+		{"operator cannot edit a network", RoleOperator, http.MethodPut, "/networks/1", false},
+		{"operator cannot tag hosts", RoleOperator, http.MethodPost, "/hosts/bulk/tags", false},
+		{"operator cannot change settings", RoleOperator, http.MethodPut, "/admin/settings", false},
+		{"operator cannot add webhooks", RoleOperator, http.MethodPost, "/webhooks", false},
+		{"operator cannot revoke sessions", RoleOperator, http.MethodDelete, "/auth/sessions/1", false},
+		{"admin changes settings", RoleAdmin, http.MethodPut, "/admin/settings", true},
+		{"admin lists sessions", RoleAdmin, http.MethodGet, "/auth/sessions", true},
+		{"admin deletes hosts", RoleAdmin, http.MethodDelete, "/hosts", true},
+		{"admin reads webhooks", RoleAdmin, http.MethodGet, "/webhooks", true},
+		{"admin reads webhook logs", RoleAdmin, http.MethodGet, "/webhooks/1/logs", true},
+		{"admin reads alerts", RoleAdmin, http.MethodGet, "/alerts", true},
+		{"admin reads a host's alerts", RoleAdmin, http.MethodGet, "/hosts/1/alerts", true},
+		{"admin reads logs", RoleAdmin, http.MethodGet, "/admin/logs", true},
+		{"admin streams logs", RoleAdmin, http.MethodGet, "/ws/logs", true},
+		{"admin reads SNMP credentials", RoleAdmin, http.MethodGet, "/admin/snmp/credentials", true},
+		{"admin reads API keys", RoleAdmin, http.MethodGet, "/apikeys", true},
+		{"operator reads settings", RoleOperator, http.MethodGet, "/admin/settings", true},
+		{"operator reads status", RoleOperator, http.MethodGet, "/admin/status", true},
+		{"operator reads a host", RoleOperator, http.MethodGet, "/hosts/1", true},
+		{"operator streams scans", RoleOperator, http.MethodGet, "/ws/scans", true},
+		{"unknown role reads nothing", "superuser", http.MethodGet, "/hosts", false},
+		{"empty role", "", http.MethodGet, "/hosts", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, RoleAllows(tt.role, tt.method, tt.path))
+		})
+	}
+}
+
+// TestRoleAllows_AdminOnlyReads checks every credential-bearing read for
+// every role: only admin may read them.
+func TestRoleAllows_AdminOnlyReads(t *testing.T) {
+	paths := []string{
+		"/webhooks", "/webhooks/1", "/webhooks/1/logs",
+		"/alerts", "/alerts/1", "/hosts/1/alerts",
+		"/admin/logs", "/ws/logs",
+		"/admin/snmp/credentials",
+		"/apikeys",
+		"/auth/sessions",
+	}
+	for _, path := range paths {
+		for _, role := range []string{RoleAdmin, RoleOperator, RoleReadonly} {
+			t.Run(role+" GET "+path, func(t *testing.T) {
+				assert.Equal(t, role == RoleAdmin, RoleAllows(role, http.MethodGet, path))
+			})
+		}
+	}
+	// Prefixes match whole segments only.
+	assert.True(t, RoleAllows(RoleReadonly, http.MethodGet, "/alertsx"))
+	assert.True(t, RoleAllows(RoleReadonly, http.MethodGet, "/hosts/1/scans"))
+}
+
+func TestHigherRole(t *testing.T) {
+	assert.Equal(t, RoleAdmin, HigherRole(RoleReadonly, RoleAdmin))
+	assert.Equal(t, RoleOperator, HigherRole(RoleOperator, RoleReadonly))
+	assert.Equal(t, RoleReadonly, HigherRole("", RoleReadonly))
+	assert.Equal(t, "", HigherRole("", ""))
+	assert.True(t, IsSessionRole(RoleOperator))
+	assert.False(t, IsSessionRole("root"))
+}
