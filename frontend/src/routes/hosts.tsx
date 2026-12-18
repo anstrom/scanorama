@@ -4,10 +4,7 @@ import {
   Search,
   ScanLine,
   X,
-  Trash2,
-  Play,
   SlidersHorizontal,
-  Plus,
   RefreshCw,
 } from "lucide-react";
 import {
@@ -69,13 +66,11 @@ import {
   type ClassificationFilter,
 } from "./hosts/list-filters";
 import type { HostResponse, HostWithDetails } from "./hosts/types";
+import { BulkActionBar } from "./hosts/bulk-bar";
 import { HostDetailPanel } from "./hosts/host-detail-panel";
 import { HostScanPanel } from "./hosts/host-scan-panel";
 
 const PAGE_SIZE = 25;
-
-/** The most hosts one bulk request may change (the API's cap). */
-const MAX_BULK_HOSTS = 500;
 
 type HostStatus = "all" | "up" | "down" | "unknown" | "gone";
 
@@ -121,7 +116,6 @@ export function HostsPage() {
   const [rowHost, setRowHost] = useState<HostResponse | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [bulkScanIPs, setBulkScanIPs] = useState<string[] | null>(null);
-  const [bulkGroupOpen, setBulkGroupOpen] = useState(false);
   const [bulkDialog, setBulkDialog] = useState<"device_type" | "os" | "reclassify" | null>(null);
   // The list filters (as a JSON key) for which the user chose "all matching
   // hosts" instead of the selected page; any filter change drops it.
@@ -351,7 +345,6 @@ export function HostsPage() {
   }
 
   async function handleBulkAddToGroup(groupId: string) {
-    setBulkGroupOpen(false);
     const ids = Array.from(selectedIds);
     try {
       const result = await bulkAddToGroup({ groupId, hostIds: ids });
@@ -555,96 +548,23 @@ export function HostsPage() {
 
         {/* Bulk action bar */}
         {selectedIds.size > 0 && (
-          <div className="flex items-center gap-3 px-4 py-2 rounded-lg border border-border bg-surface-raised text-xs flex-wrap">
-            <span className="text-text-secondary font-medium">
-              {allMatching
-                ? `All ${totalMatching} matching hosts selected`
-                : `${selectedIds.size} selected`}
-            </span>
-            {pageSelected && totalMatching > hosts.length &&
-              (totalMatching <= MAX_BULK_HOSTS ? (
-                <button
-                  type="button"
-                  onClick={() => setAllMatchingKey(allMatching ? null : filterKey)}
-                  className="text-accent hover:underline"
-                >
-                  {allMatching
-                    ? `Select only this page (${hosts.length})`
-                    : `Select all ${totalMatching} matching hosts`}
-                </button>
-              ) : (
-                <span className="text-text-muted">
-                  {totalMatching} hosts match; narrow the filter to {MAX_BULK_HOSTS} or fewer to change them
-                  all at once.
-                </span>
-              ))}
-            <Button
-              onClick={() => setBulkDialog("device_type")}
-              className="text-xs h-7 px-2"
-            >
-              Set device type…
-            </Button>
-            <Button onClick={() => setBulkDialog("os")} className="text-xs h-7 px-2">
-              Set OS…
-            </Button>
-            {!allMatching && (
-              <Button
-                icon={<Play className="h-3.5 w-3.5" />}
-                onClick={handleScanSelected}
-                className="text-xs h-7 px-2"
-              >
-                Scan selected
-              </Button>
-            )}
-            {!allMatching && allGroups.length > 0 && (
-              <div className="relative">
-                <Button
-                  icon={<Plus className="h-3.5 w-3.5" />}
-                  onClick={() => setBulkGroupOpen((o) => !o)}
-                  loading={isBulkAddingToGroup}
-                  className="text-xs h-7 px-2"
-                >
-                  Add to group
-                </Button>
-                {bulkGroupOpen && (
-                  <div className="absolute left-0 top-full mt-1 z-30 w-44 bg-surface border border-border rounded-md shadow-lg py-1 max-h-48 overflow-y-auto">
-                    {allGroups.map((g) => (
-                      <button
-                        key={g.id}
-                        type="button"
-                        onClick={() => void handleBulkAddToGroup(g.id)}
-                        className="w-full text-left px-3 py-1.5 text-xs hover:bg-surface-raised flex items-center gap-2"
-                      >
-                        <span
-                          className="h-2 w-2 rounded-full shrink-0"
-                          style={{ backgroundColor: g.color ?? "#64748b" }}
-                        />
-                        <span className="truncate">{g.name}</span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-            {!allMatching && (
-              <Button
-                variant="danger"
-                icon={<Trash2 className="h-3.5 w-3.5" />}
-                loading={isBulkDeleting}
-                onClick={() => void handleBulkDelete()}
-                className="text-xs h-7 px-2"
-              >
-                Delete selected
-              </Button>
-            )}
-            <button
-              type="button"
-              onClick={clearSelection}
-              className="text-text-muted hover:text-text-primary transition-colors"
-            >
-              Clear
-            </button>
-          </div>
+          <BulkActionBar
+            selectedCount={selectedIds.size}
+            pageCount={hosts.length}
+            pageSelected={pageSelected}
+            totalMatching={totalMatching}
+            allMatching={allMatching}
+            groups={allGroups}
+            deleting={isBulkDeleting}
+            addingToGroup={isBulkAddingToGroup}
+            onToggleAllMatching={() => setAllMatchingKey(allMatching ? null : filterKey)}
+            onDeviceType={() => setBulkDialog("device_type")}
+            onOS={() => setBulkDialog("os")}
+            onScan={handleScanSelected}
+            onAddToGroup={(groupId) => void handleBulkAddToGroup(groupId)}
+            onDelete={() => void handleBulkDelete()}
+            onClear={clearSelection}
+          />
         )}
 
         {/* Table card */}
