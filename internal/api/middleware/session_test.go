@@ -236,3 +236,13 @@ func TestAuthenticationWith_OIDCSessionRole(t *testing.T) {
 		assert.Equal(t, auth.RoleOperator, seen.Role)
 	})
 }
+
+func TestAuthenticationWith_OIDCEndpointsArePublic(t *testing.T) {
+	h, _ := newSessionTestHandler(t)
+	for _, path := range []string{"/api/v1/auth/oidc/login", "/api/v1/auth/oidc/callback"} {
+		req := httptest.NewRequest(http.MethodGet, path, http.NoBody)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		assert.Equal(t, http.StatusOK, w.Code, path)
+	}
+}

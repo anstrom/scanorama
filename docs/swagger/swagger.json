@@ -733,6 +733,124 @@
                 }
             }
         },
+        "/auth/oidc/callback": {
+            "get": {
+                "description": "The provider redirects here. Checks the state, exchanges the code, verifies the\nID token and maps its claims to a role, then sets the session cookie and\nredirects to the web UI. Failures render a short HTML page.",
+                "produces": [
+                    "text/html"
+                ],
+                "tags": [
+                    "Auth"
+                ],
+                "summary": "Complete OIDC sign-in",
+                "operationId": "completeOIDCLogin",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Authorization code",
+                        "name": "code",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "State from the login redirect",
+                        "name": "state",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Error code from the provider",
+                        "name": "error",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "302": {
+                        "description": "Found"
+                    },
+                    "400": {
+                        "description": "Invalid or expired sign-in",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "403": {
+                        "description": "No Scanorama role",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "404": {
+                        "description": "OIDC sign-in is not enabled",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "429": {
+                        "description": "Too many sign-in attempts",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "502": {
+                        "description": "Sign-in could not be verified",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "503": {
+                        "description": "Sessions unavailable",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        },
+        "/auth/oidc/login": {
+            "get": {
+                "description": "Redirects the browser to the OIDC provider (authorization code flow with PKCE).\nThe state, nonce and PKCE verifier travel in a short-lived signed HttpOnly cookie.\nremember=true makes the resulting session last 30 days instead of 12 hours.",
+                "produces": [
+                    "text/html"
+                ],
+                "tags": [
+                    "Auth"
+                ],
+                "summary": "Start OIDC sign-in",
+                "operationId": "startOIDCLogin",
+                "parameters": [
+                    {
+                        "type": "boolean",
+                        "description": "Remember on this device",
+                        "name": "remember",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "302": {
+                        "description": "Found"
+                    },
+                    "404": {
+                        "description": "OIDC sign-in is not enabled",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "429": {
+                        "description": "Too many sign-in attempts",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "503": {
+                        "description": "Provider unavailable",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        },
         "/auth/session": {
             "get": {
                 "description": "Reports whether authentication is enabled, whether the request carries a valid\nsession cookie and, if so, who is signed in, and whether OIDC sign-in is offered.\nPublic: the web UI calls it on load to decide whether to prompt.",

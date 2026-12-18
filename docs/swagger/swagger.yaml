@@ -3731,6 +3731,90 @@ paths:
       summary: Update an alert rule
       tags:
       - Alerts
+  /auth/oidc/callback:
+    get:
+      description: |-
+        The provider redirects here. Checks the state, exchanges the code, verifies the
+        ID token and maps its claims to a role, then sets the session cookie and
+        redirects to the web UI. Failures render a short HTML page.
+      operationId: completeOIDCLogin
+      parameters:
+      - description: Authorization code
+        in: query
+        name: code
+        type: string
+      - description: State from the login redirect
+        in: query
+        name: state
+        type: string
+      - description: Error code from the provider
+        in: query
+        name: error
+        type: string
+      produces:
+      - text/html
+      responses:
+        "302":
+          description: Found
+        "400":
+          description: Invalid or expired sign-in
+          schema:
+            type: string
+        "403":
+          description: No Scanorama role
+          schema:
+            type: string
+        "404":
+          description: OIDC sign-in is not enabled
+          schema:
+            type: string
+        "429":
+          description: Too many sign-in attempts
+          schema:
+            type: string
+        "502":
+          description: Sign-in could not be verified
+          schema:
+            type: string
+        "503":
+          description: Sessions unavailable
+          schema:
+            type: string
+      summary: Complete OIDC sign-in
+      tags:
+      - Auth
+  /auth/oidc/login:
+    get:
+      description: |-
+        Redirects the browser to the OIDC provider (authorization code flow with PKCE).
+        The state, nonce and PKCE verifier travel in a short-lived signed HttpOnly cookie.
+        remember=true makes the resulting session last 30 days instead of 12 hours.
+      operationId: startOIDCLogin
+      parameters:
+      - description: Remember on this device
+        in: query
+        name: remember
+        type: boolean
+      produces:
+      - text/html
+      responses:
+        "302":
+          description: Found
+        "404":
+          description: OIDC sign-in is not enabled
+          schema:
+            type: string
+        "429":
+          description: Too many sign-in attempts
+          schema:
+            type: string
+        "503":
+          description: Provider unavailable
+          schema:
+            type: string
+      summary: Start OIDC sign-in
+      tags:
+      - Auth
   /auth/session:
     delete:
       description: Ends the session named by the session cookie and clears the cookie.

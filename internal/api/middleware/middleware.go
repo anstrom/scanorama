@@ -32,8 +32,12 @@ const (
 	livenessPathV1   = "/api/v1/liveness"
 	// authSessionPathV1 is the web UI sign-in endpoint; it authenticates itself.
 	authSessionPathV1 = "/api/v1/auth/session"
-	apiPrefixV1       = "/api/v1"
-	unknownValue      = "unknown"
+	// The OIDC sign-in endpoints are browser navigations that authenticate
+	// through the provider.
+	oidcLoginPathV1    = "/api/v1/auth/oidc/login"
+	oidcCallbackPathV1 = "/api/v1/auth/oidc/callback"
+	apiPrefixV1        = "/api/v1"
+	unknownValue       = "unknown"
 )
 
 // ContextKey represents a context key type.
@@ -171,7 +175,7 @@ func AuthenticationWith(a *auth.Authenticator, logger *slog.Logger) func(http.Ha
 // endpoint authenticates its own requests.
 func isPublicPath(path string) bool {
 	switch path {
-	case healthPathV1, versionPathV1, livenessPathV1, authSessionPathV1:
+	case healthPathV1, versionPathV1, livenessPathV1, authSessionPathV1, oidcLoginPathV1, oidcCallbackPathV1:
 		return true
 	}
 	return false

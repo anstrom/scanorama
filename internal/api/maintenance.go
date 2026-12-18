@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"time"
 
+	apihandlers "github.com/anstrom/scanorama/internal/api/handlers"
 	"github.com/anstrom/scanorama/internal/auth"
 )
 
@@ -18,7 +19,8 @@ const (
 )
 
 // startMaintenance runs the periodic housekeeping: deactivating expired API
-// keys and refreshing stale DNS cache entries. It runs until stopMaintenance.
+// keys, refreshing stale DNS cache entries and pruning the OIDC sign-in rate
+// limits. It runs until stopMaintenance.
 func (s *Server) startMaintenance(ctx context.Context) {
 	if s.database == nil {
 		return
@@ -46,6 +48,18 @@ func (s *Server) startMaintenance(ctx context.Context) {
 		go func() {
 			defer s.maintenanceWG.Done()
 			runPeriodic(mctx, s.logger, "dns cache refresh", dnsRefreshInterval, s.dnsResolver.RefreshStale)
+		}()
+	}
+
+	if s.oidcHandler != nil {
+		s.maintenanceWG.Add(1)
+		go func() {
+			defer s.maintenanceWG.Done()
+			runPeriodic(mctx, s.logger, "oidc rate limit cleanup", apihandlers.OIDCRateWindow,
+				func(context.Context) error {
+					s.oidcHandler.CleanupRateLimits()
+					return nil
+				})
 		}()
 	}
 }
