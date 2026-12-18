@@ -757,8 +757,9 @@ func TestBuildHostFilters_OSFamily(t *testing.T) {
 func TestBuildHostUpdateSet_OSFieldsMarkTheOSManual(t *testing.T) {
 	family := "Linux"
 	parts, args := buildHostUpdateSet(UpdateHostInput{OSFamily: &family})
-	assert.Equal(t, []string{"os_family = $1", "os_source = 'manual'", "os_details = os_details - 'manual_reason'"},
-		parts, "an OS saved here drops the reason an earlier manual OS was set with")
+	assert.Equal(t, []string{
+		"os_family = $1", "os_source = 'manual'", "os_confidence = NULL", "os_details = " + manualOSDetailsSQL,
+	}, parts, "an OS saved here drops the reason an earlier manual OS was set with and nmap's confidence")
 	assert.Equal(t, []interface{}{"Linux"}, args)
 
 	notes := "x"
