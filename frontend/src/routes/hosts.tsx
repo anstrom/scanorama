@@ -1,3 +1,4 @@
+import { HostSpeed } from "./hosts/host-speed";
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import {
@@ -87,6 +88,7 @@ const HOST_COLUMNS: ColumnDef[] = [
   { key: "status", label: "Status", alwaysVisible: true },
   { key: "device_type", label: "Type" },
   { key: "confidence", label: "Confidence" },
+  { key: "speed", label: "Speed" },
   { key: "os", label: "OS" },
   { key: "mac", label: "MAC Address" },
   { key: "vendor", label: "Vendor" },
@@ -707,6 +709,15 @@ export function HostsPage() {
                     onSort={handleSort}
                   />
                 )}
+                {colVis.speed && (
+                  <SortTh
+                    label="Speed"
+                    column="response_time_avg_ms"
+                    sortBy={sortBy}
+                    sortOrder={sortOrder}
+                    onSort={handleSort}
+                  />
+                )}
                 {colVis.os && (
                   <SortTh
                     label="OS"
@@ -838,6 +849,11 @@ export function HostsPage() {
                         {colVis.confidence && (
                           <Td>
                             <ConfidenceCell host={host} />
+                          </Td>
+                        )}
+                        {colVis.speed && (
+                          <Td>
+                            <HostSpeed ms={host.response_time_avg_ms} />
                           </Td>
                         )}
                         {colVis.os && (

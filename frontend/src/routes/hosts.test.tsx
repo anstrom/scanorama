@@ -689,15 +689,19 @@ describe("HostsPage", () => {
   });
 
   // ── Open port count ───────────────────────────────────────────
-  // Column order: checkbox=0, IP=1, Hostname=2, Status=3, Type=4, Confidence=5,
-  //               OS=6, MAC=7, Vendor=8, Open Ports=9, Last Seen=10, Scans=11, action=12
+
+  function columnIndex(name: string) {
+    return screen.getAllByRole("columnheader").indexOf(
+      screen.getByRole("columnheader", { name }),
+    );
+  }
 
   it("shows open port count when open_ports is set", () => {
     render(<HostsPage />);
     const rows = screen.getAllByRole("row");
-    // host-1 has open_ports: 3 (observed_ports: 9 is not shown) — Open Ports column is index 9
+
     const cells = within(rows[1]).getAllByRole("cell");
-    expect(cells[9]).toHaveTextContent("3");
+    expect(cells[columnIndex("Open Ports")]).toHaveTextContent("3");
   });
 
   it("shows 0 when a host has observed ports but none open", () => {
@@ -711,7 +715,7 @@ describe("HostsPage", () => {
     );
     render(<HostsPage />);
     const cells = within(screen.getAllByRole("row")[1]).getAllByRole("cell");
-    expect(cells[9]).toHaveTextContent("0");
+    expect(cells[columnIndex("Open Ports")]).toHaveTextContent("0");
   });
 
   it("shows em-dash for open ports when open_ports is missing", () => {
@@ -719,7 +723,7 @@ describe("HostsPage", () => {
     const rows = screen.getAllByRole("row");
     // host-3 has no open_ports
     const cells = within(rows[3]).getAllByRole("cell");
-    expect(cells[9]).toHaveTextContent("—");
+    expect(cells[columnIndex("Open Ports")]).toHaveTextContent("—");
   });
 
   // ── OS column ─────────────────────────────────────────────────
@@ -737,8 +741,7 @@ describe("HostsPage", () => {
     render(<HostsPage />);
     const rows = screen.getAllByRole("row");
     const cells = within(rows[3]).getAllByRole("cell");
-    // host-3 has no os_family — OS column is index 6
-    expect(cells[6]).toHaveTextContent("—");
+    expect(cells[columnIndex("OS")]).toHaveTextContent("—");
   });
 
   it("marks a manual OS in the OS column", () => {
@@ -752,8 +755,8 @@ describe("HostsPage", () => {
     );
     render(<HostsPage />);
     const cells = within(screen.getAllByRole("row")[1]).getAllByRole("cell");
-    expect(cells[6]).toHaveTextContent("iOS");
-    expect(within(cells[6]).getByLabelText("set manually")).toBeInTheDocument();
+    expect(cells[columnIndex("OS")]).toHaveTextContent("iOS");
+    expect(within(cells[columnIndex("OS")]).getByLabelText("set manually")).toBeInTheDocument();
   });
 
   // ── Device type column ────────────────────────────────────────
@@ -802,6 +805,33 @@ describe("HostsPage", () => {
     expect(confidence(5)).toHaveTextContent("0%");
   });
 
+  it("shows average response time, marking only values above 100 ms as slow", () => {
+    mockUseHosts.mockReturnValue(makeUseHostsResult({
+      data: {
+        data: [0, 100, 101, undefined].map((ms, i) => ({
+          ...mockHosts[0], id: String(i), response_time_avg_ms: ms,
+        })),
+        pagination: { page: 1, page_size: 50, total_items: 4, total_pages: 1 },
+      },
+    }));
+    render(<HostsPage />);
+    const index = columnIndex("Speed");
+    const speeds = screen.getAllByRole("row").slice(1).map(
+      (row) => within(row).getAllByRole("cell")[index].textContent,
+    );
+    expect(speeds).toEqual(["0 ms", "100 ms", "101 msSlow", "—"]);
+  });
+
+  it("sorts Speed slowest first, then fastest first", async () => {
+    render(<HostsPage />);
+    for (const order of ["desc", "asc"]) {
+      await userEvent.click(screen.getByRole("columnheader", { name: "Speed" }));
+      expect(mockUseHosts).toHaveBeenLastCalledWith(
+        expect.objectContaining({ sort_by: "response_time_avg_ms", sort_order: order }),
+      );
+    }
+  });
+
   it("sorts by confidence", async () => {
     render(<HostsPage />);
     await userEvent.click(screen.getByRole("columnheader", { name: "Confidence" }));
@@ -848,32 +878,28 @@ describe("HostsPage", () => {
     render(<HostsPage />);
     const rows = screen.getAllByRole("row");
     const cells = within(rows[3]).getAllByRole("cell");
-    // MAC Address is index 5
-    expect(cells[5]).toHaveTextContent("—");
+    expect(cells[columnIndex("MAC Address")]).toHaveTextContent("—");
   });
 
   it("shows em-dash for missing open ports", () => {
     render(<HostsPage />);
     const rows = screen.getAllByRole("row");
     const cells = within(rows[3]).getAllByRole("cell");
-    // Open Ports is index 7
-    expect(cells[7]).toHaveTextContent("—");
+    expect(cells[columnIndex("Open Ports")]).toHaveTextContent("—");
   });
 
   it("shows em-dash for missing last_seen", () => {
     render(<HostsPage />);
     const rows = screen.getAllByRole("row");
     const cells = within(rows[3]).getAllByRole("cell");
-    // Last Seen is index 8
-    expect(cells[8]).toHaveTextContent("—");
+    expect(cells[columnIndex("Last Seen")]).toHaveTextContent("—");
   });
 
   it("shows em-dash for missing scan_count", () => {
     render(<HostsPage />);
     const rows = screen.getAllByRole("row");
     const cells = within(rows[3]).getAllByRole("cell");
-    // Scans is index 9
-    expect(cells[9]).toHaveTextContent("—");
+    expect(cells[columnIndex("Scans")]).toHaveTextContent("—");
   });
 
   // ── Sort interaction ──────────────────────────────────────────

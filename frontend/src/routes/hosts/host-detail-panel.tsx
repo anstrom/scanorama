@@ -1,3 +1,4 @@
+import { HostSpeed } from "./host-speed";
 import { useNow } from "../../lib/certificate-urgency";
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
@@ -638,16 +639,7 @@ export function HostDetailPanel({
                     <MetaRow
                       label="RTT avg"
                       value={
-                        <span className="flex items-center gap-1.5">
-                          <span className="tabular-nums">
-                            {h.response_time_avg_ms} ms
-                          </span>
-                          {h.response_time_avg_ms > 100 && (
-                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-medium bg-warning/10 text-warning border border-warning/20">
-                              Slow
-                            </span>
-                          )}
-                        </span>
+                        <HostSpeed ms={h.response_time_avg_ms} />
                       }
                     />
                   )}
