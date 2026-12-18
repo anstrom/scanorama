@@ -242,6 +242,26 @@ api:
   auth_enabled: false
   api_keys: []
 
+  # OpenID Connect sign-in for the web UI (e.g. Microsoft Entra ID SSO).
+  # Needs auth_enabled; API keys keep working for the CLI and scripts.
+  # See "Single sign-on with Microsoft Entra ID" in the README.
+  oidc:
+    enabled: false
+    # One tenant's issuer; the multi-tenant common endpoint is rejected.
+    issuer: "https://login.microsoftonline.com/<tenant-id>/v2.0"
+    client_id: ""
+    # client_secret, or client_secret_file naming a file that holds it.
+    client_secret_file: "/etc/scanorama/oidc-client-secret"
+    redirect_url: "https://scanorama.example.com/api/v1/auth/oidc/callback"
+    scopes: ["openid", "profile", "email"]
+    # ID token claim with roles and its mapping to admin, operator, readonly.
+    role_claim: "roles"
+    role_map:
+      Scanorama.Admin: admin
+      Scanorama.Operator: operator
+      Scanorama.Reader: readonly
+    button_label: "Microsoft"
+
   # Cross-Origin Resource Sharing (CORS)
   enable_cors: true
 
