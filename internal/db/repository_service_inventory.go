@@ -268,7 +268,8 @@ const serviceObsCTE = `
 // serviceGroupCTEs groups the open ports by service, product and version and
 // attaches the signals. It follows serviceObsCTE; the %d verbs take the
 // placeholder index of the cleartext service names and the version spread
-// threshold.
+// threshold. A group's category is the most common one among its observations
+// (one per host and port), a tie going to the first alphabetically.
 const serviceGroupCTEs = `,
 	svc AS (
 		SELECT service, COUNT(DISTINCT host_id) AS service_host_count FROM obs GROUP BY service
@@ -284,7 +285,7 @@ const serviceGroupCTEs = `,
 			ARRAY_AGG(DISTINCT port || '/' || protocol) AS ports,
 			MIN(first_seen) AS first_seen,
 			MAX(last_seen) AS last_seen,
-			COALESCE(MIN(category) FILTER (WHERE category <> ''), '') AS category,
+			COALESCE(MODE() WITHIN GROUP (ORDER BY category) FILTER (WHERE category <> ''), '') AS category,
 			BOOL_OR(category = 'database') AS is_database,
 			BOOL_OR(is_new) AS is_new
 		FROM obs GROUP BY service, product, version
