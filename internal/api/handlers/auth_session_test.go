@@ -20,13 +20,20 @@ import (
 type mockSessionAuthenticator struct {
 	enabled           bool
 	validateSessionFn func(ctx context.Context, token string) bool
+	sessionFn         func(ctx context.Context, token string) (*auth.SessionInfo, bool)
 	loginFn           func(ctx context.Context, apiKey string, ttl time.Duration) (string, time.Time, error)
 	logoutFn          func(ctx context.Context, token string) error
 }
 
 func (m *mockSessionAuthenticator) Enabled() bool { return m.enabled }
-func (m *mockSessionAuthenticator) ValidateSession(ctx context.Context, token string) bool {
-	return m.validateSessionFn(ctx, token)
+func (m *mockSessionAuthenticator) Session(ctx context.Context, token string) (*auth.SessionInfo, bool) {
+	if m.sessionFn != nil {
+		return m.sessionFn(ctx, token)
+	}
+	if !m.validateSessionFn(ctx, token) {
+		return nil, false
+	}
+	return &auth.SessionInfo{Method: auth.SessionMethodAPIKey, DisplayName: "ui"}, true
 }
 func (m *mockSessionAuthenticator) Login(
 	ctx context.Context, apiKey string, ttl time.Duration,
@@ -310,5 +317,50 @@ func TestAuthSession_DeleteSession(t *testing.T) {
 		require.NotNil(t, c)
 		assert.Equal(t, -1, c.MaxAge)
 		assert.NotEmpty(t, decodeRaw(t, w)["message"])
+	})
+}
+
+func TestAuthSession_GetSessionReportsUserAndOIDC(t *testing.T) {
+	m := &mockSessionAuthenticator{
+		enabled: true,
+		sessionFn: func(_ context.Context, token string) (*auth.SessionInfo, bool) {
+			if token != "oidc" {
+				return nil, false
+			}
+			return &auth.SessionInfo{Method: auth.SessionMethodOIDC, DisplayName: "Ada", Role: auth.RoleOperator}, true
+		},
+	}
+	h := NewAuthSessionHandler(m, createTestLogger()).WithOIDC("Microsoft")
+
+	t.Run("signed in through OIDC", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/auth/session", http.NoBody)
+		req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: "oidc"})
+		w := httptest.NewRecorder()
+		h.GetSession(w, req)
+		require.Equal(t, http.StatusOK, w.Code)
+		raw := decodeRaw(t, w)
+		assert.Equal(t, true, raw["authenticated"])
+		assert.Equal(t, true, raw["oidc_enabled"])
+		assert.Equal(t, "Microsoft", raw["oidc_button_label"])
+		user, ok := raw["user"].(map[string]any)
+		require.True(t, ok)
+		assert.Equal(t, "Ada", user["display_name"])
+		assert.Equal(t, "operator", user["role"])
+		assert.Equal(t, "oidc", user["auth_method"])
+	})
+	t.Run("signed out still advertises OIDC", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		h.GetSession(w, httptest.NewRequest(http.MethodGet, "/api/v1/auth/session", http.NoBody))
+		raw := decodeRaw(t, w)
+		assert.Equal(t, false, raw["authenticated"])
+		assert.Equal(t, true, raw["oidc_enabled"])
+		assert.NotContains(t, raw, "user")
+	})
+	t.Run("OIDC not reported when auth is off", func(t *testing.T) {
+		off := NewAuthSessionHandler(&mockSessionAuthenticator{}, createTestLogger()).WithOIDC("Microsoft")
+		w := httptest.NewRecorder()
+		off.GetSession(w, httptest.NewRequest(http.MethodGet, "/api/v1/auth/session", http.NoBody))
+		raw := decodeRaw(t, w)
+		assert.Equal(t, false, raw["oidc_enabled"])
 	})
 }

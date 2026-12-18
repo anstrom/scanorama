@@ -17,20 +17,28 @@ import (
 // endpoints need.
 type SessionAuthenticator interface {
 	Enabled() bool
-	ValidateSession(ctx context.Context, token string) bool
+	Session(ctx context.Context, token string) (*auth.SessionInfo, bool)
 	Login(ctx context.Context, apiKey string, ttl time.Duration) (string, time.Time, error)
 	Logout(ctx context.Context, token string) error
 }
 
 // AuthSessionHandler serves GET/POST/DELETE /api/v1/auth/session.
 type AuthSessionHandler struct {
-	auth   SessionAuthenticator
-	logger *slog.Logger
+	auth      SessionAuthenticator
+	logger    *slog.Logger
+	oidcLabel string // non-empty when OIDC sign-in is enabled
 }
 
 // NewAuthSessionHandler creates an AuthSessionHandler.
 func NewAuthSessionHandler(a SessionAuthenticator, logger *slog.Logger) *AuthSessionHandler {
 	return &AuthSessionHandler{auth: a, logger: logger.With("handler", "auth_session")}
+}
+
+// WithOIDC reports OIDC sign-in as enabled, with label completing the
+// "Sign in with ..." button.
+func (h *AuthSessionHandler) WithOIDC(label string) *AuthSessionHandler {
+	h.oidcLabel = label
+	return h
 }
 
 // AuthSessionResponse describes the caller's web UI session.
@@ -39,6 +47,24 @@ type AuthSessionResponse struct {
 	AuthEnabled bool `json:"auth_enabled"`
 	// Authenticated is true when the request carries a valid session cookie.
 	Authenticated bool `json:"authenticated"`
+	// OIDCEnabled is true when the web UI can sign in through OIDC
+	// (GET /auth/oidc/login).
+	OIDCEnabled bool `json:"oidc_enabled"`
+	// OIDCButtonLabel completes "Sign in with ..." when OIDC is enabled.
+	OIDCButtonLabel string `json:"oidc_button_label,omitempty"`
+	// User is who the session belongs to, when authenticated.
+	User *SessionUser `json:"user,omitempty"`
+}
+
+// SessionUser is the signed-in user of a web UI session.
+type SessionUser struct {
+	// DisplayName is the OIDC user's name, or the API key's name.
+	DisplayName string `json:"display_name"`
+	// AuthMethod is how the session was created: api_key or oidc.
+	AuthMethod string `json:"auth_method" enums:"api_key,oidc"`
+	// Role is the OIDC user's role (admin, operator, readonly). Empty for API
+	// key sessions, which are not limited by a role.
+	Role string `json:"role,omitempty" enums:"admin,operator,readonly"`
 }
 
 // CreateSessionRequest is the body for POST /api/v1/auth/session.
@@ -50,8 +76,9 @@ type CreateSessionRequest struct {
 // GetSession handles GET /api/v1/auth/session.
 //
 //	@Summary	Web UI session state
-//	@Description	Reports whether authentication is enabled and whether the request carries a valid
-//	@Description	session cookie. Public: the web UI calls it on load to decide whether to prompt.
+//	@Description	Reports whether authentication is enabled, whether the request carries a valid
+//	@Description	session cookie and, if so, who is signed in, and whether OIDC sign-in is offered.
+//	@Description	Public: the web UI calls it on load to decide whether to prompt.
 //	@Tags	Auth
 //	@Produce	json
 //	@Success	200 {object} AuthSessionResponse
@@ -60,8 +87,13 @@ type CreateSessionRequest struct {
 func (h *AuthSessionHandler) GetSession(w http.ResponseWriter, r *http.Request) {
 	resp := AuthSessionResponse{AuthEnabled: h.auth.Enabled()}
 	if resp.AuthEnabled {
+		resp.OIDCEnabled = h.oidcLabel != ""
+		resp.OIDCButtonLabel = h.oidcLabel
 		if c, err := r.Cookie(auth.SessionCookieName); err == nil {
-			resp.Authenticated = h.auth.ValidateSession(r.Context(), c.Value)
+			if info, ok := h.auth.Session(r.Context(), c.Value); ok {
+				resp.Authenticated = true
+				resp.User = &SessionUser{DisplayName: info.DisplayName, AuthMethod: info.Method, Role: info.Role}
+			}
 		}
 	}
 	writeJSON(w, r, http.StatusOK, resp)

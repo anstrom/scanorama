@@ -735,7 +735,7 @@
         },
         "/auth/session": {
             "get": {
-                "description": "Reports whether authentication is enabled and whether the request carries a valid\nsession cookie. Public: the web UI calls it on load to decide whether to prompt.",
+                "description": "Reports whether authentication is enabled, whether the request carries a valid\nsession cookie and, if so, who is signed in, and whether OIDC sign-in is offered.\nPublic: the web UI calls it on load to decide whether to prompt.",
                 "produces": [
                     "application/json"
                 ],
@@ -829,6 +829,152 @@
                     },
                     "403": {
                         "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/auth/sessions": {
+            "get": {
+                "description": "Lists the live web UI sessions, newest first. Admin only.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Auth"
+                ],
+                "summary": "List web UI sessions",
+                "operationId": "listAuthSessions",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.WebSessionList"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "description": "Ends every web UI session of the OIDC user with this subject (oidc_subject in\nGET /auth/sessions). Roles are fixed at sign-in, so use it after demoting or removing\na user in the identity provider. Admin only.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Auth"
+                ],
+                "summary": "Revoke all sessions of an OIDC user",
+                "operationId": "revokeUserAuthSessions",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "OIDC subject",
+                        "name": "subject",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.RevokedSessions"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/auth/sessions/{id}": {
+            "delete": {
+                "description": "Ends a web UI session, e.g. of a user removed in the identity provider, before it\nexpires. Admin only.",
+                "tags": [
+                    "Auth"
+                ],
+                "summary": "Revoke a web UI session",
+                "operationId": "revokeAuthSession",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Session ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -10885,6 +11031,22 @@
                 "authenticated": {
                     "description": "Authenticated is true when the request carries a valid session cookie.",
                     "type": "boolean"
+                },
+                "oidc_button_label": {
+                    "description": "OIDCButtonLabel completes \"Sign in with ...\" when OIDC is enabled.",
+                    "type": "string"
+                },
+                "oidc_enabled": {
+                    "description": "OIDCEnabled is true when the web UI can sign in through OIDC\n(GET /auth/oidc/login).",
+                    "type": "boolean"
+                },
+                "user": {
+                    "description": "User is who the session belongs to, when authenticated.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/handlers.SessionUser"
+                        }
+                    ]
                 }
             }
         },
@@ -12265,6 +12427,14 @@
                 }
             }
         },
+        "handlers.RevokedSessions": {
+            "type": "object",
+            "properties": {
+                "revoked": {
+                    "type": "integer"
+                }
+            }
+        },
         "handlers.SNMPCredentialListResponse": {
             "type": "object",
             "properties": {
@@ -12889,6 +13059,32 @@
                 }
             }
         },
+        "handlers.SessionUser": {
+            "type": "object",
+            "properties": {
+                "auth_method": {
+                    "description": "AuthMethod is how the session was created: api_key or oidc.",
+                    "type": "string",
+                    "enum": [
+                        "api_key",
+                        "oidc"
+                    ]
+                },
+                "display_name": {
+                    "description": "DisplayName is the OIDC user's name, or the API key's name.",
+                    "type": "string"
+                },
+                "role": {
+                    "description": "Role is the OIDC user's role (admin, operator, readonly). Empty for API\nkey sessions, which are not limited by a role.",
+                    "type": "string",
+                    "enum": [
+                        "admin",
+                        "operator",
+                        "readonly"
+                    ]
+                }
+            }
+        },
         "handlers.SmartScanScheduleRequest": {
             "type": "object",
             "properties": {
@@ -13039,6 +13235,57 @@
                 },
                 "scan_enabled": {
                     "type": "boolean"
+                }
+            }
+        },
+        "handlers.WebSession": {
+            "type": "object",
+            "properties": {
+                "auth_method": {
+                    "type": "string",
+                    "enum": [
+                        "api_key",
+                        "oidc"
+                    ]
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "display_name": {
+                    "type": "string"
+                },
+                "expires_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "oidc_subject": {
+                    "description": "OIDCSubject is the OIDC user's stable ID (Entra: oid); pass it to\nDELETE /auth/sessions?subject= to end all of the user's sessions.",
+                    "type": "string"
+                },
+                "preferred_username": {
+                    "description": "PreferredUsername is the OIDC user's preferred_username (Entra: UPN).",
+                    "type": "string"
+                },
+                "role": {
+                    "type": "string",
+                    "enum": [
+                        "admin",
+                        "operator",
+                        "readonly"
+                    ]
+                }
+            }
+        },
+        "handlers.WebSessionList": {
+            "type": "object",
+            "properties": {
+                "sessions": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.WebSession"
+                    }
                 }
             }
         },
