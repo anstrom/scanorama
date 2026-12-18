@@ -111,6 +111,76 @@ jobs:
           go mod tidy
           git diff --exit-code go.mod go.sum
 
+  # Semgrep with the registry's p/golang and p/security-audit rule sets. Their
+  # license allows internal use but not redistribution, so the rules are
+  # downloaded per run, never committed, and kept in the Actions cache (one
+  # entry per ISO week): when semgrep.dev is down the job scans with the
+  # newest cached copy. Any finding fails the job; an audited false positive
+  # takes a nosemgrep comment with the reason. It scans the whole repository
+  # on every run: path-gating it would let a change the gate misses add a
+  # finding that then fails the next unrelated PR or release.
+  semgrep:
+    name: Semgrep
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write # save the rules cache
+    env:
+      SEMGREP_IMAGE: semgrep/semgrep:1.189.0@sha256:2408c330d17e5454690bb878ecbe48161ca20dca131c763128f0dc4b01e27d40
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Rules directory and cache key for this ISO week
+        id: week
+        run: |
+          echo "RULES_DIR=$RUNNER_TEMP/semgrep-rules" >> "$GITHUB_ENV"
+          echo "key=semgrep-rules-$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore cached rules
+        id: restore
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.RULES_DIR }}
+          key: ${{ steps.week.outputs.key }}
+          restore-keys: semgrep-rules-
+
+      - name: Download rules
+        id: download
+        if: steps.restore.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$RULES_DIR"
+          tmp=$(mktemp -d)
+          for r in golang security-audit; do
+            if ! curl -sSL --fail --retry 5 --retry-all-errors -o "$tmp/$r.yaml" "https://semgrep.dev/c/p/$r"; then
+              if [ -s "$RULES_DIR/golang.yaml" ] && [ -s "$RULES_DIR/security-audit.yaml" ]; then
+                echo "::warning::semgrep.dev unreachable; scanning with the cached rules from an earlier week"
+                exit 0
+              fi
+              echo "::error::Could not download p/$r from semgrep.dev and no cached rules exist"
+              exit 1
+            fi
+          done
+          mv "$tmp"/*.yaml "$RULES_DIR"/
+          echo "fresh=true" >> "$GITHUB_OUTPUT"
+
+      - name: Save rules to the cache
+        if: steps.download.outputs.fresh == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.RULES_DIR }}
+          key: ${{ steps.week.outputs.key }}
+
+      - name: Run Semgrep
+        run: >-
+          docker run --rm --network none
+          -v "$GITHUB_WORKSPACE:/src:ro" -v "$RULES_DIR:/rules:ro" -w /src
+          "$SEMGREP_IMAGE"
+          semgrep scan --config /rules --metrics=off --error --disable-version-check
+
   # Regenerates the OpenAPI spec and frontend types and fails if the committed
   # files differ. Lives here rather than in docs.yml so CI OK can require it.
   swagger-drift:
@@ -535,6 +605,7 @@ jobs:
     needs:
       - changes
       - code-quality
+      - semgrep
       - swagger-drift
       - unit-tests
       - frontend-tests

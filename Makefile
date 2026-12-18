@@ -339,6 +339,29 @@ lint: ## Run golangci-lint
 	@golangci-lint run ./...
 	@echo "✓ Lint passed"
 
+# Semgrep registry rule sets. Their license (semgrep.dev/legal/rules-license)
+# allows internal use but not redistribution, so they are downloaded into a
+# gitignored directory, never committed.
+SEMGREP_RULESETS := golang security-audit
+SEMGREP_RULES_DIR := .semgrep-rules
+
+.PHONY: semgrep
+semgrep: ## Run semgrep with the registry Go and security-audit rules (what CI runs)
+	@command -v semgrep >/dev/null 2>&1 \
+		|| (echo "Install: https://semgrep.dev/docs/getting-started/" && exit 1)
+	@[ -d $(SEMGREP_RULES_DIR) ] || $(MAKE) --no-print-directory semgrep-rules
+	@semgrep scan --config $(SEMGREP_RULES_DIR) --metrics=off --error
+
+.PHONY: semgrep-rules
+semgrep-rules: ## Download the semgrep rule sets into .semgrep-rules (gitignored)
+	@mkdir -p $(SEMGREP_RULES_DIR)
+	@for r in $(SEMGREP_RULESETS); do \
+		curl -sfSL --retry 5 --retry-all-errors -o $(SEMGREP_RULES_DIR)/$$r.yaml.tmp \
+			"https://semgrep.dev/c/p/$$r" || exit 1; \
+		mv $(SEMGREP_RULES_DIR)/$$r.yaml.tmp $(SEMGREP_RULES_DIR)/$$r.yaml; \
+		echo "✓ p/$$r -> $(SEMGREP_RULES_DIR)/$$r.yaml"; \
+	done
+
 .PHONY: lint-fix
 lint-fix: ## Auto-fix formatting, imports and simple lint issues (rewrites files)
 	@command -v golangci-lint >/dev/null 2>&1 \
