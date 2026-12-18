@@ -1,0 +1,111 @@
+package cli
+
+import (
+	"io"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/anstrom/scanorama/internal/logging"
+)
+
+func TestMCPCommand_Flags(t *testing.T) {
+	cmd, _, err := rootCmd.Find([]string{"mcp"})
+	require.NoError(t, err)
+	assert.Equal(t, "mcp", cmd.Name())
+	for _, name := range []string{"server", "allow-writes", "allow-scans"} {
+		f := cmd.Flags().Lookup(name)
+		require.NotNil(t, f, name)
+		if name != "server" {
+			assert.Equal(t, "false", f.DefValue, "%s must be off by default", name)
+		}
+	}
+}
+
+func TestMCPServerAddress_PrefersTheFlag(t *testing.T) {
+	old := mcpServerURL
+	t.Cleanup(func() { mcpServerURL = old })
+	mcpServerURL = "http://scanorama.lan:8080"
+	got, err := mcpServerAddress()
+	require.NoError(t, err)
+	assert.Equal(t, "http://scanorama.lan:8080", got)
+}
+
+func TestRunMCP_RequiresAnAPIKey(t *testing.T) {
+	old := mcpServerURL
+	t.Cleanup(func() { mcpServerURL = old })
+	mcpServerURL = "http://127.0.0.1:1"
+	t.Setenv("SCANORAMA_API_KEY", "")
+	t.Setenv("SCANORAMA_CLI_API_KEY", "")
+	t.Setenv("SCANORAMA_API_KEY_FILE", "")
+	err := runMCP(mcpCmd, nil)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "API key")
+}
+
+// TestMCP_VerboseLogsStayOffStdout pins that config initialization logs to
+// stderr for scanorama mcp, whose stdout carries the protocol, even with
+// -v and a config file that logs to stdout.
+func TestMCP_VerboseLogsStayOffStdout(t *testing.T) {
+	cfgPath := filepath.Join(t.TempDir(), "config.yaml")
+	require.NoError(t, os.WriteFile(cfgPath,
+		[]byte("logging:\n  level: info\n  format: text\n  output: stdout\n"), 0o600))
+
+	oldArgs, oldCfg, oldVerbose := os.Args, cfgFile, verbose
+	oldLogger := logging.Default()
+	t.Cleanup(func() {
+		os.Args, cfgFile, verbose = oldArgs, oldCfg, oldVerbose
+		logging.SetDefault(oldLogger)
+	})
+	os.Args = []string{appName, "mcp", "-v", "--config", cfgPath}
+	cfgFile, verbose = cfgPath, true
+
+	r, w, err := os.Pipe()
+	require.NoError(t, err)
+	oldStdout := os.Stdout
+	os.Stdout = w
+	initConfig()
+	logging.Info("after init")
+	os.Stdout = oldStdout
+	require.NoError(t, w.Close())
+	out, err := io.ReadAll(r)
+	require.NoError(t, err)
+	assert.Empty(t, string(out), "nothing but the protocol may reach stdout")
+}
+
+func TestStdoutReserved(t *testing.T) {
+	assert.True(t, stdoutReserved([]string{"mcp", "-v"}))
+	assert.True(t, stdoutReserved([]string{"--config", "x.yaml", "mcp"}))
+	assert.False(t, stdoutReserved([]string{"hosts"}))
+	assert.False(t, stdoutReserved(nil))
+}
+
+func TestMCPAPIKey_File(t *testing.T) {
+	t.Setenv("SCANORAMA_API_KEY", "")
+	t.Setenv("SCANORAMA_CLI_API_KEY", "")
+	dir := t.TempDir()
+
+	t.Setenv(apiKeyFileEnv, "relative/key")
+	_, err := mcpAPIKey()
+	assert.ErrorContains(t, err, "absolute path")
+
+	t.Setenv(apiKeyFileEnv, filepath.Join(dir, "missing"))
+	_, err = mcpAPIKey()
+	assert.ErrorContains(t, err, "no such file")
+
+	empty := filepath.Join(dir, "empty")
+	require.NoError(t, os.WriteFile(empty, nil, 0o600))
+	t.Setenv(apiKeyFileEnv, empty)
+	_, err = mcpAPIKey()
+	assert.ErrorContains(t, err, "empty or unreadable")
+
+	good := filepath.Join(dir, "key")
+	require.NoError(t, os.WriteFile(good, []byte("sk_test\n"), 0o600))
+	t.Setenv(apiKeyFileEnv, good)
+	key, err := mcpAPIKey()
+	require.NoError(t, err)
+	assert.Equal(t, "sk_test", key)
+}

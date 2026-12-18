@@ -1,0 +1,154 @@
+package cli
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"syscall"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/spf13/cobra"
+
+	"github.com/anstrom/scanorama/internal/config"
+	"github.com/anstrom/scanorama/internal/logging"
+	"github.com/anstrom/scanorama/internal/mcpserver"
+)
+
+var (
+	mcpServerURL   string
+	mcpAllowWrites bool
+	mcpAllowScans  bool
+)
+
+// mcpCmd serves scanorama's inventory to MCP clients over stdio.
+var mcpCmd = &cobra.Command{
+	Use:   "mcp",
+	Short: "Serve the inventory to an MCP client (Claude Desktop, Claude Code) over stdio",
+	Long: `Serve scanorama's host inventory as Model Context Protocol tools on stdin and
+stdout, for an MCP client such as Claude Desktop or Claude Code to start. The
+assistant reads the evidence (names, ports, banners, OS guesses) and helps
+identify hosts; scanorama calls no model itself.
+
+It talks to a scanorama server through the REST API like the other CLI
+commands: --server (default: the API address in the config file) and the API
+key in SCANORAMA_API_KEY, SCANORAMA_CLI_API_KEY or SCANORAMA_API_KEY_FILE.
+
+Only read tools are offered by default. --allow-writes adds tools that set a
+host's device type, OS, custom name, tags and notes and that reclassify hosts;
+they refuse to run against a server with authentication disabled.
+--allow-scans adds start_host_scan, which sends traffic on the network.`,
+	Example: `  SCANORAMA_API_KEY=sk_... scanorama mcp --server https://scanorama.lan
+  scanorama mcp --server https://scanorama.example.com --allow-writes`,
+	Args: cobra.NoArgs,
+	RunE: runMCP,
+}
+
+func init() {
+	rootCmd.AddCommand(mcpCmd)
+	mcpCmd.Flags().StringVar(&mcpServerURL, "server", "",
+		"scanorama server URL, e.g. http://localhost:8080 (default: the API address in the config file)")
+	mcpCmd.Flags().BoolVar(&mcpAllowWrites, "allow-writes", false,
+		"offer tools that change hosts (device type, OS, name, tags, notes, reclassify)")
+	mcpCmd.Flags().BoolVar(&mcpAllowScans, "allow-scans", false,
+		"offer start_host_scan, which scans a host")
+}
+
+func runMCP(cmd *cobra.Command, _ []string) error {
+	// stdout carries the protocol: logs go to stderr.
+	logger, err := logging.New(logging.Config{
+		Level: logging.LevelWarn, Format: logging.FormatText, Output: outputStderr,
+	})
+	if err != nil {
+		return fmt.Errorf("set up logging: %w", err)
+	}
+	logging.SetDefault(logger)
+	slog.SetDefault(logger.Logger)
+
+	server, err := mcpServerAddress()
+	if err != nil {
+		return err
+	}
+	key, err := mcpAPIKey()
+	if err != nil {
+		return err
+	}
+	client, err := mcpserver.NewClient(server, key, version, nil)
+	if err != nil {
+		return err
+	}
+
+	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if mcpAllowWrites || mcpAllowScans {
+		warnIfAuthDisabled(ctx, client)
+	}
+	s := mcpserver.New(client, mcpserver.Options{
+		AllowWrites: mcpAllowWrites, AllowScans: mcpAllowScans, Version: version,
+	})
+	if err := s.Run(ctx, &mcp.StdioTransport{}); err != nil && ctx.Err() == nil {
+		return fmt.Errorf("mcp server: %w", err)
+	}
+	return nil
+}
+
+// mcpServerAddress is --server, or the API address in the config file.
+func mcpServerAddress() (string, error) {
+	if mcpServerURL != "" {
+		return mcpServerURL, nil
+	}
+	cfg, err := config.Load(getConfigFilePath())
+	if err != nil {
+		return "", fmt.Errorf("no --server given and the config file could not be loaded: %w", err)
+	}
+	scheme := "http"
+	if cfg.API.TLS.Enabled {
+		scheme = "https"
+	}
+	return fmt.Sprintf("%s://%s", scheme, cfg.GetAPIAddress()), nil
+}
+
+// warnIfAuthDisabled tells the operator at start that write tools will
+// refuse every call. Each write checks again, so this is only a hint.
+func warnIfAuthDisabled(ctx context.Context, c *mcpserver.Client) {
+	enabled, err := c.AuthEnabled(ctx)
+	if err != nil {
+		slog.Warn("could not check whether the server requires authentication", "error", err)
+		return
+	}
+	if !enabled {
+		slog.Warn(mcpserver.ErrAuthDisabled.Error())
+	}
+}
+
+// apiKeyFileEnv names a file holding the API key.
+const apiKeyFileEnv = "SCANORAMA_API_KEY_FILE"
+
+// mcpAPIKey returns the API key from the environment. When the key comes
+// from SCANORAMA_API_KEY_FILE it says why the file could not be used, and
+// warns when other users can read it.
+func mcpAPIKey() (string, error) {
+	path := os.Getenv(apiKeyFileEnv)
+	fromFile := path != "" && os.Getenv("SCANORAMA_API_KEY") == "" && os.Getenv("SCANORAMA_CLI_API_KEY") == ""
+	if !fromFile {
+		return getAPIKeyFromSources(), nil
+	}
+	clean := filepath.Clean(path)
+	if !filepath.IsAbs(clean) {
+		return "", fmt.Errorf("%s must be an absolute path, not %q", apiKeyFileEnv, path)
+	}
+	info, err := os.Stat(clean)
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", apiKeyFileEnv, err)
+	}
+	if info.Mode().Perm()&0o077 != 0 {
+		slog.Warn("the API key file is readable by other users; chmod 600 it", "path", clean)
+	}
+	key := getAPIKeyFromSources()
+	if key == "" {
+		return "", fmt.Errorf("%s: %s is empty or unreadable", apiKeyFileEnv, clean)
+	}
+	return key, nil
+}
