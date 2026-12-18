@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql/driver"
 	"fmt"
+	"regexp"
 	"testing"
 	"time"
 
@@ -448,11 +449,17 @@ func TestGroupRepository_AddHostsToGroup_Success(t *testing.T) {
 	mock.ExpectQuery("SELECT EXISTS").WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
 	// The repeated ID inserts one row; ON CONFLICT DO NOTHING drops the other.
 	hostID := uuid.New()
-	mock.ExpectExec("INSERT INTO host_group_members").
+	groupID := uuid.New()
+	ids := []uuid.UUID{hostID, hostID}
+	// One fixed statement whatever the number of IDs: the IDs travel as a
+	// single bound array, not as generated placeholders.
+	mock.ExpectExec(regexp.QuoteMeta(`INSERT INTO host_group_members (host_id, group_id)
+		SELECT unnest($1::uuid[]), $2
+		ON CONFLICT DO NOTHING`)).
+		WithArgs(pq.Array(ids), groupID).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
-	n, err := NewGroupRepository(db).AddHostsToGroup(context.Background(),
-		uuid.New(), []uuid.UUID{hostID, hostID})
+	n, err := NewGroupRepository(db).AddHostsToGroup(context.Background(), groupID, ids)
 
 	require.NoError(t, err)
 	assert.Equal(t, int64(1), n)

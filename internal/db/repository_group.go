@@ -248,18 +248,14 @@ func (r *GroupRepository) AddHostsToGroup(ctx context.Context, groupID uuid.UUID
 	if err := r.requireGroup(ctx, groupID); err != nil {
 		return 0, err
 	}
-	// Build a multi-row INSERT with ON CONFLICT DO NOTHING.
-	placeholders := make([]string, len(hostIDs))
-	args := make([]interface{}, 0, len(hostIDs)*2)
-	for i, hid := range hostIDs {
-		placeholders[i] = fmt.Sprintf("($%d, $%d)", i*2+1, i*2+2)
-		args = append(args, hid, groupID)
-	}
-	query := fmt.Sprintf(
-		"INSERT INTO host_group_members (host_id, group_id) VALUES %s ON CONFLICT DO NOTHING",
-		strings.Join(placeholders, ", "),
+	// One row per host ID; ON CONFLICT DO NOTHING skips existing memberships
+	// and repeated IDs.
+	result, err := r.db.ExecContext(ctx,
+		`INSERT INTO host_group_members (host_id, group_id)
+		SELECT unnest($1::uuid[]), $2
+		ON CONFLICT DO NOTHING`,
+		pq.Array(hostIDs), groupID,
 	)
-	result, err := r.db.ExecContext(ctx, query, args...)
 	if err != nil {
 		if pqErr := pq.As(err, pqerror.ForeignKeyViolation); pqErr != nil {
 			return 0, membershipNotFoundError(pqErr, groupID)
