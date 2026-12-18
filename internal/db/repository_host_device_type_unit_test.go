@@ -380,10 +380,11 @@ func TestBulkSetDeviceType_SetsManualOnEveryHost(t *testing.T) {
 	ids := []uuid.UUID{uuid.New(), uuid.New(), uuid.New()}
 	typ := devicetype.SmartHome
 	mock.ExpectExec(`device_type_source = 'manual'.*WHERE id = ANY\(\$1::uuid\[\]\)`).
-		WithArgs(pq.Array(ids), "smart_home", nil).
+		WithArgs(pq.Array(ids), "smart_home", evidenceArg{t: t, want: devicetype.Evidence{
+								Source: devicetype.EvidenceManualReason, Detail: "lab gear"}}).
 		WillReturnResult(sqlmock.NewResult(0, 2)) // one id is gone
 
-	n, err := NewHostRepository(db).BulkSetDeviceType(context.Background(), ids, &typ)
+	n, err := NewHostRepository(db).BulkSetDeviceType(context.Background(), ids, &typ, "lab gear")
 	require.NoError(t, err)
 	assert.EqualValues(t, 2, n)
 	assert.NoError(t, mock.ExpectationsWereMet())
@@ -402,7 +403,7 @@ func TestBulkSetDeviceType_AutomaticClearsAndReclassifiesEach(t *testing.T) {
 			WillReturnResult(sqlmock.NewResult(0, 1))
 	}
 
-	n, err := NewHostRepository(db).BulkSetDeviceType(context.Background(), []uuid.UUID{a, b}, nil)
+	n, err := NewHostRepository(db).BulkSetDeviceType(context.Background(), []uuid.UUID{a, b}, nil, "")
 	require.NoError(t, err)
 	assert.EqualValues(t, 2, n)
 	assert.NoError(t, mock.ExpectationsWereMet())
@@ -410,7 +411,7 @@ func TestBulkSetDeviceType_AutomaticClearsAndReclassifiesEach(t *testing.T) {
 
 func TestBulkSetDeviceType_Empty(t *testing.T) {
 	db, mock := newMockDB(t)
-	n, err := NewHostRepository(db).BulkSetDeviceType(context.Background(), nil, nil)
+	n, err := NewHostRepository(db).BulkSetDeviceType(context.Background(), nil, nil, "")
 	require.NoError(t, err)
 	assert.Zero(t, n)
 	assert.NoError(t, mock.ExpectationsWereMet())
@@ -421,7 +422,7 @@ func TestBulkSetDeviceType_DBError(t *testing.T) {
 	typ := devicetype.NAS
 	mock.ExpectExec(`UPDATE hosts`).WillReturnError(sql.ErrConnDone)
 
-	_, err := NewHostRepository(db).BulkSetDeviceType(context.Background(), []uuid.UUID{uuid.New()}, &typ)
+	_, err := NewHostRepository(db).BulkSetDeviceType(context.Background(), []uuid.UUID{uuid.New()}, &typ, "")
 	require.Error(t, err)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }

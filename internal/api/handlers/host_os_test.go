@@ -188,11 +188,13 @@ func TestHostHandler_BulkSetHostOS(t *testing.T) {
 	defer ctrl.Finish()
 
 	a, b := uuid.New(), uuid.New()
-	store.EXPECT().BulkSetOS(gomock.Any(), []uuid.UUID{a, b}, &db.ManualOS{Family: "Embedded", Name: "Shelly"}).
+	want := &db.ManualOS{Family: "Embedded", Name: "Shelly", Reason: "known"}
+	store.EXPECT().BulkSetOS(gomock.Any(), []uuid.UUID{a, b}, want).
 		Return(int64(2), nil)
 
 	w := httptest.NewRecorder()
-	h.BulkSetHostOS(w, bulkOSRequest(fmt.Sprintf(`{"host_ids":[%q,%q],"family":"Embedded","name":"Shelly"}`, a, b)))
+	h.BulkSetHostOS(w, bulkOSRequest(fmt.Sprintf(
+		`{"host_ids":[%q,%q],"family":"Embedded","name":"Shelly","reason":" known "}`, a, b)))
 
 	require.Equal(t, http.StatusOK, w.Code)
 	var raw map[string]any
@@ -213,9 +215,10 @@ func TestHostHandler_BulkSetHostOS_Automatic(t *testing.T) {
 
 func TestHostHandler_BulkSetHostOS_BadRequest(t *testing.T) {
 	cases := map[string]string{
-		"empty host_ids": `{"host_ids":[],"family":"Linux"}`,
-		"bad uuid":       `{"host_ids":["nope"],"family":"Linux"}`,
-		"missing family": fmt.Sprintf(`{"host_ids":[%q]}`, uuid.New()),
+		"empty host_ids":        `{"host_ids":[],"family":"Linux"}`,
+		"bad uuid":              `{"host_ids":["nope"],"family":"Linux"}`,
+		"missing family":        fmt.Sprintf(`{"host_ids":[%q]}`, uuid.New()),
+		"reason with automatic": fmt.Sprintf(`{"host_ids":[%q],"automatic":true,"reason":"x"}`, uuid.New()),
 	}
 	for name, body := range cases {
 		t.Run(name, func(t *testing.T) {

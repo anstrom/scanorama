@@ -77,6 +77,9 @@ type BulkDeviceTypeRequest struct {
 	// DeviceType is a device type, set as a manual override on every host,
 	// or "automatic", which clears the overrides and reclassifies the hosts.
 	DeviceType string `json:"device_type" enums:"automatic,router,switch,access_point,firewall,server,workstation,laptop,hypervisor,nas,printer,camera,phone,tablet,tv_media,appliance,climate,energy,iot,smart_home,game_console,voip,unknown"` //nolint:lll // swagger enum list
+	// Reason says why the type was chosen; it is kept with the manual type
+	// on every host and returned as device_type_reason. Not with "automatic".
+	Reason string `json:"reason,omitempty" maxLength:"500"`
 }
 
 // BulkDeviceTypeResponse reports a bulk device type change.
@@ -133,7 +136,17 @@ func (h *HostHandler) BulkSetDeviceType(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	n, err := h.service.BulkSetDeviceType(r.Context(), ids, typ)
+	reason, err := validateOverrideReason(req.Reason)
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, err)
+		return
+	}
+	if typ == nil && reason != "" {
+		writeError(w, r, http.StatusBadRequest, fmt.Errorf("reason needs a device_type; automatic takes none"))
+		return
+	}
+
+	n, err := h.service.BulkSetDeviceType(r.Context(), ids, typ, reason)
 	if err != nil {
 		handleDatabaseError(w, r, err, "set device type of", entityTypeHosts, h.logger)
 		return

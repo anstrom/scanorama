@@ -2903,6 +2903,11 @@ export interface components {
             device_type?: "automatic" | "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "appliance" | "climate" | "energy" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
             /** @description HostIDs lists the hosts to change, at most 500. */
             host_ids?: string[];
+            /**
+             * @description Reason says why the type was chosen; it is kept with the manual type
+             *     on every host and returned as device_type_reason. Not with "automatic".
+             */
+            reason?: string;
         };
         "handlers.BulkDeviceTypeResponse": {
             device_type?: string;
@@ -2925,6 +2930,11 @@ export interface components {
             /** @description HostIDs lists the hosts to change, at most 500. */
             host_ids?: string[];
             name?: string;
+            /**
+             * @description Reason is as in PUT /hosts/{id}/os: kept with the manual OS of every
+             *     host, not allowed with automatic.
+             */
+            reason?: string;
             version?: string;
         };
         "handlers.BulkHostOSResponse": {

@@ -109,6 +109,9 @@ type BulkHostOSRequest struct {
 	Name      string `json:"name,omitempty" maxLength:"100"`
 	Version   string `json:"version,omitempty" maxLength:"100"`
 	Automatic bool   `json:"automatic,omitempty"`
+	// Reason is as in PUT /hosts/{id}/os: kept with the manual OS of every
+	// host, not allowed with automatic.
+	Reason string `json:"reason,omitempty" maxLength:"500"`
 }
 
 // BulkHostOSResponse reports a bulk OS change.
@@ -152,7 +155,8 @@ func (h *HostHandler) BulkSetHostOS(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	single := HostOSRequest{Family: req.Family, Name: req.Name, Version: req.Version, Automatic: req.Automatic}
+	single := HostOSRequest{Family: req.Family, Name: req.Name, Version: req.Version, Automatic: req.Automatic,
+		Reason: req.Reason}
 	os, err := single.toManualOS()
 	if err != nil {
 		writeError(w, r, http.StatusBadRequest, err)
