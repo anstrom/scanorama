@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"regexp"
 	"testing"
 	"time"
@@ -30,6 +31,9 @@ func (f *fakeKeys) ValidateAPIKey(apiKey string) (*APIKeyInfo, error) {
 type fakeSessions struct {
 	byHash    map[string]*Session
 	createErr error
+	listErr   error
+	deleteErr error
+	seq       int
 }
 
 func newFakeSessions() *fakeSessions { return &fakeSessions{byHash: map[string]*Session{}} }
@@ -38,14 +42,60 @@ func (f *fakeSessions) CreateSession(_ context.Context, h string, c Credential, 
 	if f.createErr != nil {
 		return f.createErr
 	}
-	s := &Session{ExpiresAt: exp}
-	if c.APIKey != nil {
+	f.seq++
+	s := &Session{ID: fmt.Sprintf("s-%d", f.seq), ExpiresAt: exp}
+	switch {
+	case c.APIKey != nil:
 		s.APIKeyID = sql.NullString{String: c.APIKey.ID, Valid: true}
-	} else {
+		s.APIKeyName = sql.NullString{String: c.APIKey.Name, Valid: true}
+	case c.OIDC != nil:
+		s.OIDCIssuer = sql.NullString{String: c.OIDC.Issuer, Valid: true}
+		s.OIDCSubject = sql.NullString{String: c.OIDC.Subject, Valid: true}
+		s.DisplayName = sql.NullString{String: c.OIDC.DisplayName, Valid: true}
+		s.Username = sql.NullString{String: c.OIDC.Username, Valid: c.OIDC.Username != ""}
+		s.Role = sql.NullString{String: c.OIDC.Role, Valid: true}
+	default:
 		s.ConfigKeyHash = sql.NullString{String: c.ConfigKeyHash, Valid: true}
 	}
 	f.byHash[h] = s
 	return nil
+}
+
+func (f *fakeSessions) ListSessions(_ context.Context, now time.Time) ([]Session, error) {
+	if f.listErr != nil {
+		return nil, f.listErr
+	}
+	out := make([]Session, 0, len(f.byHash))
+	for _, s := range f.byHash {
+		if s.ExpiresAt.After(now) {
+			out = append(out, *s)
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeSessions) DeleteOIDCSessions(_ context.Context, issuer, subject string) (int64, error) {
+	if f.deleteErr != nil {
+		return 0, f.deleteErr
+	}
+	var n int64
+	for h, s := range f.byHash {
+		if s.OIDCIssuer.String == issuer && s.OIDCSubject.String == subject {
+			delete(f.byHash, h)
+			n++
+		}
+	}
+	return n, nil
+}
+
+func (f *fakeSessions) DeleteSessionByID(_ context.Context, id string) (bool, error) {
+	for h, s := range f.byHash {
+		if s.ID == id {
+			delete(f.byHash, h)
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func (f *fakeSessions) LookupSession(_ context.Context, h string, now time.Time) (*Session, error) {
@@ -181,20 +231,37 @@ func newMockSessionRepo(t *testing.T) (*SessionRepository, sqlmock.Sqlmock) {
 	return NewSessionRepository(&db.DB{DB: sqlx.NewDb(sqlDB, "sqlmock")}), mock
 }
 
+var null = sql.NullString{}
+
+func valid(s string) sql.NullString { return sql.NullString{String: s, Valid: true} }
+
+var sessionRowColumns = []string{
+	"id", "api_key_id", "name", "config_key_hash", "oidc_issuer", "oidc_subject",
+	"display_name", "preferred_username", "role", "created_at", "expires_at",
+}
+
 func TestSessionRepository_CreateSession(t *testing.T) {
 	repo, mock := newMockSessionRepo(t)
 	exp := time.Now().Add(time.Hour)
 
 	mock.ExpectExec(regexp.QuoteMeta("INSERT INTO ui_sessions")).
-		WithArgs("hash-db", sql.NullString{String: "key-1", Valid: true}, sql.NullString{}, exp).
+		WithArgs("hash-db", valid("key-1"), null, null, null, null, null, null, exp).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(regexp.QuoteMeta("INSERT INTO ui_sessions")).
-		WithArgs("hash-cfg", sql.NullString{}, sql.NullString{String: "cfghash", Valid: true}, exp).
+		WithArgs("hash-cfg", null, valid("cfghash"), null, null, null, null, null, exp).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(regexp.QuoteMeta("INSERT INTO ui_sessions")).
+		WithArgs("hash-oidc", null, null, valid("https://idp"), valid("oid-1"), valid("Ada"),
+			valid("ada@contoso.example"), valid("operator"), exp).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	ctx := context.Background()
 	require.NoError(t, repo.CreateSession(ctx, "hash-db", Credential{APIKey: &APIKeyInfo{ID: "key-1"}}, exp))
 	require.NoError(t, repo.CreateSession(ctx, "hash-cfg", Credential{ConfigKeyHash: "cfghash"}, exp))
+	require.NoError(t, repo.CreateSession(ctx, "hash-oidc", Credential{OIDC: &OIDCIdentity{
+		Issuer: "https://idp", Subject: "oid-1", DisplayName: "Ada",
+		Username: "ada@contoso.example", Role: RoleOperator,
+	}}, exp))
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -204,17 +271,20 @@ func TestSessionRepository_LookupSession(t *testing.T) {
 	exp := now.Add(time.Hour)
 
 	mock.ExpectQuery(regexp.QuoteMeta("FROM ui_sessions s")).
-		WithArgs("hash", now).
-		WillReturnRows(sqlmock.NewRows([]string{"api_key_id", "config_key_hash", "expires_at"}).
-			AddRow("key-1", nil, exp))
+		WithArgs(now, "hash").
+		WillReturnRows(sqlmock.NewRows(sessionRowColumns).
+			AddRow("s-1", "key-1", "ui", nil, nil, nil, nil, nil, nil, now, exp))
 	mock.ExpectQuery(regexp.QuoteMeta("FROM ui_sessions s")).
-		WithArgs("missing", now).
+		WithArgs(now, "missing").
 		WillReturnError(sql.ErrNoRows)
 
 	s, err := repo.LookupSession(context.Background(), "hash", now)
 	require.NoError(t, err)
-	assert.Equal(t, sql.NullString{String: "key-1", Valid: true}, s.APIKeyID)
+	assert.Equal(t, "s-1", s.ID)
+	assert.Equal(t, valid("key-1"), s.APIKeyID)
+	assert.Equal(t, valid("ui"), s.APIKeyName)
 	assert.False(t, s.ConfigKeyHash.Valid)
+	assert.False(t, s.OIDCSubject.Valid)
 
 	_, err = repo.LookupSession(context.Background(), "missing", now)
 	assert.ErrorIs(t, err, sql.ErrNoRows)
@@ -240,4 +310,211 @@ func TestSessionRepository_DeleteSessions(t *testing.T) {
 	_, err = repo.DeleteExpiredSessions(ctx, now)
 	assert.Error(t, err)
 	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestSessionRepository_ListSessions(t *testing.T) {
+	repo, mock := newMockSessionRepo(t)
+	now := time.Now()
+	exp := now.Add(time.Hour)
+
+	mock.ExpectQuery(regexp.QuoteMeta("ORDER BY s.created_at DESC")).
+		WithArgs(now).
+		WillReturnRows(sqlmock.NewRows(sessionRowColumns).
+			AddRow("s-2", nil, nil, nil, "https://idp", "oid-1", "Ada", "ada@contoso.example", "admin", now, exp).
+			AddRow("s-1", "key-1", "ui", nil, nil, nil, nil, nil, nil, now, exp))
+	mock.ExpectQuery(regexp.QuoteMeta("ORDER BY s.created_at DESC")).
+		WithArgs(now).
+		WillReturnError(errors.New("db down"))
+
+	got, err := repo.ListSessions(context.Background(), now)
+	require.NoError(t, err)
+	require.Len(t, got, 2)
+	assert.Equal(t, valid("oid-1"), got[0].OIDCSubject)
+	assert.Equal(t, valid("admin"), got[0].Role)
+	assert.Equal(t, valid("ada@contoso.example"), got[0].Username)
+	assert.Equal(t, valid("key-1"), got[1].APIKeyID)
+
+	_, err = repo.ListSessions(context.Background(), now)
+	assert.Error(t, err)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestSessionRepository_DeleteSessionByID(t *testing.T) {
+	repo, mock := newMockSessionRepo(t)
+	mock.ExpectExec(regexp.QuoteMeta("DELETE FROM ui_sessions WHERE id = $1")).
+		WithArgs("s-1").WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(regexp.QuoteMeta("DELETE FROM ui_sessions WHERE id = $1")).
+		WithArgs("s-2").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec(regexp.QuoteMeta("DELETE FROM ui_sessions WHERE id = $1")).
+		WithArgs("s-3").WillReturnError(errors.New("db down"))
+
+	ctx := context.Background()
+	found, err := repo.DeleteSessionByID(ctx, "s-1")
+	require.NoError(t, err)
+	assert.True(t, found)
+	found, err = repo.DeleteSessionByID(ctx, "s-2")
+	require.NoError(t, err)
+	assert.False(t, found)
+	_, err = repo.DeleteSessionByID(ctx, "s-3")
+	assert.Error(t, err)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+// ── OIDC sessions ────────────────────────────────────────────────────────────
+
+const testIssuer = "https://login.example.com/tenant/v2.0"
+
+func oidcIdentity(role string) OIDCIdentity {
+	return OIDCIdentity{
+		Issuer: testIssuer, Subject: "oid-1", DisplayName: "Ada Lovelace", Username: "ada@contoso.example", Role: role,
+	}
+}
+
+func TestAuthenticator_LoginOIDC(t *testing.T) {
+	sessions := newFakeSessions()
+	a := newTestAuthenticator(nil, sessions).WithOIDCIssuer(testIssuer)
+	ctx := context.Background()
+
+	token, exp, err := a.LoginOIDC(ctx, oidcIdentity(RoleOperator), RememberedSessionTTL)
+	require.NoError(t, err)
+	assert.WithinDuration(t, time.Now().Add(RememberedSessionTTL), exp, time.Minute)
+
+	info, ok := a.Session(ctx, token)
+	require.True(t, ok)
+	assert.Equal(t, SessionMethodOIDC, info.Method)
+	assert.Equal(t, "Ada Lovelace", info.DisplayName)
+	assert.Equal(t, RoleOperator, info.Role)
+	assert.Equal(t, "oid-1", info.Subject)
+	assert.Equal(t, "ada@contoso.example", info.Username)
+}
+
+func TestAuthenticator_LoginOIDCRejects(t *testing.T) {
+	a := newTestAuthenticator(nil, newFakeSessions()).WithOIDCIssuer(testIssuer)
+	ctx := context.Background()
+
+	_, _, err := a.LoginOIDC(ctx, oidcIdentity("superuser"), SessionTTL)
+	assert.ErrorIs(t, err, ErrUnknownRole)
+
+	id := oidcIdentity(RoleAdmin)
+	id.Subject = ""
+	_, _, err = a.LoginOIDC(ctx, id, SessionTTL)
+	assert.Error(t, err)
+
+	noDB := NewAuthenticatorWith(true, nil, nil, nil)
+	_, _, err = noDB.LoginOIDC(ctx, oidcIdentity(RoleAdmin), SessionTTL)
+	assert.ErrorIs(t, err, ErrSessionsUnavailable)
+}
+
+func TestAuthenticator_OIDCSessionNeedsConfiguredIssuer(t *testing.T) {
+	sessions := newFakeSessions()
+	ctx := context.Background()
+	token, _, err := newTestAuthenticator(nil, sessions).WithOIDCIssuer(testIssuer).
+		LoginOIDC(ctx, oidcIdentity(RoleAdmin), SessionTTL)
+	require.NoError(t, err)
+
+	// OIDC turned off, or pointed at another tenant, after a restart.
+	assert.False(t, newTestAuthenticator(nil, sessions).ValidateSession(ctx, token))
+	assert.False(t, newTestAuthenticator(nil, sessions).WithOIDCIssuer("https://other").ValidateSession(ctx, token))
+}
+
+func TestAuthenticator_SessionInfoForKeys(t *testing.T) {
+	sessions := newFakeSessions()
+	a := newTestAuthenticator([]string{"cfg-key"}, sessions)
+	ctx := context.Background()
+
+	dbToken, _, err := a.Login(ctx, "sk_db", SessionTTL)
+	require.NoError(t, err)
+	info, ok := a.Session(ctx, dbToken)
+	require.True(t, ok)
+	assert.Equal(t, SessionMethodAPIKey, info.Method)
+	assert.Equal(t, "ui", info.DisplayName)
+	assert.Empty(t, info.Role, "API key sessions carry no role")
+
+	cfgToken, _, err := a.Login(ctx, "cfg-key", SessionTTL)
+	require.NoError(t, err)
+	info, ok = a.Session(ctx, cfgToken)
+	require.True(t, ok)
+	assert.Equal(t, "Config API key", info.DisplayName)
+}
+
+func TestAuthenticator_ListAndRevokeSessions(t *testing.T) {
+	sessions := newFakeSessions()
+	a := newTestAuthenticator([]string{"cfg-key"}, sessions).WithOIDCIssuer(testIssuer)
+	ctx := context.Background()
+
+	_, _, err := a.Login(ctx, "sk_db", SessionTTL)
+	require.NoError(t, err)
+	token, _, err := a.LoginOIDC(ctx, oidcIdentity(RoleReadonly), SessionTTL)
+	require.NoError(t, err)
+	// A session of a config key that is no longer configured is not listed.
+	_, _, err = newTestAuthenticator([]string{"old-key"}, sessions).Login(ctx, "old-key", SessionTTL)
+	require.NoError(t, err)
+
+	list, err := a.ListSessions(ctx)
+	require.NoError(t, err)
+	assert.Len(t, list, 2)
+
+	info, ok := a.Session(ctx, token)
+	require.True(t, ok)
+	require.NoError(t, a.RevokeSession(ctx, info.ID))
+	assert.False(t, a.ValidateSession(ctx, token))
+	assert.ErrorIs(t, a.RevokeSession(ctx, info.ID), ErrSessionNotFound)
+
+	sessions.listErr = errors.New("db down")
+	_, err = a.ListSessions(ctx)
+	assert.Error(t, err)
+
+	empty, err := NewAuthenticatorWith(true, nil, nil, nil).ListSessions(ctx)
+	require.NoError(t, err)
+	assert.NotNil(t, empty)
+	assert.Empty(t, empty)
+}
+
+func TestSessionRepository_DeleteOIDCSessions(t *testing.T) {
+	repo, mock := newMockSessionRepo(t)
+	mock.ExpectExec(regexp.QuoteMeta("DELETE FROM ui_sessions WHERE oidc_issuer = $1 AND oidc_subject = $2")).
+		WithArgs("https://idp", "oid-1").WillReturnResult(sqlmock.NewResult(0, 2))
+	mock.ExpectExec(regexp.QuoteMeta("DELETE FROM ui_sessions WHERE oidc_issuer = $1")).
+		WithArgs("https://idp", "oid-2").WillReturnError(errors.New("db down"))
+
+	n, err := repo.DeleteOIDCSessions(context.Background(), "https://idp", "oid-1")
+	require.NoError(t, err)
+	assert.Equal(t, int64(2), n)
+	_, err = repo.DeleteOIDCSessions(context.Background(), "https://idp", "oid-2")
+	assert.Error(t, err)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestAuthenticator_RevokeUserSessions(t *testing.T) {
+	sessions := newFakeSessions()
+	a := newTestAuthenticator(nil, sessions).WithOIDCIssuer(testIssuer)
+	ctx := context.Background()
+
+	first, _, err := a.LoginOIDC(ctx, oidcIdentity(RoleAdmin), SessionTTL)
+	require.NoError(t, err)
+	second, _, err := a.LoginOIDC(ctx, oidcIdentity(RoleAdmin), SessionTTL)
+	require.NoError(t, err)
+	other := oidcIdentity(RoleReadonly)
+	other.Subject = "oid-2"
+	kept, _, err := a.LoginOIDC(ctx, other, SessionTTL)
+	require.NoError(t, err)
+
+	n, err := a.RevokeUserSessions(ctx, "oid-1")
+	require.NoError(t, err)
+	assert.Equal(t, int64(2), n)
+	assert.False(t, a.ValidateSession(ctx, first))
+	assert.False(t, a.ValidateSession(ctx, second))
+	assert.True(t, a.ValidateSession(ctx, kept))
+
+	n, err = a.RevokeUserSessions(ctx, "")
+	require.NoError(t, err)
+	assert.Zero(t, n)
+
+	sessions.deleteErr = errors.New("db down")
+	_, err = a.RevokeUserSessions(ctx, "oid-2")
+	assert.Error(t, err)
+
+	n, err = newTestAuthenticator(nil, sessions).RevokeUserSessions(ctx, "oid-2")
+	require.NoError(t, err)
+	assert.Zero(t, n, "nothing to revoke without OIDC configured")
 }

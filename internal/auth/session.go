@@ -1,8 +1,8 @@
 // Package auth — web UI sessions.
 //
 // The web UI signs in once and then authenticates with an HttpOnly session
-// cookie, so no credential is kept in browser storage. Today a session is
-// created from an API key; an OIDC login can later create the same session.
+// cookie, so no credential is kept in browser storage. A session is created
+// from an API key (Login) or an OpenID Connect sign-in (LoginOIDC).
 package auth
 
 import (
@@ -44,21 +44,67 @@ var (
 	ErrInvalidCredentials = errors.New("invalid credentials")
 	// ErrSessionsUnavailable means sessions cannot be stored (no database).
 	ErrSessionsUnavailable = errors.New("sessions require a database")
+	// ErrSessionNotFound means no live session has the given id.
+	ErrSessionNotFound = errors.New("session not found")
+	// ErrUnknownRole means an OIDC identity carries a role that is not one of
+	// RoleAdmin, RoleOperator or RoleReadonly.
+	ErrUnknownRole = errors.New("unknown role")
+)
+
+// Session methods reported by SessionInfo.
+const (
+	SessionMethodAPIKey = "api_key"
+	SessionMethodOIDC   = "oidc"
 )
 
 // Credential identifies what authenticated a request: a database API key
-// (APIKey set) or a static key from config (ConfigKeyHash set to its derived
-// identifier, see configKeyID).
+// (APIKey set), a static key from config (ConfigKeyHash set to its derived
+// identifier, see configKeyID) or an OIDC sign-in (OIDC set).
 type Credential struct {
 	APIKey        *APIKeyInfo
 	ConfigKeyHash string
+	OIDC          *OIDCIdentity
+}
+
+// OIDCIdentity is a user signed in through an OpenID Connect provider. Only
+// these fields of the ID token are kept.
+type OIDCIdentity struct {
+	Issuer      string
+	Subject     string
+	DisplayName string
+	// Username is the preferred_username claim (Entra: the UPN), if any.
+	Username string
+	Role     string
 }
 
 // Session is a stored web UI session.
 type Session struct {
+	ID            string
 	APIKeyID      sql.NullString
+	APIKeyName    sql.NullString
 	ConfigKeyHash sql.NullString
+	OIDCIssuer    sql.NullString
+	OIDCSubject   sql.NullString
+	DisplayName   sql.NullString
+	Username      sql.NullString
+	Role          sql.NullString
+	CreatedAt     time.Time
 	ExpiresAt     time.Time
+}
+
+// SessionInfo describes a live web UI session: who it belongs to and, for an
+// OIDC session, the role that limits what it may do. Role is empty for API
+// key sessions, which keep the key's unrestricted access.
+type SessionInfo struct {
+	ID          string `json:"id"`
+	Method      string `json:"auth_method"`
+	DisplayName string `json:"display_name"`
+	Role        string `json:"role,omitempty"`
+	// Subject and Username identify an OIDC user (empty for API keys).
+	Subject   string    `json:"oidc_subject,omitempty"`
+	Username  string    `json:"preferred_username,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+	ExpiresAt time.Time `json:"expires_at"`
 }
 
 // KeyValidator validates database API keys (implemented by APIKeyRepository).
@@ -74,6 +120,14 @@ type SessionStore interface {
 	LookupSession(ctx context.Context, tokenHash string, now time.Time) (*Session, error)
 	DeleteSession(ctx context.Context, tokenHash string) error
 	DeleteExpiredSessions(ctx context.Context, now time.Time) (int64, error)
+	// ListSessions returns the sessions that have not expired, newest first.
+	ListSessions(ctx context.Context, now time.Time) ([]Session, error)
+	// DeleteSessionByID removes the session with id and reports whether one
+	// existed.
+	DeleteSessionByID(ctx context.Context, id string) (bool, error)
+	// DeleteOIDCSessions removes every session of the OIDC user issuer and
+	// subject name, and returns how many there were.
+	DeleteOIDCSessions(ctx context.Context, issuer, subject string) (int64, error)
 }
 
 // HashToken returns the hex SHA-256 of a session token. Tokens are 256-bit
@@ -106,6 +160,7 @@ type Authenticator struct {
 	configKeyIDs map[string]struct{}
 	keys         KeyValidator
 	sessions     SessionStore
+	oidcIssuer   string
 	now          func() time.Time
 }
 
@@ -145,6 +200,14 @@ func NewAuthenticatorWith(
 	}
 }
 
+// WithOIDCIssuer accepts OIDC sessions from issuer. Sessions from any other
+// issuer, or all OIDC sessions when it is never called, are rejected, so
+// turning OIDC off in the config ends its sessions.
+func (a *Authenticator) WithOIDCIssuer(issuer string) *Authenticator {
+	a.oidcIssuer = issuer
+	return a
+}
+
 // Enabled reports whether API authentication is turned on.
 func (a *Authenticator) Enabled() bool { return a.enabled }
 
@@ -179,6 +242,29 @@ func (a *Authenticator) Login(ctx context.Context, apiKey string, ttl time.Durat
 	if cred.APIKey == nil && cred.ConfigKeyHash == "" {
 		return "", time.Time{}, fmt.Errorf("config key cannot start web sessions")
 	}
+	return a.createSession(ctx, cred, ttl)
+}
+
+// LoginOIDC creates a session lasting ttl for a user the OIDC callback has
+// verified and mapped to a role.
+func (a *Authenticator) LoginOIDC(
+	ctx context.Context, id OIDCIdentity, ttl time.Duration,
+) (string, time.Time, error) {
+	if a.sessions == nil {
+		return "", time.Time{}, ErrSessionsUnavailable
+	}
+	if !IsSessionRole(id.Role) {
+		return "", time.Time{}, fmt.Errorf("%w: %q", ErrUnknownRole, id.Role)
+	}
+	if id.Issuer == "" || id.Subject == "" {
+		return "", time.Time{}, fmt.Errorf("oidc identity needs an issuer and a subject")
+	}
+	return a.createSession(ctx, Credential{OIDC: &id}, ttl)
+}
+
+func (a *Authenticator) createSession(
+	ctx context.Context, cred Credential, ttl time.Duration,
+) (string, time.Time, error) {
 	now := a.now()
 	// Opportunistic cleanup; a failure here must not block sign-in.
 	_, _ = a.sessions.DeleteExpiredSessions(ctx, now)
@@ -197,18 +283,88 @@ func (a *Authenticator) Login(ctx context.Context, apiKey string, ttl time.Durat
 // ValidateSession reports whether token names a live session whose
 // credential is still valid.
 func (a *Authenticator) ValidateSession(ctx context.Context, token string) bool {
+	_, ok := a.Session(ctx, token)
+	return ok
+}
+
+// Session returns the live session named by token, if its credential is
+// still valid.
+func (a *Authenticator) Session(ctx context.Context, token string) (*SessionInfo, bool) {
 	if a.sessions == nil || token == "" {
-		return false
+		return nil, false
 	}
 	s, err := a.sessions.LookupSession(ctx, HashToken(token), a.now())
 	if err != nil {
-		return false
+		return nil, false
 	}
-	if s.ConfigKeyHash.Valid {
-		_, ok := a.configKeyIDs[s.ConfigKeyHash.String]
-		return ok
+	info, ok := a.sessionInfo(s)
+	if !ok {
+		return nil, false
 	}
-	return s.APIKeyID.Valid
+	return &info, true
+}
+
+// sessionInfo describes s, or reports false when its credential no longer
+// counts: a config key removed from the config, or an OIDC issuer that is no
+// longer configured.
+func (a *Authenticator) sessionInfo(s *Session) (SessionInfo, bool) {
+	info := SessionInfo{ID: s.ID, Method: SessionMethodAPIKey, CreatedAt: s.CreatedAt, ExpiresAt: s.ExpiresAt}
+	switch {
+	case s.OIDCSubject.Valid:
+		if a.oidcIssuer == "" || s.OIDCIssuer.String != a.oidcIssuer || !IsSessionRole(s.Role.String) {
+			return info, false
+		}
+		info.Method = SessionMethodOIDC
+		info.DisplayName = s.DisplayName.String
+		info.Role = s.Role.String
+		info.Subject = s.OIDCSubject.String
+		info.Username = s.Username.String
+		return info, true
+	case s.ConfigKeyHash.Valid:
+		if _, ok := a.configKeyIDs[s.ConfigKeyHash.String]; !ok {
+			return info, false
+		}
+		info.DisplayName = "Config API key"
+		return info, true
+	case s.APIKeyID.Valid:
+		info.DisplayName = s.APIKeyName.String
+		return info, true
+	}
+	return info, false
+}
+
+// ListSessions returns the live, valid web UI sessions, newest first.
+func (a *Authenticator) ListSessions(ctx context.Context) ([]SessionInfo, error) {
+	out := make([]SessionInfo, 0)
+	if a.sessions == nil {
+		return out, nil
+	}
+	rows, err := a.sessions.ListSessions(ctx, a.now())
+	if err != nil {
+		return nil, fmt.Errorf("list sessions: %w", err)
+	}
+	for i := range rows {
+		if info, ok := a.sessionInfo(&rows[i]); ok {
+			out = append(out, info)
+		}
+	}
+	return out, nil
+}
+
+// RevokeSession ends the session with id. It returns ErrSessionNotFound when
+// there is none.
+func (a *Authenticator) RevokeSession(ctx context.Context, id string) error {
+	if a.sessions == nil {
+		return ErrSessionNotFound
+	}
+	found, err := a.sessions.DeleteSessionByID(ctx, id)
+	if err != nil {
+		return fmt.Errorf("revoke session: %w", err)
+	}
+	if !found {
+		return ErrSessionNotFound
+	}
+	return nil
 }
 
 // Logout deletes the session named by token. Unknown tokens are not an error.
@@ -220,6 +376,20 @@ func (a *Authenticator) Logout(ctx context.Context, token string) error {
 		return fmt.Errorf("delete session: %w", err)
 	}
 	return nil
+}
+
+// RevokeUserSessions ends every session of the OIDC user subject (of the
+// configured issuer), e.g. after a demotion or removal in the provider: roles
+// are fixed at sign-in. It returns how many sessions ended.
+func (a *Authenticator) RevokeUserSessions(ctx context.Context, subject string) (int64, error) {
+	if a.sessions == nil || a.oidcIssuer == "" || subject == "" {
+		return 0, nil
+	}
+	n, err := a.sessions.DeleteOIDCSessions(ctx, a.oidcIssuer, subject)
+	if err != nil {
+		return 0, fmt.Errorf("revoke user sessions: %w", err)
+	}
+	return n, nil
 }
 
 func newSessionToken() (string, error) {
