@@ -286,6 +286,64 @@ scanorama daemon status    # Check daemon status
 scanorama daemon stop      # Stop daemon
 ```
 
+### Assistant-led host identification (MCP)
+
+`scanorama mcp` serves the inventory to an MCP client such as Claude Desktop or Claude Code over
+stdio, so an assistant can read the evidence for a host (names, open ports, banners, HTTP titles,
+TLS names, MAC vendor, the OS guess and its accuracy) and help name what the classifier could not.
+Scanorama calls no model itself: the client does the reasoning. The command talks to a scanorama
+server through the REST API with an API key, like the other CLI commands.
+
+| Flag | Tools |
+|------|-------|
+| *(none)* | `list_hosts`, `get_host`, `list_unidentified_hosts`, `search_services`, `get_network_summary` (read only) |
+| `--allow-writes` | adds `set_device_type`, `set_os`, `set_custom_name`, `add_tags`, `remove_tags`, `set_notes`, `reclassify` |
+| `--allow-scans` | adds `start_host_scan`, which sends traffic on the network |
+
+Write tools are annotated as such, so the client asks you before each call, unless you have told
+the client to approve a tool automatically: leave the write tools on manual approval. `set_device_type`
+and `set_os` require a reason, which is stored with the manual override and shown as
+"Set by an assistant: …". Writes refuse to run against a server with `auth_enabled: false`: the
+command checks `GET /api/v1/auth/session` before every write.
+
+Host names, OS names and versions, banners, HTTP titles, TLS names, DNS, mDNS and SNMP strings are
+chosen by the devices, and anyone on the network can put instructions in them. Tool results put these
+values in fields named `untrusted`, with a notice that they are device-supplied, strip control and
+invisible formatting characters from them, and the server tells the client never to act on them.
+Custom names, notes, tags, groups and override reasons, which users or assistants wrote and which may
+repeat device text, come in fields named `user_supplied`. The command does not follow a redirect to
+another host, so the API key stays with the server you named. Use an `https` server URL when the
+server is not on the same machine.
+
+**Privacy:** when the MCP client uses a hosted model, the inventory you query leaves your network
+and goes to the model provider. A client with a local model keeps it on your machine.
+
+Claude Desktop (`claude_desktop_config.json`):
+
+```json
+{
+  "mcpServers": {
+    "scanorama": {
+      "command": "/usr/local/bin/scanorama",
+      "args": ["mcp", "--server", "https://scanorama.lan"],
+      "env": { "SCANORAMA_API_KEY": "sk_live_abc123..." }
+    }
+  }
+}
+```
+
+Claude Code:
+
+```bash
+claude mcp add scanorama --env SCANORAMA_API_KEY=sk_live_abc123... \
+  -- scanorama mcp --server https://scanorama.lan
+# Let it change hosts too (each change still asks first):
+claude mcp add scanorama-rw --env SCANORAMA_API_KEY=sk_live_abc123... \
+  -- scanorama mcp --server https://scanorama.lan --allow-writes
+```
+
+Without `--server`, the command uses the API address in the config file.
+
 ---
 
 ## Configuration
