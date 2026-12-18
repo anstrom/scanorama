@@ -22,6 +22,9 @@ const (
 	defaultConfigFile           = "config.yaml"
 	// appName is the binary name and the default database role/database name.
 	appName = "scanorama"
+	// Log outputs (logging.output) that name the standard streams.
+	outputStdout = "stdout"
+	outputStderr = "stderr"
 )
 
 var (
@@ -137,13 +140,25 @@ func SetVersion(v, c, bt string) {
 	rootCmd.Version = getVersion()
 }
 
+// stdoutReserved reports whether the command args select speaks a protocol
+// on stdout (scanorama mcp), so that logs must go to stderr instead.
+func stdoutReserved(args []string) bool {
+	cmd, _, err := rootCmd.Find(args)
+	return err == nil && cmd == mcpCmd
+}
+
 // initLogging initializes structured logging based on configuration.
 func initLogging() {
+	reserved := stdoutReserved(os.Args[1:])
 	// Try to load full config for logging settings
 	cfg, err := config.Load(viper.ConfigFileUsed())
 	if err != nil {
 		// If config loading fails, use default logging
 		logger := logging.NewDefault()
+		if reserved {
+			logger, _ = logging.New(logging.Config{Level: logging.LevelInfo, Format: logging.FormatText,
+				Output: outputStderr})
+		}
 		logging.SetDefault(logger)
 		return
 	}
@@ -154,6 +169,9 @@ func initLogging() {
 		Format:    logging.LogFormat(cfg.Logging.Format),
 		Output:    cfg.Logging.Output,
 		AddSource: cfg.Logging.Level == "debug",
+	}
+	if reserved && logConfig.Output == outputStdout {
+		logConfig.Output = outputStderr
 	}
 
 	// Create logger
