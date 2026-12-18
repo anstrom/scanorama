@@ -43,12 +43,16 @@ func (h *DiscoveredHost) args() []any {
 // A job that already ended (a user stopped it) is left as it is, so the
 // run's final save cannot turn it back into "completed" or drop its reason.
 // Inserting a running job on a network that already has one returns a
-// conflict wrapping ErrDiscoveryAlreadyRunning.
+// conflict wrapping ErrDiscoveryAlreadyRunning. A job inserted without a
+// network_id is linked, as CreateDiscoveryJob links it, to the saved network
+// whose CIDR it targets exactly, so the run stamps that network's last
+// discovery.
 func (r *DiscoveryRepository) SaveDiscoveryJob(ctx context.Context, job *DiscoveryJob) error {
 	query := `
 		INSERT INTO discovery_jobs (id, network_id, network, method, status, created_at, completed_at,
 			hosts_discovered, hosts_responsive, error_message, unprivileged)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+		VALUES ($1, COALESCE($2::uuid, (SELECT id FROM networks WHERE cidr = $3::cidr)),
+		        $3, $4, $5, $6, $7, $8, $9, $10, $11)
 		ON CONFLICT (id) DO UPDATE SET
 			status = EXCLUDED.status,
 			completed_at = EXCLUDED.completed_at,

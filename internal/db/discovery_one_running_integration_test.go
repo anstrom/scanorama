@@ -141,10 +141,14 @@ func TestSaveDiscoveryJob_OneRunningPerNetwork(t *testing.T) {
 
 	require.NoError(t, repo.SaveDiscoveryJob(ctx, running("10.46.2.0/24", &otherID)),
 		"another network is not limited")
-	require.NoError(t, repo.SaveDiscoveryJob(ctx, running("10.46.1.0/24", nil)),
-		"an ad-hoc job is not limited")
-	require.NoError(t, repo.SaveDiscoveryJob(ctx, running("10.46.1.0/24", nil)),
+	require.NoError(t, repo.SaveDiscoveryJob(ctx, running("10.46.9.0/24", nil)),
+		"an ad-hoc job of a CIDR that is no saved network is not limited")
+	require.NoError(t, repo.SaveDiscoveryJob(ctx, running("10.46.9.0/24", nil)),
 		"nor is a second ad-hoc job")
+	// An ad-hoc job of the network's own CIDR is linked to it, so it is
+	// that network's discovery and is limited like one.
+	err = repo.SaveDiscoveryJob(ctx, running("10.46.1.0/24", nil))
+	assert.True(t, stderrors.Is(err, ErrDiscoveryAlreadyRunning), "got %v", err)
 
 	// Finishing the first job (the engine's upsert) frees the network.
 	now := time.Now()
