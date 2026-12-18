@@ -30,8 +30,8 @@ func TestHostHandler_BulkSetDeviceType_SetsManual(t *testing.T) {
 	defer ctrl.Finish()
 
 	a, b := uuid.New(), uuid.New()
-	store.EXPECT().BulkSetDeviceType(gomock.Any(), []uuid.UUID{a, b}, gomock.Any()).
-		DoAndReturn(func(_ context.Context, _ []uuid.UUID, typ *devicetype.Type) (int64, error) {
+	store.EXPECT().BulkSetDeviceType(gomock.Any(), []uuid.UUID{a, b}, gomock.Any(), "lab gear").
+		DoAndReturn(func(_ context.Context, _ []uuid.UUID, typ *devicetype.Type, _ string) (int64, error) {
 			require.NotNil(t, typ)
 			assert.Equal(t, devicetype.SmartHome, *typ)
 			return 2, nil
@@ -39,7 +39,7 @@ func TestHostHandler_BulkSetDeviceType_SetsManual(t *testing.T) {
 
 	w := httptest.NewRecorder()
 	h.BulkSetDeviceType(w, bulkDeviceTypeRequest(
-		fmt.Sprintf(`{"host_ids":[%q,%q],"device_type":"smart_home"}`, a, b)))
+		fmt.Sprintf(`{"host_ids":[%q,%q],"device_type":"smart_home","reason":" lab gear "}`, a, b)))
 
 	require.Equal(t, http.StatusOK, w.Code)
 	var raw map[string]any
@@ -53,7 +53,7 @@ func TestHostHandler_BulkSetDeviceType_Automatic(t *testing.T) {
 	defer ctrl.Finish()
 
 	a := uuid.New()
-	store.EXPECT().BulkSetDeviceType(gomock.Any(), []uuid.UUID{a}, gomock.Nil()).Return(int64(1), nil)
+	store.EXPECT().BulkSetDeviceType(gomock.Any(), []uuid.UUID{a}, gomock.Nil(), "").Return(int64(1), nil)
 
 	w := httptest.NewRecorder()
 	h.BulkSetDeviceType(w, bulkDeviceTypeRequest(fmt.Sprintf(`{"host_ids":[%q],"device_type":"automatic"}`, a)))
@@ -71,13 +71,16 @@ func TestHostHandler_BulkSetDeviceType_BadRequest(t *testing.T) {
 	}
 	id := uuid.New().String()
 	cases := map[string]string{
-		"empty host_ids":    `{"host_ids":[],"device_type":"nas"}`,
-		"missing host_ids":  `{"device_type":"nas"}`,
-		"too many host_ids": `{"host_ids":[` + strings.Join(tooMany, ",") + `],"device_type":"nas"}`,
-		"bad uuid":          `{"host_ids":["nope"],"device_type":"nas"}`,
-		"unknown type":      `{"host_ids":["` + id + `"],"device_type":"toaster"}`,
-		"missing type":      `{"host_ids":["` + id + `"]}`,
-		"not json":          `{`,
+		"empty host_ids":        `{"host_ids":[],"device_type":"nas"}`,
+		"missing host_ids":      `{"device_type":"nas"}`,
+		"too many host_ids":     `{"host_ids":[` + strings.Join(tooMany, ",") + `],"device_type":"nas"}`,
+		"bad uuid":              `{"host_ids":["nope"],"device_type":"nas"}`,
+		"unknown type":          `{"host_ids":["` + id + `"],"device_type":"toaster"}`,
+		"missing type":          `{"host_ids":["` + id + `"]}`,
+		"not json":              `{`,
+		"reason with automatic": `{"host_ids":["` + id + `"],"device_type":"automatic","reason":"x"}`,
+		"reason too long": `{"host_ids":["` + id + `"],"device_type":"nas","reason":"` +
+			strings.Repeat("x", maxOverrideReasonLength+1) + `"}`,
 	}
 	for name, body := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -93,7 +96,8 @@ func TestHostHandler_BulkSetDeviceType_BadRequest(t *testing.T) {
 func TestHostHandler_BulkSetDeviceType_ServiceError(t *testing.T) {
 	h, store, ctrl := newHostHandlerWithMock(t)
 	defer ctrl.Finish()
-	store.EXPECT().BulkSetDeviceType(gomock.Any(), gomock.Any(), gomock.Any()).Return(int64(0), assert.AnError)
+	store.EXPECT().BulkSetDeviceType(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+		Return(int64(0), assert.AnError)
 
 	w := httptest.NewRecorder()
 	h.BulkSetDeviceType(w, bulkDeviceTypeRequest(fmt.Sprintf(`{"host_ids":[%q],"device_type":"nas"}`, uuid.New())))
@@ -111,7 +115,7 @@ func TestHostHandler_BulkSetDeviceType_AllMatching(t *testing.T) {
 			assert.Equal(t, "heater", f.Search)
 			return ids, nil
 		})
-	store.EXPECT().BulkSetDeviceType(gomock.Any(), ids, gomock.Any()).Return(int64(2), nil)
+	store.EXPECT().BulkSetDeviceType(gomock.Any(), ids, gomock.Any(), "").Return(int64(2), nil)
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/hosts/bulk/device-type?device_type=camera&search=heater",
 		bytes.NewReader([]byte(`{"all_matching":true,"device_type":"smart_home"}`)))

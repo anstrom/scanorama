@@ -121,18 +121,18 @@ func (c *MockHostServicerBulkDeleteHostsCall) DoAndReturn(f func(context.Context
 }
 
 // BulkSetDeviceType mocks base method.
-func (m *MockHostServicer) BulkSetDeviceType(ctx context.Context, ids []uuid.UUID, t *devicetype.Type) (int64, error) {
+func (m *MockHostServicer) BulkSetDeviceType(ctx context.Context, ids []uuid.UUID, t *devicetype.Type, reason string) (int64, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "BulkSetDeviceType", ctx, ids, t)
+	ret := m.ctrl.Call(m, "BulkSetDeviceType", ctx, ids, t, reason)
 	ret0, _ := ret[0].(int64)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // BulkSetDeviceType indicates an expected call of BulkSetDeviceType.
-func (mr *MockHostServicerMockRecorder) BulkSetDeviceType(ctx, ids, t any) *MockHostServicerBulkSetDeviceTypeCall {
+func (mr *MockHostServicerMockRecorder) BulkSetDeviceType(ctx, ids, t, reason any) *MockHostServicerBulkSetDeviceTypeCall {
 	mr.mock.ctrl.T.Helper()
-	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "BulkSetDeviceType", reflect.TypeOf((*MockHostServicer)(nil).BulkSetDeviceType), ctx, ids, t)
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "BulkSetDeviceType", reflect.TypeOf((*MockHostServicer)(nil).BulkSetDeviceType), ctx, ids, t, reason)
 	return &MockHostServicerBulkSetDeviceTypeCall{Call: call}
 }
 
@@ -148,13 +148,13 @@ func (c *MockHostServicerBulkSetDeviceTypeCall) Return(arg0 int64, arg1 error) *
 }
 
 // Do rewrite *gomock.Call.Do
-func (c *MockHostServicerBulkSetDeviceTypeCall) Do(f func(context.Context, []uuid.UUID, *devicetype.Type) (int64, error)) *MockHostServicerBulkSetDeviceTypeCall {
+func (c *MockHostServicerBulkSetDeviceTypeCall) Do(f func(context.Context, []uuid.UUID, *devicetype.Type, string) (int64, error)) *MockHostServicerBulkSetDeviceTypeCall {
 	c.Call = c.Call.Do(f)
 	return c
 }
 
 // DoAndReturn rewrite *gomock.Call.DoAndReturn
-func (c *MockHostServicerBulkSetDeviceTypeCall) DoAndReturn(f func(context.Context, []uuid.UUID, *devicetype.Type) (int64, error)) *MockHostServicerBulkSetDeviceTypeCall {
+func (c *MockHostServicerBulkSetDeviceTypeCall) DoAndReturn(f func(context.Context, []uuid.UUID, *devicetype.Type, string) (int64, error)) *MockHostServicerBulkSetDeviceTypeCall {
 	c.Call = c.Call.DoAndReturn(f)
 	return c
 }

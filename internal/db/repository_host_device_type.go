@@ -317,11 +317,16 @@ func (r *HostRepository) SetManualDeviceType(
 // clears their overrides when t is nil and reclassifies each of them.
 // A failed reclassification leaves that host unclassified (it reads as
 // unknown until the next scan or backfill) and is logged, not returned.
+// A non-empty reason is kept with a manual type, as in SetManualDeviceType.
 // Returns how many of the hosts exist.
 func (r *HostRepository) BulkSetDeviceType(
-	ctx context.Context, ids []uuid.UUID, t *devicetype.Type,
+	ctx context.Context, ids []uuid.UUID, t *devicetype.Type, reason string,
 ) (int64, error) {
-	return r.setDeviceType(ctx, ids, t, nil)
+	evidence, err := manualReasonEvidence(reason)
+	if err != nil {
+		return 0, err
+	}
+	return r.setDeviceType(ctx, ids, t, evidence)
 }
 
 // manualReasonEvidence is the evidence JSON stored with a manual type: one

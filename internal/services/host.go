@@ -28,7 +28,7 @@ type hostRepository interface {
 	UpdateCustomName(ctx context.Context, id uuid.UUID, name *string) (*db.Host, error)
 	SetManualDeviceType(ctx context.Context, id uuid.UUID, t *devicetype.Type, reason string) (*db.Host, error)
 	ReclassifyDeviceType(ctx context.Context, id uuid.UUID) error
-	BulkSetDeviceType(ctx context.Context, ids []uuid.UUID, t *devicetype.Type) (int64, error)
+	BulkSetDeviceType(ctx context.Context, ids []uuid.UUID, t *devicetype.Type, reason string) (int64, error)
 	SetManualOS(ctx context.Context, id uuid.UUID, os *db.ManualOS) (*db.Host, error)
 	ListHostIDs(ctx context.Context, filters *db.HostFilters, limit int) ([]uuid.UUID, error)
 	BulkSetOS(ctx context.Context, ids []uuid.UUID, os *db.ManualOS) (int64, error)
@@ -173,15 +173,18 @@ func (s *HostService) SetDeviceType(
 }
 
 // BulkSetDeviceType sets a manual device type on every listed host, or,
-// when t is nil, clears their overrides and reclassifies them. Returns how
-// many of the hosts exist.
+// when t is nil, clears their overrides and reclassifies them. A reason is
+// kept with a manual type and needs one. Returns how many of the hosts exist.
 func (s *HostService) BulkSetDeviceType(
-	ctx context.Context, ids []uuid.UUID, t *devicetype.Type,
+	ctx context.Context, ids []uuid.UUID, t *devicetype.Type, reason string,
 ) (int64, error) {
 	if t != nil && !devicetype.Valid(string(*t)) {
 		return 0, errors.NewScanError(errors.CodeValidation, fmt.Sprintf("unknown device type %q", *t))
 	}
-	return s.repo.BulkSetDeviceType(ctx, ids, t)
+	if t == nil && reason != "" {
+		return 0, errors.NewScanError(errors.CodeValidation, "a reason needs a device type")
+	}
+	return s.repo.BulkSetDeviceType(ctx, ids, t, reason)
 }
 
 // ListHostIDs returns up to limit hosts matching filters, for bulk actions

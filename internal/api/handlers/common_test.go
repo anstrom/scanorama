@@ -176,7 +176,9 @@ func (nilHostServicer) SetDeviceType(
 func (nilHostServicer) ReclassifyDeviceType(_ context.Context, _ uuid.UUID) (*db.Host, error) {
 	panic("nilHostServicer: ReclassifyDeviceType called unexpectedly")
 }
-func (nilHostServicer) BulkSetDeviceType(_ context.Context, _ []uuid.UUID, _ *devicetype.Type) (int64, error) {
+func (nilHostServicer) BulkSetDeviceType(
+	_ context.Context, _ []uuid.UUID, _ *devicetype.Type, _ string,
+) (int64, error) {
 	panic("nilHostServicer: BulkSetDeviceType called unexpectedly")
 }
 func (nilHostServicer) SetOS(_ context.Context, _ uuid.UUID, _ *db.ManualOS) (*db.Host, error) {

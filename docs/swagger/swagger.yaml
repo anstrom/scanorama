@@ -1148,6 +1148,12 @@ definitions:
         items:
           type: string
         type: array
+      reason:
+        description: |-
+          Reason says why the type was chosen; it is kept with the manual type
+          on every host and returned as device_type_reason. Not with "automatic".
+        maxLength: 500
+        type: string
     type: object
   handlers.BulkDeviceTypeResponse:
     properties:
@@ -1186,6 +1192,12 @@ definitions:
         type: array
       name:
         maxLength: 100
+        type: string
+      reason:
+        description: |-
+          Reason is as in PUT /hosts/{id}/os: kept with the manual OS of every
+          host, not allowed with automatic.
+        maxLength: 500
         type: string
       version:
         maxLength: 100

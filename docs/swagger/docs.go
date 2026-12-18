@@ -11240,6 +11240,11 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                },
+                "reason": {
+                    "description": "Reason says why the type was chosen; it is kept with the manual type\non every host and returned as device_type_reason. Not with \"automatic\".",
+                    "type": "string",
+                    "maxLength": 500
                 }
             }
         },
@@ -11289,6 +11294,11 @@ const docTemplate = `{
                 "name": {
                     "type": "string",
                     "maxLength": 100
+                },
+                "reason": {
+                    "description": "Reason is as in PUT /hosts/{id}/os: kept with the manual OS of every\nhost, not allowed with automatic.",
+                    "type": "string",
+                    "maxLength": 500
                 },
                 "version": {
                     "type": "string",
