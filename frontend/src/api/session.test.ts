@@ -1,11 +1,12 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 
 vi.mock("./client", () => ({
+  API_BASE_URL: "/api/v1",
   api: { GET: vi.fn(), POST: vi.fn(), DELETE: vi.fn() },
 }));
 
 import { api } from "./client";
-import { checkSession, signIn, signOut } from "./session";
+import { checkSession, oidcLoginURL, signIn, signOut } from "./session";
 import { getAuthState, markSignedIn, resetAuthForTests } from "../lib/auth";
 
 const mockGet = vi.mocked(api.GET);
@@ -55,7 +56,10 @@ describe("checkSession", () => {
     mockGet.mockReturnValue(new Promise((r) => (resolve = r)) as never);
     const pending = checkSession();
     markSignedIn();
-    resolve({ data: { auth_enabled: true, authenticated: false }, response: new Response() });
+    resolve({
+      data: { auth_enabled: true, authenticated: false },
+      response: new Response(),
+    });
     await pending;
     expect(getAuthState()).toEqual({ authRequired: false, signedIn: true });
   });
@@ -88,7 +92,10 @@ describe("signIn", () => {
     [500, "Server error (500)."],
   ])("reports status %i", async (status, message) => {
     mockPost.mockReturnValue(res(undefined, status));
-    await expect(signIn("sk_x", false)).resolves.toEqual({ ok: false, message });
+    await expect(signIn("sk_x", false)).resolves.toEqual({
+      ok: false,
+      message,
+    });
     expect(getAuthState().signedIn).toBe(false);
   });
 
@@ -127,5 +134,79 @@ describe("signOut", () => {
     const result = await signOut();
     expect(result).toMatchObject({ ok: false, signedOut: false });
     expect(getAuthState()).toEqual({ authRequired: false, signedIn: true });
+  });
+});
+
+describe("OIDC session details", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetAuthForTests();
+  });
+
+  it("records the OIDC button label and the signed-in user", async () => {
+    mockGet.mockReturnValue(
+      res({
+        auth_enabled: true,
+        authenticated: true,
+        oidc_enabled: true,
+        oidc_button_label: "Microsoft",
+        user: { display_name: "Ada", auth_method: "oidc", role: "operator" },
+      }),
+    );
+    await checkSession();
+    expect(getAuthState()).toEqual({
+      authRequired: false,
+      signedIn: true,
+      oidcLabel: "Microsoft",
+      user: { display_name: "Ada", auth_method: "oidc", role: "operator" },
+    });
+  });
+
+  it("keeps the OIDC label when the prompt opens", async () => {
+    mockGet.mockReturnValue(
+      res({
+        auth_enabled: true,
+        authenticated: false,
+        oidc_enabled: true,
+        oidc_button_label: "Contoso",
+      }),
+    );
+    await checkSession();
+    expect(getAuthState()).toEqual({
+      authRequired: true,
+      signedIn: false,
+      oidcLabel: "Contoso",
+    });
+  });
+
+  it("has no OIDC label when the server does not offer it", async () => {
+    mockGet.mockReturnValue(
+      res({ auth_enabled: true, authenticated: false, oidc_enabled: false }),
+    );
+    await checkSession();
+    expect(getAuthState().oidcLabel).toBeUndefined();
+  });
+
+  it("fetches the user after an API key sign-in", async () => {
+    mockPost.mockReturnValue(res({ auth_enabled: true, authenticated: true }));
+    mockGet.mockReturnValue(
+      res({
+        auth_enabled: true,
+        authenticated: true,
+        user: { display_name: "ci-key", auth_method: "api_key" },
+      }),
+    );
+    await signIn("sk_x", false);
+    await vi.waitFor(() =>
+      expect(getAuthState().user).toEqual({
+        display_name: "ci-key",
+        auth_method: "api_key",
+      }),
+    );
+  });
+
+  it("builds the OIDC login URL", () => {
+    expect(oidcLoginURL(true)).toBe("/api/v1/auth/oidc/login?remember=true");
+    expect(oidcLoginURL(false)).toBe("/api/v1/auth/oidc/login?remember=false");
   });
 });

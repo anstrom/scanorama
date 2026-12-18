@@ -1,5 +1,6 @@
 import { cn } from "../../lib/utils";
-import { Activity } from "lucide-react";
+import { Activity, UserRound } from "lucide-react";
+import { useAuth, type SessionUser } from "../../lib/auth";
 import { useHealth } from "../../api/hooks/use-system";
 import { useWsStatus } from "../../lib/use-ws";
 import type { WsStatus } from "../../lib/ws";
@@ -35,16 +36,52 @@ function wsLabel(status: WsStatus): string {
   }
 }
 
+const ROLE_LABELS: Record<NonNullable<SessionUser["role"]>, string> = {
+  admin: "Admin",
+  operator: "Operator",
+  readonly: "Reader",
+};
+
+/** The signed-in user and, for OIDC users, their role. */
+function SignedInUser({ user }: { user: SessionUser }) {
+  return (
+    <div
+      className="flex items-center gap-1.5 min-w-0"
+      title={
+        user.auth_method === "oidc" ? "Signed in" : "Signed in with an API key"
+      }
+    >
+      <UserRound className="h-3.5 w-3.5 text-text-muted shrink-0" />
+      <span className="text-text-secondary truncate max-w-48">
+        {user.display_name}
+      </span>
+      {user.role && (
+        <span className="px-1.5 py-0.5 rounded bg-surface-raised text-text-muted">
+          {ROLE_LABELS[user.role]}
+        </span>
+      )}
+    </div>
+  );
+}
+
 export function Topbar({ title }: TopbarProps) {
   const { data: health } = useHealth();
   const isHealthy = health?.status === "healthy";
   const wsStatus = useWsStatus();
+  const { signedIn, user } = useAuth();
 
   return (
     <header className="flex items-center justify-between h-12 px-4 border-b border-border bg-surface">
       <h1 className="text-sm font-medium text-text-primary">{title}</h1>
 
       <div className="flex items-center gap-3 text-xs">
+        {signedIn && user?.display_name && (
+          <>
+            <SignedInUser user={user} />
+            <span className="w-px h-3 bg-border" />
+          </>
+        )}
+
         {/* WebSocket status */}
         <div
           className="flex items-center gap-1.5"

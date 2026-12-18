@@ -1,5 +1,11 @@
-import { api } from "./client";
-import { authGeneration, markAuthRequired, markSignedIn } from "../lib/auth";
+import { API_BASE_URL, api } from "./client";
+import {
+  authGeneration,
+  markAuthRequired,
+  markSignedIn,
+  setOIDCLabel,
+  setSessionUser,
+} from "../lib/auth";
 
 const HTTP_UNAUTHORIZED = 401;
 const HTTP_UNAVAILABLE = 503;
@@ -21,8 +27,34 @@ export async function checkSession(): Promise<void> {
     return;
   }
   if (!data?.auth_enabled) return;
-  if (data.authenticated) markSignedIn();
+  setOIDCLabel(
+    data.oidc_enabled
+      ? (data.oidc_button_label ?? "single sign-on")
+      : undefined,
+  );
+  if (data.authenticated) markSignedIn(data.user);
   else markAuthRequired(gen);
+}
+
+/**
+ * Fetches who is signed in after an API key sign-in. Best effort: the
+ * session works without it; only the name in the top bar is missing.
+ */
+async function refreshUser(): Promise<void> {
+  try {
+    const { data } = await api.GET("/auth/session");
+    if (data?.authenticated) setSessionUser(data.user);
+  } catch {
+    // Keep the session; the user display stays empty.
+  }
+}
+
+/**
+ * The URL that starts OIDC sign-in: a top-level navigation to the server,
+ * which redirects to the provider and back.
+ */
+export function oidcLoginURL(remember: boolean): string {
+  return `${API_BASE_URL}/auth/oidc/login?remember=${remember ? "true" : "false"}`;
 }
 
 /** Exchanges an API key for a session cookie. */
@@ -49,12 +81,12 @@ export async function signIn(
     return { ok: false, message: `Server error (${status}).` };
   }
   markSignedIn();
+  void refreshUser();
   return { ok: true };
 }
 
 export type SignOutResult =
-  | { ok: true }
-  | { ok: false; signedOut: boolean; message: string };
+  { ok: true } | { ok: false; signedOut: boolean; message: string };
 
 /**
  * Ends the server session and reopens the prompt. The server clears the

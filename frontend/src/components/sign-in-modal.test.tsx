@@ -1,10 +1,18 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { QueryClientProvider } from "@tanstack/react-query";
 
 vi.mock("../api/session", () => ({
   checkSession: vi.fn(),
   signIn: vi.fn(),
+  oidcLoginURL: (remember: boolean) =>
+    `/api/v1/auth/oidc/login?remember=${remember}`,
 }));
 
 import { checkSession, signIn } from "../api/session";
@@ -13,6 +21,7 @@ import {
   markAuthRequired,
   markSignedIn,
   resetAuthForTests,
+  setOIDCLabel,
 } from "../lib/auth";
 import { createTestQueryClient } from "../test/utils";
 
@@ -54,7 +63,9 @@ describe("SignInModal", () => {
     renderModal();
     act(() => markAuthRequired());
     expect(screen.getByRole("dialog")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Sign in" }),
+    ).toBeInTheDocument();
   });
 
   it("requires a non-empty key", () => {
@@ -97,6 +108,35 @@ describe("SignInModal", () => {
     renderModal();
     fireEvent.click(screen.getByLabelText("Remember on this device"));
     submitKey("sk_good");
-    await waitFor(() => expect(mockSignIn).toHaveBeenCalledWith("sk_good", true));
+    await waitFor(() =>
+      expect(mockSignIn).toHaveBeenCalledWith("sk_good", true),
+    );
+  });
+
+  it("has no OIDC button when the server does not offer it", () => {
+    act(() => markAuthRequired());
+    renderModal();
+    expect(
+      screen.queryByRole("button", { name: /sign in with/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("offers OIDC sign-in with the configured label and keeps the API key field", () => {
+    const assign = vi.fn();
+    vi.stubGlobal("location", { ...window.location, assign });
+    act(() => {
+      setOIDCLabel("Microsoft");
+      markAuthRequired();
+    });
+    renderModal();
+    expect(screen.getByLabelText("API key")).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText("Remember on this device"));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Sign in with Microsoft" }),
+    );
+    expect(assign).toHaveBeenCalledWith(
+      "/api/v1/auth/oidc/login?remember=true",
+    );
+    vi.unstubAllGlobals();
   });
 });

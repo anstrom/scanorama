@@ -17,13 +17,19 @@ vi.mock("../../hooks/use-theme", () => ({
   useTheme: vi.fn(),
 }));
 
+vi.mock("../../lib/auth", () => ({
+  useAuth: vi.fn(),
+}));
+
 import { useHealth } from "../../api/hooks/use-system";
 import { useWsStatus } from "../../lib/use-ws";
 import { useTheme } from "../../hooks/use-theme";
+import { useAuth } from "../../lib/auth";
 
 const mockUseHealth = vi.mocked(useHealth);
 const mockUseWsStatus = vi.mocked(useWsStatus);
 const mockUseTheme = vi.mocked(useTheme);
+const mockUseAuth = vi.mocked(useAuth);
 
 function setupDefaultMocks() {
   mockUseHealth.mockReturnValue({
@@ -36,6 +42,7 @@ function setupDefaultMocks() {
     theme: "dark",
     toggleTheme: vi.fn(),
   });
+  mockUseAuth.mockReturnValue({ authRequired: false, signedIn: false });
 }
 
 // ── Tests ──────────────────────────────────────────────────────────────────────
@@ -95,5 +102,39 @@ describe("Topbar", () => {
     const btn = screen.getByRole("button", { name: "Switch to light mode" });
     await user.click(btn);
     expect(toggleTheme).toHaveBeenCalledTimes(1);
+  });
+
+  // ── Signed-in user ─────────────────────────────────────────────────────────
+
+  it("shows the OIDC user's name and role", () => {
+    mockUseAuth.mockReturnValue({
+      authRequired: false,
+      signedIn: true,
+      user: {
+        display_name: "Ada Lovelace",
+        auth_method: "oidc",
+        role: "readonly",
+      },
+    });
+    render(<Topbar title="Test" />);
+    expect(screen.getByText("Ada Lovelace")).toBeInTheDocument();
+    expect(screen.getByText("Reader")).toBeInTheDocument();
+  });
+
+  it("shows an API key session's name without a role", () => {
+    mockUseAuth.mockReturnValue({
+      authRequired: false,
+      signedIn: true,
+      user: { display_name: "ci-key", auth_method: "api_key" },
+    });
+    render(<Topbar title="Test" />);
+    expect(screen.getByText("ci-key")).toBeInTheDocument();
+    expect(screen.queryByText("Admin")).not.toBeInTheDocument();
+    expect(screen.queryByText("Reader")).not.toBeInTheDocument();
+  });
+
+  it("shows no user when signed out", () => {
+    render(<Topbar title="Test" />);
+    expect(screen.queryByTitle("Signed in")).not.toBeInTheDocument();
   });
 });

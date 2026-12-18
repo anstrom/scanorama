@@ -2,7 +2,7 @@ import { useEffect, useId, useState } from "react";
 import { KeyRound } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "./button";
-import { checkSession, signIn } from "../api/session";
+import { checkSession, oidcLoginURL, signIn } from "../api/session";
 import { useAuth } from "../lib/auth";
 import { cn } from "../lib/utils";
 
@@ -12,17 +12,17 @@ import { cn } from "../lib/utils";
  * With auth disabled on the server it never renders.
  */
 export function SignInModal() {
-  const { authRequired } = useAuth();
+  const { authRequired, oidcLabel } = useAuth();
 
   useEffect(() => {
     void checkSession();
   }, []);
 
   if (!authRequired) return null;
-  return <SignInForm />;
+  return <SignInForm oidcLabel={oidcLabel} />;
 }
 
-function SignInForm() {
+function SignInForm({ oidcLabel }: { oidcLabel?: string }) {
   const id = useId();
   const queryClient = useQueryClient();
   const [key, setKey] = useState("");
@@ -72,10 +72,28 @@ function SignInForm() {
             </h2>
           </div>
           <p className="text-xs text-text-secondary">
-            This server requires authentication. Sign in with an API key, e.g.
-            one created with{" "}
+            This server requires authentication.{" "}
+            {oidcLabel ? "Sign in with your account, or" : "Sign in"} with an
+            API key, e.g. one created with{" "}
             <code className="font-mono">scanorama apikeys create</code>.
           </p>
+
+          {oidcLabel && (
+            <>
+              <Button
+                type="button"
+                className="w-full justify-center"
+                onClick={() => window.location.assign(oidcLoginURL(remember))}
+              >
+                Sign in with {oidcLabel}
+              </Button>
+              <div className="flex items-center gap-2 text-xs text-text-muted">
+                <span className="flex-1 border-t border-border" />
+                or use an API key
+                <span className="flex-1 border-t border-border" />
+              </div>
+            </>
+          )}
 
           <div className="space-y-1">
             <label
