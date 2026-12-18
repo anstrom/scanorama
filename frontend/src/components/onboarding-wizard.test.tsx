@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderWithRouter } from "../test/utils";
 import { OnboardingWizard } from "./onboarding-wizard";
+import { markAuthRequired, resetAuthForTests } from "../lib/auth";
 
 // ── localStorage mock ──────────────────────────────────────────────────────────
 // Node 26 has an experimental (broken) global localStorage that conflicts with
@@ -90,6 +91,7 @@ describe("OnboardingWizard", () => {
     storageMock = makeStorageMock();
     vi.stubGlobal("localStorage", storageMock);
     vi.clearAllMocks();
+    resetAuthForTests();
     mockNavigate.mockClear();
     setupDefaultMocks();
   });
@@ -104,6 +106,37 @@ describe("OnboardingWizard", () => {
       data: { data: [{ id: "net-existing" }], pagination: { total_items: 1 } },
       isLoading: false,
     } as unknown as ReturnType<typeof useNetworks>);
+
+    await renderWithRouter(<OnboardingWizard />);
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("does not render wizard when the networks request failed", async () => {
+    mockUseNetworks.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isError: true,
+    } as unknown as ReturnType<typeof useNetworks>);
+
+    await renderWithRouter(<OnboardingWizard />);
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("does not render wizard while networks are loading", async () => {
+    mockUseNetworks.mockReturnValue({
+      data: undefined,
+      isLoading: true,
+    } as unknown as ReturnType<typeof useNetworks>);
+
+    await renderWithRouter(<OnboardingWizard />);
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("does not render wizard while sign-in is required", async () => {
+    markAuthRequired();
 
     await renderWithRouter(<OnboardingWizard />);
 
