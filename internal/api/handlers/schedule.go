@@ -181,6 +181,13 @@ func (h *ScheduleHandler) ListSchedules(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 	}
+	switch v := r.URL.Query().Get("type"); v {
+	case "", db.ScheduledJobTypeScan, db.ScheduledJobTypeDiscovery, db.ScheduledJobTypeSmartScan:
+	default:
+		writeError(w, r, http.StatusBadRequest, fmt.Errorf("invalid type %q: must be one of %s, %s, %s",
+			v, db.ScheduledJobTypeScan, db.ScheduledJobTypeDiscovery, db.ScheduledJobTypeSmartScan))
+		return
+	}
 	listOp := &ListOperation[*db.Schedule, db.ScheduleFilters]{
 		EntityType: "schedules",
 		MetricName: "api_schedules_listed_total",

@@ -1312,3 +1312,17 @@ func TestScheduleHandler_ListSchedules_InvalidEnabledIs400(t *testing.T) {
 	require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
 	assert.Contains(t, raw["message"], "enabled")
 }
+
+func TestScheduleHandler_ListSchedules_InvalidTypeIs400(t *testing.T) {
+	handler := createTestScheduleHandler(t)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/schedules?type=bogus", nil)
+	w := httptest.NewRecorder()
+	handler.ListSchedules(w, req)
+
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+	var raw map[string]any
+	require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
+	assert.Contains(t, raw["message"], "type")
+	assert.Contains(t, raw["message"], "smart_scan")
+}
