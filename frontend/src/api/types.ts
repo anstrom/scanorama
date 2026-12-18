@@ -213,8 +213,9 @@ export interface paths {
         };
         /**
          * Web UI session state
-         * @description Reports whether authentication is enabled and whether the request carries a valid
-         *     session cookie. Public: the web UI calls it on load to decide whether to prompt.
+         * @description Reports whether authentication is enabled, whether the request carries a valid
+         *     session cookie and, if so, who is signed in, and whether OIDC sign-in is offered.
+         *     Public: the web UI calls it on load to decide whether to prompt.
          */
         get: operations["getAuthSession"];
         put?: never;
@@ -230,6 +231,53 @@ export interface paths {
          * @description Ends the session named by the session cookie and clears the cookie.
          */
         delete: operations["deleteAuthSession"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List web UI sessions
+         * @description Lists the live web UI sessions, newest first. Admin only.
+         */
+        get: operations["listAuthSessions"];
+        put?: never;
+        post?: never;
+        /**
+         * Revoke all sessions of an OIDC user
+         * @description Ends every web UI session of the OIDC user with this subject (oidc_subject in
+         *     GET /auth/sessions). Roles are fixed at sign-in, so use it after demoting or removing
+         *     a user in the identity provider. Admin only.
+         */
+        delete: operations["revokeUserAuthSessions"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/sessions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Revoke a web UI session
+         * @description Ends a web UI session, e.g. of a user removed in the identity provider, before it
+         *     expires. Admin only.
+         */
+        delete: operations["revokeAuthSession"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2780,6 +2828,15 @@ export interface components {
             auth_enabled?: boolean;
             /** @description Authenticated is true when the request carries a valid session cookie. */
             authenticated?: boolean;
+            /** @description OIDCButtonLabel completes "Sign in with ..." when OIDC is enabled. */
+            oidc_button_label?: string;
+            /**
+             * @description OIDCEnabled is true when the web UI can sign in through OIDC
+             *     (GET /auth/oidc/login).
+             */
+            oidc_enabled?: boolean;
+            /** @description User is who the session belongs to, when authenticated. */
+            user?: components["schemas"]["handlers.SessionUser"];
         };
         "handlers.BulkDeleteHostsRequest": {
             ids: string[];
@@ -3320,6 +3377,9 @@ export interface components {
         "handlers.RenameNetworkRequest": {
             new_name: string;
         };
+        "handlers.RevokedSessions": {
+            revoked?: number;
+        };
         "handlers.SNMPCredentialListResponse": {
             credentials?: components["schemas"]["db.SNMPCredentialSafe"][];
         };
@@ -3537,6 +3597,21 @@ export interface components {
             data?: components["schemas"]["db.ServiceGroup"][];
             pagination?: components["schemas"]["handlers.PaginationInfo"];
         };
+        "handlers.SessionUser": {
+            /**
+             * @description AuthMethod is how the session was created: api_key or oidc.
+             * @enum {string}
+             */
+            auth_method?: "api_key" | "oidc";
+            /** @description DisplayName is the OIDC user's name, or the API key's name. */
+            display_name?: string;
+            /**
+             * @description Role is the OIDC user's role (admin, operator, readonly). Empty for API
+             *     key sessions, which are not limited by a role.
+             * @enum {string}
+             */
+            role?: "admin" | "operator" | "readonly";
+        };
         "handlers.SmartScanScheduleRequest": {
             cron_expr?: string;
             enabled?: boolean;
@@ -3591,6 +3666,26 @@ export interface components {
             is_active?: boolean;
             name?: string;
             scan_enabled?: boolean;
+        };
+        "handlers.WebSession": {
+            /** @enum {string} */
+            auth_method?: "api_key" | "oidc";
+            created_at?: string;
+            display_name?: string;
+            expires_at?: string;
+            id?: string;
+            /**
+             * @description OIDCSubject is the OIDC user's stable ID (Entra: oid); pass it to
+             *     DELETE /auth/sessions?subject= to end all of the user's sessions.
+             */
+            oidc_subject?: string;
+            /** @description PreferredUsername is the OIDC user's preferred_username (Entra: UPN). */
+            preferred_username?: string;
+            /** @enum {string} */
+            role?: "admin" | "operator" | "readonly";
+        };
+        "handlers.WebSessionList": {
+            sessions?: components["schemas"]["handlers.WebSession"][];
         };
         "handlers.WebSocketMessage": {
             data?: unknown;
@@ -4621,6 +4716,178 @@ export interface operations {
             };
             /** @description Forbidden */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    listAuthSessions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.WebSessionList"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    revokeUserAuthSessions: {
+        parameters: {
+            query: {
+                /** @description OIDC subject */
+                subject: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.RevokedSessions"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    revokeAuthSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Session ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

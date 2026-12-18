@@ -1077,6 +1077,18 @@ definitions:
         description: Authenticated is true when the request carries a valid session
           cookie.
         type: boolean
+      oidc_button_label:
+        description: OIDCButtonLabel completes "Sign in with ..." when OIDC is enabled.
+        type: string
+      oidc_enabled:
+        description: |-
+          OIDCEnabled is true when the web UI can sign in through OIDC
+          (GET /auth/oidc/login).
+        type: boolean
+      user:
+        allOf:
+        - $ref: '#/definitions/handlers.SessionUser'
+        description: User is who the session belongs to, when authenticated.
     type: object
   handlers.BulkDeleteHostsRequest:
     properties:
@@ -2132,6 +2144,11 @@ definitions:
     required:
     - new_name
     type: object
+  handlers.RevokedSessions:
+    properties:
+      revoked:
+        type: integer
+    type: object
   handlers.SNMPCredentialListResponse:
     properties:
       credentials:
@@ -2577,6 +2594,27 @@ definitions:
       pagination:
         $ref: '#/definitions/handlers.PaginationInfo'
     type: object
+  handlers.SessionUser:
+    properties:
+      auth_method:
+        description: 'AuthMethod is how the session was created: api_key or oidc.'
+        enum:
+        - api_key
+        - oidc
+        type: string
+      display_name:
+        description: DisplayName is the OIDC user's name, or the API key's name.
+        type: string
+      role:
+        description: |-
+          Role is the OIDC user's role (admin, operator, readonly). Empty for API
+          key sessions, which are not limited by a role.
+        enum:
+        - admin
+        - operator
+        - readonly
+        type: string
+    type: object
   handlers.SmartScanScheduleRequest:
     properties:
       cron_expr:
@@ -2686,6 +2724,44 @@ definitions:
         type: string
       scan_enabled:
         type: boolean
+    type: object
+  handlers.WebSession:
+    properties:
+      auth_method:
+        enum:
+        - api_key
+        - oidc
+        type: string
+      created_at:
+        type: string
+      display_name:
+        type: string
+      expires_at:
+        type: string
+      id:
+        type: string
+      oidc_subject:
+        description: |-
+          OIDCSubject is the OIDC user's stable ID (Entra: oid); pass it to
+          DELETE /auth/sessions?subject= to end all of the user's sessions.
+        type: string
+      preferred_username:
+        description: 'PreferredUsername is the OIDC user''s preferred_username (Entra:
+          UPN).'
+        type: string
+      role:
+        enum:
+        - admin
+        - operator
+        - readonly
+        type: string
+    type: object
+  handlers.WebSessionList:
+    properties:
+      sessions:
+        items:
+          $ref: '#/definitions/handlers.WebSession'
+        type: array
     type: object
   handlers.WebSocketMessage:
     properties:
@@ -3675,8 +3751,9 @@ paths:
       - Auth
     get:
       description: |-
-        Reports whether authentication is enabled and whether the request carries a valid
-        session cookie. Public: the web UI calls it on load to decide whether to prompt.
+        Reports whether authentication is enabled, whether the request carries a valid
+        session cookie and, if so, who is signed in, and whether OIDC sign-in is offered.
+        Public: the web UI calls it on load to decide whether to prompt.
       operationId: getAuthSession
       produces:
       - application/json
@@ -3731,6 +3808,109 @@ paths:
           schema:
             $ref: '#/definitions/handlers.ErrorResponse'
       summary: Sign in to the web UI
+      tags:
+      - Auth
+  /auth/sessions:
+    delete:
+      description: |-
+        Ends every web UI session of the OIDC user with this subject (oidc_subject in
+        GET /auth/sessions). Roles are fixed at sign-in, so use it after demoting or removing
+        a user in the identity provider. Admin only.
+      operationId: revokeUserAuthSessions
+      parameters:
+      - description: OIDC subject
+        in: query
+        name: subject
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.RevokedSessions'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      summary: Revoke all sessions of an OIDC user
+      tags:
+      - Auth
+    get:
+      description: Lists the live web UI sessions, newest first. Admin only.
+      operationId: listAuthSessions
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.WebSessionList'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      summary: List web UI sessions
+      tags:
+      - Auth
+  /auth/sessions/{id}:
+    delete:
+      description: |-
+        Ends a web UI session, e.g. of a user removed in the identity provider, before it
+        expires. Admin only.
+      operationId: revokeAuthSession
+      parameters:
+      - description: Session ID
+        format: uuid
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "204":
+          description: No Content
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      summary: Revoke a web UI session
       tags:
       - Auth
   /certificates/expiring:
