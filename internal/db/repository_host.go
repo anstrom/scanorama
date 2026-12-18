@@ -30,6 +30,14 @@ func NewHostRepository(db *DB) *HostRepository {
 	return &HostRepository{db: db}
 }
 
+// manualOSDetailsSQL is the os_details a user-set OS leaves: the old reason is
+// dropped and nmap's confidence, which os_confidence loses, is kept in
+// accuracy unless the details have it already.
+const manualOSDetailsSQL = `(COALESCE(os_details, '{}'::jsonb) - 'manual_reason') || CASE
+		WHEN os_source IS DISTINCT FROM 'manual' AND os_confidence IS NOT NULL
+		 AND NOT (COALESCE(os_details, '{}'::jsonb) ? 'accuracy')
+		THEN jsonb_build_object('accuracy', os_confidence) ELSE '{}'::jsonb END`
+
 // CreateOrUpdate creates a new host or updates existing one.
 func (r *HostRepository) CreateOrUpdate(ctx context.Context, host *Host) error {
 	query := `
@@ -55,7 +63,9 @@ func (r *HostRepository) CreateOrUpdate(ctx context.Context, host *Host) error {
 				ELSE COALESCE(EXCLUDED.os_name, hosts.os_name) END,
 			os_version = CASE WHEN hosts.os_source = 'manual' THEN hosts.os_version
 				ELSE COALESCE(EXCLUDED.os_version, hosts.os_version) END,
-			os_confidence = COALESCE(EXCLUDED.os_confidence, hosts.os_confidence),
+			-- A manual OS has no detection confidence; os_details.accuracy keeps nmap's.
+			os_confidence = CASE WHEN hosts.os_source = 'manual' THEN hosts.os_confidence
+				ELSE COALESCE(EXCLUDED.os_confidence, hosts.os_confidence) END,
 			os_method = COALESCE(EXCLUDED.os_method, hosts.os_method),
 			-- A manual OS keeps the reason it was set with (os_details.manual_reason).
 			os_details = COALESCE(EXCLUDED.os_details || jsonb_strip_nulls(jsonb_build_object(
@@ -889,7 +899,8 @@ func buildHostUpdateSet(input UpdateHostInput) (setParts []string, args []interf
 	// An OS a user saves is a manual override, which scans keep.
 	if input.OSFamily != nil || input.OSName != nil || input.OSVersion != nil {
 		// The reason a manual OS was set with no longer explains this one.
-		setParts = append(setParts, "os_source = '"+osSourceManual+"'", "os_details = os_details - 'manual_reason'")
+		setParts = append(setParts, "os_source = '"+osSourceManual+"'", "os_confidence = NULL",
+			"os_details = "+manualOSDetailsSQL)
 	}
 	addStr(filterFieldStatus, input.Status)
 

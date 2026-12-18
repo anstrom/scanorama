@@ -1245,7 +1245,8 @@ func detectedOS(host *db.Host) *DetectedOSResponse {
 		return nil
 	}
 	// Details written before the accuracy was stored in them fall back to
-	// os_confidence, which scans keep updating under a manual OS.
+	// os_confidence, which is NULL under a manual OS, so there is nothing
+	// to show for them.
 	conf := d.Accuracy
 	if conf == nil {
 		conf = host.OSConfidence

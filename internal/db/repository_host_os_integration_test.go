@@ -147,3 +147,78 @@ func TestHostRepository_ManualOS_LegacyHostRestores(t *testing.T) {
 	require.NoError(t, json.Unmarshal(got.OSDetails, &details))
 	assert.Equal(t, "general purpose", details["device_class"], "the stored class is kept")
 }
+
+// TestHostRepository_ManualOS_ClearsConfidence: nmap's confidence describes
+// the guess a manual OS replaces, so os_confidence is NULL while the OS is
+// manual, scans do not bring it back, and "automatic" restores it from
+// os_details.accuracy.
+func TestHostRepository_ManualOS_ClearsConfidence(t *testing.T) {
+	db := connectTestDB(t)
+	repo := NewHostRepository(db)
+	ctx := context.Background()
+
+	const ipStr = "203.0.113.58"
+	ip := IPAddr{IP: net.ParseIP(ipStr)}
+	_, _ = db.ExecContext(ctx, `DELETE FROM hosts WHERE ip_address = $1::inet`, ipStr)
+	t.Cleanup(func() {
+		_, _ = db.ExecContext(context.Background(), `DELETE FROM hosts WHERE ip_address = $1::inet`, ipStr)
+	})
+
+	scan := func(accuracy int) {
+		h, err := repo.UpsertForScan(ctx, ip, HostStatusUp, "")
+		require.NoError(t, err)
+		family, name := "BSD", "FreeBSD 14.1"
+		details, err := json.Marshal(map[string]any{"name": name, "os_family": family, "accuracy": accuracy})
+		require.NoError(t, err)
+		h.OSFamily, h.OSName, h.OSConfidence, h.OSDetails = &family, &name, &accuracy, JSONB(details)
+		require.NoError(t, repo.CreateOrUpdate(ctx, h))
+	}
+	scan(88)
+	stored, err := repo.GetByIP(ctx, ip)
+	require.NoError(t, err)
+	require.NotNil(t, stored.OSConfidence)
+
+	got, err := repo.SetManualOS(ctx, stored.ID, &ManualOS{Family: "BSD", Name: "pfSense"})
+	require.NoError(t, err)
+	assert.Nil(t, got.OSConfidence, "a manual OS has no detection confidence")
+
+	scan(91)
+	got, err = repo.GetHost(ctx, stored.ID)
+	require.NoError(t, err)
+	assert.Nil(t, got.OSConfidence, "a scan must not bring the confidence back under a manual OS")
+
+	got, err = repo.SetManualOS(ctx, stored.ID, nil)
+	require.NoError(t, err)
+	require.NotNil(t, got.OSConfidence)
+	assert.Equal(t, 91, *got.OSConfidence, "automatic restores the last detected confidence")
+}
+
+// TestHostRepository_UpdateHost_ManualOSKeepsConfidenceInDetails: saving an OS
+// through UpdateHost clears os_confidence but keeps nmap's value in
+// os_details.accuracy.
+func TestHostRepository_UpdateHost_ManualOSKeepsConfidenceInDetails(t *testing.T) {
+	db := connectTestDB(t)
+	repo := NewHostRepository(db)
+	ctx := context.Background()
+
+	const ipStr = "203.0.113.59"
+	ip := IPAddr{IP: net.ParseIP(ipStr)}
+	_, _ = db.ExecContext(ctx, `DELETE FROM hosts WHERE ip_address = $1::inet`, ipStr)
+	t.Cleanup(func() {
+		_, _ = db.ExecContext(context.Background(), `DELETE FROM hosts WHERE ip_address = $1::inet`, ipStr)
+	})
+
+	h, err := repo.UpsertForScan(ctx, ip, HostStatusUp, "")
+	require.NoError(t, err)
+	family, acc := "Linux", 77
+	h.OSFamily, h.OSConfidence = &family, &acc
+	require.NoError(t, repo.CreateOrUpdate(ctx, h))
+
+	newFamily := "BSD"
+	got, err := repo.UpdateHost(ctx, h.ID, UpdateHostInput{OSFamily: &newFamily})
+	require.NoError(t, err)
+	assert.Nil(t, got.OSConfidence)
+	var details map[string]any
+	require.NoError(t, json.Unmarshal(got.OSDetails, &details))
+	assert.EqualValues(t, 77, details["accuracy"])
+}

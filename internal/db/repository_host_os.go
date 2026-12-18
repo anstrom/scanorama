@@ -27,7 +27,9 @@ type ManualOS struct {
 const (
 	// setManualOSSQL first saves the detected OS into os_details when it
 	// is not there yet (hosts scanned before scans recorded the match name
-	// there), so "automatic" can restore it later. It replaces the reason
+	// there), so "automatic" can restore it later. nmap's confidence moves
+	// into os_details.accuracy the same way and os_confidence is cleared: it
+	// describes the guess the user replaced. It replaces the reason
 	// in os_details.manual_reason, or drops it when $5 is empty.
 	setManualOSSQL = `
 		UPDATE hosts
@@ -38,8 +40,15 @@ const (
 		        THEN COALESCE(os_details, '{}'::jsonb) || jsonb_strip_nulls(jsonb_build_object(
 		            'name', os_name, 'os_family', os_family, 'generation', os_version))
 		        ELSE os_details END, '{}'::jsonb) - 'manual_reason')
+		        || CASE
+		        WHEN os_source IS DISTINCT FROM 'manual'
+		         AND os_confidence IS NOT NULL
+		         AND NOT (COALESCE(os_details, '{}'::jsonb) ? 'accuracy')
+		        THEN jsonb_build_object('accuracy', os_confidence)
+		        ELSE '{}'::jsonb END
 		        || jsonb_strip_nulls(jsonb_build_object('manual_reason', NULLIF($5::text, ''))),
-		    os_family = $2, os_name = NULLIF($3, ''), os_version = NULLIF($4, ''), os_source = 'manual'
+		    os_family = $2, os_name = NULLIF($3, ''), os_version = NULLIF($4, ''), os_source = 'manual',
+		    os_confidence = NULL
 		WHERE id = ANY($1::uuid[])`
 	// clearManualOSSQL hands a manual OS back to detection: the values
 	// come from nmap's last match in os_details, or stay empty until the
@@ -51,6 +60,7 @@ const (
 		    os_family  = CASE WHEN os_source = 'manual' THEN os_details->>'os_family' ELSE os_family END,
 		    os_name    = CASE WHEN os_source = 'manual' THEN os_details->>'name' ELSE os_name END,
 		    os_version = CASE WHEN os_source = 'manual' THEN os_details->>'generation' ELSE os_version END,
+		    os_confidence = CASE WHEN os_source = 'manual' THEN (os_details->>'accuracy')::int ELSE os_confidence END,
 		    os_source  = NULL
 		WHERE id = ANY($1::uuid[])`
 )
