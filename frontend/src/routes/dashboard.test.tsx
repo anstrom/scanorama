@@ -468,8 +468,10 @@ describe("DashboardPage", () => {
   it("links only Active Hosts to an up-status filter", async () => {
     await renderWithRouter(<DashboardPage />);
     const active = screen.getByText("Active Hosts").closest("a")!;
-    expect(deserializeFilter(new URL(active.href).searchParams.get("filter") ?? undefined))
-      .toEqual({ op: "AND", conditions: [{ field: "status", cmp: "is", value: "up" }] });
+    // The hosts page's own status param, so its status dropdown shows "Up".
+    const url = new URL(active.href);
+    expect(url.searchParams.get("status")).toBe("up");
+    expect(url.searchParams.has("filter")).toBe(false);
     expect(screen.getByText("Hosts").closest("a")).toHaveAttribute("href", "/hosts");
   });
 
@@ -585,16 +587,26 @@ describe("DashboardPage", () => {
       } as unknown as ReturnType<typeof useStatsSummary>);
     }
 
+    it("links a status the hosts page has no dropdown entry for by filter expression", async () => {
+      mockSummary({ hosts_by_status: { archived: 2 } });
+      await renderWithRouter(<DashboardPage />);
+      expect(linkTarget("2 hosts with status archived")).toMatchObject({
+        search: expect.not.objectContaining({ status: expect.anything() }),
+        filter: { op: "AND", conditions: [{ field: "status", cmp: "is", value: "archived" }] },
+      });
+    });
+
     it("links each host status to that status", async () => {
       mockSummary();
       await renderWithRouter(<DashboardPage />);
       expect(linkTarget("3 hosts with status up")).toMatchObject({
         path: "/hosts",
-        filter: { op: "AND", conditions: [{ field: "status", cmp: "is", value: "up" }] },
+        search: { status: "up" },
+        filter: null,
       });
-      expect(linkTarget("1 host with status down").filter).toEqual({
-        op: "AND",
-        conditions: [{ field: "status", cmp: "is", value: "down" }],
+      expect(linkTarget("1 host with status down")).toMatchObject({
+        search: { status: "down" },
+        filter: null,
       });
       expect(screen.getByRole("link", { name: "4 total hosts" })).toHaveAttribute("href", "/hosts");
     });

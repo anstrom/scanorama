@@ -41,9 +41,20 @@ import {
   STALE_HOST_AGE_MS,
 } from "../lib/filter-expr";
 import { formatDuration, formatRelativeTime, cn } from "../lib/utils";
+import { isHostStatus } from "./hosts/search";
 import type { components } from "../api/types";
 
 type ScanResponse = components["schemas"]["handlers.ScanResponse"];
+
+/**
+ * Hosts-page search for one status: the page's status param, so its
+ * dropdown shows the status, or a filter expression for any other value.
+ */
+function statusSearch(status: string) {
+  return isHostStatus(status)
+    ? { status }
+    : { filter: hostsFilter({ field: "status", cmp: "is", value: status }) };
+}
 
 /** A count row that opens the hosts behind it. */
 const countRowLink =
@@ -186,9 +197,7 @@ function StatusBreakdown({
               <Link
                 key={status}
                 to="/hosts"
-                search={{
-                  filter: hostsFilter({ field: "status", cmp: "is", value: status }),
-                }}
+                search={statusSearch(status)}
                 className={countRowLink}
                 aria-label={`${plural(count, "host")} with status ${status}`}
               >
@@ -674,9 +683,7 @@ export function DashboardPage() {
             icon={MonitorCheck}
             loading={activeHostsLoading}
             href="/hosts"
-            search={{
-              filter: hostsFilter({ field: "status", cmp: "is", value: "up" }),
-            }}
+            search={statusSearch("up")}
           />
           {/* Global only: the count matches what the Exclusions page lists.
               Network-scoped exclusions are shown on each network. */}
