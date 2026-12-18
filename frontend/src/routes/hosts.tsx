@@ -100,7 +100,7 @@ export function HostsPage() {
   // The list's filters, sort, page and the open host live in the URL (see
   // hosts/search.ts), so a view can be bookmarked and Back/Forward restore it.
   const search = useSearch({ from: "/hosts" });
-  const navigate = useNavigate();
+  const navigate = useNavigate({ from: "/hosts" });
   /**
    * Updates the URL. Discrete changes push a history entry (Back undoes
    * them); `replace` is for typed text and clamping.

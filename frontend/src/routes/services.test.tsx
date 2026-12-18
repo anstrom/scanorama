@@ -1,7 +1,18 @@
-import { screen, fireEvent, within, act } from "@testing-library/react";
+import { render, screen, fireEvent, within, act } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { renderWithRouter } from "../test/utils";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { ToastProvider } from "../components/toast-provider";
 import { ServicesPage } from "./services";
+import { servicesSearchSchema } from "./services/search";
+import { hostsSearchSchema } from "./hosts/search";
+import { deserializeFilter } from "../lib/filter-expr";
 
 vi.mock("../api/hooks/use-services", () => ({
   useServices: vi.fn(),
@@ -24,6 +35,9 @@ const mockUseServices = vi.mocked(useServices);
 const mockUseServiceHosts = vi.mocked(useServiceHosts);
 const mockUseServiceSummary = vi.mocked(useServiceSummary);
 const mockUseNetworks = vi.mocked(useNetworks);
+
+const NET_1 = "30000000-0000-4000-8000-000000000001";
+const NET_2 = "30000000-0000-4000-8000-000000000002";
 
 const GROUPS = [
   {
@@ -144,8 +158,63 @@ function setupDefaultMocks() {
   mockUseServiceSummary.mockReturnValue(summaryResult());
   mockUseServiceHosts.mockReturnValue(hostsResult());
   mockUseNetworks.mockReturnValue({
-    data: { data: [{ id: "net-1", name: "LAN", cidr: "10.0.0.0/24" }] },
+    data: { data: [{ id: NET_1, name: "LAN", cidr: "10.0.0.0/24" }] },
   } as unknown as ReturnType<typeof useNetworks>);
+}
+
+/**
+ * Renders the page in a router with the real search validation and a memory
+ * history, so filters written to the URL are read back and Back works.
+ */
+async function renderServices(url = "/services") {
+  const rootRoute = createRootRoute({ component: Outlet });
+  const servicesRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/services",
+    component: ServicesPage,
+    validateSearch: servicesSearchSchema,
+  });
+  const hostsRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/hosts",
+    component: () => <p>Hosts page</p>,
+    validateSearch: hostsSearchSchema,
+  });
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([servicesRoute, hostsRoute]),
+    history: createMemoryHistory({ initialEntries: [url] }),
+  });
+  let result!: ReturnType<typeof render>;
+  await act(async () => {
+    result = render(
+      <ToastProvider>
+        <RouterProvider router={router} />
+      </ToastProvider>,
+    );
+  });
+  return { ...result, router };
+}
+
+/** The validated search params of the current URL. */
+function urlSearch(router: Awaited<ReturnType<typeof renderServices>>["router"]) {
+  return router.state.matches.at(-1)?.search;
+}
+
+// Navigation is asynchronous, so interactions settle inside act.
+async function click(el: Element) {
+  await act(async () => {
+    fireEvent.click(el);
+  });
+}
+async function change(el: Element, init: { target: { value: string } }) {
+  await act(async () => {
+    fireEvent.change(el, init);
+  });
+}
+async function back(router: Awaited<ReturnType<typeof renderServices>>["router"]) {
+  await act(async () => {
+    router.history.back();
+  });
 }
 
 /** The query the list hook was last called with. */
@@ -164,7 +233,7 @@ describe("ServicesPage", () => {
   });
 
   it("renders service rows with product, version, ports, hosts and signals", async () => {
-    await renderWithRouter(<ServicesPage />);
+    await renderServices();
     const table = screen.getByRole("table", { name: "Services" });
 
     const ssh = within(table).getByRole("button", {
@@ -187,7 +256,7 @@ describe("ServicesPage", () => {
   });
 
   it("renders the column headers", async () => {
-    await renderWithRouter(<ServicesPage />);
+    await renderServices();
     for (const name of [
       "Service",
       "Product",
@@ -203,7 +272,7 @@ describe("ServicesPage", () => {
   });
 
   it("shows the totals and the group count of each attention filter", async () => {
-    await renderWithRouter(<ServicesPage />);
+    await renderServices();
     expect(screen.getByText("Open ports")).toBeInTheDocument();
     expect(screen.getByText("80")).toBeInTheDocument();
     expect(screen.getByText("36")).toBeInTheDocument();
@@ -229,7 +298,7 @@ describe("ServicesPage", () => {
   });
 
   it("requests the default order and no filters at first", async () => {
-    await renderWithRouter(<ServicesPage />);
+    await renderServices();
     expect(lastListParams()).toEqual({
       network_id: undefined,
       port: undefined,
@@ -247,32 +316,32 @@ describe("ServicesPage", () => {
   });
 
   it("toggles an attention filter", async () => {
-    await renderWithRouter(<ServicesPage />);
+    await renderServices();
     const button = screen.getByRole("button", { name: "Cleartext access 1" });
 
-    fireEvent.click(button);
+    await click(button);
     expect(lastListParams().attention).toBe("cleartext");
     expect(button).toHaveAttribute("aria-pressed", "true");
 
-    fireEvent.click(button);
+    await click(button);
     expect(lastListParams().attention).toBeUndefined();
     expect(button).toHaveAttribute("aria-pressed", "false");
   });
 
   it("applies protocol and network to the list and the summary", async () => {
-    await renderWithRouter(<ServicesPage />);
+    await renderServices();
     expect(screen.getByRole("option", { name: "LAN (10.0.0.0/24)" })).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText("Filter by network"), {
-      target: { value: "net-1" },
+    await change(screen.getByLabelText("Filter by network"), {
+      target: { value: NET_1 },
     });
-    fireEvent.change(screen.getByLabelText("Filter by protocol"), {
+    await change(screen.getByLabelText("Filter by protocol"), {
       target: { value: "udp" },
     });
 
-    expect(lastListParams()).toMatchObject({ network_id: "net-1", protocol: "udp" });
+    expect(lastListParams()).toMatchObject({ network_id: NET_1, protocol: "udp" });
     expect(mockUseServiceSummary.mock.calls.at(-1)?.[0]).toEqual({
-      network_id: "net-1",
+      network_id: NET_1,
       port: undefined,
       protocol: "udp",
     });
@@ -283,44 +352,44 @@ describe("ServicesPage", () => {
       data: {
         data:
           params.page === 2
-            ? [{ id: "net-2", name: "DMZ", cidr: "10.9.0.0/24" }]
-            : [{ id: "net-1", name: "LAN", cidr: "10.0.0.0/24" }],
+            ? [{ id: NET_2, name: "DMZ", cidr: "10.9.0.0/24" }]
+            : [{ id: NET_1, name: "LAN", cidr: "10.0.0.0/24" }],
         pagination: { total_pages: 2 },
       },
     })) as unknown as typeof useNetworks);
-    await renderWithRouter(<ServicesPage />);
+    await renderServices();
     expect(screen.getByText("Networks 1/2")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Earlier networks" })).toBeDisabled();
 
-    fireEvent.change(screen.getByLabelText("Filter by network"), {
-      target: { value: "net-1" },
+    await change(screen.getByLabelText("Filter by network"), {
+      target: { value: NET_1 },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Later networks" }));
+    await click(screen.getByRole("button", { name: "Later networks" }));
 
     expect(screen.getByText("Networks 2/2")).toBeInTheDocument();
     expect(screen.getByRole("option", { name: "DMZ (10.9.0.0/24)" })).toBeInTheDocument();
     // The chosen network is still selected and still filters the list.
-    expect(screen.getByLabelText("Filter by network")).toHaveValue("net-1");
+    expect(screen.getByLabelText("Filter by network")).toHaveValue(NET_1);
     expect(screen.getByRole("option", { name: "LAN (10.0.0.0/24)" })).toBeInTheDocument();
-    expect(lastListParams().network_id).toBe("net-1");
+    expect(lastListParams().network_id).toBe(NET_1);
   });
 
   it("shows no network pager for a single page", async () => {
-    await renderWithRouter(<ServicesPage />);
+    await renderServices();
     expect(screen.queryByRole("button", { name: "Later networks" })).not.toBeInTheDocument();
   });
 
   it("debounces the text filters and sends a valid port as a number", async () => {
     vi.useFakeTimers();
-    await renderWithRouter(<ServicesPage />);
+    await renderServices();
 
-    fireEvent.change(screen.getByLabelText("Search services"), {
+    await change(screen.getByLabelText("Search services"), {
       target: { value: " nginx " },
     });
-    fireEvent.change(screen.getByLabelText("Filter by product"), {
+    await change(screen.getByLabelText("Filter by product"), {
       target: { value: "OpenSSH" },
     });
-    fireEvent.change(screen.getByLabelText("Filter by port"), {
+    await change(screen.getByLabelText("Filter by port"), {
       target: { value: "22" },
     });
     expect(lastListParams().search).toBeUndefined();
@@ -337,10 +406,10 @@ describe("ServicesPage", () => {
 
   it("marks an invalid port and does not send it", async () => {
     vi.useFakeTimers();
-    await renderWithRouter(<ServicesPage />);
+    await renderServices();
     const input = screen.getByLabelText("Filter by port");
 
-    fireEvent.change(input, { target: { value: "70000" } });
+    await change(input, { target: { value: "70000" } });
     await act(async () => {
       vi.advanceTimersByTime(300);
     });
@@ -353,8 +422,8 @@ describe("ServicesPage", () => {
     "shows an invalid-port state instead of the list for %s",
     async (value) => {
       vi.useFakeTimers();
-      await renderWithRouter(<ServicesPage />);
-      fireEvent.change(screen.getByLabelText("Filter by port"), {
+      await renderServices();
+      await change(screen.getByLabelText("Filter by port"), {
         target: { value },
       });
       await act(async () => {
@@ -383,10 +452,10 @@ describe("ServicesPage", () => {
         },
       }),
     );
-    await renderWithRouter(<ServicesPage />);
+    await renderServices();
     expect(screen.getByText("120 entries")).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText("Filter by port"), {
+    await change(screen.getByLabelText("Filter by port"), {
       target: { value: "70000" },
     });
     expect(screen.queryByText("120 entries")).not.toBeInTheDocument();
@@ -400,8 +469,8 @@ describe("ServicesPage", () => {
 
   it.each(["1", "65535"])("accepts port %s as a valid filter", async (value) => {
     vi.useFakeTimers();
-    await renderWithRouter(<ServicesPage />);
-    fireEvent.change(screen.getByLabelText("Filter by port"), {
+    await renderServices();
+    await change(screen.getByLabelText("Filter by port"), {
       target: { value },
     });
     await act(async () => {
@@ -413,9 +482,9 @@ describe("ServicesPage", () => {
 
   it("replaces a conflicting attention filter and search on a version drill-down", async () => {
     vi.useFakeTimers();
-    await renderWithRouter(<ServicesPage />);
-    fireEvent.click(screen.getByRole("button", { name: /^Single host/ }));
-    fireEvent.change(screen.getByLabelText("Search services"), {
+    await renderServices();
+    await click(screen.getByRole("button", { name: /^Single host/ }));
+    await change(screen.getByLabelText("Search services"), {
       target: { value: "nginx" },
     });
     await act(async () => {
@@ -424,7 +493,7 @@ describe("ServicesPage", () => {
     expect(lastListParams().attention).toBe("single_host");
 
     const strip = screen.getByRole("region", { name: "Version spread" });
-    fireEvent.click(within(strip).getByRole("button", { name: /7\.4p1/ }));
+    await click(within(strip).getByRole("button", { name: /7\.4p1/ }));
     await act(async () => {
       vi.advanceTimersByTime(300);
     });
@@ -441,20 +510,20 @@ describe("ServicesPage", () => {
 
   it("keeps the status region mounted and drops a stale drill-down notice", async () => {
     vi.useFakeTimers();
-    await renderWithRouter(<ServicesPage />);
+    await renderServices();
     expect(screen.getByRole("status")).toHaveTextContent("");
-    fireEvent.click(screen.getByRole("button", { name: /^Single host/ }));
+    await click(screen.getByRole("button", { name: /^Single host/ }));
     const strip = screen.getByRole("region", { name: "Version spread" });
-    fireEvent.click(within(strip).getByRole("button", { name: /7\.4p1/ }));
+    await click(within(strip).getByRole("button", { name: /7\.4p1/ }));
     expect(screen.getByRole("status")).toHaveTextContent(/Cleared the/);
 
-    fireEvent.click(screen.getByRole("button", { name: /^New in 7 days/ }));
+    await click(screen.getByRole("button", { name: /^New in 7 days/ }));
     expect(screen.getByRole("status")).toHaveTextContent("");
 
-    fireEvent.click(screen.getByRole("button", { name: /^Single host/ }));
-    fireEvent.click(within(strip).getByRole("button", { name: /9\.6p1/ }));
+    await click(screen.getByRole("button", { name: /^Single host/ }));
+    await click(within(strip).getByRole("button", { name: /9\.6p1/ }));
     expect(screen.getByRole("status")).toHaveTextContent(/Cleared the/);
-    fireEvent.change(screen.getByLabelText("Search services"), {
+    await change(screen.getByLabelText("Search services"), {
       target: { value: "x" },
     });
     expect(screen.getByRole("status")).toHaveTextContent("");
@@ -462,10 +531,10 @@ describe("ServicesPage", () => {
 
   it("does not clear the version spread attention filter on a drill-down", async () => {
     vi.useFakeTimers();
-    await renderWithRouter(<ServicesPage />);
-    fireEvent.click(screen.getByRole("button", { name: /^Version spread/ }));
+    await renderServices();
+    await click(screen.getByRole("button", { name: /^Version spread/ }));
     const strip = screen.getByRole("region", { name: "Version spread" });
-    fireEvent.click(within(strip).getByRole("button", { name: /7\.4p1/ }));
+    await click(within(strip).getByRole("button", { name: /7\.4p1/ }));
     await act(async () => {
       vi.advanceTimersByTime(300);
     });
@@ -474,23 +543,23 @@ describe("ServicesPage", () => {
   });
 
   it("sorts by a clicked column and flips the order on a second click", async () => {
-    await renderWithRouter(<ServicesPage />);
+    await renderServices();
 
-    fireEvent.click(screen.getByRole("columnheader", { name: "Service" }));
+    await click(screen.getByRole("columnheader", { name: "Service" }));
     expect(lastListParams()).toMatchObject({ sort_by: "service", sort_order: "asc" });
 
-    fireEvent.click(screen.getByRole("columnheader", { name: "Service" }));
+    await click(screen.getByRole("columnheader", { name: "Service" }));
     expect(lastListParams()).toMatchObject({ sort_by: "service", sort_order: "desc" });
 
-    fireEvent.click(screen.getByRole("columnheader", { name: "Last seen" }));
+    await click(screen.getByRole("columnheader", { name: "Last seen" }));
     expect(lastListParams()).toMatchObject({ sort_by: "last_seen", sort_order: "desc" });
   });
 
   it("expands a row into the hosts running that exact group", async () => {
-    await renderWithRouter(<ServicesPage />);
+    await renderServices();
     expect(mockUseServiceHosts).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole("button", { name: "Show hosts running telnet" }));
+    await click(screen.getByRole("button", { name: "Show hosts running telnet" }));
 
     // Empty product and version select the ports without one.
     expect(mockUseServiceHosts.mock.calls.at(-1)?.[0]).toEqual({
@@ -512,18 +581,18 @@ describe("ServicesPage", () => {
     expect(within(hosts).getByText("SSH OpenSSH_9.6p1")).toBeInTheDocument();
     expect(within(hosts).getByText("(down)")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Hide hosts running telnet" }));
+    await click(screen.getByRole("button", { name: "Hide hosts running telnet" }));
     expect(screen.queryByRole("table", { name: "Hosts running telnet" })).not.toBeInTheDocument();
   });
 
   it("shows loading, error and empty states for the expanded hosts", async () => {
     mockUseServiceHosts.mockReturnValue(hostsResult({ data: undefined, isLoading: true }));
-    await renderWithRouter(<ServicesPage />);
-    fireEvent.click(screen.getByRole("button", { name: "Show hosts running telnet" }));
+    await renderServices();
+    await click(screen.getByRole("button", { name: "Show hosts running telnet" }));
     expect(screen.getByLabelText("Loading hosts")).toBeInTheDocument();
 
     mockUseServiceHosts.mockReturnValue(hostsResult({ data: undefined, isError: true }));
-    fireEvent.click(screen.getByRole("button", { name: "Show hosts running ssh OpenSSH 9.6p1" }));
+    await click(screen.getByRole("button", { name: "Show hosts running ssh OpenSSH 9.6p1" }));
     expect(
       screen.getByText("Failed to load the hosts for this service."),
     ).toBeInTheDocument();
@@ -531,7 +600,7 @@ describe("ServicesPage", () => {
     mockUseServiceHosts.mockReturnValue(
       hostsResult({ data: { data: [], pagination: { total_items: 0 } } }),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Show hosts running telnet" }));
+    await click(screen.getByRole("button", { name: "Show hosts running telnet" }));
     expect(
       screen.getByText("No host runs this service any more."),
     ).toBeInTheDocument();
@@ -543,14 +612,14 @@ describe("ServicesPage", () => {
         data: { data: HOSTS, pagination: { total_items: 240 } },
       }),
     );
-    await renderWithRouter(<ServicesPage />);
-    fireEvent.click(screen.getByRole("button", { name: "Show hosts running telnet" }));
+    await renderServices();
+    await click(screen.getByRole("button", { name: "Show hosts running telnet" }));
     expect(screen.getByText("Showing the first 2 of 240 ports.")).toBeInTheDocument();
   });
 
   it("lists the version spread oldest first and filters on a clicked version", async () => {
     vi.useFakeTimers();
-    await renderWithRouter(<ServicesPage />);
+    await renderServices();
     const strip = screen.getByRole("region", { name: "Version spread" });
     expect(within(strip).getByText("ssh · 3 versions on 6 hosts")).toBeInTheDocument();
     const chips = within(strip)
@@ -558,7 +627,7 @@ describe("ServicesPage", () => {
       .map((b) => b.textContent);
     expect(chips).toEqual(["7.4p1×1", "9.6p1×3", "10.2p1×2"]);
 
-    fireEvent.click(within(strip).getByRole("button", { name: /7\.4p1/ }));
+    await click(within(strip).getByRole("button", { name: /7\.4p1/ }));
     await act(async () => {
       vi.advanceTimersByTime(300);
     });
@@ -575,14 +644,14 @@ describe("ServicesPage", () => {
     mockUseServiceSummary.mockReturnValue(
       summaryResult({ data: { ...SUMMARY, version_spread: [] } }),
     );
-    await renderWithRouter(<ServicesPage />);
+    await renderServices();
     expect(screen.queryByRole("region", { name: "Version spread" })).not.toBeInTheDocument();
   });
 
   it("shows skeletons while the list and the summary load", async () => {
     mockUseServices.mockReturnValue(servicesResult({ data: undefined, isLoading: true }));
     mockUseServiceSummary.mockReturnValue(summaryResult({ data: undefined, isLoading: true }));
-    const { container } = await renderWithRouter(<ServicesPage />);
+    const { container } = await renderServices();
     expect(container.querySelectorAll(".animate-pulse").length).toBeGreaterThan(8);
     expect(screen.queryByText("telnet")).not.toBeInTheDocument();
     expect(screen.queryByText("Open ports")).not.toBeInTheDocument();
@@ -594,7 +663,7 @@ describe("ServicesPage", () => {
         data: { data: [], pagination: { total_items: 0, total_pages: 0 } },
       }),
     );
-    await renderWithRouter(<ServicesPage />);
+    await renderServices();
     expect(
       screen.getByText("No open services recorded yet. Run a scan to fill the inventory."),
     ).toBeInTheDocument();
@@ -605,16 +674,16 @@ describe("ServicesPage", () => {
     mockUseServices.mockReturnValue(
       servicesResult({ data: { data: [], pagination: { total_items: 0 } } }),
     );
-    await renderWithRouter(<ServicesPage />);
+    await renderServices();
     expect(screen.queryByRole("button", { name: "Clear filters" })).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Databases 2" }));
-    fireEvent.change(screen.getByLabelText("Filter by service name"), {
+    await click(screen.getByRole("button", { name: "Databases 2" }));
+    await change(screen.getByLabelText("Filter by service name"), {
       target: { value: "mysql" },
     });
     expect(screen.getByText("No services match the current filters.")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    await click(screen.getByRole("button", { name: "Clear filters" }));
     expect(screen.getByLabelText("Filter by service name")).toHaveValue("");
     expect(lastListParams().attention).toBeUndefined();
     expect(screen.queryByRole("button", { name: "Clear filters" })).not.toBeInTheDocument();
@@ -623,7 +692,7 @@ describe("ServicesPage", () => {
   it("shows error states for the list and the summary", async () => {
     mockUseServices.mockReturnValue(servicesResult({ data: undefined, isError: true }));
     mockUseServiceSummary.mockReturnValue(summaryResult({ data: undefined, isError: true }));
-    await renderWithRouter(<ServicesPage />);
+    await renderServices();
     expect(screen.getByText("Failed to load services.")).toBeInTheDocument();
     expect(screen.getByText("Failed to load the service summary.")).toBeInTheDocument();
   });
@@ -637,14 +706,409 @@ describe("ServicesPage", () => {
         },
       }),
     );
-    await renderWithRouter(<ServicesPage />);
+    await renderServices();
     expect(screen.getByText("120 entries")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /next/i }));
+    await click(screen.getByRole("button", { name: /next/i }));
     expect(lastListParams().page).toBe(2);
 
     // Changing a filter returns to the first page.
-    fireEvent.click(screen.getByRole("button", { name: "Single host 4" }));
+    await click(screen.getByRole("button", { name: "Single host 4" }));
     expect(lastListParams().page).toBe(1);
+  });
+});
+
+// ── URL state (#1419, #1420) ──────────────────────────────────────────────────
+
+describe("ServicesPage URL state", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    setupDefaultMocks();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("reads filters, sort and page from the URL", async () => {
+    mockUseServices.mockReturnValue(
+      servicesResult({
+        data: { data: GROUPS, pagination: { page: 2, page_size: 50, total_items: 120, total_pages: 3 } },
+      }),
+    );
+    const { router } = await renderServices(
+      `/services?q=nginx&service=http&product=nginx&version=1.2&port=8080&protocol=tcp` +
+        `&network=${NET_1}&attention=cleartext&sort=last_seen&order=asc&page=2`,
+    );
+    expect(screen.getByLabelText("Search services")).toHaveValue("nginx");
+    expect(screen.getByLabelText("Filter by service name")).toHaveValue("http");
+    expect(screen.getByLabelText("Filter by product")).toHaveValue("nginx");
+    expect(screen.getByLabelText("Filter by version")).toHaveValue("1.2");
+    expect(screen.getByLabelText("Filter by port")).toHaveValue("8080");
+    expect(screen.getByLabelText("Filter by protocol")).toHaveValue("tcp");
+    expect(screen.getByLabelText("Filter by network")).toHaveValue(NET_1);
+    expect(screen.getByRole("button", { name: /^Cleartext access/ })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(lastListParams()).toEqual({
+      network_id: NET_1,
+      port: 8080,
+      protocol: "tcp",
+      search: "nginx",
+      service: "http",
+      product: "nginx",
+      version: "1.2",
+      attention: "cleartext",
+      sort_by: "last_seen",
+      sort_order: "asc",
+      page: 2,
+      page_size: 50,
+    });
+    expect(urlSearch(router)).toMatchObject({ sort: "last_seen", order: "asc", page: 2 });
+  });
+
+  it("falls back to the defaults for invalid values in the URL", async () => {
+    await renderServices(
+      "/services?protocol=icmp&network=not-an-id&attention=boring&sort=password&order=up&page=0",
+    );
+    expect(lastListParams()).toMatchObject({
+      network_id: undefined,
+      protocol: undefined,
+      attention: undefined,
+      sort_by: "host_count",
+      sort_order: "desc",
+      page: 1,
+    });
+  });
+
+  it("keeps the URL empty for the default view", async () => {
+    const { router } = await renderServices();
+    expect(urlSearch(router)).toEqual({});
+    expect(router.state.location.href).toBe("/services");
+  });
+
+  it("pushes an entry for a discrete change and Back undoes it", async () => {
+    const { router } = await renderServices();
+    const start = router.history.length;
+    await click(screen.getByRole("button", { name: /^Cleartext access/ }));
+    expect(urlSearch(router)).toEqual({ attention: "cleartext" });
+    expect(router.history.length).toBe(start + 1);
+
+    await back(router);
+    expect(urlSearch(router)).toEqual({});
+    expect(screen.getByRole("button", { name: /^Cleartext access/ })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    expect(lastListParams().attention).toBeUndefined();
+  });
+
+  it("writes typed text once with replace, not one entry per keystroke", async () => {
+    vi.useFakeTimers();
+    const { router } = await renderServices();
+    const start = router.history.length;
+    const input = screen.getByLabelText("Filter by product");
+    for (const value of ["O", "Op", "Open"]) {
+      await change(input, { target: { value } });
+    }
+    expect(urlSearch(router)).toEqual({});
+
+    await act(async () => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(urlSearch(router)).toEqual({ product: "Open" });
+    expect(router.history.length).toBe(start);
+  });
+
+  it("returns to page 1 and collapses the row when a filter changes", async () => {
+    mockUseServices.mockReturnValue(
+      servicesResult({
+        data: { data: GROUPS, pagination: { page: 2, page_size: 50, total_items: 120, total_pages: 3 } },
+      }),
+    );
+    const { router } = await renderServices("/services?page=2&open=telnet%7C%7C");
+    expect(urlSearch(router)).toMatchObject({ page: 2, open: "telnet||" });
+    await click(screen.getByRole("button", { name: "Databases 2" }));
+    expect(urlSearch(router)).toEqual({ attention: "database" });
+  });
+
+  it("puts the sort in the URL, including host count and observation age", async () => {
+    const { router } = await renderServices();
+    await click(screen.getByRole("columnheader", { name: "Hosts" }));
+    // The default sort (host count, descending) flips to ascending.
+    expect(urlSearch(router)).toEqual({ sort: "host_count", order: "asc" });
+    await click(screen.getByRole("columnheader", { name: "Hosts" }));
+    expect(urlSearch(router)).toEqual({});
+
+    await click(screen.getByRole("columnheader", { name: "First seen" }));
+    expect(urlSearch(router)).toEqual({ sort: "first_seen", order: "desc" });
+    await click(screen.getByRole("columnheader", { name: "Last seen" }));
+    expect(urlSearch(router)).toEqual({ sort: "last_seen", order: "desc" });
+    expect(lastListParams()).toMatchObject({ sort_by: "last_seen", sort_order: "desc" });
+  });
+
+  it("puts the page in the URL", async () => {
+    mockUseServices.mockReturnValue(
+      servicesResult({
+        data: { data: GROUPS, pagination: { page: 1, page_size: 50, total_items: 120, total_pages: 3 } },
+      }),
+    );
+    const { router } = await renderServices();
+    await click(screen.getByRole("button", { name: /next/i }));
+    expect(urlSearch(router)).toEqual({ page: 2 });
+  });
+
+  it("clamps a page past the end with replace", async () => {
+    mockUseServices.mockReturnValue(
+      servicesResult({
+        data: { data: GROUPS, pagination: { page: 9, page_size: 50, total_items: 120, total_pages: 3 } },
+      }),
+    );
+    const { router } = await renderServices("/services?page=9");
+    const entries = router.history.length;
+    expect(urlSearch(router)).toEqual({ page: 3 });
+    expect(router.history.length).toBe(entries);
+    await back(router);
+    // Back skips the clamped entry: there was only the one.
+    expect(urlSearch(router)).toEqual({ page: 3 });
+  });
+
+  it("does not bring a removed filter back from text still being typed", async () => {
+    vi.useFakeTimers();
+    const { router } = await renderServices("/services?service=ssh");
+    await change(screen.getByLabelText("Filter by service name"), { target: { value: "ssh2" } });
+    await click(screen.getByRole("button", { name: "Remove filter Service: ssh" }));
+    expect(screen.getByLabelText("Filter by service name")).toHaveValue("");
+    await act(async () => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(urlSearch(router)).toEqual({});
+  });
+
+  it("drops text still being typed when Back changes that field", async () => {
+    vi.useFakeTimers();
+    const { router } = await renderServices();
+    const strip = screen.getByRole("region", { name: "Version spread" });
+    await click(within(strip).getByRole("button", { name: /7\.4p1/ }));
+    expect(urlSearch(router)).toMatchObject({ product: "OpenSSH" });
+
+    await change(screen.getByLabelText("Filter by product"), { target: { value: "OpenSSH-more" } });
+    await back(router);
+    expect(screen.getByLabelText("Filter by product")).toHaveValue("");
+    await act(async () => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(urlSearch(router)).toEqual({});
+    expect(screen.getByLabelText("Filter by product")).toHaveValue("");
+  });
+
+  // ── Expanded row ─────────────────────────────────────────────
+
+  it("keeps the expanded row in the URL, replacing the entry", async () => {
+    const { router } = await renderServices();
+    const start = router.history.length;
+    await click(screen.getByRole("button", { name: "Show hosts running telnet" }));
+    expect(urlSearch(router)).toEqual({ open: "telnet||" });
+    expect(router.history.length).toBe(start);
+
+    await click(screen.getByRole("button", { name: "Hide hosts running telnet" }));
+    expect(urlSearch(router)).toEqual({});
+  });
+
+  it("opens the row named in the URL", async () => {
+    await renderServices("/services?open=ssh%7COpenSSH%7C9.6p1");
+    expect(
+      screen.getByRole("table", { name: "Hosts running ssh" }),
+    ).toBeInTheDocument();
+  });
+
+  it("restores filters and the expanded row when Back returns from a host", async () => {
+    const { router } = await renderServices("/services?attention=cleartext&sort=service&order=asc");
+    await click(screen.getByRole("button", { name: "Show hosts running telnet" }));
+    const hosts = screen.getByRole("table", { name: "Hosts running telnet" });
+    await click(within(hosts).getByRole("link", { name: "10.0.0.5" }));
+    expect(router.state.location.pathname).toBe("/hosts");
+    expect(screen.getByText("Hosts page")).toBeInTheDocument();
+
+    await back(router);
+    expect(router.state.location.pathname).toBe("/services");
+    expect(urlSearch(router)).toEqual({
+      attention: "cleartext",
+      sort: "service",
+      order: "asc",
+      open: "telnet||",
+    });
+    expect(screen.getByRole("table", { name: "Hosts running telnet" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Cleartext access/ })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(lastListParams()).toMatchObject({ attention: "cleartext", sort_by: "service" });
+  });
+
+  // ── Chips and explanations ───────────────────────────────────
+
+  it("shows each filter as a chip and removes one at a time", async () => {
+    const { router } = await renderServices(
+      `/services?service=ssh&port=22&protocol=udp&network=${NET_1}&attention=new`,
+    );
+    const chips = within(screen.getByRole("list", { name: "Active filters" }));
+    expect(chips.getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+      "Service: ssh",
+      "Port: 22",
+      "Protocol: UDP",
+      "Network: LAN",
+      "Needs attention: New in 7 days",
+    ]);
+
+    await click(chips.getByRole("button", { name: "Remove filter Port: 22" }));
+    expect(urlSearch(router)).toEqual({
+      service: "ssh",
+      protocol: "udp",
+      network: NET_1,
+      attention: "new",
+    });
+    expect(screen.getByLabelText("Filter by port")).toHaveValue("");
+    expect(lastListParams().port).toBeUndefined();
+
+    await click(chips.getByRole("button", { name: "Remove filter Needs attention: New in 7 days" }));
+    expect(lastListParams().attention).toBeUndefined();
+    expect(screen.queryByText("Needs attention: New in 7 days")).not.toBeInTheDocument();
+  });
+
+  it("shows no chips without filters", async () => {
+    await renderServices();
+    expect(screen.queryByRole("list", { name: "Active filters" })).not.toBeInTheDocument();
+  });
+
+  it("clears every filter at once, including text not yet committed", async () => {
+    vi.useFakeTimers();
+    const { router } = await renderServices("/services?service=ssh&attention=new");
+    await change(screen.getByLabelText("Filter by product"), { target: { value: "Open" } });
+    await click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(urlSearch(router)).toEqual({});
+    await act(async () => {
+      vi.advanceTimersByTime(300);
+    });
+    // The text that was still being typed does not come back.
+    expect(urlSearch(router)).toEqual({});
+    expect(screen.getByLabelText("Filter by product")).toHaveValue("");
+  });
+
+  it("explains each attention label in text", async () => {
+    await renderServices();
+    const help = screen.getByText("What do these labels mean?").closest("details")!;
+    expect(within(help).getByText(/telnet, ftp, tftp, rlogin, rsh, rexec and VNC/)).toBeInTheDocument();
+    expect(within(help).getByText(/exactly one host/)).toBeInTheDocument();
+    expect(within(help).getByText(/Products that run in three or more versions/)).toBeInTheDocument();
+    for (const label of ["Cleartext access", "Databases", "Single host", "New in 7 days", "Version spread"]) {
+      expect(within(help).getByText(label)).toBeInTheDocument();
+    }
+  });
+
+  // ── View matching hosts ──────────────────────────────────────
+
+  it("links an expanded row to the hosts with its ports open", async () => {
+    const { router } = await renderServices();
+    await click(screen.getByRole("button", { name: "Show hosts running ssh OpenSSH 9.6p1" }));
+    const link = screen.getByRole("link", { name: "View hosts with ports 22, 2222 open" });
+    await click(link);
+
+    expect(router.state.location.pathname).toBe("/hosts");
+    const filter = (urlSearch(router) as { filter?: string }).filter;
+    expect(deserializeFilter(filter)).toEqual({
+      op: "OR",
+      conditions: [
+        { field: "open_port", cmp: "is", value: "22" },
+        { field: "open_port", cmp: "is", value: "2222" },
+      ],
+    });
+  });
+
+  it("names a single port in the link", async () => {
+    await renderServices();
+    await click(screen.getByRole("button", { name: "Show hosts running telnet" }));
+    expect(screen.getByRole("link", { name: "View hosts with port 23 open" })).toBeInTheDocument();
+    // The limit is stated on the page, not only in a tooltip.
+    expect(screen.getByText(/port number only: any product or protocol/)).toBeVisible();
+  });
+
+  it("offers no link when the group has no ports", async () => {
+    mockUseServices.mockReturnValue(
+      servicesResult({
+        data: {
+          data: [{ ...GROUPS[1], ports: [] }],
+          pagination: { total_items: 1, total_pages: 1 },
+        },
+      }),
+    );
+    await renderServices();
+    await click(screen.getByRole("button", { name: "Show hosts running telnet" }));
+    expect(screen.queryByRole("link", { name: /View hosts with/ })).not.toBeInTheDocument();
+  });
+
+  // ── Export ───────────────────────────────────────────────────
+
+  describe("export", () => {
+    const hrefSetter = vi.fn();
+    let originalLocation: PropertyDescriptor | undefined;
+
+    beforeEach(() => {
+      originalLocation = Object.getOwnPropertyDescriptor(window, "location");
+      Object.defineProperty(window, "location", {
+        configurable: true,
+        value: {
+          ...window.location,
+          get href() {
+            return "http://localhost/";
+          },
+          set href(url: string) {
+            hrefSetter(url);
+          },
+        },
+      });
+    });
+    afterEach(() => {
+      if (originalLocation) Object.defineProperty(window, "location", originalLocation);
+      hrefSetter.mockClear();
+    });
+
+    it("exports with the filters and the sort of the list", async () => {
+      await renderServices(
+        `/services?service=ssh&port=22&protocol=tcp&network=${NET_1}&attention=new&sort=last_seen&order=asc&q=open`,
+      );
+      await click(screen.getByRole("button", { name: "Export CSV" }));
+
+      const url = new URL(hrefSetter.mock.calls.at(-1)?.[0] as string, "http://localhost");
+      expect(url.pathname).toBe("/api/v1/services/export");
+      expect(Object.fromEntries(url.searchParams)).toEqual({
+        format: "csv",
+        service: "ssh",
+        port: "22",
+        protocol: "tcp",
+        network_id: NET_1,
+        attention: "new",
+        sort_by: "last_seen",
+        sort_order: "asc",
+        search: "open",
+      });
+    });
+
+    it("exports everything, in the default order, without filters", async () => {
+      await renderServices();
+      await click(screen.getByRole("button", { name: "Export CSV" }));
+      const url = new URL(hrefSetter.mock.calls.at(-1)?.[0] as string, "http://localhost");
+      expect(Object.fromEntries(url.searchParams)).toEqual({
+        format: "csv",
+        sort_by: "host_count",
+        sort_order: "desc",
+      });
+    });
+
+    it("offers no export while the port filter is invalid", async () => {
+      await renderServices("/services?port=abc");
+      expect(screen.queryByRole("button", { name: "Export CSV" })).not.toBeInTheDocument();
+    });
   });
 });

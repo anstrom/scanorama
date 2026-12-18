@@ -19,6 +19,7 @@ import { AdminPage } from "./routes/admin";
 import { GroupsPage } from "./routes/groups";
 import { PortsPage } from "./routes/ports";
 import { ServicesPage } from "./routes/services";
+import { servicesSearchSchema } from "./routes/services/search";
 import { DeviceDetailPage } from "./routes/devices";
 import { ScanDiffPage } from "./routes/scan-diff";
 
@@ -121,6 +122,7 @@ const servicesRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/services",
   component: ServicesPage,
+  validateSearch: servicesSearchSchema,
 });
 
 const deviceDetailRoute = createRoute({

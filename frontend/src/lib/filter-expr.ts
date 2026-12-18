@@ -148,6 +148,18 @@ export function openPortHostsFilter(port: number): string | undefined {
   return hostsFilter({ field: "open_port", cmp: "is", value: String(port) });
 }
 
+/**
+ * Encoded Hosts-page `?filter=` value matching hosts with any of `ports` open
+ * (the filter takes at most 20 conditions); undefined when there are none.
+ */
+export function openPortsHostsFilter(ports: number[]): string | undefined {
+  if (ports.length === 0) return undefined;
+  return serializeFilter({
+    op: "OR",
+    conditions: ports.map((p) => ({ field: "open_port", cmp: "is", value: String(p) })),
+  });
+}
+
 /** How long a host may go unseen before the dashboard counts it as stale. */
 export const STALE_HOST_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
