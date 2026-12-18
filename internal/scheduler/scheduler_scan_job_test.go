@@ -77,8 +77,7 @@ func TestExecuteScanJob_GetHostsError(t *testing.T) {
 	mock.ExpectQuery("SELECT").WillReturnError(errors.New("db error"))
 
 	// updateJobLastRun issues an UPDATE.
-	mock.ExpectExec("UPDATE scheduled_jobs SET last_run").
-		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).
+	expectRunRecorded(mock, db.ScheduledRunFailed).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	s, jobID := schedulerWithJob(t, true)
@@ -107,8 +106,7 @@ func TestExecuteScanJob_NoHosts(t *testing.T) {
 	}
 	mock.ExpectQuery("SELECT").WillReturnRows(sqlmock.NewRows(hostCols))
 
-	mock.ExpectExec("UPDATE scheduled_jobs SET last_run").
-		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).
+	expectRunRecorded(mock, db.ScheduledRunSuccess).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	s, jobID := schedulerWithJob(t, true)
@@ -228,9 +226,10 @@ func TestProcessHostsForScanning_GetByIDError(t *testing.T) {
 	hosts := []*db.Host{host}
 	config := &ScanJobConfig{ProfileID: "bad-profile"}
 
-	assert.NotPanics(t, func() {
-		s.processHostsForScanning(context.Background(), hosts, config)
-	})
+	succeeded, failed, err := s.processHostsForScanning(context.Background(), hosts, config)
+	require.NoError(t, err)
+	assert.Equal(t, 0, succeeded)
+	assert.Equal(t, 1, failed, "a host whose profile cannot be loaded counts as failed")
 }
 
 // TestProcessHostsForScanning_ContextCancelledWaitingSemaphore covers the
@@ -368,9 +367,9 @@ func TestProcessHostsViaQueue_GetByIDError_SkipsHost(t *testing.T) {
 	host := hostWithIP("10.3.0.3")
 	config := &ScanJobConfig{ProfileID: "missing-profile"}
 
-	assert.NotPanics(t, func() {
-		s.processHostsViaQueue(context.Background(), []*db.Host{host}, config)
-	})
+	succeeded, failed := s.processHostsViaQueue(context.Background(), []*db.Host{host}, config)
+	assert.Equal(t, 0, succeeded)
+	assert.Equal(t, 1, failed, "a host whose profile cannot be loaded counts as failed")
 }
 
 // TestProcessHostsViaQueue_AllSubmitted_SuccessResult covers the happy path:
@@ -414,9 +413,9 @@ func TestProcessHostsViaQueue_AllSubmitted_SuccessResult(t *testing.T) {
 	host := hostWithIP("10.4.0.1")
 	config := &ScanJobConfig{ProfileID: "queue-profile"}
 
-	assert.NotPanics(t, func() {
-		s.processHostsViaQueue(context.Background(), []*db.Host{host}, config)
-	})
+	succeeded, failed := s.processHostsViaQueue(context.Background(), []*db.Host{host}, config)
+	assert.Equal(t, 1, succeeded)
+	assert.Equal(t, 0, failed)
 }
 
 // TestProcessHostsViaQueue_ErrorResult covers the result.Error != nil branch.
@@ -458,9 +457,9 @@ func TestProcessHostsViaQueue_ErrorResult(t *testing.T) {
 	host := hostWithIP("10.4.0.2")
 	config := &ScanJobConfig{ProfileID: "err-profile"}
 
-	assert.NotPanics(t, func() {
-		s.processHostsViaQueue(context.Background(), []*db.Host{host}, config)
-	})
+	succeeded, failed := s.processHostsViaQueue(context.Background(), []*db.Host{host}, config)
+	assert.Equal(t, 0, succeeded)
+	assert.Equal(t, 1, failed)
 }
 
 // TestProcessHostsViaQueue_ContextCancelledWhileWaiting covers the
@@ -585,9 +584,9 @@ func TestProcessHostsViaQueue_QueueFull(t *testing.T) {
 	}
 	config := &ScanJobConfig{ProfileID: "full-profile"}
 
-	assert.NotPanics(t, func() {
-		s.processHostsViaQueue(context.Background(), hosts, config)
-	})
+	succeeded, failed := s.processHostsViaQueue(context.Background(), hosts, config)
+	assert.Equal(t, 0, succeeded)
+	assert.Equal(t, numHosts, failed, "a host the full queue refused counts as failed")
 }
 
 // TestProcessHostsViaQueue_ContextCancelledDuringSubmit covers the
@@ -740,6 +739,25 @@ func TestProcessHostsForScanning_WaitGroupCompletes(t *testing.T) {
 		nmapRuns.Add(1)
 		return nil, nil, errors.New("stubbed nmap failure")
 	})
+	assertEveryHostFailed(t, &nmapRuns)
+}
+
+// A host scan that panics is counted as failed before processHostsForScanning
+// reads the counts; run with -race, this also checks the tally is ordered
+// before wg.Done.
+func TestProcessHostsForScanning_CountsPanickedScans(t *testing.T) {
+	var nmapRuns atomic.Int64
+	nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmap.Run, []string, error) {
+		nmapRuns.Add(1)
+		panic("stubbed nmap panic")
+	})
+	assertEveryHostFailed(t, &nmapRuns)
+}
+
+// assertEveryHostFailed scans three hosts, whose stubbed nmap runs all fail,
+// and checks each was run once and counted as failed.
+func assertEveryHostFailed(t *testing.T, nmapRuns *atomic.Int64) {
+	t.Helper()
 
 	mgr, mock := newMockProfileManager(t)
 
@@ -777,14 +795,17 @@ func TestProcessHostsForScanning_WaitGroupCompletes(t *testing.T) {
 	config := &ScanJobConfig{ProfileID: "wg-profile"}
 
 	done := make(chan struct{})
+	var succeeded, failed int
 	go func() {
-		s.processHostsForScanning(context.Background(), hosts, config)
+		succeeded, failed, _ = s.processHostsForScanning(context.Background(), hosts, config)
 		close(done)
 	}()
 
 	select {
 	case <-done:
 		assert.Equal(t, int64(numHosts), nmapRuns.Load(), "every host must be scanned once")
+		assert.Equal(t, 0, succeeded)
+		assert.Equal(t, numHosts, failed, "every stubbed nmap run fails")
 	case <-time.After(10 * time.Second):
 		t.Fatal("processHostsForScanning did not return within 10 s")
 	}

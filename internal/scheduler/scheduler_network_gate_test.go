@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/services"
 )
 
@@ -36,8 +37,7 @@ func TestExecuteScanJob_SkipsNetworkWithScanningDisabled(t *testing.T) {
 
 	mock.ExpectQuery(scanNetworkQuery).WithArgs(networkID).
 		WillReturnRows(sqlmock.NewRows([]string{"cidr", "allowed"}).AddRow("10.20.0.0/24", false))
-	mock.ExpectExec("UPDATE scheduled_jobs SET last_run").
-		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).
+	expectRunRecorded(mock, db.ScheduledRunSkipped).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	s, jobID := schedulerWithJob(t, true)
@@ -59,8 +59,7 @@ func TestExecuteScanJob_ScansEnabledNetwork(t *testing.T) {
 	mock.ExpectQuery(scanNetworkQuery).WithArgs(networkID).
 		WillReturnRows(sqlmock.NewRows([]string{"cidr", "allowed"}).AddRow("10.20.0.0/24", true))
 	mock.ExpectQuery("SELECT").WillReturnError(errors.New("stop after resolving hosts"))
-	mock.ExpectExec("UPDATE scheduled_jobs SET last_run").
-		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).
+	expectRunRecorded(mock, db.ScheduledRunFailed).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	s, jobID := schedulerWithJob(t, true)
@@ -78,21 +77,19 @@ func TestExecuteScanJob_ScansEnabledNetwork(t *testing.T) {
 func TestExecuteScanJob_RechecksNetworkEveryRun(t *testing.T) {
 	database, mock := newMockDB(t)
 	networkID := uuid.New().String()
-	expectUpdate := func() {
-		mock.ExpectExec("UPDATE scheduled_jobs SET last_run").
-			WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).
-			WillReturnResult(sqlmock.NewResult(0, 1))
+	expectUpdate := func(status string) {
+		expectRunRecorded(mock, status).WillReturnResult(sqlmock.NewResult(0, 1))
 	}
 
 	// Run 1: enabled.
 	mock.ExpectQuery(scanNetworkQuery).WithArgs(networkID).
 		WillReturnRows(sqlmock.NewRows([]string{"cidr", "allowed"}).AddRow("10.20.0.0/24", true))
 	mock.ExpectQuery("SELECT").WillReturnError(errors.New("stop after resolving hosts"))
-	expectUpdate()
+	expectUpdate(db.ScheduledRunFailed)
 	// Run 2: the network has been disabled since.
 	mock.ExpectQuery(scanNetworkQuery).WithArgs(networkID).
 		WillReturnRows(sqlmock.NewRows([]string{"cidr", "allowed"}).AddRow("10.20.0.0/24", false))
-	expectUpdate()
+	expectUpdate(db.ScheduledRunSkipped)
 
 	s, jobID := schedulerWithJob(t, true)
 	s.db = database
@@ -105,23 +102,21 @@ func TestExecuteScanJob_RechecksNetworkEveryRun(t *testing.T) {
 }
 
 // A scheduled discovery job that carries a raw CIDR matching a registered
-// network with discovery disabled must not run. The UPDATE that follows a
-// Discover call is expected but must stay unmet.
+// network with discovery disabled must not run, and is recorded as skipped.
 func TestExecuteDiscoveryJob_SkipsRegisteredCIDRWithDiscoveryDisabled(t *testing.T) {
 	database, mock := newMockDB(t)
 	mock.ExpectQuery(cidrFlagsQuery).WithArgs("10.0.0.0/8").WillReturnRows(flagRows(false, false))
-	mock.ExpectExec("UPDATE scheduled_jobs SET last_run").
-		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).
-		WillReturnResult(sqlmock.NewResult(0, 1))
+	expectRunRecorded(mock, db.ScheduledRunSkipped).WillReturnResult(sqlmock.NewResult(0, 1))
 
+	fake := &fakeDiscoverer{}
 	s, jobID := schedulerWithJob(t, true)
 	s.db = database
+	s.discovery = fake
 
 	s.executeDiscoveryJob(jobID, DiscoveryJobConfig{Network: "10.0.0.0/8", Method: "tcp"})
 
-	err := mock.ExpectationsWereMet()
-	require.Error(t, err, "discovery must not run for a registered network with discovery disabled")
-	assert.Contains(t, err.Error(), "UPDATE scheduled_jobs")
+	assert.Empty(t, fake.calls, "discovery must not run for a registered network with discovery disabled")
+	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
 func TestExecuteSmartScanJob_SkipsNetworkWithScanningDisabled(t *testing.T) {
@@ -204,13 +199,13 @@ func TestResolveDiscoveryTarget_JobMethodOverridesNetworkMethod(t *testing.T) {
 	s, _ := schedulerWithJob(t, true)
 	s.db = database
 
-	cidr, method, ok := s.resolveDiscoveryTarget("job", DiscoveryJobConfig{NetworkID: networkID, Method: "arp"})
-	require.True(t, ok)
+	cidr, method, err := s.resolveDiscoveryTarget("job", DiscoveryJobConfig{NetworkID: networkID, Method: "arp"})
+	require.NoError(t, err)
 	assert.Equal(t, "10.20.0.0/24", cidr)
 	assert.Equal(t, "arp", method)
 
-	_, method, ok = s.resolveDiscoveryTarget("job", DiscoveryJobConfig{NetworkID: networkID})
-	require.True(t, ok)
+	_, method, err = s.resolveDiscoveryTarget("job", DiscoveryJobConfig{NetworkID: networkID})
+	require.NoError(t, err)
 	assert.Equal(t, "tcp", method, "no method on the job means the network's")
 	assert.NoError(t, mock.ExpectationsWereMet())
 }

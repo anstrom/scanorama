@@ -48,8 +48,7 @@ func TestRunNow_RunsTheScheduledJobOnce(t *testing.T) {
 	networkID := uuid.New().String()
 	mock.ExpectQuery(scanNetworkQuery).WithArgs(networkID).
 		WillReturnRows(sqlmock.NewRows([]string{"cidr", "allowed"}).AddRow("10.20.0.0/24", false))
-	mock.ExpectExec("UPDATE scheduled_jobs SET last_run").
-		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).
+	expectRunRecorded(mock, db.ScheduledRunSkipped).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	s, jobID := schedulerWithJob(t, true)
@@ -66,8 +65,7 @@ func TestRunNow_RunsTheScheduledJobOnce(t *testing.T) {
 // so a run started with RunNow shows up as the schedule's last run.
 func TestExecuteSmartScanJob_RecordsTheRun(t *testing.T) {
 	database, mock := newMockDB(t)
-	mock.ExpectExec("UPDATE scheduled_jobs SET last_run").
-		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).
+	expectRunRecorded(mock, db.ScheduledRunSuccess).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	queued := 0

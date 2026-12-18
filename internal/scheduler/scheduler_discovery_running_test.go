@@ -38,8 +38,7 @@ func TestExecuteDiscoveryJob_SkipsNetworkWithRunningDiscovery(t *testing.T) {
 			Message:    "duplicate key value violates unique constraint",
 			Constraint: "idx_discovery_jobs_one_running_per_network",
 		})
-	mock.ExpectExec("UPDATE scheduled_jobs SET last_run").
-		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).
+	expectRunRecorded(mock, db.ScheduledRunSkipped).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	var logs bytes.Buffer

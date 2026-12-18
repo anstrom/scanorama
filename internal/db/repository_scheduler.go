@@ -135,18 +135,60 @@ func (r *SchedulerRepository) SetScheduledJobEnabled(ctx context.Context, jobID 
 	return err
 }
 
-// UpdateScheduledJobRun records when a job last ran and when it runs next. A
-// zero nextRun means the job has no next run (it was disabled while it ran)
-// and is stored as NULL.
-func (r *SchedulerRepository) UpdateScheduledJobRun(
-	ctx context.Context, jobID uuid.UUID, lastRun, nextRun time.Time,
-) error {
+// Scheduled run statuses, the values of scheduled_jobs.last_run_status.
+const (
+	ScheduledRunSuccess = "success"
+	ScheduledRunFailed  = "failed"
+	// ScheduledRunSkipped is a run that had nothing it was allowed to do:
+	// its network was disabled, or another run of it was in progress.
+	ScheduledRunSkipped = "cancelled"
+)
+
+// ScheduledJobRun is how one run of a scheduled job went.
+type ScheduledJobRun struct {
+	// LastRun is when the run started.
+	LastRun time.Time
+	// NextRun is when the job runs next; zero when it has no next run (it
+	// was disabled while it ran), stored as NULL.
+	NextRun time.Time
+	// Status is ScheduledRunSuccess, ScheduledRunFailed or ScheduledRunSkipped.
+	Status   string
+	Duration time.Duration
+	// Error is why a failed run failed; ignored for other statuses.
+	Error string
+}
+
+// UpdateScheduledJobRun records a finished run of a job: when it ran, when it
+// runs next, its status, duration and error. Every run counts in run_count; a
+// success also in success_count and resets consecutive_failures, a failure in
+// error_count and consecutive_failures. A skipped run leaves those alone.
+func (r *SchedulerRepository) UpdateScheduledJobRun(ctx context.Context, jobID uuid.UUID, run ScheduledJobRun) error {
 	var next *time.Time
-	if !nextRun.IsZero() {
-		next = &nextRun
+	if !run.NextRun.IsZero() {
+		next = &run.NextRun
 	}
-	query := `UPDATE scheduled_jobs SET last_run = $1, next_run = $2 WHERE id = $3`
-	_, err := r.db.ExecContext(ctx, query, lastRun, next, jobID)
+	var lastError *string
+	if run.Status == ScheduledRunFailed && run.Error != "" {
+		lastError = &run.Error
+	}
+	query := `
+		UPDATE scheduled_jobs SET
+			last_run = $1,
+			next_run = $2,
+			last_run_status = $3::text,
+			last_run_duration_ms = $4,
+			last_error = $5,
+			run_count = run_count + 1,
+			success_count = success_count + CASE WHEN $3 = '` + ScheduledRunSuccess + `' THEN 1 ELSE 0 END,
+			error_count = error_count + CASE WHEN $3 = '` + ScheduledRunFailed + `' THEN 1 ELSE 0 END,
+			consecutive_failures = CASE $3
+				WHEN '` + ScheduledRunSuccess + `' THEN 0
+				WHEN '` + ScheduledRunFailed + `' THEN COALESCE(consecutive_failures, 0) + 1
+				ELSE COALESCE(consecutive_failures, 0)
+			END
+		WHERE id = $6`
+	_, err := r.db.ExecContext(ctx, query,
+		run.LastRun, next, run.Status, run.Duration.Milliseconds(), lastError, jobID)
 	return err
 }
 

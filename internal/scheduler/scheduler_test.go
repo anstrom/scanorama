@@ -1712,21 +1712,18 @@ func TestExecuteDiscoveryJob_NetworkIDResolution(t *testing.T) {
 	tests := []struct {
 		name      string
 		mockSetup func(mock sqlmock.Sqlmock, networkID uuid.UUID)
-		// skipped: the run must stop after the lookup, so the UPDATE that
-		// follows a Discover call is expected but must stay unmet.
-		skipped bool
 	}{
 		{
-			// The SELECT fails: the function should log and return early without
-			// calling s.discovery.Discover (and therefore without panicking on
-			// the nil discovery engine).  No UPDATE is issued because
-			// updateJobLastRun is only called after a successful Discover call,
-			// not in a defer.
+			// The network is gone: the function should log and return early
+			// without calling s.discovery.Discover (and therefore without
+			// panicking on the nil discovery engine), recording a skipped run.
 			name: "db_lookup_fails_returns_early",
 			mockSetup: func(mock sqlmock.Sqlmock, networkID uuid.UUID) {
 				mock.ExpectQuery("SELECT cidr").
 					WithArgs(networkID.String()).
 					WillReturnError(sql.ErrNoRows)
+				expectRunRecorded(mock, db.ScheduledRunSkipped).
+					WillReturnResult(sqlmock.NewResult(1, 1))
 			},
 		},
 		{
@@ -1746,25 +1743,22 @@ func TestExecuteDiscoveryJob_NetworkIDResolution(t *testing.T) {
 					WithArgs(networkID.String()).
 					WillReturnRows(rows)
 				// updateJobLastRun fires after Discover returns with an error.
-				mock.ExpectExec("UPDATE scheduled_jobs").
-					WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).
+				expectRunRecorded(mock, db.ScheduledRunFailed).
 					WillReturnResult(sqlmock.NewResult(1, 1))
 			},
 		},
 		{
 			// The network has discovery disabled (is_active = false): the job
-			// must stop after the lookup, so Discover and the UPDATE that
-			// follows it never run.
-			name:    "network_inactive_skips_discovery",
-			skipped: true,
+			// must stop after the lookup, before Discover (which would panic
+			// on the nil engine), and record a skipped run.
+			name: "network_inactive_skips_discovery",
 			mockSetup: func(mock sqlmock.Sqlmock, networkID uuid.UUID) {
 				rows := sqlmock.NewRows([]string{"cidr", "discovery_method", "is_active"}).
 					AddRow("10.0.0.0/8", "tcp", false)
 				mock.ExpectQuery("SELECT cidr::text, discovery_method, is_active FROM networks").
 					WithArgs(networkID.String()).
 					WillReturnRows(rows)
-				mock.ExpectExec("UPDATE scheduled_jobs").
-					WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).
+				expectRunRecorded(mock, db.ScheduledRunSkipped).
 					WillReturnResult(sqlmock.NewResult(1, 1))
 			},
 		},
@@ -1799,13 +1793,7 @@ func TestExecuteDiscoveryJob_NetworkIDResolution(t *testing.T) {
 			// Must not propagate any panic to the test.
 			s.executeDiscoveryJob(jobID, DiscoveryJobConfig{NetworkID: networkID.String()})
 
-			if tt.skipped {
-				err := mock.ExpectationsWereMet()
-				require.Error(t, err, "discovery must not run for an inactive network")
-				assert.Contains(t, err.Error(), "UPDATE scheduled_jobs")
-			} else {
-				assert.NoError(t, mock.ExpectationsWereMet())
-			}
+			assert.NoError(t, mock.ExpectationsWereMet())
 
 			s.mu.RLock()
 			running := s.jobs[jobID].Running
@@ -1841,8 +1829,7 @@ func TestExecuteScanJob_NetworkIDResolution(t *testing.T) {
 			WithArgs(networkID.String()).
 			WillReturnError(sql.ErrNoRows)
 
-		mock.ExpectExec("UPDATE scheduled_jobs").
-			WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), jobID).
+		expectRunRecorded(mock, db.ScheduledRunSkipped).
 			WillReturnResult(sqlmock.NewResult(1, 1))
 
 		wrappedDB := &db.DB{DB: sqlx.NewDb(mockDB, "sqlmock")}

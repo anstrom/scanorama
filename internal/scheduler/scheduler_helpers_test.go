@@ -87,3 +87,10 @@ func sampleScanProfile(id string) *db.ScanProfile {
 		OSFamily: pq.StringArray{"linux"},
 	}
 }
+
+// expectRunRecorded expects the UPDATE that records a run of a scheduled job
+// with status (db.ScheduledRunSuccess, ScheduledRunFailed or ScheduledRunSkipped).
+func expectRunRecorded(mock sqlmock.Sqlmock, status string) *sqlmock.ExpectedExec {
+	return mock.ExpectExec("UPDATE scheduled_jobs SET last_run").WithArgs(
+		sqlmock.AnyArg(), sqlmock.AnyArg(), status, sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg())
+}

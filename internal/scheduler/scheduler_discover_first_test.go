@@ -25,13 +25,18 @@ type fakeDiscoverer struct {
 	timeout     time.Duration
 	jobID       uuid.UUID
 	discoverErr error
-	waitErr     error
-	waitCtx     context.Context
+	// discoverPanics makes Discover panic, as a broken engine would.
+	discoverPanics bool
+	waitErr        error
+	waitCtx        context.Context
 }
 
 func (f *fakeDiscoverer) Discover(_ context.Context, cfg *discovery.Config) (*db.DiscoveryJob, error) {
 	f.calls = append(f.calls, "discover")
 	f.cfg = cfg
+	if f.discoverPanics {
+		panic("discover panicked")
+	}
 	if f.discoverErr != nil {
 		return nil, f.discoverErr
 	}
@@ -59,8 +64,7 @@ func discoverFirstMock(t *testing.T, networkID string, discoveryActive bool) (*d
 		WillReturnRows(sqlmock.NewRows([]string{"cidr", "discovery_method", "is_active"}).
 			AddRow("10.20.0.0/24", "arp", discoveryActive))
 	mock.ExpectQuery("SELECT").WillReturnError(errors.New("stop after selecting hosts"))
-	mock.ExpectExec("UPDATE scheduled_jobs SET last_run").
-		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).
+	expectRunRecorded(mock, db.ScheduledRunFailed).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	return database, mock
 }
@@ -139,8 +143,7 @@ func TestExecuteScanJob_DiscoverFirst_OffByDefault(t *testing.T) {
 	mock.ExpectQuery(scanNetworkQuery).WithArgs(networkID).
 		WillReturnRows(sqlmock.NewRows([]string{"cidr", "allowed"}).AddRow("10.20.0.0/24", true))
 	mock.ExpectQuery("SELECT").WillReturnError(errors.New("stop after selecting hosts"))
-	mock.ExpectExec("UPDATE scheduled_jobs SET last_run").
-		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).
+	expectRunRecorded(mock, db.ScheduledRunFailed).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	fake := &fakeDiscoverer{}
 

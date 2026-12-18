@@ -100,8 +100,7 @@ func TestExecuteDiscoveryJob_NilDiscovery_RunsAndCleansUp(t *testing.T) {
 		WithArgs("192.168.0.0/24").
 		WillReturnError(sql.ErrNoRows)
 	// Expect the UPDATE scheduled_jobs SET last_run … call.
-	mock.ExpectExec("UPDATE scheduled_jobs SET last_run").
-		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).
+	expectRunRecorded(mock, db.ScheduledRunFailed).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	ctx, cancel := context.WithCancel(context.Background())
