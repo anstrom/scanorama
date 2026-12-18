@@ -941,3 +941,34 @@ func TestHandleDatabaseError_LogsDatabaseValidationErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestWriteError_StripsErrorCodePrefix(t *testing.T) {
+	tests := []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"conflict", apierrors.NewScanError(apierrors.CodeConflict, "host conflict: x"), "host conflict: x"},
+		{"validation", apierrors.NewScanError(apierrors.CodeValidation, "unknown OS family"), "unknown OS family"},
+		{"not found", apierrors.NewScanError(apierrors.CodeNotFound, "one or more hosts not found"),
+			"one or more hosts not found"},
+		{"wrapped", fmt.Errorf("preview: %w", apierrors.NewScanError(apierrors.CodeValidation, "bad cron")),
+			"preview: bad cron"},
+		{"plain", errors.New("array[0] is bad"), "array[0] is bad"},
+		{"user text in brackets", apierrors.NewScanError(apierrors.CodeConflict, "network [DMZ] office exists"),
+			"network [DMZ] office exists"},
+		{"user text keeps its brackets", errors.New("name [DMZ] office is taken"), "name [DMZ] office is taken"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			writeError(w, httptest.NewRequest(http.MethodGet, "/", nil), http.StatusBadRequest, tt.err)
+
+			var raw map[string]any
+			require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
+			assert.Equal(t, tt.want, raw["message"])
+			assert.NotContains(t, raw["message"], "[CONFLICT]")
+			assert.False(t, strings.HasPrefix(raw["message"].(string), "["))
+		})
+	}
+}

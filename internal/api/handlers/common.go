@@ -12,6 +12,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -219,12 +220,23 @@ func writeError(w http.ResponseWriter, r *http.Request, statusCode int, err erro
 
 	response := ErrorResponse{
 		Error:     http.StatusText(statusCode),
-		Message:   err.Error(),
+		Message:   userMessage(err),
 		Timestamp: time.Now().UTC(),
 		RequestID: requestID,
 	}
 
 	writeJSON(w, r, statusCode, response)
+}
+
+// errorCodePrefix matches the "[CODE] " prefix apierrors types put in front of
+// their message, at its start or after the ": " of a wrapping error. Text a
+// user supplied, such as "[DMZ] office", is left alone.
+var errorCodePrefix = regexp.MustCompile(`(^|: )\[[A-Z][A-Z_]*\] `)
+
+// userMessage returns err's text without the internal "[CODE] " prefixes, which
+// are for logs and carry no meaning for an API client.
+func userMessage(err error) string {
+	return errorCodePrefix.ReplaceAllString(err.Error(), "$1")
 }
 
 // WriteError writes the standard error body, {"error": status text,
