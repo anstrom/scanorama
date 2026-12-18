@@ -18,11 +18,26 @@ import (
 type memSessions struct{ byHash map[string]*auth.Session }
 
 func (m *memSessions) CreateSession(_ context.Context, h string, c auth.Credential, exp time.Time) error {
-	m.byHash[h] = &auth.Session{
-		ConfigKeyHash: sql.NullString{String: c.ConfigKeyHash, Valid: true},
-		ExpiresAt:     exp,
+	s := &auth.Session{ExpiresAt: exp}
+	if c.OIDC != nil {
+		s.OIDCIssuer = sql.NullString{String: c.OIDC.Issuer, Valid: true}
+		s.OIDCSubject = sql.NullString{String: c.OIDC.Subject, Valid: true}
+		s.Role = sql.NullString{String: c.OIDC.Role, Valid: true}
+	} else {
+		s.ConfigKeyHash = sql.NullString{String: c.ConfigKeyHash, Valid: true}
 	}
+	m.byHash[h] = s
 	return nil
+}
+
+func (m *memSessions) ListSessions(context.Context, time.Time) ([]auth.Session, error) {
+	return nil, nil
+}
+
+func (m *memSessions) DeleteSessionByID(context.Context, string) (bool, error) { return false, nil }
+
+func (m *memSessions) DeleteOIDCSessions(context.Context, string, string) (int64, error) {
+	return 0, nil
 }
 
 func (m *memSessions) LookupSession(_ context.Context, h string, _ time.Time) (*auth.Session, error) {
