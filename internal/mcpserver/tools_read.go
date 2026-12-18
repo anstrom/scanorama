@@ -1,0 +1,540 @@
+package mcpserver
+
+import (
+	"context"
+	"fmt"
+	"net/url"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/google/jsonschema-go/jsonschema"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/anstrom/scanorama/internal/api/handlers"
+	"github.com/anstrom/scanorama/internal/db"
+)
+
+// Paging and batch limits.
+const (
+	maxPageSize           = 100
+	defaultUnidentified   = 10
+	maxUnidentified       = 25
+	defaultLowConfidence  = 50
+	recentScanCount       = 5
+	summaryPageSize       = 100
+	maxSummaryPages       = 10
+	maxConfidencePercent  = 100
+	unknownOSFamilyBucket = "Unknown"
+)
+
+// hostPage is a page of GET /hosts.
+type hostPage struct {
+	Data       []handlers.HostResponse `json:"data"`
+	Pagination handlers.PaginationInfo `json:"pagination"`
+}
+
+// ListHostsInput mirrors the GET /hosts filters.
+type ListHostsInput struct {
+	Status           string `json:"status,omitempty" jsonschema:"only hosts with this status"`
+	DeviceType       string `json:"device_type,omitempty" jsonschema:"device type; unknown includes unclassified"`
+	DeviceTypeSource string `json:"device_type_source,omitempty" jsonschema:"where the device type came from"`
+	MaxConfidence    *int   `json:"max_confidence,omitempty" jsonschema:"inferred types at or below this confidence"`
+	OS               string `json:"os,omitempty" jsonschema:"OS family, e.g. Linux; Unknown selects hosts without one"`
+	Network          string `json:"network,omitempty" jsonschema:"IP address or CIDR range"`
+	Vendor           string `json:"vendor,omitempty" jsonschema:"MAC vendor contains this text"`
+	Search           string `json:"search,omitempty" jsonschema:"IP address or host name contains this text"`
+	SortBy           string `json:"sort_by,omitempty" jsonschema:"sort column (default last_seen)"`
+	SortOrder        string `json:"sort_order,omitempty" jsonschema:"asc or desc (default desc)"`
+	Page             int    `json:"page,omitempty" jsonschema:"page number, from 1"`
+	PageSize         int    `json:"page_size,omitempty" jsonschema:"hosts per page, at most 100 (default 25)"`
+}
+
+// HostIDInput names one host.
+type HostIDInput struct {
+	HostID string `json:"host_id" jsonschema:"the host's UUID"`
+}
+
+// UnidentifiedInput tunes list_unidentified_hosts.
+type UnidentifiedInput struct {
+	MaxConfidence *int   `json:"max_confidence,omitempty" jsonschema:"also inferred types up to this (default 50)"`
+	Network       string `json:"network,omitempty" jsonschema:"only hosts in this IP address or CIDR range"`
+	Limit         int    `json:"limit,omitempty" jsonschema:"hosts to return, at most 25 (default 10)"`
+}
+
+// SearchServicesInput mirrors the GET /services filters.
+type SearchServicesInput struct {
+	Service   string `json:"service,omitempty" jsonschema:"exact service name, e.g. ssh or http"`
+	Product   string `json:"product,omitempty" jsonschema:"product contains this text"`
+	Version   string `json:"version,omitempty" jsonschema:"version contains this text"`
+	Search    string `json:"search,omitempty" jsonschema:"service, product or version contains this text"`
+	Port      int    `json:"port,omitempty" jsonschema:"only this port"`
+	Protocol  string `json:"protocol,omitempty" jsonschema:"tcp or udp"`
+	NetworkID string `json:"network_id,omitempty" jsonschema:"only hosts inside this network (UUID)"`
+	Page      int    `json:"page,omitempty" jsonschema:"page number, from 1"`
+	PageSize  int    `json:"page_size,omitempty" jsonschema:"groups per page, at most 100 (default 25)"`
+}
+
+// NetworkSummaryInput chooses the network to summarize.
+type NetworkSummaryInput struct {
+	Network string `json:"network,omitempty" jsonschema:"CIDR range or IP address; omit for the whole inventory"`
+}
+
+func (t *tools) addReadTools(s *mcp.Server) {
+	mcp.AddTool(s, &mcp.Tool{
+		Name: "list_hosts",
+		Description: "List hosts in the inventory with the same filters as the web UI's host list, one page " +
+			"at a time. Returns each host's identity, device type with its source and confidence, OS and " +
+			"open port count; device-reported names are in \"untrusted\".",
+		Annotations: readOnly("List hosts"),
+		InputSchema: schemaFor[ListHostsInput](func(p map[string]*jsonschema.Schema) {
+			p["status"].Enum = []any{"up", "down", "unknown", "gone"}
+			p[keyDeviceType].Enum = deviceTypeEnum()
+			p["device_type_source"].Enum = []any{"inferred", "manual", "unclassified"}
+			p["max_confidence"].Minimum, p["max_confidence"].Maximum = bounds(0, maxConfidencePercent)
+			p["sort_order"].Enum = []any{"asc", "desc"}
+			p["sort_by"].Enum = []any{"ip_address", "hostname", "os_family", "status", "last_seen", "first_seen",
+				"vendor", "device_type", "device_type_confidence", "open_ports", "scan_count"}
+			p["page"].Minimum = new(float64)
+			p[keyPageSize].Minimum, p[keyPageSize].Maximum = bounds(1, maxPageSize)
+		}),
+	}, t.listHosts)
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name: "get_host",
+		Description: "Everything known about one host: identity (IP, MAC, vendor, names), device type with " +
+			"confidence, source and the classifier's evidence, OS guess with nmap's accuracy, open ports, " +
+			"banners, HTTP titles, TLS names, DNS, mDNS and SNMP data, and recent scans.",
+		Annotations: readOnly("Get host"),
+	}, t.getHost)
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name: "list_unidentified_hosts",
+		Description: "Hosts whose device type is unknown or inferred with low confidence, each with a compact " +
+			"evidence summary (vendor, OS guess, open ports, names, HTTP titles, banners, TLS and SNMP), for " +
+			"reviewing many hosts at once. Use get_host for the full evidence of one host.",
+		Annotations: readOnly("List unidentified hosts"),
+		InputSchema: schemaFor[UnidentifiedInput](func(p map[string]*jsonschema.Schema) {
+			p["max_confidence"].Minimum, p["max_confidence"].Maximum = bounds(0, maxConfidencePercent)
+			p["limit"].Minimum, p["limit"].Maximum = bounds(1, maxUnidentified)
+		}),
+	}, t.listUnidentified)
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name: "search_services",
+		Description: "Search the service inventory: open services grouped by service, product and version, " +
+			"with how many hosts run each and on which ports.",
+		Annotations: readOnly("Search services"),
+		InputSchema: schemaFor[SearchServicesInput](func(p map[string]*jsonschema.Schema) {
+			p["protocol"].Enum = []any{"tcp", "udp"}
+			p["port"].Minimum, p["port"].Maximum = bounds(1, 65535) //nolint:mnd // highest port
+			p["page"].Minimum = new(float64)
+			p[keyPageSize].Minimum, p[keyPageSize].Maximum = bounds(1, maxPageSize)
+		}),
+	}, t.searchServices)
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name: "get_network_summary",
+		Description: "How hosts are distributed by device type, OS family and status, for the whole " +
+			"inventory or for one network range. Without a network it also lists the configured networks.",
+		Annotations: readOnly("Get network summary"),
+	}, t.networkSummary)
+}
+
+// setIf adds a query parameter when the value is set.
+func setIf(q url.Values, key, value string) {
+	if value != "" {
+		q.Set(key, value)
+	}
+}
+
+func pageParams(q url.Values, page, pageSize int) {
+	if page > 0 {
+		q.Set("page", strconv.Itoa(page))
+	}
+	if pageSize <= 0 {
+		pageSize = 25
+	}
+	q.Set(keyPageSize, strconv.Itoa(min(pageSize, maxPageSize)))
+}
+
+func (t *tools) listHosts(ctx context.Context, _ *mcp.CallToolRequest, in ListHostsInput) (
+	*mcp.CallToolResult, any, error,
+) {
+	q := url.Values{}
+	setIf(q, "status", in.Status)
+	setIf(q, keyDeviceType, in.DeviceType)
+	setIf(q, "device_type_source", in.DeviceTypeSource)
+	if in.MaxConfidence != nil {
+		q.Set("max_confidence", strconv.Itoa(*in.MaxConfidence))
+	}
+	setIf(q, "os", in.OS)
+	setIf(q, "network", in.Network)
+	setIf(q, "vendor", in.Vendor)
+	setIf(q, "search", in.Search)
+	setIf(q, "sort_by", in.SortBy)
+	setIf(q, "sort_order", in.SortOrder)
+	pageParams(q, in.Page, in.PageSize)
+
+	var page hostPage
+	if err := t.c.get(ctx, "/hosts", q, &page); err != nil {
+		return nil, nil, err
+	}
+	hosts := make([]hostSummary, 0, len(page.Data))
+	for i := range page.Data {
+		hosts = append(hosts, summarize(&page.Data[i]))
+	}
+	return result(struct {
+		Hosts      []hostSummary           `json:"hosts"`
+		Pagination handlers.PaginationInfo `json:"pagination"`
+	}{hosts, page.Pagination}, true)
+}
+
+// fetchHost reads GET /hosts/{id}.
+func (t *tools) fetchHost(ctx context.Context, id string) (*handlers.HostResponse, error) {
+	if err := validHostID(id); err != nil {
+		return nil, err
+	}
+	var h handlers.HostResponse
+	if err := t.c.get(ctx, "/hosts/"+id, nil, &h); err != nil {
+		return nil, err
+	}
+	return &h, nil
+}
+
+func (t *tools) getHost(ctx context.Context, _ *mcp.CallToolRequest, in HostIDInput) (
+	*mcp.CallToolResult, any, error,
+) {
+	h, err := t.fetchHost(ctx, in.HostID)
+	if err != nil {
+		return nil, nil, err
+	}
+	var scans struct {
+		Data []handlers.ScanResponse `json:"data"`
+	}
+	q := url.Values{keyPageSize: {strconv.Itoa(recentScanCount)}}
+	if err := t.c.get(ctx, "/hosts/"+in.HostID+"/scans", q, &scans); err != nil {
+		return nil, nil, err
+	}
+	return result(detail(h, scans.Data), true)
+}
+
+// unidentifiedHost is one host in list_unidentified_hosts.
+type unidentifiedHost struct {
+	ID                   string                `json:"id"`
+	IPAddress            string                `json:"ip_address"`
+	MACAddress           string                `json:"mac_address,omitempty"`
+	Vendor               string                `json:"vendor,omitempty"`
+	Status               string                `json:"status"`
+	DeviceType           string                `json:"device_type"`
+	DeviceTypeSource     string                `json:"device_type_source,omitempty"`
+	DeviceTypeConfidence *int                  `json:"device_type_confidence,omitempty"`
+	OSFamily             string                `json:"os_family,omitempty"`
+	OSAccuracy           *int                  `json:"os_accuracy,omitempty"`
+	OSSource             string                `json:"os_source,omitempty"`
+	OpenPorts            []string              `json:"open_ports"`
+	Untrusted            *unidentifiedEvidence `json:"untrusted,omitempty"`
+}
+
+// unidentifiedEvidence is the compact device-supplied evidence of a host.
+type unidentifiedEvidence struct {
+	// OSName is the OS name with its version, which a device can choose
+	// (smb-os-discovery).
+	OSName     string   `json:"os_name,omitempty"`
+	Names      []string `json:"names,omitempty"`
+	HTTPTitles []string `json:"http_titles,omitempty"`
+	Banners    []string `json:"banners,omitempty"`
+	TLSNames   []string `json:"tls_names,omitempty"`
+	SNMPDescr  string   `json:"snmp_sys_descr,omitempty"`
+}
+
+func (t *tools) listUnidentified(ctx context.Context, _ *mcp.CallToolRequest, in UnidentifiedInput) (
+	*mcp.CallToolResult, any, error,
+) {
+	limit := in.Limit
+	if limit <= 0 {
+		limit = defaultUnidentified
+	}
+	limit = min(limit, maxUnidentified)
+	maxConf := defaultLowConfidence
+	if in.MaxConfidence != nil {
+		maxConf = *in.MaxConfidence
+	}
+
+	base := url.Values{keyPageSize: {strconv.Itoa(limit)}, "sort_by": {"last_seen"}}
+	setIf(base, "network", in.Network)
+	unknownQ, lowQ := cloneValues(base), cloneValues(base)
+	unknownQ.Set(keyDeviceType, "unknown")
+	lowQ.Set("device_type_source", "inferred")
+	lowQ.Set("max_confidence", strconv.Itoa(maxConf))
+
+	var unknown, low hostPage
+	if err := t.c.get(ctx, "/hosts", unknownQ, &unknown); err != nil {
+		return nil, nil, err
+	}
+	if err := t.c.get(ctx, "/hosts", lowQ, &low); err != nil {
+		return nil, nil, err
+	}
+
+	seen := map[string]bool{}
+	hosts := make([]unidentifiedHost, 0, limit)
+	for _, list := range [][]handlers.HostResponse{unknown.Data, low.Data} {
+		for i := range list {
+			id := list[i].ID
+			if seen[id] || len(hosts) >= limit {
+				continue
+			}
+			seen[id] = true
+			h, err := t.fetchHost(ctx, id)
+			if err != nil {
+				return nil, nil, fmt.Errorf("host %s: %w", id, err)
+			}
+			hosts = append(hosts, compact(h))
+		}
+	}
+	return result(struct {
+		Hosts []unidentifiedHost `json:"hosts"`
+		// TotalUnknown counts every host of type unknown, TotalLowConfidence
+		// every inferred host at or below MaxConfidence; the two overlap.
+		TotalUnknown       int64 `json:"total_unknown"`
+		TotalLowConfidence int64 `json:"total_low_confidence"`
+		MaxConfidence      int   `json:"max_confidence"`
+	}{hosts, unknown.Pagination.TotalItems, low.Pagination.TotalItems, maxConf}, true)
+}
+
+func cloneValues(v url.Values) url.Values {
+	out := url.Values{}
+	for k, vs := range v {
+		out[k] = append([]string(nil), vs...)
+	}
+	return out
+}
+
+func compact(h *handlers.HostResponse) unidentifiedHost {
+	u := unidentifiedHost{
+		ID: h.ID, IPAddress: h.IPAddress, MACAddress: h.MACAddress, Vendor: h.Vendor, Status: h.Status,
+		DeviceType: h.DeviceType, DeviceTypeSource: h.DeviceTypeSource,
+		DeviceTypeConfidence: h.DeviceTypeConfidence,
+		OSFamily:             h.OSFamily, OSAccuracy: h.OSConfidence, OSSource: h.OSSource,
+		OpenPorts: make([]string, 0, h.OpenPorts),
+	}
+	for _, p := range h.Ports {
+		if p.State == "open" {
+			u.OpenPorts = append(u.OpenPorts, portLabel(p))
+		}
+	}
+	ev := &unidentifiedEvidence{OSName: clean(strings.TrimSpace(h.OSName + " " + h.OSVersion))}
+	names := []string{h.Hostname}
+	for _, c := range h.NameCandidates {
+		if c.Source != sourceCustom {
+			names = append(names, c.Name)
+		}
+	}
+	ev.Names = uniqueClean(names)
+	for _, b := range h.Banners {
+		if b == nil {
+			continue
+		}
+		ev.HTTPTitles = append(ev.HTTPTitles, cleanPtr(b.HTTPTitle))
+		if desc := clean(fmt.Sprintf("%s %s", deref(b.Service), deref(b.Version))); desc != "" {
+			ev.Banners = append(ev.Banners, fmt.Sprintf("%d/%s %s", b.Port, b.Protocol, desc))
+		}
+	}
+	ev.HTTPTitles = uniqueClean(ev.HTTPTitles)
+	for _, c := range h.Certificates {
+		if c != nil {
+			ev.TLSNames = append(append(ev.TLSNames, deref(c.SubjectCN)), c.SANs...)
+		}
+	}
+	ev.TLSNames = uniqueClean(ev.TLSNames)
+	if h.SNMPData != nil {
+		ev.SNMPDescr = cleanPtr(h.SNMPData.SysDescr)
+	}
+	if len(ev.Names)+len(ev.HTTPTitles)+len(ev.Banners)+len(ev.TLSNames) > 0 || ev.SNMPDescr != "" ||
+		ev.OSName != "" {
+		u.Untrusted = ev
+	}
+	return u
+}
+
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
+// uniqueClean cleans the values and drops empty ones and repeats.
+func uniqueClean(values []string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, v := range cleanAll(values) {
+		if !seen[v] {
+			seen[v] = true
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// serviceGroup is one row of search_services.
+type serviceGroup struct {
+	Service   string     `json:"service"`
+	Category  string     `json:"category,omitempty"`
+	Ports     []string   `json:"ports"`
+	HostCount int        `json:"host_count"`
+	PortCount int        `json:"port_count"`
+	FirstSeen *time.Time `json:"first_seen,omitempty"`
+	LastSeen  *time.Time `json:"last_seen,omitempty"`
+	Signals   []string   `json:"signals,omitempty"`
+	// Untrusted holds the product and version the service reported.
+	Untrusted *productVersion `json:"untrusted,omitempty"`
+}
+
+type productVersion struct {
+	Product string `json:"product,omitempty"`
+	Version string `json:"version,omitempty"`
+}
+
+func (t *tools) searchServices(ctx context.Context, _ *mcp.CallToolRequest, in SearchServicesInput) (
+	*mcp.CallToolResult, any, error,
+) {
+	q := url.Values{}
+	setIf(q, "service", in.Service)
+	setIf(q, "product", in.Product)
+	setIf(q, "version", in.Version)
+	setIf(q, "search", in.Search)
+	if in.Port > 0 {
+		q.Set("port", strconv.Itoa(in.Port))
+	}
+	setIf(q, "protocol", in.Protocol)
+	setIf(q, "network_id", in.NetworkID)
+	pageParams(q, in.Page, in.PageSize)
+
+	var page handlers.ServiceListResponse
+	if err := t.c.get(ctx, "/services", q, &page); err != nil {
+		return nil, nil, err
+	}
+	groups := make([]serviceGroup, 0, len(page.Data))
+	for i := range page.Data {
+		g := &page.Data[i]
+		row := serviceGroup{
+			Service: g.Service, Category: g.Category, Ports: g.Ports, HostCount: g.HostCount,
+			PortCount: g.PortCount, FirstSeen: g.FirstSeen, LastSeen: g.LastSeen, Signals: g.Signals,
+		}
+		if pv := (productVersion{Product: clean(g.Product), Version: clean(g.Version)}); pv != (productVersion{}) {
+			row.Untrusted = &pv
+		}
+		groups = append(groups, row)
+	}
+	return result(struct {
+		Services   []serviceGroup          `json:"services"`
+		Pagination handlers.PaginationInfo `json:"pagination"`
+	}{groups, page.Pagination}, true)
+}
+
+// count is one bucket of a distribution.
+type count struct {
+	Value string `json:"value"`
+	Count int    `json:"count"`
+}
+
+// sortedCounts orders a distribution by count, largest first.
+func sortedCounts(m map[string]int) []count {
+	out := make([]count, 0, len(m))
+	for k, v := range m {
+		out = append(out, count{k, v})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Count != out[j].Count {
+			return out[i].Count > out[j].Count
+		}
+		return out[i].Value < out[j].Value
+	})
+	return out
+}
+
+func (t *tools) networkSummary(ctx context.Context, _ *mcp.CallToolRequest, in NetworkSummaryInput) (
+	*mcp.CallToolResult, any, error,
+) {
+	if in.Network == "" {
+		return t.inventorySummary(ctx)
+	}
+	byType, byOS, byStatus := map[string]int{}, map[string]int{}, map[string]int{}
+	var total int64
+	counted := 0
+	for page := 1; page <= maxSummaryPages; page++ {
+		q := url.Values{"network": {in.Network}, "page": {strconv.Itoa(page)},
+			keyPageSize: {strconv.Itoa(summaryPageSize)}}
+		var hp hostPage
+		if err := t.c.get(ctx, "/hosts", q, &hp); err != nil {
+			return nil, nil, err
+		}
+		total = hp.Pagination.TotalItems
+		for i := range hp.Data {
+			h := &hp.Data[i]
+			byType[h.DeviceType]++
+			family := h.OSFamily
+			if family == "" {
+				family = unknownOSFamilyBucket
+			}
+			byOS[family]++
+			byStatus[h.Status]++
+			counted++
+		}
+		if page >= hp.Pagination.TotalPages {
+			break
+		}
+	}
+	return result(struct {
+		Network      string  `json:"network"`
+		TotalHosts   int64   `json:"total_hosts"`
+		CountedHosts int     `json:"counted_hosts"`
+		Truncated    bool    `json:"truncated"`
+		ByDeviceType []count `json:"by_device_type"`
+		ByOSFamily   []count `json:"by_os_family"`
+		ByStatus     []count `json:"by_status"`
+	}{in.Network, total, counted, int64(counted) < total,
+		sortedCounts(byType), sortedCounts(byOS), sortedCounts(byStatus)}, false)
+}
+
+// inventorySummary is get_network_summary without a network.
+func (t *tools) inventorySummary(ctx context.Context) (*mcp.CallToolResult, any, error) {
+	var stats handlers.StatsSummaryResponse
+	if err := t.c.get(ctx, "/stats/summary", nil, &stats); err != nil {
+		return nil, nil, err
+	}
+	var networks struct {
+		Data       []db.Network            `json:"data"`
+		Pagination handlers.PaginationInfo `json:"pagination"`
+	}
+	q := url.Values{keyPageSize: {strconv.Itoa(maxPageSize)}}
+	if err := t.c.get(ctx, "/networks", q, &networks); err != nil {
+		return nil, nil, err
+	}
+	type network struct {
+		ID       string `json:"id"`
+		Name     string `json:"name"`
+		CIDR     string `json:"cidr"`
+		IsActive bool   `json:"is_active"`
+	}
+	nets := make([]network, 0, len(networks.Data))
+	for i := range networks.Data {
+		n := &networks.Data[i]
+		nets = append(nets, network{
+			ID: n.ID.String(), Name: clean(n.Name), CIDR: n.CIDR.String(), IsActive: n.IsActive,
+		})
+	}
+	return result(struct {
+		HostsByStatus     map[string]int             `json:"hosts_by_status"`
+		HostsByDeviceType []handlers.DeviceTypeCount `json:"hosts_by_device_type"`
+		HostsByOSFamily   []handlers.OSFamilyCount   `json:"hosts_by_os_family"`
+		Networks          []network                  `json:"networks"`
+		TotalNetworks     int64                      `json:"total_networks"`
+		NetworksTruncated bool                       `json:"networks_truncated"`
+		Hint              string                     `json:"hint"`
+	}{stats.HostsByStatus, stats.HostsByDeviceType, stats.HostsByOSFamily, nets,
+		networks.Pagination.TotalItems, int64(len(nets)) < networks.Pagination.TotalItems,
+		"Pass a network's CIDR as network for its own distribution."}, false)
+}

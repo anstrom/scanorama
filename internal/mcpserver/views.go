@@ -1,0 +1,357 @@
+package mcpserver
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/anstrom/scanorama/internal/api/handlers"
+	"github.com/anstrom/scanorama/internal/db"
+)
+
+// Shapes the tools return. Fields scanorama computes (IDs, addresses, the
+// MAC vendor, types, families, counts, ports) sit at the top level; text a
+// device chose sits in an "untrusted" object, and text written through the
+// API (custom names, notes, tags, override reasons) in a "user_supplied"
+// object (see untrustedNotice).
+
+// hostSummary is one host in a list or a write result.
+type hostSummary struct {
+	ID                   string     `json:"id"`
+	IPAddress            string     `json:"ip_address"`
+	MACAddress           string     `json:"mac_address,omitempty"`
+	Vendor               string     `json:"vendor,omitempty"`
+	Status               string     `json:"status"`
+	DeviceType           string     `json:"device_type"`
+	DeviceTypeSource     string     `json:"device_type_source,omitempty"`
+	DeviceTypeConfidence *int       `json:"device_type_confidence,omitempty"`
+	OSFamily             string     `json:"os_family,omitempty"`
+	OSAccuracy           *int       `json:"os_accuracy,omitempty"`
+	OSSource             string     `json:"os_source,omitempty"`
+	OpenPorts            int        `json:"open_ports"`
+	LastSeen             *time.Time `json:"last_seen,omitempty"`
+	// UserSupplied holds what users and assistants wrote through the API.
+	UserSupplied *userSupplied `json:"user_supplied,omitempty"`
+	// Untrusted holds the names and OS strings a device reported.
+	Untrusted *untrustedHost `json:"untrusted,omitempty"`
+}
+
+// userSupplied is text written through the API. It may repeat device text
+// someone copied, so it is reported apart from what scanorama computed.
+type userSupplied struct {
+	CustomName       string   `json:"custom_name,omitempty"`
+	DeviceTypeReason string   `json:"device_type_reason,omitempty"`
+	OSReason         string   `json:"os_reason,omitempty"`
+	Tags             []string `json:"tags,omitempty"`
+	Notes            string   `json:"notes,omitempty"`
+	Groups           []string `json:"groups,omitempty"`
+}
+
+// untrustedHost is the device-supplied part of a host. The OS name and
+// version are here because a device can choose them (smb-os-discovery
+// reports the name the host announces).
+type untrustedHost struct {
+	OSName            string          `json:"os_name,omitempty"`
+	OSVersion         string          `json:"os_version,omitempty"`
+	OSDetected        *detectedOS     `json:"os_detected,omitempty"`
+	Hostname          string          `json:"hostname,omitempty"`
+	DisplayName       string          `json:"display_name,omitempty"`
+	DisplayNameSource string          `json:"display_name_source,omitempty"`
+	NameCandidates    []nameCandidate `json:"name_candidates,omitempty"`
+	DNSRecords        []dnsRecord     `json:"dns_records,omitempty"`
+	Banners           []banner        `json:"banners,omitempty"`
+	Certificates      []certificate   `json:"tls_certificates,omitempty"`
+	SNMP              *snmpData       `json:"snmp,omitempty"`
+}
+
+// detectedOS is nmap's last match, kept while the OS is set manually.
+type detectedOS struct {
+	Family     string `json:"family,omitempty"`
+	Name       string `json:"name,omitempty"`
+	Generation string `json:"generation,omitempty"`
+	Accuracy   *int   `json:"accuracy,omitempty"`
+}
+
+type nameCandidate struct {
+	Name   string `json:"name"`
+	Source string `json:"source"`
+}
+
+type dnsRecord struct {
+	Type  string `json:"type"`
+	Value string `json:"value"`
+}
+
+type banner struct {
+	Port         int    `json:"port"`
+	Protocol     string `json:"protocol"`
+	Service      string `json:"service,omitempty"`
+	Version      string `json:"version,omitempty"`
+	HTTPTitle    string `json:"http_title,omitempty"`
+	HTTPStatus   *int16 `json:"http_status,omitempty"`
+	HTTPRedirect string `json:"http_redirect,omitempty"`
+	HTTPServer   string `json:"http_server_header,omitempty"`
+	RawBanner    string `json:"raw_banner,omitempty"`
+}
+
+type certificate struct {
+	Port      int      `json:"port"`
+	SubjectCN string   `json:"subject_cn,omitempty"`
+	SANs      []string `json:"sans,omitempty"`
+	Issuer    string   `json:"issuer,omitempty"`
+}
+
+type snmpData struct {
+	SysName     string `json:"sys_name,omitempty"`
+	SysDescr    string `json:"sys_descr,omitempty"`
+	SysObjectID string `json:"sys_object_id,omitempty"`
+	SysLocation string `json:"sys_location,omitempty"`
+	SysContact  string `json:"sys_contact,omitempty"`
+}
+
+// hostDetail is everything get_host returns.
+type hostDetail struct {
+	hostSummary
+	FirstSeen          time.Time  `json:"first_seen"`
+	IgnoreScanning     bool       `json:"ignore_scanning"`
+	KnowledgeScore     int        `json:"knowledge_score"`
+	DeviceTypeEvidence []evidence `json:"device_type_evidence,omitempty"`
+	// OpenPortList lists the open ports with nmap's service name.
+	OpenPortList []string `json:"open_port_list"`
+	// OtherObservedPorts counts ports seen closed or filtered.
+	OtherObservedPorts int          `json:"other_observed_ports"`
+	RecentScans        []scanResult `json:"recent_scans"`
+}
+
+// evidence is one classifier signal. Signals that quote a device (a host
+// name, a banner keyword, mDNS or SNMP text) carry their detail in
+// Untrusted.
+type evidence struct {
+	Source    string             `json:"source"`
+	Points    int                `json:"points"`
+	Detail    string             `json:"detail,omitempty"`
+	Untrusted *untrustedEvidence `json:"untrusted,omitempty"`
+}
+
+type untrustedEvidence struct {
+	Detail string `json:"detail"`
+}
+
+// deviceQuotingEvidence lists the evidence sources whose detail is text a
+// device chose, or may have: an OS guess quotes the OS name (which
+// smb-os-discovery takes from the host), and a manual OS name or the
+// manual_reason may repeat device text.
+var deviceQuotingEvidence = map[string]bool{
+	"hostname":      true,
+	"mdns":          true,
+	"banner":        true,
+	"snmp_sysdescr": true,
+	"http_title":    true,
+	"os_guess":      true,
+	"os_manual":     true,
+}
+
+type scanResult struct {
+	ID          string     `json:"id"`
+	Status      string     `json:"status"`
+	ScanType    string     `json:"scan_type"`
+	CreatedAt   time.Time  `json:"created_at"`
+	CompletedAt *time.Time `json:"completed_at,omitempty"`
+	OpenPorts   *int       `json:"open_ports,omitempty"`
+}
+
+func summarize(h *handlers.HostResponse) hostSummary {
+	s := hostSummary{
+		ID:                   h.ID,
+		IPAddress:            h.IPAddress,
+		MACAddress:           h.MACAddress,
+		Vendor:               h.Vendor,
+		Status:               h.Status,
+		DeviceType:           h.DeviceType,
+		DeviceTypeSource:     h.DeviceTypeSource,
+		DeviceTypeConfidence: h.DeviceTypeConfidence,
+		OSFamily:             h.OSFamily,
+		OSAccuracy:           h.OSConfidence,
+		OSSource:             h.OSSource,
+		OpenPorts:            h.OpenPorts,
+		LastSeen:             h.LastSeen,
+	}
+	us := &userSupplied{
+		CustomName:       cleanPtr(h.CustomName),
+		DeviceTypeReason: clean(h.DeviceTypeReason),
+		OSReason:         clean(h.OSReason),
+		Tags:             cleanAll(h.Tags),
+	}
+	if us.CustomName != "" || us.DeviceTypeReason != "" || us.OSReason != "" || len(us.Tags) > 0 {
+		s.UserSupplied = us
+	}
+	u := &untrustedHost{OSName: clean(h.OSName), OSVersion: clean(h.OSVersion), Hostname: clean(h.Hostname)}
+	// A custom name is the user's, shown in user_supplied; an IP is no name.
+	if h.DisplayNameSource != sourceCustom && h.DisplayNameSource != "ip" {
+		u.DisplayName = clean(h.DisplayName)
+		u.DisplayNameSource = h.DisplayNameSource
+	}
+	if u.OSName != "" || u.OSVersion != "" || u.Hostname != "" || u.DisplayName != "" {
+		s.Untrusted = u
+	}
+	return s
+}
+
+func detail(h *handlers.HostResponse, scans []handlers.ScanResponse) hostDetail {
+	d := hostDetail{
+		hostSummary:    summarize(h),
+		FirstSeen:      h.FirstSeen,
+		IgnoreScanning: h.IgnoreScanning,
+		KnowledgeScore: h.KnowledgeScore,
+		OpenPortList:   make([]string, 0, len(h.Ports)),
+		RecentScans:    make([]scanResult, 0, len(scans)),
+	}
+	us := d.UserSupplied
+	if us == nil {
+		us = &userSupplied{}
+	}
+	us.Notes = cleanN(h.Notes, maxNotesOutputRunes)
+	for _, g := range h.Groups {
+		if name := clean(g.Name); name != "" {
+			us.Groups = append(us.Groups, name)
+		}
+	}
+	if us.Notes != "" || len(us.Groups) > 0 {
+		d.UserSupplied = us
+	}
+	for _, e := range h.DeviceTypeEvidence {
+		ev := evidence{Source: e.Source, Points: e.Points}
+		if deviceQuotingEvidence[e.Source] {
+			ev.Untrusted = &untrustedEvidence{Detail: clean(e.Detail)}
+		} else {
+			ev.Detail = e.Detail
+		}
+		d.DeviceTypeEvidence = append(d.DeviceTypeEvidence, ev)
+	}
+	for _, p := range h.Ports {
+		if p.State == "open" {
+			d.OpenPortList = append(d.OpenPortList, portLabel(p))
+		} else {
+			d.OtherObservedPorts++
+		}
+	}
+	for i := range scans {
+		sc := &scans[i]
+		d.RecentScans = append(d.RecentScans, scanResult{
+			ID: sc.ID.String(), Status: sc.Status, ScanType: sc.ScanType,
+			CreatedAt: sc.CreatedAt, CompletedAt: sc.EndTime, OpenPorts: sc.OpenPorts,
+		})
+	}
+
+	u := d.Untrusted
+	if u == nil {
+		u = &untrustedHost{}
+	}
+	if o := h.OSDetected; o != nil {
+		u.OSDetected = &detectedOS{
+			Family: o.Family, Name: clean(o.Name), Generation: clean(o.Generation), Accuracy: o.Confidence,
+		}
+	}
+	u.NameCandidates = nameCandidates(h.NameCandidates)
+	for _, r := range h.DNSRecords {
+		u.DNSRecords = append(u.DNSRecords, dnsRecord{Type: r.RecordType, Value: clean(r.Value)})
+	}
+	u.Banners = banners(h.Banners)
+	u.Certificates = certificates(h.Certificates)
+	u.SNMP = snmp(h.SNMPData)
+	d.Untrusted = u
+	return d
+}
+
+// portLabel reads "22/tcp ssh", or "22/tcp" without a service name.
+func portLabel(p db.PortInfo) string {
+	label := fmt.Sprintf("%d/%s", p.Port, p.Protocol)
+	if p.Service != "" {
+		label += " " + p.Service
+	}
+	return label
+}
+
+func nameCandidates(in []handlers.NameCandidateResponse) []nameCandidate {
+	var out []nameCandidate
+	for _, c := range in {
+		if c.Source == sourceCustom {
+			continue
+		}
+		if name := clean(c.Name); name != "" {
+			out = append(out, nameCandidate{Name: name, Source: c.Source})
+		}
+	}
+	return out
+}
+
+func banners(in []*db.PortBanner) []banner {
+	var out []banner
+	for _, b := range in {
+		if b == nil {
+			continue
+		}
+		out = append(out, banner{
+			Port:         b.Port,
+			Protocol:     b.Protocol,
+			Service:      cleanPtr(b.Service),
+			Version:      cleanPtr(b.Version),
+			HTTPTitle:    cleanPtr(b.HTTPTitle),
+			HTTPStatus:   b.HTTPStatusCode,
+			HTTPRedirect: cleanPtr(b.HTTPRedirect),
+			HTTPServer:   clean(serverHeader(b.HTTPResponseHeaders)),
+			RawBanner:    cleanPtr(b.RawBanner),
+		})
+	}
+	return out
+}
+
+// serverHeader reads the Server header from a banner's stored headers.
+func serverHeader(raw db.JSONB) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var headers map[string]any
+	if err := json.Unmarshal(raw, &headers); err != nil {
+		return ""
+	}
+	for k, v := range headers {
+		if strings.EqualFold(k, "server") {
+			if s, ok := v.(string); ok {
+				return s
+			}
+		}
+	}
+	return ""
+}
+
+func certificates(in []*db.Certificate) []certificate {
+	var out []certificate
+	for _, c := range in {
+		if c == nil {
+			continue
+		}
+		out = append(out, certificate{
+			Port: c.Port, SubjectCN: cleanPtr(c.SubjectCN), SANs: cleanAll(c.SANs), Issuer: cleanPtr(c.Issuer),
+		})
+	}
+	return out
+}
+
+func snmp(in *db.HostSNMPData) *snmpData {
+	if in == nil {
+		return nil
+	}
+	s := &snmpData{
+		SysName:     cleanPtr(in.SysName),
+		SysDescr:    cleanPtr(in.SysDescr),
+		SysObjectID: cleanPtr(in.SysObjectID),
+		SysLocation: cleanPtr(in.SysLocation),
+		SysContact:  cleanPtr(in.SysContact),
+	}
+	if *s == (snmpData{}) {
+		return nil
+	}
+	return s
+}
