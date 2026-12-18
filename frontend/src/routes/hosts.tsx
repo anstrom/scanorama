@@ -111,6 +111,9 @@ export function HostsPage() {
         to: "/hosts",
         search: (prev: HostsSearch) => patchHostsSearch(prev, patch),
         replace: opts?.replace ?? false,
+        // Only a new page goes back to the top; a filter or sort change
+        // leaves the view where it is.
+        resetScroll: "page" in patch && !opts?.replace,
       }),
     [navigate],
   );
@@ -219,12 +222,13 @@ export function HostsPage() {
   // leaves the page; closing pushes too, so Forward reopens it.
   const openHost = useCallback(
     (host: HostResponse) => {
-      if (host.id) {
-        void navigate({
-          to: "/hosts",
-          search: (prev: HostsSearch) => ({ ...prev, hostId: host.id, certPort: undefined }),
-        });
-      }
+      if (!host.id) return;
+      void navigate({
+        to: "/hosts",
+        search: (prev: HostsSearch) => ({ ...prev, hostId: host.id, certPort: undefined }),
+        // The list stays where it is scrolled behind the panel.
+        resetScroll: false,
+      });
     },
     [navigate],
   );
@@ -234,6 +238,7 @@ export function HostsPage() {
       void navigate({
         to: "/hosts",
         search: (prev: HostsSearch) => ({ ...prev, hostId: undefined, certPort: undefined }),
+        resetScroll: false,
       });
     }
   }
@@ -255,6 +260,7 @@ export function HostsPage() {
         to: "/hosts",
         search: (prev: HostsSearch) => ({ ...prev, ...patch, hostId, certPort: undefined }),
         replace: true,
+        resetScroll: false,
       }),
     [navigate],
   );

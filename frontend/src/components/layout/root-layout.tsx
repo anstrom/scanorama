@@ -9,6 +9,7 @@ import { OnboardingWizard } from "../onboarding-wizard";
 import { SignInModal } from "../sign-in-modal";
 import { useKeyboardShortcuts } from "../../hooks/use-keyboard-shortcuts";
 import { useWs } from "../../lib/use-ws";
+import { MAIN_SCROLL_ID } from "../../lib/scroll";
 import type { WsMessage } from "../../lib/ws";
 
 const routeTitles: Record<string, string> = {
@@ -110,7 +111,10 @@ export function RootLayout() {
         <Sidebar />
         <div className="flex flex-col flex-1 min-w-0">
           <Topbar title={title} />
-          <main className="flex-1 overflow-y-auto p-4">
+          <main
+            data-scroll-restoration-id={MAIN_SCROLL_ID}
+            className="flex-1 overflow-y-auto p-4"
+          >
             <Outlet />
           </main>
         </div>

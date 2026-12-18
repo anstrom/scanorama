@@ -6,6 +6,7 @@ import {
 } from "@tanstack/react-router";
 import { z } from "zod";
 import { RootLayout } from "./components/layout/root-layout";
+import { MAIN_SCROLL_ID } from "./lib/scroll";
 import { DashboardPage } from "./routes/dashboard";
 import { ScansPage } from "./routes/scans";
 import { HostsPage } from "./routes/hosts";
@@ -156,6 +157,10 @@ const hashHistory = createHashHistory();
 export const router = createRouter({
   routeTree,
   history: hashHistory,
+  // Back and Forward return to where the page was scrolled. The scrolling
+  // element is <main> (root-layout.tsx); a new page starts at its top.
+  scrollRestoration: true,
+  scrollToTopSelectors: [`[data-scroll-restoration-id="${MAIN_SCROLL_ID}"]`],
 });
 
 declare module "@tanstack/react-router" {
