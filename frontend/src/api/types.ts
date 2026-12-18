@@ -3576,9 +3576,15 @@ export interface components {
             detect_os?: boolean;
             discover_first?: boolean;
             enabled?: boolean;
+            /** @description ErrorCount counts runs that failed. */
             error_count?: number;
             id?: string;
+            /**
+             * @description LastDuration is how long the last run took, in nanoseconds: for a
+             *     smart scan run, until its batch was queued.
+             */
             last_duration?: number;
+            /** @description LastError is why the last run failed; absent when it did not. */
             last_error?: string;
             last_run?: string;
             limit?: number;
@@ -3611,6 +3617,10 @@ export interface components {
             profile_id?: string;
             retry_delay?: number;
             retry_on_error?: boolean;
+            /**
+             * @description RunCount counts the schedule's runs, including skipped ones (its network
+             *     was disabled or gone, or already being discovered).
+             */
             run_count?: number;
             /**
              * @description ScoreThreshold, MaxStalenessHours, NetworkCIDR and Limit are a smart
@@ -3618,6 +3628,11 @@ export interface components {
              */
             score_threshold?: number;
             status?: string;
+            /**
+             * @description SuccessCount counts runs that succeeded: a scan run whose host scans all
+             *     succeeded, a discovery run whose discovery completed, a smart scan run
+             *     whose batch was queued (the queued scans are not waited for).
+             */
             success_count?: number;
             tags?: string[];
             /** @description Timezone is the zone the scheduler evaluates cron expressions in. */

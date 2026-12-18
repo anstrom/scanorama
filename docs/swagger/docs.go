@@ -12990,15 +12990,18 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "error_count": {
+                    "description": "ErrorCount counts runs that failed.",
                     "type": "integer"
                 },
                 "id": {
                     "type": "string"
                 },
                 "last_duration": {
+                    "description": "LastDuration is how long the last run took, in nanoseconds: for a\nsmart scan run, until its batch was queued.",
                     "type": "integer"
                 },
                 "last_error": {
+                    "description": "LastError is why the last run failed; absent when it did not.",
                     "type": "string"
                 },
                 "last_run": {
@@ -13080,6 +13083,7 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "run_count": {
+                    "description": "RunCount counts the schedule's runs, including skipped ones (its network\nwas disabled or gone, or already being discovered).",
                     "type": "integer"
                 },
                 "score_threshold": {
@@ -13090,6 +13094,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "success_count": {
+                    "description": "SuccessCount counts runs that succeeded: a scan run whose host scans all\nsucceeded, a discovery run whose discovery completed, a smart scan run\nwhose batch was queued (the queued scans are not waited for).",
                     "type": "integer"
                 },
                 "tags": {

@@ -2462,12 +2462,17 @@ definitions:
       enabled:
         type: boolean
       error_count:
+        description: ErrorCount counts runs that failed.
         type: integer
       id:
         type: string
       last_duration:
+        description: |-
+          LastDuration is how long the last run took, in nanoseconds: for a
+          smart scan run, until its batch was queued.
         type: integer
       last_error:
+        description: LastError is why the last run failed; absent when it did not.
         type: string
       last_run:
         type: string
@@ -2528,6 +2533,9 @@ definitions:
       retry_on_error:
         type: boolean
       run_count:
+        description: |-
+          RunCount counts the schedule's runs, including skipped ones (its network
+          was disabled or gone, or already being discovered).
         type: integer
       score_threshold:
         description: |-
@@ -2537,6 +2545,10 @@ definitions:
       status:
         type: string
       success_count:
+        description: |-
+          SuccessCount counts runs that succeeded: a scan run whose host scans all
+          succeeded, a discovery run whose discovery completed, a smart scan run
+          whose batch was queued (the queued scans are not waited for).
         type: integer
       tags:
         items:

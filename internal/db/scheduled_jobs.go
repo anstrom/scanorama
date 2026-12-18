@@ -23,6 +23,15 @@ type Schedule struct {
 	// NetworkName is the name of the network the config's network_id names;
 	// empty when the schedule targets none, or the network is gone.
 	NetworkName string `json:"network_name" db:"network_name"`
+	// RunCount counts the runs the scheduler started, skipped ones included;
+	// SuccessCount and ErrorCount those that succeeded and failed.
+	RunCount     int `json:"run_count" db:"run_count"`
+	SuccessCount int `json:"success_count" db:"success_count"`
+	ErrorCount   int `json:"error_count" db:"error_count"`
+	// LastRunDurationMs is how long the last run took; nil before the first.
+	LastRunDurationMs *int `json:"last_run_duration_ms" db:"last_run_duration_ms"`
+	// LastError is why the last run failed; empty when it did not.
+	LastError string `json:"last_error" db:"last_error"`
 }
 
 // ScheduleFilters represents filters for listing schedules.
