@@ -1288,6 +1288,9 @@ func populateOSFields(r *HostResponse, host *db.Host) {
 		r.OSConfidence = host.OSConfidence
 	}
 	switch {
+	case host.OSName != nil && host.OSVersion != nil && strings.Contains(*host.OSName, *host.OSVersion):
+		// nmap names often carry the version already ("FreeBSD 14.1").
+		r.OSVersionLegacy = *host.OSName
 	case host.OSName != nil && host.OSVersion != nil:
 		r.OSVersionLegacy = fmt.Sprintf("%s %s", *host.OSName, *host.OSVersion)
 	case host.OSName != nil:

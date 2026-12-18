@@ -1210,6 +1210,24 @@ func TestHostHandler_HostToResponse_NewFields(t *testing.T) {
 		assert.Equal(t, "Linux 5.15 Kernel 5.15.0", resp.OSVersionLegacy)
 	})
 
+	t.Run("OSVersionLegacy does not repeat a version the name already has", func(t *testing.T) {
+		osName := "FreeBSD 14.1"
+		osVersion := "14.1"
+		host := &db.Host{
+			ID:        uuid.New(),
+			IPAddress: db.IPAddr{IP: net.ParseIP("10.0.0.8")},
+			Status:    "up",
+			FirstSeen: now,
+			LastSeen:  now,
+			OSName:    &osName,
+			OSVersion: &osVersion,
+		}
+
+		resp := handler.hostToResponse(host)
+
+		assert.Equal(t, "FreeBSD 14.1", resp.OSVersionLegacy)
+	})
+
 	t.Run("OSVersionLegacy is just OSName when only OSName is set", func(t *testing.T) {
 		osName := "Linux 5.15"
 		host := &db.Host{
