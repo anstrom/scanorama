@@ -22,15 +22,18 @@ func NewScanJobRepository(db *DB) *ScanJobRepository {
 	return &ScanJobRepository{db: db}
 }
 
-// Create creates a new scan job.
+// Create creates a new scan job. A job stored with a start time, such as the
+// record of a scheduled host scan written once the scan has run, is created
+// at that time, so created_at is never later than started_at; any other job
+// is created now.
 func (r *ScanJobRepository) Create(ctx context.Context, job *ScanJob) error {
 	query := `
 		INSERT INTO scan_jobs (
-			id, network_id, status,
+			id, network_id, status, created_at,
 			started_at, completed_at, scan_stats, execution_details, source
 		)
 		VALUES (
-			:id, :network_id, :status,
+			:id, :network_id, :status, COALESCE(CAST(:started_at AS timestamptz), NOW()),
 			:started_at, :completed_at, :scan_stats, :execution_details, :source
 		)
 		RETURNING created_at`
