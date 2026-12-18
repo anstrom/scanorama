@@ -413,6 +413,7 @@ func (s *Server) setupWebhookRoutes(api *mux.Router, h *apihandlers.WebhookHandl
 func (s *Server) setupServiceRoutes(api *mux.Router) {
 	h := apihandlers.NewServiceInventoryHandler(db.NewServiceInventoryRepository(s.database), s.logger)
 	api.HandleFunc("/services/summary", h.GetServiceSummary).Methods("GET")
+	api.HandleFunc("/services/export", h.ExportServices).Methods("GET")
 	api.HandleFunc("/services/hosts", h.ListServiceHosts).Methods("GET")
 	api.HandleFunc("/services", h.ListServices).Methods("GET")
 }

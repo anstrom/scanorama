@@ -1842,6 +1842,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/services/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export the service inventory as CSV or JSON
+         * @description Streams all service groups matching the active filters as a file download.
+         *     Columns: service, product, version, category, ports, host_count, port_count,
+         *     first_seen, last_seen, signals. Ports and signals are separated by semicolons.
+         *     Takes the same filters and sort as GET /services.
+         */
+        get: operations["exportServices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/services/hosts": {
         parameters: {
             query?: never;
@@ -10764,6 +10787,69 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    exportServices: {
+        parameters: {
+            query?: {
+                /** @description Output format: csv (default) or json */
+                format?: "csv" | "json";
+                /** @description Exact service name (ssh, http, ...) */
+                service?: string;
+                /** @description Product contains */
+                product?: string;
+                /** @description Version contains */
+                version?: string;
+                /** @description Service, product or version contains */
+                search?: string;
+                /** @description Only this port */
+                port?: number;
+                /** @description Only this protocol */
+                protocol?: "tcp" | "udp";
+                /** @description Only hosts inside this network */
+                network_id?: string;
+                /** @description Only groups with this signal */
+                attention?: "cleartext" | "database" | "single_host" | "new" | "version_spread";
+                /** @description Look-back window of the new signal in days (1-90, default 7) */
+                new_days?: number;
+                /** @description Sort field (default host_count desc) */
+                sort_by?: "host_count" | "service" | "product" | "version" | "first_seen" | "last_seen";
+                /** @description Sort direction */
+                sort_order?: "asc" | "desc";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description CSV or JSON file download */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": components["schemas"]["handlers.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": components["schemas"]["handlers.ErrorResponse"];
                     "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
