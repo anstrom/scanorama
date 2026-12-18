@@ -31,6 +31,7 @@ ignore:
   - "**/*_test.go" # All Go test files
   - "**/test/**" # Test helper packages
   - "**/mocks/**" # Mock implementations
+  - "internal/auth/oidctest/**" # Fake OIDC provider for tests
   - "**/testdata/**" # Test fixtures
   - "**/*.pb.go" # Generated protobuf files
   - "**/vendor/**" # Vendored dependencies
