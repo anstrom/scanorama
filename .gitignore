@@ -104,3 +104,6 @@ HANDOFF.md
 
 # ── Misc ──────────────────────────────────────────────────────────────────────
 config/environments/*.working.yaml
+
+# Semgrep registry rules: downloaded by make semgrep-rules, not redistributable
+/.semgrep-rules/
