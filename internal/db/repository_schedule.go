@@ -161,6 +161,8 @@ func (r *ScheduleRepository) ListSchedules(
 		whereClause = "WHERE " + strings.Join(conditions, " AND ")
 	}
 
+	// whereClause holds fixed column names; filter values are bound as $N.
+	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
 	countQuery := fmt.Sprintf("SELECT COUNT(*) FROM scheduled_jobs %s", whereClause)
 
 	var total int64

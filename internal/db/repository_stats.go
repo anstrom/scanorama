@@ -140,6 +140,8 @@ func (r *StatsRepository) TopOpenPorts(ctx context.Context) ([]PortCount, error)
 	ctx, cancel := context.WithTimeout(ctx, statsQueryTimeout)
 	defer cancel()
 
+	// currentPortScans is a compile-time constant; the query takes no input.
+	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
 	rows, err := r.db.QueryContext(ctx,
 		`SELECT port, COUNT(DISTINCT host_id) AS cnt FROM `+currentPortScans+` cps
 		WHERE state = 'open' GROUP BY port ORDER BY cnt DESC, port LIMIT 5`)

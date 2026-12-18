@@ -58,7 +58,8 @@ func (r *GroupRepository) CreateGroup(ctx context.Context, input CreateGroupInpu
 	}
 	_ = argIndex
 
-	query := fmt.Sprintf(
+	// Column names are fixed in code; every value is bound as $N.
+	query := fmt.Sprintf( // nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
 		"INSERT INTO host_groups (%s) VALUES (%s)",
 		strings.Join(columns, ", "),
 		strings.Join(placeholders, ", "),
