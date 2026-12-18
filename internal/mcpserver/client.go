@@ -30,6 +30,10 @@ const defaultHTTPTimeout = 30 * time.Second
 // maxResponseBytes caps how much of an API response is read.
 const maxResponseBytes = 16 << 20
 
+// missingAPIKeyMessage names every way the CLI can be given the API key.
+const missingAPIKeyMessage = "an API key is required " +
+	"(set SCANORAMA_API_KEY, SCANORAMA_CLI_API_KEY or SCANORAMA_API_KEY_FILE)"
+
 // Client calls scanorama's REST API with an API key.
 type Client struct {
 	baseURL   string
@@ -42,7 +46,7 @@ type Client struct {
 // https URL with or without the /api/v1 path. hc may be nil.
 func NewClient(server, apiKey, version string, hc *http.Client) (*Client, error) {
 	if strings.TrimSpace(apiKey) == "" {
-		return nil, errors.New("an API key is required (set SCANORAMA_API_KEY)")
+		return nil, errors.New(missingAPIKeyMessage)
 	}
 	u, err := url.Parse(strings.TrimRight(strings.TrimSpace(server), "/"))
 	if err != nil || (u.Scheme != "http" && u.Scheme != schemeHTTPS) || u.Host == "" {
