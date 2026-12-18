@@ -1,5 +1,5 @@
-import { Fragment, useEffect, useState } from "react";
-import { Link } from "@tanstack/react-router";
+import { Fragment, useCallback, useEffect, useState } from "react";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { ChevronDown, ChevronRight, Search, X } from "lucide-react";
 import {
   useServices,
@@ -8,7 +8,6 @@ import {
 } from "../api/hooks/use-services";
 import type {
   ServiceGroup,
-  ServiceSignal,
   ServiceSortColumn,
   ServiceVersionSpread,
 } from "../api/hooks/use-services";
@@ -26,6 +25,17 @@ import {
 import type { SortOrder } from "../components/sort-header";
 import { controlStyles, tableStyles } from "../lib/table-styles";
 import { cn, formatAbsoluteTime, formatRelativeTime } from "../lib/utils";
+import { ExportButton } from "../components/export-button";
+import { openPortsHostsFilter } from "../lib/filter-expr";
+import { useUrlText } from "../lib/url-state";
+import { FilterChips, SignalBadge, SignalHelp, type FilterChip } from "./services/signal-parts";
+import {
+  DEFAULT_SERVICE_ORDER,
+  DEFAULT_SERVICE_SORT,
+  patchServicesSearch,
+  type ServicesSearch,
+} from "./services/search";
+import { SIGNALS, SIGNAL_BY_ID } from "./services/signals";
 
 const PAGE_SIZE = 50;
 const HOSTS_PAGE_SIZE = 100;
@@ -34,7 +44,6 @@ const networkPagerButton =
   "h-7 w-6 rounded border border-border text-text-secondary hover:bg-surface-raised " +
   "disabled:opacity-50 disabled:cursor-not-allowed " +
   "focus:outline-none focus-visible:ring-1 focus-visible:ring-accent";
-const DEBOUNCE_MS = 300;
 const MAX_PORT = 65535;
 const COLUMN_COUNT = 8;
 /** Version spreads shown before "Show all". */
@@ -42,82 +51,7 @@ const SPREAD_PREVIEW = 4;
 /** Ports listed in a row before the rest collapse into "+N". */
 const PORT_PREVIEW = 4;
 
-// ── Attention signals ─────────────────────────────────────────────────────────
-
-interface SignalMeta {
-  id: ServiceSignal;
-  label: string;
-  description: string;
-  tone: string;
-}
-
-const SIGNALS: SignalMeta[] = [
-  {
-    id: "cleartext",
-    label: "Cleartext access",
-    description:
-      "Remote access or file transfer without encryption: telnet, ftp, tftp, rlogin, rsh, rexec and VNC.",
-    tone: "bg-danger/15 text-danger",
-  },
-  {
-    id: "database",
-    label: "Databases",
-    description:
-      "Services on ports the Port Database files under databases, reachable over the network.",
-    tone: "bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-300",
-  },
-  {
-    id: "single_host",
-    label: "Single host",
-    description:
-      "Service names that run on exactly one host: outliers worth a look.",
-    tone: "bg-warning/15 text-warning",
-  },
-  {
-    id: "new",
-    label: "New in 7 days",
-    description:
-      "First seen open in the last 7 days on a host that had been scanned before. " +
-      "Ports that a wider scan profile covers for the first time count too.",
-    tone: "bg-accent/15 text-accent",
-  },
-  {
-    id: "version_spread",
-    label: "Version spread",
-    description: "Products that run in three or more versions.",
-    tone: "bg-text-muted/15 text-text-secondary",
-  },
-];
-
-const SIGNAL_BY_ID = new Map<string, SignalMeta>(
-  SIGNALS.map((s) => [s.id, s]),
-);
-
-function SignalBadge({ signal }: { signal: string }) {
-  const meta = SIGNAL_BY_ID.get(signal);
-  return (
-    <span
-      title={meta?.description}
-      className={cn(
-        "inline-block rounded px-1.5 py-0.5 text-[11px] font-medium whitespace-nowrap",
-        meta?.tone ?? "bg-text-muted/15 text-text-muted",
-      )}
-    >
-      {meta?.label ?? signal}
-    </span>
-  );
-}
-
 // ── Helpers ───────────────────────────────────────────────────────────────────
-
-function useDebouncedValue<T>(value: T, delayMs: number): T {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const timer = setTimeout(() => setDebounced(value), delayMs);
-    return () => clearTimeout(timer);
-  }, [value, delayMs]);
-  return debounced;
-}
 
 /** Parses the port filter; undefined when empty or not a valid port. */
 function parsePort(raw: string): number | undefined {
@@ -140,6 +74,42 @@ interface Scope {
   network_id?: string;
   port?: number;
   protocol?: "tcp" | "udp";
+}
+
+/** Most ports one Hosts-page filter can name (its condition limit). */
+const MAX_FILTER_PORTS = 20;
+
+/** The port numbers of a group's "port/protocol" entries, without repeats. */
+function portNumbers(group: ServiceGroup): number[] {
+  const numbers = (group.ports ?? [])
+    .map((p) => Number.parseInt(p, 10))
+    .filter((n) => Number.isInteger(n) && n >= 1 && n <= MAX_PORT);
+  return [...new Set(numbers)];
+}
+
+/**
+ * Opens the Hosts page filtered to hosts with the group's ports open. The
+ * Hosts filter cannot match a product or version, so this also lists hosts
+ * that run something else on those ports.
+ */
+function MatchingHostsLink({ group }: { group: ServiceGroup }) {
+  const ports = portNumbers(group);
+  if (ports.length === 0 || ports.length > MAX_FILTER_PORTS) return null;
+  return (
+    <p>
+      <Link
+        to="/hosts"
+        search={{ filter: openPortsHostsFilter(ports) }}
+        title="Lists every host with these ports open, whatever product runs on them"
+        className="text-accent hover:underline focus:outline-none focus-visible:ring-1 focus-visible:ring-accent rounded"
+      >
+        View hosts with {ports.length === 1 ? "port" : "ports"} {ports.join(", ")} open
+      </Link>
+      <span className="ml-2 text-text-muted">
+        Matches the port number only: any product or protocol on it counts.
+      </span>
+    </p>
+  );
 }
 
 // ── Hosts behind one group ────────────────────────────────────────────────────
@@ -173,6 +143,7 @@ function ServiceHostsPanel({ group, scope }: { group: ServiceGroup; scope: Scope
 
   return (
     <div className="space-y-1.5">
+      <MatchingHostsLink group={group} />
       <table className="w-full text-xs" aria-label={`Hosts running ${group.service}`}>
         <thead>
           <tr className="text-left text-[11px] uppercase tracking-wide text-text-muted">
@@ -403,44 +374,71 @@ function VersionSpreadStrip({
 
 // ── Page ──────────────────────────────────────────────────────────────────────
 
-interface TextFilters {
-  search: string;
-  service: string;
-  product: string;
-  version: string;
-  port: string;
-}
-
-const EMPTY_TEXT: TextFilters = {
-  search: "",
-  service: "",
-  product: "",
-  version: "",
-  port: "",
-};
-
 /** Columns that read best largest or newest first. */
 const DESC_FIRST: ServiceSortColumn[] = ["host_count", "first_seen", "last_seen"];
 
+type TextParam = "q" | "service" | "product" | "version" | "port";
+
+/** An input's text for one search param, committed to the URL once typing pauses. */
+function useTextParam(
+  key: TextParam,
+  value: string,
+  updateSearch: (patch: Partial<ServicesSearch>, opts?: { replace?: boolean }) => unknown,
+) {
+  const commit = useCallback(
+    (v: string) => void updateSearch({ [key]: v || undefined }, { replace: true }),
+    [key, updateSearch],
+  );
+  return useUrlText(value, commit);
+}
+
 export function ServicesPage() {
-  const [text, setText] = useState<TextFilters>(EMPTY_TEXT);
-  const [protocol, setProtocol] = useState<"" | "tcp" | "udp">("");
-  const [networkId, setNetworkId] = useState("");
-  const [attention, setAttention] = useState<ServiceSignal | "">("");
-  const [sortBy, setSortBy] = useState<ServiceSortColumn>("host_count");
-  const [sortOrder, setSortOrder] = useState<SortOrder>("desc");
-  const [page, setPage] = useState(1);
-  const [expandedKey, setExpandedKey] = useState<string | null>(null);
+  // Filters, sort, page and the expanded row live in the URL (see
+  // services/search.ts), so a view can be shared and Back/Forward -- also
+  // after following a host link -- bring it back. Discrete changes push a
+  // history entry; typed text and expanding a row replace the current one.
+  const search = useSearch({ from: "/services" });
+  const navigate = useNavigate({ from: "/services" });
+  const updateSearch = useCallback(
+    (patch: Partial<ServicesSearch>, opts?: { replace?: boolean }) =>
+      navigate({
+        to: "/services",
+        search: (prev: ServicesSearch) => patchServicesSearch(prev, patch),
+        replace: opts?.replace ?? false,
+      }),
+    [navigate],
+  );
+  const [searchText, setSearchText] = useTextParam("q", search.q ?? "", updateSearch);
+  const [serviceText, setServiceText] = useTextParam("service", search.service ?? "", updateSearch);
+  const [productText, setProductText] = useTextParam("product", search.product ?? "", updateSearch);
+  const [versionText, setVersionText] = useTextParam("version", search.version ?? "", updateSearch);
+  const [portText, setPortText] = useTextParam("port", search.port ?? "", updateSearch);
+  const protocol = search.protocol ?? "";
+  const networkId = search.network ?? "";
+  const attention = search.attention ?? "";
+  const sortBy: ServiceSortColumn = search.sort ?? DEFAULT_SERVICE_SORT;
+  const sortOrder: SortOrder = search.order ?? DEFAULT_SERVICE_ORDER;
+  const page = search.page ?? 1;
+  const expandedKey = search.open ?? null;
   const [drillNotice, setDrillNotice] = useState("");
 
-  const debounced = useDebouncedValue(text, DEBOUNCE_MS);
-  const port = parsePort(debounced.port);
-  const portInvalid = text.port.trim() !== "" && parsePort(text.port) === undefined;
+  const port = parsePort(search.port ?? "");
+  const portInvalid = portText.trim() !== "" && parsePort(portText) === undefined;
 
   const scope: Scope = {
     network_id: networkId || undefined,
     port,
     protocol: protocol || undefined,
+  };
+  const listFilters = {
+    ...scope,
+    search: (search.q ?? "").trim() || undefined,
+    service: (search.service ?? "").trim() || undefined,
+    product: (search.product ?? "").trim() || undefined,
+    version: (search.version ?? "").trim() || undefined,
+    attention: attention || undefined,
+    sort_by: sortBy,
+    sort_order: sortOrder,
   };
 
   const [networkPage, setNetworkPage] = useState(1);
@@ -458,44 +456,24 @@ export function ServicesPage() {
   const selectedOffPage =
     networkId !== "" && !networks.some((n) => n.id === networkId);
   const summary = useServiceSummary(scope, !portInvalid);
-  const list = useServices(
-    {
-      ...scope,
-      search: debounced.search.trim() || undefined,
-      service: debounced.service.trim() || undefined,
-      product: debounced.product.trim() || undefined,
-      version: debounced.version.trim() || undefined,
-      attention: attention || undefined,
-      sort_by: sortBy,
-      sort_order: sortOrder,
-      page,
-      page_size: PAGE_SIZE,
-    },
-    !portInvalid,
-  );
+  const list = useServices({ ...listFilters, page, page_size: PAGE_SIZE }, !portInvalid);
   const { isLoading, isError } = list;
   // While the port is invalid nothing from the (unfiltered) cache is shown.
   const data = portInvalid ? undefined : list.data;
   const summaryData = portInvalid ? undefined : summary.data;
-
-  function changeText(patch: Partial<TextFilters>) {
-    setText((t) => ({ ...t, ...patch }));
-    setPage(1);
-    setExpandedKey(null);
-  }
 
   // A version-spread click replaces the filters that would hide the chosen
   // version (the attention chip and the free-text search) and says so.
   function drillDown(service: string, product: string, version: string) {
     const cleared: string[] = [];
     // The version_spread chip cannot hide a version from the strip, so it stays.
-    if (attention && attention !== "version_spread") {
+    const dropAttention = attention !== "" && attention !== "version_spread";
+    if (dropAttention) {
       cleared.push(
         `"${SIGNAL_BY_ID.get(attention)?.label ?? attention}" attention filter`,
       );
-      setAttention("");
     }
-    if (text.search.trim()) {
+    if (searchText.trim()) {
       cleared.push("search");
     }
     setDrillNotice(
@@ -503,42 +481,93 @@ export function ServicesPage() {
         ? `Cleared the ${cleared.join(" and ")} so ${product} ${version} is listed.`
         : "",
     );
-    changeText({ service, product, version, search: "" });
-  }
-
-  function resetPaging() {
-    setPage(1);
-    setExpandedKey(null);
+    // Also drop text typed but not yet committed, which would come back.
+    setSearchText("");
+    setServiceText(service);
+    setProductText(product);
+    setVersionText(version);
+    void updateSearch({
+      service,
+      product,
+      version,
+      q: undefined,
+      ...(dropAttention ? { attention: undefined } : {}),
+    });
   }
 
   function handleSort(col: ServiceSortColumn) {
     if (col === sortBy) {
-      setSortOrder((o) => (o === "asc" ? "desc" : "asc"));
+      void updateSearch({ sort: col, order: sortOrder === "asc" ? "desc" : "asc" });
     } else {
-      setSortBy(col);
-      setSortOrder(DESC_FIRST.includes(col) ? "desc" : "asc");
+      void updateSearch({ sort: col, order: DESC_FIRST.includes(col) ? "desc" : "asc" });
     }
-    resetPaging();
   }
 
   function clearFilters() {
     setDrillNotice("");
-    setText(EMPTY_TEXT);
-    setProtocol("");
-    setNetworkId("");
     setNetworkLabel("");
-    setAttention("");
-    resetPaging();
+    // Text typed but not yet committed would come back after the reset.
+    for (const set of [setSearchText, setServiceText, setProductText, setVersionText, setPortText]) {
+      set("");
+    }
+    void updateSearch({
+      q: undefined,
+      service: undefined,
+      product: undefined,
+      version: undefined,
+      port: undefined,
+      protocol: undefined,
+      network: undefined,
+      attention: undefined,
+    });
   }
 
-  const hasFilters =
-    Object.values(text).some((v) => v !== "") ||
-    protocol !== "" ||
-    networkId !== "" ||
-    attention !== "";
+  function removeFilter(patch: Partial<ServicesSearch>) {
+    setDrillNotice("");
+    // Text typed but not yet committed would bring the filter back.
+    const texts = { q: setSearchText, service: setServiceText, product: setProductText, version: setVersionText, port: setPortText };
+    for (const [key, set] of Object.entries(texts)) {
+      if (key in patch) set("");
+    }
+    void updateSearch(patch);
+  }
+
+  // The filters as committed to the URL, each removable on its own.
+  type ChipSpec = { key: string; label: string; patch: Partial<ServicesSearch> };
+  const specs: Array<ChipSpec | "" | undefined> = [
+    search.q && { key: "q", label: `Search: ${search.q}`, patch: { q: undefined } },
+    search.service && { key: "service", label: `Service: ${search.service}`, patch: { service: undefined } },
+    search.product && { key: "product", label: `Product: ${search.product}`, patch: { product: undefined } },
+    search.version && { key: "version", label: `Version: ${search.version}`, patch: { version: undefined } },
+    search.port && { key: "port", label: `Port: ${search.port}`, patch: { port: undefined } },
+    protocol && { key: "protocol", label: `Protocol: ${protocol.toUpperCase()}`, patch: { protocol: undefined } },
+    networkId && {
+      key: "network",
+      label: `Network: ${networks.find((n) => n.id === networkId)?.name ?? (networkLabel || "selected network")}`,
+      patch: { network: undefined },
+    },
+    attention && {
+      key: "attention",
+      label: `Needs attention: ${SIGNAL_BY_ID.get(attention)?.label ?? attention}`,
+      patch: { attention: undefined },
+    },
+  ];
+  const chips: FilterChip[] = specs
+    .filter((c): c is ChipSpec => !!c)
+    .map((c) => ({ key: c.key, label: c.label, onRemove: () => removeFilter(c.patch) }));
+
+  const hasFilters = chips.length > 0 || portText !== "";
   const groups = data?.data ?? [];
   const total = data?.pagination?.total_items ?? 0;
   const totalPages = Math.max(1, data?.pagination?.total_pages ?? 1);
+  // Clamp the page back when the result shrinks below it (a link with a page
+  // past the end), replacing the entry so Back skips it.
+  const loaded = data !== undefined && !list.isPlaceholderData;
+  useEffect(() => {
+    if (loaded && page > totalPages) {
+      void updateSearch({ page: totalPages }, { replace: true });
+    }
+  }, [loaded, page, totalPages, updateSearch]);
   const counts = summaryData?.attention;
   const sortProps = { sortBy, sortOrder, onSort: handleSort };
 
@@ -576,9 +605,8 @@ export function ServicesPage() {
               aria-pressed={active}
               title={s.description}
               onClick={() => {
-                setAttention(active ? "" : s.id);
                 setDrillNotice("");
-                resetPaging();
+                void updateSearch({ attention: active ? undefined : s.id });
               }}
               className={cn(
                 "h-7 px-2.5 rounded-full border text-xs transition-colors",
@@ -596,6 +624,7 @@ export function ServicesPage() {
           );
         })}
       </div>
+      <SignalHelp />
 
       <VersionSpreadStrip
         spreads={summaryData?.version_spread ?? []}
@@ -612,10 +641,10 @@ export function ServicesPage() {
           <input
             type="text"
             placeholder="Search service, product or version…"
-            value={text.search}
+            value={searchText}
             onChange={(e) => {
               setDrillNotice("");
-              changeText({ search: e.target.value });
+              setSearchText(e.target.value);
             }}
             className={cn(controlStyles.field, "w-full pl-8")}
             aria-label="Search services"
@@ -625,24 +654,24 @@ export function ServicesPage() {
           type="text"
           placeholder="Service"
           title="Exact service name, for example ssh"
-          value={text.service}
-          onChange={(e) => changeText({ service: e.target.value })}
+          value={serviceText}
+          onChange={(e) => setServiceText(e.target.value)}
           className={cn(controlStyles.field, "w-24")}
           aria-label="Filter by service name"
         />
         <input
           type="text"
           placeholder="Product"
-          value={text.product}
-          onChange={(e) => changeText({ product: e.target.value })}
+          value={productText}
+          onChange={(e) => setProductText(e.target.value)}
           className={cn(controlStyles.field, "w-28")}
           aria-label="Filter by product"
         />
         <input
           type="text"
           placeholder="Version"
-          value={text.version}
-          onChange={(e) => changeText({ version: e.target.value })}
+          value={versionText}
+          onChange={(e) => setVersionText(e.target.value)}
           className={cn(controlStyles.field, "w-24")}
           aria-label="Filter by version"
         />
@@ -650,8 +679,8 @@ export function ServicesPage() {
           type="text"
           inputMode="numeric"
           placeholder="Port"
-          value={text.port}
-          onChange={(e) => changeText({ port: e.target.value })}
+          value={portText}
+          onChange={(e) => setPortText(e.target.value)}
           aria-invalid={portInvalid}
           title={portInvalid ? `Enter a port between 1 and ${MAX_PORT}` : undefined}
           className={cn(controlStyles.field, "w-20", portInvalid && "border-danger")}
@@ -665,8 +694,8 @@ export function ServicesPage() {
         <select
           value={protocol}
           onChange={(e) => {
-            setProtocol(e.target.value as "" | "tcp" | "udp");
-            resetPaging();
+            const v = e.target.value;
+            void updateSearch({ protocol: v === "tcp" || v === "udp" ? v : undefined });
           }}
           className={controlStyles.field}
           aria-label="Filter by protocol"
@@ -678,9 +707,8 @@ export function ServicesPage() {
         <select
           value={networkId}
           onChange={(e) => {
-            setNetworkId(e.target.value);
             setNetworkLabel(e.target.selectedOptions[0]?.text ?? "");
-            resetPaging();
+            void updateSearch({ network: e.target.value || undefined });
           }}
           className={cn(controlStyles.field, "max-w-48")}
           aria-label="Filter by network"
@@ -730,12 +758,22 @@ export function ServicesPage() {
           </button>
         )}
 
-        {total > 0 && (
-          <span className="sm:ml-auto text-xs text-text-muted tabular-nums">
-            {total.toLocaleString()} {total === 1 ? "entry" : "entries"}
-          </span>
-        )}
+        <div className="flex items-center gap-3 sm:ml-auto">
+          {total > 0 && (
+            <span className="text-xs text-text-muted tabular-nums">
+              {total.toLocaleString()} {total === 1 ? "entry" : "entries"}
+            </span>
+          )}
+          {/* With an invalid port the list is hidden, so there is nothing to export. */}
+          {!portInvalid && (
+            <ExportButton
+              basePath="/api/v1/services/export"
+              params={listFilters}
+            />
+          )}
+        </div>
       </div>
+      <FilterChips chips={chips} />
 
       {/* Table */}
       <TableCard
@@ -744,14 +782,8 @@ export function ServicesPage() {
             <PaginationBar
               page={page}
               totalPages={totalPages}
-              onPrev={() => {
-                setPage((p) => Math.max(1, p - 1));
-                setExpandedKey(null);
-              }}
-              onNext={() => {
-                setPage((p) => Math.min(totalPages, p + 1));
-                setExpandedKey(null);
-              }}
+              onPrev={() => void updateSearch({ page: Math.max(1, page - 1) })}
+              onNext={() => void updateSearch({ page: Math.min(totalPages, page + 1) })}
               className="pt-2"
             />
           )
@@ -796,7 +828,10 @@ export function ServicesPage() {
                     scope={scope}
                     expanded={expandedKey === key}
                     onToggle={() =>
-                      setExpandedKey((k) => (k === key ? null : key))
+                      void updateSearch(
+                        { open: expandedKey === key ? undefined : key },
+                        { replace: true },
+                      )
                     }
                   />
                 );
