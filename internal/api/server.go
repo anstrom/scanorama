@@ -56,6 +56,12 @@ type Server struct {
 	// authenticator validates API keys and web UI sessions; shared by the
 	// authentication middleware and the /auth/session endpoints.
 	authenticator *auth.Authenticator
+	// oidc signs web UI users in through an OpenID Connect provider; nil
+	// unless api.oidc is enabled (with auth_enabled).
+	oidc *auth.OIDC
+	// oidcHandler serves the OIDC endpoints; maintenance prunes its rate
+	// limits.
+	oidcHandler *apihandlers.OIDCHandler
 
 	// scanQueue manages the bounded worker pool for scan execution.
 	scanQueue *scanning.ScanQueue
@@ -193,6 +199,10 @@ func New(cfg *config.Config, database *db.DB) (*Server, error) {
 		deps:            newWiring(database, logger),
 	}
 
+	if err := server.setupOIDC(cfg); err != nil {
+		return nil, err
+	}
+
 	// Scans wait in the database while the queue is full; the dispatcher
 	// feeds them in as workers free up. Without a database there is nothing
 	// to dispatch.
@@ -287,6 +297,11 @@ func (s *Server) Start(ctx context.Context) error {
 
 	s.startDeviceTypeBackfill(ctx)
 	s.startMaintenance(ctx)
+	if s.oidc != nil {
+		// Retries in the background: a provider outage delays OIDC sign-in
+		// but never stops the server.
+		s.oidc.StartDiscovery(ctx)
+	}
 
 	// Start background Prometheus system metrics updates
 	metricsCancel := s.startMetricsUpdates()

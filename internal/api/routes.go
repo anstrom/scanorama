@@ -220,6 +220,15 @@ func (s *Server) setupSystemRoutes(api *mux.Router) {
 	api.HandleFunc("/auth/sessions", admin.ListSessions).Methods("GET")
 	api.HandleFunc("/auth/sessions", admin.RevokeUserSessions).Methods("DELETE")
 	api.HandleFunc("/auth/sessions/{id}", admin.RevokeSession).Methods("DELETE")
+	// The OIDC routes always exist; without api.oidc they answer 404.
+	var flow apihandlers.OIDCFlow
+	if s.oidc != nil {
+		flow = s.oidc
+		sessions.WithOIDC(s.config.API.OIDC.Label())
+	}
+	s.oidcHandler = apihandlers.NewOIDCHandler(flow, s.authenticator, s.logger)
+	api.HandleFunc("/auth/oidc/login", s.oidcHandler.Login).Methods("GET")
+	api.HandleFunc("/auth/oidc/callback", s.oidcHandler.Callback).Methods("GET")
 	s.router.Handle("/metrics", promhttp.HandlerFor(s.prom.GetRegistry(), promhttp.HandlerOpts{})).Methods("GET")
 }
 
