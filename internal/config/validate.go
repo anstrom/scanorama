@@ -681,6 +681,7 @@ func ValidateAPIConfig(cfg *APIConfig) *ValidationResult {
 	result.merge(validateTLSConfig(&cfg.TLS))
 
 	validateAPIAuth(cfg, section, result)
+	validateAPIOIDC(cfg, section, result)
 	validateAPIRateLimit(cfg, section, result)
 	validateAPITrustedProxies(cfg, section, result)
 	validateAPICORS(cfg, section, result)

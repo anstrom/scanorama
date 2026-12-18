@@ -206,6 +206,10 @@ type APIConfig struct {
 	AuthEnabled bool     `yaml:"auth_enabled" json:"auth_enabled"`
 	APIKeys     []string `yaml:"api_keys" json:"api_keys"`
 
+	// OIDC signs web UI users in through an OpenID Connect provider
+	// (e.g. Microsoft Entra ID). Needs auth_enabled.
+	OIDC OIDCConfig `yaml:"oidc" json:"oidc"`
+
 	// CORS settings
 	EnableCORS  bool     `yaml:"enable_cors" json:"enable_cors"`
 	CORSOrigins []string `yaml:"cors_origins" json:"cors_origins"`
@@ -224,6 +228,88 @@ type APIConfig struct {
 
 	// Maximum request size
 	MaxRequestSize int64 `yaml:"max_request_size" json:"max_request_size"`
+}
+
+// OIDCConfig configures OpenID Connect sign-in for the web UI.
+type OIDCConfig struct {
+	Enabled bool `yaml:"enabled" json:"enabled"`
+
+	// Issuer is the provider's issuer URL, pinned to one tenant, e.g.
+	// https://login.microsoftonline.com/<tenant-id>/v2.0.
+	Issuer string `yaml:"issuer" json:"issuer"`
+
+	ClientID string `yaml:"client_id" json:"client_id"`
+	// ClientSecret, or ClientSecretFile naming a file that holds it (one of
+	// the two). Surrounding whitespace in the file is ignored.
+	ClientSecret     string `yaml:"client_secret" json:"-"`
+	ClientSecretFile string `yaml:"client_secret_file" json:"client_secret_file"`
+
+	// RedirectURL is the callback registered with the provider:
+	// https://<host>/api/v1/auth/oidc/callback.
+	RedirectURL string `yaml:"redirect_url" json:"redirect_url"`
+
+	// Scopes requested; default openid, profile, email.
+	Scopes []string `yaml:"scopes" json:"scopes"`
+
+	// RoleClaim is the ID token claim holding roles; default "roles"
+	// (Entra app roles).
+	RoleClaim string `yaml:"role_claim" json:"role_claim"`
+
+	// RoleMap maps claim values to admin, operator or readonly. Default:
+	// Scanorama.Admin, Scanorama.Operator and Scanorama.Reader.
+	RoleMap map[string]string `yaml:"role_map" json:"role_map"`
+
+	// ButtonLabel completes "Sign in with ..." in the web UI; default
+	// "Microsoft".
+	ButtonLabel string `yaml:"button_label" json:"button_label"`
+}
+
+// UnmarshalJSON reads client_secret from JSON config files. The field is
+// tagged json:"-" so the secret never appears in JSON output, which would
+// otherwise also make strict JSON decoding reject it as unknown.
+func (c *OIDCConfig) UnmarshalJSON(data []byte) error {
+	type plain OIDCConfig
+	var in struct {
+		plain
+		ClientSecret string `json:"client_secret"`
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	decoder.UseNumber()
+	if err := decoder.Decode(&in); err != nil {
+		return err
+	}
+	*c = OIDCConfig(in.plain)
+	c.ClientSecret = in.ClientSecret
+	return nil
+}
+
+// DefaultOIDCButtonLabel completes "Sign in with ..." when none is configured.
+const DefaultOIDCButtonLabel = "Microsoft"
+
+// Label returns the sign-in button label.
+func (c *OIDCConfig) Label() string {
+	if strings.TrimSpace(c.ButtonLabel) == "" {
+		return DefaultOIDCButtonLabel
+	}
+	return strings.TrimSpace(c.ButtonLabel)
+}
+
+// ResolveClientSecret returns the client secret, read from ClientSecretFile
+// when that is set.
+func (c *OIDCConfig) ResolveClientSecret() (string, error) {
+	if c.ClientSecretFile == "" {
+		return c.ClientSecret, nil
+	}
+	data, err := os.ReadFile(c.ClientSecretFile)
+	if err != nil {
+		return "", fmt.Errorf("read api.oidc.client_secret_file: %w", err)
+	}
+	secret := strings.TrimSpace(string(data))
+	if secret == "" {
+		return "", fmt.Errorf("api.oidc.client_secret_file %s is empty", c.ClientSecretFile)
+	}
+	return secret, nil
 }
 
 // TLSConfig holds TLS settings.
