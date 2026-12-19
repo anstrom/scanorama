@@ -556,6 +556,11 @@ var hostnameRules = []hostnameRule{
 	{`ipad`, weights{Tablet: 55}},
 	{`macbook`, weights{Laptop: 55}},
 	{b + `(?:imac|mac-?mini|mac-?pro|mac-?studio)` + e, weights{Workstation: 45}},
+	// macOS's default name for a Mac it cannot name by model: "Mac",
+	// "Annas-Mac", "Mac-2" for a duplicate. Only at the end of the name, so
+	// names built from a MAC address ("mac-0a1b2c") and free text ("MAC
+	// filter AP") do not count, and a Mac mini scores once, above.
+	{b + `mac(?:-\d+)?$`, weights{Workstation: 45}},
 	{b + `laptop`, weights{Laptop: 50}},
 	{`thinkpad|` + b + `xps` + e + `|surface-?(?:pro|laptop|book)`, weights{Laptop: 40}},
 	{b + `(?:desktop|workstation)` + e, weights{Workstation: 45}}, // Windows default: DESKTOP-XXXXXXX
