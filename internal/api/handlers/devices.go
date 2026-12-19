@@ -256,6 +256,7 @@ func (h *DeviceHandler) DetachHost(w http.ResponseWriter, r *http.Request) {
 //	@Failure	400 {object} ErrorResponse
 //	@Failure	401 {object} ErrorResponse
 //	@Failure	404 {object} ErrorResponse
+//	@Failure	409 {object} ErrorResponse "Host already linked to another device"
 //	@Failure	500 {object} ErrorResponse
 //	@Security	ApiKeyAuth
 //	@Router	/devices/suggestions/{id}/accept [post]
@@ -276,7 +277,7 @@ func (h *DeviceHandler) AcceptSuggestion(w http.ResponseWriter, r *http.Request)
 // DismissSuggestion handles POST /api/v1/devices/suggestions/{id}/dismiss.
 //
 //	@Summary	Dismiss device suggestion
-//	@Description	Marks a device suggestion as dismissed so it is not surfaced again.
+//	@Description	Keeps the host separate until the match reason changes.
 //	@Tags	Devices
 //	@Param	id  path  string  true  "Suggestion ID" format(uuid)
 //	@Success	204 "Successfully dismissed"

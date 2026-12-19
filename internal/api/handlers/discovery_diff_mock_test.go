@@ -95,7 +95,9 @@ func TestDiscoveryHandler_GetDiscoveryDiff(t *testing.T) {
 			GoneHosts:      []db.DiffHost{},
 			ChangedHosts:   []db.DiffHost{},
 			UnchangedCount: 3,
-			Suggestions:    make([]db.DeviceSuggestion, 0),
+			Suggestions: []db.DeviceSuggestion{{
+				ID: uuid.New(), HostID: hostID, DeviceID: uuid.New(), DeviceName: "Office printer",
+			}},
 		}
 
 		store.EXPECT().
@@ -107,6 +109,16 @@ func TestDiscoveryHandler_GetDiscoveryDiff(t *testing.T) {
 		route(h).ServeHTTP(w, req)
 
 		require.Equal(t, http.StatusOK, w.Code)
+
+		var raw map[string]any
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
+		suggestions, ok := raw["suggestions"].([]any)
+		require.True(t, ok)
+		require.Len(t, suggestions, 1)
+		match, ok := suggestions[0].(map[string]any)
+		require.True(t, ok)
+		assert.Equal(t, hostID.String(), match["host_id"])
+		assert.Equal(t, "Office printer", match["device_name"])
 
 		var resp db.DiscoveryDiff
 		require.NoError(t, json.NewDecoder(w.Body).Decode(&resp))

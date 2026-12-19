@@ -286,7 +286,11 @@ func TestDeviceRepository_UpsertSuggestion_Success(t *testing.T) {
 	hostID, deviceID := uuid.New(), uuid.New()
 	reason := "MAC:stable"
 
-	mock.ExpectExec(`INSERT INTO device_suggestions`).
+	mock.ExpectExec(`INSERT INTO device_suggestions.*`+
+		`id = CASE WHEN s.confidence_reason IS DISTINCT FROM EXCLUDED.confidence_reason `+
+		`THEN EXCLUDED.id ELSE s.id END.*`+
+		`dismissed = CASE WHEN s.confidence_reason IS DISTINCT FROM EXCLUDED.confidence_reason `+
+		`THEN FALSE ELSE s.dismissed END`).
 		WithArgs(hostID, deviceID, 3, reason).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
@@ -296,25 +300,42 @@ func TestDeviceRepository_UpsertSuggestion_Success(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
+func TestDeviceRepository_UpsertSuggestion_DBError(t *testing.T) {
+	db, mock := newMockDB(t)
+	mock.ExpectExec(`INSERT INTO device_suggestions`).WillReturnError(fmt.Errorf("connection reset"))
+
+	err := NewDeviceRepository(db).UpsertSuggestion(context.Background(), uuid.New(), uuid.New(), 3, "MAC:stable")
+
+	require.Error(t, err)
+	assert.True(t, errors.IsCode(err, errors.CodeDatabaseQuery))
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
 // ── AcceptSuggestion ──────────────────────────────────────────────────────
+
+const (
+	claimSuggestionSQL = `DELETE FROM device_suggestions WHERE id = \$1 AND dismissed = FALSE ` +
+		`RETURNING host_id, device_id`
+	linkSuggestedHostSQL = `UPDATE hosts SET device_id = \$1 WHERE id = \$2 ` +
+		`AND \(device_id IS NULL OR device_id = \$1\)`
+)
 
 func TestDeviceRepository_AcceptSuggestion_Success(t *testing.T) {
 	db, mock := newMockDB(t)
 	suggestionID := uuid.New()
 	hostID, deviceID := uuid.New(), uuid.New()
 
-	mock.ExpectQuery(`SELECT host_id, device_id FROM device_suggestions`).
+	mock.ExpectBegin()
+	mock.ExpectQuery(claimSuggestionSQL).
 		WithArgs(suggestionID).
 		WillReturnRows(sqlmock.NewRows([]string{"host_id", "device_id"}).
 			AddRow(hostID, deviceID))
 
-	mock.ExpectExec(`UPDATE hosts SET device_id`).
+	mock.ExpectExec(linkSuggestedHostSQL).
 		WithArgs(deviceID, hostID).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
-	mock.ExpectExec(`DELETE FROM device_suggestions`).
-		WithArgs(suggestionID).
-		WillReturnResult(sqlmock.NewResult(1, 1))
+	mock.ExpectCommit()
 
 	err := NewDeviceRepository(db).AcceptSuggestion(context.Background(), suggestionID)
 
@@ -325,14 +346,47 @@ func TestDeviceRepository_AcceptSuggestion_Success(t *testing.T) {
 func TestDeviceRepository_AcceptSuggestion_NotFound(t *testing.T) {
 	db, mock := newMockDB(t)
 
-	mock.ExpectQuery(`SELECT host_id, device_id FROM device_suggestions`).
-		WillReturnRows(sqlmock.NewRows([]string{"host_id", "device_id"})) // empty
+	mock.ExpectBegin()
+	mock.ExpectQuery(claimSuggestionSQL).
+		WillReturnRows(sqlmock.NewRows([]string{"host_id", "device_id"}))
+	mock.ExpectRollback()
 
 	err := NewDeviceRepository(db).AcceptSuggestion(context.Background(), uuid.New())
 
 	require.Error(t, err)
 	assert.True(t, errors.IsCode(err, errors.CodeNotFound))
 	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestDeviceRepository_AcceptSuggestion_Rollback(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		code errors.ErrorCode
+	}{
+		{"host already linked elsewhere", errors.CodeConflict},
+		{"host update failed", errors.CodeDatabaseQuery},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db, mock := newMockDB(t)
+			id, hostID, deviceID := uuid.New(), uuid.New(), uuid.New()
+			mock.ExpectBegin()
+			mock.ExpectQuery(claimSuggestionSQL).WithArgs(id).
+				WillReturnRows(sqlmock.NewRows([]string{"host_id", "device_id"}).AddRow(hostID, deviceID))
+			update := mock.ExpectExec(linkSuggestedHostSQL).WithArgs(deviceID, hostID)
+			if tc.code == errors.CodeConflict {
+				update.WillReturnResult(sqlmock.NewResult(0, 0))
+			} else {
+				update.WillReturnError(fmt.Errorf("connection reset"))
+			}
+			mock.ExpectRollback()
+
+			err := NewDeviceRepository(db).AcceptSuggestion(context.Background(), id)
+
+			require.Error(t, err)
+			assert.True(t, errors.IsCode(err, tc.code))
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
 }
 
 // ── AllDevicesWithSignals ─────────────────────────────────────────────────
@@ -432,20 +486,43 @@ func TestDeviceRepository_FindDevicesByName_Results(t *testing.T) {
 // ── GetSuggestionsForDiscovery ────────────────────────────────────────────
 
 func TestDeviceRepository_GetSuggestionsForDiscovery_Empty(t *testing.T) {
-	db, _ := newMockDB(t)
+	db, mock := newMockDB(t)
 
 	result, err := NewDeviceRepository(db).GetSuggestionsForDiscovery(context.Background(), nil)
 
 	require.NoError(t, err)
-	assert.Empty(t, result)
-	// No DB calls expected — early return for empty slice.
+	assert.Equal(t, []DeviceSuggestion{}, result)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestDeviceRepository_GetSuggestionsForDiscovery_Pending(t *testing.T) {
+	db, mock := newMockDB(t)
+	hostID, deviceID, id := uuid.New(), uuid.New(), uuid.New()
+	created := time.Now().UTC()
+	mock.ExpectQuery(`SELECT s.id, s.host_id.*d.name FROM device_suggestions s ` +
+		`JOIN hosts h ON h.id = s.host_id JOIN devices d ON d.id = s.device_id ` +
+		`WHERE s.host_id = ANY\(\$1::uuid\[\]\) AND s.dismissed = FALSE AND h.device_id IS NULL ` +
+		`ORDER BY s.confidence_score DESC, s.created_at ASC, s.id`).
+		WithArgs(pq.Array([]string{hostID.String()})).
+		WillReturnRows(sqlmock.NewRows([]string{
+			"id", "host_id", "device_id", "confidence_score", "confidence_reason", "dismissed", "created_at", "name",
+		}).AddRow(id, hostID, deviceID, 3, nil, false, created, "Office printer"))
+
+	result, err := NewDeviceRepository(db).GetSuggestionsForDiscovery(context.Background(), []uuid.UUID{hostID})
+
+	require.NoError(t, err)
+	assert.Equal(t, []DeviceSuggestion{{
+		ID: id, HostID: hostID, DeviceID: deviceID, DeviceName: "Office printer",
+		ConfidenceScore: 3, CreatedAt: created,
+	}}, result)
+	require.NoError(t, mock.ExpectationsWereMet())
 }
 
 func TestDeviceRepository_GetSuggestionsForDiscovery_DBError(t *testing.T) {
 	db, mock := newMockDB(t)
 	hostID := uuid.New()
 
-	mock.ExpectQuery(`SELECT id, host_id`).
+	mock.ExpectQuery(`SELECT s.id, s.host_id`).
 		WillReturnError(fmt.Errorf("connection reset"))
 
 	_, err := NewDeviceRepository(db).GetSuggestionsForDiscovery(context.Background(), []uuid.UUID{hostID})
