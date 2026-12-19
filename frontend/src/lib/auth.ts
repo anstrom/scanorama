@@ -10,6 +10,8 @@ import { useSyncExternalStore } from "react";
 // - user: who is signed in (name and, for OIDC users, role), when known.
 // - oidcLabel: set when the server offers OIDC sign-in; completes the
 //   "Sign in with ..." button.
+// - sessionKnown: the session check on load has answered (or a sign-in
+//   happened), so user.role can be trusted. Admin-only pages wait for it.
 // With auth disabled on the server, both flags stay false and nothing changes.
 // The calls that change this state live in api/session.ts.
 
@@ -24,6 +26,7 @@ export interface AuthState {
   signedIn: boolean;
   user?: SessionUser;
   oidcLabel?: string;
+  sessionKnown?: boolean;
 }
 
 const INITIAL: AuthState = { authRequired: false, signedIn: false };
@@ -53,7 +56,12 @@ export function authGeneration(): number {
 export function markAuthRequired(startedIn?: number): void {
   if (startedIn !== undefined && startedIn !== generation) return;
   if (state.authRequired) return;
-  setState({ authRequired: true, signedIn: false, oidcLabel: state.oidcLabel });
+  setState({
+    authRequired: true,
+    signedIn: false,
+    oidcLabel: state.oidcLabel,
+    sessionKnown: true,
+  });
 }
 
 /** This browser holds a valid session, of user when known. */
@@ -64,7 +72,14 @@ export function markSignedIn(user?: SessionUser): void {
     signedIn: true,
     user,
     oidcLabel: state.oidcLabel,
+    sessionKnown: true,
   });
+}
+
+/** The session check answered: who is signed in, if anyone, is known. */
+export function markSessionKnown(): void {
+  if (state.sessionKnown) return;
+  setState({ ...state, sessionKnown: true });
 }
 
 /** Records who is signed in, without starting a new sign-in generation. */

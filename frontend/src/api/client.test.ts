@@ -39,7 +39,7 @@ describe("apiFetch", () => {
     markSignedIn();
     resolve(new Response("{}", { status: 401 }));
     await pending;
-    expect(getAuthState()).toEqual({ authRequired: false, signedIn: true });
+    expect(getAuthState()).toEqual({ authRequired: false, signedIn: true, sessionKnown: true });
   });
 
   it("leaves auth state alone on other errors", async () => {
@@ -74,7 +74,7 @@ describe("authMiddleware", () => {
       id: "r2",
       response: new Response("{}", { status: 401 }),
     } as ResParams);
-    expect(getAuthState()).toEqual({ authRequired: false, signedIn: true });
+    expect(getAuthState()).toEqual({ authRequired: false, signedIn: true, sessionKnown: true });
   });
 
   it("ignores successful responses", async () => {
