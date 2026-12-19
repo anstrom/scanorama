@@ -2,6 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { ProfilesPage } from "./profiles";
+import { markSignedIn, resetAuthForTests } from "../lib/auth";
 
 // ── Mock hooks ────────────────────────────────────────────────────────────────
 
@@ -121,6 +122,7 @@ function makeUseProfilesResult(overrides = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  resetAuthForTests();
   mockUseProfiles.mockReturnValue(makeUseProfilesResult());
   mockUseDeleteProfile.mockReturnValue(
     idleMutation as unknown as ReturnType<typeof useDeleteProfile>,
@@ -476,6 +478,60 @@ describe("ProfilesPage — column visibility", () => {
     await userEvent.click(screen.getByRole("button", { name: "Toggle Ports" }));
     expect(
       screen.queryByRole("columnheader", { name: "Ports" }),
+    ).not.toBeInTheDocument();
+  });
+});
+
+// ── Per role ──────────────────────────────────────────────────────────────────
+
+describe("ProfilesPage per role", () => {
+  async function openPanel(name: string) {
+    await userEvent.click(screen.getByText(name).closest("tr")!);
+    return screen.getByRole("dialog", { name: /profile details/i });
+  }
+
+  it("shows a reader no Create Profile, Edit, Clone or Delete", async () => {
+    markSignedIn({ display_name: "Ada", auth_method: "oidc", role: "readonly" });
+    render(<ProfilesPage />);
+    expect(
+      screen.queryByRole("button", { name: /create profile/i }),
+    ).not.toBeInTheDocument();
+    const panel = await openPanel("Quick scan");
+    for (const name of [/^edit$/i, /^clone$/i, /^delete$/i]) {
+      expect(
+        within(panel).queryByRole("button", { name }),
+      ).not.toBeInTheDocument();
+    }
+  });
+
+  it("shows a reader no Fork on a template", async () => {
+    markSignedIn({ display_name: "Ada", auth_method: "oidc", role: "readonly" });
+    mockUseProfiles.mockReturnValue(
+      makeUseProfilesResult({
+        data: {
+          data: [{ ...mockProfiles[0], default: true }],
+          pagination: mockPagination,
+        },
+      }),
+    );
+    render(<ProfilesPage />);
+    const panel = await openPanel("Quick scan");
+    expect(
+      within(panel).queryByRole("button", { name: /fork/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows an operator Create Profile, Edit and Clone but no Delete", async () => {
+    markSignedIn({ display_name: "Ada", auth_method: "oidc", role: "operator" });
+    render(<ProfilesPage />);
+    expect(
+      screen.getByRole("button", { name: /create profile/i }),
+    ).toBeInTheDocument();
+    const panel = await openPanel("Quick scan");
+    expect(within(panel).getByRole("button", { name: /^edit$/i })).toBeInTheDocument();
+    expect(within(panel).getByRole("button", { name: /^clone$/i })).toBeInTheDocument();
+    expect(
+      within(panel).queryByRole("button", { name: /^delete$/i }),
     ).not.toBeInTheDocument();
   });
 });

@@ -33,6 +33,7 @@ import {
 } from "lucide-react";
 import { Button } from "../components/button";
 import { RunScanModal } from "../components";
+import { useCan } from "../lib/permissions";
 import { DeviceTypeDistribution } from "../components/device-type-distribution";
 import {
   hostsFilter,
@@ -364,6 +365,7 @@ function QuickActions({
   loading: boolean;
 }) {
   const navigate = useNavigate();
+  const canScan = useCan("POST", "/scans");
 
   function viewNewHosts() {
     const since = new Date(Date.now() - STALE_HOST_AGE_MS).toISOString().split("T")[0]!;
@@ -378,13 +380,15 @@ function QuickActions({
         Quick Actions
       </p>
       <div className="flex flex-wrap gap-2">
-        <Button
-          icon={<ScanLine className="h-3.5 w-3.5" />}
-          onClick={onQuickScan}
-          className="text-xs h-7 px-3"
-        >
-          Quick Scan
-        </Button>
+        {canScan && (
+          <Button
+            icon={<ScanLine className="h-3.5 w-3.5" />}
+            onClick={onQuickScan}
+            className="text-xs h-7 px-3"
+          >
+            Quick Scan
+          </Button>
+        )}
         <Button
           variant="secondary"
           icon={<ScanSearch className="h-3.5 w-3.5" />}
@@ -555,6 +559,7 @@ function ExpiringCertsWidget() {
 function ProfileRecommendationsWidget() {
   const { data: recs, isLoading } = useProfileRecommendations();
   const triggerBatch = useTriggerSmartScanBatch();
+  const canQueue = useCan("POST", "/smart-scan/trigger-batch");
 
   if (!isLoading && (!recs || recs.length === 0)) return null;
 
@@ -615,15 +620,17 @@ function ProfileRecommendationsWidget() {
                 <span className="text-xs text-text-muted truncate max-w-[140px]">
                   {rec.profile_name ?? "—"}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => queueForFamily(family)}
-                  disabled={triggerBatch.isPending || !family}
-                  className="shrink-0 flex items-center gap-1 text-[10px] px-2 h-5 rounded border border-accent/40 text-accent bg-accent/10 hover:bg-accent/20 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  <ScanLine className="h-2.5 w-2.5" />
-                  Queue Scan
-                </button>
+                {canQueue && (
+                  <button
+                    type="button"
+                    onClick={() => queueForFamily(family)}
+                    disabled={triggerBatch.isPending || !family}
+                    className="shrink-0 flex items-center gap-1 text-[10px] px-2 h-5 rounded border border-accent/40 text-accent bg-accent/10 hover:bg-accent/20 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    <ScanLine className="h-2.5 w-2.5" />
+                    Queue Scan
+                  </button>
+                )}
               </div>
             );
           })}

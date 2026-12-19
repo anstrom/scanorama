@@ -30,25 +30,25 @@ describe("checkSession", () => {
     mockGet.mockReturnValue(res({ auth_enabled: false, authenticated: false }));
     await checkSession();
     expect(mockGet).toHaveBeenCalledWith("/auth/session");
-    expect(getAuthState()).toEqual({ authRequired: false, signedIn: false });
+    expect(getAuthState()).toEqual({ authRequired: false, signedIn: false, sessionKnown: true });
   });
 
   it("opens the prompt when auth is on and there is no session", async () => {
     mockGet.mockReturnValue(res({ auth_enabled: true, authenticated: false }));
     await checkSession();
-    expect(getAuthState()).toEqual({ authRequired: true, signedIn: false });
+    expect(getAuthState()).toEqual({ authRequired: true, signedIn: false, sessionKnown: true });
   });
 
   it("marks signed in when the session cookie is valid", async () => {
     mockGet.mockReturnValue(res({ auth_enabled: true, authenticated: true }));
     await checkSession();
-    expect(getAuthState()).toEqual({ authRequired: false, signedIn: true });
+    expect(getAuthState()).toEqual({ authRequired: false, signedIn: true, sessionKnown: true });
   });
 
   it("stays quiet when the server is unreachable", async () => {
     mockGet.mockRejectedValue(new TypeError("Failed to fetch"));
     await expect(checkSession()).resolves.toBeUndefined();
-    expect(getAuthState()).toEqual({ authRequired: false, signedIn: false });
+    expect(getAuthState()).toEqual({ authRequired: false, signedIn: false, sessionKnown: true });
   });
 
   it("does not reopen the prompt if sign-in finished while it was in flight", async () => {
@@ -61,13 +61,13 @@ describe("checkSession", () => {
       response: new Response(),
     });
     await pending;
-    expect(getAuthState()).toEqual({ authRequired: false, signedIn: true });
+    expect(getAuthState()).toEqual({ authRequired: false, signedIn: true, sessionKnown: true });
   });
 
   it("stays quiet when the check fails", async () => {
     mockGet.mockReturnValue(res(undefined, 500));
     await checkSession();
-    expect(getAuthState()).toEqual({ authRequired: false, signedIn: false });
+    expect(getAuthState()).toEqual({ authRequired: false, signedIn: false, sessionKnown: true });
   });
 });
 
@@ -119,21 +119,21 @@ describe("signOut", () => {
     mockDelete.mockReturnValue(res(undefined, 204));
     await expect(signOut()).resolves.toEqual({ ok: true });
     expect(mockDelete).toHaveBeenCalledWith("/auth/session");
-    expect(getAuthState()).toEqual({ authRequired: true, signedIn: false });
+    expect(getAuthState()).toEqual({ authRequired: true, signedIn: false, sessionKnown: true });
   });
 
   it("reports a server failure but is signed out locally (cookie cleared)", async () => {
     mockDelete.mockReturnValue(res(undefined, 500));
     const result = await signOut();
     expect(result).toMatchObject({ ok: false, signedOut: true });
-    expect(getAuthState()).toEqual({ authRequired: true, signedIn: false });
+    expect(getAuthState()).toEqual({ authRequired: true, signedIn: false, sessionKnown: true });
   });
 
   it("stays signed in when the server is unreachable", async () => {
     mockDelete.mockRejectedValue(new TypeError("Failed to fetch"));
     const result = await signOut();
     expect(result).toMatchObject({ ok: false, signedOut: false });
-    expect(getAuthState()).toEqual({ authRequired: false, signedIn: true });
+    expect(getAuthState()).toEqual({ authRequired: false, signedIn: true, sessionKnown: true });
   });
 });
 
@@ -158,6 +158,7 @@ describe("OIDC session details", () => {
       authRequired: false,
       signedIn: true,
       oidcLabel: "Microsoft",
+      sessionKnown: true,
       user: { display_name: "Ada", auth_method: "oidc", role: "operator" },
     });
   });
@@ -176,6 +177,7 @@ describe("OIDC session details", () => {
       authRequired: true,
       signedIn: false,
       oidcLabel: "Contoso",
+      sessionKnown: true,
     });
   });
 

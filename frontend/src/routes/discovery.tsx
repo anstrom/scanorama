@@ -29,6 +29,7 @@ import {
   DiscoveryUnprivilegedNote,
   UNPRIVILEGED_DISCOVERY_HINT,
 } from "../components/discovery-unprivileged-note";
+import { useCan } from "../lib/permissions";
 import { formatRelativeTime } from "../lib/utils";
 import { cn } from "../lib/utils";
 import type { components } from "../api/types";
@@ -154,6 +155,8 @@ function SuggestionCard({ suggestion }: { suggestion: DeviceSuggestion }) {
   const { toast } = useToast();
   const { mutateAsync: accept, isPending: isAccepting } = useAcceptSuggestion();
   const { mutateAsync: dismiss, isPending: isDismissing } = useDismissSuggestion();
+  // Accepting or dismissing a suggestion changes devices, a hosts write.
+  const canDecide = useCan("POST", "/devices/suggestions/x/accept");
 
   async function handleAccept() {
     try {
@@ -182,26 +185,28 @@ function SuggestionCard({ suggestion }: { suggestion: DeviceSuggestion }) {
         >
           {suggestion.confidence_score}%
         </span>
-        <div className="flex gap-1.5">
-          <Button
-            variant="primary"
-            size="sm"
-            onClick={() => void handleAccept()}
-            loading={isAccepting}
-            disabled={isDismissing}
-          >
-            Accept
-          </Button>
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => void handleDismiss()}
-            loading={isDismissing}
-            disabled={isAccepting}
-          >
-            Dismiss
-          </Button>
-        </div>
+        {canDecide && (
+          <div className="flex gap-1.5">
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => void handleAccept()}
+              loading={isAccepting}
+              disabled={isDismissing}
+            >
+              Accept
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => void handleDismiss()}
+              loading={isDismissing}
+              disabled={isAccepting}
+            >
+              Dismiss
+            </Button>
+          </div>
+        )}
       </div>
       {suggestion.confidence_reason && (
         <p className="text-text-muted">{suggestion.confidence_reason}</p>
@@ -726,6 +731,8 @@ export function DiscoveryPage() {
 
   const { mutate: startDiscovery } = useStartDiscovery();
   const { mutate: stopDiscovery } = useStopDiscovery();
+  // Create, start and stop all POST below /discovery.
+  const canWriteDiscovery = useCan("POST", "/discovery");
   const { toast } = useToast();
   // The API's 400 and 409 messages say why a start or stop was refused.
   const onActionError = {
@@ -762,12 +769,14 @@ export function DiscoveryPage() {
           >
             Compare runs
           </Button>
-          <Button
-            onClick={() => setShowCreate(true)}
-            icon={<Plus className="h-3.5 w-3.5" />}
-          >
-            New discovery job
-          </Button>
+          {canWriteDiscovery && (
+            <Button
+              onClick={() => setShowCreate(true)}
+              icon={<Plus className="h-3.5 w-3.5" />}
+            >
+              New discovery job
+            </Button>
+          )}
         </div>
 
         {/* Compare panel */}
@@ -889,7 +898,7 @@ export function DiscoveryPage() {
                         className="py-3 pr-4"
                         onClick={(e) => e.stopPropagation()}
                       >
-                        {job.status === "pending" && (
+                        {canWriteDiscovery && job.status === "pending" && (
                           <Button
                             variant="secondary"
                             size="sm"
@@ -900,7 +909,7 @@ export function DiscoveryPage() {
                             ▶ Start
                           </Button>
                         )}
-                        {job.status === "running" && (
+                        {canWriteDiscovery && job.status === "running" && (
                           <Button
                             variant="danger"
                             size="sm"

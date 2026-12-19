@@ -9,6 +9,7 @@ import {
 } from "../api/hooks/use-discovery";
 import { cn } from "../lib/utils";
 import { useAuth } from "../lib/auth";
+import { useCan } from "../lib/permissions";
 import {
   DISCOVERY_METHODS,
   type DiscoveryMethod,
@@ -438,6 +439,8 @@ function ProgressIndicator({ step, total }: ProgressProps) {
 export function OnboardingWizard() {
   const { data: networksData, isLoading, isError } = useNetworks();
   const { authRequired } = useAuth();
+  // The wizard starts by adding a network, which only an admin may do.
+  const canCreateNetwork = useCan("POST", "/networks");
   const navigate = useNavigate();
 
   const [dismissed, setDismissed] = useState(
@@ -472,7 +475,9 @@ export function OnboardingWizard() {
 
   // Only show after a successful networks response with zero items. A failed
   // request (e.g. 401 while signed out) must not be read as "no networks".
-  if (isLoading || isError || dismissed || authRequired) return null;
+  if (isLoading || isError || dismissed || authRequired || !canCreateNetwork) {
+    return null;
+  }
   const total = networksData?.pagination?.total_items;
   if (total === undefined || total > 0) return null;
 

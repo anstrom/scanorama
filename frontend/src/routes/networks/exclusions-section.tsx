@@ -8,6 +8,7 @@ import {
 import { Skeleton } from "../../components";
 import { AddExclusionModal } from "../../components/add-exclusion-modal";
 import { useToast } from "../../components/toast-provider";
+import { useCan } from "../../lib/permissions";
 import type { NetworkExclusionResponse } from "./constants";
 
 // ── Exclusions section (used in detail panel) ─────────────────────────────────
@@ -20,6 +21,8 @@ export function ExclusionsSection({ networkId }: ExclusionsSectionProps) {
   const [showAdd, setShowAdd] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const { toast } = useToast();
+  const canAdd = useCan("POST", `/networks/${networkId}/exclusions`);
+  const canDelete = useCan("DELETE", "/exclusions/x");
 
   const { data: exclusions, isLoading } = useNetworkExclusions(networkId);
   const { mutateAsync: deleteExclusion, isPending: isDeleting } =
@@ -44,14 +47,16 @@ export function ExclusionsSection({ networkId }: ExclusionsSectionProps) {
     <section>
       <div className="flex items-center justify-between mb-3">
         <h3 className="text-xs font-medium text-text-primary">Exclusions</h3>
-        <button
-          type="button"
-          onClick={() => setShowAdd(true)}
-          className="flex items-center gap-1 text-xs text-accent hover:text-accent/80 transition-colors"
-        >
-          <Plus className="h-3 w-3" />
-          Add
-        </button>
+        {canAdd && (
+          <button
+            type="button"
+            onClick={() => setShowAdd(true)}
+            className="flex items-center gap-1 text-xs text-accent hover:text-accent/80 transition-colors"
+          >
+            <Plus className="h-3 w-3" />
+            Add
+          </button>
+        )}
       </div>
 
       {isLoading ? (
@@ -98,7 +103,7 @@ export function ExclusionsSection({ networkId }: ExclusionsSectionProps) {
                     Delete
                   </Button>
                 </div>
-              ) : (
+              ) : canDelete ? (
                 <button
                   type="button"
                   onClick={() => setConfirmDeleteId(ex.id ?? null)}
@@ -107,7 +112,7 @@ export function ExclusionsSection({ networkId }: ExclusionsSectionProps) {
                 >
                   <Trash2 className="h-3 w-3" />
                 </button>
-              )}
+              ) : null}
             </div>
           ))}
         </div>

@@ -27,6 +27,7 @@ import {
 import type { components } from "../api/types";
 import { ColumnToggle } from "../components/column-toggle";
 import type { ColumnDef } from "../components/column-toggle";
+import { useCan } from "../lib/permissions";
 
 type ScheduleResponse = components["schemas"]["handlers.ScheduleResponse"];
 
@@ -135,6 +136,7 @@ function RunNowButton({
 }) {
   const { mutateAsync: runSchedule, isPending } = useRunSchedule();
   const { toast } = useToast();
+  const canRun = useCan("POST", `/schedules/${schedule.id ?? ""}/run`);
   const disabled = !schedule.enabled;
   const reason = disabled ? "Enable the schedule to run it" : "Run now";
 
@@ -149,6 +151,7 @@ function RunNowButton({
     }
   }
 
+  if (!canRun) return null;
   if (compact) {
     return (
       <button
@@ -276,6 +279,13 @@ function ScheduleDetailPanel({
     useDeleteSchedule();
 
   const isToggling = isEnabling || isDisabling;
+  const canRun = useCan("POST", `/schedules/${s.id ?? ""}/run`);
+  const canToggle = useCan(
+    "POST",
+    `/schedules/${s.id ?? ""}/${s.enabled ? "disable" : "enable"}`,
+  );
+  const canEdit = useCan("PUT", `/schedules/${s.id ?? ""}`);
+  const canDelete = useCan("DELETE", `/schedules/${s.id ?? ""}`);
 
   async function handleToggleEnabled() {
     setActionError(null);
@@ -351,56 +361,62 @@ function ScheduleDetailPanel({
         </div>
 
         {/* Action bar */}
-        <div className="flex items-center gap-2 px-5 py-3 border-b border-border shrink-0">
-          <RunNowButton schedule={s} />
+        {(canRun || canToggle || canEdit || canDelete) && (
+          <div className="flex items-center gap-2 px-5 py-3 border-b border-border shrink-0">
+            <RunNowButton schedule={s} />
 
-          <Button
-            variant="secondary"
-            onClick={() => void handleToggleEnabled()}
-            loading={isToggling}
-            className="text-xs h-7 px-3"
-          >
-            {s.enabled ? "Disable" : "Enable"}
-          </Button>
-
-          <Button
-            variant="secondary"
-            onClick={() => setShowEditModal(true)}
-            className="text-xs h-7 px-3"
-          >
-            <Pencil className="h-3 w-3 mr-1" />
-            Edit
-          </Button>
-
-          {!showDeleteConfirm ? (
-            <Button
-              variant="danger"
-              onClick={() => setShowDeleteConfirm(true)}
-              className="text-xs h-7 px-3"
-            >
-              Delete
-            </Button>
-          ) : (
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-text-muted">Confirm delete?</span>
-              <Button
-                variant="danger"
-                onClick={() => void handleDelete()}
-                loading={isDeleting}
-                className="text-xs h-7 px-3"
-              >
-                Yes, delete
-              </Button>
+            {canToggle && (
               <Button
                 variant="secondary"
-                onClick={() => setShowDeleteConfirm(false)}
+                onClick={() => void handleToggleEnabled()}
+                loading={isToggling}
                 className="text-xs h-7 px-3"
               >
-                Cancel
+                {s.enabled ? "Disable" : "Enable"}
               </Button>
-            </div>
-          )}
-        </div>
+            )}
+
+            {canEdit && (
+              <Button
+                variant="secondary"
+                onClick={() => setShowEditModal(true)}
+                className="text-xs h-7 px-3"
+              >
+                <Pencil className="h-3 w-3 mr-1" />
+                Edit
+              </Button>
+            )}
+
+            {!canDelete ? null : !showDeleteConfirm ? (
+              <Button
+                variant="danger"
+                onClick={() => setShowDeleteConfirm(true)}
+                className="text-xs h-7 px-3"
+              >
+                Delete
+              </Button>
+            ) : (
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-text-muted">Confirm delete?</span>
+                <Button
+                  variant="danger"
+                  onClick={() => void handleDelete()}
+                  loading={isDeleting}
+                  className="text-xs h-7 px-3"
+                >
+                  Yes, delete
+                </Button>
+                <Button
+                  variant="secondary"
+                  onClick={() => setShowDeleteConfirm(false)}
+                  className="text-xs h-7 px-3"
+                >
+                  Cancel
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Inline error */}
         {actionError && (
@@ -531,6 +547,7 @@ export function SchedulesPage() {
   const [selectedSchedule, setSelectedSchedule] =
     useState<ScheduleResponse | null>(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const canCreate = useCan("POST", "/schedules");
   const [colVis, setColVis] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(SCHEDULE_COLUMNS.map((c) => [c.key, true])),
   );
@@ -605,13 +622,15 @@ export function SchedulesPage() {
           onToggle={toggleCol}
         />
 
-        <Button
-          onClick={() => setShowCreateModal(true)}
-          className="text-xs h-7 px-3"
-        >
-          <Plus className="h-3 w-3 mr-1" />
-          Create schedule
-        </Button>
+        {canCreate && (
+          <Button
+            onClick={() => setShowCreateModal(true)}
+            className="text-xs h-7 px-3"
+          >
+            <Plus className="h-3 w-3 mr-1" />
+            Create schedule
+          </Button>
+        )}
       </div>
 
       {/* Table */}

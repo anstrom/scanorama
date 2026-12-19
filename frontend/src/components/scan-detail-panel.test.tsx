@@ -19,6 +19,7 @@ vi.mock("./toast-provider", () => ({
 }));
 
 import { ScanDetailPanel } from "./scan-detail-panel";
+import { markSignedIn, resetAuthForTests } from "../lib/auth";
 
 type PanelScan = React.ComponentProps<typeof ScanDetailPanel>["scan"];
 
@@ -32,7 +33,10 @@ function makeScan(overrides: Record<string, unknown> = {}): PanelScan {
   } as unknown as PanelScan;
 }
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  resetAuthForTests();
+});
 
 describe("ScanDetailPanel Rescan targets", () => {
   it("passes the scan's targets to onScanAgain", async () => {
@@ -85,5 +89,53 @@ describe("ScanDetailPanel Rescan targets", () => {
     expect(
       screen.queryByRole("button", { name: /rescan targets/i }),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe("ScanDetailPanel per role", () => {
+  function renderPanel(status: string) {
+    render(
+      <ScanDetailPanel
+        scan={makeScan({ status })}
+        onClose={vi.fn()}
+        onScanAgain={vi.fn()}
+      />,
+    );
+  }
+
+  it("shows a reader no Stop scan on a running scan", () => {
+    markSignedIn({ display_name: "Ada", auth_method: "oidc", role: "readonly" });
+    renderPanel("running");
+    expect(
+      screen.queryByRole("button", { name: /stop scan/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows a reader no Rescan targets or Delete on a finished scan", () => {
+    markSignedIn({ display_name: "Ada", auth_method: "oidc", role: "readonly" });
+    renderPanel("completed");
+    expect(
+      screen.queryByRole("button", { name: /rescan targets/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /delete/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows an operator Stop scan on a running scan", () => {
+    markSignedIn({ display_name: "Ada", auth_method: "oidc", role: "operator" });
+    renderPanel("running");
+    expect(
+      screen.getByRole("button", { name: /stop scan/i }),
+    ).toBeInTheDocument();
+  });
+
+  it("shows an operator Rescan targets and Delete on a finished scan", () => {
+    markSignedIn({ display_name: "Ada", auth_method: "oidc", role: "operator" });
+    renderPanel("completed");
+    expect(
+      screen.getByRole("button", { name: /rescan targets/i }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /delete/i })).toBeInTheDocument();
   });
 });

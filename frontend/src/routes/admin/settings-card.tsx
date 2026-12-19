@@ -5,6 +5,7 @@ import { Skeleton } from "../../components";
 import { cn } from "../../lib/utils";
 import { Button } from "../../components/button";
 import { useToast } from "../../components/toast-provider";
+import { useCan } from "../../lib/permissions";
 
 // ── Section 3 — Settings editor ───────────────────────────────────────────────
 
@@ -36,8 +37,10 @@ const RESTART_REQUIRED = new Set<string>([]);
 
 function SettingField({
   setting,
+  readOnly,
 }: {
   setting: { key: string; value: string; type: string; description: string };
+  readOnly: boolean;
 }) {
   const { toast } = useToast();
   const [localValue, setLocalValue] = useState(setting.value);
@@ -99,6 +102,7 @@ function SettingField({
           <select
             value={localValue}
             onChange={(e) => handleChange(e.target.value)}
+            disabled={readOnly}
             className={cn(
               "px-2 py-1 text-xs rounded border border-border",
               "bg-surface text-text-primary",
@@ -113,6 +117,7 @@ function SettingField({
             type={setting.type === "int" ? "number" : "text"}
             value={localValue}
             onChange={(e) => handleChange(e.target.value)}
+            readOnly={readOnly}
             className={cn(
               "px-2 py-1 text-xs rounded border border-border w-28",
               "bg-surface text-text-primary placeholder:text-text-muted",
@@ -120,15 +125,17 @@ function SettingField({
             )}
           />
         )}
-        <Button
-          onClick={() => void handleSave()}
-          loading={isPending}
-          disabled={!dirty}
-          icon={<Save className="h-3 w-3" />}
-          className="text-xs h-7 px-2"
-        >
-          Save
-        </Button>
+        {!readOnly && (
+          <Button
+            onClick={() => void handleSave()}
+            loading={isPending}
+            disabled={!dirty}
+            icon={<Save className="h-3 w-3" />}
+            className="text-xs h-7 px-2"
+          >
+            Save
+          </Button>
+        )}
       </div>
     </div>
   );
@@ -137,6 +144,7 @@ function SettingField({
 export function SettingsCard() {
   const { data: settings = [], isLoading } = useSettings();
   const [activeTab, setActiveTab] = useState("scanning");
+  const canEdit = useCan("PUT", "/admin/settings");
   const tabs = Object.entries(SETTING_SECTIONS);
   const activeSection = SETTING_SECTIONS[activeTab]!;
   const sectionSettings = settings.filter((s) =>
@@ -188,7 +196,7 @@ export function SettingsCard() {
           </p>
         ) : (
           sectionSettings.map((s) => (
-            <SettingField key={s.key} setting={s} />
+            <SettingField key={s.key} setting={s} readOnly={!canEdit} />
           ))
         )}
       </div>

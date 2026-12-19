@@ -2,6 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { ExclusionsPage } from "./exclusions";
+import { markSignedIn, resetAuthForTests } from "../lib/auth";
 
 vi.mock("../api/hooks/use-networks", () => ({
   useGlobalExclusions: vi.fn(),
@@ -82,6 +83,7 @@ function makeQueryResult(overrides = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  resetAuthForTests();
   mockUseGlobalExclusions.mockReturnValue(makeQueryResult());
   mockUseDeleteExclusion.mockReturnValue(makeDeleteResult());
 });
@@ -266,5 +268,33 @@ describe("ExclusionsPage", () => {
         name: /delete exclusion 192\.168\.100\.0\/24/i,
       }),
     ).toBeInTheDocument();
+  });
+});
+
+// ── Role-aware write controls ─────────────────────────────────────────────────
+
+describe("ExclusionsPage — role-aware write controls", () => {
+  it.each(["readonly", "operator"] as const)(
+    "shows the %s role the exclusions but no add or delete controls",
+    (role) => {
+      markSignedIn({ display_name: "Ada", auth_method: "oidc", role });
+      render(<ExclusionsPage />);
+      expect(screen.getByText("10.0.0.0/8")).toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: /add exclusion/i }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryAllByRole("button", { name: /delete exclusion/i }),
+      ).toHaveLength(0);
+    },
+  );
+
+  it("shows an admin the add and delete controls", () => {
+    markSignedIn({ display_name: "Ada", auth_method: "oidc", role: "admin" });
+    render(<ExclusionsPage />);
+    expect(screen.getByRole("button", { name: /add exclusion/i })).toBeInTheDocument();
+    expect(
+      screen.getAllByRole("button", { name: /delete exclusion/i }),
+    ).toHaveLength(mockExclusions.length);
   });
 });

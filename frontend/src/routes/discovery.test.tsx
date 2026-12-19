@@ -2,6 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { DiscoveryPage } from "./discovery";
+import { markSignedIn, resetAuthForTests } from "../lib/auth";
 
 vi.mock("../api/hooks/use-discovery", () => ({
   useDiscoveryJobs: vi.fn(),
@@ -134,6 +135,7 @@ function makeStopMutationResult(overrides = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  resetAuthForTests();
   startMutateMock.mockReset();
   stopMutateMock.mockReset();
   mockUseDiscoveryJobs.mockReturnValue(makeUseDiscoveryJobsResult());
@@ -1103,5 +1105,65 @@ describe("DiscoveryPage — ?job= deep link", () => {
     expect(
       screen.queryByRole("dialog", { name: "Discovery job details" }),
     ).not.toBeInTheDocument();
+  });
+});
+
+// ── Role-aware write controls ─────────────────────────────────────────────────
+
+describe("DiscoveryPage — role-aware write controls", () => {
+  function signInAs(role: "operator" | "readonly") {
+    markSignedIn({ display_name: "Ada", auth_method: "oidc", role });
+  }
+
+  function openChangesWithSuggestion() {
+    mockUseSearch.mockReturnValue({ job: "job-1", tab: "changes" });
+    mockUseDiscoveryDiff.mockReturnValue({
+      data: {
+        job_id: "job-1",
+        new_hosts: [],
+        gone_hosts: [],
+        changed_hosts: [],
+        unchanged_count: 5,
+        suggestions: [
+          {
+            id: "s1",
+            host_id: "h1",
+            device_id: "d1",
+            confidence_score: 80,
+            confidence_reason: "Same MAC",
+            dismissed: false,
+            created_at: new Date().toISOString(),
+          },
+        ],
+      },
+      isLoading: false,
+      isError: false,
+    } as unknown as ReturnType<typeof useDiscoveryDiff>);
+    render(<DiscoveryPage />);
+    return within(screen.getByTestId("suggestion-card"));
+  }
+
+  it("shows a reader no write controls", () => {
+    signInAs("readonly");
+    const card = openChangesWithSuggestion();
+    expect(card.getByText("Same MAC")).toBeInTheDocument();
+    expect(card.queryByRole("button", { name: /accept/i })).not.toBeInTheDocument();
+    expect(card.queryByRole("button", { name: /dismiss/i })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /new discovery job/i }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /start/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /stop/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /compare runs/i })).toBeInTheDocument();
+  });
+
+  it("lets an operator run discovery jobs but not decide device suggestions", () => {
+    signInAs("operator");
+    const card = openChangesWithSuggestion();
+    expect(card.queryByRole("button", { name: /accept/i })).not.toBeInTheDocument();
+    expect(card.queryByRole("button", { name: /dismiss/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /new discovery job/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /start/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /stop/i })).toBeInTheDocument();
   });
 });
