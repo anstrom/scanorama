@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NetworksPage } from "./networks";
 import { ToastProvider } from "../components/toast-provider";
+import { markSignedIn, resetAuthForTests } from "../lib/auth";
 
 // ── Mock hooks ────────────────────────────────────────────────────────────────
 
@@ -244,6 +245,7 @@ function makeUseNetworkDiscoveryJobsResult(overrides = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  resetAuthForTests();
   mockUseNetworks.mockReturnValue(makeUseNetworksResult());
   mockUseNetworkExclusions.mockReturnValue(makeUseNetworkExclusionsResult());
   mockUseEnableNetwork.mockReturnValue(
@@ -1072,5 +1074,106 @@ describe("NetworksPage — discovery job errors", () => {
         "network size too large (/8), maximum allowed is /16",
       ),
     ).toBeInTheDocument();
+  });
+});
+
+// ── Role-aware write controls ─────────────────────────────────────────────────
+
+describe("NetworksPage — role-aware write controls", () => {
+  const jobs = [
+    { ...completedJob, id: "job-p", name: "Pending sweep", status: "pending" },
+    { ...completedJob, id: "job-r", name: "Running sweep", status: "running" },
+    completedJob,
+  ];
+
+  function signInAs(role: "operator" | "readonly") {
+    markSignedIn({ display_name: "Ada", auth_method: "oidc", role });
+  }
+
+  function withJobsAndExclusions() {
+    mockUseDiscoveryJobs.mockReturnValue(
+      makeUseDiscoveryJobsResult({
+        data: { data: jobs, pagination: onePage },
+      }),
+    );
+    mockUseNetworkDiscoveryJobs.mockReturnValue(
+      makeUseNetworkDiscoveryJobsResult({
+        data: { data: [completedJob], pagination: onePage },
+      }),
+    );
+    mockUseNetworkExclusions.mockReturnValue(
+      makeUseNetworkExclusionsResult({
+        data: [{ id: "ex-1", excluded_cidr: "192.168.1.5/32" }],
+      }),
+    );
+  }
+
+  async function openPanel() {
+    render(<NetworksPage />);
+    await userEvent.click(screen.getByText("Office LAN").closest("tr")!);
+    return screen.getByRole("dialog", { name: /network details/i });
+  }
+
+  async function openTab(panel: HTMLElement, name: RegExp) {
+    await userEvent.click(within(panel).getByRole("button", { name }));
+  }
+
+  it("shows a reader no write controls", async () => {
+    signInAs("readonly");
+    withJobsAndExclusions();
+    const panel = await openPanel();
+
+    for (const name of [/add network/i, /new discovery/i, /start/i, /stop/i, /run again/i]) {
+      expect(screen.queryAllByRole("button", { name })).toHaveLength(0);
+    }
+    for (const name of [
+      /^disable$/i,
+      /^edit$/i,
+      /^discover$/i,
+      /scan hosts/i,
+      /smart scan/i,
+      /^delete$/i,
+    ]) {
+      expect(within(panel).queryByRole("button", { name })).not.toBeInTheDocument();
+    }
+
+    await openTab(panel, /^discoveries$/i);
+    expect(within(panel).queryByRole("button", { name: /run new/i })).not.toBeInTheDocument();
+    expect(within(panel).queryByRole("button", { name: /run again/i })).not.toBeInTheDocument();
+
+    await openTab(panel, /^exclusions$/i);
+    expect(within(panel).getByText("192.168.1.5/32")).toBeInTheDocument();
+    expect(within(panel).queryByRole("button", { name: /^add$/i })).not.toBeInTheDocument();
+    expect(
+      within(panel).queryByRole("button", { name: /delete exclusion/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("lets an operator discover and scan but not change networks or exclusions", async () => {
+    signInAs("operator");
+    withJobsAndExclusions();
+    const panel = await openPanel();
+
+    expect(screen.queryByRole("button", { name: /add network/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /new discovery/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /start/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /stop/i })).toBeInTheDocument();
+
+    expect(within(panel).getByRole("button", { name: /^discover$/i })).toBeInTheDocument();
+    expect(within(panel).getByRole("button", { name: /scan hosts/i })).toBeInTheDocument();
+    expect(within(panel).getByRole("button", { name: /smart scan/i })).toBeInTheDocument();
+    for (const name of [/^disable$/i, /^edit$/i, /^delete$/i]) {
+      expect(within(panel).queryByRole("button", { name })).not.toBeInTheDocument();
+    }
+
+    await openTab(panel, /^discoveries$/i);
+    expect(within(panel).getByRole("button", { name: /run new/i })).toBeInTheDocument();
+    expect(within(panel).getByRole("button", { name: /run again/i })).toBeInTheDocument();
+
+    await openTab(panel, /^exclusions$/i);
+    expect(within(panel).queryByRole("button", { name: /^add$/i })).not.toBeInTheDocument();
+    expect(
+      within(panel).queryByRole("button", { name: /delete exclusion/i }),
+    ).not.toBeInTheDocument();
   });
 });

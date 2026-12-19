@@ -10,6 +10,7 @@ import { Skeleton, PaginationBar, StatusBadge } from "../../components";
 import { useToast } from "../../components/toast-provider";
 import { DiscoveryJobError } from "../../components/discovery-job-error";
 import { DiscoveryUnprivilegedNote } from "../../components/discovery-unprivileged-note";
+import { useCan } from "../../lib/permissions";
 import { formatRelativeTime } from "../../lib/utils";
 import {
   DISCOVERY_METHOD_LABELS,
@@ -38,6 +39,8 @@ export function NetworkDiscoveriesTab({ network }: NetworkDiscoveriesTabProps) {
   const jobs = data?.data ?? [];
   const totalPages = data?.pagination?.total_pages ?? 1;
 
+  const canDiscover = useCan("POST", `/networks/${network.id ?? ""}/discover`);
+  const canRerun = useCan("POST", "/discovery");
   const { mutate: startDiscovery } = useStartNetworkDiscovery();
   const { mutate: rerunDiscovery, isPending: isRerunning } =
     useRerunDiscovery();
@@ -77,27 +80,29 @@ export function NetworkDiscoveriesTab({ network }: NetworkDiscoveriesTabProps) {
             <ScanSearch className="h-3.5 w-3.5 text-text-muted" />
             Discovery history
           </h3>
-          <Button
-            variant="secondary"
-            size="sm"
-            className="h-6 px-2 text-[11px]"
-            onClick={() =>
-              startDiscovery(network.id ?? "", {
-                onSuccess: () => toast.success("Discovery job started"),
-                // The API's 400 and 409 messages say why it was refused.
-                onError: (err) => toast.error(err.message),
-              })
-            }
-            disabled={!(network.is_active ?? false)}
-            title={
-              network.is_active
-                ? undefined
-                : "Enable this network to run discovery"
-            }
-          >
-            <Play className="h-3 w-3 mr-1" />
-            Run new
-          </Button>
+          {canDiscover && (
+            <Button
+              variant="secondary"
+              size="sm"
+              className="h-6 px-2 text-[11px]"
+              onClick={() =>
+                startDiscovery(network.id ?? "", {
+                  onSuccess: () => toast.success("Discovery job started"),
+                  // The API's 400 and 409 messages say why it was refused.
+                  onError: (err) => toast.error(err.message),
+                })
+              }
+              disabled={!(network.is_active ?? false)}
+              title={
+                network.is_active
+                  ? undefined
+                  : "Enable this network to run discovery"
+              }
+            >
+              <Play className="h-3 w-3 mr-1" />
+              Run new
+            </Button>
+          )}
         </div>
 
         {isLoading ? (
@@ -163,23 +168,25 @@ export function NetworkDiscoveriesTab({ network }: NetworkDiscoveriesTabProps) {
                 </div>
                 <div className="shrink-0 flex items-center gap-3">
                 <DiscoveryJobDetailsButton job={job} onOpen={openJob} />
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleRerun(job);
-                  }}
-                  disabled={isRerunning || !(network.is_active ?? false)}
-                  className="shrink-0 flex items-center gap-1 text-[11px] text-text-muted hover:text-accent transition-colors disabled:opacity-50"
-                  title={
-                    network.is_active
-                      ? "Run again"
-                      : "Enable this network to run discovery"
-                  }
-                >
-                  <RefreshCw className="h-3 w-3" />
-                  Run again
-                </button>
+                {canRerun && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleRerun(job);
+                    }}
+                    disabled={isRerunning || !(network.is_active ?? false)}
+                    className="shrink-0 flex items-center gap-1 text-[11px] text-text-muted hover:text-accent transition-colors disabled:opacity-50"
+                    title={
+                      network.is_active
+                        ? "Run again"
+                        : "Enable this network to run discovery"
+                    }
+                  >
+                    <RefreshCw className="h-3 w-3" />
+                    Run again
+                  </button>
+                )}
                 </div>
               </div>
             ))}

@@ -9,6 +9,7 @@ import {
 } from "../api/hooks/use-networks";
 import { Skeleton } from "../components";
 import { AddExclusionModal } from "../components/add-exclusion-modal";
+import { useCan } from "../lib/permissions";
 import { formatAbsoluteTime, formatRelativeTime, cn } from "../lib/utils";
 import type { components } from "../api/types";
 
@@ -54,6 +55,8 @@ export function ExclusionsPage() {
   const { data: exclusions, isLoading } = useGlobalExclusions();
   const { mutate: deleteExclusion, isPending: isDeleting } =
     useDeleteExclusion();
+  const canAdd = useCan("POST", "/exclusions");
+  const canDelete = useCan("DELETE", "/exclusions/x");
 
   function handleSort(column: string) {
     if (sortBy === column) {
@@ -99,13 +102,15 @@ export function ExclusionsPage() {
 
         <div className="flex-1" />
 
-        <Button
-          onClick={() => setShowAdd(true)}
-          className="text-xs h-7 px-3 shrink-0"
-        >
-          <Plus className="h-3 w-3 mr-1" />
-          Add exclusion
-        </Button>
+        {canAdd && (
+          <Button
+            onClick={() => setShowAdd(true)}
+            className="text-xs h-7 px-3 shrink-0"
+          >
+            <Plus className="h-3 w-3 mr-1" />
+            Add exclusion
+          </Button>
+        )}
       </div>
 
       {/* Table */}
@@ -214,7 +219,7 @@ export function ExclusionsPage() {
                           Confirm
                         </button>
                       </div>
-                    ) : (
+                    ) : canDelete ? (
                       <button
                         type="button"
                         onClick={() => handleDelete(excl.id ?? "")}
@@ -223,7 +228,7 @@ export function ExclusionsPage() {
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
-                    )}
+                    ) : null}
                   </td>
                 </tr>
               ))

@@ -30,6 +30,7 @@ import {
   DiscoveryUnprivilegedNote,
   UNPRIVILEGED_DISCOVERY_HINT,
 } from "../components/discovery-unprivileged-note";
+import { useCan } from "../lib/permissions";
 import { formatRelativeTime } from "../lib/utils";
 import { cn } from "../lib/utils";
 import type { components } from "../api/types";
@@ -151,7 +152,8 @@ function confidenceBadgeClass(score: number): string {
   return "bg-danger/10 text-danger border border-danger/20";
 }
 
-function SuggestionCard({ suggestion, host }: {
+function SuggestionCard({ suggestion, host, canDecide }: {
+  canDecide: boolean;
   suggestion: DeviceSuggestion;
   host?: DiscoveryDiffHost;
 }) {
@@ -208,25 +210,27 @@ function SuggestionCard({ suggestion, host }: {
       {suggestion.confidence_reason && (
         <p className="text-text-muted break-words">{suggestion.confidence_reason}</p>
       )}
-      <div className="flex flex-wrap gap-1.5">
-        <Button
-          size="sm"
-          onClick={() => void review("link")}
-          loading={isAccepting}
-          disabled={isDismissing}
-        >
-          Link to device
-        </Button>
-        <Button
-          variant="secondary"
-          size="sm"
-          onClick={() => void review("separate")}
-          loading={isDismissing}
-          disabled={isAccepting}
-        >
-          Keep separate
-        </Button>
-      </div>
+      {canDecide && (
+        <div className="flex flex-wrap gap-1.5">
+          <Button
+            size="sm"
+            onClick={() => void review("link")}
+            loading={isAccepting}
+            disabled={isDismissing}
+          >
+            Link to device
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => void review("separate")}
+            loading={isDismissing}
+            disabled={isAccepting}
+          >
+            Keep separate
+          </Button>
+        </div>
+      )}
     </div>
   );
 }
@@ -238,6 +242,9 @@ interface ChangesTabProps {
 }
 
 function ChangesTab({ diff, isLoading, isError }: ChangesTabProps) {
+  // Both decisions require host write access, even for users who can run discovery.
+  const canDecide = useCan("POST", "/devices/suggestions/x/accept");
+
   if (isLoading) {
     return (
       <div className="space-y-2">
@@ -305,12 +312,14 @@ function ChangesTab({ diff, isLoading, isError }: ChangesTabProps) {
             <h4 className="text-xs font-medium text-warning mb-2">
               Device Suggestions ({activeSuggestions.length})
             </h4>
-            <p className="mb-2 text-xs text-text-muted">
-              Linking preserves host history. Keeping them separate hides this match until the evidence changes.
-            </p>
+            {canDecide && (
+              <p className="mb-2 text-xs text-text-muted">
+                Linking preserves host history. Keeping them separate hides this match until the evidence changes.
+              </p>
+            )}
             <div className="space-y-2">
               {activeSuggestions.map((s) => (
-                <SuggestionCard key={s.id} suggestion={s} host={hosts.get(s.host_id)} />
+                <SuggestionCard key={s.id} suggestion={s} host={hosts.get(s.host_id)} canDecide={canDecide} />
               ))}
             </div>
           </section>
@@ -752,6 +761,8 @@ export function DiscoveryPage() {
 
   const { mutate: startDiscovery } = useStartDiscovery();
   const { mutate: stopDiscovery } = useStopDiscovery();
+  // Create, start and stop all POST below /discovery.
+  const canWriteDiscovery = useCan("POST", "/discovery");
   const { toast } = useToast();
   // The API's 400 and 409 messages say why a start or stop was refused.
   const onActionError = {
@@ -788,12 +799,14 @@ export function DiscoveryPage() {
           >
             Compare runs
           </Button>
-          <Button
-            onClick={() => setShowCreate(true)}
-            icon={<Plus className="h-3.5 w-3.5" />}
-          >
-            New discovery job
-          </Button>
+          {canWriteDiscovery && (
+            <Button
+              onClick={() => setShowCreate(true)}
+              icon={<Plus className="h-3.5 w-3.5" />}
+            >
+              New discovery job
+            </Button>
+          )}
         </div>
 
         {/* Compare panel */}
@@ -915,7 +928,7 @@ export function DiscoveryPage() {
                         className="py-3 pr-4"
                         onClick={(e) => e.stopPropagation()}
                       >
-                        {job.status === "pending" && (
+                        {canWriteDiscovery && job.status === "pending" && (
                           <Button
                             variant="secondary"
                             size="sm"
@@ -926,7 +939,7 @@ export function DiscoveryPage() {
                             ▶ Start
                           </Button>
                         )}
-                        {job.status === "running" && (
+                        {canWriteDiscovery && job.status === "running" && (
                           <Button
                             variant="danger"
                             size="sm"
