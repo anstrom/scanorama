@@ -64,6 +64,9 @@ type Signals struct {
 	// folded into nmap's <extraports> are never stored, so its absence
 	// proves nothing.
 	HasClosedPort bool
+	// ClosedPorts lists the ports whose latest stored state is closed: a
+	// port that was probed and found shut, unlike a port never probed.
+	ClosedPorts []Port
 	// SNMPSysDescr and SNMPSysObjectID come from SNMP enrichment.
 	SNMPSysDescr    string
 	SNMPSysObjectID string
@@ -103,12 +106,14 @@ const (
 	EvidenceHostname     EvidenceSource = "hostname"
 	EvidencePort         EvidenceSource = "port"
 	EvidencePortCategory EvidenceSource = "port_category"
-	EvidenceMDNS         EvidenceSource = "mdns"
-	EvidenceBanner       EvidenceSource = "banner"
-	EvidenceSNMPDescr    EvidenceSource = "snmp_sysdescr"
-	EvidenceSNMPOID      EvidenceSource = "snmp_sysobjectid"
-	EvidenceHTTPTitle    EvidenceSource = "http_title"
-	EvidenceOpenWrt      EvidenceSource = "openwrt"
+	// EvidenceClosedPort is a port that was probed and found closed.
+	EvidenceClosedPort EvidenceSource = "closed_port"
+	EvidenceMDNS       EvidenceSource = "mdns"
+	EvidenceBanner     EvidenceSource = "banner"
+	EvidenceSNMPDescr  EvidenceSource = "snmp_sysdescr"
+	EvidenceSNMPOID    EvidenceSource = "snmp_sysobjectid"
+	EvidenceHTTPTitle  EvidenceSource = "http_title"
+	EvidenceOpenWrt    EvidenceSource = "openwrt"
 	// EvidenceManualReason is not a classifier signal: it holds the reason
 	// given with a manual device type, the only evidence a manual type keeps.
 	EvidenceManualReason EvidenceSource = "manual_reason"
@@ -210,6 +215,7 @@ func Classify(s Signals) Result {
 	scorePorts(t, s.OpenPorts)
 	scoreMDNS(t, s.MDNSServices)
 	scoreHostnames(t, s.Hostnames)
+	scoreMacWithoutLockdown(t, s)
 	if openWrt {
 		scoreOpenWrt(t, s.OpenPorts)
 	}
@@ -615,6 +621,36 @@ func pick(t *tally) Result {
 		return res.Evidence[i].Points > res.Evidence[j].Points
 	})
 	return res
+}
+
+// appleLockdownPort is lockdownd (iTunes Wi-Fi sync), which every iPhone,
+// iPad and Apple TV listens on and a Mac does not.
+const appleLockdownPort = "62078/tcp"
+
+// macWithoutLockdownPoints is what a closed lockdown port adds to Workstation
+// for a macOS guess. With the guess, capped at fuzzyOSCap, it clears
+// Threshold and outweighs the AirPlay ports a Mac's own receiver opens.
+const macWithoutLockdownPoints = 25
+
+var macOSName = regexp.MustCompile(`(?i)(?:^|\W)(?:macos|mac os x|os x)(?:\W|$)`)
+
+// scoreMacWithoutLockdown tells a Mac from the iOS devices nmap often gives
+// the same fingerprint ("Apple macOS 10.13 - 10.15 or iOS 11.0 - 13.4",
+// whose first osclass, the one stored, is an iOS phone). When the guess names
+// macOS and the lockdown port was probed and found closed, the iOS readings
+// are ruled out and the host is a Mac. A port never probed proves nothing.
+// The guess must name macOS itself: nmap names iOS, tvOS and watchOS
+// fingerprints after their Darwin kernel too ("Apple iOS 13.7 (Darwin 19.6.0)").
+func scoreMacWithoutLockdown(t *tally, s Signals) {
+	if !macOSName.MatchString(s.OSName) && !strings.EqualFold(strings.TrimSpace(s.OSFamily), "macos") {
+		return
+	}
+	for _, p := range s.ClosedPorts {
+		if portKey(p) == appleLockdownPort {
+			t.addPoints(EvidenceClosedPort, appleLockdownPort, Workstation, macWithoutLockdownPoints)
+			return
+		}
+	}
 }
 
 // openWrtPoints is what OpenWrt evidence adds to router or access point.

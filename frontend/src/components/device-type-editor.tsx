@@ -29,6 +29,7 @@ const EVIDENCE_LABELS: Record<EvidenceSource, string> = {
   hostname: "hostname",
   port: "open port",
   port_category: "port category",
+  closed_port: "closed port",
   mdns: "mDNS service",
   banner: "banner",
   snmp_sysdescr: "SNMP description",

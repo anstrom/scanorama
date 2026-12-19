@@ -62,6 +62,10 @@ func TestLoadDeviceTypeSignals_Success(t *testing.T) {
 	assert.Equal(t, 97, sig.OSAccuracy)
 	assert.Equal(t, "printer", sig.OSDeviceClass)
 	assert.True(t, sig.HasClosedPort, "22/tcp is closed")
+	assert.Equal(t, []devicetype.Port{
+		{Number: 161, Protocol: "udp", Category: "network", Service: "snmp"},
+		{Number: 22, Protocol: "tcp", Category: "remote", Service: "ssh"},
+	}, sig.ClosedPorts)
 	assert.Equal(t, devicetype.OSPortsOpenAndClosed, sig.OSPortEvidence)
 	assert.Equal(t, "HP ETHERNET MULTI-ENVIRONMENT", sig.SNMPSysDescr)
 	assert.Equal(t, ".1.3.6.1.4.1.11.2.3.9.1", sig.SNMPSysObjectID)
@@ -498,4 +502,10 @@ func TestListHostIDs_AppliesFiltersAndLimit(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []uuid.UUID{a}, ids)
 	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestHasTCP(t *testing.T) {
+	assert.False(t, hasTCP(nil))
+	assert.False(t, hasTCP([]devicetype.Port{{Number: 161, Protocol: "udp"}}), "only a udp port is closed")
+	assert.True(t, hasTCP([]devicetype.Port{{Number: 161, Protocol: "udp"}, {Number: 22, Protocol: "tcp"}}))
 }

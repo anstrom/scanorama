@@ -16,6 +16,11 @@ func pc(n int, proto, c string) Port { return Port{Number: n, Protocol: proto, C
 func ports(p ...Port) []Port         { return p }
 func names(n ...string) []string     { return n }
 
+// macOSOrIOS is an nmap match that cannot tell macOS from iOS; its first
+// osclass is iOS (a phone), which is what the scanner stores.
+const macOSOrIOS = "Apple macOS 10.13 (High Sierra) - 10.15 (Catalina) or iOS 11.0 - 13.4 " +
+	"(Darwin 17.0.0 - 19.6.0)"
+
 // exact marks the OS match in s as exact: accuracy 100, with the open and
 // closed TCP port nmap needs (port 80 has no rule, so it adds no points).
 func exact(s Signals) Signals {
@@ -85,6 +90,25 @@ func TestClassify_EachType(t *testing.T) {
 		},
 		{"workstation: DESKTOP- hostname", Signals{Hostnames: names("DESKTOP-4F2K9QZ")}, Workstation},
 		{"workstation: iMac hostname", Signals{Hostnames: names("Annas-iMac.local")}, Workstation},
+		{"workstation: default Mac hostname", Signals{Hostnames: names("Mac")}, Workstation},
+		{"workstation: possessive Mac hostname", Signals{Hostnames: names("Annas-Mac.local")}, Workstation},
+		{"workstation: duplicate Mac hostname", Signals{Hostnames: names("Mac-2")}, Workstation},
+		{
+			// nmap often names one fingerprint for macOS and iOS and lists the
+			// iOS phone class first, so the guess splits between workstation
+			// and phone; the hostname decides.
+			"workstation: Mac hostname with macOS-or-iOS guess and AirPlay",
+			Signals{
+				OSFamily:       "iOS",
+				OSName:         macOSOrIOS,
+				OSAccuracy:     94,
+				OSDeviceClass:  "phone",
+				OSPortEvidence: OSPortsOpenAndClosed,
+				OpenPorts:      ports(tcp(5000), tcp(7000), udp(5353)),
+				Hostnames:      names("Mac"),
+			},
+			Workstation,
+		},
 		{
 			"workstation: macOS",
 			exact(Signals{OSFamily: "macOS", OSName: "Apple macOS 13", Vendor: "Apple, Inc."}),
@@ -315,6 +339,13 @@ func TestClassify_HostnameBoundaries(t *testing.T) {
 	assert.Zero(t, Classify(Signals{Hostnames: names("proven-01")}).Scores[Appliance], "oven inside a word")
 	assert.Zero(t, Classify(Signals{Hostnames: names("pulseaudio")}).Scores[Energy], "pulse needs a MAC")
 	assert.Zero(t, Classify(Signals{Hostnames: names("milling-01")}).Scores[Climate], "mill inside a word")
+	assert.Zero(t, Classify(Signals{Hostnames: names("machine01")}).Scores[Workstation], "mac inside a word")
+	assert.Zero(t, Classify(Signals{Hostnames: names("emacs-build")}).Scores[Workstation], "mac inside a word")
+	assert.Zero(t, Classify(Signals{Hostnames: names("Johns-MacBook-Pro")}).Scores[Workstation], "MacBook is a laptop")
+	assert.Equal(t, 45, Classify(Signals{Hostnames: names("Annas-Mac-mini")}).Scores[Workstation],
+		"Mac and Mac mini count once")
+	assert.Zero(t, Classify(Signals{Hostnames: names("mac-0a1b2c")}).Scores[Workstation], "name from a MAC address")
+	assert.Zero(t, Classify(Signals{Hostnames: names("MAC filter AP")}).Scores[Workstation], "MAC in free text")
 }
 
 func TestValid(t *testing.T) {
@@ -756,6 +787,60 @@ func TestClassify_ManualOSCountsAsReliable(t *testing.T) {
 func TestClassify_WatchOS(t *testing.T) {
 	res := Classify(Signals{OSManual: true, OSFamily: "iOS", OSName: "watchOS 10"})
 	assert.Equal(t, Phone, res.Type)
+}
+
+// TestClassify_MacWithoutLockdown covers an Apple OS guess that names macOS
+// on a host whose 62078/tcp, which every iPhone, iPad and Apple TV opens, was
+// probed and found closed: the host is a Mac. The signals are those of an
+// unnamed Mac with its AirPlay receiver on.
+func TestClassify_MacWithoutLockdown(t *testing.T) {
+	mac := Signals{
+		OSFamily: "iOS", OSName: macOSOrIOS, OSAccuracy: 94, OSDeviceClass: "phone",
+		OSPortEvidence: OSPortsOpenAndClosed,
+		OpenPorts:      ports(tcp(5000), tcp(7000), udp(5353)),
+	}
+	withClosed := func(s Signals, closed ...Port) Signals {
+		s.ClosedPorts = closed
+		return s
+	}
+	tests := []struct {
+		name string
+		in   Signals
+		want Type
+	}{
+		{"macOS or iOS guess, 62078 closed", withClosed(mac, tcp(62078), tcp(22)), Workstation},
+		{"macOS guess, 62078 closed",
+			withClosed(Signals{OSFamily: "macOS", OSName: "Apple macOS 12 (Monterey)", OSAccuracy: 91,
+				OSPortEvidence: OSPortsOpenAndClosed, OpenPorts: ports(tcp(7000))}, tcp(62078)),
+			Workstation},
+		{"62078 not probed proves nothing", mac, Unknown},
+		{"62078 closed over udp is not lockdown", withClosed(mac, udp(62078)), Unknown},
+		{"iOS guess without macOS, 62078 closed",
+			withClosed(Signals{OSFamily: "iOS", OSName: "Apple iOS 14.0 - 15.6", OSAccuracy: 94,
+				OSPortEvidence: OSPortsOpenAndClosed, OpenPorts: ports(tcp(7000))}, tcp(62078)),
+			Unknown},
+		// nmap names iOS fingerprints after their Darwin kernel too.
+		{"iOS guess with a Darwin suffix, 62078 closed",
+			withClosed(Signals{OSFamily: "iOS", OSName: "Apple iOS 13.7 (Darwin 19.6.0)", OSAccuracy: 94,
+				OSPortEvidence: OSPortsOpenAndClosed, OpenPorts: ports(tcp(7000))}, tcp(62078)),
+			Unknown},
+		{"non-Apple guess, 62078 closed",
+			withClosed(Signals{OSFamily: "Linux", OSName: "Linux 5.4", OSAccuracy: 94,
+				OSPortEvidence: OSPortsOpenAndClosed, OpenPorts: ports(tcp(22))}, tcp(62078)),
+			Unknown},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := Classify(tt.in)
+			assert.Equal(t, tt.want, got.Type, "scores: %v", got.Scores)
+		})
+	}
+
+	res := Classify(withClosed(mac, tcp(62078)))
+	assert.Contains(t, res.Evidence, Evidence{Source: EvidenceClosedPort, Detail: "62078/tcp", Points: 25})
+
+	osX := Classify(Signals{OSName: "Apple OS X 10.10 (Yosemite)", ClosedPorts: ports(tcp(62078))})
+	assert.Equal(t, macWithoutLockdownPoints, osX.Scores[Workstation], "nmap also says OS X")
 }
 
 // TestClassify_IdentificationPortRules covers the port rules added for the

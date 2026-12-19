@@ -11475,6 +11475,7 @@ const docTemplate = `{
                         "hostname",
                         "port",
                         "port_category",
+                        "closed_port",
                         "mdns",
                         "banner",
                         "snmp_sysdescr",
