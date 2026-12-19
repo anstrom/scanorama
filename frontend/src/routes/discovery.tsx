@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { X, Plus, ArrowRight, GitCompare } from "lucide-react";
-import { useSearch } from "@tanstack/react-router";
+import { Link, useSearch } from "@tanstack/react-router";
+import { isConflict, isNotFound } from "../api/errors";
 import { useToast } from "../components/toast-provider";
 import { DISCOVERY_METHOD_LABELS } from "../lib/discovery-methods";
 import { Button } from "../components/button";
@@ -150,24 +151,26 @@ function confidenceBadgeClass(score: number): string {
   return "bg-danger/10 text-danger border border-danger/20";
 }
 
-function SuggestionCard({ suggestion }: { suggestion: DeviceSuggestion }) {
+function SuggestionCard({ suggestion, host }: {
+  suggestion: DeviceSuggestion;
+  host?: DiscoveryDiffHost;
+}) {
   const { toast } = useToast();
   const { mutateAsync: accept, isPending: isAccepting } = useAcceptSuggestion();
   const { mutateAsync: dismiss, isPending: isDismissing } = useDismissSuggestion();
 
-  async function handleAccept() {
+  async function review(action: "link" | "separate") {
     try {
-      await accept(suggestion.id);
-    } catch {
-      toast.error("Failed to accept suggestion.");
-    }
-  }
-
-  async function handleDismiss() {
-    try {
-      await dismiss(suggestion.id);
-    } catch {
-      toast.error("Failed to dismiss suggestion.");
+      const decide = action === "link" ? accept : dismiss;
+      await decide(suggestion.id);
+    } catch (error) {
+      if (isNotFound(error)) {
+        toast.error("This suggestion has changed or was already reviewed.");
+      } else if (isConflict(error)) {
+        toast.error("This host is already linked to another device.");
+      } else {
+        toast.error(action === "link" ? "Failed to accept suggestion." : "Failed to dismiss suggestion.");
+      }
     }
   }
 
@@ -176,36 +179,54 @@ function SuggestionCard({ suggestion }: { suggestion: DeviceSuggestion }) {
       className="bg-surface rounded border border-border p-3 text-xs space-y-2"
       data-testid="suggestion-card"
     >
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex items-start justify-between gap-2">
+        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 min-w-0">
+          <dt className="text-text-muted">Host</dt>
+          <dd className="break-all">
+            <span className="font-mono">{host?.ip_address || suggestion.host_id}</span>
+            {host?.hostname && <span className="ml-2 text-text-secondary">{host.hostname}</span>}
+          </dd>
+          <dt className="text-text-muted">Device</dt>
+          <dd className="break-all">
+            <Link to="/devices/$id" params={{ id: suggestion.device_id }}
+              className="font-medium text-accent hover:underline">
+              {suggestion.device_name || suggestion.device_id}
+            </Link>
+            {suggestion.device_name && (
+              <span className="ml-2 font-mono text-text-muted" title={suggestion.device_id}>
+                {suggestion.device_id.slice(0, 8)}
+              </span>
+            )}
+          </dd>
+        </dl>
         <span
           className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium ${confidenceBadgeClass(suggestion.confidence_score)}`}
         >
           {suggestion.confidence_score}%
         </span>
-        <div className="flex gap-1.5">
-          <Button
-            variant="primary"
-            size="sm"
-            onClick={() => void handleAccept()}
-            loading={isAccepting}
-            disabled={isDismissing}
-          >
-            Accept
-          </Button>
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => void handleDismiss()}
-            loading={isDismissing}
-            disabled={isAccepting}
-          >
-            Dismiss
-          </Button>
-        </div>
       </div>
       {suggestion.confidence_reason && (
-        <p className="text-text-muted">{suggestion.confidence_reason}</p>
+        <p className="text-text-muted break-words">{suggestion.confidence_reason}</p>
       )}
+      <div className="flex flex-wrap gap-1.5">
+        <Button
+          size="sm"
+          onClick={() => void review("link")}
+          loading={isAccepting}
+          disabled={isDismissing}
+        >
+          Link to device
+        </Button>
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={() => void review("separate")}
+          loading={isDismissing}
+          disabled={isAccepting}
+        >
+          Keep separate
+        </Button>
+      </div>
     </div>
   );
 }
@@ -277,18 +298,23 @@ function ChangesTab({ diff, isLoading, isError }: ChangesTabProps) {
 
       {(() => {
         const activeSuggestions = (diff.suggestions ?? []).filter((s) => !s.dismissed);
-        return activeSuggestions.length > 0 ? (
+        if (activeSuggestions.length === 0) return null;
+        const hosts = new Map([...diff.new_hosts, ...diff.changed_hosts].map((host) => [host.id, host]));
+        return (
           <section data-testid="suggestions-section">
             <h4 className="text-xs font-medium text-warning mb-2">
               Device Suggestions ({activeSuggestions.length})
             </h4>
+            <p className="mb-2 text-xs text-text-muted">
+              Linking preserves host history. Keeping them separate hides this match until the evidence changes.
+            </p>
             <div className="space-y-2">
               {activeSuggestions.map((s) => (
-                <SuggestionCard key={s.id} suggestion={s} />
+                <SuggestionCard key={s.id} suggestion={s} host={hosts.get(s.host_id)} />
               ))}
             </div>
           </section>
-        ) : null;
+        );
       })()}
     </div>
   );

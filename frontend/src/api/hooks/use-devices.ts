@@ -114,7 +114,8 @@ export function useAcceptSuggestion() {
       });
       if (error) throw new ApiError(response.status, error);
     },
-    onSuccess: () => {
+    // Another reviewer may have resolved the suggestion while it was open.
+    onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ["devices"] });
       queryClient.invalidateQueries({ queryKey: ["hosts"] });
       queryClient.invalidateQueries({ queryKey: ["discovery"] });
@@ -131,7 +132,7 @@ export function useDismissSuggestion() {
       });
       if (error) throw new ApiError(response.status, error);
     },
-    onSuccess: () => {
+    onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ["discovery"] });
     },
   });

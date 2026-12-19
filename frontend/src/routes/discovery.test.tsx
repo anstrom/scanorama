@@ -1,6 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { ApiError } from "../api/errors";
 import { DiscoveryPage } from "./discovery";
 
 vi.mock("../api/hooks/use-discovery", () => ({
@@ -19,6 +20,9 @@ vi.mock("../api/hooks/use-devices", () => ({
 
 vi.mock("@tanstack/react-router", () => ({
   useSearch: vi.fn().mockReturnValue({}),
+  Link: ({ to, params, children }: { to: string; params: { id: string }; children: React.ReactNode }) => (
+    <a href={to.replace("$id", params.id)}>{children}</a>
+  ),
 }));
 
 const mockToastSuccess = vi.fn();
@@ -853,9 +857,15 @@ describe("DiscoveryPage", () => {
   async function openChangesTabWithDiff(suggestions: DeviceSuggestion[] = []) {
     const diffData: DiscoveryDiff = {
       job_id: "job-1",
-      new_hosts: [],
+      new_hosts: [{
+        id: "h1", ip_address: "192.168.1.20", hostname: "laserjet", status: "up",
+        first_seen: "2026-08-02T10:00:00Z", last_seen: "2026-08-02T10:00:00Z",
+      }],
       gone_hosts: [],
-      changed_hosts: [],
+      changed_hosts: [{
+        id: "h2", ip_address: "192.168.1.21", status: "up",
+        first_seen: "2026-08-01T10:00:00Z", last_seen: "2026-08-02T10:00:00Z",
+      }],
       unchanged_count: 5,
       suggestions,
     };
@@ -889,6 +899,7 @@ describe("DiscoveryPage", () => {
         id: "s1",
         host_id: "h1",
         device_id: "d1",
+        device_name: "Office printer",
         confidence_score: 85,
         confidence_reason: "MAC address matches known device",
         dismissed: false,
@@ -898,6 +909,7 @@ describe("DiscoveryPage", () => {
         id: "s2",
         host_id: "h2",
         device_id: "d2",
+        device_name: "Reception tablet",
         confidence_score: 45,
         confidence_reason: "IP in known subnet",
         dismissed: false,
@@ -908,8 +920,37 @@ describe("DiscoveryPage", () => {
     expect(within(dialog).getByTestId("suggestions-section")).toBeInTheDocument();
     const cards = within(dialog).getAllByTestId("suggestion-card");
     expect(cards).toHaveLength(2);
+    expect(within(cards[0]).getByText("192.168.1.20")).toBeInTheDocument();
+    expect(within(cards[0]).getByText("laserjet")).toBeInTheDocument();
+    expect(within(cards[0]).getByText("Office printer")).toBeInTheDocument();
+    expect(within(cards[1]).getByText("192.168.1.21")).toBeInTheDocument();
+    expect(within(cards[1]).getByText("Reception tablet")).toBeInTheDocument();
+    expect(within(cards[1]).queryByText("laserjet")).not.toBeInTheDocument();
     expect(within(dialog).getByText("MAC address matches known device")).toBeInTheDocument();
     expect(within(dialog).getByText("IP in known subnet")).toBeInTheDocument();
+  });
+
+  it("distinguishes equally named devices and links to each record", async () => {
+    const ids = ["03b026b1-7e85-40ab-91ea-70e9d1853dd7", "ad3322de-ac03-425b-a06c-a4850f3b5046"];
+    const dialog = await openChangesTabWithDiff(ids.map((id) => ({
+      id: `s-${id}`, host_id: "h1", device_id: id, device_name: "Printer",
+      confidence_score: 70, dismissed: false, created_at: new Date().toISOString(),
+    })));
+    const cards = within(dialog).getAllByTestId("suggestion-card");
+    ids.forEach((id, i) => {
+      expect(within(cards[i]).getByRole("link", { name: "Printer" })).toHaveAttribute("href", `/devices/${id}`);
+      expect(within(cards[i]).getByText(id.slice(0, 8))).toBeInTheDocument();
+    });
+  });
+
+  it("identifies both records by ID if names and host details are unavailable", async () => {
+    const dialog = await openChangesTabWithDiff([{
+      id: "s3", host_id: "h3", device_id: "d3", device_name: "",
+      confidence_score: 60, dismissed: false, created_at: new Date().toISOString(),
+    }]);
+    const card = within(dialog).getByTestId("suggestion-card");
+    expect(within(card).getByText("h3")).toBeInTheDocument();
+    expect(within(card).getByText("d3")).toBeInTheDocument();
   });
 
   it("filters out dismissed suggestions", async () => {
@@ -918,6 +959,7 @@ describe("DiscoveryPage", () => {
         id: "s1",
         host_id: "h1",
         device_id: "d1",
+        device_name: "Office printer",
         confidence_score: 80,
         confidence_reason: "High confidence",
         dismissed: false,
@@ -927,6 +969,7 @@ describe("DiscoveryPage", () => {
         id: "s2",
         host_id: "h2",
         device_id: "d2",
+        device_name: "Reception tablet",
         confidence_score: 60,
         confidence_reason: "Should be hidden",
         dismissed: true,
@@ -945,6 +988,7 @@ describe("DiscoveryPage", () => {
         id: "s1",
         host_id: "h1",
         device_id: "d1",
+        device_name: "Office printer",
         confidence_score: 75,
         confidence_reason: "Good match",
         dismissed: false,
@@ -955,7 +999,7 @@ describe("DiscoveryPage", () => {
     expect(within(dialog).getByText("75%")).toBeInTheDocument();
   });
 
-  it("calls acceptSuggestion when Accept button is clicked", async () => {
+  it("calls acceptSuggestion when Link to device is clicked", async () => {
     const acceptMutateAsync = vi.fn().mockResolvedValue(undefined);
     mockUseAcceptSuggestion.mockReturnValue({
       mutateAsync: acceptMutateAsync,
@@ -967,6 +1011,7 @@ describe("DiscoveryPage", () => {
         id: "s1",
         host_id: "h1",
         device_id: "d1",
+        device_name: "Office printer",
         confidence_score: 80,
         confidence_reason: "Good",
         dismissed: false,
@@ -975,11 +1020,11 @@ describe("DiscoveryPage", () => {
     ];
     const dialog = await openChangesTabWithDiff(suggestions);
     const card = within(dialog).getByTestId("suggestion-card");
-    await userEvent.click(within(card).getByRole("button", { name: /accept/i }));
+    await userEvent.click(within(card).getByRole("button", { name: /link to device/i }));
     expect(acceptMutateAsync).toHaveBeenCalledWith("s1");
   });
 
-  it("calls dismissSuggestion when Dismiss button is clicked", async () => {
+  it("calls dismissSuggestion when Keep separate is clicked", async () => {
     const dismissMutateAsync = vi.fn().mockResolvedValue(undefined);
     mockUseDismissSuggestion.mockReturnValue({
       mutateAsync: dismissMutateAsync,
@@ -991,6 +1036,7 @@ describe("DiscoveryPage", () => {
         id: "s1",
         host_id: "h1",
         device_id: "d1",
+        device_name: "Office printer",
         confidence_score: 80,
         confidence_reason: "Good",
         dismissed: false,
@@ -999,8 +1045,26 @@ describe("DiscoveryPage", () => {
     ];
     const dialog = await openChangesTabWithDiff(suggestions);
     const card = within(dialog).getByTestId("suggestion-card");
-    await userEvent.click(within(card).getByRole("button", { name: /dismiss/i }));
+    await userEvent.click(within(card).getByRole("button", { name: /keep separate/i }));
     expect(dismissMutateAsync).toHaveBeenCalledWith("s1");
+  });
+
+  it.each([
+    [404, "Keep separate", "This suggestion has changed or was already reviewed."],
+    [409, "Link to device", "This host is already linked to another device."],
+  ] as const)("explains a stale review (%s)", async (status, action, message) => {
+    const mutation = {
+      mutateAsync: vi.fn().mockRejectedValue(new ApiError(status, {})),
+      isPending: false,
+    };
+    mockUseAcceptSuggestion.mockReturnValue(mutation as unknown as ReturnType<typeof useAcceptSuggestion>);
+    mockUseDismissSuggestion.mockReturnValue(mutation as unknown as ReturnType<typeof useDismissSuggestion>);
+    const dialog = await openChangesTabWithDiff([{
+      id: "s1", host_id: "h1", device_id: "d1", device_name: "Office printer",
+      confidence_score: 80, dismissed: false, created_at: new Date().toISOString(),
+    }]);
+    await userEvent.click(within(dialog).getByRole("button", { name: action }));
+    expect(mockToastError).toHaveBeenCalledWith(message);
   });
 
   it("shows error toast when accept fails", async () => {
@@ -1014,6 +1078,7 @@ describe("DiscoveryPage", () => {
         id: "s1",
         host_id: "h1",
         device_id: "d1",
+        device_name: "Office printer",
         confidence_score: 80,
         confidence_reason: "Good",
         dismissed: false,
@@ -1022,7 +1087,7 @@ describe("DiscoveryPage", () => {
     ];
     const dialog = await openChangesTabWithDiff(suggestions);
     const card = within(dialog).getByTestId("suggestion-card");
-    await userEvent.click(within(card).getByRole("button", { name: /accept/i }));
+    await userEvent.click(within(card).getByRole("button", { name: /link to device/i }));
     expect(mockToastError).toHaveBeenCalledWith("Failed to accept suggestion.");
   });
 
@@ -1037,6 +1102,7 @@ describe("DiscoveryPage", () => {
         id: "s1",
         host_id: "h1",
         device_id: "d1",
+        device_name: "Office printer",
         confidence_score: 80,
         confidence_reason: "Good",
         dismissed: false,
@@ -1045,7 +1111,7 @@ describe("DiscoveryPage", () => {
     ];
     const dialog = await openChangesTabWithDiff(suggestions);
     const card = within(dialog).getByTestId("suggestion-card");
-    await userEvent.click(within(card).getByRole("button", { name: /dismiss/i }));
+    await userEvent.click(within(card).getByRole("button", { name: /keep separate/i }));
     expect(mockToastError).toHaveBeenCalledWith("Failed to dismiss suggestion.");
   });
 });
