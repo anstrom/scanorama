@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { ToastProvider } from "./toast-provider";
 import { DeviceTypeEditor } from "./device-type-editor";
+import { markSessionKnown, markSignedIn, resetAuthForTests } from "../lib/auth";
 
 vi.mock("../api/hooks/use-hosts", () => ({
   useSetDeviceType: vi.fn(),
@@ -38,7 +39,11 @@ function renderEditor(props: Partial<Parameters<typeof DeviceTypeEditor>[0]> = {
 }
 
 describe("DeviceTypeEditor", () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetAuthForTests();
+    markSessionKnown();
+  });
 
   it("shows a manual type selected in the select", () => {
     setup();
@@ -156,5 +161,33 @@ describe("DeviceTypeEditor", () => {
     setup();
     renderEditor({ type: "nas", source: "manual", confidence: null });
     expect(screen.queryByRole("button", { name: /reclassify/i })).not.toBeInTheDocument();
+  });
+});
+
+describe("DeviceTypeEditor — roles", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetAuthForTests();
+    markSessionKnown();
+  });
+
+  it.each(["readonly", "operator"] as const)(
+    "shows a %s the type without the select or reclassify",
+    (role) => {
+      markSignedIn({ display_name: "Ada", auth_method: "oidc", role });
+      setup();
+      renderEditor();
+      expect(screen.getByText("Server")).toBeInTheDocument();
+      expect(screen.queryByRole("combobox", { name: /device type/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /reclassify/i })).not.toBeInTheDocument();
+    },
+  );
+
+  it("shows an admin the select and reclassify", () => {
+    markSignedIn({ display_name: "Ada", auth_method: "oidc", role: "admin" });
+    setup();
+    renderEditor();
+    expect(screen.getByRole("combobox", { name: /device type/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /reclassify/i })).toBeInTheDocument();
   });
 });

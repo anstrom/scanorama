@@ -22,7 +22,6 @@ import type { SortOrder } from "../components/sort-header";
 import { Button } from "../components/button";
 import {
   useHosts,
-  useUpdateHost,
   useBulkDeleteHosts,
   type BulkHostScope,
   type HostListFilters,
@@ -47,7 +46,6 @@ import type { FilterGroup } from "../lib/filter-expr";
 import { parseFilterParam, serializeFilter } from "../lib/filter-expr";
 import { useTags } from "../api/hooks/use-tags";
 import { useGroups, useAddHostsToGroup } from "../api/hooks/use-groups";
-import { InlineEditText } from "../components/inline-edit-text";
 import { DeviceTypeBadge } from "../components/device-type-badge";
 import {
   DEVICE_TYPES,
@@ -79,6 +77,8 @@ import type { HostResponse, HostWithDetails } from "./hosts/types";
 import { BulkActionBar } from "./hosts/bulk-bar";
 import { HostDetailPanel, type HostListNav } from "./hosts/host-detail-panel";
 import { HostScanPanel } from "./hosts/host-scan-panel";
+import { HostnameCell } from "./hosts/hostname-cell";
+import { useHostPermissions } from "./hosts/use-host-permissions";
 
 type HostStatus = "all" | "up" | "down" | "unknown" | "gone";
 
@@ -174,8 +174,11 @@ export function HostsPage() {
   );
   const { data: allTags = [] } = useTags();
   const { data: allGroups = [] } = useGroups();
-  const { mutateAsync: updateHostInline } = useUpdateHost();
   const { toast } = useToast();
+  const {
+    canEditHosts, canBulkClassify, canBulkOS, canReclassify,
+    canBulkDelete, canAddToGroup, canScan, canSelect,
+  } = useHostPermissions();
   // The list filters, without paging and sorting: what the bulk actions and
   // Reclassify apply to when they act on every matching host.
   const filterParams: HostListFilters = {
@@ -336,6 +339,7 @@ export function HostsPage() {
     items: hosts,
     onActivate: openHost,
     onSelect: (host) => {
+      if (!canSelect) return;
       const id = host.id ?? "";
       toggleSelect(id, !selectedIds.has(id));
     },
@@ -545,20 +549,24 @@ export function HostsPage() {
               )}
             </button>
 
-            <Button
-              onClick={() => setScanIP("")}
-              icon={<ScanLine className="h-3.5 w-3.5" />}
-            >
-              New scan
-            </Button>
-            <Button
-              variant="secondary"
-              onClick={() => setBulkDialog("reclassify")}
-              icon={<RefreshCw className="h-3.5 w-3.5" />}
-              title="Re-run the device type classifier for the hosts matching the filter"
-            >
-              Reclassify
-            </Button>
+            {canScan && (
+              <Button
+                onClick={() => setScanIP("")}
+                icon={<ScanLine className="h-3.5 w-3.5" />}
+              >
+                New scan
+              </Button>
+            )}
+            {canReclassify && (
+              <Button
+                variant="secondary"
+                onClick={() => setBulkDialog("reclassify")}
+                icon={<RefreshCw className="h-3.5 w-3.5" />}
+                title="Re-run the device type classifier for the hosts matching the filter"
+              >
+                Reclassify
+              </Button>
+            )}
             <ExportButton
               basePath="/api/v1/hosts/export"
               params={{ sort_by: sortBy, sort_order: sortOrder, ...filterParams }}
@@ -614,11 +622,11 @@ export function HostsPage() {
             deleting={isBulkDeleting}
             addingToGroup={isBulkAddingToGroup}
             onToggleAllMatching={() => setAllMatchingKey(allMatching ? null : filterKey)}
-            onDeviceType={() => setBulkDialog("device_type")}
-            onOS={() => setBulkDialog("os")}
-            onScan={handleScanSelected}
-            onAddToGroup={(groupId) => void handleBulkAddToGroup(groupId)}
-            onDelete={() => void handleBulkDelete()}
+            onDeviceType={canBulkClassify ? () => setBulkDialog("device_type") : undefined}
+            onOS={canBulkOS ? () => setBulkDialog("os") : undefined}
+            onScan={canScan ? handleScanSelected : undefined}
+            onAddToGroup={canAddToGroup ? (groupId) => void handleBulkAddToGroup(groupId) : undefined}
+            onDelete={canBulkDelete ? () => void handleBulkDelete() : undefined}
             onClear={clearSelection}
           />
         )}
@@ -652,7 +660,7 @@ export function HostsPage() {
             <DataTable>
               <TableHead>
                 <Th className={tableStyles.checkCell}>
-                  <input
+                  {canSelect && <input
                     type="checkbox"
                     aria-label="Select all hosts on this page"
                     checked={
@@ -666,7 +674,7 @@ export function HostsPage() {
                     }}
                     onChange={toggleSelectAll}
                     className="rounded border-border cursor-pointer accent-accent"
-                  />
+                  />}
                 </Th>
                 <SortTh
                   label="IP Address"
@@ -802,7 +810,7 @@ export function HostsPage() {
                           className={tableStyles.checkCell}
                           onClick={(e) => e.stopPropagation()}
                         >
-                          <input
+                          {canSelect && <input
                             type="checkbox"
                             aria-label={`Select ${host.ip_address ?? "host"}`}
                             checked={selectedIds.has(host.id ?? "")}
@@ -810,7 +818,7 @@ export function HostsPage() {
                               toggleSelect(host.id ?? "", e.target.checked)
                             }
                             className="rounded border-border cursor-pointer accent-accent"
-                          />
+                          />}
                         </Td>
                         <Td className="font-mono text-text-primary whitespace-nowrap">
                           {host.ip_address ?? "—"}
@@ -819,19 +827,7 @@ export function HostsPage() {
                           <Td
                             onClick={(e) => e.stopPropagation()}
                           >
-                            <InlineEditText
-                              value={host.hostname ?? ""}
-                              placeholder={
-                                (host as HostWithDetails).display_name ?? "—"
-                              }
-                              onSave={async (val) => {
-                                await updateHostInline({
-                                  hostId: host.id ?? "",
-                                  body: { hostname: val },
-                                });
-                                toast.success("Hostname updated.");
-                              }}
-                            />
+                            <HostnameCell host={host} editable={canEditHosts} />
                           </Td>
                         )}
                         <Td>
@@ -947,7 +943,7 @@ export function HostsPage() {
                           </Td>
                         )}
                         <Td>
-                          <button
+                          {canScan && <button
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
@@ -963,7 +959,7 @@ export function HostsPage() {
                           >
                             <ScanLine className="h-3 w-3" />
                             Scan
-                          </button>
+                          </button>}
                         </Td>
                       </tr>
                     ))

@@ -2,6 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { GroupsPage } from "./groups";
+import { markSessionKnown, markSignedIn, resetAuthForTests } from "../lib/auth";
 
 // ── Mock hooks ────────────────────────────────────────────────────────────────
 
@@ -101,6 +102,8 @@ function makeUseGroupMembersResult(overrides = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  resetAuthForTests();
+  markSessionKnown();
   mockUseGroups.mockReturnValue(makeUseGroupsResult());
   mockUseGroupMembers.mockReturnValue(makeUseGroupMembersResult());
 });
@@ -308,5 +311,41 @@ describe("GroupsPage — edit modal", () => {
     await userEvent.click(within(panel).getByRole("button", { name: /edit group/i }));
     const modal = screen.getByRole("dialog", { name: /edit group/i });
     expect(within(modal).getByDisplayValue("Production")).toBeInTheDocument();
+  });
+});
+
+// ── Roles ─────────────────────────────────────────────────────────────────────
+
+describe("GroupsPage — roles", () => {
+  it.each(["readonly", "operator"] as const)(
+    "shows a %s no group write controls",
+    async (role) => {
+      markSignedIn({ display_name: "Ada", auth_method: "oidc", role });
+      render(<GroupsPage />);
+      expect(screen.queryByRole("button", { name: /create group/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Edit Production" })).not.toBeInTheDocument();
+
+      await userEvent.click(screen.getByText("Production").closest("tr")!);
+      const panel = screen.getByRole("dialog", { name: /group details/i });
+      expect(within(panel).getByText("192.168.1.1")).toBeInTheDocument();
+      expect(within(panel).queryByRole("button", { name: /edit group/i })).not.toBeInTheDocument();
+      expect(within(panel).queryByRole("button", { name: /delete group/i })).not.toBeInTheDocument();
+      expect(
+        within(panel).queryByRole("button", { name: "Remove 192.168.1.1 from group" }),
+      ).not.toBeInTheDocument();
+    },
+  );
+
+  it("shows an admin the group write controls", async () => {
+    markSignedIn({ display_name: "Ada", auth_method: "oidc", role: "admin" });
+    render(<GroupsPage />);
+    expect(screen.getByRole("button", { name: /create group/i })).toBeInTheDocument();
+    await userEvent.click(screen.getByText("Production").closest("tr")!);
+    const panel = screen.getByRole("dialog", { name: /group details/i });
+    expect(within(panel).getByRole("button", { name: /edit group/i })).toBeInTheDocument();
+    expect(within(panel).getByRole("button", { name: /delete group/i })).toBeInTheDocument();
+    expect(
+      within(panel).getByRole("button", { name: "Remove 192.168.1.1 from group" }),
+    ).toBeInTheDocument();
   });
 });

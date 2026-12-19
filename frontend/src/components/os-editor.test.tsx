@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { ToastProvider } from "./toast-provider";
 import { OSEditor } from "./os-editor";
+import { markSessionKnown, markSignedIn, resetAuthForTests } from "../lib/auth";
 
 vi.mock("../api/hooks/use-hosts", () => ({
   useSetHostOS: vi.fn(),
@@ -37,7 +38,11 @@ const stua = {
 };
 
 describe("OSEditor", () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetAuthForTests();
+    markSessionKnown();
+  });
 
   it("shows a detected OS with nmap's confidence and no manual badge", () => {
     setup();
@@ -118,5 +123,33 @@ describe("OSEditor", () => {
     await userEvent.keyboard("{Escape}");
     expect(screen.queryByRole("form", { name: "Edit OS" })).not.toBeInTheDocument();
     expect(mutateAsync).not.toHaveBeenCalled();
+  });
+});
+
+describe("OSEditor — roles", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetAuthForTests();
+    markSessionKnown();
+  });
+
+  it.each(["readonly", "operator"] as const)(
+    "shows a %s the OS without edit controls",
+    (role) => {
+      markSignedIn({ display_name: "Ada", auth_method: "oidc", role });
+      setup();
+      renderEditor(stua);
+      expect(screen.getByText("Apple tvOS")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /edit os/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Automatic" })).not.toBeInTheDocument();
+    },
+  );
+
+  it("shows an admin the edit controls", () => {
+    markSignedIn({ display_name: "Ada", auth_method: "oidc", role: "admin" });
+    setup();
+    renderEditor(stua);
+    expect(screen.getByRole("button", { name: /edit os/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Automatic" })).toBeInTheDocument();
   });
 });
