@@ -4,6 +4,13 @@ import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { AdminPage } from "./admin";
 import { ApiError } from "../api/errors";
+import { ToastProvider } from "../components/toast-provider";
+import {
+  markSessionKnown,
+  markSignedIn,
+  resetAuthForTests,
+  type SessionUser,
+} from "../lib/auth";
 
 // Mock WsManager so LogViewer doesn't try to open a real WebSocket.
 // The class is defined inline inside the factory to avoid hoisting issues
@@ -54,6 +61,17 @@ import {
   useLogs,
 } from "../api/hooks/use-system";
 import { useSettings, useUpdateSetting } from "../api/hooks/use-dashboard";
+vi.mock("../api/hooks/use-sessions", () => ({
+  useSessions: vi.fn(),
+  useRevokeSession: vi.fn(),
+  useRevokeUserSessions: vi.fn(),
+}));
+
+import {
+  useSessions,
+  useRevokeSession,
+  useRevokeUserSessions,
+} from "../api/hooks/use-sessions";
 import {
   useWebhooks,
   useCreateWebhook,
@@ -76,6 +94,23 @@ const mockUseTestWebhook = vi.mocked(useTestWebhook);
 const mockUseDeliveryLogs = vi.mocked(useDeliveryLogs);
 
 beforeEach(() => {
+  vi.clearAllMocks();
+  // Auth off: no role, and the session check has answered.
+  resetAuthForTests();
+  markSessionKnown();
+  vi.mocked(useSessions).mockReturnValue({
+    data: [],
+    isLoading: false,
+    isError: false,
+  } as any);
+  vi.mocked(useRevokeSession).mockReturnValue({
+    mutateAsync: vi.fn(),
+    isPending: false,
+  } as any);
+  vi.mocked(useRevokeUserSessions).mockReturnValue({
+    mutateAsync: vi.fn(),
+    isPending: false,
+  } as any);
   // Default: not loading, no data — SystemStatusCard renders real UI (including "System Status" heading)
   mockUseAdminStatus.mockReturnValue({
     data: null,
@@ -333,5 +368,81 @@ describe("AdminPage", () => {
       await userEvent.click(button);
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     });
+  });
+});
+
+describe("AdminPage per role", () => {
+  const signInAs = (role?: SessionUser["role"]) =>
+    markSignedIn({
+      display_name: "Ada",
+      auth_method: role ? "oidc" : "api_key",
+      role,
+    });
+  const renderPage = () =>
+    render(
+      <ToastProvider>
+        <AdminPage />
+      </ToastProvider>,
+    );
+  const withSetting = () =>
+    mockUseSettings.mockReturnValue({
+      data: [
+        {
+          key: "scan.max_concurrent",
+          value: "4",
+          type: "int",
+          description: "Concurrent scans",
+        },
+      ],
+      isLoading: false,
+    } as any);
+
+  it("shows sessions, logs, webhooks and settings edits to an admin", () => {
+    withSetting();
+    signInAs("admin");
+    renderPage();
+    expect(screen.getByText("Sessions")).toBeInTheDocument();
+    expect(screen.getByText("Log Viewer")).toBeInTheDocument();
+    expect(screen.getByText("Webhooks")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /save/i })).toBeInTheDocument();
+  });
+
+  it("shows sessions to an API key session, which has no role", () => {
+    signInAs(undefined);
+    renderPage();
+    expect(screen.getByText("Sessions")).toBeInTheDocument();
+  });
+
+  it("hides sessions when the server does not require sign-in", () => {
+    renderPage();
+    expect(screen.queryByText("Sessions")).toBeNull();
+    expect(useSessions).not.toHaveBeenCalled();
+  });
+
+  it.each(["operator", "readonly"] as const)(
+    "shows %s status and read-only settings, without admin-only sections",
+    (role) => {
+      withSetting();
+      signInAs(role);
+      renderPage();
+      expect(screen.getByText("System Status")).toBeInTheDocument();
+      expect(screen.getByText("Workers")).toBeInTheDocument();
+      expect(screen.getByDisplayValue("4")).toHaveAttribute("readonly");
+      expect(screen.queryByRole("button", { name: /save/i })).toBeNull();
+      expect(screen.queryByText("Sessions")).toBeNull();
+      expect(screen.queryByText("Log Viewer")).toBeNull();
+      expect(screen.queryByText("Webhooks")).toBeNull();
+      expect(useSessions).not.toHaveBeenCalled();
+      expect(useWebhooks).not.toHaveBeenCalled();
+      expect(mockUseLogs).not.toHaveBeenCalled();
+    },
+  );
+
+  it("hides admin-only sections until the session check answers", () => {
+    resetAuthForTests();
+    renderPage();
+    expect(screen.queryByText("Log Viewer")).toBeNull();
+    expect(screen.queryByText("Webhooks")).toBeNull();
+    expect(useWebhooks).not.toHaveBeenCalled();
   });
 });
