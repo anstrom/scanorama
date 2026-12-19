@@ -789,6 +789,60 @@ func TestClassify_WatchOS(t *testing.T) {
 	assert.Equal(t, Phone, res.Type)
 }
 
+// TestClassify_MacWithoutLockdown covers an Apple OS guess that names macOS
+// on a host whose 62078/tcp, which every iPhone, iPad and Apple TV opens, was
+// probed and found closed: the host is a Mac. The signals are those of an
+// unnamed Mac with its AirPlay receiver on.
+func TestClassify_MacWithoutLockdown(t *testing.T) {
+	mac := Signals{
+		OSFamily: "iOS", OSName: macOSOrIOS, OSAccuracy: 94, OSDeviceClass: "phone",
+		OSPortEvidence: OSPortsOpenAndClosed,
+		OpenPorts:      ports(tcp(5000), tcp(7000), udp(5353)),
+	}
+	withClosed := func(s Signals, closed ...Port) Signals {
+		s.ClosedPorts = closed
+		return s
+	}
+	tests := []struct {
+		name string
+		in   Signals
+		want Type
+	}{
+		{"macOS or iOS guess, 62078 closed", withClosed(mac, tcp(62078), tcp(22)), Workstation},
+		{"macOS guess, 62078 closed",
+			withClosed(Signals{OSFamily: "macOS", OSName: "Apple macOS 12 (Monterey)", OSAccuracy: 91,
+				OSPortEvidence: OSPortsOpenAndClosed, OpenPorts: ports(tcp(7000))}, tcp(62078)),
+			Workstation},
+		{"62078 not probed proves nothing", mac, Unknown},
+		{"62078 closed over udp is not lockdown", withClosed(mac, udp(62078)), Unknown},
+		{"iOS guess without macOS, 62078 closed",
+			withClosed(Signals{OSFamily: "iOS", OSName: "Apple iOS 14.0 - 15.6", OSAccuracy: 94,
+				OSPortEvidence: OSPortsOpenAndClosed, OpenPorts: ports(tcp(7000))}, tcp(62078)),
+			Unknown},
+		// nmap names iOS fingerprints after their Darwin kernel too.
+		{"iOS guess with a Darwin suffix, 62078 closed",
+			withClosed(Signals{OSFamily: "iOS", OSName: "Apple iOS 13.7 (Darwin 19.6.0)", OSAccuracy: 94,
+				OSPortEvidence: OSPortsOpenAndClosed, OpenPorts: ports(tcp(7000))}, tcp(62078)),
+			Unknown},
+		{"non-Apple guess, 62078 closed",
+			withClosed(Signals{OSFamily: "Linux", OSName: "Linux 5.4", OSAccuracy: 94,
+				OSPortEvidence: OSPortsOpenAndClosed, OpenPorts: ports(tcp(22))}, tcp(62078)),
+			Unknown},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := Classify(tt.in)
+			assert.Equal(t, tt.want, got.Type, "scores: %v", got.Scores)
+		})
+	}
+
+	res := Classify(withClosed(mac, tcp(62078)))
+	assert.Contains(t, res.Evidence, Evidence{Source: EvidenceClosedPort, Detail: "62078/tcp", Points: 25})
+
+	osX := Classify(Signals{OSName: "Apple OS X 10.10 (Yosemite)", ClosedPorts: ports(tcp(62078))})
+	assert.Equal(t, macWithoutLockdownPoints, osX.Scores[Workstation], "nmap also says OS X")
+}
+
 // TestClassify_IdentificationPortRules covers the port rules added for the
 // identification profile (#1415).
 func TestClassify_IdentificationPortRules(t *testing.T) {

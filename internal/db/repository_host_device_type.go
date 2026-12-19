@@ -49,10 +49,11 @@ const deviceTypeHostQuery = `
 
 // deviceTypePortsQuery returns ports whose latest observation is open or
 // closed, with their port catalog category when the catalog knows the port
-// and the service that identified it, if any. Open ports are signals; for
-// hosts whose scan did not record os_details.open_and_closed_tcp, a stored
-// closed TCP port is the fallback evidence that nmap could fingerprint the
-// OS reliably.
+// and the service that identified it, if any. Open ports are signals, and so
+// are closed ones: a port probed and found shut rules a device out (an Apple
+// guess without lockdownd is a Mac). For hosts whose scan did not record
+// os_details.open_and_closed_tcp, a stored closed TCP port is also the
+// fallback evidence that nmap could fingerprint the OS reliably.
 //
 // The service is the latest scan's service name unless nmap left it empty
 // or "unknown", else the banner enrichment's service unless that is only a
@@ -121,9 +122,10 @@ func (r *HostRepository) LoadDeviceTypeSignals(
 		}
 	}
 
-	if sig.OpenPorts, sig.HasClosedPort, err = r.loadPortsWithCategory(ctx, hostID); err != nil {
+	if sig.OpenPorts, sig.ClosedPorts, err = r.loadPortsWithCategory(ctx, hostID); err != nil {
 		return sig, "", err
 	}
+	sig.HasClosedPort = hasTCP(sig.ClosedPorts)
 	if sig.Banners, err = r.loadTexts(ctx, "banners", deviceTypeBannersQuery, hostID, maxBannerChars); err != nil {
 		return sig, "", err
 	}
@@ -146,14 +148,14 @@ func osPortEvidenceFromDetails(v string) devicetype.OSPortEvidence {
 	}
 }
 
-// loadPortsWithCategory returns the host's open ports and whether any TCP
-// port's latest state is closed.
+// loadPortsWithCategory returns the host's ports whose latest state is open
+// and those whose latest state is closed.
 func (r *HostRepository) loadPortsWithCategory(
 	ctx context.Context, hostID uuid.UUID,
-) (open []devicetype.Port, hasClosedTCP bool, err error) {
+) (open, closed []devicetype.Port, err error) {
 	rows, err := r.db.QueryContext(ctx, deviceTypePortsQuery, hostID)
 	if err != nil {
-		return nil, false, sanitizeDBError("load ports for device type", err)
+		return nil, nil, sanitizeDBError("load ports for device type", err)
 	}
 	defer closeRows(rows)
 
@@ -161,18 +163,28 @@ func (r *HostRepository) loadPortsWithCategory(
 		var p devicetype.Port
 		var state string
 		if err := rows.Scan(&p.Number, &p.Protocol, &state, &p.Category, &p.Service); err != nil {
-			return nil, false, fmt.Errorf("scan port row: %w", err)
+			return nil, nil, fmt.Errorf("scan port row: %w", err)
 		}
 		if state == PortStateOpen {
 			open = append(open, p)
-		} else if p.Protocol == ProtocolTCP {
-			hasClosedTCP = true // the query returns only open and closed
+		} else {
+			closed = append(closed, p) // the query returns only open and closed
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return nil, false, fmt.Errorf("iterate port rows: %w", err)
+		return nil, nil, fmt.Errorf("iterate port rows: %w", err)
 	}
-	return open, hasClosedTCP, nil
+	return open, closed, nil
+}
+
+// hasTCP reports whether ports holds a TCP port.
+func hasTCP(ports []devicetype.Port) bool {
+	for _, p := range ports {
+		if p.Protocol == ProtocolTCP {
+			return true
+		}
+	}
+	return false
 }
 
 // loadTexts runs a one-column text query for the host, with maxChars as its
