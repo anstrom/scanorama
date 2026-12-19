@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { renderWithRouter } from "../test/utils";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { DashboardPage } from "./dashboard";
+import { markSignedIn, resetAuthForTests } from "../lib/auth";
 
 // Mock all the API hooks so we don't need MSW or network requests
 vi.mock("../api/hooks/use-system", () => ({
@@ -177,6 +178,7 @@ function setupDefaultMocks() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  resetAuthForTests();
   setupDefaultMocks();
 });
 
@@ -685,5 +687,37 @@ describe("DashboardPage", () => {
         },
       });
     });
+  });
+});
+
+describe("DashboardPage per role", () => {
+  beforeEach(() => {
+    mockUseProfileRecommendations.mockReturnValue({
+      data: [{ os_family: "linux", host_count: 3, profile_name: "Linux" }],
+      isLoading: false,
+    } as unknown as ReturnType<typeof useProfileRecommendations>);
+  });
+
+  it("shows a reader no Quick Scan or Queue Scan", async () => {
+    markSignedIn({ display_name: "Ada", auth_method: "oidc", role: "readonly" });
+    await renderWithRouter(<DashboardPage />);
+    expect(screen.getByText("Profile Recommendations")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /quick scan/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /queue scan/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows an operator Quick Scan and Queue Scan", async () => {
+    markSignedIn({ display_name: "Ada", auth_method: "oidc", role: "operator" });
+    await renderWithRouter(<DashboardPage />);
+    expect(
+      screen.getByRole("button", { name: /quick scan/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /queue scan/i }),
+    ).toBeInTheDocument();
   });
 });

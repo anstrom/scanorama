@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderWithRouter } from "../test/utils";
 import { OnboardingWizard } from "./onboarding-wizard";
-import { markAuthRequired, resetAuthForTests } from "../lib/auth";
+import { markAuthRequired, markSignedIn, resetAuthForTests } from "../lib/auth";
 
 // ── localStorage mock ──────────────────────────────────────────────────────────
 // Node 26 has an experimental (broken) global localStorage that conflicts with
@@ -133,6 +133,25 @@ describe("OnboardingWizard", () => {
     await renderWithRouter(<OnboardingWizard />);
 
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it.each(["operator", "readonly"] as const)(
+    "does not render wizard for a session that may not add a network (%s)",
+    async (role) => {
+      markSignedIn({ display_name: "Ada", auth_method: "oidc", role });
+
+      await renderWithRouter(<OnboardingWizard />);
+
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    },
+  );
+
+  it("renders wizard for an admin session", async () => {
+    markSignedIn({ display_name: "Ada", auth_method: "oidc", role: "admin" });
+
+    await renderWithRouter(<OnboardingWizard />);
+
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 
   it("does not render wizard while sign-in is required", async () => {

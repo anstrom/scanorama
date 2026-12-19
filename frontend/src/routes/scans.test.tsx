@@ -5,8 +5,9 @@ vi.mock("../api/hooks/use-scan-diff", () => ({
 }));
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { ScansPage } from "./scans";
+import { markSignedIn, resetAuthForTests } from "../lib/auth";
 
 const mockNavigate = vi.fn();
 let mockSearch: { scan?: string } = {};
@@ -239,6 +240,7 @@ function makeUseProfileResult(overrides = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  resetAuthForTests();
   vi.mocked(useScanDiff).mockReset();
   mockUseScans.mockReturnValue(makeUseScansResult());
   mockUseScanResults.mockReturnValue(makeUseScanResultsResult());
@@ -1338,5 +1340,59 @@ describe("ScansPage", () => {
       );
       expect(disabled).toHaveLength(2);
     });
+  });
+});
+
+describe("ScansPage per role", () => {
+  afterEach(() => {
+    mockSearch = {};
+  });
+
+  it("shows a reader no New scan and no write actions on a scan", () => {
+    markSignedIn({ display_name: "Ada", auth_method: "oidc", role: "readonly" });
+    mockSearch = { scan: "scan-1" };
+    render(<ScansPage />);
+    expect(
+      screen.queryByRole("button", { name: "New scan" }),
+    ).not.toBeInTheDocument();
+    const dialog = screen.getByRole("dialog", { name: /scan details/i });
+    expect(
+      within(dialog).queryByRole("button", { name: /rescan targets/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(dialog).queryByRole("button", { name: /delete/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("ignores the n shortcut for a reader", () => {
+    markSignedIn({ display_name: "Ada", auth_method: "oidc", role: "readonly" });
+    render(<ScansPage />);
+    act(() => {
+      document.dispatchEvent(new Event("new-scan-requested"));
+    });
+    expect(screen.queryByTestId("run-scan-target")).not.toBeInTheDocument();
+  });
+
+  it("opens the new-scan dialog on the n shortcut for an operator", () => {
+    markSignedIn({ display_name: "Ada", auth_method: "oidc", role: "operator" });
+    render(<ScansPage />);
+    act(() => {
+      document.dispatchEvent(new Event("new-scan-requested"));
+    });
+    expect(screen.getByTestId("run-scan-target")).toBeInTheDocument();
+  });
+
+  it("shows an operator New scan, Rescan targets and Delete", () => {
+    markSignedIn({ display_name: "Ada", auth_method: "oidc", role: "operator" });
+    mockSearch = { scan: "scan-1" };
+    render(<ScansPage />);
+    expect(screen.getByRole("button", { name: "New scan" })).toBeInTheDocument();
+    const dialog = screen.getByRole("dialog", { name: /scan details/i });
+    expect(
+      within(dialog).getByRole("button", { name: /rescan targets/i }),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("button", { name: /delete/i }),
+    ).toBeInTheDocument();
   });
 });
