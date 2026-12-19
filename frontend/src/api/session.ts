@@ -2,6 +2,7 @@ import { API_BASE_URL, api } from "./client";
 import {
   authGeneration,
   markAuthRequired,
+  markSessionKnown,
   markSignedIn,
   setOIDCLabel,
   setSessionUser,
@@ -24,9 +25,13 @@ export async function checkSession(): Promise<void> {
   } catch {
     // Server unreachable: data requests will fail visibly on their own, and
     // a later 401 still opens the prompt.
+    markSessionKnown();
     return;
   }
-  if (!data?.auth_enabled) return;
+  if (!data?.auth_enabled) {
+    markSessionKnown();
+    return;
+  }
   setOIDCLabel(
     data.oidc_enabled
       ? (data.oidc_button_label ?? "single sign-on")
