@@ -19,6 +19,7 @@ import {
   TARGETS_SHOWN,
   cn,
 } from "../lib/utils";
+import { useCan } from "../lib/permissions";
 import type { components } from "../api/types";
 
 type ScanResponse = components["schemas"]["handlers.ScanResponse"];
@@ -151,6 +152,10 @@ export function ScanDetailPanel({
   const { mutateAsync: deleteScan, isPending: isDeleting } = useDeleteScan();
   const [deleteConfirm, setDeleteConfirm] = useState(false);
 
+  const canStop = useCan("POST", `/scans/${scan.id ?? ""}/stop`);
+  const canRescan = useCan("POST", "/scans");
+  const canDelete = useCan("DELETE", `/scans/${scan.id ?? ""}`);
+
   const isActive = scan.status === "pending" || scan.status === "running";
   const isTerminal = scan.status === "completed" || scan.status === "failed";
 
@@ -281,9 +286,9 @@ export function ScanDetailPanel({
         </div>
 
         {/* Action bar */}
-        {(isActive || isTerminal) && (
+        {((isActive && canStop) || (isTerminal && (canRescan || canDelete))) && (
           <div className="flex items-center gap-2 px-5 py-2.5 border-b border-border shrink-0 bg-surface-raised/30">
-            {isActive && (
+            {isActive && canStop && (
               <Button
                 variant="secondary"
                 size="sm"
@@ -294,7 +299,7 @@ export function ScanDetailPanel({
                 Stop scan
               </Button>
             )}
-            {isTerminal && onScanAgain && rescanTargets.length > 0 && (
+            {isTerminal && canRescan && onScanAgain && rescanTargets.length > 0 && (
               <Button
                 variant="secondary"
                 size="sm"
@@ -305,6 +310,7 @@ export function ScanDetailPanel({
               </Button>
             )}
             {isTerminal &&
+              canDelete &&
               (deleteConfirm ? (
                 <div className="flex items-center gap-2">
                   <span className="text-xs text-text-muted">

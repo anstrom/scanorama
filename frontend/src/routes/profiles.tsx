@@ -7,6 +7,7 @@ import { useProfiles, useDeleteProfile, useCloneProfile, useProfileStats } from 
 import { useToast } from "../components/toast-provider";
 import { Skeleton, PaginationBar } from "../components";
 import { ProfileFormModal } from "../components/profile-form-modal";
+import { useCan } from "../lib/permissions";
 import { formatRelativeTime, formatAbsoluteTime, cn } from "../lib/utils";
 import type { components } from "../api/types";
 import { ColumnToggle } from "../components/column-toggle";
@@ -129,6 +130,11 @@ function ProfileDetailPanel({
 
   const { toast } = useToast();
   const p = initialProfile;
+  const canEdit = useCan("PUT", `/profiles/${p.id ?? ""}`);
+  const canClone = useCan("POST", `/profiles/${p.id ?? ""}/clone`);
+  const canDelete = useCan("DELETE", `/profiles/${p.id ?? ""}`);
+  // Templates can only be forked; user profiles can also be edited and deleted.
+  const hasActions = p.default ? canClone : canEdit || canClone || canDelete;
 
   async function handleDelete() {
     setActionError(null);
@@ -222,111 +228,119 @@ function ProfileDetailPanel({
         </div>
 
         {/* Action bar */}
-        <div className="flex items-center gap-2 px-5 py-3 border-b border-border shrink-0 flex-wrap">
-          {p.default ? (
-            /* Template profiles: Fork only (no edit or delete) */
-            <Button
-              variant="secondary"
-              onClick={openCloneDialog}
-              className="text-xs h-7 px-3"
-            >
-              <Copy className="h-3 w-3 mr-1" />
-              Fork
-            </Button>
-          ) : (
-            /* User profiles: Edit, Clone, Delete */
-            <>
-              <Button
-                variant="secondary"
-                onClick={() => setShowEditModal(true)}
-                className="text-xs h-7 px-3"
-              >
-                <Pencil className="h-3 w-3 mr-1" />
-                Edit
-              </Button>
+        {hasActions && (
+          <div className="flex items-center gap-2 px-5 py-3 border-b border-border shrink-0 flex-wrap">
+            {p.default ? (
+              /* Template profiles: Fork only (no edit or delete) */
+              canClone && (
+                <Button
+                  variant="secondary"
+                  onClick={openCloneDialog}
+                  className="text-xs h-7 px-3"
+                >
+                  <Copy className="h-3 w-3 mr-1" />
+                  Fork
+                </Button>
+              )
+            ) : (
+              /* User profiles: Edit, Clone, Delete */
+              <>
+                {canEdit && (
+                  <Button
+                    variant="secondary"
+                    onClick={() => setShowEditModal(true)}
+                    className="text-xs h-7 px-3"
+                  >
+                    <Pencil className="h-3 w-3 mr-1" />
+                    Edit
+                  </Button>
+                )}
 
-              <Button
-                variant="secondary"
-                onClick={openCloneDialog}
-                className="text-xs h-7 px-3"
-              >
-                <Copy className="h-3 w-3 mr-1" />
-                Clone
-              </Button>
-            </>
-          )}
+                {canClone && (
+                  <Button
+                    variant="secondary"
+                    onClick={openCloneDialog}
+                    className="text-xs h-7 px-3"
+                  >
+                    <Copy className="h-3 w-3 mr-1" />
+                    Clone
+                  </Button>
+                )}
+              </>
+            )}
 
-          {showCloneDialog && (
-            <form
-              onSubmit={(e) => void handleClone(e)}
-              className="flex items-center gap-2 w-full mt-1"
-            >
-              <input
-                type="text"
-                value={cloneName}
-                onChange={(e) => setCloneName(e.target.value)}
-                autoFocus
-                placeholder="New profile name"
-                className="flex-1 px-2 py-1 text-xs rounded border border-border bg-surface text-text-primary focus:outline-none focus:ring-1 focus:ring-border"
-              />
-              <Button
-                type="submit"
-                loading={isCloning}
-                className="text-xs h-7 px-3"
-                disabled={!cloneName.trim()}
+            {showCloneDialog && (
+              <form
+                onSubmit={(e) => void handleClone(e)}
+                className="flex items-center gap-2 w-full mt-1"
               >
-                {p.default ? "Fork" : "Clone"}
-              </Button>
-              <button
-                type="button"
-                onClick={() => setShowCloneDialog(false)}
-                className="text-xs text-text-muted hover:text-text-secondary"
-              >
-                Cancel
-              </button>
-            </form>
-          )}
-
-          {!p.default && (
-            showDeleteConfirm ? (
-              <div className="flex items-center gap-2 ml-auto">
-                <span className="text-xs text-text-muted">
-                  Delete this profile?
-                </span>
+                <input
+                  type="text"
+                  value={cloneName}
+                  onChange={(e) => setCloneName(e.target.value)}
+                  autoFocus
+                  placeholder="New profile name"
+                  className="flex-1 px-2 py-1 text-xs rounded border border-border bg-surface text-text-primary focus:outline-none focus:ring-1 focus:ring-border"
+                />
+                <Button
+                  type="submit"
+                  loading={isCloning}
+                  className="text-xs h-7 px-3"
+                  disabled={!cloneName.trim()}
+                >
+                  {p.default ? "Fork" : "Clone"}
+                </Button>
                 <button
                   type="button"
-                  onClick={() => setShowDeleteConfirm(false)}
+                  onClick={() => setShowCloneDialog(false)}
                   className="text-xs text-text-muted hover:text-text-secondary"
                 >
                   Cancel
                 </button>
-                <Button
-                  variant="danger"
-                  onClick={() => void handleDelete()}
-                  loading={isDeleting}
-                  className="text-xs h-7 px-3"
-                >
-                  Delete
-                </Button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setShowDeleteConfirm(true)}
-                className="ml-auto flex items-center gap-1 text-xs text-text-muted hover:text-danger transition-colors"
-              >
-                <Trash2 className="h-3 w-3" />
-                Delete
-              </button>
-            )
-          )}
+              </form>
+            )}
 
-          {actionError && (
-            <p className="w-full text-[11px] text-danger mt-0.5">
-              {actionError}
-            </p>
-          )}
-        </div>
+            {!p.default && canDelete && (
+              showDeleteConfirm ? (
+                <div className="flex items-center gap-2 ml-auto">
+                  <span className="text-xs text-text-muted">
+                    Delete this profile?
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowDeleteConfirm(false)}
+                    className="text-xs text-text-muted hover:text-text-secondary"
+                  >
+                    Cancel
+                  </button>
+                  <Button
+                    variant="danger"
+                    onClick={() => void handleDelete()}
+                    loading={isDeleting}
+                    className="text-xs h-7 px-3"
+                  >
+                    Delete
+                  </Button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setShowDeleteConfirm(true)}
+                  className="ml-auto flex items-center gap-1 text-xs text-text-muted hover:text-danger transition-colors"
+                >
+                  <Trash2 className="h-3 w-3" />
+                  Delete
+                </button>
+              )
+            )}
+
+            {actionError && (
+              <p className="w-full text-[11px] text-danger mt-0.5">
+                {actionError}
+              </p>
+            )}
+          </div>
+        )}
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto px-5 py-4 space-y-6">
@@ -446,6 +460,7 @@ export function ProfilesPage() {
     useState<ProfileResponse | null>(null);
   const [editAfterFork, setEditAfterFork] = useState(false);
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const canCreate = useCan("POST", "/profiles");
   const [colVis, setColVis] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(PROFILE_COLUMNS.map((c) => [c.key, true])),
   );
@@ -537,13 +552,15 @@ export function ProfilesPage() {
         />
 
         {/* Create profile */}
-        <Button
-          onClick={() => setShowCreateModal(true)}
-          className="text-xs h-7 px-3"
-        >
-          <Plus className="h-3 w-3 mr-1" />
-          Create Profile
-        </Button>
+        {canCreate && (
+          <Button
+            onClick={() => setShowCreateModal(true)}
+            className="text-xs h-7 px-3"
+          >
+            <Plus className="h-3 w-3 mr-1" />
+            Create Profile
+          </Button>
+        )}
       </div>
 
       {/* Table */}

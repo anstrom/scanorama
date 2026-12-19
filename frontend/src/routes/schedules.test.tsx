@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { SchedulesPage } from "./schedules";
 import { formatAbsoluteTime } from "../lib/utils";
+import { markSignedIn, resetAuthForTests } from "../lib/auth";
 
 // ── Mock hooks ────────────────────────────────────────────────────────────────
 
@@ -151,6 +152,7 @@ function makeUseSchedulesResult(overrides = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  resetAuthForTests();
   mockUseSchedules.mockReturnValue(makeUseSchedulesResult());
   mockUseEnableSchedule.mockReturnValue(
     idleMutation as unknown as ReturnType<typeof useEnableSchedule>,
@@ -635,5 +637,51 @@ describe("SchedulesPage — run now", () => {
     await user.click(within(panel).getByRole("button", { name: /run now/i }));
 
     expect(mockRunAsync).toHaveBeenCalledWith("sched-1");
+  });
+});
+
+// ── Per role ──────────────────────────────────────────────────────────────────
+
+describe("SchedulesPage per role", () => {
+  it("shows a reader no Create schedule, Run now, Enable, Edit or Delete", async () => {
+    markSignedIn({ display_name: "Ada", auth_method: "oidc", role: "readonly" });
+    const user = userEvent.setup();
+    render(<SchedulesPage />);
+
+    expect(
+      screen.queryByRole("button", { name: /create schedule/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Run Daily Scan now" }),
+    ).not.toBeInTheDocument();
+
+    await user.click(screen.getByText("Daily Scan"));
+    const panel = screen.getByRole("dialog", { name: "Schedule details" });
+    // The panel still says whether the schedule is enabled.
+    expect(within(panel).getByText("enabled")).toBeInTheDocument();
+    for (const name of [/run now/i, /^disable$/i, /^edit$/i, /^delete$/i]) {
+      expect(
+        within(panel).queryByRole("button", { name }),
+      ).not.toBeInTheDocument();
+    }
+  });
+
+  it("shows an operator every schedule control", async () => {
+    markSignedIn({ display_name: "Ada", auth_method: "oidc", role: "operator" });
+    const user = userEvent.setup();
+    render(<SchedulesPage />);
+
+    expect(
+      screen.getByRole("button", { name: /create schedule/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Run Daily Scan now" }),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByText("Daily Scan"));
+    const panel = screen.getByRole("dialog", { name: "Schedule details" });
+    for (const name of [/run now/i, /^disable$/i, /^edit$/i, /^delete$/i]) {
+      expect(within(panel).getByRole("button", { name })).toBeInTheDocument();
+    }
   });
 });
