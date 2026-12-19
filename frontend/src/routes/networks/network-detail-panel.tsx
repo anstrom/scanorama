@@ -18,6 +18,7 @@ import {
 import {
   BatchSmartScanPreviewModal,
 } from "../../components/smart-scan-preview-modal";
+import { useCan } from "../../lib/permissions";
 import { formatRelativeTime, formatAbsoluteTime, cn } from "../../lib/utils";
 import { DISCOVERY_METHOD_LABELS, type NetworkResponse } from "./constants";
 import { ExclusionsSection } from "./exclusions-section";
@@ -73,6 +74,13 @@ export function NetworkDetailPanel({
 
   const isTogglingActive = isEnabling || isDisabling;
   const n = initialNetwork;
+  const networkPath = `/networks/${n.id ?? ""}`;
+  const canToggleActive = useCan("POST", `${networkPath}/enable`);
+  const canEdit = useCan("PUT", networkPath);
+  const canDelete = useCan("DELETE", networkPath);
+  const canDiscover = useCan("POST", `${networkPath}/discover`);
+  const canScan = useCan("POST", `${networkPath}/scan`);
+  const canSmartScan = useCan("POST", "/smart-scan/trigger-batch");
   // The API refuses discovery on an inactive network and scans unless the
   // network is active with scanning enabled; disable the buttons to match.
   const discoveryAllowed = n.is_active ?? false;
@@ -170,77 +178,87 @@ export function NetworkDetailPanel({
 
         {/* Action bar */}
         <div className="flex items-center gap-2 px-5 py-3 border-b border-border shrink-0 flex-wrap">
-          <Button
-            variant="secondary"
-            onClick={() => void handleToggleActive()}
-            loading={isTogglingActive}
-            className="text-xs h-7 px-3"
-          >
-            {n.is_active ? (
-              <>
-                <Ban className="h-3 w-3 mr-1" /> Disable
-              </>
-            ) : (
-              <>
-                <Check className="h-3 w-3 mr-1" /> Enable
-              </>
-            )}
-          </Button>
+          {canToggleActive && (
+            <Button
+              variant="secondary"
+              onClick={() => void handleToggleActive()}
+              loading={isTogglingActive}
+              className="text-xs h-7 px-3"
+            >
+              {n.is_active ? (
+                <>
+                  <Ban className="h-3 w-3 mr-1" /> Disable
+                </>
+              ) : (
+                <>
+                  <Check className="h-3 w-3 mr-1" /> Enable
+                </>
+              )}
+            </Button>
+          )}
 
-          <Button
-            variant="secondary"
-            onClick={() => setShowEditModal(true)}
-            className="text-xs h-7 px-3"
-          >
-            <Pencil className="h-3 w-3 mr-1" />
-            Edit
-          </Button>
+          {canEdit && (
+            <Button
+              variant="secondary"
+              onClick={() => setShowEditModal(true)}
+              className="text-xs h-7 px-3"
+            >
+              <Pencil className="h-3 w-3 mr-1" />
+              Edit
+            </Button>
+          )}
 
-          <Button
-            variant="secondary"
-            onClick={() => void handleDiscover()}
-            loading={isDiscovering}
-            disabled={!discoveryAllowed}
-            title={
-              discoveryAllowed
-                ? undefined
-                : "Enable this network to run discovery"
-            }
-            className="text-xs h-7 px-3"
-          >
-            <Play className="h-3 w-3 mr-1" />
-            Discover
-          </Button>
+          {canDiscover && (
+            <Button
+              variant="secondary"
+              onClick={() => void handleDiscover()}
+              loading={isDiscovering}
+              disabled={!discoveryAllowed}
+              title={
+                discoveryAllowed
+                  ? undefined
+                  : "Enable this network to run discovery"
+              }
+              className="text-xs h-7 px-3"
+            >
+              <Play className="h-3 w-3 mr-1" />
+              Discover
+            </Button>
+          )}
 
-          <Button
-            variant="secondary"
-            onClick={() => setShowScanModal(true)}
-            disabled={!scanAllowed}
-            title={
-              scanAllowed
-                ? undefined
-                : "Enable this network and its scanning to scan hosts"
-            }
-            className="text-xs h-7 px-3"
-          >
-            <Radar className="h-3 w-3 mr-1" />
-            Scan hosts
-          </Button>
+          {canScan && (
+            <Button
+              variant="secondary"
+              onClick={() => setShowScanModal(true)}
+              disabled={!scanAllowed}
+              title={
+                scanAllowed
+                  ? undefined
+                  : "Enable this network and its scanning to scan hosts"
+              }
+              className="text-xs h-7 px-3"
+            >
+              <Radar className="h-3 w-3 mr-1" />
+              Scan hosts
+            </Button>
+          )}
 
-          <Button
-            variant="secondary"
-            onClick={() => setShowSmartScanPreview(true)}
-            disabled={isSuggestionsLoading || !scanAllowed}
-            title={
-              scanAllowed
-                ? "Queue the next recommended scan for all eligible hosts"
-                : "Enable this network and its scanning to use Smart Scan"
-            }
-            className="text-xs h-7 px-3"
-          >
-            <Zap className="h-3 w-3 mr-1" />
-            Smart Scan
-          </Button>
+          {canSmartScan && (
+            <Button
+              variant="secondary"
+              onClick={() => setShowSmartScanPreview(true)}
+              disabled={isSuggestionsLoading || !scanAllowed}
+              title={
+                scanAllowed
+                  ? "Queue the next recommended scan for all eligible hosts"
+                  : "Enable this network and its scanning to use Smart Scan"
+              }
+              className="text-xs h-7 px-3"
+            >
+              <Zap className="h-3 w-3 mr-1" />
+              Smart Scan
+            </Button>
+          )}
 
           {showDeleteConfirm ? (
             <div className="flex items-center gap-2 ml-auto">
@@ -263,7 +281,7 @@ export function NetworkDetailPanel({
                 Delete
               </Button>
             </div>
-          ) : (
+          ) : canDelete ? (
             <button
               type="button"
               onClick={() => setShowDeleteConfirm(true)}
@@ -272,7 +290,7 @@ export function NetworkDetailPanel({
               <Trash2 className="h-3 w-3" />
               Delete
             </button>
-          )}
+          ) : null}
 
           {actionError && (
             <p className="w-full text-[11px] text-danger mt-0.5">
