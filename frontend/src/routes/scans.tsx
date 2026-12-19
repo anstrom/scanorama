@@ -39,6 +39,7 @@ import { ColumnToggle } from "../components/column-toggle";
 import type { ColumnDef } from "../components/column-toggle";
 import { ExportButton } from "../components/export-button";
 import { useTableKeyNav } from "../hooks/use-table-key-nav";
+import { useCan } from "../lib/permissions";
 
 const PAGE_SIZE = 25;
 const SEARCH_DEBOUNCE_MS = 300;
@@ -155,6 +156,7 @@ export function ScansPage() {
   // The run-scan dialog: null when closed, else the targets to prefill
   // ("" for a blank dialog).
   const [runScanTargets, setRunScanTargets] = useState<string | null>(null);
+  const canScan = useCan("POST", "/scans");
   const [compareIds, setCompareIds] = useState<Set<string>>(new Set());
   const [tickedTargets, setTickedTargets] = useState<Record<string, string[]>>(
     {},
@@ -287,15 +289,17 @@ export function ScansPage() {
     }
   }, [isLoading, page, totalPages, setPage]);
 
-  // Open the new-scan modal when the keyboard shortcut `n` fires on this page.
+  // Open the new-scan modal when the keyboard shortcut `n` fires on this
+  // page, unless the session may not start scans.
   useEffect(() => {
+    if (!canScan) return;
     function handleNewScanRequested() {
       setRunScanTargets("");
     }
     document.addEventListener("new-scan-requested", handleNewScanRequested);
     return () =>
       document.removeEventListener("new-scan-requested", handleNewScanRequested);
-  }, []);
+  }, [canScan]);
 
   return (
     <>
@@ -356,22 +360,24 @@ export function ScansPage() {
                 Clear selection
               </Button>
             )}
-            <Button
-              onClick={() => setRunScanTargets(selectedTargets.join(", "))}
-              disabled={tooManyTargets}
-              icon={<ScanLine className="h-3.5 w-3.5" />}
-              title={
-                tooManyTargets
-                  ? `This scan has ${selectedTargets.length} targets; a scan takes at most ${MAX_SCAN_TARGETS}. Scan the network from the Networks page instead.`
-                  : selectedTargets.length > 0
-                    ? `Prefilled with the targets of the ${compareIds.size} selected scan${compareIds.size === 1 ? "" : "s"}`
-                    : undefined
-              }
-            >
-              {selectedTargets.length > 0
-                ? `Scan selected targets (${compareIds.size})`
-                : "New scan"}
-            </Button>
+            {canScan && (
+              <Button
+                onClick={() => setRunScanTargets(selectedTargets.join(", "))}
+                disabled={tooManyTargets}
+                icon={<ScanLine className="h-3.5 w-3.5" />}
+                title={
+                  tooManyTargets
+                    ? `This scan has ${selectedTargets.length} targets; a scan takes at most ${MAX_SCAN_TARGETS}. Scan the network from the Networks page instead.`
+                    : selectedTargets.length > 0
+                      ? `Prefilled with the targets of the ${compareIds.size} selected scan${compareIds.size === 1 ? "" : "s"}`
+                      : undefined
+                }
+              >
+                {selectedTargets.length > 0
+                  ? `Scan selected targets (${compareIds.size})`
+                  : "New scan"}
+              </Button>
+            )}
             <ExportButton
               basePath="/api/v1/scans/export"
               params={{
