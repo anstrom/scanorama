@@ -16,6 +16,11 @@ func pc(n int, proto, c string) Port { return Port{Number: n, Protocol: proto, C
 func ports(p ...Port) []Port         { return p }
 func names(n ...string) []string     { return n }
 
+// macOSOrIOS is an nmap match that cannot tell macOS from iOS; its first
+// osclass is iOS (a phone), which is what the scanner stores.
+const macOSOrIOS = "Apple macOS 10.13 (High Sierra) - 10.15 (Catalina) or iOS 11.0 - 13.4 " +
+	"(Darwin 17.0.0 - 19.6.0)"
+
 // exact marks the OS match in s as exact: accuracy 100, with the open and
 // closed TCP port nmap needs (port 80 has no rule, so it adds no points).
 func exact(s Signals) Signals {
@@ -85,6 +90,25 @@ func TestClassify_EachType(t *testing.T) {
 		},
 		{"workstation: DESKTOP- hostname", Signals{Hostnames: names("DESKTOP-4F2K9QZ")}, Workstation},
 		{"workstation: iMac hostname", Signals{Hostnames: names("Annas-iMac.local")}, Workstation},
+		{"workstation: default Mac hostname", Signals{Hostnames: names("Mac")}, Workstation},
+		{"workstation: possessive Mac hostname", Signals{Hostnames: names("Annas-Mac.local")}, Workstation},
+		{"workstation: duplicate Mac hostname", Signals{Hostnames: names("Mac-2")}, Workstation},
+		{
+			// nmap often names one fingerprint for macOS and iOS and lists the
+			// iOS phone class first, so the guess splits between workstation
+			// and phone; the hostname decides.
+			"workstation: Mac hostname with macOS-or-iOS guess and AirPlay",
+			Signals{
+				OSFamily:       "iOS",
+				OSName:         macOSOrIOS,
+				OSAccuracy:     94,
+				OSDeviceClass:  "phone",
+				OSPortEvidence: OSPortsOpenAndClosed,
+				OpenPorts:      ports(tcp(5000), tcp(7000), udp(5353)),
+				Hostnames:      names("Mac"),
+			},
+			Workstation,
+		},
 		{
 			"workstation: macOS",
 			exact(Signals{OSFamily: "macOS", OSName: "Apple macOS 13", Vendor: "Apple, Inc."}),
@@ -315,6 +339,13 @@ func TestClassify_HostnameBoundaries(t *testing.T) {
 	assert.Zero(t, Classify(Signals{Hostnames: names("proven-01")}).Scores[Appliance], "oven inside a word")
 	assert.Zero(t, Classify(Signals{Hostnames: names("pulseaudio")}).Scores[Energy], "pulse needs a MAC")
 	assert.Zero(t, Classify(Signals{Hostnames: names("milling-01")}).Scores[Climate], "mill inside a word")
+	assert.Zero(t, Classify(Signals{Hostnames: names("machine01")}).Scores[Workstation], "mac inside a word")
+	assert.Zero(t, Classify(Signals{Hostnames: names("emacs-build")}).Scores[Workstation], "mac inside a word")
+	assert.Zero(t, Classify(Signals{Hostnames: names("Johns-MacBook-Pro")}).Scores[Workstation], "MacBook is a laptop")
+	assert.Equal(t, 45, Classify(Signals{Hostnames: names("Annas-Mac-mini")}).Scores[Workstation],
+		"Mac and Mac mini count once")
+	assert.Zero(t, Classify(Signals{Hostnames: names("mac-0a1b2c")}).Scores[Workstation], "name from a MAC address")
+	assert.Zero(t, Classify(Signals{Hostnames: names("MAC filter AP")}).Scores[Workstation], "MAC in free text")
 }
 
 func TestValid(t *testing.T) {
