@@ -46,11 +46,11 @@ const fail = (msg = "boom"): ReturnType<typeof mockGet> =>
 const okMut = (data: unknown) =>
   ({ data, error: undefined, response: new Response() }) as Awaited<ReturnType<typeof mockPost>>;
 
-const failMut = (msg = "boom") =>
+const failMut = (msg = "boom", status = 500) =>
   ({
     data: undefined,
     error: { message: msg },
-    response: new Response(null, { status: 500 }),
+    response: new Response(null, { status }),
   }) as Awaited<ReturnType<typeof mockPost>>;
 
 // ── useDevices ────────────────────────────────────────────────────────────────
@@ -297,5 +297,23 @@ describe("useDismissSuggestion", () => {
     await expect(
       actHook(async () => { await result.current.mutateAsync("s1"); }),
     ).rejects.toThrow();
+  });
+});
+
+describe("stale device suggestions", () => {
+  beforeEach(() => vi.resetAllMocks());
+
+  it.each([
+    ["accept", useAcceptSuggestion, 409],
+    ["dismiss", useDismissSuggestion, 404],
+  ] as const)("refreshes the discovery diff when %s fails with stale data", async (_, useDecision, status) => {
+    mockPost.mockResolvedValue(failMut("stale suggestion", status));
+    const { result, actHook, queryClient } = renderHookWithQuery(useDecision);
+    const key = ["discovery", "job-1", "diff"];
+    queryClient.setQueryData(key, { suggestions: [{ id: "s1" }] });
+    await expect(
+      actHook(async () => { await result.current.mutateAsync("s1"); }),
+    ).rejects.toMatchObject({ status });
+    expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
   });
 });

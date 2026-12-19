@@ -33,6 +33,7 @@ export interface DeviceSuggestion {
   id: string;
   host_id: string;
   device_id: string;
+  device_name: string;
   confidence_score: number;
   confidence_reason?: string;
   dismissed: boolean;
