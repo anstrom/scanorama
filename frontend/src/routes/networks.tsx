@@ -7,6 +7,7 @@ import { useNetworks } from "../api/hooks/use-networks";
 import { PaginationBar } from "../components";
 import { AddNetworkModal } from "../components/add-network-modal";
 import { formatRelativeTime, cn } from "../lib/utils";
+import { useCan } from "../lib/permissions";
 import {
   DISCOVERY_METHOD_LABELS,
   type NetworkResponse,
@@ -28,6 +29,7 @@ export function NetworksPage() {
   const [selectedNetwork, setSelectedNetwork] =
     useState<NetworkResponse | null>(null);
   const [showAddNetwork, setShowAddNetwork] = useState(false);
+  const canAddNetwork = useCan("POST", "/networks");
 
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -115,13 +117,15 @@ export function NetworksPage() {
 
           <div className="flex-1" />
 
-          <Button
-            onClick={() => setShowAddNetwork(true)}
-            className="text-xs h-7 px-3"
-          >
-            <Plus className="h-3 w-3 mr-1" />
-            Add network
-          </Button>
+          {canAddNetwork && (
+            <Button
+              onClick={() => setShowAddNetwork(true)}
+              className="text-xs h-7 px-3"
+            >
+              <Plus className="h-3 w-3 mr-1" />
+              Add network
+            </Button>
+          )}
         </div>
 
         {/* Table */}

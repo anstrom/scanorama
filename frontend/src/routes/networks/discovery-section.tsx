@@ -12,6 +12,7 @@ import { CreateDiscoveryModal } from "../../components/create-discovery-modal";
 import { DiscoveryJobError } from "../../components/discovery-job-error";
 import { DiscoveryUnprivilegedNote } from "../../components/discovery-unprivileged-note";
 import { useToast } from "../../components/toast-provider";
+import { useCan } from "../../lib/permissions";
 import { formatRelativeTime, cn } from "../../lib/utils";
 import {
   DISCOVERY_METHOD_LABELS,
@@ -29,6 +30,8 @@ export function DiscoverySection() {
   const [page, setPage] = useState(1);
   const [showCreate, setShowCreate] = useState(false);
   const { toast } = useToast();
+  // Create, start, stop and rerun all POST below /discovery.
+  const canWriteDiscovery = useCan("POST", "/discovery");
 
   const queryParams = { page, page_size: DISCOVERY_PAGE_SIZE };
   const { data, isLoading } = useDiscoveryJobs(queryParams);
@@ -71,14 +74,16 @@ export function DiscoverySection() {
           <a href="#/discovery" className="mr-auto text-xs text-accent hover:underline">
             View history and compare runs
           </a>
-          <Button
-            onClick={() => setShowCreate(true)}
-            variant="secondary"
-            className="text-xs h-7 px-3"
-          >
-            <Plus className="h-3 w-3 mr-1" />
-            New discovery
-          </Button>
+          {canWriteDiscovery && (
+            <Button
+              onClick={() => setShowCreate(true)}
+              variant="secondary"
+              className="text-xs h-7 px-3"
+            >
+              <Plus className="h-3 w-3 mr-1" />
+              New discovery
+            </Button>
+          )}
         </div>
 
         <div className="bg-surface rounded-lg border border-border overflow-hidden">
@@ -190,7 +195,7 @@ export function DiscoverySection() {
                             job={job}
                             onOpen={openJob}
                           />
-                          {job.status === "pending" && (
+                          {canWriteDiscovery && job.status === "pending" && (
                             <Button
                               variant="secondary"
                               size="sm"
@@ -201,7 +206,7 @@ export function DiscoverySection() {
                               ▶ Start
                             </Button>
                           )}
-                          {job.status === "running" && (
+                          {canWriteDiscovery && job.status === "running" && (
                             <Button
                               variant="danger"
                               size="sm"
@@ -212,8 +217,9 @@ export function DiscoverySection() {
                               ■ Stop
                             </Button>
                           )}
-                          {(job.status === "completed" ||
-                            job.status === "failed") && (
+                          {canWriteDiscovery &&
+                            (job.status === "completed" ||
+                              job.status === "failed") && (
                             <button
                               type="button"
                               onClick={() => handleRerun(job)}
