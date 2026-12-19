@@ -403,7 +403,7 @@ export interface paths {
         put?: never;
         /**
          * Dismiss device suggestion
-         * @description Marks a device suggestion as dismissed so it is not surfaced again.
+         * @description Keeps the host separate until the match reason changes.
          */
         post: operations["dismissDeviceSuggestion"];
         delete?: never;
@@ -2477,6 +2477,7 @@ export interface components {
             confidence_score?: number;
             created_at?: string;
             device_id?: string;
+            device_name?: string;
             dismissed?: boolean;
             host_id?: string;
             id?: string;
@@ -5272,6 +5273,15 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Host already linked to another device */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -24,7 +24,7 @@ var diffHostColumns = []string{
 // suggestionColumns are the columns returned by the device suggestions query.
 var suggestionColumns = []string{
 	"id", "host_id", "device_id", "confidence_score", "confidence_reason",
-	"dismissed", "created_at",
+	"dismissed", "created_at", "device_name",
 }
 
 // diffStrPtr returns a pointer to the given string — test helper for nullable columns.
@@ -274,7 +274,7 @@ func TestGetDiscoveryDiff_Unit(t *testing.T) {
 		// 6. suggestions: 1 row for hostID1
 		mock.ExpectQuery("device_suggestions").
 			WillReturnRows(sqlmock.NewRows(suggestionColumns).AddRow(
-				suggestionID, hostID1, deviceID, 3, &reason, false, now,
+				suggestionID, hostID1, deviceID, 3, &reason, false, now, "Office printer",
 			))
 
 		diff, err := NewDiscoveryRepository(mockDB).GetDiscoveryDiff(ctx, jobID)
@@ -287,6 +287,7 @@ func TestGetDiscoveryDiff_Unit(t *testing.T) {
 		assert.Equal(t, suggestionID, s.ID)
 		assert.Equal(t, hostID1, s.HostID)
 		assert.Equal(t, deviceID, s.DeviceID)
+		assert.Equal(t, "Office printer", s.DeviceName)
 		assert.Equal(t, 3, s.ConfidenceScore)
 		require.NotNil(t, s.ConfidenceReason)
 		assert.Equal(t, reason, *s.ConfidenceReason)

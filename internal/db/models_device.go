@@ -42,6 +42,7 @@ type DeviceSuggestion struct {
 	ID               uuid.UUID `db:"id"                json:"id"`
 	HostID           uuid.UUID `db:"host_id"           json:"host_id"`
 	DeviceID         uuid.UUID `db:"device_id"         json:"device_id"`
+	DeviceName       string    `db:"device_name" json:"device_name"`
 	ConfidenceScore  int       `db:"confidence_score"  json:"confidence_score"`
 	ConfidenceReason *string   `db:"confidence_reason" json:"confidence_reason,omitempty"`
 	Dismissed        bool      `db:"dismissed"         json:"dismissed"`

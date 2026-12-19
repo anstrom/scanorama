@@ -1297,6 +1297,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
+                    "409": {
+                        "description": "Host already linked to another device",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
@@ -1313,7 +1319,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Marks a device suggestion as dismissed so it is not surfaced again.",
+                "description": "Keeps the host separate until the match reason changes.",
                 "tags": [
                     "Devices"
                 ],
@@ -10034,6 +10040,9 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "device_id": {
+                    "type": "string"
+                },
+                "device_name": {
                     "type": "string"
                 },
                 "dismissed": {

@@ -264,46 +264,72 @@ func (r *DeviceRepository) UpsertKnownName(ctx context.Context, deviceID uuid.UU
 	return sanitizeDBError("upsert known name", err)
 }
 
-// UpsertSuggestion inserts or refreshes a device suggestion (resets dismissed = FALSE).
+// UpsertSuggestion keeps a dismissal across score changes. A different reason
+// starts a new review with a new ID so stale accept/dismiss requests cannot act on it.
 func (r *DeviceRepository) UpsertSuggestion(
 	ctx context.Context, hostID, deviceID uuid.UUID, score int, reason string,
 ) error {
 	q := `
-		INSERT INTO device_suggestions (host_id, device_id, confidence_score, confidence_reason)
+		INSERT INTO device_suggestions AS s (host_id, device_id, confidence_score, confidence_reason)
 		VALUES ($1, $2, $3, $4)
 		ON CONFLICT (host_id, device_id) DO UPDATE
-		    SET confidence_score  = $3,
-		        confidence_reason = $4,
-		        dismissed         = FALSE`
+		    SET confidence_score = EXCLUDED.confidence_score,
+		        confidence_reason = EXCLUDED.confidence_reason,
+		        id = CASE WHEN s.confidence_reason IS DISTINCT FROM EXCLUDED.confidence_reason
+		                  THEN EXCLUDED.id ELSE s.id END,
+		        created_at = CASE WHEN s.confidence_reason IS DISTINCT FROM EXCLUDED.confidence_reason
+		                          THEN EXCLUDED.created_at ELSE s.created_at END,
+		        dismissed = CASE WHEN s.confidence_reason IS DISTINCT FROM EXCLUDED.confidence_reason
+		                         THEN FALSE ELSE s.dismissed END`
 	_, err := r.db.ExecContext(ctx, q, hostID, deviceID, score, reason)
 	return sanitizeDBError("upsert suggestion", err)
 }
 
-// AcceptSuggestion attaches the host to the device and deletes the suggestion.
+// AcceptSuggestion claims a pending suggestion and attaches its host atomically.
+// A concurrent dismissal or evidence change invalidates the claim. If a different
+// device already owns the host, roll back the claim and preserve that link.
 func (r *DeviceRepository) AcceptSuggestion(ctx context.Context, suggestionID uuid.UUID) error {
+	tx, err := r.db.BeginTx(ctx)
+	if err != nil {
+		return sanitizeDBError("begin accepting suggestion", err)
+	}
+	defer rollbackTx(tx)
+
 	var hostID, deviceID uuid.UUID
-	err := r.db.QueryRowContext(ctx,
-		`SELECT host_id, device_id FROM device_suggestions WHERE id = $1 AND dismissed = FALSE`,
+	err = tx.QueryRowContext(ctx,
+		`DELETE FROM device_suggestions WHERE id = $1 AND dismissed = FALSE RETURNING host_id, device_id`,
 		suggestionID).Scan(&hostID, &deviceID)
 	if stderrors.Is(err, sql.ErrNoRows) {
 		return errors.NewScanError(errors.CodeNotFound, "suggestion not found")
 	}
 	if err != nil {
-		return sanitizeDBError("get suggestion for accept", err)
+		return sanitizeDBError("claim suggestion", err)
 	}
-	if err := r.AttachHost(ctx, deviceID, hostID); err != nil {
+	res, err := tx.ExecContext(ctx,
+		`UPDATE hosts SET device_id = $1 WHERE id = $2 AND (device_id IS NULL OR device_id = $1)`,
+		deviceID, hostID)
+	if err != nil {
+		return sanitizeDBError("attach suggested device", err)
+	}
+	n, err := rowsAffected(res, "attach suggested device")
+	if err != nil {
 		return err
 	}
-	_, err = r.db.ExecContext(ctx, `DELETE FROM device_suggestions WHERE id = $1`, suggestionID)
-	return sanitizeDBError("delete accepted suggestion", err)
+	if n == 0 {
+		return errors.ErrConflictWithReason("host", "already attached to another device")
+	}
+	return sanitizeDBError("commit accepted suggestion", tx.Commit())
 }
 
 // DismissSuggestion marks a suggestion as dismissed.
-// Filters on dismissed = FALSE so an already-dismissed suggestion returns CodeNotFound,
-// consistent with AcceptSuggestion behavior.
+// A linked host no longer has a pending decision, even if a manual link
+// left the suggestion row in place.
 func (r *DeviceRepository) DismissSuggestion(ctx context.Context, suggestionID uuid.UUID) error {
 	res, err := r.db.ExecContext(ctx,
-		`UPDATE device_suggestions SET dismissed = TRUE WHERE id = $1 AND dismissed = FALSE`, suggestionID)
+		`UPDATE device_suggestions SET dismissed = TRUE
+		 WHERE id = $1 AND dismissed = FALSE
+		   AND EXISTS (SELECT 1 FROM hosts h
+		               WHERE h.id = device_suggestions.host_id AND h.device_id IS NULL)`, suggestionID)
 	if err != nil {
 		return sanitizeDBError("dismiss suggestion", err)
 	}
@@ -438,7 +464,7 @@ func (r *DeviceRepository) AllDevicesWithSignals(ctx context.Context) ([]DeviceS
 	return result, nil
 }
 
-// GetSuggestionsForDiscovery returns non-dismissed suggestions for a set of host IDs.
+// GetSuggestionsForDiscovery returns pending suggestions for hosts without a confirmed device.
 func (r *DeviceRepository) GetSuggestionsForDiscovery(
 	ctx context.Context, hostIDs []uuid.UUID,
 ) ([]DeviceSuggestion, error) {
@@ -452,10 +478,13 @@ func (r *DeviceRepository) GetSuggestionsForDiscovery(
 	}
 
 	q := `
-		SELECT id, host_id, device_id, confidence_score, confidence_reason,
-		       dismissed, created_at
-		FROM device_suggestions
-		WHERE host_id = ANY($1::uuid[]) AND dismissed = FALSE`
+		SELECT s.id, s.host_id, s.device_id, s.confidence_score, s.confidence_reason,
+		       s.dismissed, s.created_at, d.name
+		FROM device_suggestions s
+		JOIN hosts h ON h.id = s.host_id
+		JOIN devices d ON d.id = s.device_id
+		WHERE s.host_id = ANY($1::uuid[]) AND s.dismissed = FALSE AND h.device_id IS NULL
+		ORDER BY s.confidence_score DESC, s.created_at ASC, s.id`
 
 	rows, err := r.db.QueryContext(ctx, q, pq.Array(strs))
 	if err != nil {
@@ -468,7 +497,7 @@ func (r *DeviceRepository) GetSuggestionsForDiscovery(
 		var s DeviceSuggestion
 		if err := rows.Scan(
 			&s.ID, &s.HostID, &s.DeviceID, &s.ConfidenceScore,
-			&s.ConfidenceReason, &s.Dismissed, &s.CreatedAt,
+			&s.ConfidenceReason, &s.Dismissed, &s.CreatedAt, &s.DeviceName,
 		); err != nil {
 			return nil, fmt.Errorf("scan suggestion: %w", err)
 		}

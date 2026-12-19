@@ -514,6 +514,18 @@ func TestAcceptSuggestion_Success(t *testing.T) {
 	assert.Equal(t, http.StatusNoContent, w.Code)
 }
 
+func TestAcceptSuggestion_ConflictingDevice(t *testing.T) {
+	h, svc, ctrl := newDeviceHandlerWithMock(t)
+	defer ctrl.Finish()
+	id := uuid.New()
+	svc.EXPECT().AcceptSuggestion(gomock.Any(), id).
+		Return(apierrors.NewScanError(apierrors.CodeConflict, "host already linked to another device"))
+	req := httptest.NewRequest(http.MethodPost, "/devices/suggestions/"+id.String()+"/accept", nil)
+	w := httptest.NewRecorder()
+	newDeviceRouter(h).ServeHTTP(w, req)
+	assert.Equal(t, http.StatusConflict, w.Code)
+}
+
 func TestAcceptSuggestion_NotFound(t *testing.T) {
 	h, svc, ctrl := newDeviceHandlerWithMock(t)
 	defer ctrl.Finish()
