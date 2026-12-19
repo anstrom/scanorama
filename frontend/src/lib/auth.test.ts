@@ -4,6 +4,7 @@ import {
   authGeneration,
   getAuthState,
   markAuthRequired,
+  markSessionKnown,
   markSignedIn,
   resetAuthForTests,
   useAuth,
@@ -21,7 +22,7 @@ describe("auth store", () => {
   it("markAuthRequired opens the prompt and drops signed-in", () => {
     markSignedIn();
     markAuthRequired();
-    expect(getAuthState()).toEqual({ authRequired: true, signedIn: false });
+    expect(getAuthState()).toEqual({ authRequired: true, signedIn: false, sessionKnown: true });
   });
 
   it("markAuthRequired is idempotent and does not re-notify", () => {
@@ -36,16 +37,40 @@ describe("auth store", () => {
     const { result } = renderHook(() => useAuth());
     act(() => markAuthRequired());
     act(() => markSignedIn());
-    expect(result.current).toEqual({ authRequired: false, signedIn: true });
+    expect(result.current).toEqual({ authRequired: false, signedIn: true, sessionKnown: true });
   });
 
   it("ignores a 401 from a request started before the latest sign-in", () => {
     const before = authGeneration();
     markSignedIn();
     markAuthRequired(before);
-    expect(getAuthState()).toEqual({ authRequired: false, signedIn: true });
+    expect(getAuthState()).toEqual({ authRequired: false, signedIn: true, sessionKnown: true });
 
     markAuthRequired(authGeneration());
-    expect(getAuthState()).toEqual({ authRequired: true, signedIn: false });
+    expect(getAuthState()).toEqual({ authRequired: true, signedIn: false, sessionKnown: true });
+  });
+});
+
+describe("markSessionKnown", () => {
+  beforeEach(() => {
+    resetAuthForTests();
+  });
+
+  it("starts unknown and becomes known without signing in", () => {
+    expect(getAuthState().sessionKnown).toBeUndefined();
+    markSessionKnown();
+    expect(getAuthState()).toEqual({
+      authRequired: false,
+      signedIn: false,
+      sessionKnown: true,
+    });
+  });
+
+  it("does not re-notify once known", () => {
+    const { result } = renderHook(() => useAuth());
+    act(() => markSessionKnown());
+    const first = result.current;
+    act(() => markSessionKnown());
+    expect(result.current).toBe(first);
   });
 });
