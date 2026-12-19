@@ -28,6 +28,7 @@ import { useToast } from "../../components/toast-provider";
 import { StatusBadge, Skeleton } from "../../components";
 import { formatRelativeTime } from "../../lib/utils";
 import { cn, formatTargets } from "../../lib/utils";
+import { useCan } from "../../lib/permissions";
 import { TagInput } from "../../components/tag-input";
 import { useUpdateHostTags } from "../../api/hooks/use-tags";
 import { useAddHostsToGroup } from "../../api/hooks/use-groups";
@@ -92,6 +93,15 @@ export function HostDetailPanel({
   // Reference time for certificate urgency, refreshed every minute.
   const now = useNow();
   const bannerExpansion = useBannerExpansion();
+  const hostPath = `/hosts/${host.id ?? "x"}`;
+  const canEditHost = useCan("PUT", hostPath);
+  const canDeleteHost = useCan("DELETE", hostPath);
+  const canEditTags = useCan("PUT", `${hostPath}/tags`);
+  const canAddToGroup = useCan("POST", "/groups/x/hosts");
+  // Alert rules carry channel URLs: only admin may read them.
+  const canSeeAlerts = useCan("GET", `${hostPath}/alerts`);
+  const canScan = useCan("POST", "/scans");
+  const canSmartScan = useCan("POST", `/smart-scan${hostPath}/trigger`);
 
   // Active detail tab. "interfaces" is only shown when SNMP interface data is
   // present; "identity" is always available.
@@ -280,7 +290,7 @@ export function HostDetailPanel({
               ...(h.snmp_data?.interfaces && h.snmp_data.interfaces.length > 0
                 ? (["interfaces"] as const)
                 : []),
-              "alerts",
+              ...(canSeeAlerts ? (["alerts"] as const) : []),
             ] as const
           ).map((tab) => (
             <button
@@ -422,15 +432,19 @@ export function HostDetailPanel({
 
                 <div className="flex gap-2 text-xs">
                   <span className="text-text-muted w-28 shrink-0">Hostname</span>
-                  <InlineEditText
-                    value={h.hostname ?? ""}
-                    placeholder="—"
-                    onSave={async (value) => {
-                      await updateHost({ hostId: h.id ?? "", body: { hostname: value } });
-                      toast.success("Hostname updated.");
-                    }}
-                    disabled={isUpdatingHost}
-                  />
+                  {canEditHost ? (
+                    <InlineEditText
+                      value={h.hostname ?? ""}
+                      placeholder="—"
+                      onSave={async (value) => {
+                        await updateHost({ hostId: h.id ?? "", body: { hostname: value } });
+                        toast.success("Hostname updated.");
+                      }}
+                      disabled={isUpdatingHost}
+                    />
+                  ) : (
+                    <span className="text-text-secondary break-all">{h.hostname || "—"}</span>
+                  )}
                 </div>
 
                 <MetaRow
@@ -458,11 +472,17 @@ export function HostDetailPanel({
               <Skeleton className="h-7 w-full rounded" />
             ) : (
               <div className="space-y-2">
-                <TagInput
-                  tags={displayTags}
-                  allTags={allTags}
-                  onChange={(tags) => void handleTagsChange(tags)}
-                />
+                {canEditTags ? (
+                  <TagInput
+                    tags={displayTags}
+                    allTags={allTags}
+                    onChange={(tags) => void handleTagsChange(tags)}
+                  />
+                ) : displayTags.length === 0 ? (
+                  <p className="text-xs text-text-muted">No tags.</p>
+                ) : (
+                  <TagInput tags={displayTags} onChange={() => {}} disabled />
+                )}
                 {displayTags.length > 0 && (
                   <div className="flex flex-wrap gap-1 mt-1">
                     {displayTags.map((tag) => (
@@ -492,6 +512,10 @@ export function HostDetailPanel({
             </h3>
             {isLoading ? (
               <Skeleton className="h-10 w-full rounded" />
+            ) : !canEditHost ? (
+              <p className={cn("text-xs whitespace-pre-wrap break-words", h.notes ? "text-text-secondary" : "text-text-muted italic")}>
+                {h.notes || "No notes."}
+              </p>
             ) : (
               <InlineEditText
                 value={h.notes ?? ""}
@@ -513,7 +537,7 @@ export function HostDetailPanel({
           <section>
             <div className="flex items-center justify-between mb-3">
               <h3 className="text-xs font-medium text-text-primary">Groups</h3>
-              {availableGroups.length > 0 && (
+              {canAddToGroup && availableGroups.length > 0 && (
                 <div className="relative">
                   <button
                     type="button"
@@ -816,23 +840,23 @@ export function HostDetailPanel({
           {detailTab === "interfaces" && <InterfacesSection host={h} />}
 
           {/* Alerts tab */}
-          {detailTab === "alerts" && (
+          {detailTab === "alerts" && canSeeAlerts && (
             <AlertsSection hostID={h.id ?? ""} />
           )}
         </div>
 
         {/* Footer */}
-        <div className="px-5 py-3 border-t border-border shrink-0 space-y-2">
-          <div className="flex gap-2">
-            <Button
+        {(canScan || canSmartScan || canDeleteHost) && <div className="px-5 py-3 border-t border-border shrink-0 space-y-2">
+          {(canScan || canSmartScan) && <div className="flex gap-2">
+            {canScan && <Button
               icon={<ScanLine className="h-3.5 w-3.5" />}
               // Keep the panel open: the scan opens beside it once started.
               onClick={() => onScan(h.ip_address ?? "")}
               className="flex-1 justify-center"
             >
               Scan
-            </Button>
-            <Button
+            </Button>}
+            {canSmartScan && <Button
               variant="secondary"
               icon={<Zap className="h-3.5 w-3.5" />}
               onClick={() => setShowSmartScanPreview(true)}
@@ -846,14 +870,14 @@ export function HostDetailPanel({
               className="flex-1 justify-center"
             >
               Smart Scan
-            </Button>
-          </div>
+            </Button>}
+          </div>}
 
           {deleteError && (
             <p className="text-[11px] text-danger">{deleteError}</p>
           )}
 
-          {!showDeleteConfirm ? (
+          {!canDeleteHost ? null : !showDeleteConfirm ? (
             <button
               type="button"
               onClick={() => setShowDeleteConfirm(true)}
@@ -884,7 +908,7 @@ export function HostDetailPanel({
               </Button>
             </div>
           )}
-        </div>
+        </div>}
         </>}
       </div>
 

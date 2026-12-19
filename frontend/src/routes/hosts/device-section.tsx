@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { Button } from "../../components/button";
 import { useToast } from "../../components/toast-provider";
 import { useDetachHost } from "../../api/hooks/use-devices";
+import { useCan } from "../../lib/permissions";
 import type { HostWithDetails } from "./types";
 
 // ──────────────────────────────────────────────
@@ -11,6 +12,7 @@ import type { HostWithDetails } from "./types";
 export function DeviceSection({ h }: { h: HostWithDetails }) {
   const { toast } = useToast();
   const { mutateAsync: detachHost, isPending: isDetaching } = useDetachHost();
+  const canDetach = useCan("DELETE", `/devices/${h.device_id ?? "x"}/hosts/${h.id ?? "x"}`);
 
   if (!h.device_id) {
     return (
@@ -41,14 +43,16 @@ export function DeviceSection({ h }: { h: HostWithDetails }) {
         >
           {h.device_name ?? h.device_id}
         </Link>
-        <Button
-          variant="secondary"
-          size="sm"
-          onClick={() => void handleDetach()}
-          loading={isDetaching}
-        >
-          Detach
-        </Button>
+        {canDetach && (
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => void handleDetach()}
+            loading={isDetaching}
+          >
+            Detach
+          </Button>
+        )}
       </div>
     </section>
   );

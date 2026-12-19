@@ -4,6 +4,7 @@ import { useSetHostOS, type OSOverride } from "../api/hooks/use-hosts";
 import type { components } from "../api/types";
 import { getErrorMessage } from "../api/errors";
 import { cn } from "../lib/utils";
+import { useCan } from "../lib/permissions";
 import { controlStyles } from "../lib/table-styles";
 import { OS_FAMILIES, isOSFamily } from "../lib/os-families";
 import { MetaRow } from "../routes/hosts/meta-row";
@@ -52,6 +53,7 @@ export function OSEditor({
 }: OSEditorProps) {
   const { toast } = useToast();
   const { mutateAsync, isPending } = useSetHostOS();
+  const canEdit = useCan("PUT", `/hosts/${hostId}/os`);
   const manual = source === "manual";
   const [editing, setEditing] = useState(false);
   const [draftFamily, setDraftFamily] = useState(isOSFamily(family) ? family : OS_FAMILIES[0]);
@@ -81,7 +83,7 @@ export function OSEditor({
     toast.success(os === "automatic" ? "OS is detected automatically again." : "OS set manually.");
   }
 
-  if (editing) {
+  if (editing && canEdit) {
     return (
       <form
         className="space-y-2"
@@ -186,7 +188,7 @@ export function OSEditor({
       {guessDiffers && detected && (
         <p className="text-[11px] text-text-muted">nmap guessed: {describeDetected(detected)}</p>
       )}
-      <div className="flex items-center gap-3 text-[11px] text-text-muted">
+      {canEdit && <div className="flex items-center gap-3 text-[11px] text-text-muted">
         <button
           type="button"
           onClick={startEditing}
@@ -206,7 +208,7 @@ export function OSEditor({
             Automatic
           </button>
         )}
-      </div>
+      </div>}
     </div>
   );
 }

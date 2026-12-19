@@ -8,6 +8,8 @@ import { createUrlState } from "../test/url-state";
 import { HostsPage } from "./hosts";
 import { ApiError } from "../api/errors";
 import { serializeFilter, type FilterGroup } from "../lib/filter-expr";
+import { markSessionKnown, markSignedIn, resetAuthForTests } from "../lib/auth";
+import { useHostAlertRules } from "../api/hooks/use-alerts";
 
 vi.mock("../api/hooks/use-hosts", () => ({
   useHosts: vi.fn(),
@@ -512,6 +514,8 @@ function makeBulkDeleteMutationResult(overrides = {}) {
 
 beforeEach(async () => {
   vi.clearAllMocks();
+  resetAuthForTests();
+  markSessionKnown();
   urlState.reset();
   mockUseSearch.mockReset();
   mockUseSearch.mockImplementation(urlState.useSearch as never);
@@ -2839,6 +2843,146 @@ describe("HostsPage URL state", () => {
         })) as never);
       await userEvent.selectOptions(screen.getByRole("combobox", { name: /filter by status/i }), "up");
       expect(urlState.search.hostId).toBeUndefined();
+    });
+  });
+
+  describe("role-aware controls", () => {
+    function signIn(role: "admin" | "operator" | "readonly") {
+      markSignedIn({ display_name: "Ada", auth_method: "oidc", role });
+    }
+
+    async function openPanel() {
+      render(<HostsPage />);
+      await userEvent.click(screen.getAllByRole("row")[1]!);
+      return screen.getByRole("dialog", { name: /host details/i });
+    }
+
+    it.each(["readonly", "operator"] as const)(
+      "shows a %s no host write controls in the list",
+      (role) => {
+        signIn(role);
+        render(<HostsPage />);
+        expect(screen.queryByRole("button", { name: "Reclassify" })).not.toBeInTheDocument();
+        // Hostnames are plain text, not inline editors.
+        expect(screen.getByText("router.local")).toBeInTheDocument();
+        expect(screen.queryAllByRole("button", { name: "Edit" })).toHaveLength(0);
+      },
+    );
+
+    it("shows a reader no selection or scan controls but keeps export", () => {
+      signIn("readonly");
+      render(<HostsPage />);
+      expect(screen.queryByLabelText("Select 192.168.1.1")).not.toBeInTheDocument();
+      expect(screen.queryByLabelText("Select all hosts on this page")).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "New scan" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Scan 192.168.1.1" })).not.toBeInTheDocument();
+      expect(screen.getAllByRole("button", { name: /export/i }).length).toBeGreaterThan(0);
+    });
+
+    it("lets an operator select hosts to scan but not change them", async () => {
+      signIn("operator");
+      render(<HostsPage />);
+      expect(screen.getByRole("button", { name: "New scan" })).toBeInTheDocument();
+      await userEvent.click(screen.getByLabelText("Select 192.168.1.1"));
+      expect(screen.getByRole("button", { name: /scan selected/i })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Set device type…" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Set OS…" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /add to group/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /delete selected/i })).not.toBeInTheDocument();
+    });
+
+    it("shows an admin every bulk action", async () => {
+      signIn("admin");
+      render(<HostsPage />);
+      expect(screen.getByRole("button", { name: "Reclassify" })).toBeInTheDocument();
+      await userEvent.click(screen.getByLabelText("Select 192.168.1.1"));
+      expect(screen.getByRole("button", { name: "Set device type…" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Set OS…" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /delete selected/i })).toBeInTheDocument();
+    });
+
+    it.each(["readonly", "operator"] as const)(
+      "shows a %s no host write controls or alerts in the panel",
+      async (role) => {
+        signIn(role);
+        mockUseHost.mockReturnValue(
+          makeUseHostResult({
+            data: {
+              ...mockFullHost,
+              notes: "rack 4",
+              tags: ["prod"],
+              device_id: "dev-1",
+              device_name: "Router",
+            },
+          }),
+        );
+        const panel = await openPanel();
+        expect(within(panel).queryByRole("button", { name: "alerts" })).not.toBeInTheDocument();
+        expect(within(panel).queryByRole("button", { name: /delete host/i })).not.toBeInTheDocument();
+        expect(within(panel).queryByRole("button", { name: "Detach" })).not.toBeInTheDocument();
+        expect(within(panel).queryByRole("button", { name: /add to group/i })).not.toBeInTheDocument();
+        expect(within(panel).queryByRole("combobox", { name: "Device type" })).not.toBeInTheDocument();
+        expect(within(panel).queryByRole("button", { name: /reclassify/i })).not.toBeInTheDocument();
+        expect(within(panel).queryByRole("button", { name: /(edit|set) os/i })).not.toBeInTheDocument();
+        expect(within(panel).queryAllByRole("button", { name: "Edit" })).toHaveLength(0);
+        expect(within(panel).queryByRole("button", { name: 'Remove tag "prod"' })).not.toBeInTheDocument();
+        expect(within(panel).getByText("rack 4")).toBeInTheDocument();
+        expect(within(panel).getByText("prod")).toBeInTheDocument();
+        expect(vi.mocked(useHostAlertRules)).not.toHaveBeenCalled();
+      },
+    );
+
+    it("keeps scanning in the panel for an operator but not a reader", async () => {
+      signIn("operator");
+      const panel = await openPanel();
+      expect(within(panel).getByRole("button", { name: "Scan" })).toBeInTheDocument();
+      expect(within(panel).getByRole("button", { name: /smart scan/i })).toBeInTheDocument();
+    });
+
+    it("hides scanning in the panel from a reader", async () => {
+      signIn("readonly");
+      const panel = await openPanel();
+      expect(within(panel).queryByRole("button", { name: "Scan" })).not.toBeInTheDocument();
+      expect(within(panel).queryByRole("button", { name: /smart scan/i })).not.toBeInTheDocument();
+    });
+
+    it("shows an admin the host write controls and alerts", async () => {
+      signIn("admin");
+      const panel = await openPanel();
+      expect(within(panel).getByRole("button", { name: /delete host/i })).toBeInTheDocument();
+      expect(within(panel).getByRole("combobox", { name: "Device type" })).toBeInTheDocument();
+      await userEvent.click(within(panel).getByRole("button", { name: "alerts" }));
+      expect(vi.mocked(useHostAlertRules)).toHaveBeenCalledWith("host-1");
+    });
+
+    it("lets an operator refresh a host's identity but not rename it", async () => {
+      signIn("operator");
+      const panel = await openPanel();
+      await userEvent.click(within(panel).getByRole("button", { name: "identity" }));
+      expect(within(panel).queryByRole("textbox", { name: "Custom name" })).not.toBeInTheDocument();
+      expect(within(panel).getByRole("button", { name: /refresh identity now/i })).toBeInTheDocument();
+    });
+
+    it("shows a reader the identity without rename or refresh", async () => {
+      signIn("readonly");
+      const panel = await openPanel();
+      await userEvent.click(within(panel).getByRole("button", { name: "identity" }));
+      expect(within(panel).queryByRole("textbox", { name: "Custom name" })).not.toBeInTheDocument();
+      expect(within(panel).queryByRole("button", { name: /refresh identity now/i })).not.toBeInTheDocument();
+    });
+
+    it("shows an admin the custom name editor", async () => {
+      signIn("admin");
+      const panel = await openPanel();
+      await userEvent.click(within(panel).getByRole("button", { name: "identity" }));
+      expect(within(panel).getByRole("textbox", { name: "Custom name" })).toBeInTheDocument();
+    });
+
+    it("does not fetch alert rules before the session check answers", async () => {
+      resetAuthForTests();
+      const panel = await openPanel();
+      expect(within(panel).queryByRole("button", { name: "alerts" })).not.toBeInTheDocument();
+      expect(vi.mocked(useHostAlertRules)).not.toHaveBeenCalled();
     });
   });
 });

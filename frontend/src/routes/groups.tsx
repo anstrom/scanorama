@@ -5,6 +5,7 @@ import { Button } from "../components/button";
 import { StatusBadge, Skeleton, PaginationBar } from "../components";
 import { formatRelativeTime, cn } from "../lib/utils";
 import { useToast } from "../components/toast-provider";
+import { useCan } from "../lib/permissions";
 import {
   useGroups,
   useGroupMembers,
@@ -202,6 +203,9 @@ function GroupDetailPanel({ group, onClose, onEdit }: GroupDetailPanelProps) {
   });
   const { mutateAsync: deleteGroup, isPending: isDeleting } = useDeleteGroup();
   const { mutateAsync: removeHosts, isPending: isRemoving } = useRemoveHostsFromGroup();
+  const canEdit = useCan("PUT", `/groups/${group.id}`);
+  const canDelete = useCan("DELETE", `/groups/${group.id}`);
+  const canRemoveMembers = useCan("DELETE", `/groups/${group.id}/hosts`);
 
   const members = membersData?.data ?? [];
   const totalMemberPages = membersData?.pagination?.total_pages ?? 0;
@@ -361,15 +365,17 @@ function GroupDetailPanel({ group, onClose, onEdit }: GroupDetailPanelProps) {
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
                       <StatusBadge status={m.status ?? "unknown"} />
-                      <button
-                        type="button"
-                        aria-label={`Remove ${m.ip_address} from group`}
-                        onClick={() => void handleRemoveMember(m.id)}
-                        disabled={isRemoving}
-                        className="p-0.5 rounded text-text-muted hover:text-danger hover:bg-danger/10 transition-colors"
-                      >
-                        <X className="h-3 w-3" />
-                      </button>
+                      {canRemoveMembers && (
+                        <button
+                          type="button"
+                          aria-label={`Remove ${m.ip_address} from group`}
+                          onClick={() => void handleRemoveMember(m.id)}
+                          disabled={isRemoving}
+                          className="p-0.5 rounded text-text-muted hover:text-danger hover:bg-danger/10 transition-colors"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -389,16 +395,18 @@ function GroupDetailPanel({ group, onClose, onEdit }: GroupDetailPanelProps) {
         </div>
 
         {/* Footer */}
-        <div className="px-5 py-3 border-t border-border shrink-0 space-y-2">
-          <Button
-            icon={<Pencil className="h-3.5 w-3.5" />}
-            onClick={onEdit}
-            className="w-full justify-center"
-          >
-            Edit group
-          </Button>
+        {(canEdit || canDelete) && <div className="px-5 py-3 border-t border-border shrink-0 space-y-2">
+          {canEdit && (
+            <Button
+              icon={<Pencil className="h-3.5 w-3.5" />}
+              onClick={onEdit}
+              className="w-full justify-center"
+            >
+              Edit group
+            </Button>
+          )}
 
-          {!showDeleteConfirm ? (
+          {!canDelete ? null : !showDeleteConfirm ? (
             <button
               type="button"
               onClick={() => setShowDeleteConfirm(true)}
@@ -427,7 +435,7 @@ function GroupDetailPanel({ group, onClose, onEdit }: GroupDetailPanelProps) {
               </Button>
             </div>
           )}
-        </div>
+        </div>}
       </div>
     </>
   );
@@ -443,6 +451,8 @@ export function GroupsPage() {
   const [search, setSearch] = useState("");
 
   const { data: groups = [], isLoading } = useGroups();
+  const canCreate = useCan("POST", "/groups");
+  const canEdit = useCan("PUT", "/groups/x");
 
   const filteredGroups = search.trim()
     ? groups.filter(
@@ -484,16 +494,18 @@ export function GroupsPage() {
               aria-label="Search groups"
             />
           </div>
-          <Button
-            icon={<Plus className="h-3.5 w-3.5" />}
-            onClick={() => {
-              setEditingGroup(undefined);
-              setShowFormModal(true);
-            }}
-            className="sm:ml-auto"
-          >
-            Create group
-          </Button>
+          {canCreate && (
+            <Button
+              icon={<Plus className="h-3.5 w-3.5" />}
+              onClick={() => {
+                setEditingGroup(undefined);
+                setShowFormModal(true);
+              }}
+              className="sm:ml-auto"
+            >
+              Create group
+            </Button>
+          )}
         </div>
 
         {/* Table */}
@@ -581,17 +593,19 @@ export function GroupsPage() {
                           {formatRelativeTime(group.updated_at)}
                         </td>
                         <td className="py-3 pr-4">
-                          <button
-                            type="button"
-                            aria-label={`Edit ${group.name}`}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleEdit(group);
-                            }}
-                            className="p-1 rounded text-text-muted hover:text-text-primary hover:bg-surface transition-colors opacity-0 group-hover:opacity-100"
-                          >
-                            <Pencil className="h-3.5 w-3.5" />
-                          </button>
+                          {canEdit && (
+                            <button
+                              type="button"
+                              aria-label={`Edit ${group.name}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleEdit(group);
+                              }}
+                              className="p-1 rounded text-text-muted hover:text-text-primary hover:bg-surface transition-colors opacity-0 group-hover:opacity-100"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </button>
+                          )}
                         </td>
                       </tr>
                     ))}

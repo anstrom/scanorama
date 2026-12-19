@@ -3,6 +3,7 @@ import { useReclassifyDeviceType, useSetDeviceType } from "../api/hooks/use-host
 import type { components } from "../api/types";
 import { getErrorMessage } from "../api/errors";
 import { cn } from "../lib/utils";
+import { useCan } from "../lib/permissions";
 import { controlStyles } from "../lib/table-styles";
 import {
   DEVICE_TYPES,
@@ -61,6 +62,8 @@ export function DeviceTypeEditor({
   const { toast } = useToast();
   const { mutateAsync, isPending } = useSetDeviceType();
   const { mutateAsync: reclassify, isPending: isReclassifying } = useReclassifyDeviceType();
+  const canSet = useCan("PUT", `/hosts/${hostId}/device-type`);
+  const canReclassify = useCan("POST", `/hosts/${hostId}/device-type/reclassify`);
   const manual = source === "manual";
   const current = manual ? toDeviceType(type) : AUTOMATIC;
 
@@ -96,27 +99,31 @@ export function DeviceTypeEditor({
     <div className="space-y-1.5">
       <div className="flex items-center gap-2">
         <DeviceTypeBadge type={type} source={source} confidence={confidence} />
-        <label className="sr-only" htmlFor={`device-type-${hostId}`}>
-          Device type
-        </label>
-        <select
-          id={`device-type-${hostId}`}
-          value={current}
-          disabled={isPending}
-          onChange={(e) => void handleChange(e.target.value)}
-          className={cn(controlStyles.field, "ml-auto disabled:opacity-50")}
-        >
-          <option value={AUTOMATIC}>Automatic</option>
-          {DEVICE_TYPES.map((t) => (
-            <option key={t} value={t}>
-              {DEVICE_TYPE_META[t].label}
-            </option>
-          ))}
-        </select>
+        {canSet && (
+          <>
+            <label className="sr-only" htmlFor={`device-type-${hostId}`}>
+              Device type
+            </label>
+            <select
+              id={`device-type-${hostId}`}
+              value={current}
+              disabled={isPending}
+              onChange={(e) => void handleChange(e.target.value)}
+              className={cn(controlStyles.field, "ml-auto disabled:opacity-50")}
+            >
+              <option value={AUTOMATIC}>Automatic</option>
+              {DEVICE_TYPES.map((t) => (
+                <option key={t} value={t}>
+                  {DEVICE_TYPE_META[t].label}
+                </option>
+              ))}
+            </select>
+          </>
+        )}
       </div>
       <div className="flex items-center gap-2 text-[11px] text-text-muted">
         <span>{deviceTypeProvenance(source, confidence)}</span>
-        {!manual && (
+        {!manual && canReclassify && (
           <button
             type="button"
             onClick={() => void handleReclassify()}
