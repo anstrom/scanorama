@@ -7,6 +7,7 @@ import { deviceTypeForHosts } from "../lib/device-types";
 import { formatRelativeTime, cn } from "../lib/utils";
 import { useToast } from "../components/toast-provider";
 import { getErrorMessage } from "../api/errors";
+import { useCan } from "../lib/permissions";
 import {
   useDevice,
   useUpdateDevice,
@@ -112,6 +113,9 @@ export function DeviceDetailPage({ id, onClose }: DeviceDetailPageProps) {
   const { data: device, isLoading, isError } = useDevice(id);
   const { mutateAsync: deleteDevice, isPending: isDeleting } = useDeleteDevice();
   const { mutateAsync: detachHost, isPending: isDetaching } = useDetachHost();
+  const canRename = useCan("PUT", `/devices/${id}`);
+  const canDelete = useCan("DELETE", `/devices/${id}`);
+  const canDetach = useCan("DELETE", `/devices/${id}/hosts/x`);
 
   async function handleDelete() {
     try {
@@ -171,14 +175,16 @@ export function DeviceDetailPage({ id, onClose }: DeviceDetailPageProps) {
             <DeviceTypeBadge type={deviceType.type} source={deviceType.source} />
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              aria-label="Rename device"
-              onClick={() => setShowEditModal(true)}
-              className="p-1.5 rounded text-text-muted hover:text-text-primary hover:bg-surface-raised transition-colors"
-            >
-              <Pencil className="h-3.5 w-3.5" />
-            </button>
+            {canRename && (
+              <button
+                type="button"
+                aria-label="Rename device"
+                onClick={() => setShowEditModal(true)}
+                className="p-1.5 rounded text-text-muted hover:text-text-primary hover:bg-surface-raised transition-colors"
+              >
+                <Pencil className="h-3.5 w-3.5" />
+              </button>
+            )}
             {onClose && (
               <button
                 type="button"
@@ -267,15 +273,17 @@ export function DeviceDetailPage({ id, onClose }: DeviceDetailPageProps) {
                   <div className="flex items-center gap-2 shrink-0">
                     <DeviceTypeBadge type={h.device_type} source={h.device_type_source} />
                     <StatusBadge status={h.status ?? "unknown"} />
-                    <button
-                      type="button"
-                      aria-label={`Detach ${h.ip_address}`}
-                      onClick={() => { if (h.id) void handleDetach(h.id); }}
-                      disabled={isDetaching}
-                      className="p-0.5 rounded text-text-muted hover:text-danger hover:bg-danger/10 transition-colors"
-                    >
-                      <Link2Off className="h-3 w-3" />
-                    </button>
+                    {canDetach && (
+                      <button
+                        type="button"
+                        aria-label={`Detach ${h.ip_address}`}
+                        onClick={() => { if (h.id) void handleDetach(h.id); }}
+                        disabled={isDetaching}
+                        className="p-0.5 rounded text-text-muted hover:text-danger hover:bg-danger/10 transition-colors"
+                      >
+                        <Link2Off className="h-3 w-3" />
+                      </button>
+                    )}
                   </div>
                 </div>
               ))}
@@ -284,7 +292,7 @@ export function DeviceDetailPage({ id, onClose }: DeviceDetailPageProps) {
         </section>
 
         {/* Delete */}
-        <div className="pt-2 border-t border-border">
+        {canDelete && <div className="pt-2 border-t border-border">
           {!showDeleteConfirm ? (
             <button
               type="button"
@@ -305,7 +313,7 @@ export function DeviceDetailPage({ id, onClose }: DeviceDetailPageProps) {
               </Button>
             </div>
           )}
-        </div>
+        </div>}
       </div>
 
       {showEditModal && (

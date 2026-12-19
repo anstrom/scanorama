@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { DeviceDetailPage } from "./devices";
+import { markSessionKnown, markSignedIn, resetAuthForTests } from "../lib/auth";
 
 // ── Mock hooks ────────────────────────────────────────────────────────────────
 
@@ -51,6 +52,8 @@ function setupDefaultMocks() {
 describe("DeviceDetailPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    resetAuthForTests();
+    markSessionKnown();
     setupDefaultMocks();
   });
 
@@ -163,5 +166,34 @@ describe("DeviceDetailPage", () => {
 
     await user.click(screen.getByRole("button", { name: "Close" }));
     expect(onClose).toHaveBeenCalledOnce();
+  });
+});
+
+describe("DeviceDetailPage — roles", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetAuthForTests();
+    markSessionKnown();
+    setupDefaultMocks();
+  });
+
+  it.each(["readonly", "operator"] as const)(
+    "shows a %s no device write controls",
+    (role) => {
+      markSignedIn({ display_name: "Ada", auth_method: "oidc", role });
+      render(<DeviceDetailPage id="d1" />);
+      expect(screen.getByText("192.168.1.50")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Rename device" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Detach 192.168.1.50" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /delete device/i })).not.toBeInTheDocument();
+    },
+  );
+
+  it("shows an admin the device write controls", () => {
+    markSignedIn({ display_name: "Ada", auth_method: "oidc", role: "admin" });
+    render(<DeviceDetailPage id="d1" />);
+    expect(screen.getByRole("button", { name: "Rename device" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Detach 192.168.1.50" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /delete device/i })).toBeInTheDocument();
   });
 });

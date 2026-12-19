@@ -2,6 +2,7 @@ import { useState } from "react";
 import { RefreshCw, Info } from "lucide-react";
 
 import { cn } from "../lib/utils";
+import { useCan } from "../lib/permissions";
 import { Button } from "./button";
 import { useUpdateCustomName, useRefreshIdentity } from "../api/hooks/use-hosts";
 import { useToast } from "./toast-provider";
@@ -147,6 +148,8 @@ function FullPanel({
   }
 
   const hostId = host.id ?? "";
+  const canRename = useCan("PATCH", `/hosts/${hostId}/custom-name`);
+  const canRefresh = useCan("POST", `/smart-scan/hosts/${hostId}/refresh-identity`);
 
   async function save(name: string | null) {
     if (!hostId) return;
@@ -200,7 +203,9 @@ function FullPanel({
         <h4 className="text-[10px] uppercase tracking-wide text-text-muted mb-2">
           Custom name (user override)
         </h4>
-        <div className="flex items-center gap-2">
+        {!canRename ? (
+          <p className="text-xs text-text-secondary">{host.custom_name || "—"}</p>
+        ) : <div className="flex items-center gap-2">
           <input
             type="text"
             value={input}
@@ -227,7 +232,7 @@ function FullPanel({
               Clear
             </Button>
           ) : null}
-        </div>
+        </div>}
       </section>
 
       <section>
@@ -264,7 +269,7 @@ function FullPanel({
                       c.source === source &&
                       c.name === displayName
                     }
-                    onUse={() => void onUseCandidate(c)}
+                    onUse={canRename ? () => void onUseCandidate(c) : undefined}
                     busy={update.isPending}
                   />
                 ))
@@ -275,7 +280,7 @@ function FullPanel({
       </section>
 
       <section className="flex items-center justify-between">
-        <Button
+        {canRefresh && <Button
           size="sm"
           variant="secondary"
           onClick={() => void onRefresh()}
@@ -283,7 +288,7 @@ function FullPanel({
           icon={<RefreshCw className="h-3 w-3" />}
         >
           Refresh identity now
-        </Button>
+        </Button>}
         <span className="text-[11px] text-text-muted flex items-center gap-1">
           <Info className="h-3 w-3" />
           Auto-runs via SmartScan when a host lacks a name.
@@ -301,7 +306,8 @@ function CandidateRow({
 }: {
   candidate: NameCandidate;
   winning: boolean;
-  onUse: () => void;
+  /** Undefined when the session may not set the custom name. */
+  onUse?: () => void;
   busy: boolean;
 }) {
   const observedAt = candidate.observed_at;
@@ -331,7 +337,7 @@ function CandidateRow({
           </span>
         ) : winning ? (
           <span className="text-success text-[11px]">selected</span>
-        ) : (
+        ) : onUse && (
           <button
             type="button"
             onClick={onUse}
