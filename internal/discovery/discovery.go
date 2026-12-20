@@ -98,6 +98,7 @@ type Config struct {
 
 // Result represents a discovery result for a single host.
 type Result struct {
+	response     string        // Actual response from the local result, independent of Method.
 	observedAt   time.Time     // Set only for confirmed local responses.
 	IPAddress    net.IP        `json:"ip_address"`
 	Status       string        `json:"status"`
@@ -740,6 +741,22 @@ func discoveryHostTimeout(detectOS bool, scanTimeout time.Duration) time.Duratio
 	return perHost
 }
 
+// Keep the response separate from the requested discovery method. A host
+// record with multiple addresses cannot identify which IP/MAC pair answered.
+func localResponse(host *nmap.Host, ip net.IP) string {
+	if host.Status.Reason != db.DiscoveryResponseARP || ip.To4() == nil {
+		return ""
+	}
+	addresses := host.Addresses
+	if len(addresses) == 0 || addresses[0].AddrType != "ipv4" {
+		return ""
+	}
+	if len(addresses) == 1 || (len(addresses) == 2 && addresses[1].AddrType == addrTypeMac) {
+		return db.DiscoveryResponseARP
+	}
+	return ""
+}
+
 // convertNmapResultsToDiscovery converts nmap library results to discovery results.
 func (e *Engine) convertNmapResultsToDiscovery(nmapResult *nmap.Run, method string) []Result {
 	if nmapResult == nil {
@@ -774,6 +791,7 @@ func (e *Engine) convertNmapResultsToDiscovery(nmapResult *nmap.Run, method stri
 		// An assumed-up target alone is not a sighting. Older results
 		// without an end time use the time the local result arrived.
 		if host.Status.Reason != "user-set" {
+			result.response = localResponse(host, ip)
 			result.observedAt = time.Time(host.EndTime)
 			if result.observedAt.IsZero() {
 				result.observedAt = time.Now()
@@ -930,14 +948,15 @@ func (e *Engine) saveDiscoveredHosts(ctx context.Context, results []Result, runI
 	for i := range results {
 		result := results[i]
 		host := &db.DiscoveredHost{
-			IPAddress:      result.IPAddress.String(),
-			Status:         result.Status,
-			Method:         result.Method,
-			Vendor:         result.Vendor,
-			MACAddress:     result.MACAddress,
-			ResponseTimeMS: int(result.ResponseTime.Milliseconds()),
-			RunID:          runID,
-			ObservedAt:     result.observedAt,
+			IPAddress:         result.IPAddress.String(),
+			Status:            result.Status,
+			Method:            result.Method,
+			DiscoveryResponse: result.response,
+			Vendor:            result.Vendor,
+			MACAddress:        result.MACAddress,
+			ResponseTimeMS:    int(result.ResponseTime.Milliseconds()),
+			RunID:             runID,
+			ObservedAt:        result.observedAt,
 		}
 		if host.Confirmed() {
 			saved, err := repo.RecordLocalDiscovery(ctx, *host)
