@@ -461,8 +461,8 @@ Debian, `postgresql-server` on RHEL) and pulls them in automatically.
 # Debian / Ubuntu
 sudo apt-get install ./scanorama_<version>_linux_amd64.deb
 
-# RHEL / Fedora
-sudo dnf install ./scanorama-<version>.x86_64.rpm
+# RHEL / Fedora (arm64 packages are also published)
+sudo dnf install ./scanorama_<version>_linux_amd64.rpm
 ```
 
 On Debian/Ubuntu the postinstall bootstraps the database (`scanorama setup`) and
