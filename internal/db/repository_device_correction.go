@@ -269,3 +269,9 @@ func (c *deviceCorrection) record(
 	_, err = c.tx.ExecContext(ctx, host, id, c.host, c.ip, c.change.AssignmentID, started)
 	return sanitizeDBError("record corrected address", err)
 }
+
+// Validate checks the request before the handler calls the service.
+func (c DeviceAddressCorrection) Validate(sourceID uuid.UUID) error {
+	_, err := c.normalize(sourceID)
+	return err
+}

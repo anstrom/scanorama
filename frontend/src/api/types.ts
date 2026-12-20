@@ -517,6 +517,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/devices/{id}/hosts/{host_id}/correct": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Move an address to another device or split it onto a new one
+         * @description Supply the open assignment ID and identity_revision from address-assignments, including zero.
+         *     Specify exactly one destination. target_device_id moves the address to an existing device.
+         *     new_device_name creates a device without copying manual settings. Address settings stay with
+         *     the host. An exclusively owned current MAC moves with it. Earlier observations retain their
+         *     original device. An exact retry returns the original destination without reapplying the change.
+         */
+        post: operations["correctDeviceAddress"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/devices/{id}/observations": {
         parameters: {
             query?: never;
@@ -3563,6 +3587,16 @@ export interface components {
             generation?: string;
             name?: string;
         };
+        "handlers.DeviceAddressCorrectionRequest": {
+            assignment_id: string;
+            identity_revision: number;
+            new_device_name?: string;
+            reason: string;
+            target_device_id?: string;
+        };
+        "handlers.DeviceAddressCorrectionResponse": {
+            device_id: string;
+        };
         "handlers.DeviceAssignmentsResponse": {
             data?: components["schemas"]["db.DeviceAddressAssignment"][];
             pagination?: components["schemas"]["handlers.PaginationInfo"];
@@ -6441,6 +6475,90 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    correctDeviceAddress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Source device ID */
+                id: string;
+                /** @description Host ID */
+                host_id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Reviewed assignment and reason */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["handlers.DeviceAddressCorrectionRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.DeviceAddressCorrectionResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Stale review, conflicting ownership or prior decision */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
         };

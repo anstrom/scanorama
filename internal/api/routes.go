@@ -387,6 +387,7 @@ func (s *Server) setupDeviceRoutes(api *mux.Router, h *apihandlers.DeviceHandler
 	api.HandleFunc("/devices/{id}", h.GetDevice).Methods("GET")
 	api.HandleFunc("/devices/{id}", h.UpdateDevice).Methods("PUT")
 	api.HandleFunc("/devices/{id}", h.DeleteDevice).Methods("DELETE")
+	api.HandleFunc("/devices/{id}/hosts/{host_id}/correct", h.CorrectDeviceAddress).Methods("POST")
 	api.HandleFunc("/devices/{id}/hosts/{host_id}", h.AttachHost).Methods("POST")
 	api.HandleFunc("/devices/{id}/hosts/{host_id}", h.DetachHost).Methods("DELETE")
 }

@@ -19,6 +19,8 @@ type deviceRepository interface {
 	GetDeviceDetail(ctx context.Context, id uuid.UUID) (*db.DeviceDetail, error)
 	UpdateDevice(ctx context.Context, id uuid.UUID, input db.UpdateDeviceInput) (*db.Device, error)
 	DeleteDevice(ctx context.Context, id uuid.UUID) error
+	CorrectDeviceAddress(ctx context.Context, sourceID, hostID uuid.UUID,
+		change db.DeviceAddressCorrection, actor db.DecisionActor) (uuid.UUID, error)
 	AttachHost(ctx context.Context, deviceID, hostID uuid.UUID) error
 	DetachHost(ctx context.Context, deviceID, hostID uuid.UUID) error
 	AcceptSuggestion(ctx context.Context, suggestionID uuid.UUID, actor db.DecisionActor) error
@@ -136,4 +138,10 @@ func (s *DeviceService) GetDeviceServiceHistory(
 	ctx context.Context, id uuid.UUID, offset, limit int,
 ) ([]db.DeviceServiceRecord, int64, error) {
 	return s.repo.GetDeviceServiceHistory(ctx, id, offset, limit)
+}
+
+// CorrectDeviceAddress moves one reviewed assignment or splits it onto a new device.
+func (s *DeviceService) CorrectDeviceAddress(ctx context.Context, sourceID, hostID uuid.UUID,
+	change db.DeviceAddressCorrection, actor db.DecisionActor) (uuid.UUID, error) {
+	return s.repo.CorrectDeviceAddress(ctx, sourceID, hostID, change, actor)
 }
