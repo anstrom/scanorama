@@ -93,10 +93,10 @@ func (r *DiscoveryRepository) DiscoveryJobStatus(
 	return status, completedAt, err
 }
 
-// HostExistsByIP reports whether a host with the given IP address is stored.
+// HostExistsByIP reports whether the address has a current host.
 func (r *DiscoveryRepository) HostExistsByIP(ctx context.Context, ip string) (bool, error) {
 	var existingID string
-	checkQuery := `SELECT id FROM hosts WHERE ip_address = $1`
+	checkQuery := `SELECT id FROM hosts WHERE ip_address = $1 AND retired_at IS NULL`
 	err := r.db.QueryRowContext(ctx, checkQuery, ip).Scan(&existingID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -127,7 +127,7 @@ const updateDiscoveredHostSQL = `
 			THEN (COALESCE(response_time_avg_ms, 0) * COALESCE(discovery_count, 0) + $6::integer)
 			     / (COALESCE(discovery_count, 0) + 1)
 			ELSE response_time_avg_ms END
-	WHERE ip_address = $1`
+	WHERE ip_address = $1 AND retired_at IS NULL`
 
 const updateObservedHostSQL = `WITH saved AS (` + updateDiscoveredHostSQL + discoveryObservationSQL
 

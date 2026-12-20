@@ -110,7 +110,8 @@ func TestUpsertForScan_Unit(t *testing.T) {
 
 func TestMarkDownForScan_Unit(t *testing.T) {
 	ip := IPAddr{IP: net.ParseIP("10.0.0.7")}
-	const query = `^UPDATE hosts SET status = \$2 WHERE ip_address = \$1 AND status IS DISTINCT FROM \$2$`
+	const query = `^UPDATE hosts SET status = \$2 WHERE ip_address = \$1 AND status IS DISTINCT FROM \$2 ` +
+		`AND retired_at IS NULL$`
 
 	t.Run("existing host — status updated, last_seen untouched", func(t *testing.T) {
 		db, mock := newMockDB(t)

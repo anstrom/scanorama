@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"testing"
+	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/google/uuid"
@@ -96,7 +97,7 @@ func TestCreateOrUpdate_KeepsAManualOS(t *testing.T) {
 	db, mock := newMockDB(t)
 	mock.ExpectQuery(`os_family = CASE WHEN hosts.os_source = 'manual' THEN hosts.os_family\s+` +
 		`ELSE COALESCE\(EXCLUDED.os_family, hosts.os_family\) END`).
-		WillReturnRows(sqlmock.NewRows([]string{"first_seen", "last_seen"}))
+		WillReturnRows(sqlmock.NewRows([]string{"first_seen", "last_seen"}).AddRow(time.Now(), time.Now()))
 
 	require.NoError(t, NewHostRepository(db).CreateOrUpdate(context.Background(), &Host{}))
 	assert.NoError(t, mock.ExpectationsWereMet())

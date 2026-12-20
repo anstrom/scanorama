@@ -35,7 +35,7 @@ const wantUpdateDiscoveredHostSQL = `
 	GREATEST(COALESCE(response_time_max_ms, $6::integer), $6::integer) ELSE response_time_max_ms END,
 	response_time_avg_ms = CASE WHEN $6::integer IS NOT NULL THEN (COALESCE(response_time_avg_ms, 0) *
 	COALESCE(discovery_count, 0) + $6::integer) / (COALESCE(discovery_count, 0) + 1) ELSE
-	response_time_avg_ms END WHERE ip_address = $1`
+	response_time_avg_ms END WHERE ip_address = $1 AND retired_at IS NULL`
 
 const wantInsertDiscoveredHostSQL = `
 	INSERT INTO hosts (ip_address, status, discovery_method, first_seen, last_seen, discovery_count,
@@ -108,7 +108,7 @@ func TestDiscoveryRepository_HostExistsByIP(t *testing.T) {
 	database, mock := newMockDB(t)
 	repo := NewDiscoveryRepository(database)
 	dbErr := errors.New("connection reset")
-	const query = "SELECT id FROM hosts WHERE ip_address = \\$1"
+	const query = "SELECT id FROM hosts WHERE ip_address = \\$1 AND retired_at IS NULL"
 
 	mock.ExpectQuery(query).WithArgs("10.0.0.5").
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(uuid.New().String()))
