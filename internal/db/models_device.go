@@ -9,12 +9,14 @@ import (
 // Device is a stable identity record that survives MAC randomization and IP churn.
 // Hosts are attached via the hosts.device_id FK.
 type Device struct {
-	ID        uuid.UUID `db:"id"         json:"id"`
-	Name      string    `db:"name"       json:"name"`
-	Notes     *string   `db:"notes"      json:"notes,omitempty"`
-	CreatedAt time.Time `db:"created_at" json:"created_at"`
-	UpdatedAt time.Time `db:"updated_at" json:"updated_at"`
-	Tags      []string  `json:"tags"`
+	MergedIntoDeviceID *uuid.UUID `json:"merged_into_device_id,omitempty"`
+	HoldsMergedHistory bool       `json:"holds_merged_history,omitempty"`
+	ID                 uuid.UUID  `db:"id"         json:"id"`
+	Name               string     `db:"name"       json:"name"`
+	Notes              *string    `db:"notes"      json:"notes,omitempty"`
+	CreatedAt          time.Time  `db:"created_at" json:"created_at"`
+	UpdatedAt          time.Time  `db:"updated_at" json:"updated_at"`
+	Tags               []string   `json:"tags"`
 	//nolint:lll // Swagger enum list
 	ManualDeviceType       *string `json:"manual_device_type,omitempty" enums:"router,switch,access_point,firewall,server,workstation,laptop,hypervisor,nas,printer,camera,phone,tablet,tv_media,appliance,climate,energy,iot,smart_home,game_console,voip,unknown"`
 	ManualDeviceTypeReason *string `json:"manual_device_type_reason,omitempty" maxLength:"500"`

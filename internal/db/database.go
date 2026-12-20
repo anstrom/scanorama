@@ -32,6 +32,7 @@ type pgErrMapping struct {
 
 // pgErrorCodeMap maps PostgreSQL error codes to sanitized error info.
 var pgErrorCodeMap = map[pqerror.Code]pgErrMapping{
+	"P1533": {errors.CodeConflict, "Device merge history prevents this change"},
 	// unique_violation
 	pqerror.UniqueViolation: {errors.CodeConflict, "Resource already exists"},
 	// foreign_key_violation

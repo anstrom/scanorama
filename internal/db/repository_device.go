@@ -32,6 +32,7 @@ func (r *DeviceRepository) ListDevices(ctx context.Context) ([]DeviceSummary, er
 		FROM devices d
 		LEFT JOIN device_known_macs m ON m.device_id = d.id
 		LEFT JOIN hosts h             ON h.device_id = d.id AND h.retired_at IS NULL
+		WHERE NOT EXISTS (SELECT 1 FROM device_merges WHERE source_device_id=d.id)
 		GROUP BY d.id, d.name
 		ORDER BY d.name`
 
@@ -59,12 +60,15 @@ func (r *DeviceRepository) ListDevices(ctx context.Context) ([]DeviceSummary, er
 
 const deviceColumns = `d.id, d.name, d.notes, d.created_at, d.updated_at, d.tags,
     d.manual_device_type, d.manual_device_type_reason,
-    d.manual_os_family, d.manual_os_name, d.manual_os_version, d.manual_os_reason`
+    d.manual_os_family, d.manual_os_name, d.manual_os_version, d.manual_os_reason,
+    (SELECT target_device_id FROM device_merges WHERE source_device_id=d.id),
+    EXISTS (SELECT 1 FROM device_merges WHERE target_device_id=d.id)`
 
 func (d *Device) scanTargets() []any {
 	return []any{&d.ID, &d.Name, &d.Notes, &d.CreatedAt, &d.UpdatedAt, pq.Array(&d.Tags),
 		&d.ManualDeviceType, &d.ManualDeviceTypeReason,
-		&d.ManualOSFamily, &d.ManualOSName, &d.ManualOSVersion, &d.ManualOSReason}
+		&d.ManualOSFamily, &d.ManualOSName, &d.ManualOSVersion, &d.ManualOSReason,
+		&d.MergedIntoDeviceID, &d.HoldsMergedHistory}
 }
 
 // CreateDevice inserts a new device record.
@@ -242,10 +246,13 @@ func (r *DeviceRepository) listAttachedHosts(ctx context.Context, deviceID uuid.
 
 // AttachHost links an unassigned host. Changing owners requires an explicit detach.
 func (r *DeviceRepository) AttachHost(ctx context.Context, deviceID, hostID uuid.UUID) error {
+	// Lock the device before the host so a merge can finish moving its addresses.
 	// Check ownership under the same row lock used to write the link. A retry
 	// for the current owner succeeds without firing host update triggers.
 	const query = `WITH locked_host AS (
-		SELECT id, device_id FROM hosts WHERE id = $2 AND retired_at IS NULL FOR NO KEY UPDATE
+		SELECT id, device_id FROM hosts WHERE id = $2 AND retired_at IS NULL
+		  AND EXISTS (SELECT 1 FROM devices WHERE id=$1 FOR KEY SHARE)
+		FOR NO KEY UPDATE
 	), attached AS (
 		UPDATE hosts h SET device_id = $1 FROM locked_host l
 		WHERE h.id = l.id AND l.device_id IS NULL
@@ -349,7 +356,8 @@ func (r *DeviceRepository) FindDeviceByMAC(ctx context.Context, mac string) (*De
 	q := `SELECT ` + deviceColumns + `
 	      FROM devices d
 	      JOIN device_known_macs m ON m.device_id = d.id
-	      WHERE m.mac_address = $1::macaddr`
+	      WHERE m.mac_address = $1::macaddr
+		  AND NOT EXISTS (SELECT 1 FROM device_merges WHERE source_device_id=d.id)`
 	d := &Device{}
 	err := r.db.QueryRowContext(ctx, q, mac).
 		Scan(d.scanTargets()...)
@@ -367,7 +375,8 @@ func (r *DeviceRepository) FindDevicesByName(ctx context.Context, name, source s
 	q := `SELECT ` + deviceColumns + `
 	      FROM devices d
 	      JOIN device_known_names n ON n.device_id = d.id
-	      WHERE n.name = $1 AND n.source = $2`
+	      WHERE n.name = $1 AND n.source = $2
+		  AND NOT EXISTS (SELECT 1 FROM device_merges WHERE source_device_id=d.id)`
 	rows, err := r.db.QueryContext(ctx, q, name, source)
 	if err != nil {
 		return nil, sanitizeDBError("find devices by name", err)
@@ -397,6 +406,7 @@ func (r *DeviceRepository) AllDevicesWithSignals(ctx context.Context) ([]DeviceS
 		       m.mac_address
 		FROM devices d
 		LEFT JOIN device_known_macs m ON m.device_id = d.id
+		WHERE NOT EXISTS (SELECT 1 FROM device_merges WHERE source_device_id=d.id)
 		ORDER BY d.id`)
 	if err != nil {
 		return nil, sanitizeDBError("all devices with signals (macs)", err)
@@ -488,6 +498,7 @@ func (r *DeviceRepository) GetSuggestionsForDiscovery(
 		JOIN hosts h ON h.id = s.host_id AND h.retired_at IS NULL
 		JOIN devices d ON d.id = s.device_id
 		WHERE s.host_id = ANY($1::uuid[]) AND s.dismissed = FALSE AND h.device_id IS NULL
+		  AND NOT EXISTS (SELECT 1 FROM device_merges WHERE source_device_id=d.id)
 		ORDER BY s.confidence_score DESC, s.created_at ASC, s.id`
 
 	rows, err := r.db.QueryContext(ctx, q, pq.Array(strs))
