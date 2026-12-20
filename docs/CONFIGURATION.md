@@ -441,6 +441,39 @@ discovery:
       ports: "22,80,443,3306,5432,6379,8080"
 ```
 
+#### When local discovery links a new IP to an existing device
+
+Suppose a laptop is linked to `192.0.2.50`. A later discovery finds its
+interface at `192.0.2.75`. Scanorama can give the new address its own host
+ID and link it to the same device. The laptop keeps its name and notes.
+The original address keeps its settings, exclusions, services and history.
+A missing reply never ends its assignment.
+
+This is an inference from recorded observations. Scanorama does not read a
+DHCP lease here. Automatic linking requires all of the following.
+
+- The server records explicit IPv4 ARP replies for the same globally administered
+  interface MAC on the same registered network. The earlier run completed
+  during the current device assignment. Its job and reports must still exist.
+- The current run covers the network, the old address was included and did
+  not answer, and only one result reports this MAC. The new IP must be new
+  to the active inventory and have no earlier device assignment.
+- One current host and its device's known MAC list agree. Competing claims,
+  conflicting reports, a busy owner, earlier rejections or a
+  [shared MAC](DEPLOYMENT.md#reviewing-shared-mac-addresses-after-migration-079)
+  can prevent the link. Network infrastructure and common virtual gateway
+  MAC ranges are excluded from automatic matching.
+
+An address without enough evidence stays visible and unassigned. Discovery
+never creates a new device on this basis. If both addresses remain linked,
+a further change involving that MAC needs manual review. A different MAC at
+an occupied IP stays in the Identity tab for review.
+
+Check the device's IP assignment history to see the two reports behind an
+automatic link. A proxy or cloned MAC can still mislead discovery. Detach
+an incorrect link to leave the address unassigned. Replaying the original
+report or rediscovering that existing address will not reattach it.
+
 ---
 
 ### Logging
