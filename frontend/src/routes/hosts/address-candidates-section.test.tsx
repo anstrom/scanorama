@@ -501,4 +501,190 @@ describe("AddressCandidatesSection", () => {
       expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
     });
   });
+
+  describe("replace", () => {
+    const hostId = "a1111111-1111-4111-8111-111111111111";
+    const replaceable = {
+      ...candidate,
+      evidence_version: "v1",
+      merge_available: false,
+      replace_available: true,
+      replace_vendor: "New Vendor Ltd",
+    };
+    const show = (c: object) =>
+      mockCandidates.mockReturnValue(result({ data: { data: [c], pagination: { total_pages: 1 } } }));
+    const replaceButton = () =>
+      screen.queryByRole("button", { name: "Replace this host with a new host for 02:00:00:00:00:02" });
+    const confirm = () => screen.getByRole("button", { name: "Confirm replace" });
+    const checkbox = () => screen.getByRole("checkbox", { name: /is a new device now using/ });
+    const form = () => within(screen.getByRole("form", { name: "Replace this host with a new one at this address?" }));
+    function Refreshing() {
+      const [, refresh] = useState(0);
+      return (
+        <>
+          <button type="button" onClick={() => refresh((n) => n + 1)}>Refresh</button>
+          <AddressCandidatesSection hostId={hostId} />
+        </>
+      );
+    }
+    const refresh = () => userEvent.click(screen.getByRole("button", { name: "Refresh" }));
+
+    beforeEach(() => {
+      mockCan.mockReturnValue(true);
+      show(replaceable);
+    });
+
+    it("offers Replace beside Keep separate when the server allows it", async () => {
+      await renderWithRouter(<AddressCandidatesSection hostId={hostId} />);
+      expect(replaceButton()).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Keep 02:00:00:00:00:02 separate" })).toBeInTheDocument();
+    });
+
+    it.each([
+      ["the server does not offer it", { replace_available: false }],
+      ["availability is not reported", { replace_available: undefined }],
+      ["there is no reported MAC", { candidate_mac: undefined }],
+      ["there is no version", { evidence_version: undefined }],
+      ["the stored MAC or device link changed", { incumbent_changed: true }],
+    ])("hides Replace when %s", async (_name, overrides) => {
+      show({ ...replaceable, ...overrides });
+      await renderWithRouter(<AddressCandidatesSection hostId={hostId} />);
+      expect(screen.queryByRole("button", { name: /^Replace this host/ })).not.toBeInTheDocument();
+    });
+
+    it.each([
+      ["admin", true],
+      ["operator", false],
+      ["readonly", false],
+    ])("asks for hosts write access, which %s has: %s", async (role, allowed) => {
+      const { roleAllows } = await vi.importActual<typeof import("../../lib/permissions")>(
+        "../../lib/permissions",
+      );
+      mockCan.mockImplementation((method, path) => roleAllows(role, method, path));
+      await renderWithRouter(<AddressCandidatesSection hostId={hostId} />);
+      expect(!!replaceButton()).toBe(allowed);
+    });
+
+    it("shows the address, both MACs and the new vendor, and explains the outcome", async () => {
+      await renderWithRouter(<AddressCandidatesSection hostId={hostId} />);
+      await userEvent.click(replaceButton()!);
+      const f = form();
+      expect(f.getByText("Address").nextElementSibling).toHaveTextContent("192.0.2.10");
+      expect(f.getByText("This host’s MAC").nextElementSibling).toHaveTextContent("02:00:00:00:00:01");
+      expect(f.getByText("New host’s MAC").nextElementSibling).toHaveTextContent("02:00:00:00:00:02");
+      expect(f.getByText("New host’s vendor").nextElementSibling).toHaveTextContent("New Vendor Ltd");
+      expect(f.getByText(/Replace only if you know a different device now uses this address/)).toBeInTheDocument();
+      const preview = f.getByRole("list").textContent;
+      expect(preview).toMatch(/Retires this host as a read-only historical record/);
+      expect(preview).toMatch(/device link, tags, manual settings and history stay with it/);
+      expect(preview).toMatch(/new host at 192\.0\.2\.10 with MAC 02:00:00:00:00:02/);
+      expect(preview).toMatch(/unknown status, no device link, and no services, history or tags carried over/);
+      expect(preview).toMatch(/Scan opt-outs for this host stay in place/);
+      expect(preview).toMatch(/Keeps all 4 reviewed reports as evidence for this decision\. Neither host gains new sightings/);
+      // Merge's wording does not leak into the replacement.
+      expect(f.queryByText(/Creates no new host/)).not.toBeInTheDocument();
+    });
+
+    it("shows an unknown vendor when the server reports none", async () => {
+      show({ ...replaceable, replace_vendor: undefined });
+      await renderWithRouter(<AddressCandidatesSection hostId={hostId} />);
+      await userEvent.click(replaceButton()!);
+      expect(form().getByText("New host’s vendor").nextElementSibling).toHaveTextContent("Unknown");
+    });
+
+    it("requires the confirmation box, then sends the shown version and exact MAC", async () => {
+      await renderWithRouter(<AddressCandidatesSection hostId={hostId} />);
+      await userEvent.click(replaceButton()!);
+      expect(checkbox()).not.toBeChecked();
+      expect(confirm()).toBeDisabled();
+      await userEvent.click(confirm());
+      expect(mutateAsync).not.toHaveBeenCalled();
+
+      await userEvent.click(checkbox());
+      expect(confirm()).toBeEnabled();
+      await userEvent.click(confirm());
+      expect(mutateAsync).toHaveBeenCalledExactlyOnceWith({
+        hostId,
+        candidateId: "cand-1",
+        action: "replace",
+        evidenceVersion: "v1",
+        confirmedMac: "02:00:00:00:00:02",
+      });
+      expect(await screen.findByText("Host replaced. This record is now historical.")).toBeInTheDocument();
+      expect(screen.queryByRole("form")).not.toBeInTheDocument();
+    });
+
+    it("cancels without deciding and forgets the confirmation", async () => {
+      await renderWithRouter(<AddressCandidatesSection hostId={hostId} />);
+      await userEvent.click(replaceButton()!);
+      await userEvent.click(checkbox());
+      await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(screen.queryByRole("form")).not.toBeInTheDocument();
+      await userEvent.click(replaceButton()!);
+      expect(checkbox()).not.toBeChecked();
+      expect(mutateAsync).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["the comparison changes", { evidence_version: "v2" }],
+      ["the server stops offering it", { replace_available: false }],
+      ["the reported MAC changes", { candidate_mac: "02:00:00:00:00:03" }],
+      ["the stored MAC changes", { incumbent_changed: true }],
+    ])("withdraws an open replacement when %s", async (_name, overrides) => {
+      await renderWithRouter(<Refreshing />);
+      await userEvent.click(replaceButton()!);
+      await userEvent.click(checkbox());
+      show({ ...replaceable, ...overrides });
+      await refresh();
+      expect(screen.queryByRole("form")).not.toBeInTheDocument();
+      // The original evidence coming back does not reopen it.
+      show(replaceable);
+      await refresh();
+      expect(screen.queryByRole("form")).not.toBeInTheDocument();
+      expect(screen.getByRole("status")).toHaveTextContent("This report changed while you were reviewing it.");
+      expect(mutateAsync).not.toHaveBeenCalled();
+    });
+
+    it.each([409, 404])("closes and asks for another look on a %i", async (status) => {
+      mutateAsync.mockRejectedValue(new ApiError(status, { message: "changed" }));
+      await renderWithRouter(<AddressCandidatesSection hostId={hostId} />);
+      await userEvent.click(replaceButton()!);
+      await userEvent.click(checkbox());
+      await userEvent.click(confirm());
+      expect(await screen.findByText(/This report changed\. Check the latest details/)).toBeInTheDocument();
+      expect(screen.queryByRole("form")).not.toBeInTheDocument();
+      expect(screen.queryByText(/Host replaced/)).not.toBeInTheDocument();
+    });
+
+    it("keeps the confirmation open with the server's message on another failure", async () => {
+      mutateAsync.mockRejectedValue(new ApiError(500, { message: "database unavailable" }));
+      await renderWithRouter(<AddressCandidatesSection hostId={hostId} />);
+      await userEvent.click(replaceButton()!);
+      await userEvent.click(checkbox());
+      await userEvent.click(confirm());
+      expect(await form().findByRole("alert")).toHaveTextContent("database unavailable");
+      expect(checkbox()).toBeChecked();
+    });
+
+    it("sends one replacement for a double click", async () => {
+      let resolve!: () => void;
+      mutateAsync.mockReturnValue(new Promise<void>((done) => { resolve = done; }));
+      await renderWithRouter(<AddressCandidatesSection hostId={hostId} />);
+      await userEvent.click(replaceButton()!);
+      await userEvent.click(checkbox());
+      await userEvent.dblClick(confirm());
+      expect(mutateAsync).toHaveBeenCalledOnce();
+      resolve();
+      expect(await screen.findByText("Host replaced. This record is now historical.")).toBeInTheDocument();
+    });
+
+    it("disables the confirmation, box and cancel while pending", async () => {
+      mockDecide.mockReturnValue(decideResult(true));
+      await renderWithRouter(<AddressCandidatesSection hostId={hostId} />);
+      await userEvent.click(replaceButton()!);
+      expect(confirm()).toBeDisabled();
+      expect(checkbox()).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    });
+  });
 });

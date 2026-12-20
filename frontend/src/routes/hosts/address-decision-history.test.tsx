@@ -102,6 +102,19 @@ describe("AddressDecisionHistory", () => {
     expect(rows[2]).toHaveTextContent("Replaced this host at the address");
   });
 
+  it("shows the replacement host as recorded text, never a link", async () => {
+    const replacementId = "33333333-4444-4555-8666-777777777777";
+    show(
+      { ...keptSeparate, candidate_id: "cand-3", action: "replace", replacement_host_id: replacementId },
+      keptSeparate,
+    );
+    await openHistory();
+    const [replaced, kept] = screen.getAllByRole("listitem");
+    expect(term(replaced, "New host at the time")).toHaveTextContent(replacementId);
+    expect(within(replaced).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(kept).queryByText("New host at the time")).not.toBeInTheDocument();
+  });
+
   it("keeps separate snapshots for different candidates at the same address", async () => {
     show(keptSeparate, { ...keptSeparate, candidate_id: "cand-2", decided_at: "2026-01-01T00:00:00Z", incumbent_mac: "" });
     await openHistory();

@@ -3383,7 +3383,7 @@ describe("historical host details", () => {
       "Edit notes",
       'Remove tag "prod"',
       /refresh identity now/i,
-      /^(Merge|Keep)/,
+      /^(Merge|Keep|Replace)/,
       "+ Add Rule",
       "Delete alert rule",
     ]) {
@@ -3495,6 +3495,60 @@ describe("historical host details", () => {
     expect(within(notice).queryByRole("link")).not.toBeInTheDocument();
     expect(notice).toHaveTextContent("No current host at this address.");
     expectNoWriteControls(panel);
+  });
+
+  describe("previous host", () => {
+    const FIRST_ID = "33333333-4444-4555-8666-777777777777";
+    const firstHost = { ...historicalHost, id: FIRST_ID, current_host_id: CURRENT_ID };
+
+    /** current → OLD_ID (historical) → FIRST_ID (historical, no predecessor). */
+    function serveChain(current: Record<string, unknown> = { ...currentHost, previous_host_id: OLD_ID }) {
+      const hosts: Record<string, Record<string, unknown>> = {
+        [CURRENT_ID]: current,
+        [OLD_ID]: { ...historicalHost, id: OLD_ID, previous_host_id: FIRST_ID },
+        [FIRST_ID]: firstHost,
+      };
+      mockUseHost.mockImplementation(((id: string) => makeUseHostResult({ data: hosts[id] })) as never);
+    }
+    const panel = () => screen.getByRole("dialog", { name: /host details/i });
+    const previousLink = () => within(panel()).queryByRole("link", { name: /open previous host/i });
+
+    it("walks back through a chain of replaced hosts, keeping the list filters", async () => {
+      serveChain();
+      urlState.reset({ status: "up", hostId: CURRENT_ID });
+      render(<HostsPage />);
+      const note = within(panel()).getByRole("note", { name: "Previous host" });
+      expect(note).toHaveTextContent("This host replaced an earlier host at this address.");
+      // The current host stays live.
+      expect(within(panel()).queryByRole("note", { name: "Historical record" })).not.toBeInTheDocument();
+      expect(within(panel()).getByRole("button", { name: "Scan" })).toBeInTheDocument();
+      expect(previousLink()).toHaveAttribute("href", `#/hosts?status=up&hostId=${OLD_ID}`);
+
+      await userEvent.click(previousLink()!);
+      expect(urlState.search).toEqual({ status: "up", hostId: OLD_ID, certPort: undefined });
+      const middle = within(panel()).getByRole("note", { name: "Historical record" });
+      expect(within(middle).getByRole("link", { name: /open current host/i }))
+        .toHaveAttribute("href", `#/hosts?status=up&hostId=${CURRENT_ID}`);
+      expectNoWriteControls(panel());
+
+      await userEvent.click(within(middle).getByRole("link", { name: /open previous host/i }));
+      expect(urlState.search).toEqual({ status: "up", hostId: FIRST_ID, certPort: undefined });
+      expect(within(panel()).getByRole("note", { name: "Historical record" })).toBeInTheDocument();
+      expect(previousLink()).not.toBeInTheDocument();
+      expectNoWriteControls(panel());
+    });
+
+    it.each([
+      ["no predecessor", undefined],
+      ["an ID that is not a UUID", "host-0"],
+      ["its own ID", CURRENT_ID],
+    ])("shows no previous host link for %s", (_, previous_host_id) => {
+      serveChain({ ...currentHost, previous_host_id });
+      urlState.reset({ hostId: CURRENT_ID });
+      render(<HostsPage />);
+      expect(within(panel()).queryByRole("note", { name: "Previous host" })).not.toBeInTheDocument();
+      expect(previousLink()).not.toBeInTheDocument();
+    });
   });
 
   it.each(["initial", "repeat"])("closes the %s host scan dialog on retirement", async (step) => {
