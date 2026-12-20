@@ -105,6 +105,30 @@ func TestAlertRepository_CreateAlertRule(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
+func TestAlertRepository_CreateAlertRuleErrors(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		err      error
+		notFound bool
+	}{
+		{"host unavailable", sql.ErrNoRows, true},
+		{"database failure", sql.ErrConnDone, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			database, mock := newMockDB(t)
+			hostID := uuid.New()
+			mock.ExpectQuery("INSERT INTO alert_rules").WillReturnError(tc.err)
+			rule, err := NewAlertRepository(database).CreateAlertRule(t.Context(), CreateAlertRuleInput{
+				HostID: &hostID, Trigger: AlertTriggerBoth, ChannelURL: "https://example.com/hook",
+			})
+			require.Error(t, err)
+			require.Nil(t, rule)
+			require.Equal(t, tc.notFound, errors.IsNotFound(err))
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
+}
+
 // ── GetAlertRule ────────────────────────────────────────────────────────────
 
 func TestAlertRepository_GetAlertRule_Found(t *testing.T) {
