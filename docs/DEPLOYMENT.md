@@ -293,6 +293,21 @@ Migrations are embedded in the binary and tracked in the `schema_migrations` tab
 
 If a migration has already been applied (identified by name and SHA-256 checksum), it is skipped. **Do not modify migration files after they have been applied** — the checksum check will detect the change and the startup will fail.
 
+#### Upgrading through migration 070
+
+Back up the database and stop older Scanorama processes that share it before
+starting the upgraded server. Migration 070 removes the global IP constraint.
+The unique index from 065 still permits only one current host per address,
+including when that host is down. The migration leaves all host records and
+history unchanged. It takes an exclusive lock on `hosts` while checking the
+index and dropping the constraint.
+
+Older writers using `ON CONFLICT (ip_address)` without `WHERE retired_at IS NULL`
+will fail after this upgrade. To roll back to such a version, restore the
+pre-upgrade backup with all writers stopped. Restoring that backup discards
+later changes. Once two records share an address, PostgreSQL cannot
+restore the old constraint without changing or removing records.
+
 ---
 
 ## Running Scanorama
