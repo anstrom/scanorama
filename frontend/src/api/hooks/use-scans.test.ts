@@ -461,6 +461,7 @@ describe("useCreateScan", () => {
       name: "Profile scan",
       targets: ["10.0.0.1"],
       profile_id: "linux-server",
+      exclude_slow: true,
       ports: "22",
     };
     await actHook(async () => {

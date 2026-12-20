@@ -1,3 +1,4 @@
+import { useSlowTargets } from "../api/hooks/use-slow-targets";
 import { useDialogDismiss } from "../hooks/use-dialog-dismiss";
 import { useState, useId } from "react";
 import { X, Loader2, Network } from "lucide-react";
@@ -90,16 +91,17 @@ export function RunScanModal({
   const selectedNetwork =
     networks.find((n) => n.id === selectedNetworkId) ?? null;
 
-  // Smart scan runs on one network or host, previewed before queuing.
-  const smartScope = smartScopeFor(
+  const previewTargets =
     lockedTargets ??
-      (source === "network"
-        ? selectedNetwork?.cidr
-          ? [selectedNetwork.cidr]
-          : []
-        : parseTargets(target)),
-  );
+    (source === "network"
+      ? selectedNetwork?.cidr
+        ? [selectedNetwork.cidr]
+        : []
+      : parseTargets(target));
+  const smartScope = smartScopeFor(previewTargets);
+  const slowTargets = useSlowTargets(previewTargets, scanHow.how === "smart");
   const smartCidr = "cidr" in smartScope ? smartScope.cidr : undefined;
+  const checkingSlowTargets = scanHow.manyPorts && !scanHow.excludeSlow && slowTargets.isLoading;
   const smartQuery = useSmartScanSuggestions(
     scanHow.how === "smart" && !!smartCidr,
     smartCidr,
@@ -127,7 +129,10 @@ export function RunScanModal({
       return;
     }
     try {
-      const result = await triggerBatch({ network_cidr: smartCidr });
+      const result = await triggerBatch({
+        network_cidr: smartCidr,
+        ...(scanHow.excludeSlow && { exclude_slow: true }),
+      });
       toast.success(smartBatchMessage(result));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to queue Smart scan.");
@@ -139,6 +144,7 @@ export function RunScanModal({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (checkingSlowTargets) return;
     setError(null);
 
     if (scanHow.how === "smart") {
@@ -215,6 +221,7 @@ export function RunScanModal({
         name: scanName,
         targets: effectiveTargets,
         ...scanHow.settings(),
+        ...(scanHow.excludeSlow && { exclude_slow: true }),
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to create scan.");
@@ -456,6 +463,7 @@ export function RunScanModal({
           <ScanHowFields
             id={id}
             state={scanHow}
+            slowTargets={slowTargets}
             smartPanel={
               <SmartPanel
                 scope={smartScope}
@@ -482,8 +490,8 @@ export function RunScanModal({
               type="submit"
               loading={isPending}
               disabled={
-                scanHow.how === "smart" &&
-                smartBlocker(smartScope, smartQuery.data) !== null
+                checkingSlowTargets ||
+                (scanHow.how === "smart" && smartBlocker(smartScope, smartQuery.data) !== null)
               }
             >
               {isPending

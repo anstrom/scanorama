@@ -138,6 +138,7 @@ export function useCreateScan() {
       scan_type?: ScanType;
       ports?: string;
       os_detection?: boolean;
+      exclude_slow?: boolean;
       description?: string;
     }) => {
       const { data, error, response } = await api.POST("/scans", { body });

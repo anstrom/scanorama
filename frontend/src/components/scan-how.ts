@@ -45,6 +45,7 @@ const TIMING_LEVELS: Record<string, string> = {
 };
 
 const MAX_SUMMARY_PORTS_LENGTH = 40;
+export const LARGE_SCAN_PORTS = 1000;
 
 /** The scan settings sent to POST /scans or POST /networks/{id}/scan. */
 export interface ScanSettings {
@@ -124,6 +125,27 @@ export function customSummary(
   return parts.join(" · ");
 }
 
+// Stop at the warning threshold even for a full range. Overlapping ranges
+// count once within a protocol, and a prefix applies until the next prefix.
+export function hasManyPorts(spec: string, bothProtocols = false): boolean {
+  if (validatePortSpec(spec)) return false;
+  const ports = new Set<string>();
+  let protocols = bothProtocols ? "TU" : "T";
+  for (const token of spec.toUpperCase().split(",")) {
+    const part = token.trim();
+    if (!part) continue;
+    if (part[1] === ":") protocols = part[0];
+    const range = part.replace(/^[TU]:/, "");
+    if (range === "-" || range === "*") return true;
+    const [first, last = first] = range.split("-").map(Number);
+    for (let port = first; port <= last; port++) {
+      for (const protocol of protocols) ports.add(protocol + port);
+      if (ports.size >= LARGE_SCAN_PORTS) return true;
+    }
+  }
+  return false;
+}
+
 const IPV4_OR_CIDR = /^(\d{1,3}\.){3}\d{1,3}(\/\d{1,2})?$/;
 const IPV6_OR_CIDR = /^[0-9a-fA-F:]*:[0-9a-fA-F:.]*(\/\d{1,3})?$/;
 
@@ -185,7 +207,7 @@ export function smartBatchMessage(result: BatchResult): string {
         "a scan queued or running.",
     );
   }
-  if (!queued && !inFlight) parts.push("No hosts needed scanning.");
+  if (!queued && !inFlight && !excluded) parts.push("No hosts needed scanning.");
   if (excluded) parts.push(`Skipped ${excluded} excluded host${plural(excluded)}.`);
   return parts.join(" ");
 }
@@ -220,6 +242,7 @@ export function useScanHow(
   options: { defaultHow?: ScanHow; defaultCustomPorts?: string } = {},
 ) {
   const [how, setHow] = useState<ScanHow>(options.defaultHow ?? "profile");
+  const [excludeSlow, setExcludeSlow] = useState(false);
   const [profileId, setProfileIdState] = useState("");
   const [scanMode, setScanMode] = useState<ScanType | "">("");
   const [portsOverride, setPortsOverride] = useState("");
@@ -256,6 +279,18 @@ export function useScanHow(
     else setCustomOS(value);
   }
 
+  // A profile without explicit ports uses the default top 1,000 ports.
+  const profilePorts = portsOverride.trim() || selectedProfile?.ports;
+  const manyPorts =
+    how === "custom"
+      ? hasManyPorts(customPorts)
+      : how === "profile" &&
+        selectedProfile !== null &&
+        (!profilePorts || hasManyPorts(
+          profilePorts,
+          selectedProfile.udp_scan && (scanMode || selectedProfile.scan_type) !== "udp",
+        ));
+
   const summary =
     how === "profile"
       ? profileSummary(choice)
@@ -291,6 +326,9 @@ export function useScanHow(
   return {
     how,
     setHow,
+    manyPorts,
+    excludeSlow,
+    setExcludeSlow,
     profiles,
     profilesLoading,
     profileId,

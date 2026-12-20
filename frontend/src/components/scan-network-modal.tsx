@@ -1,3 +1,4 @@
+import { useSlowTargets } from "../api/hooks/use-slow-targets";
 import { useDialogDismiss } from "../hooks/use-dialog-dismiss";
 import { useId, useState } from "react";
 import { X, Loader2 } from "lucide-react";
@@ -58,6 +59,8 @@ export function ScanNetworkModal({
   const smartScope: SmartScope = network.cidr
     ? { cidr: network.cidr }
     : { problem: "This network has no CIDR configured." };
+  const slowTargets = useSlowTargets(network.cidr ? [network.cidr] : [], true);
+  const checkingSlowTargets = scanHow.manyPorts && !scanHow.excludeSlow && slowTargets.isLoading;
   const smartQuery = useSmartScanSuggestions(
     scanHow.how === "smart" && !!network.cidr,
     network.cidr ?? undefined,
@@ -76,7 +79,10 @@ export function ScanNetworkModal({
       setError(smartBlocked);
       return;
     }
-    const result = await triggerBatch({ network_cidr: network.cidr });
+    const result = await triggerBatch({
+      network_cidr: network.cidr,
+      ...(scanHow.excludeSlow && { exclude_slow: true }),
+    });
     toast.success(smartBatchMessage(result));
     onSubmitted?.();
     onClose();
@@ -99,6 +105,7 @@ export function ScanNetworkModal({
       scanType: s.scan_type,
       ports: s.ports,
       osDetection: s.os_detection,
+      ...(scanHow.excludeSlow && { excludeSlow: true }),
     });
     if (scan?.id) {
       await startScan(scan.id);
@@ -114,6 +121,7 @@ export function ScanNetworkModal({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (checkingSlowTargets) return;
     setError(null);
     try {
       if (scanHow.how === "smart") await submitSmart();
@@ -128,12 +136,14 @@ export function ScanNetworkModal({
   const submitDisabled =
     scanHow.how === "smart"
       ? smartBlocked !== null
-      : hostsLoading || activeHostCount === 0;
+      : checkingSlowTargets || hostsLoading || activeHostCount === 0;
   const submitLabel = isPending
     ? "Starting…"
     : scanHow.how === "smart"
       ? "Run Smart scan"
-      : `Scan ${activeHostCount > 0 ? activeHostCount + " " : ""}host${activeHostCount !== 1 ? "s" : ""}`;
+      : scanHow.excludeSlow
+        ? "Scan remaining hosts"
+        : `Scan ${activeHostCount > 0 ? activeHostCount + " " : ""}host${activeHostCount !== 1 ? "s" : ""}`;
 
   return (
     <>
@@ -193,7 +203,7 @@ export function ScanNetworkModal({
                   {activeHostCount}
                 </span>{" "}
                 active host{activeHostCount !== 1 ? "s" : ""}
-                {scanHow.how === "smart" ? " in this network" : " will be scanned"}
+                {(scanHow.how === "smart" || scanHow.excludeSlow) ? " in this network" : " will be scanned"}
               </p>
             )}
           </div>
@@ -201,6 +211,7 @@ export function ScanNetworkModal({
           <ScanHowFields
             id={id}
             state={scanHow}
+            slowTargets={slowTargets}
             smartPanel={
               <SmartPanel
                 scope={smartScope}
