@@ -390,6 +390,46 @@ func (c *MockDeviceServicerGetDeviceDetailCall) DoAndReturn(f func(context.Conte
 	return c
 }
 
+// GetDeviceObservations mocks base method.
+func (m *MockDeviceServicer) GetDeviceObservations(ctx context.Context, id uuid.UUID, offset, limit int) ([]db.DeviceObservation, int64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetDeviceObservations", ctx, id, offset, limit)
+	ret0, _ := ret[0].([]db.DeviceObservation)
+	ret1, _ := ret[1].(int64)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
+}
+
+// GetDeviceObservations indicates an expected call of GetDeviceObservations.
+func (mr *MockDeviceServicerMockRecorder) GetDeviceObservations(ctx, id, offset, limit any) *MockDeviceServicerGetDeviceObservationsCall {
+	mr.mock.ctrl.T.Helper()
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetDeviceObservations", reflect.TypeOf((*MockDeviceServicer)(nil).GetDeviceObservations), ctx, id, offset, limit)
+	return &MockDeviceServicerGetDeviceObservationsCall{Call: call}
+}
+
+// MockDeviceServicerGetDeviceObservationsCall wrap *gomock.Call
+type MockDeviceServicerGetDeviceObservationsCall struct {
+	*gomock.Call
+}
+
+// Return rewrite *gomock.Call.Return
+func (c *MockDeviceServicerGetDeviceObservationsCall) Return(arg0 []db.DeviceObservation, arg1 int64, arg2 error) *MockDeviceServicerGetDeviceObservationsCall {
+	c.Call = c.Call.Return(arg0, arg1, arg2)
+	return c
+}
+
+// Do rewrite *gomock.Call.Do
+func (c *MockDeviceServicerGetDeviceObservationsCall) Do(f func(context.Context, uuid.UUID, int, int) ([]db.DeviceObservation, int64, error)) *MockDeviceServicerGetDeviceObservationsCall {
+	c.Call = c.Call.Do(f)
+	return c
+}
+
+// DoAndReturn rewrite *gomock.Call.DoAndReturn
+func (c *MockDeviceServicerGetDeviceObservationsCall) DoAndReturn(f func(context.Context, uuid.UUID, int, int) ([]db.DeviceObservation, int64, error)) *MockDeviceServicerGetDeviceObservationsCall {
+	c.Call = c.Call.DoAndReturn(f)
+	return c
+}
+
 // ListAddressReviews mocks base method.
 func (m *MockDeviceServicer) ListAddressReviews(ctx context.Context, offset, limit int) ([]db.AddressReview, int64, error) {
 	m.ctrl.T.Helper()

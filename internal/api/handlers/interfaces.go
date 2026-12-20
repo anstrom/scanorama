@@ -186,6 +186,9 @@ type DeviceServicer interface {
 	GetDeviceAssignments(
 		ctx context.Context, id uuid.UUID, offset, limit int,
 	) ([]db.DeviceAddressAssignment, int64, error)
+	GetDeviceObservations(
+		ctx context.Context, id uuid.UUID, offset, limit int,
+	) ([]db.DeviceObservation, int64, error)
 	GetDeviceDecisions(ctx context.Context, hostID uuid.UUID, offset, limit int) ([]db.DeviceDecision, int64, error)
 }
 

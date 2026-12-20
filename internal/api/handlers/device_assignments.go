@@ -1,7 +1,10 @@
 package handlers
 
 import (
+	"context"
 	"net/http"
+
+	"github.com/google/uuid"
 
 	"github.com/anstrom/scanorama/internal/db"
 )
@@ -36,6 +39,13 @@ type DeviceAssignmentsResponse struct {
 //	@Router	/devices/{id}/address-assignments [get]
 //	@ID	getDeviceAssignments
 func (h *DeviceHandler) GetDeviceAssignments(w http.ResponseWriter, r *http.Request) {
+	writeDeviceHistoryPage(h, w, r, h.svc.GetDeviceAssignments, "list address assignments for")
+}
+
+func writeDeviceHistoryPage[T any](
+	h *DeviceHandler, w http.ResponseWriter, r *http.Request,
+	get func(context.Context, uuid.UUID, int, int) ([]T, int64, error), operation string,
+) {
 	id, err := extractUUIDFromPath(r)
 	if err != nil {
 		writeError(w, r, http.StatusBadRequest, err)
@@ -46,13 +56,13 @@ func (h *DeviceHandler) GetDeviceAssignments(w http.ResponseWriter, r *http.Requ
 		writeError(w, r, http.StatusBadRequest, err)
 		return
 	}
-	data, total, err := h.svc.GetDeviceAssignments(r.Context(), id, params.Offset, params.PageSize)
+	data, total, err := get(r.Context(), id, params.Offset, params.PageSize)
 	if err != nil {
-		handleDatabaseError(w, r, err, "list address assignments for", "device", h.logger)
+		handleDatabaseError(w, r, err, operation, "device", h.logger)
 		return
 	}
 	if data == nil {
-		data = make([]db.DeviceAddressAssignment, 0)
+		data = make([]T, 0)
 	}
 	writePaginatedResponse(w, r, data, params, total)
 }
