@@ -3124,6 +3124,7 @@ export interface components {
             tags?: string[];
         };
         "handlers.HostResponse": {
+            automatic_tags?: string[];
             banners?: components["schemas"]["db.PortBanner"][];
             certificates?: components["schemas"]["db.Certificate"][];
             created_at?: string;
@@ -3246,6 +3247,9 @@ export interface components {
             response_time_min_ms?: number;
             response_time_ms?: number;
             scan_count?: number;
+            /** @description Latest measured duration for this host in a completed scan. */
+            scan_duration_ms?: number;
+            scan_port_count?: number;
             snmp_data?: components["schemas"]["db.HostSNMPData"];
             /** @enum {string} */
             status?: "up" | "down" | "unknown" | "gone";
@@ -3460,6 +3464,9 @@ export interface components {
             description?: string;
             duration_ms?: number;
             error_message?: string;
+            /** @description Measurements for the selected host in host scan history. */
+            host_duration_ms?: number;
+            host_port_count?: number;
             hosts_up?: number;
             id?: string;
             name?: string;
@@ -3501,6 +3508,8 @@ export interface components {
             os_version?: string;
             port?: number;
             protocol?: string;
+            /** @description Per-host time repeated across port rows. */
+            scan_duration_ms?: number;
             scan_time?: string;
             service?: string;
             state?: string;
@@ -6792,7 +6801,7 @@ export interface operations {
                 /** @description Search IP address and hostname */
                 search?: string;
                 /** @description Sort column; an unknown column sorts by last_seen */
-                sort_by?: "ip_address" | "hostname" | "os_family" | "status" | "last_seen" | "first_seen" | "vendor" | "device_type" | "device_type_confidence" | "open_ports" | "scan_count" | "response_time_ms" | "response_time_avg_ms";
+                sort_by?: "ip_address" | "hostname" | "os_family" | "status" | "last_seen" | "first_seen" | "vendor" | "device_type" | "device_type_confidence" | "open_ports" | "scan_count" | "response_time_ms" | "response_time_avg_ms" | "scan_duration_ms" | "scan_ms_per_port";
                 /** @description Sort direction */
                 sort_order?: "asc" | "desc";
                 /** @description Structured filter expression, JSON-encoded */
@@ -7251,7 +7260,7 @@ export interface operations {
                 /** @description Search IP address and hostname */
                 search?: string;
                 /** @description Sort column; an unknown column sorts by last_seen */
-                sort_by?: "ip_address" | "hostname" | "os_family" | "status" | "last_seen" | "first_seen" | "vendor" | "device_type" | "device_type_confidence" | "open_ports" | "scan_count" | "response_time_ms" | "response_time_avg_ms";
+                sort_by?: "ip_address" | "hostname" | "os_family" | "status" | "last_seen" | "first_seen" | "vendor" | "device_type" | "device_type_confidence" | "open_ports" | "scan_count" | "response_time_ms" | "response_time_avg_ms" | "scan_duration_ms" | "scan_ms_per_port";
                 /** @description Sort direction */
                 sort_order?: "asc" | "desc";
                 /** @description Filter by device type; unknown includes unclassified hosts */

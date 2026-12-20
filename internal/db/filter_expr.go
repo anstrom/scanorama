@@ -322,10 +322,16 @@ func translateTagsExpr(
 	startIdx int,
 ) (sqlFrag string, args []interface{}, err error) {
 	subquery := fmt.Sprintf("h.tags @> ARRAY[$%d]::text[]", startIdx)
+	args = []interface{}{expr.Value}
+	if expr.Value == "slow-scan" {
+		// Existing manual labels must not make a fast host match the automatic filter.
+		subquery = "EXISTS (SELECT FROM latest_host_scan_timing t WHERE t.host_id = h.id AND t.slow)"
+		args = nil
+	}
 	if expr.Cmp == filterCmpIsNot {
 		subquery = "NOT (" + subquery + ")"
 	}
-	return subquery, []interface{}{expr.Value}, nil
+	return subquery, args, nil
 }
 
 // translateGroupMembershipExpr handles the group membership field via a correlated EXISTS subquery.

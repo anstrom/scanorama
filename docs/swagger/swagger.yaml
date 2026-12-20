@@ -1584,6 +1584,10 @@ definitions:
     type: object
   handlers.HostResponse:
     properties:
+      automatic_tags:
+        items:
+          type: string
+        type: array
       banners:
         items:
           $ref: '#/definitions/db.PortBanner'
@@ -1796,6 +1800,11 @@ definitions:
       response_time_ms:
         type: integer
       scan_count:
+        type: integer
+      scan_duration_ms:
+        description: Latest measured duration for this host in a completed scan.
+        type: integer
+      scan_port_count:
         type: integer
       snmp_data:
         $ref: '#/definitions/db.HostSNMPData'
@@ -2223,6 +2232,11 @@ definitions:
         type: integer
       error_message:
         type: string
+      host_duration_ms:
+        description: Measurements for the selected host in host scan history.
+        type: integer
+      host_port_count:
+        type: integer
       hosts_up:
         type: integer
       id:
@@ -2309,6 +2323,9 @@ definitions:
         type: integer
       protocol:
         type: string
+      scan_duration_ms:
+        description: Per-host time repeated across port rows.
+        type: integer
       scan_time:
         type: string
       service:
@@ -5298,6 +5315,8 @@ paths:
         - scan_count
         - response_time_ms
         - response_time_avg_ms
+        - scan_duration_ms
+        - scan_ms_per_port
         in: query
         name: sort_by
         type: string
@@ -6407,6 +6426,8 @@ paths:
         - scan_count
         - response_time_ms
         - response_time_avg_ms
+        - scan_duration_ms
+        - scan_ms_per_port
         in: query
         name: sort_by
         type: string

@@ -246,6 +246,17 @@ func normaliseTags(tags []string) []string {
 	return out
 }
 
+const slowScanTag = "slow-scan"
+
+func validateManualTags(tags []string) error {
+	for _, tag := range tags {
+		if strings.EqualFold(strings.TrimSpace(tag), slowScanTag) {
+			return errors.NewScanError(errors.CodeValidation, "slow-scan is assigned automatically from scan times")
+		}
+	}
+	return nil
+}
+
 // validateTagList validates a normalised tag list against the same rules as
 // the host request validator (max count, max length, no duplicates).
 func validateTagList(tags []string) error {
@@ -265,7 +276,7 @@ func validateTagList(tags []string) error {
 		}
 		seen[tag] = struct{}{}
 	}
-	return nil
+	return validateManualTags(tags)
 }
 
 // TagListResponse lists every distinct tag in use.

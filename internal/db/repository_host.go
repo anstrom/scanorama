@@ -316,6 +316,7 @@ type HostFilters struct {
 const (
 	sortColIPAddress           = "ip_address"
 	sortColOpenPorts           = "open_ports"
+	sortColScanDuration        = "scan_duration_ms"
 	sortColResponseTimeAvgMS   = "response_time_avg_ms"
 	filterColResponseTimeAvgMS = "h.response_time_avg_ms"
 	sortColIgnoreScanning      = "ignore_scanning"
@@ -375,6 +376,8 @@ var validHostSortColumns = map[string]string{
 	filterFieldScanCount:      filterFieldScanCount,
 	filterFieldResponseTimeMS: filterColResponseTimeMS,
 	sortColResponseTimeAvgMS:  filterColResponseTimeAvgMS,
+	sortColScanDuration:       sortColScanDuration,
+	"scan_ms_per_port":        "timing.ms_per_port",
 }
 
 // listHostsBaseQuery is the SELECT ... FROM part of ListHosts; the WHERE,
@@ -423,7 +426,8 @@ const listHostsBaseQuery = `
 			h.device_type,
 			h.device_type_source,
 			h.device_type_confidence,
-			h.os_source
+			h.os_source,
+			timing.duration_ms AS scan_duration_ms, timing.port_count, COALESCE(timing.slow, false)
 		FROM hosts h
 		-- Rank per host before aggregation. Keep historical jobs for scan_count
 		-- but count only the latest state of each pair, as in fetchHostPorts.
@@ -435,6 +439,7 @@ const listHostsBaseQuery = `
 		) ps ON true
 		LEFT JOIN scan_jobs sj2 ON sj2.id = ps.job_id
 		LEFT JOIN devices dv ON dv.id = h.device_id
+		LEFT JOIN latest_host_scan_timing timing ON timing.host_id = h.id
 	`
 
 // listHostsGroupBy groups the aggregate port/scan counts per host.
@@ -446,7 +451,8 @@ const listHostsGroupBy = `
 			h.ignore_scanning, h.first_seen, h.last_seen, h.status,
 			h.status_changed_at, h.previous_status, h.timeout_count, h.tags, h.knowledge_score,
 			h.device_id, h.mdns_name, dv.name, h.custom_name, h.hostname_source, h.notes,
-			h.device_type, h.device_type_source, h.device_type_confidence, h.os_source
+			h.device_type, h.device_type_source, h.device_type_confidence, h.os_source,
+			timing.duration_ms, timing.port_count, timing.slow, timing.ms_per_port
 	`
 
 // ListHosts retrieves hosts with filtering and pagination.
@@ -676,9 +682,11 @@ const getHostQuery = `
 			h.device_type_source,
 			h.device_type_confidence,
 			h.device_type_evidence,
-			h.os_source
+			h.os_source,
+			timing.duration_ms AS scan_duration_ms, timing.port_count, COALESCE(timing.slow, false)
 		FROM hosts h
 		LEFT JOIN devices dv ON dv.id = h.device_id
+		LEFT JOIN latest_host_scan_timing timing ON timing.host_id = h.id
 		WHERE h.id = $1
 	`
 
@@ -785,6 +793,7 @@ func (r *HostRepository) GetHost(ctx context.Context, id uuid.UUID) (*Host, erro
 		&vars.deviceTypeConfidence,
 		&vars.deviceTypeEvidence,
 		&vars.osSource,
+		&host.ScanDurationMs, &host.ScanPortCount, &host.SlowScan,
 	)
 	if err != nil {
 		if stderrors.Is(err, sql.ErrNoRows) {
@@ -1025,9 +1034,10 @@ func (r *HostRepository) BulkDeleteHosts(ctx context.Context, ids []uuid.UUID) (
 const hostScansFromWhere = `
 		FROM scan_jobs sj
 		CROSS JOIN (SELECT ip_address FROM hosts WHERE id = $1) h
+		LEFT JOIN host_scan_timings t0 ON t0.host_id = $1 AND t0.job_id = sj.id
 		LEFT JOIN networks n ON sj.network_id = n.id
 		LEFT JOIN scan_profiles sp ON sj.profile_id = sp.id
-		WHERE EXISTS (
+		WHERE t0.job_id IS NOT NULL OR EXISTS (
 			SELECT 1 FROM port_scans ps WHERE ps.job_id = sj.id AND ps.host_id = $1
 		)
 		OR EXISTS (
@@ -1073,8 +1083,7 @@ func (r *HostRepository) GetHostScans(
 	}
 
 	// Get the actual scans with pagination.
-	// The same columns, in the same order, as ListScans, so processScanRow
-	// maps both and a scan reads the same in the two lists.
+	// Append the selected host’s measurement to the shared list columns.
 	query := `
 		SELECT
 			sj.id,
@@ -1090,7 +1099,8 @@ func (r *HostRepository) GetHostScans(
 			sj.completed_at,
 			sj.error_message,
 			sj.execution_details::text                                     AS execution_details,` +
-		scanOriginResultColumns +
+		scanOriginResultColumns + `,
+			t0.duration_ms, t0.port_count` +
 		hostScansFromWhere + `
 		ORDER BY sj.created_at DESC, sj.id
 		OFFSET $2 LIMIT $3
@@ -1106,12 +1116,14 @@ func (r *HostRepository) GetHostScans(
 		}
 	}()
 
-	var scans []*Scan
+	scans := make([]*Scan, 0)
 	for rows.Next() {
-		scan, err := processScanRow(rows)
+		var duration, ports *int
+		scan, err := processScanRow(rows, &duration, &ports)
 		if err != nil {
 			return nil, 0, err
 		}
+		scan.HostDurationMs, scan.HostPortCount = duration, ports
 		scans = append(scans, scan)
 	}
 
@@ -1308,6 +1320,7 @@ func scanSingleHostRow(rows *sql.Rows) (*Host, error) {
 		&vars.deviceTypeSource,
 		&vars.deviceTypeConfidence,
 		&vars.osSource,
+		&host.ScanDurationMs, &host.ScanPortCount, &host.SlowScan,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to scan host row: %w", err)
@@ -1349,9 +1362,8 @@ func (r *HostRepository) scanHostRows(rows *sql.Rows) ([]*Host, error) {
 // GetAllTags returns a deduplicated, sorted list of all tags in use across all hosts.
 func (r *HostRepository) GetAllTags(ctx context.Context) ([]string, error) {
 	const query = `
-		SELECT DISTINCT unnest(tags) AS tag
-		FROM hosts
-		WHERE tags != '{}'
+		SELECT DISTINCT unnest(tags) AS tag FROM hosts WHERE tags != '{}'
+        UNION SELECT 'slow-scan' WHERE EXISTS (SELECT FROM latest_host_scan_timing WHERE slow)
 		ORDER BY tag
 	`
 	rows, err := r.db.QueryContext(ctx, query)

@@ -638,7 +638,7 @@ var getHostColumns = []string{
 	"custom_name", "hostname_source", "notes",
 	"device_type", "device_type_source", "device_type_confidence",
 	"device_type_evidence",
-	"os_source",
+	"os_source", "scan_duration_ms", "scan_port_count", "slow",
 }
 
 func TestGetHost_Success(t *testing.T) {
@@ -684,7 +684,7 @@ func TestGetHost_Success(t *testing.T) {
 			&notes,                    // notes
 			"printer", "inferred", 85, // device_type, device_type_source, device_type_confidence
 			[]byte(`[{"source":"port","detail":"9100/tcp","points":25}]`), // device_type_evidence
-			"manual", // os_source
+			"manual", 42000, 100, true, // os_source, scan_duration_ms
 		))
 
 	// fetchHostPorts — return empty result set (no ports for this host).
@@ -720,6 +720,7 @@ func TestGetHost_Success(t *testing.T) {
 	assert.Equal(t, prevStatus, *host.PreviousStatus)
 	assert.Equal(t, 3, host.TimeoutCount)
 	assert.Equal(t, 5, host.ScanCount)
+	assert.Equal(t, 42000, *host.ScanDurationMs)
 	require.NotNil(t, host.Notes)
 	assert.Equal(t, notes, *host.Notes)
 	require.NotNil(t, host.DeviceType)

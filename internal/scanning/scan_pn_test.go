@@ -251,3 +251,14 @@ func TestWantsSNMPEnrichment(t *testing.T) {
 	require.NotNil(t, phantom)
 	assert.False(t, wantsSNMPEnrichment(phantom))
 }
+
+func TestHostTimingIncludesSummarizedPorts(t *testing.T) {
+	host := convertNmapHost(parsePnHost(t, `<host starttime="100" endtime="115">
+        <status state="up"/><address addr="192.0.2.10" addrtype="ipv4"/>
+        <ports><extraports state="closed" count="998"/><extraports state="filtered" count="1"/>
+        <port protocol="tcp" portid="22"><state state="open"/></port></ports></host>`))
+	require.NotNil(t, host.ScanDurationMs)
+	assert.Equal(t, 15000, *host.ScanDurationMs)
+	assert.Equal(t, 1000, host.PortCount)
+	assert.Nil(t, convertNmapHost(parsePnHost(t, pnXMLOneOpen)).ScanDurationMs)
+}

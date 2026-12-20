@@ -655,3 +655,15 @@ func TestApplyTagsOp_GetHostFailsAfterSuccessfulUpdate(t *testing.T) {
 
 	assert.Equal(t, http.StatusInternalServerError, w.Code)
 }
+
+func TestAutomaticTagCannotBeAssignedManually(t *testing.T) {
+	tags := []string{" Slow-SCAN "}
+	h := &HostHandler{}
+	for _, err := range []error{
+		validateTagList(tags),
+		h.validateHostRequest(&HostRequest{IP: "192.0.2.1", Tags: tags}),
+		validateHostUpdateRequest(&HostUpdateRequest{Tags: &tags}),
+	} {
+		require.ErrorContains(t, err, "assigned automatically")
+	}
+}

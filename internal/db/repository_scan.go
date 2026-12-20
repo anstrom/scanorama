@@ -8,6 +8,7 @@ import (
 	stderrors "errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -149,7 +150,7 @@ func (r *ScanRepository) getScanCount(ctx context.Context, whereClause string, a
 }
 
 // processScanRow processes a single scan row from query results.
-func processScanRow(rows *sql.Rows) (*Scan, error) {
+func processScanRow(rows *sql.Rows, extra ...any) (*Scan, error) {
 	scan := &Scan{}
 	var name sql.NullString
 	var networkCIDR sql.NullString
@@ -161,7 +162,7 @@ func processScanRow(rows *sql.Rows) (*Scan, error) {
 	var source, networkID sql.NullString
 	var hostsUp, openPorts sql.NullInt64
 
-	err := rows.Scan(
+	dest := []any{
 		&scan.ID,
 		&name,
 		&description,
@@ -179,7 +180,8 @@ func processScanRow(rows *sql.Rows) (*Scan, error) {
 		&networkID,
 		&hostsUp,
 		&openPorts,
-	)
+	}
+	err := rows.Scan(slices.Concat(dest, extra)...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to scan row: %w", err)
 	}

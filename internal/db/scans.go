@@ -253,6 +253,19 @@ func (r *PortScanRepository) GetByHost(ctx context.Context, hostID uuid.UUID) ([
 	return scans, nil
 }
 
+// RecordHostTiming stores a host's elapsed time once, independent of port rows.
+func (r *ScanJobRepository) RecordHostTiming(ctx context.Context, jobID, hostID uuid.UUID, ms, ports int) error {
+	_, err := r.db.ExecContext(ctx, `
+        INSERT INTO host_scan_timings (job_id, host_id, duration_ms, port_count)
+        VALUES ($1, $2, $3, NULLIF($4, 0))
+        ON CONFLICT (job_id, host_id) DO UPDATE SET
+            duration_ms = EXCLUDED.duration_ms, port_count = EXCLUDED.port_count`, jobID, hostID, ms, ports)
+	if err != nil {
+		return sanitizeDBError("record host timing", err)
+	}
+	return nil
+}
+
 // Scan represents a scan configuration and execution state.
 type Scan struct {
 	ID           uuid.UUID              `json:"id" db:"id"`
@@ -273,6 +286,9 @@ type Scan struct {
 	ErrorMessage *string                `json:"error_message,omitempty" db:"error_message"`
 	DurationStr  *string                `json:"duration,omitempty" db:"-"`
 	DurationMs   *int64                 `json:"duration_ms,omitempty" db:"-"`
+	// Only host history includes measurements for a particular host.
+	HostDurationMs *int `json:"host_duration_ms,omitempty" db:"-"`
+	HostPortCount  *int `json:"host_port_count,omitempty" db:"-"`
 	// Source, NetworkID, HostsUp and OpenPorts are filled by the scan list queries
 	// (ListScans and GetHostScans); GetScan leaves them unset.
 	// Source is what started the scan (ScanSource*); NetworkID is set for a

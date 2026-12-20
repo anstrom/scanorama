@@ -408,10 +408,13 @@ type Host struct {
 	// OpenPorts counts the (port, protocol) pairs whose latest state is open.
 	// ObservedPorts counts every distinct (port, protocol) pair ever seen,
 	// whatever its latest state, so OpenPorts <= ObservedPorts.
-	Ports         []PortInfo `db:"-" json:"-"`
-	OpenPorts     int        `db:"-" json:"-"`
-	ObservedPorts int        `db:"-" json:"-"`
-	ScanCount     int        `db:"-" json:"-"`
+	Ports          []PortInfo `db:"-" json:"-"`
+	OpenPorts      int        `db:"-" json:"-"`
+	ObservedPorts  int        `db:"-" json:"-"`
+	ScanDurationMs *int       `db:"-" json:"-"`
+	ScanPortCount  *int       `db:"-" json:"-"`
+	SlowScan       bool       `db:"-" json:"-"`
+	ScanCount      int        `db:"-" json:"-"`
 	// Groups the host belongs to. Populated by GetHost (detail view only, not list).
 	Groups []HostGroupSummary `db:"-" json:"groups,omitempty"`
 	// DeviceID is the stable device this host is currently attached to, if any.
