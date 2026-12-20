@@ -1,4 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import type { components } from "../types";
 import { api } from "../client";
 import { ApiError } from "../errors";
 
@@ -59,7 +60,7 @@ export function useCreateDevice() {
 export function useUpdateDevice() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, body }: { id: string; body: { name?: string; notes?: string } }) => {
+    mutationFn: async ({ id, body }: { id: string; body: components["schemas"]["db.UpdateDeviceInput"] }) => {
       const { data, error, response } = await api.PUT("/devices/{id}", {
         params: { path: { id } },
         body,

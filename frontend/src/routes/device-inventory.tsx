@@ -14,6 +14,7 @@ import {
   Th,
 } from "../components/data-table";
 import { serializeFilter, type FilterGroup } from "../lib/filter-expr";
+import { deviceTypeLabel } from "../lib/device-types";
 import { controlStyles, tableStyles } from "../lib/table-styles";
 
 const PAGE_SIZE = 50;
@@ -37,7 +38,13 @@ export function DeviceInventoryPage() {
     (device) =>
       !term ||
       device.name?.toLowerCase().includes(term) ||
-      device.id?.toLowerCase().includes(term),
+      device.id?.toLowerCase().includes(term) ||
+      device.tags?.some((tag) => tag.toLowerCase().includes(term)) ||
+      device.manual_os_family?.toLowerCase().includes(term) ||
+      (device.manual_device_type &&
+        deviceTypeLabel(device.manual_device_type)
+          .toLowerCase()
+          .includes(term)),
   );
   const pages = Math.ceil(matches.length / PAGE_SIZE);
   const current = Math.min(page, Math.max(pages, 1));
@@ -87,7 +94,7 @@ export function DeviceInventoryPage() {
             className={controlStyles.field}
             type="search"
             aria-label="Search devices"
-            placeholder="Search by name or device ID"
+            placeholder="Name, ID, tag, type or OS"
             value={search}
             onChange={(event) => {
               setSearch(event.target.value);
@@ -134,6 +141,16 @@ export function DeviceInventoryPage() {
                       ) : (
                         device.name || "Unnamed device"
                       )}
+                      <div className="text-text-secondary break-words">
+                        {[
+                          device.manual_device_type &&
+                            deviceTypeLabel(device.manual_device_type),
+                          device.manual_os_family,
+                          ...(device.tags ?? []),
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </div>
                     </Td>
                     <Td className="text-right tabular-nums">
                       {device.host_count ?? "—"}

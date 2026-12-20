@@ -5,13 +5,13 @@ import { Button } from "../components/button";
 import { StatusBadge, Skeleton } from "../components";
 import { DeviceTypeBadge } from "../components/device-type-badge";
 import { deviceTypeForHosts } from "../lib/device-types";
-import { formatRelativeTime, cn } from "../lib/utils";
+import { DeviceSettingsDialog } from "./device-settings";
+import { formatRelativeTime } from "../lib/utils";
 import { useToast } from "../components/toast-provider";
 import { getErrorMessage } from "../api/errors";
 import { useCan } from "../lib/permissions";
 import {
   useDevice,
-  useUpdateDevice,
   useDeleteDevice,
   useDetachHost,
 } from "../api/hooks/use-devices";
@@ -34,71 +34,6 @@ function SourceBadge({ source }: { source: string }) {
   );
 }
 
-// ── Edit name modal ───────────────────────────────────────────────────────────
-
-interface EditNameModalProps {
-  id: string;
-  currentName: string;
-  onClose: () => void;
-}
-
-function EditNameModal({ id, currentName, onClose }: EditNameModalProps) {
-  const { toast } = useToast();
-  const [name, setName] = useState(currentName);
-  const [error, setError] = useState<string | null>(null);
-  const { mutateAsync: updateDevice, isPending } = useUpdateDevice();
-
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    const trimmed = name.trim();
-    if (!trimmed) { setError("Name is required."); return; }
-    try {
-      await updateDevice({ id, body: { name: trimmed } });
-    } catch (err) {
-      setError(getErrorMessage(err, "Failed to rename device."));
-      return;
-    }
-    toast.success("Device renamed.");
-    onClose();
-  }
-
-  return (
-    <>
-      <div className="fixed inset-0 bg-black/50 z-50" onClick={onClose} aria-hidden="true" />
-      <div
-        role="dialog"
-        aria-label="Rename device"
-        className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-50 w-full max-w-sm bg-surface border border-border rounded-lg shadow-xl p-6 space-y-4"
-      >
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-text-primary">Rename Device</h2>
-          <button type="button" onClick={onClose} aria-label="Close" className="p-1 rounded text-text-muted hover:text-text-primary hover:bg-surface-raised transition-colors">
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
-          <input
-            type="text"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            autoFocus
-            className={cn(
-              "w-full px-3 py-1.5 text-xs rounded border border-border",
-              "bg-surface text-text-primary placeholder:text-text-muted",
-              "focus:outline-none focus:ring-1 focus:ring-border",
-            )}
-          />
-          {error && <p className="text-xs text-danger">{error}</p>}
-          <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={onClose} type="button">Cancel</Button>
-            <Button type="submit" loading={isPending} disabled={!name.trim()}>Save</Button>
-          </div>
-        </form>
-      </div>
-    </>
-  );
-}
-
 // ── Device detail page ────────────────────────────────────────────────────────
 
 interface DeviceDetailPageProps {
@@ -108,13 +43,13 @@ interface DeviceDetailPageProps {
 
 export function DeviceDetailPage({ id, onClose }: DeviceDetailPageProps) {
   const { toast } = useToast();
-  const [showEditModal, setShowEditModal] = useState(false);
+  const [editing, setEditing] = useState<string>();
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
   const { data: device, isLoading, isError } = useDevice(id);
   const { mutateAsync: deleteDevice, isPending: isDeleting } = useDeleteDevice();
   const { mutateAsync: detachHost, isPending: isDetaching } = useDetachHost();
-  const canRename = useCan("PUT", `/devices/${id}`);
+  const canEdit = useCan("PUT", `/devices/${id}`);
   const canDelete = useCan("DELETE", `/devices/${id}`);
   const canDetach = useCan("DELETE", `/devices/${id}/hosts/x`);
 
@@ -163,7 +98,9 @@ export function DeviceDetailPage({ id, onClose }: DeviceDetailPageProps) {
   const knownMacs = device.known_macs ?? [];
   const knownNames = device.known_names ?? [];
   const hosts = device.hosts ?? [];
-  const deviceType = deviceTypeForHosts(hosts);
+  const deviceType = device.manual_device_type
+    ? { type: device.manual_device_type, source: "manual" }
+    : deviceTypeForHosts(hosts);
 
   return (
     <>
@@ -176,11 +113,11 @@ export function DeviceDetailPage({ id, onClose }: DeviceDetailPageProps) {
             <DeviceTypeBadge type={deviceType.type} source={deviceType.source} />
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
-            {canRename && (
+            {canEdit && (
               <button
                 type="button"
-                aria-label="Rename device"
-                onClick={() => setShowEditModal(true)}
+                aria-label="Edit device"
+                onClick={() => setEditing(id)}
                 className="p-1.5 rounded text-text-muted hover:text-text-primary hover:bg-surface-raised transition-colors"
               >
                 <Pencil className="h-3.5 w-3.5" />
@@ -209,8 +146,23 @@ export function DeviceDetailPage({ id, onClose }: DeviceDetailPageProps) {
             <span className="text-text-muted w-24 shrink-0">Updated</span>
             <span className="text-text-secondary">{formatRelativeTime(device.updated_at ?? "")}</span>
           </div>
+          {device.manual_device_type_reason && (
+            <p className="break-words">Type reason · {device.manual_device_type_reason}</p>
+          )}
+          {device.manual_os_family && (
+            <p className="break-words">Device OS · {[device.manual_os_family, device.manual_os_name,
+              device.manual_os_version].filter(Boolean).join(" · ")}</p>
+          )}
+          {device.manual_os_reason && <p className="break-words">OS reason · {device.manual_os_reason}</p>}
+          {!!device.tags?.length && (
+            <ul aria-label="Device tags" className="flex flex-wrap gap-1 pt-1">
+              {device.tags.map(tag => (
+                <li key={tag} className="rounded bg-accent/10 text-accent px-1.5 py-0.5 break-all">{tag}</li>
+              ))}
+            </ul>
+          )}
           {device.notes && (
-            <p className="text-text-secondary pt-1">{device.notes}</p>
+            <p className="text-text-secondary pt-1 whitespace-pre-wrap break-words">{device.notes}</p>
           )}
         </div>
 
@@ -319,11 +271,11 @@ export function DeviceDetailPage({ id, onClose }: DeviceDetailPageProps) {
         </div>}
       </div>
 
-      {showEditModal && (
-        <EditNameModal
+      {canEdit && editing === id && (
+        <DeviceSettingsDialog
           id={id}
-          currentName={device.name ?? ""}
-          onClose={() => setShowEditModal(false)}
+          device={device}
+          onClose={() => setEditing(undefined)}
         />
       )}
     </>
