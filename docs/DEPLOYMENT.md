@@ -297,16 +297,37 @@ If a migration has already been applied (identified by name and SHA-256 checksum
 
 Back up the database and stop older Scanorama processes that share it before
 starting the upgraded server. Migration 070 removes the global IP constraint.
-The unique index from 065 still permits only one current host per address,
-including when that host is down. The migration leaves all host records and
-history unchanged. It takes an exclusive lock on `hosts` while checking the
-index and dropping the constraint.
+The unique index from 065 still permits only one current host per exact
+PostgreSQL `inet` value, including when that host is down. The migration
+leaves all host records and history unchanged. It takes an exclusive lock on
+`hosts` while checking the index and dropping the constraint.
 
 Older writers using `ON CONFLICT (ip_address)` without `WHERE retired_at IS NULL`
 will fail after this upgrade. To roll back to such a version, restore the
 pre-upgrade backup with all writers stopped. Restoring that backup discards
 later changes. Once two records share an address, PostgreSQL cannot
 restore the old constraint without changing or removing records.
+
+#### Reviewing legacy address prefixes after migration 076
+
+PostgreSQL treats `192.0.2.7/24` and `192.0.2.7/32` as distinct values even
+though both refer to the same IP. Migration 076 builds a partial index on
+current hosts with a shorter prefix. The index build blocks writes to `hosts`
+until the migration commits. It leaves all records and device links unchanged.
+
+Use the following read-only query to check for affected records.
+
+```sql
+SELECT address, stored_ip, host_id, device_id, current_records
+FROM host_address_review
+ORDER BY address, stored_ip;
+```
+
+Each row shows the IP without its prefix and the original stored value.
+A count of one flags a single record that an exact IP lookup would miss.
+A higher count means several current records share that IP. Review their
+IDs and histories before deciding which device owns it. The view excludes
+retired records and updates as records change. It never selects an owner.
 
 ---
 
