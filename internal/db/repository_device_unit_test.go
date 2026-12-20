@@ -18,11 +18,12 @@ import (
 )
 
 // deviceCols are the columns returned by the devices SELECT.
-var deviceCols = []string{"id", "name", "notes", "created_at", "updated_at"}
+var deviceCols = []string{"id", "name", "notes", "created_at", "updated_at", "tags", "manual_device_type",
+	"manual_device_type_reason", "manual_os_family", "manual_os_name", "manual_os_version", "manual_os_reason"}
 
 func makeDeviceRow(id uuid.UUID, name string) *sqlmock.Rows {
 	now := time.Now().UTC()
-	return sqlmock.NewRows(deviceCols).AddRow(id, name, nil, now, now)
+	return sqlmock.NewRows(deviceCols).AddRow(id, name, nil, now, now, "{}", nil, nil, nil, nil, nil, nil)
 }
 
 // ── NewDeviceRepository ───────────────────────────────────────────────────
@@ -72,7 +73,7 @@ func TestDeviceRepository_GetDevice_Success(t *testing.T) {
 	db, mock := newMockDB(t)
 	id := uuid.New()
 
-	mock.ExpectQuery(`SELECT id, name, notes, created_at, updated_at FROM devices WHERE id`).
+	mock.ExpectQuery(`SELECT d.id, d.name, d.notes, .* FROM devices d WHERE d.id`).
 		WithArgs(id).
 		WillReturnRows(makeDeviceRow(id, "Switch"))
 
@@ -86,7 +87,7 @@ func TestDeviceRepository_GetDevice_Success(t *testing.T) {
 func TestDeviceRepository_GetDevice_NotFound(t *testing.T) {
 	db, mock := newMockDB(t)
 
-	mock.ExpectQuery(`SELECT id, name, notes, created_at, updated_at FROM devices WHERE id`).
+	mock.ExpectQuery(`SELECT d.id, d.name, d.notes, .* FROM devices d WHERE d.id`).
 		WillReturnRows(sqlmock.NewRows(deviceCols)) // empty
 
 	_, err := NewDeviceRepository(db).GetDevice(context.Background(), uuid.New())
@@ -103,8 +104,8 @@ func TestDeviceRepository_UpdateDevice_Success(t *testing.T) {
 	id := uuid.New()
 	newName := "Updated Router"
 
-	mock.ExpectQuery(`UPDATE devices SET`).
-		WithArgs(id, &newName, (*string)(nil)).
+	mock.ExpectQuery(`UPDATE devices AS d SET`).
+		WithArgs(id, &newName, nil, nil, nil, nil, nil, nil, nil, nil).
 		WillReturnRows(makeDeviceRow(id, newName))
 
 	device, err := NewDeviceRepository(db).UpdateDevice(context.Background(), id, UpdateDeviceInput{
@@ -119,7 +120,7 @@ func TestDeviceRepository_UpdateDevice_Success(t *testing.T) {
 func TestDeviceRepository_UpdateDevice_NotFound(t *testing.T) {
 	db, mock := newMockDB(t)
 
-	mock.ExpectQuery(`UPDATE devices SET`).
+	mock.ExpectQuery(`UPDATE devices AS d SET`).
 		WillReturnRows(sqlmock.NewRows(deviceCols)) // empty = no match
 
 	_, err := NewDeviceRepository(db).UpdateDevice(context.Background(), uuid.New(), UpdateDeviceInput{})
@@ -215,7 +216,8 @@ func TestDeviceRepository_ListDevices_Empty(t *testing.T) {
 	db, mock := newMockDB(t)
 
 	mock.ExpectQuery(`SELECT d.id, d.name`).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "mac_count", "host_count"}))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "mac_count", "host_count",
+			"tags", "manual_device_type", "manual_os_family"}))
 
 	result, err := NewDeviceRepository(db).ListDevices(context.Background())
 
@@ -229,8 +231,9 @@ func TestDeviceRepository_ListDevices_ReturnsRows(t *testing.T) {
 	id := uuid.New()
 
 	mock.ExpectQuery(`SELECT d.id, d.name`).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "mac_count", "host_count"}).
-			AddRow(id, "Router", 2, 3))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "mac_count", "host_count",
+			"tags", "manual_device_type", "manual_os_family"}).
+			AddRow(id, "Router", 2, 3, "{lab}", "router", "Embedded"))
 
 	result, err := NewDeviceRepository(db).ListDevices(context.Background())
 
@@ -334,7 +337,7 @@ func TestDeviceRepository_AllDevicesWithSignals_WithData(t *testing.T) {
 	// Pass 1: one device with one MAC.
 	mock.ExpectQuery(`SELECT d.id, d.name, d.notes, d.created_at, d.updated_at`).
 		WillReturnRows(sqlmock.NewRows(append(deviceCols, "mac_address")).
-			AddRow(deviceID, "Router", nil, now, now, mac))
+			AddRow(deviceID, "Router", nil, now, now, "{}", nil, nil, nil, nil, nil, nil, mac))
 
 	// Pass 2: one name for the same device.
 	mock.ExpectQuery(`SELECT device_id, name, source FROM device_known_names`).
@@ -458,7 +461,7 @@ func TestDeviceRepository_GetDeviceDetail_HostDeviceTypes(t *testing.T) {
 	now := time.Now().UTC()
 	manual := "manual"
 
-	mock.ExpectQuery(`SELECT id, name, notes, created_at, updated_at FROM devices WHERE id`).
+	mock.ExpectQuery(`SELECT d.id, d.name, d.notes, .* FROM devices d WHERE d.id`).
 		WithArgs(id).
 		WillReturnRows(makeDeviceRow(id, "Printer"))
 	mock.ExpectQuery(`FROM device_known_macs`).WithArgs(id).
