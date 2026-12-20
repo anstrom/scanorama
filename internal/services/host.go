@@ -45,6 +45,9 @@ type hostRepository interface {
 	DecideHostIdentity(
 		ctx context.Context, hostID, otherID uuid.UUID, decision db.HostIdentityDecision, actor db.DecisionActor,
 	) error
+	DecideHostAddressCandidate(
+		ctx context.Context, hostID, candidateID uuid.UUID, decision db.HostAddressDecision, actor db.DecisionActor,
+	) error
 	GetHostObservations(ctx context.Context, hostID uuid.UUID, offset, limit int) (*db.HostObservationHistory, error)
 	GetAllTags(ctx context.Context) ([]string, error)
 	UpdateHostTags(ctx context.Context, id uuid.UUID, tags []string) error
@@ -292,6 +295,14 @@ func (s *HostService) DecideHostIdentity(
 	ctx context.Context, hostID, otherID uuid.UUID, decision db.HostIdentityDecision, actor db.DecisionActor,
 ) error {
 	return s.repo.DecideHostIdentity(ctx, hostID, otherID, decision, actor)
+}
+
+// DecideHostAddressCandidate records a reviewer's keep-separate decision for a
+// pending MAC conflict. The evidence is retained and the host record is unchanged.
+func (s *HostService) DecideHostAddressCandidate(
+	ctx context.Context, hostID, candidateID uuid.UUID, decision db.HostAddressDecision, actor db.DecisionActor,
+) error {
+	return s.repo.DecideHostAddressCandidate(ctx, hostID, candidateID, decision, actor)
 }
 
 // GetHostObservations returns a page of sightings and summaries for the host's full observation history.

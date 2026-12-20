@@ -39,6 +39,7 @@ type mockHostRepo struct {
 	decisionsFn        func(context.Context, uuid.UUID, int, int) ([]db.HostIdentityDecisionRecord, int64, error)
 	candidatesFn       func(context.Context, uuid.UUID, int, int) ([]db.HostAddressCandidate, int64, error)
 	decideIdentityFn   func(context.Context, uuid.UUID, uuid.UUID, db.HostIdentityDecision, db.DecisionActor) error
+	decideAddressFn    func(context.Context, uuid.UUID, uuid.UUID, db.HostAddressDecision, db.DecisionActor) error
 	observationsFn     func(ctx context.Context, id uuid.UUID, offset, limit int) (*db.HostObservationHistory, error)
 	getAllTagsFn       func(ctx context.Context) ([]string, error)
 	updateHostTagsFn   func(ctx context.Context, id uuid.UUID, tags []string) error
@@ -148,6 +149,12 @@ func (m *mockHostRepo) DecideHostIdentity(
 	ctx context.Context, hostID, otherID uuid.UUID, decision db.HostIdentityDecision, actor db.DecisionActor,
 ) error {
 	return m.decideIdentityFn(ctx, hostID, otherID, decision, actor)
+}
+
+func (m *mockHostRepo) DecideHostAddressCandidate(
+	ctx context.Context, hostID, candidateID uuid.UUID, decision db.HostAddressDecision, actor db.DecisionActor,
+) error {
+	return m.decideAddressFn(ctx, hostID, candidateID, decision, actor)
 }
 
 func (m *mockHostRepo) GetHostObservations(
@@ -558,6 +565,51 @@ func TestDecideHostIdentity_Conflict(t *testing.T) {
 	err := NewHostService(repo, slog.Default()).DecideHostIdentity(
 		t.Context(), uuid.New(), uuid.New(), db.HostIdentityDecision{}, db.DecisionActor{})
 	assert.True(t, errors.IsConflict(err))
+}
+
+func TestDecideHostAddressCandidate(t *testing.T) {
+	hostID, candidateID := uuid.New(), uuid.New()
+	decision := db.HostAddressDecision{Action: "keep_separate", EvidenceVersion: "ab"}
+	actor := db.DecisionActor{Kind: "api_key", APIKeyID: uuid.NewString(), Name: "Operations"}
+	repo := &mockHostRepo{
+		decideAddressFn: func(
+			ctx context.Context, gotHost, gotCandidate uuid.UUID, gotDecision db.HostAddressDecision,
+			gotActor db.DecisionActor,
+		) error {
+			assert.Equal(t, t.Context(), ctx)
+			assert.Equal(t, hostID, gotHost)
+			assert.Equal(t, candidateID, gotCandidate)
+			assert.Equal(t, decision, gotDecision)
+			assert.Equal(t, actor, gotActor)
+			return nil
+		},
+	}
+	require.NoError(t, NewHostService(repo, slog.Default()).DecideHostAddressCandidate(
+		t.Context(), hostID, candidateID, decision, actor))
+}
+
+func TestDecideHostAddressCandidate_Errors(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		err   error
+		check func(error) bool
+	}{
+		{"conflict", errors.NewScanError(errors.CodeConflict, "evidence changed"), errors.IsConflict},
+		{"not found", errors.NewScanError(errors.CodeNotFound, "host not found"), errors.IsNotFound},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := &mockHostRepo{
+				decideAddressFn: func(
+					context.Context, uuid.UUID, uuid.UUID, db.HostAddressDecision, db.DecisionActor,
+				) error {
+					return tc.err
+				},
+			}
+			err := NewHostService(repo, slog.Default()).DecideHostAddressCandidate(
+				t.Context(), uuid.New(), uuid.New(), db.HostAddressDecision{}, db.DecisionActor{})
+			assert.True(t, tc.check(err), err)
+		})
+	}
 }
 
 func TestGetHostObservations(t *testing.T) {
