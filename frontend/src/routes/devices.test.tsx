@@ -1,6 +1,9 @@
-import { render, screen } from "@testing-library/react";
+import { act, render as rtlRender, screen, within, type RenderOptions } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ReactNode } from "react";
+import { createContext, useContext, useState, type ReactElement, type ReactNode } from "react";
+import {
+  createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider,
+} from "@tanstack/react-router";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { DeviceDetailPage } from "./devices";
 import { markSessionKnown, markSignedIn, resetAuthForTests } from "../lib/auth";
@@ -28,10 +31,35 @@ vi.mock("../components/toast-provider", () => ({
 }));
 
 import {
-  useDevice, useDeviceAssignments, useDeviceObservations, useDeviceServiceHistory, useDevices, useUpdateDevice,
+  useDetachHost, useDevice, useDeviceAssignments, useDeviceObservations, useDeviceServiceHistory, useDevices, useUpdateDevice,
 } from "../api/hooks/use-devices";
 const update = vi.fn();
 const mockUseDevice = vi.mocked(useDevice);
+
+// Host rows link to the Hosts page, so the page needs a router. The wrapper keeps
+// rerender working: the route renders whatever element the wrapper last received.
+const Page = createContext<ReactNode>(null);
+function CurrentPage() {
+  return useContext(Page);
+}
+function RouterWrapper({ children }: { children: ReactNode }) {
+  const [router] = useState(() => {
+    const root = createRootRoute({ component: CurrentPage });
+    const hosts = createRoute({ getParentRoute: () => root, path: "/hosts" });
+    return createRouter({
+      routeTree: root.addChildren([hosts]),
+      history: createMemoryHistory({ initialEntries: ["/"] }),
+    });
+  });
+  return <Page.Provider value={children}><RouterProvider router={router} /></Page.Provider>;
+}
+async function render(ui: ReactElement, options?: Omit<RenderOptions, "wrapper">) {
+  let result!: ReturnType<typeof rtlRender>;
+  await act(async () => {
+    result = rtlRender(ui, { ...options, wrapper: RouterWrapper });
+  });
+  return result;
+}
 
 // ── Fixtures ──────────────────────────────────────────────────────────────────
 
@@ -83,7 +111,7 @@ describe("DeviceDetailPage", () => {
     setupDefaultMocks();
   });
 
-  it("distinguishes attached addresses with a legacy prefix", () => {
+  it("distinguishes attached addresses with a legacy prefix", async () => {
     markSignedIn({ display_name: "Ada", auth_method: "oidc", role: "admin" });
     const masked = { ...mockDevice.hosts[0], id: "h2", ip_address: "", stored_ip: "192.168.1.50/24" };
     mockUseDevice.mockReturnValue({
@@ -91,48 +119,48 @@ describe("DeviceDetailPage", () => {
       isLoading: false,
       isError: false,
     } as ReturnType<typeof useDevice>);
-    render(<DeviceDetailPage id="d1" />);
+    await render(<DeviceDetailPage id="d1" />);
     expect(screen.getByText("192.168.1.50/24")).toBeInTheDocument();
     for (const ip of ["192.168.1.50", "192.168.1.50/24"]) {
       expect(screen.getByRole("button", { name: "Detach " + ip })).toBeInTheDocument();
     }
   });
 
-  it("shows loading skeleton while data is fetching", () => {
+  it("shows loading skeleton while data is fetching", async () => {
     mockUseDevice.mockReturnValue({
       data: undefined,
       isLoading: true,
       isError: false,
     } as ReturnType<typeof useDevice>);
 
-    render(<DeviceDetailPage id="d1" />);
+    await render(<DeviceDetailPage id="d1" />);
     expect(document.querySelector(".animate-pulse")).not.toBeNull();
   });
 
-  it("shows error state when the device fails to load", () => {
+  it("shows error state when the device fails to load", async () => {
     mockUseDevice.mockReturnValue({
       data: undefined,
       isLoading: false,
       isError: true,
     } as ReturnType<typeof useDevice>);
 
-    render(<DeviceDetailPage id="d1" />);
+    await render(<DeviceDetailPage id="d1" />);
     expect(screen.getByText("Failed to load device.")).toBeInTheDocument();
   });
 
-  it("renders device name, notes, and meta in the happy path", () => {
-    render(<DeviceDetailPage id="d1" />);
+  it("renders device name, notes, and meta in the happy path", async () => {
+    await render(<DeviceDetailPage id="d1" />);
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Lab Pi");
     expect(screen.getByText("Raspberry Pi 4 in the lab")).toBeInTheDocument();
   });
 
-  it("renders known MAC addresses", () => {
-    render(<DeviceDetailPage id="d1" />);
+  it("renders known MAC addresses", async () => {
+    await render(<DeviceDetailPage id="d1" />);
     expect(screen.getByText("AA:BB:CC:DD:EE:FF")).toBeInTheDocument();
   });
 
-  it("renders known names with source badge", () => {
-    render(<DeviceDetailPage id="d1" />);
+  it("renders known names with source badge", async () => {
+    await render(<DeviceDetailPage id="d1" />);
     expect(screen.getByText("lab-pi.local")).toBeInTheDocument();
     expect(screen.getByText("mDNS")).toBeInTheDocument();
   });
@@ -140,7 +168,7 @@ describe("DeviceDetailPage", () => {
   it("uses canonical IDs for history opened from an uppercase device URL", async () => {
     const user = userEvent.setup();
     const id = "aaaaaaaa-0000-4000-8000-000000000001";
-    render(<DeviceDetailPage id={id.toUpperCase()} />);
+    await render(<DeviceDetailPage id={id.toUpperCase()} />);
     for (const name of ["IP assignment history", "Observation history", "Service history"]) {
       await user.click(screen.getByRole("button", { name }));
     }
@@ -151,7 +179,7 @@ describe("DeviceDetailPage", () => {
 
   it("loads assignments only on demand and closes history on a device change", async () => {
     const user = userEvent.setup();
-    const { rerender } = render(<DeviceDetailPage id="d1" />);
+    const { rerender } = await render(<DeviceDetailPage id="d1" />);
     const button = () => screen.getByRole("button", { name: "IP assignment history" });
     expect(useDeviceAssignments).not.toHaveBeenCalled();
     await user.click(button());
@@ -166,7 +194,7 @@ describe("DeviceDetailPage", () => {
   it("lets a read-only user open observations independently and resets on device change", async () => {
     markSignedIn({ display_name: "Ada", auth_method: "oidc", role: "readonly" });
     const user = userEvent.setup();
-    const { rerender } = render(<DeviceDetailPage id="d1" />);
+    const { rerender } = await render(<DeviceDetailPage id="d1" />);
     const toggle = () => screen.getByRole("button", { name: "Observation history" });
     expect(useDeviceObservations).not.toHaveBeenCalled();
     await user.click(toggle());
@@ -181,7 +209,7 @@ describe("DeviceDetailPage", () => {
 
   it("opens service history on its own and resets it on device change", async () => {
     const user = userEvent.setup();
-    const { rerender } = render(<DeviceDetailPage id="d1" />);
+    const { rerender } = await render(<DeviceDetailPage id="d1" />);
     const toggle = () => screen.getByRole("button", { name: "Service history" });
     expect(useDeviceServiceHistory).not.toHaveBeenCalled();
     await user.click(toggle());
@@ -194,46 +222,94 @@ describe("DeviceDetailPage", () => {
     expect(useDeviceServiceHistory).toHaveBeenLastCalledWith("d2", 1);
   });
 
-  it("renders attached host IP and hostname", () => {
-    render(<DeviceDetailPage id="d1" />);
+  it("renders attached host IP and hostname", async () => {
+    await render(<DeviceDetailPage id="d1" />);
     expect(screen.getByText("192.168.1.50")).toBeInTheDocument();
     expect(screen.getByText("lab-pi")).toBeInTheDocument();
   });
 
-  it("labels attached hosts and the device with their device type", () => {
-    render(<DeviceDetailPage id="d1" />);
+  it("labels attached hosts and the device with their device type", async () => {
+    await render(<DeviceDetailPage id="d1" />);
     // One badge on the device header, one on the attached host row.
     const badges = document.querySelectorAll("[data-device-type='iot']");
     expect(badges).toHaveLength(2);
     expect(screen.getAllByText("IoT")).toHaveLength(2);
   });
 
-  it("labels a device without classified hosts as Unknown", () => {
+  it("labels a device without classified hosts as Unknown", async () => {
     mockUseDevice.mockReturnValue({
       data: { ...mockDevice, hosts: [] },
       isLoading: false,
       isError: false,
     } as unknown as ReturnType<typeof useDevice>);
-    render(<DeviceDetailPage id="d1" />);
+    await render(<DeviceDetailPage id="d1" />);
     expect(screen.getByText("Unknown")).toBeInTheDocument();
   });
 
-  it("shows empty states when lists are empty", () => {
+  it("shows empty states when lists are empty", async () => {
     mockUseDevice.mockReturnValue({
       data: { ...mockDevice, known_macs: [], known_names: [], hosts: [] },
       isLoading: false,
       isError: false,
     } as unknown as ReturnType<typeof useDevice>);
 
-    render(<DeviceDetailPage id="d1" />);
-    expect(screen.getByText("No MACs recorded.")).toBeInTheDocument();
-    expect(screen.getByText("No names recorded.")).toBeInTheDocument();
+    await render(<DeviceDetailPage id="d1" />);
+    expect(screen.queryByText("Known MACs")).not.toBeInTheDocument();
+    expect(screen.queryByText("Known Names")).not.toBeInTheDocument();
     expect(screen.getByText("No hosts attached.")).toBeInTheDocument();
+  });
+
+  it("links an attached address to its host and shows what the host reports", async () => {
+    const host = { ...mockDevice.hosts[0], mac_address: "11:22:33:44:55:66" };
+    mockUseDevice.mockReturnValue({
+      data: { ...mockDevice, known_macs: [], hosts: [host] },
+      isLoading: false,
+      isError: false,
+    } as unknown as ReturnType<typeof useDevice>);
+    await render(<DeviceDetailPage id="d1" />);
+    expect(screen.getByRole("link", { name: "192.168.1.50" })).toHaveAttribute("href", "/hosts?hostId=h1");
+    expect(screen.getByText("11:22:33:44:55:66")).toBeInTheDocument();
+    expect(screen.getByText(/Raspberry Pi Foundation/)).toBeInTheDocument();
+    expect(screen.queryByText("Known MACs")).not.toBeInTheDocument();
+  });
+
+  it("does not point to host MACs when no attached host reports one", async () => {
+    mockUseDevice.mockReturnValue({
+      data: { ...mockDevice, known_macs: [] },
+      isLoading: false,
+      isError: false,
+    } as unknown as ReturnType<typeof useDevice>);
+    await render(<DeviceDetailPage id="d1" />);
+    expect(screen.queryByText("Known MACs")).not.toBeInTheDocument();
+    expect(screen.queryByText("Reported MAC")).not.toBeInTheDocument();
+  });
+
+  it("confirms before detaching an address", async () => {
+    markSignedIn({ display_name: "Ada", auth_method: "oidc", role: "admin" });
+    const detach = vi.fn().mockResolvedValue(undefined);
+    vi.mocked(useDetachHost).mockReturnValue({
+      mutateAsync: detach, isPending: false,
+    } as unknown as ReturnType<typeof useDetachHost>);
+    const user = userEvent.setup();
+    await render(<DeviceDetailPage id="d1" />);
+
+    await user.click(screen.getByRole("button", { name: "Detach 192.168.1.50" }));
+    expect(detach).not.toHaveBeenCalled();
+    const prompt = screen.getByText("Detach 192.168.1.50 from this device? It will stay unassigned.").parentElement as HTMLElement;
+    await user.click(within(prompt).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByText(/from this device\?/)).not.toBeInTheDocument();
+    expect(detach).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Detach 192.168.1.50" }));
+    const again = screen.getByText("Detach 192.168.1.50 from this device? It will stay unassigned.").parentElement as HTMLElement;
+    await user.click(within(again).getByRole("button", { name: "Confirm" }));
+    expect(detach).toHaveBeenCalledWith({ deviceId: "d1", hostId: "h1" });
+    expect(screen.queryByText(/from this device\?/)).not.toBeInTheDocument();
   });
 
   it("shows delete confirm when Delete device is clicked", async () => {
     const user = userEvent.setup();
-    render(<DeviceDetailPage id="d1" />);
+    await render(<DeviceDetailPage id="d1" />);
 
     await user.click(screen.getByText("Delete device"));
     expect(screen.getByText("Delete this device?")).toBeInTheDocument();
@@ -242,7 +318,7 @@ describe("DeviceDetailPage", () => {
 
   it("hides delete confirm when Cancel is clicked", async () => {
     const user = userEvent.setup();
-    render(<DeviceDetailPage id="d1" />);
+    await render(<DeviceDetailPage id="d1" />);
 
     await user.click(screen.getByText("Delete device"));
     await user.click(screen.getByRole("button", { name: /cancel/i }));
@@ -251,7 +327,7 @@ describe("DeviceDetailPage", () => {
 
   it("opens settings when Edit device button is clicked", async () => {
     const user = userEvent.setup();
-    render(<DeviceDetailPage id="d1" />);
+    await render(<DeviceDetailPage id="d1" />);
 
     await user.click(screen.getByRole("button", { name: "Edit device" }));
     expect(screen.getByRole("dialog", { name: "Edit device" })).toBeInTheDocument();
@@ -259,7 +335,7 @@ describe("DeviceDetailPage", () => {
 
   it("saves only changed device settings, including a tag still being typed", async () => {
     const user = userEvent.setup();
-    render(<DeviceDetailPage id="d1" />);
+    await render(<DeviceDetailPage id="d1" />);
     await user.click(screen.getByRole("button", { name: "Edit device" }));
     await user.type(screen.getByLabelText("Device tags"), "Lab{Enter}Mobile");
     await user.selectOptions(screen.getByRole("combobox", { name: "Device type" }), "router");
@@ -289,7 +365,7 @@ describe("DeviceDetailPage", () => {
         manual_os_family: "Linux", manual_os_name: "Debian", manual_os_version: "13", manual_os_reason: "Image",
       },
     } as unknown as ReturnType<typeof useDevice>);
-    const { rerender } = render(<DeviceDetailPage id="d1" />);
+    const { rerender } = await render(<DeviceDetailPage id="d1" />);
     expect(screen.getByText("Router")).toBeInTheDocument();
     expect(screen.getByText("IoT")).toBeInTheDocument();
     expect(screen.getByText(/Type reason · Console/)).toBeInTheDocument();
@@ -314,7 +390,7 @@ describe("DeviceDetailPage", () => {
   it("keeps a failed edit open and lets the reviewer discard it", async () => {
     const user = userEvent.setup();
     update.mockRejectedValueOnce(new Error("Cannot save device"));
-    render(<DeviceDetailPage id="d1" />);
+    await render(<DeviceDetailPage id="d1" />);
     await user.click(screen.getByRole("button", { name: "Edit device" }));
     await user.type(screen.getByLabelText("Name"), " 2");
     await user.clear(screen.getByLabelText("Notes"));
@@ -329,7 +405,7 @@ describe("DeviceDetailPage", () => {
 
   it("blocks stale edits after the device is refreshed", async () => {
     const user = userEvent.setup();
-    const { rerender } = render(<DeviceDetailPage id="d1" />);
+    const { rerender } = await render(<DeviceDetailPage id="d1" />);
     await user.click(screen.getByRole("button", { name: "Edit device" }));
     await user.clear(screen.getByLabelText("Notes"));
     mockUseDevice.mockReturnValue({
@@ -344,7 +420,7 @@ describe("DeviceDetailPage", () => {
   it("calls onClose when the close button is clicked", async () => {
     const user = userEvent.setup();
     const onClose = vi.fn();
-    render(<DeviceDetailPage id="d1" onClose={onClose} />);
+    await render(<DeviceDetailPage id="d1" onClose={onClose} />);
 
     await user.click(screen.getByRole("button", { name: "Close" }));
     expect(onClose).toHaveBeenCalledOnce();
@@ -361,22 +437,24 @@ describe("DeviceDetailPage — roles", () => {
 
   it.each(["readonly", "operator"] as const)(
     "shows a %s no device write controls",
-    (role) => {
+    async (role) => {
       markSignedIn({ display_name: "Ada", auth_method: "oidc", role });
-      render(<DeviceDetailPage id="d1" />);
+      await render(<DeviceDetailPage id="d1" />);
       expect(screen.getByText("192.168.1.50")).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Edit device" })).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Detach 192.168.1.50" })).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /delete device/i })).not.toBeInTheDocument();
+      expect(screen.queryByText(/use IP assignment history below/)).not.toBeInTheDocument();
     },
   );
 
-  it("shows an admin the device write controls", () => {
+  it("shows an admin the device write controls", async () => {
     markSignedIn({ display_name: "Ada", auth_method: "oidc", role: "admin" });
-    render(<DeviceDetailPage id="d1" />);
+    await render(<DeviceDetailPage id="d1" />);
     expect(screen.getByRole("button", { name: "Edit device" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Detach 192.168.1.50" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /delete device/i })).toBeInTheDocument();
+    expect(screen.getByText(/To move an address to another device or split it off/)).toBeInTheDocument();
   });
 });
 
