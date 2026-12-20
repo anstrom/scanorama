@@ -1818,6 +1818,98 @@
                 }
             }
         },
+        "/devices/{id}/hosts/{host_id}/correct": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Supply the open assignment ID and identity_revision from address-assignments, including zero.\nSpecify exactly one destination. target_device_id moves the address to an existing device.\nnew_device_name creates a device without copying manual settings. Address settings stay with\nthe host. An exclusively owned current MAC moves with it. Earlier observations retain their\noriginal device. An exact retry returns the original destination without reapplying the change.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Devices"
+                ],
+                "summary": "Move an address to another device or split it onto a new one",
+                "operationId": "correctDeviceAddress",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Source device ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Host ID",
+                        "name": "host_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Reviewed assignment and reason",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DeviceAddressCorrectionRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DeviceAddressCorrectionResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Stale review, conflicting ownership or prior decision",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/devices/{id}/observations": {
             "get": {
                 "security": [
@@ -13390,6 +13482,45 @@
                     "type": "string"
                 },
                 "name": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.DeviceAddressCorrectionRequest": {
+            "type": "object",
+            "required": [
+                "assignment_id",
+                "identity_revision",
+                "reason"
+            ],
+            "properties": {
+                "assignment_id": {
+                    "type": "string"
+                },
+                "identity_revision": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "new_device_name": {
+                    "type": "string",
+                    "maxLength": 255
+                },
+                "reason": {
+                    "type": "string",
+                    "maxLength": 500
+                },
+                "target_device_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.DeviceAddressCorrectionResponse": {
+            "type": "object",
+            "required": [
+                "device_id"
+            ],
+            "properties": {
+                "device_id": {
                     "type": "string"
                 }
             }

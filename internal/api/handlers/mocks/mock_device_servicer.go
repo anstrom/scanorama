@@ -118,6 +118,45 @@ func (c *MockDeviceServicerAttachHostCall) DoAndReturn(f func(context.Context, u
 	return c
 }
 
+// CorrectDeviceAddress mocks base method.
+func (m *MockDeviceServicer) CorrectDeviceAddress(ctx context.Context, sourceID, hostID uuid.UUID, change db.DeviceAddressCorrection, actor db.DecisionActor) (uuid.UUID, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CorrectDeviceAddress", ctx, sourceID, hostID, change, actor)
+	ret0, _ := ret[0].(uuid.UUID)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// CorrectDeviceAddress indicates an expected call of CorrectDeviceAddress.
+func (mr *MockDeviceServicerMockRecorder) CorrectDeviceAddress(ctx, sourceID, hostID, change, actor any) *MockDeviceServicerCorrectDeviceAddressCall {
+	mr.mock.ctrl.T.Helper()
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CorrectDeviceAddress", reflect.TypeOf((*MockDeviceServicer)(nil).CorrectDeviceAddress), ctx, sourceID, hostID, change, actor)
+	return &MockDeviceServicerCorrectDeviceAddressCall{Call: call}
+}
+
+// MockDeviceServicerCorrectDeviceAddressCall wrap *gomock.Call
+type MockDeviceServicerCorrectDeviceAddressCall struct {
+	*gomock.Call
+}
+
+// Return rewrite *gomock.Call.Return
+func (c *MockDeviceServicerCorrectDeviceAddressCall) Return(arg0 uuid.UUID, arg1 error) *MockDeviceServicerCorrectDeviceAddressCall {
+	c.Call = c.Call.Return(arg0, arg1)
+	return c
+}
+
+// Do rewrite *gomock.Call.Do
+func (c *MockDeviceServicerCorrectDeviceAddressCall) Do(f func(context.Context, uuid.UUID, uuid.UUID, db.DeviceAddressCorrection, db.DecisionActor) (uuid.UUID, error)) *MockDeviceServicerCorrectDeviceAddressCall {
+	c.Call = c.Call.Do(f)
+	return c
+}
+
+// DoAndReturn rewrite *gomock.Call.DoAndReturn
+func (c *MockDeviceServicerCorrectDeviceAddressCall) DoAndReturn(f func(context.Context, uuid.UUID, uuid.UUID, db.DeviceAddressCorrection, db.DecisionActor) (uuid.UUID, error)) *MockDeviceServicerCorrectDeviceAddressCall {
+	c.Call = c.Call.DoAndReturn(f)
+	return c
+}
+
 // CreateDevice mocks base method.
 func (m *MockDeviceServicer) CreateDevice(ctx context.Context, input db.CreateDeviceInput) (*db.Device, error) {
 	m.ctrl.T.Helper()

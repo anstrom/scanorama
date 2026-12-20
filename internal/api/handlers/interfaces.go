@@ -179,6 +179,8 @@ type DeviceServicer interface {
 	GetDeviceDetail(ctx context.Context, id uuid.UUID) (*db.DeviceDetail, error)
 	UpdateDevice(ctx context.Context, id uuid.UUID, input db.UpdateDeviceInput) (*db.Device, error)
 	DeleteDevice(ctx context.Context, id uuid.UUID) error
+	CorrectDeviceAddress(ctx context.Context, sourceID, hostID uuid.UUID,
+		change db.DeviceAddressCorrection, actor db.DecisionActor) (uuid.UUID, error)
 	AttachHost(ctx context.Context, deviceID, hostID uuid.UUID) error
 	DetachHost(ctx context.Context, deviceID, hostID uuid.UUID) error
 	AcceptSuggestion(ctx context.Context, suggestionID uuid.UUID, actor db.DecisionActor) error

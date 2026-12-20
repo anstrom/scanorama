@@ -1986,6 +1986,33 @@ definitions:
       name:
         type: string
     type: object
+  handlers.DeviceAddressCorrectionRequest:
+    properties:
+      assignment_id:
+        type: string
+      identity_revision:
+        minimum: 0
+        type: integer
+      new_device_name:
+        maxLength: 255
+        type: string
+      reason:
+        maxLength: 500
+        type: string
+      target_device_id:
+        type: string
+    required:
+    - assignment_id
+    - identity_revision
+    - reason
+    type: object
+  handlers.DeviceAddressCorrectionResponse:
+    properties:
+      device_id:
+        type: string
+    required:
+    - device_id
+    type: object
   handlers.DeviceAssignmentsResponse:
     properties:
       data:
@@ -5223,6 +5250,72 @@ paths:
       security:
       - ApiKeyAuth: []
       summary: Attach host to device
+      tags:
+      - Devices
+  /devices/{id}/hosts/{host_id}/correct:
+    post:
+      consumes:
+      - application/json
+      description: |-
+        Supply the open assignment ID and identity_revision from address-assignments, including zero.
+        Specify exactly one destination. target_device_id moves the address to an existing device.
+        new_device_name creates a device without copying manual settings. Address settings stay with
+        the host. An exclusively owned current MAC moves with it. Earlier observations retain their
+        original device. An exact retry returns the original destination without reapplying the change.
+      operationId: correctDeviceAddress
+      parameters:
+      - description: Source device ID
+        format: uuid
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Host ID
+        format: uuid
+        in: path
+        name: host_id
+        required: true
+        type: string
+      - description: Reviewed assignment and reason
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.DeviceAddressCorrectionRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.DeviceAddressCorrectionResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "409":
+          description: Stale review, conflicting ownership or prior decision
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Move an address to another device or split it onto a new one
       tags:
       - Devices
   /devices/{id}/observations:
