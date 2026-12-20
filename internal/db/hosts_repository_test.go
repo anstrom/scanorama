@@ -181,7 +181,7 @@ func TestHostRepository_CreateOrUpdate_OnConflictUpdatesOS(t *testing.T) {
 
 	// Second upsert: supply OS data for the same IP.
 	require.NoError(t, repo.CreateOrUpdate(ctx, &Host{
-		ID:           uuid.New(),
+		ID:           after1.ID,
 		IPAddress:    ip,
 		Status:       HostStatusUp,
 		OSName:       strPtr("Windows 10"),
@@ -228,7 +228,6 @@ func TestHostRepository_CreateOrUpdate_CoalescePreservesExisting(t *testing.T) {
 
 	// Second upsert: OS fields nil (ping-only re-discovery, no OS detection).
 	require.NoError(t, repo.CreateOrUpdate(ctx, &Host{
-		ID:        uuid.New(),
 		IPAddress: ip,
 		Status:    HostStatusUp,
 	}))
