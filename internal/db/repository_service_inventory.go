@@ -177,7 +177,7 @@ func NewServiceInventoryRepository(db *DB) *ServiceInventoryRepository {
 	return &ServiceInventoryRepository{db: db}
 }
 
-// serviceObsCTE yields one row per currently open port. "Open" is the latest
+// serviceObsCTE yields one row per open port on a current host. "Open" is the latest
 // state of each host, port and protocol (scanned_at DESC, id DESC), the same
 // rule as the host inventory, so a port that closed later is not counted.
 //
@@ -249,7 +249,7 @@ const serviceObsCTE = `
 				false
 			) AS is_new
 		FROM ranked r
-		JOIN hosts h ON h.id = r.host_id
+		JOIN hosts h ON h.id = r.host_id AND h.retired_at IS NULL
 		LEFT JOIN port_banners b ON b.host_id = r.host_id AND b.port = r.port AND b.protocol = r.protocol
 		LEFT JOIN port_definitions pd ON pd.port = r.port AND pd.protocol = r.protocol
 		LEFT JOIN LATERAL (

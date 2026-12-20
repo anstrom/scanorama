@@ -246,15 +246,19 @@ func (r *BannerRepository) ListCertificates(ctx context.Context, hostID uuid.UUI
 	return scanCertRows(rows)
 }
 
-// ListExpiringCertificates returns certificates expiring within the given number of days.
+// Both expiry reports use the same window and current host IDs. The
+// per-host certificate history above remains available after retirement.
+const expiringCertificatesFrom = `
+		FROM certificates c
+		JOIN hosts h ON h.id = c.host_id AND h.retired_at IS NULL
+		WHERE c.not_after BETWEEN NOW() AND NOW() + ($1 * INTERVAL '1 day')
+		ORDER BY c.not_after ASC`
+
+// ListExpiringCertificates returns certificates on current hosts expiring within the given number of days.
 func (r *BannerRepository) ListExpiringCertificates(ctx context.Context, days int) ([]*Certificate, error) {
 	rows, err := r.db.QueryContext(ctx, `
-		SELECT id, host_id, port, subject_cn, sans, issuer, not_before, not_after,
-		       key_type, tls_version, cipher_suite, raw_banner, scanned_at
-		FROM certificates
-		WHERE not_after IS NOT NULL
-		  AND not_after BETWEEN NOW() AND NOW() + ($1 * INTERVAL '1 day')
-		ORDER BY not_after ASC`,
+		SELECT c.id, c.host_id, c.port, c.subject_cn, c.sans, c.issuer, c.not_before, c.not_after,
+		       c.key_type, c.tls_version, c.cipher_suite, c.raw_banner, c.scanned_at`+expiringCertificatesFrom,
 		days)
 	if err != nil {
 		return nil, sanitizeDBError("list expiring certs", err)
@@ -300,12 +304,7 @@ func (r *BannerRepository) ListExpiringCertificatesWithHosts(
 			COALESCE(h.hostname, '') AS hostname,
 			c.port,
 			COALESCE(c.subject_cn, '') AS subject_cn,
-			c.not_after
-		FROM certificates c
-		JOIN hosts h ON h.id = c.host_id
-		WHERE c.not_after IS NOT NULL
-		  AND c.not_after BETWEEN NOW() AND NOW() + ($1 * INTERVAL '1 day')
-		ORDER BY c.not_after ASC`,
+			c.not_after`+expiringCertificatesFrom,
 		days)
 	if err != nil {
 		return nil, sanitizeDBError("list expiring certs with hosts", err)
