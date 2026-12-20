@@ -20,40 +20,23 @@ const (
 	currentAddrNetwork = "192.0.2.0/24"
 )
 
-// TestCurrentHostAddresses checks that a retired host keeps its row and
-// history while host writers work only on the address's current owner. It
-// uses stored data only and runs in a disposable database, since the second
-// phase drops unique_ip_address to simulate the eventual cutover.
+// TestCurrentHostAddresses runs the same writers before and after migration
+// 070. Retired rows and their history must stay untouched in both cases.
 func TestCurrentHostAddresses(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping database test in short mode")
-	}
-	ctx := context.Background()
-	database, cleanup, err := setupCleanMigrationDatabase(ctx, testDBConfig(), t)
-	if err != nil {
-		t.Skipf("cannot set up scratch database: %v", err)
-	}
-	t.Cleanup(cleanup)
-	require.NoError(t, NewMigrator(database.DB).Up(ctx))
-
+	ctx := t.Context()
+	database, migrator := newDiscoveryScratchDB(ctx, t, currentAddressOwnershipMigration)
 	retired := seedRetiredHost(ctx, t, database)
 	before := hostHistorySnapshot(ctx, t, database, retired)
 	ip := IPAddr{IP: net.ParseIP(currentAddrIP)}
 	hosts, discovery := NewHostRepository(database), NewDiscoveryRepository(database)
 
-	_, err = hosts.GetByIP(ctx, ip)
+	_, err := hosts.GetByIP(ctx, ip)
 	assert.True(t, errors.IsNotFound(err), "a retired-only address has no current host, got %v", err)
 	exists, err := discovery.HostExistsByIP(ctx, currentAddrIP)
 	require.NoError(t, err)
 	assert.False(t, exists)
 
 	t.Run("global constraint", func(t *testing.T) {
-		var present bool
-		require.NoError(t, database.GetContext(ctx, &present,
-			"SELECT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'unique_ip_address')"))
-		if !present {
-			t.Skip("unique_ip_address was dropped by a migration")
-		}
 		err := hosts.CreateOrUpdate(ctx, &Host{IPAddress: ip, Status: HostStatusUp})
 		assert.True(t, errors.IsConflict(err), "CreateOrUpdate: want a conflict, got %v", err)
 		_, err = hosts.UpsertForScan(ctx, ip, HostStatusUp, "")
@@ -62,8 +45,8 @@ func TestCurrentHostAddresses(t *testing.T) {
 	})
 
 	t.Run("current address only", func(t *testing.T) {
-		_, err := database.ExecContext(ctx, "ALTER TABLE hosts DROP CONSTRAINT IF EXISTS unique_ip_address")
-		require.NoError(t, err)
+		require.NoError(t, migrator.executeMigration(ctx, database.DB, currentAddressOwnershipMigration))
+		require.Equal(t, before, hostHistorySnapshot(ctx, t, database, retired))
 		testCurrentOwnerWrites(ctx, t, database, ip, retired)
 		assert.Equal(t, before, hostHistorySnapshot(ctx, t, database, retired),
 			"the retired host's row and history must not change")
