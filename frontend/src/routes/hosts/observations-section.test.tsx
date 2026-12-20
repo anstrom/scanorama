@@ -148,6 +148,65 @@ describe("ObservationsSection", () => {
     expect(screen.getByText(/Only confirmed sightings/)).toBeInTheDocument();
   });
 
+  it("shows the MAC each observation reported alongside its original IP", async () => {
+    mockHistory.mockReturnValue(
+      historyResult({
+        data: {
+          first_discovered_by: {
+            ...discovery,
+            observed_mac: "AA:BB:CC:00:00:01",
+          },
+          last_observed_by: { ...scan, observed_mac: "AA:BB:CC:00:00:02" },
+          data: [
+            {
+              ...scan,
+              observed_ip: "192.0.2.20",
+              observed_mac: "AA:BB:CC:00:00:02",
+            },
+            { ...discovery, observed_mac: "AA:BB:CC:00:00:01" },
+          ],
+        },
+      }),
+    );
+    await renderWithRouter(<ObservationsSection hostId="a" />);
+    const [latest, first] = screen.getAllByRole("listitem");
+    expect(latest).toHaveTextContent(
+      "192.0.2.20 · Reported MAC AA:BB:CC:00:00:02",
+    );
+    expect(latest).not.toHaveTextContent("AA:BB:CC:00:00:01");
+    expect(first).toHaveTextContent(
+      "192.0.2.10 · Reported MAC AA:BB:CC:00:00:01",
+    );
+    expect(first).not.toHaveTextContent("AA:BB:CC:00:00:02");
+    expect(
+      within(first).getByTitle("MAC address reported by this observation"),
+    ).toHaveTextContent("AA:BB:CC:00:00:01");
+  });
+
+  it("does not invent a MAC for observations recorded without one", async () => {
+    mockHistory.mockReturnValue(
+      historyResult({
+        data: {
+          first_discovered_by: discovery,
+          last_observed_by: { ...scan, observed_mac: null },
+          data: [
+            { ...scan, observed_mac: null },
+            { ...discovery, observed_mac: "" },
+            { ...discovery, run_id: "discovery-2" },
+          ],
+        },
+      }),
+    );
+    await renderWithRouter(<ObservationsSection hostId="a" />);
+    const rows = screen.getAllByRole("listitem");
+    expect(rows).toHaveLength(3);
+    for (const row of rows) {
+      expect(row).not.toHaveTextContent(/MAC/);
+      expect(row).toHaveTextContent("192.0.2.10");
+    }
+    expect(screen.queryByText(/no mac|none|n\/a/i)).not.toBeInTheDocument();
+  });
+
   it("shows a skeleton while loading", async () => {
     mockHistory.mockReturnValue(
       historyResult({ isLoading: true, data: undefined }),

@@ -76,8 +76,13 @@ function Summary({ observation }: { observation?: Observation | null }) {
 }
 
 function ObservationRow({ observation }: { observation: Observation }) {
-  const { observed_at, observed_ip, device_id_at_observation, run_id } =
-    observation;
+  const {
+    observed_at,
+    observed_ip,
+    observed_mac,
+    device_id_at_observation,
+    run_id,
+  } = observation;
   return (
     <li className="py-1.5 border-b border-border/40 last:border-0">
       <div className="flex justify-between gap-2 text-xs">
@@ -92,6 +97,13 @@ function ObservationRow({ observation }: { observation: Observation }) {
         </span>
         {" · "}
         <span className="font-mono">{observed_ip}</span>
+        {/* Only a MAC this sighting reported; never the host's current MAC. */}
+        {observed_mac && (
+          <span title="MAC address reported by this observation">
+            {" · "}Reported MAC{" "}
+            <span className="font-mono">{observed_mac}</span>
+          </span>
+        )}
         {device_id_at_observation && (
           <span title={device_id_at_observation}>
             {" · "}Device at the time {device_id_at_observation.slice(0, 8)}
