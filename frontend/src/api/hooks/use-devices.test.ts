@@ -4,6 +4,7 @@ import { renderHookWithQuery } from "../../test/utils";
 import {
   useDevices,
   useDevice,
+  useDeviceDecisions,
   useCreateDevice,
   useUpdateDevice,
   useDeleteDevice,
@@ -102,6 +103,37 @@ describe("useDevice", () => {
   it("is disabled when id is empty", () => {
     const { result } = renderHookWithQuery(() => useDevice(""));
     expect(result.current.fetchStatus).toBe("idle");
+  });
+});
+
+describe("useDeviceDecisions", () => {
+  beforeEach(() => vi.resetAllMocks());
+
+  it("requests the selected host and page and returns historical evidence", async () => {
+    const decision = { suggestion_id: "s1", action: "keep_separate", confidence_reason: "Same MAC" };
+    mockGet.mockImplementation(() => ok({ data: [decision], pagination: { total_pages: 3 } }));
+    const { result } = renderHookWithQuery(() => useDeviceDecisions("h1", 2));
+    expect(result.current.isLoading).toBe(true);
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(mockGet).toHaveBeenCalledWith("/hosts/{hostId}/device-decisions", {
+      params: { path: { hostId: "h1" }, query: { page: 2, page_size: 5 } },
+    });
+    expect(result.current.data?.data).toEqual([decision]);
+    expect(result.current.data?.pagination?.total_pages).toBe(3);
+  });
+
+  it("reports a failure to load history", async () => {
+    mockGet.mockImplementation(() => fail("history unavailable"));
+    const { result } = renderHookWithQuery(() => useDeviceDecisions("h1", 1));
+    await waitFor(() => expect(result.current.error).toMatchObject({
+      status: 500, message: "history unavailable",
+    }));
+  });
+
+  it("skips missing host IDs", () => {
+    const { result } = renderHookWithQuery(() => useDeviceDecisions("", 1));
+    expect(result.current.fetchStatus).toBe("idle");
+    expect(mockGet).not.toHaveBeenCalled();
   });
 });
 
@@ -281,9 +313,14 @@ describe("useDismissSuggestion", () => {
   it("calls POST /devices/suggestions/{id}/dismiss", async () => {
     mockPost.mockResolvedValue(okMut(undefined));
 
-    const { result, actHook } = renderHookWithQuery(() => useDismissSuggestion());
+    const { result, actHook, queryClient } = renderHookWithQuery(() => useDismissSuggestion());
+    const history = ["hosts", "h1", "device-decisions", { page: 1, page_size: 5 }];
+    // The test client otherwise evicts unobserved entries before the mutation settles.
+    queryClient.setQueryDefaults(history, { gcTime: Infinity });
+    queryClient.setQueryData(history, { data: [] });
     await actHook(async () => { await result.current.mutateAsync("s1"); });
 
+    expect(queryClient.getQueryState(history)?.isInvalidated).toBe(true);
     expect(mockPost).toHaveBeenCalledWith(
       "/devices/suggestions/{id}/dismiss",
       expect.objectContaining({ params: { path: { id: "s1" } } }),
@@ -310,10 +347,16 @@ describe("stale device suggestions", () => {
     mockPost.mockResolvedValue(failMut("stale suggestion", status));
     const { result, actHook, queryClient } = renderHookWithQuery(useDecision);
     const key = ["discovery", "job-1", "diff"];
+    const history = ["hosts", "h1", "device-decisions", { page: 1, page_size: 5 }];
+    // The test client otherwise evicts unobserved entries before the mutation settles.
+    queryClient.setQueryDefaults(history, { gcTime: Infinity });
+    queryClient.setQueryData(history, { data: [] });
+    queryClient.setQueryDefaults(key, { gcTime: Infinity });
     queryClient.setQueryData(key, { suggestions: [{ id: "s1" }] });
     await expect(
       actHook(async () => { await result.current.mutateAsync("s1"); }),
     ).rejects.toMatchObject({ status });
     expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(history)?.isInvalidated).toBe(true);
   });
 });

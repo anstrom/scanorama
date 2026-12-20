@@ -1001,7 +1001,7 @@ describe("DiscoveryPage", () => {
     expect(within(dialog).getByText("75%")).toBeInTheDocument();
   });
 
-  it("calls acceptSuggestion when Link to device is clicked", async () => {
+  it("calls acceptSuggestion when Merge is clicked", async () => {
     const acceptMutateAsync = vi.fn().mockResolvedValue(undefined);
     mockUseAcceptSuggestion.mockReturnValue({
       mutateAsync: acceptMutateAsync,
@@ -1022,7 +1022,7 @@ describe("DiscoveryPage", () => {
     ];
     const dialog = await openChangesTabWithDiff(suggestions);
     const card = within(dialog).getByTestId("suggestion-card");
-    await userEvent.click(within(card).getByRole("button", { name: /link to device/i }));
+    await userEvent.click(within(card).getByRole("button", { name: /merge/i }));
     expect(acceptMutateAsync).toHaveBeenCalledWith("s1");
   });
 
@@ -1053,8 +1053,9 @@ describe("DiscoveryPage", () => {
 
   it.each([
     [404, "Keep separate", "This suggestion has changed or was already reviewed."],
-    [409, "Link to device", "This host is already linked to another device."],
-  ] as const)("explains a stale review (%s)", async (status, action, message) => {
+    [409, "Keep separate", "The host link or review decision has changed. Check the latest details."],
+    [409, "Merge", "The host link or review decision has changed. Check the latest details."],
+  ] as const)("explains a stale review (%s, %s)", async (status, action, message) => {
     const mutation = {
       mutateAsync: vi.fn().mockRejectedValue(new ApiError(status, {})),
       isPending: false,
@@ -1089,8 +1090,8 @@ describe("DiscoveryPage", () => {
     ];
     const dialog = await openChangesTabWithDiff(suggestions);
     const card = within(dialog).getByTestId("suggestion-card");
-    await userEvent.click(within(card).getByRole("button", { name: /link to device/i }));
-    expect(mockToastError).toHaveBeenCalledWith("Failed to accept suggestion.");
+    await userEvent.click(within(card).getByRole("button", { name: /merge/i }));
+    expect(mockToastError).toHaveBeenCalledWith("Failed to merge the host with the device.");
   });
 
   it("shows error toast when dismiss fails", async () => {
@@ -1114,7 +1115,7 @@ describe("DiscoveryPage", () => {
     const dialog = await openChangesTabWithDiff(suggestions);
     const card = within(dialog).getByTestId("suggestion-card");
     await userEvent.click(within(card).getByRole("button", { name: /keep separate/i }));
-    expect(mockToastError).toHaveBeenCalledWith("Failed to dismiss suggestion.");
+    expect(mockToastError).toHaveBeenCalledWith("Failed to keep the host separate.");
   });
 });
 
@@ -1213,9 +1214,11 @@ describe("DiscoveryPage — role-aware write controls", () => {
   it("lets an admin decide device suggestions", () => {
     signInAs("admin");
     const card = openChangesWithSuggestion();
-    expect(card.getByRole("button", { name: "Link to device" })).toBeEnabled();
+    expect(card.getByRole("button", { name: "Merge" })).toBeEnabled();
     expect(card.getByRole("button", { name: "Keep separate" })).toBeEnabled();
-    expect(screen.getByText(/Linking preserves host history/)).toBeInTheDocument();
+    expect(screen.getByText(/Merge links the host to the device/)).toHaveTextContent(
+      "Keep separate leaves the host unlinked and hides this match until the reason for it changes.",
+    );
   });
 
   it("shows a reader no write controls", () => {
@@ -1223,8 +1226,8 @@ describe("DiscoveryPage — role-aware write controls", () => {
     const card = openChangesWithSuggestion();
     expect(card.getByText("Same MAC")).toBeInTheDocument();
     expect(card.getByRole("link", { name: "Office printer" })).toBeInTheDocument();
-    expect(screen.queryByText(/Linking preserves host history/)).not.toBeInTheDocument();
-    expect(card.queryByRole("button", { name: "Link to device" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Merge links the host to the device/)).not.toBeInTheDocument();
+    expect(card.queryByRole("button", { name: "Merge" })).not.toBeInTheDocument();
     expect(card.queryByRole("button", { name: "Keep separate" })).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: /new discovery job/i }),
@@ -1238,8 +1241,8 @@ describe("DiscoveryPage — role-aware write controls", () => {
     signInAs("operator");
     const card = openChangesWithSuggestion();
     expect(card.getByRole("link", { name: "Office printer" })).toBeInTheDocument();
-    expect(screen.queryByText(/Linking preserves host history/)).not.toBeInTheDocument();
-    expect(card.queryByRole("button", { name: "Link to device" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Merge links the host to the device/)).not.toBeInTheDocument();
+    expect(card.queryByRole("button", { name: "Merge" })).not.toBeInTheDocument();
     expect(card.queryByRole("button", { name: "Keep separate" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /new discovery job/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /start/i })).toBeInTheDocument();

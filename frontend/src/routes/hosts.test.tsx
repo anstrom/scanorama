@@ -94,6 +94,7 @@ vi.mock("../api/hooks/use-host-observations", () => ({
 }));
 
 vi.mock("../api/hooks/use-devices", () => ({
+  useDeviceDecisions: vi.fn(),
   useDetachHost: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
 }));
 
@@ -156,7 +157,7 @@ function mockOSFamilies(families: { family: string; count: number }[] | undefine
   } as unknown as ReturnType<typeof useStatsSummary>);
 }
 
-import { useDetachHost } from "../api/hooks/use-devices";
+import { useDetachHost, useDeviceDecisions } from "../api/hooks/use-devices";
 const mockUseDetachHost = vi.mocked(useDetachHost);
 
 import {
@@ -541,6 +542,9 @@ beforeEach(async () => {
   );
   mockUseDeleteHost.mockReturnValue(makeDeleteMutationResult());
   mockUseBulkDeleteHosts.mockReturnValue(makeBulkDeleteMutationResult());
+  vi.mocked(useDeviceDecisions).mockReturnValue({
+    data: { data: [] }, isLoading: false, isError: false,
+  } as unknown as ReturnType<typeof useDeviceDecisions>);
   mockUseDetachHost.mockReturnValue({
     mutateAsync: vi.fn().mockResolvedValue(undefined),
     isPending: false,
@@ -1911,6 +1915,15 @@ describe("HostsPage", () => {
       expect(within(panel).getByText("No device assigned.")).toBeInTheDocument();
     });
 
+    it("keeps decision history available on an unassigned host", async () => {
+      const panel = await openPanel();
+      const section = within(within(panel).getByTestId("device-section"));
+      expect(useDeviceDecisions).not.toHaveBeenCalled();
+      await userEvent.click(section.getByRole("button", { name: "Decision history" }));
+      expect(useDeviceDecisions).toHaveBeenCalledWith("host-1", 1);
+      expect(section.getByText("No device decisions recorded.")).toBeInTheDocument();
+    });
+
     it("shows device name as a link when host has device_id", async () => {
       mockUseHost.mockReturnValue(
         makeUseHostResult({
@@ -1927,6 +1940,7 @@ describe("HostsPage", () => {
       const link = within(deviceSection).getByRole("link", { name: "Office Router" });
       expect(link).toBeInTheDocument();
       expect(link).toHaveAttribute("href", "#/devices/device-uuid-1");
+      expect(within(deviceSection).getByRole("button", { name: "Decision history" })).toBeEnabled();
     });
 
     it("shows a Detach button when host has device_id", async () => {
