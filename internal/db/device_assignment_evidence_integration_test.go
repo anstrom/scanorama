@@ -55,6 +55,13 @@ func seedAssignmentEvidence(t *testing.T, database *DB) *assignmentEvidenceFixtu
 	return f
 }
 
+func seedLocalAssignmentEvidence(t *testing.T, database *DB) *assignmentEvidenceFixture {
+	t.Helper()
+	f := seedAssignmentEvidence(t, database)
+	f.exec(t, "UPDATE host_observations SET discovery_response='arp-response'")
+	return f
+}
+
 func (f *assignmentEvidenceFixture) snapshot(t *testing.T) string {
 	t.Helper()
 	var value string
@@ -106,22 +113,23 @@ func TestDeviceAssignmentEvidenceUpgrade(t *testing.T) {
 func TestDeviceAssignmentEvidenceMismatches(t *testing.T) {
 	ctx := t.Context()
 	database, _ := newDiscoveryScratchDB(ctx, t, "")
-	f := seedAssignmentEvidence(t, database)
+	f := seedLocalAssignmentEvidence(t, database)
 	const update = "UPDATE host_observations SET "
 	const target = " WHERE created_host"
+	const clearResponse = ", discovery_response=NULL" + target
 	for name, stmt := range map[string]string{
 		"no MAC":               update + "observed_mac=NULL" + target,
 		"other MAC":            update + "observed_mac='00:11:22:33:44:56'" + target,
 		"unknown owner":        update + "device_id_at_observation=NULL" + target,
 		"other owner":          update + "device_id_at_observation=uuid_generate_v4()" + target,
 		"other address":        update + "observed_ip='198.51.100.35'" + target,
-		"other observer":       update + "observer_id=uuid_generate_v4()" + target,
-		"other kind":           update + "observer_kind='agent'" + target,
+		"other observer":       update + "observer_id=uuid_generate_v4()" + clearResponse,
+		"other kind":           update + "observer_kind='agent'" + clearResponse,
 		"unregistered network": update + "observed_network_id=NULL",
 		"other network":        update + "observed_network_id=uuid_generate_v4()" + target,
 		"resized network":      update + "observed_network='198.51.100.0/25'" + target,
 		"no scope":             update + "observed_network_id=NULL, observed_network=NULL, discovery_method=NULL",
-		"scan":                 update + "observation_kind='scan', discovery_method=NULL" + target,
+		"scan":                 update + "observation_kind='scan', discovery_method=NULL" + clearResponse,
 		"rediscovery":          update + "created_host=false" + target,
 		"missing source":       "DELETE FROM host_observations WHERE NOT created_host",
 		"before original link": update + "observed_at=observed_at-interval '1 day' WHERE NOT created_host",
@@ -159,7 +167,7 @@ func TestDeviceAssignmentEvidenceMismatches(t *testing.T) {
 func TestDeviceAssignmentEvidenceRunAndReason(t *testing.T) {
 	ctx := t.Context()
 	database, _ := newDiscoveryScratchDB(ctx, t, "")
-	f := seedAssignmentEvidence(t, database)
+	f := seedLocalAssignmentEvidence(t, database)
 	_, err := database.ExecContext(ctx, `INSERT INTO device_assignment_evidence
         (prior_assignment_id,assignment_id,prior_run_id,run_id,reason)
         VALUES ($1,$2,$3,$4,'hostname')`, f.prior, f.current, f.priorRun, f.run)
