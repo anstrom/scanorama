@@ -923,6 +923,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/hosts/{hostId}/identity-matches/{otherId}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decide whether two host addresses belong to one device
+         * @description Merge links both addresses to one device and preserves both host records and their history.
+         *     Existing device links cannot be replaced. Two linked hosts can only be kept separate.
+         *     Keep separate hides the pair until it shares a new evidence type, MAC or SSH key.
+         *     evidence_version must equal the comparison the reviewer saw. A changed comparison returns 409.
+         *     device_name names the new device and is required only when neither host has a device.
+         *     Exact retries have no effect.
+         */
+        post: operations["decideHostIdentity"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/hosts/{hostId}/networks": {
         parameters: {
             query?: never;
@@ -2627,6 +2652,12 @@ export interface components {
             id?: string;
             name?: string;
         };
+        "db.HostIdentityDecision": {
+            /** @enum {string} */
+            action: "merge" | "keep_separate";
+            device_name?: string;
+            evidence_version: string;
+        };
         "db.HostIdentityEvidence": {
             /** @enum {string} */
             kind?: "mac" | "name" | "ssh_key" | "certificate_metadata";
@@ -2637,11 +2668,15 @@ export interface components {
             device_id?: string;
             device_name?: string;
             differences?: components["schemas"]["db.HostIdentityEvidence"][];
+            evidence_version?: string;
             first_seen?: string;
             host_id?: string;
             hostname?: string;
             ip_address?: string;
             last_seen?: string;
+            selected_device_id?: string;
+            selected_device_name?: string;
+            selected_ip_address?: string;
             shared?: components["schemas"]["db.HostIdentityEvidence"][];
         };
         "db.HostObservation": {
@@ -7779,6 +7814,88 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    decideHostIdentity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Host ID */
+                hostId: string;
+                /** @description Other host ID */
+                otherId: string;
+            };
+            cookie?: never;
+        };
+        /** @description Decision */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["db.HostIdentityDecision"];
+            };
+        };
+        responses: {
+            /** @description Decision recorded */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Host write access required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unknown host */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Evidence or device links changed, or pair decided differently */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
         };

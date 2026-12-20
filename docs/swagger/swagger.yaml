@@ -496,6 +496,22 @@ definitions:
       name:
         type: string
     type: object
+  db.HostIdentityDecision:
+    properties:
+      action:
+        enum:
+        - merge
+        - keep_separate
+        type: string
+      device_name:
+        maxLength: 255
+        type: string
+      evidence_version:
+        type: string
+    required:
+    - action
+    - evidence_version
+    type: object
   db.HostIdentityEvidence:
     properties:
       kind:
@@ -524,6 +540,8 @@ definitions:
         items:
           $ref: '#/definitions/db.HostIdentityEvidence'
         type: array
+      evidence_version:
+        type: string
       first_seen:
         type: string
       host_id:
@@ -533,6 +551,12 @@ definitions:
       ip_address:
         type: string
       last_seen:
+        type: string
+      selected_device_id:
+        type: string
+      selected_device_name:
+        type: string
+      selected_ip_address:
         type: string
       shared:
         items:
@@ -5822,6 +5846,69 @@ paths:
       security:
       - ApiKeyAuth: []
       summary: List hosts sharing identity evidence
+      tags:
+      - Hosts
+  /hosts/{hostId}/identity-matches/{otherId}/decision:
+    post:
+      consumes:
+      - application/json
+      description: |-
+        Merge links both addresses to one device and preserves both host records and their history.
+        Existing device links cannot be replaced. Two linked hosts can only be kept separate.
+        Keep separate hides the pair until it shares a new evidence type, MAC or SSH key.
+        evidence_version must equal the comparison the reviewer saw. A changed comparison returns 409.
+        device_name names the new device and is required only when neither host has a device.
+        Exact retries have no effect.
+      operationId: decideHostIdentity
+      parameters:
+      - description: Host ID
+        format: uuid
+        in: path
+        name: hostId
+        required: true
+        type: string
+      - description: Other host ID
+        format: uuid
+        in: path
+        name: otherId
+        required: true
+        type: string
+      - description: Decision
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/db.HostIdentityDecision'
+      responses:
+        "204":
+          description: Decision recorded
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Host write access required
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Unknown host
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "409":
+          description: Evidence or device links changed, or pair decided differently
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Decide whether two host addresses belong to one device
       tags:
       - Hosts
   /hosts/{hostId}/networks:

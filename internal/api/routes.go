@@ -25,6 +25,9 @@ import (
 // a 400 "invalid id: stats". A malformed ID in these collections is 404.
 const uuidID = "{id:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}}"
 
+// uuidOtherID is the second host of a pair, constrained like uuidID.
+const uuidOtherID = "{otherId:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}}"
+
 // routeLabel returns a route template without its variables' patterns,
 // "/networks/{id}" for "/networks/{id:[0-9a-fA-F]{8}-...}", to label metrics
 // with.
@@ -271,6 +274,8 @@ func (s *Server) setupHostRoutes(api *mux.Router, h *apihandlers.HostHandler) {
 	api.HandleFunc("/hosts/"+uuidID+"/custom-name", h.UpdateCustomName).Methods("PATCH")
 	api.HandleFunc("/hosts/"+uuidID+"/scans", h.GetHostScans).Methods("GET")
 	api.HandleFunc("/hosts/"+uuidID+"/identity-matches", h.GetHostIdentityMatches).Methods("GET")
+	api.HandleFunc("/hosts/"+uuidID+"/identity-matches/"+uuidOtherID+"/decision", h.DecideHostIdentity).
+		Methods("POST")
 	api.HandleFunc("/hosts/"+uuidID+"/observations", h.GetHostObservations).Methods("GET")
 	api.HandleFunc("/hosts/"+uuidID+"/networks", h.GetHostNetworks).Methods("GET")
 	s.setupHostDeviceTypeRoutes(api, h)

@@ -276,6 +276,44 @@ func (c *MockHostServicerCreateHostCall) DoAndReturn(f func(context.Context, db.
 	return c
 }
 
+// DecideHostIdentity mocks base method.
+func (m *MockHostServicer) DecideHostIdentity(ctx context.Context, hostID, otherID uuid.UUID, decision db.HostIdentityDecision, actor db.DecisionActor) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DecideHostIdentity", ctx, hostID, otherID, decision, actor)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// DecideHostIdentity indicates an expected call of DecideHostIdentity.
+func (mr *MockHostServicerMockRecorder) DecideHostIdentity(ctx, hostID, otherID, decision, actor any) *MockHostServicerDecideHostIdentityCall {
+	mr.mock.ctrl.T.Helper()
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DecideHostIdentity", reflect.TypeOf((*MockHostServicer)(nil).DecideHostIdentity), ctx, hostID, otherID, decision, actor)
+	return &MockHostServicerDecideHostIdentityCall{Call: call}
+}
+
+// MockHostServicerDecideHostIdentityCall wrap *gomock.Call
+type MockHostServicerDecideHostIdentityCall struct {
+	*gomock.Call
+}
+
+// Return rewrite *gomock.Call.Return
+func (c *MockHostServicerDecideHostIdentityCall) Return(arg0 error) *MockHostServicerDecideHostIdentityCall {
+	c.Call = c.Call.Return(arg0)
+	return c
+}
+
+// Do rewrite *gomock.Call.Do
+func (c *MockHostServicerDecideHostIdentityCall) Do(f func(context.Context, uuid.UUID, uuid.UUID, db.HostIdentityDecision, db.DecisionActor) error) *MockHostServicerDecideHostIdentityCall {
+	c.Call = c.Call.Do(f)
+	return c
+}
+
+// DoAndReturn rewrite *gomock.Call.DoAndReturn
+func (c *MockHostServicerDecideHostIdentityCall) DoAndReturn(f func(context.Context, uuid.UUID, uuid.UUID, db.HostIdentityDecision, db.DecisionActor) error) *MockHostServicerDecideHostIdentityCall {
+	c.Call = c.Call.DoAndReturn(f)
+	return c
+}
+
 // DeleteHost mocks base method.
 func (m *MockHostServicer) DeleteHost(ctx context.Context, id uuid.UUID) error {
 	m.ctrl.T.Helper()

@@ -36,6 +36,9 @@ type hostRepository interface {
 	GetHostIdentityMatches(
 		ctx context.Context, hostID uuid.UUID, offset, limit int,
 	) ([]db.HostIdentityMatch, int64, error)
+	DecideHostIdentity(
+		ctx context.Context, hostID, otherID uuid.UUID, decision db.HostIdentityDecision, actor db.DecisionActor,
+	) error
 	GetHostObservations(ctx context.Context, hostID uuid.UUID, offset, limit int) (*db.HostObservationHistory, error)
 	GetAllTags(ctx context.Context) ([]string, error)
 	UpdateHostTags(ctx context.Context, id uuid.UUID, tags []string) error
@@ -261,6 +264,13 @@ func (s *HostService) GetHostIdentityMatches(
 	ctx context.Context, hostID uuid.UUID, offset, limit int,
 ) ([]db.HostIdentityMatch, int64, error) {
 	return s.repo.GetHostIdentityMatches(ctx, hostID, offset, limit)
+}
+
+// DecideHostIdentity records a reviewer's merge or keep-separate decision for two hosts.
+func (s *HostService) DecideHostIdentity(
+	ctx context.Context, hostID, otherID uuid.UUID, decision db.HostIdentityDecision, actor db.DecisionActor,
+) error {
+	return s.repo.DecideHostIdentity(ctx, hostID, otherID, decision, actor)
 }
 
 // GetHostObservations returns a page of sightings and summaries for the host's full observation history.
