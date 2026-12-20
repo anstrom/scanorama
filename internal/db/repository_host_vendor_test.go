@@ -48,31 +48,39 @@ func TestHostRepository_ListHostsMissingVendor_QueryError(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
+const vendorTestMAC = "bc:24:11:00:00:01"
+
 func TestHostRepository_SetVendorIfEmpty_NoRowChanged(t *testing.T) {
 	database, mock := newMockDB(t)
 	id := uuid.New()
-	mock.ExpectExec("UPDATE hosts SET vendor").WithArgs(id, "Acme").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec("UPDATE hosts SET vendor").
+		WithArgs(id, "Acme", vendorTestMAC).WillReturnResult(sqlmock.NewResult(0, 0))
 
-	changed, err := NewHostRepository(database).SetVendorIfEmpty(context.Background(), id, "Acme")
+	repo := NewHostRepository(database)
+	changed, err := repo.SetVendorIfEmpty(context.Background(), HostMAC{id, vendorTestMAC}, "Acme")
 	require.NoError(t, err)
 	assert.False(t, changed)
+	require.NoError(t, mock.ExpectationsWereMet())
 }
 
 func TestHostRepository_SetVendorIfEmpty_ExecError(t *testing.T) {
 	database, mock := newMockDB(t)
 	mock.ExpectExec("UPDATE hosts SET vendor").WillReturnError(errors.New("db down"))
 
-	_, err := NewHostRepository(database).SetVendorIfEmpty(context.Background(), uuid.New(), "Acme")
+	repo := NewHostRepository(database)
+	_, err := repo.SetVendorIfEmpty(context.Background(), HostMAC{uuid.New(), vendorTestMAC}, "Acme")
 	assert.Error(t, err)
+	require.NoError(t, mock.ExpectationsWereMet())
 }
 
 func TestHostRepository_SetVendorIfEmpty(t *testing.T) {
 	database, mock := newMockDB(t)
 	repo := NewHostRepository(database)
 	id := uuid.New()
-	mock.ExpectExec("UPDATE hosts SET vendor").WithArgs(id, "Acme").WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec("UPDATE hosts SET vendor").
+		WithArgs(id, "Acme", vendorTestMAC).WillReturnResult(sqlmock.NewResult(0, 1))
 
-	changed, err := repo.SetVendorIfEmpty(context.Background(), id, "Acme")
+	changed, err := repo.SetVendorIfEmpty(context.Background(), HostMAC{id, vendorTestMAC}, "Acme")
 	require.NoError(t, err)
 	assert.True(t, changed)
 	require.NoError(t, mock.ExpectationsWereMet())

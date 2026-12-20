@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"sort"
 	"testing"
 
@@ -36,11 +37,12 @@ func (f *fakeVendorRepo) ListHostsMissingVendor(_ context.Context, after uuid.UU
 	return out, nil
 }
 
-func (f *fakeVendorRepo) SetVendorIfEmpty(_ context.Context, id uuid.UUID, v string) (bool, error) {
+func (f *fakeVendorRepo) SetVendorIfEmpty(_ context.Context, host db.HostMAC, v string) (bool, error) {
+	id := host.ID
 	if f.setErr[id] {
 		return false, errors.New("db error")
 	}
-	if f.raced[id] {
+	if f.raced[id] || !slices.Contains(f.hosts, host) {
 		return false, nil
 	}
 	f.vendors[id] = v
