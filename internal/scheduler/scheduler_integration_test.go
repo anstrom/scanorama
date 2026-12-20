@@ -198,7 +198,7 @@ func insertHost(t *testing.T, database *db.DB, ip string) uuid.UUID {
 	_, err := database.ExecContext(ctx,
 		`INSERT INTO hosts (id, ip_address, status, discovery_method, last_seen, first_seen)
 		 VALUES ($1, $2::inet, $3, $4, NOW(), NOW())
-		 ON CONFLICT (ip_address) DO UPDATE SET last_seen = NOW()`,
+		 ON CONFLICT (ip_address) WHERE retired_at IS NULL DO UPDATE SET last_seen = NOW()`,
 		id, ip, db.HostStatusUp, "tcp",
 	)
 	require.NoError(t, err, "insertHost: INSERT failed")
