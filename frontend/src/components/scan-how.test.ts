@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   customSummary,
+  hasManyPorts,
   isIPOrCIDR,
   profileSettings,
   profileSummary,
@@ -123,7 +124,7 @@ describe("smartBatchMessage", () => {
 
   it("adds the excluded hosts it skipped", () => {
     expect(smartBatchMessage({ queued: 0, skipped: 3, excluded: 3, details: [] })).toBe(
-      "No hosts needed scanning. Skipped 3 excluded hosts.",
+      "Skipped 3 excluded hosts.",
     );
   });
 
@@ -137,5 +138,24 @@ describe("smartBatchMessage", () => {
       "Smart scan queued for 2 hosts. 1 host already has a scan queued or running. " +
         "Skipped 1 excluded host.",
     );
+  });
+});
+
+describe("hasManyPorts", () => {
+  it.each([
+    ["1-999,998-999", false],
+    ["1-999,443,1000", true],
+    ["T:1-500,U:1-500", true],
+    ["T:1-500,U:1-499,499", false],
+    ["1-65535", true],
+    ["", false],
+    ["1-65536", false],
+  ] as const)("counts distinct ports for %s", (ports, expected) => {
+    expect(hasManyPorts(ports)).toBe(expected);
+  });
+
+  it("counts unprefixed ports once per enabled protocol", () => {
+    expect(hasManyPorts("1-500", true)).toBe(true);
+    expect(hasManyPorts("1-500")).toBe(false);
   });
 });

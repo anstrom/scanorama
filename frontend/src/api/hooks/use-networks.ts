@@ -358,10 +358,12 @@ export interface NetworkScanSettings {
   scanType?: string;
   ports?: string;
   osDetection?: boolean;
+  excludeSlow?: boolean;
 }
 
 function networkScanBody(s: NetworkScanSettings): Record<string, unknown> {
   const body: Record<string, unknown> = {};
+  if (s.excludeSlow) body.exclude_slow = true;
   if (s.profileId) body.profile_id = s.profileId;
   if (s.scanType) body.scan_type = s.scanType;
   if (s.ports) body.ports = s.ports;

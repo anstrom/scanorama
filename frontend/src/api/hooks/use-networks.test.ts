@@ -991,6 +991,16 @@ describe("useStartNetworkScan", () => {
     });
   });
 
+  it("maps the one-run exclusion to exclude_slow", async () => {
+    mockFetch.mockResolvedValue(okFetch(mockScan));
+    const { result, actHook } = renderHookWithQuery(() => useStartNetworkScan());
+    await actHook(async () => {
+      await result.current.mutateAsync({ networkId: "net-1", excludeSlow: true });
+    });
+    const [, init] = mockFetch.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(init.body as string)).toEqual({ exclude_slow: true });
+  });
+
   it("sends os_detection: true when requested", async () => {
     mockFetch.mockResolvedValue(okFetch(mockScan));
     const { result, actHook } = renderHookWithQuery(() =>

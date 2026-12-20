@@ -17,6 +17,9 @@ vi.mock("../api/hooks/use-hosts", () => ({
   useHosts: vi.fn(),
 }));
 
+vi.mock("../api/hooks/use-slow-targets", () => ({ useSlowTargets: vi.fn() }));
+import { useSlowTargets } from "../api/hooks/use-slow-targets";
+
 vi.mock("../api/hooks/use-profiles", () => ({
   useProfiles: vi.fn(),
 }));
@@ -77,6 +80,11 @@ const mockProfiles = [
 ];
 
 function setupDefaultMocks() {
+  vi.mocked(useSlowTargets).mockReturnValue({
+    data: { hosts: [], total: 0 },
+    isLoading: false,
+    isError: false,
+  } as unknown as ReturnType<typeof useSlowTargets>);
   mockUseHosts.mockReturnValue({
     data: {
       data: [],
@@ -549,4 +557,26 @@ describe("ScanNetworkModal How options", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("queue closed");
     expect(mockToastError).toHaveBeenCalledWith("queue closed");
   });
+});
+
+it("checks only active hosts and warns for the default 1-1024 range", async () => {
+  const user = userEvent.setup();
+  vi.mocked(useSlowTargets).mockReturnValue({
+    data: {
+      hosts: [{ id: "slow", ip_address: "192.168.1.5", scan_duration_ms: 15000, scan_port_count: 100 }],
+      total: 1,
+    },
+  } as unknown as ReturnType<typeof useSlowTargets>);
+  render(<ScanNetworkModal network={mockNetwork} onClose={vi.fn()} />);
+  expect(useSlowTargets).toHaveBeenCalledWith([mockNetwork.cidr], true);
+  expect(screen.getByRole("alert")).toHaveTextContent("may time out");
+  expect(screen.getByText("192.168.1.5")).toBeInTheDocument();
+  const checkbox = screen.getByRole("checkbox", { name: "Exclude slow targets" });
+  expect(checkbox).not.toBeChecked();
+  await user.click(checkbox);
+  expect(screen.queryByRole("alert")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Scan remaining hosts" }));
+  expect(mockUseStartNetworkScan.mock.results[0].value.mutateAsync).toHaveBeenCalledWith(
+    expect.objectContaining({ networkId: "net-1", excludeSlow: true }),
+  );
 });
