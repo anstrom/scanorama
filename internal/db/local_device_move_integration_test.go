@@ -138,6 +138,9 @@ func TestLocalDeviceMoveGuards(t *testing.T) {
 		"prior job failed": func(t *testing.T, f *moveFixture) {
 			f.exec(t, "UPDATE discovery_jobs SET status='failed' WHERE id=$1", f.priorRun)
 		},
+		"infrastructure device": func(t *testing.T, f *moveFixture) {
+			f.exec(t, "UPDATE devices SET manual_device_type='router'")
+		},
 		"router": func(t *testing.T, f *moveFixture) {
 			f.exec(t, "UPDATE hosts SET device_type='router'")
 		},
@@ -174,8 +177,9 @@ func TestLocalDeviceMoveGuards(t *testing.T) {
 
 func TestLocalDeviceMoveBusy(t *testing.T) {
 	for name, query := range map[string]string{
-		"owner":        "SELECT id FROM hosts WHERE mac_address=$1 FOR UPDATE",
-		"device claim": "SELECT " + lockDeviceMAC + " FROM (SELECT $1::text AS mac) candidate",
+		"owner":                  "SELECT id FROM hosts WHERE mac_address=$1 FOR UPDATE",
+		"concurrent device edit": "UPDATE devices SET manual_device_type='switch' WHERE $1::text IS NOT NULL",
+		"device claim":           "SELECT " + lockDeviceMAC + " FROM (SELECT $1::text AS mac) candidate",
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newMoveFixture(t)
