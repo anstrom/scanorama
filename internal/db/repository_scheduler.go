@@ -14,8 +14,8 @@ import (
 	"github.com/google/uuid"
 )
 
-// ScheduledScanFilter selects the hosts a scheduled scan job targets. Hosts
-// with ignore_scanning or exclude_scheduled_scans set are never selected.
+// ScheduledScanFilter applies only to current hosts. A retired occupant
+// must never bypass the current owner's scanning exclusions.
 type ScheduledScanFilter struct {
 	// LiveHostsOnly keeps only hosts whose status is up.
 	LiveHostsOnly bool
@@ -199,7 +199,7 @@ func scheduledScanHostQuery(f ScheduledScanFilter) (query string, args []any) {
 		       os_confidence, os_detected_at, os_method, os_details, discovery_method,
 		       response_time_ms, discovery_count, ignore_scanning, first_seen, last_seen, status
 		FROM hosts
-		WHERE ignore_scanning = false AND exclude_scheduled_scans = false
+		WHERE ignore_scanning = false AND exclude_scheduled_scans = false AND retired_at IS NULL
 	`
 	args = []any{}
 
