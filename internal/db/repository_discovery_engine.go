@@ -174,12 +174,16 @@ func (r *DiscoveryRepository) InsertDiscoveredHost(ctx context.Context, h *Disco
 
 // Return the identity from the host write in the same statement, before a
 // later relink can change it. Only the insert can claim creation.
+// A run may have no registered network. Preserve its assigned CIDR if the
+// job matches, otherwise keep the sighting without guessing from membership.
 const discoveryObservationSQL = `
 	INSERT INTO host_observations (host_id, observed_ip, device_id_at_observation,
 		observation_kind, run_id, observer_kind, observer_id, observer_name, observed_at, created_host,
-		discovery_status_from, observed_mac)
-	SELECT id, ip_address, device_id, 'discovery', $7, ` + serverObserverSQL + `, $8, $9,
-		status_from, NULLIF($10,'')::macaddr FROM saved
+		discovery_status_from, observed_mac, observed_network, observed_network_id, discovery_method)
+	SELECT s.id, s.ip_address, s.device_id, 'discovery', $7, ` + serverObserverSQL + `, $8, $9,
+		s.status_from, NULLIF($10,'')::macaddr, j.network, j.network_id, j.method
+	FROM saved s LEFT JOIN discovery_jobs j ON j.id=$7 AND s.ip_address <<= j.network
+		AND j.method=$3 AND j.method IN ('ping','arp','icmp','tcp')
 	ON CONFLICT (host_id, observation_kind, run_id) DO NOTHING`
 
 func (h *DiscoveredHost) observedArgs(created bool) []any {
