@@ -2,10 +2,20 @@ import { waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderHookWithQuery } from "../../test/utils";
 import { api } from "../client";
-import { useHostIdentityMatches } from "./use-host-identity-matches";
+import {
+  useDecideHostIdentityMatch,
+  useHostIdentityMatches,
+} from "./use-host-identity-matches";
 
-vi.mock("../client", () => ({ api: { GET: vi.fn() } }));
+vi.mock("../client", () => ({ api: { GET: vi.fn(), POST: vi.fn() } }));
 const mockGet = vi.mocked(api.GET);
+const mockPost = vi.mocked(api.POST);
+const decided = (status = 204, error?: { message: string }) =>
+  Promise.resolve({
+    data: undefined,
+    error,
+    response: new Response(null, { status }),
+  }) as ReturnType<typeof mockPost>;
 const ok = (data: unknown) =>
   Promise.resolve({
     data,
@@ -74,5 +84,73 @@ describe("useHostIdentityMatches", () => {
     const { result } = renderHookWithQuery(() => useHostIdentityMatches("", 1));
     expect(result.current.fetchStatus).toBe("idle");
     expect(mockGet).not.toHaveBeenCalled();
+  });
+});
+
+describe("useDecideHostIdentityMatch", () => {
+  const path = "/hosts/{hostId}/identity-matches/{otherId}/decision";
+  const stale = ["hosts", "devices", "discovery"];
+  beforeEach(() => vi.resetAllMocks());
+
+  function setup() {
+    const rendered = renderHookWithQuery(() => useDecideHostIdentityMatch());
+    const invalidate = vi.spyOn(rendered.queryClient, "invalidateQueries");
+    const invalidated = () => invalidate.mock.calls.map(([filters]) => filters?.queryKey?.[0]);
+    return { ...rendered, invalidated };
+  }
+
+  it("stays pending until the server acknowledges the decision", async () => {
+    let resolve!: (result: ReturnType<typeof decided>) => void;
+    mockPost.mockReturnValue(new Promise((done) => { resolve = done; }));
+    const { result, actHook } = setup();
+    await actHook(async () => {
+      result.current.mutate({ hostId: "a", otherId: "b", action: "keep_separate", evidenceVersion: "v1" });
+    });
+    await waitFor(() => expect(result.current.isPending).toBe(true));
+    await actHook(async () => { resolve(decided()); });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.isPending).toBe(false);
+  });
+
+  it("posts a merge with the reviewed version and the new device name", async () => {
+    mockPost.mockReturnValue(decided());
+    const { result, actHook, invalidated } = setup();
+    await actHook(async () => {
+      await result.current.mutateAsync({
+        hostId: "a", otherId: "b", action: "merge", evidenceVersion: "v1", deviceName: "Printer",
+      });
+    });
+    expect(mockPost).toHaveBeenCalledWith(path, {
+      params: { path: { hostId: "a", otherId: "b" } },
+      body: { action: "merge", evidence_version: "v1", device_name: "Printer" },
+    });
+    expect(invalidated().sort()).toEqual([...stale].sort());
+  });
+
+  it("leaves the device name out when none is given", async () => {
+    mockPost.mockReturnValue(decided());
+    const { result, actHook } = setup();
+    await actHook(async () => {
+      await result.current.mutateAsync({
+        hostId: "a", otherId: "b", action: "keep_separate", evidenceVersion: "v2",
+      });
+    });
+    expect(mockPost).toHaveBeenCalledWith(path, {
+      params: { path: { hostId: "a", otherId: "b" } },
+      body: { action: "keep_separate", evidence_version: "v2" },
+    });
+  });
+
+  it("surfaces a changed comparison as a 409 and still refreshes", async () => {
+    mockPost.mockReturnValue(decided(409, { message: "comparison changed" }));
+    const { result, actHook, invalidated } = setup();
+    let caught: unknown;
+    await actHook(async () => {
+      await result.current
+        .mutateAsync({ hostId: "a", otherId: "b", action: "merge", evidenceVersion: "old" })
+        .catch((error: unknown) => { caught = error; });
+    });
+    expect(caught).toMatchObject({ status: 409, message: "comparison changed" });
+    expect(invalidated().sort()).toEqual([...stale].sort());
   });
 });

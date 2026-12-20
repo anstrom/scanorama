@@ -33,7 +33,7 @@ function historyResult(overrides = {}) {
 
 async function openHistory() {
   const view = await renderWithRouter(<DeviceDecisions hostId="h1" />);
-  await userEvent.click(screen.getByRole("button", { name: "Decision history" }));
+  await userEvent.click(screen.getByRole("button", { name: "Suggestion decision history" }));
   return view;
 }
 
@@ -44,7 +44,7 @@ describe("DeviceDecisions", () => {
 
   it("shows the historical name, evidence and reviewer type only on demand", async () => {
     await renderWithRouter(<DeviceDecisions hostId="h1" />);
-    const toggle = screen.getByRole("button", { name: "Decision history" });
+    const toggle = screen.getByRole("button", { name: "Suggestion decision history" });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(mockDecisions).not.toHaveBeenCalled();
     await userEvent.click(toggle);
@@ -102,7 +102,7 @@ describe("DeviceDecisions", () => {
     mockDecisions.mockReturnValue(historyResult({ data: undefined, isLoading: true }));
     const { container } = await openHistory();
     expect(container.querySelector(".animate-pulse")).toBeInTheDocument();
-    expect(screen.queryByText("No device decisions recorded.")).not.toBeInTheDocument();
+    expect(screen.queryByText("No device suggestion decisions recorded.")).not.toBeInTheDocument();
   });
 
   it("offers to retry a failed lookup", async () => {
@@ -117,7 +117,7 @@ describe("DeviceDecisions", () => {
   it("shows the empty state without pagination", async () => {
     mockDecisions.mockReturnValue(historyResult({ data: { data: [] } }));
     await openHistory();
-    expect(screen.getByText("No device decisions recorded.")).toBeInTheDocument();
+    expect(screen.getByText("No device suggestion decisions recorded.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Next page" })).not.toBeInTheDocument();
   });
 });
