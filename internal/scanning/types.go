@@ -283,6 +283,8 @@ type Host struct {
 	ScanDurationMs *int
 	// observedAt is the host's completion time from the local report, if supplied.
 	observedAt time.Time
+	// PortCount includes summarized ports missing from Ports.
+	PortCount int
 	// SMBHostname is the hostname reported by the smb-os-discovery or nbstat NSE script.
 	SMBHostname string
 	// SMBDomain is the domain or workgroup from the smb-os-discovery NSE script.

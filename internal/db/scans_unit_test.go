@@ -1618,8 +1618,8 @@ func TestGetHostScans_Unit(t *testing.T) {
 		mock.ExpectQuery(hostScansCountQuery).
 			WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
 		mock.ExpectQuery(hostScansListQuery).WillReturnRows(
-			sqlmock.NewRows(scanColumns).AddRow(
-				scanRow(scanID, "HostScan", "192.168.1.0/24", "syn", "22", "completed", now)...))
+			sqlmock.NewRows(append(scanColumns, "host_duration_ms", "host_port_count")).AddRow(
+				append(scanRow(scanID, "HostScan", "192.168.1.0/24", "syn", "22", "completed", now), 21000, 1)...))
 
 		scans, total, err := NewHostRepository(db).GetHostScans(context.Background(), hostID, 0, 10)
 		require.NoError(t, err)
@@ -1627,6 +1627,7 @@ func TestGetHostScans_Unit(t *testing.T) {
 		require.Len(t, scans, 1)
 		assert.Equal(t, scanID, scans[0].ID)
 		assert.Equal(t, "HostScan", scans[0].Name)
+		assert.Equal(t, 21000, *scans[0].HostDurationMs)
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 
@@ -1650,7 +1651,9 @@ func TestGetHostScans_Unit(t *testing.T) {
 
 		hostDB, hostMock := newMockDB(t)
 		hostMock.ExpectQuery(hostScansCountQuery).WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
-		hostMock.ExpectQuery(hostScansListQuery).WillReturnRows(sqlmock.NewRows(scanColumns).AddRow(row()...))
+		hostMock.ExpectQuery(hostScansListQuery).WillReturnRows(
+			sqlmock.NewRows(append(scanColumns, "host_duration_ms", "host_port_count")).
+				AddRow(append(row(), nil, nil)...))
 		hosted, _, err := NewHostRepository(hostDB).GetHostScans(context.Background(), hostID, 0, 10)
 		require.NoError(t, err)
 		require.Len(t, hosted, 1)
@@ -1821,5 +1824,17 @@ func TestListScans_AppliesSourceAndSearchToBothQueries(t *testing.T) {
 	_, _, err := NewScanRepository(db).ListScans(context.Background(),
 		ScanFilters{Source: ScanSourceScheduled, Search: "lab"}, 0, 10)
 	require.NoError(t, err)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestRecordHostTiming(t *testing.T) {
+	database, mock := newMockDB(t)
+	job, host := uuid.New(), uuid.New()
+	repo := NewScanJobRepository(database)
+	mock.ExpectExec("INSERT INTO host_scan_timings").WithArgs(job, host, 10000, 100).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	require.NoError(t, repo.RecordHostTiming(context.Background(), job, host, 10000, 100))
+	mock.ExpectExec("INSERT INTO host_scan_timings").WillReturnError(fmt.Errorf("connection reset"))
+	require.ErrorContains(t, repo.RecordHostTiming(context.Background(), job, host, 10000, 0), "record host timing")
 	require.NoError(t, mock.ExpectationsWereMet())
 }

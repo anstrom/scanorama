@@ -312,8 +312,9 @@ func TestScanHandler_GetScanResults_MockStore(t *testing.T) {
 		defer ctrl.Finish()
 
 		scanID := uuid.New()
+		ms := 1200
 		page := []*db.ScanResult{
-			{ID: uuid.New(), ScanID: scanID, Port: 22, Protocol: "tcp", State: "open"},
+			{ID: uuid.New(), ScanID: scanID, ScanDurationMs: &ms, Port: 22, Protocol: "tcp", State: "open"},
 			{ID: uuid.New(), ScanID: scanID, Port: 80, Protocol: "tcp", State: "open"},
 		}
 		store.EXPECT().
@@ -339,7 +340,10 @@ func TestScanHandler_GetScanResults_MockStore(t *testing.T) {
 		var resp map[string]any
 		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
 		assert.Equal(t, float64(5), resp["total_ports"])
-		assert.Len(t, resp["results"], 2)
+		require.Len(t, resp["results"], 2)
+		rows := resp["results"].([]any)
+		assert.Equal(t, float64(ms), rows[0].(map[string]any)["scan_duration_ms"])
+		assert.NotContains(t, rows[1].(map[string]any), "scan_duration_ms")
 		pagination, ok := resp["pagination"].(map[string]any)
 		require.True(t, ok, "pagination object missing: %v", resp)
 		assert.Equal(t, float64(2), pagination["page"])

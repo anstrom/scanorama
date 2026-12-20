@@ -170,16 +170,20 @@ type HostResponse struct {
 	// OpenPorts counts the ports whose latest state is open.
 	OpenPorts int `json:"open_ports"`
 	// ObservedPorts counts every port ever observed, whatever its latest state.
-	ObservedPorts     int            `json:"observed_ports"`
-	CreatedAt         time.Time      `json:"created_at"`
-	UpdatedAt         time.Time      `json:"updated_at"`
-	DiscoveredBy      string         `json:"discovered_by,omitempty"`
-	StatusChangedAt   *time.Time     `json:"status_changed_at,omitempty"`
-	PreviousStatus    string         `json:"previous_status,omitempty"`
-	Vendor            string         `json:"vendor,omitempty"`
-	ResponseTimeMS    *int           `json:"response_time_ms,omitempty"`
-	ResponseTimeMinMS *int           `json:"response_time_min_ms,omitempty"`
-	ResponseTimeMaxMS *int           `json:"response_time_max_ms,omitempty"`
+	ObservedPorts     int        `json:"observed_ports"`
+	CreatedAt         time.Time  `json:"created_at"`
+	UpdatedAt         time.Time  `json:"updated_at"`
+	DiscoveredBy      string     `json:"discovered_by,omitempty"`
+	StatusChangedAt   *time.Time `json:"status_changed_at,omitempty"`
+	PreviousStatus    string     `json:"previous_status,omitempty"`
+	Vendor            string     `json:"vendor,omitempty"`
+	ResponseTimeMS    *int       `json:"response_time_ms,omitempty"`
+	ResponseTimeMinMS *int       `json:"response_time_min_ms,omitempty"`
+	ResponseTimeMaxMS *int       `json:"response_time_max_ms,omitempty"`
+	// Latest measured duration for this host in a completed scan.
+	ScanDurationMs    *int           `json:"scan_duration_ms,omitempty"`
+	ScanPortCount     *int           `json:"scan_port_count,omitempty"`
+	AutomaticTags     []string       `json:"automatic_tags,omitempty"`
 	ResponseTimeAvgMS *int           `json:"response_time_avg_ms,omitempty"`
 	TimeoutCount      int            `json:"timeout_count"`
 	DNSRecords        []db.DNSRecord `json:"dns_records,omitempty"`
@@ -277,7 +281,7 @@ type NameCandidateResponse struct {
 //	@Param	network query string false "Filter by IP address or CIDR range"
 //	@Param	vendor query string false "Filter by vendor, case-insensitive substring"
 //	@Param	search query string false "Search IP address and hostname"
-//	@Param	sort_by query string false "Sort column; an unknown column sorts by last_seen" Enums(ip_address,hostname,os_family,status,last_seen,first_seen,vendor,device_type,device_type_confidence,open_ports,scan_count,response_time_ms,response_time_avg_ms) default(last_seen)
+//	@Param	sort_by query string false "Sort column; an unknown column sorts by last_seen" Enums(ip_address,hostname,os_family,status,last_seen,first_seen,vendor,device_type,device_type_confidence,open_ports,scan_count,response_time_ms,response_time_avg_ms,scan_duration_ms,scan_ms_per_port) default(last_seen)
 //	@Param	sort_order query string false "Sort direction" Enums(asc,desc) default(desc)
 //	@Param	filter query string false "Structured filter expression, JSON-encoded"
 //	@Success	200 {object} PaginatedResponse{data=[]HostResponse}
@@ -1076,7 +1080,7 @@ func (h *HostHandler) validateHostRequest(req *HostRequest) error {
 		}
 	}
 
-	return nil
+	return validateManualTags(req.Tags)
 }
 
 // getHostFilters extracts filter parameters from request.
@@ -1198,6 +1202,9 @@ func validateHostUpdateRequest(req *HostUpdateRequest) error {
 	if req.Notes != nil && utf8.RuneCountInString(*req.Notes) > maxHostNotesLength {
 		return fmt.Errorf("notes too long (max %d characters)", maxHostNotesLength)
 	}
+	if req.Tags != nil {
+		return validateManualTags(*req.Tags)
+	}
 	return nil
 }
 
@@ -1313,6 +1320,11 @@ func populateResponseTimeFields(r *HostResponse, host *db.Host) {
 	}
 	if host.ResponseTimeAvgMS != nil {
 		r.ResponseTimeAvgMS = host.ResponseTimeAvgMS
+	}
+	r.ScanDurationMs = host.ScanDurationMs
+	r.ScanPortCount = host.ScanPortCount
+	if host.SlowScan {
+		r.AutomaticTags = []string{slowScanTag}
 	}
 	r.TimeoutCount = host.TimeoutCount
 }

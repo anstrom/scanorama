@@ -97,6 +97,9 @@ type ScanResponse struct {
 	CreatedBy    string            `json:"created_by,omitempty"`
 	ErrorMessage *string           `json:"error_message,omitempty"`
 	PortsScanned *string           `json:"ports_scanned,omitempty"`
+	// Measurements for the selected host in host scan history.
+	HostDurationMs *int `json:"host_duration_ms,omitempty"`
+	HostPortCount  *int `json:"host_port_count,omitempty"`
 	// Source is what started the scan; NetworkID is set for a scan started for
 	// a network. HostsUp and OpenPorts summarize the result. All four are set
 	// by the list endpoints (GET /scans and GET /hosts/{id}/scans) only, not by
@@ -124,20 +127,22 @@ type ScanResultsResponse struct {
 
 // ScanResult represents an individual scan result.
 type ScanResult struct {
-	ID           uuid.UUID `json:"id"`
-	HostIP       string    `json:"host_ip"`
-	Hostname     string    `json:"hostname,omitempty"`
-	Port         int       `json:"port"`
-	Protocol     string    `json:"protocol"`
-	State        string    `json:"state"`
-	Service      string    `json:"service,omitempty"`
-	Version      string    `json:"version,omitempty"`
-	Banner       string    `json:"banner,omitempty"`
-	ScanTime     time.Time `json:"scan_time"`
-	OSName       string    `json:"os_name,omitempty"`
-	OSFamily     string    `json:"os_family,omitempty"`
-	OSVersion    string    `json:"os_version,omitempty"`
-	OSConfidence *int      `json:"os_confidence,omitempty"`
+	// Per-host time repeated across port rows.
+	ScanDurationMs *int      `json:"scan_duration_ms,omitempty"`
+	ID             uuid.UUID `json:"id"`
+	HostIP         string    `json:"host_ip"`
+	Hostname       string    `json:"hostname,omitempty"`
+	Port           int       `json:"port"`
+	Protocol       string    `json:"protocol"`
+	State          string    `json:"state"`
+	Service        string    `json:"service,omitempty"`
+	Version        string    `json:"version,omitempty"`
+	Banner         string    `json:"banner,omitempty"`
+	ScanTime       time.Time `json:"scan_time"`
+	OSName         string    `json:"os_name,omitempty"`
+	OSFamily       string    `json:"os_family,omitempty"`
+	OSVersion      string    `json:"os_version,omitempty"`
+	OSConfidence   *int      `json:"os_confidence,omitempty"`
 }
 
 // ListScans handles GET /api/v1/scans - list scans with filtering and pagination.
@@ -811,6 +816,8 @@ func scanToScanResponse(scan *db.Scan) ScanResponse {
 		resp.Progress = 0.0
 	}
 
+	resp.HostDurationMs = scan.HostDurationMs
+	resp.HostPortCount = scan.HostPortCount
 	resp.DurationMs = db.DurationMs(scan.StartedAt, scan.CompletedAt)
 
 	resp.ErrorMessage = scan.ErrorMessage
@@ -826,17 +833,18 @@ func scanToScanResponse(scan *db.Scan) ScanResponse {
 // resultToResponse converts a database scan result to response format.
 func (h *ScanHandler) resultToResponse(result *db.ScanResult) ScanResult {
 	return ScanResult{
-		ID:           result.ID,
-		HostIP:       result.HostIP,
-		Port:         result.Port,
-		Protocol:     result.Protocol,
-		State:        result.State,
-		Service:      result.Service,
-		ScanTime:     result.ScannedAt,
-		OSName:       result.OSName,
-		OSFamily:     result.OSFamily,
-		OSVersion:    result.OSVersion,
-		OSConfidence: result.OSConfidence,
+		ID:             result.ID,
+		HostIP:         result.HostIP,
+		ScanDurationMs: result.ScanDurationMs,
+		Port:           result.Port,
+		Protocol:       result.Protocol,
+		State:          result.State,
+		Service:        result.Service,
+		ScanTime:       result.ScannedAt,
+		OSName:         result.OSName,
+		OSFamily:       result.OSFamily,
+		OSVersion:      result.OSVersion,
+		OSConfidence:   result.OSConfidence,
 	}
 }
 

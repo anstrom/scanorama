@@ -47,11 +47,12 @@ func TestHostHandler_GetHostScans_SharesScanListShape(t *testing.T) {
 	completed := started.Add(5 * time.Minute)
 	profile := "linux-server"
 	ports := "22,80"
+	hostTime := 17000
 	scan := &db.Scan{
 		ID: uuid.New(), Name: "smart-scan: ports", ScanType: "connect", Ports: ports,
 		Targets: []string{"192.168.0.7"}, ProfileID: &profile, Status: "completed",
 		CreatedAt: started, UpdatedAt: completed, StartedAt: &started, CompletedAt: &completed,
-		PortsScanned: &ports,
+		PortsScanned: &ports, HostDurationMs: &hostTime,
 	}
 
 	h, store, ctrl := newHostHandlerWithMock(t)
@@ -80,6 +81,7 @@ func TestHostHandler_GetHostScans_SharesScanListShape(t *testing.T) {
 	assert.Equal(t, completed.Format(time.RFC3339Nano), row["completed_at"])
 	assert.NotEmpty(t, row["updated_at"])
 	assert.Equal(t, float64(5*60*1000), row["duration_ms"])
+	assert.Equal(t, float64(hostTime), row["host_duration_ms"])
 	assert.NotContains(t, row, "duration")
 	assert.NotContains(t, row, "start_time")
 	assert.NotContains(t, row, "end_time")

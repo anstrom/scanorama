@@ -546,3 +546,42 @@ func TestStoreHostResults_ObservationFailurePreservesStoredHosts(t *testing.T) {
 	assert.InDelta(t, before+1, observationWriteErrors(t), 0)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
+
+func TestStoreHostResults_SummarizedPortsKeepTimingAndObservation(t *testing.T) {
+	for name, failTiming := range map[string]bool{"success": false, "timing unavailable": true} {
+		t.Run(name, func(t *testing.T) {
+			database, mock, cleanup := newMockScanDB(t)
+			defer cleanup()
+
+			hostID, jobID := uuid.New(), uuid.New()
+			report := parsePnHost(t, pnXMLClosedExtraports)
+			end := time.Now().UTC()
+			report.StartTime = nmap.Timestamp(end.Add(-12 * time.Second))
+			report.EndTime = nmap.Timestamp(end)
+			host := convertNmapHost(report)
+			require.NotNil(t, host)
+			require.Empty(t, host.Ports)
+			mock.ExpectQuery(`INSERT INTO hosts`).
+				WillReturnRows(sqlmock.NewRows(upsertForScanColumns).AddRow(
+					hostID, host.Address, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, false,
+					end, end, db.HostStatusUp, nil,
+				))
+			write := mock.ExpectExec(`INSERT INTO host_scan_timings`).WithArgs(jobID, hostID, 12000, 51)
+			if failTiming {
+				write.WillReturnError(errors.New("timing unavailable"))
+			} else {
+				write.WillReturnResult(sqlmock.NewResult(0, 1))
+			}
+			expected, err := json.Marshal([]db.ServerScanSighting{{
+				HostID: hostID, ObservedIP: host.Address, ObservedAt: end,
+			}})
+			require.NoError(t, err)
+			mock.ExpectExec(`INSERT INTO host_observations`).WithArgs(jobID, expected).
+				WillReturnResult(sqlmock.NewResult(0, 1))
+			stored, err := storeHostResults(context.Background(), database, jobID, end.Add(time.Minute), []Host{*host})
+			require.NoError(t, err)
+			require.Len(t, stored, 1)
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
+}
