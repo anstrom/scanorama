@@ -107,6 +107,10 @@ const hostIdentityMatchesSQL = `
 			AND (prior.action IS DISTINCT FROM 'keep_separate' OR NOT hits.evidence_keys <@ prior.evidence_keys)
 			AND (s.device_id IS NULL OR h.device_id IS DISTINCT FROM s.device_id)
 			AND NOT EXISTS (
+				SELECT 1 FROM (VALUES (s.id,h.device_id),(h.id,s.device_id)) pair(host_id,device_id)
+				WHERE pair.device_id IS NOT NULL AND ` + inheritedDismissalSQL + `
+			)
+			AND NOT EXISTS (
 				SELECT 1 FROM device_suggestions ds
 				WHERE ds.dismissed AND ds.host_id = s.id AND ds.device_id = h.device_id
 			)

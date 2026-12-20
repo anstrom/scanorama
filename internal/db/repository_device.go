@@ -499,6 +499,8 @@ func (r *DeviceRepository) GetSuggestionsForDiscovery(
 		JOIN devices d ON d.id = s.device_id
 		WHERE s.host_id = ANY($1::uuid[]) AND s.dismissed = FALSE AND h.device_id IS NULL
 		  AND NOT EXISTS (SELECT 1 FROM device_merges WHERE source_device_id=d.id)
+		  AND NOT EXISTS (SELECT 1 FROM (VALUES (s.host_id,s.device_id)) pair(host_id,device_id)
+              WHERE ` + inheritedDismissalSQL + `)
 		ORDER BY s.confidence_score DESC, s.created_at ASC, s.id`
 
 	rows, err := r.db.QueryContext(ctx, q, pq.Array(strs))
