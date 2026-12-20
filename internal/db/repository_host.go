@@ -406,12 +406,29 @@ var validHostSortColumns = map[string]string{
 
 const slowHostSQL = "EXISTS (SELECT FROM latest_host_scan_timing t WHERE t.host_id = h.id AND t.slow)"
 
-// A replacement at the same address can have its own slow timing.
-// Recheck timing only for the IDs that matched the original filter.
-func appendSlowHostFilter(where string, args []any, ids []uuid.UUID) (newWhere string, newArgs []any) {
+// resolveHostFilters keeps inventory pages and "all matching" bulk edits
+// on the same selection. An empty lookup must never become an unfiltered edit.
+func (r *HostRepository) resolveHostFilters(
+	ctx context.Context, filters *HostFilters,
+) (where string, args []any, empty bool, err error) {
+	where, args = buildHostFilters(filters)
+	if len(filters.SlowTargets) == 0 && filters.SlowScanID == nil {
+		return where, args, false, nil
+	}
+	ids, err := r.slowTargetsForFilter(ctx, filters)
+	if err != nil {
+		return "", nil, false, err
+	}
+	if len(ids) == 0 {
+		return "", nil, true, nil
+	}
+
+	// A replacement at the same address can have its own slow timing.
+	// Recheck timing only for the IDs that matched the original filter.
 	where = appendWhere(where, slowHostSQL)
 	args = append(args, pq.Array(ids))
-	return appendWhere(where, fmt.Sprintf("h.id = ANY($%d::uuid[])", len(args))), args
+	where = appendWhere(where, fmt.Sprintf("h.id = ANY($%d::uuid[])", len(args)))
+	return where, args, false, nil
 }
 
 // listHostsBaseQuery is the SELECT ... FROM part of ListHosts; the WHERE,
@@ -497,16 +514,12 @@ func (r *HostRepository) ListHosts(
 	baseQuery := listHostsBaseQuery
 
 	// Build WHERE clause and arguments.
-	whereClause, args := buildHostFilters(filters)
-	if len(filters.SlowTargets) > 0 || filters.SlowScanID != nil {
-		ids, err := r.slowTargetsForFilter(ctx, filters)
-		if err != nil {
-			return nil, 0, err
-		}
-		if len(ids) == 0 {
-			return make([]*Host, 0), 0, nil
-		}
-		whereClause, args = appendSlowHostFilter(whereClause, args, ids)
+	whereClause, args, empty, err := r.resolveHostFilters(ctx, filters)
+	if err != nil {
+		return nil, 0, err
+	}
+	if empty {
+		return make([]*Host, 0), 0, nil
 	}
 
 	// Get total count.

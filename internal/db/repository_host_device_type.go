@@ -438,7 +438,13 @@ func (r *HostRepository) listHostIDs(
 	if filters == nil {
 		filters = &HostFilters{}
 	}
-	whereClause, args := buildHostFilters(filters)
+	whereClause, args, empty, err := r.resolveHostFilters(ctx, filters)
+	if err != nil {
+		return nil, err
+	}
+	if empty {
+		return make([]uuid.UUID, 0), nil
+	}
 	if extra != "" {
 		whereClause = appendWhere(whereClause, extra)
 	}
