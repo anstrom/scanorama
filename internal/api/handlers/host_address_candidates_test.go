@@ -55,10 +55,15 @@ func TestHostHandler_GetHostAddressCandidates(t *testing.T) {
 		ObservationKind: "scan", RunID: latestRun,
 		ObserverKind: "server", ObserverID: scannerID, ObserverName: "Primary", ObservedAt: latestAt,
 	}
+	accepted := db.HostAddressReport{
+		ObservationKind: "enrichment", RunID: uuid.New(),
+		ObserverKind: "agent", ObserverID: agentID, ObserverName: "Site", ObservedAt: firstAt.Add(-time.Hour),
+	}
 	pending := db.HostAddressCandidate{
 		ID: candidateID, IPAddress: "192.0.2.7",
 		IncumbentMAC: "02:00:00:00:00:01", CandidateMAC: "02:00:00:00:00:02",
 		IncumbentDeviceID: &deviceID, ReportCount: 3, FirstReport: first, LatestReport: latest,
+		IncumbentFirstReport: &accepted, IncumbentLatestReport: &accepted,
 		EvidenceVersion: testEvidenceVersion, MergeAvailable: true,
 		IncumbentVendor: "Old Vendor", MergeVendor: "New Vendor",
 		ReplaceAvailable: true, ReplaceVendor: "Candidate Vendor",
@@ -112,11 +117,20 @@ func TestHostHandler_GetHostAddressCandidates(t *testing.T) {
 		"observed_at": "2026-12-02T10:00:00Z",
 	}, got["latest_report"])
 
+	assert.Equal(t, map[string]any{
+		"observation_kind": "enrichment", "run_id": accepted.RunID.String(),
+		"observer_kind": "agent", "observer_id": agentID.String(), "observer_name": "Site",
+		"observed_at": "2026-12-01T07:00:00Z",
+	}, got["incumbent_first_report"])
+	assert.Equal(t, got["incumbent_first_report"], got["incumbent_latest_report"])
+
 	stale, ok := data[1].(map[string]any)
 	require.True(t, ok)
 	assert.Equal(t, changedID.String(), stale["id"])
 	assert.Equal(t, true, stale["incumbent_changed"])
 	assert.NotContains(t, stale, "incumbent_device_id")
+	assert.NotContains(t, stale, "incumbent_first_report")
+	assert.NotContains(t, stale, "incumbent_latest_report")
 	assert.Equal(t, 1.0, stale["report_count"])
 	// An outdated conflict has no evidence version and cannot be decided.
 	assert.NotContains(t, stale, "evidence_version")

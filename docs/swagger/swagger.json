@@ -4156,7 +4156,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Compare reported MACs with the MAC stored at the time of each conflict.\nCandidates are review evidence held apart from the inventory and never change the host record.\nfirst_report and latest_report are the earliest and latest reports by observation time.\nincumbent_changed means the address, MAC or device assignment changed since the comparison.\nReturning to the same values does not make an earlier comparison actionable again.\nevidence_version identifies the comparison for a decision. It is omitted when the conflict is\noutdated or its evidence is unavailable, and such a candidate cannot be decided.\nmerge_available says whether a merge decision can apply the candidate MAC to this host.\nincumbent_vendor is the host's current vendor. merge_vendor is the vendor the host would have\nafter a merge. Either is omitted when unknown.\nreplace_available says whether a replace decision can retire this host and start a new one\nfor the candidate MAC. A MAC registered to any device or on a current device-linked host\nis ineligible. replace_vendor is the vendor lookup for the candidate MAC, the vendor\nthe new host would have. It is omitted when unknown.\nA retired host returns an empty list. This endpoint is read-only.",
+                "description": "Compare reported MACs with the MAC stored at the time of each conflict.\nCandidates are review evidence held apart from the inventory and never change the host record.\nfirst_report and latest_report are the earliest and latest held reports by observation time.\nincumbent_first_report and incumbent_latest_report identify the earliest and latest accepted\nsightings on this host record that explicitly reported the stored MAC at this IP.\nBoth are omitted if no such sighting exists or incumbent_changed is true.\nChanges to either displayed sighting invalidate a pending confirmation.\nincumbent_changed means the address, MAC or device assignment changed since the comparison.\nReturning to the same values does not make an earlier comparison actionable again.\nevidence_version identifies the comparison for a decision. It is omitted when the conflict is\noutdated or its evidence is unavailable, and such a candidate cannot be decided.\nmerge_available says whether a merge decision can apply the candidate MAC to this host.\nincumbent_vendor is the host's current vendor. merge_vendor is the vendor the host would have\nafter a merge. Either is omitted when unknown.\nreplace_available says whether a replace decision can retire this host and start a new one\nfor the candidate MAC. A MAC registered to any device or on a current device-linked host\nis ineligible. replace_vendor is the vendor lookup for the candidate MAC, the vendor\nthe new host would have. It is omitted when unknown.\nA retired host returns an empty list. This endpoint is read-only.",
                 "produces": [
                     "application/json"
                 ],
@@ -10989,6 +10989,12 @@
                 },
                 "incumbent_device_id": {
                     "type": "string"
+                },
+                "incumbent_first_report": {
+                    "$ref": "#/definitions/db.HostAddressReport"
+                },
+                "incumbent_latest_report": {
+                    "$ref": "#/definitions/db.HostAddressReport"
                 },
                 "incumbent_mac": {
                     "type": "string"
