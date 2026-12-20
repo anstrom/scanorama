@@ -48,6 +48,41 @@ var networkColumns = []string{
 	"created_at", "updated_at", "created_by",
 }
 
+// hostShareLockSQL matches the lock that keeps host counts stable while a
+// network's CIDR is written.
+const hostShareLockSQL = `LOCK TABLE hosts IN SHARE MODE`
+
+// networkCIDRGuardSQL matches the row lock UpdateNetwork takes to learn whether
+// the CIDR changes.
+const networkCIDRGuardSQL = `SELECT 1\s+FROM networks\s+WHERE id = \$1\s+AND cidr = \$2::cidr\s+FOR NO KEY UPDATE`
+
+// expectHostShareLock expects the SHARE lock on hosts.
+func expectHostShareLock(mock sqlmock.Sqlmock) {
+	mock.ExpectExec(hostShareLockSQL).WillReturnResult(sqlmock.NewResult(0, 0))
+}
+
+// expectNetworkCreateTx expects the transaction start and host lock that
+// precede the INSERT in CreateNetwork.
+func expectNetworkCreateTx(mock sqlmock.Sqlmock) {
+	mock.ExpectBegin()
+	expectHostShareLock(mock)
+}
+
+// expectNetworkUpdateTx expects the transaction start and CIDR guard that
+// precede the UPDATE in UpdateNetwork. When the CIDR changes the guard finds no
+// row and the host lock follows.
+func expectNetworkUpdateTx(mock sqlmock.Sqlmock, id uuid.UUID, cidr string, cidrChanged bool) {
+	mock.ExpectBegin()
+	rows := sqlmock.NewRows([]string{"?column?"})
+	if !cidrChanged {
+		rows.AddRow(1)
+	}
+	mock.ExpectQuery(networkCIDRGuardSQL).WithArgs(id, cidr).WillReturnRows(rows)
+	if cidrChanged {
+		expectHostShareLock(mock)
+	}
+}
+
 // =============================================================================
 // DeleteNetwork
 // =============================================================================
@@ -146,7 +181,8 @@ func TestNetworkService_CreateNetwork_ValidMethodsAccepted(t *testing.T) {
 			id := uuid.New()
 			now := time.Now().UTC()
 
-			// Expect the INSERT … RETURNING query.
+			// Expect the INSERT … RETURNING query, counts included, under the host lock.
+			expectNetworkCreateTx(mock)
 			mock.ExpectQuery(`INSERT INTO networks`).
 				WithArgs(
 					"net-1",
@@ -160,14 +196,7 @@ func TestNetworkService_CreateNetwork_ValidMethodsAccepted(t *testing.T) {
 					id, "net-1", "10.0.0.0/8", "desc", stored,
 					true, true, nil, nil, 3600, "22,80", "connect", 0, 0, now, now, nil,
 				))
-
-			// Expect the backfill UPDATE … RETURNING query that runs right
-			// after the INSERT to populate host_count from existing hosts.
-			mock.ExpectQuery(`UPDATE networks`).
-				WithArgs("10.0.0.0/8", id).
-				WillReturnRows(sqlmock.NewRows(
-					[]string{"host_count", "active_host_count", "updated_at"},
-				).AddRow(0, 0, now))
+			mock.ExpectCommit()
 
 			network, err := svc.CreateNetwork(
 				context.Background(),
@@ -190,17 +219,14 @@ func TestNetworkService_CreateNetwork_StoresNetworkAddress(t *testing.T) {
 	id := uuid.New()
 	now := time.Now().UTC()
 
+	expectNetworkCreateTx(mock)
 	mock.ExpectQuery(`INSERT INTO networks`).
 		WithArgs("lab", "10.123.0.0/24", "", "ping", true, true).
 		WillReturnRows(sqlmock.NewRows(networkColumns).AddRow(
 			id, "lab", "10.123.0.0/24", "", "ping",
 			true, true, nil, nil, 3600, "22,80", "connect", 0, 0, now, now, nil,
 		))
-	mock.ExpectQuery(`UPDATE networks`).
-		WithArgs("10.123.0.0/24", id).
-		WillReturnRows(sqlmock.NewRows(
-			[]string{"host_count", "active_host_count", "updated_at"},
-		).AddRow(0, 0, now))
+	mock.ExpectCommit()
 
 	_, err := svc.CreateNetwork(context.Background(), "lab", "10.123.0.5/24", "", "ping", true, true)
 
@@ -801,12 +827,14 @@ func TestNetworkService_UpdateNetwork_Success(t *testing.T) {
 	id := uuid.New()
 	now := time.Now().UTC()
 
+	expectNetworkUpdateTx(mock, id, "10.0.0.0/8", false)
 	mock.ExpectQuery(`UPDATE networks`).
 		WithArgs(id, "net-updated", "10.0.0.0/8", "new desc", "tcp", true, true).
 		WillReturnRows(sqlmock.NewRows(networkColumns).AddRow(
 			id, "net-updated", "10.0.0.0/8", "new desc", "tcp",
 			true, true, nil, nil, 3600, "22,80", "connect", 0, 0, now, now, nil,
 		))
+	mock.ExpectCommit()
 
 	network, err := svc.UpdateNetwork(
 		context.Background(),
@@ -820,7 +848,8 @@ func TestNetworkService_UpdateNetwork_Success(t *testing.T) {
 
 // TestNetworkService_UpdateNetwork_RecountsHostsForCIDR checks that the UPDATE
 // recomputes host_count and active_host_count for the (possibly new) CIDR, and
-// that the returned network carries the recomputed counts.
+// that the returned network carries the recomputed counts. A changed CIDR takes
+// the host lock before the UPDATE recounts.
 func TestNetworkService_UpdateNetwork_RecountsHostsForCIDR(t *testing.T) {
 	svc, mock, cleanup := newMockService(t)
 	defer cleanup()
@@ -828,6 +857,7 @@ func TestNetworkService_UpdateNetwork_RecountsHostsForCIDR(t *testing.T) {
 	id := uuid.New()
 	now := time.Now().UTC()
 
+	expectNetworkUpdateTx(mock, id, "10.0.1.0/24", true)
 	mock.ExpectQuery(`UPDATE networks\s+SET[\s\S]*`+
 		`\(host_count, active_host_count\) = \(SELECT COUNT\(\*\), COUNT\(\*\) FILTER \(WHERE status = 'up'\)\s+`+
 		`FROM hosts WHERE retired_at IS NULL AND ip_address <<= \$3::cidr\)`).
@@ -836,6 +866,7 @@ func TestNetworkService_UpdateNetwork_RecountsHostsForCIDR(t *testing.T) {
 			id, "net", "10.0.1.0/24", "", "tcp",
 			true, true, nil, nil, 3600, "22,80", "connect", 5, 2, now, now, nil,
 		))
+	mock.ExpectCommit()
 
 	network, err := svc.UpdateNetwork(context.Background(), id, "net", "10.0.1.0/24", "", "tcp", true, true)
 	require.NoError(t, err)
@@ -853,12 +884,14 @@ func TestNetworkService_UpdateNetwork_WritesScanEnabled(t *testing.T) {
 	id := uuid.New()
 	now := time.Now().UTC()
 
+	expectNetworkUpdateTx(mock, id, "10.0.1.0/24", false)
 	mock.ExpectQuery(`UPDATE networks\s+SET[\s\S]*is_active = \$6,\s*scan_enabled = \$7,`).
 		WithArgs(id, "net", "10.0.1.0/24", "", "tcp", true, false).
 		WillReturnRows(sqlmock.NewRows(networkColumns).AddRow(
 			id, "net", "10.0.1.0/24", "", "tcp",
 			true, false, nil, nil, 3600, "22,80", "connect", 0, 0, now, now, nil,
 		))
+	mock.ExpectCommit()
 
 	network, err := svc.UpdateNetwork(context.Background(), id, "net", "10.0.1.0/24", "", "tcp", true, false)
 	require.NoError(t, err)
@@ -873,9 +906,13 @@ func TestNetworkService_UpdateNetwork_NotFound(t *testing.T) {
 
 	id := uuid.New()
 
+	// No guard row: the network is gone (or its CIDR differs), so the host lock
+	// is taken before the UPDATE finds nothing.
+	expectNetworkUpdateTx(mock, id, "10.0.0.0/8", true)
 	mock.ExpectQuery(`UPDATE networks`).
 		WithArgs(id, "net-1", "10.0.0.0/8", "desc", "ping", true, true).
 		WillReturnError(sql.ErrNoRows)
+	mock.ExpectRollback()
 
 	_, err := svc.UpdateNetwork(
 		context.Background(),
@@ -894,9 +931,11 @@ func TestNetworkService_UpdateNetwork_DuplicateIsConflict(t *testing.T) {
 
 	id := uuid.New()
 
+	expectNetworkUpdateTx(mock, id, "10.0.0.0/8", false)
 	mock.ExpectQuery(`UPDATE networks`).
 		WithArgs(id, "net-1", "10.0.0.0/8", "desc", "ping", true, true).
 		WillReturnError(&pq.Error{Code: pqerror.UniqueViolation, Constraint: "networks_cidr_key"})
+	mock.ExpectRollback()
 
 	_, err := svc.UpdateNetwork(
 		context.Background(),
@@ -914,9 +953,11 @@ func TestNetworkService_UpdateNetwork_DBError(t *testing.T) {
 
 	id := uuid.New()
 
+	expectNetworkUpdateTx(mock, id, "10.0.0.0/8", false)
 	mock.ExpectQuery(`UPDATE networks`).
 		WithArgs(id, "net-1", "10.0.0.0/8", "desc", "ping", true, true).
 		WillReturnError(sql.ErrConnDone)
+	mock.ExpectRollback()
 
 	_, err := svc.UpdateNetwork(
 		context.Background(),
