@@ -1,14 +1,18 @@
 package db
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jmoiron/sqlx"
 
 	apierrors "github.com/anstrom/scanorama/internal/errors"
 )
@@ -24,15 +28,19 @@ type HostIdentityEvidence struct {
 // HostIdentityMatch compares stored evidence for two address records. A match
 // alone cannot establish common ownership, even for a key or a MAC address.
 type HostIdentityMatch struct {
-	HostID      uuid.UUID              `json:"host_id"`
-	IPAddress   string                 `json:"ip_address"`
-	Hostname    *string                `json:"hostname,omitempty"`
-	DeviceID    *uuid.UUID             `json:"device_id,omitempty"`
-	DeviceName  *string                `json:"device_name,omitempty"`
-	FirstSeen   *time.Time             `json:"first_seen,omitempty"`
-	LastSeen    *time.Time             `json:"last_seen,omitempty"`
-	Shared      []HostIdentityEvidence `json:"shared"`
-	Differences []HostIdentityEvidence `json:"differences"`
+	EvidenceVersion    string                 `json:"evidence_version"`
+	SelectedIPAddress  string                 `json:"selected_ip_address"`
+	SelectedDeviceID   *uuid.UUID             `json:"selected_device_id,omitempty"`
+	SelectedDeviceName *string                `json:"selected_device_name,omitempty"`
+	HostID             uuid.UUID              `json:"host_id"`
+	IPAddress          string                 `json:"ip_address"`
+	Hostname           *string                `json:"hostname,omitempty"`
+	DeviceID           *uuid.UUID             `json:"device_id,omitempty"`
+	DeviceName         *string                `json:"device_name,omitempty"`
+	FirstSeen          *time.Time             `json:"first_seen,omitempty"`
+	LastSeen           *time.Time             `json:"last_seen,omitempty"`
+	Shared             []HostIdentityEvidence `json:"shared"`
+	Differences        []HostIdentityEvidence `json:"differences"`
 }
 
 // User edits can leave hosts.hostname_source stale. Only independent mDNS
@@ -76,17 +84,27 @@ const identityFactsSQL = `
 // comparison details for just the requested page in the same snapshot.
 const hostIdentityMatchesSQL = `
 	WITH ` + identityFactsSQL + `,
-	selected AS (SELECT id, device_id FROM hosts WHERE id = $1),
+	selected AS (
+		SELECT h.id, h.ip_address, h.device_id, d.name AS device_name
+		FROM hosts h LEFT JOIN devices d ON d.id = h.device_id WHERE h.id = $1
+	),
 	mine AS (SELECT DISTINCT kind, value FROM facts WHERE host_id = $1),
 	hits AS (
-		SELECT f.host_id, count(DISTINCT f.kind) AS kinds
+		SELECT f.host_id, count(DISTINCT f.kind) AS kinds,
+			-- A renewed certificate or another alias alone should not reopen a dismissal.
+			array_agg(DISTINCT CASE WHEN f.kind IN ('mac','ssh_key') THEN f.kind || ':' || f.value
+				ELSE f.kind END) AS evidence_keys
 		FROM facts f JOIN mine USING (kind, value)
-		WHERE f.host_id <> $1 GROUP BY f.host_id
+		WHERE f.host_id <> $1 AND ($4::uuid IS NULL OR f.host_id = $4) GROUP BY f.host_id
 	),
 	candidates AS (
-		SELECT h.id AS host_id, h.ip_address, h.hostname, h.device_id, h.first_seen, h.last_seen, hits.kinds
+		SELECT h.id AS host_id, h.ip_address, h.hostname, h.device_id, h.first_seen, h.last_seen, hits.kinds,
+			hits.evidence_keys, prior.id AS prior_id
 		FROM hits JOIN hosts h ON h.id = hits.host_id CROSS JOIN selected s
-		WHERE (s.device_id IS NULL OR h.device_id IS DISTINCT FROM s.device_id)
+		LEFT JOIN host_identity_decisions prior ON prior.host_low = LEAST(s.id,h.id)
+			AND prior.host_high = GREATEST(s.id,h.id) AND prior.superseded_at IS NULL
+		WHERE (prior.action IS DISTINCT FROM 'keep_separate' OR NOT hits.evidence_keys <@ prior.evidence_keys)
+			AND (s.device_id IS NULL OR h.device_id IS DISTINCT FROM s.device_id)
 			AND NOT EXISTS (
 				SELECT 1 FROM device_suggestions ds
 				WHERE ds.dismissed AND ds.host_id = s.id AND ds.device_id = h.device_id
@@ -122,6 +140,8 @@ const hostIdentityMatchesSQL = `
 	)
 	SELECT (SELECT count(*) FROM candidates), COALESCE((
 		SELECT json_agg(json_build_object(
+			'selected_ip_address', host(selected.ip_address), 'selected_device_id', selected.device_id,
+			'selected_device_name', selected.device_name, 'prior_id', p.prior_id, 'evidence_keys', p.evidence_keys,
 			'host_id', p.host_id, 'ip_address', host(p.ip_address), 'hostname', p.hostname,
 			'device_id', p.device_id, 'device_name', d.name, 'first_seen', p.first_seen, 'last_seen', p.last_seen,
 			'shared', e.shared, 'differences', COALESCE(e.differences, '[]'::json)
@@ -135,18 +155,90 @@ const hostIdentityMatchesSQL = `
 func (r *HostRepository) GetHostIdentityMatches(
 	ctx context.Context, hostID uuid.UUID, offset, limit int,
 ) ([]HostIdentityMatch, int64, error) {
+	rows, total, err := compareIdentities(ctx, r.db, hostID, nil, offset, limit)
+	if err != nil {
+		return nil, 0, err
+	}
+	matches := make([]HostIdentityMatch, len(rows))
+	for i := range rows {
+		matches[i] = rows[i].HostIdentityMatch
+	}
+	return matches, total, nil
+}
+
+// Keep the audit and suppression data out of API responses.
+type identityComparison struct {
+	audit []byte
+	HostIdentityMatch
+	PriorID *uuid.UUID `json:"prior_id"`
+	Keys    []string   `json:"evidence_keys"`
+}
+
+func compareIdentities(
+	ctx context.Context, q sqlx.QueryerContext, hostID uuid.UUID, otherID *uuid.UUID, offset, limit int,
+) ([]identityComparison, int64, error) {
 	var total int64
 	var raw []byte
-	err := r.db.QueryRowContext(ctx, hostIdentityMatchesSQL, hostID, limit, offset).Scan(&total, &raw)
+	err := q.QueryRowxContext(ctx, hostIdentityMatchesSQL, hostID, limit, offset, otherID).Scan(&total, &raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, 0, apierrors.ErrNotFoundWithID("host", hostID.String())
 	}
 	if err != nil {
 		return nil, 0, sanitizeDBError("compare host identities", err)
 	}
-	matches := make([]HostIdentityMatch, 0)
-	if err := json.Unmarshal(raw, &matches); err != nil {
+	var rows []identityComparison
+	if err := json.Unmarshal(raw, &rows); err != nil {
 		return nil, 0, fmt.Errorf("decode host identity matches: %w", err)
 	}
-	return matches, total, nil
+	for i := range rows {
+		snapshot, err := rows[i].snapshot(hostID)
+		if err != nil {
+			return nil, 0, err
+		}
+		// Older device edits can leave a blank name. Preserve that raw value
+		// in evidence but use the same nonblank label for preview and result.
+		rows[i].DeviceName = identityDeviceLabel(rows[i].DeviceID, rows[i].DeviceName)
+		rows[i].SelectedDeviceName = identityDeviceLabel(rows[i].SelectedDeviceID, rows[i].SelectedDeviceName)
+		rows[i].audit = snapshot
+		rows[i].EvidenceVersion = fmt.Sprintf("%x", sha256.Sum256(snapshot))
+	}
+	return rows, total, nil
+}
+
+func identityDeviceLabel(id *uuid.UUID, name *string) *string {
+	if id != nil && (name == nil || strings.TrimSpace(*name) == "") {
+		label := id.String()
+		return &label
+	}
+	return name
+}
+
+type identityEndpoint struct {
+	ID         uuid.UUID  `json:"id"`
+	IP         string     `json:"ip"`
+	DeviceID   *uuid.UUID `json:"device_id"`
+	DeviceName *string    `json:"device_name"`
+}
+
+// Canonical order makes the version the same from either address. Omit
+// volatile last-seen times, but bind the review to any earlier decision so
+// a detached and subsequently re-reviewed pair cannot replay an old merge.
+func (c identityComparison) snapshot(id uuid.UUID) ([]byte, error) {
+	low := identityEndpoint{id, c.SelectedIPAddress, c.SelectedDeviceID, c.SelectedDeviceName}
+	high := identityEndpoint{c.HostID, c.IPAddress, c.DeviceID, c.DeviceName}
+	diffs := c.Differences
+	if bytes.Compare(id[:], c.HostID[:]) > 0 {
+		low, high = high, low
+		diffs = make([]HostIdentityEvidence, len(c.Differences))
+		for i, d := range c.Differences {
+			diffs[i] = HostIdentityEvidence{Kind: d.Kind, Values: d.OtherValues, OtherValues: d.Values}
+		}
+	}
+	return json.Marshal(struct {
+		Low         identityEndpoint       `json:"low"`
+		High        identityEndpoint       `json:"high"`
+		PriorID     *uuid.UUID             `json:"prior_id"`
+		Shared      []HostIdentityEvidence `json:"shared"`
+		Differences []HostIdentityEvidence `json:"differences"`
+	}{low, high, c.PriorID, c.Shared, diffs})
 }

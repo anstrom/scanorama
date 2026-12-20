@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -43,11 +44,14 @@ func requestIdentityMatches(t *testing.T, svc HostServicer, id, query string, st
 }
 
 func TestHostHandler_GetHostIdentityMatches(t *testing.T) {
-	hostID, otherID, deviceID := uuid.New(), uuid.New(), uuid.New()
-	hostname, deviceName := "desk.local", "Office"
+	hostID, otherID, deviceID, selectedDeviceID := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	hostname, deviceName, selectedDeviceName := "desk.local", "Office", "Desk"
+	version := strings.Repeat("ab", 32)
 	first := time.Date(2026, 9, 15, 10, 30, 0, 0, time.UTC)
 	last := first.Add(time.Hour)
 	match := db.HostIdentityMatch{
+		EvidenceVersion: version, SelectedIPAddress: "192.0.2.7",
+		SelectedDeviceID: &selectedDeviceID, SelectedDeviceName: &selectedDeviceName,
 		HostID: otherID, IPAddress: "192.0.2.8", Hostname: &hostname,
 		DeviceID: &deviceID, DeviceName: &deviceName, FirstSeen: &first, LastSeen: &last,
 		Shared: []db.HostIdentityEvidence{{Kind: "name", Values: []string{hostname}}},
@@ -68,6 +72,8 @@ func TestHostHandler_GetHostIdentityMatches(t *testing.T) {
 		"page": 3.0, "page_size": 2.0, "total_items": 5.0, "total_pages": 3.0,
 	}, raw["pagination"])
 	assert.Equal(t, []any{map[string]any{
+		"evidence_version": version, "selected_ip_address": "192.0.2.7",
+		"selected_device_id": selectedDeviceID.String(), "selected_device_name": selectedDeviceName,
 		"host_id": otherID.String(), "ip_address": "192.0.2.8", "hostname": hostname,
 		"device_id": deviceID.String(), "device_name": deviceName,
 		"first_seen": "2026-09-15T10:30:00Z", "last_seen": "2026-09-15T11:30:00Z",
