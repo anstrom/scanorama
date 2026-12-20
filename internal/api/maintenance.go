@@ -7,6 +7,7 @@ import (
 
 	apihandlers "github.com/anstrom/scanorama/internal/api/handlers"
 	"github.com/anstrom/scanorama/internal/auth"
+	"github.com/anstrom/scanorama/internal/db"
 )
 
 const (
@@ -102,4 +103,17 @@ func runPeriodic(
 		case <-ticker.C:
 		}
 	}
+}
+
+// RunNamedDevices picks up existing inventory on startup and names that
+// arrive later from independent enrichment jobs, even with the API disabled.
+func RunNamedDevices(ctx context.Context, database *db.DB, logger *slog.Logger) {
+	repo := db.NewDeviceRepository(database)
+	runPeriodic(ctx, logger, "named device creation", time.Minute, func(ctx context.Context) error {
+		n, err := repo.CreateNamedDevices(ctx)
+		if n > 0 {
+			logger.Info("Created devices from host names", "count", n)
+		}
+		return err
+	})
 }

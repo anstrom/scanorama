@@ -107,6 +107,8 @@ describe("DeviceInventoryPage", () => {
   it("links to exactly the filter used for the total when all addresses are unassigned", async () => {
     devices([]);
     await renderWithRouter(<DeviceInventoryPage />);
+    expect(screen.getByText(/checks for named hosts every minute/)).toBeInTheDocument();
+    expect(screen.getByText(/Refresh this page to see new devices/)).toBeInTheDocument();
     expect(screen.getByText(/No devices identified yet/)).toBeInTheDocument();
     expect(screen.getByText("0")).toBeInTheDocument();
     const link = screen.getByRole("link", { name: /Unassigned addresses/ });

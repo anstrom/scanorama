@@ -176,8 +176,16 @@ The design direction is dark-first and information-dense — built for people wh
 
 ### Identify a device after discovery
 
-Discovery can find addresses before you know which devices use them. The Devices page counts
-unassigned addresses separately. To identify the first device, open an unassigned address in
+At startup and every minute, Scanorama creates a separate device for each current address
+with a meaningful name that has never been assigned. It tries the custom name, mDNS name,
+SNMP system name and hostname in that order. IP-based labels and placeholders such as
+`unknown` are skipped. Addresses with unresolved MAC conflicts or ambiguous prefixes wait
+for review. Detaching a device or deleting it leaves the address unassigned.
+
+Two addresses named `printer` get separate device IDs. A name alone never merges devices
+or claims a MAC. Later name changes leave the device name and ID intact.
+
+The Devices page counts unassigned addresses separately. To identify one, open it in
 **Hosts** and select **Identify device** with an account that can edit hosts.
 
 Create a device when you have verified its identity, or link the address to an existing device
