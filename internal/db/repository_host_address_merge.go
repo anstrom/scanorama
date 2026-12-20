@@ -35,11 +35,12 @@ func (c *HostAddressCandidate) mergeReports(ctx context.Context, tx *sqlx.Tx, ho
 	// silently counted twice. A uniqueness violation rolls back the merge.
 	const accept = `INSERT INTO host_observations
 		(host_id, observed_ip, device_id_at_observation, observation_kind, run_id,
-		 observer_kind, observer_id, observer_name, observed_at)
-		SELECT host_id, $3, $4, observation_kind, run_id, observer_kind, observer_id, observer_name, observed_at
+		 observer_kind, observer_id, observer_name, observed_at, observed_mac)
+		SELECT host_id, $3, $4, observation_kind, run_id,
+		       observer_kind, observer_id, observer_name, observed_at, $5::macaddr
 		FROM host_address_candidate_observations
 		WHERE host_id=$1 AND candidate_id=$2 AND observation_kind='enrichment' AND ` + reviewableReportTime
-	res, err = tx.ExecContext(ctx, accept, hostID, c.ID, c.IPAddress, c.IncumbentDeviceID)
+	res, err = tx.ExecContext(ctx, accept, hostID, c.ID, c.IPAddress, c.IncumbentDeviceID, c.CandidateMAC)
 	if err != nil {
 		return sanitizeDBError("accept reviewed MAC reports", err)
 	}
