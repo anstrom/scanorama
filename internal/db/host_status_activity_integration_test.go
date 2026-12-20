@@ -159,6 +159,9 @@ func TestActivityRepository_ScanAndDiscoveryRows(t *testing.T) {
 	exec(`INSERT INTO hosts (id, ip_address, status, discovery_method, last_seen, first_seen)
 	      VALUES ($1, $2::inet, 'up', 'tcp', NOW(), NOW())`, newHost, newHostIP)
 	cleanup(`DELETE FROM hosts WHERE id = $1`, newHost)
+	exec(`INSERT INTO host_observations(host_id, observed_ip, observation_kind, run_id, observer_kind,
+	      observer_id, observer_name, observed_at, created_host)
+	      VALUES ($1,$2,'discovery',$3,`+serverObserverSQL+`,now(),true)`, newHost, newHostIP, discID)
 	exec(`INSERT INTO hosts (id, ip_address, status, discovery_method, last_seen, first_seen)
 	      VALUES ($1, $2::inet, 'up', 'tcp', NOW() - interval '2 hours', NOW() - interval '2 hours')`,
 		goneHost, goneHostIP)

@@ -44,7 +44,7 @@ func TestDiscoveryOwnership(t *testing.T) {
 	for _, tc := range []struct {
 		job              uuid.UUID
 		atEnd, unchanged int
-	}{{first, 3, 3}, {last, 2, 1}, {next, 2, 2}} {
+	}{{first, 3, 3}, {last, 2, 2}, {next, 2, 2}} {
 		same, err := repo.CompareDiscoveryRuns(ctx, tc.job, tc.job)
 		require.NoError(t, err)
 		assert.Equal(t, tc.atEnd, same.UnchangedCount)
@@ -54,8 +54,8 @@ func TestDiscoveryOwnership(t *testing.T) {
 		if tc.job == last {
 			require.Len(t, diff.GoneHosts, 1)
 			assert.Equal(t, old, diff.GoneHosts[0].ID)
-			require.Len(t, diff.NewHosts, 1)
-			assert.Equal(t, current, diff.NewHosts[0].ID)
+			// The replacement is new between runs but this job did not create it.
+			assert.Empty(t, diff.NewHosts)
 		}
 	}
 	compared, err := repo.CompareDiscoveryRuns(ctx, first, last)
@@ -81,6 +81,11 @@ func TestDiscoveryUnchangedDuringOpenRun(t *testing.T) {
 		('192.0.2.13', NULL, NULL)`)
 	require.NoError(t, err)
 	id := inventoryExec(t, database, "INSERT INTO hosts(ip_address) VALUES ($1) RETURNING id", currentAddrIP)
+	_, err = database.ExecContext(ctx, `INSERT INTO host_observations
+		(host_id, observed_ip, observation_kind, run_id, observer_kind, observer_id, observer_name,
+		 observed_at, created_host)
+		VALUES ($1,$2,'discovery',$3,`+serverObserverSQL+`,now(),true)`, id, currentAddrIP, job)
+	require.NoError(t, err)
 	inventoryExec(t, database, `INSERT INTO host_timeout_events(host_id, discovery_run_id)
 		VALUES ($1, $2) RETURNING id`, id, job)
 

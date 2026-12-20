@@ -14,7 +14,7 @@ import (
 
 var (
 	activityScanCols      = []string{"id", "status", "at", "target", "error_message"}
-	activityDiscoveryCols = []string{"id", "status", "at", "network", "hosts", "new", "gone"}
+	activityDiscoveryCols = []string{"id", "status", "at", "network", "hosts", "new", "gone", "changed"}
 	activityHostCols      = []string{"host_id", "ip", "from_status", "to_status", "changed_at"}
 )
 
@@ -28,7 +28,7 @@ func TestActivityRepository_ListRecentActivity_MergesNewestFirst(t *testing.T) {
 			AddRow("scan-0", "failed", base, "10.0.0.5", "nmap exited 1"))
 	mock.ExpectQuery("FROM discovery_jobs").WithArgs(3).WillReturnRows(
 		sqlmock.NewRows(activityDiscoveryCols).
-			AddRow("disc-1", "completed", base.Add(2*time.Minute), "192.168.1.0/24", 7, 2, 1))
+			AddRow("disc-1", "completed", base.Add(2*time.Minute), "192.168.1.0/24", 7, 2, 1, 3))
 	mock.ExpectQuery("FROM host_status_events").WithArgs(3).WillReturnRows(
 		sqlmock.NewRows(activityHostCols).
 			AddRow("host-1", "192.168.1.9", "up", "down", base.Add(time.Minute)))
@@ -43,7 +43,7 @@ func TestActivityRepository_ListRecentActivity_MergesNewestFirst(t *testing.T) {
 	}, events[0])
 	assert.Equal(t, ActivityEvent{
 		Kind: ActivityKindDiscovery, ID: "disc-1", Status: "completed", At: base.Add(2 * time.Minute),
-		Target: "192.168.1.0/24", HostsFound: 7, NewHosts: 2, GoneHosts: 1,
+		Target: "192.168.1.0/24", HostsFound: 7, NewHosts: 2, GoneHosts: 1, ChangedHosts: 3,
 	}, events[1])
 	assert.Equal(t, ActivityEvent{
 		Kind: ActivityKindHostStatus, ID: "host-1", Target: "192.168.1.9",

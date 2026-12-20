@@ -1985,7 +1985,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Returns the hosts that appeared, disappeared or changed since the previous run on the same\nnetwork.",
+                "description": "New hosts have a creation observation from this run. Changed hosts have a recorded transition\nto up during this run. Both use the observed IP, MAC when reported and observation time.\nOlder runs may lack these records. Gone hosts come from timeout events. Unchanged counts\nother hosts in the network at run end, including hosts without a sighting.",
                 "produces": [
                     "application/json"
                 ],

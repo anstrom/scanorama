@@ -93,7 +93,7 @@ func TestGetDiscoveryDiff_Unit(t *testing.T) {
 			WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
 
 		// 2. new hosts — 1 row
-		mock.ExpectQuery("first_seen >= dj").
+		mock.ExpectQuery("o.created_host").
 			WillReturnRows(sqlmock.NewRows(diffHostColumns).AddRow(
 				hostID1, "10.0.0.1", &hostname, "up", nil, &vendor, &macAddr, now, now,
 			))
@@ -105,7 +105,7 @@ func TestGetDiscoveryDiff_Unit(t *testing.T) {
 			))
 
 		// 4. changed hosts — 1 row
-		mock.ExpectQuery("DISTINCT ON").
+		mock.ExpectQuery("o.discovery_status_from IS NOT NULL").
 			WillReturnRows(sqlmock.NewRows(diffHostColumns).AddRow(
 				hostID3, "10.0.0.3", nil, "up", diffStrPtr("down"), nil, nil, now, now,
 			))
@@ -160,7 +160,7 @@ func TestGetDiscoveryDiff_Unit(t *testing.T) {
 			WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
 
 		// 2. new hosts: empty result set
-		mock.ExpectQuery("first_seen >= dj").
+		mock.ExpectQuery("o.created_host").
 			WillReturnRows(sqlmock.NewRows(diffHostColumns))
 
 		// 3. gone hosts: empty result set
@@ -168,7 +168,7 @@ func TestGetDiscoveryDiff_Unit(t *testing.T) {
 			WillReturnRows(sqlmock.NewRows(diffHostColumns))
 
 		// 4. changed hosts: empty result set
-		mock.ExpectQuery("DISTINCT ON").
+		mock.ExpectQuery("o.discovery_status_from IS NOT NULL").
 			WillReturnRows(sqlmock.NewRows(diffHostColumns))
 
 		// 5. unchanged count: 5 → unchanged = 5
@@ -207,7 +207,7 @@ func TestGetDiscoveryDiff_Unit(t *testing.T) {
 			WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
 
 		// 2. new hosts: 1 row
-		mock.ExpectQuery("first_seen >= dj").
+		mock.ExpectQuery("o.created_host").
 			WillReturnRows(sqlmock.NewRows(diffHostColumns).AddRow(
 				hostID1, "10.0.0.1", nil, "up", nil, nil, nil, now, now,
 			))
@@ -219,7 +219,7 @@ func TestGetDiscoveryDiff_Unit(t *testing.T) {
 			))
 
 		// 4. changed hosts: empty
-		mock.ExpectQuery("DISTINCT ON").
+		mock.ExpectQuery("o.discovery_status_from IS NOT NULL").
 			WillReturnRows(sqlmock.NewRows(diffHostColumns))
 
 		// 5. neither host counts as unchanged
@@ -254,7 +254,7 @@ func TestGetDiscoveryDiff_Unit(t *testing.T) {
 			WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
 
 		// 2. new hosts: 1 row
-		mock.ExpectQuery("first_seen >= dj").
+		mock.ExpectQuery("o.created_host").
 			WillReturnRows(sqlmock.NewRows(diffHostColumns).AddRow(
 				hostID1, "10.0.0.1", nil, "up", nil, nil, nil, now, now,
 			))
@@ -264,7 +264,7 @@ func TestGetDiscoveryDiff_Unit(t *testing.T) {
 			WillReturnRows(sqlmock.NewRows(diffHostColumns))
 
 		// 4. changed hosts: 1 row
-		mock.ExpectQuery("DISTINCT ON").
+		mock.ExpectQuery("o.discovery_status_from IS NOT NULL").
 			WillReturnRows(sqlmock.NewRows(diffHostColumns).AddRow(
 				hostID2, "10.0.0.2", nil, "up", diffStrPtr("down"), nil, nil, now, now,
 			))

@@ -365,8 +365,10 @@ func (h *DiscoveryHandler) GetDiscoveryJob(w http.ResponseWriter, r *http.Reques
 // GetDiscoveryDiff handles GET /api/v1/discovery/{id}/diff
 //
 //	@Summary	List what a discovery run changed
-//	@Description	Returns the hosts that appeared, disappeared or changed since the previous run on the same
-//	@Description	network.
+//	@Description	New hosts have a creation observation from this run. Changed hosts have a recorded transition
+//	@Description	to up during this run. Both use the observed IP, MAC when reported and observation time.
+//	@Description	Older runs may lack these records. Gone hosts come from timeout events. Unchanged counts
+//	@Description	other hosts in the network at run end, including hosts without a sighting.
 //	@Tags	Discovery
 //	@Produce	json
 //	@Param	discoveryId path string true "Discovery job ID" format(uuid)

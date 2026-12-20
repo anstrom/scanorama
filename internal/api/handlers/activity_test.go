@@ -298,7 +298,8 @@ func TestActivityHandler_ListActivity_Success(t *testing.T) {
 			{Kind: db.ActivityKindScan, At: activityBaseTS, ID: activityScanID, Status: "failed",
 				Target: "10.0.0.5", Error: "timeout"},
 			{Kind: db.ActivityKindDiscovery, At: activityBaseTS, ID: activityDiscID.String(),
-				Status: "completed", Target: "192.168.1.0/24", HostsFound: 4, NewHosts: 1, GoneHosts: 2},
+				Status: "completed", Target: "192.168.1.0/24", HostsFound: 4,
+				NewHosts: 1, GoneHosts: 2, ChangedHosts: 1},
 			{Kind: db.ActivityKindHostStatus, At: activityBaseTS, ID: activityHostID,
 				Target: "192.168.1.9", OldStatus: "down", NewStatus: "up"},
 			{Kind: "unknown", At: activityBaseTS},
@@ -330,6 +331,7 @@ func TestActivityHandler_ListActivity_Success(t *testing.T) {
 	assert.Equal(t, "192.168.1.0/24", discData["network"])
 	assert.InDelta(t, 1, discData["new_hosts"], 0)
 	assert.InDelta(t, 2, discData["gone_hosts"], 0)
+	assert.InDelta(t, 1, discData["changed_hosts"], 0)
 
 	host := events[2].(map[string]any)
 	assert.Equal(t, "host_status_change", host["type"])

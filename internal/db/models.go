@@ -542,15 +542,15 @@ type Service struct {
 
 // DiffHost is a lightweight host snapshot used in discovery diff results.
 type DiffHost struct {
-	ID             uuid.UUID `db:"id"              json:"id"`
-	IPAddress      string    `db:"ip_address"      json:"ip_address"`
-	Hostname       *string   `db:"hostname"        json:"hostname,omitempty"`
-	Status         string    `db:"status"          json:"status"`
-	PreviousStatus *string   `db:"previous_status" json:"previous_status,omitempty"`
-	Vendor         *string   `db:"vendor"          json:"vendor,omitempty"`
-	MACAddress     *string   `db:"mac_address"     json:"mac_address,omitempty"`
-	LastSeen       time.Time `db:"last_seen"       json:"last_seen"`
-	FirstSeen      time.Time `db:"first_seen"      json:"first_seen"`
+	ID             uuid.UUID  `db:"id"              json:"id"`
+	IPAddress      string     `db:"ip_address"      json:"ip_address"`
+	Hostname       *string    `db:"hostname"        json:"hostname,omitempty"`
+	Status         string     `db:"status"          json:"status"`
+	PreviousStatus *string    `db:"previous_status" json:"previous_status,omitempty"`
+	Vendor         *string    `db:"vendor"          json:"vendor,omitempty"`
+	MACAddress     *string    `db:"mac_address"     json:"mac_address,omitempty"`
+	LastSeen       time.Time  `db:"last_seen"       json:"last_seen"`
+	FirstSeen      *time.Time `db:"first_seen"      json:"first_seen,omitempty"`
 }
 
 // DiscoveryDiff summarizes what changed during a single discovery run.
