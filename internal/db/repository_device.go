@@ -259,11 +259,18 @@ func (r *DeviceRepository) DetachHost(ctx context.Context, deviceID, hostID uuid
 	return nil
 }
 
+// Transaction-scoped lock for MAC claims, including a MAC with no row yet.
+// All writers pass the canonical spelling. Hash collisions only serialize
+// unrelated decisions and never determine ownership.
+const lockDeviceMAC = `pg_advisory_xact_lock(hashtext('scanorama:device-mac'), hashtext(mac))`
+
 // UpsertKnownMAC inserts or touches a known MAC record for a device.
 func (r *DeviceRepository) UpsertKnownMAC(ctx context.Context, deviceID uuid.UUID, mac string) error {
-	q := `
+	const q = `WITH claim AS (
+			SELECT ` + lockDeviceMAC + ` FROM (SELECT $2::macaddr::text AS mac) candidate
+		)
 		INSERT INTO device_known_macs (device_id, mac_address, first_seen, last_seen)
-		VALUES ($1, $2::macaddr, NOW(), NOW())
+		SELECT $1, $2::macaddr, NOW(), NOW() FROM claim
 		ON CONFLICT (mac_address) DO UPDATE
 		    SET last_seen = NOW()`
 	_, err := r.db.ExecContext(ctx, q, deviceID, mac)

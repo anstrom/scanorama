@@ -16,7 +16,12 @@ func TestHostAddressDecisionInvalid(t *testing.T) {
 	database, mock := newMockDB(t)
 	repo := NewHostRepository(database)
 	for _, decision := range []HostAddressDecision{
-		{Action: "replace", EvidenceVersion: "v1"},
+		{Action: decisionReplace, EvidenceVersion: "v1"},
+		{Action: decisionReplace, EvidenceVersion: "v1", ConfirmedMAC: "02-00-00-00-00-22"},
+		{Action: decisionReplace, EvidenceVersion: "v1", ConfirmedMAC: "00:00:00:00:00:00"},
+		{Action: decisionMerge, EvidenceVersion: "v1", ConfirmedMAC: "02:00:00:00:00:22"},
+		{Action: decisionSeparate, EvidenceVersion: "v1", ConfirmedMAC: "02:00:00:00:00:22"},
+		{Action: "unexpected", EvidenceVersion: "v1"},
 		{Action: decisionSeparate},
 	} {
 		err := repo.DecideHostAddressCandidate(t.Context(), uuid.New(), uuid.New(), decision, DecisionActor{})

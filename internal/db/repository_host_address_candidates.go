@@ -30,6 +30,8 @@ type HostAddressReport struct {
 // HostAddressCandidate compares MACs at the time of the conflict. The
 // incumbent may since have acquired another MAC or device link.
 type HostAddressCandidate struct {
+	ReplaceAvailable  bool              `json:"replace_available"`
+	ReplaceVendor     string            `json:"replace_vendor,omitempty"`
 	MergeAvailable    bool              `json:"merge_available"`
 	IncumbentVendor   string            `json:"incumbent_vendor,omitempty"`
 	MergeVendor       string            `json:"merge_vendor,omitempty"`
@@ -86,18 +88,12 @@ const hostAddressCandidatesSQL = `
 		SELECT json_agg(json_build_object(
 			'key', p.evidence_key, 'mac_only', p.mac_only,
 			'incumbent_vendor', h.vendor,
+			'unclaimed', NOT claims.any_device,
 			'can_merge', p.enrichment_only AND NOT EXISTS (
 				SELECT 1 FROM reports r JOIN host_observations a
 					ON a.host_id=$1 AND a.observation_kind=r.observation_kind AND a.run_id=r.run_id
 				WHERE r.candidate_id=p.id
-			) AND NOT EXISTS (
-				SELECT 1 FROM device_known_macs m WHERE m.mac_address = p.candidate_mac::macaddr
-					AND m.device_id IS DISTINCT FROM h.device_id
-			) AND NOT EXISTS (
-				SELECT 1 FROM hosts other WHERE other.mac_address = p.candidate_mac::macaddr
-					AND other.retired_at IS NULL AND other.device_id IS NOT NULL
-					AND other.device_id IS DISTINCT FROM h.device_id
-			),
+			) AND NOT claims.other_device,
 			'id', p.id, 'ip_address', host(h.ip_address), 'incumbent_device_id', p.incumbent_device_id,
 			'incumbent_mac', p.incumbent_mac, 'candidate_mac', p.candidate_mac,
 			'incumbent_changed', COALESCE(rev.revision, 0) <> p.incumbent_revision
@@ -109,6 +105,16 @@ const hostAddressCandidatesSQL = `
 			'latest_report', (SELECT r.report FROM reports r WHERE r.candidate_id = p.id
 				ORDER BY observed_at DESC, run_id, observation_kind LIMIT 1)
 		) ORDER BY p.latest DESC, p.id) FROM page p
+		CROSS JOIN LATERAL (
+			SELECT count(*) > 0 AS any_device,
+				count(*) FILTER (WHERE owner.device_id IS DISTINCT FROM h.device_id) > 0 AS other_device
+			FROM (
+				SELECT device_id FROM device_known_macs WHERE mac_address = p.candidate_mac::macaddr
+				UNION ALL
+				SELECT device_id FROM hosts WHERE mac_address = p.candidate_mac::macaddr
+					AND retired_at IS NULL AND device_id IS NOT NULL
+			) owner
+		) claims
 	), '[]'::json)
 	FROM hosts h LEFT JOIN host_address_revisions rev ON rev.host_id=h.id WHERE h.id = $1`
 
@@ -136,9 +142,10 @@ func addressCandidates(
 	}
 	var rows []struct {
 		HostAddressCandidate
-		Key      string `json:"key"`
-		MACOnly  bool   `json:"mac_only"`
-		CanMerge bool   `json:"can_merge"`
+		Key       string `json:"key"`
+		MACOnly   bool   `json:"mac_only"`
+		Unclaimed bool   `json:"unclaimed"`
+		CanMerge  bool   `json:"can_merge"`
 	}
 	if err := json.Unmarshal(raw, &rows); err != nil {
 		return nil, 0, fmt.Errorf("decode host address candidates: %w", err)
@@ -152,6 +159,12 @@ func addressCandidates(
 			continue
 		}
 		if row.CanMerge {
+			// Merge already excludes claims by other devices. A replacement
+			// must also be distinct from the incumbent's known addresses.
+			if row.Unclaimed {
+				candidates[i].ReplaceAvailable = true
+				candidates[i].ReplaceVendor = oui.VendorFor(row.CandidateMAC)
+			}
 			candidates[i].MergeAvailable = true
 			candidates[i].MergeVendor = row.IncumbentVendor
 			if row.IncumbentVendor == "" || row.IncumbentVendor == oui.VendorFor(row.IncumbentMAC) {

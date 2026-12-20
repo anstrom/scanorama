@@ -16,6 +16,7 @@ import (
 // HostAddressDecisionRecord describes one review at a single address.
 // Report is the observation used for that decision, even if more arrived later.
 type HostAddressDecisionRecord struct {
+	ReplacementHostID *uuid.UUID        `json:"replacement_host_id,omitempty"`
 	CandidateID       uuid.UUID         `json:"candidate_id"`
 	IPAddress         string            `json:"ip_address"`
 	IncumbentDeviceID *uuid.UUID        `json:"incumbent_device_id,omitempty"`
@@ -35,6 +36,7 @@ const hostAddressHistorySQL = `
 		COALESCE((SELECT json_agg(json_build_object(
 			'candidate_id', d.candidate_id, 'ip_address', host(d.observed_ip),
 			'incumbent_device_id', d.incumbent_device_id, 'action', d.action,
+			'replacement_host_id', d.replacement_host_id,
 			'incumbent_mac', CASE WHEN d.incumbent_evidence->>'mac' ~ '^([0-9a-f]{2}:){5}[0-9a-f]{2}$'
 				THEN d.incumbent_evidence->>'mac' END,
 			'candidate_mac', CASE WHEN d.candidate_evidence->>'mac' ~ '^([0-9a-f]{2}:){5}[0-9a-f]{2}$'
@@ -46,7 +48,8 @@ const hostAddressHistorySQL = `
 			'actor_kind', d.actor_kind,
 			'decided_at', to_char(d.decided_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
 		) ORDER BY d.decided_at DESC, d.candidate_id) FROM (
-			SELECT candidate_id, observed_ip, incumbent_device_id, action, incumbent_evidence, candidate_evidence,
+			SELECT replacement_host_id, candidate_id, observed_ip, incumbent_device_id, action,
+				incumbent_evidence, candidate_evidence,
 				observation_kind, run_id, observer_kind, observer_id, observer_name, observed_at, actor_kind, decided_at
 			FROM host_address_decisions WHERE host_id=h.id
 			ORDER BY decided_at DESC, candidate_id LIMIT $2 OFFSET $3
