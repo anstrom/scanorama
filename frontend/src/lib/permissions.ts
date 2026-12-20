@@ -1,3 +1,4 @@
+import { createContext, createElement, useContext, type ReactNode } from "react";
 import { useAuth, type SessionUser } from "./auth";
 
 // What a web UI session with a role may do, mirroring the server's check
@@ -103,6 +104,25 @@ export function roleAllows(
   return OPERATOR[resourceForPath(path)].includes(action);
 }
 
+const ReadOnlyScopeContext = createContext(false);
+
+/**
+ * Marks a subtree as read-only whatever the session's role: useCan inside it
+ * answers false for every method but GET, so the controls it gates (edits,
+ * scans, deletes, decisions) are not offered. Used for records that must not
+ * change, such as a historical host.
+ */
+export function ReadOnlyScope({
+  readOnly = true,
+  children,
+}: {
+  readOnly?: boolean;
+  children: ReactNode;
+}) {
+  const inherited = useContext(ReadOnlyScopeContext);
+  return createElement(ReadOnlyScopeContext.Provider, { value: inherited || readOnly }, children);
+}
+
 /**
  * Whether this browser's session may send a method request to path. Sessions
  * without a role (API keys, or auth off) are not limited. Admin-only paths
@@ -110,7 +130,9 @@ export function roleAllows(
  * admin page directly does not fetch it before the role is known.
  */
 export function useCan(method: Method, path: string): boolean {
+  const readOnly = useContext(ReadOnlyScopeContext);
   const { user, sessionKnown } = useAuth();
+  if (readOnly && method !== "GET") return false;
   if (isAdminOnlyPath(path) && !sessionKnown) return false;
   if (!user?.role) return true;
   return roleAllows(user.role, method, path);

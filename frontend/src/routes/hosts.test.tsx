@@ -277,20 +277,34 @@ vi.mock("@tanstack/react-router", async (importOriginal) => {
     }: {
       to: string;
       params?: Record<string, string>;
-      search?: Record<string, string | undefined>;
+      search?:
+        | Record<string, unknown>
+        | ((prev: Record<string, unknown>) => Record<string, unknown>);
       children: ReactNode;
       className?: string;
     }) => {
       const resolved = params
         ? to.replace(/\$(\w+)/g, (_, k) => params[k] ?? "")
         : to;
+      // A search reducer applies to the current URL, as the router's would;
+      // following such a link navigates in the in-memory URL state.
+      const resolvedSearch =
+        typeof search === "function" ? search(urlState.search) : search;
       const query = new URLSearchParams(
-        Object.entries(search ?? {}).filter(
-          (e): e is [string, string] => e[1] != null,
-        ),
+        Object.entries(resolvedSearch ?? {})
+          .filter((e) => e[1] != null)
+          .map(([k, v]) => [k, String(v)]),
       ).toString();
       return (
-        <a href={`#${resolved}${query ? `?${query}` : ""}`} className={className}>
+        <a
+          href={`#${resolved}${query ? `?${query}` : ""}`}
+          className={className}
+          onClick={(e) => {
+            if (typeof search !== "function") return;
+            e.preventDefault();
+            void urlState.navigate({ to, search });
+          }}
+        >
           {children}
         </a>
       );
@@ -3311,5 +3325,237 @@ describe("HostsPage URL state", () => {
       expect(within(panel).queryByRole("button", { name: "alerts" })).not.toBeInTheDocument();
       expect(vi.mocked(useHostAlertRules)).not.toHaveBeenCalled();
     });
+  });
+});
+
+// #1484: a retired host's details are history — shown, never changed.
+describe("historical host details", () => {
+  const CURRENT_ID = "11111111-2222-4333-8444-555555555555";
+  const OLD_ID = "22222222-3333-4444-8555-666666666666";
+  const RETIRED_AT = "2026-11-02T10:15:00Z";
+  const historicalHost = {
+    ...mockFullHost,
+    notes: "rack 4",
+    exclude_scheduled_scans: true,
+    tags: ["prod"],
+    device_id: "dev-1",
+    device_name: "Router",
+    retired_at: RETIRED_AT,
+    current_host_id: CURRENT_ID,
+  };
+  const currentHost = {
+    ...mockFullHost,
+    id: CURRENT_ID,
+    ip_address: "192.168.1.1",
+    tags: ["prod"],
+    device_id: "dev-1",
+    device_name: "Router",
+  };
+
+  function signInAdmin() {
+    markSignedIn({ display_name: "Ada", auth_method: "oidc", role: "admin" });
+  }
+
+  /** Serves the historical record for host-1 and the current host by its ID. */
+  function serveHosts(historical: Record<string, unknown> = historicalHost) {
+    mockUseHost.mockImplementation(((id: string) =>
+      makeUseHostResult({ data: id === CURRENT_ID ? currentHost : historical })) as never);
+  }
+
+  async function openHistorical(historical?: Record<string, unknown>) {
+    serveHosts(historical);
+    urlState.reset({ status: "up", hostId: "host-1" });
+    render(<HostsPage />);
+    return screen.getByRole("dialog", { name: /host details/i });
+  }
+
+  /** Asserts the panel offers no control that would change the host. */
+  function expectNoWriteControls(panel: HTMLElement) {
+    for (const name of [
+      "Scan",
+      /smart scan/i,
+      /delete host/i,
+      "Detach",
+      /add to group/i,
+      /reclassify/i,
+      "Edit OS",
+      "Edit",
+      "Edit notes",
+      'Remove tag "prod"',
+      /refresh identity now/i,
+      /^(Merge|Keep)/,
+      "+ Add Rule",
+      "Delete alert rule",
+    ]) {
+      expect(within(panel).queryByRole("button", { name })).not.toBeInTheDocument();
+    }
+    expect(within(panel).queryByRole("combobox", { name: "Device type" })).not.toBeInTheDocument();
+    expect(within(panel).queryByRole("textbox", { name: "Custom name" })).not.toBeInTheDocument();
+    expect(within(panel).queryByLabelText("Exclude from scheduled scans")).not.toBeInTheDocument();
+  }
+
+  beforeEach(() => {
+    signInAdmin();
+    vi.mocked(useHostIdentityMatches).mockReturnValue({
+      data: { data: [{ host_id: "peer", ip_address: "192.0.2.8", evidence_version: "v1" }] },
+      isLoading: false,
+      isError: false,
+    } as unknown as ReturnType<typeof useHostIdentityMatches>);
+    vi.mocked(useHostAddressCandidates).mockReturnValue({
+      data: {
+        data: [{
+          id: "cand-1",
+          ip_address: "192.0.2.9",
+          candidate_mac: "02:00:00:00:00:02",
+          evidence_version: "v1",
+        }],
+      },
+      isLoading: false,
+      isError: false,
+    } as unknown as ReturnType<typeof useHostAddressCandidates>);
+    vi.mocked(useHostIdentityDecisions).mockReturnValue({
+      data: { data: [{ id: "d1", action: "merge", result_device_name: "Printer" }] },
+      isLoading: false,
+      isError: false,
+    } as unknown as ReturnType<typeof useHostIdentityDecisions>);
+    vi.mocked(useHostAlertRules).mockReturnValue({
+      data: [{ id: "rule-1", trigger: "offline", channel_url: "https://hooks.example/a", enabled: true }],
+      isLoading: false,
+      isError: false,
+    } as unknown as ReturnType<typeof useHostAlertRules>);
+  });
+
+  it("marks the record historical with its retirement time", async () => {
+    const panel = await openHistorical();
+    const notice = within(panel).getByRole("note", { name: "Historical record" });
+    expect(notice).toHaveTextContent(/Historical record — read-only/);
+    expect(within(notice).getByText(new Date(RETIRED_AT).toLocaleString()))
+      .toHaveAttribute("datetime", RETIRED_AT);
+    expect(notice).toHaveTextContent(/former occupant of this address/);
+    // The last status is labeled as recorded, not shown as the live status.
+    expect(within(panel).getByText("Last recorded status")).toBeInTheDocument();
+    expect(within(panel).queryByText("Status", { exact: true })).not.toBeInTheDocument();
+    expect(within(panel).queryByText("Excluded from scheduled scans")).not.toBeInTheDocument();
+  });
+
+  it("offers an admin no control that changes the record, on any tab", async () => {
+    const panel = await openHistorical();
+    expectNoWriteControls(panel);
+    await userEvent.click(within(panel).getByRole("button", { name: "identity" }));
+    expectNoWriteControls(panel);
+    await userEvent.click(within(panel).getByRole("button", { name: "alerts" }));
+    expect(within(panel).getByText("https://hooks.example/a")).toBeInTheDocument();
+    expectNoWriteControls(panel);
+  });
+
+  it("keeps history and evidence readable", async () => {
+    const panel = await openHistorical();
+    expect(within(panel).getByText("rack 4")).toBeInTheDocument();
+    expect(within(panel).getByText("prod")).toBeInTheDocument();
+    expect(within(panel).getByRole("link", { name: "Router" })).toBeInTheDocument();
+    expect(within(panel).getByRole("link", { name: "quick-scan" })).toBeInTheDocument();
+    expect(within(panel).getByRole("checkbox", { name: /select scan quick-scan/i })).toBeEnabled();
+    await userEvent.click(within(panel).getByRole("button", { name: "identity" }));
+    expect(within(panel).getByRole("region", { name: "Conflicting MAC reports" })).toBeInTheDocument();
+    await userEvent.click(within(panel).getByRole("button", { name: "Address decision history" }));
+    expect(within(panel).getByText(/^Merged into/)).toHaveTextContent("Merged into device Printer");
+  });
+
+  it("opens the current host, keeping the list filters", async () => {
+    const panel = await openHistorical();
+    const link = within(panel).getByRole("link", { name: /open current host/i });
+    expect(link).toHaveAttribute("href", `#/hosts?status=up&hostId=${CURRENT_ID}`);
+    await userEvent.click(link);
+    expect(urlState.search).toEqual({ status: "up", hostId: CURRENT_ID, certPort: undefined });
+
+    // The current host is live again: no notice, and its controls return.
+    const current = screen.getByRole("dialog", { name: /host details/i });
+    expect(within(current).queryByRole("note", { name: "Historical record" })).not.toBeInTheDocument();
+    expect(within(current).getByRole("button", { name: "Scan" })).toBeInTheDocument();
+    expect(within(current).getByRole("button", { name: /delete host/i })).toBeInTheDocument();
+    expect(within(current).getByRole("combobox", { name: "Device type" })).toBeInTheDocument();
+
+    // Back returns to the historical record, read-only again.
+    act(() => urlState.back());
+    const back = screen.getByRole("dialog", { name: /host details/i });
+    expect(within(back).getByRole("note", { name: "Historical record" })).toBeInTheDocument();
+    expectNoWriteControls(back);
+  });
+
+  it.each([
+    ["no current owner", undefined],
+    ["an ID that is not a UUID", "host-2"],
+    ["its own ID", OLD_ID],
+  ])("omits the current host link for %s", (_, current_host_id) => {
+    serveHosts({ ...historicalHost, id: OLD_ID, current_host_id });
+    urlState.reset({ hostId: OLD_ID });
+    render(<HostsPage />);
+    const panel = screen.getByRole("dialog", { name: /host details/i });
+    const notice = within(panel).getByRole("note", { name: "Historical record" });
+    expect(within(notice).queryByRole("link")).not.toBeInTheDocument();
+    expect(notice).toHaveTextContent("No current host at this address.");
+    expectNoWriteControls(panel);
+  });
+
+  it.each(["initial", "repeat"])("closes the %s host scan dialog on retirement", async (step) => {
+    mockUseHost.mockReturnValue(makeUseHostResult());
+    urlState.reset({ hostId: "host-1" });
+    const { rerender } = render(<HostsPage />);
+    const panel = screen.getByRole("dialog", { name: /host details/i });
+    await userEvent.click(within(panel).getByRole("button", { name: "Scan" }));
+    if (step === "repeat") {
+      await userEvent.click(screen.getByRole("button", { name: "Submit scan" }));
+      await userEvent.click(screen.getByRole("button", { name: "Rescan targets" }));
+    }
+    expect(screen.getByTestId("run-scan-modal")).toBeInTheDocument();
+
+    mockUseHost.mockReturnValue(makeUseHostResult({ data: historicalHost }));
+    rerender(<HostsPage />);
+    expect(screen.queryByTestId("run-scan-modal")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Rescan targets" })).not.toBeInTheDocument();
+  });
+
+  it("drops the controls when an open host is retired", async () => {
+    mockUseHost.mockReturnValue(makeUseHostResult());
+    mockUseSmartScanStage.mockReturnValue({
+      data: { stage: "os_detection" },
+      isLoading: false,
+    } as unknown as ReturnType<typeof useSmartScanStage>);
+    urlState.reset({ hostId: "host-1" });
+    const { rerender } = render(<HostsPage />);
+    let panel = screen.getByRole("dialog", { name: /host details/i });
+    expect(within(panel).getByRole("button", { name: "Scan" })).toBeInTheDocument();
+
+    await userEvent.click(within(panel).getByRole("button", { name: /smart scan/i }));
+    expect(screen.getByTestId("smart-scan-preview-modal")).toBeInTheDocument();
+    mockUseHost.mockReturnValue(makeUseHostResult({ data: historicalHost }));
+    rerender(<HostsPage />);
+    panel = screen.getByRole("dialog", { name: /host details/i });
+    expect(within(panel).getByRole("note", { name: "Historical record" })).toBeInTheDocument();
+    expect(screen.queryByTestId("smart-scan-preview-modal")).not.toBeInTheDocument();
+    expectNoWriteControls(panel);
+  });
+
+  it.each([
+    ["loading", { data: undefined, isLoading: true }],
+    ["stale after a failed refetch", { isError: true, error: new ApiError(500, { message: "boom" }) }],
+    ["failed", { data: undefined, isError: true, error: new ApiError(500, { message: "boom" }) }],
+  ])("offers no controls while the detail is %s", async (_, result) => {
+    mockUseHost.mockReturnValue(makeUseHostResult(result));
+    // A list row: its fields show at once, before the detail says whether
+    // the host is retired.
+    urlState.reset({ hostId: "host-1" });
+    render(<HostsPage />);
+    expectNoWriteControls(screen.getByRole("dialog", { name: /host details/i }));
+  });
+
+  it("offers no controls on an ID-only link before the detail loads", async () => {
+    mockUseHost.mockReturnValue(makeUseHostResult({ data: undefined, isLoading: true }));
+    urlState.reset({ hostId: CURRENT_ID });
+    mockUseHosts.mockReturnValue(makeUseHostsResult({ data: { data: [], pagination: { total_pages: 0 } } }));
+    render(<HostsPage />);
+    const panel = screen.getByRole("dialog", { name: /host details/i });
+    expect(within(panel).getByRole("status")).toHaveTextContent("Loading host details…");
+    expectNoWriteControls(panel);
   });
 });

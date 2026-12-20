@@ -4,6 +4,7 @@ import { Button } from "../../components/button";
 import { useToast } from "../../components/toast-provider";
 import { Skeleton } from "../../components";
 import { cn } from "../../lib/utils";
+import { useCan } from "../../lib/permissions";
 import {
   useHostAlertRules,
   useCreateAlertRule,
@@ -27,6 +28,8 @@ export function AlertsSection({ hostID }: { hostID: string }) {
   const { data: rules = [], isLoading, isError } = useHostAlertRules(hostID);
   const { mutateAsync: createRule, isPending: isCreating } = useCreateAlertRule();
   const { mutateAsync: deleteRule, isPending: isDeleting } = useDeleteAlertRule();
+  const canCreate = useCan("POST", "/alerts");
+  const canDelete = useCan("DELETE", "/alerts/x");
 
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState<{ trigger: "online" | "offline" | "both"; channel_url: string }>({
@@ -69,16 +72,16 @@ export function AlertsSection({ hostID }: { hostID: string }) {
     <section>
       <div className="flex items-center justify-between mb-3">
         <h3 className="text-xs font-medium text-text-primary">Alert Rules</h3>
-        <button
+        {canCreate && <button
           type="button"
           onClick={() => setShowForm((v) => !v)}
           className="text-xs text-accent hover:underline"
         >
           {showForm ? "Cancel" : "+ Add Rule"}
-        </button>
+        </button>}
       </div>
 
-      {showForm && (
+      {canCreate && showForm && (
         <div className="mb-4 p-3 rounded border border-border bg-surface space-y-2">
           <div className="flex gap-2">
             <div className="flex-1">
@@ -152,7 +155,7 @@ export function AlertsSection({ hostID }: { hostID: string }) {
               {!rule.enabled && (
                 <span className="text-[10px] text-text-muted shrink-0">(disabled)</span>
               )}
-              <button
+              {canDelete && <button
                 type="button"
                 aria-label="Delete alert rule"
                 onClick={() => void handleDelete(rule)}
@@ -160,7 +163,7 @@ export function AlertsSection({ hostID }: { hostID: string }) {
                 className="shrink-0 p-0.5 text-text-muted hover:text-danger transition-colors"
               >
                 <X className="h-3 w-3" />
-              </button>
+              </button>}
             </div>
           ))}
         </div>
