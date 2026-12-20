@@ -121,10 +121,19 @@ func (r *HostRepository) RecordMACConflict(ctx context.Context, report MACConfli
 
 // A display name can change between deliveries. The observer ID, time and
 // reported evidence must agree, and the original name stays in the snapshot.
+// A merged report is intentionally present in both histories. Only the
+// original candidate can establish an exact replay in that case.
 func (report MACConflictReport) replay(ctx context.Context, tx *sqlx.Tx) (uuid.UUID, error) {
 	const query = `
-		SELECT NULL::uuid, false AS same_report FROM host_observations
-		WHERE host_id = $1 AND observation_kind = 'enrichment' AND run_id = $2
+		SELECT NULL::uuid, false AS same_report FROM host_observations a
+		WHERE a.host_id = $1 AND a.observation_kind = 'enrichment' AND a.run_id = $2
+			AND NOT EXISTS (
+				SELECT 1 FROM host_address_candidate_observations o
+				JOIN host_address_decisions d USING (host_id, candidate_id)
+				WHERE d.action = 'merge' AND o.host_id = a.host_id AND o.run_id = a.run_id
+					AND o.observation_kind = a.observation_kind AND o.observer_id = a.observer_id
+					AND o.observed_at = a.observed_at
+			)
 		UNION ALL
 		SELECT c.id, o.observer_id = $3 AND o.observed_at = $4
 			AND c.candidate_evidence = jsonb_build_object('mac', $5::text)

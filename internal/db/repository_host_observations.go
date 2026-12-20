@@ -40,7 +40,8 @@ type HostObservationHistory struct {
 // PostgreSQL use the history index and only check job links for selected rows.
 const hostObservationHistorySQL = `
 	WITH sightings AS NOT MATERIALIZED (
-		SELECT observer_id, observer_kind, observer_name, observed_at, recorded_at,
+		SELECT observer_id, observer_kind, observer_name, observed_at AS sort_time, recorded_at,
+			to_char(observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS observed_at,
 			observation_kind, run_id, created_host, host(observed_ip) AS observed_ip, device_id_at_observation,
 			CASE observation_kind
 				WHEN 'discovery' THEN EXISTS (SELECT 1 FROM discovery_jobs WHERE id = o.run_id)
@@ -55,10 +56,10 @@ const hostObservationHistorySQL = `
 			SELECT * FROM sightings WHERE created_host AND observation_kind = 'discovery'
 		) discovery_row),
 		'last_observed_by', (SELECT row_to_json(latest) FROM (
-			SELECT * FROM sightings ORDER BY observed_at DESC, run_id DESC, observation_kind LIMIT 1
+			SELECT * FROM sightings ORDER BY sort_time DESC, run_id DESC, observation_kind LIMIT 1
 		) latest),
 		'data', COALESCE((SELECT json_agg(page) FROM (
-			SELECT * FROM sightings ORDER BY observed_at DESC, run_id DESC, observation_kind LIMIT $2 OFFSET $3
+			SELECT * FROM sightings ORDER BY sort_time DESC, run_id DESC, observation_kind LIMIT $2 OFFSET $3
 		) page), '[]'::json)
 	) FROM hosts WHERE id = $1`
 

@@ -13,6 +13,7 @@ import (
 	"github.com/jmoiron/sqlx"
 
 	apierrors "github.com/anstrom/scanorama/internal/errors"
+	"github.com/anstrom/scanorama/internal/oui"
 )
 
 // HostAddressReport identifies the source of one held observation. Its name
@@ -29,6 +30,9 @@ type HostAddressReport struct {
 // HostAddressCandidate compares MACs at the time of the conflict. The
 // incumbent may since have acquired another MAC or device link.
 type HostAddressCandidate struct {
+	MergeAvailable    bool              `json:"merge_available"`
+	IncumbentVendor   string            `json:"incumbent_vendor,omitempty"`
+	MergeVendor       string            `json:"merge_vendor,omitempty"`
 	EvidenceVersion   string            `json:"evidence_version,omitempty"`
 	ID                uuid.UUID         `json:"id"`
 	IPAddress         string            `json:"ip_address"`
@@ -40,6 +44,9 @@ type HostAddressCandidate struct {
 	FirstReport       HostAddressReport `json:"first_report"`
 	LatestReport      HostAddressReport `json:"latest_report"`
 }
+
+const reviewableReportTime = `observed_at >= TIMESTAMPTZ '0001-01-01 00:00:00+00'
+			AND observed_at < TIMESTAMPTZ '10000-01-01 00:00:00+00'`
 
 // Page comparisons, not individual reports. Count and page share a snapshot.
 // Use opposite ends of the same ordering for the two source records, even
@@ -53,10 +60,10 @@ const hostAddressCandidatesSQL = `
 				'observed_at', to_char(observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
 			) AS report
 		FROM host_address_candidate_observations
-		WHERE host_id = $1 AND observed_at >= TIMESTAMPTZ '0001-01-01 00:00:00+00'
-			AND observed_at < TIMESTAMPTZ '10000-01-01 00:00:00+00'
+		WHERE host_id = $1 AND ` + reviewableReportTime + `
 	), pending AS (
 		SELECT c.id, c.incumbent_device_id, c.incumbent_revision, c.evidence_key,
+			bool_and(o.observation_kind='enrichment') AS enrichment_only,
 			c.incumbent_evidence - 'mac' = '{}'::jsonb AND c.candidate_evidence - 'mac' = '{}'::jsonb AS mac_only,
 			c.incumbent_evidence->>'mac' AS incumbent_mac,
 			c.candidate_evidence->>'mac' AS candidate_mac, count(*) AS report_count, max(o.observed_at) AS latest
@@ -78,6 +85,19 @@ const hostAddressCandidatesSQL = `
 	SELECT (SELECT count(*) FROM pending), COALESCE((
 		SELECT json_agg(json_build_object(
 			'key', p.evidence_key, 'mac_only', p.mac_only,
+			'incumbent_vendor', h.vendor,
+			'can_merge', p.enrichment_only AND NOT EXISTS (
+				SELECT 1 FROM reports r JOIN host_observations a
+					ON a.host_id=$1 AND a.observation_kind=r.observation_kind AND a.run_id=r.run_id
+				WHERE r.candidate_id=p.id
+			) AND NOT EXISTS (
+				SELECT 1 FROM device_known_macs m WHERE m.mac_address = p.candidate_mac::macaddr
+					AND m.device_id IS DISTINCT FROM h.device_id
+			) AND NOT EXISTS (
+				SELECT 1 FROM hosts other WHERE other.mac_address = p.candidate_mac::macaddr
+					AND other.retired_at IS NULL AND other.device_id IS NOT NULL
+					AND other.device_id IS DISTINCT FROM h.device_id
+			),
 			'id', p.id, 'ip_address', host(h.ip_address), 'incumbent_device_id', p.incumbent_device_id,
 			'incumbent_mac', p.incumbent_mac, 'candidate_mac', p.candidate_mac,
 			'incumbent_changed', COALESCE(rev.revision, 0) <> p.incumbent_revision
@@ -116,8 +136,9 @@ func addressCandidates(
 	}
 	var rows []struct {
 		HostAddressCandidate
-		Key     string `json:"key"`
-		MACOnly bool   `json:"mac_only"`
+		Key      string `json:"key"`
+		MACOnly  bool   `json:"mac_only"`
+		CanMerge bool   `json:"can_merge"`
 	}
 	if err := json.Unmarshal(raw, &rows); err != nil {
 		return nil, 0, fmt.Errorf("decode host address candidates: %w", err)
@@ -130,11 +151,18 @@ func addressCandidates(
 			individualMAC(row.CandidateMAC) == "" {
 			continue
 		}
+		if row.CanMerge {
+			candidates[i].MergeAvailable = true
+			candidates[i].MergeVendor = row.IncumbentVendor
+			if row.IncumbentVendor == "" || row.IncumbentVendor == oui.VendorFor(row.IncumbentMAC) {
+				candidates[i].MergeVendor = oui.VendorFor(row.CandidateMAC)
+			}
+		}
 		snapshot, err := json.Marshal(struct {
 			HostID    uuid.UUID
 			Key       string
 			Candidate HostAddressCandidate
-		}{hostID, row.Key, row.HostAddressCandidate})
+		}{hostID, row.Key, candidates[i]})
 		if err != nil {
 			return nil, 0, fmt.Errorf("encode address comparison: %w", err)
 		}

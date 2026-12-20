@@ -161,6 +161,9 @@ func (r *DeviceRepository) listKnownMACs(ctx context.Context, deviceID uuid.UUID
 		if err := rows.Scan(&m.ID, &m.DeviceID, &m.MACAddress, &m.FirstSeen, &m.LastSeen); err != nil {
 			return nil, fmt.Errorf("scan known mac: %w", err)
 		}
+		// Report times are validated in UTC. The database session offset
+		// can move a valid instant beyond the year range allowed by JSON.
+		m.FirstSeen, m.LastSeen = m.FirstSeen.UTC(), m.LastSeen.UTC()
 		result = append(result, m)
 	}
 	return result, rows.Err()

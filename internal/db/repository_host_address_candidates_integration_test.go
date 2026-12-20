@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	apierrors "github.com/anstrom/scanorama/internal/errors"
+	"github.com/anstrom/scanorama/internal/oui"
 )
 
 func (f *macConflictFixture) pending(t *testing.T, offset, limit int, wantTotal int64) []HostAddressCandidate {
@@ -40,6 +41,7 @@ func TestHostAddressCandidatesProvenance(t *testing.T) {
 	}
 	require.Len(t, page[0].EvidenceVersion, 64)
 	assert.Equal(t, HostAddressCandidate{
+		MergeAvailable: true, MergeVendor: oui.VendorFor(macConflictCandidate),
 		EvidenceVersion: page[0].EvidenceVersion,
 		ID:              id, IPAddress: macConflictIP, IncumbentDeviceID: &f.device,
 		IncumbentMAC: macConflictIncumbent, CandidateMAC: macConflictCandidate,
@@ -104,6 +106,8 @@ func TestHostAddressCandidatesOwnership(t *testing.T) {
 	original := f.pending(t, 0, 1, 1)[0]
 	assert.False(t, original.IncumbentChanged)
 	original.IncumbentChanged = true
+	original.MergeAvailable = false
+	original.MergeVendor = ""
 	original.EvidenceVersion = ""
 	_, err = f.database.ExecContext(f.ctx, "UPDATE hosts SET device_id = NULL WHERE id = $1", f.host)
 	require.NoError(t, err)
