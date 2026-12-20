@@ -121,10 +121,174 @@ describe("AddressCandidatesSection", () => {
 
   it("warns when the host's identity changed since the report", async () => {
     mockCandidates.mockReturnValue(result({
-      data: { data: [{ ...candidate, incumbent_changed: true }], pagination: { total_pages: 1 } },
+      data: {
+        data: [{ ...candidate, incumbent_changed: true, incumbent_first_report: first }],
+        pagination: { total_pages: 1 },
+      },
     }));
     await renderWithRouter(<AddressCandidatesSection hostId="a" />);
     expect(screen.getByText("Host identity changed since this comparison.")).toBeInTheDocument();
+    const stored = screen.getByLabelText("Stored MAC evidence");
+    expect(within(stored).getByText("Accepted sightings").nextElementSibling)
+      .toHaveTextContent("Sightings unavailable after an identity change.");
+    expect(within(stored).queryByText("Accepted sighting")).not.toBeInTheDocument();
+  });
+
+  describe("stored and reported evidence", () => {
+    const sides = () => {
+      const row = screen.getByRole("listitem");
+      return {
+        stored: within(within(row).getByLabelText("Stored MAC evidence")),
+        reported: within(within(row).getByLabelText("Reported MAC evidence")),
+      };
+    };
+    const withCandidate = (overrides: object) => mockCandidates.mockReturnValue(result({
+      data: { data: [{ ...candidate, ...overrides }], pagination: { total_pages: 1 } },
+    }));
+
+    it("shows the stored MAC's first and latest accepted sightings beside the reports", async () => {
+      withCandidate({
+        incumbent_first_report: { ...first, run_id: "accepted-1", observer_name: "Original server" },
+        incumbent_latest_report: { ...latest, run_id: "accepted-2", observer_name: "Office" },
+      });
+      await renderWithRouter(<AddressCandidatesSection hostId="a" />);
+      const { stored, reported } = sides();
+      expect(stored.getByText("Stored MAC at the time").nextElementSibling).toHaveTextContent("02:00:00:00:00:01");
+      const firstLine = stored.getByText("First accepted").nextElementSibling as HTMLElement;
+      expect(firstLine).toHaveTextContent("Original server");
+      expect(firstLine).toHaveTextContent("scan");
+      expect(firstLine.querySelector("time")).toHaveAttribute("datetime", first.observed_at);
+      const latestLine = stored.getByText("Latest accepted").nextElementSibling as HTMLElement;
+      expect(latestLine).toHaveTextContent("Office (agent)");
+      expect(reported.getByText("lab-agent")).toBeInTheDocument();
+      expect(latestLine.querySelector("time")).toHaveAttribute("datetime", latest.observed_at);
+      expect(reported.getByText("Reported MAC").nextElementSibling).toHaveTextContent("02:00:00:00:00:02");
+      expect(reported.getByText("First report")).toBeInTheDocument();
+      expect(reported.queryByText(/accepted/i)).not.toBeInTheDocument();
+    });
+
+    it("shows one accepted sighting when first and latest are the same run and kind", async () => {
+      withCandidate({ incumbent_first_report: first, incumbent_latest_report: { ...first } });
+      await renderWithRouter(<AddressCandidatesSection hostId="a" />);
+      const { stored } = sides();
+      expect(stored.getByText("Accepted sighting").nextElementSibling).toHaveTextContent("Scanorama server");
+      expect(stored.queryByText("First accepted")).not.toBeInTheDocument();
+      expect(stored.queryByText("Latest accepted")).not.toBeInTheDocument();
+    });
+
+    it("keeps two sightings from one run when the observation kind differs", async () => {
+      withCandidate({
+        incumbent_first_report: first,
+        incumbent_latest_report: { ...first, observation_kind: "enrichment" },
+      });
+      await renderWithRouter(<AddressCandidatesSection hostId="a" />);
+      const { stored } = sides();
+      expect(stored.getByText("First accepted").nextElementSibling).toHaveTextContent("scan");
+      expect(stored.getByText("Latest accepted").nextElementSibling).toHaveTextContent("enrichment");
+    });
+
+    it("says when the stored MAC has no matching sighting available", async () => {
+      await renderWithRouter(<AddressCandidatesSection hostId="a" />);
+      expect(sides().stored.getByText("Accepted sightings").nextElementSibling)
+        .toHaveTextContent("No matching sighting available.");
+    });
+
+    it("says when there is no stored MAC to compare", async () => {
+      withCandidate({ incumbent_mac: undefined });
+      await renderWithRouter(<AddressCandidatesSection hostId="a" />);
+      const { stored } = sides();
+      expect(stored.getByText("Stored MAC at the time").nextElementSibling).toHaveTextContent("None");
+      expect(stored.getByText("Accepted sightings").nextElementSibling).toHaveTextContent("No stored MAC to compare.");
+    });
+
+    it("marks the reporter unknown when no report details are available", async () => {
+      withCandidate({ first_report: undefined, latest_report: undefined, report_count: 2 });
+      await renderWithRouter(<AddressCandidatesSection hostId="a" />);
+      expect(sides().reported.getByText("Reported by").nextElementSibling).toHaveTextContent("Unknown");
+    });
+
+    it("shows the latest report alone when only it is known", async () => {
+      withCandidate({ first_report: undefined, latest_report: latest });
+      await renderWithRouter(<AddressCandidatesSection hostId="a" />);
+      const { reported } = sides();
+      expect(reported.getByText("Reported by").nextElementSibling).toHaveTextContent("lab-agent");
+      expect(reported.queryByText("First report")).not.toBeInTheDocument();
+    });
+  });
+
+  describe("current host settings", () => {
+    const host = {
+      id: "a",
+      device_id: "device-uuid-9",
+      device_name: "Edge box",
+      custom_name: "Core router",
+      tags: ["infra", "lab"],
+      os_source: "manual" as const,
+      os_name: "OpenWrt 23",
+      device_type: "access_point" as const,
+      device_type_source: "manual" as const,
+      ignore_scanning: true,
+    };
+    const networks = [
+      { id: "n1", cidr: "10.0.0.0/24", name: "dmz" },
+      { id: "n2", cidr: "10.0.0.0/16" },
+      { id: "n3", cidr: "10.0.0.0/8", name: "corp" },
+      { id: "n4", cidr: "0.0.0.0/0", name: "all" },
+    ];
+    const context = () => within(screen.getByText("Current host settings").parentElement as HTMLElement);
+
+    it("shows the loaded settings once, apart from the recorded evidence", async () => {
+      mockCandidates.mockReturnValue(result({
+        data: { data: [candidate, { ...candidate, id: "cand-2" }], pagination: { total_pages: 1 } },
+      }));
+      await renderWithRouter(<AddressCandidatesSection hostId="a" host={host} networks={networks} />);
+      expect(screen.getAllByText("Current host settings")).toHaveLength(1);
+      const c = context();
+      expect(c.getByText(/settings may have changed since the reports arrived/)).toBeInTheDocument();
+      expect(c.getByText("Networks").nextElementSibling)
+        .toHaveTextContent("10.0.0.0/24 (dmz), 10.0.0.0/16, 10.0.0.0/8 (corp) and 1 more");
+      expect(c.getByRole("link", { name: "Edge box" })).toHaveAttribute("href", "/devices/device-uuid-9");
+      expect(c.getByText("Custom label").nextElementSibling).toHaveTextContent("Core router");
+      expect(c.getByText("Tags").nextElementSibling).toHaveTextContent("infra, lab");
+      expect(c.getByText("Manual OS").nextElementSibling).toHaveTextContent("OpenWrt 23");
+      expect(c.getByText("Manual type").nextElementSibling).toHaveTextContent("access point");
+      expect(c.getByText("Scans").nextElementSibling).toHaveTextContent("Excluded from automatic scans");
+      for (const row of screen.getAllByRole("listitem")) {
+        expect(within(row).queryByText("Custom label")).not.toBeInTheDocument();
+      }
+    });
+
+    it.each(["Ubuntu", "Ubuntu 24.04"])("shows the manual version once for %s", async (name) => {
+      await renderWithRouter(
+        <AddressCandidatesSection
+          hostId="a"
+          host={{ ...host, os_name: name, os_version_detail: "24.04" }}
+        />,
+      );
+      expect(context().getByText("Manual OS").nextElementSibling).toHaveTextContent(/^Ubuntu 24\.04$/);
+    });
+
+    it("leaves out unset and inferred settings", async () => {
+      await renderWithRouter(
+        <AddressCandidatesSection
+          hostId="a"
+          host={{ id: "a", os_source: undefined, os_name: "Linux", device_type: "router",
+            device_type_source: "inferred", tags: [] }}
+          networks={[]}
+        />,
+      );
+      const c = context();
+      expect(c.getByText("Networks").nextElementSibling).toHaveTextContent("None registered");
+      expect(c.getByText("Device").nextElementSibling).toHaveTextContent("None");
+      for (const label of ["Custom label", "Tags", "Manual OS", "Manual type", "Scans"]) {
+        expect(c.queryByText(label)).not.toBeInTheDocument();
+      }
+    });
+
+    it("is absent without loaded host details or networks", async () => {
+      await renderWithRouter(<AddressCandidatesSection hostId="a" />);
+      expect(screen.queryByText("Current host settings")).not.toBeInTheDocument();
+    });
   });
 
   it("renders nothing when the first page is empty", async () => {

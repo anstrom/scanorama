@@ -14,8 +14,10 @@ import { useToast } from "../../components/toast-provider";
 import { useCan } from "../../lib/permissions";
 import { formatAbsoluteTime } from "../../lib/utils";
 
-type Candidate = components["schemas"]["db.HostAddressCandidate"];
 type Report = components["schemas"]["db.HostAddressReport"];
+type Candidate = components["schemas"]["db.HostAddressCandidate"];
+type Network = components["schemas"]["db.Network"];
+type HostSettings = components["schemas"]["handlers.HostResponse"];
 type Action = HostAddressCandidateDecision["action"];
 type Review = { action: Action; version: string; mac: string };
 
@@ -365,35 +367,94 @@ function CandidateDecision({ hostId, candidate }: { hostId: string; candidate: C
   );
 }
 
+// Sightings shows a first and latest report, or one line when both are the
+// same sighting (same run and observation kind) or only one is known.
+function Sightings({ first, latest, single, labels }: {
+  first?: Report;
+  latest?: Report;
+  single?: boolean;
+  labels: { one: string; first: string; latest: string };
+}) {
+  if (single || !first || !latest || sameReport(first, latest)) {
+    return <ReportLine label={labels.one} report={latest ?? first} />;
+  }
+  return (
+    <>
+      <ReportLine label={labels.first} report={first} />
+      <ReportLine label={labels.latest} report={latest} />
+    </>
+  );
+}
+
+const SIDE = "min-w-0 space-y-0.5 rounded bg-surface p-2";
+
+function StoredSide({ candidate }: { candidate: Candidate }) {
+  const { incumbent_mac, incumbent_changed, incumbent_first_report, incumbent_latest_report } = candidate;
+  const known = !!(incumbent_first_report || incumbent_latest_report);
+  let fallback = "";
+  if (incumbent_changed) fallback = "Sightings unavailable after an identity change.";
+  else if (!incumbent_mac) fallback = "No stored MAC to compare.";
+  else if (!known) fallback = "No matching sighting available.";
+  return (
+    <dl aria-label="Stored MAC evidence" className={SIDE}>
+      <dt className="text-text-muted">Stored MAC at the time</dt>
+      <dd className="font-mono text-text-primary">{incumbent_mac || "None"}</dd>
+      {fallback ? (
+        <>
+          <dt className="text-text-muted">Accepted sightings</dt>
+          <dd className="text-text-muted">{fallback}</dd>
+        </>
+      ) : (
+        <Sightings
+          first={incumbent_first_report}
+          latest={incumbent_latest_report}
+          labels={{ one: "Accepted sighting", first: "First accepted", latest: "Latest accepted" }}
+        />
+      )}
+    </dl>
+  );
+}
+
+function ReportedSide({ candidate }: { candidate: Candidate }) {
+  const { candidate_mac, first_report, latest_report } = candidate;
+  const count = candidate.report_count ?? 0;
+  return (
+    <dl aria-label="Reported MAC evidence" className={SIDE}>
+      <dt className="text-text-muted">Reported MAC</dt>
+      <dd className="font-mono text-text-primary">{candidate_mac ?? "—"}</dd>
+      <dt className="text-text-muted">Reports</dt>
+      <dd>{count}</dd>
+      {first_report || latest_report ? (
+        <Sightings
+          first={first_report}
+          latest={latest_report}
+          single={count <= 1}
+          labels={{ one: "Reported by", first: "First report", latest: "Latest report" }}
+        />
+      ) : (
+        <>
+          <dt className="text-text-muted">Reported by</dt>
+          <dd className="text-text-muted">Unknown</dd>
+        </>
+      )}
+    </dl>
+  );
+}
+
 function CandidateRow({ hostId, candidate, canDecide }: {
   hostId: string;
   candidate: Candidate;
   canDecide: boolean;
 }) {
-  const { ip_address, incumbent_mac, candidate_mac, first_report, latest_report } = candidate;
-  const count = candidate.report_count ?? 0;
-  const single = count <= 1 || sameReport(first_report, latest_report) || !first_report;
   return (
-    <li className="space-y-1.5 rounded border border-border p-3 [overflow-wrap:anywhere]">
+    <li className="@container space-y-1.5 rounded border border-border p-3 [overflow-wrap:anywhere]">
       <p className="font-mono font-medium text-text-primary">
-        <bdi>{ip_address ?? "—"}</bdi>
+        <bdi>{candidate.ip_address ?? "—"}</bdi>
       </p>
-      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5">
-        <dt className="text-text-muted">Stored MAC at the time</dt>
-        <dd className="font-mono">{incumbent_mac || "None"}</dd>
-        <dt className="text-text-muted">Reported MAC</dt>
-        <dd className="font-mono text-text-primary">{candidate_mac ?? "—"}</dd>
-        <dt className="text-text-muted">Reports</dt>
-        <dd>{count}</dd>
-        {single ? (
-          <ReportLine label="Reported by" report={latest_report ?? first_report} />
-        ) : (
-          <>
-            <ReportLine label="First report" report={first_report} />
-            <ReportLine label="Latest report" report={latest_report} />
-          </>
-        )}
-      </dl>
+      <div className="grid gap-2 @xs:grid-cols-2">
+        <StoredSide candidate={candidate} />
+        <ReportedSide candidate={candidate} />
+      </div>
       {candidate.incumbent_changed && (
         <p className="text-warning">
           Host identity changed since this comparison.
@@ -404,10 +465,105 @@ function CandidateRow({ hostId, candidate, canDecide }: {
   );
 }
 
+const MAX_NETWORKS = 3;
+
+function networkList(networks: Network[]) {
+  if (networks.length === 0) return "None registered";
+  const shown = networks.slice(0, MAX_NETWORKS).map((n) => (n.name ? `${n.cidr} (${n.name})` : n.cidr));
+  const more = networks.length - MAX_NETWORKS;
+  return shown.join(", ") + (more > 0 ? ` and ${more} more` : "");
+}
+
+function manualOS(host: HostSettings) {
+  const name = host.os_name || host.os_family || host.os || "";
+  const version = host.os_version_detail;
+  return version && !name.includes(version) ? `${name} ${version}`.trim() : name;
+}
+
+function scanOptOut(host: HostSettings) {
+  if (host.ignore_scanning) return "Excluded from automatic scans";
+  if (host.exclude_scheduled_scans) return "Excluded from scheduled scans";
+  return "";
+}
+
+// Reuse the panel’s current settings once for the whole page of comparisons.
+function CurrentContext({ host, networks }: { host?: HostSettings; networks?: Network[] }) {
+  if (!host && !networks) return null;
+  const os = host?.os_source === "manual" ? manualOS(host) : "";
+  const type = host?.device_type_source === "manual" ? host.device_type?.replaceAll("_", " ") : "";
+  const tags = host?.tags ?? [];
+  const optOut = host ? scanOptOut(host) : "";
+  return (
+    <div className="space-y-1 rounded border border-border/60 p-2">
+      <p className="font-medium text-text-primary">Current host settings</p>
+      <p className="text-text-muted">These settings may have changed since the reports arrived.</p>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 [overflow-wrap:anywhere]">
+        {networks && (
+          <>
+            <dt className="text-text-muted">Networks</dt>
+            <dd className="font-mono">{networkList(networks)}</dd>
+          </>
+        )}
+        {host && (
+          <>
+            <dt className="text-text-muted">Device</dt>
+            <dd>
+              {host.device_id ? (
+                <Link to="/devices/$id" params={{ id: host.device_id }} className="text-accent hover:underline">
+                  <bdi>{host.device_name || "Linked device"}</bdi>
+                </Link>
+              ) : (
+                <span className="text-text-muted">None</span>
+              )}
+            </dd>
+          </>
+        )}
+        {host?.custom_name && (
+          <>
+            <dt className="text-text-muted">Custom label</dt>
+            <dd><bdi className="text-text-primary">{host.custom_name}</bdi></dd>
+          </>
+        )}
+        {tags.length > 0 && (
+          <>
+            <dt className="text-text-muted">Tags</dt>
+            <dd>{tags.join(", ")}</dd>
+          </>
+        )}
+        {os && (
+          <>
+            <dt className="text-text-muted">Manual OS</dt>
+            <dd>{os}</dd>
+          </>
+        )}
+        {type && (
+          <>
+            <dt className="text-text-muted">Manual type</dt>
+            <dd className="capitalize">{type}</dd>
+          </>
+        )}
+        {optOut && (
+          <>
+            <dt className="text-text-muted">Scans</dt>
+            <dd>{optOut}</dd>
+          </>
+        )}
+      </dl>
+    </div>
+  );
+}
+
 // AddressCandidatesSection lists MAC addresses reported for this host's
 // address that differ from the one it has. Reviewers with host write access can keep a
 // report separate, or merge it or replace the host with a new one when allowed. Hide an empty first page.
-export function AddressCandidatesSection({ hostId }: { hostId: string }) {
+// The host panel passes the host and networks it has loaded as shared current context.
+export function AddressCandidatesSection({ hostId, host, networks }: {
+  hostId: string;
+  /** The host's loaded details; omit until they have loaded. */
+  host?: HostSettings;
+  /** The host's loaded network memberships. */
+  networks?: Network[];
+}) {
   const [page, setPage] = useState(1);
   const canDecide = useCan("POST", `/hosts/${hostId}/address-candidates`);
   const { data, isLoading, isError, refetch } = useHostAddressCandidates(hostId, page);
@@ -439,6 +595,7 @@ export function AddressCandidatesSection({ hostId }: { hostId: string }) {
             These reports are held separately. A different MAC alone does not prove
             that another device took over this address.
           </p>
+          <CurrentContext host={host} networks={networks} />
           <ul className="space-y-2">
             {candidates.map((candidate, index) => (
               <CandidateRow
