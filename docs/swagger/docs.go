@@ -4156,7 +4156,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Compare reported MACs with the MAC stored at the time of each conflict.\nCandidates are review evidence held apart from the inventory and never change the host record.\nfirst_report and latest_report are the earliest and latest reports by observation time.\nincumbent_changed means the stored MAC or device link differs from that original snapshot.\nevidence_version identifies the comparison for a keep_separate decision. It is omitted when\nthe conflict is outdated or its evidence is unavailable, and such a candidate cannot be decided.\nA retired host returns an empty list. This endpoint is read-only.",
+                "description": "Compare reported MACs with the MAC stored at the time of each conflict.\nCandidates are review evidence held apart from the inventory and never change the host record.\nfirst_report and latest_report are the earliest and latest reports by observation time.\nincumbent_changed means the address, MAC or device assignment changed since the comparison.\nReturning to the same values does not make an earlier comparison actionable again.\nevidence_version identifies the comparison for a keep_separate decision. It is omitted when\nthe conflict is outdated or its evidence is unavailable, and such a candidate cannot be decided.\nA retired host returns an empty list. This endpoint is read-only.",
                 "produces": [
                     "application/json"
                 ],
@@ -4231,7 +4231,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "keep_separate is the only action. It retains the candidate's evidence and leaves the\ncurrent host record, its MAC and device link unchanged. The candidate MAC does not become\na second active owner of the address.\nThe same address, incumbent MAC and candidate MAC pair is no longer offered for review.\nA report of a different MAC or device at the address may still prompt a new review.\nevidence_version must equal the candidate's evidence_version the reviewer saw. A candidate\nwithout one is outdated and cannot be decided. A changed comparison returns 409.\nExact retries have no effect.",
+                "description": "keep_separate is the only action. It retains the candidate's evidence and leaves the\ncurrent host record, its MAC and device link unchanged. The candidate MAC does not become\na second active owner of the address.\nFurther reports of this MAC pair stay resolved while the host identity remains unchanged.\nAfter reassignment a report starts a new comparison, even if the previous values return.\nevidence_version must equal the candidate's evidence_version the reviewer saw. A candidate\nwithout one is outdated and cannot be decided. A changed comparison returns 409.\nExact retries have no effect.",
                 "consumes": [
                     "application/json"
                 ],

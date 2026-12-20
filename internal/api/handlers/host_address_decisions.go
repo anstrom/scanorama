@@ -18,8 +18,8 @@ import (
 //	@Description	keep_separate is the only action. It retains the candidate's evidence and leaves the
 //	@Description	current host record, its MAC and device link unchanged. The candidate MAC does not become
 //	@Description	a second active owner of the address.
-//	@Description	The same address, incumbent MAC and candidate MAC pair is no longer offered for review.
-//	@Description	A report of a different MAC or device at the address may still prompt a new review.
+//	@Description	Further reports of this MAC pair stay resolved while the host identity remains unchanged.
+//	@Description	After reassignment a report starts a new comparison, even if the previous values return.
 //	@Description	evidence_version must equal the candidate's evidence_version the reviewer saw. A candidate
 //	@Description	without one is outdated and cannot be decided. A changed comparison returns 409.
 //	@Description	Exact retries have no effect.
