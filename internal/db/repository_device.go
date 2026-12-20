@@ -213,16 +213,30 @@ func (r *DeviceRepository) listAttachedHosts(ctx context.Context, deviceID uuid.
 	return result, rows.Err()
 }
 
-// AttachHost sets hosts.device_id = deviceID for the given host.
+// AttachHost links an unassigned host. Changing owners requires an explicit detach.
 func (r *DeviceRepository) AttachHost(ctx context.Context, deviceID, hostID uuid.UUID) error {
-	res, err := r.db.ExecContext(ctx,
-		`UPDATE hosts SET device_id = $1 WHERE id = $2`, deviceID, hostID)
+	// Check ownership under the same row lock used to write the link. A retry
+	// for the current owner succeeds without firing host update triggers.
+	const query = `WITH locked_host AS (
+		SELECT id, device_id FROM hosts WHERE id = $2 FOR NO KEY UPDATE
+	), attached AS (
+		UPDATE hosts h SET device_id = $1 FROM locked_host l
+		WHERE h.id = l.id AND l.device_id IS NULL
+		RETURNING h.id
+	)
+	SELECT CASE WHEN device_id IS NULL THEN EXISTS (SELECT 1 FROM attached)
+	            ELSE device_id = $1 END
+	FROM locked_host`
+	var linked bool
+	err := r.db.QueryRowContext(ctx, query, deviceID, hostID).Scan(&linked)
+	if stderrors.Is(err, sql.ErrNoRows) {
+		return errors.NewScanError(errors.CodeNotFound, "host not found")
+	}
 	if err != nil {
 		return sanitizeDBError("attach host", err)
 	}
-	n, _ := res.RowsAffected()
-	if n == 0 {
-		return errors.NewScanError(errors.CodeNotFound, "host not found")
+	if !linked {
+		return errors.ErrConflictWithReason("host", "detach the current device before attaching another")
 	}
 	return nil
 }

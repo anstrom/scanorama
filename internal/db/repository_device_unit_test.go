@@ -159,31 +159,37 @@ func TestDeviceRepository_DeleteDevice_NotFound(t *testing.T) {
 
 // ── AttachHost ────────────────────────────────────────────────────────────
 
-func TestDeviceRepository_AttachHost_Success(t *testing.T) {
-	db, mock := newMockDB(t)
-	deviceID, hostID := uuid.New(), uuid.New()
-
-	mock.ExpectExec(`UPDATE hosts SET device_id`).
-		WithArgs(deviceID, hostID).
-		WillReturnResult(sqlmock.NewResult(1, 1))
-
-	err := NewDeviceRepository(db).AttachHost(context.Background(), deviceID, hostID)
-
-	require.NoError(t, err)
-	require.NoError(t, mock.ExpectationsWereMet())
-}
-
-func TestDeviceRepository_AttachHost_NotFound(t *testing.T) {
-	db, mock := newMockDB(t)
-
-	mock.ExpectExec(`UPDATE hosts SET device_id`).
-		WillReturnResult(sqlmock.NewResult(0, 0))
-
-	err := NewDeviceRepository(db).AttachHost(context.Background(), uuid.New(), uuid.New())
-
-	require.Error(t, err)
-	assert.True(t, errors.IsCode(err, errors.CodeNotFound))
-	require.NoError(t, mock.ExpectationsWereMet())
+func TestDeviceRepository_AttachHost(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		rows *sqlmock.Rows
+		err  error
+		code errors.ErrorCode
+	}{
+		{"linked", sqlmock.NewRows([]string{"linked"}).AddRow(true), nil, ""},
+		{"different device", sqlmock.NewRows([]string{"linked"}).AddRow(false), nil, errors.CodeConflict},
+		{"missing host", sqlmock.NewRows([]string{"linked"}), nil, errors.CodeNotFound},
+		{"database failure", nil, fmt.Errorf("db offline"), errors.CodeDatabaseQuery},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db, mock := newMockDB(t)
+			deviceID, hostID := uuid.New(), uuid.New()
+			q := mock.ExpectQuery(`WITH locked_host AS .*FOR NO KEY UPDATE.*UPDATE hosts.*l.device_id IS NULL`).
+				WithArgs(deviceID, hostID)
+			if tc.err != nil {
+				q.WillReturnError(tc.err)
+			} else {
+				q.WillReturnRows(tc.rows)
+			}
+			err := NewDeviceRepository(db).AttachHost(context.Background(), deviceID, hostID)
+			if tc.code == "" {
+				assert.NoError(t, err)
+			} else {
+				assert.True(t, errors.IsCode(err, tc.code), "got %v", err)
+			}
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
 }
 
 // ── DetachHost ────────────────────────────────────────────────────────────

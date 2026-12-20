@@ -1561,7 +1561,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Associates a host with a device by setting hosts.device_id.",
+                "description": "Link an unassigned host. Repeating the same link succeeds. Detach before changing devices.",
                 "tags": [
                     "Devices"
                 ],
@@ -1603,6 +1603,12 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Host already linked to a different device",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }

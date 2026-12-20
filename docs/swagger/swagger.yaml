@@ -4398,7 +4398,8 @@ paths:
       tags:
       - Devices
     post:
-      description: Associates a host with a device by setting hosts.device_id.
+      description: Link an unassigned host. Repeating the same link succeeds. Detach
+        before changing devices.
       operationId: attachHost
       parameters:
       - description: Device ID
@@ -4426,6 +4427,10 @@ paths:
             $ref: '#/definitions/handlers.ErrorResponse'
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "409":
+          description: Host already linked to a different device
           schema:
             $ref: '#/definitions/handlers.ErrorResponse'
         "500":

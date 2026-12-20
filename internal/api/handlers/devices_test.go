@@ -408,6 +408,23 @@ func TestAttachHost_Success(t *testing.T) {
 	assert.Equal(t, http.StatusNoContent, w.Code)
 }
 
+func TestAttachHost_ConflictingDevice(t *testing.T) {
+	h, svc, ctrl := newDeviceHandlerWithMock(t)
+	defer ctrl.Finish()
+	deviceID, hostID := uuid.New(), uuid.New()
+	svc.EXPECT().AttachHost(gomock.Any(), deviceID, hostID).
+		Return(apierrors.ErrConflictWithReason("host", "detach the current device before attaching another"))
+
+	req := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/devices/%s/hosts/%s", deviceID, hostID), http.NoBody)
+	w := httptest.NewRecorder()
+	newDeviceRouter(h).ServeHTTP(w, req)
+	require.Equal(t, http.StatusConflict, w.Code)
+	var raw map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
+	assert.Equal(t, "Conflict", raw["error"])
+	assert.Contains(t, raw["message"], "detach the current device")
+}
+
 func TestAttachHost_InvalidDeviceID(t *testing.T) {
 	h, _, ctrl := newDeviceHandlerWithMock(t)
 	defer ctrl.Finish()
