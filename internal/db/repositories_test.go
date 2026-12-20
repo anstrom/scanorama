@@ -1843,9 +1843,10 @@ func TestHostRepository_GetHostScans_MatchesScanList(t *testing.T) {
 
 	hostID := uuid.New()
 	hostRepo := NewHostRepository(db)
-	require.NoError(t, hostRepo.CreateOrUpdate(ctx, &Host{
-		ID: hostID, IPAddress: IPAddr{IP: net.ParseIP(ip)}, Status: HostStatusUp,
-	}))
+	// The host must predate both backdated jobs for target-only attribution.
+	_, err := db.ExecContext(ctx, `INSERT INTO hosts(id, ip_address, status, first_seen)
+		VALUES ($1, $2, 'up', now() - interval '3 minutes')`, hostID, ip)
+	require.NoError(t, err)
 
 	scanRepo := NewScanRepository(db)
 	multi, err := scanRepo.CreateScan(ctx, CreateScanInput{

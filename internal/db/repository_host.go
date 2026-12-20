@@ -1016,19 +1016,15 @@ func (r *HostRepository) BulkDeleteHosts(ctx context.Context, ids []uuid.UUID) (
 	return n, nil
 }
 
-// hostScansFromWhere is the FROM and WHERE shared by GetHostScans and
-// getHostScansCount: the scan jobs that included host $1. A job included the
-// host when either
+// hostScansFromWhere keeps the page and count consistent. Group direct links
+// by job across occupants of this IP. A job spanning a handover can have
+// evidence for either or both IDs. Only infer inclusion from targets when
+// no occupant has a direct link and exactly one held the address at start
+// (creation for an unstarted job). Inclusion does not imply a response.
 //
-//   - it stored port results for the host, or
-//   - the host's IP is targeted and wasn't excluded, so a scan that found it down is
-//     still part of its history. Targets are the job's scan_targets list,
-//     which createScanJob and the scheduler's per-host jobs always store. A
-//     job made by CreateScan before that (execution_details set, no list)
-//     falls back to its network's CIDR. Scheduler jobs from before they
-//     stored their details leave execution_details NULL and point
-//     network_id at the containing network of whatever they scanned, which
-//     may be a different host, so only their port results count.
+// Older CreateScan jobs with details but no target list use the network CIDR.
+// A scheduler job without details may point to another host's containing
+// network, so it needs a direct link.
 //
 // Targets were validated by the API as an IP, a CIDR or a hostname, and a
 // hostname never contains "/" or ":". So a target with either is a CIDR or
@@ -1036,18 +1032,37 @@ func (r *HostRepository) BulkDeleteHosts(ctx context.Context, ids []uuid.UUID) (
 // matches non-canonical IPv6 spellings. Any other target is an IPv4 address,
 // compared as text with the host's canonical address, or a hostname, which
 // never matches: casting it would fail the whole query, and a scan of a
-// hostname shows up only through its port results.
+// hostname shows up only through direct links.
 const hostScansFromWhere = `
 		FROM scan_jobs sj
-		CROSS JOIN (SELECT ip_address FROM hosts WHERE id = $1) h
+		JOIN hosts h ON h.id = $1
 		LEFT JOIN host_scan_timings t0 ON t0.host_id = $1 AND t0.job_id = sj.id
 		LEFT JOIN networks n ON sj.network_id = n.id
 		LEFT JOIN scan_profiles sp ON sj.profile_id = sp.id
-		WHERE t0.job_id IS NOT NULL OR EXISTS (
-			SELECT 1 FROM port_scans ps WHERE ps.job_id = sj.id AND ps.host_id = $1
-		)
-		OR (
-			NOT COALESCE((sj.execution_details->'run_options'->'excluded_ips')
+		LEFT JOIN (
+			SELECT links.job_id, bool_or(occupant.id = $1) AS included
+			FROM hosts occupant
+			CROSS JOIN LATERAL (
+				SELECT job_id FROM port_scans WHERE host_id = occupant.id
+				UNION ALL
+				SELECT job_id FROM host_scan_timings WHERE host_id = occupant.id
+				UNION ALL
+				SELECT run_id FROM host_observations WHERE host_id = occupant.id AND observation_kind = 'scan'
+			) links
+			WHERE occupant.ip_address = (SELECT ip_address FROM hosts WHERE id = $1)
+			GROUP BY links.job_id
+		) evidence ON evidence.job_id = sj.id
+		WHERE evidence.included OR (
+			evidence.job_id IS NULL
+			AND COALESCE(sj.started_at, sj.created_at) >= h.first_seen
+			AND (h.retired_at IS NULL OR COALESCE(sj.started_at, sj.created_at) < h.retired_at)
+			AND NOT EXISTS (
+				SELECT 1 FROM hosts other
+				WHERE other.ip_address = h.ip_address AND other.id <> h.id
+					AND (other.first_seen IS NULL OR COALESCE(sj.started_at, sj.created_at) >= other.first_seen)
+					AND (other.retired_at IS NULL OR COALESCE(sj.started_at, sj.created_at) < other.retired_at)
+			)
+			AND NOT COALESCE((sj.execution_details->'run_options'->'excluded_ips')
                 @> jsonb_build_array(host(h.ip_address)), false)
 			AND (
 				EXISTS (
