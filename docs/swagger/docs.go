@@ -2990,7 +2990,9 @@ const docTemplate = `{
                             "open_ports",
                             "scan_count",
                             "response_time_ms",
-                            "response_time_avg_ms"
+                            "response_time_avg_ms",
+                            "scan_duration_ms",
+                            "scan_ms_per_port"
                         ],
                         "type": "string",
                         "default": "last_seen",
@@ -3760,7 +3762,9 @@ const docTemplate = `{
                             "open_ports",
                             "scan_count",
                             "response_time_ms",
-                            "response_time_avg_ms"
+                            "response_time_avg_ms",
+                            "scan_duration_ms",
+                            "scan_ms_per_port"
                         ],
                         "type": "string",
                         "default": "last_seen",
@@ -11961,6 +11965,12 @@ const docTemplate = `{
         "handlers.HostResponse": {
             "type": "object",
             "properties": {
+                "automatic_tags": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "banners": {
                     "type": "array",
                     "items": {
@@ -12205,6 +12215,13 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "scan_count": {
+                    "type": "integer"
+                },
+                "scan_duration_ms": {
+                    "description": "Latest measured duration for this host in a completed scan.",
+                    "type": "integer"
+                },
+                "scan_port_count": {
                     "type": "integer"
                 },
                 "snmp_data": {
@@ -12817,6 +12834,13 @@ const docTemplate = `{
                 "error_message": {
                     "type": "string"
                 },
+                "host_duration_ms": {
+                    "description": "Measurements for the selected host in host scan history.",
+                    "type": "integer"
+                },
+                "host_port_count": {
+                    "type": "integer"
+                },
                 "hosts_up": {
                     "type": "integer"
                 },
@@ -12934,6 +12958,10 @@ const docTemplate = `{
                 },
                 "protocol": {
                     "type": "string"
+                },
+                "scan_duration_ms": {
+                    "description": "Per-host time repeated across port rows.",
+                    "type": "integer"
                 },
                 "scan_time": {
                     "type": "string"

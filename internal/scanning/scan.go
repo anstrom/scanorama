@@ -722,6 +722,10 @@ func convertNmapHost(h *nmap.Host) *Host {
 	if !start.IsZero() && !end.IsZero() && end.After(start) {
 		ms := int(end.Sub(start).Milliseconds())
 		host.ScanDurationMs = &ms
+		host.PortCount = len(h.Ports)
+		for _, extra := range h.ExtraPorts {
+			host.PortCount += extra.Count
+		}
 	}
 
 	return host
@@ -1187,6 +1191,13 @@ func storeHostResults(
 			sightings = append(sightings, db.ServerScanSighting{
 				HostID: dbHost.ID, ObservedIP: hosts[i].Address, ObservedAt: observedAt, DeviceID: dbHost.DeviceID,
 			})
+			if ms := hosts[i].ScanDurationMs; ms != nil && *ms > 0 {
+				repo := db.NewScanJobRepository(database)
+				err := repo.RecordHostTiming(ctx, jobID, dbHost.ID, *ms, hosts[i].PortCount)
+				if err != nil {
+					logging.Warn("Could not store host timing", "error", err, "host_id", dbHost.ID)
+				}
+			}
 		}
 	}
 

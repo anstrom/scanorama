@@ -190,3 +190,24 @@ func TestHostHandler_ListAndExport_RejectBadDeviceTypeSourceParams(t *testing.T)
 		}
 	}
 }
+
+func TestHostTimingResponse(t *testing.T) {
+	h, store, ctrl := newHostHandlerWithMock(t)
+	defer ctrl.Finish()
+	ms, count := 10000, 100
+	store.EXPECT().ListHosts(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+		Return([]*db.Host{{ScanDurationMs: &ms, ScanPortCount: &count, SlowScan: true}, {}}, int64(2), nil)
+	w := httptest.NewRecorder()
+	h.ListHosts(w, httptest.NewRequest(http.MethodGet, "/api/v1/hosts", nil))
+	require.Equal(t, http.StatusOK, w.Code)
+	var response struct {
+		Data []map[string]any `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &response))
+	require.Len(t, response.Data, 2)
+	assert.Equal(t, float64(ms), response.Data[0]["scan_duration_ms"])
+	assert.Equal(t, float64(count), response.Data[0]["scan_port_count"])
+	assert.Equal(t, []any{"slow-scan"}, response.Data[0]["automatic_tags"])
+	assert.NotContains(t, response.Data[1], "automatic_tags")
+	assert.NotContains(t, response.Data[1], "scan_duration_ms")
+}
