@@ -85,6 +85,14 @@ vi.mock("../api/hooks/use-host-networks", () => ({
   })),
 }));
 
+vi.mock("../api/hooks/use-host-observations", () => ({
+  useHostObservations: vi.fn(() => ({
+    data: { data: [], first_discovered_by: null, last_observed_by: null },
+    isLoading: false,
+    isError: false,
+  })),
+}));
+
 vi.mock("../api/hooks/use-devices", () => ({
   useDetachHost: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
 }));
@@ -1348,6 +1356,19 @@ describe("HostsPage", () => {
         within(panel).getByText(/closed \/ filtered/i),
       ).toBeInTheDocument();
       expect(within(panel).getByText("443")).toBeInTheDocument();
+    });
+
+    it("shows unknown origins when the host has no recorded observations", async () => {
+      const panel = await openPanel();
+      const history = within(
+        within(panel).getByRole("region", { name: "Observation history" }),
+      );
+      expect(history.getByText("First discovered by")).toBeInTheDocument();
+      expect(history.getByText("Last observed by")).toBeInTheDocument();
+      expect(history.getAllByText("Unknown")).toHaveLength(2);
+      expect(
+        history.getByText("No observations recorded for this host."),
+      ).toBeInTheDocument();
     });
 
     it("shows scan history entries", async () => {
