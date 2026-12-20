@@ -18,7 +18,7 @@ func TestGetHostIdentityMatches(t *testing.T) {
 	repo := NewHostRepository(database)
 	ctx, host := context.Background(), uuid.New()
 	query := func() *sqlmock.ExpectedQuery {
-		return mock.ExpectQuery("WITH observed_names.*FROM selected").WithArgs(host, 5, 10)
+		return mock.ExpectQuery("WITH observed_names.*FROM selected").WithArgs(host, 5, 10, nil)
 	}
 	rows := func(data string) *sqlmock.Rows {
 		return sqlmock.NewRows([]string{"total", "matches"}).AddRow(7, data)
