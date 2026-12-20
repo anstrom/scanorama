@@ -68,6 +68,27 @@ describe("DeviceInventoryPage", () => {
     );
   });
 
+  it("displays and searches device tags, type and OS without an attached IP", async () => {
+    const user = userEvent.setup();
+    const classified = {
+      ...printer,
+      manual_device_type: "workstation",
+      tags: ["portable"],
+      manual_os_family: "Linux",
+    };
+    devices([classified, laptop]);
+    await renderWithRouter(<DeviceInventoryPage />);
+    const row = screen.getByRole("row", { name: /Printer/ });
+    for (const term of ["Workstation", "portable", "Linux"]) {
+      expect(row).toHaveTextContent(term);
+      const input = screen.getByRole("searchbox");
+      await user.clear(input);
+      await user.type(input, term.toUpperCase());
+      expect(screen.queryByRole("row", { name: /Laptop/ })).not.toBeInTheDocument();
+      expect(screen.getByRole("row", { name: /Printer/ })).toBeInTheDocument();
+    }
+  });
+
   it("links a blank device name by ID and keeps an incomplete record as text", async () => {
     devices([
       { ...laptop, name: "  " },

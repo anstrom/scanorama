@@ -10,10 +10,14 @@ interface TagInputProps {
   onChange: (tags: string[]) => void;
   disabled?: boolean;
   placeholder?: string;
+  inputName?: string;
+  inputId?: string;
 }
 
 export function TagInput({
   tags,
+  inputName,
+  inputId,
   allTags = [],
   onChange,
   disabled = false,
@@ -132,6 +136,8 @@ export function TagInput({
         {!disabled && (
           <input
             ref={inputRef}
+            name={inputName}
+            id={inputId}
             type="text"
             value={input}
             onChange={(e) => {

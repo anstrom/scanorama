@@ -18,7 +18,8 @@ vi.mock("../components/toast-provider", () => ({
   useToast: () => ({ toast: { success: vi.fn(), error: vi.fn() } }),
 }));
 
-import { useDevice, useDeviceAssignments } from "../api/hooks/use-devices";
+import { useDevice, useDeviceAssignments, useUpdateDevice } from "../api/hooks/use-devices";
+const update = vi.fn();
 const mockUseDevice = vi.mocked(useDevice);
 
 // ── Fixtures ──────────────────────────────────────────────────────────────────
@@ -41,6 +42,10 @@ const mockDevice = {
 };
 
 function setupDefaultMocks() {
+  update.mockReset();
+  vi.mocked(useUpdateDevice).mockReturnValue({
+    mutateAsync: update, isPending: false,
+  } as unknown as ReturnType<typeof useUpdateDevice>);
   vi.mocked(useDeviceAssignments).mockReturnValue({
     data: { data: [], pagination: { total_pages: 0 } }, isLoading: false, isError: false,
   } as unknown as ReturnType<typeof useDeviceAssignments>);
@@ -184,12 +189,96 @@ describe("DeviceDetailPage", () => {
     expect(screen.queryByText("Delete this device?")).not.toBeInTheDocument();
   });
 
-  it("opens rename modal when Rename device button is clicked", async () => {
+  it("opens settings when Edit device button is clicked", async () => {
     const user = userEvent.setup();
     render(<DeviceDetailPage id="d1" />);
 
-    await user.click(screen.getByRole("button", { name: "Rename device" }));
-    expect(screen.getByRole("dialog", { name: "Rename device" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Edit device" }));
+    expect(screen.getByRole("dialog", { name: "Edit device" })).toBeInTheDocument();
+  });
+
+  it("saves only changed device settings, including a tag still being typed", async () => {
+    const user = userEvent.setup();
+    render(<DeviceDetailPage id="d1" />);
+    await user.click(screen.getByRole("button", { name: "Edit device" }));
+    await user.type(screen.getByLabelText("Device tags"), "Lab{Enter}Mobile");
+    await user.selectOptions(screen.getByRole("combobox", { name: "Device type" }), "router");
+    await user.type(screen.getByLabelText("Type reason"), "Console");
+    await user.selectOptions(screen.getByRole("combobox", { name: "OS family" }), "Linux");
+    await user.type(screen.getByLabelText("OS name"), "Debian");
+    await user.type(screen.getByLabelText("OS version"), "13");
+    await user.type(screen.getByLabelText("OS reason"), "Image");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(update).toHaveBeenCalledWith({
+      id: "d1",
+      body: {
+        tags: ["lab", "mobile"],
+        manual_device_type: "router", manual_device_type_reason: "Console",
+        manual_os_family: "Linux", manual_os_name: "Debian", manual_os_version: "13",
+        manual_os_reason: "Image",
+      },
+    });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("keeps host badges independent and clears device settings with their reasons", async () => {
+    const user = userEvent.setup();
+    mockUseDevice.mockReturnValue({
+      data: {
+        ...mockDevice, tags: ["lab"], manual_device_type: "router", manual_device_type_reason: "Console",
+        manual_os_family: "Linux", manual_os_name: "Debian", manual_os_version: "13", manual_os_reason: "Image",
+      },
+    } as unknown as ReturnType<typeof useDevice>);
+    const { rerender } = render(<DeviceDetailPage id="d1" />);
+    expect(screen.getByText("Router")).toBeInTheDocument();
+    expect(screen.getByText("IoT")).toBeInTheDocument();
+    expect(screen.getByText(/Type reason · Console/)).toBeInTheDocument();
+    expect(screen.getByText(/Linux · Debian · 13/)).toBeInTheDocument();
+    expect(screen.getByText(/OS reason · Image/)).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Device tags" })).toHaveTextContent("lab");
+    await user.click(screen.getByRole("button", { name: "Edit device" }));
+    await user.click(screen.getByRole("button", { name: 'Remove tag "lab"' }));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Device type" }), "");
+    await user.selectOptions(screen.getByRole("combobox", { name: "OS family" }), "");
+    expect(screen.queryByLabelText("OS name")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Type reason")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(update).toHaveBeenCalledWith({
+      id: "d1", body: { tags: [], manual_device_type: "unset", manual_os_family: "unset" },
+    });
+    setupDefaultMocks();
+    rerender(<DeviceDetailPage id="d1" />);
+    expect(screen.getAllByText("IoT")).toHaveLength(2);
+  });
+
+  it("keeps a failed edit open and lets the reviewer discard it", async () => {
+    const user = userEvent.setup();
+    update.mockRejectedValueOnce(new Error("Cannot save device"));
+    render(<DeviceDetailPage id="d1" />);
+    await user.click(screen.getByRole("button", { name: "Edit device" }));
+    await user.type(screen.getByLabelText("Name"), " 2");
+    await user.clear(screen.getByLabelText("Notes"));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(update).toHaveBeenCalledWith({ id: "d1", body: { name: "Lab Pi 2", notes: "" } });
+    expect(screen.getByRole("alert")).toHaveTextContent("Cannot save device");
+    expect(screen.getByLabelText("Name")).toHaveValue("Lab Pi 2");
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(update).toHaveBeenCalledOnce();
+  });
+
+  it("blocks stale edits after the device is refreshed", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<DeviceDetailPage id="d1" />);
+    await user.click(screen.getByRole("button", { name: "Edit device" }));
+    await user.clear(screen.getByLabelText("Notes"));
+    mockUseDevice.mockReturnValue({
+      data: { ...mockDevice, updated_at: "2025-01-01T00:00:00Z" },
+    } as ReturnType<typeof useDevice>);
+    rerender(<DeviceDetailPage id="d1" />);
+    expect(screen.getByRole("alert")).toHaveTextContent("This device changed");
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
+    expect(update).not.toHaveBeenCalled();
   });
 
   it("calls onClose when the close button is clicked", async () => {
@@ -216,7 +305,7 @@ describe("DeviceDetailPage — roles", () => {
       markSignedIn({ display_name: "Ada", auth_method: "oidc", role });
       render(<DeviceDetailPage id="d1" />);
       expect(screen.getByText("192.168.1.50")).toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: "Rename device" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Edit device" })).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Detach 192.168.1.50" })).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /delete device/i })).not.toBeInTheDocument();
     },
@@ -225,7 +314,7 @@ describe("DeviceDetailPage — roles", () => {
   it("shows an admin the device write controls", () => {
     markSignedIn({ display_name: "Ada", auth_method: "oidc", role: "admin" });
     render(<DeviceDetailPage id="d1" />);
-    expect(screen.getByRole("button", { name: "Rename device" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Edit device" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Detach 192.168.1.50" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /delete device/i })).toBeInTheDocument();
   });

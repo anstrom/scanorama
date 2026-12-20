@@ -187,6 +187,23 @@ describe("useUpdateDevice", () => {
     }));
   });
 
+  it("sends a partial edit and refreshes the device and inventory", async () => {
+    mockGet.mockImplementation((path) => path === "/devices" ? ok({ devices: [] }) : ok({ id: "d1" }));
+    mockPut.mockResolvedValue(okMut({ id: "d1" }) as Awaited<ReturnType<typeof mockPut>>);
+    const { result, actHook } = renderHookWithQuery(() => ({
+      detail: useDevice("d1"), list: useDevices(), update: useUpdateDevice(),
+    }));
+    await waitFor(() => expect(result.current.detail.isSuccess && result.current.list.isSuccess).toBe(true));
+    mockGet.mockClear();
+    const body = { tags: [], manual_device_type: "unknown" as const, manual_os_family: "unset" as const };
+    await actHook(async () => {
+      await result.current.update.mutateAsync({ id: "d1", body });
+    });
+    expect(mockPut).toHaveBeenCalledWith("/devices/{id}", { params: { path: { id: "d1" } }, body });
+    await waitFor(() => expect(mockGet).toHaveBeenCalledWith("/devices"));
+    expect(mockGet).toHaveBeenCalledWith("/devices/{id}", { params: { path: { id: "d1" } } });
+  });
+
   it("throws on error", async () => {
     mockPut.mockResolvedValue(failMut("not found") as Awaited<ReturnType<typeof mockPut>>);
 
