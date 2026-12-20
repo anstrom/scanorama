@@ -37,7 +37,7 @@ async function renderSidebar(url = "/") {
       </>
     ),
   });
-  const paths = ["/", "/hosts", "/scans", "/scans/diff", "/networks", "/discovery", "/services"];
+  const paths = ["/", "/devices", "/devices/$id", "/hosts", "/scans", "/scans/diff", "/networks", "/discovery", "/services"];
   const router = createRouter({
     routeTree: rootRoute.addChildren(
       paths.map((path) =>
@@ -105,6 +105,13 @@ describe("Sidebar navigation", () => {
     expect(screen.getByText("Networks & Discovery").closest("a")).toHaveAttribute("href", "#/networks");
     expect(screen.getByText("Hosts").closest("a")).toHaveAttribute("href", "#/hosts");
     expect(screen.getByText("Services").closest("a")).toHaveAttribute("href", "#/services");
+  });
+
+  it("links to Devices and keeps it active on device details", async () => {
+    await renderSidebar("/devices/d1");
+    const link = await screen.findByRole("link", { name: "Devices" });
+    expect(link).toHaveAttribute("href", "#/devices");
+    expect(link).toHaveAttribute("aria-current", "page");
   });
 
   it("keeps Networks active for a linked discovery job", async () => {

@@ -21,6 +21,7 @@ import { GroupsPage } from "./routes/groups";
 import { PortsPage } from "./routes/ports";
 import { ServicesPage } from "./routes/services";
 import { servicesSearchSchema } from "./routes/services/search";
+import { DeviceInventoryPage } from "./routes/device-inventory";
 import { DeviceDetailPage } from "./routes/devices";
 import { ScanDiffPage } from "./routes/scan-diff";
 
@@ -126,12 +127,19 @@ const servicesRoute = createRoute({
   validateSearch: servicesSearchSchema,
 });
 
+const deviceInventoryRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/devices",
+  component: DeviceInventoryPage,
+});
+
 const deviceDetailRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/devices/$id",
   component: function DeviceDetailRoute() {
     const { id } = deviceDetailRoute.useParams();
-    return <DeviceDetailPage id={id} />;
+    const navigate = deviceDetailRoute.useNavigate();
+    return <DeviceDetailPage id={id} onClose={() => void navigate({ to: "/devices" })} />;
   },
 });
 
@@ -148,6 +156,7 @@ const routeTree = rootRoute.addChildren([
   groupsRoute,
   servicesRoute,
   portsRoute,
+  deviceInventoryRoute,
   deviceDetailRoute,
   adminRoute,
 ]);

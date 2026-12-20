@@ -18,6 +18,7 @@ const routeTitles: Record<string, string> = {
   "/scans/diff": "Scan Comparison",
   "/groups": "Groups",
   "/exclusions": "Exclusions",
+  "/devices": "Devices",
   "/hosts": "Hosts",
   "/services": "Services",
   "/discovery": "Discovery",
@@ -99,7 +100,7 @@ function GlobalShortcuts() {
 
 export function RootLayout() {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const title = routeTitles[pathname] ?? "Scanorama";
+  const title = pathname.startsWith("/devices/") ? "Device" : routeTitles[pathname] ?? "Scanorama";
 
   return (
     <ToastProvider>

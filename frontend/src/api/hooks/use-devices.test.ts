@@ -1,5 +1,6 @@
 import { waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { useHosts } from "./use-hosts";
 import { renderHookWithQuery } from "../../test/utils";
 import {
   useDevices,
@@ -203,8 +204,15 @@ describe("useDeleteDevice", () => {
   it("calls DELETE /devices/{id}", async () => {
     mockDelete.mockResolvedValue(okMut(undefined) as Awaited<ReturnType<typeof mockDelete>>);
 
-    const { result, actHook } = renderHookWithQuery(() => useDeleteDevice());
-    await actHook(async () => { await result.current.mutateAsync("d1"); });
+    mockGet.mockImplementationOnce(() => ok({ pagination: { total_items: 0 } }))
+      .mockImplementationOnce(() => ok({ pagination: { total_items: 2 } }));
+    const { result, actHook } = renderHookWithQuery(() => ({
+      remove: useDeleteDevice(),
+      hosts: useHosts({ filter: '{"field":"device_assignment","cmp":"is","value":"unassigned"}' }),
+    }));
+    await waitFor(() => expect(result.current.hosts.data?.pagination?.total_items).toBe(0));
+    await actHook(async () => { await result.current.remove.mutateAsync("d1"); });
+    await waitFor(() => expect(result.current.hosts.data?.pagination?.total_items).toBe(2));
 
     expect(mockDelete).toHaveBeenCalledWith("/devices/{id}", expect.objectContaining({
       params: { path: { id: "d1" } },

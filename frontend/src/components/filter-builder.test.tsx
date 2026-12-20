@@ -260,6 +260,19 @@ describe("FilterBuilder", () => {
     expect(calledWith?.op).toBe("AND");
   });
 
+  it("can select addresses without a device link", async () => {
+    const user = userEvent.setup();
+    const onApply = vi.fn();
+    render(<FilterBuilder value={null} onApply={onApply} />);
+    await user.selectOptions(screen.getByLabelText("Filter field"), "device_assignment");
+    await user.selectOptions(screen.getByLabelText("Filter value"), "unassigned");
+    await user.click(screen.getByRole("button", { name: /apply filter/i }));
+    expect(onApply).toHaveBeenCalledWith({
+      op: "AND",
+      conditions: [{ field: "device_assignment", cmp: "is", value: "unassigned" }],
+    });
+  });
+
   it("drops conditions without a value when applying", async () => {
     const user = userEvent.setup();
     const onApply = vi.fn();
