@@ -43,13 +43,13 @@ func (r *HostRepository) ListHostsMissingVendor(ctx context.Context, after uuid.
 	return out, nil
 }
 
-// SetVendorIfEmpty stores vendor for a host that still has none, so a vendor
-// written by a concurrent discovery run is never overwritten. It reports
-// whether a row changed.
-func (r *HostRepository) SetVendorIfEmpty(ctx context.Context, id uuid.UUID, vendor string) (bool, error) {
+// SetVendorIfEmpty applies a lookup only if the host still has the same MAC
+// and no vendor. A review may have accepted a new MAC during the lookup.
+func (r *HostRepository) SetVendorIfEmpty(ctx context.Context, host HostMAC, vendor string) (bool, error) {
 	res, err := r.db.ExecContext(ctx, `
 		UPDATE hosts SET vendor = $2
-		WHERE id = $1 AND retired_at IS NULL AND (vendor IS NULL OR vendor = '')`, id, vendor)
+		WHERE id = $1 AND retired_at IS NULL AND (vendor IS NULL OR vendor = '')
+		  AND mac_address = $3::macaddr`, host.ID, vendor, host.MAC)
 	if err != nil {
 		return false, sanitizeDBError("set host vendor", err)
 	}

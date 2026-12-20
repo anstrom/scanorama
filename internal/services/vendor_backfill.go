@@ -16,7 +16,7 @@ const vendorBackfillBatch = 500
 // vendors for hosts that have a MAC address but no vendor.
 type vendorBackfillRepository interface {
 	ListHostsMissingVendor(ctx context.Context, after uuid.UUID, limit int) ([]db.HostMAC, error)
-	SetVendorIfEmpty(ctx context.Context, id uuid.UUID, vendor string) (bool, error)
+	SetVendorIfEmpty(ctx context.Context, host db.HostMAC, vendor string) (bool, error)
 	RefreshDeviceType(ctx context.Context, hostID uuid.UUID) error
 }
 
@@ -48,13 +48,13 @@ func BackfillVendors(
 			if vendor == "" {
 				continue
 			}
-			changed, err := repo.SetVendorIfEmpty(ctx, h.ID, vendor)
+			changed, err := repo.SetVendorIfEmpty(ctx, h, vendor)
 			if err != nil {
 				logger.Warn("vendor backfill: update failed", "host_id", h.ID, "error", err)
 				continue
 			}
 			if !changed {
-				continue // a concurrent discovery run filled it first
+				continue // the MAC or vendor changed during lookup
 			}
 			filled++
 			if err := repo.RefreshDeviceType(ctx, h.ID); err != nil {
