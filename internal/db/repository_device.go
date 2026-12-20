@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	stderrors "errors"
 	"fmt"
 
@@ -26,15 +27,18 @@ func NewDeviceRepository(db *DB) *DeviceRepository {
 func (r *DeviceRepository) ListDevices(ctx context.Context) ([]DeviceSummary, error) {
 	q := `
 		SELECT d.id, d.name,
-		       COUNT(DISTINCT m.id) AS mac_count,
-		       COUNT(DISTINCT h.id) AS host_count,
-               d.tags, d.manual_device_type, d.manual_os_family
-		FROM devices d
-		LEFT JOIN device_known_macs m ON m.device_id = d.id
-		LEFT JOIN hosts h             ON h.device_id = d.id AND h.retired_at IS NULL
-		WHERE NOT EXISTS (SELECT 1 FROM device_merges WHERE source_device_id=d.id)
-		GROUP BY d.id, d.name
-		ORDER BY d.name`
+		       (SELECT count(*) FROM device_known_macs WHERE device_id=d.id) AS mac_count,
+               count(h.id) AS host_count, d.tags, d.manual_device_type, d.manual_os_family,
+               COALESCE(json_agg(json_build_object(
+                   'address', CASE WHEN masklen(h.ip_address)=CASE family(h.ip_address) WHEN 4 THEN 32 ELSE 128 END
+                                   THEN host(h.ip_address) ELSE h.ip_address::text END,
+                   'mac', h.mac_address, 'vendor', h.vendor, 'device_type', NULLIF(h.device_type,'unknown')
+               ) ORDER BY h.ip_address) FILTER (WHERE h.id IS NOT NULL), '[]')
+        FROM devices d
+        LEFT JOIN hosts h ON h.device_id=d.id AND h.retired_at IS NULL
+        WHERE NOT EXISTS (SELECT 1 FROM device_merges WHERE source_device_id=d.id)
+        GROUP BY d.id
+        ORDER BY lower(d.name),d.name,d.id`
 
 	rows, err := r.db.QueryContext(ctx, q)
 	if err != nil {
@@ -49,9 +53,13 @@ func (r *DeviceRepository) ListDevices(ctx context.Context) ([]DeviceSummary, er
 	result := make([]DeviceSummary, 0)
 	for rows.Next() {
 		var s DeviceSummary
+		var addresses []byte
 		if err := rows.Scan(&s.ID, &s.Name, &s.MACCount, &s.HostCount,
-			pq.Array(&s.Tags), &s.ManualDeviceType, &s.ManualOSFamily); err != nil {
+			pq.Array(&s.Tags), &s.ManualDeviceType, &s.ManualOSFamily, &addresses); err != nil {
 			return nil, fmt.Errorf("scan device summary: %w", err)
+		}
+		if err := json.Unmarshal(addresses, &s.Addresses); err != nil {
+			return nil, fmt.Errorf("decode device addresses: %w", err)
 		}
 		result = append(result, s)
 	}

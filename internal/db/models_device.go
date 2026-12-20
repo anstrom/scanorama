@@ -90,13 +90,22 @@ type DeviceDetail struct {
 	Hosts      []AttachedHostSummary `json:"hosts"`
 }
 
+// DeviceAddress describes one current host. Its observed MAC need not be claimed by the device.
+type DeviceAddress struct {
+	DeviceType string `json:"device_type,omitempty"`
+	Address    string `json:"address"`
+	MAC        string `json:"mac,omitempty"`
+	Vendor     string `json:"vendor,omitempty"`
+}
+
 // DeviceSummary is the lightweight row returned by GET /api/v1/devices.
 type DeviceSummary struct {
-	ID        uuid.UUID `json:"id"`
-	Name      string    `json:"name"`
-	MACCount  int       `json:"mac_count"`
-	HostCount int       `json:"host_count"`
-	Tags      []string  `json:"tags"`
+	Addresses []DeviceAddress `json:"addresses"`
+	ID        uuid.UUID       `json:"id"`
+	Name      string          `json:"name"`
+	MACCount  int             `json:"mac_count"`
+	HostCount int             `json:"host_count"`
+	Tags      []string        `json:"tags"`
 	//nolint:lll // Swagger enum list
 	ManualDeviceType *string `json:"manual_device_type,omitempty" enums:"router,switch,access_point,firewall,server,workstation,laptop,hypervisor,nas,printer,camera,phone,tablet,tv_media,appliance,climate,energy,iot,smart_home,game_console,voip,unknown"`
 	//nolint:lll // Swagger enum list

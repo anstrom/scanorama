@@ -2904,6 +2904,12 @@ export interface components {
             tags?: string[];
             updated_at?: string;
         };
+        "db.DeviceAddress": {
+            address?: string;
+            device_type?: string;
+            mac?: string;
+            vendor?: string;
+        };
         "db.DeviceAddressAssignment": {
             automatic_link?: components["schemas"]["db.AutomaticDeviceLink"];
             current_mac?: string;
@@ -3074,6 +3080,7 @@ export interface components {
             id?: string;
         };
         "db.DeviceSummary": {
+            addresses?: components["schemas"]["db.DeviceAddress"][];
             host_count?: number;
             id?: string;
             mac_count?: number;
