@@ -222,8 +222,9 @@ func TestReclassifyDeviceType_ManualSavedMeanwhileIsConflict(t *testing.T) {
 	db, mock := newMockDB(t)
 	id := uuid.New()
 	expectSignals(mock, id, "inferred")
-	// The UPDATE's own manual guard matched no row.
-	mock.ExpectExec(`UPDATE hosts`).WillReturnResult(sqlmock.NewResult(0, 0))
+	// Retirement or a manual override can win after the signals were loaded.
+	mock.ExpectExec(`UPDATE hosts .*retired_at IS NULL .*device_type_source IS DISTINCT FROM 'manual'`).
+		WillReturnResult(sqlmock.NewResult(0, 0))
 
 	err := NewHostRepository(db).ReclassifyDeviceType(context.Background(), id)
 	assert.True(t, errors.IsConflict(err))

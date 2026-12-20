@@ -49,7 +49,7 @@ const (
 		        || jsonb_strip_nulls(jsonb_build_object('manual_reason', NULLIF($5::text, ''))),
 		    os_family = $2, os_name = NULLIF($3, ''), os_version = NULLIF($4, ''), os_source = 'manual',
 		    os_confidence = NULL
-		WHERE id = ANY($1::uuid[])`
+		WHERE id = ANY($1::uuid[]) AND retired_at IS NULL`
 	// clearManualOSSQL hands a manual OS back to detection: the values
 	// come from nmap's last match in os_details, or stay empty until the
 	// next scan when it recorded none, and the reason is dropped. Detected
@@ -62,7 +62,7 @@ const (
 		    os_version = CASE WHEN os_source = 'manual' THEN os_details->>'generation' ELSE os_version END,
 		    os_confidence = CASE WHEN os_source = 'manual' THEN (os_details->>'accuracy')::int ELSE os_confidence END,
 		    os_source  = NULL
-		WHERE id = ANY($1::uuid[])`
+		WHERE id = ANY($1::uuid[]) AND retired_at IS NULL`
 )
 
 // SetManualOS sets a user-chosen OS on a host, which later scans keep, or,
@@ -81,8 +81,8 @@ func (r *HostRepository) SetManualOS(ctx context.Context, hostID uuid.UUID, os *
 }
 
 // BulkSetOS sets a manual OS on every listed host, or clears the override
-// when os is nil, and reclassifies their device types. Returns how many of
-// the hosts exist.
+// when os is nil, and reclassifies their device types. Returns how many
+// current hosts matched.
 func (r *HostRepository) BulkSetOS(ctx context.Context, ids []uuid.UUID, os *ManualOS) (int64, error) {
 	if len(ids) == 0 {
 		return 0, nil
