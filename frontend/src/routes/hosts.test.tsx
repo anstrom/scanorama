@@ -827,17 +827,33 @@ describe("HostsPage", () => {
       },
     }));
     render(<HostsPage />);
-    const index = columnIndex("Speed");
+    const index = columnIndex("Avg RTT");
     const speeds = screen.getAllByRole("row").slice(1).map(
       (row) => within(row).getAllByRole("cell")[index].textContent,
     );
     expect(speeds).toEqual(["0 ms", "100 ms", "101 msSlow", "—"]);
   });
 
-  it("sorts Speed slowest first, then fastest first", async () => {
+  it("shows scan time, rates and automatic tags separately from RTT", async () => {
+    mockUseHosts.mockReturnValue(makeUseHostsResult({
+      data: { data: [{...mockHosts[0], scan_duration_ms: 12000, scan_port_count: 100,
+        automatic_tags: ["slow-scan"], tags: ["printer"]}, mockHosts[1]] },
+    }));
+    render(<HostsPage />);
+    expect(screen.getByText("12.0 s")).toBeInTheDocument();
+    expect(screen.getByText("120 ms/port")).toBeInTheDocument();
+    expect(screen.getByRole("button", {name: "slow-scan"})).toBeInTheDocument();
+    expect(screen.getByRole("button", {name: "printer"})).toBeInTheDocument();
+    for (const [name, sort_by] of [["Time/port", "scan_ms_per_port"], ["Scan time", "scan_duration_ms"]]) {
+      await userEvent.click(screen.getByRole("columnheader", {name}));
+      expect(mockUseHosts).toHaveBeenLastCalledWith(expect.objectContaining({sort_by, sort_order: "desc"}));
+    }
+  });
+
+  it("sorts Avg RTT slowest first, then fastest first", async () => {
     render(<HostsPage />);
     for (const order of ["desc", "asc"]) {
-      await userEvent.click(screen.getByRole("columnheader", { name: "Speed" }));
+      await userEvent.click(screen.getByRole("columnheader", { name: "Avg RTT" }));
       expect(mockUseHosts).toHaveBeenLastCalledWith(
         expect.objectContaining({ sort_by: "response_time_avg_ms", sort_order: order }),
       );
@@ -1369,6 +1385,18 @@ describe("HostsPage", () => {
       expect(
         history.getByText("No observations recorded for this host."),
       ).toBeInTheDocument();
+    });
+    it("keeps host measurements separate from total scan duration", async () => {
+      mockUseHost.mockReturnValue(makeUseHostResult({
+        data: { ...mockFullHost, scan_duration_ms: 12000, scan_port_count: 100, automatic_tags: ["slow-scan"] },
+      }));
+      mockUseHostScans.mockReturnValue(makeUseHostScansResult({
+        data: { data: [{ id: "s1", duration_ms: 55000, host_duration_ms: 9000, host_port_count: 300 }] },
+      }));
+      const panel = within(await openPanel());
+      expect(panel.getByText("12.0 s · 120 ms/port")).toBeInTheDocument();
+      expect(panel.getByText("Host time 9.0 s · 30 ms/port")).toBeInTheDocument();
+      expect(panel.getByText("slow-scan")).toBeInTheDocument();
     });
 
     it("shows scan history entries", async () => {

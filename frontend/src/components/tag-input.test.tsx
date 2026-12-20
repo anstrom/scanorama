@@ -26,6 +26,17 @@ function setup(
 // ── Rendering ─────────────────────────────────────────────────────────────────
 
 describe("TagInput", () => {
+  it("keeps automatic tags out of suggestions and manual additions", async () => {
+    const user = userEvent.setup();
+    const { input, onChange } = setup([], { allTags: ["slow-scan", "web"] });
+    await user.click(input!);
+    expect(screen.getByRole("option", { name: "web" })).toBeVisible();
+    expect(screen.queryByRole("option", { name: "slow-scan" })).toBeNull();
+    await user.keyboard("Slow-Scan{Enter}");
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.getByRole("status")).toHaveTextContent("automatically");
+  });
+
   it("uses the first Escape for suggestions and the next for the dialog", async () => {
     const user = userEvent.setup();
     const close = vi.fn();
