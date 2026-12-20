@@ -1305,6 +1305,61 @@ describe("HostsPage", () => {
       expect(useHostAddressCandidates).toHaveBeenLastCalledWith("host-2", 1);
     });
 
+    it("gives conflicting MAC reports the loaded host settings and networks as current context", async () => {
+      const { useHostNetworks } = await import("../api/hooks/use-host-networks");
+      vi.mocked(useHostNetworks).mockReturnValue({
+        data: [{ id: "n1", name: "dmz", cidr: "10.0.0.0/24" }],
+        isLoading: false,
+        isError: false,
+      } as unknown as ReturnType<typeof useHostNetworks>);
+      mockUseHost.mockReturnValue(makeUseHostResult({
+        data: {
+          ...mockFullHost,
+          custom_name: "Core router",
+          tags: ["infra"],
+          device_id: "dev-1",
+          device_name: "Edge box",
+          exclude_scheduled_scans: true,
+        },
+      }));
+      vi.mocked(useHostAddressCandidates).mockReturnValue({
+        data: {
+          data: [{ id: "cand-1", ip_address: "192.0.2.9", candidate_mac: "02:00:00:00:00:02", report_count: 1 }],
+          pagination: { total_pages: 1 },
+        },
+        isLoading: false,
+        isError: false,
+      } as unknown as ReturnType<typeof useHostAddressCandidates>);
+      const panel = await openPanel();
+      await userEvent.click(within(panel).getByRole("button", { name: "identity" }));
+      const pending = within(within(panel).getByRole("region", { name: "Conflicting MAC reports" }));
+      expect(pending.getByText("Current host settings")).toBeInTheDocument();
+      expect(pending.getByText("Networks").nextElementSibling).toHaveTextContent("10.0.0.0/24 (dmz)");
+      expect(pending.getByRole("link", { name: "Edge box" })).toBeInTheDocument();
+      expect(pending.getByText("Custom label").nextElementSibling).toHaveTextContent("Core router");
+      expect(pending.getByText("Scans").nextElementSibling).toHaveTextContent("Excluded from scheduled scans");
+      // Inferred OS and type are evidence, not settings.
+      expect(pending.queryByText("Manual OS")).not.toBeInTheDocument();
+      expect(pending.queryByText("Manual type")).not.toBeInTheDocument();
+    });
+
+    it("omits host settings from conflicting MAC reports until the host details load", async () => {
+      mockUseHost.mockReturnValue(makeUseHostResult({ data: undefined, isLoading: true }));
+      vi.mocked(useHostAddressCandidates).mockReturnValue({
+        data: {
+          data: [{ id: "cand-1", ip_address: "192.0.2.9", candidate_mac: "02:00:00:00:00:02", report_count: 1 }],
+          pagination: { total_pages: 1 },
+        },
+        isLoading: false,
+        isError: false,
+      } as unknown as ReturnType<typeof useHostAddressCandidates>);
+      const panel = await openPanel();
+      await userEvent.click(within(panel).getByRole("button", { name: "identity" }));
+      const pending = within(within(panel).getByRole("region", { name: "Conflicting MAC reports" }));
+      expect(pending.getByText("Networks").nextElementSibling).toHaveTextContent("None registered");
+      expect(pending.queryByText("Device")).not.toBeInTheDocument();
+    });
+
     it("hides conflicting MAC reports when the host has none", async () => {
       const panel = await openPanel();
       await userEvent.click(within(panel).getByRole("button", { name: "identity" }));

@@ -929,7 +929,11 @@ export function HostDetailPanel({
               {host.id && (
                 // Keyed so the page and open state reset when the host changes.
                 <Fragment key={host.id}>
-                  <AddressCandidatesSection hostId={host.id} />
+                  <AddressCandidatesSection
+                    hostId={host.id}
+                    host={full && !isError ? h : undefined}
+                    networks={memberships}
+                  />
                   <AddressDecisionHistory hostId={host.id} />
                   <IdentityMatchesSection hostId={host.id} />
                   <IdentityDecisionHistory hostId={host.id} />
