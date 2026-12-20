@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
@@ -22,15 +23,18 @@ import (
 // SHA-256 of everything else shown here except Result and Conflicts, which
 // follow from it.
 type DeviceMergePreview struct {
-	EvidenceVersion string                 `json:"evidence_version"`
-	Source          DeviceMergeDevice      `json:"source"`
-	Target          DeviceMergeDevice      `json:"target"`
-	Result          DeviceSettings         `json:"result"`
-	Conflicts       []string               `json:"conflicts"`
-	TargetAddresses []DeviceMergeAddress   `json:"target_addresses"`
-	Addresses       []DeviceMergeAddress   `json:"addresses"`
-	MACs            []string               `json:"macs"`
-	Names           []DeviceMergeKnownName `json:"names"`
+	SharedMACs            []string `json:"shared_macs"`
+	PendingMACComparisons int      `json:"pending_mac_comparisons"`
+	pendingIDs            []string
+	EvidenceVersion       string                 `json:"evidence_version"`
+	Source                DeviceMergeDevice      `json:"source"`
+	Target                DeviceMergeDevice      `json:"target"`
+	Result                DeviceSettings         `json:"result"`
+	Conflicts             []string               `json:"conflicts"`
+	TargetAddresses       []DeviceMergeAddress   `json:"target_addresses"`
+	Addresses             []DeviceMergeAddress   `json:"addresses"`
+	MACs                  []string               `json:"macs"`
+	Names                 []DeviceMergeKnownName `json:"names"`
 }
 
 // DeviceMergeDevice is one side of a merge as shown for review.
@@ -95,6 +99,9 @@ func loadDeviceMerge(ctx context.Context, tx *sqlx.Tx, source, target uuid.UUID)
 	if p.Names, err = loadMergeNames(ctx, tx, source); err != nil {
 		return nil, err
 	}
+	if err := p.loadWarnings(ctx, tx); err != nil {
+		return nil, err
+	}
 	p.Result, p.Conflicts = combineDeviceSettings(p.Source.DeviceSettings, p.Target.DeviceSettings)
 	if p.EvidenceVersion, err = p.version(); err != nil {
 		return nil, err
@@ -115,6 +122,9 @@ func loadMergeDevice(ctx context.Context, tx *sqlx.Tx, id uuid.UUID) (DeviceMerg
 	if d.MergedIntoDeviceID != nil {
 		return DeviceMergeDevice{}, apierrors.ErrConflictWithReason("device",
 			fmt.Sprintf("device %s was merged into another device", id))
+	}
+	if strings.TrimSpace(d.Name) == "" {
+		return DeviceMergeDevice{}, apierrors.ErrConflictWithReason("device", "name both devices before merging")
 	}
 	tags := d.Tags
 	if tags == nil {
@@ -194,16 +204,50 @@ func loadMergeNames(ctx context.Context, tx *sqlx.Tx, source uuid.UUID) ([]Devic
 // versions. Result and Conflicts derive from the hashed settings.
 func (p *DeviceMergePreview) version() (string, error) {
 	basis, err := json.Marshal(struct {
+		SharedMACs      []string
+		PendingIDs      []string
 		Source          DeviceMergeDevice      `json:"source"`
 		Target          DeviceMergeDevice      `json:"target"`
 		TargetAddresses []DeviceMergeAddress   `json:"target_addresses"`
 		Addresses       []DeviceMergeAddress   `json:"addresses"`
 		MACs            []string               `json:"macs"`
 		Names           []DeviceMergeKnownName `json:"names"`
-	}{p.Source, p.Target, p.TargetAddresses, p.Addresses, p.MACs, p.Names})
+	}{p.SharedMACs, p.pendingIDs, p.Source, p.Target, p.TargetAddresses, p.Addresses, p.MACs, p.Names})
 	if err != nil {
 		return "", fmt.Errorf("encode device merge evidence: %w", err)
 	}
 	sum := sha256.Sum256(append([]byte("scanorama:device-merge:v1\x00"), basis...))
 	return hex.EncodeToString(sum[:]), nil
+}
+
+// Only current comparisons become stale when their address moves.
+// Bind the IDs as well as the displayed count so replacing one pending
+// comparison with another invalidates the review even when totals match.
+func (p *DeviceMergePreview) loadWarnings(ctx context.Context, tx *sqlx.Tx) error {
+	p.SharedMACs = make([]string, 0)
+	// Filter before grouping discovery history, even for a single moving MAC.
+	const shared = `SELECT DISTINCT observed_mac::text FROM shared_discovery_macs
+ WHERE observed_mac = ANY(ARRAY(SELECT mac::macaddr FROM (` + mergeMACsSQL + `) moving))
+ ORDER BY 1`
+	if err := tx.SelectContext(ctx, &p.SharedMACs, shared, p.Source.ID); err != nil {
+		return sanitizeDBError("read shared merge MACs", err)
+	}
+	const pending = `SELECT c.id::text FROM hosts h
+ JOIN host_address_candidates c ON c.host_id=h.id
+ LEFT JOIN host_address_revisions r ON r.host_id=h.id
+ WHERE h.device_id=$1 AND h.retired_at IS NULL AND c.incumbent_device_id=h.device_id
+ AND c.incumbent_revision=COALESCE(r.revision,0)
+ AND discovery_candidate_mac(c.incumbent_evidence)=h.mac_address
+ AND discovery_candidate_mac(c.candidate_evidence)<>h.mac_address
+ AND NOT EXISTS (SELECT 1 FROM host_address_decisions d WHERE d.host_id=h.id
+     AND (d.candidate_id=c.id OR d.evidence_key=c.evidence_key))
+ AND (SELECT bool_and(o.observed_ip IS NULL OR o.observed_ip=h.ip_address)
+     FROM host_address_candidate_observations o WHERE o.host_id=h.id AND o.candidate_id=c.id
+     AND ` + reviewableReportTime + `)
+ ORDER BY c.id`
+	if err := tx.SelectContext(ctx, &p.pendingIDs, pending, p.Source.ID); err != nil {
+		return sanitizeDBError("read pending merge comparisons", err)
+	}
+	p.PendingMACComparisons = len(p.pendingIDs)
+	return nil
 }
