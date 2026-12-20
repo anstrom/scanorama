@@ -484,3 +484,18 @@ func TestDeviceRepository_GetDeviceDetail_HostDeviceTypes(t *testing.T) {
 	assert.Nil(t, detail.Hosts[1].DeviceTypeSource)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
+
+func TestDeviceAssignmentQueryErrors(t *testing.T) {
+	database, mock := newMockDB(t)
+	repo := NewDeviceRepository(database)
+	id := uuid.New()
+	mock.ExpectQuery("WITH page AS").WithArgs(id, 5, 10).WillReturnError(assert.AnError)
+	_, _, err := repo.GetDeviceAssignments(t.Context(), id, 10, 5)
+	require.Error(t, err)
+	assert.False(t, errors.IsNotFound(err))
+	mock.ExpectQuery("WITH page AS").WithArgs(id, 5, 10).
+		WillReturnRows(sqlmock.NewRows([]string{"total", "data"}).AddRow(1, "invalid"))
+	_, _, err = repo.GetDeviceAssignments(t.Context(), id, 10, 5)
+	require.ErrorContains(t, err, "decode device assignments")
+	require.NoError(t, mock.ExpectationsWereMet())
+}
