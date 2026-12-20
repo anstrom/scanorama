@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"github.com/google/uuid"
+	"github.com/jmoiron/sqlx"
 	"github.com/lib/pq"
 	"github.com/lib/pq/pqerror"
 
@@ -252,92 +253,38 @@ func (r *NetworkRepository) Stats(ctx context.Context) (*NetworkStats, error) {
 	}, nil
 }
 
-// InsertNetwork stores a new network and backfills its host counts from the
-// hosts already inside its CIDR. It returns a conflict error when the name or
-// CIDR is already in use. The inputs must already be validated.
+const networkReturningSQL = `
+	RETURNING id, name, cidr, description, discovery_method,
+		is_active, scan_enabled, last_discovery, last_scan,
+		scan_interval_seconds, scan_ports, scan_type,
+		host_count, active_host_count, created_at, updated_at, created_by`
+
+// InsertNetwork stores a network and its initial host counts atomically.
 func (r *NetworkRepository) InsertNetwork(
 	ctx context.Context,
 	name, cidr, description, method string,
 	isActive, scanEnabled bool,
 ) (*Network, error) {
-	query := `
+	const query = `
 		INSERT INTO networks (
-			name,
-			cidr,
-			description,
-			discovery_method,
-			is_active,
-			scan_enabled
-		) VALUES (
-			$1, $2, $3, $4, $5, $6
+			name, cidr, description, discovery_method, is_active, scan_enabled,
+			host_count, active_host_count
 		)
-		RETURNING
-			id, name, cidr, description, discovery_method,
-			is_active, scan_enabled, last_discovery, last_scan,
-			scan_interval_seconds, scan_ports, scan_type,
-			host_count, active_host_count, created_at, updated_at, created_by`
+		SELECT $1, $2::cidr, $3, $4, $5, $6, counts.total, counts.active
+		FROM (` + currentHostCountsSQL + ` AND ip_address <<= $2::cidr) AS counts(total, active)` + networkReturningSQL
 
-	network := &Network{}
-	err := r.db.QueryRowContext(ctx, query, name, cidr, description, method, isActive, scanEnabled).Scan(
-		&network.ID,
-		&network.Name,
-		&network.CIDR,
-		&network.Description,
-		&network.DiscoveryMethod,
-		&network.IsActive,
-		&network.ScanEnabled,
-		&network.LastDiscovery,
-		&network.LastScan,
-		&network.ScanIntervalSeconds,
-		&network.ScanPorts,
-		&network.ScanType,
-		&network.HostCount,
-		&network.ActiveHostCount,
-		&network.CreatedAt,
-		&network.UpdatedAt,
-		&network.CreatedBy,
-	)
-
-	if err != nil {
-		if pqErr := pq.As(err); pqErr != nil && pqErr.Code == pqerror.UniqueViolation {
-			return nil, apierrors.ErrConflictWithReason("network", "name or cidr already in use")
-		}
-		return nil, sanitizeDBError("insert network", err)
-	}
-
-	// Backfill host counts from any pre-existing hosts that fall inside
-	// the newly registered CIDR. The update_network_host_counts trigger
-	// only fires on hosts INSERT/UPDATE/DELETE, so without this step
-	// host_count stays at zero until something touches the hosts table.
-	const backfillQuery = `
-		UPDATE networks
-		SET
-			(host_count, active_host_count) = (` + currentHostCountsSQL + ` AND ip_address <<= $1),
-			updated_at = NOW()
-		WHERE id = $2
-		RETURNING host_count, active_host_count, updated_at`
-	if err := r.db.QueryRowContext(
-		ctx, backfillQuery, cidr, network.ID,
-	).Scan(&network.HostCount, &network.ActiveHostCount, &network.UpdatedAt); err != nil {
-		return nil, fmt.Errorf("failed to backfill host counts: %w", err)
-	}
-
-	return network, nil
+	return r.writeNetwork(ctx, nil, cidr, query, name, cidr, description, method, isActive, scanEnabled)
 }
 
-// UpdateNetwork replaces a network's fields and recounts the hosts inside its
-// CIDR. It returns a not-found error for an unknown ID and a conflict error
-// when the name or CIDR is already in use. The inputs must already be validated.
+// UpdateNetwork replaces the network's fields and recounts its current hosts.
+// The inputs must already be validated.
 func (r *NetworkRepository) UpdateNetwork(
 	ctx context.Context,
 	id uuid.UUID,
 	name, cidr, description, method string,
 	active, scanEnabled bool,
 ) (*Network, error) {
-	// Always recount hosts for the network's CIDR in the same statement. The
-	// update_network_host_counts trigger only fires on hosts changes, so a
-	// CIDR edit would otherwise keep the old range's counts.
-	query := `
+	const query = `
 		UPDATE networks
 		SET
 			name = $2,
@@ -348,45 +295,61 @@ func (r *NetworkRepository) UpdateNetwork(
 			scan_enabled = $7,
 			(host_count, active_host_count) = (` + currentHostCountsSQL + ` AND ip_address <<= $3::cidr),
 			updated_at = NOW()
-		WHERE id = $1
-		RETURNING
-			id, name, cidr, description, discovery_method,
-			is_active, scan_enabled, last_discovery, last_scan,
-			scan_interval_seconds, scan_ports, scan_type,
-			host_count, active_host_count, created_at, updated_at, created_by`
+		WHERE id = $1` + networkReturningSQL
+
+	return r.writeNetwork(ctx, &id, cidr, query, id, name, cidr, description, method, active, scanEnabled)
+}
+
+// Wait for competing host changes in a separate statement. At READ COMMITTED
+// the subsequent recount then sees the changes that committed while it waited.
+func (r *NetworkRepository) writeNetwork(
+	ctx context.Context, id *uuid.UUID, cidr, query string, args ...any,
+) (*Network, error) {
+	tx, err := r.db.BeginTxx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		return nil, sanitizeDBError("begin network write", err)
+	}
+	defer rollbackTx(tx)
+	if err := lockNetworkRecount(ctx, tx, id, cidr); err != nil {
+		return nil, sanitizeDBError("lock network for recount", err)
+	}
 
 	network := &Network{}
-	err := r.db.QueryRowContext(ctx, query, id, name, cidr, description, method, active, scanEnabled).Scan(
-		&network.ID,
-		&network.Name,
-		&network.CIDR,
-		&network.Description,
-		&network.DiscoveryMethod,
-		&network.IsActive,
-		&network.ScanEnabled,
-		&network.LastDiscovery,
-		&network.LastScan,
-		&network.ScanIntervalSeconds,
-		&network.ScanPorts,
-		&network.ScanType,
-		&network.HostCount,
-		&network.ActiveHostCount,
-		&network.CreatedAt,
-		&network.UpdatedAt,
-		&network.CreatedBy,
-	)
-
-	if err != nil {
-		if err == sql.ErrNoRows {
+	if err := tx.GetContext(ctx, network, query, args...); err != nil {
+		if err == sql.ErrNoRows && id != nil {
 			return nil, apierrors.ErrNotFoundWithID("network", id.String())
 		}
 		if pqErr := pq.As(err); pqErr != nil && pqErr.Code == pqerror.UniqueViolation {
 			return nil, apierrors.ErrConflictWithReason("network", "name or cidr already in use")
 		}
+		if id == nil {
+			return nil, sanitizeDBError("insert network", err)
+		}
 		return nil, sanitizeDBError("update network", err)
 	}
-
+	if err := tx.Commit(); err != nil {
+		return nil, sanitizeDBError("commit network write", err)
+	}
 	return network, nil
+}
+
+func lockNetworkRecount(ctx context.Context, tx *sqlx.Tx, id *uuid.UUID, cidr string) error {
+	if id != nil {
+		// For an unchanged range, host mutations lock this same network
+		// row in update_network_host_counts before publishing their counts.
+		const query = `SELECT 1 FROM networks WHERE id = $1 AND cidr = $2::cidr FOR NO KEY UPDATE`
+		var matched int
+		err := tx.QueryRowContext(ctx, query, *id, cidr).Scan(&matched)
+		if err != sql.ErrNoRows {
+			return err
+		}
+	}
+
+	// A new or moved range is invisible to the host trigger until commit.
+	// Pause host writes for the count and publication, including inserts
+	// into a previously empty range. Reads can continue.
+	_, err := tx.ExecContext(ctx, "LOCK TABLE hosts IN SHARE MODE")
+	return err
 }
 
 // DeleteNetwork deletes a network and, by cascade, its exclusions. It returns

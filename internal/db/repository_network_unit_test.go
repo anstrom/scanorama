@@ -57,17 +57,18 @@ const wantExclusionStatsSQL = `
 	global_exclusions, COUNT(*) FILTER (WHERE network_id IS NOT NULL) as network_exclusions FROM
 	network_exclusions WHERE enabled = true`
 
-const wantInsertNetworkSQL = `
-	INSERT INTO networks ( name, cidr, description, discovery_method, is_active, scan_enabled ) VALUES (
-	$1, $2, $3, $4, $5, $6 ) RETURNING id, name, cidr, description, discovery_method, is_active,
-	scan_enabled, last_discovery, last_scan, scan_interval_seconds, scan_ports, scan_type, host_count,
-	active_host_count, created_at, updated_at,
-	created_by`
+const wantNetworkLockSQL = "SELECT 1 FROM networks WHERE id = $1 AND cidr = $2::cidr FOR NO KEY UPDATE"
+const wantHostLockSQL = "LOCK TABLE hosts IN SHARE MODE"
 
-const wantBackfillCountsSQL = `
-	UPDATE networks SET (host_count, active_host_count) = (SELECT COUNT(*),
-	COUNT(*) FILTER (WHERE status = 'up') FROM hosts WHERE retired_at IS NULL AND ip_address <<= $1),
-	updated_at = NOW() WHERE id = $2 RETURNING host_count, active_host_count, updated_at`
+const wantInsertNetworkSQL = `
+	INSERT INTO networks ( name, cidr, description, discovery_method, is_active, scan_enabled,
+	host_count, active_host_count )
+	SELECT $1, $2::cidr, $3, $4, $5, $6, counts.total, counts.active
+	FROM (SELECT COUNT(*), COUNT(*) FILTER (WHERE status = 'up') FROM hosts WHERE retired_at IS NULL
+	AND ip_address <<= $2::cidr) AS counts(total, active)
+	RETURNING id, name, cidr, description, discovery_method, is_active,
+	scan_enabled, last_discovery, last_scan, scan_interval_seconds, scan_ports, scan_type, host_count,
+	active_host_count, created_at, updated_at, created_by`
 
 const wantUpdateNetworkSQL = `
 	UPDATE networks SET name = $2, cidr = $3, description = $4, discovery_method = $5, is_active = $6,
@@ -294,26 +295,34 @@ func TestNetworkRepository_Stats_Errors(t *testing.T) {
 	}
 }
 
+func expectNewRange(mock sqlmock.Sqlmock) {
+	mock.ExpectBegin()
+	mock.ExpectExec(exactSQL(wantHostLockSQL)).WillReturnResult(sqlmock.NewResult(0, 0))
+}
+
+func expectExistingRange(mock sqlmock.Sqlmock, id uuid.UUID) {
+	mock.ExpectBegin()
+	mock.ExpectQuery(exactSQL(wantNetworkLockSQL)).WithArgs(id, "10.1.0.0/16").
+		WillReturnRows(sqlmock.NewRows([]string{"matched"}).AddRow(1))
+}
+
 func TestNetworkRepository_InsertNetwork(t *testing.T) {
 	database, mock := newMockDB(t)
 	repo := NewNetworkRepository(database)
 	id := uuid.New()
-	updated := time.Now().Add(time.Minute).UTC().Truncate(time.Second)
+	expectNewRange(mock)
 
 	mock.ExpectQuery(exactSQL(wantInsertNetworkSQL)).
 		WithArgs("office", "10.0.0.0/24", "main site", "arp", true, false).
 		WillReturnRows(sqlmock.NewRows(networkCols).AddRow(networkRepoRow(id, "office", "10.0.0.0/24")...))
-	mock.ExpectQuery(exactSQL(wantBackfillCountsSQL)).WithArgs("10.0.0.0/24", id).
-		WillReturnRows(sqlmock.NewRows([]string{"host_count", "active_host_count", "updated_at"}).
-			AddRow(12, 9, updated))
+	mock.ExpectCommit()
 
 	got, err := repo.InsertNetwork(context.Background(), "office", "10.0.0.0/24", "main site", "arp", true, false)
 
 	require.NoError(t, err)
 	assert.Equal(t, id, got.ID)
-	assert.Equal(t, 12, got.HostCount, "host counts come from the backfill, not the insert")
-	assert.Equal(t, 9, got.ActiveHostCount)
-	assert.True(t, updated.Equal(got.UpdatedAt))
+	assert.Equal(t, 4, got.HostCount)
+	assert.Equal(t, 3, got.ActiveHostCount)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -322,7 +331,9 @@ func TestNetworkRepository_InsertNetwork_Errors(t *testing.T) {
 
 	t.Run("insert", func(t *testing.T) {
 		database, mock := newMockDB(t)
+		expectNewRange(mock)
 		mock.ExpectQuery(exactSQL(wantInsertNetworkSQL)).WillReturnError(errNetworkRepo)
+		mock.ExpectRollback()
 
 		_, err := NewNetworkRepository(database).InsertNetwork(ctx, "office", "10.0.0.0/24", "", "ping",
 			true, true)
@@ -335,7 +346,9 @@ func TestNetworkRepository_InsertNetwork_Errors(t *testing.T) {
 	// The API turns this into 409; a raw driver error would surface as 500.
 	t.Run("duplicate name or CIDR", func(t *testing.T) {
 		database, mock := newMockDB(t)
+		expectNewRange(mock)
 		mock.ExpectQuery(exactSQL(wantInsertNetworkSQL)).WillReturnError(&pq.Error{Code: "23505"})
+		mock.ExpectRollback()
 
 		_, err := NewNetworkRepository(database).InsertNetwork(ctx, "office", "10.0.0.0/24", "", "ping",
 			true, true)
@@ -348,8 +361,10 @@ func TestNetworkRepository_InsertNetwork_Errors(t *testing.T) {
 	// answers 400 without the driver text.
 	t.Run("unparseable value", func(t *testing.T) {
 		database, mock := newMockDB(t)
+		expectNewRange(mock)
 		mock.ExpectQuery(exactSQL(wantInsertNetworkSQL)).
 			WillReturnError(&pq.Error{Code: "22P02", Message: `invalid cidr value: "10.0.0.5/24"`})
+		mock.ExpectRollback()
 
 		_, err := NewNetworkRepository(database).InsertNetwork(ctx, "office", "10.0.0.5/24", "", "ping",
 			true, true)
@@ -358,21 +373,40 @@ func TestNetworkRepository_InsertNetwork_Errors(t *testing.T) {
 		assert.NotContains(t, err.Error(), "invalid cidr value")
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
+}
 
-	t.Run("backfill", func(t *testing.T) {
-		database, mock := newMockDB(t)
-		mock.ExpectQuery(exactSQL(wantInsertNetworkSQL)).
-			WillReturnRows(sqlmock.NewRows(networkCols).AddRow(networkRepoRow(uuid.New(), "office",
-				"10.0.0.0/24")...))
-		mock.ExpectQuery(exactSQL(wantBackfillCountsSQL)).WillReturnError(errNetworkRepo)
-
-		_, err := NewNetworkRepository(database).InsertNetwork(ctx, "office", "10.0.0.0/24", "", "ping",
-			true, true)
-
-		require.ErrorIs(t, err, errNetworkRepo)
-		assert.Contains(t, err.Error(), "failed to backfill host counts")
-		require.NoError(t, mock.ExpectationsWereMet())
-	})
+func TestNetworkWriteTransactionErrors(t *testing.T) {
+	ctx := context.Background()
+	id := uuid.New()
+	for _, stage := range []string{"begin", "row lock", "table lock", "commit"} {
+		t.Run(stage, func(t *testing.T) {
+			database, mock := newMockDB(t)
+			switch stage {
+			case "begin":
+				mock.ExpectBegin().WillReturnError(errNetworkRepo)
+			case "row lock":
+				mock.ExpectBegin()
+				mock.ExpectQuery(exactSQL(wantNetworkLockSQL)).WillReturnError(errNetworkRepo)
+				mock.ExpectRollback()
+			case "table lock":
+				mock.ExpectBegin()
+				mock.ExpectQuery(exactSQL(wantNetworkLockSQL)).
+					WillReturnRows(sqlmock.NewRows([]string{"matched"}))
+				mock.ExpectExec(exactSQL(wantHostLockSQL)).WillReturnError(errNetworkRepo)
+				mock.ExpectRollback()
+			case "commit":
+				expectExistingRange(mock, id)
+				mock.ExpectQuery(exactSQL(wantUpdateNetworkSQL)).
+					WillReturnRows(sqlmock.NewRows(networkCols).AddRow(networkRepoRow(id, "lab", "10.1.0.0/16")...))
+				mock.ExpectCommit().WillReturnError(errNetworkRepo)
+			}
+			got, err := NewNetworkRepository(database).UpdateNetwork(
+				ctx, id, "lab", "10.1.0.0/16", "", "tcp", true, true)
+			require.ErrorIs(t, err, errNetworkRepo)
+			assert.Nil(t, got)
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
 }
 
 func TestNetworkRepository_UpdateNetwork(t *testing.T) {
@@ -384,22 +418,30 @@ func TestNetworkRepository_UpdateNetwork(t *testing.T) {
 		return repo.UpdateNetwork(ctx, id, "lab", "10.1.0.0/16", "moved", "tcp", false, true)
 	}
 
+	expectExistingRange(mock, id)
 	mock.ExpectQuery(exactSQL(wantUpdateNetworkSQL)).
 		WithArgs(id, "lab", "10.1.0.0/16", "moved", "tcp", false, true).
 		WillReturnRows(sqlmock.NewRows(networkCols).AddRow(networkRepoRow(id, "lab", "10.1.0.0/16")...))
+	mock.ExpectCommit()
 	got, err := update()
 	require.NoError(t, err)
 	assert.Equal(t, "lab", got.Name)
 
+	expectExistingRange(mock, id)
 	mock.ExpectQuery(exactSQL(wantUpdateNetworkSQL)).WillReturnError(sql.ErrNoRows)
+	mock.ExpectRollback()
 	_, err = update()
 	assert.True(t, apierrors.IsNotFound(err), "an unknown ID is a not-found error, got %v", err)
 
+	expectExistingRange(mock, id)
 	mock.ExpectQuery(exactSQL(wantUpdateNetworkSQL)).WillReturnError(&pq.Error{Code: "23505"})
+	mock.ExpectRollback()
 	_, err = update()
 	assert.True(t, apierrors.IsConflict(err), "a duplicate name or CIDR is a conflict, got %v", err)
 
+	expectExistingRange(mock, id)
 	mock.ExpectQuery(exactSQL(wantUpdateNetworkSQL)).WillReturnError(errNetworkRepo)
+	mock.ExpectRollback()
 	_, err = update()
 	require.ErrorIs(t, err, errNetworkRepo)
 
