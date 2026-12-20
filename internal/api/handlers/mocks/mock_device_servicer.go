@@ -430,6 +430,46 @@ func (c *MockDeviceServicerGetDeviceObservationsCall) DoAndReturn(f func(context
 	return c
 }
 
+// GetDeviceServiceHistory mocks base method.
+func (m *MockDeviceServicer) GetDeviceServiceHistory(ctx context.Context, id uuid.UUID, offset, limit int) ([]db.DeviceServiceRecord, int64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetDeviceServiceHistory", ctx, id, offset, limit)
+	ret0, _ := ret[0].([]db.DeviceServiceRecord)
+	ret1, _ := ret[1].(int64)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
+}
+
+// GetDeviceServiceHistory indicates an expected call of GetDeviceServiceHistory.
+func (mr *MockDeviceServicerMockRecorder) GetDeviceServiceHistory(ctx, id, offset, limit any) *MockDeviceServicerGetDeviceServiceHistoryCall {
+	mr.mock.ctrl.T.Helper()
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetDeviceServiceHistory", reflect.TypeOf((*MockDeviceServicer)(nil).GetDeviceServiceHistory), ctx, id, offset, limit)
+	return &MockDeviceServicerGetDeviceServiceHistoryCall{Call: call}
+}
+
+// MockDeviceServicerGetDeviceServiceHistoryCall wrap *gomock.Call
+type MockDeviceServicerGetDeviceServiceHistoryCall struct {
+	*gomock.Call
+}
+
+// Return rewrite *gomock.Call.Return
+func (c *MockDeviceServicerGetDeviceServiceHistoryCall) Return(arg0 []db.DeviceServiceRecord, arg1 int64, arg2 error) *MockDeviceServicerGetDeviceServiceHistoryCall {
+	c.Call = c.Call.Return(arg0, arg1, arg2)
+	return c
+}
+
+// Do rewrite *gomock.Call.Do
+func (c *MockDeviceServicerGetDeviceServiceHistoryCall) Do(f func(context.Context, uuid.UUID, int, int) ([]db.DeviceServiceRecord, int64, error)) *MockDeviceServicerGetDeviceServiceHistoryCall {
+	c.Call = c.Call.Do(f)
+	return c
+}
+
+// DoAndReturn rewrite *gomock.Call.DoAndReturn
+func (c *MockDeviceServicerGetDeviceServiceHistoryCall) DoAndReturn(f func(context.Context, uuid.UUID, int, int) ([]db.DeviceServiceRecord, int64, error)) *MockDeviceServicerGetDeviceServiceHistoryCall {
+	c.Call = c.Call.DoAndReturn(f)
+	return c
+}
+
 // ListAddressReviews mocks base method.
 func (m *MockDeviceServicer) ListAddressReviews(ctx context.Context, offset, limit int) ([]db.AddressReview, int64, error) {
 	m.ctrl.T.Helper()

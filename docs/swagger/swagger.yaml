@@ -608,6 +608,34 @@ definitions:
       run_id:
         type: string
     type: object
+  db.DeviceServiceRecord:
+    properties:
+      host_id:
+        type: string
+      observed_at:
+        type: string
+      observed_ip:
+        type: string
+      observer_kind:
+        enum:
+        - server
+        - agent
+        type: string
+      observer_name:
+        type: string
+      port:
+        type: integer
+      protocol:
+        type: string
+      run_id:
+        type: string
+      service_name:
+        type: string
+      service_product:
+        type: string
+      service_version:
+        type: string
+    type: object
   db.DeviceSuggestion:
     properties:
       confidence_reason:
@@ -1982,6 +2010,15 @@ definitions:
       data:
         items:
           $ref: '#/definitions/db.DeviceObservation'
+        type: array
+      pagination:
+        $ref: '#/definitions/handlers.PaginationInfo'
+    type: object
+  handlers.DeviceServiceHistoryResponse:
+    properties:
+      data:
+        items:
+          $ref: '#/definitions/db.DeviceServiceRecord'
         type: array
       pagination:
         $ref: '#/definitions/handlers.PaginationInfo'
@@ -5236,6 +5273,59 @@ paths:
       security:
       - ApiKeyAuth: []
       summary: List observations for a device
+      tags:
+      - Devices
+  /devices/{id}/service-history:
+    get:
+      description: |-
+        One row per open port on each retained scan attributed to this device at observation time.
+        Includes former addresses and unnamed ports, newest scans first. Later links never transfer history.
+        Deleting a scan or host removes its port results. This history does not indicate current availability.
+      operationId: getDeviceServiceHistory
+      parameters:
+      - description: Device ID
+        format: uuid
+        in: path
+        name: id
+        required: true
+        type: string
+      - default: 1
+        description: Page number
+        in: query
+        name: page
+        type: integer
+      - default: 50
+        description: Items per page
+        in: query
+        maximum: 100
+        name: page_size
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.DeviceServiceHistoryResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: List service history for a device
       tags:
       - Devices
   /devices/reviews/address-prefixes:
