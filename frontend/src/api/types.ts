@@ -932,6 +932,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/hosts/{hostId}/address-decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List address decisions for a host
+         * @description Return reviews of address candidates made against this host ID, newest first.
+         *     Each record is the snapshot stored when the decision was made and never changes afterward.
+         *     incumbent_mac, candidate_mac and incumbent_device_id are omitted when the snapshot lacks them.
+         *     report is the observation the reviewer decided on. A retired host keeps its history.
+         *     Actor IDs are not returned. This endpoint is read-only.
+         */
+        get: operations["getHostAddressDecisions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/hosts/{hostId}/device-decisions": {
         parameters: {
             query?: never;
@@ -2729,6 +2753,19 @@ export interface components {
             action: "keep_separate";
             evidence_version: string;
         };
+        "db.HostAddressDecisionRecord": {
+            /** @enum {string} */
+            action?: "keep_separate" | "merge" | "replace";
+            /** @enum {string} */
+            actor_kind?: "api_key" | "oidc" | "config_key" | "unauthenticated";
+            candidate_id?: string;
+            candidate_mac?: string;
+            decided_at?: string;
+            incumbent_device_id?: string;
+            incumbent_mac?: string;
+            ip_address?: string;
+            report?: components["schemas"]["db.HostAddressReport"];
+        };
         "db.HostAddressReport": {
             /** @enum {string} */
             observation_kind?: "discovery" | "scan" | "enrichment";
@@ -3359,6 +3396,10 @@ export interface components {
         };
         "handlers.HostAddressCandidatesResponse": {
             data?: components["schemas"]["db.HostAddressCandidate"][];
+            pagination?: components["schemas"]["handlers.PaginationInfo"];
+        };
+        "handlers.HostAddressDecisionsResponse": {
+            data?: components["schemas"]["db.HostAddressDecisionRecord"][];
             pagination?: components["schemas"]["handlers.PaginationInfo"];
         };
         "handlers.HostIdentityDecisionsResponse": {
@@ -8004,6 +8045,70 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    getHostAddressDecisions: {
+        parameters: {
+            query?: {
+                /** @description Page number */
+                page?: number;
+                /** @description Items per page */
+                page_size?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Host ID */
+                hostId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.HostAddressDecisionsResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
         };

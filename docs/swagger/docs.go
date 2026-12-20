@@ -4310,6 +4310,81 @@ const docTemplate = `{
                 }
             }
         },
+        "/hosts/{hostId}/address-decisions": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Return reviews of address candidates made against this host ID, newest first.\nEach record is the snapshot stored when the decision was made and never changes afterward.\nincumbent_mac, candidate_mac and incumbent_device_id are omitted when the snapshot lacks them.\nreport is the observation the reviewer decided on. A retired host keeps its history.\nActor IDs are not returned. This endpoint is read-only.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Hosts"
+                ],
+                "summary": "List address decisions for a host",
+                "operationId": "getHostAddressDecisions",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Host ID",
+                        "name": "hostId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "default": 1,
+                        "description": "Page number",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "maximum": 100,
+                        "type": "integer",
+                        "default": 50,
+                        "description": "Items per page",
+                        "name": "page_size",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.HostAddressDecisionsResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/hosts/{hostId}/device-decisions": {
             "get": {
                 "security": [
@@ -10947,6 +11022,49 @@ const docTemplate = `{
                 }
             }
         },
+        "db.HostAddressDecisionRecord": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string",
+                    "enum": [
+                        "keep_separate",
+                        "merge",
+                        "replace"
+                    ]
+                },
+                "actor_kind": {
+                    "type": "string",
+                    "enum": [
+                        "api_key",
+                        "oidc",
+                        "config_key",
+                        "unauthenticated"
+                    ]
+                },
+                "candidate_id": {
+                    "type": "string"
+                },
+                "candidate_mac": {
+                    "type": "string"
+                },
+                "decided_at": {
+                    "type": "string"
+                },
+                "incumbent_device_id": {
+                    "type": "string"
+                },
+                "incumbent_mac": {
+                    "type": "string"
+                },
+                "ip_address": {
+                    "type": "string"
+                },
+                "report": {
+                    "$ref": "#/definitions/db.HostAddressReport"
+                }
+            }
+        },
         "db.HostAddressReport": {
             "type": "object",
             "properties": {
@@ -12732,6 +12850,20 @@ const docTemplate = `{
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/db.HostAddressCandidate"
+                    }
+                },
+                "pagination": {
+                    "$ref": "#/definitions/handlers.PaginationInfo"
+                }
+            }
+        },
+        "handlers.HostAddressDecisionsResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/db.HostAddressDecisionRecord"
                     }
                 },
                 "pagination": {
