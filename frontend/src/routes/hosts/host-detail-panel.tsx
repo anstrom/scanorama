@@ -48,6 +48,7 @@ import { OSEditor } from "../../components/os-editor";
 import type { HostResponse, HostWithDetails } from "./types";
 import { AlertsSection } from "./alerts-section";
 import { DeviceSection } from "./device-section";
+import { IdentityMatchesSection } from "./identity-matches-section";
 import { MetaRow } from "./meta-row";
 import { ObservationsSection } from "./observations-section";
 import { PortsAndServicesSection } from "./services-section";
@@ -886,6 +887,7 @@ export function HostDetailPanel({
                 Identity
               </h3>
               <HostIdentityPanel host={h} mode="full" />
+              {host.id && <IdentityMatchesSection key={host.id} hostId={host.id} />}
             </section>
           )}
 
