@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"testing"
 	"time"
@@ -277,6 +278,25 @@ func TestDeviceRepository_UpsertSuggestion_Success(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
+func TestDeviceRepository_UpsertSuggestion_NoCurrentHost(t *testing.T) {
+	db, mock := newMockDB(t)
+	repo := NewDeviceRepository(db)
+	hostID, deviceID := uuid.New(), uuid.New()
+	for _, tc := range []struct {
+		result sql.Result
+		code   errors.ErrorCode
+	}{
+		{sqlmock.NewResult(0, 0), errors.CodeNotFound},
+		{sqlmock.NewErrorResult(sql.ErrConnDone), errors.CodeDatabaseQuery},
+	} {
+		mock.ExpectExec(`INSERT INTO device_suggestions.*retired_at IS NULL FOR SHARE`).
+			WithArgs(hostID, deviceID, 3, "same name").WillReturnResult(tc.result)
+		err := repo.UpsertSuggestion(context.Background(), hostID, deviceID, 3, "same name")
+		assert.True(t, errors.IsCode(err, tc.code), "got %v", err)
+	}
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
 func TestDeviceRepository_UpsertSuggestion_DBError(t *testing.T) {
 	db, mock := newMockDB(t)
 	mock.ExpectExec(`INSERT INTO device_suggestions`).WillReturnError(fmt.Errorf("connection reset"))
@@ -399,7 +419,7 @@ func TestDeviceRepository_GetSuggestionsForDiscovery_Pending(t *testing.T) {
 	hostID, deviceID, id := uuid.New(), uuid.New(), uuid.New()
 	created := time.Now().UTC()
 	mock.ExpectQuery(`SELECT s.id, s.host_id.*d.name FROM device_suggestions s ` +
-		`JOIN hosts h ON h.id = s.host_id JOIN devices d ON d.id = s.device_id ` +
+		`JOIN hosts h ON h.id = s.host_id AND h.retired_at IS NULL JOIN devices d ON d.id = s.device_id ` +
 		`WHERE s.host_id = ANY\(\$1::uuid\[\]\) AND s.dismissed = FALSE AND h.device_id IS NULL ` +
 		`ORDER BY s.confidence_score DESC, s.created_at ASC, s.id`).
 		WithArgs(pq.Array([]string{hostID.String()})).

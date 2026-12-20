@@ -30,7 +30,7 @@ func (r *DeviceRepository) ListDevices(ctx context.Context) ([]DeviceSummary, er
 		       COUNT(DISTINCT h.id) AS host_count
 		FROM devices d
 		LEFT JOIN device_known_macs m ON m.device_id = d.id
-		LEFT JOIN hosts h             ON h.device_id = d.id
+		LEFT JOIN hosts h             ON h.device_id = d.id AND h.retired_at IS NULL
 		GROUP BY d.id, d.name
 		ORDER BY d.name`
 
@@ -186,12 +186,12 @@ func (r *DeviceRepository) listKnownNames(ctx context.Context, deviceID uuid.UUI
 	return result, rows.Err()
 }
 
-// listAttachedHosts returns all hosts with device_id = deviceID.
+// listAttachedHosts lists current addresses belonging to the device.
 func (r *DeviceRepository) listAttachedHosts(ctx context.Context, deviceID uuid.UUID) ([]AttachedHostSummary, error) {
 	q := `SELECT id, ip_address, mac_address, hostname, status, os_family,
 	             vendor, first_seen, last_seen,
 	             COALESCE(device_type, 'unknown'), device_type_source
-	      FROM hosts WHERE device_id = $1 ORDER BY ip_address`
+	      FROM hosts WHERE device_id = $1 AND retired_at IS NULL ORDER BY ip_address`
 	rows, err := r.db.QueryContext(ctx, q, deviceID)
 	if err != nil {
 		return nil, sanitizeDBError("list attached hosts", err)
@@ -218,7 +218,7 @@ func (r *DeviceRepository) AttachHost(ctx context.Context, deviceID, hostID uuid
 	// Check ownership under the same row lock used to write the link. A retry
 	// for the current owner succeeds without firing host update triggers.
 	const query = `WITH locked_host AS (
-		SELECT id, device_id FROM hosts WHERE id = $2 FOR NO KEY UPDATE
+		SELECT id, device_id FROM hosts WHERE id = $2 AND retired_at IS NULL FOR NO KEY UPDATE
 	), attached AS (
 		UPDATE hosts h SET device_id = $1 FROM locked_host l
 		WHERE h.id = l.id AND l.device_id IS NULL
@@ -244,7 +244,7 @@ func (r *DeviceRepository) AttachHost(ctx context.Context, deviceID, hostID uuid
 // DetachHost sets hosts.device_id = NULL for a host currently attached to deviceID.
 func (r *DeviceRepository) DetachHost(ctx context.Context, deviceID, hostID uuid.UUID) error {
 	res, err := r.db.ExecContext(ctx,
-		`UPDATE hosts SET device_id = NULL WHERE id = $1 AND device_id = $2`,
+		`UPDATE hosts SET device_id = NULL WHERE id = $1 AND device_id = $2 AND retired_at IS NULL`,
 		hostID, deviceID)
 	if err != nil {
 		return sanitizeDBError("detach host", err)
@@ -280,12 +280,13 @@ func (r *DeviceRepository) UpsertKnownName(ctx context.Context, deviceID uuid.UU
 
 // UpsertSuggestion keeps a dismissal across score changes. A different reason
 // starts a new review with a new ID so stale accept/dismiss requests cannot act on it.
+// Hold a shared row lock until the write completes so retirement cannot race it.
 func (r *DeviceRepository) UpsertSuggestion(
 	ctx context.Context, hostID, deviceID uuid.UUID, score int, reason string,
 ) error {
 	q := `
 		INSERT INTO device_suggestions AS s (host_id, device_id, confidence_score, confidence_reason)
-		VALUES ($1, $2, $3, $4)
+		SELECT id, $2, $3, $4 FROM hosts WHERE id = $1 AND retired_at IS NULL FOR SHARE
 		ON CONFLICT (host_id, device_id) DO UPDATE
 		    SET confidence_score = EXCLUDED.confidence_score,
 		        confidence_reason = EXCLUDED.confidence_reason,
@@ -295,8 +296,18 @@ func (r *DeviceRepository) UpsertSuggestion(
 		                          THEN EXCLUDED.created_at ELSE s.created_at END,
 		        dismissed = CASE WHEN s.confidence_reason IS DISTINCT FROM EXCLUDED.confidence_reason
 		                         THEN FALSE ELSE s.dismissed END`
-	_, err := r.db.ExecContext(ctx, q, hostID, deviceID, score, reason)
-	return sanitizeDBError("upsert suggestion", err)
+	result, err := r.db.ExecContext(ctx, q, hostID, deviceID, score, reason)
+	if err != nil {
+		return sanitizeDBError("upsert suggestion", err)
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return sanitizeDBError("count saved suggestions", err)
+	}
+	if n == 0 {
+		return errors.ErrNotFoundWithID("host", hostID.String())
+	}
+	return nil
 }
 
 // FindDeviceByMAC returns the device that owns the given MAC address, or nil when none match.
@@ -440,7 +451,7 @@ func (r *DeviceRepository) GetSuggestionsForDiscovery(
 		SELECT s.id, s.host_id, s.device_id, s.confidence_score, s.confidence_reason,
 		       s.dismissed, s.created_at, d.name
 		FROM device_suggestions s
-		JOIN hosts h ON h.id = s.host_id
+		JOIN hosts h ON h.id = s.host_id AND h.retired_at IS NULL
 		JOIN devices d ON d.id = s.device_id
 		WHERE s.host_id = ANY($1::uuid[]) AND s.dismissed = FALSE AND h.device_id IS NULL
 		ORDER BY s.confidence_score DESC, s.created_at ASC, s.id`
@@ -468,6 +479,6 @@ func (r *DeviceRepository) GetSuggestionsForDiscovery(
 // UpdateMDNSName writes the most-recently resolved mDNS name to hosts.mdns_name.
 func (r *DeviceRepository) UpdateMDNSName(ctx context.Context, hostID uuid.UUID, name string) error {
 	_, err := r.db.ExecContext(ctx,
-		`UPDATE hosts SET mdns_name = $2 WHERE id = $1`, hostID, name)
+		`UPDATE hosts SET mdns_name = $2 WHERE id = $1 AND retired_at IS NULL`, hostID, name)
 	return sanitizeDBError("update mdns name", err)
 }

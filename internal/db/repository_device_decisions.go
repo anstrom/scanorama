@@ -45,7 +45,7 @@ func (r *DeviceRepository) decideSuggestion(
 	err = tx.QueryRowContext(ctx, `
 		SELECT h.id, s.device_id, h.device_id
 		FROM hosts h JOIN device_suggestions s ON s.host_id=h.id
-		WHERE s.id=$1 AND s.dismissed=FALSE
+		WHERE s.id=$1 AND s.dismissed=FALSE AND h.retired_at IS NULL
 		FOR UPDATE OF h, s`, id).Scan(&hostID, &deviceID, &current)
 	if stderrors.Is(err, sql.ErrNoRows) {
 		return checkDecisionReplay(ctx, tx, id, action)
