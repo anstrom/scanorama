@@ -22,6 +22,27 @@ export function useHostAddressCandidates(hostId: string, page: number) {
   });
 }
 
+// useHostAddressDecisions pages through the recorded decisions on conflicting
+// MAC reports for a host's address, newest first. Each record is a snapshot
+// taken when the decision was made. A new decision invalidates ["hosts"],
+// which covers this key.
+export function useHostAddressDecisions(hostId: string, page: number) {
+  const query = { page, page_size: 5 };
+  return useQuery({
+    queryKey: ["hosts", hostId, "address-decisions", query],
+    queryFn: async ({ signal }) => {
+      const { data, error, response } = await api.GET(
+        "/hosts/{hostId}/address-decisions",
+        { params: { path: { hostId }, query }, signal },
+      );
+      if (error) throw new ApiError(response.status, error);
+      return data;
+    },
+    enabled: !!hostId,
+    staleTime: 30_000,
+  });
+}
+
 export interface HostAddressCandidateDecision {
   hostId: string;
   candidateId: string;
