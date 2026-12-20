@@ -378,6 +378,29 @@ to the whole device. Scan exclusions and timing labels stay address-specific.
 The migration checks constraints while holding a lock on `devices`. Reads
 and writes to that table can wait until the migration commits.
 
+#### Looking up device observations after migration 081
+
+Migration 081 indexes retained observations by the device ID recorded at
+the time. It leaves unknown IDs empty. Linking an address later has no
+effect on earlier sightings. Writes to `host_observations` can wait while
+the index builds, so allow time for this step on large inventories.
+
+In `psql`, set `device_id` to the device UUID with `\set device_id <uuid>`,
+then run the following query to see its latest sightings across addresses.
+
+```sql
+SELECT observed_at, host(observed_ip) AS ip, observed_mac,
+       observation_kind, observer_name, run_id, host_id
+FROM host_observations
+WHERE device_id_at_observation = :'device_id'::uuid
+ORDER BY observed_at DESC, run_id DESC, observation_kind, host_id
+LIMIT 20;
+```
+
+One run can report several addresses for the same device. Each appears
+separately. Retiring a host keeps its observations. Deleting a host
+removes them, while its assignment history remains available.
+
 ---
 
 ## Running Scanorama
