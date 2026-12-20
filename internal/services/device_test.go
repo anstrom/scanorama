@@ -17,6 +17,7 @@ import (
 type mockDeviceRepo struct {
 	correctFn func(context.Context, uuid.UUID, uuid.UUID,
 		db.DeviceAddressCorrection, db.DecisionActor) (uuid.UUID, error)
+	identifyFn       func(context.Context, uuid.UUID, db.HostIdentification, db.DecisionActor) (uuid.UUID, error)
 	reviewsFn        func(context.Context, int, int) ([]db.AddressReview, int64, error)
 	device           *db.Device
 	createErr        error
@@ -321,5 +322,33 @@ func TestDeviceServiceCorrectAddress(t *testing.T) {
 		return uuid.Nil, errors.ErrConflictWithReason("assignment", "changed")
 	}
 	_, err = svc.CorrectDeviceAddress(t.Context(), source, host, input, actor)
+	assert.True(t, errors.IsConflict(err))
+}
+
+func (m *mockDeviceRepo) IdentifyHost(ctx context.Context, host uuid.UUID,
+	change db.HostIdentification, actor db.DecisionActor) (uuid.UUID, error) {
+	return m.identifyFn(ctx, host, change, actor)
+}
+
+func TestDeviceServiceIdentifyHost(t *testing.T) {
+	host, target := uuid.New(), uuid.New()
+	input := db.HostIdentification{IdentityRevision: new(int64), TargetDeviceID: &target, Reason: "Verified"}
+	actor := db.DecisionActor{Kind: "config_key"}
+	repo := &mockDeviceRepo{identifyFn: func(ctx context.Context, h uuid.UUID, c db.HostIdentification,
+		a db.DecisionActor) (uuid.UUID, error) {
+		assert.Equal(t, t.Context(), ctx)
+		assert.Equal(t, host, h)
+		assert.Equal(t, input, c)
+		assert.Equal(t, actor, a)
+		return target, nil
+	}}
+	svc := NewDeviceService(repo, slog.Default())
+	got, err := svc.IdentifyHost(t.Context(), host, input, actor)
+	require.NoError(t, err)
+	assert.Equal(t, target, got)
+	repo.identifyFn = func(context.Context, uuid.UUID, db.HostIdentification, db.DecisionActor) (uuid.UUID, error) {
+		return uuid.Nil, errors.ErrConflictWithReason("host", "changed")
+	}
+	_, err = svc.IdentifyHost(t.Context(), host, input, actor)
 	assert.True(t, errors.IsConflict(err))
 }

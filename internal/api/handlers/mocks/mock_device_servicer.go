@@ -509,6 +509,45 @@ func (c *MockDeviceServicerGetDeviceServiceHistoryCall) DoAndReturn(f func(conte
 	return c
 }
 
+// IdentifyHost mocks base method.
+func (m *MockDeviceServicer) IdentifyHost(ctx context.Context, hostID uuid.UUID, change db.HostIdentification, actor db.DecisionActor) (uuid.UUID, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "IdentifyHost", ctx, hostID, change, actor)
+	ret0, _ := ret[0].(uuid.UUID)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// IdentifyHost indicates an expected call of IdentifyHost.
+func (mr *MockDeviceServicerMockRecorder) IdentifyHost(ctx, hostID, change, actor any) *MockDeviceServicerIdentifyHostCall {
+	mr.mock.ctrl.T.Helper()
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "IdentifyHost", reflect.TypeOf((*MockDeviceServicer)(nil).IdentifyHost), ctx, hostID, change, actor)
+	return &MockDeviceServicerIdentifyHostCall{Call: call}
+}
+
+// MockDeviceServicerIdentifyHostCall wrap *gomock.Call
+type MockDeviceServicerIdentifyHostCall struct {
+	*gomock.Call
+}
+
+// Return rewrite *gomock.Call.Return
+func (c *MockDeviceServicerIdentifyHostCall) Return(arg0 uuid.UUID, arg1 error) *MockDeviceServicerIdentifyHostCall {
+	c.Call = c.Call.Return(arg0, arg1)
+	return c
+}
+
+// Do rewrite *gomock.Call.Do
+func (c *MockDeviceServicerIdentifyHostCall) Do(f func(context.Context, uuid.UUID, db.HostIdentification, db.DecisionActor) (uuid.UUID, error)) *MockDeviceServicerIdentifyHostCall {
+	c.Call = c.Call.Do(f)
+	return c
+}
+
+// DoAndReturn rewrite *gomock.Call.DoAndReturn
+func (c *MockDeviceServicerIdentifyHostCall) DoAndReturn(f func(context.Context, uuid.UUID, db.HostIdentification, db.DecisionActor) (uuid.UUID, error)) *MockDeviceServicerIdentifyHostCall {
+	c.Call = c.Call.DoAndReturn(f)
+	return c
+}
+
 // ListAddressReviews mocks base method.
 func (m *MockDeviceServicer) ListAddressReviews(ctx context.Context, offset, limit int) ([]db.AddressReview, int64, error) {
 	m.ctrl.T.Helper()

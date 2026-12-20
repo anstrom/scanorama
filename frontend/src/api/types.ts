@@ -1138,6 +1138,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/hosts/{hostId}/identify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Link an unassigned host to a device or create one for it
+         * @description Supply the identity_revision from the host detail, including zero.
+         *     Specify exactly one destination. target_device_id links the address to an existing device.
+         *     new_device_name creates a device with only that name. MAC claims, observations and manual
+         *     settings stay where they were recorded. An exact retry returns the original device without
+         *     reapplying the change.
+         */
+        post: operations["identifyHost"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/hosts/{hostId}/identity-decisions": {
         parameters: {
             query?: never;
@@ -3734,6 +3758,15 @@ export interface components {
             data?: components["schemas"]["db.HostAddressDecisionRecord"][];
             pagination?: components["schemas"]["handlers.PaginationInfo"];
         };
+        "handlers.HostIdentificationRequest": {
+            identity_revision: number;
+            new_device_name?: string;
+            reason: string;
+            target_device_id?: string;
+        };
+        "handlers.HostIdentificationResponse": {
+            device_id: string;
+        };
         "handlers.HostIdentityDecisionsResponse": {
             data?: components["schemas"]["db.HostIdentityDecisionRecord"][];
             pagination?: components["schemas"]["handlers.PaginationInfo"];
@@ -3856,6 +3889,11 @@ export interface components {
              */
             hostname_source?: "manual" | "ptr" | "mdns" | "snmp" | "cert";
             id?: string;
+            /**
+             * @description IdentityRevision is the revision to review before identifying an unassigned
+             *     current host; omitted otherwise. Zero is a valid revision.
+             */
+            identity_revision?: number;
             /** @description IgnoreScanning is true when the host is excluded from automatic scans. */
             ignore_scanning?: boolean;
             ip_address?: string;
@@ -8855,6 +8893,88 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    identifyHost: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Host ID */
+                hostId: string;
+            };
+            cookie?: never;
+        };
+        /** @description Reviewed host revision, destination and reason */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["handlers.HostIdentificationRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.HostIdentificationResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Stale review, assigned or retired host, or prior decision */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -4856,6 +4856,90 @@ const docTemplate = `{
                 }
             }
         },
+        "/hosts/{hostId}/identify": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Supply the identity_revision from the host detail, including zero.\nSpecify exactly one destination. target_device_id links the address to an existing device.\nnew_device_name creates a device with only that name. MAC claims, observations and manual\nsettings stay where they were recorded. An exact retry returns the original device without\nreapplying the change.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Hosts"
+                ],
+                "summary": "Link an unassigned host to a device or create one for it",
+                "operationId": "identifyHost",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Host ID",
+                        "name": "hostId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Reviewed host revision, destination and reason",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.HostIdentificationRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.HostIdentificationResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Stale review, assigned or retired host, or prior decision",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/hosts/{hostId}/identity-decisions": {
             "get": {
                 "security": [
@@ -13934,6 +14018,41 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.HostIdentificationRequest": {
+            "type": "object",
+            "required": [
+                "identity_revision",
+                "reason"
+            ],
+            "properties": {
+                "identity_revision": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "new_device_name": {
+                    "type": "string",
+                    "maxLength": 255
+                },
+                "reason": {
+                    "type": "string",
+                    "maxLength": 500
+                },
+                "target_device_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.HostIdentificationResponse": {
+            "type": "object",
+            "required": [
+                "device_id"
+            ],
+            "properties": {
+                "device_id": {
+                    "type": "string"
+                }
+            }
+        },
         "handlers.HostIdentityDecisionsResponse": {
             "type": "object",
             "properties": {
@@ -14229,6 +14348,11 @@ const docTemplate = `{
                 },
                 "id": {
                     "type": "string"
+                },
+                "identity_revision": {
+                    "description": "IdentityRevision is the revision to review before identifying an unassigned\ncurrent host; omitted otherwise. Zero is a valid revision.",
+                    "type": "integer",
+                    "minimum": 0
                 },
                 "ignore_scanning": {
                     "description": "IgnoreScanning is true when the host is excluded from automatic scans.",

@@ -2303,6 +2303,30 @@ definitions:
       pagination:
         $ref: '#/definitions/handlers.PaginationInfo'
     type: object
+  handlers.HostIdentificationRequest:
+    properties:
+      identity_revision:
+        minimum: 0
+        type: integer
+      new_device_name:
+        maxLength: 255
+        type: string
+      reason:
+        maxLength: 500
+        type: string
+      target_device_id:
+        type: string
+    required:
+    - identity_revision
+    - reason
+    type: object
+  handlers.HostIdentificationResponse:
+    properties:
+      device_id:
+        type: string
+    required:
+    - device_id
+    type: object
   handlers.HostIdentityDecisionsResponse:
     properties:
       data:
@@ -2543,6 +2567,12 @@ definitions:
         type: string
       id:
         type: string
+      identity_revision:
+        description: |-
+          IdentityRevision is the revision to review before identifying an unassigned
+          current host; omitted otherwise. Zero is a valid revision.
+        minimum: 0
+        type: integer
       ignore_scanning:
         description: IgnoreScanning is true when the host is excluded from automatic
           scans.
@@ -6980,6 +7010,66 @@ paths:
       security:
       - ApiKeyAuth: []
       summary: List device suggestion decisions for a host
+      tags:
+      - Hosts
+  /hosts/{hostId}/identify:
+    post:
+      consumes:
+      - application/json
+      description: |-
+        Supply the identity_revision from the host detail, including zero.
+        Specify exactly one destination. target_device_id links the address to an existing device.
+        new_device_name creates a device with only that name. MAC claims, observations and manual
+        settings stay where they were recorded. An exact retry returns the original device without
+        reapplying the change.
+      operationId: identifyHost
+      parameters:
+      - description: Host ID
+        format: uuid
+        in: path
+        name: hostId
+        required: true
+        type: string
+      - description: Reviewed host revision, destination and reason
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.HostIdentificationRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.HostIdentificationResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "409":
+          description: Stale review, assigned or retired host, or prior decision
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Link an unassigned host to a device or create one for it
       tags:
       - Hosts
   /hosts/{hostId}/identity-decisions:

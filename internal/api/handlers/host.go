@@ -212,6 +212,9 @@ type HostResponse struct {
 	Certificates   []*db.Certificate `json:"certificates"`
 	SNMPData       *db.HostSNMPData  `json:"snmp_data"`
 	KnowledgeScore int               `json:"knowledge_score"`
+	// IdentityRevision is the revision to review before identifying an unassigned
+	// current host; omitted otherwise. Zero is a valid revision.
+	IdentityRevision *int64 `json:"identity_revision,omitempty" minimum:"0"`
 	// DisplayName is the winning name chosen by the identity resolver.
 	// Always set — falls back to IPAddress when no source produced a usable name.
 	DisplayName string `json:"display_name"`
@@ -1382,6 +1385,7 @@ func (h *HostHandler) hostToResponse(host *db.Host) HostResponse {
 		HostnameSource:        host.HostnameSource,
 		NameCandidates:        []NameCandidateResponse{},
 		DeviceName:            host.DeviceName,
+		IdentityRevision:      host.IdentityRevision,
 		IgnoreScanning:        host.IgnoreScanning,
 		ExcludeScheduledScans: host.ExcludeScheduledScans,
 		Banners:               []*db.PortBanner{},

@@ -21,6 +21,8 @@ type deviceRepository interface {
 	DeleteDevice(ctx context.Context, id uuid.UUID) error
 	CorrectDeviceAddress(ctx context.Context, sourceID, hostID uuid.UUID,
 		change db.DeviceAddressCorrection, actor db.DecisionActor) (uuid.UUID, error)
+	IdentifyHost(ctx context.Context, hostID uuid.UUID,
+		change db.HostIdentification, actor db.DecisionActor) (uuid.UUID, error)
 	AttachHost(ctx context.Context, deviceID, hostID uuid.UUID) error
 	DetachHost(ctx context.Context, deviceID, hostID uuid.UUID) error
 	AcceptSuggestion(ctx context.Context, suggestionID uuid.UUID, actor db.DecisionActor) error
@@ -144,4 +146,10 @@ func (s *DeviceService) GetDeviceServiceHistory(
 func (s *DeviceService) CorrectDeviceAddress(ctx context.Context, sourceID, hostID uuid.UUID,
 	change db.DeviceAddressCorrection, actor db.DecisionActor) (uuid.UUID, error) {
 	return s.repo.CorrectDeviceAddress(ctx, sourceID, hostID, change, actor)
+}
+
+// IdentifyHost links an unassigned host to an existing device or to a new one.
+func (s *DeviceService) IdentifyHost(ctx context.Context, hostID uuid.UUID,
+	change db.HostIdentification, actor db.DecisionActor) (uuid.UUID, error) {
+	return s.repo.IdentifyHost(ctx, hostID, change, actor)
 }
