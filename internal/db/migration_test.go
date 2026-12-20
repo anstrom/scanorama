@@ -335,35 +335,64 @@ func setupCleanMigrationDatabase(ctx context.Context, baseConfig *Config, t *tes
 	}
 	adminDB.Close()
 
-	// Create config for the clean test database
+	// t.Context() is canceled before t.Cleanup runs. Give teardown its
+	// own deadline, including when connecting to the scratch database fails.
+	drop := func() {
+		const cleanupTimeout = 10 * time.Second
+		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
+		defer cancel()
+		admin, err := Connect(cleanupCtx, &adminConfig)
+		if err != nil {
+			t.Errorf("cannot connect to clean up %s: %v", cleanDBName, err)
+			return
+		}
+		defer admin.Close()
+		if _, err := admin.ExecContext(cleanupCtx, "DROP DATABASE IF EXISTS "+cleanDBName); err != nil {
+			t.Errorf("cannot clean up %s: %v", cleanDBName, err)
+		}
+	}
+
 	cleanConfig := *baseConfig
 	cleanConfig.Database = cleanDBName
-
-	// Connect to the clean database
 	cleanDB, err := Connect(ctx, &cleanConfig)
 	if err != nil {
-		// If connection fails, try to clean up the database
-		adminDB, _ := Connect(ctx, &adminConfig)
-		if adminDB != nil {
-			adminDB.Exec(fmt.Sprintf("DROP DATABASE IF EXISTS %s", cleanDBName))
-			adminDB.Close()
-		}
+		drop()
 		return nil, nil, fmt.Errorf("cannot connect to clean test database: %w", err)
 	}
 
-	// Create cleanup function
 	cleanup := func() {
 		cleanDB.Close()
-		// Connect to admin database to drop the test database
-		if adminDB, err := Connect(ctx, &adminConfig); err == nil {
-			_, err := adminDB.Exec(fmt.Sprintf("DROP DATABASE IF EXISTS %s", cleanDBName))
-			if err != nil {
-				t.Logf("Warning: Could not clean up test database %s: %v", cleanDBName, err)
-			}
-			adminDB.Close()
-		}
+		drop()
 	}
 
 	t.Logf("Created clean migration test database: %s", cleanDBName)
 	return cleanDB, cleanup, nil
+}
+
+// t.Context is canceled before t.Cleanup runs. Check the database name
+// after the subtest returns so this exercises the actual cleanup order.
+func TestMigrationDatabaseCleanup(t *testing.T) {
+	observer := connectTestDB(t)
+	var name string
+	t.Run("scratch database", func(t *testing.T) {
+		database, cleanup, err := setupCleanMigrationDatabase(t.Context(), testDBConfig(), t)
+		if err != nil {
+			t.Skipf("cannot set up scratch database: %v", err)
+		}
+		t.Cleanup(cleanup)
+		if err := database.GetContext(t.Context(), &name, "SELECT current_database()"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if name == "" {
+		t.Skip("scratch database unavailable")
+	}
+	var exists bool
+	if err := observer.GetContext(t.Context(), &exists,
+		"SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname=$1)", name); err != nil {
+		t.Fatal(err)
+	}
+	if exists {
+		t.Errorf("scratch database %s still exists after cleanup", name)
+	}
 }
