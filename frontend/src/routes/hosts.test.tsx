@@ -1982,6 +1982,33 @@ describe("HostsPage", () => {
       expect(mockToastError).toHaveBeenCalledWith("Network error");
     });
 
+    it.each([true, false])("changes only scheduled exclusion from %s", async (excluded) => {
+      const mutateAsync = vi.fn().mockResolvedValue({});
+      mockUseUpdateHost.mockReturnValue(makeMutationResult({ mutateAsync }));
+      mockUseHost.mockReturnValue(makeUseHostResult({
+        data: { ...mockFullHost, exclude_scheduled_scans: excluded },
+      }));
+      const panel = await openPanel();
+      const checkbox = within(panel).getByLabelText("Exclude from scheduled scans");
+      if (excluded) expect(checkbox).toBeChecked();
+      else expect(checkbox).not.toBeChecked();
+      await userEvent.click(checkbox);
+      expect(mutateAsync).toHaveBeenCalledWith({
+        hostId: mockFullHost.id,
+        body: { exclude_scheduled_scans: !excluded },
+      });
+    });
+
+    it("keeps the existing scheduled exclusion on update failure", async () => {
+      const mutateAsync = vi.fn().mockRejectedValue(new Error("unavailable"));
+      mockUseUpdateHost.mockReturnValue(makeMutationResult({ mutateAsync }));
+      const panel = await openPanel();
+      const checkbox = within(panel).getByLabelText("Exclude from scheduled scans");
+      await userEvent.click(checkbox);
+      expect(checkbox).not.toBeChecked();
+      expect(mockToastError).toHaveBeenCalledWith("Failed to update scheduled scan exclusion.");
+    });
+
     // ── Notes section ─────────────────────────────────────────────
 
     it("shows the Notes section in the detail panel", async () => {
@@ -2938,6 +2965,7 @@ describe("HostsPage URL state", () => {
             data: {
               ...mockFullHost,
               notes: "rack 4",
+              exclude_scheduled_scans: true,
               tags: ["prod"],
               device_id: "dev-1",
               device_name: "Router",
@@ -2955,6 +2983,8 @@ describe("HostsPage URL state", () => {
         expect(within(panel).queryAllByRole("button", { name: "Edit" })).toHaveLength(0);
         expect(within(panel).queryByRole("button", { name: 'Remove tag "prod"' })).not.toBeInTheDocument();
         expect(within(panel).getByText("rack 4")).toBeInTheDocument();
+        expect(within(panel).getByText("Excluded from scheduled scans")).toBeInTheDocument();
+        expect(within(panel).queryByLabelText("Exclude from scheduled scans")).not.toBeInTheDocument();
         expect(within(panel).getByText("prod")).toBeInTheDocument();
         expect(vi.mocked(useHostAlertRules)).not.toHaveBeenCalled();
       },

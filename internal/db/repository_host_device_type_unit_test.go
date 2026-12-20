@@ -295,7 +295,7 @@ func expectGetHost(mock sqlmock.Sqlmock, id uuid.UUID, deviceType, source, confi
 			nil, nil, nil,
 			nil,
 			nil, nil, nil, nil,
-			false,
+			false, false,
 			now, now, "up",
 			nil, nil, 0,
 			pq.StringArray{},

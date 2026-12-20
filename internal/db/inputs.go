@@ -61,13 +61,14 @@ type CreateHostInput struct {
 // host.  A nil pointer means "leave this field unchanged".
 type UpdateHostInput struct {
 	// Hostname sets the hostname when non-nil; a pointer to "" clears it.
-	Hostname       *string
-	Vendor         *string
-	OSFamily       *string
-	OSName         *string
-	OSVersion      *string
-	IgnoreScanning *bool
-	Status         *string
+	Hostname              *string
+	Vendor                *string
+	OSFamily              *string
+	OSName                *string
+	OSVersion             *string
+	IgnoreScanning        *bool
+	ExcludeScheduledScans *bool
+	Status                *string
 	// Tags replaces the host's entire tag list when non-nil.
 	// A pointer to an empty slice clears all tags; nil means "leave unchanged".
 	Tags *[]string

@@ -3177,6 +3177,8 @@ export interface components {
              */
             display_name_source?: "custom" | "mdns" | "snmp" | "ptr" | "cert" | "ip";
             dns_records?: components["schemas"]["db.DNSRecord"][];
+            /** @description ExcludeScheduledScans applies only when the scheduler selects targets. */
+            exclude_scheduled_scans?: boolean;
             first_seen?: string;
             groups?: components["schemas"]["db.HostGroupSummary"][];
             hostname?: string;
@@ -3263,6 +3265,8 @@ export interface components {
             /** @description Active toggles scanning (ignore_scanning = !active). */
             active?: boolean;
             description?: string;
+            /** @description ExcludeScheduledScans skips scheduled scans and scheduled Smart scans only. */
+            exclude_scheduled_scans?: boolean;
             /** @description Hostname sets the hostname; an empty string clears it. */
             hostname?: string;
             /**

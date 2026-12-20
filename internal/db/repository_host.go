@@ -293,13 +293,15 @@ func (r *HostRepository) GetActiveHosts(ctx context.Context) ([]*ActiveHost, err
 
 // HostFilters represents filters for listing hosts.
 type HostFilters struct {
-	Status    string
-	OSFamily  string
-	Network   string
-	Search    string // searches ip_address and hostname
-	SortBy    string // column to sort by: ip_address, hostname, os_family, status, last_seen, first_seen
-	SortOrder string // asc or desc
-	Vendor    string // filter by vendor name (partial match)
+	// Apply batch exclusions before pagination so skipped hosts don't consume the query limit.
+	ScheduledScan bool
+	Status        string
+	OSFamily      string
+	Network       string
+	Search        string // searches ip_address and hostname
+	SortBy        string // column to sort by: ip_address, hostname, os_family, status, last_seen, first_seen
+	SortOrder     string // asc or desc
+	Vendor        string // filter by vendor name (partial match)
 	// DeviceType filters by device type; "unknown" also matches unclassified hosts.
 	DeviceType string
 	// DeviceTypeSource filters by where the device type came from:
@@ -401,7 +403,7 @@ const listHostsBaseQuery = `
 			h.response_time_min_ms,
 			h.response_time_max_ms,
 			h.response_time_avg_ms,
-			h.ignore_scanning,
+			h.ignore_scanning, h.exclude_scheduled_scans,
 			h.first_seen,
 			h.last_seen,
 			h.status,
@@ -448,7 +450,7 @@ const listHostsGroupBy = `
 			h.os_name, h.os_version, h.os_confidence, h.os_detected_at, h.os_method,
 			h.os_details, h.discovery_method,
 			h.response_time_ms, h.response_time_min_ms, h.response_time_max_ms, h.response_time_avg_ms,
-			h.ignore_scanning, h.first_seen, h.last_seen, h.status,
+			h.ignore_scanning, h.exclude_scheduled_scans, h.first_seen, h.last_seen, h.status,
 			h.status_changed_at, h.previous_status, h.timeout_count, h.tags, h.knowledge_score,
 			h.device_id, h.mdns_name, dv.name, h.custom_name, h.hostname_source, h.notes,
 			h.device_type, h.device_type_source, h.device_type_confidence, h.os_source,
@@ -663,7 +665,7 @@ const getHostQuery = `
 			h.response_time_min_ms,
 			h.response_time_max_ms,
 			h.response_time_avg_ms,
-			h.ignore_scanning,
+			h.ignore_scanning, h.exclude_scheduled_scans,
 			h.first_seen,
 			h.last_seen,
 			h.status,
@@ -773,7 +775,7 @@ func (r *HostRepository) GetHost(ctx context.Context, id uuid.UUID) (*Host, erro
 		&vars.responseTimeMinMS,
 		&vars.responseTimeMaxMS,
 		&vars.responseTimeAvgMS,
-		&vars.ignoreScanning,
+		&vars.ignoreScanning, &host.ExcludeScheduledScans,
 		&host.FirstSeen,
 		&host.LastSeen,
 		&host.Status,
@@ -915,6 +917,9 @@ func buildHostUpdateSet(input UpdateHostInput) (setParts []string, args []interf
 
 	if input.IgnoreScanning != nil {
 		addArg(sortColIgnoreScanning, *input.IgnoreScanning)
+	}
+	if input.ExcludeScheduledScans != nil {
+		addArg("exclude_scheduled_scans", *input.ExcludeScheduledScans)
 	}
 	if input.Tags != nil {
 		addArg("tags", pq.Array(*input.Tags))
@@ -1188,17 +1193,14 @@ func buildHostFilters(filters *HostFilters) (whereClause string, args []interfac
 	if filters.DeviceType != "" {
 		conditions = append(conditions, filterCondition{filterColDeviceType, filters.DeviceType})
 	}
+	if filters.ScheduledScan {
+		conditions = append(conditions, filterCondition{"h.exclude_scheduled_scans", false})
+	}
 	whereClause, args = buildWhereClause(conditions)
 
 	if filters.Network != "" {
-		paramIdx := len(args) + 1
-		networkFragment := fmt.Sprintf("h.ip_address <<= $%d", paramIdx)
-		if whereClause == "" {
-			whereClause = fmt.Sprintf("WHERE %s", networkFragment)
-		} else {
-			whereClause += fmt.Sprintf(" AND %s", networkFragment)
-		}
 		args = append(args, filters.Network)
+		whereClause = appendWhere(whereClause, fmt.Sprintf("h.ip_address <<= $%d", len(args)))
 	}
 
 	// Search is an ILIKE across ip_address (cast to text) and hostname.
@@ -1298,7 +1300,7 @@ func scanSingleHostRow(rows *sql.Rows) (*Host, error) {
 		&vars.responseTimeMinMS,
 		&vars.responseTimeMaxMS,
 		&vars.responseTimeAvgMS,
-		&vars.ignoreScanning,
+		&vars.ignoreScanning, &host.ExcludeScheduledScans,
 		&host.FirstSeen,
 		&host.LastSeen,
 		&host.Status,

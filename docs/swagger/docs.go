@@ -11921,6 +11921,10 @@ const docTemplate = `{
                         "$ref": "#/definitions/db.DNSRecord"
                     }
                 },
+                "exclude_scheduled_scans": {
+                    "description": "ExcludeScheduledScans applies only when the scheduler selects targets.",
+                    "type": "boolean"
+                },
                 "first_seen": {
                     "type": "string"
                 },
@@ -12106,6 +12110,10 @@ const docTemplate = `{
                 },
                 "description": {
                     "type": "string"
+                },
+                "exclude_scheduled_scans": {
+                    "description": "ExcludeScheduledScans skips scheduled scans and scheduled Smart scans only.",
+                    "type": "boolean"
                 },
                 "hostname": {
                     "description": "Hostname sets the hostname; an empty string clears it.",

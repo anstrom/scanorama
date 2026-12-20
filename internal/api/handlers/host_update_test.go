@@ -63,6 +63,7 @@ func TestHostHandler_UpdateHost_OmittedFieldsAreUnchanged(t *testing.T) {
 	require.NotNil(t, svc.got.Hostname)
 	assert.Equal(t, "new-name", *svc.got.Hostname)
 	assert.Nil(t, svc.got.IgnoreScanning, "omitted active must not change ignore_scanning")
+	assert.Nil(t, svc.got.ExcludeScheduledScans)
 	assert.Nil(t, svc.got.OSFamily)
 	assert.Nil(t, svc.got.OSName)
 	assert.Nil(t, svc.got.Tags)
@@ -215,4 +216,23 @@ func TestHostHandler_UpdateHost_ServiceErrors(t *testing.T) {
 			assert.Equal(t, tt.want, w.Code)
 		})
 	}
+}
+
+func TestHostHandler_UpdateHost_ScheduledExclusion(t *testing.T) {
+	for _, excluded := range []bool{true, false} {
+		svc := &captureUpdateHostServicer{host: &db.Host{ExcludeScheduledScans: excluded}}
+		w := putHost(t, svc, fmt.Sprintf(`{"exclude_scheduled_scans":%t}`, excluded))
+		require.Equal(t, http.StatusOK, w.Code)
+		require.NotNil(t, svc.got)
+		require.NotNil(t, svc.got.ExcludeScheduledScans)
+		assert.Equal(t, excluded, *svc.got.ExcludeScheduledScans)
+		assert.Nil(t, svc.got.IgnoreScanning)
+		var raw map[string]any
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
+		assert.Equal(t, excluded, raw["exclude_scheduled_scans"])
+	}
+	svc := &captureUpdateHostServicer{}
+	w := putHost(t, svc, `{"exclude_scheduled_scans":"no"}`)
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+	assert.Nil(t, svc.got)
 }

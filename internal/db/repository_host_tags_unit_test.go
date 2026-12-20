@@ -372,7 +372,7 @@ func TestHostRepository_GetHost_PopulatesTags(t *testing.T) {
 				nil,                // os_details
 				nil,                // discovery_method
 				nil, nil, nil, nil, // response_time fields
-				false,          // ignore_scanning
+				false, false, // ignore_scanning, exclude_scheduled_scans
 				now, now, "up", // first_seen, last_seen, status
 				nil, nil, 0, // status_changed_at, previous_status, timeout_count
 				pq.StringArray{"prod", "web"}, // tags
@@ -420,7 +420,7 @@ func TestHostRepository_GetHost_EmptyTags(t *testing.T) {
 				nil, nil, nil,
 				nil, nil,
 				nil, nil, nil, nil,
-				false,
+				false, false,
 				now, now, "up",
 				nil, nil, 0,
 				pq.StringArray{},
@@ -485,7 +485,7 @@ func TestHostRepository_ScanHostRows_PopulatesTags(t *testing.T) {
 				nil, nil, nil,
 				nil, nil,
 				nil, nil, nil, nil,
-				false,
+				false, false,
 				now, now, "up",
 				nil, nil, 0,
 				pq.StringArray{"staging"},

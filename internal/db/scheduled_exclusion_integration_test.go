@@ -1,0 +1,54 @@
+//go:build integration
+
+package db
+
+import (
+	"context"
+	"net"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestHostScheduledExclusion(t *testing.T) {
+	database := connectTestDB(t)
+	repo := NewHostRepository(database)
+	ctx := context.Background()
+	const ip = "192.0.2.216"
+	id := uuid.New()
+	err := repo.CreateOrUpdate(ctx, &Host{ID: id, IPAddress: IPAddr{IP: net.ParseIP(ip)}, Status: HostStatusUp})
+	require.NoError(t, err)
+	t.Cleanup(func() { _, _ = database.ExecContext(ctx, "DELETE FROM hosts WHERE id=$1", id) })
+
+	for _, excluded := range []bool{true, false} {
+		host, err := repo.UpdateHost(ctx, id, UpdateHostInput{ExcludeScheduledScans: &excluded})
+		require.NoError(t, err)
+		assert.Equal(t, excluded, host.ExcludeScheduledScans)
+		assert.False(t, host.IgnoreScanning)
+
+		scheduled, err := NewSchedulerRepository(database).HostsForScheduledScan(ctx, ScheduledScanFilter{
+			Networks: []string{ip + "/32"}, LiveHostsOnly: true,
+		})
+		require.NoError(t, err)
+		if excluded {
+			assert.Empty(t, scheduled)
+		} else {
+			require.Len(t, scheduled, 1)
+			assert.Equal(t, id, scheduled[0].ID)
+		}
+		for _, batch := range []bool{true, false} {
+			rows, total, err := repo.ListHosts(ctx, &HostFilters{Network: ip, ScheduledScan: batch}, 0, 1)
+			require.NoError(t, err)
+			if excluded && batch {
+				assert.Empty(t, rows)
+				assert.Zero(t, total)
+			} else {
+				require.Len(t, rows, 1)
+				assert.Equal(t, int64(1), total)
+				assert.Equal(t, excluded, rows[0].ExcludeScheduledScans)
+			}
+		}
+	}
+}

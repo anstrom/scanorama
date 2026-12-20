@@ -395,6 +395,8 @@ type Host struct {
 	ResponseTimeMinMS *int       `db:"response_time_min_ms" json:"response_time_min_ms,omitempty"`
 	ResponseTimeMaxMS *int       `db:"response_time_max_ms" json:"response_time_max_ms,omitempty"`
 	ResponseTimeAvgMS *int       `db:"response_time_avg_ms" json:"response_time_avg_ms,omitempty"`
+	// ExcludeScheduledScans skips only scheduler-selected work.
+	ExcludeScheduledScans bool `db:"exclude_scheduled_scans" json:"exclude_scheduled_scans"`
 	// Tags is the list of user-defined labels assigned to this host.
 	// Populated from the hosts.tags column (TEXT[] array).
 	// pq.StringArray (not []string) is required so sqlx SELECT * auto-mapping
