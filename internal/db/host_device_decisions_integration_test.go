@@ -58,6 +58,7 @@ func TestHostDeviceDecisionConstraints(t *testing.T) {
 	for _, change := range []string{
 		"identity_revision=-1", "device_name='  '", "reason=E'\\t'", "ip_address='192.0.2.1/24'",
 		"ip_address='2001:db8::1/64'", "decided_at='infinity'", "actor_kind='other'",
+		"actor_kind='system',created_device=false", "actor_kind='system',api_key_id=uuid_generate_v4()",
 		"actor_kind='api_key'", "api_key_id=uuid_generate_v4()",
 		"actor_kind='oidc',oidc_issuer='issuer',oidc_subject=' '",
 	} {
