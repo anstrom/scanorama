@@ -14,6 +14,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  History,
   Zap,
 } from "lucide-react";
 import { Button } from "../../components/button";
@@ -26,10 +27,11 @@ import {
 } from "../../api/hooks/use-hosts";
 import { useHostNetworks } from "../../api/hooks/use-host-networks";
 import { useToast } from "../../components/toast-provider";
-import { StatusBadge, Skeleton } from "../../components";
-import { formatRelativeTime } from "../../lib/utils";
+import { HostScanPanel } from "./host-scan-panel";
+import { RunScanModal, StatusBadge, Skeleton } from "../../components";
+import { formatAbsoluteTime, formatRelativeTime } from "../../lib/utils";
 import { cn, formatTargets } from "../../lib/utils";
-import { useCan } from "../../lib/permissions";
+import { ReadOnlyScope, useCan } from "../../lib/permissions";
 import { TagInput } from "../../components/tag-input";
 import { useUpdateHostTags } from "../../api/hooks/use-tags";
 import { useAddHostsToGroup } from "../../api/hooks/use-groups";
@@ -58,6 +60,53 @@ import { PortsAndServicesSection } from "./services-section";
 import { InterfacesSection, SNMPSection } from "./snmp-section";
 import { useBannerExpansion } from "./use-banner-expansion";
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Show when the host retired and link to the current occupant, if known. */
+function HistoricalNotice({
+  retiredAt,
+  currentHostId,
+}: {
+  retiredAt: string;
+  currentHostId?: string;
+}) {
+  const retired = new Date(retiredAt);
+  const valid = !Number.isNaN(retired.getTime());
+  return (
+    <div
+      role="note"
+      aria-label="Historical record"
+      className="px-5 py-3 border-b border-warning/30 bg-warning/10 text-xs space-y-1.5 shrink-0"
+    >
+      <p className="font-medium text-warning flex items-center gap-1.5">
+        <History className="h-3.5 w-3.5" aria-hidden="true" />
+        Historical record — read-only
+      </p>
+      <p className="text-text-secondary">
+        Retired{" "}
+        <time dateTime={retiredAt} className="font-medium text-text-primary">
+          {valid ? formatAbsoluteTime(retired) : retiredAt}
+        </time>
+        {valid && ` (${formatRelativeTime(retiredAt)})`}. These details belong
+        to the former occupant of this address.
+      </p>
+      {currentHostId ? (
+        <Link
+          from="/hosts"
+          to="/hosts"
+          search={(prev) => ({ ...prev, hostId: currentHostId, certPort: undefined })}
+          resetScroll={false}
+          className="inline-flex items-center gap-1 font-medium text-accent hover:underline"
+        >
+          Open current host →
+        </Link>
+      ) : (
+        <p className="text-text-muted">No current host at this address.</p>
+      )}
+    </div>
+  );
+}
+
 /** Position in the hosts list, and how to step to the host before or after. */
 export interface HostListNav {
   /** E.g. "3 of 58". */
@@ -75,8 +124,6 @@ export function HostDetailPanel({
   host,
   certPort,
   onClose,
-  onScan,
-  onScanStarted,
   allTags,
   onTagFilter,
   allGroups,
@@ -85,9 +132,6 @@ export function HostDetailPanel({
   certPort?: number;
   host: HostResponse;
   onClose: () => void;
-  onScan: (ip: string) => void;
-  /** A smart scan was queued for this host; receives the new scan ID. */
-  onScanStarted?: (scanId: string) => void;
   allTags: string[];
   onTagFilter: (tag: string) => void;
   allGroups: Array<{ id: string; name: string; color?: string }>;
@@ -96,18 +140,28 @@ export function HostDetailPanel({
 }) {
   const { data: full, isLoading, isError, error } = useHost(host.id ?? "");
   const h = (full ?? host) as HostWithDetails;
+  // A retired host is history: it is shown, never changed. Until the detail
+  // has loaded nothing says whether the host is retired, so nothing may
+  // change it either.
+  const retiredAt = h.retired_at || undefined;
+  const isHistorical = retiredAt !== undefined;
+  const readOnly = isHistorical || !full || isError;
+  const currentHostId =
+    h.current_host_id && UUID_RE.test(h.current_host_id) && h.current_host_id !== host.id
+      ? h.current_host_id
+      : undefined;
   // Reference time for certificate urgency, refreshed every minute.
   const now = useNow();
   const bannerExpansion = useBannerExpansion();
   const hostPath = `/hosts/${host.id ?? "x"}`;
-  const canEditHost = useCan("PUT", hostPath);
-  const canDeleteHost = useCan("DELETE", hostPath);
-  const canEditTags = useCan("PUT", `${hostPath}/tags`);
-  const canAddToGroup = useCan("POST", "/groups/x/hosts");
+  const canEditHost = useCan("PUT", hostPath) && !readOnly;
+  const canDeleteHost = useCan("DELETE", hostPath) && !readOnly;
+  const canEditTags = useCan("PUT", `${hostPath}/tags`) && !readOnly;
+  const canAddToGroup = useCan("POST", "/groups/x/hosts") && !readOnly;
   // Alert rules carry channel URLs: only admin may read them.
   const canSeeAlerts = useCan("GET", `${hostPath}/alerts`);
-  const canScan = useCan("POST", "/scans");
-  const canSmartScan = useCan("POST", `/smart-scan${hostPath}/trigger`);
+  const canScan = useCan("POST", "/scans") && !readOnly;
+  const canSmartScan = useCan("POST", `/smart-scan${hostPath}/trigger`) && !readOnly;
 
   // Active detail tab. "interfaces" is only shown when SNMP interface data is
   // present; "identity" is always available.
@@ -182,9 +236,12 @@ export function HostDetailPanel({
   const { data: memberships } = useHostNetworks(host.id ?? "");
 
   // Smart Scan
+  // Tie host-specific dialogs to this panel's ID and retire them with it.
+  const [scanTarget, setScanTarget] = useState<string | null>(null);
+  const [dockedScan, setDockedScan] = useState<string | null>(null);
   const [showSmartScanPreview, setShowSmartScanPreview] = useState(false);
   const { data: smartScanStage, isLoading: smartScanStageLoading } =
-    useSmartScanStage(showSmartScanPreview ? (h.id ?? "") : "");
+    useSmartScanStage(canSmartScan && showSmartScanPreview ? (h.id ?? "") : "");
   const { mutateAsync: triggerSmartScan, isPending: isSmartScanPending } =
     useTriggerSmartScan();
 
@@ -202,7 +259,7 @@ export function HostDetailPanel({
         toast.success("No scan needed — host knowledge is sufficient.");
       } else {
         toast.success("Smart Scan queued.");
-        if (typed.scan_id) onScanStarted?.(typed.scan_id);
+        if (typed.scan_id) setDockedScan(typed.scan_id);
       }
     } catch (err) {
       toast.error(
@@ -227,7 +284,9 @@ export function HostDetailPanel({
   }
 
   return (
-    <>
+    // Child sections check their own permissions with useCan; the scope
+    // turns every write off for them too.
+    <ReadOnlyScope key={isHistorical ? "historical" : "current"} readOnly={readOnly}>
       {/* Backdrop */}
       <div
         className="fixed inset-0 bg-black/40 z-40"
@@ -254,7 +313,14 @@ export function HostDetailPanel({
             <p className="text-sm font-mono text-text-primary truncate">
               {h.ip_address ?? "—"}
             </p>
-            <StatusBadge status={h.status ?? "unknown"} />
+            {isHistorical ? (
+              <span className="self-start inline-flex items-center gap-1 rounded-full border border-warning/30 bg-warning/10 px-2 py-0.5 text-[11px] font-medium text-warning">
+                <History className="h-3 w-3" aria-hidden="true" />
+                Historical
+              </span>
+            ) : (
+              <StatusBadge status={h.status ?? "unknown"} />
+            )}
           </div>
           <div className="flex items-center gap-1 shrink-0">
             {listNav && (
@@ -290,6 +356,10 @@ export function HostDetailPanel({
             </button>
           </div>
         </div>
+
+        {retiredAt && (
+          <HistoricalNotice retiredAt={retiredAt} currentHostId={currentHostId} />
+        )}
 
         {!host.ip_address && !full ? (
           <p role="status" className="p-5 text-sm text-text-secondary">
@@ -474,7 +544,7 @@ export function HostDetailPanel({
                   }
                 />
                 <MetaRow
-                  label="Status"
+                  label={isHistorical ? "Last recorded status" : "Status"}
                   value={<StatusBadge status={h.status ?? "unknown"} />}
                 />
               </div>
@@ -532,7 +602,7 @@ export function HostDetailPanel({
             )}
           </section>
 
-          {!isLoading && (canEditHost || h.exclude_scheduled_scans) && (
+          {!isLoading && !isHistorical && (canEditHost || h.exclude_scheduled_scans) && (
             <section className="space-y-1 text-xs">
               {canEditHost ? (
                 <label className="flex items-center gap-2 font-medium text-text-primary">
@@ -916,7 +986,7 @@ export function HostDetailPanel({
             {canScan && <Button
               icon={<ScanLine className="h-3.5 w-3.5" />}
               // Keep the panel open: the scan opens beside it once started.
-              onClick={() => onScan(h.ip_address ?? "")}
+              onClick={() => setScanTarget(h.ip_address ?? "")}
               className="flex-1 justify-center"
             >
               Scan
@@ -977,7 +1047,24 @@ export function HostDetailPanel({
         </>}
       </div>
 
-      {showSmartScanPreview && smartScanStage && (
+      {canScan && dockedScan && (
+        <HostScanPanel
+          key={dockedScan}
+          scanId={dockedScan}
+          onClose={() => setDockedScan(null)}
+          onScanAgain={(targets) => setScanTarget(targets.join(", "))}
+        />
+      )}
+      {canScan && scanTarget !== null && (
+        <RunScanModal
+          initialTarget={scanTarget}
+          onClose={() => setScanTarget(null)}
+          onSubmitted={(scanId, started) => {
+            if (scanId && started) setDockedScan(scanId);
+          }}
+        />
+      )}
+      {canSmartScan && showSmartScanPreview && smartScanStage && (
         <HostSmartScanPreviewModal
           hostIp={h.ip_address ?? ""}
           stage={smartScanStage}
@@ -986,6 +1073,6 @@ export function HostDetailPanel({
           onClose={() => setShowSmartScanPreview(false)}
         />
       )}
-    </>
+    </ReadOnlyScope>
   );
 }
