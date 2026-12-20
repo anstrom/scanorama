@@ -169,9 +169,9 @@ function SuggestionCard({ suggestion, host, canDecide }: {
       if (isNotFound(error)) {
         toast.error("This suggestion has changed or was already reviewed.");
       } else if (isConflict(error)) {
-        toast.error("This host is already linked to another device.");
+        toast.error("The host link or review decision has changed. Check the latest details.");
       } else {
-        toast.error(action === "link" ? "Failed to accept suggestion." : "Failed to dismiss suggestion.");
+        toast.error(action === "link" ? "Failed to merge the host with the device." : "Failed to keep the host separate.");
       }
     }
   }
@@ -218,7 +218,7 @@ function SuggestionCard({ suggestion, host, canDecide }: {
             loading={isAccepting}
             disabled={isDismissing}
           >
-            Link to device
+            Merge
           </Button>
           <Button
             variant="secondary"
@@ -314,7 +314,8 @@ function ChangesTab({ diff, isLoading, isError }: ChangesTabProps) {
             </h4>
             {canDecide && (
               <p className="mb-2 text-xs text-text-muted">
-                Linking preserves host history. Keeping them separate hides this match until the evidence changes.
+                Merge links the host to the device and preserves its address, history and settings.
+                Keep separate leaves the host unlinked and hides this match until the reason for it changes.
               </p>
             )}
             <div className="space-y-2">

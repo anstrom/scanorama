@@ -27,6 +27,21 @@ export function useDevice(id: string) {
   });
 }
 
+export function useDeviceDecisions(hostId: string, page: number) {
+  const query = { page, page_size: 5 };
+  return useQuery({
+    queryKey: ["hosts", hostId, "device-decisions", query],
+    queryFn: async () => {
+      const { data, error, response } = await api.GET("/hosts/{hostId}/device-decisions", {
+        params: { path: { hostId }, query },
+      });
+      if (error) throw new ApiError(response.status, error);
+      return data;
+    },
+    enabled: !!hostId,
+  });
+}
+
 export function useCreateDevice() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -133,6 +148,7 @@ export function useDismissSuggestion() {
       if (error) throw new ApiError(response.status, error);
     },
     onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["hosts"] });
       queryClient.invalidateQueries({ queryKey: ["discovery"] });
     },
   });
