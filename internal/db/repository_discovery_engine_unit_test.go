@@ -26,7 +26,8 @@ const wantSaveDiscoveryJobSQL = `
 	WHERE discovery_jobs.status = 'running'`
 
 const wantUpdateDiscoveredHostSQL = `
-	UPDATE hosts SET status = $2, discovery_method = $3, last_seen = NOW(), discovery_count =
+	UPDATE hosts SET status = $2, discovery_method = $3, last_seen = GREATEST(last_seen, clock_timestamp()),
+	discovery_count =
 	COALESCE(discovery_count, 0) + 1, vendor = COALESCE($4, vendor), mac_address = COALESCE($5::macaddr,
 	mac_address), timeout_count = 0, response_time_ms = CASE WHEN $6::integer IS NOT NULL THEN
 	$6::integer ELSE response_time_ms END, response_time_min_ms = CASE WHEN $6::integer IS NOT NULL THEN
@@ -35,7 +36,8 @@ const wantUpdateDiscoveredHostSQL = `
 	GREATEST(COALESCE(response_time_max_ms, $6::integer), $6::integer) ELSE response_time_max_ms END,
 	response_time_avg_ms = CASE WHEN $6::integer IS NOT NULL THEN (COALESCE(response_time_avg_ms, 0) *
 	COALESCE(discovery_count, 0) + $6::integer) / (COALESCE(discovery_count, 0) + 1) ELSE
-	response_time_avg_ms END WHERE ip_address = $1 AND retired_at IS NULL`
+	response_time_avg_ms END WHERE ip_address = $1 AND retired_at IS NULL
+	AND ($5::macaddr IS NULL OR mac_address = $5::macaddr OR (mac_address IS NULL AND device_id IS NULL))`
 
 const wantInsertDiscoveredHostSQL = `
 	INSERT INTO hosts (ip_address, status, discovery_method, first_seen, last_seen, discovery_count,

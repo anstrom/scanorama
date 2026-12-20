@@ -1085,34 +1085,23 @@ func TestDnsScan_WithResolver_ReturnsDiscoveredHosts(t *testing.T) {
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
-// ─── classifyDiscoveredHosts ──────────────────────────────────────────────────
-
-func TestClassifyDiscoveredHosts_SkipsHostsWithoutVendor(t *testing.T) {
-	engine, mock := newEngine(t)
-
-	engine.classifyDiscoveredHosts(context.Background(), []Result{
-		{IPAddress: net.ParseIP("192.168.1.50"), Status: "up"},
-	})
-	// No vendor, nothing new for the classifier: no DB calls.
-	assert.NoError(t, mock.ExpectationsWereMet())
-}
-
-func TestClassifyDiscoveredHosts_HostNotFound(t *testing.T) {
-	engine, mock := newEngine(t)
-	mock.ExpectQuery(`SELECT \*\s+FROM hosts`).WillReturnError(sql.ErrNoRows)
-
-	engine.classifyDiscoveredHosts(context.Background(), []Result{
-		{IPAddress: net.ParseIP("192.168.1.50"), Vendor: "Synology Incorporated"},
-	})
-	assert.NoError(t, mock.ExpectationsWereMet())
-}
-
-func TestClassifyDiscoveredHosts_ClassifiesVendorHost(t *testing.T) {
+func TestClassifyDiscovery(t *testing.T) {
 	engine, mock := newEngine(t)
 	id := uuid.New()
+	const vendor = "Synology Incorporated"
+	// Only the final call may consume the classifier expectations.
+	mock.ExpectQuery(`FROM hosts h\s+LEFT JOIN host_snmp_data`).WithArgs(id).WillReturnError(sql.ErrNoRows)
+	engine.classifyDiscovery(t.Context(), db.DiscoveryInventoryResult{HostID: id}, "")
+	engine.classifyDiscovery(t.Context(), db.DiscoveryInventoryResult{HostID: id, CandidateID: uuid.New()}, vendor)
+	engine.classifyDiscovery(t.Context(), db.DiscoveryInventoryResult{HostID: id, Replay: true}, vendor)
+	require.Error(t, mock.ExpectationsWereMet())
+	engine.classifyDiscovery(t.Context(), db.DiscoveryInventoryResult{HostID: id}, vendor)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
 
-	mock.ExpectQuery(`SELECT \*\s+FROM hosts`).
-		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(id))
+func TestClassifyDiscoveryVendor(t *testing.T) {
+	engine, mock := newEngine(t)
+	id := uuid.New()
 	mock.ExpectQuery(`FROM hosts h\s+LEFT JOIN host_snmp_data`).
 		WithArgs(id).
 		WillReturnRows(sqlmock.NewRows([]string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n"}).
@@ -1127,9 +1116,7 @@ func TestClassifyDiscoveredHosts_ClassifiesVendorHost(t *testing.T) {
 		WithArgs(id, "nas", sqlmock.AnyArg(), sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
-	engine.classifyDiscoveredHosts(context.Background(), []Result{
-		{IPAddress: net.ParseIP("192.168.1.50"), Vendor: "Synology Incorporated"},
-	})
+	engine.classifyDiscovery(t.Context(), db.DiscoveryInventoryResult{HostID: id}, "Synology Incorporated")
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -1146,10 +1133,16 @@ func TestDiscoveryObservation(t *testing.T) {
 	convert := func() []Result {
 		return engine.convertNmapResultsToDiscovery(&nmap.Run{Hosts: []nmap.Host{host}}, methodPing)
 	}
-	mock.ExpectQuery("SELECT id FROM hosts").WithArgs("192.0.2.8").WillReturnError(sql.ErrNoRows)
-	mock.ExpectExec("WITH saved AS .*INSERT INTO hosts .*INSERT INTO host_observations").
-		WithArgs("192.0.2.8", "up", methodPing, nil, nil, nil, runID, when, true, "").
+	id := uuid.New()
+	expectLocalRun(mock)
+	mock.ExpectQuery("INSERT INTO hosts").WithArgs("192.0.2.8", "up", methodPing, nil, nil, nil).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(id))
+	expectLocalHistory(mock)
+	mock.ExpectExec("INSERT INTO host_observations").
+		WithArgs(id, "192.0.2.8", nil, runID, "server", sqlmock.AnyArg(), "Scanorama server",
+			when, "", true, nil, nil, "", "").
 		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
 	require.NoError(t, engine.saveDiscoveredHosts(context.Background(), convert(), runID))
 	require.NoError(t, mock.ExpectationsWereMet())
 

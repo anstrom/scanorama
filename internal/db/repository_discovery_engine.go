@@ -111,7 +111,7 @@ const updateDiscoveredFields = `
 	UPDATE hosts SET
 		status = $2,
 		discovery_method = $3,
-		last_seen = NOW(),
+		last_seen = GREATEST(last_seen, clock_timestamp()),
 		discovery_count = COALESCE(discovery_count, 0) + 1,
 		vendor = COALESCE($4, vendor),
 		mac_address = COALESCE($5::macaddr, mac_address),
@@ -128,24 +128,17 @@ const updateDiscoveredFields = `
 			     / (COALESCE(discovery_count, 0) + 1)
 			ELSE response_time_avg_ms END`
 
-const updateDiscoveredHostSQL = updateDiscoveredFields + ` WHERE ip_address = $1 AND retired_at IS NULL`
-
-// Read the previous status under the same lock as the update. The host's
-// previous_status column can describe a different run after a repeat sighting.
-const updateObservedHostSQL = `WITH prior AS (
-		SELECT id AS owner_id, NULLIF(status, 'up') AS status_from
-		FROM hosts WHERE ip_address=$1 AND retired_at IS NULL FOR NO KEY UPDATE
-	), saved AS (` + updateDiscoveredFields + `
-		FROM prior WHERE id=prior.owner_id
-		RETURNING id, ip_address, device_id, prior.status_from
-	)` + discoveryObservationSQL
+// An unconfirmed result cannot replace an existing MAC or introduce a
+// MAC on a linked host without checking the other device claims.
+const updateDiscoveredHostSQL = updateDiscoveredFields + ` WHERE ip_address = $1 AND retired_at IS NULL
+	AND ($5::macaddr IS NULL OR mac_address = $5::macaddr OR (mac_address IS NULL AND device_id IS NULL))`
 
 // UpdateDiscoveredHost records a new sighting of a known host: it refreshes
 // status and last_seen, resets timeout_count and maintains the response time
 // statistics.
 func (r *DiscoveryRepository) UpdateDiscoveredHost(ctx context.Context, h *DiscoveredHost) error {
-	if h.confirmed() {
-		_, err := r.db.ExecContext(ctx, updateObservedHostSQL, h.observedArgs(false)...)
+	if h.Confirmed() {
+		_, err := r.RecordLocalDiscovery(ctx, *h)
 		return err
 	}
 	_, err := r.db.ExecContext(ctx, updateDiscoveredHostSQL, h.args()...)
@@ -158,38 +151,17 @@ const insertDiscoveredHostSQL = `
 	                   response_time_ms, response_time_min_ms, response_time_max_ms, response_time_avg_ms)
 	VALUES ($1, $2, $3, NOW(), NOW(), 1, $4, $5::macaddr, $6, $6, $6, $6)`
 
-const insertObservedHostSQL = `WITH saved AS (` + insertDiscoveredHostSQL + `
-		RETURNING id, ip_address, device_id, NULL::text AS status_from
-	)` + discoveryObservationSQL
-
 // InsertDiscoveredHost stores a host seen for the first time.
 func (r *DiscoveryRepository) InsertDiscoveredHost(ctx context.Context, h *DiscoveredHost) error {
-	if h.confirmed() {
-		_, err := r.db.ExecContext(ctx, insertObservedHostSQL, h.observedArgs(true)...)
+	if h.Confirmed() {
+		_, err := r.RecordLocalDiscovery(ctx, *h)
 		return err
 	}
 	_, err := r.db.ExecContext(ctx, insertDiscoveredHostSQL, h.args()...)
 	return err
 }
 
-// Return the identity from the host write in the same statement, before a
-// later relink can change it. Only the insert can claim creation.
-// A run may have no registered network. Preserve its assigned CIDR if the
-// job matches, otherwise keep the sighting without guessing from membership.
-const discoveryObservationSQL = `
-	INSERT INTO host_observations (host_id, observed_ip, device_id_at_observation,
-		observation_kind, run_id, observer_kind, observer_id, observer_name, observed_at, created_host,
-		discovery_status_from, observed_mac, observed_network, observed_network_id, discovery_method)
-	SELECT s.id, s.ip_address, s.device_id, 'discovery', $7, ` + serverObserverSQL + `, $8, $9,
-		s.status_from, NULLIF($10,'')::macaddr, j.network, j.network_id, j.method
-	FROM saved s LEFT JOIN discovery_jobs j ON j.id=$7 AND s.ip_address <<= j.network
-		AND j.method=$3 AND j.method IN ('ping','arp','icmp','tcp')
-	ON CONFLICT (host_id, observation_kind, run_id) DO NOTHING`
-
-func (h *DiscoveredHost) observedArgs(created bool) []any {
-	return append(h.args(), h.RunID, h.ObservedAt, created, individualMAC(h.MACAddress))
-}
-
-func (h *DiscoveredHost) confirmed() bool {
+// Confirmed reports whether the result is a positive local observation.
+func (h *DiscoveredHost) Confirmed() bool {
 	return h.RunID != uuid.Nil && !h.ObservedAt.IsZero() && h.Status == HostStatusUp && h.Method != DiscoveryMethodDNS
 }

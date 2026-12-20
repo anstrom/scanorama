@@ -2,6 +2,7 @@ package discovery
 
 import (
 	"context"
+	"database/sql"
 	"net"
 	"testing"
 
@@ -22,12 +23,29 @@ func oneHostUpNmap(t *testing.T, ip string) {
 	writeFakeNmap(t, "printf '%s' '"+xml+"'")
 }
 
-// expectKnownHostSeen expects the lookup and update of an existing host.
-func expectKnownHostSeen(mock sqlmock.Sqlmock, ip string) {
-	mock.ExpectQuery(`SELECT id FROM hosts WHERE ip_address = \$1`).
-		WithArgs(ip).
-		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(uuid.NewString()))
-	mock.ExpectExec(`UPDATE hosts SET`).WillReturnResult(sqlmock.NewResult(0, 1))
+func expectLocalRun(mock sqlmock.Sqlmock) {
+	mock.ExpectBegin()
+	mock.ExpectExec("SELECT id FROM networks").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectQuery("SELECT network_id,network::text").WillReturnError(sql.ErrNoRows)
+}
+
+func expectLocalHistory(mock sqlmock.Sqlmock) {
+	mock.ExpectQuery("SELECT EXISTS .* FROM hosts WHERE ip_address").
+		WillReturnRows(sqlmock.NewRows([]string{"replaced", "recorded"}).AddRow(false, false))
+}
+
+func expectKnownHostSeen(mock sqlmock.Sqlmock) {
+	const ip = "10.0.1.1"
+	expectLocalRun(mock)
+	mock.ExpectQuery("INSERT INTO hosts").WillReturnError(sql.ErrNoRows)
+	id := uuid.NewString()
+	mock.ExpectQuery("SELECT id, device_id, NULLIF").WithArgs(ip).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "device", "prior", "mac", "vendor"}).
+			AddRow(id, nil, nil, "", ""))
+	expectLocalHistory(mock)
+	mock.ExpectQuery("UPDATE hosts SET").WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(id))
+	mock.ExpectExec("INSERT INTO host_observations").WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
 }
 
 // A discovery started through the API runs ScanNetwork. The up hosts of the
@@ -39,7 +57,7 @@ func TestScanNetwork_MarksMissingHostsGone(t *testing.T) {
 	engine := &Engine{db: database, exclusions: staticExclusions(), rawSockets: rawSockets(true)}
 	runID := uuid.New()
 
-	expectKnownHostSeen(mock, "10.0.1.1")
+	expectKnownHostSeen(mock)
 	mock.ExpectExec(`WITH updated AS`).
 		WithArgs(db.HostStatusUp, db.HostStatusGone, "10.0.1.0/29",
 			pq.Array([]string{"10.0.1.1"}), runID, pq.Array([]string{})).
@@ -59,7 +77,7 @@ func TestScanNetwork_GonePassFailureKeepsResult(t *testing.T) {
 	database, mock := newMockDB(t)
 	engine := &Engine{db: database, exclusions: staticExclusions(), rawSockets: rawSockets(true)}
 
-	expectKnownHostSeen(mock, "10.0.1.1")
+	expectKnownHostSeen(mock)
 	mock.ExpectExec(`WITH updated AS`).WillReturnError(assert.AnError)
 
 	found, err := engine.ScanNetwork(context.Background(),
@@ -83,7 +101,7 @@ func TestRunDiscovery_MarksMissingHostsGone(t *testing.T) {
 		Status:  db.DiscoveryJobStatusRunning,
 	}
 
-	expectKnownHostSeen(mock, "10.0.1.1")
+	expectKnownHostSeen(mock)
 	mock.ExpectExec(`WITH updated AS`).
 		WithArgs(db.HostStatusUp, db.HostStatusGone, "10.0.1.0/29",
 			pq.Array([]string{"10.0.1.1"}), job.ID, pq.Array([]string{})).
@@ -140,7 +158,7 @@ func TestScanNetwork_TruncatedSweepSkipsGonePass(t *testing.T) {
 	argsFile := argRecordingNmapUp(t, "10.0.1.1")
 	database, mock := newMockDB(t)
 	engine := &Engine{db: database, exclusions: staticExclusions(), rawSockets: rawSockets(true)}
-	expectKnownHostSeen(mock, "10.0.1.1")
+	expectKnownHostSeen(mock)
 	mock.ExpectExec(`WITH updated AS`).WillReturnResult(sqlmock.NewResult(0, 0))
 
 	found, err := engine.ScanNetwork(context.Background(),
@@ -160,7 +178,7 @@ func TestScanNetwork_UnprivilegedPingSkipsGonePass(t *testing.T) {
 	argRecordingNmapUp(t, "10.0.1.1")
 	database, mock := newMockDB(t)
 	engine := &Engine{db: database, exclusions: staticExclusions(), rawSockets: rawSockets(false)}
-	expectKnownHostSeen(mock, "10.0.1.1")
+	expectKnownHostSeen(mock)
 	mock.ExpectExec(`WITH updated AS`).WillReturnResult(sqlmock.NewResult(0, 0))
 
 	_, err := engine.ScanNetwork(context.Background(),
@@ -214,7 +232,9 @@ func TestScanNetwork_StoppedRunSkipsGonePass(t *testing.T) {
 func TestRecordResults_DNSSweepSkipsGonePass(t *testing.T) {
 	database, mock := newMockDB(t)
 	engine := &Engine{db: database}
-	expectKnownHostSeen(mock, "10.0.1.2")
+	mock.ExpectQuery("SELECT id FROM hosts").WithArgs("10.0.1.2").
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(uuid.NewString()))
+	mock.ExpectExec("UPDATE hosts SET").WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(`WITH updated AS`).WillReturnResult(sqlmock.NewResult(0, 0))
 	found := sweep{hosts: []Result{{IPAddress: net.ParseIP("10.0.1.2"), Status: "up", Method: methodDNS}}}
 

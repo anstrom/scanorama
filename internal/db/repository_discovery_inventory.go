@@ -118,13 +118,8 @@ func (r *HostRepository) RecordDiscoveryInventory(
 	if err != nil {
 		return DiscoveryInventoryResult{}, err
 	}
-	const receipt = `INSERT INTO discovery_inventory_receipts
-		(run_id,observed_ip,host_id,outcome,candidate_id,report_digest)
-		VALUES ($1,$2,$3,$4,$5,$6)`
-	id := uuid.NullUUID{UUID: result.CandidateID, Valid: result.Outcome == inventoryHeld}
-	_, err = tx.ExecContext(ctx, receipt, d.RunID, report.ObservedIP, result.HostID, result.Outcome, id, digest)
-	if err != nil {
-		return DiscoveryInventoryResult{}, sanitizeDBError("save discovery receipt", err)
+	if err := report.saveDiscoveryReceipt(ctx, tx, digest, result); err != nil {
+		return DiscoveryInventoryResult{}, err
 	}
 	if err = tx.Commit(); err != nil {
 		return DiscoveryInventoryResult{}, sanitizeDBError("commit discovery inventory", err)
@@ -133,6 +128,17 @@ func (r *HostRepository) RecordDiscoveryInventory(
 		r.refreshAfterMACDecision(ctx, result.HostID)
 	}
 	return result, nil
+}
+
+func (report MACEnrichmentReport) saveDiscoveryReceipt(
+	ctx context.Context, tx *sqlx.Tx, digest []byte, result DiscoveryInventoryResult,
+) error {
+	const receipt = `INSERT INTO discovery_inventory_receipts
+		(run_id,observed_ip,host_id,outcome,candidate_id,report_digest)
+		VALUES ($1,$2,$3,$4,$5,$6)`
+	id := uuid.NullUUID{UUID: result.CandidateID, Valid: result.Outcome == inventoryHeld}
+	_, err := tx.ExecContext(ctx, receipt, report.RunID, report.ObservedIP, result.HostID, result.Outcome, id, digest)
+	return sanitizeDBError("save discovery receipt", err)
 }
 
 func (report MACEnrichmentReport) discoveryReplay(
@@ -235,12 +241,12 @@ func (report MACEnrichmentReport) applyDiscovery(
 	if t.device.Valid {
 		device = &t.device.UUID
 	}
+	source := reportSource{kind: "discovery", networkID: &t.networkID, cidr: t.cidr, method: method}
 	result := DiscoveryInventoryResult{HostID: report.HostID, Outcome: inventoryCreated}
 	if report.MAC != "" && t.mac != "" && report.MAC != t.mac {
 		if individualMAC(t.mac) == "" {
 			return DiscoveryInventoryResult{}, apierrors.ErrConflictWithReason("host", "invalid stored MAC")
 		}
-		source := reportSource{kind: "discovery", networkID: &t.networkID, cidr: t.cidr, method: method}
 		id, err := report.save(ctx, tx, t.mac, device, source)
 		return DiscoveryInventoryResult{HostID: report.HostID, Outcome: inventoryHeld, CandidateID: id}, err
 	}
@@ -269,13 +275,20 @@ func (report MACEnrichmentReport) applyDiscovery(
 		}
 		result.Outcome = inventoryUpdated
 	}
+	return result, report.saveDiscoverySighting(ctx, tx, source, device, created, prior)
+}
+
+func (report MACEnrichmentReport) saveDiscoverySighting(
+	ctx context.Context, tx *sqlx.Tx, source reportSource, device *uuid.UUID, created bool, prior *string,
+) error {
 	const sighting = `INSERT INTO host_observations
 		(host_id,observed_ip,device_id_at_observation,observation_kind,run_id,
 		 observer_kind,observer_id,observer_name,observed_at,observed_mac,created_host,discovery_status_from,
 		 observed_network_id,observed_network,discovery_method)
-		VALUES ($1,$2,$3,'discovery',$4,$5,$6,$7,$8,NULLIF($9,'')::macaddr,$10,$11,$12,$13,$14)`
+		VALUES ($1,$2,$3,'discovery',$4,$5,$6,$7,$8,NULLIF($9,'')::macaddr,$10,$11,
+			$12,NULLIF($13,'')::cidr,NULLIF($14,''))`
 	_, err := tx.ExecContext(ctx, sighting, report.HostID, report.ObservedIP, device, report.RunID,
 		report.observerKind(), report.ObserverID, report.ObserverName, report.ObservedAt, report.MAC, created, prior,
-		t.networkID, t.cidr, method)
-	return result, sanitizeDBError("store discovery observation", err)
+		source.networkID, source.cidr, source.method)
+	return sanitizeDBError("store discovery observation", err)
 }
