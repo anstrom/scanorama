@@ -23,12 +23,20 @@ type DeviceObservation struct {
 	DiscoveryResponse *string    `json:"discovery_response,omitempty" enums:"arp-response"`
 }
 
+// Follow only explicit merges toward their sources. UNION visits each ID once,
+// even if a malformed cycle exists. Moves and splits keep histories separate.
+const deviceHistoryCTE = `WITH RECURSIVE history_devices(id) AS (
+ SELECT $1::uuid
+ UNION
+ SELECT m.source_device_id FROM device_merges m JOIN history_devices d ON m.target_device_id=d.id
+),`
+
 // A linking discovery can predate the assignment itself. Use the recorded
 // device ID alone, never a time window or a host's current owner. The final
 // key separates addresses seen by the same run at the same instant.
-const deviceObservationsSQL = `
-	WITH sightings AS NOT MATERIALIZED (
-		SELECT * FROM host_observations WHERE device_id_at_observation = $1
+const deviceObservationsSQL = deviceHistoryCTE + `
+	sightings AS NOT MATERIALIZED (
+		SELECT * FROM host_observations WHERE device_id_at_observation IN (SELECT id FROM history_devices)
 	)
 	SELECT (SELECT count(*) FROM sightings), COALESCE((SELECT json_agg(page) FROM (
 		SELECT host_id, observed_network_id, observed_network::text AS observed_network,

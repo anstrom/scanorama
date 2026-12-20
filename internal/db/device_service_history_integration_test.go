@@ -126,9 +126,9 @@ func ordered(a, b uuid.UUID) (first, second uuid.UUID) {
 	return a, b
 }
 
-func serverRecord(host, run uuid.UUID, ip string, at time.Time, p servicePort) DeviceServiceRecord {
+func serverRecord(device, host, run uuid.UUID, ip string, at time.Time, p servicePort) DeviceServiceRecord {
 	return DeviceServiceRecord{
-		HostID: host, RunID: run, ObservedIP: ip,
+		RecordedDeviceID: device, HostID: host, RunID: run, ObservedIP: ip,
 		ObserverName: serverObserverName, ObserverKind: "server", ObservedAt: at,
 		Port: p.port, Protocol: p.protocol,
 		ServiceName: p.name, ServiceProduct: p.product, ServiceVersion: p.version,
@@ -194,7 +194,7 @@ func TestDeviceServiceHistoryAcrossAddresses(t *testing.T) {
 	// Ports from a host scanned only in another job are not joined across jobs.
 	f.ports(t, second, other, ipp)
 
-	agentSSH := serverRecord(wired, second, discoveryInventoryIP, f.at(20), ssh)
+	agentSSH := serverRecord(laptop, wired, second, discoveryInventoryIP, f.at(20), ssh)
 	agentSSH.ObserverKind, agentSSH.ObserverName = "agent", serviceHistoryAgent
 	lo, hi := ordered(wired, wifi)
 	ip := map[uuid.UUID]string{wired: discoveryInventoryIP, wifi: discoveryInventoryNewIP}
@@ -202,12 +202,12 @@ func TestDeviceServiceHistoryAcrossAddresses(t *testing.T) {
 	want := []DeviceServiceRecord{agentSSH}
 	for _, h := range []uuid.UUID{lo, hi} {
 		for _, p := range byHost[h] {
-			want = append(want, serverRecord(h, first, ip[h], f.at(10), p))
+			want = append(want, serverRecord(laptop, h, first, ip[h], f.at(10), p))
 		}
 	}
 	assert.Equal(t, want, f.all(t, laptop))
 	assert.Equal(t, []DeviceServiceRecord{
-		serverRecord(other, first, serviceHistoryThirdIP, f.at(10), ipp),
+		serverRecord(printer, other, first, serviceHistoryThirdIP, f.at(10), ipp),
 	}, f.all(t, printer))
 }
 
@@ -244,11 +244,11 @@ func TestDeviceServiceHistoryOwnershipChanges(t *testing.T) {
 	f.ports(t, reuse, moved, ssh)
 
 	assert.Equal(t, []DeviceServiceRecord{
-		serverRecord(moved, reuse, discoveryInventoryNewIP, f.at(30), ssh),
-		serverRecord(former, old, discoveryInventoryIP, f.at(0), ssh),
+		serverRecord(laptop, moved, reuse, discoveryInventoryNewIP, f.at(30), ssh),
+		serverRecord(laptop, former, old, discoveryInventoryIP, f.at(0), ssh),
 	}, f.all(t, laptop))
 	assert.Equal(t, []DeviceServiceRecord{
-		serverRecord(next, reuse, discoveryInventoryIP, f.at(30), ipp),
+		serverRecord(printer, next, reuse, discoveryInventoryIP, f.at(30), ipp),
 	}, f.all(t, printer))
 }
 
@@ -271,11 +271,11 @@ func TestDeviceServiceHistoryPages(t *testing.T) {
 
 	low, high := ordered(jobA, jobB)
 	want := []DeviceServiceRecord{
-		serverRecord(host, high, discoveryInventoryIP, f.at(10), ssh),
-		serverRecord(host, high, discoveryInventoryIP, f.at(10), http),
-		serverRecord(host, low, discoveryInventoryIP, f.at(10), ssh),
-		serverRecord(host, low, discoveryInventoryIP, f.at(10), http),
-		serverRecord(host, older, discoveryInventoryIP, f.at(0), ssh),
+		serverRecord(laptop, host, high, discoveryInventoryIP, f.at(10), ssh),
+		serverRecord(laptop, host, high, discoveryInventoryIP, f.at(10), http),
+		serverRecord(laptop, host, low, discoveryInventoryIP, f.at(10), ssh),
+		serverRecord(laptop, host, low, discoveryInventoryIP, f.at(10), http),
+		serverRecord(laptop, host, older, discoveryInventoryIP, f.at(0), ssh),
 	}
 	assert.Equal(t, want, f.all(t, laptop))
 
@@ -326,7 +326,7 @@ func TestDeviceServiceHistoryDeletions(t *testing.T) {
 	// Deleting an address record removes its sightings and port results.
 	f.exec(t, "DELETE FROM hosts WHERE id=$1", wifi)
 	assert.Equal(t, []DeviceServiceRecord{
-		serverRecord(wired, kept, discoveryInventoryIP, f.at(0), ssh),
+		serverRecord(laptop, wired, kept, discoveryInventoryIP, f.at(0), ssh),
 	}, f.all(t, laptop))
 
 	// Removing a port result leaves the sighting with nothing to list.
