@@ -285,61 +285,6 @@ func (r *DeviceRepository) UpsertSuggestion(
 	return sanitizeDBError("upsert suggestion", err)
 }
 
-// AcceptSuggestion claims a pending suggestion and attaches its host atomically.
-// A concurrent dismissal or evidence change invalidates the claim. If a different
-// device already owns the host, roll back the claim and preserve that link.
-func (r *DeviceRepository) AcceptSuggestion(ctx context.Context, suggestionID uuid.UUID) error {
-	tx, err := r.db.BeginTx(ctx)
-	if err != nil {
-		return sanitizeDBError("begin accepting suggestion", err)
-	}
-	defer rollbackTx(tx)
-
-	var hostID, deviceID uuid.UUID
-	err = tx.QueryRowContext(ctx,
-		`DELETE FROM device_suggestions WHERE id = $1 AND dismissed = FALSE RETURNING host_id, device_id`,
-		suggestionID).Scan(&hostID, &deviceID)
-	if stderrors.Is(err, sql.ErrNoRows) {
-		return errors.NewScanError(errors.CodeNotFound, "suggestion not found")
-	}
-	if err != nil {
-		return sanitizeDBError("claim suggestion", err)
-	}
-	res, err := tx.ExecContext(ctx,
-		`UPDATE hosts SET device_id = $1 WHERE id = $2 AND (device_id IS NULL OR device_id = $1)`,
-		deviceID, hostID)
-	if err != nil {
-		return sanitizeDBError("attach suggested device", err)
-	}
-	n, err := rowsAffected(res, "attach suggested device")
-	if err != nil {
-		return err
-	}
-	if n == 0 {
-		return errors.ErrConflictWithReason("host", "already attached to another device")
-	}
-	return sanitizeDBError("commit accepted suggestion", tx.Commit())
-}
-
-// DismissSuggestion marks a suggestion as dismissed.
-// A linked host no longer has a pending decision, even if a manual link
-// left the suggestion row in place.
-func (r *DeviceRepository) DismissSuggestion(ctx context.Context, suggestionID uuid.UUID) error {
-	res, err := r.db.ExecContext(ctx,
-		`UPDATE device_suggestions SET dismissed = TRUE
-		 WHERE id = $1 AND dismissed = FALSE
-		   AND EXISTS (SELECT 1 FROM hosts h
-		               WHERE h.id = device_suggestions.host_id AND h.device_id IS NULL)`, suggestionID)
-	if err != nil {
-		return sanitizeDBError("dismiss suggestion", err)
-	}
-	n, _ := res.RowsAffected()
-	if n == 0 {
-		return errors.NewScanError(errors.CodeNotFound, "suggestion not found")
-	}
-	return nil
-}
-
 // FindDeviceByMAC returns the device that owns the given MAC address, or nil when none match.
 func (r *DeviceRepository) FindDeviceByMAC(ctx context.Context, mac string) (*Device, error) {
 	q := `SELECT d.id, d.name, d.notes, d.created_at, d.updated_at

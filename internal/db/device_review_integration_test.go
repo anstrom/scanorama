@@ -16,12 +16,15 @@ func TestDeviceReviewDecisions(t *testing.T) {
 	database := connectTestDB(t)
 	ctx := context.Background()
 	repo := NewDeviceRepository(database)
+	actor := DecisionActor{Kind: "config_key"}
 	host := uuid.New()
 	_, err := database.ExecContext(ctx,
 		`INSERT INTO hosts (id, ip_address) VALUES ($1, '192.0.2.237')`, host)
 	require.NoError(t, err)
 	t.Cleanup(func() {
-		_, cleanupErr := database.ExecContext(ctx, `DELETE FROM hosts WHERE id = $1`, host)
+		_, cleanupErr := database.ExecContext(ctx, "DELETE FROM device_suggestion_decisions WHERE host_id=$1", host)
+		assert.NoError(t, cleanupErr)
+		_, cleanupErr = database.ExecContext(ctx, `DELETE FROM hosts WHERE id = $1`, host)
 		assert.NoError(t, cleanupErr)
 	})
 	newDevice := func(name string) uuid.UUID {
@@ -44,19 +47,22 @@ func TestDeviceReviewDecisions(t *testing.T) {
 	require.Len(t, initial, 1)
 	assert.Equal(t, "Printer", initial[0].DeviceName)
 	oldID := initial[0].ID
-	require.NoError(t, repo.DismissSuggestion(ctx, oldID))
+	require.NoError(t, repo.DismissSuggestion(ctx, oldID, actor))
 	require.NoError(t, repo.UpsertSuggestion(ctx, host, first, 45, reason))
 	assert.Empty(t, pending(), "score changes must preserve Keep separate")
+	require.NoError(t, repo.DismissSuggestion(ctx, oldID, actor), "replay the same choice")
+	assert.True(t, errors.IsConflict(repo.AcceptSuggestion(ctx, oldID, actor)))
 
 	require.NoError(t, repo.UpsertSuggestion(ctx, host, first, 75, "Same name and MAC"))
 	changed := pending()
 	require.Len(t, changed, 1)
 	assert.NotEqual(t, oldID, changed[0].ID)
-	assert.True(t, errors.IsNotFound(repo.AcceptSuggestion(ctx, oldID)))
-	assert.True(t, errors.IsNotFound(repo.DismissSuggestion(ctx, oldID)))
+	assert.True(t, errors.IsNotFound(repo.AcceptSuggestion(ctx, oldID, actor)))
+	assert.True(t, errors.IsNotFound(repo.DismissSuggestion(ctx, oldID, actor)))
 
 	require.NoError(t, repo.AttachHost(ctx, first, host))
-	assert.True(t, errors.IsNotFound(repo.DismissSuggestion(ctx, changed[0].ID)), "manual link invalidates dismissal")
+	assert.True(t, errors.IsNotFound(repo.DismissSuggestion(ctx, changed[0].ID, actor)),
+		"manual link invalidates dismissal")
 	require.NoError(t, repo.DetachHost(ctx, first, host))
 	require.NoError(t, repo.UpsertSuggestion(ctx, host, second, 50, reason))
 	choices := pending()
@@ -66,7 +72,7 @@ func TestDeviceReviewDecisions(t *testing.T) {
 	// Two operators choose different devices. Exactly one may win.
 	results := make(chan error, len(choices))
 	for _, choice := range choices {
-		go func() { results <- repo.AcceptSuggestion(ctx, choice.ID) }()
+		go func() { results <- repo.AcceptSuggestion(ctx, choice.ID, actor) }()
 	}
 	a, b := <-results, <-results
 	if a != nil {
@@ -83,4 +89,86 @@ func TestDeviceReviewDecisions(t *testing.T) {
 	remaining := pending()
 	require.Len(t, remaining, 1, "conflicting claim must roll back")
 	assert.NotEqual(t, winner, remaining[0].DeviceID)
+
+	history, total, err := repo.GetDeviceDecisions(ctx, host, 0, 1)
+	require.NoError(t, err)
+	require.Len(t, history, 1)
+	assert.Equal(t, int64(2), total, "losing claims must not be recorded")
+	assert.Equal(t, decisionMerge, history[0].Action)
+	assert.Equal(t, winner, history[0].DeviceID)
+	require.NoError(t, repo.AcceptSuggestion(ctx, history[0].SuggestionID, actor))
+	assert.Len(t, pending(), 1, "retry must not undo the manual detach")
+	earlier, total, err := repo.GetDeviceDecisions(ctx, host, 1, 1)
+	require.NoError(t, err)
+	require.Len(t, earlier, 1)
+	assert.Equal(t, int64(2), total)
+	assert.Equal(t, oldID, earlier[0].SuggestionID)
+	assert.Equal(t, decisionSeparate, earlier[0].Action)
+	assert.Equal(t, 40, earlier[0].ConfidenceScore)
+	require.NotNil(t, earlier[0].ConfidenceReason)
+	assert.Equal(t, reason, *earlier[0].ConfidenceReason)
+	assert.Equal(t, "Printer", earlier[0].DeviceName)
+	assert.Equal(t, "192.0.2.237", earlier[0].ObservedIP)
+}
+
+// The same suggestion can be open in two browsers when a decision is made.
+func TestDeviceDecisionConcurrentReview(t *testing.T) {
+	database := connectTestDB(t)
+	ctx := context.Background()
+	repo := NewDeviceRepository(database)
+	host := uuid.New()
+	_, err := database.ExecContext(ctx, "INSERT INTO hosts (id, ip_address) VALUES ($1, '192.0.2.236')", host)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, cleanupErr := database.ExecContext(ctx, "DELETE FROM hosts WHERE id=$1", host)
+		assert.NoError(t, cleanupErr)
+		_, cleanupErr = database.ExecContext(ctx, "DELETE FROM device_suggestion_decisions WHERE host_id=$1", host)
+		assert.NoError(t, cleanupErr)
+	})
+	device, err := repo.CreateDevice(ctx, CreateDeviceInput{Name: "Lab"})
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, repo.DeleteDevice(ctx, device.ID)) })
+	require.NoError(t, repo.UpsertSuggestion(ctx, host, device.ID, 65, "Shared name"))
+	suggestions, err := repo.GetSuggestionsForDiscovery(ctx, []uuid.UUID{host})
+	require.NoError(t, err)
+	require.Len(t, suggestions, 1)
+	id := suggestions[0].ID
+
+	// The identity constraint rejects incomplete attribution. No link or
+	// decision survives the failed write, and the suggestion can be retried.
+	require.Error(t, repo.AcceptSuggestion(ctx, id, DecisionActor{Kind: "oidc"}))
+	history, total, err := repo.GetDeviceDecisions(ctx, host, 0, 10)
+	require.NoError(t, err)
+	assert.Equal(t, []DeviceDecision{}, history)
+	assert.Zero(t, total)
+	actor := DecisionActor{Kind: "oidc", Name: "Sam", OIDCIssuer: "https://id.example", OIDCSubject: "reviewer"}
+	results := make(chan error, 2)
+	go func() { results <- repo.AcceptSuggestion(ctx, id, actor) }()
+	go func() { results <- repo.DismissSuggestion(ctx, id, actor) }()
+	a, b := <-results, <-results
+	if a != nil {
+		a, b = b, a
+	}
+	require.NoError(t, a)
+	require.True(t, errors.IsConflict(b), "losing review returned %v", b)
+	var linked bool
+	require.NoError(t, database.GetContext(ctx, &linked,
+		"SELECT device_id IS NOT NULL FROM hosts WHERE id=$1", host))
+	var recorded bool
+	require.NoError(t, database.GetContext(ctx, &recorded, `SELECT EXISTS(
+		SELECT 1 FROM device_suggestion_decisions WHERE suggestion_id=$1
+		  AND actor_name=$2 AND oidc_issuer=$3 AND oidc_subject=$4 AND api_key_id IS NULL
+	)`, id, actor.Name, actor.OIDCIssuer, actor.OIDCSubject))
+	assert.True(t, recorded)
+	newName := "Renamed"
+	_, err = repo.UpdateDevice(ctx, device.ID, UpdateDeviceInput{Name: &newName})
+	require.NoError(t, err)
+	history, total, err = repo.GetDeviceDecisions(ctx, host, 0, 10)
+	require.NoError(t, err)
+	require.Len(t, history, 1)
+	assert.Equal(t, int64(1), total)
+	assert.Equal(t, linked, history[0].Action == decisionMerge)
+	assert.Equal(t, "Lab", history[0].DeviceName)
+	assert.Equal(t, "oidc", history[0].ActorKind)
+	assert.False(t, history[0].DecidedAt.IsZero())
 }

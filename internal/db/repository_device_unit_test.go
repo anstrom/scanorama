@@ -202,35 +202,6 @@ func TestDeviceRepository_DetachHost_Success(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
-// ── DismissSuggestion ────────────────────────────────────────────────────
-
-func TestDeviceRepository_DismissSuggestion_Success(t *testing.T) {
-	db, mock := newMockDB(t)
-	id := uuid.New()
-
-	mock.ExpectExec(`UPDATE device_suggestions SET dismissed`).
-		WithArgs(id).
-		WillReturnResult(sqlmock.NewResult(1, 1))
-
-	err := NewDeviceRepository(db).DismissSuggestion(context.Background(), id)
-
-	require.NoError(t, err)
-	require.NoError(t, mock.ExpectationsWereMet())
-}
-
-func TestDeviceRepository_DismissSuggestion_NotFound(t *testing.T) {
-	db, mock := newMockDB(t)
-
-	mock.ExpectExec(`UPDATE device_suggestions SET dismissed`).
-		WillReturnResult(sqlmock.NewResult(0, 0))
-
-	err := NewDeviceRepository(db).DismissSuggestion(context.Background(), uuid.New())
-
-	require.Error(t, err)
-	assert.True(t, errors.IsCode(err, errors.CodeNotFound))
-	require.NoError(t, mock.ExpectationsWereMet())
-}
-
 // ── ListDevices ───────────────────────────────────────────────────────────
 
 func TestDeviceRepository_ListDevices_Empty(t *testing.T) {
@@ -309,84 +280,6 @@ func TestDeviceRepository_UpsertSuggestion_DBError(t *testing.T) {
 	require.Error(t, err)
 	assert.True(t, errors.IsCode(err, errors.CodeDatabaseQuery))
 	require.NoError(t, mock.ExpectationsWereMet())
-}
-
-// ── AcceptSuggestion ──────────────────────────────────────────────────────
-
-const (
-	claimSuggestionSQL = `DELETE FROM device_suggestions WHERE id = \$1 AND dismissed = FALSE ` +
-		`RETURNING host_id, device_id`
-	linkSuggestedHostSQL = `UPDATE hosts SET device_id = \$1 WHERE id = \$2 ` +
-		`AND \(device_id IS NULL OR device_id = \$1\)`
-)
-
-func TestDeviceRepository_AcceptSuggestion_Success(t *testing.T) {
-	db, mock := newMockDB(t)
-	suggestionID := uuid.New()
-	hostID, deviceID := uuid.New(), uuid.New()
-
-	mock.ExpectBegin()
-	mock.ExpectQuery(claimSuggestionSQL).
-		WithArgs(suggestionID).
-		WillReturnRows(sqlmock.NewRows([]string{"host_id", "device_id"}).
-			AddRow(hostID, deviceID))
-
-	mock.ExpectExec(linkSuggestedHostSQL).
-		WithArgs(deviceID, hostID).
-		WillReturnResult(sqlmock.NewResult(1, 1))
-
-	mock.ExpectCommit()
-
-	err := NewDeviceRepository(db).AcceptSuggestion(context.Background(), suggestionID)
-
-	require.NoError(t, err)
-	require.NoError(t, mock.ExpectationsWereMet())
-}
-
-func TestDeviceRepository_AcceptSuggestion_NotFound(t *testing.T) {
-	db, mock := newMockDB(t)
-
-	mock.ExpectBegin()
-	mock.ExpectQuery(claimSuggestionSQL).
-		WillReturnRows(sqlmock.NewRows([]string{"host_id", "device_id"}))
-	mock.ExpectRollback()
-
-	err := NewDeviceRepository(db).AcceptSuggestion(context.Background(), uuid.New())
-
-	require.Error(t, err)
-	assert.True(t, errors.IsCode(err, errors.CodeNotFound))
-	require.NoError(t, mock.ExpectationsWereMet())
-}
-
-func TestDeviceRepository_AcceptSuggestion_Rollback(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		code errors.ErrorCode
-	}{
-		{"host already linked elsewhere", errors.CodeConflict},
-		{"host update failed", errors.CodeDatabaseQuery},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			db, mock := newMockDB(t)
-			id, hostID, deviceID := uuid.New(), uuid.New(), uuid.New()
-			mock.ExpectBegin()
-			mock.ExpectQuery(claimSuggestionSQL).WithArgs(id).
-				WillReturnRows(sqlmock.NewRows([]string{"host_id", "device_id"}).AddRow(hostID, deviceID))
-			update := mock.ExpectExec(linkSuggestedHostSQL).WithArgs(deviceID, hostID)
-			if tc.code == errors.CodeConflict {
-				update.WillReturnResult(sqlmock.NewResult(0, 0))
-			} else {
-				update.WillReturnError(fmt.Errorf("connection reset"))
-			}
-			mock.ExpectRollback()
-
-			err := NewDeviceRepository(db).AcceptSuggestion(context.Background(), id)
-
-			require.Error(t, err)
-			assert.True(t, errors.IsCode(err, tc.code))
-			require.NoError(t, mock.ExpectationsWereMet())
-		})
-	}
 }
 
 // ── AllDevicesWithSignals ─────────────────────────────────────────────────
