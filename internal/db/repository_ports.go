@@ -277,12 +277,11 @@ type PortHostCount struct {
 // ListPortHostCounts returns host counts for all port+protocol pairs whose
 // latest state is open on at least one host.
 func (r *PortRepository) ListPortHostCounts(ctx context.Context) ([]PortHostCount, error) {
-	// currentPortScans is a compile-time constant; the query takes no input.
+	// inventoryOpenPortsFrom is a compile-time constant; the query takes no input.
 	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
 	const query = `
 		SELECT port, protocol, COUNT(DISTINCT host_id) AS count
-		FROM ` + currentPortScans + ` cps
-		WHERE state = 'open'
+		` + inventoryOpenPortsFrom + `
 		GROUP BY port, protocol
 		ORDER BY count DESC, port ASC`
 
@@ -352,8 +351,7 @@ func (r *PortRepository) OSFamilyPorts(ctx context.Context, osFamily string, lim
 func (r *PortRepository) FleetTopOpenPorts(ctx context.Context, limit int) ([]int, error) {
 	return r.queryPorts(ctx, "query fleet top ports", `
 		SELECT port
-		FROM `+currentPortScans+` cps
-		WHERE state = 'open'
+		`+inventoryOpenPortsFrom+`
 		  AND protocol = 'tcp'
 		GROUP BY port
 		ORDER BY COUNT(DISTINCT host_id) DESC, port
