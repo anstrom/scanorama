@@ -18,6 +18,8 @@ vi.mock("../api/hooks/use-devices", () => ({
   useDeleteDevice: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
   useDetachHost: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
   useUpdateDevice: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
+  useDeviceMergePreview: vi.fn(() => ({ isLoading: true })),
+  useMergeDevices: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
 }));
 
 vi.mock("../components/toast-provider", () => ({
@@ -26,7 +28,7 @@ vi.mock("../components/toast-provider", () => ({
 }));
 
 import {
-  useDevice, useDeviceAssignments, useDeviceObservations, useDeviceServiceHistory, useUpdateDevice,
+  useDevice, useDeviceAssignments, useDeviceObservations, useDeviceServiceHistory, useDevices, useUpdateDevice,
 } from "../api/hooks/use-devices";
 const update = vi.fn();
 const mockUseDevice = vi.mocked(useDevice);
@@ -416,6 +418,7 @@ describe("DeviceDetailPage — merged devices", () => {
     expect(notice).toHaveTextContent("This device was merged into");
     expect(screen.getByRole("link", { name: successor })).toHaveAttribute("href", `/devices/${successor}`);
     expect(screen.queryByRole("button", { name: "Edit device" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Merge device" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Detach 192.168.1.50" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /delete device/i })).not.toBeInTheDocument();
 
@@ -449,5 +452,39 @@ describe("DeviceDetailPage — merged devices", () => {
     await renderWithRouter(<DeviceDetailPage id="d1" />);
     expect(screen.getByRole("button", { name: /delete device/i })).toBeInTheDocument();
     expect(screen.queryByRole("note")).not.toBeInTheDocument();
+  });
+});
+
+describe("DeviceDetailPage — merge", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetAuthForTests();
+    markSessionKnown();
+    setupDefaultMocks();
+    vi.mocked(useDevices).mockReturnValue({
+      data: [{ id: "d1", name: "Lab Pi" }, { id: "d2", name: "Spare Pi" }],
+      isLoading: false,
+      isError: false,
+    } as unknown as ReturnType<typeof useDevices>);
+  });
+
+  it("opens the merge review with this device as the source", async () => {
+    const user = userEvent.setup();
+    markSignedIn({ display_name: "Ada", auth_method: "oidc", role: "admin" });
+    await renderWithRouter(<DeviceDetailPage id="D1" />);
+    await user.click(screen.getByRole("button", { name: "Merge device" }));
+    const dialog = screen.getByRole("dialog", { name: "Merge devices" });
+    expect(dialog).toHaveTextContent("Merge this device into another");
+    // The current device is not offered as its own counterpart.
+    expect(screen.getByRole("radio", { name: /Spare Pi/ })).toBeInTheDocument();
+    expect(screen.queryByRole("radio", { name: /Lab Pi/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Close merge" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("does not offer a merge to a read-only session", async () => {
+    markSignedIn({ display_name: "Ada", auth_method: "oidc", role: "readonly" });
+    await renderWithRouter(<DeviceDetailPage id="d1" />);
+    expect(screen.queryByRole("button", { name: "Merge device" })).not.toBeInTheDocument();
   });
 });

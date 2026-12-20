@@ -283,3 +283,47 @@ export function useIdentifyHost() {
     },
   });
 }
+
+const mergePath = "/devices/{id}/merge/{target_id}";
+
+export function useDeviceMergePreview(sourceId: string, targetId: string) {
+  return useQuery({
+    queryKey: ["devices", sourceId, "merge", targetId],
+    enabled: !!sourceId && !!targetId && sourceId !== targetId,
+    staleTime: 0,
+    retry: false,
+    queryFn: async () => {
+      const { data, error, response } = await api.GET(mergePath, {
+        params: { path: { id: sourceId, target_id: targetId } },
+      });
+      if (error) throw new ApiError(response.status, error);
+      return data;
+    },
+  });
+}
+
+type MergeInput = {
+  sourceId: string;
+  targetId: string;
+  evidenceVersion: string;
+  reason: string;
+};
+
+export function useMergeDevices() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ sourceId, targetId, evidenceVersion, reason }: MergeInput) => {
+      const { error, response } = await api.POST(mergePath, {
+        params: { path: { id: sourceId, target_id: targetId } },
+        body: { evidence_version: evidenceVersion, reason },
+      });
+      if (error) throw new ApiError(response.status, error);
+    },
+    // A lost response can still mean the merge committed.
+    onSettled: () => {
+      for (const key of ["devices", "hosts", "discovery"]) {
+        void client.invalidateQueries({ queryKey: [key] });
+      }
+    },
+  });
+}

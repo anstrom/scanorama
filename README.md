@@ -189,6 +189,21 @@ Host notes, tags and scan exclusions stay on the address. The action does not cl
 automatic moves or link other addresses. If the address changes during review, reopen its details
 and check the latest information.
 
+A later local discovery can link a new IP to an existing device when its known MAC has direct
+ARP replies on the same network in separate runs. Shared MACs, competing claims and prior
+detachments can prevent the link. A missed response alone never ends an assignment.
+
+### Merge duplicate devices
+
+Open either device in **Devices**, select **Merge device**, and choose which ID to keep.
+Check both IDs, the addresses and known MACs that will move, and the resulting settings.
+Resolve conflicting settings before merging. A shared MAC alone is insufficient evidence.
+Pending MAC comparisons on moving addresses will need a fresh review.
+
+Enter a reason and confirm the preview. The merge is permanent. The retired device stays
+readable and links to the device you kept. That device shows both histories, with earlier
+records attributed to their original device IDs.
+
 ---
 
 ## CLI Reference

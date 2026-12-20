@@ -19,6 +19,8 @@ import {
   useDismissSuggestion,
   useCorrectDeviceAddress,
   useIdentifyHost,
+  useDeviceMergePreview,
+  useMergeDevices,
 } from "./use-devices";
 
 vi.mock("../client", () => ({
@@ -651,5 +653,55 @@ describe("useIdentifyHost", () => {
       }),
     ).rejects.toThrow("boom");
     expect(invalidated()).toEqual([false, false, false]);
+  });
+});
+
+describe("duplicate device review", () => {
+  beforeEach(() => vi.resetAllMocks());
+  const path = "/devices/{id}/merge/{target_id}";
+  const params = { path: { id: "a", target_id: "b" } };
+
+  it("requires two distinct devices", () => {
+    for (const target of ["", "a"]) {
+      renderHookWithQuery(() => useDeviceMergePreview("a", target));
+    }
+    expect(mockGet).not.toHaveBeenCalled();
+  });
+
+  it("loads a directional preview and keeps the reviewed version", async () => {
+    const preview = { evidence_version: "version", addresses: [], shared_macs: [] };
+    mockGet.mockImplementation(() => ok(preview));
+    const { result, queryClient } = renderHookWithQuery(() => useDeviceMergePreview("a", "b"));
+    expect(result.current.isLoading).toBe(true);
+    await waitFor(() => expect(result.current.data).toEqual(preview));
+    expect(mockGet).toHaveBeenCalledWith(path, { params });
+    expect(queryClient.getQueryData(["devices", "b", "merge", "a"])).toBeUndefined();
+  });
+
+  it("reports preview errors", async () => {
+    mockGet.mockImplementation(() => fail("preview failed"));
+    const { result } = renderHookWithQuery(() => useDeviceMergePreview("a", "b"));
+    await waitFor(() => expect(result.current.error?.message).toContain("preview failed"));
+  });
+
+  it.each([204, 409, 500])("submits the reviewed pair and refreshes inventory on %i", async (status) => {
+    mockPost.mockResolvedValue(status === 204 ? okMut(undefined) : failMut("failed", status));
+    const { result, queryClient, actHook } = renderHookWithQuery(() => useMergeDevices());
+    const keys = [["devices", "a"], ["devices", "b"], ["hosts"], ["discovery"]];
+    for (const key of keys) {
+      queryClient.setQueryDefaults(key, { gcTime: Infinity });
+      queryClient.setQueryData(key, {});
+    }
+    await actHook(async () => {
+      const request = result.current.mutateAsync({
+        sourceId: "a", targetId: "b", evidenceVersion: "reviewed", reason: "same laptop",
+      });
+      if (status === 204) await expect(request).resolves.toBeUndefined();
+      else await expect(request).rejects.toMatchObject({ status });
+    });
+    expect(mockPost).toHaveBeenCalledWith(path, {
+      params, body: { evidence_version: "reviewed", reason: "same laptop" },
+    });
+    for (const key of keys) expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
   });
 });
