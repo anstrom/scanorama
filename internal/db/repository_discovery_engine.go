@@ -11,18 +11,22 @@ import (
 	"github.com/google/uuid"
 )
 
+// DiscoveryResponseARP records an actual IPv4 ARP response, independent of the job method.
+const DiscoveryResponseARP = "arp-response"
+
 // DiscoveredHost is one host found by a discovery run. Empty Vendor and
 // MACAddress and a ResponseTimeMS of zero or less mean "not measured": they
 // are stored as NULL and leave any existing value untouched on update.
 type DiscoveredHost struct {
-	IPAddress      string
-	Status         string
-	Method         string
-	Vendor         string
-	MACAddress     string
-	ResponseTimeMS int
-	RunID          uuid.UUID
-	ObservedAt     time.Time
+	IPAddress         string
+	Status            string
+	Method            string
+	DiscoveryResponse string // Empty when the response is unknown.
+	Vendor            string
+	MACAddress        string
+	ResponseTimeMS    int
+	RunID             uuid.UUID
+	ObservedAt        time.Time
 }
 
 // args returns the statement arguments shared by the insert and the update.

@@ -1140,7 +1140,7 @@ func TestDiscoveryObservation(t *testing.T) {
 	expectLocalHistory(mock)
 	mock.ExpectExec("INSERT INTO host_observations").
 		WithArgs(id, "192.0.2.8", nil, runID, "server", sqlmock.AnyArg(), "Scanorama server",
-			when, "", true, nil, nil, "", "").
+			when, "", true, nil, nil, "", "", "").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 	require.NoError(t, engine.saveDiscoveredHosts(context.Background(), convert(), runID))

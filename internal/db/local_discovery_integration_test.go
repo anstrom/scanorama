@@ -280,6 +280,7 @@ func TestLocalDiscoveryOverlappingTimestamps(t *testing.T) {
 	assert.Equal(t, id, got.HostID)
 	var ordered bool
 	require.NoError(t, tx.GetContext(f.ctx, &ordered,
-		"SELECT first_seen > $1 AND last_seen >= first_seen FROM hosts WHERE id=$2", started, id))
+		`SELECT first_seen > $1 AND last_seen >= first_seen AND o.recorded_at >= first_seen
+		FROM hosts h JOIN host_observations o ON o.host_id=h.id WHERE h.id=$2 AND o.run_id=$3`, started, id, h.RunID))
 	assert.True(t, ordered)
 }
