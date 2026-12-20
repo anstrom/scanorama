@@ -123,7 +123,7 @@ func (r *HostRepository) UpsertForScan(ctx context.Context, ipAddr IPAddr, statu
 			os_family, os_name, os_version, os_confidence,
 			os_detected_at, os_method, os_details,
 			discovery_method, response_time_ms, ignore_scanning,
-			first_seen, last_seen, status
+			first_seen, last_seen, status, device_id
 	`
 
 	host := &Host{}
@@ -154,6 +154,7 @@ func (r *HostRepository) UpsertForScan(ctx context.Context, ipAddr IPAddr, statu
 		&host.FirstSeen,
 		&host.LastSeen,
 		&host.Status,
+		&host.DeviceID,
 	)
 	if err != nil {
 		return nil, sanitizeDBError("upsert host for scan", err)

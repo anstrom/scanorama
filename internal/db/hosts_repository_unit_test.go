@@ -24,7 +24,7 @@ var upsertForScanColumns = []string{
 	"os_family", "os_name", "os_version", "os_confidence",
 	"os_detected_at", "os_method", "os_details",
 	"discovery_method", "response_time_ms", "ignore_scanning",
-	"first_seen", "last_seen", "status",
+	"first_seen", "last_seen", "status", "device_id",
 }
 
 // ── UpsertForScan ─────────────────────────────────────────────────────────────
@@ -43,7 +43,7 @@ func TestUpsertForScan_Unit(t *testing.T) {
 					nil, nil, nil, nil,
 					nil, nil, nil,
 					nil, nil, false,
-					now, now, "up",
+					now, now, "up", nil,
 				),
 			)
 
@@ -68,6 +68,7 @@ func TestUpsertForScan_Unit(t *testing.T) {
 		osConfidence := 90
 		osMethod := "nmap"
 		discoveryMethod := "ping"
+		deviceID := uuid.New()
 		responseTimeMS := 3
 		mock.ExpectQuery(`INSERT INTO hosts`).
 			WillReturnRows(
@@ -76,13 +77,14 @@ func TestUpsertForScan_Unit(t *testing.T) {
 					&osFamily, &osName, &osVersion, &osConfidence,
 					&now, &osMethod, nil,
 					&discoveryMethod, &responseTimeMS, false,
-					now, now, "up",
+					now, now, "up", deviceID,
 				),
 			)
 
 		host, err := NewHostRepository(db).UpsertForScan(context.Background(), ip, "up", "")
 
 		require.NoError(t, err)
+		assert.Equal(t, &deviceID, host.DeviceID)
 		require.NotNil(t, host.Hostname)
 		assert.Equal(t, hostname, *host.Hostname)
 		assert.Equal(t, osFamily, *host.OSFamily)
