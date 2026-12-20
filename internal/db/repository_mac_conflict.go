@@ -44,9 +44,18 @@ func individualMAC(raw string) string {
 }
 
 // Use the same address rules for inventory snapshots and incoming evidence.
-func enrichmentAddress(raw string) string {
+func observationIP(raw string) netip.Addr {
 	ip, err := netip.ParseAddr(raw)
 	if err != nil || ip.Zone() != "" || ip.Unmap().IsUnspecified() || ip.Unmap().IsMulticast() {
+		return netip.Addr{}
+	}
+	return ip
+}
+
+// An enrichment target must match the address family of the stored host.
+func enrichmentAddress(raw string) string {
+	ip := observationIP(raw)
+	if !ip.IsValid() {
 		return ""
 	}
 	return ip.String()
@@ -77,7 +86,7 @@ func (report *MACEnrichmentReport) normalizeObserver() error {
 	}
 	if report.ObserverID == uuid.Nil || report.ObserverName == "" ||
 		!utf8.ValidString(report.ObserverName) || strings.ContainsRune(report.ObserverName, 0) {
-		return apierrors.NewScanError(apierrors.CodeValidation, "invalid enrichment observer")
+		return apierrors.NewScanError(apierrors.CodeValidation, "invalid observation source")
 	}
 	return nil
 }
@@ -123,7 +132,7 @@ func (r *HostRepository) RecordMACConflict(ctx context.Context, report MACEnrich
 	if individualMAC(incumbent) == "" || incumbent == report.MAC {
 		return uuid.Nil, apierrors.ErrConflictWithReason("host", "no conflicting MAC at this address")
 	}
-	id, err := report.save(ctx, tx, incumbent, device)
+	id, err := report.save(ctx, tx, incumbent, device, "enrichment")
 	if err != nil {
 		return uuid.Nil, err
 	}
@@ -181,7 +190,7 @@ func (report MACEnrichmentReport) observerKind() string {
 }
 
 func (report MACEnrichmentReport) save(
-	ctx context.Context, tx *sqlx.Tx, incumbent string, device *uuid.UUID,
+	ctx context.Context, tx *sqlx.Tx, incumbent string, device *uuid.UUID, kind string,
 ) (uuid.UUID, error) {
 	// A relink changes the incumbent identity. Reports from another source
 	// or at a different time still belong to the same comparison.
@@ -221,9 +230,9 @@ func (report MACEnrichmentReport) save(
 
 	const sighting = `INSERT INTO host_address_candidate_observations
 		(host_id, candidate_id, observation_kind, run_id, observer_kind, observer_id, observer_name, observed_at)
-		VALUES ($1, $2, 'enrichment', $3, $4, $5, $6, $7)`
+		VALUES ($1, $2, $8, $3, $4, $5, $6, $7)`
 	_, err = tx.ExecContext(ctx, sighting, report.HostID, id, report.RunID, report.observerKind(),
-		report.ObserverID, report.ObserverName, report.ObservedAt)
+		report.ObserverID, report.ObserverName, report.ObservedAt, kind)
 	if err != nil {
 		return uuid.Nil, sanitizeDBError("store MAC conflict report", err)
 	}

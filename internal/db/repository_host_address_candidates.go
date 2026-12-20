@@ -65,7 +65,7 @@ const hostAddressCandidatesSQL = `
 		WHERE host_id = $1 AND ` + reviewableReportTime + `
 	), pending AS (
 		SELECT c.id, c.incumbent_device_id, c.incumbent_revision, c.evidence_key,
-			bool_and(o.observation_kind='enrichment') AS enrichment_only,
+			bool_and(o.observation_kind IN ('discovery','enrichment')) AS supported_reports,
 			c.incumbent_evidence - 'mac' = '{}'::jsonb AND c.candidate_evidence - 'mac' = '{}'::jsonb AS mac_only,
 			c.incumbent_evidence->>'mac' AS incumbent_mac,
 			c.candidate_evidence->>'mac' AS candidate_mac, count(*) AS report_count, max(o.observed_at) AS latest
@@ -89,7 +89,7 @@ const hostAddressCandidatesSQL = `
 			'key', p.evidence_key, 'mac_only', p.mac_only,
 			'incumbent_vendor', h.vendor,
 			'unclaimed', NOT claims.any_device,
-			'can_merge', p.enrichment_only AND NOT EXISTS (
+			'can_merge', p.supported_reports AND NOT EXISTS (
 				SELECT 1 FROM reports r JOIN host_observations a
 					ON a.host_id=$1 AND a.observation_kind=r.observation_kind AND a.run_id=r.run_id
 				WHERE r.candidate_id=p.id
