@@ -2822,6 +2822,7 @@ export interface components {
         };
         "db.DeviceAddressAssignment": {
             automatic_link?: components["schemas"]["db.AutomaticDeviceLink"];
+            current_mac?: string;
             /** @enum {string} */
             end_reason?: "detached" | "reassigned" | "retired" | "address_changed" | "host_deleted";
             ended_at?: string;
@@ -2829,6 +2830,8 @@ export interface components {
             host_available?: boolean;
             host_id?: string;
             id?: string;
+            /** @description Only a current assignment can be reviewed. Zero is a valid initial revision. */
+            identity_revision?: number;
             ip_address?: string;
             last_observed_at?: string;
             linked_at?: string;
