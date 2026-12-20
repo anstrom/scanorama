@@ -19,6 +19,26 @@ export function useHostIdentityMatches(hostId: string, page: number) {
   });
 }
 
+// useHostIdentityDecisions pages through the recorded merge and keep-separate
+// decisions for a host's address pairs, newest first. Deciding a match
+// invalidates ["hosts"], which covers this key.
+export function useHostIdentityDecisions(hostId: string, page: number) {
+  const query = { page, page_size: 5 };
+  return useQuery({
+    queryKey: ["hosts", hostId, "identity-decisions", query],
+    queryFn: async ({ signal }) => {
+      const { data, error, response } = await api.GET(
+        "/hosts/{hostId}/identity-decisions",
+        { params: { path: { hostId }, query }, signal },
+      );
+      if (error) throw new ApiError(response.status, error);
+      return data;
+    },
+    enabled: !!hostId,
+    staleTime: 30_000,
+  });
+}
+
 export interface HostIdentityDecision {
   hostId: string;
   otherId: string;

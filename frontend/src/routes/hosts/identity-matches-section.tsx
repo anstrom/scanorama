@@ -13,44 +13,11 @@ import { Skeleton } from "../../components/skeleton";
 import { useToast } from "../../components/toast-provider";
 import { useCan } from "../../lib/permissions";
 import { formatRelativeTime } from "../../lib/utils";
+import { IdentityEvidence, Owner } from "./identity-evidence";
 
 // selected_* describes the host this panel shows; the rest, the other host.
 type Match = components["schemas"]["db.HostIdentityMatch"];
 type Action = HostIdentityDecision["action"];
-type Evidence = components["schemas"]["db.HostIdentityEvidence"];
-
-const labels = {
-  mac: "MAC address",
-  name: "name",
-  ssh_key: "SSH key fingerprint",
-  certificate_metadata: "certificate metadata",
-};
-
-function Values({ values }: { values?: string[] }) {
-  return values?.map((value) => (
-    <bdi key={value} className="block font-mono text-text-primary">{value}</bdi>
-  ));
-}
-
-function Difference({ evidence, address }: { evidence: Evidence; address?: string }) {
-  const { kind, values, other_values } = evidence;
-  if (!values?.length || !other_values?.length) return null;
-  return (
-    <div className="border-t border-border/60 pt-2">
-      <p className="font-medium first-letter:uppercase">{kind && labels[kind]} differs</p>
-      <dl className="mt-1 grid grid-cols-2 gap-x-3">
-        <div>
-          <dt className="text-text-muted">This host</dt>
-          <dd><Values values={values} /></dd>
-        </div>
-        <div>
-          <dt className="text-text-muted">{address ?? "Other host"}</dt>
-          <dd><Values values={other_values} /></dd>
-        </div>
-      </dl>
-    </div>
-  );
-}
 
 function SeenAt({ label, value }: { label: string; value?: string }) {
   if (!value) return null;
@@ -65,11 +32,6 @@ function SeenAt({ label, value }: { label: string; value?: string }) {
 }
 
 const DEVICE_NAME_MAX = 255;
-
-function Owner({ id, name }: { id?: string; name?: string }) {
-  if (!id) return <span className="text-text-muted">no device</span>;
-  return <>device <bdi className="text-text-primary">{name || id}</bdi></>;
-}
 
 function DecisionForm({ hostId, match, action, onClose }: {
   hostId: string;
@@ -275,17 +237,11 @@ function MatchRow({ hostId, match, canDecide }: {
           <SeenAt label="Last seen" value={match.last_seen} />
         </div>
       </div>
-      <dl className="space-y-1">
-        {match.shared?.map(({ kind, values }) => (
-          <div key={kind}>
-            <dt className="text-text-muted">Shared {kind && labels[kind]}</dt>
-            <dd><Values values={values} /></dd>
-          </div>
-        ))}
-      </dl>
-      {match.differences?.map((evidence) => (
-        <Difference key={evidence.kind} evidence={evidence} address={ip_address} />
-      ))}
+      <IdentityEvidence
+        shared={match.shared}
+        differences={match.differences}
+        otherAddress={ip_address}
+      />
       {canDecide && <MatchDecision hostId={hostId} match={match} />}
     </li>
   );

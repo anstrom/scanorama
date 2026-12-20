@@ -1,7 +1,7 @@
 import { formatScanTime } from "../../lib/scan-time";
 import { HostSpeed } from "./host-speed";
 import { useNow } from "../../lib/certificate-urgency";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { isNotFound } from "../../api/errors";
 import {
@@ -48,6 +48,7 @@ import { OSEditor } from "../../components/os-editor";
 import type { HostResponse, HostWithDetails } from "./types";
 import { AlertsSection } from "./alerts-section";
 import { DeviceSection } from "./device-section";
+import { IdentityDecisionHistory } from "./identity-decision-history";
 import { IdentityMatchesSection } from "./identity-matches-section";
 import { MetaRow } from "./meta-row";
 import { ObservationsSection } from "./observations-section";
@@ -887,7 +888,13 @@ export function HostDetailPanel({
                 Identity
               </h3>
               <HostIdentityPanel host={h} mode="full" />
-              {host.id && <IdentityMatchesSection key={host.id} hostId={host.id} />}
+              {host.id && (
+                // Keyed so the page and open state reset when the host changes.
+                <Fragment key={host.id}>
+                  <IdentityMatchesSection hostId={host.id} />
+                  <IdentityDecisionHistory hostId={host.id} />
+                </Fragment>
+              )}
             </section>
           )}
 
