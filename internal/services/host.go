@@ -42,6 +42,9 @@ type hostRepository interface {
 	GetHostAddressCandidates(
 		ctx context.Context, hostID uuid.UUID, offset, limit int,
 	) ([]db.HostAddressCandidate, int64, error)
+	GetHostAddressDecisions(
+		ctx context.Context, hostID uuid.UUID, offset, limit int,
+	) ([]db.HostAddressDecisionRecord, int64, error)
 	DecideHostIdentity(
 		ctx context.Context, hostID, otherID uuid.UUID, decision db.HostIdentityDecision, actor db.DecisionActor,
 	) error
@@ -288,6 +291,14 @@ func (s *HostService) GetHostAddressCandidates(
 	ctx context.Context, hostID uuid.UUID, offset, limit int,
 ) ([]db.HostAddressCandidate, int64, error) {
 	return s.repo.GetHostAddressCandidates(ctx, hostID, offset, limit)
+}
+
+// GetHostAddressDecisions returns address reviews made against the host, newest first.
+// Each record is the snapshot stored when the decision was made.
+func (s *HostService) GetHostAddressDecisions(
+	ctx context.Context, hostID uuid.UUID, offset, limit int,
+) ([]db.HostAddressDecisionRecord, int64, error) {
+	return s.repo.GetHostAddressDecisions(ctx, hostID, offset, limit)
 }
 
 // DecideHostIdentity records a reviewer's merge or keep-separate decision for two hosts.

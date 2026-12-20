@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -38,6 +39,7 @@ type mockHostRepo struct {
 	identityMatchesFn  func(context.Context, uuid.UUID, int, int) ([]db.HostIdentityMatch, int64, error)
 	decisionsFn        func(context.Context, uuid.UUID, int, int) ([]db.HostIdentityDecisionRecord, int64, error)
 	candidatesFn       func(context.Context, uuid.UUID, int, int) ([]db.HostAddressCandidate, int64, error)
+	addressDecisionsFn func(context.Context, uuid.UUID, int, int) ([]db.HostAddressDecisionRecord, int64, error)
 	decideIdentityFn   func(context.Context, uuid.UUID, uuid.UUID, db.HostIdentityDecision, db.DecisionActor) error
 	decideAddressFn    func(context.Context, uuid.UUID, uuid.UUID, db.HostAddressDecision, db.DecisionActor) error
 	observationsFn     func(ctx context.Context, id uuid.UUID, offset, limit int) (*db.HostObservationHistory, error)
@@ -143,6 +145,12 @@ func (m *mockHostRepo) GetHostAddressCandidates(
 	ctx context.Context, hostID uuid.UUID, offset, limit int,
 ) ([]db.HostAddressCandidate, int64, error) {
 	return m.candidatesFn(ctx, hostID, offset, limit)
+}
+
+func (m *mockHostRepo) GetHostAddressDecisions(
+	ctx context.Context, hostID uuid.UUID, offset, limit int,
+) ([]db.HostAddressDecisionRecord, int64, error) {
+	return m.addressDecisionsFn(ctx, hostID, offset, limit)
 }
 
 func (m *mockHostRepo) DecideHostIdentity(
@@ -527,6 +535,57 @@ func TestGetHostAddressCandidates_Errors(t *testing.T) {
 			}
 			svc := NewHostService(repo, slog.Default())
 			got, total, err := svc.GetHostAddressCandidates(t.Context(), uuid.New(), 0, 50)
+			require.Error(t, err)
+			assert.True(t, tc.is(err))
+			assert.Nil(t, got)
+			assert.Zero(t, total)
+		})
+	}
+}
+
+func TestGetHostAddressDecisions(t *testing.T) {
+	hostID, deviceID := uuid.New(), uuid.New()
+	records := []db.HostAddressDecisionRecord{{
+		CandidateID: uuid.New(), IPAddress: "192.0.2.7", IncumbentDeviceID: &deviceID, Action: "keep_separate",
+		IncumbentMAC: "02:00:00:00:00:01", CandidateMAC: "02:00:00:00:00:02", ActorKind: "api_key",
+		DecidedAt: time.Date(2026, 9, 15, 10, 30, 0, 0, time.UTC),
+	}}
+	repo := &mockHostRepo{
+		addressDecisionsFn: func(
+			ctx context.Context, id uuid.UUID, offset, limit int,
+		) ([]db.HostAddressDecisionRecord, int64, error) {
+			assert.Equal(t, t.Context(), ctx)
+			assert.Equal(t, hostID, id)
+			assert.Equal(t, 10, offset)
+			assert.Equal(t, 5, limit)
+			return records, 11, nil
+		},
+	}
+	got, total, err := NewHostService(repo, slog.Default()).GetHostAddressDecisions(t.Context(), hostID, 10, 5)
+	require.NoError(t, err)
+	assert.Equal(t, records, got)
+	assert.Equal(t, int64(11), total)
+}
+
+func TestGetHostAddressDecisions_Errors(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+		is   func(error) bool
+	}{
+		{"not found", errors.NewScanError(errors.CodeNotFound, "host not found"), errors.IsNotFound},
+		{"database", fmt.Errorf("query failed"), func(err error) bool { return err.Error() == "query failed" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := &mockHostRepo{
+				addressDecisionsFn: func(
+					context.Context, uuid.UUID, int, int,
+				) ([]db.HostAddressDecisionRecord, int64, error) {
+					return nil, 0, tc.err
+				},
+			}
+			svc := NewHostService(repo, slog.Default())
+			got, total, err := svc.GetHostAddressDecisions(t.Context(), uuid.New(), 0, 50)
 			require.Error(t, err)
 			assert.True(t, tc.is(err))
 			assert.Nil(t, got)
