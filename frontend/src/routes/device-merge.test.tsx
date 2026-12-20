@@ -217,6 +217,14 @@ describe("DeviceMergeDialog", () => {
     expect(screen.getByRole("button", { name: "Merge devices" })).toBeDisabled();
   });
 
+  it("blocks a preview that belongs to other devices than the ones selected", async () => {
+    preview.target = { id: OTHER, name: "Printer" };
+    await open();
+    expect(screen.getByRole("alert", { name: "Merge blocked" }))
+      .toHaveTextContent("The preview does not match the selected devices");
+    expect(screen.getByRole("button", { name: "Merge devices" })).toBeDisabled();
+  });
+
   it("voids the confirmation when the preview changes after review", async () => {
     const user = await open();
     await confirmReview(user);
