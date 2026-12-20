@@ -4,6 +4,7 @@ import { renderHookWithQuery } from "../../test/utils";
 import { api } from "../client";
 import {
   useHostAddressCandidates,
+  useHostAddressDecisions,
   useKeepHostAddressCandidateSeparate,
 } from "./use-host-address-candidates";
 
@@ -86,6 +87,81 @@ describe("useHostAddressCandidates", () => {
     const { result } = renderHookWithQuery(() => useHostAddressCandidates("", 1));
     expect(result.current.fetchStatus).toBe("idle");
     expect(mockGet).not.toHaveBeenCalled();
+  });
+});
+
+describe("useHostAddressDecisions", () => {
+  beforeEach(() => vi.resetAllMocks());
+
+  it("requests five decisions per page under the host's key", async () => {
+    const decision = {
+      candidate_id: "c1",
+      ip_address: "192.0.2.5",
+      incumbent_device_id: "device-1",
+      action: "keep_separate",
+      incumbent_mac: "02:00:00:00:00:01",
+      candidate_mac: "02:00:00:00:00:02",
+      report: { observation_kind: "scan", observer_name: "lab-agent", observed_at: "2026-02-01T00:00:00Z" },
+      actor_kind: "oidc",
+      decided_at: "2026-02-02T00:00:00Z",
+    };
+    mockGet.mockReturnValue(ok({ data: [decision], pagination: { total_pages: 2 } }));
+    const { result, queryClient } = renderHookWithQuery(() => useHostAddressDecisions("a", 2));
+
+    expect(result.current.isLoading).toBe(true);
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(mockGet).toHaveBeenCalledWith("/hosts/{hostId}/address-decisions", {
+      params: { path: { hostId: "a" }, query: { page: 2, page_size: 5 } },
+      signal: expect.any(AbortSignal),
+    });
+    expect(result.current.data?.data).toEqual([decision]);
+    expect(result.current.data?.pagination?.total_pages).toBe(2);
+    expect(
+      queryClient.getQueryData(["hosts", "a", "address-decisions", { page: 2, page_size: 5 }]),
+    ).toBeDefined();
+  });
+
+  it("does not carry decisions across hosts", async () => {
+    mockGet
+      .mockReturnValueOnce(ok({ data: [{ candidate_id: "c" }] }))
+      .mockReturnValueOnce(ok({ data: [] }));
+    let host = "a";
+    const { result, rerender } = renderHookWithQuery(() => useHostAddressDecisions(host, 1));
+    await waitFor(() => expect(result.current.data?.data?.[0].candidate_id).toBe("c"));
+    host = "b";
+    rerender();
+    expect(result.current.data).toBeUndefined();
+    await waitFor(() => expect(result.current.data?.data).toEqual([]));
+  });
+
+  it("surfaces a missing host as an error", async () => {
+    mockGet.mockReturnValue(fail("Host not found"));
+    const { result } = renderHookWithQuery(() => useHostAddressDecisions("a", 1));
+    await waitFor(() =>
+      expect(result.current.error).toMatchObject({ status: 404, message: "Host not found" }),
+    );
+  });
+
+  it("skips an empty host ID", () => {
+    const { result } = renderHookWithQuery(() => useHostAddressDecisions("", 1));
+    expect(result.current.fetchStatus).toBe("idle");
+    expect(mockGet).not.toHaveBeenCalled();
+  });
+
+  it("reloads after a keep separate decision", async () => {
+    mockGet
+      .mockReturnValueOnce(ok({ data: [] }))
+      .mockReturnValue(ok({ data: [{ candidate_id: "c1", action: "keep_separate" }] }));
+    mockPost.mockReturnValue(decided());
+    const { result, actHook } = renderHookWithQuery(() => ({
+      history: useHostAddressDecisions("a", 1),
+      keep: useKeepHostAddressCandidateSeparate(),
+    }));
+    await waitFor(() => expect(result.current.history.data?.data).toEqual([]));
+    await actHook(async () => {
+      await result.current.keep.mutateAsync({ hostId: "a", candidateId: "c1", evidenceVersion: "v1" });
+    });
+    await waitFor(() => expect(result.current.history.data?.data).toHaveLength(1));
   });
 });
 

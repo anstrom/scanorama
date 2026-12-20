@@ -49,6 +49,7 @@ import type { HostResponse, HostWithDetails } from "./types";
 import { AlertsSection } from "./alerts-section";
 import { DeviceSection } from "./device-section";
 import { AddressCandidatesSection } from "./address-candidates-section";
+import { AddressDecisionHistory } from "./address-decision-history";
 import { IdentityDecisionHistory } from "./identity-decision-history";
 import { IdentityMatchesSection } from "./identity-matches-section";
 import { MetaRow } from "./meta-row";
@@ -893,6 +894,7 @@ export function HostDetailPanel({
                 // Keyed so the page and open state reset when the host changes.
                 <Fragment key={host.id}>
                   <AddressCandidatesSection hostId={host.id} />
+                  <AddressDecisionHistory hostId={host.id} />
                   <IdentityMatchesSection hostId={host.id} />
                   <IdentityDecisionHistory hostId={host.id} />
                 </Fragment>

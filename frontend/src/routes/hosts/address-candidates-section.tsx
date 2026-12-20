@@ -21,7 +21,7 @@ function sameReport(a?: Report, b?: Report) {
   return !!a && !!b && a.run_id === b.run_id && a.observation_kind === b.observation_kind;
 }
 
-function ReportLine({ label, report }: { label: string; report?: Report }) {
+export function ReportLine({ label, report }: { label: string; report?: Report }) {
   if (!report) return null;
   const { observer_name, observer_kind, observation_kind, observed_at } = report;
   return (
