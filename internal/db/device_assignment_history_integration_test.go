@@ -108,7 +108,7 @@ func TestDeviceAssignmentSightingBounds(t *testing.T) {
 func TestDeviceAssignmentAutomaticLinkHistory(t *testing.T) {
 	ctx := t.Context()
 	database, _ := newDiscoveryScratchDB(ctx, t, "")
-	f := seedAssignmentEvidence(t, database)
+	f := seedLocalAssignmentEvidence(t, database)
 	repo := NewDeviceRepository(database)
 	page := func(offset, total int) DeviceAddressAssignment {
 		t.Helper()
