@@ -1,0 +1,59 @@
+package db
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	"github.com/google/uuid"
+
+	apierrors "github.com/anstrom/scanorama/internal/errors"
+)
+
+// DeviceObservation identifies the address record and network context of one
+// accepted sighting. The host can since have been linked to a different device.
+type DeviceObservation struct {
+	HostObservation
+	HostID            uuid.UUID  `json:"host_id"`
+	ObservedNetworkID *uuid.UUID `json:"observed_network_id,omitempty"`
+	ObservedNetwork   *string    `json:"observed_network,omitempty"`
+	DiscoveryMethod   *string    `json:"discovery_method,omitempty" enums:"icmp,ping,tcp,arp"`
+	DiscoveryResponse *string    `json:"discovery_response,omitempty" enums:"arp-response"`
+}
+
+// A linking discovery can predate the assignment itself. Use the recorded
+// device ID alone, never a time window or a host's current owner. The final
+// key separates addresses seen by the same run at the same instant.
+const deviceObservationsSQL = `
+	WITH sightings AS NOT MATERIALIZED (
+		SELECT * FROM host_observations WHERE device_id_at_observation = $1
+	)
+	SELECT (SELECT count(*) FROM sightings), COALESCE((SELECT json_agg(page) FROM (
+		SELECT host_id, observed_network_id, observed_network::text AS observed_network,
+			discovery_method, discovery_response, ` + observationColumns + `
+		FROM sightings o
+		ORDER BY o.observed_at DESC, run_id DESC, observation_kind, host_id LIMIT $2 OFFSET $3
+	) page), '[]'::json)
+	FROM devices WHERE id = $1`
+
+// GetDeviceObservations returns retained sightings across addresses, newest first.
+func (r *DeviceRepository) GetDeviceObservations(
+	ctx context.Context, id uuid.UUID, offset, limit int,
+) ([]DeviceObservation, int64, error) {
+	var total int64
+	var raw []byte
+	err := r.db.QueryRowContext(ctx, deviceObservationsSQL, id, limit, offset).Scan(&total, &raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, 0, apierrors.ErrNotFoundWithID("device", id.String())
+	}
+	if err != nil {
+		return nil, 0, sanitizeDBError("list device observations", err)
+	}
+	rows := make([]DeviceObservation, 0)
+	if err := json.Unmarshal(raw, &rows); err != nil {
+		return nil, 0, fmt.Errorf("decode device observations: %w", err)
+	}
+	return rows, total, nil
+}

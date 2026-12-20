@@ -38,19 +38,22 @@ type HostObservationHistory struct {
 	LastEnrichedBy    *HostObservation  `json:"last_enriched_by"`
 }
 
+// Both histories show the original snapshot and check run availability at read time.
+const observationColumns = `observer_id, observer_kind, observer_name, recorded_at,
+	to_char(observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS observed_at,
+	observation_kind, run_id, host(observed_ip) AS observed_ip,
+	observed_mac::text AS observed_mac, device_id_at_observation,
+	CASE observation_kind
+		WHEN 'discovery' THEN EXISTS (SELECT 1 FROM discovery_jobs WHERE id = o.run_id)
+		WHEN 'scan' THEN EXISTS (SELECT 1 FROM scan_jobs WHERE id = o.run_id)
+		ELSE false
+	END AS run_available`
+
 // Keep the summaries, count and page on one snapshot. Inlining the CTE lets
 // PostgreSQL use the history index and only check job links for selected rows.
 const hostObservationHistorySQL = `
 	WITH sightings AS NOT MATERIALIZED (
-		SELECT observer_id, observer_kind, observer_name, observed_at AS sort_time, recorded_at,
-			to_char(observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS observed_at,
-			observation_kind, run_id, created_host, host(observed_ip) AS observed_ip,
-			observed_mac::text AS observed_mac, device_id_at_observation,
-			CASE observation_kind
-				WHEN 'discovery' THEN EXISTS (SELECT 1 FROM discovery_jobs WHERE id = o.run_id)
-				WHEN 'scan' THEN EXISTS (SELECT 1 FROM scan_jobs WHERE id = o.run_id)
-				ELSE false
-			END AS run_available
+		SELECT observed_at AS sort_time, created_host, ` + observationColumns + `
 		FROM host_observations o WHERE host_id = $1
 	)
 	SELECT json_build_object(

@@ -502,3 +502,28 @@ func TestDeviceAssignmentQueryErrors(t *testing.T) {
 	require.ErrorContains(t, err, "decode device assignments")
 	require.NoError(t, mock.ExpectationsWereMet())
 }
+
+func TestDeviceObservationQuery(t *testing.T) {
+	database, mock := newMockDB(t)
+	repo := NewDeviceRepository(database)
+	id := uuid.New()
+	query := func() *sqlmock.ExpectedQuery {
+		return mock.ExpectQuery("WITH sightings AS NOT MATERIALIZED").WithArgs(id, 5, 10)
+	}
+	query().WillReturnRows(sqlmock.NewRows([]string{"total", "data"}).AddRow(12, "[]"))
+	rows, n, err := repo.GetDeviceObservations(t.Context(), id, 10, 5)
+	require.NoError(t, err)
+	assert.EqualValues(t, 12, n)
+	assert.Equal(t, []DeviceObservation{}, rows)
+	query().WillReturnError(sql.ErrNoRows)
+	_, _, err = repo.GetDeviceObservations(t.Context(), id, 10, 5)
+	assert.True(t, errors.IsNotFound(err))
+	query().WillReturnError(assert.AnError)
+	_, _, err = repo.GetDeviceObservations(t.Context(), id, 10, 5)
+	require.Error(t, err)
+	assert.False(t, errors.IsNotFound(err))
+	query().WillReturnRows(sqlmock.NewRows([]string{"total", "data"}).AddRow(12, "invalid"))
+	_, _, err = repo.GetDeviceObservations(t.Context(), id, 10, 5)
+	require.ErrorContains(t, err, "decode device observations")
+	require.NoError(t, mock.ExpectationsWereMet())
+}
