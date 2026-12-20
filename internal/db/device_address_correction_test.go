@@ -13,12 +13,14 @@ import (
 
 func TestDeviceAddressCorrectionInput(t *testing.T) {
 	source, target, assignment := uuid.New(), uuid.New(), uuid.New()
-	input := DeviceAddressCorrection{AssignmentID: assignment, NewDeviceName: "  Laptop ", Reason: "  Mixed up  "}
+	input := DeviceAddressCorrection{IdentityRevision: new(int64),
+		AssignmentID: assignment, NewDeviceName: "  Laptop ", Reason: "  Mixed up  "}
 	normalized, err := input.normalize(source)
 	require.NoError(t, err)
 	assert.Equal(t, "Laptop", normalized.NewDeviceName)
 	assert.Equal(t, "Mixed up", normalized.Reason)
 	for name, edit := range map[string]func(*DeviceAddressCorrection){
+		"no revision":    func(c *DeviceAddressCorrection) { c.IdentityRevision = nil },
 		"no assignment":  func(c *DeviceAddressCorrection) { c.AssignmentID = uuid.Nil },
 		"blank reason":   func(c *DeviceAddressCorrection) { c.Reason = " \t " },
 		"long reason":    func(c *DeviceAddressCorrection) { c.Reason = strings.Repeat("a", 501) },

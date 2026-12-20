@@ -31,7 +31,8 @@ func TestCorrectDeviceAddress(t *testing.T) {
 			f := newMACConflictFixture(t)
 			repo := NewDeviceRepository(f.database)
 			old := assignmentsOf(t, f, f.host)[0]
-			change := DeviceAddressCorrection{AssignmentID: old.ID, Reason: "Wrong printer"}
+			change := DeviceAddressCorrection{IdentityRevision: new(int64),
+				AssignmentID: old.ID, Reason: "Wrong printer"}
 			if action == "move" {
 				id := inventoryExec(t, f.database, "INSERT INTO devices(name) VALUES ('Laptop') RETURNING id")
 				change.TargetDeviceID = &id
@@ -139,7 +140,8 @@ func TestCorrectDeviceAddressConcurrentSplit(t *testing.T) {
 func splitRequest(t *testing.T, f *macConflictFixture) DeviceAddressCorrection {
 	t.Helper()
 	return DeviceAddressCorrection{
-		AssignmentID: assignmentsOf(t, f, f.host)[0].ID, NewDeviceName: "Laptop", Reason: "Separate",
+		IdentityRevision: new(int64),
+		AssignmentID:     assignmentsOf(t, f, f.host)[0].ID, NewDeviceName: "Laptop", Reason: "Separate",
 	}
 }
 
@@ -194,6 +196,8 @@ func TestCorrectDeviceAddressRelink(t *testing.T) {
 	require.True(t, apierrors.IsConflict(err), "%v", err)
 	assert.Equal(t, before, correctionSnapshot(t, f))
 	change.AssignmentID = assignmentsOf(t, f, f.host)[1].ID
+	require.NoError(t, f.database.GetContext(f.ctx, change.IdentityRevision,
+		"SELECT revision FROM host_address_revisions WHERE host_id=$1", f.host))
 	target, err := repo.CorrectDeviceAddress(f.ctx, f.device, f.host, change, actor)
 	require.NoError(t, err)
 	require.NoError(t, repo.DetachHost(f.ctx, target, f.host))
@@ -208,7 +212,8 @@ func TestCorrectDeviceAddressKeepSeparate(t *testing.T) {
 	f := newMACConflictFixture(t)
 	target := inventoryExec(t, f.database, "INSERT INTO devices(name) VALUES ('Laptop') RETURNING id")
 	change := DeviceAddressCorrection{
-		AssignmentID: assignmentsOf(t, f, f.host)[0].ID, TargetDeviceID: &target, Reason: "Reassign",
+		IdentityRevision: new(int64),
+		AssignmentID:     assignmentsOf(t, f, f.host)[0].ID, TargetDeviceID: &target, Reason: "Reassign",
 	}
 	_, err := f.database.ExecContext(f.ctx, `INSERT INTO device_suggestion_decisions
  (suggestion_id,action,host_id,observed_ip,device_id,device_name,confidence_score,actor_kind)
@@ -228,6 +233,8 @@ func TestCorrectDeviceAddressWithoutMAC(t *testing.T) {
 	require.NoError(t, err)
 	repo := NewDeviceRepository(f.database)
 	change := splitRequest(t, f)
+	require.NoError(t, f.database.GetContext(f.ctx, change.IdentityRevision,
+		"SELECT revision FROM host_address_revisions WHERE host_id=$1", f.host))
 	target, err := repo.CorrectDeviceAddress(f.ctx, f.device, f.host, change, DecisionActor{Kind: "config_key"})
 	require.NoError(t, err)
 	rows := assignmentsOf(t, f, f.host)
@@ -236,4 +243,21 @@ func TestCorrectDeviceAddressWithoutMAC(t *testing.T) {
 	var count int
 	require.NoError(t, f.database.GetContext(f.ctx, &count, "SELECT count(*) FROM device_known_macs"))
 	assert.Zero(t, count)
+}
+
+func TestCorrectDeviceAddressClearsPendingSuggestion(t *testing.T) {
+	f := newMACConflictFixture(t)
+	target := inventoryExec(t, f.database, "INSERT INTO devices(name) VALUES ('Laptop') RETURNING id")
+	const suggest = `INSERT INTO device_suggestions(host_id,device_id,confidence_score) VALUES ($1,$2,70) RETURNING id`
+	inventoryExec(t, f.database, suggest, f.host, target)
+	other := inventoryExec(t, f.database, suggest, f.other, target)
+	change := splitRequest(t, f)
+	change.NewDeviceName = ""
+	change.TargetDeviceID = &target
+	repo := NewDeviceRepository(f.database)
+	_, err := repo.CorrectDeviceAddress(f.ctx, f.device, f.host, change, DecisionActor{Kind: "config_key"})
+	require.NoError(t, err)
+	var ids []uuid.UUID
+	require.NoError(t, f.database.SelectContext(f.ctx, &ids, "SELECT id FROM device_suggestions"))
+	assert.Equal(t, []uuid.UUID{other}, ids)
 }

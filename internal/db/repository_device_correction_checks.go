@@ -79,12 +79,14 @@ func (c *deviceCorrection) lockHost(ctx context.Context) error {
 }
 
 func (c *deviceCorrection) readLockedHost(ctx context.Context, claimed sql.NullString) error {
-	const query = `SELECT device_id, retired_at IS NOT NULL, mac_address::text, host(ip_address),
+	var revision int64
+	const query = `SELECT COALESCE((SELECT revision FROM host_address_revisions WHERE host_id=$1),0),
+ device_id, retired_at IS NOT NULL, mac_address::text, host(ip_address),
 		masklen(ip_address) = CASE family(ip_address) WHEN 4 THEN 32 ELSE 128 END
 		FROM hosts WHERE id=$1`
 	var device uuid.NullUUID
 	var retired, single bool
-	err := c.tx.QueryRowContext(ctx, query, c.host).Scan(&device, &retired, &c.mac, &c.ip, &single)
+	err := c.tx.QueryRowContext(ctx, query, c.host).Scan(&revision, &device, &retired, &c.mac, &c.ip, &single)
 	if errors.Is(err, sql.ErrNoRows) {
 		return apierrors.ErrNotFoundWithID("host", c.host.String())
 	}
@@ -94,8 +96,8 @@ func (c *deviceCorrection) readLockedHost(ctx context.Context, claimed sql.NullS
 	switch {
 	case retired:
 		return apierrors.ErrConflictWithReason("host", "host is retired")
-	case c.mac != claimed:
-		return apierrors.ErrConflictWithReason("host", "MAC address changed, review again")
+	case revision != *c.change.IdentityRevision || c.mac != claimed:
+		return apierrors.ErrConflictWithReason("host", "host identity changed, review again")
 	case !single:
 		return apierrors.ErrConflictWithReason("host", "address prefix needs review")
 	case !device.Valid || device.UUID != c.source:
@@ -156,7 +158,7 @@ func (c *deviceCorrection) checkMAC(ctx context.Context) error {
 	}
 	const query = `SELECT (SELECT device_id FROM device_known_macs WHERE mac_address=$1::macaddr),
 		EXISTS (SELECT 1 FROM hosts WHERE mac_address=$1::macaddr AND retired_at IS NULL AND id<>$2
-			AND device_id IS NOT NULL AND device_id IS DISTINCT FROM $3::uuid)`
+			AND (device_id IS NULL OR device_id IS DISTINCT FROM $3::uuid))`
 	var shared bool
 	err := c.tx.QueryRowContext(ctx, query, c.mac.String, c.host, c.change.TargetDeviceID).Scan(&c.macOwn, &shared)
 	if err != nil {
