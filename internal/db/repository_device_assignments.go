@@ -47,13 +47,16 @@ type AutomaticDeviceLink struct {
 // DeviceAddressAssignment is one uninterrupted inventory link. A missing
 // LinkedAt means the link already existed when tracking started.
 type DeviceAddressAssignment struct {
-	ID         uuid.UUID           `json:"id"`
-	HostID     uuid.UUID           `json:"host_id"`
-	IPAddress  string              `json:"ip_address"`
-	Networks   []AssignmentNetwork `json:"networks"`
-	RecordedAt time.Time           `json:"recorded_at"`
-	LinkedAt   *time.Time          `json:"linked_at,omitempty"`
-	EndedAt    *time.Time          `json:"ended_at,omitempty"`
+	// Only a current assignment can be reviewed. Zero is a valid initial revision.
+	IdentityRevision *int64              `json:"identity_revision,omitempty"`
+	CurrentMAC       *string             `json:"current_mac,omitempty"`
+	ID               uuid.UUID           `json:"id"`
+	HostID           uuid.UUID           `json:"host_id"`
+	IPAddress        string              `json:"ip_address"`
+	Networks         []AssignmentNetwork `json:"networks"`
+	RecordedAt       time.Time           `json:"recorded_at"`
+	LinkedAt         *time.Time          `json:"linked_at,omitempty"`
+	EndedAt          *time.Time          `json:"ended_at,omitempty"`
 
 	EndReason string `json:"end_reason,omitempty" enums:"detached,reassigned,retired,address_changed,host_deleted"`
 
@@ -79,7 +82,9 @@ const deviceAssignmentsSQL = `
 			'linked_at', to_char(a.linked_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
 			'ended_at', to_char(a.ended_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
 			'end_reason', a.end_reason, 'host_available', h.id IS NOT NULL,
-			'automatic_link', CASE WHEN prior.id IS NOT NULL THEN json_build_object(
+			'identity_revision', CASE WHEN a.ended_at IS NULL AND h.id IS NOT NULL THEN COALESCE(v.revision,0) END,
+            'current_mac', CASE WHEN a.ended_at IS NULL THEN h.mac_address::text END,
+            'automatic_link', CASE WHEN prior.id IS NOT NULL THEN json_build_object(
 				'reason', e.reason, 'prior_assignment_id', prior.id, 'observed_mac', e.observed_mac,
 				'observed_network_id', e.observed_network_id, 'observed_network', e.observed_network::text,
 				'observer_kind', e.observer_kind, 'observer_id', e.observer_id,
@@ -100,6 +105,7 @@ const deviceAssignmentsSQL = `
 		) ORDER BY (a.ended_at IS NULL) DESC, a.recorded_at DESC, a.id)
 		FROM page a LEFT JOIN hosts h ON h.id=a.host_id AND h.device_id=a.device_id AND h.ip_address=a.ip_address
 			AND ((a.ended_at IS NULL AND h.retired_at IS NULL) OR (a.end_reason='retired' AND h.retired_at=a.ended_at))
+		LEFT JOIN host_address_revisions v ON v.host_id=h.id
 		LEFT JOIN device_assignment_evidence e ON e.assignment_id=a.id
 		LEFT JOIN device_address_assignments prior ON prior.id=e.prior_assignment_id AND prior.device_id=a.device_id
 		CROSS JOIN LATERAL (

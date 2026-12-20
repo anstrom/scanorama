@@ -11121,6 +11121,9 @@ const docTemplate = `{
                 "automatic_link": {
                     "$ref": "#/definitions/db.AutomaticDeviceLink"
                 },
+                "current_mac": {
+                    "type": "string"
+                },
                 "end_reason": {
                     "type": "string",
                     "enum": [
@@ -11145,6 +11148,10 @@ const docTemplate = `{
                 },
                 "id": {
                     "type": "string"
+                },
+                "identity_revision": {
+                    "description": "Only a current assignment can be reviewed. Zero is a valid initial revision.",
+                    "type": "integer"
                 },
                 "ip_address": {
                     "type": "string"
