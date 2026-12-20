@@ -84,7 +84,11 @@ func (r *HostRepository) GetHostObservations(
 
 // The server is one logical observer scoped to this inventory. Its reserved
 // ID survives restarts and hostname changes. It is not a worker or machine ID.
-const serverObserverSQL = `'server', '00000000-0000-0000-0000-000000000001'::uuid, 'Scanorama server'`
+const (
+	serverObserverID   = "00000000-0000-0000-0000-000000000001"
+	serverObserverName = "Scanorama server"
+	serverObserverSQL  = `'server', '` + serverObserverID + `'::uuid, '` + serverObserverName + `'`
+)
 
 // ServerScanSighting captures identity from the host write, before any later relink.
 type ServerScanSighting struct {
