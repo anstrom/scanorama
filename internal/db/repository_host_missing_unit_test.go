@@ -56,6 +56,16 @@ func TestCreateOrUpdate_PreservesExistingID(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
+func TestCreateOrUpdate_RowError(t *testing.T) {
+	db, mock := newMockDB(t)
+	mock.ExpectQuery(`INSERT INTO hosts`).WillReturnRows(sqlmock.NewRows([]string{"first_seen", "last_seen"}).
+		AddRow(time.Now(), time.Now()).RowError(0, errors.New("connection reset")))
+
+	err := NewHostRepository(db).CreateOrUpdate(context.Background(), &Host{})
+	require.ErrorContains(t, err, "create or update host")
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
 func TestCreateOrUpdate_DBError(t *testing.T) {
 	db, mock := newMockDB(t)
 

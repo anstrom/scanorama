@@ -38,7 +38,14 @@ const manualOSDetailsSQL = `(COALESCE(os_details, '{}'::jsonb) - 'manual_reason'
 		 AND NOT (COALESCE(os_details, '{}'::jsonb) ? 'accuracy')
 		THEN jsonb_build_object('accuracy', os_confidence) ELSE '{}'::jsonb END`
 
-// CreateOrUpdate creates a new host or updates existing one.
+// Both upserts target the partial index on current addresses. Until the global
+// unique constraint is dropped it can also match a retired row, so guard the
+// UPDATE itself and report a conflict when RETURNING yields no row.
+func retiredAddressConflict() error {
+	return errors.ErrConflictWithReason("host", "address belongs to a retired host")
+}
+
+// CreateOrUpdate creates a new host or updates the current host at its address.
 func (r *HostRepository) CreateOrUpdate(ctx context.Context, host *Host) error {
 	query := `
 		INSERT INTO hosts (
@@ -51,7 +58,7 @@ func (r *HostRepository) CreateOrUpdate(ctx context.Context, host *Host) error {
 			:os_family, :os_name, :os_version, :os_confidence, :os_method, :os_details,
 			:status, :discovery_method, :response_time_ms, :discovery_count
 		)
-		ON CONFLICT (ip_address)
+		ON CONFLICT (ip_address) WHERE retired_at IS NULL
 		DO UPDATE SET
 			hostname = EXCLUDED.hostname,
 			mac_address = COALESCE(EXCLUDED.mac_address, hosts.mac_address),
@@ -75,6 +82,7 @@ func (r *HostRepository) CreateOrUpdate(ctx context.Context, host *Host) error {
 			response_time_ms = EXCLUDED.response_time_ms,
 			discovery_count = hosts.discovery_count + 1,
 			last_seen = NOW()
+		WHERE hosts.retired_at IS NULL
 		RETURNING
 			first_seen, last_seen`
 
@@ -92,13 +100,13 @@ func (r *HostRepository) CreateOrUpdate(ctx context.Context, host *Host) error {
 		}
 	}()
 
-	if rows.Next() {
-		if err := rows.Scan(&host.FirstSeen, &host.LastSeen); err != nil {
-			return sanitizeDBError("scan created/updated host", err)
+	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			return sanitizeDBError("create or update host", err)
 		}
+		return retiredAddressConflict()
 	}
-
-	return nil
+	return sanitizeDBError("scan created/updated host", rows.Scan(&host.FirstSeen, &host.LastSeen))
 }
 
 // UpsertForScan atomically inserts a new host by IP address, or — if a host
@@ -113,11 +121,12 @@ func (r *HostRepository) UpsertForScan(ctx context.Context, ipAddr IPAddr, statu
 	const query = `
 		INSERT INTO hosts (ip_address, status, hostname)
 		VALUES ($1, $2, NULLIF($3, ''))
-		ON CONFLICT (ip_address)
+		ON CONFLICT (ip_address) WHERE retired_at IS NULL
 		DO UPDATE SET
 			status    = EXCLUDED.status,
 			last_seen  = NOW(),
 			hostname   = COALESCE(EXCLUDED.hostname, hosts.hostname)
+		WHERE hosts.retired_at IS NULL
 		RETURNING
 			id, ip_address, hostname, mac_address, vendor,
 			os_family, os_name, os_version, os_confidence,
@@ -156,6 +165,9 @@ func (r *HostRepository) UpsertForScan(ctx context.Context, ipAddr IPAddr, statu
 		&host.Status,
 		&host.DeviceID,
 	)
+	if stderrors.Is(err, sql.ErrNoRows) {
+		return nil, retiredAddressConflict()
+	}
 	if err != nil {
 		return nil, sanitizeDBError("upsert host for scan", err)
 	}
@@ -184,7 +196,8 @@ func (r *HostRepository) UpsertForScan(ctx context.Context, ipAddr IPAddr, statu
 // host was not seen. A host that is already down is not updated again, so the
 // hosts update triggers do not fire for it.
 func (r *HostRepository) MarkDownForScan(ctx context.Context, ipAddr IPAddr) error {
-	const query = `UPDATE hosts SET status = $2 WHERE ip_address = $1 AND status IS DISTINCT FROM $2`
+	const query = `UPDATE hosts SET status = $2
+		WHERE ip_address = $1 AND status IS DISTINCT FROM $2 AND retired_at IS NULL`
 
 	if _, err := r.db.ExecContext(ctx, query, ipAddr.String(), HostStatusDown); err != nil {
 		return sanitizeDBError("mark host down for scan", err)
@@ -233,6 +246,7 @@ func (r *HostRepository) MarkGoneHosts(
 			   SET status        = CASE WHEN status = $1 THEN $2 ELSE status END,
 			       timeout_count = timeout_count + 1
 			 WHERE ip_address <<= $3::cidr
+			   AND retired_at IS NULL
 			   AND status        IN ($1, $2)
 			   AND NOT (ip_address = ANY($4::inet[]))
 			   AND NOT (ip_address <<= ANY($6::cidr[]))
@@ -262,13 +276,13 @@ func (r *HostRepository) MarkGoneHosts(
 	return int(n), nil
 }
 
-// GetByIP retrieves a host by IP address.
+// GetByIP retrieves the current host by IP address.
 func (r *HostRepository) GetByIP(ctx context.Context, ip IPAddr) (*Host, error) {
 	var host Host
 	query := `
 		SELECT *
 		FROM hosts
-		WHERE ip_address = $1`
+		WHERE ip_address = $1 AND retired_at IS NULL`
 
 	if err := r.db.GetContext(ctx, &host, query, ip); err != nil {
 		return nil, sanitizeDBError("get host", err)

@@ -317,7 +317,8 @@ var upsertForScanColumns = []string{
 	"first_seen", "last_seen", "status", "device_id",
 }
 
-const markDownQuery = `^UPDATE hosts SET status = \$2 WHERE ip_address = \$1 AND status IS DISTINCT FROM \$2$`
+const markDownQuery = `^UPDATE hosts SET status = \$2 WHERE ip_address = \$1 AND status IS DISTINCT FROM \$2 ` +
+	`AND retired_at IS NULL$`
 
 // TestStoreHostResults_Mock_DownNewHost verifies that an address nmap reports
 // as down, with no host row yet, gets no row: only the status UPDATE runs and
