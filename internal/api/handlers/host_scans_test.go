@@ -16,25 +16,26 @@ import (
 	"github.com/anstrom/scanorama/internal/db"
 )
 
-// ── HostHandler: GetHostScans host pre-flight ─────────────────────────────────
+// History must work for legacy hosts with a NULL first_seen. Loading a full
+// host to check existence would fail before the history query could run.
+func TestHostHandler_GetHostScans_EmptyHistory(t *testing.T) {
+	h, store, ctrl := newHostHandlerWithMock(t)
+	defer ctrl.Finish()
 
-func TestHostHandler_GetHostScans_Preflight(t *testing.T) {
-	t.Run("returns 500 when host lookup fails with unexpected error", func(t *testing.T) {
-		h, store, ctrl := newHostHandlerWithMock(t)
-		defer ctrl.Finish()
+	hostID := uuid.New()
+	store.EXPECT().GetHostScans(gomock.Any(), hostID, 0, 50).Return([]*db.Scan{}, int64(0), nil)
+	router, _ := routerWithID(http.MethodGet, "/api/v1/hosts/{id}/scans", h.GetHostScans)
+	path := fmt.Sprintf("/api/v1/hosts/%s/scans", hostID)
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, http.NoBody))
+	require.Equal(t, http.StatusOK, w.Code)
+	var raw map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
+	assert.Equal(t, []any{}, raw["data"])
 
-		hostID := uuid.New()
-		store.EXPECT().
-			GetHost(gomock.Any(), hostID).
-			Return(nil, fmt.Errorf("disk full"))
-
-		router, _ := routerWithID(http.MethodGet, "/api/v1/hosts/{id}/scans", h.GetHostScans)
-		req := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/v1/hosts/%s/scans", hostID), nil)
-		w := httptest.NewRecorder()
-		router.ServeHTTP(w, req)
-
-		assert.Equal(t, http.StatusInternalServerError, w.Code)
-	})
+	bad := httptest.NewRecorder()
+	router.ServeHTTP(bad, httptest.NewRequest(http.MethodGet, path+"?page=bad", http.NoBody))
+	assert.Equal(t, http.StatusBadRequest, bad.Code)
 }
 
 // ── HostHandler: GetHostScans response shape ──────────────────────────────────
@@ -57,7 +58,6 @@ func TestHostHandler_GetHostScans_SharesScanListShape(t *testing.T) {
 
 	h, store, ctrl := newHostHandlerWithMock(t)
 	defer ctrl.Finish()
-	store.EXPECT().GetHost(gomock.Any(), hostID).Return(makeHost(hostID, "192.168.0.7"), nil)
 	store.EXPECT().GetHostScans(gomock.Any(), hostID, 0, 50).Return([]*db.Scan{scan}, int64(1), nil)
 
 	router, _ := routerWithID(http.MethodGet, "/api/v1/hosts/{id}/scans", h.GetHostScans)

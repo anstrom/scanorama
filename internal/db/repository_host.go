@@ -1088,10 +1088,16 @@ const hostScansFromWhere = `
 
 // getHostScansCount gets total count of scans that included a specific host.
 func (r *HostRepository) getHostScansCount(ctx context.Context, hostID uuid.UUID) (int64, error) {
-	countQuery := `SELECT COUNT(*)` + hostScansFromWhere
+	// Suppress the count row only for a missing host. A known host with no
+	// history still returns zero, even when its first_seen is unknown.
+	countQuery := `SELECT COUNT(*)` + hostScansFromWhere + `
+		HAVING EXISTS (SELECT 1 FROM hosts WHERE id = $1)`
 
 	var total int64
 	err := r.db.QueryRowContext(ctx, countQuery, hostID).Scan(&total)
+	if stderrors.Is(err, sql.ErrNoRows) {
+		return 0, errors.ErrNotFoundWithID("host", hostID.String())
+	}
 	if err != nil {
 		return 0, sanitizeDBError("get host scans count", err)
 	}
