@@ -2,6 +2,8 @@ import { useState, useRef, useCallback, useEffect } from "react";
 import { X } from "lucide-react";
 import { cn } from "../lib/utils";
 
+const automaticTag = "slow-scan";
+
 interface TagInputProps {
   tags: string[];
   allTags?: string[];
@@ -23,24 +25,25 @@ export function TagInput({
   const inputRef = useRef<HTMLInputElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
+  const candidate = input.trim().toLowerCase();
+  const canCreate = candidate !== "" && candidate !== automaticTag && !tags.includes(candidate);
   const suggestions = allTags.filter(
     (t) =>
+      t.toLowerCase() !== automaticTag &&
       t.toLowerCase().includes(input.toLowerCase()) &&
       !tags.includes(t),
   );
 
   // All selectable items in the dropdown: "create" option first, then suggestions.
   const dropdownItems: string[] = [
-    ...(input.trim() !== "" && !tags.includes(input.trim().toLowerCase())
-      ? [input.trim().toLowerCase()]
-      : []),
+    ...(canCreate ? [candidate] : []),
     ...suggestions,
   ];
 
   const addTag = useCallback(
     (tag: string) => {
       const trimmed = tag.trim().toLowerCase();
-      if (!trimmed || tags.includes(trimmed)) return;
+      if (!trimmed || trimmed === automaticTag || tags.includes(trimmed)) return;
       onChange([...tags, trimmed]);
       setInput("");
       setOpen(false);
@@ -144,13 +147,18 @@ export function TagInput({
         )}
       </div>
 
+      {open && candidate === automaticTag && (
+        <p role="status" className="mt-1 text-xs text-text-muted">
+          Scanorama assigns slow-scan automatically from scan times.
+        </p>
+      )}
       {open && dropdownItems.length > 0 && (
         <div
           role="listbox"
           className="absolute left-0 top-full mt-1 z-30 w-full bg-surface border border-border rounded-md shadow-lg py-1 max-h-40 overflow-y-auto"
         >
           {dropdownItems.map((item, idx) => {
-            const isCreate = idx === 0 && input.trim() !== "" && !tags.includes(input.trim().toLowerCase()) && item === input.trim().toLowerCase();
+            const isCreate = idx === 0 && canCreate;
             const isActive = idx === activeIndex;
             return (
               <button

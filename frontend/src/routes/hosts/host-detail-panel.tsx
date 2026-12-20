@@ -1,3 +1,4 @@
+import { formatScanTime } from "../../lib/scan-time";
 import { HostSpeed } from "./host-speed";
 import { useNow } from "../../lib/certificate-urgency";
 import { useState } from "react";
@@ -472,13 +473,22 @@ export function HostDetailPanel({
               <Skeleton className="h-7 w-full rounded" />
             ) : (
               <div className="space-y-2">
+                {h.automatic_tags?.map((tag) => (
+                  <button key={tag} type="button"
+                    className="rounded-full border border-warning/20 bg-warning/10 px-2 py-0.5 text-xs text-warning"
+                    title="Automatic · at least 100 ms/port and 10 s total. Click to filter."
+                    onClick={() => { onClose(); onTagFilter(tag); }}
+                  >
+                    {tag}
+                  </button>
+                ))}
                 {canEditTags ? (
                   <TagInput
                     tags={displayTags}
                     allTags={allTags}
                     onChange={(tags) => void handleTagsChange(tags)}
                   />
-                ) : displayTags.length === 0 ? (
+                ) : !displayTags.length && h.automatic_tags?.length ? null : displayTags.length === 0 ? (
                   <p className="text-xs text-text-muted">No tags.</p>
                 ) : (
                   <TagInput tags={displayTags} onChange={() => {}} disabled />
@@ -620,6 +630,8 @@ export function HostDetailPanel({
                   }
                 />
                 <MetaRow label="Scan count" value={h.scan_count} />
+                <MetaRow label="Last measured" value={formatScanTime(h.scan_duration_ms, h.scan_port_count)} />
+                {h.scan_port_count != null && <MetaRow label="Ports scanned" value={h.scan_port_count} />}
               </div>
             )}
           </section>
@@ -773,6 +785,9 @@ export function HostDetailPanel({
                             title={(scan.targets as string[] | undefined)?.join(", ")}
                           >
                             {formatTargets(scan.targets as string[] | undefined)}
+                          </span>
+                          <span className="block text-[11px] text-text-secondary tabular-nums">
+                            Host time {formatScanTime(scan.host_duration_ms, scan.host_port_count)}
                           </span>
                         </div>
                       </div>

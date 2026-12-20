@@ -1,3 +1,5 @@
+import { formatPortTime } from "../lib/scan-time";
+import { formatDuration } from "../lib/utils";
 import { HostSpeed } from "./hosts/host-speed";
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { useNavigate, useSearch } from "@tanstack/react-router";
@@ -53,7 +55,7 @@ import {
   isDeviceType,
   type DeviceType,
 } from "../lib/device-types";
-import { ConfidenceCell, SkeletonRows } from "./hosts/list-parts";
+import { ConfidenceCell, HostTags, SkeletonRows } from "./hosts/list-parts";
 import {
   BulkDeviceTypeDialog,
   BulkOSDialog,
@@ -88,7 +90,9 @@ const HOST_COLUMNS: ColumnDef[] = [
   { key: "status", label: "Status", alwaysVisible: true },
   { key: "device_type", label: "Type" },
   { key: "confidence", label: "Confidence" },
-  { key: "speed", label: "Speed" },
+  { key: "speed", label: "Avg RTT" },
+  { key: "scanTime", label: "Scan time" },
+  { key: "portTime", label: "Time/port" },
   { key: "os", label: "OS" },
   { key: "mac", label: "MAC Address" },
   { key: "vendor", label: "Vendor" },
@@ -719,12 +723,20 @@ export function HostsPage() {
                 )}
                 {colVis.speed && (
                   <SortTh
-                    label="Speed"
+                    label="Avg RTT"
                     column="response_time_avg_ms"
                     sortBy={sortBy}
                     sortOrder={sortOrder}
                     onSort={handleSort}
                   />
+                )}
+                {colVis.scanTime && (
+                  <SortTh label="Scan time" column="scan_duration_ms"
+                    sortBy={sortBy} sortOrder={sortOrder} onSort={handleSort} />
+                )}
+                {colVis.portTime && (
+                  <SortTh label="Time/port" column="scan_ms_per_port"
+                    sortBy={sortBy} sortOrder={sortOrder} onSort={handleSort} />
                 )}
                 {colVis.os && (
                   <SortTh
@@ -852,6 +864,18 @@ export function HostsPage() {
                             <HostSpeed ms={host.response_time_avg_ms} />
                           </Td>
                         )}
+                        {colVis.scanTime && (
+                          <Td className="whitespace-nowrap tabular-nums">
+                            <span title="Latest measured time for this host in a completed scan">
+                              {host.scan_duration_ms ? formatDuration(host.scan_duration_ms) : "—"}
+                            </span>
+                          </Td>
+                        )}
+                        {colVis.portTime && (
+                          <Td className="whitespace-nowrap tabular-nums">
+                            {formatPortTime(host.scan_duration_ms, host.scan_port_count)}
+                          </Td>
+                        )}
                         {colVis.os && (
                           <Td className="text-text-secondary whitespace-nowrap">
                             {host.os_family ? (
@@ -898,37 +922,9 @@ export function HostsPage() {
                           </Td>
                         )}
                         {colVis.tags && (
-                          <Td
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            <div className="flex flex-wrap gap-1">
-                              {((host as HostWithDetails).tags ?? []).length === 0 ? (
-                                <span className="text-text-muted">—</span>
-                              ) : (
-                                ((host as HostWithDetails).tags ?? []).map((tag) => (
-                                  <button
-                                    key={tag}
-                                    type="button"
-                                    onClick={() =>
-                                      handleApplyFilter({
-                                        op: "AND",
-                                        conditions: [
-                                          {
-                                            field: "tags",
-                                            cmp: "contains",
-                                            value: tag,
-                                          },
-                                        ],
-                                      })
-                                    }
-                                    className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[11px] font-medium bg-accent/15 text-accent border border-accent/20 hover:bg-accent/25 transition-colors cursor-pointer"
-                                  >
-                                    {tag}
-                                  </button>
-                                ))
-                              )}
-                            </div>
-                          </Td>
+                          <HostTags host={host} onFilter={(tag) => handleApplyFilter({
+                            op: "AND", conditions: [{ field: "tags", cmp: "contains", value: tag }],
+                          })} />
                         )}
                         {colVis.last_seen && (
                           <Td className="text-text-muted whitespace-nowrap">
