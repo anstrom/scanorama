@@ -471,6 +471,8 @@ definitions:
     properties:
       candidate_mac:
         type: string
+      evidence_version:
+        type: string
       first_report:
         $ref: '#/definitions/db.HostAddressReport'
       id:
@@ -487,6 +489,18 @@ definitions:
         $ref: '#/definitions/db.HostAddressReport'
       report_count:
         type: integer
+    type: object
+  db.HostAddressDecision:
+    properties:
+      action:
+        enum:
+        - keep_separate
+        type: string
+      evidence_version:
+        type: string
+    required:
+    - action
+    - evidence_version
     type: object
   db.HostAddressReport:
     properties:
@@ -5860,6 +5874,8 @@ paths:
         Candidates are review evidence held apart from the inventory and never change the host record.
         first_report and latest_report are the earliest and latest reports by observation time.
         incumbent_changed means the stored MAC or device link differs from that original snapshot.
+        evidence_version identifies the comparison for a keep_separate decision. It is omitted when
+        the conflict is outdated or its evidence is unavailable, and such a candidate cannot be decided.
         A retired host returns an empty list. This endpoint is read-only.
       operationId: getHostAddressCandidates
       parameters:
@@ -5906,6 +5922,71 @@ paths:
       security:
       - ApiKeyAuth: []
       summary: List pending MAC conflicts at a host's address
+      tags:
+      - Hosts
+  /hosts/{hostId}/address-candidates/{candidateId}/decision:
+    post:
+      consumes:
+      - application/json
+      description: |-
+        keep_separate is the only action. It retains the candidate's evidence and leaves the
+        current host record, its MAC and device link unchanged. The candidate MAC does not become
+        a second active owner of the address.
+        The same address, incumbent MAC and candidate MAC pair is no longer offered for review.
+        A report of a different MAC or device at the address may still prompt a new review.
+        evidence_version must equal the candidate's evidence_version the reviewer saw. A candidate
+        without one is outdated and cannot be decided. A changed comparison returns 409.
+        Exact retries have no effect.
+      operationId: decideHostAddressCandidate
+      parameters:
+      - description: Host ID
+        format: uuid
+        in: path
+        name: hostId
+        required: true
+        type: string
+      - description: Address candidate ID
+        format: uuid
+        in: path
+        name: candidateId
+        required: true
+        type: string
+      - description: Decision
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/db.HostAddressDecision'
+      responses:
+        "204":
+          description: Decision recorded
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Host write access required
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Unknown host
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "409":
+          description: Candidate evidence changed, resolved or decided differently
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Keep a conflicting MAC report separate from a host
       tags:
       - Hosts
   /hosts/{hostId}/device-decisions:

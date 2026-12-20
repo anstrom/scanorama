@@ -19,6 +19,8 @@ type HostAddressCandidatesResponse struct {
 //	@Description	Candidates are review evidence held apart from the inventory and never change the host record.
 //	@Description	first_report and latest_report are the earliest and latest reports by observation time.
 //	@Description	incumbent_changed means the stored MAC or device link differs from that original snapshot.
+//	@Description	evidence_version identifies the comparison for a keep_separate decision. It is omitted when
+//	@Description	the conflict is outdated or its evidence is unavailable, and such a candidate cannot be decided.
 //	@Description	A retired host returns an empty list. This endpoint is read-only.
 //	@Tags	Hosts
 //	@Produce	json
