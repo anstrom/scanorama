@@ -316,12 +316,11 @@ func TestScanDiscoveredHost(t *testing.T) {
 	t.Cleanup(func() { cleanupRows(t, database, testStartTime) })
 	ctx := context.Background()
 
-	// Use ON CONFLICT DO NOTHING: a prior test may have already created the
-	// 127.0.0.1 row. We just need it to exist before the scan runs.
+	// Refresh the current localhost row if a previous test already created it.
 	_, err := database.ExecContext(ctx,
 		`INSERT INTO hosts (id, ip_address, status, discovery_method, last_seen)
 		 VALUES ($1, $2, $3, $4, $5)
-		 ON CONFLICT (ip_address) DO UPDATE SET last_seen = EXCLUDED.last_seen`,
+		 ON CONFLICT (ip_address) WHERE retired_at IS NULL DO UPDATE SET last_seen = EXCLUDED.last_seen`,
 		uuid.New(), testLocalhostIP, "up", "tcp", time.Now())
 	require.NoError(t, err, "Should be able to upsert test host record")
 
