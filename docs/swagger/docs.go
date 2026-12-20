@@ -4772,7 +4772,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "List sightings newest first. The full-history summaries are null when unknown.",
+                "description": "List sightings newest first. The full-history summaries are null when unknown.\nReviewed merges retain the reported MAC on each accepted observation.\nobserved_mac is null when unrecorded. Later host edits never change it.",
                 "produces": [
                     "application/json"
                 ],
@@ -11363,6 +11363,10 @@ const docTemplate = `{
                 },
                 "observed_ip": {
                     "type": "string"
+                },
+                "observed_mac": {
+                    "type": "string",
+                    "x-nullable": true
                 },
                 "observer_id": {
                     "type": "string"

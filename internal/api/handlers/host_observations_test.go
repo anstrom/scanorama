@@ -43,15 +43,16 @@ func getObservations(t *testing.T, svc HostServicer, id, query string, status in
 
 func TestHostHandler_GetHostObservations(t *testing.T) {
 	hostID, deviceID := uuid.New(), uuid.New()
+	mac := "02:00:00:00:00:ab"
 	observed := time.Date(2026, 9, 15, 10, 30, 0, 0, time.UTC)
 	row := db.HostObservation{
 		ObserverID: uuid.New(), ObserverKind: "agent", ObserverName: "Branch office",
 		ObservedAt: observed, RecordedAt: observed.Add(time.Minute),
 		ObservationKind: "scan", RunID: uuid.New(), RunAvailable: false,
-		ObservedIP: "192.0.2.5", DeviceIDAtObservation: &deviceID,
+		ObservedIP: "192.0.2.5", ObservedMAC: &mac, DeviceIDAtObservation: &deviceID,
 	}
 	first := db.HostObservation{RunID: uuid.New(), ObservationKind: "discovery"}
-	last := db.HostObservation{RunID: uuid.New(), ObservationKind: "enrichment"}
+	last := db.HostObservation{RunID: uuid.New(), ObservationKind: "enrichment", ObservedMAC: &mac}
 	svc := observationService{get: func(
 		_ context.Context, id uuid.UUID, offset, limit int,
 	) (*db.HostObservationHistory, error) {
@@ -70,14 +71,17 @@ func TestHostHandler_GetHostObservations(t *testing.T) {
 		"observer_id": row.ObserverID.String(), "observer_kind": "agent", "observer_name": "Branch office",
 		"observed_at": "2026-09-15T10:30:00Z", "recorded_at": "2026-09-15T10:31:00Z",
 		"observation_kind": "scan", "run_id": row.RunID.String(), "run_available": false,
-		"observed_ip": "192.0.2.5", "device_id_at_observation": deviceID.String(),
+		"observed_ip": "192.0.2.5", "observed_mac": mac, "device_id_at_observation": deviceID.String(),
 	}}, raw["data"])
 	discovery, ok := raw["first_discovered_by"].(map[string]any)
 	require.True(t, ok)
 	assert.Equal(t, first.RunID.String(), discovery["run_id"])
+	assert.Contains(t, discovery, "observed_mac")
+	assert.Nil(t, discovery["observed_mac"])
 	latest, ok := raw["last_observed_by"].(map[string]any)
 	require.True(t, ok)
 	assert.Equal(t, last.RunID.String(), latest["run_id"])
+	assert.Equal(t, mac, latest["observed_mac"])
 	assert.Contains(t, latest, "device_id_at_observation")
 	assert.Nil(t, latest["device_id_at_observation"])
 }
