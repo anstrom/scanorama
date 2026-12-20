@@ -395,6 +395,8 @@ type Host struct {
 	ResponseTimeMinMS *int       `db:"response_time_min_ms" json:"response_time_min_ms,omitempty"`
 	ResponseTimeMaxMS *int       `db:"response_time_max_ms" json:"response_time_max_ms,omitempty"`
 	ResponseTimeAvgMS *int       `db:"response_time_avg_ms" json:"response_time_avg_ms,omitempty"`
+	// StoredIP holds a display-only legacy prefix. IPAddress stays empty for these records.
+	StoredIP string `db:"-" json:"-"`
 	// RetiredAt ends this record's ownership, regardless of its last status.
 	RetiredAt *time.Time `db:"retired_at" json:"-"`
 	// GetHost resolves the current occupant for historical records only.

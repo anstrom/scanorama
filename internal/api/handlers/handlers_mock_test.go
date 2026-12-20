@@ -3668,3 +3668,20 @@ func TestHostHandler_GetHost_PreviousHost(t *testing.T) {
 	assert.NotContains(t, raw, "retired_at")
 	assert.NotContains(t, raw, "current_host_id")
 }
+
+func TestHostHandler_GetHost_StoredPrefix(t *testing.T) {
+	id := uuid.New()
+	h, store, ctrl := newHostHandlerWithMock(t)
+	defer ctrl.Finish()
+	host := makeHost(id, "")
+	host.StoredIP = "2001:db8::10/64"
+	store.EXPECT().GetHost(gomock.Any(), id).Return(host, nil)
+	router, _ := routerWithID(http.MethodGet, "/api/v1/hosts/{id}", h.GetHost)
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/hosts/"+id.String(), http.NoBody))
+	require.Equal(t, http.StatusOK, w.Code)
+	var raw map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
+	assert.Equal(t, "2001:db8::10/64", raw["stored_ip"])
+	assert.Equal(t, "", raw["ip_address"])
+}

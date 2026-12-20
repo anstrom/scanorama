@@ -2695,6 +2695,8 @@ export interface components {
             mac_address?: string;
             os_family?: string;
             status?: string;
+            /** @description StoredIP preserves a legacy prefix for display. When present, ip_address is empty. */
+            stored_ip?: string;
             vendor?: string;
         };
         "db.Certificate": {
@@ -3725,6 +3727,8 @@ export interface components {
             /** @enum {string} */
             status?: "up" | "down" | "unknown" | "gone";
             status_changed_at?: string;
+            /** @description StoredIP preserves a legacy prefix for display. When present, ip_address is empty. */
+            stored_ip?: string;
             tags?: string[];
             timeout_count?: number;
             updated_at?: string;

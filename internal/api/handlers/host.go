@@ -135,6 +135,8 @@ type HostUpdateRequest struct {
 
 // HostResponse represents a host response.
 type HostResponse struct {
+	// StoredIP preserves a legacy prefix for display. When present, ip_address is empty.
+	StoredIP    string `json:"stored_ip,omitempty"`
 	ID          string `json:"id"`
 	IPAddress   string `json:"ip_address"`
 	Hostname    string `json:"hostname,omitempty"`
@@ -1368,6 +1370,7 @@ func (h *HostHandler) hostToResponse(host *db.Host) HostResponse {
 	response := HostResponse{
 		ID:                    host.ID.String(),
 		IPAddress:             host.IPAddress.String(),
+		StoredIP:              host.StoredIP,
 		Status:                host.Status,
 		FirstSeen:             host.FirstSeen,
 		RetiredAt:             host.RetiredAt,
