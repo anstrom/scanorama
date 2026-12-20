@@ -9,17 +9,20 @@ package scanning
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/Ullaakut/nmap/v3"
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/metrics"
 )
 
 // ---------------------------------------------------------------------------
@@ -311,7 +314,7 @@ var upsertForScanColumns = []string{
 	"os_family", "os_name", "os_version", "os_confidence",
 	"os_detected_at", "os_method", "os_details",
 	"discovery_method", "response_time_ms", "ignore_scanning",
-	"first_seen", "last_seen", "status",
+	"first_seen", "last_seen", "status", "device_id",
 }
 
 const markDownQuery = `^UPDATE hosts SET status = \$2 WHERE ip_address = \$1 AND status IS DISTINCT FROM \$2$`
@@ -327,7 +330,7 @@ func TestStoreHostResults_Mock_DownNewHost(t *testing.T) {
 		WithArgs("10.0.0.9", db.HostStatusDown).
 		WillReturnResult(sqlmock.NewResult(0, 0))
 
-	stored, err := storeHostResults(context.Background(), database, uuid.New(),
+	stored, err := storeHostResults(context.Background(), database, uuid.New(), time.Now(),
 		[]Host{{Address: "10.0.0.9", Status: "down"}})
 
 	require.NoError(t, err)
@@ -346,7 +349,7 @@ func TestStoreHostResults_Mock_DownExistingHost(t *testing.T) {
 		WithArgs("10.0.0.10", db.HostStatusDown).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
-	stored, err := storeHostResults(context.Background(), database, uuid.New(), []Host{{
+	stored, err := storeHostResults(context.Background(), database, uuid.New(), time.Now(), []Host{{
 		Address: "10.0.0.10",
 		Status:  "down",
 		Ports:   []Port{{Number: 22, Protocol: "tcp", State: "filtered"}},
@@ -400,10 +403,12 @@ func TestStoreHostResults_Mock_DownHostUpdateFails(t *testing.T) {
 			nil, nil, nil, nil,
 			nil, nil, nil,
 			nil, nil, false,
-			now, now, "up",
+			now, now, "up", nil,
 		))
+	mock.ExpectExec(`INSERT INTO host_observations`).
+		WillReturnResult(sqlmock.NewResult(0, 1))
 
-	stored, err := storeHostResults(context.Background(), database, uuid.New(), []Host{
+	stored, err := storeHostResults(context.Background(), database, uuid.New(), time.Now(), []Host{
 		{Address: "10.0.0.11", Status: "down"},
 		{Address: "10.0.0.12", Status: "up"},
 	})
@@ -429,7 +434,7 @@ func TestStoreHostResults_Mock_UpHost(t *testing.T) {
 			nil, nil, nil, nil,
 			nil, nil, nil,
 			nil, nil, false,
-			now, now, "up",
+			now, now, "up", nil,
 		))
 	mock.ExpectBegin()
 	mock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM hosts WHERE id = \$1\)`).
@@ -438,8 +443,10 @@ func TestStoreHostResults_Mock_UpHost(t *testing.T) {
 	mock.ExpectExec(`INSERT INTO port_scans`).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
+	mock.ExpectExec(`INSERT INTO host_observations`).
+		WillReturnResult(sqlmock.NewResult(0, 1))
 
-	stored, err := storeHostResults(context.Background(), database, uuid.New(), []Host{{
+	stored, err := storeHostResults(context.Background(), database, uuid.New(), time.Now(), []Host{{
 		Address:  "10.0.0.13",
 		Status:   "up",
 		Hostname: "web",
@@ -450,4 +457,92 @@ func TestStoreHostResults_Mock_UpHost(t *testing.T) {
 	require.Len(t, stored, 1)
 	assert.Equal(t, hostID, stored[0].ID)
 	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+// A successful upsert is the authority for the host and device IDs. An
+// unanswered target and a failed upsert have no observation in the batch.
+func TestStoreHostResults_ObservationSnapshot(t *testing.T) {
+	database, mock, cleanup := newMockScanDB(t)
+	defer cleanup()
+
+	jobID, hostID, deviceID := uuid.New(), uuid.New(), uuid.New()
+	const ip = "192.0.2.10"
+	observedAt := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
+	report := makeNmapHost(ip, nil, nil)
+	report.EndTime = nmap.Timestamp(observedAt)
+	host := convertNmapHost(&report)
+	require.NotNil(t, host)
+
+	now := time.Now()
+	mock.ExpectQuery(`INSERT INTO hosts`).WithArgs(ip, db.HostStatusUp, "").
+		WillReturnRows(sqlmock.NewRows(upsertForScanColumns).AddRow(
+			hostID, ip, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, false,
+			now, now, db.HostStatusUp, deviceID,
+		))
+	mock.ExpectQuery(`INSERT INTO hosts`).WillReturnError(errors.New("upsert failed"))
+	expected, err := json.Marshal([]db.ServerScanSighting{{
+		HostID: hostID, ObservedIP: ip, DeviceID: &deviceID, ObservedAt: observedAt,
+	}})
+	require.NoError(t, err)
+	mock.ExpectExec(`INSERT INTO host_observations`).WithArgs(jobID, expected).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+
+	stored, err := storeHostResults(context.Background(), database, jobID, time.Now(), []Host{
+		{Address: "192.0.2.11", Status: db.HostStatusUnknown},
+		*host,
+		{Address: "192.0.2.12", Status: db.HostStatusUp},
+	})
+	require.NoError(t, err)
+	require.Len(t, stored, 1)
+	assert.Equal(t, hostID, stored[0].ID)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func observationWriteErrors(t *testing.T) float64 {
+	t.Helper()
+	families, err := metrics.GetGlobalMetrics().GetRegistry().Gather()
+	require.NoError(t, err)
+	for _, family := range families {
+		if family.GetName() != "scanorama_database_errors_total" {
+			continue
+		}
+		for _, metric := range family.GetMetric() {
+			for _, label := range metric.GetLabel() {
+				if label.GetName() == "operation" && label.GetValue() == "record_host_observations" {
+					return metric.GetCounter().GetValue()
+				}
+			}
+		}
+	}
+	return 0
+}
+
+func TestStoreHostResults_ObservationFailurePreservesStoredHosts(t *testing.T) {
+	before := observationWriteErrors(t)
+	database, mock, cleanup := newMockScanDB(t)
+	defer cleanup()
+
+	hostID, jobID := uuid.New(), uuid.New()
+	const ip = "192.0.2.13"
+	now := time.Now()
+	receivedAt := now.Add(-time.Minute)
+	mock.ExpectQuery(`INSERT INTO hosts`).
+		WillReturnRows(sqlmock.NewRows(upsertForScanColumns).AddRow(
+			hostID, ip, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, false,
+			now, now, db.HostStatusUp, nil,
+		))
+	// No host timestamp was supplied, so use receipt time even if the write was delayed.
+	expected, err := json.Marshal([]db.ServerScanSighting{{HostID: hostID, ObservedIP: ip, ObservedAt: receivedAt}})
+	require.NoError(t, err)
+	mock.ExpectExec(`INSERT INTO host_observations`).WithArgs(jobID, expected).
+		WillReturnError(errors.New("history unavailable"))
+
+	stored, err := storeHostResults(context.Background(), database, jobID, receivedAt, []Host{{
+		Address: ip, Status: db.HostStatusUp,
+	}})
+	require.NoError(t, err)
+	require.Len(t, stored, 1)
+	assert.Equal(t, hostID, stored[0].ID)
+	assert.InDelta(t, before+1, observationWriteErrors(t), 0)
+	require.NoError(t, mock.ExpectationsWereMet())
 }

@@ -344,7 +344,7 @@ func TestStoreHostResults_EmptyHosts(t *testing.T) {
 	ctx := context.Background()
 	jobID := uuid.New()
 
-	_, err := storeHostResults(ctx, database, jobID, []Host{})
+	_, err := storeHostResults(ctx, database, jobID, time.Now(), []Host{})
 	assert.NoError(t, err, "should handle empty host list gracefully")
 }
 
@@ -367,7 +367,8 @@ func TestStoreHostResults_HostWithNoPorts(t *testing.T) {
 		},
 	}
 
-	_, err := storeHostResults(ctx, database, jobID, hosts)
+	receivedAt := time.Now().UTC().Truncate(time.Second)
+	_, err := storeHostResults(ctx, database, jobID, receivedAt, hosts)
 	assert.NoError(t, err, "should handle host with no ports")
 
 	// Verify host was still created
@@ -376,6 +377,15 @@ func TestStoreHostResults_HostWithNoPorts(t *testing.T) {
 	host, err := hostRepo.GetByIP(ctx, ipAddr)
 	require.NoError(t, err, "host should exist even without ports")
 	assert.Equal(t, "10.48.3.1", host.IPAddress.String())
+
+	history, err := hostRepo.GetHostObservations(ctx, host.ID, 0, 1)
+	require.NoError(t, err)
+	require.Len(t, history.Data, 1)
+	assert.Equal(t, jobID, history.Data[0].RunID)
+	assert.Equal(t, "scan", history.Data[0].ObservationKind)
+	assert.Equal(t, "server", history.Data[0].ObserverKind)
+	assert.Equal(t, "10.48.3.1", history.Data[0].ObservedIP)
+	assert.True(t, receivedAt.Equal(history.Data[0].ObservedAt))
 }
 
 // TestGetOrCreateHostSafely_NewHost tests creating a new host.

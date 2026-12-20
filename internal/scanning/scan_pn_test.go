@@ -192,7 +192,7 @@ func TestProcessHostForScan_Mock_PnFilteredOnly(t *testing.T) {
 			assert.Nil(t, dbHost)
 			assert.Empty(t, portScans)
 
-			stored, err := storeHostResults(context.Background(), database, uuid.New(), []Host{*host})
+			stored, err := storeHostResults(context.Background(), database, uuid.New(), time.Now(), []Host{*host})
 			require.NoError(t, err)
 			assert.Empty(t, stored, "a host with no answering port must not reach the post-scan hook")
 			assert.NoError(t, mock.ExpectationsWereMet())
@@ -215,7 +215,7 @@ func TestStoreHostResults_Mock_PnOpenPort(t *testing.T) {
 			nil, nil, nil, nil,
 			nil, nil, nil,
 			nil, nil, false,
-			now, now, db.HostStatusUp,
+			now, now, db.HostStatusUp, nil,
 		))
 	mock.ExpectBegin()
 	mock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM hosts WHERE id = \$1\)`).
@@ -227,11 +227,13 @@ func TestStoreHostResults_Mock_PnOpenPort(t *testing.T) {
 	mock.ExpectExec(`INSERT INTO port_scans`).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
+	mock.ExpectExec(`INSERT INTO host_observations`).
+		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	host := convertNmapHost(parsePnHost(t, pnXMLOneOpen))
 	require.NotNil(t, host)
 
-	stored, err := storeHostResults(context.Background(), database, uuid.New(), []Host{*host})
+	stored, err := storeHostResults(context.Background(), database, uuid.New(), time.Now(), []Host{*host})
 	require.NoError(t, err)
 	require.Len(t, stored, 1)
 	assert.Equal(t, hostID, stored[0].ID)
