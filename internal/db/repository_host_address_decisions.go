@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"log/slog"
+	"slices"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
@@ -12,19 +14,32 @@ import (
 	apierrors "github.com/anstrom/scanorama/internal/errors"
 )
 
+const decisionReplace = "replace"
+
 // HostAddressDecision refers to the exact pending comparison shown to a reviewer.
 type HostAddressDecision struct {
-	Action          string `json:"action" enums:"keep_separate,merge" binding:"required"`
+	Action          string `json:"action" enums:"keep_separate,merge,replace" binding:"required"`
+	ConfirmedMAC    string `json:"confirmed_mac,omitempty"`
 	EvidenceVersion string `json:"evidence_version" binding:"required"`
 }
 
-// DecideHostAddressCandidate resolves an exact comparison. A merge accepts
-// its enrichment reports on the current host without reassigning the address.
+func (d HostAddressDecision) valid() bool {
+	if d.EvidenceVersion == "" {
+		return false
+	}
+	if d.Action == decisionReplace {
+		return d.ConfirmedMAC != "" && individualMAC(d.ConfirmedMAC) == d.ConfirmedMAC
+	}
+	return (d.Action == decisionMerge || d.Action == decisionSeparate) && d.ConfirmedMAC == ""
+}
+
+// DecideHostAddressCandidate resolves the exact comparison shown to a reviewer.
+// Replacement starts a new ownership interval. Merge continues the existing one.
 func (r *HostRepository) DecideHostAddressCandidate(
 	ctx context.Context, hostID, candidateID uuid.UUID, decision HostAddressDecision, actor DecisionActor,
 ) error {
 	merge := decision.Action == decisionMerge
-	if (!merge && decision.Action != decisionSeparate) || decision.EvidenceVersion == "" {
+	if !decision.valid() {
 		return apierrors.NewScanError(apierrors.CodeValidation, "invalid address decision")
 	}
 	tx, err := r.db.BeginTx(ctx)
@@ -33,7 +48,7 @@ func (r *HostRepository) DecideHostAddressCandidate(
 	}
 	defer rollbackTx(tx)
 
-	if err := lockAddressReview(ctx, tx, hostID, candidateID, merge); err != nil {
+	if err := lockAddressReview(ctx, tx, hostID, candidateID, decision); err != nil {
 		return err
 	}
 	if replay, err := decision.replay(ctx, tx, hostID, candidateID); replay || err != nil {
@@ -47,22 +62,32 @@ func (r *HostRepository) DecideHostAddressCandidate(
 	if len(rows) != 1 || rows[0].EvidenceVersion != decision.EvidenceVersion {
 		return apierrors.ErrConflictWithReason("address candidate", "comparison changed, review again")
 	}
-	if err := rows[0].saveDecision(ctx, tx, hostID, decision.Action, actor); err != nil {
+	c := &rows[0]
+	successor, err := c.replacementID(decision)
+	if err != nil {
+		return err
+	}
+	if err := c.saveDecision(ctx, tx, hostID, decision.Action, actor, successor); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
 		return sanitizeDBError("commit address decision", err)
 	}
-	if merge {
-		r.refreshAfterMACMerge(ctx, hostID)
+	if successor != nil {
+		r.refreshAfterMACDecision(ctx, *successor)
+	} else if merge {
+		r.refreshAfterMACDecision(ctx, hostID)
 	}
 	return nil
 }
 
-func lockAddressReview(ctx context.Context, tx *sqlx.Tx, hostID, candidateID uuid.UUID, merge bool) error {
+func lockAddressReview(
+	ctx context.Context, tx *sqlx.Tx, hostID, candidateID uuid.UUID, decision HostAddressDecision,
+) error {
+	action := decision.Action
 	// Device deletion locks the device before clearing its host links. Take
 	// locks in that order when we may register the reported MAC on a device.
-	if merge {
+	if action == decisionMerge {
 		const owner = `SELECT id FROM devices WHERE id = (
 			SELECT incumbent_device_id FROM host_address_candidates WHERE host_id=$1 AND id=$2
 		) FOR KEY SHARE`
@@ -71,12 +96,35 @@ func lockAddressReview(ctx context.Context, tx *sqlx.Tx, hostID, candidateID uui
 		}
 	}
 
+	// A claim can originate on another host. Serialize decisions for this
+	// MAC before reading eligibility in a fresh statement. Missing candidates
+	// still reach the audit replay check, even after their evidence is gone.
+	if action == decisionMerge || action == decisionReplace {
+		const claim = `SELECT ` + lockDeviceMAC + ` FROM (
+			SELECT candidate_evidence->>'mac' AS mac FROM host_address_candidates
+			WHERE host_id=$1 AND id=$2
+		) candidate`
+		if _, err := tx.ExecContext(ctx, claim, hostID, candidateID); err != nil {
+			return sanitizeDBError("lock reviewed MAC", err)
+		}
+	}
+
 	// Use the same lock as RecordMACConflict. The next statement sees any
 	// reports or reviews committed while this request waited for the lock.
-	var locked uuid.UUID
-	const lock = `SELECT id FROM hosts WHERE id=$1 FOR NO KEY UPDATE`
-	if err := tx.QueryRowContext(ctx, lock, hostID).Scan(&locked); err != nil {
+	// A previously unlinked host with the incoming MAC could also be
+	// attached to a device. Lock it with the incumbent in UUID order.
+	query := "SELECT id FROM hosts WHERE id=$1"
+	args := []any{hostID}
+	if action == decisionReplace {
+		query += " OR (retired_at IS NULL AND mac_address=$2::macaddr)"
+		args = append(args, decision.ConfirmedMAC)
+	}
+	var locked []uuid.UUID
+	if err := tx.SelectContext(ctx, &locked, query+" ORDER BY id FOR NO KEY UPDATE", args...); err != nil {
 		return sanitizeDBError("lock address owner", err)
+	}
+	if !slices.Contains(locked, hostID) {
+		return apierrors.ErrNotFoundWithID("host", hostID.String())
 	}
 	return nil
 }
@@ -85,9 +133,12 @@ func lockAddressReview(ctx context.Context, tx *sqlx.Tx, hostID, candidateID uui
 func (d HostAddressDecision) replay(
 	ctx context.Context, tx *sqlx.Tx, hostID, candidateID uuid.UUID,
 ) (bool, error) {
-	const query = `SELECT action, basis_version FROM host_address_decisions WHERE host_id=$1 AND candidate_id=$2`
+	const query = `SELECT action, basis_version,
+		CASE WHEN action='replace' THEN candidate_evidence->>'mac' ELSE '' END
+		FROM host_address_decisions WHERE host_id=$1 AND candidate_id=$2`
 	var recorded HostAddressDecision
-	err := tx.QueryRowContext(ctx, query, hostID, candidateID).Scan(&recorded.Action, &recorded.EvidenceVersion)
+	err := tx.QueryRowContext(ctx, query, hostID, candidateID).Scan(
+		&recorded.Action, &recorded.EvidenceVersion, &recorded.ConfirmedMAC)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -101,7 +152,7 @@ func (d HostAddressDecision) replay(
 }
 
 func (c *HostAddressCandidate) saveDecision(
-	ctx context.Context, tx *sqlx.Tx, hostID uuid.UUID, action string, actor DecisionActor,
+	ctx context.Context, tx *sqlx.Tx, hostID uuid.UUID, action string, actor DecisionActor, successor *uuid.UUID,
 ) error {
 	if action == decisionMerge {
 		if err := c.mergeReports(ctx, tx, hostID); err != nil {
@@ -113,26 +164,32 @@ func (c *HostAddressCandidate) saveDecision(
 	const insert = `INSERT INTO host_address_decisions
 		(host_id, candidate_id, observed_ip, incumbent_device_id, action, evidence_key, basis_version,
 		 incumbent_evidence, candidate_evidence, observation_kind, run_id, observer_kind, observer_id,
-		 observer_name, observed_at, actor_kind, api_key_id, oidc_issuer, oidc_subject)
+		 observer_name, observed_at, actor_kind, api_key_id, oidc_issuer, oidc_subject, replacement_host_id)
 		SELECT host_id, id, $3, incumbent_device_id, $15, evidence_key, $4,
 			incumbent_evidence, candidate_evidence, $5, $6, $7, $8, $9, $10,
-			$11, NULLIF($12,'')::uuid, NULLIF($13,''), NULLIF($14,'')
-		FROM host_address_candidates WHERE host_id=$1 AND id=$2 RETURNING candidate_id`
+			$11, NULLIF($12,'')::uuid, NULLIF($13,''), NULLIF($14,''), $16
+		FROM host_address_candidates WHERE host_id=$1 AND id=$2 RETURNING decided_at`
 	last := c.LatestReport
-	var saved uuid.UUID
+	var at time.Time
 	err := tx.QueryRowContext(ctx, insert, hostID, c.ID, c.IPAddress, c.EvidenceVersion,
 		last.ObservationKind, last.RunID, last.ObserverKind, last.ObserverID, last.ObserverName, last.ObservedAt,
-		actor.Kind, actor.APIKeyID, actor.OIDCIssuer, actor.OIDCSubject, action).Scan(&saved)
-	return sanitizeDBError("record address decision", err)
+		actor.Kind, actor.APIKeyID, actor.OIDCIssuer, actor.OIDCSubject, action, successor).Scan(&at)
+	if err != nil {
+		return sanitizeDBError("record address decision", err)
+	}
+	if successor != nil {
+		return c.replaceOwner(ctx, tx, hostID, *successor, at)
+	}
+	return nil
 }
 
 // These derived fields use committed inventory. A refresh failure must not
-// turn a committed review into an apparent failure or replay the merge.
-func (r *HostRepository) refreshAfterMACMerge(ctx context.Context, id uuid.UUID) {
+// turn a committed review into an apparent failure or replay the decision.
+func (r *HostRepository) refreshAfterMACDecision(ctx context.Context, id uuid.UUID) {
 	if err := r.RefreshDeviceType(ctx, id); err != nil {
-		slog.Warn("device type refresh after MAC merge failed", "host_id", id, "error", err)
+		slog.Warn("device type refresh after MAC decision failed", "host_id", id, "error", err)
 	}
 	if err := r.RecalculateKnowledgeScore(ctx, id); err != nil {
-		slog.Warn("knowledge score refresh after MAC merge failed", "host_id", id, "error", err)
+		slog.Warn("knowledge score refresh after MAC decision failed", "host_id", id, "error", err)
 	}
 }

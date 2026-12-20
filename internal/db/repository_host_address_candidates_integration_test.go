@@ -41,6 +41,7 @@ func TestHostAddressCandidatesProvenance(t *testing.T) {
 	}
 	require.Len(t, page[0].EvidenceVersion, 64)
 	assert.Equal(t, HostAddressCandidate{
+		ReplaceAvailable: true, ReplaceVendor: oui.VendorFor(macConflictCandidate),
 		MergeAvailable: true, MergeVendor: oui.VendorFor(macConflictCandidate),
 		EvidenceVersion: page[0].EvidenceVersion,
 		ID:              id, IPAddress: macConflictIP, IncumbentDeviceID: &f.device,
@@ -106,6 +107,8 @@ func TestHostAddressCandidatesOwnership(t *testing.T) {
 	original := f.pending(t, 0, 1, 1)[0]
 	assert.False(t, original.IncumbentChanged)
 	original.IncumbentChanged = true
+	original.ReplaceAvailable = false
+	original.ReplaceVendor = ""
 	original.MergeAvailable = false
 	original.MergeVendor = ""
 	original.EvidenceVersion = ""
