@@ -1560,6 +1560,81 @@ const docTemplate = `{
                 }
             }
         },
+        "/devices/{id}/address-assignments": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Current links precede past links. Each group is ordered by recording time, newest first.\nNetworks are snapshots at recording time. Missing linked_at means the link predates tracking.\nObservation times cover retained sightings attributed to this device during the tracked interval.\nOnly use host_id for navigation when host_available is true.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Devices"
+                ],
+                "summary": "List IP assignments for a device",
+                "operationId": "getDeviceAssignments",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Device ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "default": 1,
+                        "description": "Page number",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "maximum": 100,
+                        "type": "integer",
+                        "default": 50,
+                        "description": "Items per page",
+                        "name": "page_size",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DeviceAssignmentsResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/devices/{id}/hosts/{host_id}": {
             "post": {
                 "security": [
@@ -10475,6 +10550,20 @@ const docTemplate = `{
                 }
             }
         },
+        "db.AssignmentNetwork": {
+            "type": "object",
+            "properties": {
+                "cidr": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                }
+            }
+        },
         "db.AttachedHostSummary": {
             "type": "object",
             "properties": {
@@ -10649,6 +10738,54 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "db.DeviceAddressAssignment": {
+            "type": "object",
+            "properties": {
+                "end_reason": {
+                    "type": "string",
+                    "enum": [
+                        "detached",
+                        "reassigned",
+                        "retired",
+                        "address_changed",
+                        "host_deleted"
+                    ]
+                },
+                "ended_at": {
+                    "type": "string"
+                },
+                "first_observed_at": {
+                    "type": "string"
+                },
+                "host_available": {
+                    "type": "boolean"
+                },
+                "host_id": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "ip_address": {
+                    "type": "string"
+                },
+                "last_observed_at": {
+                    "type": "string"
+                },
+                "linked_at": {
+                    "type": "string"
+                },
+                "networks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/db.AssignmentNetwork"
+                    }
+                },
+                "recorded_at": {
                     "type": "string"
                 }
             }
@@ -12576,6 +12713,20 @@ const docTemplate = `{
                 },
                 "name": {
                     "type": "string"
+                }
+            }
+        },
+        "handlers.DeviceAssignmentsResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/db.DeviceAddressAssignment"
+                    }
+                },
+                "pagination": {
+                    "$ref": "#/definitions/handlers.PaginationInfo"
                 }
             }
         },

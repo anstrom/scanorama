@@ -124,6 +124,15 @@ definitions:
       updated_at:
         type: string
     type: object
+  db.AssignmentNetwork:
+    properties:
+      cidr:
+        type: string
+      id:
+        type: string
+      name:
+        type: string
+    type: object
   db.AttachedHostSummary:
     properties:
       device_type:
@@ -249,6 +258,39 @@ definitions:
       notes:
         type: string
       updated_at:
+        type: string
+    type: object
+  db.DeviceAddressAssignment:
+    properties:
+      end_reason:
+        enum:
+        - detached
+        - reassigned
+        - retired
+        - address_changed
+        - host_deleted
+        type: string
+      ended_at:
+        type: string
+      first_observed_at:
+        type: string
+      host_available:
+        type: boolean
+      host_id:
+        type: string
+      id:
+        type: string
+      ip_address:
+        type: string
+      last_observed_at:
+        type: string
+      linked_at:
+        type: string
+      networks:
+        items:
+          $ref: '#/definitions/db.AssignmentNetwork'
+        type: array
+      recorded_at:
         type: string
     type: object
   db.DeviceDecision:
@@ -1581,6 +1623,15 @@ definitions:
         type: string
       name:
         type: string
+    type: object
+  handlers.DeviceAssignmentsResponse:
+    properties:
+      data:
+        items:
+          $ref: '#/definitions/db.DeviceAddressAssignment'
+        type: array
+      pagination:
+        $ref: '#/definitions/handlers.PaginationInfo'
     type: object
   handlers.DeviceDecisionsResponse:
     properties:
@@ -4638,6 +4689,60 @@ paths:
       security:
       - ApiKeyAuth: []
       summary: Update device
+      tags:
+      - Devices
+  /devices/{id}/address-assignments:
+    get:
+      description: |-
+        Current links precede past links. Each group is ordered by recording time, newest first.
+        Networks are snapshots at recording time. Missing linked_at means the link predates tracking.
+        Observation times cover retained sightings attributed to this device during the tracked interval.
+        Only use host_id for navigation when host_available is true.
+      operationId: getDeviceAssignments
+      parameters:
+      - description: Device ID
+        format: uuid
+        in: path
+        name: id
+        required: true
+        type: string
+      - default: 1
+        description: Page number
+        in: query
+        name: page
+        type: integer
+      - default: 50
+        description: Items per page
+        in: query
+        maximum: 100
+        name: page_size
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.DeviceAssignmentsResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: List IP assignments for a device
       tags:
       - Devices
   /devices/{id}/hosts/{host_id}:
