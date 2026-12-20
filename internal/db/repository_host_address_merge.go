@@ -38,10 +38,10 @@ func (c *HostAddressCandidate) mergeReports(ctx context.Context, tx *sqlx.Tx, ho
 	const accept = `INSERT INTO host_observations
 		(host_id, observed_ip, device_id_at_observation, observation_kind, run_id,
 		 observer_kind, observer_id, observer_name, observed_at, observed_mac,
-		 observed_network_id, observed_network, discovery_method)
+		 observed_network_id, observed_network, discovery_method, discovery_response)
 		SELECT host_id, COALESCE(observed_ip,$3::inet), $4, observation_kind, run_id,
 		       observer_kind, observer_id, observer_name, observed_at, $5::macaddr,
-		       observed_network_id, observed_network, discovery_method
+		       observed_network_id, observed_network, discovery_method, discovery_response
 		FROM host_address_candidate_observations
 		WHERE host_id=$1 AND candidate_id=$2 AND (observed_ip IS NULL OR observed_ip=$3::inet)
 		AND observation_kind IN ('discovery','enrichment')

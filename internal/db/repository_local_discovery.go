@@ -25,7 +25,7 @@ func (r *DiscoveryRepository) RecordLocalDiscovery(
 	}
 	report := MACEnrichmentReport{
 		RunID: h.RunID, ObservedIP: h.IPAddress, MAC: h.MACAddress,
-		ObservedAt: h.ObservedAt.UTC().Truncate(time.Microsecond),
+		ObservedAt: h.ObservedAt,
 		ObserverID: uuid.MustParse(serverObserverID), ObserverName: serverObserverName,
 	}
 	tx, err := r.db.BeginTx(ctx)
@@ -38,8 +38,7 @@ func (r *DiscoveryRepository) RecordLocalDiscovery(
 	if err != nil {
 		return DiscoveryInventoryResult{}, err
 	}
-	digest := sha256.Sum256([]byte(fmt.Sprintf("local:v1 %s %s %s %q %q %q %d", report.RunID, report.ObservedIP,
-		report.ObservedAt.Format(time.RFC3339Nano), h.MACAddress, h.Method, h.Vendor, h.ResponseTimeMS)))
+	digest := h.localDigest()
 	if run.registered {
 		if prior, err := report.discoveryReplay(ctx, tx, digest[:]); err != nil || prior.Replay {
 			return prior, err
@@ -63,12 +62,28 @@ func (r *DiscoveryRepository) RecordLocalDiscovery(
 	return result, nil
 }
 
+// Preserve the original receipt bytes for reports without a response.
+// A retry cannot promote an unknown source to a confirmed ARP response.
+func (h DiscoveredHost) localDigest() [sha256.Size]byte {
+	data := fmt.Sprintf("local:v1 %s %s %s %q %q %q %d", h.RunID, h.IPAddress,
+		h.ObservedAt.Format(time.RFC3339Nano),
+		h.MACAddress, h.Method, h.Vendor, h.ResponseTimeMS)
+	if h.DiscoveryResponse != "" {
+		data += " " + h.DiscoveryResponse
+	}
+	return sha256.Sum256([]byte(data))
+}
+
 func (h *DiscoveredHost) normalizeLocal() error {
 	ip, mac := observationIP(h.IPAddress).Unmap(), individualMAC(h.MACAddress)
 	if !h.Confirmed() || !ip.IsValid() || (h.MACAddress != "" && mac == "") {
 		return apierrors.NewScanError(apierrors.CodeValidation, "invalid local observation")
 	}
+	if h.DiscoveryResponse != "" && (h.DiscoveryResponse != DiscoveryResponseARP || !ip.Is4()) {
+		return apierrors.NewScanError(apierrors.CodeValidation, "invalid local discovery response")
+	}
 	h.IPAddress, h.MACAddress = ip.String(), mac
+	h.ObservedAt = h.ObservedAt.UTC().Truncate(time.Microsecond)
 	return nil
 }
 
@@ -82,7 +97,9 @@ type localDiscoveryRun struct {
 // no registered network, or no saved job at all. Never infer the scope from
 // other networks containing this IP.
 func (h DiscoveredHost) lockLocalRun(ctx context.Context, tx *sqlx.Tx) (localDiscoveryRun, error) {
-	run := localDiscoveryRun{source: reportSource{kind: "discovery"}, start: h.ObservedAt}
+	run := localDiscoveryRun{
+		source: reportSource{kind: "discovery", response: h.DiscoveryResponse}, start: h.ObservedAt,
+	}
 	const network = "SELECT id FROM networks WHERE id=(SELECT network_id FROM discovery_jobs WHERE id=$1) FOR KEY SHARE"
 	if _, err := tx.ExecContext(ctx, network, h.RunID); err != nil {
 		return run, sanitizeDBError("lock local discovery network", err)
@@ -220,20 +237,24 @@ func (h DiscoveredHost) checkLocalHistory(
 	const history = `SELECT EXISTS (SELECT 1 FROM hosts
 			WHERE ip_address >>= $1::inet AND host(ip_address)::inet=$1 AND retired_at >= $2),
 		EXISTS (SELECT 1 FROM host_address_review WHERE address=$1),
-		EXISTS (SELECT 1 FROM host_observations WHERE host_id=$3 AND observation_kind='discovery' AND run_id=$4
-			UNION ALL SELECT 1 FROM host_address_candidate_observations
-			WHERE host_id=$3 AND observation_kind='discovery' AND run_id=$4)`
-	var replaced, review, recorded bool
-	err := tx.QueryRowContext(ctx, history, h.IPAddress, run.start, hostID, h.RunID).
-		Scan(&replaced, &review, &recorded)
+		(SELECT bool_and(discovery_response IS NOT DISTINCT FROM NULLIF($5::text,'')) FROM (
+			SELECT discovery_response FROM host_observations
+			WHERE host_id=$3 AND observation_kind='discovery' AND run_id=$4
+			UNION ALL SELECT discovery_response FROM host_address_candidate_observations
+			WHERE host_id=$3 AND observation_kind='discovery' AND run_id=$4
+		) reports)`
+	var replaced, review bool
+	var sameResponse sql.NullBool // NULL when neither history contains this run.
+	err := tx.QueryRowContext(ctx, history, h.IPAddress, run.start, hostID, h.RunID, h.DiscoveryResponse).
+		Scan(&replaced, &review, &sameResponse)
 	if err != nil {
 		return false, sanitizeDBError("check local discovery history", err)
 	}
-	if replaced || (recorded && run.registered) {
+	if replaced || (sameResponse.Valid && (run.registered || !sameResponse.Bool)) {
 		return false, apierrors.ErrConflictWithReason("local discovery", "owner changed or run already recorded")
 	}
-	if review && !recorded {
+	if review && !sameResponse.Valid {
 		return false, apierrors.ErrConflictWithReason("local discovery", "address prefix needs review")
 	}
-	return recorded, nil
+	return sameResponse.Valid, nil
 }

@@ -31,7 +31,7 @@ func expectLocalRun(mock sqlmock.Sqlmock) {
 
 func expectLocalHistory(mock sqlmock.Sqlmock) {
 	mock.ExpectQuery("SELECT EXISTS .* FROM hosts WHERE ip_address").
-		WillReturnRows(sqlmock.NewRows([]string{"replaced", "review", "recorded"}).AddRow(false, false, false))
+		WillReturnRows(sqlmock.NewRows([]string{"replaced", "review", "same_response"}).AddRow(false, false, nil))
 }
 
 func expectKnownHostSeen(mock sqlmock.Sqlmock) {

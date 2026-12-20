@@ -282,14 +282,16 @@ func (report MACEnrichmentReport) applyDiscovery(
 func (report MACEnrichmentReport) saveDiscoverySighting(
 	ctx context.Context, tx *sqlx.Tx, source reportSource, device *uuid.UUID, created bool, prior *string,
 ) error {
+	// The transaction may have waited for a link change. Record when the
+	// sighting was written, so it cannot predate a link made in that wait.
 	const sighting = `INSERT INTO host_observations
 		(host_id,observed_ip,device_id_at_observation,observation_kind,run_id,
 		 observer_kind,observer_id,observer_name,observed_at,observed_mac,created_host,discovery_status_from,
-		 observed_network_id,observed_network,discovery_method)
+		 observed_network_id,observed_network,discovery_method,discovery_response,recorded_at)
 		VALUES ($1,$2,$3,'discovery',$4,$5,$6,$7,$8,NULLIF($9,'')::macaddr,$10,$11,
-			$12,NULLIF($13,'')::cidr,NULLIF($14,''))`
+			$12,NULLIF($13,'')::cidr,NULLIF($14,''),NULLIF($15,''),clock_timestamp())`
 	_, err := tx.ExecContext(ctx, sighting, report.HostID, report.ObservedIP, device, report.RunID,
 		report.observerKind(), report.ObserverID, report.ObserverName, report.ObservedAt, report.MAC, created, prior,
-		source.networkID, source.cidr, source.method)
+		source.networkID, source.cidr, source.method, source.response)
 	return sanitizeDBError("store discovery observation", err)
 }

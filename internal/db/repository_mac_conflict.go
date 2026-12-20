@@ -91,13 +91,14 @@ func (report *MACEnrichmentReport) normalizeObserver() error {
 	return nil
 }
 
-// reportSource comes from the assigned target or job. The hold-only writer
-// has no target and leaves the network unknown.
+// The target or job supplies the scope and requested method. Only the
+// local result can supply a response, even when the scope is unknown.
 type reportSource struct {
 	kind      string
 	networkID *uuid.UUID
 	cidr      string
 	method    string
+	response  string
 }
 
 // RecordMACConflict holds conflicting evidence for review without changing
@@ -251,11 +252,11 @@ func (report MACEnrichmentReport) save(
 
 	const sighting = `INSERT INTO host_address_candidate_observations
 		(host_id, candidate_id, observation_kind, run_id, observer_kind, observer_id, observer_name,
-		 observed_at, observed_ip, observed_network_id, observed_network, discovery_method)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,NULLIF($11,'')::cidr,NULLIF($12,''))`
+		 observed_at, observed_ip, observed_network_id, observed_network, discovery_method, discovery_response)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,NULLIF($11,'')::cidr,NULLIF($12,''),NULLIF($13,''))`
 	_, err = tx.ExecContext(ctx, sighting, report.HostID, id, source.kind, report.RunID,
 		report.observerKind(), report.ObserverID, report.ObserverName, report.ObservedAt, report.ObservedIP,
-		source.networkID, source.cidr, source.method)
+		source.networkID, source.cidr, source.method, source.response)
 	if err != nil {
 		return uuid.Nil, sanitizeDBError("store MAC conflict report", err)
 	}
