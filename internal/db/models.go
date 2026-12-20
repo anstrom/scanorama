@@ -398,7 +398,8 @@ type Host struct {
 	// RetiredAt ends this record's ownership, regardless of its last status.
 	RetiredAt *time.Time `db:"retired_at" json:"-"`
 	// GetHost resolves the current occupant for historical records only.
-	CurrentHostID *uuid.UUID `db:"-" json:"-"`
+	CurrentHostID  *uuid.UUID `db:"-" json:"-"`
+	PreviousHostID *uuid.UUID `db:"-" json:"-"`
 	// ExcludeScheduledScans skips only scheduler-selected work.
 	ExcludeScheduledScans bool `db:"exclude_scheduled_scans" json:"exclude_scheduled_scans"`
 	// Tags is the list of user-defined labels assigned to this host.

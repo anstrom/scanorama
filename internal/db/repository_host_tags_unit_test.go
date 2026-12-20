@@ -383,7 +383,7 @@ func TestHostRepository_GetHost_PopulatesTags(t *testing.T) {
 				nil, nil, nil, // device_type, device_type_source, device_type_confidence
 				nil,                  // device_type_evidence
 				nil, nil, nil, false, // os_source, scan_duration_ms
-				nil, nil, // retired_at, current_host_id
+				nil, nil, nil, // retired_at, current_host_id, previous_host_id
 			))
 
 	// fetchHostPorts — no ports.
@@ -432,7 +432,7 @@ func TestHostRepository_GetHost_EmptyTags(t *testing.T) {
 				nil, nil, nil, // device_type, device_type_source, device_type_confidence
 				nil,                  // device_type_evidence
 				nil, nil, nil, false, // os_source, scan_duration_ms
-				nil, nil, // retired_at, current_host_id
+				nil, nil, nil, // retired_at, current_host_id, previous_host_id
 			))
 
 	mock.ExpectQuery("SELECT DISTINCT").
