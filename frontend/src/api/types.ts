@@ -893,8 +893,11 @@ export interface paths {
          *     first_report and latest_report are the earliest and latest reports by observation time.
          *     incumbent_changed means the address, MAC or device assignment changed since the comparison.
          *     Returning to the same values does not make an earlier comparison actionable again.
-         *     evidence_version identifies the comparison for a keep_separate decision. It is omitted when
-         *     the conflict is outdated or its evidence is unavailable, and such a candidate cannot be decided.
+         *     evidence_version identifies the comparison for a decision. It is omitted when the conflict is
+         *     outdated or its evidence is unavailable, and such a candidate cannot be decided.
+         *     merge_available says whether a merge decision can apply the candidate MAC to this host.
+         *     incumbent_vendor is the host's current vendor. merge_vendor is the vendor the host would have
+         *     after a merge. Either is omitted when unknown.
          *     A retired host returns an empty list. This endpoint is read-only.
          */
         get: operations["getHostAddressCandidates"];
@@ -916,15 +919,20 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Keep a conflicting MAC report separate from a host
-         * @description keep_separate is the only action. It retains the candidate's evidence and leaves the
-         *     current host record, its MAC and device link unchanged. The candidate MAC does not become
-         *     a second active owner of the address.
-         *     Further reports of this MAC pair stay resolved while the host identity remains unchanged.
-         *     After reassignment a report starts a new comparison, even if the previous values return.
+         * Merge a conflicting MAC report into a host or keep it separate
+         * @description merge applies the reviewed MAC and all held reports, with their original sources, to the
+         *     current host. Manual settings and the device link stay. A linked device also registers the
+         *     new MAC. Confirmed ownership of the address does not transfer. A nonempty vendor stays
+         *     unless it matches the lookup for the old MAC; an empty vendor takes the new MAC's lookup.
+         *     merge requires merge_available on the candidate. A MAC known for another device returns 409.
+         *     keep_separate retains the candidate's evidence and leaves the current host record, its MAC
+         *     and device link unchanged. The candidate MAC does not become a second active owner of the
+         *     address. Further reports of this MAC pair stay resolved while the host identity remains
+         *     unchanged. After reassignment a report starts a new comparison, even if the previous
+         *     values return.
          *     evidence_version must equal the candidate's evidence_version the reviewer saw. A candidate
          *     without one is outdated and cannot be decided. A changed comparison returns 409.
-         *     Exact retries have no effect.
+         *     Exact retries have no effect. A different decision for a decided candidate returns 409.
          */
         post: operations["decideHostAddressCandidate"];
         delete?: never;
@@ -2745,13 +2753,16 @@ export interface components {
             incumbent_changed?: boolean;
             incumbent_device_id?: string;
             incumbent_mac?: string;
+            incumbent_vendor?: string;
             ip_address?: string;
             latest_report?: components["schemas"]["db.HostAddressReport"];
+            merge_available?: boolean;
+            merge_vendor?: string;
             report_count?: number;
         };
         "db.HostAddressDecision": {
             /** @enum {string} */
-            action: "keep_separate";
+            action: "keep_separate" | "merge";
             evidence_version: string;
         };
         "db.HostAddressDecisionRecord": {
@@ -8030,7 +8041,7 @@ export interface operations {
                     "*/*": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
-            /** @description Candidate evidence changed, resolved or decided differently */
+            /** @description Evidence changed, merge unavailable or decided differently */
             409: {
                 headers: {
                     [name: string]: unknown;

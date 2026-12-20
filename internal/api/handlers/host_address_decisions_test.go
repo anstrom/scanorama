@@ -26,8 +26,12 @@ func addressDecisionPath(hostID, candidateID string) string {
 	return "/hosts/" + hostID + "/address-candidates/" + candidateID + "/decision"
 }
 
+func addressDecisionBody(action, version string) string {
+	return `{"action":"` + action + `","evidence_version":"` + version + `"}`
+}
+
 func keepSeparateBody(version string) string {
-	return `{"action":"keep_separate","evidence_version":"` + version + `"}`
+	return addressDecisionBody("keep_separate", version)
 }
 
 // postAddressDecision sends body to the address decision handler and returns the response.
@@ -46,18 +50,22 @@ func postAddressDecision(
 }
 
 func TestHostHandler_DecideHostAddressCandidate_Success(t *testing.T) {
-	hostID, candidateID := uuid.New(), uuid.New()
-	key := &auth.APIKeyInfo{ID: uuid.NewString(), Name: "Operations"}
-	svc := mocks.NewMockHostServicer(gomock.NewController(t))
-	svc.EXPECT().DecideHostAddressCandidate(gomock.Any(), hostID, candidateID, db.HostAddressDecision{
-		Action: "keep_separate", EvidenceVersion: testEvidenceVersion,
-	}, db.DecisionActor{Kind: auth.SessionMethodAPIKey, APIKeyID: key.ID, Name: key.Name}).Return(nil)
+	for _, action := range []string{"merge", "keep_separate"} {
+		t.Run(action, func(t *testing.T) {
+			hostID, candidateID := uuid.New(), uuid.New()
+			key := &auth.APIKeyInfo{ID: uuid.NewString(), Name: "Operations"}
+			svc := mocks.NewMockHostServicer(gomock.NewController(t))
+			svc.EXPECT().DecideHostAddressCandidate(gomock.Any(), hostID, candidateID, db.HostAddressDecision{
+				Action: action, EvidenceVersion: testEvidenceVersion,
+			}, db.DecisionActor{Kind: auth.SessionMethodAPIKey, APIKeyID: key.ID, Name: key.Name}).Return(nil)
 
-	ctx := context.WithValue(t.Context(), middleware.APIKeyInfoKey, key)
-	w := postAddressDecision(ctx, t, svc, addressDecisionPath(hostID.String(), candidateID.String()),
-		keepSeparateBody(testEvidenceVersion))
-	assert.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
-	assert.Empty(t, w.Body.String())
+			ctx := context.WithValue(t.Context(), middleware.APIKeyInfoKey, key)
+			w := postAddressDecision(ctx, t, svc, addressDecisionPath(hostID.String(), candidateID.String()),
+				addressDecisionBody(action, testEvidenceVersion))
+			assert.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+			assert.Empty(t, w.Body.String())
+		})
+	}
 }
 
 func TestHostHandler_DecideHostAddressCandidate_Unauthenticated(t *testing.T) {
@@ -84,9 +92,10 @@ func TestHostHandler_DecideHostAddressCandidate_BadRequest(t *testing.T) {
 			`{"action":"keep_separate","evidence_version":"` + testEvidenceVersion + `","device_name":"x"}`,
 			"invalid JSON"},
 		{"missing action", path, `{"evidence_version":"` + testEvidenceVersion + `"}`, "action must be"},
-		// Merging an address candidate into a host is not supported.
-		{"merge action", path, `{"action":"merge","evidence_version":"` + testEvidenceVersion + `"}`,
-			"action must be"},
+		// Replacing the host with the candidate is not supported.
+		{"replace action", path, addressDecisionBody("replace", testEvidenceVersion), "action must be"},
+		{"uppercase action", path, addressDecisionBody("MERGE", testEvidenceVersion), "action must be"},
+		{"missing merge version", path, `{"action":"merge"}`, "evidence_version"},
 		{"missing version", path, `{"action":"keep_separate"}`, "evidence_version"},
 		{"uppercase version", path, keepSeparateBody(strings.ToUpper(testEvidenceVersion)), "evidence_version"},
 		{"short version", path, keepSeparateBody(testEvidenceVersion[1:]), "evidence_version"},
@@ -104,23 +113,30 @@ func TestHostHandler_DecideHostAddressCandidate_BadRequest(t *testing.T) {
 }
 
 func TestHostHandler_DecideHostAddressCandidate_ServiceErrors(t *testing.T) {
+	conflict := func(reason string) error { return apierrors.ErrConflictWithReason("address candidate", reason) }
 	tests := []struct {
-		name   string
-		err    error
-		status int
+		name, action string
+		err          error
+		status       int
 	}{
-		{"unknown host", apierrors.NewScanError(apierrors.CodeNotFound, "host not found"), http.StatusNotFound},
-		{"stale evidence", apierrors.NewScanError(apierrors.CodeConflict, "evidence changed"), http.StatusConflict},
-		{"database", assert.AnError, http.StatusInternalServerError},
+		{"unknown host", "keep_separate",
+			apierrors.NewScanError(apierrors.CodeNotFound, "host not found"), http.StatusNotFound},
+		{"stale evidence", "keep_separate", conflict("comparison changed, review again"), http.StatusConflict},
+		{"stale merge evidence", "merge", conflict("comparison changed, review again"), http.StatusConflict},
+		{"merge unavailable", "merge", conflict("merge unavailable"), http.StatusConflict},
+		{"MAC known for another device", "merge", conflict("MAC belongs to another device"), http.StatusConflict},
+		{"decided differently", "merge", conflict("candidate already kept separate"), http.StatusConflict},
+		{"database", "merge", assert.AnError, http.StatusInternalServerError},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			hostID, candidateID := uuid.New(), uuid.New()
 			svc := mocks.NewMockHostServicer(gomock.NewController(t))
-			svc.EXPECT().DecideHostAddressCandidate(gomock.Any(), hostID, candidateID, gomock.Any(), gomock.Any()).
-				Return(tc.err)
+			svc.EXPECT().DecideHostAddressCandidate(gomock.Any(), hostID, candidateID, db.HostAddressDecision{
+				Action: tc.action, EvidenceVersion: testEvidenceVersion,
+			}, gomock.Any()).Return(tc.err)
 			w := postAddressDecision(t.Context(), t, svc, addressDecisionPath(hostID.String(), candidateID.String()),
-				keepSeparateBody(testEvidenceVersion))
+				addressDecisionBody(tc.action, testEvidenceVersion))
 			require.Equal(t, tc.status, w.Code, w.Body.String())
 			var raw map[string]any
 			require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))

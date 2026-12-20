@@ -4150,7 +4150,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Compare reported MACs with the MAC stored at the time of each conflict.\nCandidates are review evidence held apart from the inventory and never change the host record.\nfirst_report and latest_report are the earliest and latest reports by observation time.\nincumbent_changed means the address, MAC or device assignment changed since the comparison.\nReturning to the same values does not make an earlier comparison actionable again.\nevidence_version identifies the comparison for a keep_separate decision. It is omitted when\nthe conflict is outdated or its evidence is unavailable, and such a candidate cannot be decided.\nA retired host returns an empty list. This endpoint is read-only.",
+                "description": "Compare reported MACs with the MAC stored at the time of each conflict.\nCandidates are review evidence held apart from the inventory and never change the host record.\nfirst_report and latest_report are the earliest and latest reports by observation time.\nincumbent_changed means the address, MAC or device assignment changed since the comparison.\nReturning to the same values does not make an earlier comparison actionable again.\nevidence_version identifies the comparison for a decision. It is omitted when the conflict is\noutdated or its evidence is unavailable, and such a candidate cannot be decided.\nmerge_available says whether a merge decision can apply the candidate MAC to this host.\nincumbent_vendor is the host's current vendor. merge_vendor is the vendor the host would have\nafter a merge. Either is omitted when unknown.\nA retired host returns an empty list. This endpoint is read-only.",
                 "produces": [
                     "application/json"
                 ],
@@ -4225,14 +4225,14 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "keep_separate is the only action. It retains the candidate's evidence and leaves the\ncurrent host record, its MAC and device link unchanged. The candidate MAC does not become\na second active owner of the address.\nFurther reports of this MAC pair stay resolved while the host identity remains unchanged.\nAfter reassignment a report starts a new comparison, even if the previous values return.\nevidence_version must equal the candidate's evidence_version the reviewer saw. A candidate\nwithout one is outdated and cannot be decided. A changed comparison returns 409.\nExact retries have no effect.",
+                "description": "merge applies the reviewed MAC and all held reports, with their original sources, to the\ncurrent host. Manual settings and the device link stay. A linked device also registers the\nnew MAC. Confirmed ownership of the address does not transfer. A nonempty vendor stays\nunless it matches the lookup for the old MAC; an empty vendor takes the new MAC's lookup.\nmerge requires merge_available on the candidate. A MAC known for another device returns 409.\nkeep_separate retains the candidate's evidence and leaves the current host record, its MAC\nand device link unchanged. The candidate MAC does not become a second active owner of the\naddress. Further reports of this MAC pair stay resolved while the host identity remains\nunchanged. After reassignment a report starts a new comparison, even if the previous\nvalues return.\nevidence_version must equal the candidate's evidence_version the reviewer saw. A candidate\nwithout one is outdated and cannot be decided. A changed comparison returns 409.\nExact retries have no effect. A different decision for a decided candidate returns 409.",
                 "consumes": [
                     "application/json"
                 ],
                 "tags": [
                     "Hosts"
                 ],
-                "summary": "Keep a conflicting MAC report separate from a host",
+                "summary": "Merge a conflicting MAC report into a host or keep it separate",
                 "operationId": "decideHostAddressCandidate",
                 "parameters": [
                     {
@@ -4290,7 +4290,7 @@
                         }
                     },
                     "409": {
-                        "description": "Candidate evidence changed, resolved or decided differently",
+                        "description": "Evidence changed, merge unavailable or decided differently",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -10987,11 +10987,20 @@
                 "incumbent_mac": {
                     "type": "string"
                 },
+                "incumbent_vendor": {
+                    "type": "string"
+                },
                 "ip_address": {
                     "type": "string"
                 },
                 "latest_report": {
                     "$ref": "#/definitions/db.HostAddressReport"
+                },
+                "merge_available": {
+                    "type": "boolean"
+                },
+                "merge_vendor": {
+                    "type": "string"
                 },
                 "report_count": {
                     "type": "integer"
@@ -11008,7 +11017,8 @@
                 "action": {
                     "type": "string",
                     "enum": [
-                        "keep_separate"
+                        "keep_separate",
+                        "merge"
                     ]
                 },
                 "evidence_version": {
