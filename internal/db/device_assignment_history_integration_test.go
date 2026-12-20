@@ -104,3 +104,53 @@ func TestDeviceAssignmentSightingBounds(t *testing.T) {
 	require.NotNil(t, current.LastObservedAt)
 	assert.Equal(t, start.Add(7*time.Hour), *current.LastObservedAt)
 }
+
+func TestDeviceAssignmentAutomaticLinkHistory(t *testing.T) {
+	ctx := t.Context()
+	database, _ := newDiscoveryScratchDB(ctx, t, "")
+	f := seedAssignmentEvidence(t, database)
+	repo := NewDeviceRepository(database)
+	page := func(offset, total int) DeviceAddressAssignment {
+		t.Helper()
+		rows, n, err := repo.GetDeviceAssignments(ctx, f.device, offset, 1)
+		require.NoError(t, err)
+		require.EqualValues(t, total, n)
+		require.Len(t, rows, 1)
+		return rows[0]
+	}
+	// Identical MACs alone never imply an automatic association.
+	assert.Nil(t, page(0, 2).AutomaticLink)
+	f.exec(t, saveAssignmentEvidence, f.prior, f.current, f.priorRun, f.run)
+	link := page(0, 2)
+	require.Equal(t, f.current, link.ID)
+	require.NotNil(t, link.AutomaticLink)
+	assert.Nil(t, page(1, 2).AutomaticLink)
+	var earlier, later, recorded time.Time
+	require.NoError(t, database.QueryRowContext(ctx, `SELECT prior_observed_at,observed_at,recorded_at
+		FROM device_assignment_evidence WHERE assignment_id=$1`, f.current).Scan(&earlier, &later, &recorded))
+	want := &AutomaticDeviceLink{
+		Reason: "discovery_mac_match", PriorAssignmentID: f.prior, ObservedMAC: "00:11:22:33:44:55",
+		ObservedNetworkID: f.network, ObservedNetwork: discoveryInventoryCIDR,
+		ObserverKind: "server", ObserverID: uuid.MustParse(serverObserverID), RecordedAt: recorded.UTC(),
+		PriorReport: AssignmentReport{RunID: f.priorRun, ObservedIP: discoveryInventoryIP,
+			ObserverName: "Original", ObservedAt: earlier.UTC(), DiscoveryMethod: "ping"},
+		Report: AssignmentReport{RunID: f.run, ObservedIP: discoveryInventoryNewIP,
+			ObserverName: "Renamed", ObservedAt: later.UTC(), DiscoveryMethod: "arp"},
+	}
+	assert.Equal(t, want, link.AutomaticLink)
+	// The same device can be linked to the very same host again. Only the
+	// original interval carries the evidence, even after its sources disappear.
+	f.exec(t, "UPDATE hosts SET device_id=NULL WHERE id=$1", link.HostID)
+	f.exec(t, "UPDATE hosts SET device_id=$1 WHERE id=$2", f.device, link.HostID)
+	assert.Nil(t, page(0, 3).AutomaticLink)
+	assert.Equal(t, want, page(2, 3).AutomaticLink)
+	f.exec(t, "DELETE FROM hosts")
+	f.exec(t, "DELETE FROM networks")
+	f.exec(t, "INSERT INTO hosts(ip_address,device_id) VALUES ($1,$2)", discoveryInventoryNewIP, f.device)
+	assert.Nil(t, page(0, 4).AutomaticLink)
+	historical := page(2, 4)
+	assert.Equal(t, f.current, historical.ID)
+	assert.False(t, historical.HostAvailable)
+	assert.Nil(t, historical.FirstObservedAt)
+	assert.Equal(t, want, historical.AutomaticLink)
+}

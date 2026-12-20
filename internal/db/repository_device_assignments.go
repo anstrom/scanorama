@@ -20,6 +20,30 @@ type AssignmentNetwork struct {
 	CIDR string    `json:"cidr"`
 }
 
+// AssignmentReport identifies one discovery sighting as recorded when the link was made.
+type AssignmentReport struct {
+	RunID           uuid.UUID `json:"run_id"`
+	ObservedIP      string    `json:"observed_ip"`
+	ObserverName    string    `json:"observer_name"`
+	ObservedAt      time.Time `json:"observed_at"`
+	DiscoveryMethod string    `json:"discovery_method" enums:"icmp,ping,tcp,arp"`
+}
+
+// AutomaticDeviceLink explains the original association. The two reports
+// share an observer and network, even if the observer was renamed.
+type AutomaticDeviceLink struct {
+	Reason            string           `json:"reason" enums:"discovery_mac_match"`
+	PriorAssignmentID uuid.UUID        `json:"prior_assignment_id"`
+	ObservedMAC       string           `json:"observed_mac"`
+	ObservedNetworkID uuid.UUID        `json:"observed_network_id"`
+	ObservedNetwork   string           `json:"observed_network"`
+	ObserverKind      string           `json:"observer_kind" enums:"server,agent"`
+	ObserverID        uuid.UUID        `json:"observer_id"`
+	PriorReport       AssignmentReport `json:"prior_report"`
+	Report            AssignmentReport `json:"report"`
+	RecordedAt        time.Time        `json:"recorded_at"`
+}
+
 // DeviceAddressAssignment is one uninterrupted inventory link. A missing
 // LinkedAt means the link already existed when tracking started.
 type DeviceAddressAssignment struct {
@@ -33,9 +57,10 @@ type DeviceAddressAssignment struct {
 
 	EndReason string `json:"end_reason,omitempty" enums:"detached,reassigned,retired,address_changed,host_deleted"`
 
-	FirstObservedAt *time.Time `json:"first_observed_at,omitempty"`
-	LastObservedAt  *time.Time `json:"last_observed_at,omitempty"`
-	HostAvailable   bool       `json:"host_available"`
+	FirstObservedAt *time.Time           `json:"first_observed_at,omitempty"`
+	LastObservedAt  *time.Time           `json:"last_observed_at,omitempty"`
+	HostAvailable   bool                 `json:"host_available"`
+	AutomaticLink   *AutomaticDeviceLink `json:"automatic_link,omitempty"`
 }
 
 // Page before looking up observations. Only accepted sightings explicitly
@@ -54,11 +79,29 @@ const deviceAssignmentsSQL = `
 			'linked_at', to_char(a.linked_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
 			'ended_at', to_char(a.ended_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
 			'end_reason', a.end_reason, 'host_available', h.id IS NOT NULL,
+			'automatic_link', CASE WHEN prior.id IS NOT NULL THEN json_build_object(
+				'reason', e.reason, 'prior_assignment_id', prior.id, 'observed_mac', e.observed_mac,
+				'observed_network_id', e.observed_network_id, 'observed_network', e.observed_network::text,
+				'observer_kind', e.observer_kind, 'observer_id', e.observer_id,
+				'recorded_at', to_char(e.recorded_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
+				'prior_report', json_build_object(
+					'run_id', e.prior_run_id, 'observed_ip', host(prior.ip_address),
+					'observer_name', e.prior_observer_name,
+					'discovery_method', e.prior_method,
+					'observed_at', to_char(e.prior_observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')),
+				'report', json_build_object(
+					'run_id', e.run_id, 'observed_ip', host(a.ip_address),
+					'observer_name', e.observer_name,
+					'discovery_method', e.method,
+					'observed_at', to_char(e.observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'))
+			) END,
 			'first_observed_at', to_char(o.first_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
 			'last_observed_at', to_char(o.last_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
 		) ORDER BY (a.ended_at IS NULL) DESC, a.recorded_at DESC, a.id)
 		FROM page a LEFT JOIN hosts h ON h.id=a.host_id AND h.device_id=a.device_id AND h.ip_address=a.ip_address
 			AND ((a.ended_at IS NULL AND h.retired_at IS NULL) OR (a.end_reason='retired' AND h.retired_at=a.ended_at))
+		LEFT JOIN device_assignment_evidence e ON e.assignment_id=a.id
+		LEFT JOIN device_address_assignments prior ON prior.id=e.prior_assignment_id AND prior.device_id=a.device_id
 		CROSS JOIN LATERAL (
 			SELECT min(observed_at) AS first_at, max(observed_at) AS last_at FROM host_observations
 			WHERE host_id=a.host_id AND device_id_at_observation=a.device_id AND observed_ip=a.ip_address
