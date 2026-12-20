@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link } from "@tanstack/react-router";
+import { Observer, ObservationRun } from "../../components/observation-source";
 import { useHostObservations } from "../../api/hooks/use-host-observations";
 import type { components } from "../../api/types";
 import { PaginationBar } from "../../components/pagination-bar";
@@ -8,45 +8,6 @@ import { formatRelativeTime } from "../../lib/utils";
 import { MetaRow } from "./meta-row";
 
 type Observation = components["schemas"]["db.HostObservation"];
-
-function Observer({ observation }: { observation: Observation }) {
-  return (
-    <span title={observation.observer_id}>
-      {observation.observer_name}
-      {(observation.observer_kind !== "server" ||
-        observation.observer_name !== "Scanorama server") && (
-        <span className="text-text-muted"> ({observation.observer_kind})</span>
-      )}
-    </span>
-  );
-}
-
-function ObservationRun({ observation }: { observation: Observation }) {
-  const { observation_kind: kind, run_id: id, run_available } = observation;
-  const className = "text-accent hover:underline";
-  if (run_available && id && kind === "discovery") {
-    return (
-      <Link to="/discovery" search={{ job: id }} className={className}>
-        Discovery
-      </Link>
-    );
-  }
-  if (run_available && id && kind === "scan") {
-    return (
-      <Link to="/scans" search={{ scan: id }} className={className}>
-        Scan
-      </Link>
-    );
-  }
-  return (
-    <span
-      title={kind === "enrichment" ? undefined : "Run unavailable"}
-      className="capitalize"
-    >
-      {kind}
-    </span>
-  );
-}
 
 function ObservedAt({ value }: { value?: string }) {
   if (!value) return null;

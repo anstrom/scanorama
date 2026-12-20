@@ -9,6 +9,7 @@ import { markSessionKnown, markSignedIn, resetAuthForTests } from "../lib/auth";
 vi.mock("../api/hooks/use-devices", () => ({
   useDevice: vi.fn(),
   useDeviceAssignments: vi.fn(),
+  useDeviceObservations: vi.fn(),
   useDeleteDevice: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
   useDetachHost: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
   useUpdateDevice: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
@@ -18,7 +19,7 @@ vi.mock("../components/toast-provider", () => ({
   useToast: () => ({ toast: { success: vi.fn(), error: vi.fn() } }),
 }));
 
-import { useDevice, useDeviceAssignments, useUpdateDevice } from "../api/hooks/use-devices";
+import { useDevice, useDeviceAssignments, useDeviceObservations, useUpdateDevice } from "../api/hooks/use-devices";
 const update = vi.fn();
 const mockUseDevice = vi.mocked(useDevice);
 
@@ -46,6 +47,9 @@ function setupDefaultMocks() {
   vi.mocked(useUpdateDevice).mockReturnValue({
     mutateAsync: update, isPending: false,
   } as unknown as ReturnType<typeof useUpdateDevice>);
+  vi.mocked(useDeviceObservations).mockReturnValue({
+    data: { data: [], pagination: { total_pages: 0 } }, isLoading: false, isError: false,
+  } as unknown as ReturnType<typeof useDeviceObservations>);
   vi.mocked(useDeviceAssignments).mockReturnValue({
     data: { data: [], pagination: { total_pages: 0 } }, isLoading: false, isError: false,
   } as unknown as ReturnType<typeof useDeviceAssignments>);
@@ -132,6 +136,22 @@ describe("DeviceDetailPage", () => {
     expect(button()).toHaveAttribute("aria-expanded", "false");
     await user.click(button());
     expect(useDeviceAssignments).toHaveBeenLastCalledWith("d2", 1);
+  });
+
+  it("lets a read-only user open observations independently and resets on device change", async () => {
+    markSignedIn({ display_name: "Ada", auth_method: "oidc", role: "readonly" });
+    const user = userEvent.setup();
+    const { rerender } = render(<DeviceDetailPage id="d1" />);
+    const toggle = () => screen.getByRole("button", { name: "Observation history" });
+    expect(useDeviceObservations).not.toHaveBeenCalled();
+    await user.click(toggle());
+    expect(useDeviceObservations).toHaveBeenCalledWith("d1", 1);
+    expect(useDeviceAssignments).not.toHaveBeenCalled();
+    expect(screen.getByText("No observations recorded for this device.")).toBeInTheDocument();
+    rerender(<DeviceDetailPage id="d2" />);
+    expect(toggle()).toHaveAttribute("aria-expanded", "false");
+    await user.click(toggle());
+    expect(useDeviceObservations).toHaveBeenLastCalledWith("d2", 1);
   });
 
   it("renders attached host IP and hostname", () => {

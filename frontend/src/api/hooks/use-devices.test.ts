@@ -7,6 +7,7 @@ import {
   useAddressReviews,
   useDevice,
   useDeviceAssignments,
+  useDeviceObservations,
   useDeviceDecisions,
   useCreateDevice,
   useUpdateDevice,
@@ -422,6 +423,44 @@ describe("useDeviceAssignments", () => {
     expect(result.current.fetchStatus).toBe("idle");
     expect(mockGet).not.toHaveBeenCalled();
     const active = renderHookWithQuery(() => useDeviceAssignments("d1", 1));
+    await waitFor(() => expect(active.result.current.error).toMatchObject({ status: 500, message: "history unavailable" }));
+  });
+});
+
+describe("useDeviceObservations", () => {
+  beforeEach(() => vi.resetAllMocks());
+
+  it("loads each device and page independently", async () => {
+    const row = {
+      host_id: "old", observed_ip: "192.0.2.5", observed_mac: null,
+      observation_kind: "scan", observer_name: "Office", run_id: "scan1",
+    };
+    mockGet.mockImplementationOnce(() => ok({ data: [row], pagination: { total_pages: 2 } }));
+    mockGet.mockImplementation(() => ok({ data: [] }));
+    let id = "d1";
+    let page = 1;
+    const { result, rerender } = renderHookWithQuery(() => useDeviceObservations(id, page));
+    expect(result.current.isLoading).toBe(true);
+    await waitFor(() => expect(result.current.data?.data).toEqual([row]));
+    page = 2;
+    rerender();
+    expect(result.current.data).toBeUndefined();
+    await waitFor(() => expect(result.current.data?.data).toEqual([]));
+    id = "d2";
+    rerender();
+    expect(result.current.data).toBeUndefined();
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(mockGet).toHaveBeenLastCalledWith("/devices/{id}/observations", {
+      params: { path: { id: "d2" }, query: { page: 2, page_size: 5 } },
+    });
+  });
+
+  it("surfaces an error and skips missing IDs", async () => {
+    mockGet.mockImplementation(() => fail("history unavailable"));
+    const { result } = renderHookWithQuery(() => useDeviceObservations("", 1));
+    expect(result.current.fetchStatus).toBe("idle");
+    expect(mockGet).not.toHaveBeenCalled();
+    const active = renderHookWithQuery(() => useDeviceObservations("d1", 1));
     await waitFor(() => expect(active.result.current.error).toMatchObject({ status: 500, message: "history unavailable" }));
   });
 });
