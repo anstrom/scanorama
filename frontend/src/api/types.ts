@@ -474,6 +474,9 @@ export interface paths {
          * @description Current links precede past links. Each group is ordered by recording time, newest first.
          *     Networks are snapshots at recording time. Missing linked_at means the link predates tracking.
          *     Observation times cover retained sightings attributed to this device during the tracked interval.
+         *     When present, automatic_link explains the original link using two discovery snapshots.
+         *     The reports may predate the link. Missing evidence leaves the origin of a link unspecified.
+         *     The earlier address and run IDs are historical references and may no longer be available.
          *     Only use host_id for navigation when host_available is true.
          */
         get: operations["getDeviceAssignments"];
@@ -2676,6 +2679,14 @@ export interface components {
             id?: string;
             name?: string;
         };
+        "db.AssignmentReport": {
+            /** @enum {string} */
+            discovery_method?: "icmp" | "ping" | "tcp" | "arp";
+            observed_at?: string;
+            observed_ip?: string;
+            observer_name?: string;
+            run_id?: string;
+        };
         "db.AttachedHostSummary": {
             /**
              * @description DeviceType is the host's device type; "unknown" when unclassified.
@@ -2698,6 +2709,20 @@ export interface components {
             /** @description StoredIP preserves a legacy prefix for display. When present, ip_address is empty. */
             stored_ip?: string;
             vendor?: string;
+        };
+        "db.AutomaticDeviceLink": {
+            observed_mac?: string;
+            observed_network?: string;
+            observed_network_id?: string;
+            observer_id?: string;
+            /** @enum {string} */
+            observer_kind?: "server" | "agent";
+            prior_assignment_id?: string;
+            prior_report?: components["schemas"]["db.AssignmentReport"];
+            /** @enum {string} */
+            reason?: "discovery_mac_match";
+            recorded_at?: string;
+            report?: components["schemas"]["db.AssignmentReport"];
         };
         "db.Certificate": {
             cipher_suite?: string;
@@ -2735,6 +2760,7 @@ export interface components {
             updated_at?: string;
         };
         "db.DeviceAddressAssignment": {
+            automatic_link?: components["schemas"]["db.AutomaticDeviceLink"];
             /** @enum {string} */
             end_reason?: "detached" | "reassigned" | "retired" | "address_changed" | "host_deleted";
             ended_at?: string;

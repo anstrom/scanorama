@@ -1628,7 +1628,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Current links precede past links. Each group is ordered by recording time, newest first.\nNetworks are snapshots at recording time. Missing linked_at means the link predates tracking.\nObservation times cover retained sightings attributed to this device during the tracked interval.\nOnly use host_id for navigation when host_available is true.",
+                "description": "Current links precede past links. Each group is ordered by recording time, newest first.\nNetworks are snapshots at recording time. Missing linked_at means the link predates tracking.\nObservation times cover retained sightings attributed to this device during the tracked interval.\nWhen present, automatic_link explains the original link using two discovery snapshots.\nThe reports may predate the link. Missing evidence leaves the origin of a link unspecified.\nThe earlier address and run IDs are historical references and may no longer be available.\nOnly use host_id for navigation when host_available is true.",
                 "produces": [
                     "application/json"
                 ],
@@ -10653,6 +10653,32 @@ const docTemplate = `{
                 }
             }
         },
+        "db.AssignmentReport": {
+            "type": "object",
+            "properties": {
+                "discovery_method": {
+                    "type": "string",
+                    "enum": [
+                        "icmp",
+                        "ping",
+                        "tcp",
+                        "arp"
+                    ]
+                },
+                "observed_at": {
+                    "type": "string"
+                },
+                "observed_ip": {
+                    "type": "string"
+                },
+                "observer_name": {
+                    "type": "string"
+                },
+                "run_id": {
+                    "type": "string"
+                }
+            }
+        },
         "db.AttachedHostSummary": {
             "type": "object",
             "properties": {
@@ -10722,6 +10748,48 @@ const docTemplate = `{
                 },
                 "vendor": {
                     "type": "string"
+                }
+            }
+        },
+        "db.AutomaticDeviceLink": {
+            "type": "object",
+            "properties": {
+                "observed_mac": {
+                    "type": "string"
+                },
+                "observed_network": {
+                    "type": "string"
+                },
+                "observed_network_id": {
+                    "type": "string"
+                },
+                "observer_id": {
+                    "type": "string"
+                },
+                "observer_kind": {
+                    "type": "string",
+                    "enum": [
+                        "server",
+                        "agent"
+                    ]
+                },
+                "prior_assignment_id": {
+                    "type": "string"
+                },
+                "prior_report": {
+                    "$ref": "#/definitions/db.AssignmentReport"
+                },
+                "reason": {
+                    "type": "string",
+                    "enum": [
+                        "discovery_mac_match"
+                    ]
+                },
+                "recorded_at": {
+                    "type": "string"
+                },
+                "report": {
+                    "$ref": "#/definitions/db.AssignmentReport"
                 }
             }
         },
@@ -10838,6 +10906,9 @@ const docTemplate = `{
         "db.DeviceAddressAssignment": {
             "type": "object",
             "properties": {
+                "automatic_link": {
+                    "$ref": "#/definitions/db.AutomaticDeviceLink"
+                },
                 "end_reason": {
                     "type": "string",
                     "enum": [

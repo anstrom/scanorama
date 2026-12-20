@@ -78,3 +78,43 @@ func TestDeviceAssignmentsRoute(t *testing.T) {
 	router.ServeHTTP(w, httptest.NewRequest(http.MethodPost, path, http.NoBody))
 	assert.Equal(t, http.StatusMethodNotAllowed, w.Code)
 }
+
+func TestDeviceAssignmentsAutomaticLink(t *testing.T) {
+	router := mux.NewRouter()
+	svc := mocks.NewMockDeviceServicer(gomock.NewController(t))
+	(&Server{}).setupDeviceRoutes(router, handlers.NewDeviceHandler(svc, slog.Default(), nil))
+	id, prior, network, observer := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	first, second := uuid.New(), uuid.New()
+	when := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	link := &db.AutomaticDeviceLink{
+		Reason: "discovery_mac_match", PriorAssignmentID: prior, ObservedMAC: "00:11:22:33:44:55",
+		ObservedNetworkID: network, ObservedNetwork: "192.0.2.0/24",
+		ObserverKind: "agent", ObserverID: observer, RecordedAt: when.Add(2 * time.Hour),
+		PriorReport: db.AssignmentReport{RunID: first, ObservedIP: "192.0.2.50", ObserverName: "Before",
+			ObservedAt: when, DiscoveryMethod: "arp"},
+		Report: db.AssignmentReport{RunID: second, ObservedIP: "192.0.2.75", ObserverName: "After",
+			ObservedAt: when.Add(time.Hour), DiscoveryMethod: "ping"},
+	}
+	svc.EXPECT().GetDeviceAssignments(gomock.Any(), id, 0, 50).Return([]db.DeviceAddressAssignment{
+		{IPAddress: "192.0.2.75", AutomaticLink: link}, {IPAddress: "192.0.2.50"},
+	}, 2, nil)
+	w := httptest.NewRecorder()
+	path := "/devices/" + id.String() + "/address-assignments"
+	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, http.NoBody))
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var raw struct {
+		Data []map[string]any `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
+	require.Len(t, raw.Data, 2)
+	assert.NotContains(t, raw.Data[1], "automatic_link")
+	assert.Equal(t, map[string]any{
+		"reason": "discovery_mac_match", "prior_assignment_id": prior.String(), "observed_mac": "00:11:22:33:44:55",
+		"observed_network_id": network.String(), "observed_network": "192.0.2.0/24",
+		"observer_kind": "agent", "observer_id": observer.String(), "recorded_at": "2026-01-01T02:00:00Z",
+		"prior_report": map[string]any{"run_id": first.String(), "observed_ip": "192.0.2.50", "observer_name": "Before",
+			"observed_at": "2026-01-01T00:00:00Z", "discovery_method": "arp"},
+		"report": map[string]any{"run_id": second.String(), "observed_ip": "192.0.2.75", "observer_name": "After",
+			"observed_at": "2026-01-01T01:00:00Z", "discovery_method": "ping"},
+	}, raw.Data[0]["automatic_link"])
+}
