@@ -1148,7 +1148,7 @@ func TestDiscoveryObservation(t *testing.T) {
 	}
 	mock.ExpectQuery("SELECT id FROM hosts").WithArgs("192.0.2.8").WillReturnError(sql.ErrNoRows)
 	mock.ExpectExec("WITH saved AS .*INSERT INTO hosts .*INSERT INTO host_observations").
-		WithArgs("192.0.2.8", "up", methodPing, nil, nil, nil, runID, when, true).
+		WithArgs("192.0.2.8", "up", methodPing, nil, nil, nil, runID, when, true, "").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	require.NoError(t, engine.saveDiscoveredHosts(context.Background(), convert(), runID))
 	require.NoError(t, mock.ExpectationsWereMet())
