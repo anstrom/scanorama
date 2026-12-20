@@ -4149,6 +4149,81 @@ const docTemplate = `{
                 }
             }
         },
+        "/hosts/{hostId}/address-candidates": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Compare reported MACs with the MAC stored at the time of each conflict.\nCandidates are review evidence held apart from the inventory and never change the host record.\nfirst_report and latest_report are the earliest and latest reports by observation time.\nincumbent_changed means the stored MAC or device link differs from that original snapshot.\nA retired host returns an empty list. This endpoint is read-only.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Hosts"
+                ],
+                "summary": "List pending MAC conflicts at a host's address",
+                "operationId": "getHostAddressCandidates",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Host ID",
+                        "name": "hostId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "default": 1,
+                        "description": "Page number",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "maximum": 100,
+                        "type": "integer",
+                        "default": 50,
+                        "description": "Items per page",
+                        "name": "page_size",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.HostAddressCandidatesResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/hosts/{hostId}/device-decisions": {
             "get": {
                 "security": [
@@ -10733,6 +10808,70 @@ const docTemplate = `{
                 }
             }
         },
+        "db.HostAddressCandidate": {
+            "type": "object",
+            "properties": {
+                "candidate_mac": {
+                    "type": "string"
+                },
+                "first_report": {
+                    "$ref": "#/definitions/db.HostAddressReport"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "incumbent_changed": {
+                    "type": "boolean"
+                },
+                "incumbent_device_id": {
+                    "type": "string"
+                },
+                "incumbent_mac": {
+                    "type": "string"
+                },
+                "ip_address": {
+                    "type": "string"
+                },
+                "latest_report": {
+                    "$ref": "#/definitions/db.HostAddressReport"
+                },
+                "report_count": {
+                    "type": "integer"
+                }
+            }
+        },
+        "db.HostAddressReport": {
+            "type": "object",
+            "properties": {
+                "observation_kind": {
+                    "type": "string",
+                    "enum": [
+                        "discovery",
+                        "scan",
+                        "enrichment"
+                    ]
+                },
+                "observed_at": {
+                    "type": "string"
+                },
+                "observer_id": {
+                    "type": "string"
+                },
+                "observer_kind": {
+                    "type": "string",
+                    "enum": [
+                        "server",
+                        "agent"
+                    ]
+                },
+                "observer_name": {
+                    "type": "string"
+                },
+                "run_id": {
+                    "type": "string"
+                }
+            }
+        },
         "db.HostGroup": {
             "type": "object",
             "properties": {
@@ -12476,6 +12615,20 @@ const docTemplate = `{
                 "name": {
                     "type": "string",
                     "maxLength": 100
+                }
+            }
+        },
+        "handlers.HostAddressCandidatesResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/db.HostAddressCandidate"
+                    }
+                },
+                "pagination": {
+                    "$ref": "#/definitions/handlers.PaginationInfo"
                 }
             }
         },

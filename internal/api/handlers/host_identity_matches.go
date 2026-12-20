@@ -42,7 +42,7 @@ func (h *HostHandler) GetHostIdentityMatches(w http.ResponseWriter, r *http.Requ
 }
 
 // writeHostIdentityPage serves a page of identity data for the host in the path.
-// Both named Swagger responses use an empty array for an empty page.
+// All identity responses use an empty array for an empty page.
 func writeHostIdentityPage[T any](
 	h *HostHandler, w http.ResponseWriter, r *http.Request,
 	get func(context.Context, uuid.UUID, int, int) ([]T, int64, error), operation, metric string,

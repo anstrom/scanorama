@@ -275,6 +275,7 @@ func (s *Server) setupHostRoutes(api *mux.Router, h *apihandlers.HostHandler) {
 	api.HandleFunc("/hosts/"+uuidID+"/scans", h.GetHostScans).Methods("GET")
 	api.HandleFunc("/hosts/"+uuidID+"/identity-matches", h.GetHostIdentityMatches).Methods("GET")
 	api.HandleFunc("/hosts/"+uuidID+"/identity-decisions", h.GetHostIdentityDecisions).Methods("GET")
+	api.HandleFunc("/hosts/"+uuidID+"/address-candidates", h.GetHostAddressCandidates).Methods("GET")
 	api.HandleFunc("/hosts/"+uuidID+"/identity-matches/"+uuidOtherID+"/decision", h.DecideHostIdentity).
 		Methods("POST")
 	api.HandleFunc("/hosts/"+uuidID+"/observations", h.GetHostObservations).Methods("GET")
