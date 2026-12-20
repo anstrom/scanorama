@@ -496,6 +496,49 @@ definitions:
       name:
         type: string
     type: object
+  db.HostIdentityEvidence:
+    properties:
+      kind:
+        enum:
+        - mac
+        - name
+        - ssh_key
+        - certificate_metadata
+        type: string
+      other_values:
+        items:
+          type: string
+        type: array
+      values:
+        items:
+          type: string
+        type: array
+    type: object
+  db.HostIdentityMatch:
+    properties:
+      device_id:
+        type: string
+      device_name:
+        type: string
+      differences:
+        items:
+          $ref: '#/definitions/db.HostIdentityEvidence'
+        type: array
+      first_seen:
+        type: string
+      host_id:
+        type: string
+      hostname:
+        type: string
+      ip_address:
+        type: string
+      last_seen:
+        type: string
+      shared:
+        items:
+          $ref: '#/definitions/db.HostIdentityEvidence'
+        type: array
+    type: object
   db.HostObservation:
     properties:
       device_id_at_observation:
@@ -1587,6 +1630,15 @@ definitions:
       name:
         maxLength: 100
         type: string
+    type: object
+  handlers.HostIdentityMatchesResponse:
+    properties:
+      data:
+        items:
+          $ref: '#/definitions/db.HostIdentityMatch'
+        type: array
+      pagination:
+        $ref: '#/definitions/handlers.PaginationInfo'
     type: object
   handlers.HostOSRequest:
     properties:
@@ -5715,6 +5767,61 @@ paths:
       security:
       - ApiKeyAuth: []
       summary: List device suggestion decisions for a host
+      tags:
+      - Hosts
+  /hosts/{hostId}/identity-matches:
+    get:
+      description: |-
+        Compare stored inventory records without changing device links.
+        Exclude same-device pairs and active Keep separate decisions in either direction.
+        Differences require values on both hosts with none in common. Missing evidence is ignored.
+        Names come from PTR and mDNS. SSH shows matching SHA256 or legacy MD5 fingerprints only.
+        Shared values alone do not establish that two addresses belong to one device.
+      operationId: getHostIdentityMatches
+      parameters:
+      - description: Host ID
+        format: uuid
+        in: path
+        name: hostId
+        required: true
+        type: string
+      - default: 1
+        description: Page number
+        in: query
+        name: page
+        type: integer
+      - default: 50
+        description: Items per page
+        in: query
+        maximum: 100
+        name: page_size
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.HostIdentityMatchesResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: List hosts sharing identity evidence
       tags:
       - Hosts
   /hosts/{hostId}/networks:

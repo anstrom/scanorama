@@ -899,6 +899,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/hosts/{hostId}/identity-matches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List hosts sharing identity evidence
+         * @description Compare stored inventory records without changing device links.
+         *     Exclude same-device pairs and active Keep separate decisions in either direction.
+         *     Differences require values on both hosts with none in common. Missing evidence is ignored.
+         *     Names come from PTR and mDNS. SSH shows matching SHA256 or legacy MD5 fingerprints only.
+         *     Shared values alone do not establish that two addresses belong to one device.
+         */
+        get: operations["getHostIdentityMatches"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/hosts/{hostId}/networks": {
         parameters: {
             query?: never;
@@ -2603,6 +2627,23 @@ export interface components {
             id?: string;
             name?: string;
         };
+        "db.HostIdentityEvidence": {
+            /** @enum {string} */
+            kind?: "mac" | "name" | "ssh_key" | "certificate_metadata";
+            other_values?: string[];
+            values?: string[];
+        };
+        "db.HostIdentityMatch": {
+            device_id?: string;
+            device_name?: string;
+            differences?: components["schemas"]["db.HostIdentityEvidence"][];
+            first_seen?: string;
+            host_id?: string;
+            hostname?: string;
+            ip_address?: string;
+            last_seen?: string;
+            shared?: components["schemas"]["db.HostIdentityEvidence"][];
+        };
         "db.HostObservation": {
             device_id_at_observation?: string | null;
             /** @enum {string} */
@@ -3155,6 +3196,10 @@ export interface components {
             color?: string;
             description?: string;
             name?: string;
+        };
+        "handlers.HostIdentityMatchesResponse": {
+            data?: components["schemas"]["db.HostIdentityMatch"][];
+            pagination?: components["schemas"]["handlers.PaginationInfo"];
         };
         "handlers.HostOSRequest": {
             /** @description Automatic clears the manual OS; the last detected values come back. */
@@ -7634,6 +7679,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["handlers.DeviceDecisionsResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    getHostIdentityMatches: {
+        parameters: {
+            query?: {
+                /** @description Page number */
+                page?: number;
+                /** @description Items per page */
+                page_size?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Host ID */
+                hostId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.HostIdentityMatchesResponse"];
                 };
             };
             /** @description Bad Request */

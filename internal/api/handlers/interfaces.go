@@ -103,6 +103,9 @@ type HostServicer interface {
 	DeleteHost(ctx context.Context, id uuid.UUID) error
 	BulkDeleteHosts(ctx context.Context, ids []uuid.UUID) (int64, error)
 	GetHostScans(ctx context.Context, hostID uuid.UUID, offset, limit int) ([]*db.Scan, int64, error)
+	GetHostIdentityMatches(
+		ctx context.Context, hostID uuid.UUID, offset, limit int,
+	) ([]db.HostIdentityMatch, int64, error)
 	GetHostObservations(ctx context.Context, hostID uuid.UUID, offset, limit int) (*db.HostObservationHistory, error)
 	ListTags(ctx context.Context) ([]string, error)
 	UpdateHostTags(ctx context.Context, id uuid.UUID, tags []string) error

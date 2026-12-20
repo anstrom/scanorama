@@ -35,6 +35,7 @@ type mockHostRepo struct {
 	deleteHostFn       func(ctx context.Context, id uuid.UUID) error
 	bulkDeleteHostsFn  func(ctx context.Context, ids []uuid.UUID) (int64, error)
 	getHostScansFn     func(ctx context.Context, hostID uuid.UUID, offset, limit int) ([]*db.Scan, int64, error)
+	identityMatchesFn  func(context.Context, uuid.UUID, int, int) ([]db.HostIdentityMatch, int64, error)
 	observationsFn     func(ctx context.Context, id uuid.UUID, offset, limit int) (*db.HostObservationHistory, error)
 	getAllTagsFn       func(ctx context.Context) ([]string, error)
 	updateHostTagsFn   func(ctx context.Context, id uuid.UUID, tags []string) error
@@ -120,6 +121,12 @@ func (m *mockHostRepo) GetHostScans(
 	ctx context.Context, hostID uuid.UUID, offset, limit int,
 ) ([]*db.Scan, int64, error) {
 	return m.getHostScansFn(ctx, hostID, offset, limit)
+}
+
+func (m *mockHostRepo) GetHostIdentityMatches(
+	ctx context.Context, hostID uuid.UUID, offset, limit int,
+) ([]db.HostIdentityMatch, int64, error) {
+	return m.identityMatchesFn(ctx, hostID, offset, limit)
 }
 
 func (m *mockHostRepo) GetHostObservations(
@@ -386,6 +393,36 @@ func TestGetHostScans_Delegates(t *testing.T) {
 	assert.Equal(t, hostID, gotHostID)
 	assert.Equal(t, 10, gotOffset)
 	assert.Equal(t, 50, gotLimit)
+}
+
+func TestGetHostIdentityMatches(t *testing.T) {
+	hostID := uuid.New()
+	matches := []db.HostIdentityMatch{{HostID: uuid.New(), IPAddress: "192.0.2.8"}}
+	repo := &mockHostRepo{
+		identityMatchesFn: func(
+			ctx context.Context, id uuid.UUID, offset, limit int,
+		) ([]db.HostIdentityMatch, int64, error) {
+			assert.Equal(t, t.Context(), ctx)
+			assert.Equal(t, hostID, id)
+			assert.Equal(t, 10, offset)
+			assert.Equal(t, 5, limit)
+			return matches, 11, nil
+		},
+	}
+	got, total, err := NewHostService(repo, slog.Default()).GetHostIdentityMatches(t.Context(), hostID, 10, 5)
+	require.NoError(t, err)
+	assert.Equal(t, matches, got)
+	assert.Equal(t, int64(11), total)
+}
+
+func TestGetHostIdentityMatches_NotFound(t *testing.T) {
+	repo := &mockHostRepo{
+		identityMatchesFn: func(context.Context, uuid.UUID, int, int) ([]db.HostIdentityMatch, int64, error) {
+			return nil, 0, errors.NewScanError(errors.CodeNotFound, "host not found")
+		},
+	}
+	_, _, err := NewHostService(repo, slog.Default()).GetHostIdentityMatches(t.Context(), uuid.New(), 0, 50)
+	assert.True(t, errors.IsNotFound(err))
 }
 
 func TestGetHostObservations(t *testing.T) {

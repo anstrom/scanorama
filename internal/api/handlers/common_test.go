@@ -199,6 +199,11 @@ func (nilHostServicer) BulkDeleteHosts(_ context.Context, _ []uuid.UUID) (int64,
 func (nilHostServicer) GetHostScans(_ context.Context, _ uuid.UUID, _, _ int) ([]*db.Scan, int64, error) {
 	panic("nilHostServicer: GetHostScans called unexpectedly")
 }
+func (nilHostServicer) GetHostIdentityMatches(
+	_ context.Context, _ uuid.UUID, _, _ int,
+) ([]db.HostIdentityMatch, int64, error) {
+	panic("nilHostServicer: GetHostIdentityMatches called unexpectedly")
+}
 func (nilHostServicer) GetHostObservations(
 	_ context.Context, _ uuid.UUID, _, _ int,
 ) (*db.HostObservationHistory, error) {

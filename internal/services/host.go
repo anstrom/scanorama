@@ -18,8 +18,6 @@ import (
 )
 
 // hostRepository defines the data-access operations required by HostService.
-//
-//nolint:dupl // interface mirrored by mockHostRepo in host_test.go; duplication is unavoidable
 type hostRepository interface {
 	ListHosts(ctx context.Context, filters *db.HostFilters, offset, limit int) ([]*db.Host, int64, error)
 	CreateHost(ctx context.Context, input db.CreateHostInput) (*db.Host, error)
@@ -35,6 +33,9 @@ type hostRepository interface {
 	DeleteHost(ctx context.Context, id uuid.UUID) error
 	BulkDeleteHosts(ctx context.Context, ids []uuid.UUID) (int64, error)
 	GetHostScans(ctx context.Context, hostID uuid.UUID, offset, limit int) ([]*db.Scan, int64, error)
+	GetHostIdentityMatches(
+		ctx context.Context, hostID uuid.UUID, offset, limit int,
+	) ([]db.HostIdentityMatch, int64, error)
 	GetHostObservations(ctx context.Context, hostID uuid.UUID, offset, limit int) (*db.HostObservationHistory, error)
 	GetAllTags(ctx context.Context) ([]string, error)
 	UpdateHostTags(ctx context.Context, id uuid.UUID, tags []string) error
@@ -253,6 +254,13 @@ func (s *HostService) GetHostScans(
 	ctx context.Context, hostID uuid.UUID, offset, limit int,
 ) ([]*db.Scan, int64, error) {
 	return s.repo.GetHostScans(ctx, hostID, offset, limit)
+}
+
+// GetHostIdentityMatches compares the host with other records in the inventory.
+func (s *HostService) GetHostIdentityMatches(
+	ctx context.Context, hostID uuid.UUID, offset, limit int,
+) ([]db.HostIdentityMatch, int64, error) {
+	return s.repo.GetHostIdentityMatches(ctx, hostID, offset, limit)
 }
 
 // GetHostObservations returns a page of sightings and summaries for the host's full observation history.
