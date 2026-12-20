@@ -89,13 +89,97 @@ describe("IP assignment history", () => {
     );
     expect(old).toHaveTextContent("Start unknown");
     expect(old).toHaveTextContent("Host retired");
-    expect(old).toHaveTextContent("No retained observations for this assignment");
+    expect(old).toHaveTextContent(
+      "No retained observations for this assignment",
+    );
     expect([...old.querySelectorAll("time")].map((t) => t.dateTime)).toEqual([
       recorded,
       ended,
     ]);
     expect(gone).toHaveTextContent("Host deleted");
     expect(within(gone).queryByRole("link")).toBeNull();
+  });
+
+  it("keeps automatic link evidence with the original assignment after address reuse", async () => {
+    history.mockReturnValue(
+      result({
+        data: {
+          data: [
+            {
+              id: "new",
+              ip_address: "192.0.2.75",
+              host_available: true,
+              host_id: "now",
+            },
+            {
+              id: "past",
+              ip_address: "192.0.2.75",
+              ended_at: ended,
+              end_reason: "detached",
+              automatic_link: {
+                reason: "discovery_mac_match",
+                prior_assignment_id: "earlier-link",
+                observed_mac: "00:11:22:33:44:55",
+                observed_network: "192.0.2.0/24",
+                observer_kind: "agent",
+                observer_id: "hidden-id",
+                prior_report: {
+                  run_id: "earlier-run",
+                  observed_ip: "192.0.2.50",
+                  observed_at: first,
+                  observer_name: "<b>Office</b>",
+                  discovery_method: "arp",
+                },
+                report: {
+                  run_id: "link-run",
+                  observed_ip: "192.0.2.75",
+                  observed_at: last,
+                  observer_name: "Renamed",
+                  discovery_method: "ping",
+                },
+              },
+            },
+          ],
+        },
+      }),
+    );
+    const { user } = await openHistory();
+    const [current, past] = screen.getAllByRole("listitem");
+    expect(within(current).queryByText(/Linked automatically/)).toBeNull();
+    const summary = within(past).getByText("Linked automatically by MAC");
+    await user.click(summary);
+    const details = summary.closest("details")!;
+    expect(details).toHaveAttribute("open");
+    expect(details).toHaveTextContent(
+      "The same agent reported 00:11:22:33:44:55 at both addresses on 192.0.2.0/24.",
+    );
+    const [earlier, linking] = details.querySelectorAll("dd");
+    expect(earlier).toHaveTextContent("192.0.2.50");
+    expect(earlier).toHaveTextContent("<b>Office</b> · ARP");
+    expect(earlier.querySelector("time")).toHaveAttribute("datetime", first);
+    expect(linking).toHaveTextContent("192.0.2.75");
+    expect(linking).toHaveTextContent("Renamed · PING");
+    expect(linking.querySelector("time")).toHaveAttribute("datetime", last);
+    expect(within(past).queryByRole("link")).toBeNull();
+    expect(past).not.toHaveTextContent(
+      /hidden-id|earlier-link|earlier-run|link-run/,
+    );
+    expect(past.querySelector("b")).toBeNull();
+    expect(past).toHaveTextContent("No retained observations during the link");
+  });
+
+  it("omits the explanation for incomplete evidence", async () => {
+    history.mockReturnValue(
+      result({
+        data: {
+          data: [
+            { id: "a", automatic_link: { reason: "discovery_mac_match" } },
+          ],
+        },
+      }),
+    );
+    await openHistory();
+    expect(screen.queryByText(/Linked automatically/)).toBeNull();
   });
 
   it("recovers from an empty later page and resets on collapse", async () => {

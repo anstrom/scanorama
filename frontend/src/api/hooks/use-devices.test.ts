@@ -375,7 +375,10 @@ describe("useDeviceAssignments", () => {
   beforeEach(() => vi.resetAllMocks());
 
   it("loads each device and page independently", async () => {
-    const row = { id: "assignment", ip_address: "192.0.2.5" };
+    const row = {
+      id: "assignment", ip_address: "192.0.2.5",
+      automatic_link: { reason: "discovery_mac_match", prior_report: { observed_ip: "192.0.2.4" } },
+    };
     mockGet.mockImplementationOnce(() => ok({ data: [row], pagination: { total_pages: 2 } }));
     mockGet.mockImplementation(() => ok({ data: [] }));
     let id = "d1";

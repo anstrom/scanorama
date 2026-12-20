@@ -21,6 +21,79 @@ function Timestamp({ value }: { value: string }) {
   return <time dateTime={value}>{formatAbsoluteTime(value)}</time>;
 }
 
+type LinkEvidence = NonNullable<Assignment["automatic_link"]>;
+
+function DiscoveryReport({
+  report,
+}: {
+  report: NonNullable<LinkEvidence["report"]>;
+}) {
+  return (
+    <div>
+      <span className="font-mono">{report.observed_ip}</span>
+      {report.observed_at && (
+        <>
+          {" "}
+          · <Timestamp value={report.observed_at} />
+        </>
+      )}
+      <div className="text-text-muted">
+        <bdi>{report.observer_name}</bdi>
+        {report.discovery_method && (
+          <> · {report.discovery_method.toUpperCase()}</>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function AutomaticLink({ evidence }: { evidence: LinkEvidence }) {
+  const {
+    prior_report,
+    report,
+    observed_mac,
+    observed_network,
+    observer_kind,
+  } = evidence;
+  if (
+    evidence.reason !== "discovery_mac_match" ||
+    !prior_report?.observed_ip ||
+    !report?.observed_ip ||
+    !observed_mac
+  )
+    return null;
+  return (
+    <details className="border-t border-border pt-1.5">
+      <summary className="cursor-pointer font-medium text-text-primary">
+        Linked automatically by MAC
+      </summary>
+      <div className="mt-2 space-y-2">
+        <p>
+          The same {observer_kind ?? "observer"} reported{" "}
+          <span className="font-mono">{observed_mac}</span> at both addresses
+          {observed_network && (
+            <>
+              {" "}
+              on <span className="font-mono">{observed_network}</span>
+            </>
+          )}
+          .
+        </p>
+        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-2">
+          <dt className="text-text-muted">Earlier report</dt>
+          <dd>
+            <DiscoveryReport report={prior_report} />
+          </dd>
+          <dt className="text-text-muted">Linking report</dt>
+          <dd>
+            <DiscoveryReport report={report} />
+          </dd>
+        </dl>
+      </div>
+    </details>
+  );
+}
+
 function AssignmentRow({ assignment }: { assignment: Assignment }) {
   const {
     ip_address,
@@ -31,6 +104,7 @@ function AssignmentRow({ assignment }: { assignment: Assignment }) {
     recorded_at,
     ended_at,
     end_reason,
+    automatic_link,
     first_observed_at,
     last_observed_at,
   } = assignment;
@@ -108,10 +182,15 @@ function AssignmentRow({ assignment }: { assignment: Assignment }) {
         ) : (
           <>
             <dt className="text-text-muted">Observations</dt>
-            <dd>No retained observations for this assignment</dd>
+            <dd>
+              {automatic_link
+                ? "No retained observations during the link"
+                : "No retained observations for this assignment"}
+            </dd>
           </>
         )}
       </dl>
+      {automatic_link && <AutomaticLink evidence={automatic_link} />}
     </li>
   );
 }
