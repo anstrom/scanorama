@@ -5,6 +5,7 @@ package db
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -106,4 +107,54 @@ func assertSlowExclusions(ctx context.Context, t *testing.T, repo *HostRepositor
 	count, err := repo.CountBatchExclusions(ctx, HostFilters{ExcludeSlow: true, Network: currentAddrNetwork}, 0, nil)
 	require.NoError(t, err)
 	assert.Equal(t, want, count, "CountBatchExclusions(ExcludeSlow)")
+}
+
+// A historical detail links to whoever holds the address now. A previous
+// successor may itself have retired or been deleted since the handover.
+func TestHistoricalHostDetails(t *testing.T) {
+	ctx := t.Context()
+	database, _ := newDiscoveryScratchDB(ctx, t, "")
+	original := seedRetiredHost(ctx, t, database)
+	repo := NewHostRepository(database)
+	var retiredAt time.Time
+	require.NoError(t, database.GetContext(ctx, &retiredAt, "SELECT retired_at FROM hosts WHERE id=$1", original))
+
+	checkOriginal := func(current *uuid.UUID) {
+		t.Helper()
+		host, err := repo.GetHost(ctx, original)
+		require.NoError(t, err)
+		assert.Equal(t, original, host.ID)
+		assert.Equal(t, &retiredAt, host.RetiredAt)
+		assert.Equal(t, current, host.CurrentHostID)
+		assert.Equal(t, HostStatusUp, host.Status)
+		assert.Equal(t, strPtr("Studio"), host.CustomName)
+		assert.Contains(t, host.Tags, "office")
+	}
+	checkOriginal(nil)
+	// Only the scratch database allows a second occupant.
+	_, err := database.ExecContext(ctx, "ALTER TABLE hosts DROP CONSTRAINT IF EXISTS unique_ip_address")
+	require.NoError(t, err)
+	insertCurrentEditHost(t, database, "192.0.2.85")
+	first := insertCurrentEditHost(t, database, currentAddrIP)
+	checkOriginal(&first)
+
+	_, err = database.ExecContext(ctx, "UPDATE hosts SET retired_at=now() WHERE id=$1", first)
+	require.NoError(t, err)
+	checkOriginal(nil)
+	second := insertCurrentEditHost(t, database, currentAddrIP)
+	_, err = database.ExecContext(ctx, "UPDATE hosts SET status='down' WHERE id=$1", second)
+	require.NoError(t, err)
+	checkOriginal(&second)
+	previous, err := repo.GetHost(ctx, first)
+	require.NoError(t, err)
+	assert.NotNil(t, previous.RetiredAt)
+	assert.Equal(t, &second, previous.CurrentHostID)
+
+	current, err := repo.GetHost(ctx, second)
+	require.NoError(t, err)
+	assert.Nil(t, current.RetiredAt)
+	assert.Nil(t, current.CurrentHostID)
+	assert.NotContains(t, current.Tags, "office")
+	require.NoError(t, repo.DeleteHost(ctx, second))
+	checkOriginal(nil)
 }
