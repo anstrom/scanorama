@@ -1374,3 +1374,9 @@ func TestCreateHost_NonPQError(t *testing.T) {
 	assert.Contains(t, err.Error(), "create host")
 	require.NoError(t, mock.ExpectationsWereMet())
 }
+
+func TestSanitizeMergedDeviceConflict(t *testing.T) {
+	err := sanitizeDBError("attach host", &pq.Error{Code: "P1533", Message: "internal detail"})
+	require.True(t, errors.IsConflict(err))
+	require.NotContains(t, err.Error(), "internal detail")
+}

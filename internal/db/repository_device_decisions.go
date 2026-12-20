@@ -46,6 +46,8 @@ func (r *DeviceRepository) decideSuggestion(
 		SELECT h.id, s.device_id, h.device_id
 		FROM hosts h JOIN device_suggestions s ON s.host_id=h.id
 		WHERE s.id=$1 AND s.dismissed=FALSE AND h.retired_at IS NULL
+        AND s.device_id=(SELECT d.id FROM devices d JOIN device_suggestions p ON p.device_id=d.id
+            WHERE p.id=$1 FOR KEY SHARE OF d)
 		FOR UPDATE OF h, s`, id).Scan(&hostID, &deviceID, &current)
 	if stderrors.Is(err, sql.ErrNoRows) {
 		return checkDecisionReplay(ctx, tx, id, action)

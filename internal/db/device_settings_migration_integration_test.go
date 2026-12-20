@@ -56,6 +56,9 @@ func TestDeviceSettingsUpgrade(t *testing.T) {
 	script, err := migrationFiles.ReadFile(deviceSettingsMigration)
 	require.NoError(t, err)
 	f.exec(t, string(script))
+	assert.JSONEq(t, before, snapshot())
+	// Exercise the current repository only after its later schema dependencies exist.
+	require.NoError(t, migrator.Up(ctx))
 	name := "Work laptop"
 	_, err = NewDeviceRepository(database).UpdateDevice(ctx, f.device, UpdateDeviceInput{Name: &name})
 	require.NoError(t, err)

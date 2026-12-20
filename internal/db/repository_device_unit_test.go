@@ -19,11 +19,12 @@ import (
 
 // deviceCols are the columns returned by the devices SELECT.
 var deviceCols = []string{"id", "name", "notes", "created_at", "updated_at", "tags", "manual_device_type",
-	"manual_device_type_reason", "manual_os_family", "manual_os_name", "manual_os_version", "manual_os_reason"}
+	"manual_device_type_reason", "manual_os_family", "manual_os_name", "manual_os_version", "manual_os_reason",
+	"merged_into_device_id", "holds_merged_history"}
 
 func makeDeviceRow(id uuid.UUID, name string) *sqlmock.Rows {
 	now := time.Now().UTC()
-	return sqlmock.NewRows(deviceCols).AddRow(id, name, nil, now, now, "{}", nil, nil, nil, nil, nil, nil)
+	return sqlmock.NewRows(deviceCols).AddRow(id, name, nil, now, now, "{}", nil, nil, nil, nil, nil, nil, nil, false)
 }
 
 // ── NewDeviceRepository ───────────────────────────────────────────────────
@@ -337,7 +338,7 @@ func TestDeviceRepository_AllDevicesWithSignals_WithData(t *testing.T) {
 	// Pass 1: one device with one MAC.
 	mock.ExpectQuery(`SELECT d.id, d.name, d.notes, d.created_at, d.updated_at`).
 		WillReturnRows(sqlmock.NewRows(append(deviceCols, "mac_address")).
-			AddRow(deviceID, "Router", nil, now, now, "{}", nil, nil, nil, nil, nil, nil, mac))
+			AddRow(deviceID, "Router", nil, now, now, "{}", nil, nil, nil, nil, nil, nil, nil, false, mac))
 
 	// Pass 2: one name for the same device.
 	mock.ExpectQuery(`SELECT device_id, name, source FROM device_known_names`).
@@ -424,7 +425,7 @@ func TestDeviceRepository_GetSuggestionsForDiscovery_Pending(t *testing.T) {
 	mock.ExpectQuery(`SELECT s.id, s.host_id.*d.name FROM device_suggestions s ` +
 		`JOIN hosts h ON h.id = s.host_id AND h.retired_at IS NULL JOIN devices d ON d.id = s.device_id ` +
 		`WHERE s.host_id = ANY\(\$1::uuid\[\]\) AND s.dismissed = FALSE AND h.device_id IS NULL ` +
-		`ORDER BY s.confidence_score DESC, s.created_at ASC, s.id`).
+		`AND NOT EXISTS .*device_merges.* ORDER BY s.confidence_score DESC, s.created_at ASC, s.id`).
 		WithArgs(pq.Array([]string{hostID.String()})).
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "host_id", "device_id", "confidence_score", "confidence_reason", "dismissed", "created_at", "name",
