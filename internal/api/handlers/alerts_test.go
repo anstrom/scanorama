@@ -217,6 +217,26 @@ func TestCreateAlertRule_MissingTarget(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, w.Code)
 }
 
+func TestCreateAlertRule_HostNotFound(t *testing.T) {
+	hostID := uuid.New()
+	svc := &mockAlertServicer{
+		createFn: func(_ context.Context, input db.CreateAlertRuleInput) (*db.AlertRule, error) {
+			require.Equal(t, &hostID, input.HostID)
+			return nil, apierrors.ErrNotFoundWithID("host", hostID.String())
+		},
+	}
+	body := `{"host_id":"` + hostID.String() + `","trigger":"online","channel_url":"https://example.com/hook"}`
+	req := httptest.NewRequest(http.MethodPost, "/alerts", bytes.NewBufferString(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	newAlertRouter(newAlertHandler(svc)).ServeHTTP(w, req)
+
+	require.Equal(t, http.StatusNotFound, w.Code)
+	var raw map[string]any
+	require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
+	assert.Equal(t, "host not found", raw["message"])
+}
+
 func TestCreateAlertRule_ServiceError(t *testing.T) {
 	hostID := uuid.New()
 	svc := &mockAlertServicer{

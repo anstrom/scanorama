@@ -167,7 +167,7 @@ export interface paths {
         put?: never;
         /**
          * Create an alert rule
-         * @description Creates a new alert rule for a host, group, or tag.
+         * @description Creates a rule for a current host or tag. A missing or retired host ID returns 404.
          */
         post: operations["createAlertRule"];
         delete?: never;
@@ -4875,6 +4875,15 @@ export interface operations {
             };
             /** @description Bad Request */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Host not found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

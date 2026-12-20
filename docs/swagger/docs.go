@@ -530,7 +530,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Creates a new alert rule for a host, group, or tag.",
+                "description": "Creates a rule for a current host or tag. A missing or retired host ID returns 404.",
                 "consumes": [
                     "application/json"
                 ],
@@ -562,6 +562,12 @@ const docTemplate = `{
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Host not found",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
