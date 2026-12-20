@@ -109,15 +109,18 @@ func lockAddressReview(
 		}
 	}
 
-	// Use the same lock as RecordMACConflict. The next statement sees any
-	// reports or reviews committed while this request waited for the lock.
-	// A previously unlinked host with the incoming MAC could also be
-	// attached to a device. Lock it with the incumbent in UUID order.
+	return lockAddressOwners(ctx, tx, hostID, decision.ConfirmedMAC)
+}
+
+// Use the same lock as RecordMACConflict. A previously unlinked host with
+// the incoming MAC could be attached to a device. Lock all matching rows
+// with the incumbent in UUID order before checking ownership.
+func lockAddressOwners(ctx context.Context, tx *sqlx.Tx, hostID uuid.UUID, mac string) error {
 	query := "SELECT id FROM hosts WHERE id=$1"
 	args := []any{hostID}
-	if action == decisionReplace {
+	if mac != "" {
 		query += " OR (retired_at IS NULL AND mac_address=$2::macaddr)"
-		args = append(args, decision.ConfirmedMAC)
+		args = append(args, mac)
 	}
 	var locked []uuid.UUID
 	if err := tx.SelectContext(ctx, &locked, query+" ORDER BY id FOR NO KEY UPDATE", args...); err != nil {
