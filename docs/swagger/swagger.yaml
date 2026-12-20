@@ -151,6 +151,24 @@ definitions:
       name:
         type: string
     type: object
+  db.AssignmentReport:
+    properties:
+      discovery_method:
+        enum:
+        - icmp
+        - ping
+        - tcp
+        - arp
+        type: string
+      observed_at:
+        type: string
+      observed_ip:
+        type: string
+      observer_name:
+        type: string
+      run_id:
+        type: string
+    type: object
   db.AttachedHostSummary:
     properties:
       device_type:
@@ -207,6 +225,34 @@ definitions:
         type: string
       vendor:
         type: string
+    type: object
+  db.AutomaticDeviceLink:
+    properties:
+      observed_mac:
+        type: string
+      observed_network:
+        type: string
+      observed_network_id:
+        type: string
+      observer_id:
+        type: string
+      observer_kind:
+        enum:
+        - server
+        - agent
+        type: string
+      prior_assignment_id:
+        type: string
+      prior_report:
+        $ref: '#/definitions/db.AssignmentReport'
+      reason:
+        enum:
+        - discovery_mac_match
+        type: string
+      recorded_at:
+        type: string
+      report:
+        $ref: '#/definitions/db.AssignmentReport'
     type: object
   db.Certificate:
     properties:
@@ -284,6 +330,8 @@ definitions:
     type: object
   db.DeviceAddressAssignment:
     properties:
+      automatic_link:
+        $ref: '#/definitions/db.AutomaticDeviceLink'
       end_reason:
         enum:
         - detached
@@ -4732,6 +4780,9 @@ paths:
         Current links precede past links. Each group is ordered by recording time, newest first.
         Networks are snapshots at recording time. Missing linked_at means the link predates tracking.
         Observation times cover retained sightings attributed to this device during the tracked interval.
+        When present, automatic_link explains the original link using two discovery snapshots.
+        The reports may predate the link. Missing evidence leaves the origin of a link unspecified.
+        The earlier address and run IDs are historical references and may no longer be available.
         Only use host_id for navigation when host_available is true.
       operationId: getDeviceAssignments
       parameters:
