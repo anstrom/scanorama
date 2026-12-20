@@ -85,7 +85,7 @@ const identityFactsSQL = `
 const hostIdentityMatchesSQL = `
 	WITH ` + identityFactsSQL + `,
 	selected AS (
-		SELECT h.id, h.ip_address, h.device_id, d.name AS device_name
+		SELECT h.id, h.ip_address, h.device_id, h.retired_at, d.name AS device_name
 		FROM hosts h LEFT JOIN devices d ON d.id = h.device_id WHERE h.id = $1
 	),
 	mine AS (SELECT DISTINCT kind, value FROM facts WHERE host_id = $1),
@@ -103,7 +103,8 @@ const hostIdentityMatchesSQL = `
 		FROM hits JOIN hosts h ON h.id = hits.host_id CROSS JOIN selected s
 		LEFT JOIN host_identity_decisions prior ON prior.host_low = LEAST(s.id,h.id)
 			AND prior.host_high = GREATEST(s.id,h.id) AND prior.superseded_at IS NULL
-		WHERE (prior.action IS DISTINCT FROM 'keep_separate' OR NOT hits.evidence_keys <@ prior.evidence_keys)
+		WHERE s.retired_at IS NULL AND h.retired_at IS NULL
+			AND (prior.action IS DISTINCT FROM 'keep_separate' OR NOT hits.evidence_keys <@ prior.evidence_keys)
 			AND (s.device_id IS NULL OR h.device_id IS DISTINCT FROM s.device_id)
 			AND NOT EXISTS (
 				SELECT 1 FROM device_suggestions ds
@@ -150,8 +151,8 @@ const hostIdentityMatchesSQL = `
 	), '[]'::json)
 	FROM selected`
 
-// GetHostIdentityMatches returns other addresses with shared evidence. Missing
-// values do not contradict each other. No comparison creates a device link.
+// GetHostIdentityMatches compares current occupants only. A retired host
+// still exists for history, but has no actionable matches.
 func (r *HostRepository) GetHostIdentityMatches(
 	ctx context.Context, hostID uuid.UUID, offset, limit int,
 ) ([]HostIdentityMatch, int64, error) {
