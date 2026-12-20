@@ -75,20 +75,26 @@ func (r *GroupRepository) CreateGroup(ctx context.Context, input CreateGroupInpu
 	return r.GetGroup(ctx, id)
 }
 
-// GetGroup retrieves a host group by ID, including its member count.
-func (r *GroupRepository) GetGroup(ctx context.Context, id uuid.UUID) (*HostGroup, error) {
-	const query = `
+// Keep groups that have no current members. Only a joined current host
+// contributes to the count, even when old memberships still exist.
+const groupsWithMemberCounts = `
 		SELECT
 			hg.id,
 			hg.name,
 			hg.description,
 			COALESCE(hg.filter_rule::text, 'null') AS filter_rule,
 			COALESCE(hg.color, '') AS color,
-			COUNT(hgm.host_id) AS member_count,
+			COUNT(h.id) AS member_count,
 			hg.created_at,
 			hg.updated_at
 		FROM host_groups hg
 		LEFT JOIN host_group_members hgm ON hg.id = hgm.group_id
+		LEFT JOIN hosts h ON h.id = hgm.host_id AND h.retired_at IS NULL
+`
+
+// GetGroup retrieves a host group by ID, including its member count.
+func (r *GroupRepository) GetGroup(ctx context.Context, id uuid.UUID) (*HostGroup, error) {
+	const query = groupsWithMemberCounts + `
 		WHERE hg.id = $1
 		GROUP BY hg.id, hg.name, hg.description, hg.filter_rule, hg.color, hg.created_at, hg.updated_at
 	`
@@ -111,18 +117,7 @@ func (r *GroupRepository) GetGroup(ctx context.Context, id uuid.UUID) (*HostGrou
 
 // ListGroups returns all host groups with member counts.
 func (r *GroupRepository) ListGroups(ctx context.Context) ([]*HostGroup, error) {
-	const query = `
-		SELECT
-			hg.id,
-			hg.name,
-			hg.description,
-			COALESCE(hg.filter_rule::text, 'null') AS filter_rule,
-			COALESCE(hg.color, '') AS color,
-			COUNT(hgm.host_id) AS member_count,
-			hg.created_at,
-			hg.updated_at
-		FROM host_groups hg
-		LEFT JOIN host_group_members hgm ON hg.id = hgm.group_id
+	const query = groupsWithMemberCounts + `
 		GROUP BY hg.id, hg.name, hg.description, hg.filter_rule, hg.color, hg.created_at, hg.updated_at
 		ORDER BY hg.name
 	`
@@ -236,34 +231,47 @@ func (r *GroupRepository) DeleteGroup(ctx context.Context, id uuid.UUID) error {
 	return nil
 }
 
-// AddHostsToGroup adds hosts to a group and returns the number of memberships
-// it created. Existing memberships and repeated IDs are ignored, so they do not
-// count.
+// Both membership writes lock current hosts in UUID order. FOR SHARE
+// conflicts with a concurrent retirement and rechecks retired_at after waiting.
+const lockGroupHosts = `
+	SELECT id FROM hosts WHERE id = ANY($1::uuid[]) AND retired_at IS NULL
+	ORDER BY id FOR SHARE`
+
+// AddHostsToGroup adds current hosts to a group. A missing or retired ID
+// rejects the whole batch. Count each newly created membership once.
 func (r *GroupRepository) AddHostsToGroup(ctx context.Context, groupID uuid.UUID, hostIDs []uuid.UUID) (int64, error) {
 	if len(hostIDs) == 0 {
 		return 0, nil
 	}
-	// Check the group first: when both the group and a host are missing, the
-	// foreign key that fires first is not defined, and the group is what the
-	// caller should hear about.
+	// Report a missing group before checking the supplied host IDs.
 	if err := r.requireGroup(ctx, groupID); err != nil {
 		return 0, err
 	}
-	// One row per host ID; ON CONFLICT DO NOTHING skips existing memberships
-	// and repeated IDs.
-	result, err := r.db.ExecContext(ctx,
-		`INSERT INTO host_group_members (host_id, group_id)
-		SELECT unnest($1::uuid[]), $2
-		ON CONFLICT DO NOTHING`,
-		pq.Array(hostIDs), groupID,
-	)
+	// EXCEPT compares sets, so duplicate IDs are harmless. Gate the
+	// insert on the entire set to avoid partial changes on a stale request.
+	const query = `
+		WITH locked AS (` + lockGroupHosts + `),
+		missing AS (
+			SELECT unnest($1::uuid[]) EXCEPT SELECT id FROM locked
+		), added AS (
+			INSERT INTO host_group_members (host_id, group_id)
+			SELECT id, $2 FROM locked WHERE NOT EXISTS (SELECT 1 FROM missing)
+			ORDER BY id ON CONFLICT DO NOTHING RETURNING 1
+		)
+		SELECT EXISTS (SELECT 1 FROM missing), COUNT(*) FROM added`
+	var missing bool
+	var added int64
+	err := r.db.QueryRowContext(ctx, query, pq.Array(hostIDs), groupID).Scan(&missing, &added)
 	if err != nil {
 		if pqErr := pq.As(err, pqerror.ForeignKeyViolation); pqErr != nil {
 			return 0, membershipNotFoundError(pqErr, groupID)
 		}
 		return 0, sanitizeDBError("add hosts to group", err)
 	}
-	return rowsAffected(result, "add hosts to group")
+	if missing {
+		return 0, errors.ErrNotFound("one or more hosts")
+	}
+	return added, nil
 }
 
 // requireGroup returns a not-found error when the group does not exist.
@@ -295,10 +303,10 @@ func (r *GroupRepository) RemoveHostsFromGroup(
 	if err := r.requireGroup(ctx, groupID); err != nil {
 		return 0, err
 	}
-	result, err := r.db.ExecContext(ctx,
-		`DELETE FROM host_group_members WHERE group_id = $1 AND host_id = ANY($2::uuid[])`,
-		groupID, pq.Array(hostIDs),
-	)
+	// Ignore missing IDs and preserve membership history for retired hosts.
+	const query = `DELETE FROM host_group_members
+		WHERE group_id = $2 AND host_id IN (` + lockGroupHosts + `)`
+	result, err := r.db.ExecContext(ctx, query, pq.Array(hostIDs), groupID)
 	if err != nil {
 		return 0, sanitizeDBError("remove hosts from group", err)
 	}
@@ -309,22 +317,8 @@ func (r *GroupRepository) RemoveHostsFromGroup(
 func (r *GroupRepository) GetGroupMembers(
 	ctx context.Context, groupID uuid.UUID, offset, limit int,
 ) ([]*Host, int64, error) {
-	// Get total count.
-	var total int64
-	err := r.db.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM host_group_members WHERE group_id = $1`,
-		groupID,
-	).Scan(&total)
-	if err != nil {
-		return nil, 0, sanitizeDBError("count group members", err)
-	}
-	if total == 0 {
-		if err := r.requireGroup(ctx, groupID); err != nil {
-			return nil, 0, err
-		}
-		return make([]*Host, 0), 0, nil
-	}
-
+	// Count before pagination in the same snapshot as the returned hosts.
+	// Retirement cannot change the total between counting and reading a page.
 	const query = `
 		SELECT
 			h.id,
@@ -351,10 +345,10 @@ func (r *GroupRepository) GetGroupMembers(
 			h.status_changed_at,
 			h.previous_status,
 			h.timeout_count,
-			h.tags
+			h.tags, COUNT(*) OVER () AS total
 		FROM hosts h
 		JOIN host_group_members hgm ON h.id = hgm.host_id
-		WHERE hgm.group_id = $1
+		WHERE hgm.group_id = $1 AND h.retired_at IS NULL
 		ORDER BY h.ip_address
 		LIMIT $2 OFFSET $3
 	`
@@ -368,9 +362,10 @@ func (r *GroupRepository) GetGroupMembers(
 		}
 	}()
 
-	var hosts []*Host
+	var total int64
+	hosts := make([]*Host, 0)
 	for rows.Next() {
-		host, err := scanGroupMemberRow(rows)
+		host, err := scanGroupMemberRow(rows, &total)
 		if err != nil {
 			return nil, 0, err
 		}
@@ -379,13 +374,27 @@ func (r *GroupRepository) GetGroupMembers(
 	if err := rows.Err(); err != nil {
 		return nil, 0, fmt.Errorf("iterate group members: %w", err)
 	}
+	if len(hosts) == 0 {
+		// An empty page carries no window count. A later page may still
+		// have members before its offset.
+		if offset > 0 || limit == 0 {
+			group, err := r.GetGroup(ctx, groupID)
+			if err != nil {
+				return nil, 0, err
+			}
+			return hosts, int64(group.MemberCount), nil
+		}
+		if err := r.requireGroup(ctx, groupID); err != nil {
+			return nil, 0, err
+		}
+	}
 	return hosts, total, nil
 }
 
 // scanGroupMemberRow scans a single row from the GetGroupMembers SELECT into a
 // *Host. It mirrors the nullable-variable pattern used by scanHostRows in
 // repository_host.go but without the aggregate port-count columns.
-func scanGroupMemberRow(rows *sql.Rows) (*Host, error) {
+func scanGroupMemberRow(rows *sql.Rows, total *int64) (*Host, error) {
 	host := &Host{}
 	var vars hostScanVars
 
@@ -414,7 +423,7 @@ func scanGroupMemberRow(rows *sql.Rows) (*Host, error) {
 		&vars.statusChangedAt,
 		&vars.previousStatus,
 		&vars.timeoutCount,
-		&host.Tags,
+		&host.Tags, total,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("scan group member row: %w", err)

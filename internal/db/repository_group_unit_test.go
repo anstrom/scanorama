@@ -7,7 +7,6 @@ import (
 	"context"
 	"database/sql/driver"
 	"fmt"
-	"regexp"
 	"testing"
 	"time"
 
@@ -389,7 +388,7 @@ func TestGroupRepository_AddHostsToGroup_DBError(t *testing.T) {
 	db, mock := newMockDB(t)
 
 	mock.ExpectQuery("SELECT EXISTS").WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
-	mock.ExpectExec("INSERT INTO host_group_members").
+	mock.ExpectQuery("INSERT INTO host_group_members").
 		WillReturnError(fmt.Errorf("foreign key violation"))
 
 	n, err := NewGroupRepository(db).AddHostsToGroup(context.Background(),
@@ -400,11 +399,23 @@ func TestGroupRepository_AddHostsToGroup_DBError(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
+func TestGroupRepository_AddHostsToGroup_MissingOrRetiredHost(t *testing.T) {
+	db, mock := newMockDB(t)
+	mock.ExpectQuery("SELECT EXISTS").WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+	mock.ExpectQuery("INSERT INTO host_group_members").
+		WillReturnRows(sqlmock.NewRows([]string{"missing", "added"}).AddRow(true, 0))
+	n, err := NewGroupRepository(db).AddHostsToGroup(context.Background(), uuid.New(), []uuid.UUID{uuid.New()})
+	require.True(t, errors.IsNotFound(err))
+	assert.Contains(t, err.Error(), "hosts not found")
+	assert.Zero(t, n)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
 func TestGroupRepository_AddHostsToGroup_UnknownHost_NotFound(t *testing.T) {
 	db, mock := newMockDB(t)
 
 	mock.ExpectQuery("SELECT EXISTS").WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
-	mock.ExpectExec("INSERT INTO host_group_members").
+	mock.ExpectQuery("INSERT INTO host_group_members").
 		WillReturnError(&pq.Error{
 			Code:       pqerror.ForeignKeyViolation,
 			Constraint: "host_group_members_host_id_fkey",
@@ -426,7 +437,7 @@ func TestGroupRepository_AddHostsToGroup_UnknownGroup_NotFound(t *testing.T) {
 	groupID := uuid.New()
 
 	mock.ExpectQuery("SELECT EXISTS").WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
-	mock.ExpectExec("INSERT INTO host_group_members").
+	mock.ExpectQuery("INSERT INTO host_group_members").
 		WillReturnError(&pq.Error{
 			Code:       pqerror.ForeignKeyViolation,
 			Constraint: "host_group_members_group_id_fkey",
@@ -447,17 +458,15 @@ func TestGroupRepository_AddHostsToGroup_Success(t *testing.T) {
 	db, mock := newMockDB(t)
 
 	mock.ExpectQuery("SELECT EXISTS").WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
-	// The repeated ID inserts one row; ON CONFLICT DO NOTHING drops the other.
+	// Repeated IDs select the same current host once.
 	hostID := uuid.New()
 	groupID := uuid.New()
 	ids := []uuid.UUID{hostID, hostID}
 	// One fixed statement whatever the number of IDs: the IDs travel as a
 	// single bound array, not as generated placeholders.
-	mock.ExpectExec(regexp.QuoteMeta(`INSERT INTO host_group_members (host_id, group_id)
-		SELECT unnest($1::uuid[]), $2
-		ON CONFLICT DO NOTHING`)).
+	mock.ExpectQuery("retired_at IS NULL .*FOR SHARE.*INSERT INTO host_group_members.*ON CONFLICT DO NOTHING").
 		WithArgs(pq.Array(ids), groupID).
-		WillReturnResult(sqlmock.NewResult(0, 1))
+		WillReturnRows(sqlmock.NewRows([]string{"missing", "added"}).AddRow(false, 1))
 
 	n, err := NewGroupRepository(db).AddHostsToGroup(context.Background(), groupID, ids)
 
@@ -543,12 +552,30 @@ func TestGroupRepository_RemoveHostsFromGroup_Success(t *testing.T) {
 
 // ── GetGroupMembers ────────────────────────────────────────────────────────
 
-func TestGroupRepository_GetGroupMembers_CountError(t *testing.T) {
+func TestGroupRepository_GetGroupMembers_EmptyPageKeepsTotal(t *testing.T) {
+	for _, tc := range []struct{ offset, limit int }{{10, 10}, {0, 0}} {
+		database, mock := newMockDB(t)
+		id := uuid.New()
+		now := time.Now().UTC()
+		mock.ExpectQuery("SELECT").WithArgs(id, tc.limit, tc.offset).
+			WillReturnRows(sqlmock.NewRows(groupMemberCols()))
+		mock.ExpectQuery("FROM host_groups").WithArgs(id).
+			WillReturnRows(sqlmock.NewRows(groupCols).AddRow(id, "office", "", "null", "", 2, now, now))
+
+		page, total, err := NewGroupRepository(database).GetGroupMembers(context.Background(), id, tc.offset, tc.limit)
+		require.NoError(t, err)
+		assert.Equal(t, []*Host{}, page)
+		assert.Equal(t, int64(2), total)
+		require.NoError(t, mock.ExpectationsWereMet())
+	}
+}
+
+func TestGroupRepository_GetGroupMembers_PastEndCountError(t *testing.T) {
 	db, mock := newMockDB(t)
+	mock.ExpectQuery("SELECT").WillReturnRows(sqlmock.NewRows(groupMemberCols()))
+	mock.ExpectQuery("FROM host_groups").WillReturnError(fmt.Errorf("timeout"))
 
-	mock.ExpectQuery("SELECT COUNT").WillReturnError(fmt.Errorf("timeout"))
-
-	_, _, err := NewGroupRepository(db).GetGroupMembers(context.Background(), uuid.New(), 0, 10)
+	_, _, err := NewGroupRepository(db).GetGroupMembers(context.Background(), uuid.New(), 10, 10)
 
 	require.Error(t, err)
 	require.NoError(t, mock.ExpectationsWereMet())
@@ -557,8 +584,7 @@ func TestGroupRepository_GetGroupMembers_CountError(t *testing.T) {
 func TestGroupRepository_GetGroupMembers_Empty(t *testing.T) {
 	db, mock := newMockDB(t)
 
-	mock.ExpectQuery("SELECT COUNT").
-		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
+	mock.ExpectQuery("SELECT").WillReturnRows(sqlmock.NewRows(groupMemberCols()))
 	mock.ExpectQuery("SELECT EXISTS").
 		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
 
@@ -575,8 +601,6 @@ func TestGroupRepository_GetGroupMembers_WithHosts(t *testing.T) {
 	now := time.Now().UTC()
 	hostID := uuid.New()
 
-	mock.ExpectQuery("SELECT COUNT").
-		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
 	mock.ExpectQuery("SELECT").
 		WillReturnRows(sqlmock.NewRows(groupMemberCols()).
 			AddRow(groupMemberRow(hostID, "10.0.0.1", "up", now)...))
@@ -595,8 +619,6 @@ func TestGroupRepository_GetGroupMembers_WithHosts(t *testing.T) {
 func TestGroupRepository_GetGroupMembers_QueryError(t *testing.T) {
 	db, mock := newMockDB(t)
 
-	mock.ExpectQuery("SELECT COUNT").
-		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(2))
 	mock.ExpectQuery("SELECT").WillReturnError(fmt.Errorf("timeout"))
 
 	_, _, err := NewGroupRepository(db).GetGroupMembers(context.Background(), uuid.New(), 0, 10)
@@ -607,7 +629,7 @@ func TestGroupRepository_GetGroupMembers_QueryError(t *testing.T) {
 
 // ── helpers ────────────────────────────────────────────────────────────────
 
-// groupMemberCols returns the 25 column names matching the GetGroupMembers SELECT.
+// groupMemberCols returns the column names matching the GetGroupMembers SELECT.
 func groupMemberCols() []string {
 	return []string{
 		"id", "ip_address", "hostname", "mac_address", "vendor",
@@ -616,11 +638,11 @@ func groupMemberCols() []string {
 		"response_time_ms", "response_time_min_ms", "response_time_max_ms", "response_time_avg_ms",
 		"ignore_scanning", "first_seen", "last_seen", "status",
 		"status_changed_at", "previous_status", "timeout_count",
-		"tags",
+		"tags", "total",
 	}
 }
 
-// groupMemberRow returns a minimal 25-value slice for a group member row.
+// groupMemberRow returns a minimal slice for a group member row.
 // Nullable columns that are not under test are set to nil.
 // Returns []driver.Value to match sqlmock v1's AddRow signature.
 func groupMemberRow(id uuid.UUID, ip, status string, ts time.Time) []driver.Value {
@@ -650,6 +672,7 @@ func groupMemberRow(id uuid.UUID, ip, status string, ts time.Time) []driver.Valu
 		nil,              // previous_status
 		0,                // timeout_count
 		pq.StringArray{}, // tags
+		int64(1),         // total
 	}
 }
 
