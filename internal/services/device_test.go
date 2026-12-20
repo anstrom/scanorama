@@ -15,10 +15,13 @@ import (
 
 // mockDeviceRepo is a test double for deviceRepository.
 type mockDeviceRepo struct {
-	device    *db.Device
-	createErr error
-	getErr    error
-	deleteErr error
+	device      *db.Device
+	createErr   error
+	getErr      error
+	deleteErr   error
+	acceptFn    func(context.Context, uuid.UUID, db.DecisionActor) error
+	dismissFn   func(context.Context, uuid.UUID, db.DecisionActor) error
+	decisionsFn func(context.Context, uuid.UUID, int, int) ([]db.DeviceDecision, int64, error)
 }
 
 func (m *mockDeviceRepo) ListDevices(_ context.Context) ([]db.DeviceSummary, error) {
@@ -47,10 +50,17 @@ func (m *mockDeviceRepo) UpdateDevice(_ context.Context, _ uuid.UUID, _ db.Updat
 func (m *mockDeviceRepo) DeleteDevice(_ context.Context, _ uuid.UUID) error  { return m.deleteErr }
 func (m *mockDeviceRepo) AttachHost(_ context.Context, _, _ uuid.UUID) error { return nil }
 func (m *mockDeviceRepo) DetachHost(_ context.Context, _, _ uuid.UUID) error { return nil }
-func (m *mockDeviceRepo) AcceptSuggestion(_ context.Context, _ uuid.UUID) error {
-	return nil
+func (m *mockDeviceRepo) AcceptSuggestion(ctx context.Context, id uuid.UUID, actor db.DecisionActor) error {
+	return m.acceptFn(ctx, id, actor)
 }
-func (m *mockDeviceRepo) DismissSuggestion(_ context.Context, _ uuid.UUID) error { return nil }
+func (m *mockDeviceRepo) DismissSuggestion(ctx context.Context, id uuid.UUID, actor db.DecisionActor) error {
+	return m.dismissFn(ctx, id, actor)
+}
+func (m *mockDeviceRepo) GetDeviceDecisions(
+	ctx context.Context, id uuid.UUID, offset, limit int,
+) ([]db.DeviceDecision, int64, error) {
+	return m.decisionsFn(ctx, id, offset, limit)
+}
 
 // ── CreateDevice ──────────────────────────────────────────────────────────
 
@@ -100,4 +110,65 @@ func TestDeviceService_ListDevices_ReturnsList(t *testing.T) {
 	result, err := svc.ListDevices(context.Background())
 	require.NoError(t, err)
 	assert.NotNil(t, result) // never nil — must serialize as []
+}
+
+func TestDeviceService_Decisions(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	id := uuid.New()
+	actor := db.DecisionActor{Kind: "api_key", Name: "Pat", APIKeyID: uuid.NewString()}
+	check := func(gotCtx context.Context, gotID uuid.UUID, gotActor db.DecisionActor) {
+		t.Helper()
+		assert.Equal(t, ctx, gotCtx)
+		assert.Equal(t, id, gotID)
+		assert.Equal(t, actor, gotActor)
+	}
+	var decisionErr error
+	var actions []string
+	repo := &mockDeviceRepo{
+		acceptFn: func(ctx context.Context, id uuid.UUID, actor db.DecisionActor) error {
+			check(ctx, id, actor)
+			actions = append(actions, "accept")
+			return decisionErr
+		},
+		dismissFn: func(ctx context.Context, id uuid.UUID, actor db.DecisionActor) error {
+			check(ctx, id, actor)
+			actions = append(actions, "dismiss")
+			return decisionErr
+		},
+	}
+	svc := NewDeviceService(repo, slog.Default())
+	require.NoError(t, svc.AcceptSuggestion(ctx, id, actor))
+	require.NoError(t, svc.DismissSuggestion(ctx, id, actor))
+	decisionErr = errors.ErrConflictWithReason("suggestion", "different decision")
+	assert.ErrorIs(t, svc.AcceptSuggestion(ctx, id, actor), decisionErr)
+	assert.ErrorIs(t, svc.DismissSuggestion(ctx, id, actor), decisionErr)
+	assert.Equal(t, []string{"accept", "dismiss", "accept", "dismiss"}, actions)
+}
+
+func TestDeviceService_GetDeviceDecisions(t *testing.T) {
+	ctx := context.Background()
+	host := uuid.New()
+	expected := []db.DeviceDecision{{SuggestionID: uuid.New(), Action: "merge"}}
+	var repoErr error
+	repo := &mockDeviceRepo{decisionsFn: func(
+		gotCtx context.Context, id uuid.UUID, offset, limit int,
+	) ([]db.DeviceDecision, int64, error) {
+		assert.Equal(t, ctx, gotCtx)
+		assert.Equal(t, host, id)
+		assert.Equal(t, 5, offset)
+		assert.Equal(t, 5, limit)
+		if repoErr != nil {
+			return nil, 0, repoErr
+		}
+		return expected, 6, nil
+	}}
+	svc := NewDeviceService(repo, slog.Default())
+	decisions, total, err := svc.GetDeviceDecisions(ctx, host, 5, 5)
+	require.NoError(t, err)
+	assert.Equal(t, expected, decisions)
+	assert.Equal(t, int64(6), total)
+	repoErr = errors.ErrNotFoundWithID("host", host.String())
+	_, _, err = svc.GetDeviceDecisions(ctx, host, 5, 5)
+	assert.ErrorIs(t, err, repoErr)
 }

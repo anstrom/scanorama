@@ -1259,7 +1259,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Accepts a device suggestion, attaching the host to the device and removing the suggestion.",
+                "description": "Links the host to the device and records the decision. Exact retries have no effect.",
                 "tags": [
                     "Devices"
                 ],
@@ -1292,13 +1292,13 @@ const docTemplate = `{
                         }
                     },
                     "404": {
-                        "description": "Not Found",
+                        "description": "Unknown or stale suggestion",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "409": {
-                        "description": "Host already linked to another device",
+                        "description": "Host already linked or suggestion resolved differently",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -1319,7 +1319,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Keeps the host separate until the match reason changes.",
+                "description": "Keeps the host separate until the match reason changes. Exact retries have no effect.",
                 "tags": [
                     "Devices"
                 ],
@@ -1352,7 +1352,13 @@ const docTemplate = `{
                         }
                     },
                     "404": {
-                        "description": "Not Found",
+                        "description": "Unknown or stale suggestion",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Suggestion resolved differently",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -4052,6 +4058,81 @@ const docTemplate = `{
                 "responses": {
                     "204": {
                         "description": "Successfully deleted"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/hosts/{hostId}/device-decisions": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "List decisions newest first. Only the reviewer's authentication method is public.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Hosts"
+                ],
+                "summary": "List device suggestion decisions for a host",
+                "operationId": "getDeviceDecisions",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Host ID",
+                        "name": "hostId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "default": 1,
+                        "description": "Page number",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "maximum": 100,
+                        "type": "integer",
+                        "default": 50,
+                        "description": "Items per page",
+                        "name": "page_size",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DeviceDecisionsResponse"
+                        }
                     },
                     "400": {
                         "description": "Bad Request",
@@ -10031,6 +10112,51 @@ const docTemplate = `{
                 }
             }
         },
+        "db.DeviceDecision": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string",
+                    "enum": [
+                        "merge",
+                        "keep_separate"
+                    ]
+                },
+                "actor_kind": {
+                    "type": "string",
+                    "enum": [
+                        "api_key",
+                        "oidc",
+                        "config_key",
+                        "unauthenticated"
+                    ]
+                },
+                "confidence_reason": {
+                    "type": "string"
+                },
+                "confidence_score": {
+                    "type": "integer"
+                },
+                "decided_at": {
+                    "type": "string"
+                },
+                "device_id": {
+                    "type": "string"
+                },
+                "device_name": {
+                    "type": "string"
+                },
+                "observed_ip": {
+                    "type": "string"
+                },
+                "suggested_at": {
+                    "type": "string"
+                },
+                "suggestion_id": {
+                    "type": "string"
+                }
+            }
+        },
         "db.DeviceDetail": {
             "type": "object",
             "properties": {
@@ -11575,6 +11701,20 @@ const docTemplate = `{
                 },
                 "name": {
                     "type": "string"
+                }
+            }
+        },
+        "handlers.DeviceDecisionsResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/db.DeviceDecision"
+                    }
+                },
+                "pagination": {
+                    "$ref": "#/definitions/handlers.PaginationInfo"
                 }
             }
         },

@@ -383,7 +383,7 @@ export interface paths {
         put?: never;
         /**
          * Accept device suggestion
-         * @description Accepts a device suggestion, attaching the host to the device and removing the suggestion.
+         * @description Links the host to the device and records the decision. Exact retries have no effect.
          */
         post: operations["acceptDeviceSuggestion"];
         delete?: never;
@@ -403,7 +403,7 @@ export interface paths {
         put?: never;
         /**
          * Dismiss device suggestion
-         * @description Keeps the host separate until the match reason changes.
+         * @description Keeps the host separate until the match reason changes. Exact retries have no effect.
          */
         post: operations["dismissDeviceSuggestion"];
         delete?: never;
@@ -874,6 +874,26 @@ export interface paths {
          * @description Remove host from inventory
          */
         delete: operations["deleteHost"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hosts/{hostId}/device-decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List device suggestion decisions for a host
+         * @description List decisions newest first. Only the reviewer's authentication method is public.
+         */
+        get: operations["getDeviceDecisions"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2466,6 +2486,20 @@ export interface components {
             notes?: string;
             updated_at?: string;
         };
+        "db.DeviceDecision": {
+            /** @enum {string} */
+            action?: "merge" | "keep_separate";
+            /** @enum {string} */
+            actor_kind?: "api_key" | "oidc" | "config_key" | "unauthenticated";
+            confidence_reason?: string;
+            confidence_score?: number;
+            decided_at?: string;
+            device_id?: string;
+            device_name?: string;
+            observed_ip?: string;
+            suggested_at?: string;
+            suggestion_id?: string;
+        };
         "db.DeviceDetail": {
             created_at?: string;
             hosts?: components["schemas"]["db.AttachedHostSummary"][];
@@ -3014,6 +3048,10 @@ export interface components {
             family?: string;
             generation?: string;
             name?: string;
+        };
+        "handlers.DeviceDecisionsResponse": {
+            data?: components["schemas"]["db.DeviceDecision"][];
+            pagination?: components["schemas"]["handlers.PaginationInfo"];
         };
         "handlers.DeviceListResponse": {
             devices?: components["schemas"]["db.DeviceSummary"][];
@@ -5329,7 +5367,7 @@ export interface operations {
                     "*/*": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
-            /** @description Not Found */
+            /** @description Unknown or stale suggestion */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -5338,7 +5376,7 @@ export interface operations {
                     "*/*": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
-            /** @description Host already linked to another device */
+            /** @description Host already linked or suggestion resolved differently */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -5395,8 +5433,17 @@ export interface operations {
                     "*/*": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
-            /** @description Not Found */
+            /** @description Unknown or stale suggestion */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Suggestion resolved differently */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -7550,6 +7597,70 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    getDeviceDecisions: {
+        parameters: {
+            query?: {
+                /** @description Page number */
+                page?: number;
+                /** @description Items per page */
+                page_size?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Host ID */
+                hostId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.DeviceDecisionsResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
         };

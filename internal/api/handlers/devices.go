@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/gorilla/mux"
 
+	"github.com/anstrom/scanorama/internal/api/middleware"
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/metrics"
@@ -249,14 +250,14 @@ func (h *DeviceHandler) DetachHost(w http.ResponseWriter, r *http.Request) {
 // AcceptSuggestion handles POST /api/v1/devices/suggestions/{id}/accept.
 //
 //	@Summary	Accept device suggestion
-//	@Description	Accepts a device suggestion, attaching the host to the device and removing the suggestion.
+//	@Description	Links the host to the device and records the decision. Exact retries have no effect.
 //	@Tags	Devices
 //	@Param	id  path  string  true  "Suggestion ID" format(uuid)
 //	@Success	204 "Successfully accepted"
 //	@Failure	400 {object} ErrorResponse
 //	@Failure	401 {object} ErrorResponse
-//	@Failure	404 {object} ErrorResponse
-//	@Failure	409 {object} ErrorResponse "Host already linked to another device"
+//	@Failure	404 {object} ErrorResponse "Unknown or stale suggestion"
+//	@Failure	409 {object} ErrorResponse "Host already linked or suggestion resolved differently"
 //	@Failure	500 {object} ErrorResponse
 //	@Security	ApiKeyAuth
 //	@Router	/devices/suggestions/{id}/accept [post]
@@ -267,7 +268,7 @@ func (h *DeviceHandler) AcceptSuggestion(w http.ResponseWriter, r *http.Request)
 		writeError(w, r, http.StatusBadRequest, err)
 		return
 	}
-	if err := h.svc.AcceptSuggestion(r.Context(), id); err != nil {
+	if err := h.svc.AcceptSuggestion(r.Context(), id, middleware.DecisionActor(r.Context())); err != nil {
 		handleDatabaseError(w, r, err, "accept", "suggestion", h.logger)
 		return
 	}
@@ -277,13 +278,14 @@ func (h *DeviceHandler) AcceptSuggestion(w http.ResponseWriter, r *http.Request)
 // DismissSuggestion handles POST /api/v1/devices/suggestions/{id}/dismiss.
 //
 //	@Summary	Dismiss device suggestion
-//	@Description	Keeps the host separate until the match reason changes.
+//	@Description	Keeps the host separate until the match reason changes. Exact retries have no effect.
 //	@Tags	Devices
 //	@Param	id  path  string  true  "Suggestion ID" format(uuid)
 //	@Success	204 "Successfully dismissed"
 //	@Failure	400 {object} ErrorResponse
 //	@Failure	401 {object} ErrorResponse
-//	@Failure	404 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse "Unknown or stale suggestion"
+//	@Failure	409 {object} ErrorResponse "Suggestion resolved differently"
 //	@Failure	500 {object} ErrorResponse
 //	@Security	ApiKeyAuth
 //	@Router	/devices/suggestions/{id}/dismiss [post]
@@ -294,7 +296,7 @@ func (h *DeviceHandler) DismissSuggestion(w http.ResponseWriter, r *http.Request
 		writeError(w, r, http.StatusBadRequest, err)
 		return
 	}
-	if err := h.svc.DismissSuggestion(r.Context(), id); err != nil {
+	if err := h.svc.DismissSuggestion(r.Context(), id, middleware.DecisionActor(r.Context())); err != nil {
 		handleDatabaseError(w, r, err, "dismiss", "suggestion", h.logger)
 		return
 	}

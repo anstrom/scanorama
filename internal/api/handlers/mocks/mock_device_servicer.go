@@ -43,17 +43,17 @@ func (m *MockDeviceServicer) EXPECT() *MockDeviceServicerMockRecorder {
 }
 
 // AcceptSuggestion mocks base method.
-func (m *MockDeviceServicer) AcceptSuggestion(ctx context.Context, suggestionID uuid.UUID) error {
+func (m *MockDeviceServicer) AcceptSuggestion(ctx context.Context, suggestionID uuid.UUID, actor db.DecisionActor) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "AcceptSuggestion", ctx, suggestionID)
+	ret := m.ctrl.Call(m, "AcceptSuggestion", ctx, suggestionID, actor)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // AcceptSuggestion indicates an expected call of AcceptSuggestion.
-func (mr *MockDeviceServicerMockRecorder) AcceptSuggestion(ctx, suggestionID any) *MockDeviceServicerAcceptSuggestionCall {
+func (mr *MockDeviceServicerMockRecorder) AcceptSuggestion(ctx, suggestionID, actor any) *MockDeviceServicerAcceptSuggestionCall {
 	mr.mock.ctrl.T.Helper()
-	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AcceptSuggestion", reflect.TypeOf((*MockDeviceServicer)(nil).AcceptSuggestion), ctx, suggestionID)
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AcceptSuggestion", reflect.TypeOf((*MockDeviceServicer)(nil).AcceptSuggestion), ctx, suggestionID, actor)
 	return &MockDeviceServicerAcceptSuggestionCall{Call: call}
 }
 
@@ -69,13 +69,13 @@ func (c *MockDeviceServicerAcceptSuggestionCall) Return(arg0 error) *MockDeviceS
 }
 
 // Do rewrite *gomock.Call.Do
-func (c *MockDeviceServicerAcceptSuggestionCall) Do(f func(context.Context, uuid.UUID) error) *MockDeviceServicerAcceptSuggestionCall {
+func (c *MockDeviceServicerAcceptSuggestionCall) Do(f func(context.Context, uuid.UUID, db.DecisionActor) error) *MockDeviceServicerAcceptSuggestionCall {
 	c.Call = c.Call.Do(f)
 	return c
 }
 
 // DoAndReturn rewrite *gomock.Call.DoAndReturn
-func (c *MockDeviceServicerAcceptSuggestionCall) DoAndReturn(f func(context.Context, uuid.UUID) error) *MockDeviceServicerAcceptSuggestionCall {
+func (c *MockDeviceServicerAcceptSuggestionCall) DoAndReturn(f func(context.Context, uuid.UUID, db.DecisionActor) error) *MockDeviceServicerAcceptSuggestionCall {
 	c.Call = c.Call.DoAndReturn(f)
 	return c
 }
@@ -234,17 +234,17 @@ func (c *MockDeviceServicerDetachHostCall) DoAndReturn(f func(context.Context, u
 }
 
 // DismissSuggestion mocks base method.
-func (m *MockDeviceServicer) DismissSuggestion(ctx context.Context, suggestionID uuid.UUID) error {
+func (m *MockDeviceServicer) DismissSuggestion(ctx context.Context, suggestionID uuid.UUID, actor db.DecisionActor) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "DismissSuggestion", ctx, suggestionID)
+	ret := m.ctrl.Call(m, "DismissSuggestion", ctx, suggestionID, actor)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // DismissSuggestion indicates an expected call of DismissSuggestion.
-func (mr *MockDeviceServicerMockRecorder) DismissSuggestion(ctx, suggestionID any) *MockDeviceServicerDismissSuggestionCall {
+func (mr *MockDeviceServicerMockRecorder) DismissSuggestion(ctx, suggestionID, actor any) *MockDeviceServicerDismissSuggestionCall {
 	mr.mock.ctrl.T.Helper()
-	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DismissSuggestion", reflect.TypeOf((*MockDeviceServicer)(nil).DismissSuggestion), ctx, suggestionID)
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DismissSuggestion", reflect.TypeOf((*MockDeviceServicer)(nil).DismissSuggestion), ctx, suggestionID, actor)
 	return &MockDeviceServicerDismissSuggestionCall{Call: call}
 }
 
@@ -260,13 +260,53 @@ func (c *MockDeviceServicerDismissSuggestionCall) Return(arg0 error) *MockDevice
 }
 
 // Do rewrite *gomock.Call.Do
-func (c *MockDeviceServicerDismissSuggestionCall) Do(f func(context.Context, uuid.UUID) error) *MockDeviceServicerDismissSuggestionCall {
+func (c *MockDeviceServicerDismissSuggestionCall) Do(f func(context.Context, uuid.UUID, db.DecisionActor) error) *MockDeviceServicerDismissSuggestionCall {
 	c.Call = c.Call.Do(f)
 	return c
 }
 
 // DoAndReturn rewrite *gomock.Call.DoAndReturn
-func (c *MockDeviceServicerDismissSuggestionCall) DoAndReturn(f func(context.Context, uuid.UUID) error) *MockDeviceServicerDismissSuggestionCall {
+func (c *MockDeviceServicerDismissSuggestionCall) DoAndReturn(f func(context.Context, uuid.UUID, db.DecisionActor) error) *MockDeviceServicerDismissSuggestionCall {
+	c.Call = c.Call.DoAndReturn(f)
+	return c
+}
+
+// GetDeviceDecisions mocks base method.
+func (m *MockDeviceServicer) GetDeviceDecisions(ctx context.Context, hostID uuid.UUID, offset, limit int) ([]db.DeviceDecision, int64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetDeviceDecisions", ctx, hostID, offset, limit)
+	ret0, _ := ret[0].([]db.DeviceDecision)
+	ret1, _ := ret[1].(int64)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
+}
+
+// GetDeviceDecisions indicates an expected call of GetDeviceDecisions.
+func (mr *MockDeviceServicerMockRecorder) GetDeviceDecisions(ctx, hostID, offset, limit any) *MockDeviceServicerGetDeviceDecisionsCall {
+	mr.mock.ctrl.T.Helper()
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetDeviceDecisions", reflect.TypeOf((*MockDeviceServicer)(nil).GetDeviceDecisions), ctx, hostID, offset, limit)
+	return &MockDeviceServicerGetDeviceDecisionsCall{Call: call}
+}
+
+// MockDeviceServicerGetDeviceDecisionsCall wrap *gomock.Call
+type MockDeviceServicerGetDeviceDecisionsCall struct {
+	*gomock.Call
+}
+
+// Return rewrite *gomock.Call.Return
+func (c *MockDeviceServicerGetDeviceDecisionsCall) Return(arg0 []db.DeviceDecision, arg1 int64, arg2 error) *MockDeviceServicerGetDeviceDecisionsCall {
+	c.Call = c.Call.Return(arg0, arg1, arg2)
+	return c
+}
+
+// Do rewrite *gomock.Call.Do
+func (c *MockDeviceServicerGetDeviceDecisionsCall) Do(f func(context.Context, uuid.UUID, int, int) ([]db.DeviceDecision, int64, error)) *MockDeviceServicerGetDeviceDecisionsCall {
+	c.Call = c.Call.Do(f)
+	return c
+}
+
+// DoAndReturn rewrite *gomock.Call.DoAndReturn
+func (c *MockDeviceServicerGetDeviceDecisionsCall) DoAndReturn(f func(context.Context, uuid.UUID, int, int) ([]db.DeviceDecision, int64, error)) *MockDeviceServicerGetDeviceDecisionsCall {
 	c.Call = c.Call.DoAndReturn(f)
 	return c
 }

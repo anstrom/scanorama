@@ -20,8 +20,9 @@ type deviceRepository interface {
 	DeleteDevice(ctx context.Context, id uuid.UUID) error
 	AttachHost(ctx context.Context, deviceID, hostID uuid.UUID) error
 	DetachHost(ctx context.Context, deviceID, hostID uuid.UUID) error
-	AcceptSuggestion(ctx context.Context, suggestionID uuid.UUID) error
-	DismissSuggestion(ctx context.Context, suggestionID uuid.UUID) error
+	AcceptSuggestion(ctx context.Context, suggestionID uuid.UUID, actor db.DecisionActor) error
+	DismissSuggestion(ctx context.Context, suggestionID uuid.UUID, actor db.DecisionActor) error
+	GetDeviceDecisions(ctx context.Context, hostID uuid.UUID, offset, limit int) ([]db.DeviceDecision, int64, error)
 }
 
 // DeviceService handles business logic for device management.
@@ -81,11 +82,22 @@ func (s *DeviceService) DetachHost(ctx context.Context, deviceID, hostID uuid.UU
 }
 
 // AcceptSuggestion attaches the host to the device and removes the suggestion row.
-func (s *DeviceService) AcceptSuggestion(ctx context.Context, suggestionID uuid.UUID) error {
-	return s.repo.AcceptSuggestion(ctx, suggestionID)
+func (s *DeviceService) AcceptSuggestion(
+	ctx context.Context, suggestionID uuid.UUID, actor db.DecisionActor,
+) error {
+	return s.repo.AcceptSuggestion(ctx, suggestionID, actor)
 }
 
 // DismissSuggestion marks a suggestion as dismissed without attaching.
-func (s *DeviceService) DismissSuggestion(ctx context.Context, suggestionID uuid.UUID) error {
-	return s.repo.DismissSuggestion(ctx, suggestionID)
+func (s *DeviceService) DismissSuggestion(
+	ctx context.Context, suggestionID uuid.UUID, actor db.DecisionActor,
+) error {
+	return s.repo.DismissSuggestion(ctx, suggestionID, actor)
+}
+
+// GetDeviceDecisions returns the decision history for one address record.
+func (s *DeviceService) GetDeviceDecisions(
+	ctx context.Context, hostID uuid.UUID, offset, limit int,
+) ([]db.DeviceDecision, int64, error) {
+	return s.repo.GetDeviceDecisions(ctx, hostID, offset, limit)
 }
