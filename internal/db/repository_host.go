@@ -1582,7 +1582,7 @@ func (r *HostRepository) RecalculateKnowledgeScore(ctx context.Context, hostID u
 				EXISTS(SELECT 1 FROM host_snmp_data sd WHERE sd.host_id = h.id)
 			) THEN 20 ELSE 0 END
 		)
-		WHERE h.id = $1
+		WHERE h.id = $1 AND h.retired_at IS NULL
 	`
 	_, err := r.db.ExecContext(ctx, query, hostID)
 	if err != nil {

@@ -45,7 +45,7 @@ const deviceTypeHostQuery = `
 		COALESCE(sd.sys_name, '')
 	FROM hosts h
 	LEFT JOIN host_snmp_data sd ON sd.host_id = h.id
-	WHERE h.id = $1`
+	WHERE h.id = $1 AND h.retired_at IS NULL`
 
 // deviceTypePortsQuery returns ports whose latest observation is open or
 // closed, with their port catalog category when the catalog knows the port
@@ -240,7 +240,7 @@ func (r *HostRepository) ReclassifyDeviceType(ctx context.Context, hostID uuid.U
 	}
 	if !applied {
 		return errors.ErrConflictWithReason("host",
-			"its device type is set manually; switch it to automatic to reclassify")
+			"the host is no longer current or its device type is set manually")
 	}
 	return nil
 }
@@ -271,7 +271,7 @@ func (r *HostRepository) refreshDeviceType(ctx context.Context, hostID uuid.UUID
 		    device_type_source = 'inferred',
 		    device_type_confidence = $3,
 		    device_type_evidence = $4
-		WHERE id = $1
+		WHERE id = $1 AND retired_at IS NULL
 		  AND device_type_source IS DISTINCT FROM 'manual'`,
 		hostID, string(res.Type), res.Confidence, JSONB(evidence))
 	if err != nil {
@@ -281,7 +281,7 @@ func (r *HostRepository) refreshDeviceType(ctx context.Context, hostID uuid.UUID
 	if err != nil {
 		return false, fmt.Errorf("update inferred device type: rows affected: %w", err)
 	}
-	// Zero rows: a manual type was saved while the host was classified.
+	// A manual override or retirement during classification takes precedence.
 	return n > 0, nil
 }
 
@@ -293,12 +293,12 @@ const (
 		UPDATE hosts
 		SET device_type = $2, device_type_source = 'manual', device_type_confidence = NULL,
 		    device_type_evidence = $3
-		WHERE id = ANY($1::uuid[])`
+		WHERE id = ANY($1::uuid[]) AND retired_at IS NULL`
 	clearDeviceTypeSQL = `
 		UPDATE hosts
 		SET device_type = NULL, device_type_source = NULL, device_type_confidence = NULL,
 		    device_type_evidence = NULL
-		WHERE id = ANY($1::uuid[])`
+		WHERE id = ANY($1::uuid[]) AND retired_at IS NULL`
 )
 
 // SetManualDeviceType sets a user-chosen device type, or clears the
@@ -330,7 +330,7 @@ func (r *HostRepository) SetManualDeviceType(
 // A failed reclassification leaves that host unclassified (it reads as
 // unknown until the next scan or backfill) and is logged, not returned.
 // A non-empty reason is kept with a manual type, as in SetManualDeviceType.
-// Returns how many of the hosts exist.
+// Returns how many current hosts matched.
 func (r *HostRepository) BulkSetDeviceType(
 	ctx context.Context, ids []uuid.UUID, t *devicetype.Type, reason string,
 ) (int64, error) {
@@ -393,7 +393,7 @@ func (r *HostRepository) setDeviceType(
 func (r *HostRepository) ListUnclassifiedHostIDs(ctx context.Context, limit int) ([]uuid.UUID, error) {
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT id FROM hosts
-		WHERE device_type_source IS NULL
+		WHERE device_type_source IS NULL AND retired_at IS NULL
 		ORDER BY last_seen DESC
 		LIMIT $1`, limit)
 	if err != nil {

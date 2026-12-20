@@ -19,7 +19,7 @@ type HostMAC struct {
 func (r *HostRepository) ListHostsMissingVendor(ctx context.Context, after uuid.UUID, limit int) ([]HostMAC, error) {
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT id, mac_address::text FROM hosts
-		WHERE mac_address IS NOT NULL
+		WHERE mac_address IS NOT NULL AND retired_at IS NULL
 		  AND (vendor IS NULL OR vendor = '')
 		  AND id > $1
 		ORDER BY id
@@ -49,7 +49,7 @@ func (r *HostRepository) ListHostsMissingVendor(ctx context.Context, after uuid.
 func (r *HostRepository) SetVendorIfEmpty(ctx context.Context, id uuid.UUID, vendor string) (bool, error) {
 	res, err := r.db.ExecContext(ctx, `
 		UPDATE hosts SET vendor = $2
-		WHERE id = $1 AND (vendor IS NULL OR vendor = '')`, id, vendor)
+		WHERE id = $1 AND retired_at IS NULL AND (vendor IS NULL OR vendor = '')`, id, vendor)
 	if err != nil {
 		return false, sanitizeDBError("set host vendor", err)
 	}
