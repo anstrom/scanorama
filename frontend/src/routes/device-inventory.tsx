@@ -1,3 +1,4 @@
+import { matchesDevice } from "../lib/device-search";
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { Cpu, Network } from "lucide-react";
@@ -37,17 +38,8 @@ export function DeviceInventoryPage() {
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const term = search.trim().toLowerCase();
-  const matches = (devices.data ?? []).filter(
-    (device) =>
-      !term ||
-      device.name?.toLowerCase().includes(term) ||
-      device.id?.toLowerCase().includes(term) ||
-      device.tags?.some((tag) => tag.toLowerCase().includes(term)) ||
-      device.manual_os_family?.toLowerCase().includes(term) ||
-      (device.manual_device_type &&
-        deviceTypeLabel(device.manual_device_type)
-          .toLowerCase()
-          .includes(term)),
+  const matches = (devices.data ?? []).filter((device) =>
+    matchesDevice(device, term),
   );
   const pages = Math.ceil(matches.length / PAGE_SIZE);
   const current = Math.min(page, Math.max(pages, 1));
@@ -89,9 +81,9 @@ export function DeviceInventoryPage() {
       ) : !devices.data?.length ? (
         <div className="space-y-1 text-sm text-text-secondary">
           <p>
-            No devices identified yet. Scanorama checks for named hosts every minute.
-            Refresh this page to see new devices. Unassigned addresses remain searchable in
-            Hosts.
+            No devices identified yet. Scanorama checks for named hosts every
+            minute. Refresh this page to see new devices. Unassigned addresses
+            remain searchable in Hosts.
           </p>
           {canIdentify && (
             <p>
@@ -114,13 +106,17 @@ export function DeviceInventoryPage() {
             className={controlStyles.field}
             type="search"
             aria-label="Search devices"
-            placeholder="Name, ID, tag, type or OS"
+            placeholder="Name, IP, MAC, vendor, ID, tag, type or OS"
             value={search}
             onChange={(event) => {
               setSearch(event.target.value);
               setPage(1);
             }}
           />
+          <p className="text-xs text-text-muted">
+            Named hosts get separate devices, even when names match. Open an
+            unassigned address in Hosts to review it.
+          </p>
           <TableCard
             footer={
               pages > 1 && (
@@ -137,12 +133,13 @@ export function DeviceInventoryPage() {
             <DataTable aria-label="Devices">
               <TableHead>
                 <Th>Device</Th>
-                <Th className="text-right">Current IPs</Th>
-                <Th className="text-right">Known MACs</Th>
+                <Th>Current IPs</Th>
+                <Th>Observed MAC</Th>
+                <Th>Vendor</Th>
               </TableHead>
               <tbody>
                 {matches.length === 0 && (
-                  <TableMessage colSpan={3}>No matching devices.</TableMessage>
+                  <TableMessage colSpan={4}>No matching devices.</TableMessage>
                 )}
                 {matches.slice(start, start + PAGE_SIZE).map((device) => (
                   <tr key={device.id} className={tableStyles.row}>
@@ -155,7 +152,9 @@ export function DeviceInventoryPage() {
                         >
                           {device.name?.trim() || "Unnamed device"}
                           <span className="block font-mono text-[11px] text-text-muted">
-                            {device.id}
+                            <span title={device.id}>
+                              {device.id.slice(0, 8)}
+                            </span>
                           </span>
                         </Link>
                       ) : (
@@ -163,8 +162,11 @@ export function DeviceInventoryPage() {
                       )}
                       <div className="text-text-secondary break-words">
                         {[
-                          device.manual_device_type &&
-                            deviceTypeLabel(device.manual_device_type),
+                          device.manual_device_type
+                            ? deviceTypeLabel(device.manual_device_type)
+                            : device.addresses?.length === 1 &&
+                              device.addresses[0].device_type &&
+                              deviceTypeLabel(device.addresses[0].device_type),
                           device.manual_os_family,
                           ...(device.tags ?? []),
                         ]
@@ -172,12 +174,26 @@ export function DeviceInventoryPage() {
                           .join(" · ")}
                       </div>
                     </Td>
-                    <Td className="text-right tabular-nums">
-                      {device.host_count ?? "—"}
-                    </Td>
-                    <Td className="text-right tabular-nums">
-                      {device.mac_count ?? "—"}
-                    </Td>
+                    {(["address", "mac", "vendor"] as const).map((key) => (
+                      <Td key={key} className="whitespace-nowrap">
+                        {device.addresses?.length
+                          ? device.addresses.map((a) => (
+                              <div
+                                key={a.address}
+                                className={
+                                  key === "vendor"
+                                    ? "leading-6"
+                                    : "font-mono text-xs leading-6"
+                                }
+                              >
+                                {a[key] || "—"}
+                              </div>
+                            ))
+                          : key === "address"
+                            ? "No current IP"
+                            : "—"}
+                      </Td>
+                    ))}
                   </tr>
                 ))}
               </tbody>
