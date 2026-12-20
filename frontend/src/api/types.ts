@@ -357,7 +357,7 @@ export interface paths {
         };
         /**
          * List devices
-         * @description Returns all known devices with MAC and host counts.
+         * @description Returns devices with address and MAC counts, device tags and any manual type and OS family.
          */
         get: operations["listDevices"];
         put?: never;
@@ -443,12 +443,17 @@ export interface paths {
         };
         /**
          * Get device
-         * @description Returns the full device view including known MACs, known names, and attached hosts.
+         * @description Returns device settings, known MACs, known names and attached hosts.
+         *     Device tags and manual classifications are independent of host settings.
          */
         get: operations["getDevice"];
         /**
          * Update device
-         * @description Updates a device name and/or notes. Omitted fields are left unchanged.
+         * @description Updates device settings without changing attached addresses or their scan exclusions.
+         *     Omit a setting to keep it. Send tags as an empty array to clear them.
+         *     Supply manual_device_type with its optional reason, or manual_os_family with its
+         *     optional name, version and reason. Each choice replaces all details in its group.
+         *     Send "unset" for either choice to clear that group. "unknown" is a manual device type.
          */
         put: operations["updateDevice"];
         post?: never;
@@ -2755,8 +2760,17 @@ export interface components {
         "db.Device": {
             created_at?: string;
             id?: string;
+            /** @enum {string} */
+            manual_device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "appliance" | "climate" | "energy" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
+            manual_device_type_reason?: string;
+            /** @enum {string} */
+            manual_os_family?: "Linux" | "Windows" | "macOS" | "iOS" | "Android" | "BSD" | "Embedded" | "Other";
+            manual_os_name?: string;
+            manual_os_reason?: string;
+            manual_os_version?: string;
             name?: string;
             notes?: string;
+            tags?: string[];
             updated_at?: string;
         };
         "db.DeviceAddressAssignment": {
@@ -2794,8 +2808,17 @@ export interface components {
             id?: string;
             known_macs?: components["schemas"]["db.DeviceKnownMAC"][];
             known_names?: components["schemas"]["db.DeviceKnownName"][];
+            /** @enum {string} */
+            manual_device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "appliance" | "climate" | "energy" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
+            manual_device_type_reason?: string;
+            /** @enum {string} */
+            manual_os_family?: "Linux" | "Windows" | "macOS" | "iOS" | "Android" | "BSD" | "Embedded" | "Other";
+            manual_os_name?: string;
+            manual_os_reason?: string;
+            manual_os_version?: string;
             name?: string;
             notes?: string;
+            tags?: string[];
             updated_at?: string;
         };
         "db.DeviceKnownMAC": {
@@ -2828,7 +2851,12 @@ export interface components {
             host_count?: number;
             id?: string;
             mac_count?: number;
+            /** @enum {string} */
+            manual_device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "appliance" | "climate" | "energy" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
+            /** @enum {string} */
+            manual_os_family?: "Linux" | "Windows" | "macOS" | "iOS" | "Android" | "BSD" | "Embedded" | "Other";
             name?: string;
+            tags?: string[];
         };
         "db.DiffHost": {
             first_seen?: string;
@@ -3245,8 +3273,17 @@ export interface components {
             value?: string;
         };
         "db.UpdateDeviceInput": {
+            /** @enum {string} */
+            manual_device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "appliance" | "climate" | "energy" | "iot" | "smart_home" | "game_console" | "voip" | "unknown" | "unset";
+            manual_device_type_reason?: string;
+            /** @enum {string} */
+            manual_os_family?: "Linux" | "Windows" | "macOS" | "iOS" | "Android" | "BSD" | "Embedded" | "Other" | "unset";
+            manual_os_name?: string;
+            manual_os_reason?: string;
+            manual_os_version?: string;
             name?: string;
             notes?: string;
+            tags?: string[];
         };
         "db.WebhookCreateResponse": {
             created_at?: string;

@@ -1171,7 +1171,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Returns all known devices with MAC and host counts.",
+                "description": "Returns devices with address and MAC counts, device tags and any manual type and OS family.",
                 "produces": [
                     "application/json"
                 ],
@@ -1446,7 +1446,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Returns the full device view including known MACs, known names, and attached hosts.",
+                "description": "Returns device settings, known MACs, known names and attached hosts.\nDevice tags and manual classifications are independent of host settings.",
                 "produces": [
                     "application/json"
                 ],
@@ -1504,7 +1504,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Updates a device name and/or notes. Omitted fields are left unchanged.",
+                "description": "Updates device settings without changing attached addresses or their scan exclusions.\nOmit a setting to keep it. Send tags as an empty array to clear them.\nSupply manual_device_type with its optional reason, or manual_os_family with its\noptional name, version and reason. Each choice replaces all details in its group.\nSend \"unset\" for either choice to clear that group. \"unknown\" is a manual device type.",
                 "consumes": [
                     "application/json"
                 ],
@@ -10892,11 +10892,73 @@ const docTemplate = `{
                 "id": {
                     "type": "string"
                 },
+                "manual_device_type": {
+                    "type": "string",
+                    "enum": [
+                        "router",
+                        "switch",
+                        "access_point",
+                        "firewall",
+                        "server",
+                        "workstation",
+                        "laptop",
+                        "hypervisor",
+                        "nas",
+                        "printer",
+                        "camera",
+                        "phone",
+                        "tablet",
+                        "tv_media",
+                        "appliance",
+                        "climate",
+                        "energy",
+                        "iot",
+                        "smart_home",
+                        "game_console",
+                        "voip",
+                        "unknown"
+                    ]
+                },
+                "manual_device_type_reason": {
+                    "type": "string",
+                    "maxLength": 500
+                },
+                "manual_os_family": {
+                    "type": "string",
+                    "enum": [
+                        "Linux",
+                        "Windows",
+                        "macOS",
+                        "iOS",
+                        "Android",
+                        "BSD",
+                        "Embedded",
+                        "Other"
+                    ]
+                },
+                "manual_os_name": {
+                    "type": "string",
+                    "maxLength": 100
+                },
+                "manual_os_reason": {
+                    "type": "string",
+                    "maxLength": 500
+                },
+                "manual_os_version": {
+                    "type": "string",
+                    "maxLength": 100
+                },
                 "name": {
                     "type": "string"
                 },
                 "notes": {
                     "type": "string"
+                },
+                "tags": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "updated_at": {
                     "type": "string"
@@ -11026,11 +11088,73 @@ const docTemplate = `{
                         "$ref": "#/definitions/db.DeviceKnownName"
                     }
                 },
+                "manual_device_type": {
+                    "type": "string",
+                    "enum": [
+                        "router",
+                        "switch",
+                        "access_point",
+                        "firewall",
+                        "server",
+                        "workstation",
+                        "laptop",
+                        "hypervisor",
+                        "nas",
+                        "printer",
+                        "camera",
+                        "phone",
+                        "tablet",
+                        "tv_media",
+                        "appliance",
+                        "climate",
+                        "energy",
+                        "iot",
+                        "smart_home",
+                        "game_console",
+                        "voip",
+                        "unknown"
+                    ]
+                },
+                "manual_device_type_reason": {
+                    "type": "string",
+                    "maxLength": 500
+                },
+                "manual_os_family": {
+                    "type": "string",
+                    "enum": [
+                        "Linux",
+                        "Windows",
+                        "macOS",
+                        "iOS",
+                        "Android",
+                        "BSD",
+                        "Embedded",
+                        "Other"
+                    ]
+                },
+                "manual_os_name": {
+                    "type": "string",
+                    "maxLength": 100
+                },
+                "manual_os_reason": {
+                    "type": "string",
+                    "maxLength": 500
+                },
+                "manual_os_version": {
+                    "type": "string",
+                    "maxLength": 100
+                },
                 "name": {
                     "type": "string"
                 },
                 "notes": {
                     "type": "string"
+                },
+                "tags": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "updated_at": {
                     "type": "string"
@@ -11128,8 +11252,54 @@ const docTemplate = `{
                 "mac_count": {
                     "type": "integer"
                 },
+                "manual_device_type": {
+                    "type": "string",
+                    "enum": [
+                        "router",
+                        "switch",
+                        "access_point",
+                        "firewall",
+                        "server",
+                        "workstation",
+                        "laptop",
+                        "hypervisor",
+                        "nas",
+                        "printer",
+                        "camera",
+                        "phone",
+                        "tablet",
+                        "tv_media",
+                        "appliance",
+                        "climate",
+                        "energy",
+                        "iot",
+                        "smart_home",
+                        "game_console",
+                        "voip",
+                        "unknown"
+                    ]
+                },
+                "manual_os_family": {
+                    "type": "string",
+                    "enum": [
+                        "Linux",
+                        "Windows",
+                        "macOS",
+                        "iOS",
+                        "Android",
+                        "BSD",
+                        "Embedded",
+                        "Other"
+                    ]
+                },
                 "name": {
                     "type": "string"
+                },
+                "tags": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },
@@ -12377,11 +12547,75 @@ const docTemplate = `{
         "db.UpdateDeviceInput": {
             "type": "object",
             "properties": {
+                "manual_device_type": {
+                    "type": "string",
+                    "enum": [
+                        "router",
+                        "switch",
+                        "access_point",
+                        "firewall",
+                        "server",
+                        "workstation",
+                        "laptop",
+                        "hypervisor",
+                        "nas",
+                        "printer",
+                        "camera",
+                        "phone",
+                        "tablet",
+                        "tv_media",
+                        "appliance",
+                        "climate",
+                        "energy",
+                        "iot",
+                        "smart_home",
+                        "game_console",
+                        "voip",
+                        "unknown",
+                        "unset"
+                    ]
+                },
+                "manual_device_type_reason": {
+                    "type": "string",
+                    "maxLength": 500
+                },
+                "manual_os_family": {
+                    "type": "string",
+                    "enum": [
+                        "Linux",
+                        "Windows",
+                        "macOS",
+                        "iOS",
+                        "Android",
+                        "BSD",
+                        "Embedded",
+                        "Other",
+                        "unset"
+                    ]
+                },
+                "manual_os_name": {
+                    "type": "string",
+                    "maxLength": 100
+                },
+                "manual_os_reason": {
+                    "type": "string",
+                    "maxLength": 500
+                },
+                "manual_os_version": {
+                    "type": "string",
+                    "maxLength": 100
+                },
                 "name": {
                     "type": "string"
                 },
                 "notes": {
                     "type": "string"
+                },
+                "tags": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },
