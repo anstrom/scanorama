@@ -47,6 +47,7 @@ type AutomaticDeviceLink struct {
 // DeviceAddressAssignment is one uninterrupted inventory link. A missing
 // LinkedAt means the link already existed when tracking started.
 type DeviceAddressAssignment struct {
+	RecordedDeviceID uuid.UUID `json:"recorded_device_id"`
 	// Only a current assignment can be reviewed. Zero is a valid initial revision.
 	IdentityRevision *int64              `json:"identity_revision,omitempty"`
 	CurrentMAC       *string             `json:"current_mac,omitempty"`
@@ -70,20 +71,22 @@ type DeviceAddressAssignment struct {
 // attributed to this device and address during the tracked interval count.
 // A detached host may now describe a different device, so only link to a
 // matching current host or the record retired at this exact boundary.
-const deviceAssignmentsSQL = `
-	WITH page AS (
-		SELECT * FROM device_address_assignments WHERE device_id=$1
+const deviceAssignmentsSQL = deviceHistoryCTE + `
+	page AS (
+		SELECT * FROM device_address_assignments WHERE device_id IN (SELECT id FROM history_devices)
 		ORDER BY (ended_at IS NULL) DESC, recorded_at DESC, id LIMIT $2 OFFSET $3
 	)
-	SELECT (SELECT count(*) FROM device_address_assignments WHERE device_id=d.id),
+	SELECT (SELECT count(*) FROM device_address_assignments WHERE device_id IN (SELECT id FROM history_devices)),
 		COALESCE((SELECT json_agg(json_build_object(
+			'recorded_device_id', a.device_id,
 			'id', a.id, 'host_id', a.host_id, 'ip_address', abbrev(a.ip_address), 'networks', a.networks,
 			'recorded_at', to_char(a.recorded_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
 			'linked_at', to_char(a.linked_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
 			'ended_at', to_char(a.ended_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
 			'end_reason', a.end_reason, 'host_available', h.id IS NOT NULL,
-			'identity_revision', CASE WHEN a.ended_at IS NULL AND h.id IS NOT NULL THEN COALESCE(v.revision,0) END,
-            'current_mac', CASE WHEN a.ended_at IS NULL THEN h.mac_address::text END,
+			'identity_revision', CASE WHEN a.device_id=$1 AND a.ended_at IS NULL AND h.id IS NOT NULL
+				THEN COALESCE(v.revision,0) END,
+            'current_mac', CASE WHEN a.device_id=$1 AND a.ended_at IS NULL THEN h.mac_address::text END,
             'automatic_link', CASE WHEN prior.id IS NOT NULL THEN json_build_object(
 				'reason', e.reason, 'prior_assignment_id', prior.id, 'observed_mac', e.observed_mac,
 				'observed_network_id', e.observed_network_id, 'observed_network', e.observed_network::text,

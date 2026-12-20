@@ -492,11 +492,11 @@ func TestDeviceAssignmentQueryErrors(t *testing.T) {
 	database, mock := newMockDB(t)
 	repo := NewDeviceRepository(database)
 	id := uuid.New()
-	mock.ExpectQuery("WITH page AS").WithArgs(id, 5, 10).WillReturnError(assert.AnError)
+	mock.ExpectQuery("page AS").WithArgs(id, 5, 10).WillReturnError(assert.AnError)
 	_, _, err := repo.GetDeviceAssignments(t.Context(), id, 10, 5)
 	require.Error(t, err)
 	assert.False(t, errors.IsNotFound(err))
-	mock.ExpectQuery("WITH page AS").WithArgs(id, 5, 10).
+	mock.ExpectQuery("page AS").WithArgs(id, 5, 10).
 		WillReturnRows(sqlmock.NewRows([]string{"total", "data"}).AddRow(1, "invalid"))
 	_, _, err = repo.GetDeviceAssignments(t.Context(), id, 10, 5)
 	require.ErrorContains(t, err, "decode device assignments")
@@ -508,7 +508,7 @@ func TestDeviceObservationQuery(t *testing.T) {
 	repo := NewDeviceRepository(database)
 	id := uuid.New()
 	query := func() *sqlmock.ExpectedQuery {
-		return mock.ExpectQuery("WITH sightings AS NOT MATERIALIZED").WithArgs(id, 5, 10)
+		return mock.ExpectQuery("sightings AS NOT MATERIALIZED").WithArgs(id, 5, 10)
 	}
 	query().WillReturnRows(sqlmock.NewRows([]string{"total", "data"}).AddRow(12, "[]"))
 	rows, n, err := repo.GetDeviceObservations(t.Context(), id, 10, 5)
