@@ -1215,7 +1215,7 @@ func osFamilyCondition(value string) filterCondition {
 	return filterCondition{filterColOSFamily, osfamily.Canonical(value)}
 }
 
-// buildHostFilters creates WHERE clause and args for host filtering.
+// buildHostFilters restricts inventory pages, totals and bulk selections to current hosts.
 func buildHostFilters(filters *HostFilters) (whereClause string, args []interface{}) {
 	var conditions []filterCondition
 
@@ -1291,7 +1291,7 @@ func buildHostFilters(filters *HostFilters) (whereClause string, args []interfac
 		}
 	}
 
-	return whereClause, args
+	return appendWhere(whereClause, "h.retired_at IS NULL"), args
 }
 
 // getHostCount gets total count of hosts matching filters.
@@ -1403,8 +1403,11 @@ func (r *HostRepository) scanHostRows(rows *sql.Rows) ([]*Host, error) {
 // GetAllTags returns a deduplicated, sorted list of all tags in use across all hosts.
 func (r *HostRepository) GetAllTags(ctx context.Context) ([]string, error) {
 	const query = `
-		SELECT DISTINCT unnest(tags) AS tag FROM hosts WHERE tags != '{}'
-        UNION SELECT 'slow-scan' WHERE EXISTS (SELECT FROM latest_host_scan_timing WHERE slow)
+		SELECT DISTINCT unnest(tags) AS tag FROM hosts WHERE tags != '{}' AND retired_at IS NULL
+		UNION SELECT 'slow-scan' WHERE EXISTS (
+			SELECT FROM latest_host_scan_timing t JOIN hosts h ON h.id = t.host_id
+			WHERE t.slow AND h.retired_at IS NULL
+		)
 		ORDER BY tag
 	`
 	rows, err := r.db.QueryContext(ctx, query)

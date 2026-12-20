@@ -662,7 +662,7 @@ func TestBuildHostFilters(t *testing.T) {
 	t.Run("empty_filters", func(t *testing.T) {
 		filters := &HostFilters{}
 		whereClause, args := buildHostFilters(filters)
-		assert.Empty(t, whereClause)
+		assert.Equal(t, "WHERE h.retired_at IS NULL", whereClause)
 		assert.Nil(t, args)
 	})
 
