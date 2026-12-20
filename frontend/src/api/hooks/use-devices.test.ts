@@ -4,6 +4,7 @@ import { useHosts } from "./use-hosts";
 import { renderHookWithQuery } from "../../test/utils";
 import {
   useDevices,
+  useAddressReviews,
   useDevice,
   useDeviceAssignments,
   useDeviceDecisions,
@@ -402,5 +403,33 @@ describe("useDeviceAssignments", () => {
     expect(mockGet).not.toHaveBeenCalled();
     const active = renderHookWithQuery(() => useDeviceAssignments("d1", 1));
     await waitFor(() => expect(active.result.current.error).toMatchObject({ status: 500, message: "history unavailable" }));
+  });
+});
+
+describe("useAddressReviews", () => {
+  beforeEach(() => vi.resetAllMocks());
+
+  it("requests groups of five addresses without carrying records across pages", async () => {
+    const group = { ip_address: "192.0.2.1", records: [{ host_id: "h1", stored_ip: "192.0.2.1/24" }] };
+    mockGet.mockImplementationOnce(() => ok({ data: [group], pagination: { total_items: 6 } }));
+    mockGet.mockImplementation(() => ok({ data: [] }));
+    let page = 1;
+    const { result, rerender } = renderHookWithQuery(() => useAddressReviews(page));
+    expect(result.current.isLoading).toBe(true);
+    await waitFor(() => expect(result.current.data?.data).toEqual([group]));
+    expect(result.current.data?.pagination?.total_items).toBe(6);
+    page = 2;
+    rerender();
+    expect(result.current.data).toBeUndefined();
+    await waitFor(() => expect(result.current.data?.data).toEqual([]));
+    expect(mockGet).toHaveBeenLastCalledWith("/devices/reviews/address-prefixes", {
+      params: { query: { page: 2, page_size: 5 } },
+    });
+  });
+
+  it("preserves the error when reviews are unavailable", async () => {
+    mockGet.mockImplementation(() => fail("reviews unavailable"));
+    const { result } = renderHookWithQuery(() => useAddressReviews(1));
+    await waitFor(() => expect(result.current.error).toMatchObject({ status: 500, message: "reviews unavailable" }));
   });
 });

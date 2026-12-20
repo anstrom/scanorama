@@ -170,3 +170,18 @@ export function useDeviceAssignments(id: string, page: number) {
     enabled: !!id,
   });
 }
+
+// Host deletion or retirement can clear an entire review, even for unlinked hosts.
+export function useAddressReviews(page: number) {
+  const query = { page, page_size: 5 };
+  return useQuery({
+    queryKey: ["hosts", "address-prefix-reviews", query],
+    queryFn: async () => {
+      const { data, error, response } = await api.GET("/devices/reviews/address-prefixes", {
+        params: { query },
+      });
+      if (error) throw new ApiError(response.status, error);
+      return data;
+    },
+  });
+}
