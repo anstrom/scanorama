@@ -589,7 +589,7 @@ var getHostCols = []string{
 	"custom_name", "hostname_source", "notes",
 	"device_type", "device_type_source", "device_type_confidence",
 	"device_type_evidence",
-	"os_source", "scan_duration_ms", "scan_port_count", "slow", "retired_at", "current_host_id",
+	"os_source", "scan_duration_ms", "scan_port_count", "slow", "retired_at", "current_host_id", "previous_host_id",
 }
 
 // TestMaybeSetHostname_UpdateHostSucceeds verifies that maybeSetHostname logs
@@ -623,7 +623,7 @@ func TestMaybeSetHostname_UpdateHostSucceeds(t *testing.T) {
 			nil, nil, nil, // device_type, device_type_source, device_type_confidence
 			nil,                  // device_type_evidence
 			nil, nil, nil, false, // os_source and scan timing
-			nil, nil, // retired_at, current_host_id
+			nil, nil, nil, // retired_at, current_host_id, previous_host_id
 		))
 	hostMock.ExpectQuery("SELECT DISTINCT").
 		WillReturnRows(sqlmock.NewRows([]string{"port", "protocol", "state", "service_name", "scanned_at"}))

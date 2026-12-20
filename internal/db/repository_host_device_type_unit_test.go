@@ -304,7 +304,7 @@ func expectGetHost(mock sqlmock.Sqlmock, id uuid.UUID, deviceType, source, confi
 			nil, nil, nil,
 			nil, nil, nil,
 			deviceType, source, confidence,
-			nil, nil, nil, nil, false, nil, nil,
+			nil, nil, nil, nil, false, nil, nil, nil,
 		))
 	mock.ExpectQuery(`SELECT DISTINCT`).
 		WillReturnRows(sqlmock.NewRows([]string{"port", "protocol", "state", "service_name", "scanned_at"}))
