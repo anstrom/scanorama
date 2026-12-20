@@ -139,3 +139,37 @@ describe("ScanDetailPanel per role", () => {
     expect(screen.getByRole("button", { name: /delete/i })).toBeInTheDocument();
   });
 });
+
+vi.mock("../api/hooks/use-slow-targets", () => ({ useSlowTargets: vi.fn() }));
+import { useSlowTargets } from "../api/hooks/use-slow-targets";
+
+describe("Timeout review", () => {
+  const scan = makeScan({ status: "failed", error_message: "scan operation timed out" });
+  it("shows measured candidates without claiming a cause", () => {
+    vi.mocked(useSlowTargets).mockReturnValue({
+      isLoading: false, isError: false,
+      data: { total: 1, hosts: [{id: "h1", ip_address: "192.0.2.8", scan_duration_ms: 16000, scan_port_count: 100}] },
+    });
+    render(<ScanDetailPanel scan={scan} onClose={vi.fn()} />);
+    expect(useSlowTargets).toHaveBeenCalledWith([], false, "scan-1");
+    expect(screen.getByRole("link", {name: "192.0.2.8"})).toHaveAttribute("href", "/hosts?hostId=h1");
+    expect(screen.getByText("16.0 s · 160 ms/port")).toBeInTheDocument();
+    expect(screen.getByText(/cannot establish/)).toBeInTheDocument();
+    expect(screen.getByText(/Exclude slow targets/)).toBeInTheDocument();
+  });
+
+  it("distinguishes missing evidence from a lookup error", () => {
+    const mock = vi.mocked(useSlowTargets);
+    mock.mockReturnValue({data: undefined, isLoading: true, isError: false});
+    const { container, rerender } = render(<ScanDetailPanel scan={scan} onClose={vi.fn()} />);
+    expect(container.querySelector(".animate-pulse")).toBeTruthy();
+    mock.mockReturnValue({data: undefined, isLoading: false, isError: true});
+    rerender(<ScanDetailPanel scan={scan} onClose={vi.fn()} />);
+    expect(screen.getByText(/Could not load target timings/)).toBeInTheDocument();
+    mock.mockReturnValue({data: {hosts: [], total: 0}, isLoading: false, isError: false});
+    rerender(<ScanDetailPanel scan={scan} onClose={vi.fn()} />);
+    expect(screen.getByText(/No matching hosts/)).toBeInTheDocument();
+    rerender(<ScanDetailPanel scan={makeScan({status: "failed", error_message: "stopped"})} onClose={vi.fn()} />);
+    expect(screen.queryByText("Timeout review")).not.toBeInTheDocument();
+  });
+});
