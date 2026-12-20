@@ -98,6 +98,7 @@ type Config struct {
 
 // Result represents a discovery result for a single host.
 type Result struct {
+	observedAt   time.Time     // Set only for confirmed local responses.
 	IPAddress    net.IP        `json:"ip_address"`
 	Status       string        `json:"status"`
 	ResponseTime time.Duration `json:"response_time"`
@@ -260,7 +261,7 @@ func (e *Engine) recordResults(
 ) {
 	found := result.hosts
 	if len(found) > 0 {
-		if saveErr := e.saveDiscoveredHosts(ctx, found); saveErr != nil {
+		if saveErr := e.saveDiscoveredHosts(ctx, found, runID); saveErr != nil {
 			slog.Warn("failed to save some discovered hosts", "error", saveErr)
 		} else {
 			slog.Info("saved discovered hosts to database", "count", len(found))
@@ -771,6 +772,15 @@ func (e *Engine) convertNmapResultsToDiscovery(nmapResult *nmap.Run, method stri
 			Method:    method,
 		}
 
+		// An assumed-up target alone is not a sighting. Older results
+		// without an end time use the time the local result arrived.
+		if host.Status.Reason != "user-set" {
+			result.observedAt = time.Time(host.EndTime)
+			if result.observedAt.IsZero() {
+				result.observedAt = time.Now()
+			}
+		}
+
 		// Add OS information if available
 		if len(host.OS.Matches) > 0 {
 			result.OSInfo = host.OS.Matches[0].Name
@@ -919,7 +929,7 @@ func (e *Engine) classifyDiscoveredHosts(ctx context.Context, results []Result) 
 }
 
 // saveDiscoveredHosts saves discovery results to the hosts table.
-func (e *Engine) saveDiscoveredHosts(ctx context.Context, results []Result) error {
+func (e *Engine) saveDiscoveredHosts(ctx context.Context, results []Result, runID uuid.UUID) error {
 	if len(results) == 0 {
 		return nil
 	}
@@ -943,6 +953,8 @@ func (e *Engine) saveDiscoveredHosts(ctx context.Context, results []Result) erro
 			Vendor:         result.Vendor,
 			MACAddress:     result.MACAddress,
 			ResponseTimeMS: int(result.ResponseTime.Milliseconds()),
+			RunID:          runID,
+			ObservedAt:     result.observedAt,
 		}
 		if exists {
 			if err := repo.UpdateDiscoveredHost(ctx, host); err != nil {

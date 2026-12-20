@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Ullaakut/nmap/v3"
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -440,7 +441,7 @@ func TestSaveDiscoveredHostsEmptyResults(t *testing.T) {
 
 	// Test with empty results - this should not make any database calls
 	results := []Result{}
-	err := engine.saveDiscoveredHosts(ctx, results)
+	err := engine.saveDiscoveredHosts(ctx, results, uuid.Nil)
 	assert.NoError(t, err)
 }
 
