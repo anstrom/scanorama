@@ -339,6 +339,29 @@ reports. Previously recorded reports keep their original outcomes on retry.
 After retiring a conflicting record, use a fresh discovery run so that
 observations from before retirement cannot be attributed to a later owner.
 
+#### Reviewing shared MAC addresses after migration 079
+
+One MAC can answer for several IPs in the same discovery run, for example
+when a router uses proxy ARP. To see which reports make a MAC ambiguous, run
+
+```sql
+SELECT observed_mac, run_id, address_count
+FROM shared_discovery_macs
+ORDER BY address_count DESC, observed_mac, run_id;
+```
+
+The view counts distinct IPs per MAC and discovery run across accepted
+observations and reports held for review. A merged report counts once.
+A MAC seen at different IPs in separate runs alone does not appear.
+Deleting a job keeps the reports. Deleting a host removes its reports
+and can change the result.
+
+While a MAC appears in the view, the database rejects new automatic link
+evidence for that MAC across the inventory. Existing links and manual
+decisions stay intact. An empty result alone cannot establish ownership.
+The migration builds indexes on `host_observations` and
+`host_address_candidates`. Writes to these tables can wait until it commits.
+
 ---
 
 ## Running Scanorama
