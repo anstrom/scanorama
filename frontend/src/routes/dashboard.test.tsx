@@ -454,7 +454,7 @@ describe("DashboardPage", () => {
     await renderWithRouter(<DashboardPage />);
     expect(screen.getByText(/2 new/)).toBeInTheDocument();
     expect(screen.getByText(/1 gone/)).toBeInTheDocument();
-    expect(screen.getByText(/47 unchanged/)).toBeInTheDocument();
+    expect(screen.getByText(/47 hosts without a recorded change/)).toBeInTheDocument();
   });
 
   it("shows loading skeleton for the discovery widget while jobs are loading", async () => {

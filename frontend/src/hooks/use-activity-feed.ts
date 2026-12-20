@@ -128,9 +128,11 @@ export function parseDiscoveryUpdate(msg: WsMessage): ActivityEvent | null {
   if (status === "completed") {
     const newH = num(d.new_hosts);
     const goneH = num(d.gone_hosts);
+    const changedH = num(d.changed_hosts);
     const changes = [
       newH > 0 ? `+${newH} new` : "",
       goneH > 0 ? `-${goneH} gone` : "",
+      changedH > 0 ? `${changedH} changed` : "",
     ]
       .filter(Boolean)
       .join(", ");
@@ -139,7 +141,7 @@ export function parseDiscoveryUpdate(msg: WsMessage): ActivityEvent | null {
       id: `disc-${jobId}-completed-${ts}`,
       kind: "discovery_completed",
       title: "Discovery completed",
-      detail: `${network ? `${network} · ` : ""}${changes || "No changes"}`,
+      detail: `${network ? `${network} · ` : ""}${changes || "No changes recorded"}`,
     };
   }
   if (status === "failed") {
