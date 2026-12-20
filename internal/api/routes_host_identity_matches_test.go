@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -41,5 +42,34 @@ func TestHostIdentityMatchesRoute(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, w.Code)
 	w = httptest.NewRecorder()
 	router.ServeHTTP(w, httptest.NewRequest(http.MethodPost, path, http.NoBody))
+	assert.Equal(t, http.StatusMethodNotAllowed, w.Code)
+}
+
+func TestHostIdentityDecisionRoute(t *testing.T) {
+	router := mux.NewRouter()
+	svc := mocks.NewMockHostServicer(gomock.NewController(t))
+	(&Server{}).setupHostRoutes(router, apihandlers.NewHostHandler(svc, slog.Default(), nil))
+	hostID, otherID := uuid.New(), uuid.New()
+	version := strings.Repeat("ab", 32)
+	path := "/hosts/" + hostID.String() + "/identity-matches/" + otherID.String() + "/decision"
+	svc.EXPECT().DecideHostIdentity(gomock.Any(), hostID, otherID, db.HostIdentityDecision{
+		Action: "keep_separate", EvidenceVersion: version,
+	}, db.DecisionActor{Kind: "unauthenticated"}).Return(nil)
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, httptest.NewRequest(http.MethodPost, path,
+		strings.NewReader(`{"action":"keep_separate","evidence_version":"`+version+`"}`)))
+	require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+
+	// Both UUID constraints reject malformed paths before handler validation.
+	for _, bad := range []string{
+		"/hosts/invalid/identity-matches/" + otherID.String() + "/decision",
+		"/hosts/" + hostID.String() + "/identity-matches/invalid/decision",
+	} {
+		w = httptest.NewRecorder()
+		router.ServeHTTP(w, httptest.NewRequest(http.MethodPost, bad, http.NoBody))
+		assert.Equal(t, http.StatusNotFound, w.Code, bad)
+	}
+	w = httptest.NewRecorder()
+	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, http.NoBody))
 	assert.Equal(t, http.StatusMethodNotAllowed, w.Code)
 }

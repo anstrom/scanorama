@@ -4242,6 +4242,92 @@ const docTemplate = `{
                 }
             }
         },
+        "/hosts/{hostId}/identity-matches/{otherId}/decision": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Merge links both addresses to one device and preserves both host records and their history.\nExisting device links cannot be replaced. Two linked hosts can only be kept separate.\nKeep separate hides the pair until it shares a new evidence type, MAC or SSH key.\nevidence_version must equal the comparison the reviewer saw. A changed comparison returns 409.\ndevice_name names the new device and is required only when neither host has a device.\nExact retries have no effect.",
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Hosts"
+                ],
+                "summary": "Decide whether two host addresses belong to one device",
+                "operationId": "decideHostIdentity",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Host ID",
+                        "name": "hostId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Other host ID",
+                        "name": "otherId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Decision",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/db.HostIdentityDecision"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Decision recorded"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Host write access required",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Unknown host",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Evidence or device links changed, or pair decided differently",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/hosts/{hostId}/networks": {
             "get": {
                 "security": [
@@ -10559,6 +10645,29 @@ const docTemplate = `{
                 }
             }
         },
+        "db.HostIdentityDecision": {
+            "type": "object",
+            "required": [
+                "action",
+                "evidence_version"
+            ],
+            "properties": {
+                "action": {
+                    "type": "string",
+                    "enum": [
+                        "merge",
+                        "keep_separate"
+                    ]
+                },
+                "device_name": {
+                    "type": "string",
+                    "maxLength": 255
+                },
+                "evidence_version": {
+                    "type": "string"
+                }
+            }
+        },
         "db.HostIdentityEvidence": {
             "type": "object",
             "properties": {
@@ -10600,6 +10709,9 @@ const docTemplate = `{
                         "$ref": "#/definitions/db.HostIdentityEvidence"
                     }
                 },
+                "evidence_version": {
+                    "type": "string"
+                },
                 "first_seen": {
                     "type": "string"
                 },
@@ -10613,6 +10725,15 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "last_seen": {
+                    "type": "string"
+                },
+                "selected_device_id": {
+                    "type": "string"
+                },
+                "selected_device_name": {
+                    "type": "string"
+                },
+                "selected_ip_address": {
                     "type": "string"
                 },
                 "shared": {
