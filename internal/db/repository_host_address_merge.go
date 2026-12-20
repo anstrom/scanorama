@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
@@ -16,7 +17,8 @@ func (c *HostAddressCandidate) mergeReports(ctx context.Context, tx *sqlx.Tx, ho
 		return apierrors.ErrConflictWithReason("address candidate", "merge unavailable for this MAC or report")
 	}
 	if c.IncumbentDeviceID != nil {
-		if err := c.recordDeviceMAC(ctx, tx); err != nil {
+		if err := recordDeviceMAC(ctx, tx, *c.IncumbentDeviceID, c.CandidateMAC,
+			c.FirstReport.ObservedAt, c.LatestReport.ObservedAt); err != nil {
 			return err
 		}
 	}
@@ -52,17 +54,18 @@ func (c *HostAddressCandidate) mergeReports(ctx context.Context, tx *sqlx.Tx, ho
 
 // A concurrent review for another device may claim the MAC after the
 // comparison. Check ownership again in the unique-index conflict path.
-func (c *HostAddressCandidate) recordDeviceMAC(ctx context.Context, tx *sqlx.Tx) error {
+func recordDeviceMAC(
+	ctx context.Context, tx *sqlx.Tx, device uuid.UUID, mac string, first, last time.Time,
+) error {
 	const query = `INSERT INTO device_known_macs (device_id, mac_address, first_seen, last_seen)
 		VALUES ($1, $2, $3, $4)
 		ON CONFLICT (mac_address) DO UPDATE SET
 			first_seen=LEAST(device_known_macs.first_seen, EXCLUDED.first_seen),
 			last_seen=GREATEST(device_known_macs.last_seen, EXCLUDED.last_seen)
 		WHERE device_known_macs.device_id = EXCLUDED.device_id`
-	res, err := tx.ExecContext(ctx, query, c.IncumbentDeviceID, c.CandidateMAC,
-		c.FirstReport.ObservedAt, c.LatestReport.ObservedAt)
+	res, err := tx.ExecContext(ctx, query, device, mac, first, last)
 	if err != nil {
-		return sanitizeDBError("record reviewed device MAC", err)
+		return sanitizeDBError("record device MAC", err)
 	}
 	if n, err := res.RowsAffected(); err != nil || n != 1 {
 		return apierrors.ErrConflictWithReason("address candidate", "MAC belongs to another device")

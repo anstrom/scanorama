@@ -16,10 +16,10 @@ import (
 	apierrors "github.com/anstrom/scanorama/internal/errors"
 )
 
-// MACConflictReport is an enrichment observation for an existing inventory
+// MACEnrichmentReport is an enrichment observation for an existing inventory
 // record. The caller supplies the assigned host and trusted observer identity.
 // It must never take these IDs from an untrusted report body.
-type MACConflictReport struct {
+type MACEnrichmentReport struct {
 	HostID       uuid.UUID
 	ObservedIP   string
 	MAC          string
@@ -28,6 +28,9 @@ type MACConflictReport struct {
 	ObserverName string
 	ObservedAt   time.Time
 }
+
+// MACConflictReport is the same observation submitted to the hold-only writer.
+type MACConflictReport = MACEnrichmentReport
 
 // Only individual Ethernet addresses can identify an interface. Locally
 // administered addresses are valid, but a change never proves replacement.
@@ -40,12 +43,20 @@ func individualMAC(raw string) string {
 	return mac.String()
 }
 
-func (report *MACConflictReport) normalize() error {
-	ip, err := netip.ParseAddr(report.ObservedIP)
-	if err != nil || ip.Zone() != "" || ip.IsUnspecified() || ip.IsMulticast() {
+// Use the same address rules for inventory snapshots and incoming evidence.
+func enrichmentAddress(raw string) string {
+	ip, err := netip.ParseAddr(raw)
+	if err != nil || ip.Zone() != "" || ip.Unmap().IsUnspecified() || ip.Unmap().IsMulticast() {
+		return ""
+	}
+	return ip.String()
+}
+
+func (report *MACEnrichmentReport) normalize() error {
+	report.ObservedIP = enrichmentAddress(report.ObservedIP)
+	if report.ObservedIP == "" {
 		return apierrors.NewScanError(apierrors.CodeValidation, "invalid enrichment address")
 	}
-	report.ObservedIP = ip.String()
 	report.MAC = individualMAC(report.MAC)
 	if report.MAC == "" {
 		return apierrors.NewScanError(apierrors.CodeValidation, "invalid enrichment MAC")
@@ -59,7 +70,7 @@ func (report *MACConflictReport) normalize() error {
 	return report.normalizeObserver()
 }
 
-func (report *MACConflictReport) normalizeObserver() error {
+func (report *MACEnrichmentReport) normalizeObserver() error {
 	report.ObserverName = strings.TrimSpace(report.ObserverName)
 	if report.ObserverID.String() == serverObserverID {
 		report.ObserverName = serverObserverName
@@ -75,7 +86,7 @@ func (report *MACConflictReport) normalizeObserver() error {
 // the host or crediting it with a sighting. It is for enrichment only. Any
 // writer accepting enrichment must take this same host lock before checking
 // both histories. Discovery and scan run IDs occupy separate namespaces.
-func (r *HostRepository) RecordMACConflict(ctx context.Context, report MACConflictReport) (uuid.UUID, error) {
+func (r *HostRepository) RecordMACConflict(ctx context.Context, report MACEnrichmentReport) (uuid.UUID, error) {
 	if err := report.normalize(); err != nil {
 		return uuid.Nil, err
 	}
@@ -100,8 +111,11 @@ func (r *HostRepository) RecordMACConflict(ctx context.Context, report MACConfli
 
 	// Use a fresh statement after the lock, so a concurrent winner's report
 	// is visible. An exact retry survives retirement or a later manual edit.
-	if id, err := report.replay(ctx, tx); err != nil || id != uuid.Nil {
-		return id, err
+	if previous, err := report.replay(ctx, tx); err != nil || previous.Replay {
+		if previous.Replay && previous.CandidateID == uuid.Nil {
+			return uuid.Nil, apierrors.ErrConflictWithReason("enrichment", "run already accepted")
+		}
+		return previous.CandidateID, err
 	}
 	if retired {
 		return uuid.Nil, apierrors.ErrNotFoundWithID("host", report.HostID.String())
@@ -123,42 +137,50 @@ func (r *HostRepository) RecordMACConflict(ctx context.Context, report MACConfli
 // reported evidence must agree, and the original name stays in the snapshot.
 // A merged report is intentionally present in both histories. The candidate
 // must match, as must the accepted MAC when recorded (merges since 071).
-func (report MACConflictReport) replay(ctx context.Context, tx *sqlx.Tx) (uuid.UUID, error) {
+func (report MACEnrichmentReport) replay(ctx context.Context, tx *sqlx.Tx) (MACEnrichmentResult, error) {
 	const query = `
-		SELECT NULL::uuid, false AS same_report FROM host_observations a
-		WHERE a.host_id = $1 AND a.observation_kind = 'enrichment' AND a.run_id = $2
-			AND NOT EXISTS (
-				SELECT 1 FROM host_address_candidate_observations o
-				JOIN host_address_decisions d USING (host_id, candidate_id)
-				WHERE d.action = 'merge' AND o.host_id = a.host_id AND o.run_id = a.run_id
-					AND o.observation_kind = a.observation_kind AND o.observer_id = a.observer_id
-					AND o.observed_at = a.observed_at
-					AND (a.observed_mac IS NULL OR a.observed_mac::text = $5::text)
-			)
-		UNION ALL
-		SELECT c.id, o.observer_id = $3 AND o.observed_at = $4
-			AND c.candidate_evidence = jsonb_build_object('mac', $5::text)
-		FROM host_address_candidate_observations o
-		JOIN host_address_candidates c ON c.host_id = o.host_id AND c.id = o.candidate_id
-		WHERE o.host_id = $1 AND o.observation_kind = 'enrichment' AND o.run_id = $2
-		ORDER BY same_report LIMIT 1`
+		WITH held AS (
+			SELECT c.id, d.action, o.observer_id, o.observed_at, c.candidate_evidence
+			FROM host_address_candidate_observations o
+			JOIN host_address_candidates c ON c.host_id = o.host_id AND c.id = o.candidate_id
+			LEFT JOIN host_address_decisions d ON d.host_id = o.host_id AND d.candidate_id = c.id
+			WHERE o.host_id = $1 AND o.observation_kind = 'enrichment' AND o.run_id = $2
+		), accepted AS (
+			SELECT observer_id, observed_at, observed_mac, observed_ip
+			FROM host_observations
+			WHERE host_id = $1 AND observation_kind = 'enrichment' AND run_id = $2
+		)
+		SELECT h.id, COALESCE(
+			(h.id IS NULL OR (h.observer_id=$3 AND h.observed_at=$4
+				AND h.candidate_evidence=jsonb_build_object('mac', $5::text)))
+			AND (a.observer_id IS NULL OR (a.observer_id=$3 AND a.observed_at=$4 AND a.observed_ip=$6::inet
+				AND (a.observed_mac::text=$5 OR (a.observed_mac IS NULL AND h.action='merge'))))
+			AND (h.id IS NULL OR a.observer_id IS NULL OR h.action='merge'), false)
+		FROM held h FULL JOIN accepted a ON true`
 	var id uuid.NullUUID
 	var same bool
 	err := tx.QueryRowContext(ctx, query, report.HostID, report.RunID, report.ObserverID,
-		report.ObservedAt, report.MAC).Scan(&id, &same)
+		report.ObservedAt, report.MAC, report.ObservedIP).Scan(&id, &same)
 	if errors.Is(err, sql.ErrNoRows) {
-		return uuid.Nil, nil
+		return MACEnrichmentResult{}, nil
 	}
 	if err != nil {
-		return uuid.Nil, sanitizeDBError("check enrichment replay", err)
+		return MACEnrichmentResult{}, sanitizeDBError("check enrichment replay", err)
 	}
 	if !same {
-		return uuid.Nil, apierrors.ErrConflictWithReason("enrichment", "run already recorded differently")
+		return MACEnrichmentResult{}, apierrors.ErrConflictWithReason("enrichment", "run already recorded differently")
 	}
-	return id.UUID, nil
+	return MACEnrichmentResult{CandidateID: id.UUID, Replay: true}, nil
 }
 
-func (report MACConflictReport) save(
+func (report MACEnrichmentReport) observerKind() string {
+	if report.ObserverID.String() == serverObserverID {
+		return "server"
+	}
+	return "agent"
+}
+
+func (report MACEnrichmentReport) save(
 	ctx context.Context, tx *sqlx.Tx, incumbent string, device *uuid.UUID,
 ) (uuid.UUID, error) {
 	// A relink changes the incumbent identity. Reports from another source
@@ -197,14 +219,10 @@ func (report MACConflictReport) save(
 		return uuid.Nil, sanitizeDBError("store MAC comparison", err)
 	}
 
-	kind := "agent"
-	if report.ObserverID.String() == serverObserverID {
-		kind = "server"
-	}
 	const sighting = `INSERT INTO host_address_candidate_observations
 		(host_id, candidate_id, observation_kind, run_id, observer_kind, observer_id, observer_name, observed_at)
 		VALUES ($1, $2, 'enrichment', $3, $4, $5, $6, $7)`
-	_, err = tx.ExecContext(ctx, sighting, report.HostID, id, report.RunID, kind,
+	_, err = tx.ExecContext(ctx, sighting, report.HostID, id, report.RunID, report.observerKind(),
 		report.ObserverID, report.ObserverName, report.ObservedAt)
 	if err != nil {
 		return uuid.Nil, sanitizeDBError("store MAC conflict report", err)
