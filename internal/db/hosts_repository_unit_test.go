@@ -733,21 +733,39 @@ func TestSlowTargetsLookupFailure(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
-func TestSlowInventoryRechecksTimingByHostID(t *testing.T) {
+func TestSlowInventoryKeepsSelectedHostID(t *testing.T) {
 	database, mock := newMockDB(t)
-	// The initial lookup saw the old occupant. Both queries must check the
-	// current host's own timing before counting or displaying the address.
-	const ip = "192.0.2.84"
+	// A different host at this IP could have its own slow timing by the
+	// time we count or page. Neither query may pick up that replacement.
+	id := uuid.New()
+	ids := pq.Array([]uuid.UUID{id})
 	const guard = `h.retired_at IS NULL AND EXISTS ` +
-		`\(SELECT FROM latest_host_scan_timing t WHERE t.host_id = h.id AND t.slow\)`
-	mock.ExpectQuery("SELECT host").WillReturnRows(sqlmock.NewRows([]string{"ip"}).AddRow(ip))
-	mock.ExpectQuery("SELECT COUNT.*" + guard).WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
-	mock.ExpectQuery(guard).WillReturnRows(sqlmock.NewRows([]string{"id"}))
+		`\(SELECT FROM latest_host_scan_timing t WHERE t.host_id = h.id AND t.slow\) ` +
+		`AND h.id = ANY\(\$2::uuid\[\]\)`
+	mock.ExpectQuery("SELECT host").WillReturnRows(
+		sqlmock.NewRows([]string{"ip", "id"}).AddRow("192.0.2.84", id))
+	mock.ExpectQuery("SELECT COUNT.*"+guard).WithArgs(HostStatusUp, ids).
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
+	mock.ExpectQuery(guard).WithArgs(HostStatusUp, ids, 10, 0).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}))
 
-	page, total, err := NewHostRepository(database).ListHosts(
-		context.Background(), &HostFilters{SlowTargets: []string{ip}}, 0, 1)
+	filter := &HostFilters{Status: HostStatusUp, SlowTargets: []string{"previous.example"}}
+	page, total, err := NewHostRepository(database).ListHosts(context.Background(), filter, 0, 10)
 	require.NoError(t, err)
 	assert.Empty(t, page)
 	assert.Zero(t, total)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestSlowTargetIPsEmptyAndFailedLookup(t *testing.T) {
+	database, mock := newMockDB(t)
+	repo := NewHostRepository(database)
+	ips, err := repo.SlowTargetIPs(t.Context(), nil)
+	require.NoError(t, err)
+	assert.Equal(t, []string{}, ips)
+
+	mock.ExpectQuery("SELECT host").WillReturnError(sql.ErrConnDone)
+	_, err = repo.SlowTargetIPs(t.Context(), []string{"printer.test"})
+	require.ErrorContains(t, err, "look up slow targets")
 	require.NoError(t, mock.ExpectationsWereMet())
 }
