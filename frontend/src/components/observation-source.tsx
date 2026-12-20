@@ -3,7 +3,14 @@ import type { components } from "../api/types";
 
 type Observation = components["schemas"]["db.HostObservation"];
 
-export function Observer({ observation }: { observation: Observation }) {
+export function Observer({
+  observation,
+}: {
+  observation: Pick<
+    Observation,
+    "observer_id" | "observer_kind" | "observer_name"
+  >;
+}) {
   return (
     <span title={observation.observer_id}>
       {observation.observer_name}

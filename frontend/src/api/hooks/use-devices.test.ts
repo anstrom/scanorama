@@ -8,6 +8,7 @@ import {
   useDevice,
   useDeviceAssignments,
   useDeviceObservations,
+  useDeviceServiceHistory,
   useDeviceDecisions,
   useCreateDevice,
   useUpdateDevice,
@@ -461,6 +462,47 @@ describe("useDeviceObservations", () => {
     expect(result.current.fetchStatus).toBe("idle");
     expect(mockGet).not.toHaveBeenCalled();
     const active = renderHookWithQuery(() => useDeviceObservations("d1", 1));
+    await waitFor(() => expect(active.result.current.error).toMatchObject({ status: 500, message: "history unavailable" }));
+  });
+});
+
+describe("useDeviceServiceHistory", () => {
+  beforeEach(() => vi.resetAllMocks());
+
+  it("loads each device and page independently", async () => {
+    const row = {
+      host_id: "old", run_id: "scan1", observed_ip: "192.0.2.5", observed_at: "2026-02-01T10:00:00Z",
+      observer_name: "Office", observer_kind: "agent", port: 443, protocol: "tcp", service_name: "https",
+    };
+    mockGet.mockImplementationOnce(() => ok({ data: [row], pagination: { total_pages: 2 } }));
+    mockGet.mockImplementation(() => ok({ data: [] }));
+    let id = "d1";
+    let page = 1;
+    const { result, rerender } = renderHookWithQuery(() => useDeviceServiceHistory(id, page));
+    expect(result.current.isLoading).toBe(true);
+    await waitFor(() => expect(result.current.data?.data).toEqual([row]));
+    expect(mockGet).toHaveBeenLastCalledWith("/devices/{id}/service-history", {
+      params: { path: { id: "d1" }, query: { page: 1, page_size: 5 } },
+    });
+    page = 2;
+    rerender();
+    expect(result.current.data).toBeUndefined();
+    await waitFor(() => expect(result.current.data?.data).toEqual([]));
+    id = "d2";
+    rerender();
+    expect(result.current.data).toBeUndefined();
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(mockGet).toHaveBeenLastCalledWith("/devices/{id}/service-history", {
+      params: { path: { id: "d2" }, query: { page: 2, page_size: 5 } },
+    });
+  });
+
+  it("surfaces an error and skips missing IDs", async () => {
+    mockGet.mockImplementation(() => fail("history unavailable"));
+    const { result } = renderHookWithQuery(() => useDeviceServiceHistory("", 1));
+    expect(result.current.fetchStatus).toBe("idle");
+    expect(mockGet).not.toHaveBeenCalled();
+    const active = renderHookWithQuery(() => useDeviceServiceHistory("d1", 1));
     await waitFor(() => expect(active.result.current.error).toMatchObject({ status: 500, message: "history unavailable" }));
   });
 });
