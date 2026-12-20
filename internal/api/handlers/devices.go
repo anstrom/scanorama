@@ -182,7 +182,7 @@ func (h *DeviceHandler) DeleteDevice(w http.ResponseWriter, r *http.Request) {
 // AttachHost handles POST /api/v1/devices/{id}/hosts/{host_id}.
 //
 //	@Summary	Attach host to device
-//	@Description	Associates a host with a device by setting hosts.device_id.
+//	@Description	Link an unassigned host. Repeating the same link succeeds. Detach before changing devices.
 //	@Tags	Devices
 //	@Param	id       path  string  true  "Device ID" format(uuid)
 //	@Param	host_id  path  string  true  "Host ID"   format(uuid)
@@ -190,6 +190,7 @@ func (h *DeviceHandler) DeleteDevice(w http.ResponseWriter, r *http.Request) {
 //	@Failure	400 {object} ErrorResponse
 //	@Failure	401 {object} ErrorResponse
 //	@Failure	404 {object} ErrorResponse
+//	@Failure	409 {object} ErrorResponse "Host already linked to a different device"
 //	@Failure	500 {object} ErrorResponse
 //	@Security	ApiKeyAuth
 //	@Router	/devices/{id}/hosts/{host_id} [post]

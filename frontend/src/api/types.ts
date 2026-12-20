@@ -451,7 +451,7 @@ export interface paths {
         put?: never;
         /**
          * Attach host to device
-         * @description Associates a host with a device by setting hosts.device_id.
+         * @description Link an unassigned host. Repeating the same link succeeds. Detach before changing devices.
          */
         post: operations["attachHost"];
         /**
@@ -5683,6 +5683,15 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Host already linked to a different device */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

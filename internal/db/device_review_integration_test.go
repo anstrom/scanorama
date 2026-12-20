@@ -172,3 +172,68 @@ func TestDeviceDecisionConcurrentReview(t *testing.T) {
 	assert.Equal(t, "oidc", history[0].ActorKind)
 	assert.False(t, history[0].DecidedAt.IsZero())
 }
+
+// A manual attach must not undo another review, even if the two requests race.
+func TestManualAttachCompetesWithReview(t *testing.T) {
+	database := connectTestDB(t)
+	ctx := context.Background()
+	repo := NewDeviceRepository(database)
+	host := uuid.New()
+	_, err := database.ExecContext(ctx, "INSERT INTO hosts (id, ip_address) VALUES ($1, '192.0.2.235')", host)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, cleanupErr := database.ExecContext(ctx, "DELETE FROM device_suggestion_decisions WHERE host_id=$1", host)
+		assert.NoError(t, cleanupErr)
+		_, cleanupErr = database.ExecContext(ctx, "DELETE FROM hosts WHERE id=$1", host)
+		assert.NoError(t, cleanupErr)
+	})
+	manual, err := repo.CreateDevice(ctx, CreateDeviceInput{Name: "Manual"})
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, repo.DeleteDevice(ctx, manual.ID)) })
+	proposed, err := repo.CreateDevice(ctx, CreateDeviceInput{Name: "Proposed"})
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, repo.DeleteDevice(ctx, proposed.ID)) })
+	require.NoError(t, repo.UpsertSuggestion(ctx, host, proposed.ID, 50, "Same name"))
+	suggestions, err := repo.GetSuggestionsForDiscovery(ctx, []uuid.UUID{host})
+	require.NoError(t, err)
+	require.Len(t, suggestions, 1)
+
+	results := make(chan error, 1)
+	go func() { results <- repo.AttachHost(ctx, manual.ID, host) }()
+	reviewErr := repo.AcceptSuggestion(ctx, suggestions[0].ID, DecisionActor{Kind: "config_key"})
+	manualErr := <-results
+	winner, other := proposed.ID, manual.ID
+	if reviewErr == nil {
+		require.True(t, errors.IsConflict(manualErr), "manual attach returned %v", manualErr)
+	} else {
+		require.True(t, errors.IsConflict(reviewErr), "review returned %v", reviewErr)
+		require.NoError(t, manualErr)
+		winner, other = manual.ID, proposed.ID
+	}
+
+	// Retrying the same link is a no-op, including host update triggers.
+	version := func(owner uuid.UUID) string {
+		t.Helper()
+		var xid string
+		require.NoError(t, database.GetContext(ctx, &xid,
+			"SELECT xmin::text FROM hosts WHERE id=$1 AND device_id=$2", host, owner))
+		return xid
+	}
+	before := version(winner)
+	require.NoError(t, repo.AttachHost(ctx, winner, host))
+	assert.True(t, errors.IsConflict(repo.AttachHost(ctx, other, host)))
+	assert.Equal(t, before, version(winner))
+	require.NoError(t, repo.DetachHost(ctx, winner, host))
+	require.NoError(t, repo.AttachHost(ctx, other, host))
+	assert.NotEqual(t, before, version(other))
+
+	history, total, err := repo.GetDeviceDecisions(ctx, host, 0, 1)
+	require.NoError(t, err)
+	if reviewErr == nil {
+		require.Len(t, history, 1)
+		assert.Equal(t, proposed.ID, history[0].DeviceID)
+		assert.Equal(t, decisionMerge, history[0].Action)
+	} else {
+		assert.Zero(t, total, "a losing review must not be recorded")
+	}
+}
