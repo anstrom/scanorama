@@ -80,6 +80,7 @@ export interface FilterFieldMeta {
 export const FILTER_FIELDS: FilterFieldMeta[] = [
   { field: "status", label: "Status", type: "enum", values: ["up", "down", "unknown", "gone"] },
   { field: "os_family", label: "OS Family", type: "text" },
+  { field: "device_assignment", label: "Device assignment", type: "enum", values: ["assigned", "unassigned"] },
   { field: "device_type", label: "Device Type", type: "enum", values: DEVICE_TYPES },
   { field: "vendor", label: "Vendor", type: "text" },
   { field: "hostname", label: "Hostname", type: "text" },

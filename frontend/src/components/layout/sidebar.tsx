@@ -4,6 +4,7 @@ import { cn } from "../../lib/utils";
 import {
   LayoutDashboard,
   Radar,
+  Cpu,
   Server,
   Network,
   SlidersHorizontal,
@@ -31,6 +32,7 @@ interface NavItem {
 const mainNav: NavItem[] = [
   { label: "Dashboard", href: "#/", icon: LayoutDashboard },
   { label: "Scans", href: "#/scans", icon: Radar },
+  { label: "Devices", href: "#/devices", icon: Cpu },
   { label: "Hosts", href: "#/hosts", icon: Server },
   { label: "Services", href: "#/services", icon: Boxes },
   { label: "Networks & Discovery", href: "#/networks", icon: Network },

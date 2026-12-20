@@ -84,6 +84,8 @@ export function useDeleteDevice() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["devices"] });
+      // Deleting a device releases all its addresses.
+      queryClient.invalidateQueries({ queryKey: ["hosts"] });
     },
   });
 }
