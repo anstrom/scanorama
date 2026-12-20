@@ -108,6 +108,8 @@ vi.mock("../api/hooks/use-host-observations", () => ({
 vi.mock("../api/hooks/use-devices", () => ({
   useDeviceDecisions: vi.fn(),
   useDetachHost: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
+  useDevices: vi.fn(() => ({ data: [], isLoading: false, isError: false })),
+  useIdentifyHost: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
 }));
 
 vi.mock("../api/hooks/use-tags", () => ({
@@ -2160,6 +2162,17 @@ describe("HostsPage", () => {
       // mockFullHost has no device_id by default
       const panel = await openPanel();
       expect(within(panel).getByText("No device assigned.")).toBeInTheDocument();
+    });
+
+    it("leads the Overview with Identify device once the full detail has loaded", async () => {
+      mockUseHost.mockReturnValue(
+        makeUseHostResult({ data: { ...mockFullHost, identity_revision: 0 } as typeof mockFullHost }),
+      );
+      const panel = await openPanel();
+      const headings = within(panel).getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
+      expect(headings[0]).toBe("Device");
+      const section = within(within(panel).getByTestId("device-section"));
+      expect(section.getByRole("button", { name: "Identify device" })).toBeInTheDocument();
     });
 
     it("keeps decision history available on an unassigned host", async () => {

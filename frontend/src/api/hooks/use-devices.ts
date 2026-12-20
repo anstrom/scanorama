@@ -1,7 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import type { components } from "../types";
 import { api } from "../client";
-import { ApiError, isConflict } from "../errors";
+import { ApiError, isConflict, isNotFound } from "../errors";
 
 export function useDevices() {
   return useQuery({
@@ -250,6 +250,36 @@ export function useAddressReviews(page: number) {
       });
       if (error) throw new ApiError(response.status, error);
       return data;
+    },
+  });
+}
+
+// Exactly one destination: an existing device or the name of a new one.
+type IdentificationRequest = components["schemas"]["handlers.HostIdentificationRequest"];
+export type HostIdentification = Omit<IdentificationRequest, "target_device_id" | "new_device_name"> &
+  ({ target_device_id: string; new_device_name?: never } | { new_device_name: string; target_device_id?: never });
+
+// Links one unassigned current address to an existing device or a new one.
+// A 409 or 404 may mean the host or destination changed. Refresh both.
+export function useIdentifyHost() {
+  const queryClient = useQueryClient();
+  const refresh = () => {
+    queryClient.invalidateQueries({ queryKey: ["devices"] });
+    queryClient.invalidateQueries({ queryKey: ["hosts"] });
+    queryClient.invalidateQueries({ queryKey: ["discovery"] });
+  };
+  return useMutation({
+    mutationFn: async ({ hostId, body }: { hostId: string; body: HostIdentification }) => {
+      const { data, error, response } = await api.POST("/hosts/{hostId}/identify", {
+        params: { path: { hostId } },
+        body,
+      });
+      if (error) throw new ApiError(response.status, error);
+      return data;
+    },
+    onSuccess: refresh,
+    onError: (err) => {
+      if (isConflict(err) || isNotFound(err)) refresh();
     },
   });
 }

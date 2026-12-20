@@ -164,6 +164,7 @@ The design direction is dark-first and information-dense — built for people wh
 | Route | Page | Description |
 |---|---|---|
 | `/` | Dashboard | Stat cards (active hosts, networks, scans), 7-day scan activity chart, recent discovery changes widget |
+| `/devices` | Devices | Identified devices, current and previous addresses, observations and service history |
 | `/hosts` | Hosts | Full host inventory with advanced filter builder, response times, vendor info, bulk ops, detail panel |
 | `/scans` | Scans | Scan job list with status, launch new scans, stop/delete, results detail panel |
 | `/networks` | Networks | Network CIDR management, enable/disable, per-network discovery and scan triggers |
@@ -172,6 +173,21 @@ The design direction is dark-first and information-dense — built for people wh
 | `/profiles` | Profiles | Scan profile CRUD; clone existing profiles as a starting point |
 | `/exclusions` | Exclusions | Global and per-network IP/CIDR exclusion lists |
 | `/admin` | Admin | System health, worker status table, live log viewer |
+
+### Identify a device after discovery
+
+Discovery can find addresses before you know which devices use them. The Devices page counts
+unassigned addresses separately. To identify the first device, open an unassigned address in
+**Hosts** and select **Identify device** with an account that can edit hosts.
+
+Create a device when you have verified its identity, or link the address to an existing device
+when you know it belongs to that device. Enter the reason for the decision. A MAC address is
+optional. Several addresses can report the same MAC, so check other evidence before linking them.
+
+This action links only the selected address. Earlier observations keep their original attribution.
+Host notes, tags and scan exclusions stay on the address. The action does not claim the MAC for
+automatic moves or link other addresses. If the address changes during review, reopen its details
+and check the latest information.
 
 ---
 

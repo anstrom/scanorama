@@ -385,6 +385,8 @@ export function HostDetailPanel({
           )}
 
           {detailTab === "overview" && <>
+          {/* Device first: identifying an unassigned address is the next step. */}
+          <DeviceSection key={host.id} h={h} />
 
           {/* Device type */}
           <section>
@@ -918,9 +920,6 @@ export function HostDetailPanel({
                 </div>
               )}
           </section>
-
-          {/* Device */}
-          <DeviceSection h={h} />
 
           </> /* end overview tab */}
 

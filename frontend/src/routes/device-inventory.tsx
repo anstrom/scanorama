@@ -16,6 +16,7 @@ import {
 import { serializeFilter, type FilterGroup } from "../lib/filter-expr";
 import { deviceTypeLabel } from "../lib/device-types";
 import { controlStyles, tableStyles } from "../lib/table-styles";
+import { useCan } from "../lib/permissions";
 
 const PAGE_SIZE = 50;
 // Share one expression between the API total and the bookmarkable Hosts view.
@@ -31,6 +32,8 @@ export function DeviceInventoryPage() {
     page: 1,
     page_size: 1,
   });
+  // Identification is a per-host write; readers only see where addresses are.
+  const canIdentify = useCan("POST", "/hosts/x/identify");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const term = search.trim().toLowerCase();
@@ -84,10 +87,26 @@ export function DeviceInventoryPage() {
           Failed to load devices.
         </p>
       ) : !devices.data?.length ? (
-        <p className="text-sm text-text-secondary">
-          No devices identified yet. Unassigned addresses remain searchable in
-          Hosts.
-        </p>
+        <div className="space-y-1 text-sm text-text-secondary">
+          <p>
+            No devices identified yet. Unassigned addresses remain searchable in
+            Hosts.
+          </p>
+          {canIdentify && (
+            <p>
+              To create the first device, open an{" "}
+              <Link
+                to="/hosts"
+                search={{ filter: serializeFilter(unassigned) }}
+                className="text-accent hover:underline"
+              >
+                unassigned address
+              </Link>{" "}
+              in Hosts and choose Identify device on its Overview. Only that IP
+              address is linked. MAC ownership does not change.
+            </p>
+          )}
+        </div>
       ) : (
         <>
           <input
