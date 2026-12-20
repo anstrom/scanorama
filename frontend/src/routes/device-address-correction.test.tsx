@@ -184,6 +184,17 @@ describe("address correction", () => {
     ).toBeNull();
   });
 
+  it("hides correction on a read-only history but keeps its rows", async () => {
+    const user = userEvent.setup();
+    await renderWithRouter(<DeviceAddressHistory id="d1" readOnly />);
+    await user.click(
+      screen.getByRole("button", { name: "IP assignment history" }),
+    );
+    expect(screen.getByText("192.0.2.10")).toBeInTheDocument();
+    expect(screen.getByText("Current")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Correct/ })).toBeNull();
+  });
+
   it("hides correction from sessions that cannot write hosts", async () => {
     markSignedIn({
       display_name: "Ada",

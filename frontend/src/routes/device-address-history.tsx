@@ -104,10 +104,12 @@ function AutomaticLink({ evidence }: { evidence: LinkEvidence }) {
 function AssignmentRow({
   deviceId,
   assignment,
+  readOnly,
   onReview,
 }: {
   deviceId: string;
   assignment: Assignment;
+  readOnly: boolean;
   onReview: (assignment: Assignment) => void;
 }) {
   const {
@@ -149,7 +151,7 @@ function AssignmentRow({
               ? (end_reason && reasons[end_reason]) || "Ended"
               : "Current"}
           </span>
-          {!fromPredecessor && (
+          {!fromPredecessor && !readOnly && (
             <CorrectAddressButton
               deviceId={deviceId}
               assignment={assignment}
@@ -222,7 +224,15 @@ function AssignmentRow({
   );
 }
 
-function AssignmentList({ id, name }: { id: string; name: string }) {
+function AssignmentList({
+  id,
+  name,
+  readOnly,
+}: {
+  id: string;
+  name: string;
+  readOnly: boolean;
+}) {
   const [page, setPage] = useState(1);
   const [reviewing, setReviewing] = useState<Assignment>();
   const query = useDeviceAssignments(id, page);
@@ -231,7 +241,7 @@ function AssignmentList({ id, name }: { id: string; name: string }) {
     : undefined;
   return (
     <>
-      {reviewing && (
+      {reviewing && !readOnly && (
         <AddressCorrectionDialog
           key={reviewing.id}
           deviceId={id}
@@ -255,6 +265,7 @@ function AssignmentList({ id, name }: { id: string; name: string }) {
                 key={row.id}
                 deviceId={id}
                 assignment={row}
+                readOnly={readOnly}
                 onReview={setReviewing}
               />
             ))}
@@ -268,13 +279,15 @@ function AssignmentList({ id, name }: { id: string; name: string }) {
 export function DeviceAddressHistory({
   id,
   name = "this device",
+  readOnly = false,
 }: {
   id: string;
   name?: string;
+  readOnly?: boolean;
 }) {
   return (
     <DeviceHistorySection title="IP assignment history">
-      <AssignmentList id={id} name={name} />
+      <AssignmentList id={id} name={name} readOnly={readOnly} />
     </DeviceHistorySection>
   );
 }
