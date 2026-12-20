@@ -255,7 +255,17 @@ func TestCorrectDeviceAddressClearsPendingSuggestion(t *testing.T) {
 	change.NewDeviceName = ""
 	change.TargetDeviceID = &target
 	repo := NewDeviceRepository(f.database)
-	_, err := repo.CorrectDeviceAddress(f.ctx, f.device, f.host, change, DecisionActor{Kind: "config_key"})
+	_, err := f.database.ExecContext(f.ctx, `CREATE FUNCTION reject_cleanup() RETURNS trigger LANGUAGE plpgsql AS $$
+ BEGIN RAISE EXCEPTION 'cleanup failed'; END $$;
+ CREATE TRIGGER reject_cleanup BEFORE DELETE ON device_suggestions FOR EACH ROW EXECUTE FUNCTION reject_cleanup()`)
+	require.NoError(t, err)
+	before := correctionSnapshot(t, f)
+	_, err = repo.CorrectDeviceAddress(f.ctx, f.device, f.host, change, DecisionActor{Kind: "config_key"})
+	require.Error(t, err)
+	assert.Equal(t, before, correctionSnapshot(t, f))
+	_, err = f.database.ExecContext(f.ctx, "DROP TRIGGER reject_cleanup ON device_suggestions")
+	require.NoError(t, err)
+	_, err = repo.CorrectDeviceAddress(f.ctx, f.device, f.host, change, DecisionActor{Kind: "config_key"})
 	require.NoError(t, err)
 	var ids []uuid.UUID
 	require.NoError(t, f.database.SelectContext(f.ctx, &ids, "SELECT id FROM device_suggestions"))
