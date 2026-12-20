@@ -13,6 +13,7 @@ import (
 // deviceRepository defines data-access operations required by DeviceService.
 type deviceRepository interface {
 	ListDevices(ctx context.Context) ([]db.DeviceSummary, error)
+	ListAddressReviews(ctx context.Context, offset, limit int) ([]db.AddressReview, int64, error)
 	CreateDevice(ctx context.Context, input db.CreateDeviceInput) (*db.Device, error)
 	GetDevice(ctx context.Context, id uuid.UUID) (*db.Device, error)
 	GetDeviceDetail(ctx context.Context, id uuid.UUID) (*db.DeviceDetail, error)
@@ -110,4 +111,9 @@ func (s *DeviceService) GetDeviceAssignments(
 	ctx context.Context, id uuid.UUID, offset, limit int,
 ) ([]db.DeviceAddressAssignment, int64, error) {
 	return s.repo.GetDeviceAssignments(ctx, id, offset, limit)
+}
+
+// ListAddressReviews returns current records grouped by affected IP.
+func (s *DeviceService) ListAddressReviews(ctx context.Context, offset, limit int) ([]db.AddressReview, int64, error) {
+	return s.repo.ListAddressReviews(ctx, offset, limit)
 }

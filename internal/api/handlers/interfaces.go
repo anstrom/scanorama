@@ -174,6 +174,7 @@ type NetworkServicer interface {
 //go:generate go run go.uber.org/mock/mockgen -typed -destination mocks/mock_device_servicer.go -package mocks github.com/anstrom/scanorama/internal/api/handlers DeviceServicer
 type DeviceServicer interface {
 	ListDevices(ctx context.Context) ([]db.DeviceSummary, error)
+	ListAddressReviews(ctx context.Context, offset, limit int) ([]db.AddressReview, int64, error)
 	CreateDevice(ctx context.Context, input db.CreateDeviceInput) (*db.Device, error)
 	GetDeviceDetail(ctx context.Context, id uuid.UUID) (*db.DeviceDetail, error)
 	UpdateDevice(ctx context.Context, id uuid.UUID, input db.UpdateDeviceInput) (*db.Device, error)

@@ -390,6 +390,46 @@ func (c *MockDeviceServicerGetDeviceDetailCall) DoAndReturn(f func(context.Conte
 	return c
 }
 
+// ListAddressReviews mocks base method.
+func (m *MockDeviceServicer) ListAddressReviews(ctx context.Context, offset, limit int) ([]db.AddressReview, int64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListAddressReviews", ctx, offset, limit)
+	ret0, _ := ret[0].([]db.AddressReview)
+	ret1, _ := ret[1].(int64)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
+}
+
+// ListAddressReviews indicates an expected call of ListAddressReviews.
+func (mr *MockDeviceServicerMockRecorder) ListAddressReviews(ctx, offset, limit any) *MockDeviceServicerListAddressReviewsCall {
+	mr.mock.ctrl.T.Helper()
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListAddressReviews", reflect.TypeOf((*MockDeviceServicer)(nil).ListAddressReviews), ctx, offset, limit)
+	return &MockDeviceServicerListAddressReviewsCall{Call: call}
+}
+
+// MockDeviceServicerListAddressReviewsCall wrap *gomock.Call
+type MockDeviceServicerListAddressReviewsCall struct {
+	*gomock.Call
+}
+
+// Return rewrite *gomock.Call.Return
+func (c *MockDeviceServicerListAddressReviewsCall) Return(arg0 []db.AddressReview, arg1 int64, arg2 error) *MockDeviceServicerListAddressReviewsCall {
+	c.Call = c.Call.Return(arg0, arg1, arg2)
+	return c
+}
+
+// Do rewrite *gomock.Call.Do
+func (c *MockDeviceServicerListAddressReviewsCall) Do(f func(context.Context, int, int) ([]db.AddressReview, int64, error)) *MockDeviceServicerListAddressReviewsCall {
+	c.Call = c.Call.Do(f)
+	return c
+}
+
+// DoAndReturn rewrite *gomock.Call.DoAndReturn
+func (c *MockDeviceServicerListAddressReviewsCall) DoAndReturn(f func(context.Context, int, int) ([]db.AddressReview, int64, error)) *MockDeviceServicerListAddressReviewsCall {
+	c.Call = c.Call.DoAndReturn(f)
+	return c
+}
+
 // ListDevices mocks base method.
 func (m *MockDeviceServicer) ListDevices(ctx context.Context) ([]db.DeviceSummary, error) {
 	m.ctrl.T.Helper()
