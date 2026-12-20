@@ -102,6 +102,28 @@ describe("Device service history", () => {
     expect(screen.queryByText(/banner/i)).toBeNull();
   });
 
+  it("names the merged device a port was recorded for", async () => {
+    history.mockReturnValue(
+      result({
+        data: {
+          data: [
+            { ...https, recorded_device_id: "d1" },
+            { ...https, port: 22, recorded_device_id: "merged-device-id" },
+            { ...https, port: 80 },
+          ],
+        },
+      }),
+    );
+    await setup();
+    const [own, inherited, unrecorded] = screen.getAllByRole("listitem");
+    expect(inherited).toHaveTextContent(
+      "Recorded for merged device merged-device-id",
+    );
+    expect(own).not.toHaveTextContent("merged device");
+    expect(unrecorded).not.toHaveTextContent("merged device");
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+
   it("recovers a missing page and starts over when reopened", async () => {
     history.mockImplementation((_, page) =>
       result({

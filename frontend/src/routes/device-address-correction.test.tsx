@@ -154,6 +154,36 @@ describe("address correction", () => {
     ).toBeNull();
   });
 
+  it("labels merged-in assignments and offers no correction on them", async () => {
+    rows = [
+      { ...current, recorded_device_id: "d1" },
+      {
+        ...current,
+        id: "inherited",
+        host_id: "host-2",
+        ip_address: "192.0.2.40",
+        recorded_device_id: "merged-device-id",
+      },
+    ];
+    const user = userEvent.setup();
+    await renderWithRouter(<Harness />);
+    await user.click(
+      screen.getByRole("button", { name: "IP assignment history" }),
+    );
+    const [own, inherited] = screen.getAllByRole("listitem");
+    expect(own).not.toHaveTextContent("merged device");
+    expect(
+      within(own).getByRole("button", { name: "Correct 192.0.2.10" }),
+    ).toBeInTheDocument();
+    expect(inherited).toHaveTextContent(
+      "Recorded for merged device merged-device-id",
+    );
+    expect(within(inherited).queryByRole("button")).toBeNull();
+    expect(
+      within(inherited).queryByRole("link", { name: /merged/ }),
+    ).toBeNull();
+  });
+
   it("hides correction from sessions that cannot write hosts", async () => {
     markSignedIn({
       display_name: "Ada",

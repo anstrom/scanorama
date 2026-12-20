@@ -43,7 +43,9 @@ interface DeviceDetailPageProps {
   onClose?: () => void;
 }
 
-export function DeviceDetailPage({ id, onClose }: DeviceDetailPageProps) {
+export function DeviceDetailPage({ id: routeId, onClose }: DeviceDetailPageProps) {
+  // The API returns lowercase UUIDs, including the original IDs on history rows.
+  const id = routeId.toLowerCase();
   const { toast } = useToast();
   const [editing, setEditing] = useState<string>();
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);

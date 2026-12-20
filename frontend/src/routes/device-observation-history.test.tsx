@@ -108,6 +108,34 @@ describe("Device observation history", () => {
     expect(screen.getAllByRole("link")).toHaveLength(3);
   });
 
+  it("names the merged device a sighting was recorded for", async () => {
+    history.mockReturnValue(
+      result({
+        data: {
+          data: [
+            { ...scan, device_id_at_observation: "d1" },
+            {
+              ...scan,
+              run_id: "s2",
+              device_id_at_observation: "merged-device-id",
+            },
+            { ...scan, run_id: "s3", device_id_at_observation: null },
+          ],
+        },
+      }),
+    );
+    await setup();
+    const [own, inherited, unrecorded] = screen.getAllByRole("listitem");
+    expect(inherited).toHaveTextContent(
+      "Recorded for merged device merged-device-id",
+    );
+    expect(own).not.toHaveTextContent("merged device");
+    expect(unrecorded).not.toHaveTextContent("merged device");
+    expect(
+      within(inherited).queryByRole("link", { name: /merged/ }),
+    ).toBeNull();
+  });
+
   it("recovers a missing page and starts over when reopened", async () => {
     history.mockImplementation((_, page) =>
       result({

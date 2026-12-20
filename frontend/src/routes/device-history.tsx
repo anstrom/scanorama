@@ -2,6 +2,22 @@ import { useState, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, History } from "lucide-react";
 import { PaginationBar } from "../components/pagination-bar";
 import { Skeleton } from "../components/skeleton";
+import { isFromPredecessor } from "../lib/merged-device";
+
+export function MergedOrigin({
+  deviceId,
+  recordedId,
+}: {
+  deviceId: string;
+  recordedId: string | null | undefined;
+}) {
+  if (!isFromPredecessor(deviceId, recordedId)) return null;
+  return (
+    <div className="text-text-muted">
+      Recorded for merged device <span className="font-mono">{recordedId}</span>
+    </div>
+  );
+}
 
 export function DeviceHistorySection({
   title,

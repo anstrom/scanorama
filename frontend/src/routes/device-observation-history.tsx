@@ -3,11 +3,15 @@ import { useDeviceObservations } from "../api/hooks/use-devices";
 import type { components } from "../api/types";
 import { Observer, ObservationRun } from "../components/observation-source";
 import { formatAbsoluteTime } from "../lib/utils";
-import { DeviceHistoryPage, DeviceHistorySection } from "./device-history";
+import {
+  DeviceHistoryPage,
+  DeviceHistorySection,
+  MergedOrigin,
+} from "./device-history";
 
 type Observation = components["schemas"]["db.DeviceObservation"];
 
-function Sighting({ row }: { row: Observation }) {
+function Sighting({ deviceId, row }: { deviceId: string; row: Observation }) {
   const {
     observed_ip,
     observed_at,
@@ -15,6 +19,7 @@ function Sighting({ row }: { row: Observation }) {
     observed_network,
     discovery_method,
     discovery_response,
+    device_id_at_observation,
   } = row;
   return (
     <li className="space-y-1 rounded border border-border p-3 [overflow-wrap:anywhere]">
@@ -31,6 +36,7 @@ function Sighting({ row }: { row: Observation }) {
         {" · "}
         <Observer observation={row} />
       </div>
+      <MergedOrigin deviceId={deviceId} recordedId={device_id_at_observation} />
       {observed_mac && (
         <div>
           Reported MAC <span className="font-mono">{observed_mac}</span>
@@ -75,6 +81,7 @@ function ObservationList({ id }: { id: string }) {
           <ul aria-label="Device observations" className="space-y-2">
             {rows.map((row) => (
               <Sighting
+                deviceId={id}
                 key={`${row.host_id}:${row.observation_kind}:${row.run_id}`}
                 row={row}
               />
