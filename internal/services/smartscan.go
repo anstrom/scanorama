@@ -100,7 +100,7 @@ type ProfileRecommendation struct {
 type BatchResult struct {
 	Queued  int `json:"queued"`
 	Skipped int `json:"skipped"`
-	// Excluded counts the skipped hosts that a network exclusion covers.
+	// Excluded counts the skipped hosts covered by an exclusion.
 	Excluded int `json:"excluded"`
 	// InFlight counts the skipped hosts whose stage already has a scan
 	// pending or running.
@@ -771,7 +771,7 @@ func (s *SmartScanService) QueueBatch(ctx context.Context, filter BatchFilter) (
 			break
 		}
 
-		stage, err := s.evaluateBatchHost(ctx, host, excluded, filter.Stage)
+		stage, err := s.evaluateBatchHost(ctx, host, excluded, filter)
 		if err != nil {
 			s.logger.Warn("Failed to evaluate host for batch smart scan",
 				"host_id", host.ID, "error", err)
@@ -780,7 +780,7 @@ func (s *SmartScanService) QueueBatch(ctx context.Context, filter BatchFilter) (
 		}
 		if stage.Stage == stageSkip {
 			result.Skipped++
-			if stage.Reason == reasonHostExcluded {
+			if isBatchExclusion(stage.Reason) {
 				result.Excluded++
 				result.Details = append(result.Details, BatchDetailEntry{
 					HostID: host.ID.String(), Stage: stage.Stage, Reason: stage.Reason,
@@ -809,13 +809,24 @@ func (s *SmartScanService) QueueBatch(ctx context.Context, filter BatchFilter) (
 	return result, nil
 }
 
+const (
+	reasonScheduledSkip = "host is excluded from scheduled scans"
+)
+
+func isBatchExclusion(reason string) bool {
+	return reason == reasonHostExcluded || reason == reasonScheduledSkip
+}
+
 // evaluateBatchHost evaluates host for a batch. A batch limited to the
 // device_identification stage asks for that stage directly, so hosts with
 // earlier gaps are reached too.
 func (s *SmartScanService) evaluateBatchHost(
-	ctx context.Context, host *db.Host, excluded db.ExclusionList, stage string,
+	ctx context.Context, host *db.Host, excluded db.ExclusionList, filter BatchFilter,
 ) (*ScanStage, error) {
-	if stage == stageDeviceIdentification {
+	if filter.Source == db.ScanSourceScheduled && host.ExcludeScheduledScans {
+		return &ScanStage{Stage: stageSkip, Reason: reasonScheduledSkip}, nil
+	}
+	if filter.Stage == stageDeviceIdentification {
 		return s.evaluateDeviceIdentification(ctx, host, excluded), nil
 	}
 	return s.evaluateHost(ctx, host, excluded)
@@ -1060,8 +1071,9 @@ func (s *SmartScanService) resolveHosts(ctx context.Context, filter BatchFilter)
 
 	// Fetch only up hosts to avoid wasting the query budget on gone/ignored entries.
 	hosts, _, err := s.hostRepo.ListHosts(ctx, &db.HostFilters{
-		Status:  "up",
-		Network: filter.NetworkCIDR,
+		Status:        "up",
+		Network:       filter.NetworkCIDR,
+		ScheduledScan: filter.Source == db.ScanSourceScheduled,
 	}, 0, maxBatchHostsQuery)
 	if err != nil {
 		return nil, err

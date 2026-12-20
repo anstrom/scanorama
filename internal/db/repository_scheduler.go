@@ -15,7 +15,7 @@ import (
 )
 
 // ScheduledScanFilter selects the hosts a scheduled scan job targets. Hosts
-// with ignore_scanning set are never selected.
+// with ignore_scanning or exclude_scheduled_scans set are never selected.
 type ScheduledScanFilter struct {
 	// LiveHostsOnly keeps only hosts whose status is up.
 	LiveHostsOnly bool
@@ -199,7 +199,7 @@ func scheduledScanHostQuery(f ScheduledScanFilter) (query string, args []any) {
 		       os_confidence, os_detected_at, os_method, os_details, discovery_method,
 		       response_time_ms, discovery_count, ignore_scanning, first_seen, last_seen, status
 		FROM hosts
-		WHERE ignore_scanning = false
+		WHERE ignore_scanning = false AND exclude_scheduled_scans = false
 	`
 	args = []any{}
 

@@ -16,7 +16,7 @@ func TestScheduledScanHostQuery(t *testing.T) {
 		{
 			name:         "no filters",
 			filter:       ScheduledScanFilter{},
-			wantContains: []string{"FROM hosts", "WHERE ignore_scanning = false"},
+			wantContains: []string{"FROM hosts", "WHERE ignore_scanning = false AND exclude_scheduled_scans = false"},
 			wantArgs:     []any{},
 		},
 		{

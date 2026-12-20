@@ -631,7 +631,7 @@ var getHostColumns = []string{
 	"os_detected_at", "os_method", "os_details",
 	"discovery_method",
 	"response_time_ms", "response_time_min_ms", "response_time_max_ms", "response_time_avg_ms",
-	"ignore_scanning",
+	"ignore_scanning", "exclude_scheduled_scans",
 	"first_seen", "last_seen", "status",
 	"status_changed_at", "previous_status", "timeout_count",
 	"tags",
@@ -673,7 +673,7 @@ func TestGetHost_Success(t *testing.T) {
 			&now, &osMethod, nil,
 			&discovery,
 			&rtt, &rttMin, &rttMax, &rttAvg,
-			&ignore,
+			&ignore, true,
 			now, now, "up",
 			&now, &prevStatus, 3,
 			pq.StringArray{},
@@ -721,6 +721,7 @@ func TestGetHost_Success(t *testing.T) {
 	require.NotNil(t, host.PreviousStatus)
 	assert.Equal(t, prevStatus, *host.PreviousStatus)
 	assert.Equal(t, 3, host.TimeoutCount)
+	assert.True(t, host.ExcludeScheduledScans)
 	assert.Equal(t, 5, host.ScanCount)
 	assert.Equal(t, 42000, *host.ScanDurationMs)
 	require.NotNil(t, host.Notes)

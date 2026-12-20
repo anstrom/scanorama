@@ -37,7 +37,8 @@ const wantInsertScheduledJobSQL = `
 const wantScheduledScanHostsSQL = `
 	SELECT id, ip_address, hostname, mac_address, vendor, os_family, os_name, os_version, os_confidence,
 	os_detected_at, os_method, os_details, discovery_method, response_time_ms, discovery_count,
-	ignore_scanning, first_seen, last_seen, status FROM hosts WHERE ignore_scanning = false`
+	ignore_scanning, first_seen, last_seen, status FROM hosts WHERE ignore_scanning = false
+    AND exclude_scheduled_scans = false`
 
 func scheduledJobRow(id uuid.UUID, name string) []driver.Value {
 	return []driver.Value{

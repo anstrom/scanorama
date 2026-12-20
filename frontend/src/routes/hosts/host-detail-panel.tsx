@@ -148,6 +148,18 @@ export function HostDetailPanel({
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
+  async function setScheduledExclusion(excluded: boolean) {
+    try {
+      await updateHost({
+        hostId: h.id ?? "",
+        body: { exclude_scheduled_scans: excluded },
+      });
+      toast.success(excluded ? "Excluded from scheduled scans." : "Scheduled exclusion removed.");
+    } catch {
+      toast.error("Failed to update scheduled scan exclusion.");
+    }
+  }
+
   // Scan history pagination
   const [scanHistoryPage, setScanHistoryPage] = useState(1);
   const SCAN_HISTORY_PAGE_SIZE = 5;
@@ -515,6 +527,28 @@ export function HostDetailPanel({
               </div>
             )}
           </section>
+
+          {!isLoading && (canEditHost || h.exclude_scheduled_scans) && (
+            <section className="space-y-1 text-xs">
+              {canEditHost ? (
+                <label className="flex items-center gap-2 font-medium text-text-primary">
+                  <input
+                    type="checkbox"
+                    checked={h.exclude_scheduled_scans ?? false}
+                    disabled={isUpdatingHost}
+                    className="accent-accent"
+                    onChange={(event) => void setScheduledExclusion(event.target.checked)}
+                  />
+                  Exclude from scheduled scans
+                </label>
+              ) : (
+                <p className="font-medium text-text-primary">Excluded from scheduled scans</p>
+              )}
+              <p className="text-text-muted">
+                Includes scheduled Smart scans. Manual scans and discovery are unchanged.
+              </p>
+            </section>
+          )}
 
           {/* Notes */}
           <section data-testid="notes-section">
