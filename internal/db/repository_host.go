@@ -754,7 +754,11 @@ const getHostQuery = `
 			) END AS current_host_id,
 			(SELECT prior.id FROM host_address_decisions d
 			 JOIN hosts prior ON prior.id=d.host_id
-			 WHERE d.replacement_host_id=h.id AND d.action='replace') AS previous_host_id
+			 WHERE d.replacement_host_id=h.id AND d.action='replace') AS previous_host_id,
+            CASE WHEN h.retired_at IS NULL AND h.device_id IS NULL
+                AND masklen(h.ip_address) = CASE family(h.ip_address) WHEN 4 THEN 32 ELSE 128 END
+                THEN COALESCE((SELECT revision FROM host_address_revisions WHERE host_id=h.id),0)
+            END AS identity_revision
 		FROM hosts h
 		LEFT JOIN devices dv ON dv.id = h.device_id
 		LEFT JOIN latest_host_scan_timing timing ON timing.host_id = h.id
@@ -874,7 +878,7 @@ func (r *HostRepository) GetHost(ctx context.Context, id uuid.UUID) (*Host, erro
 		&vars.deviceTypeEvidence,
 		&vars.osSource,
 		&host.ScanDurationMs, &host.ScanPortCount, &host.SlowScan,
-		&host.RetiredAt, &host.CurrentHostID, &host.PreviousHostID,
+		&host.RetiredAt, &host.CurrentHostID, &host.PreviousHostID, &host.IdentityRevision,
 	)
 	if err != nil {
 		if stderrors.Is(err, sql.ErrNoRows) {
