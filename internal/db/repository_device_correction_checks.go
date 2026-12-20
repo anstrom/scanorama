@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"github.com/google/uuid"
+	"github.com/jmoiron/sqlx"
 
 	apierrors "github.com/anstrom/scanorama/internal/errors"
 )
@@ -38,18 +39,27 @@ func (c *deviceCorrection) checkDevices(ctx context.Context) error {
 	if c.change.TargetDeviceID != nil {
 		ids = append(ids, *c.change.TargetDeviceID)
 	}
-	var merged bool
-	const query = `SELECT EXISTS (SELECT 1 FROM device_merges WHERE source_device_id = ANY($1::uuid[]))`
-	if err := c.tx.QueryRowContext(ctx, query, pqUUIDs(ids)).Scan(&merged); err != nil {
-		return sanitizeDBError("check merged devices", err)
-	}
-	if merged {
-		return apierrors.ErrConflictWithReason("device", "device was merged into another device")
+	if err := checkDevicesNotMerged(ctx, c.tx, ids); err != nil {
+		return err
 	}
 	for _, id := range ids {
 		if _, ok := c.names[id]; !ok {
 			return apierrors.ErrNotFoundWithID("device", id.String())
 		}
+	}
+	return nil
+}
+
+// checkDevicesNotMerged rejects any device a merge retired. The caller holds
+// the device row locks merge writers take, so the answer cannot change.
+func checkDevicesNotMerged(ctx context.Context, tx *sqlx.Tx, ids []uuid.UUID) error {
+	var merged bool
+	const query = `SELECT EXISTS (SELECT 1 FROM device_merges WHERE source_device_id = ANY($1::uuid[]))`
+	if err := tx.QueryRowContext(ctx, query, pqUUIDs(ids)).Scan(&merged); err != nil {
+		return sanitizeDBError("check merged devices", err)
+	}
+	if merged {
+		return apierrors.ErrConflictWithReason("device", "device was merged into another device")
 	}
 	return nil
 }
@@ -130,6 +140,12 @@ func (c *deviceCorrection) checkAssignment(ctx context.Context) error {
 // host-to-device decision, or an active pair decision against any current
 // address of the target.
 func (c *deviceCorrection) checkKeepSeparate(ctx context.Context, target uuid.UUID) error {
+	return checkHostKeepSeparate(ctx, c.tx, c.host, target, correctionResource)
+}
+
+// checkHostKeepSeparate reports a conflict on resource when hostID is kept
+// separate from target or from any device merged into it.
+func checkHostKeepSeparate(ctx context.Context, tx *sqlx.Tx, hostID, target uuid.UUID, resource string) error {
 	const query = decisionDevicesCTE + `
  SELECT EXISTS (SELECT 1 FROM history_devices d WHERE
    EXISTS (SELECT 1 FROM device_suggestions WHERE host_id=$1 AND device_id=d.id AND dismissed)
@@ -140,11 +156,11 @@ func (c *deviceCorrection) checkKeepSeparate(ctx context.Context, target uuid.UU
 			WHERE $1 IN (i.host_low, i.host_high) AND i.action='keep_separate' AND i.superseded_at IS NULL
 				AND o.device_id=$2 AND o.retired_at IS NULL)`
 	var separate bool
-	if err := c.tx.QueryRowContext(ctx, query, c.host, target).Scan(&separate); err != nil {
+	if err := tx.QueryRowContext(ctx, query, hostID, target).Scan(&separate); err != nil {
 		return sanitizeDBError("check keep separate", err)
 	}
 	if separate {
-		return apierrors.ErrConflictWithReason(correctionResource, "address is kept separate from the target device")
+		return apierrors.ErrConflictWithReason(resource, "address is kept separate from the target device")
 	}
 	return nil
 }
