@@ -51,13 +51,16 @@ func (r *HostRepository) GetMACEnrichmentTarget(
 func enrichmentTarget(
 	ctx context.Context, q sqlx.QueryerContext, networkID, hostID uuid.UUID, scheduled bool,
 ) (MACEnrichmentTarget, error) {
-	// A shorter inet mask can evade an individual address exclusion.
+	// A short prefix can evade an individual exclusion. Even an exact IP
+	// is ineligible if another current record shares its address bits.
+	// Discovery also uses this check after its tentative insert.
 	const query = `SELECT host(h.ip_address), n.cidr::text, COALESCE(r.revision,0), h.device_id,
 			COALESCE(h.mac_address::text,'')
 		FROM hosts h JOIN networks n ON h.ip_address <<= n.cidr
 		LEFT JOIN host_address_revisions r ON r.host_id=h.id
 		WHERE n.id=$1 AND h.id=$2 AND n.is_active AND n.scan_enabled
 			AND masklen(h.ip_address)=CASE family(h.ip_address) WHEN 4 THEN 32 ELSE 128 END
+			AND NOT EXISTS (SELECT 1 FROM host_address_review WHERE address=h.ip_address)
 			AND h.retired_at IS NULL AND h.ignore_scanning IS NOT TRUE
 			AND NOT ($3 AND h.exclude_scheduled_scans)
 			AND NOT EXISTS (

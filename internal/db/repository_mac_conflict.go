@@ -222,6 +222,7 @@ func (report MACEnrichmentReport) save(
 	// Keep the original key for comparisons that predate revision tracking.
 	const candidate = `WITH owner AS (
 		SELECT COALESCE((SELECT revision FROM host_address_revisions WHERE host_id=$1), 0) AS revision
+		WHERE NOT EXISTS (SELECT 1 FROM host_address_review WHERE address=$6::inet)
 	), comparison AS (
 		SELECT revision, $2::text || CASE WHEN revision=0 THEN '' ELSE '/revision/' || revision END AS evidence_key
 		FROM owner
@@ -239,9 +240,10 @@ func (report MACEnrichmentReport) save(
 		AND c.incumbent_evidence = jsonb_build_object('mac', $4::text)
 		AND c.candidate_evidence = jsonb_build_object('mac', $5::text)`
 	var id uuid.UUID
-	err := tx.QueryRowContext(ctx, candidate, report.HostID, key, device, incumbent, report.MAC).Scan(&id)
+	err := tx.QueryRowContext(ctx, candidate, report.HostID, key, device, incumbent, report.MAC, report.ObservedIP).
+		Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
-		return uuid.Nil, apierrors.ErrConflictWithReason("host", "stored evidence does not match comparison")
+		return uuid.Nil, apierrors.ErrConflictWithReason("host", "address or stored evidence needs review")
 	}
 	if err != nil {
 		return uuid.Nil, sanitizeDBError("store MAC comparison", err)

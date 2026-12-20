@@ -215,17 +215,25 @@ func (h DiscoveredHost) checkLocalHistory(
 ) (bool, error) {
 	// Check history in a fresh statement after any wait for a concurrent
 	// replacement. Older writers and unsaved runs have no receipt.
-	const history = `SELECT EXISTS (SELECT 1 FROM hosts WHERE ip_address=$1 AND retired_at >= $2),
+	// The containment predicate can use the inet index. Compare host bits
+	// too, so a retired prefix never blocks a neighbor in the same subnet.
+	const history = `SELECT EXISTS (SELECT 1 FROM hosts
+			WHERE ip_address >>= $1::inet AND host(ip_address)::inet=$1 AND retired_at >= $2),
+		EXISTS (SELECT 1 FROM host_address_review WHERE address=$1),
 		EXISTS (SELECT 1 FROM host_observations WHERE host_id=$3 AND observation_kind='discovery' AND run_id=$4
 			UNION ALL SELECT 1 FROM host_address_candidate_observations
 			WHERE host_id=$3 AND observation_kind='discovery' AND run_id=$4)`
-	var replaced, recorded bool
-	err := tx.QueryRowContext(ctx, history, h.IPAddress, run.start, hostID, h.RunID).Scan(&replaced, &recorded)
+	var replaced, review, recorded bool
+	err := tx.QueryRowContext(ctx, history, h.IPAddress, run.start, hostID, h.RunID).
+		Scan(&replaced, &review, &recorded)
 	if err != nil {
 		return false, sanitizeDBError("check local discovery history", err)
 	}
 	if replaced || (recorded && run.registered) {
 		return false, apierrors.ErrConflictWithReason("local discovery", "owner changed or run already recorded")
+	}
+	if review && !recorded {
+		return false, apierrors.ErrConflictWithReason("local discovery", "address prefix needs review")
 	}
 	return recorded, nil
 }

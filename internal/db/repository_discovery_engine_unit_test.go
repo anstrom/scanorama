@@ -37,12 +37,20 @@ const wantUpdateDiscoveredHostSQL = `
 	response_time_avg_ms = CASE WHEN $6::integer IS NOT NULL THEN (COALESCE(response_time_avg_ms, 0) *
 	COALESCE(discovery_count, 0) + $6::integer) / (COALESCE(discovery_count, 0) + 1) ELSE
 	response_time_avg_ms END WHERE ip_address = $1 AND retired_at IS NULL
+	AND host($1::inet)::inet=$1 AND NOT EXISTS (SELECT 1 FROM host_address_review WHERE address=$1)
+	AND NOT EXISTS (SELECT 1 FROM hosts prior WHERE prior.ip_address >>= $1::inet
+		AND host(prior.ip_address)::inet=$1
+		AND prior.retired_at >= (SELECT COALESCE(started_at,created_at) FROM discovery_jobs WHERE id=$7))
 	AND ($5::macaddr IS NULL OR mac_address = $5::macaddr OR (mac_address IS NULL AND device_id IS NULL))`
 
 const wantInsertDiscoveredHostSQL = `
 	INSERT INTO hosts (ip_address, status, discovery_method, first_seen, last_seen, discovery_count,
 	vendor, mac_address, response_time_ms, response_time_min_ms, response_time_max_ms,
-	response_time_avg_ms) VALUES ($1, $2, $3, NOW(), NOW(), 1, $4, $5::macaddr, $6, $6, $6, $6)`
+	response_time_avg_ms) SELECT $1, $2, $3, NOW(), NOW(), 1, $4, $5::macaddr, $6, $6, $6, $6
+	WHERE host($1::inet)::inet=$1 AND NOT EXISTS (SELECT 1 FROM host_address_review WHERE address=$1)
+	AND NOT EXISTS (SELECT 1 FROM hosts prior WHERE prior.ip_address >>= $1::inet
+		AND host(prior.ip_address)::inet=$1
+		AND prior.retired_at >= (SELECT COALESCE(started_at,created_at) FROM discovery_jobs WHERE id=$7))`
 
 func TestDiscoveryRepository_SaveDiscoveryJob(t *testing.T) {
 	database, mock := newMockDB(t)
@@ -138,7 +146,7 @@ func TestDiscoveryRepository_UpdateDiscoveredHost(t *testing.T) {
 	query := exactSQL(wantUpdateDiscoveredHostSQL)
 
 	mock.ExpectExec(query).
-		WithArgs("10.0.0.5", "up", "arp", "Acme", "aa:bb:cc:dd:ee:ff", 12).
+		WithArgs("10.0.0.5", "up", "arp", "Acme", "aa:bb:cc:dd:ee:ff", 12, uuid.Nil).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	require.NoError(t, repo.UpdateDiscoveredHost(context.Background(), &DiscoveredHost{
 		IPAddress: "10.0.0.5", Status: "up", Method: "arp",
@@ -146,7 +154,7 @@ func TestDiscoveryRepository_UpdateDiscoveredHost(t *testing.T) {
 	}))
 
 	mock.ExpectExec(query).
-		WithArgs("10.0.0.6", "up", "ping", nil, nil, nil).
+		WithArgs("10.0.0.6", "up", "ping", nil, nil, nil, uuid.Nil).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	require.NoError(t, repo.UpdateDiscoveredHost(context.Background(), &DiscoveredHost{
 		IPAddress: "10.0.0.6", Status: "up", Method: "ping",
@@ -166,7 +174,7 @@ func TestDiscoveryRepository_InsertDiscoveredHost(t *testing.T) {
 	query := exactSQL(wantInsertDiscoveredHostSQL)
 
 	mock.ExpectExec(query).
-		WithArgs("10.0.0.5", "up", "ping", nil, nil, 3).
+		WithArgs("10.0.0.5", "up", "ping", nil, nil, 3, uuid.Nil).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	require.NoError(t, repo.InsertDiscoveredHost(context.Background(), &DiscoveredHost{
 		IPAddress: "10.0.0.5", Status: "up", Method: "ping", ResponseTimeMS: 3,

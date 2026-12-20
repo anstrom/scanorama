@@ -128,9 +128,19 @@ const updateDiscoveredFields = `
 			     / (COALESCE(discovery_count, 0) + 1)
 			ELSE response_time_avg_ms END`
 
+// Unconfirmed results have no transaction or receipt. Apply the address
+// guard in the write itself. For a registered run, also skip any address
+// where the owner retired since the run began, even if review has cleared.
+const unconfirmedAddressSQL = `host($1::inet)::inet=$1
+	AND NOT EXISTS (SELECT 1 FROM host_address_review WHERE address=$1)
+	AND NOT EXISTS (SELECT 1 FROM hosts prior WHERE prior.ip_address >>= $1::inet
+		AND host(prior.ip_address)::inet=$1
+		AND prior.retired_at >= (SELECT COALESCE(started_at,created_at) FROM discovery_jobs WHERE id=$7))`
+
 // An unconfirmed result cannot replace an existing MAC or introduce a
 // MAC on a linked host without checking the other device claims.
 const updateDiscoveredHostSQL = updateDiscoveredFields + ` WHERE ip_address = $1 AND retired_at IS NULL
+	AND ` + unconfirmedAddressSQL + `
 	AND ($5::macaddr IS NULL OR mac_address = $5::macaddr OR (mac_address IS NULL AND device_id IS NULL))`
 
 // UpdateDiscoveredHost records a new sighting of a known host: it refreshes
@@ -141,7 +151,7 @@ func (r *DiscoveryRepository) UpdateDiscoveredHost(ctx context.Context, h *Disco
 		_, err := r.RecordLocalDiscovery(ctx, *h)
 		return err
 	}
-	_, err := r.db.ExecContext(ctx, updateDiscoveredHostSQL, h.args()...)
+	_, err := r.db.ExecContext(ctx, updateDiscoveredHostSQL, append(h.args(), h.RunID)...)
 	return err
 }
 
@@ -149,7 +159,7 @@ const insertDiscoveredHostSQL = `
 	INSERT INTO hosts (ip_address, status, discovery_method, first_seen, last_seen, discovery_count,
 	                   vendor, mac_address,
 	                   response_time_ms, response_time_min_ms, response_time_max_ms, response_time_avg_ms)
-	VALUES ($1, $2, $3, NOW(), NOW(), 1, $4, $5::macaddr, $6, $6, $6, $6)`
+	SELECT $1, $2, $3, NOW(), NOW(), 1, $4, $5::macaddr, $6, $6, $6, $6`
 
 // InsertDiscoveredHost stores a host seen for the first time.
 func (r *DiscoveryRepository) InsertDiscoveredHost(ctx context.Context, h *DiscoveredHost) error {
@@ -157,7 +167,8 @@ func (r *DiscoveryRepository) InsertDiscoveredHost(ctx context.Context, h *Disco
 		_, err := r.RecordLocalDiscovery(ctx, *h)
 		return err
 	}
-	_, err := r.db.ExecContext(ctx, insertDiscoveredHostSQL, h.args()...)
+	const insert = insertDiscoveredHostSQL + " WHERE " + unconfirmedAddressSQL
+	_, err := r.db.ExecContext(ctx, insert, append(h.args(), h.RunID)...)
 	return err
 }
 
