@@ -157,17 +157,27 @@ func (report MACConflictReport) save(
 	if device != nil {
 		key += "/" + device.String()
 	}
-	const candidate = `WITH inserted AS (
+	// Read the revision in a new statement after acquiring the host lock.
+	// A writer we waited for may have changed and restored the same MAC.
+	// Keep the original key for comparisons that predate revision tracking.
+	const candidate = `WITH owner AS (
+		SELECT COALESCE((SELECT revision FROM host_address_revisions WHERE host_id=$1), 0) AS revision
+	), comparison AS (
+		SELECT revision, $2::text || CASE WHEN revision=0 THEN '' ELSE '/revision/' || revision END AS evidence_key
+		FROM owner
+	), inserted AS (
 		INSERT INTO host_address_candidates
-			(host_id, evidence_key, incumbent_device_id, incumbent_evidence, candidate_evidence)
-		VALUES ($1, $2, $3, jsonb_build_object('mac', $4::text), jsonb_build_object('mac', $5::text))
+			(host_id, evidence_key, incumbent_device_id, incumbent_revision, incumbent_evidence, candidate_evidence)
+		SELECT $1, evidence_key, $3, revision, jsonb_build_object('mac', $4::text), jsonb_build_object('mac', $5::text)
+		FROM comparison
 		ON CONFLICT (host_id, evidence_key) DO NOTHING RETURNING id
 	)
 	SELECT id FROM inserted UNION ALL
-	SELECT id FROM host_address_candidates WHERE host_id = $1 AND evidence_key = $2
-		AND incumbent_device_id IS NOT DISTINCT FROM $3
-		AND incumbent_evidence = jsonb_build_object('mac', $4::text)
-		AND candidate_evidence = jsonb_build_object('mac', $5::text)`
+	SELECT c.id FROM host_address_candidates c JOIN comparison k USING (evidence_key)
+	WHERE c.host_id=$1 AND c.incumbent_revision=k.revision
+		AND c.incumbent_device_id IS NOT DISTINCT FROM $3
+		AND c.incumbent_evidence = jsonb_build_object('mac', $4::text)
+		AND c.candidate_evidence = jsonb_build_object('mac', $5::text)`
 	var id uuid.UUID
 	err := tx.QueryRowContext(ctx, candidate, report.HostID, key, device, incumbent, report.MAC).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
