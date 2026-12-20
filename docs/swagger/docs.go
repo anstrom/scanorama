@@ -3308,6 +3308,19 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
+                        "format": "uuid",
+                        "description": "With all_matching, select slow hosts in the stored scan's target list. Omit slow_targets.",
+                        "name": "slow_scan_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "With all_matching, select slow hosts by comma-separated IPs, CIDRs or inventory names. Omit slow_scan_id.",
+                        "name": "slow_targets",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
                         "description": "With all_matching: filter by vendor",
                         "name": "vendor",
                         "in": "query"
@@ -3340,6 +3353,12 @@ const docTemplate = `{
                     },
                     "401": {
                         "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Stored scan not found",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -3457,6 +3476,19 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
+                        "format": "uuid",
+                        "description": "With all_matching, select slow hosts in the stored scan's target list. Omit slow_targets.",
+                        "name": "slow_scan_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "With all_matching, select slow hosts by comma-separated IPs, CIDRs or inventory names. Omit slow_scan_id.",
+                        "name": "slow_targets",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
                         "description": "With all_matching: filter by vendor",
                         "name": "vendor",
                         "in": "query"
@@ -3489,6 +3521,12 @@ const docTemplate = `{
                     },
                     "401": {
                         "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Stored scan not found",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -3652,6 +3690,19 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
+                        "format": "uuid",
+                        "description": "Select slow hosts in the stored scan's target list. Omit slow_targets.",
+                        "name": "slow_scan_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Select slow hosts by comma-separated IPs, CIDRs or inventory names. Omit slow_scan_id.",
+                        "name": "slow_targets",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
                         "description": "Filter by vendor, case-insensitive substring",
                         "name": "vendor",
                         "in": "query"
@@ -3684,6 +3735,12 @@ const docTemplate = `{
                     },
                     "401": {
                         "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Stored scan not found",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }

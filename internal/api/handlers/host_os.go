@@ -135,12 +135,15 @@ type BulkHostOSResponse struct {
 //	@Param	max_confidence query int false "With all_matching: inferred hosts at or below this confidence" minimum(0) maximum(100)
 //	@Param	os query string false "With all_matching: filter by OS family"
 //	@Param	network query string false "With all_matching: filter by IP address or CIDR range"
+//	@Param	slow_scan_id query string false "With all_matching, select slow hosts in the stored scan's target list. Omit slow_targets." format(uuid)
+//	@Param	slow_targets query string false "With all_matching, select slow hosts by comma-separated IPs, CIDRs or inventory names. Omit slow_scan_id."
 //	@Param	vendor query string false "With all_matching: filter by vendor"
 //	@Param	search query string false "With all_matching: search IP address and hostname"
 //	@Param	filter query string false "With all_matching: structured filter expression, JSON-encoded"
 //	@Success	200 {object} BulkHostOSResponse
 //	@Failure	400 {object} ErrorResponse
 //	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse "Stored scan not found"
 //	@Failure	500 {object} ErrorResponse
 //	@Security	ApiKeyAuth
 //	@Router	/hosts/bulk/os [post]

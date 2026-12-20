@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/gorilla/mux"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
@@ -113,11 +114,13 @@ func TestHostHandler_BulkSetDeviceType_AllMatching(t *testing.T) {
 		DoAndReturn(func(_ context.Context, f *db.HostFilters, _ int) ([]uuid.UUID, error) {
 			assert.Equal(t, "camera", f.DeviceType)
 			assert.Equal(t, "heater", f.Search)
+			assert.Equal(t, []string{"heater.test"}, f.SlowTargets)
 			return ids, nil
 		})
 	store.EXPECT().BulkSetDeviceType(gomock.Any(), ids, gomock.Any(), "").Return(int64(2), nil)
 
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/hosts/bulk/device-type?device_type=camera&search=heater",
+	path := "/api/v1/hosts/bulk/device-type?device_type=camera&search=heater&slow_targets=heater.test"
+	req := httptest.NewRequest(http.MethodPost, path,
 		bytes.NewReader([]byte(`{"all_matching":true,"device_type":"smart_home"}`)))
 	w := httptest.NewRecorder()
 	h.BulkSetDeviceType(w, req)
@@ -166,4 +169,41 @@ func TestHostHandler_BulkSetDeviceType_AllMatchingLookupError(t *testing.T) {
 	w := httptest.NewRecorder()
 	h.BulkSetDeviceType(w, bulkDeviceTypeRequest(`{"all_matching":true,"device_type":"nas"}`))
 	assert.Equal(t, http.StatusInternalServerError, w.Code)
+}
+
+func TestMissingStoredScanStopsHostEdits(t *testing.T) {
+	for _, tc := range []struct{ path, body string }{
+		{"/hosts/bulk/device-type", `{"all_matching":true,"device_type":"nas"}`},
+		{"/hosts/bulk/os", `{"all_matching":true,"family":"Embedded"}`},
+		{"/hosts/device-type/reclassify", ""},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			h, store, ctrl := newHostHandlerWithMock(t)
+			defer ctrl.Finish()
+			id := uuid.New()
+			missing := notFoundErr("scan", id.String())
+			starter := &fakeReclassifyStarter{err: fmt.Errorf("list hosts: %w", missing)}
+			h.WithDeviceTypeReclassifier(starter)
+			if tc.body != "" {
+				store.EXPECT().ListHostIDs(gomock.Any(), &db.HostFilters{SlowScanID: &id}, maxBulkHostIDs+1).
+					Return(nil, missing)
+			}
+			router := mux.NewRouter()
+			router.HandleFunc("/hosts/bulk/device-type", h.BulkSetDeviceType)
+			router.HandleFunc("/hosts/bulk/os", h.BulkSetHostOS)
+			router.HandleFunc("/hosts/device-type/reclassify", h.ReclassifyAllDeviceTypes)
+			path := tc.path + "?slow_scan_id=" + id.String()
+			req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(tc.body))
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, req)
+			require.Equal(t, http.StatusNotFound, w.Code)
+			var raw map[string]any
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
+			assert.Equal(t, "stored scan not found", raw["message"])
+			if tc.body == "" {
+				require.NotNil(t, starter.filters)
+				assert.Equal(t, &id, starter.filters.SlowScanID)
+			}
+		})
+	}
 }
