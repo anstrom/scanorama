@@ -1,12 +1,22 @@
-import { useState } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
-import { useHostIdentityMatches } from "../../api/hooks/use-host-identity-matches";
+import { getErrorMessage, isConflict, isNotFound } from "../../api/errors";
+import {
+  useDecideHostIdentityMatch,
+  useHostIdentityMatches,
+  type HostIdentityDecision,
+} from "../../api/hooks/use-host-identity-matches";
 import type { components } from "../../api/types";
+import { Button } from "../../components/button";
 import { PaginationBar } from "../../components/pagination-bar";
 import { Skeleton } from "../../components/skeleton";
+import { useToast } from "../../components/toast-provider";
+import { useCan } from "../../lib/permissions";
 import { formatRelativeTime } from "../../lib/utils";
 
+// selected_* describes the host this panel shows; the rest, the other host.
 type Match = components["schemas"]["db.HostIdentityMatch"];
+type Action = HostIdentityDecision["action"];
 type Evidence = components["schemas"]["db.HostIdentityEvidence"];
 
 const labels = {
@@ -54,7 +64,188 @@ function SeenAt({ label, value }: { label: string; value?: string }) {
   );
 }
 
-function MatchRow({ match }: { match: Match }) {
+const DEVICE_NAME_MAX = 255;
+
+function Owner({ id, name }: { id?: string; name?: string }) {
+  if (!id) return <span className="text-text-muted">no device</span>;
+  return <>device <bdi className="text-text-primary">{name || id}</bdi></>;
+}
+
+function DecisionForm({ hostId, match, action, onClose }: {
+  hostId: string;
+  match: Match;
+  action: Action;
+  onClose: () => void;
+}) {
+  const id = useId();
+  const { toast } = useToast();
+  const { mutateAsync, isPending } = useDecideHostIdentityMatch();
+  const [name, setName] = useState("");
+  const [error, setError] = useState("");
+  const merge = action === "merge";
+  const ownerName = match.selected_device_id
+    ? match.selected_device_name || match.selected_device_id
+    : match.device_name || match.device_id;
+  const needsName = merge && !ownerName;
+  const title = merge ? "Merge these addresses?" : "Keep these addresses separate?";
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    const deviceName = name.trim();
+    if (needsName && !deviceName) {
+      setError("Enter a name for the new device.");
+      return;
+    }
+    setError("");
+    try {
+      await mutateAsync({
+        hostId,
+        otherId: match.host_id ?? "",
+        action,
+        evidenceVersion: match.evidence_version ?? "",
+        deviceName: needsName ? deviceName : undefined,
+      });
+    } catch (err) {
+      if (!isConflict(err) && !isNotFound(err)) {
+        setError(getErrorMessage(err, "Could not save the decision."));
+        return;
+      }
+      toast.error("This comparison changed. Check the latest details and choose again.");
+      onClose();
+      return;
+    }
+    toast.success(merge ? "Addresses merged." : "Addresses kept separate.");
+    onClose();
+  }
+
+  return (
+    <form
+      noValidate
+      aria-labelledby={`${id}-title`}
+      onSubmit={(event) => void submit(event)}
+      className="space-y-2 border-t border-border/60 pt-2"
+    >
+      <p id={`${id}-title`} className="font-medium text-text-primary">{title}</p>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5">
+        <dt className="text-text-muted">This host</dt>
+        <dd>
+          <bdi className="font-mono text-text-primary">{match.selected_ip_address ?? "—"}</bdi>
+          {", "}
+          <Owner id={match.selected_device_id} name={match.selected_device_name} />
+        </dd>
+        <dt className="text-text-muted">Other host</dt>
+        <dd>
+          <bdi className="font-mono text-text-primary">{match.ip_address ?? "—"}</bdi>
+          {", "}
+          <Owner id={match.device_id} name={match.device_name} />
+        </dd>
+      </dl>
+      <p>
+        {!merge
+          ? "Device links stay as they are. This pair stays hidden until it shares a new kind of evidence, a new MAC address or a new SSH key."
+          : needsName
+            ? "Neither address belongs to a device. A new device will own both."
+            : <>Both addresses will belong to <bdi>{ownerName}</bdi>. No existing device link is replaced.</>}
+      </p>
+      {needsName && (
+        <div className="space-y-1">
+          <label htmlFor={`${id}-name`} className="block font-medium text-text-primary">
+            New device name
+          </label>
+          <input
+            id={`${id}-name`}
+            type="text"
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            maxLength={DEVICE_NAME_MAX}
+            aria-invalid={!!error && !name.trim()}
+            aria-describedby={error ? `${id}-error` : undefined}
+            autoFocus
+            className="w-full rounded border border-border bg-surface px-2 py-1 text-text-primary focus:outline-none focus:ring-2 focus:ring-accent/50"
+          />
+        </div>
+      )}
+      {error && <p id={`${id}-error`} role="alert" className="text-danger">{error}</p>}
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" loading={isPending}>
+          {merge ? "Confirm merge" : "Confirm keep separate"}
+        </Button>
+        <Button
+          type="button"
+          variant="secondary"
+          onClick={onClose}
+          disabled={isPending}
+          autoFocus={!needsName}
+        >
+          Cancel
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function MatchDecision({ hostId, match }: { hostId: string; match: Match }) {
+  // The version on screen when the reviewer chose an action. A refresh that
+  // changes the comparison withdraws the confirmation instead of updating it.
+  const [review, setReview] = useState<"changed" | { action: Action; version: string }>();
+  const version = match.evidence_version;
+  if (review && review !== "changed" && review.version !== version) {
+    // Discard the old action even if a future refresh restores its evidence.
+    setReview("changed");
+    return null;
+  }
+  if (!match.host_id || !version) return null;
+  if (review && review !== "changed") {
+    return (
+      <DecisionForm
+        hostId={hostId}
+        match={match}
+        action={review.action}
+        onClose={() => setReview(undefined)}
+      />
+    );
+  }
+  const bothLinked = !!match.selected_device_id && !!match.device_id;
+  const address = match.ip_address ?? "the other host";
+  return (
+    <div className="space-y-2 border-t border-border/60 pt-2">
+      {review && (
+        <p role="status" className="text-warning">
+          This comparison changed while you were reviewing it. Check the details and choose again.
+        </p>
+      )}
+      {bothLinked && (
+        <p className="text-text-muted">
+          Both addresses already belong to a device, so they cannot be merged.
+        </p>
+      )}
+      <div className="flex flex-wrap gap-2">
+        {!bothLinked && (
+          <Button
+            variant="secondary"
+            aria-label={`Merge with ${address}`}
+            onClick={() => setReview({ action: "merge", version })}
+          >
+            Merge
+          </Button>
+        )}
+        <Button
+          variant="secondary"
+          aria-label={`Keep separate from ${address}`}
+          onClick={() => setReview({ action: "keep_separate", version })}
+        >
+          Keep separate
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function MatchRow({ hostId, match, canDecide }: {
+  hostId: string;
+  match: Match;
+  canDecide: boolean;
+}) {
   const { host_id, ip_address, hostname, device_id, device_name } = match;
   return (
     <li className="space-y-2 rounded border border-border p-3 [overflow-wrap:anywhere]">
@@ -95,12 +286,14 @@ function MatchRow({ match }: { match: Match }) {
       {match.differences?.map((evidence) => (
         <Difference key={evidence.kind} evidence={evidence} address={ip_address} />
       ))}
+      {canDecide && <MatchDecision hostId={hostId} match={match} />}
     </li>
   );
 }
 
 export function IdentityMatchesSection({ hostId }: { hostId: string }) {
   const [page, setPage] = useState(1);
+  const canDecide = useCan("POST", `/hosts/${hostId}/identity-matches`);
   const { data, isLoading, isError, refetch } = useHostIdentityMatches(hostId, page);
   const matches = data?.data ?? [];
   const totalPages = data?.pagination?.total_pages ?? 0;
@@ -131,7 +324,9 @@ export function IdentityMatchesSection({ hostId }: { hostId: string }) {
             Different devices can share these details. No hosts are linked automatically.
           </p>
           <ul className="space-y-2">
-            {matches.map((match) => <MatchRow key={match.host_id} match={match} />)}
+            {matches.map((match) => (
+              <MatchRow key={match.host_id} hostId={hostId} match={match} canDecide={canDecide} />
+            ))}
           </ul>
           {totalPages > 1 && (
             <PaginationBar

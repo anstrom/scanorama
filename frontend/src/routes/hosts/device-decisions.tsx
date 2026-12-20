@@ -67,7 +67,7 @@ function DecisionHistory({ hostId }: { hostId: string }) {
     );
   }
   if (!data?.data?.length) {
-    return <p className="text-xs text-text-muted">No device decisions recorded.</p>;
+    return <p className="text-xs text-text-muted">No device suggestion decisions recorded.</p>;
   }
   const totalPages = data.pagination?.total_pages ?? 0;
   return (
@@ -101,7 +101,7 @@ export function DeviceDecisions({ hostId }: { hostId: string }) {
         onClick={() => setExpanded(!expanded)}
       >
         <Chevron className="h-3 w-3" />
-        Decision history
+        Suggestion decision history
       </button>
       {expanded && <DecisionHistory hostId={hostId} />}
     </div>

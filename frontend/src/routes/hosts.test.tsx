@@ -87,6 +87,7 @@ vi.mock("../api/hooks/use-host-networks", () => ({
 
 vi.mock("../api/hooks/use-host-identity-matches", () => ({
   useHostIdentityMatches: vi.fn(),
+  useDecideHostIdentityMatch: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
 }));
 
 vi.mock("../api/hooks/use-host-observations", () => ({
@@ -1948,9 +1949,9 @@ describe("HostsPage", () => {
       const panel = await openPanel();
       const section = within(within(panel).getByTestId("device-section"));
       expect(useDeviceDecisions).not.toHaveBeenCalled();
-      await userEvent.click(section.getByRole("button", { name: "Decision history" }));
+      await userEvent.click(section.getByRole("button", { name: "Suggestion decision history" }));
       expect(useDeviceDecisions).toHaveBeenCalledWith("host-1", 1);
-      expect(section.getByText("No device decisions recorded.")).toBeInTheDocument();
+      expect(section.getByText("No device suggestion decisions recorded.")).toBeInTheDocument();
     });
 
     it("shows device name as a link when host has device_id", async () => {
@@ -1969,7 +1970,7 @@ describe("HostsPage", () => {
       const link = within(deviceSection).getByRole("link", { name: "Office Router" });
       expect(link).toBeInTheDocument();
       expect(link).toHaveAttribute("href", "#/devices/device-uuid-1");
-      expect(within(deviceSection).getByRole("button", { name: "Decision history" })).toBeEnabled();
+      expect(within(deviceSection).getByRole("button", { name: "Suggestion decision history" })).toBeEnabled();
     });
 
     it("shows a Detach button when host has device_id", async () => {
