@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"errors"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -29,10 +30,11 @@ const (
 // off into a new device. AssignmentID is the open assignment the operator
 // reviewed. Set exactly one of TargetDeviceID and NewDeviceName.
 type DeviceAddressCorrection struct {
-	AssignmentID   uuid.UUID
-	TargetDeviceID *uuid.UUID
-	NewDeviceName  string
-	Reason         string
+	IdentityRevision *int64
+	AssignmentID     uuid.UUID
+	TargetDeviceID   *uuid.UUID
+	NewDeviceName    string
+	Reason           string
 }
 
 func (c DeviceAddressCorrection) normalize(sourceID uuid.UUID) (DeviceAddressCorrection, error) {
@@ -42,6 +44,8 @@ func (c DeviceAddressCorrection) normalize(sourceID uuid.UUID) (DeviceAddressCor
 		return c, apierrors.NewScanError(apierrors.CodeValidation, msg)
 	}
 	switch {
+	case c.IdentityRevision == nil || *c.IdentityRevision < 0:
+		return invalid("reviewed identity revision is required")
 	case c.AssignmentID == uuid.Nil:
 		return invalid("assignment ID is required")
 	case c.Reason == "":
@@ -69,9 +73,10 @@ func (c DeviceAddressCorrection) action() string {
 
 // The basis names the exact assignment shown to the operator. A retry of the
 // same review maps to the same row through UNIQUE (source_device_id, basis_version).
-func correctionBasis(sourceID, hostID, assignmentID uuid.UUID) string {
-	sum := sha256.Sum256([]byte("scanorama:device-correction:v1\x00" +
-		sourceID.String() + "\x00" + hostID.String() + "\x00" + assignmentID.String()))
+func correctionBasis(sourceID, hostID, assignmentID uuid.UUID, revision int64) string {
+	sum := sha256.Sum256([]byte("scanorama:device-correction:v2\x00" +
+		sourceID.String() + "\x00" + hostID.String() + "\x00" +
+		assignmentID.String() + "\x00" + strconv.FormatInt(revision, 10)))
 	return hex.EncodeToString(sum[:])
 }
 
@@ -97,7 +102,7 @@ func (r *DeviceRepository) CorrectDeviceAddress(
 	defer rollbackTx(tx)
 
 	c := &deviceCorrection{tx: tx, source: sourceID, host: hostID, change: change,
-		basis: correctionBasis(sourceID, hostID, change.AssignmentID)}
+		basis: correctionBasis(sourceID, hostID, change.AssignmentID, *change.IdentityRevision)}
 	if err := c.lockDevices(ctx); err != nil {
 		return uuid.Nil, err
 	}
@@ -218,6 +223,11 @@ func (c *deviceCorrection) apply(ctx context.Context, actor DecisionActor) (uuid
 	}
 	if err := c.transferMAC(ctx, target); err != nil {
 		return uuid.Nil, err
+	}
+	// An accepted destination no longer needs a pending suggestion. Preserve dismissals.
+	const clearSuggestion = `DELETE FROM device_suggestions WHERE host_id=$1 AND device_id=$2 AND dismissed IS NOT TRUE`
+	if _, err := c.tx.ExecContext(ctx, clearSuggestion, c.host, target); err != nil {
+		return uuid.Nil, sanitizeDBError("clear corrected suggestion", err)
 	}
 	if err := c.record(ctx, actor, target, targetName, started); err != nil {
 		return uuid.Nil, err
