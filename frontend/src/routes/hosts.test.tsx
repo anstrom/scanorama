@@ -85,6 +85,10 @@ vi.mock("../api/hooks/use-host-networks", () => ({
   })),
 }));
 
+vi.mock("../api/hooks/use-host-identity-matches", () => ({
+  useHostIdentityMatches: vi.fn(),
+}));
+
 vi.mock("../api/hooks/use-host-observations", () => ({
   useHostObservations: vi.fn(() => ({
     data: { data: [], first_discovered_by: null, last_observed_by: null },
@@ -157,6 +161,7 @@ function mockOSFamilies(families: { family: string; count: number }[] | undefine
   } as unknown as ReturnType<typeof useStatsSummary>);
 }
 
+import { useHostIdentityMatches } from "../api/hooks/use-host-identity-matches";
 import { useDetachHost, useDeviceDecisions } from "../api/hooks/use-devices";
 const mockUseDetachHost = vi.mocked(useDetachHost);
 
@@ -542,6 +547,9 @@ beforeEach(async () => {
   );
   mockUseDeleteHost.mockReturnValue(makeDeleteMutationResult());
   mockUseBulkDeleteHosts.mockReturnValue(makeBulkDeleteMutationResult());
+  vi.mocked(useHostIdentityMatches).mockReturnValue({
+    data: { data: [] }, isLoading: false, isError: false,
+  } as unknown as ReturnType<typeof useHostIdentityMatches>);
   vi.mocked(useDeviceDecisions).mockReturnValue({
     data: { data: [] }, isLoading: false, isError: false,
   } as unknown as ReturnType<typeof useDeviceDecisions>);
@@ -1206,6 +1214,27 @@ describe("HostsPage", () => {
     it("opens when a table row is clicked", async () => {
       const panel = await openPanel();
       expect(panel).toBeInTheDocument();
+    });
+
+    it("loads shared evidence only on the Identity tab and resets the page on host change", async () => {
+      vi.mocked(useHostIdentityMatches).mockReturnValue({
+        data: {
+          data: [{ host_id: "peer", ip_address: "192.0.2.8", shared: [{ kind: "name", values: ["lab"] }] }],
+          pagination: { total_pages: 2 },
+        },
+        isLoading: false,
+        isError: false,
+      } as unknown as ReturnType<typeof useHostIdentityMatches>);
+      const panel = await openPanel();
+      expect(useHostIdentityMatches).not.toHaveBeenCalled();
+      await userEvent.click(within(panel).getByRole("button", { name: "identity" }));
+      expect(useHostIdentityMatches).toHaveBeenLastCalledWith("host-1", 1);
+      const section = within(panel).getByRole("region", { name: "Shared identity evidence" });
+      await userEvent.click(within(section).getByRole("button", { name: "Next page" }));
+      expect(useHostIdentityMatches).toHaveBeenLastCalledWith("host-1", 2);
+      await userEvent.click(within(panel).getByRole("button", { name: "Next host" }));
+      await userEvent.click(screen.getByRole("button", { name: "identity" }));
+      expect(useHostIdentityMatches).toHaveBeenLastCalledWith("host-2", 1);
     });
 
     it("shows the host IP address in the panel header", async () => {
