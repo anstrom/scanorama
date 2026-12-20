@@ -99,14 +99,22 @@ func (r *AlertRepository) ListAlertRulesForHost(
 func (r *AlertRepository) CreateAlertRule(
 	ctx context.Context, input CreateAlertRuleInput,
 ) (*AlertRule, error) {
+	// Hold the current host through the insert. The foreign key alone only
+	// protects the ID, so it would allow a concurrent retirement to slip by.
 	q := `INSERT INTO alert_rules (host_id, group_id, tag, trigger, channel_url)
-	      VALUES ($1, $2, $3, $4, $5)
+	      SELECT $1, $2, $3, $4, $5
+	      WHERE $1::uuid IS NULL OR EXISTS (
+	          SELECT 1 FROM hosts WHERE id = $1 AND retired_at IS NULL FOR SHARE
+	      )
 	      RETURNING ` + alertRuleSelectCols
 
 	row := r.db.QueryRowContext(ctx, q,
 		input.HostID, input.GroupID, input.Tag, input.Trigger, input.ChannelURL,
 	)
 	ar, err := scanAlertRule(row)
+	if stderrors.Is(err, sql.ErrNoRows) && input.HostID != nil {
+		return nil, errors.ErrNotFoundWithID("host", input.HostID.String())
+	}
 	if err != nil {
 		return nil, sanitizeDBError("create alert rule", err)
 	}
