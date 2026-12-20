@@ -35,6 +35,7 @@ func TestHostHandler_ListAndExport_RejectInvalidFilter(t *testing.T) {
 		{"not JSON", "not-json", "invalid filter expression JSON"},
 		{"unknown field", `{"field":"bogus_field","cmp":"is","value":"x"}`, `unknown filter field "bogus_field"`},
 		{"unknown device type", `{"field":"device_type","cmp":"is","value":"toaster"}`, `unknown device type`},
+		{"invalid assignment", `{"field":"device_assignment","cmp":"is","value":"none"}`, "unknown device assignment"},
 		{"operator not valid for field", `{"field":"hostname","cmp":"gt","value":"x"}`, `operator "gt"`},
 		{"port out of range", `{"field":"open_port","cmp":"is","value":"99999"}`, "port"},
 		{"date not a timestamp", `{"field":"last_seen","cmp":"gt","value":"yesterday"}`, "invalid date/time"},

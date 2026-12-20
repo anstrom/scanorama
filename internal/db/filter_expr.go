@@ -34,6 +34,7 @@ var filterFieldSQL = map[string]string{
 	filterFieldFirstSeen:      filterColFirstSeen,
 	filterFieldLastSeen:       filterColLastSeen,
 	filterFieldDeviceType:     filterColDeviceType,
+	filterFieldAssignment:     "(h.device_id IS NOT NULL)",
 }
 
 // filterTextFields are simple-column fields that support the "contains" (ILIKE) operator.
@@ -77,6 +78,9 @@ const (
 	filterFieldFirstSeen      = "first_seen"
 	filterFieldLastSeen       = "last_seen"
 	filterFieldDeviceType     = "device_type"
+	filterFieldAssignment     = "device_assignment"
+	deviceAssigned            = "assigned"
+	deviceUnassigned          = "unassigned"
 )
 
 const (
@@ -188,6 +192,10 @@ func validateLeafExpr(expr *FilterExpr) error {
 	}
 	if expr.Field == filterFieldDeviceType && !devicetype.Valid(expr.Value) {
 		return fmt.Errorf("unknown device type %q", expr.Value)
+	}
+
+	if expr.Field == filterFieldAssignment && expr.Value != deviceAssigned && expr.Value != deviceUnassigned {
+		return fmt.Errorf("unknown device assignment %q", expr.Value)
 	}
 
 	return validateLeafOperator(expr)
@@ -512,8 +520,11 @@ func translateSimpleExpr(
 }
 
 // parseFieldValue converts a raw string value to the appropriate Go type for the given field.
-// Numeric fields are parsed as int; date fields are parsed as time.Time; others remain strings.
+// Device assignment maps to a boolean, numbers to int and dates to time.Time.
 func parseFieldValue(field, value string) (interface{}, error) {
+	if field == filterFieldAssignment {
+		return value == deviceAssigned, nil
+	}
 	if filterNumericFields[field] {
 		val, err := strconv.Atoi(value)
 		if err != nil {

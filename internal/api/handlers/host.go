@@ -297,7 +297,7 @@ type NameCandidateResponse struct {
 //	@Param	search query string false "Search IP address and hostname"
 //	@Param	sort_by query string false "Sort column; an unknown column sorts by last_seen" Enums(ip_address,hostname,os_family,status,last_seen,first_seen,vendor,device_type,device_type_confidence,open_ports,scan_count,response_time_ms,response_time_avg_ms,scan_duration_ms,scan_ms_per_port) default(last_seen)
 //	@Param	sort_order query string false "Sort direction" Enums(asc,desc) default(desc)
-//	@Param	filter query string false "Structured filter expression, JSON-encoded"
+//	@Param	filter query string false "JSON filter expression. Use device_assignment with is or is_not and assigned or unassigned to filter by device link."
 //	@Success	200 {object} PaginatedResponse{data=[]HostResponse}
 //	@Failure	400 {object} ErrorResponse
 //	@Failure	401 {object} ErrorResponse

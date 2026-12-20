@@ -988,3 +988,33 @@ func TestFilterExpr_DeviceTypeField(t *testing.T) {
 		require.Error(t, err)
 	})
 }
+
+func TestDeviceAssignmentFilter(t *testing.T) {
+	for _, tc := range []struct {
+		cmp, value, op string
+		assigned       bool
+	}{
+		{"is", "assigned", "=", true},
+		{"is_not", "assigned", "!=", true},
+		{"is", "unassigned", "=", false},
+		{"is_not", "unassigned", "!=", false},
+	} {
+		t.Run(tc.cmp+"_"+tc.value, func(t *testing.T) {
+			data := []byte(`{"field":"device_assignment","cmp":"` + tc.cmp + `","value":"` + tc.value + `"}`)
+			expr, err := ParseFilterExpr(data)
+			require.NoError(t, err)
+			sql, args, err := TranslateFilterExpr(expr, 3)
+			require.NoError(t, err)
+			assert.Equal(t, "(h.device_id IS NOT NULL) "+tc.op+" $3", sql)
+			assert.Equal(t, []any{tc.assigned}, args)
+		})
+	}
+	for _, invalid := range []string{
+		`{"field":"device_assignment","cmp":"is","value":"unknown"}`,
+		`{"field":"device_assignment","cmp":"contains","value":"assigned"}`,
+		`{"field":"device_assignment","cmp":"gt","value":"unassigned"}`,
+	} {
+		_, err := ParseFilterExpr([]byte(invalid))
+		require.Error(t, err)
+	}
+}

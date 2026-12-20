@@ -3119,7 +3119,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Structured filter expression, JSON-encoded",
+                        "description": "JSON filter expression. Use device_assignment with is or is_not and assigned or unassigned to filter by device link.",
                         "name": "filter",
                         "in": "query"
                     }
@@ -3997,7 +3997,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Structured filter expression, JSON-encoded",
+                        "description": "JSON filter expression. Use device_assignment with is or is_not and assigned or unassigned to filter by device link.",
                         "name": "filter",
                         "in": "query"
                     }
