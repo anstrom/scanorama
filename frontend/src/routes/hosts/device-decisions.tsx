@@ -19,6 +19,10 @@ const reviewerKinds = {
   unauthenticated: "Unauthenticated",
 };
 
+export function ReviewerType({ kind }: { kind?: Decision["actor_kind"] }) {
+  return <>Reviewer type {kind ? reviewerKinds[kind] : "unknown"}</>;
+}
+
 function DecisionRow({ decision }: { decision: Decision }) {
   const { action, actor_kind, decided_at, device_name, device_id, observed_ip } = decision;
   return (
@@ -46,7 +50,7 @@ function DecisionRow({ decision }: { decision: Decision }) {
       {decision.confidence_reason && <p>{decision.confidence_reason}</p>}
       <div className="text-[11px] text-text-muted">
         {decision.confidence_score != null && `${decision.confidence_score}% match · `}
-        Reviewer type {actor_kind ? reviewerKinds[actor_kind] : "unknown"}
+        <ReviewerType kind={actor_kind} />
       </div>
     </li>
   );

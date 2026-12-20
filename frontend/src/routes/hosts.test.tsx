@@ -87,6 +87,7 @@ vi.mock("../api/hooks/use-host-networks", () => ({
 
 vi.mock("../api/hooks/use-host-identity-matches", () => ({
   useHostIdentityMatches: vi.fn(),
+  useHostIdentityDecisions: vi.fn(),
   useDecideHostIdentityMatch: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
 }));
 
@@ -162,7 +163,10 @@ function mockOSFamilies(families: { family: string; count: number }[] | undefine
   } as unknown as ReturnType<typeof useStatsSummary>);
 }
 
-import { useHostIdentityMatches } from "../api/hooks/use-host-identity-matches";
+import {
+  useHostIdentityDecisions,
+  useHostIdentityMatches,
+} from "../api/hooks/use-host-identity-matches";
 import { useDetachHost, useDeviceDecisions } from "../api/hooks/use-devices";
 const mockUseDetachHost = vi.mocked(useDetachHost);
 
@@ -551,6 +555,9 @@ beforeEach(async () => {
   vi.mocked(useHostIdentityMatches).mockReturnValue({
     data: { data: [] }, isLoading: false, isError: false,
   } as unknown as ReturnType<typeof useHostIdentityMatches>);
+  vi.mocked(useHostIdentityDecisions).mockReturnValue({
+    data: { data: [] }, isLoading: false, isError: false,
+  } as unknown as ReturnType<typeof useHostIdentityDecisions>);
   vi.mocked(useDeviceDecisions).mockReturnValue({
     data: { data: [] }, isLoading: false, isError: false,
   } as unknown as ReturnType<typeof useDeviceDecisions>);
@@ -1236,6 +1243,40 @@ describe("HostsPage", () => {
       await userEvent.click(within(panel).getByRole("button", { name: "Next host" }));
       await userEvent.click(screen.getByRole("button", { name: "identity" }));
       expect(useHostIdentityMatches).toHaveBeenLastCalledWith("host-2", 1);
+    });
+
+    it("loads address decision history only when opened and closes it on host change", async () => {
+      const decisions = (total_pages: number) => ({
+        data: {
+          data: [{ id: "d1", action: "keep_separate", other: { ip_address: "192.0.2.8" } }],
+          pagination: { total_pages },
+        },
+        isLoading: false,
+        isError: false,
+      } as unknown as ReturnType<typeof useHostIdentityDecisions>);
+      vi.mocked(useHostIdentityDecisions).mockReturnValue(decisions(2));
+      const panel = await openPanel();
+      await userEvent.click(within(panel).getByRole("button", { name: "identity" }));
+      // Below the matches, and separate from the device suggestion history.
+      const toggle = within(panel).getByRole("button", { name: "Address decision history" });
+      const matches = within(panel).getByRole("region", { name: "Shared identity evidence" });
+      expect(matches.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(useHostIdentityDecisions).not.toHaveBeenCalled();
+
+      await userEvent.click(toggle);
+      expect(useHostIdentityDecisions).toHaveBeenLastCalledWith("host-1", 1);
+      expect(within(panel).getByText("Kept separate")).toBeInTheDocument();
+      expect(useDeviceDecisions).not.toHaveBeenCalled();
+      const history = toggle.parentElement!;
+      await userEvent.click(within(history).getByRole("button", { name: "Next page" }));
+      expect(useHostIdentityDecisions).toHaveBeenLastCalledWith("host-1", 2);
+
+      await userEvent.click(within(panel).getByRole("button", { name: "Next host" }));
+      await userEvent.click(screen.getByRole("button", { name: "identity" }));
+      const next = screen.getByRole("button", { name: "Address decision history" });
+      expect(next).toHaveAttribute("aria-expanded", "false");
+      await userEvent.click(next);
+      expect(useHostIdentityDecisions).toHaveBeenLastCalledWith("host-2", 1);
     });
 
     it("shows the host IP address in the panel header", async () => {
@@ -3020,6 +3061,30 @@ describe("HostsPage URL state", () => {
       expect(screen.getByRole("button", { name: "Set OS…" })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: /delete selected/i })).toBeInTheDocument();
     });
+
+    it.each(["readonly", "operator"] as const)(
+      "lets a %s read address decision history without offering a decision",
+      async (role) => {
+        signIn(role);
+        vi.mocked(useHostIdentityMatches).mockReturnValue({
+          data: { data: [{ host_id: "peer", ip_address: "192.0.2.8", evidence_version: "v1" }] },
+          isLoading: false,
+          isError: false,
+        } as unknown as ReturnType<typeof useHostIdentityMatches>);
+        vi.mocked(useHostIdentityDecisions).mockReturnValue({
+          data: { data: [{ id: "d1", action: "merge", result_device_name: "Printer" }] },
+          isLoading: false,
+          isError: false,
+        } as unknown as ReturnType<typeof useHostIdentityDecisions>);
+        const panel = await openPanel();
+        await userEvent.click(within(panel).getByRole("button", { name: "identity" }));
+        expect(within(panel).queryByRole("button", { name: /^(Merge|Keep separate)/ }))
+          .not.toBeInTheDocument();
+        await userEvent.click(within(panel).getByRole("button", { name: "Address decision history" }));
+        expect(useHostIdentityDecisions).toHaveBeenLastCalledWith("host-1", 1);
+        expect(within(panel).getByText(/^Merged into/)).toHaveTextContent("Merged into device Printer");
+      },
+    );
 
     it.each(["readonly", "operator"] as const)(
       "shows a %s no host write controls or alerts in the panel",
