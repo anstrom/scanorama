@@ -26,6 +26,10 @@ type MACEnrichmentTarget struct {
 // Address returns the inventory address bound to this target.
 func (t MACEnrichmentTarget) Address() string { return t.ipAddress }
 
+func (t MACEnrichmentTarget) enrichmentSource() reportSource {
+	return reportSource{kind: "enrichment", networkID: &t.networkID, cidr: t.cidr}
+}
+
 // MACEnrichmentResult describes the original disposition. A nonzero CandidateID
 // identifies a held comparison, even on a replay after that review was closed.
 type MACEnrichmentResult struct {
@@ -97,7 +101,7 @@ func (r *HostRepository) RecordMACEnrichment(
 	}
 	// A fresh statement sees reports committed by the writer we waited for.
 	// An exact retry remains harmless even after a later retirement or edit.
-	if prior, err := report.replay(ctx, tx); err != nil || prior.Replay {
+	if prior, err := report.replay(ctx, tx, target.enrichmentSource()); err != nil || prior.Replay {
 		return prior, err
 	}
 	result, err := target.store(ctx, tx, report)
@@ -128,12 +132,12 @@ func (t MACEnrichmentTarget) store(
 		device = &t.device.UUID
 	}
 	if t.mac == "" || t.mac == report.MAC {
-		return MACEnrichmentResult{}, report.accept(ctx, tx, device)
+		return MACEnrichmentResult{}, report.accept(ctx, tx, device, t.enrichmentSource())
 	}
 	if individualMAC(t.mac) == "" {
 		return MACEnrichmentResult{}, apierrors.ErrConflictWithReason("host", "invalid stored MAC")
 	}
-	id, err := report.save(ctx, tx, t.mac, device, "enrichment")
+	id, err := report.save(ctx, tx, t.mac, device, t.enrichmentSource())
 	return MACEnrichmentResult{CandidateID: id}, err
 }
 
@@ -176,7 +180,9 @@ func (report MACEnrichmentReport) recordOwnedMAC(ctx context.Context, tx *sqlx.T
 	return nil
 }
 
-func (report MACEnrichmentReport) accept(ctx context.Context, tx *sqlx.Tx, device *uuid.UUID) error {
+func (report MACEnrichmentReport) accept(
+	ctx context.Context, tx *sqlx.Tx, device *uuid.UUID, source reportSource,
+) error {
 	if err := report.recordOwnedMAC(ctx, tx, device); err != nil {
 		return err
 	}
@@ -188,9 +194,10 @@ func (report MACEnrichmentReport) accept(ctx context.Context, tx *sqlx.Tx, devic
 	}
 	const observation = `INSERT INTO host_observations
 		(host_id, observed_ip, device_id_at_observation, observation_kind, run_id,
-		 observer_kind, observer_id, observer_name, observed_at, observed_mac)
-		VALUES ($1,$2,$3,'enrichment',$4,$5,$6,$7,$8,$9)`
+		 observer_kind, observer_id, observer_name, observed_at, observed_mac, observed_network_id, observed_network)
+		VALUES ($1,$2,$3,'enrichment',$4,$5,$6,$7,$8,$9,$10,$11)`
 	_, err := tx.ExecContext(ctx, observation, report.HostID, report.ObservedIP, device, report.RunID,
-		report.observerKind(), report.ObserverID, report.ObserverName, report.ObservedAt, report.MAC)
+		report.observerKind(), report.ObserverID, report.ObserverName, report.ObservedAt, report.MAC,
+		source.networkID, source.cidr)
 	return sanitizeDBError("store MAC enrichment", err)
 }

@@ -240,7 +240,8 @@ func (report MACEnrichmentReport) applyDiscovery(
 		if individualMAC(t.mac) == "" {
 			return DiscoveryInventoryResult{}, apierrors.ErrConflictWithReason("host", "invalid stored MAC")
 		}
-		id, err := report.save(ctx, tx, t.mac, device, "discovery")
+		source := reportSource{kind: "discovery", networkID: &t.networkID, cidr: t.cidr, method: method}
+		id, err := report.save(ctx, tx, t.mac, device, source)
 		return DiscoveryInventoryResult{HostID: report.HostID, Outcome: inventoryHeld, CandidateID: id}, err
 	}
 	var prior *string
@@ -270,9 +271,11 @@ func (report MACEnrichmentReport) applyDiscovery(
 	}
 	const sighting = `INSERT INTO host_observations
 		(host_id,observed_ip,device_id_at_observation,observation_kind,run_id,
-		 observer_kind,observer_id,observer_name,observed_at,observed_mac,created_host,discovery_status_from)
-		VALUES ($1,$2,$3,'discovery',$4,$5,$6,$7,$8,NULLIF($9,'')::macaddr,$10,$11)`
+		 observer_kind,observer_id,observer_name,observed_at,observed_mac,created_host,discovery_status_from,
+		 observed_network_id,observed_network,discovery_method)
+		VALUES ($1,$2,$3,'discovery',$4,$5,$6,$7,$8,NULLIF($9,'')::macaddr,$10,$11,$12,$13,$14)`
 	_, err := tx.ExecContext(ctx, sighting, report.HostID, report.ObservedIP, device, report.RunID,
-		report.observerKind(), report.ObserverID, report.ObserverName, report.ObservedAt, report.MAC, created, prior)
+		report.observerKind(), report.ObserverID, report.ObserverName, report.ObservedAt, report.MAC, created, prior,
+		t.networkID, t.cidr, method)
 	return result, sanitizeDBError("store discovery observation", err)
 }
