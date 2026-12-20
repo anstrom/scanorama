@@ -4120,6 +4120,81 @@
                 }
             }
         },
+        "/hosts/{hostId}/observations": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "List sightings newest first. The full-history summaries are null when unknown.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Hosts"
+                ],
+                "summary": "List host observations",
+                "operationId": "getHostObservations",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Host ID",
+                        "name": "hostId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "default": 1,
+                        "description": "Page number",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "maximum": 100,
+                        "type": "integer",
+                        "default": 50,
+                        "description": "Items per page",
+                        "name": "page_size",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.HostObservationsResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/hosts/{hostId}/scans": {
             "get": {
                 "security": [
@@ -10254,6 +10329,51 @@
                 }
             }
         },
+        "db.HostObservation": {
+            "type": "object",
+            "properties": {
+                "device_id_at_observation": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "observation_kind": {
+                    "type": "string",
+                    "enum": [
+                        "discovery",
+                        "scan",
+                        "enrichment"
+                    ]
+                },
+                "observed_at": {
+                    "type": "string"
+                },
+                "observed_ip": {
+                    "type": "string"
+                },
+                "observer_id": {
+                    "type": "string"
+                },
+                "observer_kind": {
+                    "type": "string",
+                    "enum": [
+                        "server",
+                        "agent"
+                    ]
+                },
+                "observer_name": {
+                    "type": "string"
+                },
+                "recorded_at": {
+                    "type": "string"
+                },
+                "run_available": {
+                    "type": "boolean"
+                },
+                "run_id": {
+                    "type": "string"
+                }
+            }
+        },
         "db.HostSNMPData": {
             "type": "object",
             "properties": {
@@ -11759,6 +11879,36 @@
                     "description": "Version is the OS version, e.g. \"17.4\".",
                     "type": "string",
                     "maxLength": 100
+                }
+            }
+        },
+        "handlers.HostObservationsResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/db.HostObservation"
+                    }
+                },
+                "first_discovered_by": {
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/db.HostObservation"
+                        }
+                    ],
+                    "x-nullable": true
+                },
+                "last_observed_by": {
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/db.HostObservation"
+                        }
+                    ],
+                    "x-nullable": true
+                },
+                "pagination": {
+                    "$ref": "#/definitions/handlers.PaginationInfo"
                 }
             }
         },

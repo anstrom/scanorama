@@ -465,6 +465,37 @@ definitions:
       name:
         type: string
     type: object
+  db.HostObservation:
+    properties:
+      device_id_at_observation:
+        type: string
+        x-nullable: true
+      observation_kind:
+        enum:
+        - discovery
+        - scan
+        - enrichment
+        type: string
+      observed_at:
+        type: string
+      observed_ip:
+        type: string
+      observer_id:
+        type: string
+      observer_kind:
+        enum:
+        - server
+        - agent
+        type: string
+      observer_name:
+        type: string
+      recorded_at:
+        type: string
+      run_available:
+        type: boolean
+      run_id:
+        type: string
+    type: object
   db.HostSNMPData:
     properties:
       collected_at:
@@ -1551,6 +1582,23 @@ definitions:
         description: Version is the OS version, e.g. "17.4".
         maxLength: 100
         type: string
+    type: object
+  handlers.HostObservationsResponse:
+    properties:
+      data:
+        items:
+          $ref: '#/definitions/db.HostObservation'
+        type: array
+      first_discovered_by:
+        allOf:
+        - $ref: '#/definitions/db.HostObservation'
+        x-nullable: true
+      last_observed_by:
+        allOf:
+        - $ref: '#/definitions/db.HostObservation'
+        x-nullable: true
+      pagination:
+        $ref: '#/definitions/handlers.PaginationInfo'
     type: object
   handlers.HostRequest:
     properties:
@@ -5563,6 +5611,57 @@ paths:
       security:
       - ApiKeyAuth: []
       summary: List networks a host is a member of
+      tags:
+      - Hosts
+  /hosts/{hostId}/observations:
+    get:
+      description: List sightings newest first. The full-history summaries are null
+        when unknown.
+      operationId: getHostObservations
+      parameters:
+      - description: Host ID
+        format: uuid
+        in: path
+        name: hostId
+        required: true
+        type: string
+      - default: 1
+        description: Page number
+        in: query
+        name: page
+        type: integer
+      - default: 50
+        description: Items per page
+        in: query
+        maximum: 100
+        name: page_size
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.HostObservationsResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: List host observations
       tags:
       - Hosts
   /hosts/{hostId}/scans:
