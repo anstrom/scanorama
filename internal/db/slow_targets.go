@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/lib/pq"
 
 	"github.com/anstrom/scanorama/internal/osfamily"
@@ -15,10 +16,27 @@ import (
 // while previewing a scan. Snapshot even IPs covered by current network
 // rules, which may change while a job waits in the queue.
 func (r *HostRepository) SlowTargetIPs(ctx context.Context, targets []string) ([]string, error) {
-	return r.slowTargetIPs(ctx, targets, false)
+	matches, err := r.slowTargetMatches(ctx, targets, false)
+	if err != nil {
+		return nil, err
+	}
+	ips := make([]string, 0, len(matches))
+	for _, match := range matches {
+		ips = append(ips, match.IP)
+	}
+	return ips, nil
 }
 
-func (r *HostRepository) slowTargetIPs(ctx context.Context, targets []string, preview bool) ([]string, error) {
+// Keep the address used by exclusion rules and the host ID used by inventory
+// together so neither requires a second lookup after an address changes hands.
+type slowTargetMatch struct {
+	IP string    `db:"ip"`
+	ID uuid.UUID `db:"id"`
+}
+
+func (r *HostRepository) slowTargetMatches(
+	ctx context.Context, targets []string, preview bool,
+) ([]slowTargetMatch, error) {
 	cidrs, hasNames := splitTargets(targets)
 	names := make([]string, 0)
 	if hasNames {
@@ -28,12 +46,12 @@ func (r *HostRepository) slowTargetIPs(ctx context.Context, targets []string, pr
 			}
 		}
 	}
-	ips := make([]string, 0)
+	matches := make([]slowTargetMatch, 0)
 	if len(cidrs) == 0 && len(names) == 0 {
-		return ips, nil
+		return matches, nil
 	}
-	err := r.db.SelectContext(ctx, &ips, `
-        SELECT host(h.ip_address)
+	err := r.db.SelectContext(ctx, &matches, `
+        SELECT host(h.ip_address) AS ip, h.id
         FROM hosts h JOIN latest_host_scan_timing t ON h.id = t.host_id
         WHERE h.retired_at IS NULL AND t.slow
           AND (h.ip_address <<= ANY($1::cidr[]) OR lower(rtrim(h.hostname,'.')) = ANY($2::text[]))
@@ -45,34 +63,38 @@ func (r *HostRepository) slowTargetIPs(ctx context.Context, targets []string, pr
 	if err != nil {
 		return nil, sanitizeDBError("look up slow targets", err)
 	}
-	return ips, nil
+	return matches, nil
 }
 
-// A previous job may have skipped particular IPs inside a CIDR. Never
-// attribute its timeout to one of those deliberately excluded addresses.
-func (r *HostRepository) slowTargetsForFilter(ctx context.Context, f *HostFilters) ([]string, error) {
-	if f.SlowScanID == nil {
-		return r.slowTargetIPs(ctx, f.SlowTargets, true)
+func (r *HostRepository) slowTargetsForFilter(ctx context.Context, f *HostFilters) ([]uuid.UUID, error) {
+	targets := f.SlowTargets
+	var skipped map[string]bool
+	if f.SlowScanID != nil {
+		scan, err := NewScanRepository(r.db).GetScan(ctx, *f.SlowScanID)
+		if err != nil {
+			return nil, err
+		}
+		targets = scan.Targets
+		// Use the stored job's exclusions even if network rules have changed.
+		if scan.RunOptions != nil {
+			skipped = make(map[string]bool, len(scan.RunOptions.ExcludedIPs))
+			for _, ip := range scan.RunOptions.ExcludedIPs {
+				skipped[ip] = true
+			}
+		}
 	}
-	scan, err := NewScanRepository(r.db).GetScan(ctx, *f.SlowScanID)
+
+	matches, err := r.slowTargetMatches(ctx, targets, f.SlowScanID == nil)
 	if err != nil {
 		return nil, err
 	}
-	ips, err := r.SlowTargetIPs(ctx, scan.Targets)
-	if err != nil || scan.RunOptions == nil {
-		return ips, err
-	}
-	skipped := make(map[string]bool, len(scan.RunOptions.ExcludedIPs))
-	for _, ip := range scan.RunOptions.ExcludedIPs {
-		skipped[ip] = true
-	}
-	kept := make([]string, 0, len(ips))
-	for _, ip := range ips {
-		if !skipped[ip] {
-			kept = append(kept, ip)
+	ids := make([]uuid.UUID, 0, len(matches))
+	for _, match := range matches {
+		if !skipped[match.IP] {
+			ids = append(ids, match.ID)
 		}
 	}
-	return kept, nil
+	return ids, nil
 }
 
 // CountBatchExclusions counts up hosts removed before the Smart batch page

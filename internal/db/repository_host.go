@@ -406,6 +406,14 @@ var validHostSortColumns = map[string]string{
 
 const slowHostSQL = "EXISTS (SELECT FROM latest_host_scan_timing t WHERE t.host_id = h.id AND t.slow)"
 
+// A replacement at the same address can have its own slow timing.
+// Recheck timing only for the IDs that matched the original filter.
+func appendSlowHostFilter(where string, args []any, ids []uuid.UUID) (newWhere string, newArgs []any) {
+	where = appendWhere(where, slowHostSQL)
+	args = append(args, pq.Array(ids))
+	return appendWhere(where, fmt.Sprintf("h.id = ANY($%d::uuid[])", len(args))), args
+}
+
 // listHostsBaseQuery is the SELECT ... FROM part of ListHosts; the WHERE,
 // GROUP BY, ORDER BY and LIMIT clauses are appended at run time.
 const listHostsBaseQuery = `
@@ -491,17 +499,14 @@ func (r *HostRepository) ListHosts(
 	// Build WHERE clause and arguments.
 	whereClause, args := buildHostFilters(filters)
 	if len(filters.SlowTargets) > 0 || filters.SlowScanID != nil {
-		ips, err := r.slowTargetsForFilter(ctx, filters)
+		ids, err := r.slowTargetsForFilter(ctx, filters)
 		if err != nil {
 			return nil, 0, err
 		}
-		if len(ips) == 0 {
+		if len(ids) == 0 {
 			return make([]*Host, 0), 0, nil
 		}
-		// Ownership may change after the IP lookup. Require the listed host's own timing.
-		whereClause = appendWhere(whereClause, slowHostSQL)
-		args = append(args, pq.Array(ips))
-		whereClause = appendWhere(whereClause, fmt.Sprintf("h.ip_address = ANY($%d::inet[])", len(args)))
+		whereClause, args = appendSlowHostFilter(whereClause, args, ids)
 	}
 
 	// Get total count.
