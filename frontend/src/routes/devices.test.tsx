@@ -9,6 +9,8 @@ import { markSessionKnown, markSignedIn, resetAuthForTests } from "../lib/auth";
 vi.mock("../api/hooks/use-devices", () => ({
   useDevice: vi.fn(),
   useDeviceAssignments: vi.fn(),
+  useDevices: vi.fn(),
+  useCorrectDeviceAddress: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
   useDeviceObservations: vi.fn(),
   useDeviceServiceHistory: vi.fn(),
   useDeleteDevice: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),

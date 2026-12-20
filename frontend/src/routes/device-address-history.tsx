@@ -4,6 +4,10 @@ import { DeviceHistoryPage, DeviceHistorySection } from "./device-history";
 import { useDeviceAssignments } from "../api/hooks/use-devices";
 import type { components } from "../api/types";
 import { formatAbsoluteTime } from "../lib/utils";
+import {
+  AddressCorrectionDialog,
+  CorrectAddressButton,
+} from "./device-address-correction";
 
 type Assignment = components["schemas"]["db.DeviceAddressAssignment"];
 
@@ -92,7 +96,15 @@ function AutomaticLink({ evidence }: { evidence: LinkEvidence }) {
   );
 }
 
-function AssignmentRow({ assignment }: { assignment: Assignment }) {
+function AssignmentRow({
+  deviceId,
+  assignment,
+  onReview,
+}: {
+  deviceId: string;
+  assignment: Assignment;
+  onReview: (assignment: Assignment) => void;
+}) {
   const {
     ip_address,
     host_id,
@@ -120,14 +132,21 @@ function AssignmentRow({ assignment }: { assignment: Assignment }) {
         ) : (
           <span className="font-mono text-text-primary">{ip_address}</span>
         )}
-        <span
-          className={
-            ended_at ? "text-text-muted" : "font-medium text-text-primary"
-          }
-        >
-          {ended_at
-            ? (end_reason && reasons[end_reason]) || "Ended"
-            : "Current"}
+        <span className="flex items-baseline gap-2">
+          <span
+            className={
+              ended_at ? "text-text-muted" : "font-medium text-text-primary"
+            }
+          >
+            {ended_at
+              ? (end_reason && reasons[end_reason]) || "Ended"
+              : "Current"}
+          </span>
+          <CorrectAddressButton
+            deviceId={deviceId}
+            assignment={assignment}
+            onReview={onReview}
+          />
         </span>
       </div>
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
@@ -193,32 +212,59 @@ function AssignmentRow({ assignment }: { assignment: Assignment }) {
   );
 }
 
-function AssignmentList({ id }: { id: string }) {
+function AssignmentList({ id, name }: { id: string; name: string }) {
   const [page, setPage] = useState(1);
+  const [reviewing, setReviewing] = useState<Assignment>();
   const query = useDeviceAssignments(id, page);
+  const live = reviewing
+    ? query.data?.data?.find((row) => row.id === reviewing.id)
+    : undefined;
   return (
-    <DeviceHistoryPage
-      query={query}
-      page={page}
-      setPage={setPage}
-      emptyMessage="No IP assignments recorded."
-      errorMessage="Could not load IP assignments."
-    >
-      {(rows) => (
-        <ul aria-label="IP assignments" className="space-y-2">
-          {rows.map((row) => (
-            <AssignmentRow key={row.id} assignment={row} />
-          ))}
-        </ul>
+    <>
+      {reviewing && (
+        <AddressCorrectionDialog
+          key={reviewing.id}
+          deviceId={id}
+          deviceName={name}
+          assignment={reviewing}
+          live={live}
+          onClose={() => setReviewing(undefined)}
+        />
       )}
-    </DeviceHistoryPage>
+      <DeviceHistoryPage
+        query={query}
+        page={page}
+        setPage={setPage}
+        emptyMessage="No IP assignments recorded."
+        errorMessage="Could not load IP assignments."
+      >
+        {(rows) => (
+          <ul aria-label="IP assignments" className="space-y-2">
+            {rows.map((row) => (
+              <AssignmentRow
+                key={row.id}
+                deviceId={id}
+                assignment={row}
+                onReview={setReviewing}
+              />
+            ))}
+          </ul>
+        )}
+      </DeviceHistoryPage>
+    </>
   );
 }
 
-export function DeviceAddressHistory({ id }: { id: string }) {
+export function DeviceAddressHistory({
+  id,
+  name = "this device",
+}: {
+  id: string;
+  name?: string;
+}) {
   return (
     <DeviceHistorySection title="IP assignment history">
-      <AssignmentList id={id} />
+      <AssignmentList id={id} name={name} />
     </DeviceHistorySection>
   );
 }

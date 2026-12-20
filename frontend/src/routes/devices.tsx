@@ -246,7 +246,11 @@ export function DeviceDetailPage({ id, onClose }: DeviceDetailPageProps) {
           )}
         </section>
 
-        <DeviceAddressHistory key={`assignments-${id}`} id={id} />
+        <DeviceAddressHistory
+          key={`assignments-${id}`}
+          id={id}
+          name={device.name || undefined}
+        />
         <DeviceObservationHistory key={`observations-${id}`} id={id} />
         <DeviceServiceHistory key={`services-${id}`} id={id} />
 

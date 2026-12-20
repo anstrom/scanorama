@@ -1,7 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import type { components } from "../types";
 import { api } from "../client";
-import { ApiError } from "../errors";
+import { ApiError, isConflict } from "../errors";
 
 export function useDevices() {
   return useQuery({
@@ -153,6 +153,42 @@ export function useDismissSuggestion() {
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ["hosts"] });
       queryClient.invalidateQueries({ queryKey: ["discovery"] });
+    },
+  });
+}
+
+export type DeviceAddressCorrection =
+  components["schemas"]["handlers.DeviceAddressCorrectionRequest"];
+
+// Moves the current address to another device, or splits it into a new one.
+// A 409 means the reviewed assignment changed, so the caller's view is stale too.
+export function useCorrectDeviceAddress() {
+  const queryClient = useQueryClient();
+  const refresh = () => {
+    queryClient.invalidateQueries({ queryKey: ["devices"] });
+    queryClient.invalidateQueries({ queryKey: ["hosts"] });
+    queryClient.invalidateQueries({ queryKey: ["discovery"] });
+  };
+  return useMutation({
+    mutationFn: async ({
+      deviceId,
+      hostId,
+      body,
+    }: {
+      deviceId: string;
+      hostId: string;
+      body: DeviceAddressCorrection;
+    }) => {
+      const { data, error, response } = await api.POST("/devices/{id}/hosts/{host_id}/correct", {
+        params: { path: { id: deviceId, host_id: hostId } },
+        body,
+      });
+      if (error) throw new ApiError(response.status, error);
+      return data;
+    },
+    onSuccess: refresh,
+    onError: (err) => {
+      if (isConflict(err)) refresh();
     },
   });
 }
