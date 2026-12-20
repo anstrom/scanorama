@@ -731,6 +731,9 @@ definitions:
         type: string
       observed_ip:
         type: string
+      observed_mac:
+        type: string
+        x-nullable: true
       observer_id:
         type: string
       observer_kind:
@@ -6412,8 +6415,10 @@ paths:
       - Hosts
   /hosts/{hostId}/observations:
     get:
-      description: List sightings newest first. The full-history summaries are null
-        when unknown.
+      description: |-
+        List sightings newest first. The full-history summaries are null when unknown.
+        Reviewed merges retain the reported MAC on each accepted observation.
+        observed_mac is null when unrecorded. Later host edits never change it.
       operationId: getHostObservations
       parameters:
       - description: Host ID

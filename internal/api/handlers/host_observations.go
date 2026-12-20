@@ -18,6 +18,8 @@ type HostObservationsResponse struct {
 //
 //	@Summary	List host observations
 //	@Description	List sightings newest first. The full-history summaries are null when unknown.
+//	@Description	Reviewed merges retain the reported MAC on each accepted observation.
+//	@Description	observed_mac is null when unrecorded. Later host edits never change it.
 //	@Tags	Hosts
 //	@Produce	json
 //	@Param	hostId path string true "Host ID" format(uuid)

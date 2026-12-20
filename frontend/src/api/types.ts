@@ -1106,6 +1106,8 @@ export interface paths {
         /**
          * List host observations
          * @description List sightings newest first. The full-history summaries are null when unknown.
+         *     Reviewed merges retain the reported MAC on each accepted observation.
+         *     observed_mac is null when unrecorded. Later host edits never change it.
          */
         get: operations["getHostObservations"];
         put?: never;
@@ -2882,6 +2884,7 @@ export interface components {
             observation_kind?: "discovery" | "scan" | "enrichment";
             observed_at?: string;
             observed_ip?: string;
+            observed_mac?: string | null;
             observer_id?: string;
             /** @enum {string} */
             observer_kind?: "server" | "agent";
