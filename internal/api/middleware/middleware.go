@@ -48,6 +48,8 @@ const (
 	StartTimeKey ContextKey = "start_time"
 	// APIKeyInfoKey is the context key for API key information.
 	APIKeyInfoKey ContextKey = "api_key_info"
+	// Store only the fact that a static key was validated.
+	configKeyAuthenticated ContextKey = "config_key_authenticated"
 	// SessionInfoKey is the context key for the *auth.SessionInfo of a
 	// request authenticated by a web UI session.
 	SessionInfoKey ContextKey = "session_info"
@@ -218,8 +220,37 @@ func authenticateKey(
 			"request_id", GetRequestID(r),
 			"path", r.URL.Path,
 			"remote_addr", getClientIP(r))
+		r = r.WithContext(context.WithValue(r.Context(), configKeyAuthenticated, true))
 	}
 	next.ServeHTTP(w, r)
+}
+
+// DecisionActor identifies the reviewer using only authenticated request
+// context. A static key has no public identifier, even in a browser session.
+func DecisionActor(ctx context.Context) db.DecisionActor {
+	if key, _ := ctx.Value(APIKeyInfoKey).(*auth.APIKeyInfo); key != nil {
+		return db.DecisionActor{Kind: auth.SessionMethodAPIKey, APIKeyID: key.ID, Name: key.Name}
+	}
+	if ctx.Value(configKeyAuthenticated) == true {
+		return db.DecisionActor{Kind: "config_key"}
+	}
+	session, _ := ctx.Value(SessionInfoKey).(*auth.SessionInfo)
+	if session == nil {
+		return db.DecisionActor{Kind: "unauthenticated"}
+	}
+	switch session.Method {
+	case auth.SessionMethodOIDC:
+		return db.DecisionActor{
+			Kind: auth.SessionMethodOIDC, OIDCIssuer: session.OIDCIssuer, OIDCSubject: session.Subject,
+			Name: session.DisplayName,
+		}
+	case auth.SessionMethodAPIKey:
+		if session.APIKeyID == "" {
+			return db.DecisionActor{Kind: "config_key"}
+		}
+		return db.DecisionActor{Kind: auth.SessionMethodAPIKey, APIKeyID: session.APIKeyID, Name: session.DisplayName}
+	}
+	return db.DecisionActor{Kind: "unauthenticated"}
 }
 
 func authenticateSession(

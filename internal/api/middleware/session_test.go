@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/anstrom/scanorama/internal/auth"
+	"github.com/anstrom/scanorama/internal/db"
 )
 
 // memSessions is an in-memory auth.SessionStore.
@@ -19,11 +20,16 @@ type memSessions struct{ byHash map[string]*auth.Session }
 
 func (m *memSessions) CreateSession(_ context.Context, h string, c auth.Credential, exp time.Time) error {
 	s := &auth.Session{ExpiresAt: exp}
-	if c.OIDC != nil {
+	switch {
+	case c.OIDC != nil:
 		s.OIDCIssuer = sql.NullString{String: c.OIDC.Issuer, Valid: true}
 		s.OIDCSubject = sql.NullString{String: c.OIDC.Subject, Valid: true}
+		s.DisplayName = sql.NullString{String: c.OIDC.DisplayName, Valid: true}
 		s.Role = sql.NullString{String: c.OIDC.Role, Valid: true}
-	} else {
+	case c.APIKey != nil:
+		s.APIKeyID = sql.NullString{String: c.APIKey.ID, Valid: true}
+		s.APIKeyName = sql.NullString{String: c.APIKey.Name, Valid: true}
+	default:
 		s.ConfigKeyHash = sql.NullString{String: c.ConfigKeyHash, Valid: true}
 	}
 	m.byHash[h] = s
@@ -53,6 +59,74 @@ func (m *memSessions) DeleteSession(_ context.Context, h string) error {
 }
 
 func (m *memSessions) DeleteExpiredSessions(context.Context, time.Time) (int64, error) { return 0, nil }
+
+type decisionKeys struct{ key auth.APIKeyInfo }
+
+func (keys decisionKeys) ValidateAPIKey(value string) (*auth.APIKeyInfo, error) {
+	if value != "db-key" {
+		return nil, auth.ErrInvalidCredentials
+	}
+	return &keys.key, nil
+}
+
+func TestDecisionActor(t *testing.T) {
+	const (
+		issuer = "https://idp.example/tenant"
+		keyID  = "a30de659-50e1-4d52-a4e6-6b17d281e160"
+	)
+	keys := decisionKeys{key: auth.APIKeyInfo{ID: keyID, Name: "Office", KeyPrefix: "prefix"}}
+	store := &memSessions{byHash: map[string]*auth.Session{}}
+	a := auth.NewAuthenticatorWith(true, []string{"cfg-key"}, keys, store).WithOIDCIssuer(issuer)
+	dbToken, _, err := a.Login(context.Background(), "db-key", time.Hour)
+	require.NoError(t, err)
+	configToken, _, err := a.Login(context.Background(), "cfg-key", time.Hour)
+	require.NoError(t, err)
+	userToken, _, err := a.LoginOIDC(context.Background(), auth.OIDCIdentity{
+		Issuer: issuer, Subject: "sub-1", DisplayName: "Pat", Role: auth.RoleAdmin,
+	}, time.Hour)
+	require.NoError(t, err)
+	for _, session := range store.byHash {
+		session.ID = "transient-session-id"
+	}
+	key := db.DecisionActor{Kind: "api_key", Name: "Office", APIKeyID: keyID}
+	config := db.DecisionActor{Kind: "config_key"}
+	user := db.DecisionActor{Kind: "oidc", Name: "Pat", OIDCIssuer: issuer, OIDCSubject: "sub-1"}
+	authenticate := AuthenticationWith(a, createTestLogger())
+	for _, tc := range []struct {
+		name, header, cookie string
+		want                 db.DecisionActor
+	}{
+		{"database key header overrides session", "db-key", userToken, key},
+		{"config key header overrides session", "cfg-key", userToken, config},
+		{"database key session", "", dbToken, key},
+		{"config key session", "", configToken, config},
+		{"oidc session", "", userToken, user},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var actor db.DecisionActor
+			h := authenticate(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				actor = DecisionActor(r.Context())
+				w.WriteHeader(http.StatusNoContent)
+			}))
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/devices/suggestions/id/accept", http.NoBody)
+			req.Header.Set("X-Actor", "spoofed")
+			req.Header.Set("X-API-Key", tc.header)
+			req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: tc.cookie})
+			assert.Equal(t, db.DecisionActor{Kind: "unauthenticated"}, DecisionActor(req.Context()))
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, req)
+			require.Equal(t, http.StatusNoContent, w.Code)
+			assert.Equal(t, tc.want, actor)
+		})
+	}
+}
+
+func TestDecisionActorUnknownSessionMethod(t *testing.T) {
+	ctx := context.WithValue(context.Background(), SessionInfoKey, &auth.SessionInfo{
+		Method: "unknown", ID: "session", DisplayName: "Pat", Subject: "sub-1",
+	})
+	assert.Equal(t, db.DecisionActor{Kind: "unauthenticated"}, DecisionActor(ctx))
+}
 
 func newSessionTestHandler(t *testing.T) (handler http.Handler, token string) {
 	t.Helper()

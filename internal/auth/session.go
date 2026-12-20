@@ -96,6 +96,11 @@ type Session struct {
 // OIDC session, the role that limits what it may do. Role is empty for API
 // key sessions, which keep the key's unrestricted access.
 type SessionInfo struct {
+	// Stable credential references for audit records. These stay internal
+	// even when a session is listed or returned to the browser.
+	APIKeyID   string `json:"-"`
+	OIDCIssuer string `json:"-"`
+
 	ID          string `json:"id"`
 	Method      string `json:"auth_method"`
 	DisplayName string `json:"display_name"`
@@ -315,6 +320,7 @@ func (a *Authenticator) sessionInfo(s *Session) (SessionInfo, bool) {
 			return info, false
 		}
 		info.Method = SessionMethodOIDC
+		info.OIDCIssuer = s.OIDCIssuer.String
 		info.DisplayName = s.DisplayName.String
 		info.Role = s.Role.String
 		info.Subject = s.OIDCSubject.String
@@ -327,6 +333,7 @@ func (a *Authenticator) sessionInfo(s *Session) (SessionInfo, bool) {
 		info.DisplayName = "Config API key"
 		return info, true
 	case s.APIKeyID.Valid:
+		info.APIKeyID = s.APIKeyID.String
 		info.DisplayName = s.APIKeyName.String
 		return info, true
 	}
