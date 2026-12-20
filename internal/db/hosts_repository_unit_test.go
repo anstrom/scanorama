@@ -566,7 +566,7 @@ func TestBuildHostFilters_VendorFilter(t *testing.T) {
 
 	t.Run("empty vendor does not add WHERE clause", func(t *testing.T) {
 		whereClause, args := buildHostFilters(&HostFilters{Vendor: ""})
-		assert.Empty(t, whereClause)
+		assert.Equal(t, "WHERE h.retired_at IS NULL", whereClause)
 		assert.Nil(t, args)
 	})
 
@@ -742,19 +742,19 @@ func TestGetHost_Success(t *testing.T) {
 func TestBuildHostFilters_OSFamily(t *testing.T) {
 	t.Run("exact family uses the column", func(t *testing.T) {
 		where, args := buildHostFilters(&HostFilters{OSFamily: "Embedded"})
-		assert.Equal(t, "WHERE h.os_family = $1", where)
+		assert.Equal(t, "WHERE h.os_family = $1 AND h.retired_at IS NULL", where)
 		assert.Equal(t, []interface{}{"Embedded"}, args)
 	})
 	t.Run("names from before normalization are normalized", func(t *testing.T) {
 		where, args := buildHostFilters(&HostFilters{OSFamily: "FreeBSD"})
-		assert.Equal(t, "WHERE h.os_family = $1", where)
+		assert.Equal(t, "WHERE h.os_family = $1 AND h.retired_at IS NULL", where)
 		assert.Equal(t, []interface{}{"BSD"}, args)
 		_, args = buildHostFilters(&HostFilters{OSFamily: "linux"})
 		assert.Equal(t, []interface{}{"Linux"}, args)
 	})
 	t.Run("unknown selects hosts without a family", func(t *testing.T) {
 		where, args := buildHostFilters(&HostFilters{OSFamily: "unknown"})
-		assert.Equal(t, "WHERE COALESCE(NULLIF(h.os_family, ''), 'Unknown') = $1", where)
+		assert.Equal(t, "WHERE COALESCE(NULLIF(h.os_family, ''), 'Unknown') = $1 AND h.retired_at IS NULL", where)
 		assert.Equal(t, []interface{}{"Unknown"}, args)
 	})
 }
@@ -776,15 +776,16 @@ func TestBuildHostFilters_DeviceTypeSourceAndConfidence(t *testing.T) {
 	maxConf := 59
 	where, args := buildHostFilters(&HostFilters{Status: "up", DeviceTypeSource: "inferred", MaxConfidence: &maxConf})
 	assert.Equal(t, "WHERE h.status = $1 AND h.device_type_source = $2 AND "+
-		"h.device_type_source = 'inferred' AND COALESCE(h.device_type_confidence, 0) <= $3", where)
+		"h.device_type_source = 'inferred' AND COALESCE(h.device_type_confidence, 0) <= $3 AND "+
+		"h.retired_at IS NULL", where)
 	assert.Equal(t, []interface{}{"up", "inferred", 59}, args)
 
 	where, args = buildHostFilters(&HostFilters{DeviceTypeSource: "unclassified"})
-	assert.Equal(t, "WHERE h.device_type_source IS NULL", where)
+	assert.Equal(t, "WHERE h.device_type_source IS NULL AND h.retired_at IS NULL", where)
 	assert.Empty(t, args)
 
 	where, _ = buildHostFilters(&HostFilters{DeviceTypeSource: "manual"})
-	assert.Equal(t, "WHERE h.device_type_source = $1", where)
+	assert.Equal(t, "WHERE h.device_type_source = $1 AND h.retired_at IS NULL", where)
 }
 
 func TestValidHostSortColumns_DeviceTypeConfidence(t *testing.T) {

@@ -279,7 +279,7 @@ func TestListUnclassifiedHostIDs_EmptyIsNotNil(t *testing.T) {
 
 func TestBuildHostFilters_DeviceType(t *testing.T) {
 	where, args := buildHostFilters(&HostFilters{DeviceType: "unknown"})
-	assert.Equal(t, "WHERE COALESCE(h.device_type, 'unknown') = $1", where)
+	assert.Equal(t, "WHERE COALESCE(h.device_type, 'unknown') = $1 AND h.retired_at IS NULL", where)
 	assert.Equal(t, []interface{}{"unknown"}, args)
 }
 
@@ -448,7 +448,7 @@ func TestListReclassifiableHostIDs_SkipsManualAndAppliesFilters(t *testing.T) {
 
 func TestListReclassifiableHostIDs_NoFilters(t *testing.T) {
 	db, mock := newMockDB(t)
-	mock.ExpectQuery(`WHERE h.device_type_source IS DISTINCT FROM 'manual'`).
+	mock.ExpectQuery(`WHERE h.retired_at IS NULL AND h.device_type_source IS DISTINCT FROM 'manual'`).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}))
 
 	ids, err := NewHostRepository(db).ListReclassifiableHostIDs(context.Background(), nil)
@@ -494,7 +494,8 @@ func TestLoadDeviceTypeSignals_ManualOSIsReliable(t *testing.T) {
 func TestListHostIDs_AppliesFiltersAndLimit(t *testing.T) {
 	db, mock := newMockDB(t)
 	a := uuid.New()
-	mock.ExpectQuery(`WHERE h.status = \$1\s+GROUP BY h.id, h.last_seen\s+ORDER BY h.last_seen DESC LIMIT \$2`).
+	mock.ExpectQuery(`WHERE h.status = \$1 AND h.retired_at IS NULL`+
+		`\s+GROUP BY h.id, h.last_seen\s+ORDER BY h.last_seen DESC LIMIT \$2`).
 		WithArgs("up", 501).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(a))
 
