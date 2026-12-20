@@ -701,7 +701,8 @@ func safeStr(s *string) string {
 // QueueSmartScan evaluates a single host and queues the recommended scan.
 // Returns the created scan UUID and an error. If the stage is "skip" a nil
 // UUID is returned with no error, unless the host may not be scanned at all
-// (gone, ignored or excluded): that is a conflict error carrying the reason.
+// (retired, gone, ignored or excluded): that is a conflict error carrying the
+// reason.
 func (s *SmartScanService) QueueSmartScan(ctx context.Context, hostID uuid.UUID) (uuid.UUID, error) {
 	host, err := s.hostRepo.GetHost(ctx, hostID)
 	if err != nil {
@@ -713,7 +714,8 @@ func (s *SmartScanService) QueueSmartScan(ctx context.Context, hostID uuid.UUID)
 		return uuid.Nil, fmt.Errorf("failed to evaluate host: %w", err)
 	}
 	if stage.Stage == stageSkip {
-		if stage.Reason == reasonHostIgnored || stage.Reason == reasonHostExcluded {
+		if stage.Reason == reasonHostRetired || stage.Reason == reasonHostIgnored ||
+			stage.Reason == reasonHostExcluded {
 			return uuid.Nil, apierrors.NewScanError(apierrors.CodeConflict, stage.Reason)
 		}
 		return uuid.Nil, nil
@@ -727,7 +729,7 @@ func (s *SmartScanService) QueueSmartScan(ctx context.Context, hostID uuid.UUID)
 // "Refresh identity now" button in the Identity tab; the user has asked
 // explicitly, so the fact that the host may already have a usable name is
 // irrelevant. Returns the created scan UUID, or a conflict error when the
-// host may not be scanned (gone, ignored or excluded).
+// host may not be scanned (retired, gone, ignored or excluded).
 func (s *SmartScanService) QueueIdentityEnrichment(ctx context.Context, hostID uuid.UUID) (uuid.UUID, error) {
 	host, err := s.hostRepo.GetHost(ctx, hostID)
 	if err != nil {
@@ -783,6 +785,8 @@ func (s *SmartScanService) QueueBatch(ctx context.Context, filter BatchFilter) (
 			result.Skipped++
 			if isBatchExclusion(stage.Reason) {
 				result.Excluded++
+			}
+			if batchSkipDetail(stage.Reason) {
 				result.Details = append(result.Details, BatchDetailEntry{
 					HostID: host.ID.String(), Stage: stage.Stage, Reason: stage.Reason,
 				})
@@ -819,12 +823,24 @@ func isBatchExclusion(reason string) bool {
 	return reason == reasonHostExcluded || reason == reasonScheduledSkip || reason == reasonSlowSkip
 }
 
+// batchSkipDetail reports whether a batch lists a skipped host in its
+// details: an exclusion, or a retired host, which only an explicit host ID
+// list can bring into a batch and whose caller should learn why it got no scan.
+func batchSkipDetail(reason string) bool {
+	return isBatchExclusion(reason) || reason == reasonHostRetired
+}
+
 // evaluateBatchHost evaluates host for a batch. A batch limited to the
 // device_identification stage asks for that stage directly, so hosts with
 // earlier gaps are reached too.
 func (s *SmartScanService) evaluateBatchHost(
 	ctx context.Context, host *db.Host, excluded db.ExclusionList, filter BatchFilter,
 ) (*ScanStage, error) {
+	// Retirement comes first: the batch's own exclusions describe the
+	// address, which now belongs to another host.
+	if host.RetiredAt != nil {
+		return &ScanStage{Stage: stageSkip, Reason: reasonHostRetired}, nil
+	}
 	if filter.Source == db.ScanSourceScheduled && host.ExcludeScheduledScans {
 		return &ScanStage{Stage: stageSkip, Reason: reasonScheduledSkip}, nil
 	}
@@ -1003,10 +1019,19 @@ const reasonHostExcluded = "host address is covered by a network exclusion"
 // reasonHostIgnored explains why a gone or ignored host gets no smart scan.
 const reasonHostIgnored = "host is gone or excluded from scanning"
 
+// reasonHostRetired explains why a retired host gets no smart scan: its
+// record is history, and its former address may now belong to another
+// device, so a scan by its ID would probe that device.
+const reasonHostRetired = "host is retired and its former address may belong to another host"
+
 // skipReason returns why host must never be scanned, or "" when it may be:
-// it is gone, marked to be ignored, or its address is in excluded.
+// it is retired, gone, marked to be ignored, or its address is in excluded.
+// Retirement is checked first, whatever the record's status: a retired
+// record can keep an up status after another device took its address.
 func skipReason(host *db.Host, excluded db.ExclusionList) string {
 	switch {
+	case host.RetiredAt != nil:
+		return reasonHostRetired
 	case host.Status == hostStatusGone || host.IgnoreScanning:
 		return reasonHostIgnored
 	case excluded.Contains(host.IPAddress.IP):
@@ -1017,18 +1042,24 @@ func skipReason(host *db.Host, excluded db.ExclusionList) string {
 }
 
 // loadExclusions returns the network exclusions that apply to hosts, with
-// the same time bound as the other per-host queries.
+// the same time bound as the other per-host queries. Retired hosts are left
+// out: skipReason refuses them before exclusions matter.
 func (s *SmartScanService) loadExclusions(ctx context.Context, hosts []*db.Host) (db.ExclusionList, error) {
-	if s.exclusionsFn == nil || len(hosts) == 0 {
+	if s.exclusionsFn == nil {
+		return nil, nil
+	}
+	targets := make([]string, 0, len(hosts))
+	for _, host := range hosts {
+		if host.RetiredAt == nil {
+			targets = append(targets, host.IPAddress.String())
+		}
+	}
+	if len(targets) == 0 {
 		return nil, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, hostHasServicesQueryTimeout)
 	defer cancel()
 
-	targets := make([]string, len(hosts))
-	for i, host := range hosts {
-		targets[i] = host.IPAddress.String()
-	}
 	excluded, err := s.exclusionsFn(ctx, targets)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load exclusions: %w", err)
