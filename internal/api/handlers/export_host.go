@@ -48,7 +48,7 @@ const (
 //	@Param	device_type query string false "Filter by device type; unknown includes unclassified hosts" Enums(router,switch,access_point,firewall,server,workstation,laptop,hypervisor,nas,printer,camera,phone,tablet,tv_media,appliance,climate,energy,iot,smart_home,game_console,voip,unknown)
 //	@Param	device_type_source query string false "Filter by where the device type came from; unclassified selects hosts never classified" Enums(inferred,manual,unclassified)
 //	@Param	max_confidence query int false "Only inferred hosts whose device type confidence is at most this value" minimum(0) maximum(100)
-//	@Param	filter query string false "Structured filter expression, JSON-encoded"
+//	@Param	filter query string false "JSON filter expression. Use device_assignment with is or is_not and assigned or unassigned to filter by device link."
 //	@Success	200  "CSV or JSON file download"
 //	@Security	ApiKeyAuth
 //	@Failure	400 {object} ErrorResponse

@@ -164,3 +164,60 @@ func deviceReviewSnapshot(ctx context.Context, t *testing.T, database *DB) strin
 	)::text`))
 	return snapshot
 }
+
+// A routed network can have a hundred addresses without identifying any devices.
+func TestDeviceAssignmentInventory(t *testing.T) {
+	database := newCurrentDeviceDB(t)
+	ctx := t.Context()
+	hosts := NewHostRepository(database)
+	devices := NewDeviceRepository(database)
+	_, err := database.ExecContext(ctx, `INSERT INTO hosts(ip_address)
+		SELECT '192.0.2.0'::inet + n FROM generate_series(1,100) n`)
+	require.NoError(t, err)
+	insertDeviceHost(ctx, t, database, "192.0.2.101", uuid.NullUUID{}, true)
+	expr, err := ParseFilterExpr([]byte(`{"op":"AND","conditions":[
+		{"field":"device_assignment","cmp":"is","value":"unassigned"}]}`))
+	require.NoError(t, err)
+	filter := &HostFilters{Expr: expr}
+	page, total, err := hosts.ListHosts(ctx, filter, 0, 1)
+	require.NoError(t, err)
+	require.Len(t, page, 1)
+	assert.EqualValues(t, 100, total)
+	list, err := devices.ListDevices(ctx)
+	require.NoError(t, err)
+	require.Empty(t, list)
+
+	laptop, err := devices.CreateDevice(ctx, CreateDeviceInput{Name: "Laptop"})
+	require.NoError(t, err)
+	ids, err := hosts.ListHostIDs(ctx, filter, 0)
+	require.NoError(t, err)
+	require.Len(t, ids, 100)
+	for _, id := range ids[:2] {
+		require.NoError(t, devices.AttachHost(ctx, laptop.ID, id))
+	}
+	// A MAC alone doesn't assign an address. A device link doesn't require a MAC.
+	_, err = database.ExecContext(ctx, "UPDATE hosts SET mac_address='02:00:00:11:22:33' WHERE id=$1", ids[2])
+	require.NoError(t, err)
+	list, err = devices.ListDevices(ctx)
+	require.NoError(t, err)
+	require.Len(t, list, 1)
+	assert.Equal(t, 2, list[0].HostCount)
+	remaining, err := hosts.ListHostIDs(ctx, filter, 0)
+	require.NoError(t, err)
+	assert.ElementsMatch(t, ids[2:], remaining)
+	_, total, err = hosts.ListHosts(ctx, filter, 0, 1)
+	require.NoError(t, err)
+	assert.EqualValues(t, 98, total)
+	expr.Conditions[0].Value = "assigned"
+	linked, err := hosts.ListHostIDs(ctx, filter, 0)
+	require.NoError(t, err)
+	assert.ElementsMatch(t, ids[:2], linked)
+
+	require.NoError(t, devices.DetachHost(ctx, laptop.ID, ids[0]))
+	filter.Search = "192.0.2."
+	page, total, err = hosts.ListHosts(ctx, filter, 0, 1)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, total)
+	require.Len(t, page, 1)
+	assert.Equal(t, ids[1], page[0].ID)
+}

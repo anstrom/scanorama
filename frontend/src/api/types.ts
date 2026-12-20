@@ -7351,7 +7351,7 @@ export interface operations {
                 sort_by?: "ip_address" | "hostname" | "os_family" | "status" | "last_seen" | "first_seen" | "vendor" | "device_type" | "device_type_confidence" | "open_ports" | "scan_count" | "response_time_ms" | "response_time_avg_ms" | "scan_duration_ms" | "scan_ms_per_port";
                 /** @description Sort direction */
                 sort_order?: "asc" | "desc";
-                /** @description Structured filter expression, JSON-encoded */
+                /** @description JSON filter expression. Use device_assignment with is or is_not and assigned or unassigned to filter by device link. */
                 filter?: string;
             };
             header?: never;
@@ -7855,7 +7855,7 @@ export interface operations {
                 device_type_source?: "inferred" | "manual" | "unclassified";
                 /** @description Only inferred hosts whose device type confidence is at most this value */
                 max_confidence?: number;
-                /** @description Structured filter expression, JSON-encoded */
+                /** @description JSON filter expression. Use device_assignment with is or is_not and assigned or unassigned to filter by device link. */
                 filter?: string;
             };
             header?: never;
