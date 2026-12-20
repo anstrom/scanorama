@@ -276,6 +276,44 @@ func (c *MockHostServicerCreateHostCall) DoAndReturn(f func(context.Context, db.
 	return c
 }
 
+// DecideHostAddressCandidate mocks base method.
+func (m *MockHostServicer) DecideHostAddressCandidate(ctx context.Context, hostID, candidateID uuid.UUID, decision db.HostAddressDecision, actor db.DecisionActor) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DecideHostAddressCandidate", ctx, hostID, candidateID, decision, actor)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// DecideHostAddressCandidate indicates an expected call of DecideHostAddressCandidate.
+func (mr *MockHostServicerMockRecorder) DecideHostAddressCandidate(ctx, hostID, candidateID, decision, actor any) *MockHostServicerDecideHostAddressCandidateCall {
+	mr.mock.ctrl.T.Helper()
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DecideHostAddressCandidate", reflect.TypeOf((*MockHostServicer)(nil).DecideHostAddressCandidate), ctx, hostID, candidateID, decision, actor)
+	return &MockHostServicerDecideHostAddressCandidateCall{Call: call}
+}
+
+// MockHostServicerDecideHostAddressCandidateCall wrap *gomock.Call
+type MockHostServicerDecideHostAddressCandidateCall struct {
+	*gomock.Call
+}
+
+// Return rewrite *gomock.Call.Return
+func (c *MockHostServicerDecideHostAddressCandidateCall) Return(arg0 error) *MockHostServicerDecideHostAddressCandidateCall {
+	c.Call = c.Call.Return(arg0)
+	return c
+}
+
+// Do rewrite *gomock.Call.Do
+func (c *MockHostServicerDecideHostAddressCandidateCall) Do(f func(context.Context, uuid.UUID, uuid.UUID, db.HostAddressDecision, db.DecisionActor) error) *MockHostServicerDecideHostAddressCandidateCall {
+	c.Call = c.Call.Do(f)
+	return c
+}
+
+// DoAndReturn rewrite *gomock.Call.DoAndReturn
+func (c *MockHostServicerDecideHostAddressCandidateCall) DoAndReturn(f func(context.Context, uuid.UUID, uuid.UUID, db.HostAddressDecision, db.DecisionActor) error) *MockHostServicerDecideHostAddressCandidateCall {
+	c.Call = c.Call.DoAndReturn(f)
+	return c
+}
+
 // DecideHostIdentity mocks base method.
 func (m *MockHostServicer) DecideHostIdentity(ctx context.Context, hostID, otherID uuid.UUID, decision db.HostIdentityDecision, actor db.DecisionActor) error {
 	m.ctrl.T.Helper()

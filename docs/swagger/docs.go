@@ -4156,7 +4156,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Compare reported MACs with the MAC stored at the time of each conflict.\nCandidates are review evidence held apart from the inventory and never change the host record.\nfirst_report and latest_report are the earliest and latest reports by observation time.\nincumbent_changed means the stored MAC or device link differs from that original snapshot.\nA retired host returns an empty list. This endpoint is read-only.",
+                "description": "Compare reported MACs with the MAC stored at the time of each conflict.\nCandidates are review evidence held apart from the inventory and never change the host record.\nfirst_report and latest_report are the earliest and latest reports by observation time.\nincumbent_changed means the stored MAC or device link differs from that original snapshot.\nevidence_version identifies the comparison for a keep_separate decision. It is omitted when\nthe conflict is outdated or its evidence is unavailable, and such a candidate cannot be decided.\nA retired host returns an empty list. This endpoint is read-only.",
                 "produces": [
                     "application/json"
                 ],
@@ -4211,6 +4211,92 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/hosts/{hostId}/address-candidates/{candidateId}/decision": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "keep_separate is the only action. It retains the candidate's evidence and leaves the\ncurrent host record, its MAC and device link unchanged. The candidate MAC does not become\na second active owner of the address.\nThe same address, incumbent MAC and candidate MAC pair is no longer offered for review.\nA report of a different MAC or device at the address may still prompt a new review.\nevidence_version must equal the candidate's evidence_version the reviewer saw. A candidate\nwithout one is outdated and cannot be decided. A changed comparison returns 409.\nExact retries have no effect.",
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Hosts"
+                ],
+                "summary": "Keep a conflicting MAC report separate from a host",
+                "operationId": "decideHostAddressCandidate",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Host ID",
+                        "name": "hostId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Address candidate ID",
+                        "name": "candidateId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Decision",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/db.HostAddressDecision"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Decision recorded"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Host write access required",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Unknown host",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Candidate evidence changed, resolved or decided differently",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -10814,6 +10900,9 @@ const docTemplate = `{
                 "candidate_mac": {
                     "type": "string"
                 },
+                "evidence_version": {
+                    "type": "string"
+                },
                 "first_report": {
                     "$ref": "#/definitions/db.HostAddressReport"
                 },
@@ -10837,6 +10926,24 @@ const docTemplate = `{
                 },
                 "report_count": {
                     "type": "integer"
+                }
+            }
+        },
+        "db.HostAddressDecision": {
+            "type": "object",
+            "required": [
+                "action",
+                "evidence_version"
+            ],
+            "properties": {
+                "action": {
+                    "type": "string",
+                    "enum": [
+                        "keep_separate"
+                    ]
+                },
+                "evidence_version": {
+                    "type": "string"
                 }
             }
         },

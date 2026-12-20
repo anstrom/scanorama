@@ -115,6 +115,9 @@ type HostServicer interface {
 	DecideHostIdentity(
 		ctx context.Context, hostID, otherID uuid.UUID, decision db.HostIdentityDecision, actor db.DecisionActor,
 	) error
+	DecideHostAddressCandidate(
+		ctx context.Context, hostID, candidateID uuid.UUID, decision db.HostAddressDecision, actor db.DecisionActor,
+	) error
 	GetHostObservations(ctx context.Context, hostID uuid.UUID, offset, limit int) (*db.HostObservationHistory, error)
 	ListTags(ctx context.Context) ([]string, error)
 	UpdateHostTags(ctx context.Context, id uuid.UUID, tags []string) error

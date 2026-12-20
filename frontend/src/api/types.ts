@@ -892,11 +892,40 @@ export interface paths {
          *     Candidates are review evidence held apart from the inventory and never change the host record.
          *     first_report and latest_report are the earliest and latest reports by observation time.
          *     incumbent_changed means the stored MAC or device link differs from that original snapshot.
+         *     evidence_version identifies the comparison for a keep_separate decision. It is omitted when
+         *     the conflict is outdated or its evidence is unavailable, and such a candidate cannot be decided.
          *     A retired host returns an empty list. This endpoint is read-only.
          */
         get: operations["getHostAddressCandidates"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hosts/{hostId}/address-candidates/{candidateId}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Keep a conflicting MAC report separate from a host
+         * @description keep_separate is the only action. It retains the candidate's evidence and leaves the
+         *     current host record, its MAC and device link unchanged. The candidate MAC does not become
+         *     a second active owner of the address.
+         *     The same address, incumbent MAC and candidate MAC pair is no longer offered for review.
+         *     A report of a different MAC or device at the address may still prompt a new review.
+         *     evidence_version must equal the candidate's evidence_version the reviewer saw. A candidate
+         *     without one is outdated and cannot be decided. A changed comparison returns 409.
+         *     Exact retries have no effect.
+         */
+        post: operations["decideHostAddressCandidate"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2685,6 +2714,7 @@ export interface components {
         };
         "db.HostAddressCandidate": {
             candidate_mac?: string;
+            evidence_version?: string;
             first_report?: components["schemas"]["db.HostAddressReport"];
             id?: string;
             incumbent_changed?: boolean;
@@ -2693,6 +2723,11 @@ export interface components {
             ip_address?: string;
             latest_report?: components["schemas"]["db.HostAddressReport"];
             report_count?: number;
+        };
+        "db.HostAddressDecision": {
+            /** @enum {string} */
+            action: "keep_separate";
+            evidence_version: string;
         };
         "db.HostAddressReport": {
             /** @enum {string} */
@@ -7887,6 +7922,88 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    decideHostAddressCandidate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Host ID */
+                hostId: string;
+                /** @description Address candidate ID */
+                candidateId: string;
+            };
+            cookie?: never;
+        };
+        /** @description Decision */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["db.HostAddressDecision"];
+            };
+        };
+        responses: {
+            /** @description Decision recorded */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Host write access required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unknown host */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Candidate evidence changed, resolved or decided differently */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
         };

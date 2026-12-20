@@ -28,6 +28,9 @@ const uuidID = "{id:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-
 // uuidOtherID is the second host of a pair, constrained like uuidID.
 const uuidOtherID = "{otherId:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}}"
 
+// uuidCandidateID is a host's address candidate, constrained like uuidID.
+const uuidCandidateID = "{candidateId:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}}"
+
 // routeLabel returns a route template without its variables' patterns,
 // "/networks/{id}" for "/networks/{id:[0-9a-fA-F]{8}-...}", to label metrics
 // with.
@@ -276,6 +279,8 @@ func (s *Server) setupHostRoutes(api *mux.Router, h *apihandlers.HostHandler) {
 	api.HandleFunc("/hosts/"+uuidID+"/identity-matches", h.GetHostIdentityMatches).Methods("GET")
 	api.HandleFunc("/hosts/"+uuidID+"/identity-decisions", h.GetHostIdentityDecisions).Methods("GET")
 	api.HandleFunc("/hosts/"+uuidID+"/address-candidates", h.GetHostAddressCandidates).Methods("GET")
+	api.HandleFunc("/hosts/"+uuidID+"/address-candidates/"+uuidCandidateID+"/decision", h.DecideHostAddressCandidate).
+		Methods("POST")
 	api.HandleFunc("/hosts/"+uuidID+"/identity-matches/"+uuidOtherID+"/decision", h.DecideHostIdentity).
 		Methods("POST")
 	api.HandleFunc("/hosts/"+uuidID+"/observations", h.GetHostObservations).Methods("GET")
