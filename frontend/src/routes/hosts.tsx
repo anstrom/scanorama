@@ -812,7 +812,7 @@ export function HostsPage() {
                         >
                           {canSelect && <input
                             type="checkbox"
-                            aria-label={`Select ${host.ip_address ?? "host"}`}
+                            aria-label={`Select ${host.stored_ip ?? host.ip_address ?? "host"}`}
                             checked={selectedIds.has(host.id ?? "")}
                             onChange={(e) =>
                               toggleSelect(host.id ?? "", e.target.checked)
@@ -821,7 +821,7 @@ export function HostsPage() {
                           />}
                         </Td>
                         <Td className="font-mono text-text-primary whitespace-nowrap">
-                          {host.ip_address ?? "—"}
+                          {host.stored_ip ?? host.ip_address ?? "—"}
                         </Td>
                         {colVis.hostname && (
                           <Td
@@ -927,7 +927,7 @@ export function HostsPage() {
                           </Td>
                         )}
                         <Td>
-                          {canScan && <button
+                          {canScan && !host.stored_ip && <button
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();

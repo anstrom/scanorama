@@ -120,8 +120,8 @@ export function HostDetailPanel({
   const canAddToGroup = useCan("POST", "/groups/x/hosts") && !readOnly;
   // Alert rules carry channel URLs: only admin may read them.
   const canSeeAlerts = useCan("GET", `${hostPath}/alerts`);
-  const canScan = useCan("POST", "/scans") && !readOnly;
-  const canSmartScan = useCan("POST", `/smart-scan${hostPath}/trigger`) && !readOnly;
+  const canScan = useCan("POST", "/scans") && !readOnly && !h.stored_ip;
+  const canSmartScan = useCan("POST", `/smart-scan${hostPath}/trigger`) && !readOnly && !h.stored_ip;
 
   // Active detail tab. "interfaces" is only shown when SNMP interface data is
   // present; "identity" is always available.
@@ -271,7 +271,7 @@ export function HostDetailPanel({
           <div className="flex flex-col gap-1.5 min-w-0">
             <p className="text-xs text-text-muted">Host</p>
             <p className="text-sm font-mono text-text-primary truncate">
-              {h.ip_address ?? "—"}
+              {h.stored_ip ?? h.ip_address ?? "—"}
             </p>
             {isHistorical ? (
               <span className="self-start inline-flex items-center gap-1 rounded-full border border-warning/30 bg-warning/10 px-2 py-0.5 text-[11px] font-medium text-warning">
@@ -317,6 +317,11 @@ export function HostDetailPanel({
           </div>
         </div>
 
+        {h.stored_ip && !isHistorical && (
+          <p role="note" className="px-5 py-2 text-xs text-warning border-b border-border">
+            This record has a shortened IP prefix. Review it in Devices before using this address.
+          </p>
+        )}
         {retiredAt ? (
           <HistoricalNotice
             retiredAt={retiredAt}
@@ -481,7 +486,7 @@ export function HostDetailPanel({
                 <MetaRow label="ID" value={h.id} />
                 <MetaRow
                   label="IP Address"
-                  value={<span className="font-mono">{h.ip_address}</span>}
+                  value={<span className="font-mono">{h.stored_ip ?? h.ip_address}</span>}
                 />
 
                 <div className="flex gap-2 text-xs">

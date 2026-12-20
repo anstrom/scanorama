@@ -61,6 +61,21 @@ describe("DeviceDetailPage", () => {
     setupDefaultMocks();
   });
 
+  it("distinguishes attached addresses with a legacy prefix", () => {
+    markSignedIn({ display_name: "Ada", auth_method: "oidc", role: "admin" });
+    const masked = { ...mockDevice.hosts[0], id: "h2", ip_address: "", stored_ip: "192.168.1.50/24" };
+    mockUseDevice.mockReturnValue({
+      data: { ...mockDevice, hosts: [...mockDevice.hosts, masked] },
+      isLoading: false,
+      isError: false,
+    } as ReturnType<typeof useDevice>);
+    render(<DeviceDetailPage id="d1" />);
+    expect(screen.getByText("192.168.1.50/24")).toBeInTheDocument();
+    for (const ip of ["192.168.1.50", "192.168.1.50/24"]) {
+      expect(screen.getByRole("button", { name: "Detach " + ip })).toBeInTheDocument();
+    }
+  });
+
   it("shows loading skeleton while data is fetching", () => {
     mockUseDevice.mockReturnValue({
       data: undefined,
