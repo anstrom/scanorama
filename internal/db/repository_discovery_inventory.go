@@ -216,7 +216,8 @@ func (d DiscoveryInventoryReport) checkRun(
 	const query = `SELECT EXISTS (
 		SELECT 1 FROM discovery_jobs j WHERE j.id=$1 AND j.network_id=$2 AND j.network=$3::cidr
 			AND COALESCE(j.started_at,j.created_at) IS NOT NULL
-			AND NOT EXISTS (SELECT 1 FROM hosts WHERE ip_address=$4 AND retired_at>=COALESCE(j.started_at,j.created_at))
+			AND NOT EXISTS (SELECT 1 FROM hosts WHERE ip_address >>= $4::inet AND host(ip_address)::inet=$4
+				AND retired_at>=COALESCE(j.started_at,j.created_at))
 			AND NOT EXISTS (SELECT 1 FROM host_observations
 				WHERE host_id=$5 AND observation_kind='discovery' AND run_id=j.id)
 			AND NOT EXISTS (SELECT 1 FROM host_address_candidate_observations

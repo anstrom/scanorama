@@ -252,6 +252,12 @@ func (r *HostRepository) MarkGoneHosts(
 			 WHERE ip_address <<= $3::cidr
 			   AND retired_at IS NULL
 			   AND status        IN ($1, $2)
+			   AND NOT EXISTS (SELECT 1 FROM host_address_review a WHERE a.host_id=hosts.id)
+			   AND NOT EXISTS (SELECT 1 FROM hosts prior
+			                   WHERE prior.ip_address >>= hosts.ip_address
+			                     AND host(prior.ip_address)::inet=hosts.ip_address
+			                     AND prior.retired_at >= (
+			                         SELECT COALESCE(started_at,created_at) FROM discovery_jobs WHERE id=$5))
 			   AND NOT (ip_address = ANY($4::inet[]))
 			   AND NOT (ip_address <<= ANY($6::cidr[]))
 			RETURNING id

@@ -227,6 +227,11 @@ func TestMACEnrichmentAddressEligibility(t *testing.T) {
 		assert.True(t, apierrors.IsNotFound(err), "%s: %v", tc.ip, err)
 	}
 	id := inventoryExec(t, f.database, "INSERT INTO hosts(ip_address) VALUES('2001:db8::84/128') RETURNING id")
+	// The full-length form is also ambiguous until the shorter prefix retires.
+	_, err = f.repo.GetMACEnrichmentTarget(f.ctx, v6, id, false)
+	assert.True(t, apierrors.IsNotFound(err))
+	_, err = f.database.ExecContext(f.ctx, "UPDATE hosts SET retired_at=now() WHERE ip_address='2001:db8::84/64'")
+	require.NoError(t, err)
 	target, err := f.repo.GetMACEnrichmentTarget(f.ctx, v6, id, false)
 	require.NoError(t, err)
 	require.Equal(t, "2001:db8::84", target.Address())

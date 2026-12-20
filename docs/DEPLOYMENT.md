@@ -329,6 +329,12 @@ A higher count means several current records share that IP. Review their
 IDs and histories before deciding which device owns it. The view excludes
 retired records and updates as records change. It never selects an owner.
 
+While an IP appears in this view, discovery skips reachability changes and
+declines new observations for that IP. MAC enrichment also declines new
+reports. Previously recorded reports keep their original outcomes on retry.
+After retiring a conflicting record, use a fresh discovery run so that
+observations from before retirement cannot be attributed to a later owner.
+
 ---
 
 ## Running Scanorama
