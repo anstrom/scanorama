@@ -392,6 +392,46 @@ func (c *MockHostServicerGetHostGroupsCall) DoAndReturn(f func(context.Context, 
 	return c
 }
 
+// GetHostIdentityMatches mocks base method.
+func (m *MockHostServicer) GetHostIdentityMatches(ctx context.Context, hostID uuid.UUID, offset, limit int) ([]db.HostIdentityMatch, int64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetHostIdentityMatches", ctx, hostID, offset, limit)
+	ret0, _ := ret[0].([]db.HostIdentityMatch)
+	ret1, _ := ret[1].(int64)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
+}
+
+// GetHostIdentityMatches indicates an expected call of GetHostIdentityMatches.
+func (mr *MockHostServicerMockRecorder) GetHostIdentityMatches(ctx, hostID, offset, limit any) *MockHostServicerGetHostIdentityMatchesCall {
+	mr.mock.ctrl.T.Helper()
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetHostIdentityMatches", reflect.TypeOf((*MockHostServicer)(nil).GetHostIdentityMatches), ctx, hostID, offset, limit)
+	return &MockHostServicerGetHostIdentityMatchesCall{Call: call}
+}
+
+// MockHostServicerGetHostIdentityMatchesCall wrap *gomock.Call
+type MockHostServicerGetHostIdentityMatchesCall struct {
+	*gomock.Call
+}
+
+// Return rewrite *gomock.Call.Return
+func (c *MockHostServicerGetHostIdentityMatchesCall) Return(arg0 []db.HostIdentityMatch, arg1 int64, arg2 error) *MockHostServicerGetHostIdentityMatchesCall {
+	c.Call = c.Call.Return(arg0, arg1, arg2)
+	return c
+}
+
+// Do rewrite *gomock.Call.Do
+func (c *MockHostServicerGetHostIdentityMatchesCall) Do(f func(context.Context, uuid.UUID, int, int) ([]db.HostIdentityMatch, int64, error)) *MockHostServicerGetHostIdentityMatchesCall {
+	c.Call = c.Call.Do(f)
+	return c
+}
+
+// DoAndReturn rewrite *gomock.Call.DoAndReturn
+func (c *MockHostServicerGetHostIdentityMatchesCall) DoAndReturn(f func(context.Context, uuid.UUID, int, int) ([]db.HostIdentityMatch, int64, error)) *MockHostServicerGetHostIdentityMatchesCall {
+	c.Call = c.Call.DoAndReturn(f)
+	return c
+}
+
 // GetHostNetworks mocks base method.
 func (m *MockHostServicer) GetHostNetworks(ctx context.Context, hostID uuid.UUID) ([]*db.Network, error) {
 	m.ctrl.T.Helper()
