@@ -90,6 +90,8 @@ func (h *DeviceHandler) CreateDevice(w http.ResponseWriter, r *http.Request) {
 // GetDevice handles GET /api/v1/devices/{id}.
 //
 //	@Summary	Get device
+//	@Description	Merged devices are read-only. merged_into_device_id identifies the immediate successor.
+//	@Description	Devices holding merged history cannot be deleted.
 //	@Description	Returns device settings, known MACs, known names and attached hosts.
 //
 // @Description Device tags and manual classifications are independent of host settings.
@@ -122,6 +124,7 @@ func (h *DeviceHandler) GetDevice(w http.ResponseWriter, r *http.Request) {
 // UpdateDevice handles PUT /api/v1/devices/{id}.
 //
 //	@Summary	Update device
+//	@Failure	409 {object} ErrorResponse "Device merge history prevents this change"
 //	@Description	Updates device settings without changing attached addresses or their scan exclusions.
 //
 // @Description Omit a setting to keep it. Send tags as an empty array to clear them.
@@ -168,6 +171,7 @@ func (h *DeviceHandler) UpdateDevice(w http.ResponseWriter, r *http.Request) {
 // DeleteDevice handles DELETE /api/v1/devices/{id}.
 //
 //	@Summary	Delete device
+//	@Failure	409 {object} ErrorResponse "Device merge history prevents this change"
 //	@Description	Removes a device. Attached hosts have their device_id set to NULL.
 //	@Tags	Devices
 //	@Param	id  path      string  true  "Device ID" format(uuid)
@@ -203,7 +207,7 @@ func (h *DeviceHandler) DeleteDevice(w http.ResponseWriter, r *http.Request) {
 //	@Failure	400 {object} ErrorResponse
 //	@Failure	401 {object} ErrorResponse
 //	@Failure	404 {object} ErrorResponse
-//	@Failure	409 {object} ErrorResponse "Host already linked to a different device"
+//	@Failure	409 {object} ErrorResponse "Host already linked to a different device or destination merged"
 //	@Failure	500 {object} ErrorResponse
 //	@Security	ApiKeyAuth
 //	@Router	/devices/{id}/hosts/{host_id} [post]

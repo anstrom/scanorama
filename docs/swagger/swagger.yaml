@@ -319,6 +319,8 @@ definitions:
     properties:
       created_at:
         type: string
+      holds_merged_history:
+        type: boolean
       id:
         type: string
       manual_device_type:
@@ -368,6 +370,8 @@ definitions:
         type: string
       manual_os_version:
         maxLength: 100
+        type: string
+      merged_into_device_id:
         type: string
       name:
         type: string
@@ -458,6 +462,8 @@ definitions:
     properties:
       created_at:
         type: string
+      holds_merged_history:
+        type: boolean
       hosts:
         items:
           $ref: '#/definitions/db.AttachedHostSummary'
@@ -519,6 +525,8 @@ definitions:
         type: string
       manual_os_version:
         maxLength: 100
+        type: string
+      merged_into_device_id:
         type: string
       name:
         type: string
@@ -5013,6 +5021,10 @@ paths:
           description: Not Found
           schema:
             $ref: '#/definitions/handlers.ErrorResponse'
+        "409":
+          description: Device merge history prevents this change
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
@@ -5024,6 +5036,8 @@ paths:
       - Devices
     get:
       description: |-
+        Merged devices are read-only. merged_into_device_id identifies the immediate successor.
+        Devices holding merged history cannot be deleted.
         Returns device settings, known MACs, known names and attached hosts.
         Device tags and manual classifications are independent of host settings.
       operationId: getDevice
@@ -5102,6 +5116,10 @@ paths:
             $ref: '#/definitions/handlers.ErrorResponse'
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "409":
+          description: Device merge history prevents this change
           schema:
             $ref: '#/definitions/handlers.ErrorResponse'
         "500":
@@ -5245,7 +5263,7 @@ paths:
           schema:
             $ref: '#/definitions/handlers.ErrorResponse'
         "409":
-          description: Host already linked to a different device
+          description: Host already linked to a different device or destination merged
           schema:
             $ref: '#/definitions/handlers.ErrorResponse'
         "500":
