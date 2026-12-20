@@ -1922,6 +1922,164 @@
                 }
             }
         },
+        "/devices/{id}/merge/{target_id}": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Reads both devices without changing anything. The target keeps its ID and name and gains the\nsource's current addresses, known MACs and names. result shows the target's settings after the\nmerge; a merge is refused while conflicts names any setting group. Send evidence_version back\nto confirm the merge of exactly the state shown.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Devices"
+                ],
+                "summary": "Preview merging a device into another",
+                "operationId": "previewDeviceMerge",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Source device ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Target device ID",
+                        "name": "target_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/db.DeviceMergePreview"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "A device is already merged or unnamed",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Supply evidence_version from the merge preview and a reason. The source is retired into the\ntarget and stays readable, linked through merged_into_device_id. Its history stays recorded\nunder the source. An exact retry succeeds without writing again; any change since the preview\nreturns 409 and needs a fresh review.",
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Devices"
+                ],
+                "summary": "Merge a device into another",
+                "operationId": "mergeDevices",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Source device ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Target device ID",
+                        "name": "target_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Reviewed evidence version and reason",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DeviceMergeConfirmation"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Stale review, setting conflicts, kept separate or prior decision",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/devices/{id}/observations": {
             "get": {
                 "security": [
@@ -11565,6 +11723,175 @@
                 }
             }
         },
+        "db.DeviceMergeAddress": {
+            "type": "object",
+            "properties": {
+                "assignment_id": {
+                    "type": "string"
+                },
+                "host_id": {
+                    "type": "string"
+                },
+                "identity_revision": {
+                    "type": "integer"
+                },
+                "ip_address": {
+                    "type": "string"
+                },
+                "mac_address": {
+                    "type": "string"
+                },
+                "stored_ip": {
+                    "type": "string"
+                }
+            }
+        },
+        "db.DeviceMergeDevice": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "manual_device_type": {
+                    "type": "string",
+                    "enum": [
+                        "router",
+                        "switch",
+                        "access_point",
+                        "firewall",
+                        "server",
+                        "workstation",
+                        "laptop",
+                        "hypervisor",
+                        "nas",
+                        "printer",
+                        "camera",
+                        "phone",
+                        "tablet",
+                        "tv_media",
+                        "appliance",
+                        "climate",
+                        "energy",
+                        "iot",
+                        "smart_home",
+                        "game_console",
+                        "voip",
+                        "unknown"
+                    ]
+                },
+                "manual_device_type_reason": {
+                    "type": "string"
+                },
+                "manual_os_family": {
+                    "type": "string",
+                    "enum": [
+                        "Linux",
+                        "Windows",
+                        "macOS",
+                        "iOS",
+                        "Android",
+                        "BSD",
+                        "Embedded",
+                        "Other"
+                    ]
+                },
+                "manual_os_name": {
+                    "type": "string"
+                },
+                "manual_os_reason": {
+                    "type": "string"
+                },
+                "manual_os_version": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "notes": {
+                    "type": "string"
+                },
+                "tags": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "db.DeviceMergeKnownName": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string"
+                },
+                "source": {
+                    "type": "string",
+                    "enum": [
+                        "mdns",
+                        "dns",
+                        "snmp",
+                        "netbios",
+                        "user"
+                    ]
+                }
+            }
+        },
+        "db.DeviceMergePreview": {
+            "type": "object",
+            "properties": {
+                "addresses": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/db.DeviceMergeAddress"
+                    }
+                },
+                "conflicts": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "evidence_version": {
+                    "type": "string"
+                },
+                "macs": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "names": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/db.DeviceMergeKnownName"
+                    }
+                },
+                "pending_mac_comparisons": {
+                    "type": "integer"
+                },
+                "result": {
+                    "$ref": "#/definitions/db.DeviceSettings"
+                },
+                "shared_macs": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "source": {
+                    "$ref": "#/definitions/db.DeviceMergeDevice"
+                },
+                "target": {
+                    "$ref": "#/definitions/db.DeviceMergeDevice"
+                },
+                "target_addresses": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/db.DeviceMergeAddress"
+                    }
+                }
+            }
+        },
         "db.DeviceObservation": {
             "type": "object",
             "properties": {
@@ -11680,6 +12007,72 @@
                 },
                 "service_version": {
                     "type": "string"
+                }
+            }
+        },
+        "db.DeviceSettings": {
+            "type": "object",
+            "properties": {
+                "manual_device_type": {
+                    "type": "string",
+                    "enum": [
+                        "router",
+                        "switch",
+                        "access_point",
+                        "firewall",
+                        "server",
+                        "workstation",
+                        "laptop",
+                        "hypervisor",
+                        "nas",
+                        "printer",
+                        "camera",
+                        "phone",
+                        "tablet",
+                        "tv_media",
+                        "appliance",
+                        "climate",
+                        "energy",
+                        "iot",
+                        "smart_home",
+                        "game_console",
+                        "voip",
+                        "unknown"
+                    ]
+                },
+                "manual_device_type_reason": {
+                    "type": "string"
+                },
+                "manual_os_family": {
+                    "type": "string",
+                    "enum": [
+                        "Linux",
+                        "Windows",
+                        "macOS",
+                        "iOS",
+                        "Android",
+                        "BSD",
+                        "Embedded",
+                        "Other"
+                    ]
+                },
+                "manual_os_name": {
+                    "type": "string"
+                },
+                "manual_os_reason": {
+                    "type": "string"
+                },
+                "manual_os_version": {
+                    "type": "string"
+                },
+                "notes": {
+                    "type": "string"
+                },
+                "tags": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },
@@ -13675,6 +14068,24 @@
                     "items": {
                         "$ref": "#/definitions/db.DeviceSummary"
                     }
+                }
+            }
+        },
+        "handlers.DeviceMergeConfirmation": {
+            "type": "object",
+            "required": [
+                "evidence_version",
+                "reason"
+            ],
+            "properties": {
+                "evidence_version": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "minLength": 64
+                },
+                "reason": {
+                    "type": "string",
+                    "maxLength": 500
                 }
             }
         },

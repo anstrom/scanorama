@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"log/slog"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -18,6 +19,8 @@ type mockDeviceRepo struct {
 	correctFn func(context.Context, uuid.UUID, uuid.UUID,
 		db.DeviceAddressCorrection, db.DecisionActor) (uuid.UUID, error)
 	identifyFn       func(context.Context, uuid.UUID, db.HostIdentification, db.DecisionActor) (uuid.UUID, error)
+	previewMergeFn   func(context.Context, uuid.UUID, uuid.UUID) (*db.DeviceMergePreview, error)
+	mergeFn          func(context.Context, uuid.UUID, uuid.UUID, db.DeviceMergeRequest, db.DecisionActor) error
 	reviewsFn        func(context.Context, int, int) ([]db.AddressReview, int64, error)
 	device           *db.Device
 	createErr        error
@@ -351,4 +354,51 @@ func TestDeviceServiceIdentifyHost(t *testing.T) {
 	}
 	_, err = svc.IdentifyHost(t.Context(), host, input, actor)
 	assert.True(t, errors.IsConflict(err))
+}
+
+func (m *mockDeviceRepo) PreviewDeviceMerge(
+	ctx context.Context, source, target uuid.UUID,
+) (*db.DeviceMergePreview, error) {
+	return m.previewMergeFn(ctx, source, target)
+}
+
+func (m *mockDeviceRepo) MergeDevices(ctx context.Context, source, target uuid.UUID,
+	change db.DeviceMergeRequest, actor db.DecisionActor) error {
+	return m.mergeFn(ctx, source, target, change, actor)
+}
+
+func TestDeviceServiceMerge(t *testing.T) {
+	source, target := uuid.New(), uuid.New()
+	preview := &db.DeviceMergePreview{EvidenceVersion: strings.Repeat("a", 64)}
+	change := db.DeviceMergeRequest{EvidenceVersion: preview.EvidenceVersion, Reason: "Same laptop"}
+	actor := db.DecisionActor{Kind: "config_key"}
+	repo := &mockDeviceRepo{
+		previewMergeFn: func(ctx context.Context, s, d uuid.UUID) (*db.DeviceMergePreview, error) {
+			assert.Equal(t, t.Context(), ctx)
+			assert.Equal(t, []uuid.UUID{source, target}, []uuid.UUID{s, d})
+			return preview, nil
+		},
+		mergeFn: func(ctx context.Context, s, d uuid.UUID, c db.DeviceMergeRequest, a db.DecisionActor) error {
+			assert.Equal(t, t.Context(), ctx)
+			assert.Equal(t, []uuid.UUID{source, target}, []uuid.UUID{s, d})
+			assert.Equal(t, change, c)
+			assert.Equal(t, actor, a)
+			return nil
+		},
+	}
+	svc := NewDeviceService(repo, slog.Default())
+	got, err := svc.PreviewDeviceMerge(t.Context(), source, target)
+	require.NoError(t, err)
+	assert.Same(t, preview, got)
+	require.NoError(t, svc.MergeDevices(t.Context(), source, target, change, actor))
+
+	repo.previewMergeFn = func(context.Context, uuid.UUID, uuid.UUID) (*db.DeviceMergePreview, error) {
+		return nil, errors.ErrNotFoundWithID("device", target.String())
+	}
+	_, err = svc.PreviewDeviceMerge(t.Context(), source, target)
+	assert.True(t, errors.IsNotFound(err))
+	repo.mergeFn = func(context.Context, uuid.UUID, uuid.UUID, db.DeviceMergeRequest, db.DecisionActor) error {
+		return errors.ErrConflictWithReason("device merge", "devices changed, review again")
+	}
+	assert.True(t, errors.IsConflict(svc.MergeDevices(t.Context(), source, target, change, actor)))
 }

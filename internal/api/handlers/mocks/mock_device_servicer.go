@@ -627,6 +627,83 @@ func (c *MockDeviceServicerListDevicesCall) DoAndReturn(f func(context.Context) 
 	return c
 }
 
+// MergeDevices mocks base method.
+func (m *MockDeviceServicer) MergeDevices(ctx context.Context, sourceID, targetID uuid.UUID, change db.DeviceMergeRequest, actor db.DecisionActor) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "MergeDevices", ctx, sourceID, targetID, change, actor)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// MergeDevices indicates an expected call of MergeDevices.
+func (mr *MockDeviceServicerMockRecorder) MergeDevices(ctx, sourceID, targetID, change, actor any) *MockDeviceServicerMergeDevicesCall {
+	mr.mock.ctrl.T.Helper()
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "MergeDevices", reflect.TypeOf((*MockDeviceServicer)(nil).MergeDevices), ctx, sourceID, targetID, change, actor)
+	return &MockDeviceServicerMergeDevicesCall{Call: call}
+}
+
+// MockDeviceServicerMergeDevicesCall wrap *gomock.Call
+type MockDeviceServicerMergeDevicesCall struct {
+	*gomock.Call
+}
+
+// Return rewrite *gomock.Call.Return
+func (c *MockDeviceServicerMergeDevicesCall) Return(arg0 error) *MockDeviceServicerMergeDevicesCall {
+	c.Call = c.Call.Return(arg0)
+	return c
+}
+
+// Do rewrite *gomock.Call.Do
+func (c *MockDeviceServicerMergeDevicesCall) Do(f func(context.Context, uuid.UUID, uuid.UUID, db.DeviceMergeRequest, db.DecisionActor) error) *MockDeviceServicerMergeDevicesCall {
+	c.Call = c.Call.Do(f)
+	return c
+}
+
+// DoAndReturn rewrite *gomock.Call.DoAndReturn
+func (c *MockDeviceServicerMergeDevicesCall) DoAndReturn(f func(context.Context, uuid.UUID, uuid.UUID, db.DeviceMergeRequest, db.DecisionActor) error) *MockDeviceServicerMergeDevicesCall {
+	c.Call = c.Call.DoAndReturn(f)
+	return c
+}
+
+// PreviewDeviceMerge mocks base method.
+func (m *MockDeviceServicer) PreviewDeviceMerge(ctx context.Context, sourceID, targetID uuid.UUID) (*db.DeviceMergePreview, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "PreviewDeviceMerge", ctx, sourceID, targetID)
+	ret0, _ := ret[0].(*db.DeviceMergePreview)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// PreviewDeviceMerge indicates an expected call of PreviewDeviceMerge.
+func (mr *MockDeviceServicerMockRecorder) PreviewDeviceMerge(ctx, sourceID, targetID any) *MockDeviceServicerPreviewDeviceMergeCall {
+	mr.mock.ctrl.T.Helper()
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PreviewDeviceMerge", reflect.TypeOf((*MockDeviceServicer)(nil).PreviewDeviceMerge), ctx, sourceID, targetID)
+	return &MockDeviceServicerPreviewDeviceMergeCall{Call: call}
+}
+
+// MockDeviceServicerPreviewDeviceMergeCall wrap *gomock.Call
+type MockDeviceServicerPreviewDeviceMergeCall struct {
+	*gomock.Call
+}
+
+// Return rewrite *gomock.Call.Return
+func (c *MockDeviceServicerPreviewDeviceMergeCall) Return(arg0 *db.DeviceMergePreview, arg1 error) *MockDeviceServicerPreviewDeviceMergeCall {
+	c.Call = c.Call.Return(arg0, arg1)
+	return c
+}
+
+// Do rewrite *gomock.Call.Do
+func (c *MockDeviceServicerPreviewDeviceMergeCall) Do(f func(context.Context, uuid.UUID, uuid.UUID) (*db.DeviceMergePreview, error)) *MockDeviceServicerPreviewDeviceMergeCall {
+	c.Call = c.Call.Do(f)
+	return c
+}
+
+// DoAndReturn rewrite *gomock.Call.DoAndReturn
+func (c *MockDeviceServicerPreviewDeviceMergeCall) DoAndReturn(f func(context.Context, uuid.UUID, uuid.UUID) (*db.DeviceMergePreview, error)) *MockDeviceServicerPreviewDeviceMergeCall {
+	c.Call = c.Call.DoAndReturn(f)
+	return c
+}
+
 // UpdateDevice mocks base method.
 func (m *MockDeviceServicer) UpdateDevice(ctx context.Context, id uuid.UUID, input db.UpdateDeviceInput) (*db.Device, error) {
 	m.ctrl.T.Helper()

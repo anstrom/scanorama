@@ -183,6 +183,9 @@ type DeviceServicer interface {
 		change db.DeviceAddressCorrection, actor db.DecisionActor) (uuid.UUID, error)
 	IdentifyHost(ctx context.Context, hostID uuid.UUID,
 		change db.HostIdentification, actor db.DecisionActor) (uuid.UUID, error)
+	PreviewDeviceMerge(ctx context.Context, sourceID, targetID uuid.UUID) (*db.DeviceMergePreview, error)
+	MergeDevices(ctx context.Context, sourceID, targetID uuid.UUID,
+		change db.DeviceMergeRequest, actor db.DecisionActor) error
 	AttachHost(ctx context.Context, deviceID, hostID uuid.UUID) error
 	DetachHost(ctx context.Context, deviceID, hostID uuid.UUID) error
 	AcceptSuggestion(ctx context.Context, suggestionID uuid.UUID, actor db.DecisionActor) error

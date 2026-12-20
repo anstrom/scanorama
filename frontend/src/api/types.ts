@@ -544,6 +544,36 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/devices/{id}/merge/{target_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Preview merging a device into another
+         * @description Reads both devices without changing anything. The target keeps its ID and name and gains the
+         *     source's current addresses, known MACs and names. result shows the target's settings after the
+         *     merge; a merge is refused while conflicts names any setting group. Send evidence_version back
+         *     to confirm the merge of exactly the state shown.
+         */
+        get: operations["previewDeviceMerge"];
+        put?: never;
+        /**
+         * Merge a device into another
+         * @description Supply evidence_version from the merge preview and a reason. The source is retired into the
+         *     target and stays readable, linked through merged_into_device_id. Its history stays recorded
+         *     under the source. An exact retry succeeds without writing again; any change since the preview
+         *     returns 409 and needs a fresh review.
+         */
+        post: operations["mergeDevices"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/devices/{id}/observations": {
         parameters: {
             query?: never;
@@ -2944,6 +2974,46 @@ export interface components {
             /** @enum {string} */
             source?: "mdns" | "dns" | "snmp" | "netbios" | "user";
         };
+        "db.DeviceMergeAddress": {
+            assignment_id?: string;
+            host_id?: string;
+            identity_revision?: number;
+            ip_address?: string;
+            mac_address?: string;
+            stored_ip?: string;
+        };
+        "db.DeviceMergeDevice": {
+            id?: string;
+            /** @enum {string} */
+            manual_device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "appliance" | "climate" | "energy" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
+            manual_device_type_reason?: string;
+            /** @enum {string} */
+            manual_os_family?: "Linux" | "Windows" | "macOS" | "iOS" | "Android" | "BSD" | "Embedded" | "Other";
+            manual_os_name?: string;
+            manual_os_reason?: string;
+            manual_os_version?: string;
+            name?: string;
+            notes?: string;
+            tags?: string[];
+        };
+        "db.DeviceMergeKnownName": {
+            name?: string;
+            /** @enum {string} */
+            source?: "mdns" | "dns" | "snmp" | "netbios" | "user";
+        };
+        "db.DeviceMergePreview": {
+            addresses?: components["schemas"]["db.DeviceMergeAddress"][];
+            conflicts?: string[];
+            evidence_version?: string;
+            macs?: string[];
+            names?: components["schemas"]["db.DeviceMergeKnownName"][];
+            pending_mac_comparisons?: number;
+            result?: components["schemas"]["db.DeviceSettings"];
+            shared_macs?: string[];
+            source?: components["schemas"]["db.DeviceMergeDevice"];
+            target?: components["schemas"]["db.DeviceMergeDevice"];
+            target_addresses?: components["schemas"]["db.DeviceMergeAddress"][];
+        };
         "db.DeviceObservation": {
             device_id_at_observation?: string | null;
             /** @enum {string} */
@@ -2980,6 +3050,18 @@ export interface components {
             service_name?: string;
             service_product?: string;
             service_version?: string;
+        };
+        "db.DeviceSettings": {
+            /** @enum {string} */
+            manual_device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "appliance" | "climate" | "energy" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
+            manual_device_type_reason?: string;
+            /** @enum {string} */
+            manual_os_family?: "Linux" | "Windows" | "macOS" | "iOS" | "Android" | "BSD" | "Embedded" | "Other";
+            manual_os_name?: string;
+            manual_os_reason?: string;
+            manual_os_version?: string;
+            notes?: string;
+            tags?: string[];
         };
         "db.DeviceSuggestion": {
             confidence_reason?: string;
@@ -3641,6 +3723,10 @@ export interface components {
         };
         "handlers.DeviceListResponse": {
             devices?: components["schemas"]["db.DeviceSummary"][];
+        };
+        "handlers.DeviceMergeConfirmation": {
+            evidence_version: string;
+            reason: string;
         };
         "handlers.DeviceObservationsResponse": {
             data?: components["schemas"]["db.DeviceObservation"][];
@@ -6625,6 +6711,158 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    previewDeviceMerge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Source device ID */
+                id: string;
+                /** @description Target device ID */
+                target_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["db.DeviceMergePreview"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description A device is already merged or unnamed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    mergeDevices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Source device ID */
+                id: string;
+                /** @description Target device ID */
+                target_id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Reviewed evidence version and reason */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["handlers.DeviceMergeConfirmation"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Stale review, setting conflicts, kept separate or prior decision */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
         };
