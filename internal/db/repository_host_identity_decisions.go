@@ -157,7 +157,7 @@ func (c identityComparison) merge(
 		expected++
 	}
 	result, err := tx.ExecContext(ctx, `UPDATE hosts SET device_id=$1
-		WHERE id IN ($2,$3) AND device_id IS NULL`, id, low, c.HostID)
+		WHERE id IN ($2,$3) AND device_id IS NULL AND retired_at IS NULL`, id, low, c.HostID)
 	if err != nil {
 		return nil, nil, sanitizeDBError("assign identity device", err)
 	}
