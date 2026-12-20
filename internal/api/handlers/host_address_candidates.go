@@ -17,7 +17,11 @@ type HostAddressCandidatesResponse struct {
 //	@Summary	List pending MAC conflicts at a host's address
 //	@Description	Compare reported MACs with the MAC stored at the time of each conflict.
 //	@Description	Candidates are review evidence held apart from the inventory and never change the host record.
-//	@Description	first_report and latest_report are the earliest and latest reports by observation time.
+//	@Description	first_report and latest_report are the earliest and latest held reports by observation time.
+//	@Description	incumbent_first_report and incumbent_latest_report identify the earliest and latest accepted
+//	@Description	sightings on this host record that explicitly reported the stored MAC at this IP.
+//	@Description	Both are omitted if no such sighting exists or incumbent_changed is true.
+//	@Description	Changes to either displayed sighting invalidate a pending confirmation.
 //	@Description	incumbent_changed means the address, MAC or device assignment changed since the comparison.
 //	@Description	Returning to the same values does not make an earlier comparison actionable again.
 //	@Description	evidence_version identifies the comparison for a decision. It is omitted when the conflict is

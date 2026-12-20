@@ -896,7 +896,11 @@ export interface paths {
          * List pending MAC conflicts at a host's address
          * @description Compare reported MACs with the MAC stored at the time of each conflict.
          *     Candidates are review evidence held apart from the inventory and never change the host record.
-         *     first_report and latest_report are the earliest and latest reports by observation time.
+         *     first_report and latest_report are the earliest and latest held reports by observation time.
+         *     incumbent_first_report and incumbent_latest_report identify the earliest and latest accepted
+         *     sightings on this host record that explicitly reported the stored MAC at this IP.
+         *     Both are omitted if no such sighting exists or incumbent_changed is true.
+         *     Changes to either displayed sighting invalidate a pending confirmation.
          *     incumbent_changed means the address, MAC or device assignment changed since the comparison.
          *     Returning to the same values does not make an earlier comparison actionable again.
          *     evidence_version identifies the comparison for a decision. It is omitted when the conflict is
@@ -2777,6 +2781,8 @@ export interface components {
             id?: string;
             incumbent_changed?: boolean;
             incumbent_device_id?: string;
+            incumbent_first_report?: components["schemas"]["db.HostAddressReport"];
+            incumbent_latest_report?: components["schemas"]["db.HostAddressReport"];
             incumbent_mac?: string;
             incumbent_vendor?: string;
             ip_address?: string;
