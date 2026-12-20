@@ -740,7 +740,12 @@ const getHostQuery = `
 			h.device_type_confidence,
 			h.device_type_evidence,
 			h.os_source,
-			timing.duration_ms AS scan_duration_ms, timing.port_count, COALESCE(timing.slow, false)
+			timing.duration_ms AS scan_duration_ms, timing.port_count, COALESCE(timing.slow, false),
+			h.retired_at,
+			CASE WHEN h.retired_at IS NOT NULL THEN (
+				SELECT owner.id FROM hosts owner
+				WHERE owner.ip_address = h.ip_address AND owner.retired_at IS NULL
+			) END AS current_host_id
 		FROM hosts h
 		LEFT JOIN devices dv ON dv.id = h.device_id
 		LEFT JOIN latest_host_scan_timing timing ON timing.host_id = h.id
@@ -851,6 +856,7 @@ func (r *HostRepository) GetHost(ctx context.Context, id uuid.UUID) (*Host, erro
 		&vars.deviceTypeEvidence,
 		&vars.osSource,
 		&host.ScanDurationMs, &host.ScanPortCount, &host.SlowScan,
+		&host.RetiredAt, &host.CurrentHostID,
 	)
 	if err != nil {
 		if stderrors.Is(err, sql.ErrNoRows) {
