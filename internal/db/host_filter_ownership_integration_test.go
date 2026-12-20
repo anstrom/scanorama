@@ -26,8 +26,6 @@ const (
 func TestListHosts_SlowTargetOwnership(t *testing.T) {
 	ctx := context.Background()
 	database, _ := newDiscoveryScratchDB(ctx, t, "")
-	_, err := database.ExecContext(ctx, "ALTER TABLE hosts DROP CONSTRAINT IF EXISTS unique_ip_address")
-	require.NoError(t, err)
 	repo := NewHostRepository(database)
 
 	insertSlowHost := func(name string) uuid.UUID {

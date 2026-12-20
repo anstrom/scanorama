@@ -30,9 +30,6 @@ func TestCurrentHostEdits(t *testing.T) {
 	}
 	t.Cleanup(cleanup)
 	require.NoError(t, NewMigrator(database.DB).Up(ctx))
-	// Let a successor share the retired host's address, only in this database.
-	_, err = database.ExecContext(ctx, "ALTER TABLE hosts DROP CONSTRAINT IF EXISTS unique_ip_address")
-	require.NoError(t, err)
 
 	retired := seedRetiredHost(ctx, t, database)
 	retiredBefore := hostHistorySnapshot(ctx, t, database, retired)

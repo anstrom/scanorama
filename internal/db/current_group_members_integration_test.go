@@ -17,8 +17,7 @@ import (
 
 // TestCurrentGroupMembers checks that group membership reads and writes reach
 // only current hosts, while a retired host's stored membership stays as
-// history. It uses stored data only, in a scratch database where
-// unique_ip_address is dropped so a successor can share the retired address.
+// history. The successor starts with no group memberships.
 func TestCurrentGroupMembers(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping database test in short mode")
@@ -30,8 +29,6 @@ func TestCurrentGroupMembers(t *testing.T) {
 	}
 	t.Cleanup(cleanup)
 	require.NoError(t, NewMigrator(database.DB).Up(ctx))
-	_, err = database.ExecContext(ctx, "ALTER TABLE hosts DROP CONSTRAINT IF EXISTS unique_ip_address")
-	require.NoError(t, err)
 
 	retired := seedRetiredHost(ctx, t, database)
 	groups := NewGroupRepository(database)

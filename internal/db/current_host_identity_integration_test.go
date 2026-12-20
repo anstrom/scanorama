@@ -91,9 +91,6 @@ func TestHostIdentityReplacementStartsFresh(t *testing.T) {
 	actor := DecisionActor{Kind: "config_key"}
 	require.NoError(t, repo.DecideHostIdentity(ctx, selected, old, keep, actor))
 
-	// Simulate reuse only inside this disposable database.
-	_, err = database.ExecContext(ctx, "ALTER TABLE hosts DROP CONSTRAINT IF EXISTS unique_ip_address")
-	require.NoError(t, err)
 	_, err = database.ExecContext(ctx, "UPDATE hosts SET retired_at=now() WHERE id=$1", old)
 	require.NoError(t, err)
 	replacement := inventoryExec(t, database, insert, address)
