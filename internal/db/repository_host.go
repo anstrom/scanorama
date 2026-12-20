@@ -404,6 +404,8 @@ var validHostSortColumns = map[string]string{
 	"scan_ms_per_port":        "timing.ms_per_port",
 }
 
+const slowHostSQL = "EXISTS (SELECT FROM latest_host_scan_timing t WHERE t.host_id = h.id AND t.slow)"
+
 // listHostsBaseQuery is the SELECT ... FROM part of ListHosts; the WHERE,
 // GROUP BY, ORDER BY and LIMIT clauses are appended at run time.
 const listHostsBaseQuery = `
@@ -496,6 +498,8 @@ func (r *HostRepository) ListHosts(
 		if len(ips) == 0 {
 			return make([]*Host, 0), 0, nil
 		}
+		// Ownership may change after the IP lookup. Require the listed host's own timing.
+		whereClause = appendWhere(whereClause, slowHostSQL)
 		args = append(args, pq.Array(ips))
 		whereClause = appendWhere(whereClause, fmt.Sprintf("h.ip_address = ANY($%d::inet[])", len(args)))
 	}
@@ -1236,8 +1240,7 @@ func buildHostFilters(filters *HostFilters) (whereClause string, args []interfac
 		conditions = append(conditions, filterCondition{"h.exclude_scheduled_scans", false})
 	}
 	if filters.ExcludeSlow {
-		const slow = "EXISTS (SELECT FROM latest_host_scan_timing t WHERE t.host_id = h.id AND t.slow)"
-		conditions = append(conditions, filterCondition{slow, false})
+		conditions = append(conditions, filterCondition{slowHostSQL, false})
 	}
 	whereClause, args = buildWhereClause(conditions)
 
