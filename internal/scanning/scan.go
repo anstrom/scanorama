@@ -718,6 +718,7 @@ func convertNmapHost(h *nmap.Host) *Host {
 	// attribute was absent in the XML (host was down or timing not reported).
 	start := time.Time(h.StartTime)
 	end := time.Time(h.EndTime)
+	host.observedAt = end
 	if !start.IsZero() && !end.IsZero() && end.After(start) {
 		ms := int(end.Sub(start).Milliseconds())
 		host.ScanDurationMs = &ms
@@ -842,6 +843,7 @@ func privilegeErrorMessage(config *ScanConfig) string {
 func storeScanResults(
 	ctx context.Context, database *db.DB, config *ScanConfig, result *ScanResult, scanID *uuid.UUID,
 ) error {
+	receivedAt := time.Now()
 	logging.Debug("Storing scan results", "targets", config.Targets)
 
 	statsJSON := fmt.Sprintf(`{"hosts_up": %d, "hosts_down": %d, "total_hosts": %d, "duration_seconds": %d}`,
@@ -870,7 +872,7 @@ func storeScanResults(
 
 	// Store host and port scan results.
 	logging.Debug("Storing host results", "host_count", len(result.Hosts))
-	storedHosts, err := storeHostResults(ctx, database, jobID, result.Hosts)
+	storedHosts, err := storeHostResults(ctx, database, jobID, receivedAt, result.Hosts)
 	if err != nil {
 		logging.Error("Failed to store host results", "error", err)
 		return err
@@ -1155,17 +1157,19 @@ func getOrCreateHostSafely(ctx context.Context, _ *db.DB, hostRepo *db.HostRepos
 	return dbHost, nil
 }
 
-// storeHostResults stores host and port scan results in the database.
 // storeHostResults stores host and port scan results in the database,
 // updating OS fields on the host record when OS detection data is present.
 // It returns the slice of db.Host records that were successfully stored,
 // so callers can run post-scan enrichment on them.
-func storeHostResults(ctx context.Context, database *db.DB, jobID uuid.UUID, hosts []Host) ([]*db.Host, error) {
+func storeHostResults(
+	ctx context.Context, database *db.DB, jobID uuid.UUID, receivedAt time.Time, hosts []Host,
+) ([]*db.Host, error) {
 	hostRepo := db.NewHostRepository(database)
 	portRepo := db.NewPortScanRepository(database)
 
 	var allPortScans []*db.PortScan
 	var storedHosts []*db.Host
+	var sightings []db.ServerScanSighting
 
 	for i := range hosts {
 		dbHost, portScans, err := processHostForScan(ctx, database, hostRepo, &hosts[i], jobID)
@@ -1176,6 +1180,13 @@ func storeHostResults(ctx context.Context, database *db.DB, jobID uuid.UUID, hos
 		allPortScans = append(allPortScans, portScans...)
 		if dbHost != nil {
 			storedHosts = append(storedHosts, dbHost)
+			observedAt := hosts[i].observedAt
+			if observedAt.IsZero() {
+				observedAt = receivedAt
+			}
+			sightings = append(sightings, db.ServerScanSighting{
+				HostID: dbHost.ID, ObservedIP: hosts[i].Address, ObservedAt: observedAt, DeviceID: dbHost.DeviceID,
+			})
 		}
 	}
 
@@ -1184,6 +1195,12 @@ func storeHostResults(ctx context.Context, database *db.DB, jobID uuid.UUID, hos
 		if err := portRepo.CreateBatch(ctx, allPortScans); err != nil {
 			return nil, fmt.Errorf("failed to store port scan results: %w", err)
 		}
+	}
+
+	// A failure to append history must not suppress post-processing of saved results.
+	if err := hostRepo.RecordServerScans(ctx, jobID, sightings); err != nil {
+		metrics.GetGlobalMetrics().IncrementDatabaseErrors("record_host_observations", "write_failed")
+		logging.Error("Failed to record host observations", "job_id", jobID, "error", err)
 	}
 
 	return storedHosts, nil

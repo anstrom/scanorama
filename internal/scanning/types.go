@@ -281,6 +281,8 @@ type Host struct {
 	// host, derived from the per-host start/end timestamps in the XML output.
 	// Nil when nmap did not report per-host timing (e.g. the host was down).
 	ScanDurationMs *int
+	// observedAt is the host's completion time from the local report, if supplied.
+	observedAt time.Time
 	// SMBHostname is the hostname reported by the smb-os-discovery or nbstat NSE script.
 	SMBHostname string
 	// SMBDomain is the domain or workgroup from the smb-os-discovery NSE script.
