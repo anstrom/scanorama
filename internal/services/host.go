@@ -39,6 +39,9 @@ type hostRepository interface {
 	GetHostIdentityDecisions(
 		ctx context.Context, hostID uuid.UUID, offset, limit int,
 	) ([]db.HostIdentityDecisionRecord, int64, error)
+	GetHostAddressCandidates(
+		ctx context.Context, hostID uuid.UUID, offset, limit int,
+	) ([]db.HostAddressCandidate, int64, error)
 	DecideHostIdentity(
 		ctx context.Context, hostID, otherID uuid.UUID, decision db.HostIdentityDecision, actor db.DecisionActor,
 	) error
@@ -274,6 +277,14 @@ func (s *HostService) GetHostIdentityDecisions(
 	ctx context.Context, hostID uuid.UUID, offset, limit int,
 ) ([]db.HostIdentityDecisionRecord, int64, error) {
 	return s.repo.GetHostIdentityDecisions(ctx, hostID, offset, limit)
+}
+
+// GetHostAddressCandidates returns pending MAC conflicts at the host's current address.
+// Candidates are review evidence held apart from the accepted inventory record.
+func (s *HostService) GetHostAddressCandidates(
+	ctx context.Context, hostID uuid.UUID, offset, limit int,
+) ([]db.HostAddressCandidate, int64, error) {
+	return s.repo.GetHostAddressCandidates(ctx, hostID, offset, limit)
 }
 
 // DecideHostIdentity records a reviewer's merge or keep-separate decision for two hosts.
