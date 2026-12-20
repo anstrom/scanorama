@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jmoiron/sqlx"
 
 	apierrors "github.com/anstrom/scanorama/internal/errors"
 )
@@ -27,6 +29,7 @@ type HostAddressReport struct {
 // HostAddressCandidate compares MACs at the time of the conflict. The
 // incumbent may since have acquired another MAC or device link.
 type HostAddressCandidate struct {
+	EvidenceVersion   string            `json:"evidence_version,omitempty"`
 	ID                uuid.UUID         `json:"id"`
 	IPAddress         string            `json:"ip_address"`
 	IncumbentMAC      string            `json:"incumbent_mac"`
@@ -53,12 +56,14 @@ const hostAddressCandidatesSQL = `
 		WHERE host_id = $1 AND observed_at >= TIMESTAMPTZ '0001-01-01 00:00:00+00'
 			AND observed_at < TIMESTAMPTZ '10000-01-01 00:00:00+00'
 	), pending AS (
-		SELECT c.id, c.incumbent_device_id, c.incumbent_evidence->>'mac' AS incumbent_mac,
+		SELECT c.id, c.incumbent_device_id, c.evidence_key,
+			c.incumbent_evidence - 'mac' = '{}'::jsonb AND c.candidate_evidence - 'mac' = '{}'::jsonb AS mac_only,
+			c.incumbent_evidence->>'mac' AS incumbent_mac,
 			c.candidate_evidence->>'mac' AS candidate_mac, count(*) AS report_count, max(o.observed_at) AS latest
 		FROM host_address_candidates c
 		JOIN hosts owner ON owner.id = c.host_id AND owner.retired_at IS NULL
 		JOIN reports o ON o.candidate_id = c.id
-		WHERE c.host_id = $1
+		WHERE c.host_id = $1 AND ($4::uuid IS NULL OR c.id = $4)
 			AND c.incumbent_evidence->>'mac' ~ '^([0-9a-f]{2}:){5}[0-9a-f]{2}$'
 			AND c.candidate_evidence->>'mac' ~ '^([0-9a-f]{2}:){5}[0-9a-f]{2}$'
 			AND c.incumbent_evidence->>'mac' <> c.candidate_evidence->>'mac'
@@ -72,6 +77,7 @@ const hostAddressCandidatesSQL = `
 	)
 	SELECT (SELECT count(*) FROM pending), COALESCE((
 		SELECT json_agg(json_build_object(
+			'key', p.evidence_key, 'mac_only', p.mac_only,
 			'id', p.id, 'ip_address', host(h.ip_address), 'incumbent_device_id', p.incumbent_device_id,
 			'incumbent_mac', p.incumbent_mac, 'candidate_mac', p.candidate_mac,
 			'incumbent_changed', h.device_id IS DISTINCT FROM p.incumbent_device_id
@@ -90,18 +96,48 @@ const hostAddressCandidatesSQL = `
 func (r *HostRepository) GetHostAddressCandidates(
 	ctx context.Context, hostID uuid.UUID, offset, limit int,
 ) ([]HostAddressCandidate, int64, error) {
+	return addressCandidates(ctx, r.db, hostID, nil, offset, limit)
+}
+
+// List and decide use the same ordering, snapshots and eligibility rules.
+// Only offer a decision when both evidence objects are fully displayed.
+func addressCandidates(
+	ctx context.Context, q sqlx.QueryerContext, hostID uuid.UUID, candidateID *uuid.UUID, offset, limit int,
+) ([]HostAddressCandidate, int64, error) {
 	var total int64
 	var raw []byte
-	err := r.db.QueryRowContext(ctx, hostAddressCandidatesSQL, hostID, limit, offset).Scan(&total, &raw)
+	err := q.QueryRowxContext(ctx, hostAddressCandidatesSQL, hostID, limit, offset, candidateID).Scan(&total, &raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, 0, apierrors.ErrNotFoundWithID("host", hostID.String())
 	}
 	if err != nil {
 		return nil, 0, sanitizeDBError("list host address candidates", err)
 	}
-	candidates := make([]HostAddressCandidate, 0)
-	if err := json.Unmarshal(raw, &candidates); err != nil {
+	var rows []struct {
+		HostAddressCandidate
+		Key     string `json:"key"`
+		MACOnly bool   `json:"mac_only"`
+	}
+	if err := json.Unmarshal(raw, &rows); err != nil {
 		return nil, 0, fmt.Errorf("decode host address candidates: %w", err)
+	}
+	candidates := make([]HostAddressCandidate, len(rows))
+	for i := range rows {
+		row := &rows[i]
+		candidates[i] = row.HostAddressCandidate
+		if row.IncumbentChanged || !row.MACOnly || individualMAC(row.IncumbentMAC) == "" ||
+			individualMAC(row.CandidateMAC) == "" {
+			continue
+		}
+		snapshot, err := json.Marshal(struct {
+			HostID    uuid.UUID
+			Key       string
+			Candidate HostAddressCandidate
+		}{hostID, row.Key, row.HostAddressCandidate})
+		if err != nil {
+			return nil, 0, fmt.Errorf("encode address comparison: %w", err)
+		}
+		candidates[i].EvidenceVersion = fmt.Sprintf("%x", sha256.Sum256(snapshot))
 	}
 	return candidates, total, nil
 }
