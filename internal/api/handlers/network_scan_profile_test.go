@@ -102,3 +102,25 @@ func TestNetworkHandler_StartNetworkScan_InvalidOverride(t *testing.T) {
 		})
 	assert.Equal(t, http.StatusBadRequest, w.Code)
 }
+
+func TestNetworkScanExcludeSlow(t *testing.T) {
+	h, netSvc, ctrl := newNetworkHandlerWithMock(t)
+	defer ctrl.Finish()
+	hosts := mocks.NewMockHostServicer(ctrl)
+	h.WithHostService(hosts).WithScanService(mocks.NewMockScanServicer(ctrl))
+	id := uuid.New()
+	netSvc.EXPECT().GetNetworkByID(gomock.Any(), id).Return(&services.NetworkWithExclusions{
+		Network: makeNetwork(id, "Office", "10.0.0.0/24"),
+	}, nil)
+	hosts.EXPECT().ListHosts(gomock.Any(), &db.HostFilters{
+		Status: "up", Network: "10.0.0.0/24", ExcludeSlow: true,
+	}, 0, maxNetworkScanTargets).Return([]*db.Host{}, int64(0), nil)
+	router, _ := routerWithID(http.MethodPost, "/api/v1/networks/{id}/scan", h.StartNetworkScan)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/networks/"+id.String()+"/scan",
+		bytes.NewBufferString(`{"exclude_slow":true}`))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+	require.Equal(t, http.StatusBadRequest, w.Code)
+	assert.Contains(t, w.Body.String(), "after excluding slow targets")
+}

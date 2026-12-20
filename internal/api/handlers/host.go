@@ -25,8 +25,10 @@ import (
 )
 
 const (
-	entityTypeHost  = "host"
-	entityTypeHosts = "hosts"
+	slowScanParam    = "slow_scan_id"
+	slowTargetsParam = "slow_targets"
+	entityTypeHost   = "host"
+	entityTypeHosts  = "hosts"
 )
 
 // Validation constants for host fields.
@@ -283,6 +285,8 @@ type NameCandidateResponse struct {
 //	@Param	max_confidence query int false "Only inferred hosts whose device type confidence is at most this value" minimum(0) maximum(100)
 //	@Param	os query string false "Filter by OS family; known names are normalized (FreeBSD matches BSD); Unknown selects hosts with no OS family"
 //	@Param	network query string false "Filter by IP address or CIDR range"
+//	@Param	slow_scan_id query string false "Show slow hosts among the targets of a stored scan" format(uuid)
+//	@Param	slow_targets query string false "Show slow hosts among these comma-separated IPs, CIDRs or inventory names"
 //	@Param	vendor query string false "Filter by vendor, case-insensitive substring"
 //	@Param	search query string false "Search IP address and hostname"
 //	@Param	sort_by query string false "Sort column; an unknown column sorts by last_seen" Enums(ip_address,hostname,os_family,status,last_seen,first_seen,vendor,device_type,device_type_confidence,open_ports,scan_count,response_time_ms,response_time_avg_ms,scan_duration_ms,scan_ms_per_port) default(last_seen)
@@ -662,6 +666,24 @@ var validHostStatuses = map[string]bool{
 	db.HostStatusGone:    true,
 }
 
+func validateSlowTargets(r *http.Request) error {
+	if value := r.URL.Query().Get(slowScanParam); value != "" {
+		if _, err := uuid.Parse(value); err != nil || r.URL.Query().Get(slowTargetsParam) != "" {
+			return fmt.Errorf("provide one valid slow_scan_id or slow_targets")
+		}
+	}
+	if value := r.URL.Query().Get(slowTargetsParam); value != "" {
+		targets := strings.Split(value, ",")
+		if len(targets) > services.MaxTargetCount {
+			return fmt.Errorf("too many targets")
+		}
+		if err := validateRequestTargets(targets); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // validateHostFilterParams rejects an unknown ?status= or ?device_type= value, a
 // ?network= value that is neither an IP address nor a CIDR range (the query
 // casts it to inet, so a bad value would fail in the database as a 500), and
@@ -669,6 +691,9 @@ var validHostStatuses = map[string]bool{
 // Shared by ListHosts and ExportHosts, which both read the params via
 // getHostFilters.
 func validateHostFilterParams(r *http.Request) error {
+	if err := validateSlowTargets(r); err != nil {
+		return err
+	}
 	if status := r.URL.Query().Get(responseKeyStatus); status != "" && !validHostStatuses[status] {
 		return fmt.Errorf("unknown status %q: must be one of up, down, unknown, gone", status)
 	}
@@ -1090,6 +1115,12 @@ func (h *HostHandler) validateHostRequest(req *HostRequest) error {
 // getHostFilters extracts filter parameters from request.
 func (h *HostHandler) getHostFilters(r *http.Request) *db.HostFilters {
 	filters := &db.HostFilters{}
+	if id, err := uuid.Parse(r.URL.Query().Get(slowScanParam)); err == nil {
+		filters.SlowScanID = &id
+	}
+	if value := r.URL.Query().Get(slowTargetsParam); value != "" {
+		filters.SlowTargets = strings.Split(value, ",")
+	}
 
 	if os := r.URL.Query().Get("os"); os != "" {
 		filters.OSFamily = os

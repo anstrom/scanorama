@@ -1497,3 +1497,44 @@ func TestScanService_StopScan_ErrorCancelsNoRun(t *testing.T) {
 	require.Error(t, err)
 	assert.Empty(t, runs.cancelled, "a scan that was not stopped keeps running")
 }
+
+func TestCreateScanExcludeSlow(t *testing.T) {
+	ctx := context.Background()
+	var created []db.CreateScanInput
+	svc := newTestScanService(&mockScanRepo{
+		createScan: func(_ context.Context, in db.CreateScanInput) (*db.Scan, error) {
+			created = append(created, in)
+			return &db.Scan{ID: uuid.New()}, nil
+		},
+	})
+	input := validCreateInput()
+	input.ExcludeSlow = true
+	input.Targets = []string{"192.168.1.0/24", "192.168.1.12", "192.168.2.5"}
+	input.RunOptions = &db.ScanRunOptions{Timing: "polite"}
+	svc.slowTargetIPs = func(_ context.Context, targets []string) ([]string, error) {
+		assert.Equal(t, input.Targets, targets)
+		return []string{"192.168.1.12"}, nil
+	}
+	_, err := svc.CreateScan(ctx, input)
+	require.NoError(t, err)
+	require.Len(t, created, 1)
+	assert.Equal(t, []string{"192.168.1.0/24", "192.168.2.5"}, created[0].Targets)
+	assert.Equal(t, []string{"192.168.1.12"}, created[0].RunOptions.ExcludedIPs)
+	assert.Equal(t, "polite", created[0].RunOptions.Timing)
+
+	input.Targets = []string{"192.168.1.12"}
+	_, err = svc.CreateScan(ctx, input)
+	require.True(t, errors.IsCode(err, errors.CodeValidation))
+	lookupErr := fmt.Errorf("lookup failed")
+	svc.slowTargetIPs = func(context.Context, []string) ([]string, error) { return nil, lookupErr }
+	_, err = svc.CreateScan(ctx, input)
+	require.ErrorIs(t, err, lookupErr)
+	require.Len(t, created, 1)
+
+	input.ExcludeSlow = false
+	_, err = svc.CreateScan(ctx, input)
+	require.NoError(t, err)
+	require.Len(t, created, 2)
+	assert.Empty(t, created[1].RunOptions.ExcludedIPs)
+	assert.Equal(t, []string{"192.168.1.12"}, created[1].Targets)
+}

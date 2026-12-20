@@ -29,10 +29,20 @@ func discardLogger() *slog.Logger {
 // ── mock implementations ──────────────────────────────────────────────────────
 
 type mockSmartHostRepo struct {
-	getHostFn   func(ctx context.Context, id uuid.UUID) (*db.Host, error)
-	listHostsFn func(ctx context.Context, filters *db.HostFilters, offset, limit int) ([]*db.Host, int64, error)
+	countExcludedFn func(db.HostFilters) (int, error)
+	getHostFn       func(ctx context.Context, id uuid.UUID) (*db.Host, error)
+	listHostsFn     func(ctx context.Context, filters *db.HostFilters, offset, limit int) ([]*db.Host, int64, error)
 	// refreshedDeviceTypes records RefreshDeviceType calls.
 	refreshedDeviceTypes []uuid.UUID
+}
+
+func (m *mockSmartHostRepo) CountBatchExclusions(
+	_ context.Context, f db.HostFilters, _ int, _ *time.Time,
+) (int, error) {
+	if m.countExcludedFn != nil {
+		return m.countExcludedFn(f)
+	}
+	return 0, nil
 }
 
 func (m *mockSmartHostRepo) GetHost(ctx context.Context, id uuid.UUID) (*db.Host, error) {

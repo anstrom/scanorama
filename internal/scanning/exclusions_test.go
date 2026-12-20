@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/anstrom/scanorama/internal/db"
 	apierrors "github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/nmapexec"
 )
@@ -144,5 +145,22 @@ func TestRunScanWithContext_ExclusionLookupFails(t *testing.T) {
 	assert.True(t, apierrors.IsCode(err, apierrors.CodeScanFailed))
 	assert.Contains(t, err.Error(), "exclusions")
 	assert.NoFileExists(t, ranMarker, "a scan must fail closed without its exclusions")
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestApplyExclusionsPreservesOneRunExclusions(t *testing.T) {
+	database, mock, cleanup := newMockScanDB(t)
+	defer cleanup()
+	mock.ExpectQuery(applicableExclusionsQuery).
+		WillReturnRows(sqlmock.NewRows([]string{"excluded_cidr"}).AddRow("192.0.2.1/32"))
+	scan := &db.Scan{
+		Targets:    []string{"192.0.2.0/24"},
+		RunOptions: &db.ScanRunOptions{ExcludedIPs: []string{"192.0.2.11"}},
+	}
+	require.False(t, scan.RunOptions.IsZero())
+	cfg := ConfigFromScan(scan, "")
+	require.NoError(t, applyExclusions(context.Background(), database, cfg))
+	assert.ElementsMatch(t, []string{"192.0.2.11/32", "192.0.2.1/32"}, cfg.Exclusions)
+	assert.Equal(t, []string{"192.0.2.0/24"}, cfg.Targets)
 	require.NoError(t, mock.ExpectationsWereMet())
 }

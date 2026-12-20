@@ -81,6 +81,7 @@ func applyRunOptions(cfg *ScanConfig, opts *db.ScanRunOptions) {
 	if opts == nil {
 		return
 	}
+	cfg.Exclusions = opts.ExcludedIPs
 	cfg.Timing = opts.Timing
 	cfg.Scripts = opts.Scripts
 	cfg.ServiceDetection = opts.ServiceDetection

@@ -76,6 +76,7 @@ type SuggestionSummary struct {
 
 // BatchFilter constrains which hosts to include in a batch smart-scan trigger.
 type BatchFilter struct {
+	ExcludeSlow       bool        // omit hosts flagged slow for this batch only
 	Stage             string      // empty = all eligible stages; otherwise one of ScanStage.Stage values
 	HostIDs           []uuid.UUID // non-empty = only these hosts; empty = all hosts
 	NetworkCIDR       string      // non-empty = only hosts whose IP falls within this CIDR
@@ -125,6 +126,7 @@ const (
 
 // smartHostRepository is the subset of db.HostRepository used by SmartScanService.
 type smartHostRepository interface {
+	CountBatchExclusions(context.Context, db.HostFilters, int, *time.Time) (int, error)
 	GetHost(ctx context.Context, id uuid.UUID) (*db.Host, error)
 	ListHosts(ctx context.Context, filters *db.HostFilters, offset, limit int) ([]*db.Host, int64, error)
 	RecalculateKnowledgeScore(ctx context.Context, hostID uuid.UUID) error
@@ -755,7 +757,8 @@ func (s *SmartScanService) QueueBatch(ctx context.Context, filter BatchFilter) (
 		source = db.ScanSourceAPI
 	}
 
-	hosts, err := s.resolveHosts(ctx, filter)
+	result := &BatchResult{Details: []BatchDetailEntry{}}
+	hosts, err := s.resolveHosts(ctx, filter, result)
 	if err != nil {
 		return nil, err
 	}
@@ -763,8 +766,6 @@ func (s *SmartScanService) QueueBatch(ctx context.Context, filter BatchFilter) (
 	if err != nil {
 		return nil, err
 	}
-
-	result := &BatchResult{Details: []BatchDetailEntry{}}
 
 	for _, host := range hosts {
 		if result.Queued >= limit {
@@ -811,10 +812,11 @@ func (s *SmartScanService) QueueBatch(ctx context.Context, filter BatchFilter) (
 
 const (
 	reasonScheduledSkip = "host is excluded from scheduled scans"
+	reasonSlowSkip      = "this batch excludes slow targets"
 )
 
 func isBatchExclusion(reason string) bool {
-	return reason == reasonHostExcluded || reason == reasonScheduledSkip
+	return reason == reasonHostExcluded || reason == reasonScheduledSkip || reason == reasonSlowSkip
 }
 
 // evaluateBatchHost evaluates host for a batch. A batch limited to the
@@ -825,6 +827,9 @@ func (s *SmartScanService) evaluateBatchHost(
 ) (*ScanStage, error) {
 	if filter.Source == db.ScanSourceScheduled && host.ExcludeScheduledScans {
 		return &ScanStage{Stage: stageSkip, Reason: reasonScheduledSkip}, nil
+	}
+	if filter.ExcludeSlow && host.SlowScan {
+		return &ScanStage{Stage: stageSkip, Reason: reasonSlowSkip}, nil
 	}
 	if filter.Stage == stageDeviceIdentification {
 		return s.evaluateDeviceIdentification(ctx, host, excluded), nil
@@ -1052,7 +1057,9 @@ func (s *SmartScanService) queryHasServices(ctx context.Context, hostID uuid.UUI
 // When filter.HostIDs is non-empty only those hosts are returned; otherwise
 // all up hosts are returned, capped at maxBatchHostsQuery.
 // ScoreThreshold and MaxStalenessHours are applied as post-query filters (OR logic).
-func (s *SmartScanService) resolveHosts(ctx context.Context, filter BatchFilter) ([]*db.Host, error) {
+func (s *SmartScanService) resolveHosts(
+	ctx context.Context, filter BatchFilter, result *BatchResult,
+) ([]*db.Host, error) {
 	if len(filter.HostIDs) > 0 {
 		hosts := make([]*db.Host, 0, len(filter.HostIDs))
 		for _, id := range filter.HostIDs {
@@ -1070,11 +1077,22 @@ func (s *SmartScanService) resolveHosts(ctx context.Context, filter BatchFilter)
 	}
 
 	// Fetch only up hosts to avoid wasting the query budget on gone/ignored entries.
-	hosts, _, err := s.hostRepo.ListHosts(ctx, &db.HostFilters{
+	scope := db.HostFilters{
 		Status:        "up",
 		Network:       filter.NetworkCIDR,
 		ScheduledScan: filter.Source == db.ScanSourceScheduled,
-	}, 0, maxBatchHostsQuery)
+		ExcludeSlow:   filter.ExcludeSlow,
+	}
+	if scope.ScheduledScan || scope.ExcludeSlow {
+		countScope := scope
+		countScope.OSFamily = filter.OSFamily
+		n, err := s.hostRepo.CountBatchExclusions(ctx, countScope, filter.ScoreThreshold, batchCutoff(filter))
+		if err != nil {
+			return nil, err
+		}
+		result.Excluded, result.Skipped = n, n
+	}
+	hosts, _, err := s.hostRepo.ListHosts(ctx, &scope, 0, maxBatchHostsQuery)
 	if err != nil {
 		return nil, err
 	}
@@ -1104,17 +1122,22 @@ func filterByOSFamily(hosts []*db.Host, family string) []*db.Host {
 	return out
 }
 
+func batchCutoff(filter BatchFilter) *time.Time {
+	if filter.MaxStalenessHours <= 0 {
+		return nil
+	}
+	cutoff := time.Now().Add(-time.Duration(filter.MaxStalenessHours) * time.Hour)
+	return &cutoff
+}
+
 // applyKnowledgeFilter retains hosts that are below the score threshold OR
 // have not been seen within the staleness window. Either condition suffices.
 func applyKnowledgeFilter(hosts []*db.Host, filter BatchFilter) []*db.Host {
-	var cutoff time.Time
-	if filter.MaxStalenessHours > 0 {
-		cutoff = time.Now().Add(-time.Duration(filter.MaxStalenessHours) * time.Hour)
-	}
+	cutoff := batchCutoff(filter)
 	out := make([]*db.Host, 0, len(hosts))
 	for _, h := range hosts {
 		scoreMatch := filter.ScoreThreshold > 0 && h.KnowledgeScore < filter.ScoreThreshold
-		staleMatch := filter.MaxStalenessHours > 0 && h.LastSeen.Before(cutoff)
+		staleMatch := cutoff != nil && h.LastSeen.Before(*cutoff)
 		if scoreMatch || staleMatch {
 			out = append(out, h)
 		}

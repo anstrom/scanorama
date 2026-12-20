@@ -2081,6 +2081,7 @@ func TestScanRepository_CreateScan_ProfileOverrideAndRunOptions(t *testing.T) {
 		ProfileID: &profileID,
 		RunOptions: &ScanRunOptions{
 			Timing: "polite", Scripts: []string{"banner"}, MaxRetries: &retries,
+			ExcludedIPs: []string{"10.205.0.2"},
 		},
 	})
 	require.NoError(t, err)
@@ -2091,6 +2092,7 @@ func TestScanRepository_CreateScan_ProfileOverrideAndRunOptions(t *testing.T) {
 	assert.Equal(t, "connect", got.ScanType, "the scan's own scan_type must win over the profile's")
 	require.NotNil(t, got.RunOptions)
 	assert.Equal(t, "polite", got.RunOptions.Timing)
+	assert.Equal(t, []string{"10.205.0.2"}, got.RunOptions.ExcludedIPs)
 	assert.Equal(t, []string{"banner"}, got.RunOptions.Scripts)
 	require.NotNil(t, got.RunOptions.MaxRetries)
 	assert.Equal(t, 2, *got.RunOptions.MaxRetries)

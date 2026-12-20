@@ -1221,6 +1221,8 @@ func (h *NetworkHandler) ListNetworkDiscoveryJobs(w http.ResponseWriter, r *http
 // ScanType or Ports say otherwise. With ProfileID, omitted fields take the
 // profile's values, as for POST /scans.
 type networkScanRequest struct {
+	// ExcludeSlow leaves slow hosts out of this run's active host selection.
+	ExcludeSlow bool `json:"exclude_slow,omitempty"`
 	// OSDetection enables nmap OS fingerprinting (-O) on every target.
 	// Requires the scanner to run with elevated privileges.
 	OSDetection *bool `json:"os_detection,omitempty"`
@@ -1336,7 +1338,7 @@ func (h *NetworkHandler) StartNetworkScan(w http.ResponseWriter, r *http.Request
 	}
 	cidr := network.CIDR.String()
 
-	targets, status, err := h.networkScanTargets(r.Context(), cidr)
+	targets, status, err := h.networkScanTargets(r.Context(), cidr, req.ExcludeSlow)
 	if err != nil {
 		if status == http.StatusInternalServerError {
 			h.logger.Error("Failed to collect network scan targets",
@@ -1418,16 +1420,21 @@ const maxNetworkScanTargets = 500
 // networkScanTargets returns the addresses of the active hosts in cidr that
 // no exclusion covers. On failure it also returns the HTTP status to answer.
 func (h *NetworkHandler) networkScanTargets(
-	ctx context.Context, cidr string,
+	ctx context.Context, cidr string, excludeSlow bool,
 ) (targets []string, status int, err error) {
 	hosts, _, err := h.hostService.ListHosts(ctx, &db.HostFilters{
-		Status:  "up",
-		Network: cidr,
+		Status:      "up",
+		Network:     cidr,
+		ExcludeSlow: excludeSlow,
 	}, 0, maxNetworkScanTargets)
 	if err != nil {
 		return nil, http.StatusInternalServerError, fmt.Errorf("failed to list hosts: %w", err)
 	}
 	if len(hosts) == 0 {
+		if excludeSlow {
+			return nil, http.StatusBadRequest,
+				fmt.Errorf("no active hosts remain after excluding slow targets in %s", cidr)
+		}
 		return nil, http.StatusBadRequest, fmt.Errorf("no active hosts found in network %s", cidr)
 	}
 
