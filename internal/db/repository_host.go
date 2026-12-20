@@ -296,6 +296,9 @@ func (r *HostRepository) GetActiveHosts(ctx context.Context) ([]*ActiveHost, err
 type HostFilters struct {
 	// Apply batch exclusions before pagination so skipped hosts don't consume the query limit.
 	ScheduledScan bool
+	ExcludeSlow   bool
+	SlowScanID    *uuid.UUID
+	SlowTargets   []string // Restrict the list to slow hosts among these targets.
 	Status        string
 	OSFamily      string
 	Network       string
@@ -467,6 +470,17 @@ func (r *HostRepository) ListHosts(
 
 	// Build WHERE clause and arguments.
 	whereClause, args := buildHostFilters(filters)
+	if len(filters.SlowTargets) > 0 || filters.SlowScanID != nil {
+		ips, err := r.slowTargetsForFilter(ctx, filters)
+		if err != nil {
+			return nil, 0, err
+		}
+		if len(ips) == 0 {
+			return make([]*Host, 0), 0, nil
+		}
+		args = append(args, pq.Array(ips))
+		whereClause = appendWhere(whereClause, fmt.Sprintf("h.ip_address = ANY($%d::inet[])", len(args)))
+	}
 
 	// Get total count.
 	total, err := r.getHostCount(ctx, whereClause, args)
@@ -1021,7 +1035,7 @@ func (r *HostRepository) BulkDeleteHosts(ctx context.Context, ids []uuid.UUID) (
 // host when either
 //
 //   - it stored port results for the host, or
-//   - the host's IP is in its targets, so a scan that found the host down is
+//   - the host's IP is targeted and wasn't excluded, so a scan that found it down is
 //     still part of its history. Targets are the job's scan_targets list,
 //     which createScanJob and the scheduler's per-host jobs always store. A
 //     job made by CreateScan before that (execution_details set, no list)
@@ -1046,23 +1060,29 @@ const hostScansFromWhere = `
 		WHERE t0.job_id IS NOT NULL OR EXISTS (
 			SELECT 1 FROM port_scans ps WHERE ps.job_id = sj.id AND ps.host_id = $1
 		)
-		OR EXISTS (
-			SELECT 1
-			FROM jsonb_array_elements_text(
-				CASE WHEN jsonb_typeof(sj.execution_details->'scan_targets') = 'array'
-					THEN sj.execution_details->'scan_targets'
-					ELSE '[]'::jsonb
-				END
-			) AS t(target)
-			WHERE CASE WHEN t.target ~ '[/:]'
-				THEN t.target::inet >>= h.ip_address
-				ELSE t.target = host(h.ip_address)
-			END
-		)
 		OR (
-			sj.execution_details IS NOT NULL
-			AND sj.execution_details->'scan_targets' IS NULL
-			AND n.cidr >>= h.ip_address
+			NOT COALESCE((sj.execution_details->'run_options'->'excluded_ips')
+                @> jsonb_build_array(host(h.ip_address)), false)
+			AND (
+				EXISTS (
+					SELECT 1
+					FROM jsonb_array_elements_text(
+						CASE WHEN jsonb_typeof(sj.execution_details->'scan_targets') = 'array'
+							THEN sj.execution_details->'scan_targets'
+							ELSE '[]'::jsonb
+						END
+					) AS t(target)
+					WHERE CASE WHEN t.target ~ '[/:]'
+						THEN t.target::inet >>= h.ip_address
+						ELSE t.target = host(h.ip_address)
+					END
+				)
+				OR (
+					sj.execution_details IS NOT NULL
+					AND sj.execution_details->'scan_targets' IS NULL
+					AND n.cidr >>= h.ip_address
+				)
+			)
 		)`
 
 // getHostScansCount gets total count of scans that included a specific host.
@@ -1196,6 +1216,10 @@ func buildHostFilters(filters *HostFilters) (whereClause string, args []interfac
 	}
 	if filters.ScheduledScan {
 		conditions = append(conditions, filterCondition{"h.exclude_scheduled_scans", false})
+	}
+	if filters.ExcludeSlow {
+		const slow = "EXISTS (SELECT FROM latest_host_scan_timing t WHERE t.host_id = h.id AND t.slow)"
+		conditions = append(conditions, filterCondition{slow, false})
 	}
 	whereClause, args = buildWhereClause(conditions)
 

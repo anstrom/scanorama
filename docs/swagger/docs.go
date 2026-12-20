@@ -2966,6 +2966,19 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
+                        "format": "uuid",
+                        "description": "Show slow hosts among the targets of a stored scan",
+                        "name": "slow_scan_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Show slow hosts among these comma-separated IPs, CIDRs or inventory names",
+                        "name": "slow_targets",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
                         "description": "Filter by vendor, case-insensitive substring",
                         "name": "vendor",
                         "in": "query"
@@ -12771,6 +12784,10 @@ const docTemplate = `{
                 "description": {
                     "type": "string"
                 },
+                "exclude_slow": {
+                    "description": "ExcludeSlow omits known slow targets for this scan only, on creation.",
+                    "type": "boolean"
+                },
                 "name": {
                     "description": "Name and Targets are required on create; an update may omit them.",
                     "type": "string",
@@ -13856,6 +13873,10 @@ const docTemplate = `{
         "handlers.networkScanRequest": {
             "type": "object",
             "properties": {
+                "exclude_slow": {
+                    "description": "ExcludeSlow leaves slow hosts out of this run's active host selection.",
+                    "type": "boolean"
+                },
                 "os_detection": {
                     "description": "OSDetection enables nmap OS fingerprinting (-O) on every target.\nRequires the scanner to run with elevated privileges.",
                     "type": "boolean"
@@ -13998,6 +14019,9 @@ const docTemplate = `{
         "handlers.triggerBatchRequest": {
             "type": "object",
             "properties": {
+                "exclude_slow": {
+                    "type": "boolean"
+                },
                 "host_ids": {
                     "type": "array",
                     "items": {
@@ -14156,7 +14180,7 @@ const docTemplate = `{
                     }
                 },
                 "excluded": {
-                    "description": "Excluded counts the skipped hosts that a network exclusion covers.",
+                    "description": "Excluded counts the skipped hosts covered by an exclusion.",
                     "type": "integer"
                 },
                 "in_flight": {

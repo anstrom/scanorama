@@ -37,6 +37,7 @@ func TestScanHandler_CreateScan_ProfileOnly(t *testing.T) {
 		DoAndReturn(func(_ context.Context, in db.CreateScanInput) (*db.Scan, error) {
 			require.NotNil(t, in.ProfileID)
 			assert.Equal(t, "linux-server", *in.ProfileID)
+			assert.True(t, in.ExcludeSlow)
 			assert.Empty(t, in.ScanType, "scan_type is left for the profile to fill")
 			assert.Empty(t, in.Ports, "ports are left for the profile to fill")
 			assert.False(t, in.OSDetectionSet, "os_detection was not sent")
@@ -46,7 +47,7 @@ func TestScanHandler_CreateScan_ProfileOnly(t *testing.T) {
 			return scan, nil
 		})
 
-	w := postScan(t, h, `{"name":"S","targets":["10.0.0.1"],"profile_id":"linux-server"}`)
+	w := postScan(t, h, `{"name":"S","targets":["10.0.0.1"],"profile_id":"linux-server","exclude_slow":true}`)
 
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	var raw map[string]any
@@ -63,6 +64,7 @@ func TestScanHandler_CreateScan_ProfileWithOverrides(t *testing.T) {
 	store.EXPECT().
 		CreateScan(gomock.Any(), gomock.Any()).
 		DoAndReturn(func(_ context.Context, in db.CreateScanInput) (*db.Scan, error) {
+			assert.False(t, in.ExcludeSlow)
 			assert.Equal(t, "connect", in.ScanType)
 			assert.Equal(t, "8080", in.Ports)
 			assert.True(t, in.OSDetectionSet)

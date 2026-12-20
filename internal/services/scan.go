@@ -117,7 +117,8 @@ type ScanService struct {
 	logger *slog.Logger
 	// exclusionsFn returns the network exclusions that apply to targets;
 	// nil (a mock repository) checks none.
-	exclusionsFn func(ctx context.Context, targets []string) (db.ExclusionList, error)
+	exclusionsFn  func(ctx context.Context, targets []string) (db.ExclusionList, error)
+	slowTargetIPs func(context.Context, []string) ([]string, error)
 	// runs cancels the run of a stopped scan; nil when scans do not run in
 	// this process.
 	runs ScanRunCanceller
@@ -151,6 +152,7 @@ func NewScanService(repo scanRepository, logger *slog.Logger) *ScanService {
 	}
 	if database := s.database(); database != nil {
 		s.exclusionsFn = db.NewNetworkRepository(database).ApplicableExclusions
+		s.slowTargetIPs = db.NewHostRepository(database).SlowTargetIPs
 	}
 	return s
 }
@@ -199,11 +201,50 @@ func (s *ScanService) CreateScan(ctx context.Context, input db.CreateScanInput) 
 	if err := validateScanInput(input); err != nil {
 		return nil, err
 	}
+	if input.ExcludeSlow {
+		if err := s.excludeSlowTargets(ctx, &input); err != nil {
+			return nil, err
+		}
+	}
 	if err := s.rejectExcludedTargets(ctx, input.Targets); err != nil {
 		return nil, err
 	}
 
 	return s.repo.CreateScan(ctx, input)
+}
+
+// excludeSlowTargets removes explicit slow targets from the stored list.
+// Keep the IPs in this job's run options too, so a CIDR or hostname can't
+// put an excluded address back in scope when the job runs.
+func (s *ScanService) excludeSlowTargets(ctx context.Context, input *db.CreateScanInput) error {
+	if s.slowTargetIPs == nil {
+		return fmt.Errorf("slow target lookup unavailable")
+	}
+	ips, err := s.slowTargetIPs(ctx, input.Targets)
+	if err != nil {
+		return fmt.Errorf("look up slow targets: %w", err)
+	}
+	if len(ips) == 0 {
+		return nil
+	}
+	excluded := db.ParseExclusionList(ips)
+	kept := make([]string, 0, len(input.Targets))
+	for _, target := range input.Targets {
+		if !excluded.CoversTarget(target) {
+			kept = append(kept, target)
+		}
+	}
+	if len(kept) == 0 {
+		return errors.NewScanError(errors.CodeValidation, "every target is excluded as slow")
+	}
+	input.Targets = kept
+	var opts db.ScanRunOptions
+	if input.RunOptions != nil {
+		opts = *input.RunOptions
+	}
+	opts.ExcludedIPs = ips
+	input.RunOptions = &opts
+	return nil
 }
 
 // rejectExcludedTargets returns a validation error when network exclusions

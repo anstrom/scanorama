@@ -66,6 +66,16 @@ INSERT INTO scan_jobs(id,status,started_at,completed_at) VALUES($1,$2,now(),cloc
 		Expr: &FilterExpr{Field: "tags", Cmp: "contains", Value: "slow-scan"}}
 	record(10000, 100, "completed")
 	record(500, 100, "failed")
+	scope := HostFilters{Network: ip, ExcludeSlow: true, ScheduledScan: true}
+	_, err := database.ExecContext(ctx, "UPDATE hosts SET exclude_scheduled_scans=true WHERE id=$1", id)
+	require.NoError(t, err)
+	n, err := hosts.CountBatchExclusions(ctx, scope, 0, nil)
+	require.NoError(t, err)
+	assert.Equal(t, 1, n, "count a host covered by both rules just once")
+	scope.Network = "198.51.100.0/24"
+	n, err = hosts.CountBatchExclusions(ctx, scope, 0, nil)
+	require.NoError(t, err)
+	assert.Zero(t, n)
 	list, total, err := hosts.ListHosts(ctx, filter, 0, 10)
 	require.NoError(t, err)
 	require.Len(t, list, 1)
@@ -87,4 +97,66 @@ INSERT INTO scan_jobs(id,status,started_at,completed_at) VALUES($1,$2,now(),cloc
 	_, total, err = hosts.ListHosts(ctx, filter, 0, 10)
 	require.NoError(t, err)
 	assert.Zero(t, total)
+}
+
+func TestSlowTargetIPs(t *testing.T) {
+	database := connectTestDB(t)
+	ctx := context.Background()
+	repo := NewHostRepository(database)
+	id, job := uuid.New(), uuid.New()
+	const ip = "192.0.2.215"
+	_, err := database.ExecContext(ctx, "INSERT INTO hosts (id,ip_address,hostname) VALUES ($1,$2,'timed.test')", id, ip)
+	require.NoError(t, err)
+	t.Cleanup(func() { _, _ = database.ExecContext(ctx, "DELETE FROM hosts WHERE id=$1", id) })
+	_, err = database.ExecContext(ctx, `INSERT INTO scan_jobs(id,status,started_at,completed_at)
+        VALUES($1,'completed',now(),now())`, job)
+	require.NoError(t, err)
+	t.Cleanup(func() { _, _ = database.ExecContext(ctx, "DELETE FROM scan_jobs WHERE id=$1", job) })
+	require.NoError(t, NewScanJobRepository(database).RecordHostTiming(ctx, job, id, 12000, 100))
+	for _, target := range []string{ip, "192.0.2.214/31", "TIMED.test."} {
+		list, total, err := repo.ListHosts(ctx, &HostFilters{SlowTargets: []string{target}}, 0, 10)
+		require.NoError(t, err)
+		require.Len(t, list, 1)
+		assert.Equal(t, id, list[0].ID)
+		assert.Equal(t, int64(1), total)
+	}
+	_, total, err := repo.ListHosts(ctx, &HostFilters{Network: ip, ExcludeSlow: true}, 0, 1)
+	require.NoError(t, err)
+	assert.Zero(t, total)
+	ips, err := repo.SlowTargetIPs(ctx, []string{"192.0.2.214", "other.test"})
+	require.NoError(t, err)
+	assert.Empty(t, ips)
+	exclusion, err := NewNetworkRepository(database).InsertExclusion(ctx, nil, ip+"/32", "test")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = NewNetworkRepository(database).DeleteExclusion(ctx, exclusion.ID) })
+	scope := []string{"192.0.2.214/31"}
+	_, n, err := repo.ListHosts(ctx, &HostFilters{SlowTargets: scope}, 0, 10)
+	require.NoError(t, err)
+	assert.Zero(t, n, "a preview should hide addresses already excluded by network rules")
+	snapshot, err := repo.SlowTargetIPs(ctx, scope)
+	require.NoError(t, err)
+	require.Equal(t, []string{ip}, snapshot)
+	for _, excluded := range [][]string{nil, snapshot} {
+		scan, createErr := NewScanRepository(database).CreateScan(ctx, CreateScanInput{
+			Name: "scope", ScanType: "connect", Ports: "22", Targets: scope,
+			RunOptions: &ScanRunOptions{ExcludedIPs: excluded},
+		})
+		require.NoError(t, createErr)
+		t.Cleanup(func() { _ = NewScanRepository(database).DeleteScan(ctx, scan.ID) })
+		if len(excluded) > 0 {
+			require.NoError(t, NewNetworkRepository(database).DeleteExclusion(ctx, exclusion.ID))
+		}
+		_, n, listErr := repo.ListHosts(ctx, &HostFilters{SlowScanID: &scan.ID}, 0, 5)
+		require.NoError(t, listErr)
+		assert.Equal(t, int64(1-len(excluded)), n)
+	}
+	history, count, err := repo.GetHostScans(ctx, id, 0, 10)
+	require.NoError(t, err)
+	assert.Equal(t, int64(2), count)
+	require.Len(t, history, 2)
+	for _, scan := range history {
+		if scan.RunOptions != nil {
+			assert.Empty(t, scan.RunOptions.ExcludedIPs)
+		}
+	}
 }

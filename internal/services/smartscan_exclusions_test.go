@@ -183,3 +183,57 @@ func TestQueueSmartScan_UnscannableHostIsConflict(t *testing.T) {
 		})
 	}
 }
+
+func TestQueueBatchExcludeSlow(t *testing.T) {
+	host := hostUp("192.0.2.15")
+	host.SlowScan = true
+	created := 0
+	svc := newBatchLimitService(1, &created)
+	svc.hostRepo = &mockSmartHostRepo{
+		listHostsFn: func(_ context.Context, _ *db.HostFilters, _, _ int) ([]*db.Host, int64, error) {
+			return []*db.Host{host}, 1, nil
+		},
+	}
+	result, err := svc.QueueBatch(context.Background(), BatchFilter{ExcludeSlow: true})
+	require.NoError(t, err)
+	assert.Zero(t, created)
+	assert.Equal(t, 1, result.Excluded)
+	require.Len(t, result.Details, 1)
+	assert.Equal(t, reasonSlowSkip, result.Details[0].Reason)
+	_, err = svc.QueueBatch(context.Background(), BatchFilter{})
+	require.NoError(t, err)
+	assert.Equal(t, 1, created)
+}
+
+func TestBatchNetworkExclusionCounts(t *testing.T) {
+	const network = "192.0.2.0/24"
+	for _, filter := range []BatchFilter{
+		{NetworkCIDR: network, ExcludeSlow: true},
+		{NetworkCIDR: network, Source: db.ScanSourceScheduled},
+	} {
+		svc := newTestService(false, false)
+		repo := &mockSmartHostRepo{
+			countExcludedFn: func(f db.HostFilters) (int, error) {
+				assert.Equal(t, network, f.Network)
+				assert.Equal(t, filter.ExcludeSlow, f.ExcludeSlow)
+				assert.Equal(t, filter.Source == db.ScanSourceScheduled, f.ScheduledScan)
+				return 2, nil
+			},
+			listHostsFn: func(_ context.Context, f *db.HostFilters, _, limit int) ([]*db.Host, int64, error) {
+				assert.Equal(t, maxBatchHostsQuery, limit)
+				assert.Equal(t, filter.ExcludeSlow, f.ExcludeSlow)
+				assert.Equal(t, filter.Source == db.ScanSourceScheduled, f.ScheduledScan)
+				return []*db.Host{}, 0, nil
+			},
+		}
+		svc.hostRepo = repo
+		result, err := svc.QueueBatch(context.Background(), filter)
+		require.NoError(t, err)
+		assert.Equal(t, 2, result.Excluded)
+		assert.Equal(t, 2, result.Skipped)
+		assert.Zero(t, result.Queued)
+		repo.countExcludedFn = func(db.HostFilters) (int, error) { return 0, context.Canceled }
+		_, err = svc.QueueBatch(context.Background(), filter)
+		require.ErrorIs(t, err, context.Canceled)
+	}
+}

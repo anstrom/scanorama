@@ -69,6 +69,10 @@ type staticHostRepo struct {
 	hosts map[uuid.UUID]*db.Host
 }
 
+func (r *staticHostRepo) CountBatchExclusions(context.Context, db.HostFilters, int, *time.Time) (int, error) {
+	return 0, nil
+}
+
 func (r *staticHostRepo) GetHost(_ context.Context, id uuid.UUID) (*db.Host, error) {
 	return r.hosts[id], nil
 }

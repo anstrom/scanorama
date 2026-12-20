@@ -62,6 +62,8 @@ func (h *ScanHandler) SetScanDispatcher(d ScanEnqueuer) {
 // With ProfileID set, ScanType, Ports and OSDetection are optional overrides;
 // omitted ones take the profile's values (see services.ScanService.CreateScan).
 type ScanRequest struct {
+	// ExcludeSlow omits known slow targets for this scan only, on creation.
+	ExcludeSlow bool `json:"exclude_slow,omitempty"`
 	// Name and Targets are required on create; an update may omit them.
 	Name        string            `json:"name" validate:"omitempty,min=1,max=255"`
 	Description string            `json:"description,omitempty"`
@@ -615,6 +617,9 @@ func (h *ScanHandler) validateScanRequest(req *ScanRequest) error {
 // validateScanUpdateRequest validates the fields of an update request that
 // requestToUpdateScan applies, with the rules used on create.
 func validateScanUpdateRequest(req *ScanRequest) error {
+	if req.ExcludeSlow {
+		return fmt.Errorf("exclude_slow can only be set when creating a scan")
+	}
 	if len(req.Name) > services.MaxScanNameLength {
 		return fmt.Errorf("scan name too long (max %d characters)", services.MaxScanNameLength)
 	}
@@ -732,6 +737,7 @@ func (h *ScanHandler) requestToCreateScan(req *ScanRequest) db.CreateScanInput {
 		Name:        req.Name,
 		Description: req.Description,
 		Targets:     req.Targets,
+		ExcludeSlow: req.ExcludeSlow,
 		ScanType:    req.ScanType,
 		Ports:       req.Ports,
 		ProfileID:   req.ProfileID,
