@@ -1152,3 +1152,58 @@ func TestDiscoveryObservation(t *testing.T) {
 	host.Status.Reason = "user-set"
 	assert.True(t, convert()[0].observedAt.IsZero(), "assumed-up is not a sighting")
 }
+
+func TestLocalDiscoveryResponseSource(t *testing.T) {
+	engine := &Engine{}
+	ip := nmap.Address{Addr: "192.0.2.8", AddrType: "ipv4"}
+	other := nmap.Address{Addr: "192.0.2.9", AddrType: "ipv4"}
+	ip6 := nmap.Address{Addr: "2001:db8::8", AddrType: "ipv6"}
+	mapped := nmap.Address{Addr: "::ffff:192.0.2.8", AddrType: "ipv6"}
+	mac := nmap.Address{Addr: "00:11:22:33:44:55", AddrType: addrTypeMac, Vendor: "Example"}
+	for _, tc := range []struct {
+		name, method, reason string
+		addresses            []nmap.Address
+		want                 string
+	}{
+		{"ping received ARP", methodPing, "arp-response", []nmap.Address{ip, mac}, db.DiscoveryResponseARP},
+		{"no MAC reported", methodPing, "arp-response", []nmap.Address{ip}, db.DiscoveryResponseARP},
+		{"method only", "arp", "", []nmap.Address{ip, mac}, ""},
+		{"different reply", "arp", "echo-reply", []nmap.Address{ip, mac}, ""},
+		{"assumed up", "arp", "user-set", []nmap.Address{ip, mac}, ""},
+		{"wrong family", methodPing, "arp-response", []nmap.Address{ip6, mac}, ""},
+		{"IPv6 mapped", methodPing, "arp-response", []nmap.Address{mapped, mac}, ""},
+		{"multiple MACs", methodPing, "arp-response", []nmap.Address{ip, mac, mac}, ""},
+		{"multiple addresses", methodPing, "arp-response", []nmap.Address{ip, other, mac}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			host := nmap.Host{Addresses: tc.addresses, Status: nmap.Status{State: "up", Reason: tc.reason}}
+			results := engine.convertNmapResultsToDiscovery(&nmap.Run{Hosts: []nmap.Host{host}}, tc.method)
+			require.Len(t, results, 1)
+			assert.Equal(t, tc.want, results[0].response)
+			assert.Equal(t, tc.method, results[0].Method)
+		})
+	}
+}
+
+func TestSaveDiscoveryResponse(t *testing.T) {
+	engine, mock := newEngine(t)
+	when := time.Now().UTC().Truncate(time.Second)
+	runID, id := uuid.New(), uuid.New()
+	host := nmap.Host{
+		Addresses: []nmap.Address{{Addr: "192.0.2.8", AddrType: "ipv4"}},
+		Status:    nmap.Status{State: "up", Reason: "arp-response"},
+		EndTime:   nmap.Timestamp(when),
+	}
+	results := engine.convertNmapResultsToDiscovery(&nmap.Run{Hosts: []nmap.Host{host}}, methodPing)
+	expectLocalRun(mock)
+	mock.ExpectQuery("INSERT INTO hosts").WithArgs("192.0.2.8", "up", methodPing, nil, nil, nil).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(id))
+	expectLocalHistory(mock)
+	mock.ExpectExec("INSERT INTO host_observations").
+		WithArgs(id, "192.0.2.8", nil, runID, "server", sqlmock.AnyArg(), "Scanorama server",
+			when, "", true, nil, nil, "", "", "arp-response").
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+	require.NoError(t, engine.saveDiscoveredHosts(t.Context(), results, runID))
+	require.NoError(t, mock.ExpectationsWereMet())
+}
