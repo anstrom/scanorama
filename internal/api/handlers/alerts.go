@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/anstrom/scanorama/internal/db"
+	apierrors "github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/metrics"
 )
 
@@ -73,13 +74,14 @@ func (h *AlertHandler) ListAlertRules(w http.ResponseWriter, r *http.Request) {
 // CreateAlertRule handles POST /api/v1/alerts.
 //
 //	@Summary	Create an alert rule
-//	@Description	Creates a new alert rule for a host, group, or tag.
+//	@Description	Creates a rule for a current host or tag. A missing or retired host ID returns 404.
 //	@Tags	Alerts
 //	@Accept	json
 //	@Produce	json
 //	@Param	body body createAlertRuleRequest  true  "Alert rule input"
 //	@Success	201 {object} db.AlertRule
 //	@Failure	400   {object} ErrorResponse
+//	@Failure	404   {object} ErrorResponse "Host not found"
 //	@Failure	500   {object} ErrorResponse
 //	@Security	ApiKeyAuth
 //	@Router	/alerts [post]
@@ -112,7 +114,11 @@ func (h *AlertHandler) CreateAlertRule(w http.ResponseWriter, r *http.Request) {
 
 	rule, err := h.svc.CreateAlertRule(r.Context(), input)
 	if err != nil {
-		handleDatabaseError(w, r, err, "create", entityTypeAlertRule, h.logger)
+		entity := entityTypeAlertRule
+		if input.HostID != nil && apierrors.IsNotFound(err) {
+			entity = entityTypeHost
+		}
+		handleDatabaseError(w, r, err, "create", entity, h.logger)
 		return
 	}
 	writeJSON(w, r, http.StatusCreated, rule)
