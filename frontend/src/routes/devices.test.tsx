@@ -132,6 +132,18 @@ describe("DeviceDetailPage", () => {
     expect(screen.getByText("mDNS")).toBeInTheDocument();
   });
 
+  it("uses canonical IDs for history opened from an uppercase device URL", async () => {
+    const user = userEvent.setup();
+    const id = "aaaaaaaa-0000-4000-8000-000000000001";
+    render(<DeviceDetailPage id={id.toUpperCase()} />);
+    for (const name of ["IP assignment history", "Observation history", "Service history"]) {
+      await user.click(screen.getByRole("button", { name }));
+    }
+    expect(useDeviceAssignments).toHaveBeenCalledWith(id, 1);
+    expect(useDeviceObservations).toHaveBeenCalledWith(id, 1);
+    expect(useDeviceServiceHistory).toHaveBeenCalledWith(id, 1);
+  });
+
   it("loads assignments only on demand and closes history on a device change", async () => {
     const user = userEvent.setup();
     const { rerender } = render(<DeviceDetailPage id="d1" />);

@@ -3,11 +3,21 @@ import { useDeviceServiceHistory } from "../api/hooks/use-devices";
 import type { components } from "../api/types";
 import { Observer } from "../components/observation-source";
 import { formatAbsoluteTime } from "../lib/utils";
-import { DeviceHistoryPage, DeviceHistorySection } from "./device-history";
+import {
+  DeviceHistoryPage,
+  DeviceHistorySection,
+  MergedOrigin,
+} from "./device-history";
 
 type ServiceRecord = components["schemas"]["db.DeviceServiceRecord"];
 
-function ServiceRow({ row }: { row: ServiceRecord }) {
+function ServiceRow({
+  deviceId,
+  row,
+}: {
+  deviceId: string;
+  row: ServiceRecord;
+}) {
   const {
     port,
     protocol,
@@ -16,6 +26,7 @@ function ServiceRow({ row }: { row: ServiceRecord }) {
     service_version,
     observed_ip,
     observed_at,
+    recorded_device_id,
   } = row;
   const software = [service_product, service_version].filter(Boolean).join(" ");
   return (
@@ -25,7 +36,10 @@ function ServiceRow({ row }: { row: ServiceRecord }) {
           {port}
           {protocol && `/${protocol}`}
           {service_name && (
-            <span className="font-sans text-text-secondary"> {service_name}</span>
+            <span className="font-sans text-text-secondary">
+              {" "}
+              {service_name}
+            </span>
           )}
         </span>
         {observed_at && (
@@ -40,6 +54,7 @@ function ServiceRow({ row }: { row: ServiceRecord }) {
         {" · "}
         <Observer observation={row} />
       </div>
+      <MergedOrigin deviceId={deviceId} recordedId={recorded_device_id} />
     </li>
   );
 }
@@ -64,6 +79,7 @@ function ServiceList({ id }: { id: string }) {
           <ul aria-label="Device services" className="space-y-2">
             {rows.map((row, index) => (
               <ServiceRow
+                deviceId={id}
                 key={`${row.host_id}:${row.run_id}:${row.port}:${row.protocol ?? index}`}
                 row={row}
               />

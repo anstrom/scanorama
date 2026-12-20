@@ -1,9 +1,14 @@
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { DeviceHistoryPage, DeviceHistorySection } from "./device-history";
+import {
+  DeviceHistoryPage,
+  DeviceHistorySection,
+  MergedOrigin,
+} from "./device-history";
 import { useDeviceAssignments } from "../api/hooks/use-devices";
 import type { components } from "../api/types";
 import { formatAbsoluteTime } from "../lib/utils";
+import { isFromPredecessor } from "../lib/merged-device";
 import {
   AddressCorrectionDialog,
   CorrectAddressButton,
@@ -117,7 +122,9 @@ function AssignmentRow({
     automatic_link,
     first_observed_at,
     last_observed_at,
+    recorded_device_id,
   } = assignment;
+  const fromPredecessor = isFromPredecessor(deviceId, recorded_device_id);
   return (
     <li className="space-y-1.5 rounded border border-border p-3 [overflow-wrap:anywhere]">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -142,13 +149,16 @@ function AssignmentRow({
               ? (end_reason && reasons[end_reason]) || "Ended"
               : "Current"}
           </span>
-          <CorrectAddressButton
-            deviceId={deviceId}
-            assignment={assignment}
-            onReview={onReview}
-          />
+          {!fromPredecessor && (
+            <CorrectAddressButton
+              deviceId={deviceId}
+              assignment={assignment}
+              onReview={onReview}
+            />
+          )}
         </span>
       </div>
+      <MergedOrigin deviceId={deviceId} recordedId={recorded_device_id} />
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
         <dt className="text-text-muted">Linked</dt>
         <dd>
