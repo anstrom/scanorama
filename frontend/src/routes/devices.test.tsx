@@ -1,8 +1,10 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { DeviceDetailPage } from "./devices";
 import { markSessionKnown, markSignedIn, resetAuthForTests } from "../lib/auth";
+import { renderWithRouter } from "../test/utils";
 
 // ── Mock hooks ────────────────────────────────────────────────────────────────
 
@@ -19,6 +21,7 @@ vi.mock("../api/hooks/use-devices", () => ({
 }));
 
 vi.mock("../components/toast-provider", () => ({
+  ToastProvider: ({ children }: { children: ReactNode }) => children,
   useToast: () => ({ toast: { success: vi.fn(), error: vi.fn() } }),
 }));
 
@@ -372,5 +375,79 @@ describe("DeviceDetailPage — roles", () => {
     expect(screen.getByRole("button", { name: "Edit device" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Detach 192.168.1.50" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /delete device/i })).toBeInTheDocument();
+  });
+});
+
+describe("DeviceDetailPage — merged devices", () => {
+  const successor = "bbbbbbbb-0000-4000-8000-000000000002";
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetAuthForTests();
+    markSessionKnown();
+    setupDefaultMocks();
+    markSignedIn({ display_name: "Ada", auth_method: "oidc", role: "admin" });
+  });
+
+  function withDevice(fields: Record<string, unknown>) {
+    mockUseDevice.mockReturnValue({
+      data: { ...mockDevice, ...fields },
+      isLoading: false,
+      isError: false,
+    } as unknown as ReturnType<typeof useDevice>);
+  }
+
+  it("shows an absorbed device read-only with a link to its successor", async () => {
+    const user = userEvent.setup();
+    withDevice({ merged_into_device_id: successor.toUpperCase() });
+    vi.mocked(useDeviceAssignments).mockReturnValue({
+      data: {
+        data: [{
+          id: "a1", host_id: "h1", host_available: true, ip_address: "192.0.2.10", identity_revision: 0,
+        }],
+        pagination: { total_pages: 1 },
+      },
+      isLoading: false,
+      isError: false,
+    } as unknown as ReturnType<typeof useDeviceAssignments>);
+    await renderWithRouter(<DeviceDetailPage id="d1" />);
+
+    const notice = screen.getByRole("note", { name: "Merged device" });
+    expect(notice).toHaveTextContent("This device was merged into");
+    expect(screen.getByRole("link", { name: successor })).toHaveAttribute("href", `/devices/${successor}`);
+    expect(screen.queryByRole("button", { name: "Edit device" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Detach 192.168.1.50" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /delete device/i })).not.toBeInTheDocument();
+
+    // The record and its history stay readable.
+    expect(screen.getByText("AA:BB:CC:DD:EE:FF")).toBeInTheDocument();
+    expect(screen.getByText("192.168.1.50")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "IP assignment history" }));
+    expect(screen.getByText("192.0.2.10")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Correct/ })).not.toBeInTheDocument();
+  });
+
+  it("keeps edits but hides Delete on a device holding merged history", async () => {
+    withDevice({ holds_merged_history: true });
+    await renderWithRouter(<DeviceDetailPage id="d1" />);
+    expect(screen.queryByRole("note", { name: "Merged device" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Edit device" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Detach 192.168.1.50" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /delete device/i })).not.toBeInTheDocument();
+    expect(screen.getByText(/holds history merged from other devices/)).toBeInTheDocument();
+  });
+
+  it("does not explain the missing Delete to sessions that could not delete anyway", async () => {
+    markSignedIn({ display_name: "Ada", auth_method: "oidc", role: "readonly" });
+    withDevice({ holds_merged_history: true });
+    await renderWithRouter(<DeviceDetailPage id="d1" />);
+    expect(screen.queryByText(/holds history merged/)).not.toBeInTheDocument();
+  });
+
+  it("offers Delete when the merge fields are absent", async () => {
+    withDevice({ merged_into_device_id: null, holds_merged_history: false });
+    await renderWithRouter(<DeviceDetailPage id="d1" />);
+    expect(screen.getByRole("button", { name: /delete device/i })).toBeInTheDocument();
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
   });
 });

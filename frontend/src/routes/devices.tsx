@@ -1,4 +1,5 @@
-import { X, Cpu, Wifi, Tag, Pencil, Trash2, Link2Off } from "lucide-react";
+import { X, Cpu, Wifi, Tag, Pencil, Trash2, Link2Off, GitMerge } from "lucide-react";
+import { Link } from "@tanstack/react-router";
 import { DeviceObservationHistory } from "./device-observation-history";
 import { DeviceServiceHistory } from "./device-service-history";
 import { DeviceAddressHistory } from "./device-address-history";
@@ -33,6 +34,33 @@ function SourceBadge({ source }: { source: string }) {
     <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-surface-raised text-text-muted border border-border/60">
       {SOURCE_LABEL[source] ?? source}
     </span>
+  );
+}
+
+// ── Merged notice ─────────────────────────────────────────────────────────────
+
+// A merged-away device keeps its record for history, but every write goes to
+// the device it was merged into.
+function MergedNotice({ successorId }: { successorId: string }) {
+  return (
+    <div
+      role="note"
+      aria-label="Merged device"
+      className="flex items-start gap-2 rounded border border-border bg-surface-raised p-3 text-xs text-text-secondary"
+    >
+      <GitMerge aria-hidden="true" className="h-3.5 w-3.5 mt-0.5 shrink-0 text-text-muted" />
+      <p className="[overflow-wrap:anywhere]">
+        This device was merged into{" "}
+        <Link
+          to="/devices/$id"
+          params={{ id: successorId }}
+          className="font-mono text-accent hover:underline"
+        >
+          {successorId}
+        </Link>
+        . Its record is read-only and its history is kept below.
+      </p>
+    </div>
   );
 }
 
@@ -99,6 +127,14 @@ export function DeviceDetailPage({ id: routeId, onClose }: DeviceDetailPageProps
     );
   }
 
+  const successorId = device.merged_into_device_id?.toLowerCase();
+  // Writes to an absorbed device are rejected; a device that holds merged
+  // history can be edited but not deleted, so that history is not lost.
+  const writable = !successorId;
+  const mayEdit = canEdit && writable;
+  const mayDetach = canDetach && writable;
+  const mayDelete = canDelete && writable && !device.holds_merged_history;
+
   const knownMacs = device.known_macs ?? [];
   const knownNames = device.known_names ?? [];
   const hosts = device.hosts ?? [];
@@ -117,7 +153,7 @@ export function DeviceDetailPage({ id: routeId, onClose }: DeviceDetailPageProps
             <DeviceTypeBadge type={deviceType.type} source={deviceType.source} />
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
-            {canEdit && (
+            {mayEdit && (
               <button
                 type="button"
                 aria-label="Edit device"
@@ -139,6 +175,8 @@ export function DeviceDetailPage({ id: routeId, onClose }: DeviceDetailPageProps
             )}
           </div>
         </div>
+
+        {successorId && <MergedNotice successorId={successorId} />}
 
         {/* Meta */}
         <div className="space-y-1.5 text-xs">
@@ -230,7 +268,7 @@ export function DeviceDetailPage({ id: routeId, onClose }: DeviceDetailPageProps
                   <div className="flex items-center gap-2 shrink-0">
                     <DeviceTypeBadge type={h.device_type} source={h.device_type_source} />
                     <StatusBadge status={h.status ?? "unknown"} />
-                    {canDetach && (
+                    {mayDetach && (
                       <button
                         type="button"
                         aria-label={`Detach ${h.stored_ip ?? h.ip_address}`}
@@ -252,12 +290,18 @@ export function DeviceDetailPage({ id: routeId, onClose }: DeviceDetailPageProps
           key={`assignments-${id}`}
           id={id}
           name={device.name || undefined}
+          readOnly={!writable}
         />
         <DeviceObservationHistory key={`observations-${id}`} id={id} />
         <DeviceServiceHistory key={`services-${id}`} id={id} />
 
         {/* Delete */}
-        {canDelete && <div className="pt-2 border-t border-border">
+        {canDelete && writable && device.holds_merged_history && (
+          <p className="pt-2 border-t border-border text-xs text-text-muted">
+            This device holds history merged from other devices, so it cannot be deleted.
+          </p>
+        )}
+        {mayDelete && <div className="pt-2 border-t border-border">
           {!showDeleteConfirm ? (
             <button
               type="button"
@@ -281,7 +325,7 @@ export function DeviceDetailPage({ id: routeId, onClose }: DeviceDetailPageProps
         </div>}
       </div>
 
-      {canEdit && editing === id && (
+      {mayEdit && editing === id && (
         <DeviceSettingsDialog
           id={id}
           device={device}
