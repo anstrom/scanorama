@@ -211,3 +211,19 @@ func TestHostTimingResponse(t *testing.T) {
 	assert.NotContains(t, response.Data[1], "automatic_tags")
 	assert.NotContains(t, response.Data[1], "scan_duration_ms")
 }
+
+func TestSlowTargetsFilter(t *testing.T) {
+	h, store, ctrl := newHostHandlerWithMock(t)
+	defer ctrl.Finish()
+	store.EXPECT().ListHosts(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+		DoAndReturn(func(_ context.Context, f *db.HostFilters, _, _ int) ([]*db.Host, int64, error) {
+			assert.Equal(t, []string{"192.0.2.0/24", "server.test"}, f.SlowTargets)
+			return []*db.Host{}, 0, nil
+		})
+	cases := map[string]int{"192.0.2.0/24,server.test": http.StatusOK, "192.0.2.0/99": http.StatusBadRequest}
+	for query, want := range cases {
+		w := httptest.NewRecorder()
+		h.ListHosts(w, httptest.NewRequest(http.MethodGet, "/api/v1/hosts?slow_targets="+query, nil))
+		assert.Equal(t, want, w.Code)
+	}
+}

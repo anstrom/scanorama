@@ -13,6 +13,7 @@ import (
 
 // CreateScanInput holds the data required to create a new scan record.
 type CreateScanInput struct {
+	ExcludeSlow bool
 	Name        string
 	Description string
 	Targets     []string

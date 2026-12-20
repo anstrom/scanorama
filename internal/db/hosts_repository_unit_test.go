@@ -787,3 +787,12 @@ func TestBuildHostFilters_DeviceTypeSourceAndConfidence(t *testing.T) {
 func TestValidHostSortColumns_DeviceTypeConfidence(t *testing.T) {
 	assert.Equal(t, "h.device_type_confidence", validHostSortColumns["device_type_confidence"])
 }
+
+func TestSlowTargetsLookupFailure(t *testing.T) {
+	database, mock := newMockDB(t)
+	mock.ExpectQuery("SELECT host").WillReturnError(sql.ErrConnDone)
+	_, _, err := NewHostRepository(database).ListHosts(
+		context.Background(), &HostFilters{SlowTargets: []string{"::1"}}, 0, 1)
+	require.ErrorContains(t, err, "look up slow targets")
+	require.NoError(t, mock.ExpectationsWereMet())
+}

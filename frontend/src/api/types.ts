@@ -3447,6 +3447,8 @@ export interface components {
         };
         "handlers.ScanRequest": {
             description?: string;
+            /** @description ExcludeSlow omits known slow targets for this scan only, on creation. */
+            exclude_slow?: boolean;
             /** @description Name and Targets are required on create; an update may omit them. */
             name?: string;
             options?: {
@@ -3845,6 +3847,8 @@ export interface components {
             tags?: string[];
         };
         "handlers.networkScanRequest": {
+            /** @description ExcludeSlow leaves slow hosts out of this run's active host selection. */
+            exclude_slow?: boolean;
             /**
              * @description OSDetection enables nmap OS fingerprinting (-O) on every target.
              *     Requires the scanner to run with elevated privileges.
@@ -3900,6 +3904,7 @@ export interface components {
             tags?: string[];
         };
         "handlers.triggerBatchRequest": {
+            exclude_slow?: boolean;
             host_ids?: string[];
             /** @description Limit caps the number of hosts queued. Omitted, it is 50. */
             limit?: number;
@@ -3953,7 +3958,7 @@ export interface components {
         };
         "services.BatchResult": {
             details?: components["schemas"]["services.BatchDetailEntry"][];
-            /** @description Excluded counts the skipped hosts that a network exclusion covers. */
+            /** @description Excluded counts the skipped hosts covered by an exclusion. */
             excluded?: number;
             /**
              * @description InFlight counts the skipped hosts whose stage already has a scan
@@ -6800,6 +6805,10 @@ export interface operations {
                 os?: string;
                 /** @description Filter by IP address or CIDR range */
                 network?: string;
+                /** @description Show slow hosts among the targets of a stored scan */
+                slow_scan_id?: string;
+                /** @description Show slow hosts among these comma-separated IPs, CIDRs or inventory names */
+                slow_targets?: string;
                 /** @description Filter by vendor, case-insensitive substring */
                 vendor?: string;
                 /** @description Search IP address and hostname */

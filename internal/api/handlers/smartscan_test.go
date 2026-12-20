@@ -304,6 +304,7 @@ func TestSmartScan_TriggerBatch_QueuesUpToLimit(t *testing.T) {
 	svc := &mockSmartScanServicer{
 		queueBatchFn: func(_ context.Context, f services.BatchFilter) (*services.BatchResult, error) {
 			assert.Equal(t, 5, f.Limit)
+			assert.True(t, f.ExcludeSlow)
 			return &services.BatchResult{
 				Queued:  5,
 				Skipped: 2,
@@ -312,7 +313,7 @@ func TestSmartScan_TriggerBatch_QueuesUpToLimit(t *testing.T) {
 		},
 	}
 
-	body, _ := json.Marshal(map[string]any{"limit": 5})
+	body, _ := json.Marshal(map[string]any{"limit": 5, "exclude_slow": true})
 	w := routeSmartScan(newSmartScanHandler(svc), "POST", "/api/v1/smart-scan/trigger-batch", body)
 	require.Equal(t, http.StatusAccepted, w.Code)
 

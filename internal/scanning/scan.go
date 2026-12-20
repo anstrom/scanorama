@@ -343,6 +343,8 @@ func applyExclusions(ctx context.Context, database *db.DB, config *ScanConfig) e
 	if err != nil {
 		return err
 	}
+	// Preserve the scan's own exclusions even when network rules have changed.
+	excluded = append(excluded, db.ParseExclusionList(config.Exclusions)...)
 	if len(excluded) == 0 {
 		return nil
 	}

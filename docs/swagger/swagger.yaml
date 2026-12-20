@@ -2190,6 +2190,9 @@ definitions:
     properties:
       description:
         type: string
+      exclude_slow:
+        description: ExcludeSlow omits known slow targets for this scan only, on creation.
+        type: boolean
       name:
         description: Name and Targets are required on create; an update may omit them.
         maxLength: 255
@@ -2970,6 +2973,9 @@ definitions:
     type: object
   handlers.networkScanRequest:
     properties:
+      exclude_slow:
+        description: ExcludeSlow leaves slow hosts out of this run's active host selection.
+        type: boolean
       os_detection:
         description: |-
           OSDetection enables nmap OS fingerprinting (-O) on every target.
@@ -3070,6 +3076,8 @@ definitions:
     type: object
   handlers.triggerBatchRequest:
     properties:
+      exclude_slow:
+        type: boolean
       host_ids:
         items:
           type: string
@@ -3178,7 +3186,7 @@ definitions:
           $ref: '#/definitions/services.BatchDetailEntry'
         type: array
       excluded:
-        description: Excluded counts the skipped hosts that a network exclusion covers.
+        description: Excluded counts the skipped hosts covered by an exclusion.
         type: integer
       in_flight:
         description: |-
@@ -5298,6 +5306,16 @@ paths:
       - description: Filter by IP address or CIDR range
         in: query
         name: network
+        type: string
+      - description: Show slow hosts among the targets of a stored scan
+        format: uuid
+        in: query
+        name: slow_scan_id
+        type: string
+      - description: Show slow hosts among these comma-separated IPs, CIDRs or inventory
+          names
+        in: query
+        name: slow_targets
         type: string
       - description: Filter by vendor, case-insensitive substring
         in: query

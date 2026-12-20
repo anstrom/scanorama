@@ -299,7 +299,7 @@ type Scan struct {
 	HostsUp      *int       `json:"hosts_up,omitempty" db:"-"`
 	OpenPorts    *int       `json:"open_ports,omitempty" db:"-"`
 	PortsScanned *string    `json:"ports_scanned,omitempty" db:"-"`
-	// RunOptions is the nmap tuning snapshotted from the scan's profile.
+	// RunOptions holds the scan's profile settings and one-run exclusions.
 	// Only GetScan fills it; nil means the scan has none.
 	RunOptions *ScanRunOptions `json:"-" db:"-"`
 }
@@ -314,9 +314,10 @@ func DurationMs(start, end *time.Time) *int64 {
 	return &ms
 }
 
-// ScanRunOptions is the nmap tuning a scan inherits from its profile, beyond
-// scan type, ports and OS detection.
+// ScanRunOptions holds profile tuning and one-run exclusions at creation.
 type ScanRunOptions struct {
+	// ExcludedIPs snapshots the slow targets to skip, including inside CIDRs.
+	ExcludedIPs []string `json:"excluded_ips,omitempty"`
 	// Timing is the nmap timing template name (paranoid … insane).
 	Timing string `json:"timing,omitempty"`
 	// Scripts are NSE script names or categories passed to --script.
@@ -338,7 +339,7 @@ type ScanRunOptions struct {
 // IsZero reports whether o carries no settings.
 func (o *ScanRunOptions) IsZero() bool {
 	return o.Timing == "" && len(o.Scripts) == 0 && !o.ServiceDetection && !o.DefaultScripts && !o.UDPScan &&
-		o.MaxRetries == nil && o.MaxRatePPS == 0 && o.ScanDelay == ""
+		o.MaxRetries == nil && o.MaxRatePPS == 0 && o.ScanDelay == "" && len(o.ExcludedIPs) == 0
 }
 
 // ScanFilters represents filters for listing scans.
