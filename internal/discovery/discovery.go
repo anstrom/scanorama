@@ -98,6 +98,7 @@ type Config struct {
 
 // Result represents a discovery result for a single host.
 type Result struct {
+	ambiguous    bool          // Several addresses in one result cannot be paired reliably.
 	response     string        // Actual response from the local result, independent of Method.
 	observedAt   time.Time     // Set only for confirmed local responses.
 	IPAddress    net.IP        `json:"ip_address"`
@@ -262,7 +263,7 @@ func (e *Engine) recordResults(
 ) {
 	found := result.hosts
 	if len(found) > 0 {
-		if saveErr := e.saveDiscoveredHosts(ctx, found, runID); saveErr != nil {
+		if saveErr := e.saveDiscoveredHosts(ctx, result, runID, ipnet.String()); saveErr != nil {
 			slog.Warn("failed to save some discovered hosts", "error", saveErr)
 		} else {
 			slog.Info("saved discovered hosts to database", "count", len(found))
@@ -743,6 +744,10 @@ func discoveryHostTimeout(detectOS bool, scanTimeout time.Duration) time.Duratio
 
 // Keep the response separate from the requested discovery method. A host
 // record with multiple addresses cannot identify which IP/MAC pair answered.
+func ambiguousAddresses(addresses []nmap.Address) bool {
+	return len(addresses) > 2 || (len(addresses) == 2 && addresses[1].AddrType != addrTypeMac)
+}
+
 func localResponse(host *nmap.Host, ip net.IP) string {
 	if host.Status.Reason != db.DiscoveryResponseARP || ip.To4() == nil {
 		return ""
@@ -751,7 +756,7 @@ func localResponse(host *nmap.Host, ip net.IP) string {
 	if len(addresses) == 0 || addresses[0].AddrType != "ipv4" {
 		return ""
 	}
-	if len(addresses) == 1 || (len(addresses) == 2 && addresses[1].AddrType == addrTypeMac) {
+	if !ambiguousAddresses(addresses) {
 		return db.DiscoveryResponseARP
 	}
 	return ""
@@ -783,6 +788,7 @@ func (e *Engine) convertNmapResultsToDiscovery(nmapResult *nmap.Run, method stri
 		}
 
 		result := Result{
+			ambiguous: ambiguousAddresses(host.Addresses),
 			IPAddress: ip,
 			Status:    "up", // We know it's up since we filtered above
 			Method:    method,
@@ -936,54 +942,67 @@ func (e *Engine) classifyDiscovery(ctx context.Context, saved db.DiscoveryInvent
 	}
 }
 
-// saveDiscoveredHosts saves discovery results to the hosts table.
-func (e *Engine) saveDiscoveredHosts(ctx context.Context, results []Result, runID uuid.UUID) error {
-	if len(results) == 0 {
+// A partial run cannot rule out an answer at the old address. An ambiguous
+// result can hide a second use of a MAC even when it arrives last.
+func (s sweep) completeForMatching() bool {
+	if s.truncated || s.unprivileged {
+		return false
+	}
+	for i := range s.hosts {
+		if s.hosts[i].ambiguous || s.hosts[i].Error != "" {
+			return false
+		}
+	}
+	return true
+}
+
+// Inspect the complete set before writing even the first address.
+func (e *Engine) saveDiscoveredHosts(ctx context.Context, found sweep, runID uuid.UUID, cidr string) error {
+	if len(found.hosts) == 0 {
 		return nil
 	}
-
-	var errors []string
-	repo := db.NewDiscoveryRepository(e.db)
-
-	for i := range results {
-		result := results[i]
-		host := &db.DiscoveredHost{
-			IPAddress:         result.IPAddress.String(),
-			Status:            result.Status,
-			Method:            result.Method,
-			DiscoveryResponse: result.response,
-			Vendor:            result.Vendor,
-			MACAddress:        result.MACAddress,
-			ResponseTimeMS:    int(result.ResponseTime.Milliseconds()),
-			RunID:             runID,
-			ObservedAt:        result.observedAt,
+	hosts := make([]db.DiscoveredHost, len(found.hosts))
+	for i := range found.hosts {
+		result := &found.hosts[i]
+		hosts[i] = db.DiscoveredHost{
+			IPAddress: result.IPAddress.String(), Status: result.Status, Method: result.Method,
+			DiscoveryResponse: result.response, Vendor: result.Vendor, MACAddress: result.MACAddress,
+			ResponseTimeMS: int(result.ResponseTime.Milliseconds()), RunID: runID, ObservedAt: result.observedAt,
 		}
+	}
+	repo := db.NewDiscoveryRepository(e.db)
+	if cidr != "" && found.completeForMatching() {
+		repo = repo.WithLocalSweep(cidr, found.excluded, hosts)
+	}
+	var errors []string
+	for i := range hosts {
+		host := &hosts[i]
 		if host.Confirmed() {
 			saved, err := repo.RecordLocalDiscovery(ctx, *host)
 			if err != nil {
-				errors = append(errors, fmt.Sprintf("failed to record host %s: %v", result.IPAddress, err))
+				errors = append(errors, fmt.Sprintf("failed to record host %s: %v", host.IPAddress, err))
 			} else {
 				e.classifyDiscovery(ctx, saved, host.Vendor)
 			}
 			continue
 		}
-		exists, err := repo.HostExistsByIP(ctx, result.IPAddress.String())
+		exists, err := repo.HostExistsByIP(ctx, host.IPAddress)
 		if err != nil {
-			slog.Error("error checking existing host", "ip", result.IPAddress, "error", err)
-			errors = append(errors, fmt.Sprintf("failed to check host %s: %v", result.IPAddress, err))
+			slog.Error("error checking existing host", "ip", host.IPAddress, "error", err)
+			errors = append(errors, fmt.Sprintf("failed to check host %s: %v", host.IPAddress, err))
 			continue
 		}
 
 		if exists {
 			if err := repo.UpdateDiscoveredHost(ctx, host); err != nil {
-				slog.Warn("failed to update host", "ip", result.IPAddress, "error", err)
-				errors = append(errors, fmt.Sprintf("failed to update host %s: %v", result.IPAddress, err))
+				slog.Warn("failed to update host", "ip", host.IPAddress, "error", err)
+				errors = append(errors, fmt.Sprintf("failed to update host %s: %v", host.IPAddress, err))
 			}
 			continue
 		}
 		if err := repo.InsertDiscoveredHost(ctx, host); err != nil {
-			slog.Warn("failed to insert host", "ip", result.IPAddress, "error", err)
-			errors = append(errors, fmt.Sprintf("failed to insert host %s: %v", result.IPAddress, err))
+			slog.Warn("failed to insert host", "ip", host.IPAddress, "error", err)
+			errors = append(errors, fmt.Sprintf("failed to insert host %s: %v", host.IPAddress, err))
 		}
 	}
 

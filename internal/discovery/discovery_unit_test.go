@@ -665,7 +665,7 @@ func TestSaveDiscoveredHosts_Empty_NoError(t *testing.T) {
 	engine, mock := newEngine(t)
 	ctx := context.Background()
 
-	err := engine.saveDiscoveredHosts(ctx, []Result{}, uuid.Nil)
+	err := engine.saveDiscoveredHosts(ctx, sweep{hosts: []Result{}}, uuid.Nil, "")
 	assert.NoError(t, err)
 	// No DB calls should have been made.
 	assert.NoError(t, mock.ExpectationsWereMet())
@@ -693,7 +693,7 @@ func TestSaveDiscoveredHosts_NewHost_Inserted(t *testing.T) {
 		},
 	}
 
-	err := engine.saveDiscoveredHosts(ctx, results, uuid.Nil)
+	err := engine.saveDiscoveredHosts(ctx, sweep{hosts: results}, uuid.Nil, "")
 	assert.NoError(t, err)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
@@ -721,7 +721,7 @@ func TestSaveDiscoveredHosts_ExistingHost_Updated(t *testing.T) {
 		},
 	}
 
-	err := engine.saveDiscoveredHosts(ctx, results, uuid.Nil)
+	err := engine.saveDiscoveredHosts(ctx, sweep{hosts: results}, uuid.Nil, "")
 	assert.NoError(t, err)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
@@ -741,7 +741,7 @@ func TestSaveDiscoveredHosts_InsertError_ReturnsError(t *testing.T) {
 
 	results := []Result{{IPAddress: ip, Status: "up", Method: "tcp"}}
 
-	err := engine.saveDiscoveredHosts(ctx, results, uuid.Nil)
+	err := engine.saveDiscoveredHosts(ctx, sweep{hosts: results}, uuid.Nil, "")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "errors saving hosts")
 }
@@ -762,7 +762,7 @@ func TestSaveDiscoveredHosts_UpdateError_ReturnsError(t *testing.T) {
 
 	results := []Result{{IPAddress: ip, Status: "down", Method: "arp"}}
 
-	err := engine.saveDiscoveredHosts(ctx, results, uuid.Nil)
+	err := engine.saveDiscoveredHosts(ctx, sweep{hosts: results}, uuid.Nil, "")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "errors saving hosts")
 }
@@ -780,7 +780,7 @@ func TestSaveDiscoveredHosts_SelectError_CollectsError(t *testing.T) {
 
 	results := []Result{{IPAddress: ip, Status: "up", Method: "tcp"}}
 
-	err := engine.saveDiscoveredHosts(ctx, results, uuid.Nil)
+	err := engine.saveDiscoveredHosts(ctx, sweep{hosts: results}, uuid.Nil, "")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "errors saving hosts")
 }
@@ -811,7 +811,7 @@ func TestSaveDiscoveredHosts_MultipleHosts_PartialFailure(t *testing.T) {
 		{IPAddress: ip2, Status: "up", Method: "tcp"},
 	}
 
-	err := engine.saveDiscoveredHosts(ctx, results, uuid.Nil)
+	err := engine.saveDiscoveredHosts(ctx, sweep{hosts: results}, uuid.Nil, "")
 	require.Error(t, err, "a partial failure should be surfaced")
 	assert.Contains(t, err.Error(), "errors saving hosts")
 	assert.NoError(t, mock.ExpectationsWereMet())
@@ -835,7 +835,7 @@ func TestSaveDiscoveredHosts_MultipleHosts_AllSucceed(t *testing.T) {
 			WillReturnResult(sqlmock.NewResult(1, 1))
 	}
 
-	err := engine.saveDiscoveredHosts(ctx, hosts, uuid.Nil)
+	err := engine.saveDiscoveredHosts(ctx, sweep{hosts: hosts}, uuid.Nil, "")
 	assert.NoError(t, err)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
@@ -974,7 +974,7 @@ func TestSaveDiscoveredHosts_WithVendorAndRTT_Inserted(t *testing.T) {
 		},
 	}
 
-	err := engine.saveDiscoveredHosts(ctx, results, uuid.Nil)
+	err := engine.saveDiscoveredHosts(ctx, sweep{hosts: results}, uuid.Nil, "")
 	assert.NoError(t, err)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
@@ -1004,7 +1004,7 @@ func TestSaveDiscoveredHosts_WithVendorAndRTT_Updated(t *testing.T) {
 		},
 	}
 
-	err := engine.saveDiscoveredHosts(ctx, results, uuid.Nil)
+	err := engine.saveDiscoveredHosts(ctx, sweep{hosts: results}, uuid.Nil, "")
 	assert.NoError(t, err)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
@@ -1039,7 +1039,7 @@ func TestSaveDiscoveredHosts_EmptyVendorAndZeroRTT(t *testing.T) {
 		{IPAddress: ip2, Status: "up", Method: "ping"},
 	}
 
-	err := engine.saveDiscoveredHosts(ctx, results, uuid.Nil)
+	err := engine.saveDiscoveredHosts(ctx, sweep{hosts: results}, uuid.Nil, "")
 	assert.NoError(t, err)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
@@ -1143,7 +1143,7 @@ func TestDiscoveryObservation(t *testing.T) {
 			when, "", true, nil, nil, "", "", "").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
-	require.NoError(t, engine.saveDiscoveredHosts(context.Background(), convert(), runID))
+	require.NoError(t, engine.saveDiscoveredHosts(context.Background(), sweep{hosts: convert()}, runID, ""))
 	require.NoError(t, mock.ExpectationsWereMet())
 
 	host.EndTime = nmap.Timestamp{}
@@ -1204,6 +1204,79 @@ func TestSaveDiscoveryResponse(t *testing.T) {
 			when, "", true, nil, nil, "", "", "arp-response").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
-	require.NoError(t, engine.saveDiscoveredHosts(t.Context(), results, runID))
+	require.NoError(t, engine.saveDiscoveredHosts(t.Context(), sweep{hosts: results}, runID, ""))
 	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestCompleteForDeviceMatching(t *testing.T) {
+	e := &Engine{}
+	ip := nmap.Address{Addr: "192.0.2.8", AddrType: "ipv4"}
+	mac := nmap.Address{Addr: "00:11:22:33:44:55", AddrType: addrTypeMac, Vendor: "Example"}
+	host := nmap.Host{Status: nmap.Status{State: "up", Reason: "arp-response"}, Addresses: []nmap.Address{ip, mac}}
+	second := host
+	second.Addresses = []nmap.Address{{Addr: "192.0.2.9", AddrType: "ipv4"}, mac, mac}
+	results := e.convertNmapResultsToDiscovery(&nmap.Run{Hosts: []nmap.Host{host, second}}, methodPing)
+	require.Len(t, results, 2)
+	assert.True(t, sweep{hosts: results[:1]}.completeForMatching())
+	assert.False(t, sweep{hosts: results}.completeForMatching())
+	assert.False(t, sweep{hosts: results[:1], truncated: true}.completeForMatching())
+	assert.False(t, sweep{hosts: results[:1], unprivileged: true}.completeForMatching())
+	results[0].Error = "incomplete result"
+	assert.False(t, sweep{hosts: results[:1]}.completeForMatching())
+}
+
+// A complete batch can look up a prior claim. With a truncated batch the
+// same report still becomes a sighting, without attempting a device link.
+func TestSaveDeviceMove(t *testing.T) {
+	const cidr = "192.0.2.0/24"
+	const mac = "00:11:22:33:44:55"
+	for _, tc := range []struct {
+		name            string
+		truncated, fail bool
+	}{
+		{"complete", false, false},
+		{"partial", true, false},
+		{"claim lookup failed", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			engine, mock := newEngine(t)
+			when := time.Now().UTC().Truncate(time.Second)
+			run, network, host := uuid.New(), uuid.New(), uuid.New()
+			hit := Result{IPAddress: net.ParseIP("192.0.2.75"), MACAddress: mac, Method: methodPing,
+				Status: db.HostStatusUp, response: db.DiscoveryResponseARP, observedAt: when}
+			mock.ExpectBegin()
+			mock.ExpectExec("SELECT id FROM networks").WillReturnResult(sqlmock.NewResult(0, 0))
+			mock.ExpectQuery("SELECT network_id,network::text").WillReturnRows(
+				sqlmock.NewRows([]string{"id", "network", "method", "start", "stopped", "matches"}).
+					AddRow(network, cidr, methodPing, when, false, true))
+			mock.ExpectQuery("SELECT host_id,outcome,candidate_id,report_digest").WillReturnError(sql.ErrNoRows)
+			mock.ExpectQuery("INSERT INTO hosts").WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(host))
+			expectLocalHistory(mock)
+			if !tc.truncated {
+				claim := mock.ExpectQuery("SELECT h.id,host.*pg_try_advisory_xact_lock").WithArgs(mac)
+				if tc.fail {
+					claim.WillReturnError(errors.New("lookup failed"))
+				} else {
+					claim.WillReturnError(sql.ErrNoRows)
+				}
+			}
+			if tc.fail {
+				mock.ExpectRollback()
+			} else {
+				mock.ExpectExec("INSERT INTO host_observations").WithArgs(host, hit.IPAddress.String(), nil, run,
+					"server", sqlmock.AnyArg(), "Scanorama server", when, mac, true, nil, network, cidr, methodPing,
+					db.DiscoveryResponseARP).WillReturnResult(sqlmock.NewResult(0, 1))
+				mock.ExpectExec("INSERT INTO discovery_inventory_receipts").WillReturnResult(sqlmock.NewResult(0, 1))
+				mock.ExpectCommit()
+			}
+			found := sweep{hosts: []Result{hit}, truncated: tc.truncated}
+			err := engine.saveDiscoveredHosts(t.Context(), found, run, cidr)
+			if tc.fail {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
 }
