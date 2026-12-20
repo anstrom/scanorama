@@ -440,6 +440,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/devices/{id}/address-assignments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List IP assignments for a device
+         * @description Current links precede past links. Each group is ordered by recording time, newest first.
+         *     Networks are snapshots at recording time. Missing linked_at means the link predates tracking.
+         *     Observation times cover retained sightings attributed to this device during the tracked interval.
+         *     Only use host_id for navigation when host_available is true.
+         */
+        get: operations["getDeviceAssignments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/devices/{id}/hosts/{host_id}": {
         parameters: {
             query?: never;
@@ -2617,6 +2640,11 @@ export interface components {
             trigger?: "online" | "offline" | "both";
             updated_at?: string;
         };
+        "db.AssignmentNetwork": {
+            cidr?: string;
+            id?: string;
+            name?: string;
+        };
         "db.AttachedHostSummary": {
             /**
              * @description DeviceType is the host's device type; "unknown" when unclassified.
@@ -2672,6 +2700,20 @@ export interface components {
             name?: string;
             notes?: string;
             updated_at?: string;
+        };
+        "db.DeviceAddressAssignment": {
+            /** @enum {string} */
+            end_reason?: "detached" | "reassigned" | "retired" | "address_changed" | "host_deleted";
+            ended_at?: string;
+            first_observed_at?: string;
+            host_available?: boolean;
+            host_id?: string;
+            id?: string;
+            ip_address?: string;
+            last_observed_at?: string;
+            linked_at?: string;
+            networks?: components["schemas"]["db.AssignmentNetwork"][];
+            recorded_at?: string;
         };
         "db.DeviceDecision": {
             /** @enum {string} */
@@ -3334,6 +3376,10 @@ export interface components {
             family?: string;
             generation?: string;
             name?: string;
+        };
+        "handlers.DeviceAssignmentsResponse": {
+            data?: components["schemas"]["db.DeviceAddressAssignment"][];
+            pagination?: components["schemas"]["handlers.PaginationInfo"];
         };
         "handlers.DeviceDecisionsResponse": {
             data?: components["schemas"]["db.DeviceDecision"][];
@@ -5956,6 +6002,70 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    getDeviceAssignments: {
+        parameters: {
+            query?: {
+                /** @description Page number */
+                page?: number;
+                /** @description Items per page */
+                page_size?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Device ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.DeviceAssignmentsResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
         };

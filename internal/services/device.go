@@ -22,6 +22,9 @@ type deviceRepository interface {
 	DetachHost(ctx context.Context, deviceID, hostID uuid.UUID) error
 	AcceptSuggestion(ctx context.Context, suggestionID uuid.UUID, actor db.DecisionActor) error
 	DismissSuggestion(ctx context.Context, suggestionID uuid.UUID, actor db.DecisionActor) error
+	GetDeviceAssignments(
+		ctx context.Context, id uuid.UUID, offset, limit int,
+	) ([]db.DeviceAddressAssignment, int64, error)
 	GetDeviceDecisions(ctx context.Context, hostID uuid.UUID, offset, limit int) ([]db.DeviceDecision, int64, error)
 }
 
@@ -100,4 +103,11 @@ func (s *DeviceService) GetDeviceDecisions(
 	ctx context.Context, hostID uuid.UUID, offset, limit int,
 ) ([]db.DeviceDecision, int64, error) {
 	return s.repo.GetDeviceDecisions(ctx, hostID, offset, limit)
+}
+
+// GetDeviceAssignments lists current and historical IP assignments for a device.
+func (s *DeviceService) GetDeviceAssignments(
+	ctx context.Context, id uuid.UUID, offset, limit int,
+) ([]db.DeviceAddressAssignment, int64, error) {
+	return s.repo.GetDeviceAssignments(ctx, id, offset, limit)
 }

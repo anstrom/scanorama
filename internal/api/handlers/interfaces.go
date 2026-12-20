@@ -182,6 +182,9 @@ type DeviceServicer interface {
 	DetachHost(ctx context.Context, deviceID, hostID uuid.UUID) error
 	AcceptSuggestion(ctx context.Context, suggestionID uuid.UUID, actor db.DecisionActor) error
 	DismissSuggestion(ctx context.Context, suggestionID uuid.UUID, actor db.DecisionActor) error
+	GetDeviceAssignments(
+		ctx context.Context, id uuid.UUID, offset, limit int,
+	) ([]db.DeviceAddressAssignment, int64, error)
 	GetDeviceDecisions(ctx context.Context, hostID uuid.UUID, offset, limit int) ([]db.DeviceDecision, int64, error)
 }
 

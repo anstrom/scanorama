@@ -15,13 +15,14 @@ import (
 
 // mockDeviceRepo is a test double for deviceRepository.
 type mockDeviceRepo struct {
-	device      *db.Device
-	createErr   error
-	getErr      error
-	deleteErr   error
-	acceptFn    func(context.Context, uuid.UUID, db.DecisionActor) error
-	dismissFn   func(context.Context, uuid.UUID, db.DecisionActor) error
-	decisionsFn func(context.Context, uuid.UUID, int, int) ([]db.DeviceDecision, int64, error)
+	device        *db.Device
+	createErr     error
+	getErr        error
+	deleteErr     error
+	acceptFn      func(context.Context, uuid.UUID, db.DecisionActor) error
+	dismissFn     func(context.Context, uuid.UUID, db.DecisionActor) error
+	assignmentsFn func(context.Context, uuid.UUID, int, int) ([]db.DeviceAddressAssignment, int64, error)
+	decisionsFn   func(context.Context, uuid.UUID, int, int) ([]db.DeviceDecision, int64, error)
 }
 
 func (m *mockDeviceRepo) ListDevices(_ context.Context) ([]db.DeviceSummary, error) {
@@ -171,4 +172,34 @@ func TestDeviceService_GetDeviceDecisions(t *testing.T) {
 	repoErr = errors.ErrNotFoundWithID("host", host.String())
 	_, _, err = svc.GetDeviceDecisions(ctx, host, 5, 5)
 	assert.ErrorIs(t, err, repoErr)
+}
+
+func (m *mockDeviceRepo) GetDeviceAssignments(
+	ctx context.Context, id uuid.UUID, offset, limit int,
+) ([]db.DeviceAddressAssignment, int64, error) {
+	return m.assignmentsFn(ctx, id, offset, limit)
+}
+
+func TestDeviceServiceAssignments(t *testing.T) {
+	want := uuid.New()
+	link := db.DeviceAddressAssignment{ID: uuid.New()}
+	repo := &mockDeviceRepo{assignmentsFn: func(ctx context.Context, id uuid.UUID, offset, limit int) (
+		[]db.DeviceAddressAssignment, int64, error,
+	) {
+		assert.Equal(t, t.Context(), ctx)
+		assert.Equal(t, want, id)
+		assert.Equal(t, 5, offset)
+		assert.Equal(t, 5, limit)
+		return []db.DeviceAddressAssignment{link}, 6, nil
+	}}
+	svc := NewDeviceService(repo, slog.Default())
+	rows, total, err := svc.GetDeviceAssignments(t.Context(), want, 5, 5)
+	require.NoError(t, err)
+	assert.EqualValues(t, 6, total)
+	assert.Equal(t, []db.DeviceAddressAssignment{link}, rows)
+	repo.assignmentsFn = func(context.Context, uuid.UUID, int, int) ([]db.DeviceAddressAssignment, int64, error) {
+		return nil, 0, errors.ErrNotFoundWithID("device", want.String())
+	}
+	_, _, err = svc.GetDeviceAssignments(t.Context(), want, 0, 5)
+	assert.True(t, errors.IsNotFound(err))
 }

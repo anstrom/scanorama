@@ -271,6 +271,46 @@ func (c *MockDeviceServicerDismissSuggestionCall) DoAndReturn(f func(context.Con
 	return c
 }
 
+// GetDeviceAssignments mocks base method.
+func (m *MockDeviceServicer) GetDeviceAssignments(ctx context.Context, id uuid.UUID, offset, limit int) ([]db.DeviceAddressAssignment, int64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetDeviceAssignments", ctx, id, offset, limit)
+	ret0, _ := ret[0].([]db.DeviceAddressAssignment)
+	ret1, _ := ret[1].(int64)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
+}
+
+// GetDeviceAssignments indicates an expected call of GetDeviceAssignments.
+func (mr *MockDeviceServicerMockRecorder) GetDeviceAssignments(ctx, id, offset, limit any) *MockDeviceServicerGetDeviceAssignmentsCall {
+	mr.mock.ctrl.T.Helper()
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetDeviceAssignments", reflect.TypeOf((*MockDeviceServicer)(nil).GetDeviceAssignments), ctx, id, offset, limit)
+	return &MockDeviceServicerGetDeviceAssignmentsCall{Call: call}
+}
+
+// MockDeviceServicerGetDeviceAssignmentsCall wrap *gomock.Call
+type MockDeviceServicerGetDeviceAssignmentsCall struct {
+	*gomock.Call
+}
+
+// Return rewrite *gomock.Call.Return
+func (c *MockDeviceServicerGetDeviceAssignmentsCall) Return(arg0 []db.DeviceAddressAssignment, arg1 int64, arg2 error) *MockDeviceServicerGetDeviceAssignmentsCall {
+	c.Call = c.Call.Return(arg0, arg1, arg2)
+	return c
+}
+
+// Do rewrite *gomock.Call.Do
+func (c *MockDeviceServicerGetDeviceAssignmentsCall) Do(f func(context.Context, uuid.UUID, int, int) ([]db.DeviceAddressAssignment, int64, error)) *MockDeviceServicerGetDeviceAssignmentsCall {
+	c.Call = c.Call.Do(f)
+	return c
+}
+
+// DoAndReturn rewrite *gomock.Call.DoAndReturn
+func (c *MockDeviceServicerGetDeviceAssignmentsCall) DoAndReturn(f func(context.Context, uuid.UUID, int, int) ([]db.DeviceAddressAssignment, int64, error)) *MockDeviceServicerGetDeviceAssignmentsCall {
+	c.Call = c.Call.DoAndReturn(f)
+	return c
+}
+
 // GetDeviceDecisions mocks base method.
 func (m *MockDeviceServicer) GetDeviceDecisions(ctx context.Context, hostID uuid.UUID, offset, limit int) ([]db.DeviceDecision, int64, error) {
 	m.ctrl.T.Helper()
