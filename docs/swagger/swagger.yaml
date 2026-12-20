@@ -97,6 +97,24 @@ definitions:
         example: 1.2.3
         type: string
     type: object
+  db.AddressReview:
+    properties:
+      ip_address:
+        type: string
+      records:
+        items:
+          $ref: '#/definitions/db.AddressReviewRecord'
+        type: array
+    type: object
+  db.AddressReviewRecord:
+    properties:
+      device_id:
+        type: string
+      host_id:
+        type: string
+      stored_ip:
+        type: string
+    type: object
   db.AlertRule:
     properties:
       channel_type:
@@ -1393,6 +1411,15 @@ definitions:
         items:
           $ref: '#/definitions/handlers.WebSocketMessage'
         type: array
+    type: object
+  handlers.AddressReviewsResponse:
+    properties:
+      data:
+        items:
+          $ref: '#/definitions/db.AddressReview'
+        type: array
+      pagination:
+        $ref: '#/definitions/handlers.PaginationInfo'
     type: object
   handlers.AlertRuleListResponse:
     properties:
@@ -4829,6 +4856,49 @@ paths:
       security:
       - ApiKeyAuth: []
       summary: Attach host to device
+      tags:
+      - Devices
+  /devices/reviews/address-prefixes:
+    get:
+      description: |-
+        Discovery and MAC enrichment skip new reports for IPs stored with a shortened prefix.
+        Each item includes all current records for one IP, including any full-length match.
+        Records show the original address with prefix and optional device link. No owner is selected.
+      operationId: listAddressReviews
+      parameters:
+      - default: 1
+        description: Page number
+        in: query
+        name: page
+        type: integer
+      - default: 50
+        description: IP addresses per page
+        in: query
+        maximum: 100
+        name: page_size
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.AddressReviewsResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: List IP addresses requiring prefix review
       tags:
       - Devices
   /devices/suggestions/{id}/accept:

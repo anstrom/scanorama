@@ -1252,6 +1252,67 @@
                 }
             }
         },
+        "/devices/reviews/address-prefixes": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Discovery and MAC enrichment skip new reports for IPs stored with a shortened prefix.\nEach item includes all current records for one IP, including any full-length match.\nRecords show the original address with prefix and optional device link. No owner is selected.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Devices"
+                ],
+                "summary": "List IP addresses requiring prefix review",
+                "operationId": "listAddressReviews",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "default": 1,
+                        "description": "Page number",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "maximum": 100,
+                        "type": "integer",
+                        "default": 50,
+                        "description": "IP addresses per page",
+                        "name": "page_size",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.AddressReviewsResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/devices/suggestions/{id}/accept": {
             "post": {
                 "security": [
@@ -10504,6 +10565,34 @@
                 }
             }
         },
+        "db.AddressReview": {
+            "type": "object",
+            "properties": {
+                "ip_address": {
+                    "type": "string"
+                },
+                "records": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/db.AddressReviewRecord"
+                    }
+                }
+            }
+        },
+        "db.AddressReviewRecord": {
+            "type": "object",
+            "properties": {
+                "device_id": {
+                    "type": "string"
+                },
+                "host_id": {
+                    "type": "string"
+                },
+                "stored_ip": {
+                    "type": "string"
+                }
+            }
+        },
         "db.AlertRule": {
             "type": "object",
             "properties": {
@@ -12409,6 +12498,20 @@
                     "items": {
                         "$ref": "#/definitions/handlers.WebSocketMessage"
                     }
+                }
+            }
+        },
+        "handlers.AddressReviewsResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/db.AddressReview"
+                    }
+                },
+                "pagination": {
+                    "$ref": "#/definitions/handlers.PaginationInfo"
                 }
             }
         },

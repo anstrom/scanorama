@@ -378,6 +378,7 @@ func (s *Server) setupDeviceRoutes(api *mux.Router, h *apihandlers.DeviceHandler
 	// Fixed-path routes must be registered before /devices/{id} to avoid mux ambiguity.
 	api.HandleFunc("/devices/suggestions/{id}/accept", h.AcceptSuggestion).Methods("POST")
 	api.HandleFunc("/devices/suggestions/{id}/dismiss", h.DismissSuggestion).Methods("POST")
+	api.HandleFunc("/devices/reviews/address-prefixes", h.ListAddressReviews).Methods("GET")
 	api.HandleFunc("/devices", h.ListDevices).Methods("GET")
 	api.HandleFunc("/devices", h.CreateDevice).Methods("POST")
 	api.HandleFunc("/devices/{id}/address-assignments", h.GetDeviceAssignments).Methods("GET")

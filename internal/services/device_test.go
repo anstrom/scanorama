@@ -15,6 +15,7 @@ import (
 
 // mockDeviceRepo is a test double for deviceRepository.
 type mockDeviceRepo struct {
+	reviewsFn     func(context.Context, int, int) ([]db.AddressReview, int64, error)
 	device        *db.Device
 	createErr     error
 	getErr        error
@@ -202,4 +203,28 @@ func TestDeviceServiceAssignments(t *testing.T) {
 	}
 	_, _, err = svc.GetDeviceAssignments(t.Context(), want, 0, 5)
 	assert.True(t, errors.IsNotFound(err))
+}
+
+func (m *mockDeviceRepo) ListAddressReviews(ctx context.Context, offset, limit int) ([]db.AddressReview, int64, error) {
+	return m.reviewsFn(ctx, offset, limit)
+}
+
+func TestDeviceServiceListAddressReviews(t *testing.T) {
+	want := []db.AddressReview{{IPAddress: "192.0.2.10"}}
+	repo := &mockDeviceRepo{reviewsFn: func(ctx context.Context, offset, limit int) ([]db.AddressReview, int64, error) {
+		assert.Equal(t, t.Context(), ctx)
+		assert.Equal(t, 5, offset)
+		assert.Equal(t, 5, limit)
+		return want, 6, nil
+	}}
+	svc := NewDeviceService(repo, slog.Default())
+	rows, total, err := svc.ListAddressReviews(t.Context(), 5, 5)
+	require.NoError(t, err)
+	assert.Equal(t, want, rows)
+	assert.EqualValues(t, 6, total)
+	repo.reviewsFn = func(context.Context, int, int) ([]db.AddressReview, int64, error) {
+		return nil, 0, assert.AnError
+	}
+	_, _, err = svc.ListAddressReviews(t.Context(), 0, 5)
+	require.ErrorIs(t, err, assert.AnError)
 }

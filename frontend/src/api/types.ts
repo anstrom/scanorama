@@ -372,6 +372,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/devices/reviews/address-prefixes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List IP addresses requiring prefix review
+         * @description Discovery and MAC enrichment skip new reports for IPs stored with a shortened prefix.
+         *     Each item includes all current records for one IP, including any full-length match.
+         *     Records show the original address with prefix and optional device link. No owner is selected.
+         */
+        get: operations["listAddressReviews"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/devices/suggestions/{id}/accept": {
         parameters: {
             query?: never;
@@ -2627,6 +2649,15 @@ export interface components {
             /** @example 1.2.3 */
             version?: string;
         };
+        "db.AddressReview": {
+            ip_address?: string;
+            records?: components["schemas"]["db.AddressReviewRecord"][];
+        };
+        "db.AddressReviewRecord": {
+            device_id?: string;
+            host_id?: string;
+            stored_ip?: string;
+        };
         "db.AlertRule": {
             channel_type?: string;
             channel_url?: string;
@@ -3260,6 +3291,10 @@ export interface components {
              *     /ws messages: scan_update, discovery_update and host_status_change.
              */
             events?: components["schemas"]["handlers.WebSocketMessage"][];
+        };
+        "handlers.AddressReviewsResponse": {
+            data?: components["schemas"]["db.AddressReview"][];
+            pagination?: components["schemas"]["handlers.PaginationInfo"];
         };
         "handlers.AlertRuleListResponse": {
             alert_rules?: components["schemas"]["db.AlertRule"][];
@@ -5663,6 +5698,58 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["db.Device"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    listAddressReviews: {
+        parameters: {
+            query?: {
+                /** @description Page number */
+                page?: number;
+                /** @description IP addresses per page */
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.AddressReviewsResponse"];
                 };
             };
             /** @description Bad Request */
