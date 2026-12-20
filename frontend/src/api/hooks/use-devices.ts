@@ -172,6 +172,21 @@ export function useDeviceAssignments(id: string, page: number) {
   });
 }
 
+export function useDeviceObservations(id: string, page: number) {
+  const query = { page, page_size: 5 };
+  return useQuery({
+    queryKey: ["devices", id, "observations", query],
+    queryFn: async () => {
+      const { data, error, response } = await api.GET("/devices/{id}/observations", {
+        params: { path: { id }, query },
+      });
+      if (error) throw new ApiError(response.status, error);
+      return data;
+    },
+    enabled: !!id,
+  });
+}
+
 // Host deletion or retirement can clear an entire review, even for unlinked hosts.
 export function useAddressReviews(page: number) {
   const query = { page, page_size: 5 };
