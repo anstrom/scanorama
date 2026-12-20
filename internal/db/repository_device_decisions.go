@@ -19,6 +19,23 @@ const (
 	decisionSeparate = "keep_separate"
 )
 
+// The caller supplies pair(host_id, device_id). Walk only predecessors of
+// this destination. A new reason can still reopen a direct dismissal on the
+// current device, but cannot overturn an earlier device's decision.
+const inheritedDismissalSQL = `EXISTS (
+    WITH RECURSIVE inherited(id) AS (
+        SELECT source_device_id FROM device_merges WHERE target_device_id=pair.device_id
+        UNION
+        SELECT m.source_device_id FROM device_merges m JOIN inherited i ON m.target_device_id=i.id
+    )
+    SELECT 1 FROM inherited i
+    WHERE EXISTS (SELECT 1 FROM device_suggestions ds
+        WHERE ds.host_id=pair.host_id AND ds.device_id=i.id AND ds.dismissed)
+    OR (SELECT action='keep_separate' FROM device_suggestion_decisions
+        WHERE host_id=pair.host_id AND device_id=i.id
+        ORDER BY decided_at DESC, suggestion_id DESC LIMIT 1)
+)`
+
 // AcceptSuggestion links the address to the proposed device and records the evidence.
 func (r *DeviceRepository) AcceptSuggestion(ctx context.Context, id uuid.UUID, actor DecisionActor) error {
 	return r.decideSuggestion(ctx, id, actor, decisionMerge)
@@ -60,6 +77,19 @@ func (r *DeviceRepository) decideSuggestion(
 			return errors.NewScanError(errors.CodeNotFound, "suggestion not found")
 		}
 		return errors.ErrConflictWithReason("host", "already attached to a device")
+	}
+	// A merge may have committed while the device lock was pending. Read
+	// inherited decisions in a fresh statement after the lock and replay check.
+	if action == decisionMerge {
+		var blocked bool
+		err = tx.GetContext(ctx, &blocked, `SELECT `+inheritedDismissalSQL+`
+            FROM (VALUES ($1::uuid,$2::uuid)) pair(host_id,device_id)`, hostID, deviceID)
+		if err != nil {
+			return sanitizeDBError("check inherited dismissal", err)
+		}
+		if blocked {
+			return errors.ErrConflictWithReason("host", "kept separate from a merged device")
+		}
 	}
 	if err := saveDecision(ctx, tx, id, actor, action); err != nil {
 		return err

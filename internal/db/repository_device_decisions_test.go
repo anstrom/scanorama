@@ -29,6 +29,10 @@ func TestSuggestionDecisionWrite(t *testing.T) {
 			mock.ExpectBegin()
 			mock.ExpectQuery(lockSuggestion).WithArgs(id).
 				WillReturnRows(sqlmock.NewRows([]string{"id", "device_id", "current"}).AddRow(host, device, nil))
+			if action == decisionMerge {
+				mock.ExpectQuery("WITH RECURSIVE inherited").WithArgs(host, device).
+					WillReturnRows(sqlmock.NewRows([]string{"blocked"}).AddRow(false))
+			}
 			mock.ExpectQuery(saveSuggestion).WithArgs(id, action, "oidc", "Pat", "", "issuer", "subject").
 				WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(id))
 			if action == decisionMerge {
@@ -105,6 +109,10 @@ func TestSuggestionDecisionRollback(t *testing.T) {
 					return
 				}
 				lock.WillReturnRows(sqlmock.NewRows([]string{"id", "device_id", "current"}).AddRow(host, device, nil))
+				if stage != "dismiss" {
+					mock.ExpectQuery("WITH RECURSIVE inherited").WithArgs(host, device).
+						WillReturnRows(sqlmock.NewRows([]string{"blocked"}).AddRow(false))
+				}
 				write := mock.ExpectQuery(saveSuggestion).WithArgs(id, sqlmock.AnyArg(), "config_key", "", "", "", "")
 				if stage == "record" {
 					write.WillReturnError(sql.ErrConnDone)
@@ -170,4 +178,26 @@ func TestGetDeviceDecisions(t *testing.T) {
 	_, _, err = repo.GetDeviceDecisions(ctx, host, 20, 10)
 	require.ErrorContains(t, err, "decode device decisions")
 	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestSuggestionInheritedGuard(t *testing.T) {
+	for _, fail := range []bool{false, true} {
+		database, mock := newMockDB(t)
+		id, host, device := uuid.New(), uuid.New(), uuid.New()
+		mock.ExpectBegin()
+		mock.ExpectQuery(lockSuggestion).WithArgs(id).
+			WillReturnRows(sqlmock.NewRows([]string{"id", "device_id", "current"}).AddRow(host, device, nil))
+		check := mock.ExpectQuery("WITH RECURSIVE inherited").WithArgs(host, device)
+		code := errors.CodeConflict
+		if fail {
+			check.WillReturnError(sql.ErrConnDone)
+			code = errors.CodeDatabaseQuery
+		} else {
+			check.WillReturnRows(sqlmock.NewRows([]string{"blocked"}).AddRow(true))
+		}
+		mock.ExpectRollback()
+		err := NewDeviceRepository(database).AcceptSuggestion(t.Context(), id, DecisionActor{Kind: "config_key"})
+		require.True(t, errors.IsCode(err, code), "%v", err)
+		require.NoError(t, mock.ExpectationsWereMet())
+	}
 }
