@@ -48,6 +48,7 @@ import type { HostResponse, HostWithDetails } from "./types";
 import { AlertsSection } from "./alerts-section";
 import { DeviceSection } from "./device-section";
 import { MetaRow } from "./meta-row";
+import { ObservationsSection } from "./observations-section";
 import { PortsAndServicesSection } from "./services-section";
 import { InterfacesSection, SNMPSection } from "./snmp-section";
 import { useBannerExpansion } from "./use-banner-expansion";
@@ -692,6 +693,8 @@ export function HostDetailPanel({
             host={h}
             onShowInterfaces={() => setDetailTab("interfaces")}
           />
+
+          <ObservationsSection key={host.id} hostId={host.id ?? ""} />
 
           {/* Scan History */}
           <section>
