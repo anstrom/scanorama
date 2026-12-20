@@ -44,6 +44,7 @@ func requestAddressDecisions(t *testing.T, svc HostServicer, id, query string, s
 
 func TestHostHandler_GetHostAddressDecisions(t *testing.T) {
 	hostID, newCandidate, oldCandidate, deviceID := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	replacedCandidate, replacement := uuid.New(), uuid.New()
 	runID, observerID := uuid.New(), uuid.New()
 	observed := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
 	decided := observed.Add(2 * time.Hour)
@@ -65,13 +66,23 @@ func TestHostHandler_GetHostAddressDecisions(t *testing.T) {
 		},
 		ActorKind: "oidc", DecidedAt: observed.Add(time.Hour),
 	}
+	// A replace snapshot names the host it created.
+	replaced := db.HostAddressDecisionRecord{
+		CandidateID: replacedCandidate, IPAddress: "192.0.2.7", Action: "replace",
+		IncumbentMAC: "02:00:00:00:00:02", CandidateMAC: "02:00:00:00:00:03", ReplacementHostID: &replacement,
+		Report: db.HostAddressReport{
+			ObservationKind: "scan", RunID: runID,
+			ObserverKind: "server", ObserverID: observerID, ObserverName: "Primary", ObservedAt: observed,
+		},
+		ActorKind: "oidc", DecidedAt: decided.Add(time.Hour),
+	}
 	svc := addressDecisionHistoryService{get: func(
 		_ context.Context, id uuid.UUID, offset, limit int,
 	) ([]db.HostAddressDecisionRecord, int64, error) {
 		assert.Equal(t, hostID, id)
 		assert.Equal(t, 4, offset)
 		assert.Equal(t, 2, limit)
-		return []db.HostAddressDecisionRecord{latest, older}, 6, nil
+		return []db.HostAddressDecisionRecord{replaced, latest, older}, 6, nil
 	}}
 	raw := requestAddressDecisions(t, svc, hostID.String(), "?page=3&page_size=2", http.StatusOK)
 	assert.Equal(t, map[string]any{
@@ -79,9 +90,15 @@ func TestHostHandler_GetHostAddressDecisions(t *testing.T) {
 	}, raw["pagination"])
 	data, ok := raw["data"].([]any)
 	require.True(t, ok)
-	require.Len(t, data, 2)
+	require.Len(t, data, 3)
 
-	first, ok := data[0].(map[string]any)
+	replacedRaw, ok := data[0].(map[string]any)
+	require.True(t, ok)
+	assert.Equal(t, "replace", replacedRaw["action"])
+	assert.Equal(t, replacement.String(), replacedRaw["replacement_host_id"])
+	assert.Equal(t, "02:00:00:00:00:03", replacedRaw["candidate_mac"])
+
+	first, ok := data[1].(map[string]any)
 	require.True(t, ok)
 	assert.Equal(t, map[string]any{
 		"candidate_id": newCandidate.String(), "ip_address": "192.0.2.7",
@@ -95,12 +112,12 @@ func TestHostHandler_GetHostAddressDecisions(t *testing.T) {
 		"actor_kind": "api_key", "decided_at": "2026-12-01T10:00:00Z",
 	}, first, "exact keys: no actor identifiers or evidence keys leak")
 
-	second, ok := data[1].(map[string]any)
+	second, ok := data[2].(map[string]any)
 	require.True(t, ok)
 	assert.Equal(t, oldCandidate.String(), second["candidate_id"])
 	assert.Equal(t, "oidc", second["actor_kind"])
 	assert.Equal(t, "2026-12-01T09:00:00Z", second["decided_at"])
-	for _, key := range []string{"incumbent_mac", "candidate_mac", "incumbent_device_id"} {
+	for _, key := range []string{"incumbent_mac", "candidate_mac", "incumbent_device_id", "replacement_host_id"} {
 		assert.NotContains(t, second, key)
 	}
 	report, ok := second["report"].(map[string]any)

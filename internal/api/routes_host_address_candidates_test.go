@@ -64,6 +64,14 @@ func TestHostAddressCandidateDecisionRoute(t *testing.T) {
 			strings.NewReader(`{"action":"`+action+`","evidence_version":"`+version+`"}`)))
 		require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
 	}
+	mac := "02:00:00:00:00:0a"
+	svc.EXPECT().DecideHostAddressCandidate(gomock.Any(), hostID, candidateID, db.HostAddressDecision{
+		Action: "replace", ConfirmedMAC: mac, EvidenceVersion: version,
+	}, db.DecisionActor{Kind: "unauthenticated"}).Return(nil)
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, httptest.NewRequest(http.MethodPost, path, strings.NewReader(
+		`{"action":"replace","confirmed_mac":"`+mac+`","evidence_version":"`+version+`"}`)))
+	require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
 
 	// Both UUID constraints reject malformed paths before handler validation.
 	for _, bad := range []string{
@@ -74,7 +82,7 @@ func TestHostAddressCandidateDecisionRoute(t *testing.T) {
 		router.ServeHTTP(w, httptest.NewRequest(http.MethodPost, bad, http.NoBody))
 		assert.Equal(t, http.StatusNotFound, w.Code, bad)
 	}
-	w := httptest.NewRecorder()
+	w = httptest.NewRecorder()
 	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, http.NoBody))
 	assert.Equal(t, http.StatusMethodNotAllowed, w.Code)
 }
