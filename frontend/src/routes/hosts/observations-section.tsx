@@ -75,6 +75,32 @@ function Summary({ observation }: { observation?: Observation | null }) {
   );
 }
 
+/** Show the source and time of the last accepted enrichment. */
+function EnrichmentSummary({
+  observation,
+}: {
+  observation: Observation | null;
+}) {
+  if (!observation) return <>No enrichment recorded</>;
+  const { observed_at, observed_mac } = observation;
+  return (
+    <>
+      <Observer observation={observation} />
+      {(observed_at || observed_mac) && (
+        <span className="block text-[11px]">
+          <ObservedAt value={observed_at} />
+          {observed_at && observed_mac && " · "}
+          {observed_mac && (
+            <span title="MAC address reported by this enrichment">
+              Reported MAC <span className="font-mono">{observed_mac}</span>
+            </span>
+          )}
+        </span>
+      )}
+    </>
+  );
+}
+
 function ObservationRow({ observation }: { observation: Observation }) {
   const {
     observed_at,
@@ -146,6 +172,14 @@ export function ObservationsSection({ hostId }: { hostId: string }) {
               label="Last observed by"
               value={<Summary observation={data?.last_observed_by} />}
             />
+            {data?.last_enriched_by !== undefined && (
+              <MetaRow
+                label="Last enriched by"
+                value={
+                  <EnrichmentSummary observation={data.last_enriched_by} />
+                }
+              />
+            )}
           </div>
           {observations.length === 0 ? (
             <p className="text-xs text-text-muted">
