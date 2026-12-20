@@ -79,14 +79,17 @@ function matchesSearch(device: DeviceSummary, term: string) {
   );
 }
 
-function TargetPicker({
+/** Searchable choice of an existing device, excluding sourceId. */
+export function TargetPicker({
   sourceId,
   target,
   onSelect,
+  label = "Destination device",
 }: {
-  sourceId: string;
+  sourceId?: string;
   target?: DeviceSummary;
   onSelect: (device: DeviceSummary | undefined) => void;
+  label?: string;
 }) {
   const devices = useDevices();
   const [search, setSearch] = useState("");
@@ -96,10 +99,14 @@ function TargetPicker({
     (d) => d.id && d.id !== sourceId && matchesSearch(d, term),
   );
   const shown = matches.slice(0, MAX_MATCHES);
+  const selected = shown.find((device) => device.id === target?.id);
+  useEffect(() => {
+    if (target && (!selected || selected.name !== target.name)) onSelect(undefined);
+  }, [target, selected, onSelect]);
   return (
     <div className="space-y-1">
       <label>
-        Destination device
+        {label}
         <input
           type="search"
           className={field}
@@ -125,12 +132,14 @@ function TargetPicker({
           </button>
         </p>
       ) : matches.length === 0 ? (
-        <p className="text-text-muted">No other device matches.</p>
+        <p className="text-text-muted">
+          {sourceId ? "No other device matches." : "No device matches."}
+        </p>
       ) : (
         <>
           <div
             role="radiogroup"
-            aria-label="Destination device"
+            aria-label={label}
             className="max-h-48 space-y-0.5 overflow-auto rounded border border-border p-1"
           >
             {shown.map((d) => (

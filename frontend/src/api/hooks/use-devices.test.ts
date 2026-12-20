@@ -18,6 +18,7 @@ import {
   useAcceptSuggestion,
   useDismissSuggestion,
   useCorrectDeviceAddress,
+  useIdentifyHost,
 } from "./use-devices";
 
 vi.mock("../client", () => ({
@@ -592,6 +593,61 @@ describe("useCorrectDeviceAddress", () => {
     await expect(
       actHook(async () => {
         await result.current.mutateAsync({ deviceId: "d1", hostId: "h1", body });
+      }),
+    ).rejects.toThrow("boom");
+    expect(invalidated()).toEqual([false, false, false]);
+  });
+});
+
+describe("useIdentifyHost", () => {
+  beforeEach(() => vi.resetAllMocks());
+
+  const body = { identity_revision: 0, reason: "fresh install", new_device_name: "Laptop" };
+  const keys = [["devices"], ["hosts", "h1"], ["discovery", "suggestions"]];
+
+  function setup() {
+    const hook = renderHookWithQuery(() => useIdentifyHost());
+    for (const key of keys) {
+      hook.queryClient.setQueryDefaults(key, { gcTime: Infinity });
+      hook.queryClient.setQueryData(key, {});
+    }
+    const invalidated = () =>
+      keys.map((key) => hook.queryClient.getQueryState(key)?.isInvalidated);
+    return { ...hook, invalidated };
+  }
+
+  it("posts the reviewed revision and refreshes hosts, devices and discovery", async () => {
+    mockPost.mockResolvedValue(okMut({ device_id: "d9" }));
+    const { result, actHook, invalidated } = setup();
+    let data: unknown;
+    await actHook(async () => {
+      data = await result.current.mutateAsync({ hostId: "h1", body });
+    });
+    expect(data).toEqual({ device_id: "d9" });
+    expect(mockPost).toHaveBeenCalledWith("/hosts/{hostId}/identify", {
+      params: { path: { hostId: "h1" } },
+      body,
+    });
+    expect(invalidated()).toEqual([true, true, true]);
+  });
+
+  it.each([409, 404])("refreshes caches when the review is stale (%i)", async (status) => {
+    mockPost.mockResolvedValue(failMut("changed", status));
+    const { result, actHook, invalidated } = setup();
+    await expect(
+      actHook(async () => {
+        await result.current.mutateAsync({ hostId: "h1", body });
+      }),
+    ).rejects.toMatchObject({ status });
+    expect(invalidated()).toEqual([true, true, true]);
+  });
+
+  it("leaves caches alone on other errors", async () => {
+    mockPost.mockResolvedValue(failMut("boom", 500));
+    const { result, actHook, invalidated } = setup();
+    await expect(
+      actHook(async () => {
+        await result.current.mutateAsync({ hostId: "h1", body });
       }),
     ).rejects.toThrow("boom");
     expect(invalidated()).toEqual([false, false, false]);

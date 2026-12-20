@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useAddressReviews, useDevices } from "../api/hooks/use-devices";
 import { useHosts } from "../api/hooks/use-hosts";
 import { parseFilterParam } from "../lib/filter-expr";
+import { markSessionKnown, markSignedIn, resetAuthForTests } from "../lib/auth";
 import { renderWithRouter } from "../test/utils";
 import { DeviceInventoryPage } from "./device-inventory";
 
@@ -42,6 +43,8 @@ function setupDefaultMocks() {
 describe("DeviceInventoryPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    resetAuthForTests();
+    markSessionKnown();
     setupDefaultMocks();
   });
 
@@ -318,5 +321,27 @@ describe("IP address prefix review", () => {
     await user.click(screen.getByRole("button", { name: "Retry" }));
     expect(refetch).toHaveBeenCalledOnce();
     expect(screen.getByText("Laptop")).toBeInTheDocument();
+  });
+
+  it("tells writers how to identify the first device", async () => {
+    devices([]);
+    await renderWithRouter(<DeviceInventoryPage />);
+    const guidance = screen.getByText(/To create the first device/);
+    expect(guidance).toHaveTextContent("choose Identify device on its Overview");
+    expect(guidance).toHaveTextContent("MAC ownership does not change");
+    const link = within(guidance).getByRole("link", { name: "unassigned address" });
+    const url = new URL(link.getAttribute("href")!, "http://localhost");
+    expect(url.pathname).toBe("/hosts");
+    expect(
+      parseFilterParam(url.searchParams.get("filter") ?? undefined)?.conditions,
+    ).toEqual([{ field: "device_assignment", cmp: "is", value: "unassigned" }]);
+  });
+
+  it("omits identification guidance for sessions that cannot write hosts", async () => {
+    markSignedIn({ display_name: "Ada", auth_method: "oidc", role: "readonly" });
+    devices([]);
+    await renderWithRouter(<DeviceInventoryPage />);
+    expect(screen.getByText(/No devices identified yet/)).toBeInTheDocument();
+    expect(screen.queryByText(/To create the first device/)).toBeNull();
   });
 });
