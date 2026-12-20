@@ -1,5 +1,6 @@
 import { X, Cpu, Wifi, Tag, Pencil, Trash2, Link2Off } from "lucide-react";
 import { DeviceObservationHistory } from "./device-observation-history";
+import { DeviceServiceHistory } from "./device-service-history";
 import { DeviceAddressHistory } from "./device-address-history";
 import { useState } from "react";
 import { Button } from "../components/button";
@@ -247,6 +248,7 @@ export function DeviceDetailPage({ id, onClose }: DeviceDetailPageProps) {
 
         <DeviceAddressHistory key={`assignments-${id}`} id={id} />
         <DeviceObservationHistory key={`observations-${id}`} id={id} />
+        <DeviceServiceHistory key={`services-${id}`} id={id} />
 
         {/* Delete */}
         {canDelete && <div className="pt-2 border-t border-border">

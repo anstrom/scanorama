@@ -10,6 +10,7 @@ vi.mock("../api/hooks/use-devices", () => ({
   useDevice: vi.fn(),
   useDeviceAssignments: vi.fn(),
   useDeviceObservations: vi.fn(),
+  useDeviceServiceHistory: vi.fn(),
   useDeleteDevice: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
   useDetachHost: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
   useUpdateDevice: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
@@ -19,7 +20,9 @@ vi.mock("../components/toast-provider", () => ({
   useToast: () => ({ toast: { success: vi.fn(), error: vi.fn() } }),
 }));
 
-import { useDevice, useDeviceAssignments, useDeviceObservations, useUpdateDevice } from "../api/hooks/use-devices";
+import {
+  useDevice, useDeviceAssignments, useDeviceObservations, useDeviceServiceHistory, useUpdateDevice,
+} from "../api/hooks/use-devices";
 const update = vi.fn();
 const mockUseDevice = vi.mocked(useDevice);
 
@@ -50,6 +53,9 @@ function setupDefaultMocks() {
   vi.mocked(useDeviceObservations).mockReturnValue({
     data: { data: [], pagination: { total_pages: 0 } }, isLoading: false, isError: false,
   } as unknown as ReturnType<typeof useDeviceObservations>);
+  vi.mocked(useDeviceServiceHistory).mockReturnValue({
+    data: { data: [], pagination: { total_pages: 0 } }, isLoading: false, isError: false,
+  } as unknown as ReturnType<typeof useDeviceServiceHistory>);
   vi.mocked(useDeviceAssignments).mockReturnValue({
     data: { data: [], pagination: { total_pages: 0 } }, isLoading: false, isError: false,
   } as unknown as ReturnType<typeof useDeviceAssignments>);
@@ -152,6 +158,21 @@ describe("DeviceDetailPage", () => {
     expect(toggle()).toHaveAttribute("aria-expanded", "false");
     await user.click(toggle());
     expect(useDeviceObservations).toHaveBeenLastCalledWith("d2", 1);
+  });
+
+  it("opens service history on its own and resets it on device change", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<DeviceDetailPage id="d1" />);
+    const toggle = () => screen.getByRole("button", { name: "Service history" });
+    expect(useDeviceServiceHistory).not.toHaveBeenCalled();
+    await user.click(toggle());
+    expect(useDeviceServiceHistory).toHaveBeenCalledWith("d1", 1);
+    expect(useDeviceObservations).not.toHaveBeenCalled();
+    expect(screen.getByText("No open ports recorded for this device.")).toBeInTheDocument();
+    rerender(<DeviceDetailPage id="d2" />);
+    expect(toggle()).toHaveAttribute("aria-expanded", "false");
+    await user.click(toggle());
+    expect(useDeviceServiceHistory).toHaveBeenLastCalledWith("d2", 1);
   });
 
   it("renders attached host IP and hostname", () => {

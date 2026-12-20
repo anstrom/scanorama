@@ -187,6 +187,22 @@ export function useDeviceObservations(id: string, page: number) {
   });
 }
 
+// Rows are the open ports each scan recorded for this device at the time, not its current state.
+export function useDeviceServiceHistory(id: string, page: number) {
+  const query = { page, page_size: 5 };
+  return useQuery({
+    queryKey: ["devices", id, "service-history", query],
+    queryFn: async () => {
+      const { data, error, response } = await api.GET("/devices/{id}/service-history", {
+        params: { path: { id }, query },
+      });
+      if (error) throw new ApiError(response.status, error);
+      return data;
+    },
+    enabled: !!id,
+  });
+}
+
 // Host deletion or retirement can clear an entire review, even for unlinked hosts.
 export function useAddressReviews(page: number) {
   const query = { page, page_size: 5 };
