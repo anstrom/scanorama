@@ -15,15 +15,16 @@ import (
 
 // mockDeviceRepo is a test double for deviceRepository.
 type mockDeviceRepo struct {
-	reviewsFn     func(context.Context, int, int) ([]db.AddressReview, int64, error)
-	device        *db.Device
-	createErr     error
-	getErr        error
-	deleteErr     error
-	acceptFn      func(context.Context, uuid.UUID, db.DecisionActor) error
-	dismissFn     func(context.Context, uuid.UUID, db.DecisionActor) error
-	assignmentsFn func(context.Context, uuid.UUID, int, int) ([]db.DeviceAddressAssignment, int64, error)
-	decisionsFn   func(context.Context, uuid.UUID, int, int) ([]db.DeviceDecision, int64, error)
+	reviewsFn      func(context.Context, int, int) ([]db.AddressReview, int64, error)
+	device         *db.Device
+	createErr      error
+	getErr         error
+	deleteErr      error
+	acceptFn       func(context.Context, uuid.UUID, db.DecisionActor) error
+	dismissFn      func(context.Context, uuid.UUID, db.DecisionActor) error
+	assignmentsFn  func(context.Context, uuid.UUID, int, int) ([]db.DeviceAddressAssignment, int64, error)
+	observationsFn func(context.Context, uuid.UUID, int, int) ([]db.DeviceObservation, int64, error)
+	decisionsFn    func(context.Context, uuid.UUID, int, int) ([]db.DeviceDecision, int64, error)
 }
 
 func (m *mockDeviceRepo) ListDevices(_ context.Context) ([]db.DeviceSummary, error) {
@@ -202,6 +203,36 @@ func TestDeviceServiceAssignments(t *testing.T) {
 		return nil, 0, errors.ErrNotFoundWithID("device", want.String())
 	}
 	_, _, err = svc.GetDeviceAssignments(t.Context(), want, 0, 5)
+	assert.True(t, errors.IsNotFound(err))
+}
+
+func (m *mockDeviceRepo) GetDeviceObservations(
+	ctx context.Context, id uuid.UUID, offset, limit int,
+) ([]db.DeviceObservation, int64, error) {
+	return m.observationsFn(ctx, id, offset, limit)
+}
+
+func TestDeviceServiceObservations(t *testing.T) {
+	want := uuid.New()
+	row := db.DeviceObservation{HostID: uuid.New()}
+	repo := &mockDeviceRepo{observationsFn: func(ctx context.Context, id uuid.UUID, offset, limit int) (
+		[]db.DeviceObservation, int64, error,
+	) {
+		assert.Equal(t, t.Context(), ctx)
+		assert.Equal(t, want, id)
+		assert.Equal(t, 5, offset)
+		assert.Equal(t, 5, limit)
+		return []db.DeviceObservation{row}, 6, nil
+	}}
+	svc := NewDeviceService(repo, slog.Default())
+	rows, total, err := svc.GetDeviceObservations(t.Context(), want, 5, 5)
+	require.NoError(t, err)
+	assert.EqualValues(t, 6, total)
+	assert.Equal(t, []db.DeviceObservation{row}, rows)
+	repo.observationsFn = func(context.Context, uuid.UUID, int, int) ([]db.DeviceObservation, int64, error) {
+		return nil, 0, errors.ErrNotFoundWithID("device", want.String())
+	}
+	_, _, err = svc.GetDeviceObservations(t.Context(), want, 0, 5)
 	assert.True(t, errors.IsNotFound(err))
 }
 

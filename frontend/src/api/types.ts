@@ -517,6 +517,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/devices/{id}/observations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List observations for a device
+         * @description Returns accepted sightings with this device ID at observation time, newest first.
+         *     Includes former addresses and the discovery that established a link. Later assignments
+         *     never add or move past observations. Reports without a device ID stay in host history.
+         *     A single run can report multiple addresses. The combination of host_id, observation_kind
+         *     and run_id identifies a sighting. The host may now belong to a different device.
+         *     Use run_available before linking to a scan or discovery job. Deleting a host removes its sightings.
+         */
+        get: operations["getDeviceObservations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/discovery": {
         parameters: {
             query?: never;
@@ -2837,6 +2862,28 @@ export interface components {
             /** @enum {string} */
             source?: "mdns" | "dns" | "snmp" | "netbios" | "user";
         };
+        "db.DeviceObservation": {
+            device_id_at_observation?: string | null;
+            /** @enum {string} */
+            discovery_method?: "icmp" | "ping" | "tcp" | "arp";
+            /** @enum {string} */
+            discovery_response?: "arp-response";
+            host_id?: string;
+            /** @enum {string} */
+            observation_kind?: "discovery" | "scan" | "enrichment";
+            observed_at?: string;
+            observed_ip?: string;
+            observed_mac?: string | null;
+            observed_network?: string;
+            observed_network_id?: string;
+            observer_id?: string;
+            /** @enum {string} */
+            observer_kind?: "server" | "agent";
+            observer_name?: string;
+            recorded_at?: string;
+            run_available?: boolean;
+            run_id?: string;
+        };
         "db.DeviceSuggestion": {
             confidence_reason?: string;
             confidence_score?: number;
@@ -3487,6 +3534,10 @@ export interface components {
         };
         "handlers.DeviceListResponse": {
             devices?: components["schemas"]["db.DeviceSummary"][];
+        };
+        "handlers.DeviceObservationsResponse": {
+            data?: components["schemas"]["db.DeviceObservation"][];
+            pagination?: components["schemas"]["handlers.PaginationInfo"];
         };
         "handlers.DeviceTypeCount": {
             count?: number;
@@ -6347,6 +6398,70 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    getDeviceObservations: {
+        parameters: {
+            query?: {
+                /** @description Page number */
+                page?: number;
+                /** @description Items per page */
+                page_size?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Device ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.DeviceObservationsResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
         };

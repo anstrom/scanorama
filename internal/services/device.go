@@ -26,6 +26,9 @@ type deviceRepository interface {
 	GetDeviceAssignments(
 		ctx context.Context, id uuid.UUID, offset, limit int,
 	) ([]db.DeviceAddressAssignment, int64, error)
+	GetDeviceObservations(
+		ctx context.Context, id uuid.UUID, offset, limit int,
+	) ([]db.DeviceObservation, int64, error)
 	GetDeviceDecisions(ctx context.Context, hostID uuid.UUID, offset, limit int) ([]db.DeviceDecision, int64, error)
 }
 
@@ -111,6 +114,13 @@ func (s *DeviceService) GetDeviceAssignments(
 	ctx context.Context, id uuid.UUID, offset, limit int,
 ) ([]db.DeviceAddressAssignment, int64, error) {
 	return s.repo.GetDeviceAssignments(ctx, id, offset, limit)
+}
+
+// GetDeviceObservations lists sightings attributed to this device when recorded.
+func (s *DeviceService) GetDeviceObservations(
+	ctx context.Context, id uuid.UUID, offset, limit int,
+) ([]db.DeviceObservation, int64, error) {
+	return s.repo.GetDeviceObservations(ctx, id, offset, limit)
 }
 
 // ListAddressReviews returns current records grouped by affected IP.

@@ -557,6 +557,57 @@ definitions:
         - user
         type: string
     type: object
+  db.DeviceObservation:
+    properties:
+      device_id_at_observation:
+        type: string
+        x-nullable: true
+      discovery_method:
+        enum:
+        - icmp
+        - ping
+        - tcp
+        - arp
+        type: string
+      discovery_response:
+        enum:
+        - arp-response
+        type: string
+      host_id:
+        type: string
+      observation_kind:
+        enum:
+        - discovery
+        - scan
+        - enrichment
+        type: string
+      observed_at:
+        type: string
+      observed_ip:
+        type: string
+      observed_mac:
+        type: string
+        x-nullable: true
+      observed_network:
+        type: string
+      observed_network_id:
+        type: string
+      observer_id:
+        type: string
+      observer_kind:
+        enum:
+        - server
+        - agent
+        type: string
+      observer_name:
+        type: string
+      recorded_at:
+        type: string
+      run_available:
+        type: boolean
+      run_id:
+        type: string
+    type: object
   db.DeviceSuggestion:
     properties:
       confidence_reason:
@@ -1925,6 +1976,15 @@ definitions:
         items:
           $ref: '#/definitions/db.DeviceSummary'
         type: array
+    type: object
+  handlers.DeviceObservationsResponse:
+    properties:
+      data:
+        items:
+          $ref: '#/definitions/db.DeviceObservation'
+        type: array
+      pagination:
+        $ref: '#/definitions/handlers.PaginationInfo'
     type: object
   handlers.DeviceTypeCount:
     properties:
@@ -5120,6 +5180,62 @@ paths:
       security:
       - ApiKeyAuth: []
       summary: Attach host to device
+      tags:
+      - Devices
+  /devices/{id}/observations:
+    get:
+      description: |-
+        Returns accepted sightings with this device ID at observation time, newest first.
+        Includes former addresses and the discovery that established a link. Later assignments
+        never add or move past observations. Reports without a device ID stay in host history.
+        A single run can report multiple addresses. The combination of host_id, observation_kind
+        and run_id identifies a sighting. The host may now belong to a different device.
+        Use run_available before linking to a scan or discovery job. Deleting a host removes its sightings.
+      operationId: getDeviceObservations
+      parameters:
+      - description: Device ID
+        format: uuid
+        in: path
+        name: id
+        required: true
+        type: string
+      - default: 1
+        description: Page number
+        in: query
+        name: page
+        type: integer
+      - default: 50
+        description: Items per page
+        in: query
+        maximum: 100
+        name: page_size
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.DeviceObservationsResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: List observations for a device
       tags:
       - Devices
   /devices/reviews/address-prefixes:

@@ -1824,6 +1824,81 @@ const docTemplate = `{
                 }
             }
         },
+        "/devices/{id}/observations": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Returns accepted sightings with this device ID at observation time, newest first.\nIncludes former addresses and the discovery that established a link. Later assignments\nnever add or move past observations. Reports without a device ID stay in host history.\nA single run can report multiple addresses. The combination of host_id, observation_kind\nand run_id identifies a sighting. The host may now belong to a different device.\nUse run_available before linking to a scan or discovery job. Deleting a host removes its sightings.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Devices"
+                ],
+                "summary": "List observations for a device",
+                "operationId": "getDeviceObservations",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Device ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "default": 1,
+                        "description": "Page number",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "maximum": 100,
+                        "type": "integer",
+                        "default": 50,
+                        "description": "Items per page",
+                        "name": "page_size",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DeviceObservationsResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/discovery": {
             "get": {
                 "security": [
@@ -11211,6 +11286,79 @@ const docTemplate = `{
                 }
             }
         },
+        "db.DeviceObservation": {
+            "type": "object",
+            "properties": {
+                "device_id_at_observation": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "discovery_method": {
+                    "type": "string",
+                    "enum": [
+                        "icmp",
+                        "ping",
+                        "tcp",
+                        "arp"
+                    ]
+                },
+                "discovery_response": {
+                    "type": "string",
+                    "enum": [
+                        "arp-response"
+                    ]
+                },
+                "host_id": {
+                    "type": "string"
+                },
+                "observation_kind": {
+                    "type": "string",
+                    "enum": [
+                        "discovery",
+                        "scan",
+                        "enrichment"
+                    ]
+                },
+                "observed_at": {
+                    "type": "string"
+                },
+                "observed_ip": {
+                    "type": "string"
+                },
+                "observed_mac": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "observed_network": {
+                    "type": "string"
+                },
+                "observed_network_id": {
+                    "type": "string"
+                },
+                "observer_id": {
+                    "type": "string"
+                },
+                "observer_kind": {
+                    "type": "string",
+                    "enum": [
+                        "server",
+                        "agent"
+                    ]
+                },
+                "observer_name": {
+                    "type": "string"
+                },
+                "recorded_at": {
+                    "type": "string"
+                },
+                "run_available": {
+                    "type": "boolean"
+                },
+                "run_id": {
+                    "type": "string"
+                }
+            }
+        },
         "db.DeviceSuggestion": {
             "type": "object",
             "properties": {
@@ -13164,6 +13312,20 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/db.DeviceSummary"
                     }
+                }
+            }
+        },
+        "handlers.DeviceObservationsResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/db.DeviceObservation"
+                    }
+                },
+                "pagination": {
+                    "$ref": "#/definitions/handlers.PaginationInfo"
                 }
             }
         },
