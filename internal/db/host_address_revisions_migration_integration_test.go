@@ -34,6 +34,7 @@ func TestHostAddressRevisionsMigration(t *testing.T) {
 		require.Equal(t, expected, revision)
 	}
 	checkRevision(0)
+	applyMigrationsAfter(ctx, t, database, migrator, migration)
 	f := &macConflictFixture{ctx: ctx, database: database, repo: NewHostRepository(database), host: owner}
 	report := f.report("02:00:00:00:00:02")
 	same, err := f.repo.RecordMACConflict(ctx, report)

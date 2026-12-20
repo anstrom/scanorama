@@ -14,7 +14,7 @@ import (
 )
 
 // HostObservation is a sighting of an address. Only RunAvailable is computed
-// at read time. Names and device links belong to the original observation.
+// at read time. Names, MACs and device links belong to the original observation.
 type HostObservation struct {
 	ObserverID            uuid.UUID  `json:"observer_id"`
 	ObserverKind          string     `json:"observer_kind" enums:"server,agent"`
@@ -25,6 +25,7 @@ type HostObservation struct {
 	RunID                 uuid.UUID  `json:"run_id"`
 	RunAvailable          bool       `json:"run_available"`
 	ObservedIP            string     `json:"observed_ip"`
+	ObservedMAC           *string    `json:"observed_mac" extensions:"x-nullable"`
 	DeviceIDAtObservation *uuid.UUID `json:"device_id_at_observation" extensions:"x-nullable"`
 }
 
@@ -42,7 +43,8 @@ const hostObservationHistorySQL = `
 	WITH sightings AS NOT MATERIALIZED (
 		SELECT observer_id, observer_kind, observer_name, observed_at AS sort_time, recorded_at,
 			to_char(observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS observed_at,
-			observation_kind, run_id, created_host, host(observed_ip) AS observed_ip, device_id_at_observation,
+			observation_kind, run_id, created_host, host(observed_ip) AS observed_ip,
+			observed_mac::text AS observed_mac, device_id_at_observation,
 			CASE observation_kind
 				WHEN 'discovery' THEN EXISTS (SELECT 1 FROM discovery_jobs WHERE id = o.run_id)
 				WHEN 'scan' THEN EXISTS (SELECT 1 FROM scan_jobs WHERE id = o.run_id)

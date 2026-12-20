@@ -104,10 +104,12 @@ func TestHostAddressMergeAcceptsReports(t *testing.T) {
 		assert.Equal(t, report.ObserverName, got.ObserverName)
 		assert.True(t, report.ObservedAt.Equal(got.ObservedAt), "%s", got.ObservedAt)
 		assert.Equal(t, macConflictIP, got.ObservedIP)
+		assert.Equal(t, &report.MAC, got.ObservedMAC)
 		assert.Equal(t, &f.device, got.DeviceIDAtObservation)
 	}
 	require.NotNil(t, history.LastObservedBy)
 	assert.Equal(t, latest.RunID, history.LastObservedBy.RunID)
+	assert.Equal(t, &latest.MAC, history.LastObservedBy.ObservedMAC)
 
 	record := f.addressHistory(t, f.host, 0, 5, 1)[0]
 	assert.Equal(t, id, record.CandidateID)
@@ -121,6 +123,60 @@ func TestHostAddressMergeAcceptsReports(t *testing.T) {
 	assert.Equal(t, kept, f.kept(t))
 	assert.Equal(t, macConflictCandidate, f.hostMAC(t))
 	assert.Equal(t, []string{macConflictIncumbent, macConflictCandidate}, f.knownMACs(t))
+}
+
+func TestHostAddressMergeHistoricalMAC(t *testing.T) {
+	f := newMACConflictFixture(t)
+	id, latest, _ := f.mergeSetup(t)
+	decision := f.reviewMerge(t)
+	actor := DecisionActor{Kind: "config_key"}
+	require.NoError(t, f.repo.DecideHostAddressCandidate(f.ctx, f.host, id, decision, actor))
+
+	// Neither an edit to the original row nor a new occupant of the same
+	// address can change what the observer reported.
+	_, err := f.database.ExecContext(f.ctx, `UPDATE hosts SET mac_address=$2, retired_at=NOW() WHERE id=$1`,
+		f.host, macConflictIncumbent)
+	require.NoError(t, err)
+	successor := inventoryExec(t, f.database, `INSERT INTO hosts(ip_address, mac_address)
+		VALUES ($1,'02:00:00:00:00:44') RETURNING id`, macConflictIP)
+	history := f.sightings(t)
+	require.Len(t, history.Data, 2)
+	for _, row := range history.Data {
+		assert.Equal(t, &latest.MAC, row.ObservedMAC)
+	}
+	require.NotNil(t, history.LastObservedBy)
+	assert.Equal(t, &latest.MAC, history.LastObservedBy.ObservedMAC)
+	current, err := f.repo.GetHostObservations(f.ctx, successor, 0, 1)
+	require.NoError(t, err)
+	assert.Empty(t, current.Data)
+	assert.Nil(t, current.LastObservedBy)
+}
+
+func TestHostAddressMergeReplayMAC(t *testing.T) {
+	f := newMACConflictFixture(t)
+	id, latest, older := f.mergeSetup(t)
+	decision := f.reviewMerge(t)
+	actor := DecisionActor{Kind: "config_key"}
+	require.NoError(t, f.repo.DecideHostAddressCandidate(f.ctx, f.host, id, decision, actor))
+
+	// Simulate a legacy merge with no snapshot and a contradictory snapshot.
+	_, err := f.database.ExecContext(f.ctx, `UPDATE host_observations
+		SET observed_mac=CASE WHEN run_id=$2 THEN NULL ELSE $3::macaddr END WHERE host_id=$1`,
+		f.host, latest.RunID, macConflictIncumbent)
+	require.NoError(t, err)
+	got, err := f.repo.RecordMACConflict(f.ctx, latest)
+	require.NoError(t, err)
+	assert.Equal(t, id, got)
+	_, err = f.repo.RecordMACConflict(f.ctx, older)
+	assert.True(t, apierrors.IsConflict(err), "%v", err)
+	require.NoError(t, f.repo.DecideHostAddressCandidate(f.ctx, f.host, id, decision, actor))
+	history := f.sightings(t)
+	require.Len(t, history.Data, 2)
+	assert.Nil(t, history.Data[0].ObservedMAC)
+	require.NotNil(t, history.LastObservedBy)
+	assert.Nil(t, history.LastObservedBy.ObservedMAC)
+	require.NotNil(t, history.Data[1].ObservedMAC)
+	assert.Equal(t, macConflictIncumbent, *history.Data[1].ObservedMAC)
 }
 
 func TestHostAddressMergeRetries(t *testing.T) {
