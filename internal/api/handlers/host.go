@@ -171,6 +171,10 @@ type HostResponse struct {
 	LastSeen   *time.Time            `json:"last_seen,omitempty"`
 	LastScanID *int64                `json:"last_scan_id,omitempty"`
 	ScanCount  int                   `json:"scan_count"`
+	// RetiredAt marks a historical record. Status and evidence belong to the former occupant.
+	RetiredAt *time.Time `json:"retired_at,omitempty"`
+	// CurrentHostID is present on a historical record only when its address currently has an owner.
+	CurrentHostID *uuid.UUID `json:"current_host_id,omitempty"`
 	// OpenPorts counts the ports whose latest state is open.
 	OpenPorts int `json:"open_ports"`
 	// ObservedPorts counts every port ever observed, whatever its latest state.
@@ -383,7 +387,9 @@ func (h *HostHandler) CreateHost(w http.ResponseWriter, r *http.Request) {
 // GetHost handles GET /api/v1/hosts/{id} - get a specific host.
 //
 //	@Summary	Get host
-//	@Description	Get host details by ID
+//	@Description	Get host details by ID, including read-only history for retired hosts.
+//	@Description	For retired hosts, current_host_id identifies the current occupant of the address, if any.
+//	@Description	It can differ from the immediate successor recorded in a replacement decision.
 //	@Tags	Hosts
 //	@Produce	json
 //	@Param	hostId path string true "Host ID" format(uuid)
@@ -1360,6 +1366,8 @@ func (h *HostHandler) hostToResponse(host *db.Host) HostResponse {
 		IPAddress:             host.IPAddress.String(),
 		Status:                host.Status,
 		FirstSeen:             host.FirstSeen,
+		RetiredAt:             host.RetiredAt,
+		CurrentHostID:         host.CurrentHostID,
 		CreatedAt:             host.FirstSeen,
 		UpdatedAt:             host.LastSeen,
 		CustomName:            host.CustomName,

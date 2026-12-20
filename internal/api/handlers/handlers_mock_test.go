@@ -1361,6 +1361,8 @@ func TestHostHandler_GetHost_Mock(t *testing.T) {
 		var resp map[string]interface{}
 		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
 		assert.Equal(t, id.String(), resp["id"])
+		assert.NotContains(t, resp, "retired_at")
+		assert.NotContains(t, resp, "current_host_id")
 	})
 
 	t.Run("returns 404 when not found", func(t *testing.T) {
@@ -3617,4 +3619,31 @@ func TestRequestToCreateDiscovery_StoresTheNetworkAddress(t *testing.T) {
 		Networks: []string{"192.168.1.37/24", "10.0.0.0/24"}, Method: "ping",
 	})
 	assert.Equal(t, []string{"192.168.1.0/24", "10.0.0.0/24"}, in.Networks)
+}
+
+func TestHostHandler_GetHost_History(t *testing.T) {
+	id, current := uuid.New(), uuid.New()
+	retiredAt := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	for _, owner := range []*uuid.UUID{nil, &current} {
+		h, store, ctrl := newHostHandlerWithMock(t)
+		host := makeHost(id, "192.0.2.84")
+		host.RetiredAt, host.CurrentHostID = &retiredAt, owner
+		store.EXPECT().GetHost(gomock.Any(), id).Return(host, nil)
+		router, _ := routerWithID(http.MethodGet, "/api/v1/hosts/{id}", h.GetHost)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/hosts/"+id.String(), http.NoBody))
+		ctrl.Finish()
+
+		require.Equal(t, http.StatusOK, w.Code)
+		var raw map[string]any
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
+		assert.Equal(t, id.String(), raw["id"])
+		assert.Equal(t, "up", raw["status"])
+		assert.Equal(t, retiredAt.Format(time.RFC3339), raw["retired_at"])
+		if owner == nil {
+			assert.NotContains(t, raw, "current_host_id")
+		} else {
+			assert.Equal(t, current.String(), raw["current_host_id"])
+		}
+	}
 }

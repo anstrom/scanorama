@@ -859,7 +859,9 @@ export interface paths {
         };
         /**
          * Get host
-         * @description Get host details by ID
+         * @description Get host details by ID, including read-only history for retired hosts.
+         *     For retired hosts, current_host_id identifies the current occupant of the address, if any.
+         *     It can differ from the immediate successor recorded in a replacement decision.
          */
         get: operations["getHost"];
         /**
@@ -2212,7 +2214,7 @@ export interface paths {
          * Refresh host identity
          * @description Queues an identity_enrichment scan for a host, probing mDNS/SNMP/DNS/TLS surfaces so post-scan
          *     enrichment can fill in name signals. Runs even when the host already has a usable name.
-         *     Returns 409 when the host is gone, ignored or covered by a network exclusion.
+         *     Returns 409 when the host is retired, gone, ignored or covered by a network exclusion.
          */
         post: operations["refreshHostIdentity"];
         delete?: never;
@@ -2230,7 +2232,7 @@ export interface paths {
         };
         /**
          * Evaluate next scan stage for a host
-         * @description Returns the recommended next scan stage for the specified host.
+         * @description Returns the recommended next scan stage for the specified host. Retired hosts always return skip.
          */
         get: operations["evaluateHostStage"];
         put?: never;
@@ -2253,7 +2255,7 @@ export interface paths {
         /**
          * Trigger Smart Scan for a host
          * @description Evaluates the host's knowledge gaps and queues the appropriate scan.
-         *     Returns 409 when the host is gone, ignored or covered by a network exclusion.
+         *     Returns 409 when the host is retired, gone, ignored or covered by a network exclusion.
          */
         post: operations["triggerSmartScan"];
         delete?: never;
@@ -3473,6 +3475,8 @@ export interface components {
             banners?: components["schemas"]["db.PortBanner"][];
             certificates?: components["schemas"]["db.Certificate"][];
             created_at?: string;
+            /** @description CurrentHostID is present on a historical record only when its address currently has an owner. */
+            current_host_id?: string;
             /** @description CustomName is the user-defined override (nil when unset). */
             custom_name?: string;
             description?: string;
@@ -3593,6 +3597,8 @@ export interface components {
             response_time_max_ms?: number;
             response_time_min_ms?: number;
             response_time_ms?: number;
+            /** @description RetiredAt marks a historical record. Status and evidence belong to the former occupant. */
+            retired_at?: string;
             scan_count?: number;
             /** @description Latest measured duration for this host in a completed scan. */
             scan_duration_ms?: number;

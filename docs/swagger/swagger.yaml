@@ -1935,6 +1935,10 @@ definitions:
         type: array
       created_at:
         type: string
+      current_host_id:
+        description: CurrentHostID is present on a historical record only when its
+          address currently has an owner.
+        type: string
       custom_name:
         description: CustomName is the user-defined override (nil when unset).
         type: string
@@ -2140,6 +2144,10 @@ definitions:
         type: integer
       response_time_ms:
         type: integer
+      retired_at:
+        description: RetiredAt marks a historical record. Status and evidence belong
+          to the former occupant.
+        type: string
       scan_count:
         type: integer
       scan_duration_ms:
@@ -5816,7 +5824,10 @@ paths:
       tags:
       - Hosts
     get:
-      description: Get host details by ID
+      description: |-
+        Get host details by ID, including read-only history for retired hosts.
+        For retired hosts, current_host_id identifies the current occupant of the address, if any.
+        It can differ from the immediate successor recorded in a replacement decision.
       operationId: getHost
       parameters:
       - description: Host ID
@@ -10056,7 +10067,7 @@ paths:
       description: |-
         Queues an identity_enrichment scan for a host, probing mDNS/SNMP/DNS/TLS surfaces so post-scan
         enrichment can fill in name signals. Runs even when the host already has a usable name.
-        Returns 409 when the host is gone, ignored or covered by a network exclusion.
+        Returns 409 when the host is retired, gone, ignored or covered by a network exclusion.
       operationId: refreshHostIdentity
       parameters:
       - description: Host UUID
@@ -10100,6 +10111,7 @@ paths:
   /smart-scan/hosts/{id}/stage:
     get:
       description: Returns the recommended next scan stage for the specified host.
+        Retired hosts always return skip.
       operationId: evaluateHostStage
       parameters:
       - description: Host UUID
@@ -10140,7 +10152,7 @@ paths:
     post:
       description: |-
         Evaluates the host's knowledge gaps and queues the appropriate scan.
-        Returns 409 when the host is gone, ignored or covered by a network exclusion.
+        Returns 409 when the host is retired, gone, ignored or covered by a network exclusion.
       operationId: triggerSmartScan
       parameters:
       - description: Host UUID

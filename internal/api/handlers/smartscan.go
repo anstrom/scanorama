@@ -76,7 +76,7 @@ func (h *SmartScanHandler) GetSuggestions(w http.ResponseWriter, r *http.Request
 // EvaluateHost handles GET /api/v1/smart-scan/hosts/{id}/stage.
 //
 //	@Summary	Evaluate next scan stage for a host
-//	@Description	Returns the recommended next scan stage for the specified host.
+//	@Description	Returns the recommended next scan stage for the specified host. Retired hosts always return skip.
 //	@Tags	Smart Scan
 //	@Produce	json
 //	@Param	id path string true "Host UUID" format(uuid)
@@ -113,7 +113,7 @@ func (h *SmartScanHandler) EvaluateHost(w http.ResponseWriter, r *http.Request) 
 //
 //	@Summary	Trigger Smart Scan for a host
 //	@Description	Evaluates the host's knowledge gaps and queues the appropriate scan.
-//	@Description	Returns 409 when the host is gone, ignored or covered by a network exclusion.
+//	@Description	Returns 409 when the host is retired, gone, ignored or covered by a network exclusion.
 //	@Tags	Smart Scan
 //	@Produce	json
 //	@Param	id path string true "Host UUID" format(uuid)
@@ -176,7 +176,7 @@ type triggerHostResponse struct {
 //	@Summary	Refresh host identity
 //	@Description	Queues an identity_enrichment scan for a host, probing mDNS/SNMP/DNS/TLS surfaces so post-scan
 //	@Description	enrichment can fill in name signals. Runs even when the host already has a usable name.
-//	@Description	Returns 409 when the host is gone, ignored or covered by a network exclusion.
+//	@Description	Returns 409 when the host is retired, gone, ignored or covered by a network exclusion.
 //	@Tags	Smart Scan
 //	@Produce	json
 //	@Param	id path string true "Host UUID" format(uuid)
