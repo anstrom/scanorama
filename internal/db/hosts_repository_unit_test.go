@@ -800,3 +800,22 @@ func TestSlowTargetsLookupFailure(t *testing.T) {
 	require.ErrorContains(t, err, "look up slow targets")
 	require.NoError(t, mock.ExpectationsWereMet())
 }
+
+func TestSlowInventoryRechecksTimingByHostID(t *testing.T) {
+	database, mock := newMockDB(t)
+	// The initial lookup saw the old occupant. Both queries must check the
+	// current host's own timing before counting or displaying the address.
+	const ip = "192.0.2.84"
+	const guard = `h.retired_at IS NULL AND EXISTS ` +
+		`\(SELECT FROM latest_host_scan_timing t WHERE t.host_id = h.id AND t.slow\)`
+	mock.ExpectQuery("SELECT host").WillReturnRows(sqlmock.NewRows([]string{"ip"}).AddRow(ip))
+	mock.ExpectQuery("SELECT COUNT.*" + guard).WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
+	mock.ExpectQuery(guard).WillReturnRows(sqlmock.NewRows([]string{"id"}))
+
+	page, total, err := NewHostRepository(database).ListHosts(
+		context.Background(), &HostFilters{SlowTargets: []string{ip}}, 0, 1)
+	require.NoError(t, err)
+	assert.Empty(t, page)
+	assert.Zero(t, total)
+	require.NoError(t, mock.ExpectationsWereMet())
+}

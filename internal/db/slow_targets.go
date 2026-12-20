@@ -35,7 +35,8 @@ func (r *HostRepository) slowTargetIPs(ctx context.Context, targets []string, pr
 	err := r.db.SelectContext(ctx, &ips, `
         SELECT host(h.ip_address)
         FROM hosts h JOIN latest_host_scan_timing t ON h.id = t.host_id
-        WHERE t.slow AND (h.ip_address <<= ANY($1::cidr[]) OR lower(rtrim(h.hostname,'.')) = ANY($2::text[]))
+        WHERE h.retired_at IS NULL AND t.slow
+          AND (h.ip_address <<= ANY($1::cidr[]) OR lower(rtrim(h.hostname,'.')) = ANY($2::text[]))
           AND (NOT $4 OR NOT EXISTS (
             SELECT FROM network_exclusions e LEFT JOIN networks n ON n.id = e.network_id
             WHERE e.enabled AND h.ip_address <<= e.excluded_cidr
@@ -82,7 +83,7 @@ func (r *HostRepository) CountBatchExclusions(
 ) (int, error) {
 	const query = `
 		SELECT COUNT(*) FROM hosts h
-		WHERE h.status = 'up'
+		WHERE h.retired_at IS NULL AND h.status = 'up'
 		  AND ($1 = '' OR h.ip_address <<= NULLIF($1, '')::cidr)
 		  AND ($2 = '' OR h.os_family = $2)
 		  AND (($3 = 0 AND $4::timestamptz IS NULL) OR h.knowledge_score < $3 OR h.last_seen < $4)
