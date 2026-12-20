@@ -899,6 +899,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/hosts/{hostId}/identity-decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List identity decisions for a host
+         * @description Return Merge and Keep separate decisions involving the host, newest first.
+         *     superseded_at marks decisions replaced by a later review of the same pair.
+         *     selected and other show the requested host and its peer immediately before the decision.
+         *     Differences are oriented to the selected host. Actor IDs are not returned.
+         */
+        get: operations["getHostIdentityDecisions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/hosts/{hostId}/identity-matches": {
         parameters: {
             query?: never;
@@ -2652,11 +2675,33 @@ export interface components {
             id?: string;
             name?: string;
         };
+        "db.HostIdentityAddress": {
+            device_id?: string;
+            device_name?: string;
+            host_id?: string;
+            ip_address?: string;
+        };
         "db.HostIdentityDecision": {
             /** @enum {string} */
             action: "merge" | "keep_separate";
             device_name?: string;
             evidence_version: string;
+        };
+        "db.HostIdentityDecisionRecord": {
+            /** @enum {string} */
+            action?: "merge" | "keep_separate";
+            /** @enum {string} */
+            actor_kind?: "api_key" | "oidc" | "config_key" | "unauthenticated";
+            created_device?: boolean;
+            decided_at?: string;
+            differences?: components["schemas"]["db.HostIdentityEvidence"][];
+            id?: string;
+            other?: components["schemas"]["db.HostIdentityAddress"];
+            result_device_id?: string;
+            result_device_name?: string;
+            selected?: components["schemas"]["db.HostIdentityAddress"];
+            shared?: components["schemas"]["db.HostIdentityEvidence"][];
+            superseded_at?: string;
         };
         "db.HostIdentityEvidence": {
             /** @enum {string} */
@@ -3231,6 +3276,10 @@ export interface components {
             color?: string;
             description?: string;
             name?: string;
+        };
+        "handlers.HostIdentityDecisionsResponse": {
+            data?: components["schemas"]["db.HostIdentityDecisionRecord"][];
+            pagination?: components["schemas"]["handlers.PaginationInfo"];
         };
         "handlers.HostIdentityMatchesResponse": {
             data?: components["schemas"]["db.HostIdentityMatch"][];
@@ -7714,6 +7763,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["handlers.DeviceDecisionsResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    getHostIdentityDecisions: {
+        parameters: {
+            query?: {
+                /** @description Page number */
+                page?: number;
+                /** @description Items per page */
+                page_size?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Host ID */
+                hostId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.HostIdentityDecisionsResponse"];
                 };
             };
             /** @description Bad Request */
