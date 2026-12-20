@@ -23,6 +23,9 @@ type deviceRepository interface {
 		change db.DeviceAddressCorrection, actor db.DecisionActor) (uuid.UUID, error)
 	IdentifyHost(ctx context.Context, hostID uuid.UUID,
 		change db.HostIdentification, actor db.DecisionActor) (uuid.UUID, error)
+	PreviewDeviceMerge(ctx context.Context, sourceID, targetID uuid.UUID) (*db.DeviceMergePreview, error)
+	MergeDevices(ctx context.Context, sourceID, targetID uuid.UUID,
+		change db.DeviceMergeRequest, actor db.DecisionActor) error
 	AttachHost(ctx context.Context, deviceID, hostID uuid.UUID) error
 	DetachHost(ctx context.Context, deviceID, hostID uuid.UUID) error
 	AcceptSuggestion(ctx context.Context, suggestionID uuid.UUID, actor db.DecisionActor) error
@@ -152,4 +155,17 @@ func (s *DeviceService) CorrectDeviceAddress(ctx context.Context, sourceID, host
 func (s *DeviceService) IdentifyHost(ctx context.Context, hostID uuid.UUID,
 	change db.HostIdentification, actor db.DecisionActor) (uuid.UUID, error) {
 	return s.repo.IdentifyHost(ctx, hostID, change, actor)
+}
+
+// PreviewDeviceMerge shows what merging source into target would change.
+func (s *DeviceService) PreviewDeviceMerge(
+	ctx context.Context, sourceID, targetID uuid.UUID,
+) (*db.DeviceMergePreview, error) {
+	return s.repo.PreviewDeviceMerge(ctx, sourceID, targetID)
+}
+
+// MergeDevices retires source into target after a reviewed preview.
+func (s *DeviceService) MergeDevices(ctx context.Context, sourceID, targetID uuid.UUID,
+	change db.DeviceMergeRequest, actor db.DecisionActor) error {
+	return s.repo.MergeDevices(ctx, sourceID, targetID, change, actor)
 }
