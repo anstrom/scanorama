@@ -104,12 +104,15 @@ type BulkDeviceTypeResponse struct {
 //	@Param	max_confidence query int false "With all_matching: inferred hosts at or below this confidence" minimum(0) maximum(100)
 //	@Param	os query string false "With all_matching: filter by OS family"
 //	@Param	network query string false "With all_matching: filter by IP address or CIDR range"
+//	@Param	slow_scan_id query string false "With all_matching, select slow hosts in the stored scan's target list. Omit slow_targets." format(uuid)
+//	@Param	slow_targets query string false "With all_matching, select slow hosts by comma-separated IPs, CIDRs or inventory names. Omit slow_scan_id."
 //	@Param	vendor query string false "With all_matching: filter by vendor"
 //	@Param	search query string false "With all_matching: search IP address and hostname"
 //	@Param	filter query string false "With all_matching: structured filter expression, JSON-encoded"
 //	@Success	200 {object} BulkDeviceTypeResponse
 //	@Failure	400 {object} ErrorResponse
 //	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse "Stored scan not found"
 //	@Failure	500 {object} ErrorResponse
 //	@Security	ApiKeyAuth
 //	@Router	/hosts/bulk/device-type [post]
@@ -157,7 +160,7 @@ func (h *HostHandler) BulkSetDeviceType(w http.ResponseWriter, r *http.Request) 
 // resolveBulkHostIDs returns the hosts a bulk request acts on: the listed
 // host_ids, or, with all_matching, every host the GET /hosts filters in the
 // query string select. Either way at most maxBulkHostIDs. It writes a 400
-// or 500 and returns false when the request is invalid or the lookup fails.
+// for invalid input, 404 for a missing scan or 500 if the lookup fails.
 func (h *HostHandler) resolveBulkHostIDs(
 	w http.ResponseWriter, r *http.Request, raw []string, allMatching bool,
 ) ([]uuid.UUID, bool) {
@@ -178,9 +181,10 @@ func (h *HostHandler) resolveBulkHostIDs(
 		return nil, false
 	}
 	// One more than the cap tells "exactly 500" from "too many".
-	ids, err := h.service.ListHostIDs(r.Context(), h.getHostFilters(r), maxBulkHostIDs+1)
+	filter := h.getHostFilters(r)
+	ids, err := h.service.ListHostIDs(r.Context(), filter, maxBulkHostIDs+1)
 	if err != nil {
-		handleDatabaseError(w, r, err, "list", entityTypeHosts, h.logger)
+		h.handleHostSelectionError(w, r, filter, err, "list")
 		return nil, false
 	}
 	if len(ids) > maxBulkHostIDs {
@@ -233,12 +237,15 @@ type ReclassifyAllResponse struct {
 //	@Param	max_confidence query int false "Only inferred hosts whose device type confidence is at most this value" minimum(0) maximum(100)
 //	@Param	os query string false "Filter by OS family"
 //	@Param	network query string false "Filter by IP address or CIDR range"
+//	@Param	slow_scan_id query string false "Select slow hosts in the stored scan's target list. Omit slow_targets." format(uuid)
+//	@Param	slow_targets query string false "Select slow hosts by comma-separated IPs, CIDRs or inventory names. Omit slow_scan_id."
 //	@Param	vendor query string false "Filter by vendor, case-insensitive substring"
 //	@Param	search query string false "Search IP address and hostname"
 //	@Param	filter query string false "Structured filter expression, JSON-encoded"
 //	@Success	202 {object} ReclassifyAllResponse
 //	@Failure	400 {object} ErrorResponse
 //	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse "Stored scan not found"
 //	@Failure	409 {object} ErrorResponse
 //	@Failure	500 {object} ErrorResponse
 //	@Failure	503 {object} ErrorResponse
@@ -254,15 +261,28 @@ func (h *HostHandler) ReclassifyAllDeviceTypes(w http.ResponseWriter, r *http.Re
 		writeError(w, r, http.StatusBadRequest, err)
 		return
 	}
-	n, err := h.reclassifier.Start(r.Context(), h.getHostFilters(r))
+	filter := h.getHostFilters(r)
+	n, err := h.reclassifier.Start(r.Context(), filter)
 	if errors.IsCode(err, errors.CodeCanceled) {
 		writeError(w, r, http.StatusServiceUnavailable, err)
 		return
 	}
 	if err != nil {
-		handleDatabaseError(w, r, err, "reclassify", entityTypeHosts, h.logger)
+		h.handleHostSelectionError(w, r, filter, err, "reclassify")
 		return
 	}
 	h.logger.Info("Device type reclassification started", "hosts", n)
 	writeJSON(w, r, http.StatusAccepted, ReclassifyAllResponse{Queued: n})
+}
+
+// A filter matching no hosts succeeds. The stored scan referenced by the
+// filter is the resource that may be missing.
+func (h *HostHandler) handleHostSelectionError(
+	w http.ResponseWriter, r *http.Request, filter *db.HostFilters, err error, operation string,
+) {
+	if filter.SlowScanID != nil && errors.IsNotFound(err) {
+		writeError(w, r, http.StatusNotFound, fmt.Errorf("stored scan not found"))
+		return
+	}
+	handleDatabaseError(w, r, err, operation, entityTypeHosts, h.logger)
 }

@@ -7229,6 +7229,10 @@ export interface operations {
                 os?: string;
                 /** @description With all_matching: filter by IP address or CIDR range */
                 network?: string;
+                /** @description With all_matching, select slow hosts in the stored scan's target list. Omit slow_targets. */
+                slow_scan_id?: string;
+                /** @description With all_matching, select slow hosts by comma-separated IPs, CIDRs or inventory names. Omit slow_scan_id. */
+                slow_targets?: string;
                 /** @description With all_matching: filter by vendor */
                 vendor?: string;
                 /** @description With all_matching: search IP address and hostname */
@@ -7274,6 +7278,15 @@ export interface operations {
                     "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
+            /** @description Stored scan not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
             /** @description Internal Server Error */
             500: {
                 headers: {
@@ -7300,6 +7313,10 @@ export interface operations {
                 os?: string;
                 /** @description With all_matching: filter by IP address or CIDR range */
                 network?: string;
+                /** @description With all_matching, select slow hosts in the stored scan's target list. Omit slow_targets. */
+                slow_scan_id?: string;
+                /** @description With all_matching, select slow hosts by comma-separated IPs, CIDRs or inventory names. Omit slow_scan_id. */
+                slow_targets?: string;
                 /** @description With all_matching: filter by vendor */
                 vendor?: string;
                 /** @description With all_matching: search IP address and hostname */
@@ -7338,6 +7355,15 @@ export interface operations {
             };
             /** @description Unauthorized */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Stored scan not found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -7423,6 +7449,10 @@ export interface operations {
                 os?: string;
                 /** @description Filter by IP address or CIDR range */
                 network?: string;
+                /** @description Select slow hosts in the stored scan's target list. Omit slow_targets. */
+                slow_scan_id?: string;
+                /** @description Select slow hosts by comma-separated IPs, CIDRs or inventory names. Omit slow_scan_id. */
+                slow_targets?: string;
                 /** @description Filter by vendor, case-insensitive substring */
                 vendor?: string;
                 /** @description Search IP address and hostname */
@@ -7456,6 +7486,15 @@ export interface operations {
             };
             /** @description Unauthorized */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Stored scan not found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

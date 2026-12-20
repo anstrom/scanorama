@@ -6612,6 +6612,17 @@ paths:
         in: query
         name: network
         type: string
+      - description: With all_matching, select slow hosts in the stored scan's target
+          list. Omit slow_targets.
+        format: uuid
+        in: query
+        name: slow_scan_id
+        type: string
+      - description: With all_matching, select slow hosts by comma-separated IPs,
+          CIDRs or inventory names. Omit slow_scan_id.
+        in: query
+        name: slow_targets
+        type: string
       - description: 'With all_matching: filter by vendor'
         in: query
         name: vendor
@@ -6637,6 +6648,10 @@ paths:
             $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Stored scan not found
           schema:
             $ref: '#/definitions/handlers.ErrorResponse'
         "500":
@@ -6721,6 +6736,17 @@ paths:
         in: query
         name: network
         type: string
+      - description: With all_matching, select slow hosts in the stored scan's target
+          list. Omit slow_targets.
+        format: uuid
+        in: query
+        name: slow_scan_id
+        type: string
+      - description: With all_matching, select slow hosts by comma-separated IPs,
+          CIDRs or inventory names. Omit slow_scan_id.
+        in: query
+        name: slow_targets
+        type: string
       - description: 'With all_matching: filter by vendor'
         in: query
         name: vendor
@@ -6746,6 +6772,10 @@ paths:
             $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Stored scan not found
           schema:
             $ref: '#/definitions/handlers.ErrorResponse'
         "500":
@@ -6863,6 +6893,16 @@ paths:
         in: query
         name: network
         type: string
+      - description: Select slow hosts in the stored scan's target list. Omit slow_targets.
+        format: uuid
+        in: query
+        name: slow_scan_id
+        type: string
+      - description: Select slow hosts by comma-separated IPs, CIDRs or inventory
+          names. Omit slow_scan_id.
+        in: query
+        name: slow_targets
+        type: string
       - description: Filter by vendor, case-insensitive substring
         in: query
         name: vendor
@@ -6888,6 +6928,10 @@ paths:
             $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Stored scan not found
           schema:
             $ref: '#/definitions/handlers.ErrorResponse'
         "409":
