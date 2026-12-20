@@ -8,6 +8,7 @@ import { markSessionKnown, markSignedIn, resetAuthForTests } from "../lib/auth";
 
 vi.mock("../api/hooks/use-devices", () => ({
   useDevice: vi.fn(),
+  useDeviceAssignments: vi.fn(),
   useDeleteDevice: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
   useDetachHost: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
   useUpdateDevice: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
@@ -17,7 +18,7 @@ vi.mock("../components/toast-provider", () => ({
   useToast: () => ({ toast: { success: vi.fn(), error: vi.fn() } }),
 }));
 
-import { useDevice } from "../api/hooks/use-devices";
+import { useDevice, useDeviceAssignments } from "../api/hooks/use-devices";
 const mockUseDevice = vi.mocked(useDevice);
 
 // ── Fixtures ──────────────────────────────────────────────────────────────────
@@ -40,6 +41,9 @@ const mockDevice = {
 };
 
 function setupDefaultMocks() {
+  vi.mocked(useDeviceAssignments).mockReturnValue({
+    data: { data: [], pagination: { total_pages: 0 } }, isLoading: false, isError: false,
+  } as unknown as ReturnType<typeof useDeviceAssignments>);
   mockUseDevice.mockReturnValue({
     data: mockDevice,
     isLoading: false,
@@ -94,6 +98,20 @@ describe("DeviceDetailPage", () => {
     render(<DeviceDetailPage id="d1" />);
     expect(screen.getByText("lab-pi.local")).toBeInTheDocument();
     expect(screen.getByText("mDNS")).toBeInTheDocument();
+  });
+
+  it("loads assignments only on demand and closes history on a device change", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<DeviceDetailPage id="d1" />);
+    const button = () => screen.getByRole("button", { name: "IP assignment history" });
+    expect(useDeviceAssignments).not.toHaveBeenCalled();
+    await user.click(button());
+    expect(useDeviceAssignments).toHaveBeenCalledWith("d1", 1);
+    expect(screen.getByText("No IP assignments recorded.")).toBeInTheDocument();
+    rerender(<DeviceDetailPage id="d2" />);
+    expect(button()).toHaveAttribute("aria-expanded", "false");
+    await user.click(button());
+    expect(useDeviceAssignments).toHaveBeenLastCalledWith("d2", 1);
   });
 
   it("renders attached host IP and hostname", () => {

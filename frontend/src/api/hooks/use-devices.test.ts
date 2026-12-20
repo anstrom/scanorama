@@ -4,6 +4,7 @@ import { renderHookWithQuery } from "../../test/utils";
 import {
   useDevices,
   useDevice,
+  useDeviceAssignments,
   useDeviceDecisions,
   useCreateDevice,
   useUpdateDevice,
@@ -358,5 +359,40 @@ describe("stale device suggestions", () => {
     ).rejects.toMatchObject({ status });
     expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
     expect(queryClient.getQueryState(history)?.isInvalidated).toBe(true);
+  });
+});
+
+describe("useDeviceAssignments", () => {
+  beforeEach(() => vi.resetAllMocks());
+
+  it("loads each device and page independently", async () => {
+    const row = { id: "assignment", ip_address: "192.0.2.5" };
+    mockGet.mockImplementationOnce(() => ok({ data: [row], pagination: { total_pages: 2 } }));
+    mockGet.mockImplementation(() => ok({ data: [] }));
+    let id = "d1";
+    let page = 1;
+    const { result, rerender } = renderHookWithQuery(() => useDeviceAssignments(id, page));
+    expect(result.current.isLoading).toBe(true);
+    await waitFor(() => expect(result.current.data?.data).toEqual([row]));
+    page = 2;
+    rerender();
+    expect(result.current.data).toBeUndefined();
+    await waitFor(() => expect(result.current.data?.data).toEqual([]));
+    id = "d2";
+    rerender();
+    expect(result.current.data).toBeUndefined();
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(mockGet).toHaveBeenLastCalledWith("/devices/{id}/address-assignments", {
+      params: { path: { id: "d2" }, query: { page: 2, page_size: 5 } },
+    });
+  });
+
+  it("surfaces an error and skips missing IDs", async () => {
+    mockGet.mockImplementation(() => fail("history unavailable"));
+    const { result } = renderHookWithQuery(() => useDeviceAssignments("", 1));
+    expect(result.current.fetchStatus).toBe("idle");
+    expect(mockGet).not.toHaveBeenCalled();
+    const active = renderHookWithQuery(() => useDeviceAssignments("d1", 1));
+    await waitFor(() => expect(active.result.current.error).toMatchObject({ status: 500, message: "history unavailable" }));
   });
 });
