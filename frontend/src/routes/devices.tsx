@@ -9,6 +9,7 @@ import { StatusBadge, Skeleton } from "../components";
 import { DeviceTypeBadge } from "../components/device-type-badge";
 import { deviceTypeForHosts } from "../lib/device-types";
 import { DeviceSettingsDialog } from "./device-settings";
+import { DeviceMergeDialog, MergeDeviceButton } from "./device-merge";
 import { formatRelativeTime } from "../lib/utils";
 import { useToast } from "../components/toast-provider";
 import { getErrorMessage } from "../api/errors";
@@ -76,6 +77,7 @@ export function DeviceDetailPage({ id: routeId, onClose }: DeviceDetailPageProps
   const id = routeId.toLowerCase();
   const { toast } = useToast();
   const [editing, setEditing] = useState<string>();
+  const [merging, setMerging] = useState<string>();
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
   const { data: device, isLoading, isError } = useDevice(id);
@@ -84,6 +86,7 @@ export function DeviceDetailPage({ id: routeId, onClose }: DeviceDetailPageProps
   const canEdit = useCan("PUT", `/devices/${id}`);
   const canDelete = useCan("DELETE", `/devices/${id}`);
   const canDetach = useCan("DELETE", `/devices/${id}/hosts/x`);
+  const canMerge = useCan("POST", `/devices/${id}/merge/x`);
 
   async function handleDelete() {
     try {
@@ -133,6 +136,7 @@ export function DeviceDetailPage({ id: routeId, onClose }: DeviceDetailPageProps
   const writable = !successorId;
   const mayEdit = canEdit && writable;
   const mayDetach = canDetach && writable;
+  const mayMerge = canMerge && writable;
   const mayDelete = canDelete && writable && !device.holds_merged_history;
 
   const knownMacs = device.known_macs ?? [];
@@ -153,6 +157,7 @@ export function DeviceDetailPage({ id: routeId, onClose }: DeviceDetailPageProps
             <DeviceTypeBadge type={deviceType.type} source={deviceType.source} />
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
+            {mayMerge && <MergeDeviceButton onReview={() => setMerging(id)} />}
             {mayEdit && (
               <button
                 type="button"
@@ -330,6 +335,13 @@ export function DeviceDetailPage({ id: routeId, onClose }: DeviceDetailPageProps
           id={id}
           device={device}
           onClose={() => setEditing(undefined)}
+        />
+      )}
+      {mayMerge && merging === id && (
+        <DeviceMergeDialog
+          deviceId={id}
+          deviceName={device.name ?? ""}
+          onClose={() => setMerging(undefined)}
         />
       )}
     </>
