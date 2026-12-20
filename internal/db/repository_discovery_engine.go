@@ -21,6 +21,8 @@ type DiscoveredHost struct {
 	Vendor         string
 	MACAddress     string
 	ResponseTimeMS int
+	RunID          uuid.UUID
+	ObservedAt     time.Time
 }
 
 // args returns the statement arguments shared by the insert and the update.
@@ -105,44 +107,68 @@ func (r *DiscoveryRepository) HostExistsByIP(ctx context.Context, ip string) (bo
 	return existingID != "", nil
 }
 
+const updateDiscoveredHostSQL = `
+	UPDATE hosts SET
+		status = $2,
+		discovery_method = $3,
+		last_seen = NOW(),
+		discovery_count = COALESCE(discovery_count, 0) + 1,
+		vendor = COALESCE($4, vendor),
+		mac_address = COALESCE($5::macaddr, mac_address),
+		timeout_count = 0,
+		response_time_ms = CASE WHEN $6::integer IS NOT NULL THEN $6::integer ELSE response_time_ms END,
+		response_time_min_ms = CASE WHEN $6::integer IS NOT NULL
+			THEN LEAST(COALESCE(response_time_min_ms, $6::integer), $6::integer)
+			ELSE response_time_min_ms END,
+		response_time_max_ms = CASE WHEN $6::integer IS NOT NULL
+			THEN GREATEST(COALESCE(response_time_max_ms, $6::integer), $6::integer)
+			ELSE response_time_max_ms END,
+		response_time_avg_ms = CASE WHEN $6::integer IS NOT NULL
+			THEN (COALESCE(response_time_avg_ms, 0) * COALESCE(discovery_count, 0) + $6::integer)
+			     / (COALESCE(discovery_count, 0) + 1)
+			ELSE response_time_avg_ms END
+	WHERE ip_address = $1`
+
+const updateObservedHostSQL = `WITH saved AS (` + updateDiscoveredHostSQL + discoveryObservationSQL
+
 // UpdateDiscoveredHost records a new sighting of a known host: it refreshes
 // status and last_seen, resets timeout_count and maintains the response time
 // statistics.
 func (r *DiscoveryRepository) UpdateDiscoveredHost(ctx context.Context, h *DiscoveredHost) error {
-	updateQuery := `
-				UPDATE hosts SET
-					status = $2,
-					discovery_method = $3,
-					last_seen = NOW(),
-					discovery_count = COALESCE(discovery_count, 0) + 1,
-					vendor = COALESCE($4, vendor),
-					mac_address = COALESCE($5::macaddr, mac_address),
-					timeout_count = 0,
-					response_time_ms = CASE WHEN $6::integer IS NOT NULL THEN $6::integer ELSE response_time_ms END,
-					response_time_min_ms = CASE WHEN $6::integer IS NOT NULL
-						THEN LEAST(COALESCE(response_time_min_ms, $6::integer), $6::integer)
-						ELSE response_time_min_ms END,
-					response_time_max_ms = CASE WHEN $6::integer IS NOT NULL
-						THEN GREATEST(COALESCE(response_time_max_ms, $6::integer), $6::integer)
-						ELSE response_time_max_ms END,
-					response_time_avg_ms = CASE WHEN $6::integer IS NOT NULL
-						THEN (COALESCE(response_time_avg_ms, 0) * COALESCE(discovery_count, 0) + $6::integer)
-						     / (COALESCE(discovery_count, 0) + 1)
-						ELSE response_time_avg_ms END
-				WHERE ip_address = $1`
-
-	_, err := r.db.ExecContext(ctx, updateQuery, h.args()...)
+	if h.confirmed() {
+		_, err := r.db.ExecContext(ctx, updateObservedHostSQL, append(h.args(), h.RunID, h.ObservedAt, false)...)
+		return err
+	}
+	_, err := r.db.ExecContext(ctx, updateDiscoveredHostSQL, h.args()...)
 	return err
 }
 
+const insertDiscoveredHostSQL = `
+	INSERT INTO hosts (ip_address, status, discovery_method, first_seen, last_seen, discovery_count,
+	                   vendor, mac_address,
+	                   response_time_ms, response_time_min_ms, response_time_max_ms, response_time_avg_ms)
+	VALUES ($1, $2, $3, NOW(), NOW(), 1, $4, $5::macaddr, $6, $6, $6, $6)`
+
+const insertObservedHostSQL = `WITH saved AS (` + insertDiscoveredHostSQL + discoveryObservationSQL
+
 // InsertDiscoveredHost stores a host seen for the first time.
 func (r *DiscoveryRepository) InsertDiscoveredHost(ctx context.Context, h *DiscoveredHost) error {
-	insertQuery := `
-				INSERT INTO hosts (ip_address, status, discovery_method, first_seen, last_seen, discovery_count,
-				                   vendor, mac_address,
-				                   response_time_ms, response_time_min_ms, response_time_max_ms, response_time_avg_ms)
-				VALUES ($1, $2, $3, NOW(), NOW(), 1, $4, $5::macaddr, $6, $6, $6, $6)`
-
-	_, err := r.db.ExecContext(ctx, insertQuery, h.args()...)
+	if h.confirmed() {
+		_, err := r.db.ExecContext(ctx, insertObservedHostSQL, append(h.args(), h.RunID, h.ObservedAt, true)...)
+		return err
+	}
+	_, err := r.db.ExecContext(ctx, insertDiscoveredHostSQL, h.args()...)
 	return err
+}
+
+// Return the identity from the host write in the same statement, before a
+// later relink can change it. Only the insert can claim creation.
+const discoveryObservationSQL = ` RETURNING id, ip_address, device_id)
+	INSERT INTO host_observations (host_id, observed_ip, device_id_at_observation,
+		observation_kind, run_id, observer_kind, observer_id, observer_name, observed_at, created_host)
+	SELECT id, ip_address, device_id, 'discovery', $7, ` + serverObserverSQL + `, $8, $9 FROM saved
+	ON CONFLICT (host_id, observation_kind, run_id) DO NOTHING`
+
+func (h *DiscoveredHost) confirmed() bool {
+	return h.RunID != uuid.Nil && !h.ObservedAt.IsZero() && h.Status == HostStatusUp && h.Method != DiscoveryMethodDNS
 }
