@@ -9,6 +9,7 @@ import (
 
 	sqlmock "github.com/DATA-DOG/go-sqlmock"
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -109,9 +110,10 @@ func TestGetDiscoveryDiff_Unit(t *testing.T) {
 				hostID3, "10.0.0.3", nil, "up", diffStrPtr("down"), nil, nil, now, now,
 			))
 
-		// 5. total count — 10 hosts → unchanged = 10 - 1 - 1 - 1 = 7
+		// 5. count excludes all three host IDs
 		mock.ExpectQuery("COUNT").
-			WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(10))
+			WithArgs(jobID, pq.Array([]uuid.UUID{hostID1, hostID2, hostID3})).
+			WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(7))
 
 		// 6. suggestions for new + changed hosts — empty in this case
 		expectEmptySuggestions(mock)
@@ -169,7 +171,7 @@ func TestGetDiscoveryDiff_Unit(t *testing.T) {
 		mock.ExpectQuery("DISTINCT ON").
 			WillReturnRows(sqlmock.NewRows(diffHostColumns))
 
-		// 5. total count: 5 → unchanged = 5
+		// 5. unchanged count: 5 → unchanged = 5
 		mock.ExpectQuery("COUNT").
 			WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(5))
 
@@ -192,9 +194,9 @@ func TestGetDiscoveryDiff_Unit(t *testing.T) {
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 
-	// ── unchanged count clamped to zero ───────────────────────────────────────
+	// ── no unchanged hosts ───────────────────────────────────────
 
-	t.Run("unchanged count clamped to zero when subset counts exceed total", func(t *testing.T) {
+	t.Run("no unchanged hosts remain after excluding event participants", func(t *testing.T) {
 		mockDB, mock := newMockDB(t)
 
 		hostID1 := uuid.New()
@@ -220,7 +222,7 @@ func TestGetDiscoveryDiff_Unit(t *testing.T) {
 		mock.ExpectQuery("DISTINCT ON").
 			WillReturnRows(sqlmock.NewRows(diffHostColumns))
 
-		// 5. total = 0 → 0 - 1 - 1 - 0 = -2, should be clamped to 0
+		// 5. neither host counts as unchanged
 		mock.ExpectQuery("COUNT").
 			WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
 
@@ -231,7 +233,7 @@ func TestGetDiscoveryDiff_Unit(t *testing.T) {
 
 		require.NoError(t, err)
 		require.NotNil(t, diff)
-		assert.Equal(t, 0, diff.UnchangedCount, "unchanged count should be clamped to 0, not negative")
+		assert.Equal(t, 0, diff.UnchangedCount)
 
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
@@ -267,7 +269,7 @@ func TestGetDiscoveryDiff_Unit(t *testing.T) {
 				hostID2, "10.0.0.2", nil, "up", diffStrPtr("down"), nil, nil, now, now,
 			))
 
-		// 5. total count: 5
+		// 5. unchanged count: 5
 		mock.ExpectQuery("COUNT").
 			WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(5))
 
@@ -295,4 +297,12 @@ func TestGetDiscoveryDiff_Unit(t *testing.T) {
 
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
+}
+
+func TestDiscoveryUnchangedCountError(t *testing.T) {
+	database, mock := newMockDB(t)
+	mock.ExpectQuery("COUNT").WillReturnError(fmt.Errorf("count failed"))
+	_, err := NewDiscoveryRepository(database).countUnchangedHosts(t.Context(), uuid.New())
+	require.Error(t, err)
+	require.NoError(t, mock.ExpectationsWereMet())
 }

@@ -481,20 +481,9 @@ func (r *DiscoveryRepository) GetDiscoveryDiff(ctx context.Context, jobID uuid.U
 		return nil, err
 	}
 
-	// ── total hosts in network ─────────────────────────────────────────────
-	var total int
-	if err := r.db.QueryRowContext(ctx, `
-		SELECT COUNT(*)
-		FROM hosts h
-		JOIN discovery_jobs dj ON dj.id = $1
-		WHERE h.ip_address <<= dj.network::cidr`, jobID,
-	).Scan(&total); err != nil {
-		return nil, sanitizeDBError("count total hosts for diff", err)
-	}
-
-	unchanged := total - len(newHosts) - len(goneHosts) - len(changedHosts)
-	if unchanged < 0 {
-		unchanged = 0
+	unchanged, err := r.countUnchangedHosts(ctx, jobID, newHosts, goneHosts, changedHosts)
+	if err != nil {
+		return nil, err
 	}
 
 	// ── device suggestions for new and changed hosts ────────────────────────
@@ -634,25 +623,41 @@ func (r *DiscoveryRepository) loadCompareRunInfo(
 	return &info, nil
 }
 
-// compareCountHosts returns the number of hosts currently within the network
-// of the given discovery job.
-func (r *DiscoveryRepository) compareCountHosts(ctx context.Context, jobID uuid.UUID) (int, error) {
-	var total int
+// countUnchangedHosts counts addresses held at the end of the run (now for
+// an open run). Exclude event participants by host ID. An event can belong
+// to a retired occupant or appear in multiple categories, so subtracting
+// the list lengths from the inventory size would undercount unrelated hosts.
+func (r *DiscoveryRepository) countUnchangedHosts(
+	ctx context.Context, jobID uuid.UUID, groups ...[]DiffHost,
+) (int, error) {
+	ids := make([]uuid.UUID, 0)
+	for _, group := range groups {
+		for i := range group {
+			ids = append(ids, group[i].ID)
+		}
+	}
+
+	var count int
 	err := r.db.QueryRowContext(ctx, `
 		SELECT COUNT(*) FROM hosts h
-		WHERE h.ip_address <<= (SELECT network::cidr FROM discovery_jobs WHERE id = $1)`, jobID,
-	).Scan(&total)
+		JOIN discovery_jobs dj ON dj.id = $1
+		WHERE h.ip_address <<= dj.network::cidr
+		  AND h.first_seen <= COALESCE(dj.completed_at, NOW())
+		  AND (h.retired_at IS NULL OR h.retired_at > COALESCE(dj.completed_at, NOW()))
+		  AND NOT EXISTS (SELECT 1 FROM unnest($2::uuid[]) AS events(id) WHERE events.id = h.id)`,
+		jobID, pq.Array(ids),
+	).Scan(&count)
 	if err != nil {
-		return 0, sanitizeDBError("count total hosts for compare", err)
+		return 0, sanitizeDBError("count unchanged hosts for discovery", err)
 	}
-	return total, nil
+	return count, nil
 }
 
 // CompareDiscoveryRuns computes the diff between two discovery runs
 // (jobA = baseline, jobB = current).
 // Returns ErrNotFound if either run doesn't exist, and a descriptive error if
 // the networks differ.
-// If jobA == jobB the result has all existing hosts as unchanged and empty
+// If jobA == jobB the result counts all hosts at run end as unchanged with empty
 // new/gone/changed slices.
 func (r *DiscoveryRepository) CompareDiscoveryRuns(
 	ctx context.Context, jobA, jobB uuid.UUID,
@@ -675,7 +680,7 @@ func (r *DiscoveryRepository) CompareDiscoveryRuns(
 
 	// Edge case: same run — all hosts unchanged, nothing new/gone/changed.
 	if jobA == jobB {
-		total, err := r.compareCountHosts(ctx, jobB)
+		total, err := r.countUnchangedHosts(ctx, jobB)
 		if err != nil {
 			return nil, err
 		}
@@ -738,14 +743,9 @@ func (r *DiscoveryRepository) CompareDiscoveryRuns(
 		return nil, err
 	}
 
-	total, err := r.compareCountHosts(ctx, jobB)
+	unchanged, err := r.countUnchangedHosts(ctx, jobB, newHosts, goneHosts, changedHosts)
 	if err != nil {
 		return nil, err
-	}
-
-	unchanged := total - len(newHosts) - len(goneHosts) - len(changedHosts)
-	if unchanged < 0 {
-		unchanged = 0
 	}
 
 	return &DiscoveryCompareDiff{
