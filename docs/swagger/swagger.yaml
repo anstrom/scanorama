@@ -251,6 +251,37 @@ definitions:
       updated_at:
         type: string
     type: object
+  db.DeviceDecision:
+    properties:
+      action:
+        enum:
+        - merge
+        - keep_separate
+        type: string
+      actor_kind:
+        enum:
+        - api_key
+        - oidc
+        - config_key
+        - unauthenticated
+        type: string
+      confidence_reason:
+        type: string
+      confidence_score:
+        type: integer
+      decided_at:
+        type: string
+      device_id:
+        type: string
+      device_name:
+        type: string
+      observed_ip:
+        type: string
+      suggested_at:
+        type: string
+      suggestion_id:
+        type: string
+    type: object
   db.DeviceDetail:
     properties:
       created_at:
@@ -1323,6 +1354,15 @@ definitions:
         type: string
       name:
         type: string
+    type: object
+  handlers.DeviceDecisionsResponse:
+    properties:
+      data:
+        items:
+          $ref: '#/definitions/db.DeviceDecision'
+        type: array
+      pagination:
+        $ref: '#/definitions/handlers.PaginationInfo'
     type: object
   handlers.DeviceListResponse:
     properties:
@@ -4399,8 +4439,8 @@ paths:
       - Devices
   /devices/suggestions/{id}/accept:
     post:
-      description: Accepts a device suggestion, attaching the host to the device and
-        removing the suggestion.
+      description: Links the host to the device and records the decision. Exact retries
+        have no effect.
       operationId: acceptDeviceSuggestion
       parameters:
       - description: Suggestion ID
@@ -4421,11 +4461,11 @@ paths:
           schema:
             $ref: '#/definitions/handlers.ErrorResponse'
         "404":
-          description: Not Found
+          description: Unknown or stale suggestion
           schema:
             $ref: '#/definitions/handlers.ErrorResponse'
         "409":
-          description: Host already linked to another device
+          description: Host already linked or suggestion resolved differently
           schema:
             $ref: '#/definitions/handlers.ErrorResponse'
         "500":
@@ -4439,7 +4479,8 @@ paths:
       - Devices
   /devices/suggestions/{id}/dismiss:
     post:
-      description: Keeps the host separate until the match reason changes.
+      description: Keeps the host separate until the match reason changes. Exact retries
+        have no effect.
       operationId: dismissDeviceSuggestion
       parameters:
       - description: Suggestion ID
@@ -4460,7 +4501,11 @@ paths:
           schema:
             $ref: '#/definitions/handlers.ErrorResponse'
         "404":
-          description: Not Found
+          description: Unknown or stale suggestion
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "409":
+          description: Suggestion resolved differently
           schema:
             $ref: '#/definitions/handlers.ErrorResponse'
         "500":
@@ -5614,6 +5659,57 @@ paths:
       security:
       - ApiKeyAuth: []
       summary: Update host
+      tags:
+      - Hosts
+  /hosts/{hostId}/device-decisions:
+    get:
+      description: List decisions newest first. Only the reviewer's authentication
+        method is public.
+      operationId: getDeviceDecisions
+      parameters:
+      - description: Host ID
+        format: uuid
+        in: path
+        name: hostId
+        required: true
+        type: string
+      - default: 1
+        description: Page number
+        in: query
+        name: page
+        type: integer
+      - default: 50
+        description: Items per page
+        in: query
+        maximum: 100
+        name: page_size
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.DeviceDecisionsResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: List device suggestion decisions for a host
       tags:
       - Hosts
   /hosts/{hostId}/networks:

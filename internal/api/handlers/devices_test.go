@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -17,6 +18,8 @@ import (
 	"go.uber.org/mock/gomock"
 
 	"github.com/anstrom/scanorama/internal/api/handlers/mocks"
+	"github.com/anstrom/scanorama/internal/api/middleware"
+	"github.com/anstrom/scanorama/internal/auth"
 	"github.com/anstrom/scanorama/internal/db"
 	apierrors "github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/metrics"
@@ -498,19 +501,17 @@ func TestDetachHost_NotFound(t *testing.T) {
 func TestAcceptSuggestion_Success(t *testing.T) {
 	h, svc, ctrl := newDeviceHandlerWithMock(t)
 	defer ctrl.Finish()
-
 	id := uuid.New()
+	key := &auth.APIKeyInfo{ID: uuid.NewString(), Name: "Operations"}
+	svc.EXPECT().AcceptSuggestion(gomock.Any(), id, db.DecisionActor{
+		Kind: auth.SessionMethodAPIKey, APIKeyID: key.ID, Name: key.Name,
+	}).Return(nil)
 
-	svc.EXPECT().
-		AcceptSuggestion(gomock.Any(), id).
-		Return(nil)
-
-	r := newDeviceRouter(h)
-	req := httptest.NewRequest(http.MethodPost,
-		"/devices/suggestions/"+id.String()+"/accept", nil)
+	req := httptest.NewRequest(http.MethodPost, "/devices/suggestions/"+id.String()+"/accept",
+		bytes.NewBufferString(`{"actor_kind":"oidc","actor_name":"Fake"}`))
+	req = req.WithContext(context.WithValue(req.Context(), middleware.APIKeyInfoKey, key))
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
+	newDeviceRouter(h).ServeHTTP(w, req)
 	assert.Equal(t, http.StatusNoContent, w.Code)
 }
 
@@ -518,7 +519,7 @@ func TestAcceptSuggestion_ConflictingDevice(t *testing.T) {
 	h, svc, ctrl := newDeviceHandlerWithMock(t)
 	defer ctrl.Finish()
 	id := uuid.New()
-	svc.EXPECT().AcceptSuggestion(gomock.Any(), id).
+	svc.EXPECT().AcceptSuggestion(gomock.Any(), id, db.DecisionActor{Kind: "unauthenticated"}).
 		Return(apierrors.NewScanError(apierrors.CodeConflict, "host already linked to another device"))
 	req := httptest.NewRequest(http.MethodPost, "/devices/suggestions/"+id.String()+"/accept", nil)
 	w := httptest.NewRecorder()
@@ -533,7 +534,7 @@ func TestAcceptSuggestion_NotFound(t *testing.T) {
 	id := uuid.New()
 
 	svc.EXPECT().
-		AcceptSuggestion(gomock.Any(), id).
+		AcceptSuggestion(gomock.Any(), id, db.DecisionActor{Kind: "unauthenticated"}).
 		Return(notFoundErr("suggestion", id.String()))
 
 	r := newDeviceRouter(h)
@@ -550,20 +551,33 @@ func TestAcceptSuggestion_NotFound(t *testing.T) {
 func TestDismissSuggestion_Success(t *testing.T) {
 	h, svc, ctrl := newDeviceHandlerWithMock(t)
 	defer ctrl.Finish()
-
 	id := uuid.New()
+	session := &auth.SessionInfo{
+		ID: uuid.NewString(), Method: auth.SessionMethodOIDC,
+		OIDCIssuer: "https://issuer.example", Subject: "reviewer", DisplayName: "Pat",
+	}
+	svc.EXPECT().DismissSuggestion(gomock.Any(), id, db.DecisionActor{
+		Kind: auth.SessionMethodOIDC, Name: session.DisplayName,
+		OIDCIssuer: session.OIDCIssuer, OIDCSubject: session.Subject,
+	}).Return(nil)
 
-	svc.EXPECT().
-		DismissSuggestion(gomock.Any(), id).
-		Return(nil)
-
-	r := newDeviceRouter(h)
-	req := httptest.NewRequest(http.MethodPost,
-		"/devices/suggestions/"+id.String()+"/dismiss", nil)
+	req := httptest.NewRequest(http.MethodPost, "/devices/suggestions/"+id.String()+"/dismiss", nil)
+	req = req.WithContext(context.WithValue(req.Context(), middleware.SessionInfoKey, session))
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
+	newDeviceRouter(h).ServeHTTP(w, req)
 	assert.Equal(t, http.StatusNoContent, w.Code)
+}
+
+func TestDismissSuggestion_ConflictingDecision(t *testing.T) {
+	h, svc, ctrl := newDeviceHandlerWithMock(t)
+	defer ctrl.Finish()
+	id := uuid.New()
+	svc.EXPECT().DismissSuggestion(gomock.Any(), id, db.DecisionActor{Kind: "unauthenticated"}).
+		Return(apierrors.ErrConflictWithReason("suggestion", "already resolved with a different decision"))
+	req := httptest.NewRequest(http.MethodPost, "/devices/suggestions/"+id.String()+"/dismiss", nil)
+	w := httptest.NewRecorder()
+	newDeviceRouter(h).ServeHTTP(w, req)
+	assert.Equal(t, http.StatusConflict, w.Code)
 }
 
 func TestDismissSuggestion_NotFound(t *testing.T) {
@@ -573,7 +587,7 @@ func TestDismissSuggestion_NotFound(t *testing.T) {
 	id := uuid.New()
 
 	svc.EXPECT().
-		DismissSuggestion(gomock.Any(), id).
+		DismissSuggestion(gomock.Any(), id, db.DecisionActor{Kind: "unauthenticated"}).
 		Return(notFoundErr("suggestion", id.String()))
 
 	r := newDeviceRouter(h)
@@ -691,7 +705,7 @@ func TestAcceptSuggestion_ServiceError(t *testing.T) {
 	id := uuid.New()
 
 	svc.EXPECT().
-		AcceptSuggestion(gomock.Any(), id).
+		AcceptSuggestion(gomock.Any(), id, db.DecisionActor{Kind: "unauthenticated"}).
 		Return(fmt.Errorf("database unavailable"))
 
 	r := newDeviceRouter(h)
@@ -723,7 +737,7 @@ func TestDismissSuggestion_ServiceError(t *testing.T) {
 	id := uuid.New()
 
 	svc.EXPECT().
-		DismissSuggestion(gomock.Any(), id).
+		DismissSuggestion(gomock.Any(), id, db.DecisionActor{Kind: "unauthenticated"}).
 		Return(fmt.Errorf("database unavailable"))
 
 	r := newDeviceRouter(h)
