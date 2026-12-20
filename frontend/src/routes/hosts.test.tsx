@@ -91,6 +91,10 @@ vi.mock("../api/hooks/use-host-identity-matches", () => ({
   useDecideHostIdentityMatch: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
 }));
 
+vi.mock("../api/hooks/use-host-address-candidates", () => ({
+  useHostAddressCandidates: vi.fn(),
+}));
+
 vi.mock("../api/hooks/use-host-observations", () => ({
   useHostObservations: vi.fn(() => ({
     data: { data: [], first_discovered_by: null, last_observed_by: null },
@@ -167,6 +171,7 @@ import {
   useHostIdentityDecisions,
   useHostIdentityMatches,
 } from "../api/hooks/use-host-identity-matches";
+import { useHostAddressCandidates } from "../api/hooks/use-host-address-candidates";
 import { useDetachHost, useDeviceDecisions } from "../api/hooks/use-devices";
 const mockUseDetachHost = vi.mocked(useDetachHost);
 
@@ -558,6 +563,9 @@ beforeEach(async () => {
   vi.mocked(useHostIdentityDecisions).mockReturnValue({
     data: { data: [] }, isLoading: false, isError: false,
   } as unknown as ReturnType<typeof useHostIdentityDecisions>);
+  vi.mocked(useHostAddressCandidates).mockReturnValue({
+    data: { data: [] }, isLoading: false, isError: false,
+  } as unknown as ReturnType<typeof useHostAddressCandidates>);
   vi.mocked(useDeviceDecisions).mockReturnValue({
     data: { data: [] }, isLoading: false, isError: false,
   } as unknown as ReturnType<typeof useDeviceDecisions>);
@@ -1243,6 +1251,43 @@ describe("HostsPage", () => {
       await userEvent.click(within(panel).getByRole("button", { name: "Next host" }));
       await userEvent.click(screen.getByRole("button", { name: "identity" }));
       expect(useHostIdentityMatches).toHaveBeenLastCalledWith("host-2", 1);
+    });
+
+    it("shows conflicting MAC reports above shared evidence only on the Identity tab", async () => {
+      vi.mocked(useHostAddressCandidates).mockReturnValue({
+        data: {
+          data: [{
+            id: "cand-1",
+            ip_address: "192.0.2.9",
+            incumbent_mac: "02:00:00:00:00:01",
+            candidate_mac: "02:00:00:00:00:02",
+            report_count: 1,
+          }],
+          pagination: { total_pages: 2 },
+        },
+        isLoading: false,
+        isError: false,
+      } as unknown as ReturnType<typeof useHostAddressCandidates>);
+      const panel = await openPanel();
+      expect(useHostAddressCandidates).not.toHaveBeenCalled();
+      await userEvent.click(within(panel).getByRole("button", { name: "identity" }));
+      expect(useHostAddressCandidates).toHaveBeenLastCalledWith("host-1", 1);
+      const pending = within(panel).getByRole("region", { name: "Conflicting MAC reports" });
+      expect(within(pending).getByText("02:00:00:00:00:02")).toBeInTheDocument();
+      const matches = within(panel).getByRole("region", { name: "Shared identity evidence" });
+      expect(pending.compareDocumentPosition(matches) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      await userEvent.click(within(pending).getByRole("button", { name: "Next page" }));
+      expect(useHostAddressCandidates).toHaveBeenLastCalledWith("host-1", 2);
+      await userEvent.click(within(panel).getByRole("button", { name: "Next host" }));
+      await userEvent.click(screen.getByRole("button", { name: "identity" }));
+      expect(useHostAddressCandidates).toHaveBeenLastCalledWith("host-2", 1);
+    });
+
+    it("hides conflicting MAC reports when the host has none", async () => {
+      const panel = await openPanel();
+      await userEvent.click(within(panel).getByRole("button", { name: "identity" }));
+      expect(within(panel).queryByRole("region", { name: "Conflicting MAC reports" })).not.toBeInTheDocument();
+      expect(within(panel).getByRole("region", { name: "Shared identity evidence" })).toBeInTheDocument();
     });
 
     it("loads address decision history only when opened and closes it on host change", async () => {
