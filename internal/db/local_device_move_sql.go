@@ -3,7 +3,7 @@ package db
 // Both reports must be from the same active network. Use only an earlier
 // completed run during this uninterrupted link, never the host's current
 // MAC or the device's MAC list alone. Preserve any ambiguity for review.
-const moveEvidenceSQL = `
+const moveEvidenceSQL = decisionDevicesCTE + `
 SELECT a.id, p.run_id
 FROM hosts h
 JOIN devices d ON d.id=h.device_id
@@ -42,7 +42,7 @@ WHERE h.id=$1 AND h.device_id=$2 AND h.mac_address=$3 AND h.retired_at IS NULL
     AND NOT EXISTS (SELECT 1 FROM device_address_assignments
         WHERE ip_address >>= $5::inet AND host(ip_address)::inet=$5)
     AND NOT EXISTS (SELECT 1 FROM device_suggestion_decisions
-        WHERE observed_ip=$5 AND device_id=$2 AND action='keep_separate')
+        WHERE observed_ip=$5 AND device_id IN (SELECT id FROM history_devices) AND action='keep_separate')
     AND NOT EXISTS (SELECT 1 FROM host_identity_decisions WHERE action='keep_separate'
         AND superseded_at IS NULL AND (ip_low=$5 OR ip_high=$5))
     AND NOT EXISTS (SELECT 1 FROM host_address_decisions

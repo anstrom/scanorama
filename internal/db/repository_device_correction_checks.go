@@ -130,11 +130,12 @@ func (c *deviceCorrection) checkAssignment(ctx context.Context) error {
 // host-to-device decision, or an active pair decision against any current
 // address of the target.
 func (c *deviceCorrection) checkKeepSeparate(ctx context.Context, target uuid.UUID) error {
-	const query = `SELECT
-		EXISTS (SELECT 1 FROM device_suggestions WHERE host_id=$1 AND device_id=$2 AND dismissed)
-		OR COALESCE((SELECT action = 'keep_separate' FROM device_suggestion_decisions
-			WHERE host_id=$1 AND device_id=$2 ORDER BY decided_at DESC, suggestion_id DESC LIMIT 1), FALSE)
-		OR EXISTS (SELECT 1 FROM host_identity_decisions i
+	const query = decisionDevicesCTE + `
+ SELECT EXISTS (SELECT 1 FROM history_devices d WHERE
+   EXISTS (SELECT 1 FROM device_suggestions WHERE host_id=$1 AND device_id=d.id AND dismissed)
+   OR (SELECT action='keep_separate' FROM device_suggestion_decisions
+       WHERE host_id=$1 AND device_id=d.id ORDER BY decided_at DESC, suggestion_id DESC LIMIT 1))
+  OR EXISTS (SELECT 1 FROM host_identity_decisions i
 			JOIN hosts o ON o.id = CASE WHEN i.host_low=$1 THEN i.host_high ELSE i.host_low END
 			WHERE $1 IN (i.host_low, i.host_high) AND i.action='keep_separate' AND i.superseded_at IS NULL
 				AND o.device_id=$2 AND o.retired_at IS NULL)`

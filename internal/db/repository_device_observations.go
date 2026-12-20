@@ -25,11 +25,16 @@ type DeviceObservation struct {
 
 // Follow only explicit merges toward their sources. UNION visits each ID once,
 // even if a malformed cycle exists. Moves and splits keep histories separate.
-const deviceHistoryCTE = `WITH RECURSIVE history_devices(id) AS (
- SELECT $1::uuid
+const historySources = `::uuid
  UNION
  SELECT m.source_device_id FROM device_merges m JOIN history_devices d ON m.target_device_id=d.id
-),`
+)`
+
+const deviceHistoryCTE = `WITH RECURSIVE history_devices(id) AS (SELECT $1` + historySources + ","
+
+// A dismissal against a predecessor still applies to the surviving device.
+// In the correction and discovery queries the target is the second parameter.
+const decisionDevicesCTE = `WITH RECURSIVE history_devices(id) AS (SELECT $2` + historySources
 
 // A linking discovery can predate the assignment itself. Use the recorded
 // device ID alone, never a time window or a host's current owner. The final
