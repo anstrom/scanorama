@@ -12,12 +12,15 @@ type HostObservationsResponse struct {
 	Pagination        PaginationInfo       `json:"pagination"`
 	FirstDiscoveredBy *db.HostObservation  `json:"first_discovered_by" extensions:"x-nullable"`
 	LastObservedBy    *db.HostObservation  `json:"last_observed_by" extensions:"x-nullable"`
+	LastEnrichedBy    *db.HostObservation  `json:"last_enriched_by" extensions:"x-nullable"`
 }
 
 // GetHostObservations handles GET /api/v1/hosts/{id}/observations.
 //
 //	@Summary	List host observations
 //	@Description	List sightings newest first. The full-history summaries are null when unknown.
+//	@Description	last_enriched_by is the latest accepted enrichment by observation time, independent
+//	@Description	of later scans or discovery. Reports held for review are excluded until accepted.
 //	@Description	Reviewed merges retain the reported MAC on each accepted observation.
 //	@Description	observed_mac is null when unrecorded. Later host edits never change it.
 //	@Tags	Hosts
@@ -60,6 +63,7 @@ func (h *HostHandler) GetHostObservations(w http.ResponseWriter, r *http.Request
 		Pagination:        newPaginationInfo(params, history.Total),
 		FirstDiscoveredBy: history.FirstDiscoveredBy,
 		LastObservedBy:    history.LastObservedBy,
+		LastEnrichedBy:    history.LastEnrichedBy,
 	})
 	if h.metrics != nil {
 		h.metrics.Counter("api_host_observations_retrieved_total", nil)

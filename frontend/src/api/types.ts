@@ -1108,6 +1108,8 @@ export interface paths {
         /**
          * List host observations
          * @description List sightings newest first. The full-history summaries are null when unknown.
+         *     last_enriched_by is the latest accepted enrichment by observation time, independent
+         *     of later scans or discovery. Reports held for review are excluded until accepted.
          *     Reviewed merges retain the reported MAC on each accepted observation.
          *     observed_mac is null when unrecorded. Later host edits never change it.
          */
@@ -3472,6 +3474,7 @@ export interface components {
         "handlers.HostObservationsResponse": {
             data?: components["schemas"]["db.HostObservation"][];
             first_discovered_by?: components["schemas"]["db.HostObservation"] | null;
+            last_enriched_by?: components["schemas"]["db.HostObservation"] | null;
             last_observed_by?: components["schemas"]["db.HostObservation"] | null;
             pagination?: components["schemas"]["handlers.PaginationInfo"];
         };

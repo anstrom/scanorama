@@ -52,7 +52,9 @@ func TestHostHandler_GetHostObservations(t *testing.T) {
 		ObservedIP: "192.0.2.5", ObservedMAC: &mac, DeviceIDAtObservation: &deviceID,
 	}
 	first := db.HostObservation{RunID: uuid.New(), ObservationKind: "discovery"}
-	last := db.HostObservation{RunID: uuid.New(), ObservationKind: "enrichment", ObservedMAC: &mac}
+	last := db.HostObservation{RunID: uuid.New(), ObservationKind: "scan", ObservedMAC: &mac}
+	enriched := db.HostObservation{RunID: uuid.New(), ObservationKind: "enrichment", ObserverName: "Branch",
+		ObservedAt: observed.Add(-time.Hour), ObservedMAC: &mac}
 	svc := observationService{get: func(
 		_ context.Context, id uuid.UUID, offset, limit int,
 	) (*db.HostObservationHistory, error) {
@@ -60,12 +62,13 @@ func TestHostHandler_GetHostObservations(t *testing.T) {
 		assert.Equal(t, 1, offset)
 		assert.Equal(t, 1, limit)
 		return &db.HostObservationHistory{
-			Data: []db.HostObservation{row}, Total: 3, FirstDiscoveredBy: &first, LastObservedBy: &last,
+			Data: []db.HostObservation{row}, Total: 4, FirstDiscoveredBy: &first,
+			LastObservedBy: &last, LastEnrichedBy: &enriched,
 		}, nil
 	}}
 	raw := getObservations(t, svc, hostID.String(), "?page=2&page_size=1", http.StatusOK)
 	assert.Equal(t, map[string]any{
-		"page": 2.0, "page_size": 1.0, "total_items": 3.0, "total_pages": 3.0,
+		"page": 2.0, "page_size": 1.0, "total_items": 4.0, "total_pages": 4.0,
 	}, raw["pagination"])
 	assert.Equal(t, []any{map[string]any{
 		"observer_id": row.ObserverID.String(), "observer_kind": "agent", "observer_name": "Branch office",
@@ -84,6 +87,13 @@ func TestHostHandler_GetHostObservations(t *testing.T) {
 	assert.Equal(t, mac, latest["observed_mac"])
 	assert.Contains(t, latest, "device_id_at_observation")
 	assert.Nil(t, latest["device_id_at_observation"])
+	enrichment, ok := raw["last_enriched_by"].(map[string]any)
+	require.True(t, ok)
+	assert.Equal(t, enriched.RunID.String(), enrichment["run_id"])
+	assert.Equal(t, "Branch", enrichment["observer_name"])
+	assert.Equal(t, "enrichment", enrichment["observation_kind"])
+	assert.Equal(t, "2026-09-15T09:30:00Z", enrichment["observed_at"])
+	assert.Equal(t, mac, enrichment["observed_mac"])
 }
 
 func TestHostHandler_GetHostObservations_Empty(t *testing.T) {
@@ -96,7 +106,7 @@ func TestHostHandler_GetHostObservations_Empty(t *testing.T) {
 	}}
 	raw := getObservations(t, svc, uuid.NewString(), "", http.StatusOK)
 	assert.Equal(t, map[string]any{
-		"data": []any{}, "first_discovered_by": nil, "last_observed_by": nil,
+		"data": []any{}, "first_discovered_by": nil, "last_observed_by": nil, "last_enriched_by": nil,
 		"pagination": map[string]any{"page": 1.0, "page_size": 50.0, "total_items": 0.0, "total_pages": 0.0},
 	}, raw)
 }

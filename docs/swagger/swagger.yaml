@@ -1892,6 +1892,10 @@ definitions:
         allOf:
         - $ref: '#/definitions/db.HostObservation'
         x-nullable: true
+      last_enriched_by:
+        allOf:
+        - $ref: '#/definitions/db.HostObservation'
+        x-nullable: true
       last_observed_by:
         allOf:
         - $ref: '#/definitions/db.HostObservation'
@@ -6419,6 +6423,8 @@ paths:
     get:
       description: |-
         List sightings newest first. The full-history summaries are null when unknown.
+        last_enriched_by is the latest accepted enrichment by observation time, independent
+        of later scans or discovery. Reports held for review are excluded until accepted.
         Reviewed merges retain the reported MAC on each accepted observation.
         observed_mac is null when unrecorded. Later host edits never change it.
       operationId: getHostObservations
