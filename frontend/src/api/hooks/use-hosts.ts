@@ -79,7 +79,10 @@ export function useUpdateHost() {
       body,
     }: {
       hostId: string;
-      body: { hostname?: string; tags?: string[]; notes?: string };
+      body: Pick<
+        components["schemas"]["handlers.HostUpdateRequest"],
+        "hostname" | "tags" | "notes" | "exclude_scheduled_scans"
+      >;
     }) => {
       const { data, error, response } = await api.PUT("/hosts/{hostId}", {
         params: { path: { hostId } },
@@ -88,9 +91,7 @@ export function useUpdateHost() {
       if (error) throw new ApiError(response.status, error);
       return data;
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["hosts"] });
-    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["hosts"] }),
   });
 }
 

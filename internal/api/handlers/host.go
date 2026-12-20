@@ -118,6 +118,8 @@ type HostUpdateRequest struct {
 	Tags *[]string `json:"tags,omitempty"`
 	// Active toggles scanning (ignore_scanning = !active).
 	Active *bool `json:"active,omitempty"`
+	// ExcludeScheduledScans skips scheduled scans and scheduled Smart scans only.
+	ExcludeScheduledScans *bool `json:"exclude_scheduled_scans,omitempty"`
 	// Notes sets the free-form host notes; an empty string clears them.
 	Notes *string `json:"notes,omitempty" maxLength:"10000"`
 
@@ -189,6 +191,8 @@ type HostResponse struct {
 	DNSRecords        []db.DNSRecord `json:"dns_records,omitempty"`
 	// IgnoreScanning is true when the host is excluded from automatic scans.
 	IgnoreScanning bool `json:"ignore_scanning"`
+	// ExcludeScheduledScans applies only when the scheduler selects targets.
+	ExcludeScheduledScans bool `json:"exclude_scheduled_scans"`
 	// DiscoveryMethod is how the host was first found.
 	DiscoveryMethod string `json:"discovery_method,omitempty"`
 	// DeviceID and DeviceName identify the device the host is attached to.
@@ -1184,7 +1188,7 @@ func (h *HostHandler) requestToCreateHost(req *HostRequest) db.CreateHostInput {
 // hostUpdateIsEmpty reports whether input would leave the host unchanged.
 func hostUpdateIsEmpty(input *db.UpdateHostInput) bool {
 	return input.Hostname == nil && input.OSFamily == nil && input.OSName == nil &&
-		input.Tags == nil && input.IgnoreScanning == nil && input.Notes == nil
+		input.Tags == nil && input.IgnoreScanning == nil && input.Notes == nil && input.ExcludeScheduledScans == nil
 }
 
 // validateHostUpdateRequest enforces the same length limits as host creation
@@ -1212,9 +1216,10 @@ func validateHostUpdateRequest(req *HostUpdateRequest) error {
 // for the DB layer. Only fields present in the request are set.
 func (h *HostHandler) requestToUpdateHost(req *HostUpdateRequest) db.UpdateHostInput {
 	input := db.UpdateHostInput{
-		Hostname: req.Hostname,
-		Tags:     req.Tags,
-		Notes:    req.Notes,
+		Hostname:              req.Hostname,
+		Tags:                  req.Tags,
+		Notes:                 req.Notes,
+		ExcludeScheduledScans: req.ExcludeScheduledScans,
 	}
 	// Empty OS strings have always meant "leave unchanged"; keep that.
 	if req.OS != nil && *req.OS != "" {
@@ -1331,19 +1336,20 @@ func populateResponseTimeFields(r *HostResponse, host *db.Host) {
 
 func (h *HostHandler) hostToResponse(host *db.Host) HostResponse {
 	response := HostResponse{
-		ID:             host.ID.String(),
-		IPAddress:      host.IPAddress.String(),
-		Status:         host.Status,
-		FirstSeen:      host.FirstSeen,
-		CreatedAt:      host.FirstSeen,
-		UpdatedAt:      host.LastSeen,
-		CustomName:     host.CustomName,
-		HostnameSource: host.HostnameSource,
-		NameCandidates: []NameCandidateResponse{},
-		DeviceName:     host.DeviceName,
-		IgnoreScanning: host.IgnoreScanning,
-		Banners:        []*db.PortBanner{},
-		Certificates:   []*db.Certificate{},
+		ID:                    host.ID.String(),
+		IPAddress:             host.IPAddress.String(),
+		Status:                host.Status,
+		FirstSeen:             host.FirstSeen,
+		CreatedAt:             host.FirstSeen,
+		UpdatedAt:             host.LastSeen,
+		CustomName:            host.CustomName,
+		HostnameSource:        host.HostnameSource,
+		NameCandidates:        []NameCandidateResponse{},
+		DeviceName:            host.DeviceName,
+		IgnoreScanning:        host.IgnoreScanning,
+		ExcludeScheduledScans: host.ExcludeScheduledScans,
+		Banners:               []*db.PortBanner{},
+		Certificates:          []*db.Certificate{},
 	}
 	if host.DeviceID != nil {
 		deviceID := host.DeviceID.String()
