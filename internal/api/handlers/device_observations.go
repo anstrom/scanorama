@@ -15,7 +15,7 @@ type DeviceObservationsResponse struct {
 // GetDeviceObservations handles GET /api/v1/devices/{id}/observations.
 //
 // @Summary List observations for a device
-// @Description Returns accepted sightings with this device ID at observation time, newest first.
+// @Description Returns accepted sightings attributed to this device or its merged predecessors, newest first.
 // @Description Includes former addresses and the discovery that established a link. Later assignments
 // @Description never add or move past observations. Reports without a device ID stay in host history.
 // @Description A single run can report multiple addresses. The combination of host_id, observation_kind

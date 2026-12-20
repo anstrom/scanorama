@@ -39,7 +39,8 @@ func TestDeviceAssignmentsRoute(t *testing.T) {
 	end := start.Add(time.Hour)
 	mac := "02:00:00:00:00:11"
 	svc.EXPECT().GetDeviceAssignments(gomock.Any(), id, 2, 2).Return([]db.DeviceAddressAssignment{
-		{ID: assignment, HostID: host, IPAddress: "192.0.2.5", RecordedAt: start, LinkedAt: &start,
+		{ID: assignment, RecordedDeviceID: id, HostID: host, IPAddress: "192.0.2.5", RecordedAt: start,
+			LinkedAt:         &start,
 			IdentityRevision: new(int64), CurrentMAC: &mac,
 			FirstObservedAt: &start, LastObservedAt: &start, HostAvailable: true,
 			Networks: []db.AssignmentNetwork{{ID: network, Name: "Lab", CIDR: "192.0.2.0/24"}}},
@@ -54,7 +55,8 @@ func TestDeviceAssignmentsRoute(t *testing.T) {
 	require.Len(t, rows, 2)
 	when := start.Format(time.RFC3339)
 	assert.Equal(t, map[string]any{
-		"id": assignment.String(), "host_id": host.String(), "ip_address": "192.0.2.5", "host_available": true,
+		"id": assignment.String(), "recorded_device_id": id.String(),
+		"host_id": host.String(), "ip_address": "192.0.2.5", "host_available": true,
 		"identity_revision": 0.0, "current_mac": mac,
 		"linked_at": when, "recorded_at": when, "first_observed_at": when, "last_observed_at": when,
 		"networks": []any{map[string]any{"id": network.String(), "name": "Lab", "cidr": "192.0.2.0/24"}},

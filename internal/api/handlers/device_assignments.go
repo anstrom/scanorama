@@ -18,9 +18,10 @@ type DeviceAssignmentsResponse struct {
 // GetDeviceAssignments handles GET /api/v1/devices/{id}/address-assignments.
 //
 //	@Summary	List IP assignments for a device
+//	@Description	Includes merged predecessors. recorded_device_id identifies the original device.
 //	@Description	Current links precede past links. Each group is ordered by recording time, newest first.
 //	@Description	Networks are snapshots at recording time. Missing linked_at means the link predates tracking.
-//	@Description	Observation times cover retained sightings attributed to this device during the tracked interval.
+//	@Description	Times cover retained sightings for the recorded device during the assignment.
 //	@Description	When present, automatic_link explains the original link using two discovery snapshots.
 //	@Description	The reports may predate the link. Missing evidence leaves the origin of a link unspecified.
 //	@Description	The earlier address and run IDs are historical references and may no longer be available.

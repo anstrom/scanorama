@@ -1628,7 +1628,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Current links precede past links. Each group is ordered by recording time, newest first.\nNetworks are snapshots at recording time. Missing linked_at means the link predates tracking.\nObservation times cover retained sightings attributed to this device during the tracked interval.\nWhen present, automatic_link explains the original link using two discovery snapshots.\nThe reports may predate the link. Missing evidence leaves the origin of a link unspecified.\nThe earlier address and run IDs are historical references and may no longer be available.\nOnly use host_id for navigation when host_available is true.",
+                "description": "Includes merged predecessors. recorded_device_id identifies the original device.\nCurrent links precede past links. Each group is ordered by recording time, newest first.\nNetworks are snapshots at recording time. Missing linked_at means the link predates tracking.\nTimes cover retained sightings for the recorded device during the assignment.\nWhen present, automatic_link explains the original link using two discovery snapshots.\nThe reports may predate the link. Missing evidence leaves the origin of a link unspecified.\nThe earlier address and run IDs are historical references and may no longer be available.\nOnly use host_id for navigation when host_available is true.",
                 "produces": [
                     "application/json"
                 ],
@@ -1923,7 +1923,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Returns accepted sightings with this device ID at observation time, newest first.\nIncludes former addresses and the discovery that established a link. Later assignments\nnever add or move past observations. Reports without a device ID stay in host history.\nA single run can report multiple addresses. The combination of host_id, observation_kind\nand run_id identifies a sighting. The host may now belong to a different device.\nUse run_available before linking to a scan or discovery job. Deleting a host removes its sightings.",
+                "description": "Returns accepted sightings attributed to this device or its merged predecessors, newest first.\nIncludes former addresses and the discovery that established a link. Later assignments\nnever add or move past observations. Reports without a device ID stay in host history.\nA single run can report multiple addresses. The combination of host_id, observation_kind\nand run_id identifies a sighting. The host may now belong to a different device.\nUse run_available before linking to a scan or discovery job. Deleting a host removes its sightings.",
                 "produces": [
                     "application/json"
                 ],
@@ -1998,7 +1998,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "One row per open port on each retained scan attributed to this device at observation time.\nIncludes former addresses and unnamed ports, newest scans first. Later links never transfer history.\nDeleting a scan or host removes its port results. This history does not indicate current availability.",
+                "description": "Includes merged predecessors. recorded_device_id identifies the original device.\nOne row per open port on each retained scan attributed to this device or its merged predecessors.\nIncludes former addresses and unnamed ports, newest scans first. Later links never transfer history.\nDeleting a scan or host removes its port results. This history does not indicate current availability.",
                 "produces": [
                     "application/json"
                 ],
@@ -11262,6 +11262,9 @@ const docTemplate = `{
                 },
                 "recorded_at": {
                     "type": "string"
+                },
+                "recorded_device_id": {
+                    "type": "string"
                 }
             }
         },
@@ -11559,6 +11562,9 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "protocol": {
+                    "type": "string"
+                },
+                "recorded_device_id": {
                     "type": "string"
                 },
                 "run_id": {

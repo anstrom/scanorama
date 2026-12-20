@@ -15,7 +15,8 @@ type DeviceServiceHistoryResponse struct {
 // GetDeviceServiceHistory handles GET /api/v1/devices/{id}/service-history.
 //
 // @Summary List service history for a device
-// @Description One row per open port on each retained scan attributed to this device at observation time.
+// @Description Includes merged predecessors. recorded_device_id identifies the original device.
+// @Description One row per open port on each retained scan attributed to this device or its merged predecessors.
 // @Description Includes former addresses and unnamed ports, newest scans first. Later links never transfer history.
 // @Description Deleting a scan or host removes its port results. This history does not indicate current availability.
 //

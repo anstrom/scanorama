@@ -38,7 +38,7 @@ func TestDeviceServiceHistoryRoute(t *testing.T) {
 	when := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	protocol, service, product, version := "tcp", "ssh", "OpenSSH", "9.8"
 	row := db.DeviceServiceRecord{
-		HostID: host, RunID: run, ObservedIP: "192.0.2.12", ObservedAt: when,
+		RecordedDeviceID: id, HostID: host, RunID: run, ObservedIP: "192.0.2.12", ObservedAt: when,
 		ObserverKind: "server", ObserverName: "Office", Port: 22, Protocol: &protocol,
 		ServiceName: &service, ServiceProduct: &product, ServiceVersion: &version,
 	}
@@ -51,7 +51,8 @@ func TestDeviceServiceHistoryRoute(t *testing.T) {
 	rows := raw["data"].([]any)
 	require.Len(t, rows, 2)
 	assert.Equal(t, map[string]any{
-		"host_id": host.String(), "observed_ip": "192.0.2.12",
+		"recorded_device_id": id.String(),
+		"host_id":            host.String(), "observed_ip": "192.0.2.12",
 		"run_id": run.String(), "observed_at": when.Format(time.RFC3339),
 		"observer_kind": "server", "observer_name": "Office", "port": 22.0,
 		"protocol": protocol, "service_name": service, "service_product": product, "service_version": version,

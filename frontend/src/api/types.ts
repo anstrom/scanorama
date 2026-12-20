@@ -476,9 +476,10 @@ export interface paths {
         };
         /**
          * List IP assignments for a device
-         * @description Current links precede past links. Each group is ordered by recording time, newest first.
+         * @description Includes merged predecessors. recorded_device_id identifies the original device.
+         *     Current links precede past links. Each group is ordered by recording time, newest first.
          *     Networks are snapshots at recording time. Missing linked_at means the link predates tracking.
-         *     Observation times cover retained sightings attributed to this device during the tracked interval.
+         *     Times cover retained sightings for the recorded device during the assignment.
          *     When present, automatic_link explains the original link using two discovery snapshots.
          *     The reports may predate the link. Missing evidence leaves the origin of a link unspecified.
          *     The earlier address and run IDs are historical references and may no longer be available.
@@ -550,7 +551,7 @@ export interface paths {
         };
         /**
          * List observations for a device
-         * @description Returns accepted sightings with this device ID at observation time, newest first.
+         * @description Returns accepted sightings attributed to this device or its merged predecessors, newest first.
          *     Includes former addresses and the discovery that established a link. Later assignments
          *     never add or move past observations. Reports without a device ID stay in host history.
          *     A single run can report multiple addresses. The combination of host_id, observation_kind
@@ -575,7 +576,8 @@ export interface paths {
         };
         /**
          * List service history for a device
-         * @description One row per open port on each retained scan attributed to this device at observation time.
+         * @description Includes merged predecessors. recorded_device_id identifies the original device.
+         *     One row per open port on each retained scan attributed to this device or its merged predecessors.
          *     Includes former addresses and unnamed ports, newest scans first. Later links never transfer history.
          *     Deleting a scan or host removes its port results. This history does not indicate current availability.
          */
@@ -2861,6 +2863,7 @@ export interface components {
             linked_at?: string;
             networks?: components["schemas"]["db.AssignmentNetwork"][];
             recorded_at?: string;
+            recorded_device_id?: string;
         };
         "db.DeviceDecision": {
             /** @enum {string} */
@@ -2942,6 +2945,7 @@ export interface components {
             observer_name?: string;
             port?: number;
             protocol?: string;
+            recorded_device_id?: string;
             run_id?: string;
             service_name?: string;
             service_product?: string;
