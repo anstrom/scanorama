@@ -56,7 +56,7 @@ const hostAddressCandidatesSQL = `
 		WHERE host_id = $1 AND observed_at >= TIMESTAMPTZ '0001-01-01 00:00:00+00'
 			AND observed_at < TIMESTAMPTZ '10000-01-01 00:00:00+00'
 	), pending AS (
-		SELECT c.id, c.incumbent_device_id, c.evidence_key,
+		SELECT c.id, c.incumbent_device_id, c.incumbent_revision, c.evidence_key,
 			c.incumbent_evidence - 'mac' = '{}'::jsonb AND c.candidate_evidence - 'mac' = '{}'::jsonb AS mac_only,
 			c.incumbent_evidence->>'mac' AS incumbent_mac,
 			c.candidate_evidence->>'mac' AS candidate_mac, count(*) AS report_count, max(o.observed_at) AS latest
@@ -80,7 +80,8 @@ const hostAddressCandidatesSQL = `
 			'key', p.evidence_key, 'mac_only', p.mac_only,
 			'id', p.id, 'ip_address', host(h.ip_address), 'incumbent_device_id', p.incumbent_device_id,
 			'incumbent_mac', p.incumbent_mac, 'candidate_mac', p.candidate_mac,
-			'incumbent_changed', h.device_id IS DISTINCT FROM p.incumbent_device_id
+			'incumbent_changed', COALESCE(rev.revision, 0) <> p.incumbent_revision
+				OR h.device_id IS DISTINCT FROM p.incumbent_device_id
 				OR h.mac_address::text IS DISTINCT FROM p.incumbent_mac,
 			'report_count', p.report_count,
 			'first_report', (SELECT r.report FROM reports r WHERE r.candidate_id = p.id
@@ -89,7 +90,7 @@ const hostAddressCandidatesSQL = `
 				ORDER BY observed_at DESC, run_id, observation_kind LIMIT 1)
 		) ORDER BY p.latest DESC, p.id) FROM page p
 	), '[]'::json)
-	FROM hosts h WHERE h.id = $1`
+	FROM hosts h LEFT JOIN host_address_revisions rev ON rev.host_id=h.id WHERE h.id = $1`
 
 // GetHostAddressCandidates returns unresolved MAC comparisons for a current
 // host. A retired host has no pending review, even if its IP is in use again.
