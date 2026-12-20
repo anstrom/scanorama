@@ -91,6 +91,15 @@ func (report *MACEnrichmentReport) normalizeObserver() error {
 	return nil
 }
 
+// reportSource comes from the assigned target or job. The hold-only writer
+// has no target and leaves the network unknown.
+type reportSource struct {
+	kind      string
+	networkID *uuid.UUID
+	cidr      string
+	method    string
+}
+
 // RecordMACConflict holds conflicting evidence for review without changing
 // the host or crediting it with a sighting. It is for enrichment only. Any
 // writer accepting enrichment must take this same host lock before checking
@@ -120,7 +129,8 @@ func (r *HostRepository) RecordMACConflict(ctx context.Context, report MACEnrich
 
 	// Use a fresh statement after the lock, so a concurrent winner's report
 	// is visible. An exact retry survives retirement or a later manual edit.
-	if previous, err := report.replay(ctx, tx); err != nil || previous.Replay {
+	source := reportSource{kind: "enrichment"}
+	if previous, err := report.replay(ctx, tx, source); err != nil || previous.Replay {
 		if previous.Replay && previous.CandidateID == uuid.Nil {
 			return uuid.Nil, apierrors.ErrConflictWithReason("enrichment", "run already accepted")
 		}
@@ -132,7 +142,7 @@ func (r *HostRepository) RecordMACConflict(ctx context.Context, report MACEnrich
 	if individualMAC(incumbent) == "" || incumbent == report.MAC {
 		return uuid.Nil, apierrors.ErrConflictWithReason("host", "no conflicting MAC at this address")
 	}
-	id, err := report.save(ctx, tx, incumbent, device, "enrichment")
+	id, err := report.save(ctx, tx, incumbent, device, source)
 	if err != nil {
 		return uuid.Nil, err
 	}
@@ -146,30 +156,39 @@ func (r *HostRepository) RecordMACConflict(ctx context.Context, report MACEnrich
 // reported evidence must agree, and the original name stays in the snapshot.
 // A merged report is intentionally present in both histories. The candidate
 // must match, as must the accepted MAC when recorded (merges since 071).
-func (report MACEnrichmentReport) replay(ctx context.Context, tx *sqlx.Tx) (MACEnrichmentResult, error) {
+// Preserve unscoped legacy replays, but a stored scope must match exactly.
+func (report MACEnrichmentReport) replay(
+	ctx context.Context, tx *sqlx.Tx, source reportSource,
+) (MACEnrichmentResult, error) {
+	const sameScope = `(observed_network IS NULL OR
+			(observed_network_id=$7 AND observed_network=NULLIF($8,'')::cidr))`
 	const query = `
 		WITH held AS (
-			SELECT c.id, d.action, o.observer_id, o.observed_at, c.candidate_evidence
+			SELECT c.id, d.action, o.observer_id, o.observed_at, c.candidate_evidence,
+			       o.observed_ip, ` + sameScope + ` AS same_scope
 			FROM host_address_candidate_observations o
 			JOIN host_address_candidates c ON c.host_id = o.host_id AND c.id = o.candidate_id
 			LEFT JOIN host_address_decisions d ON d.host_id = o.host_id AND d.candidate_id = c.id
 			WHERE o.host_id = $1 AND o.observation_kind = 'enrichment' AND o.run_id = $2
 		), accepted AS (
-			SELECT observer_id, observed_at, observed_mac, observed_ip
+			SELECT observer_id, observed_at, observed_mac, observed_ip, ` + sameScope + ` AS same_scope
 			FROM host_observations
 			WHERE host_id = $1 AND observation_kind = 'enrichment' AND run_id = $2
 		)
 		SELECT h.id, COALESCE(
 			(h.id IS NULL OR (h.observer_id=$3 AND h.observed_at=$4
+				AND (h.observed_ip IS NULL OR h.observed_ip=$6::inet)
+				AND h.same_scope
 				AND h.candidate_evidence=jsonb_build_object('mac', $5::text)))
 			AND (a.observer_id IS NULL OR (a.observer_id=$3 AND a.observed_at=$4 AND a.observed_ip=$6::inet
+				AND a.same_scope
 				AND (a.observed_mac::text=$5 OR (a.observed_mac IS NULL AND h.action='merge'))))
 			AND (h.id IS NULL OR a.observer_id IS NULL OR h.action='merge'), false)
 		FROM held h FULL JOIN accepted a ON true`
 	var id uuid.NullUUID
 	var same bool
 	err := tx.QueryRowContext(ctx, query, report.HostID, report.RunID, report.ObserverID,
-		report.ObservedAt, report.MAC, report.ObservedIP).Scan(&id, &same)
+		report.ObservedAt, report.MAC, report.ObservedIP, source.networkID, source.cidr).Scan(&id, &same)
 	if errors.Is(err, sql.ErrNoRows) {
 		return MACEnrichmentResult{}, nil
 	}
@@ -190,7 +209,7 @@ func (report MACEnrichmentReport) observerKind() string {
 }
 
 func (report MACEnrichmentReport) save(
-	ctx context.Context, tx *sqlx.Tx, incumbent string, device *uuid.UUID, kind string,
+	ctx context.Context, tx *sqlx.Tx, incumbent string, device *uuid.UUID, source reportSource,
 ) (uuid.UUID, error) {
 	// A relink changes the incumbent identity. Reports from another source
 	// or at a different time still belong to the same comparison.
@@ -229,10 +248,12 @@ func (report MACEnrichmentReport) save(
 	}
 
 	const sighting = `INSERT INTO host_address_candidate_observations
-		(host_id, candidate_id, observation_kind, run_id, observer_kind, observer_id, observer_name, observed_at)
-		VALUES ($1, $2, $8, $3, $4, $5, $6, $7)`
-	_, err = tx.ExecContext(ctx, sighting, report.HostID, id, report.RunID, report.observerKind(),
-		report.ObserverID, report.ObserverName, report.ObservedAt, kind)
+		(host_id, candidate_id, observation_kind, run_id, observer_kind, observer_id, observer_name,
+		 observed_at, observed_ip, observed_network_id, observed_network, discovery_method)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,NULLIF($11,'')::cidr,NULLIF($12,''))`
+	_, err = tx.ExecContext(ctx, sighting, report.HostID, id, source.kind, report.RunID,
+		report.observerKind(), report.ObserverID, report.ObserverName, report.ObservedAt, report.ObservedIP,
+		source.networkID, source.cidr, source.method)
 	if err != nil {
 		return uuid.Nil, sanitizeDBError("store MAC conflict report", err)
 	}

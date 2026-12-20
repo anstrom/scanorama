@@ -63,7 +63,7 @@ const addressReportJSON = `json_build_object(
 // when observer clocks agree or a report arrives late.
 const hostAddressCandidatesSQL = `
 	WITH reports AS NOT MATERIALIZED (
-		SELECT candidate_id, observation_kind, run_id, observed_at,
+		SELECT candidate_id, observation_kind, run_id, observed_at, observed_ip,
 			` + addressReportJSON + ` AS report
 		FROM host_address_candidate_observations
 		WHERE host_id = $1 AND ` + reviewableReportTime + `
@@ -74,6 +74,7 @@ const hostAddressCandidatesSQL = `
 			AND ` + reviewableReportTime + `
 	), pending AS (
 		SELECT c.id, c.incumbent_device_id, c.incumbent_revision, c.evidence_key,
+			bool_or(o.observed_ip IS NOT NULL AND o.observed_ip <> owner.ip_address) AS address_changed,
 			bool_and(o.observation_kind IN ('discovery','enrichment')) AS supported_reports,
 			c.incumbent_evidence - 'mac' = '{}'::jsonb AND c.candidate_evidence - 'mac' = '{}'::jsonb AS mac_only,
 			c.incumbent_evidence->>'mac' AS incumbent_mac,
@@ -105,7 +106,7 @@ const hostAddressCandidatesSQL = `
 			) AND NOT claims.other_device,
 			'id', p.id, 'ip_address', host(h.ip_address), 'incumbent_device_id', p.incumbent_device_id,
 			'incumbent_mac', p.incumbent_mac, 'candidate_mac', p.candidate_mac,
-			'incumbent_changed', COALESCE(rev.revision, 0) <> p.incumbent_revision
+			'incumbent_changed', p.address_changed OR COALESCE(rev.revision, 0) <> p.incumbent_revision
 				OR h.device_id IS DISTINCT FROM p.incumbent_device_id
 				OR h.mac_address::text IS DISTINCT FROM p.incumbent_mac,
 			'report_count', p.report_count,
