@@ -35,6 +35,7 @@ type HostObservationHistory struct {
 	Total             int64             `json:"total"`
 	FirstDiscoveredBy *HostObservation  `json:"first_discovered_by"`
 	LastObservedBy    *HostObservation  `json:"last_observed_by"`
+	LastEnrichedBy    *HostObservation  `json:"last_enriched_by"`
 }
 
 // Keep the summaries, count and page on one snapshot. Inlining the CTE lets
@@ -60,6 +61,10 @@ const hostObservationHistorySQL = `
 		'last_observed_by', (SELECT row_to_json(latest) FROM (
 			SELECT * FROM sightings ORDER BY sort_time DESC, run_id DESC, observation_kind LIMIT 1
 		) latest),
+		'last_enriched_by', (SELECT row_to_json(enrichment) FROM (
+			SELECT * FROM sightings WHERE observation_kind = 'enrichment'
+			ORDER BY sort_time DESC, run_id DESC LIMIT 1
+		) enrichment),
 		'data', COALESCE((SELECT json_agg(page) FROM (
 			SELECT * FROM sightings ORDER BY sort_time DESC, run_id DESC, observation_kind LIMIT $2 OFFSET $3
 		) page), '[]'::json)

@@ -72,6 +72,7 @@ func TestHostObservationHistory(t *testing.T) {
 	assert.Equal(t, discovery, page.FirstDiscoveredBy.RunID)
 	assert.True(t, page.FirstDiscoveredBy.RunAvailable)
 	assert.Equal(t, agent, page.LastObservedBy.ObserverID)
+	assert.Equal(t, page.LastObservedBy, page.LastEnrichedBy)
 	assert.False(t, page.LastObservedBy.RunAvailable)
 	assert.Equal(t, scan, page.Data[0].RunID)
 	assert.True(t, page.Data[0].RunAvailable)
@@ -112,6 +113,7 @@ func TestHostObservationUnconfirmed(t *testing.T) {
 	assert.Equal(t, []HostObservation{}, history.Data)
 	assert.Nil(t, history.FirstDiscoveredBy)
 	assert.Nil(t, history.LastObservedBy)
+	assert.Nil(t, history.LastEnrichedBy)
 
 	// A discovery of a pre-existing host provides evidence of presence only.
 	h.Method, h.RunID = "ping", uuid.New()
@@ -121,6 +123,7 @@ func TestHostObservationUnconfirmed(t *testing.T) {
 	assert.Nil(t, history.FirstDiscoveredBy)
 	require.NotNil(t, history.LastObservedBy)
 	assert.Equal(t, h.RunID, history.LastObservedBy.RunID)
+	assert.Nil(t, history.LastEnrichedBy)
 }
 
 func TestHostObservationScanBatchSurvivesHostDeletion(t *testing.T) {
@@ -166,4 +169,53 @@ func TestHostObservationAgentOriginAfterServerUpdate(t *testing.T) {
 	assert.Equal(t, agent, history.FirstDiscoveredBy.ObserverID)
 	require.NotNil(t, history.LastObservedBy)
 	assert.Equal(t, "server", history.LastObservedBy.ObserverKind)
+}
+
+// The latest enrichment can be outside the visible page. Only the observed
+// time of accepted evidence matters, even when review or delivery is delayed.
+func TestHostObservationEnrichmentHistory(t *testing.T) {
+	f, network := enrichmentFixture(t, false)
+	record := func(report MACConflictReport) MACEnrichmentResult {
+		t.Helper()
+		result, err := f.repo.RecordMACEnrichment(f.ctx, f.target(t, network), report)
+		require.NoError(t, err)
+		return result
+	}
+	current := f.report(macConflictIncumbent)
+	require.Equal(t, uuid.Nil, record(current).CandidateID)
+	delayed := f.report(macConflictIncumbent)
+	delayed.ObservedAt = current.ObservedAt.Add(-time.Hour)
+	delayed.ObserverName = "Previous agent"
+	require.Equal(t, uuid.Nil, record(delayed).CandidateID)
+
+	held := f.report(macConflictCandidate)
+	held.ObservedAt = current.ObservedAt.Add(time.Hour)
+	held.ObserverName = "New agent"
+	candidate := record(held).CandidateID
+	require.NotEqual(t, uuid.Nil, candidate)
+	scan := uuid.New()
+	require.NoError(t, f.repo.RecordServerScans(f.ctx, scan, []ServerScanSighting{{
+		HostID: f.host, ObservedIP: macConflictIP, ObservedAt: held.ObservedAt.Add(time.Hour),
+	}}))
+
+	page, err := f.repo.GetHostObservations(f.ctx, f.host, 0, 1)
+	require.NoError(t, err)
+	require.Len(t, page.Data, 1)
+	assert.Equal(t, scan, page.Data[0].RunID)
+	require.NotNil(t, page.LastEnrichedBy)
+	assert.Equal(t, current.RunID, page.LastEnrichedBy.RunID)
+	assert.Equal(t, current.ObserverID, page.LastEnrichedBy.ObserverID)
+	assert.Equal(t, &current.MAC, page.LastEnrichedBy.ObservedMAC)
+
+	require.NoError(t, f.repo.DecideHostAddressCandidate(f.ctx, f.host, candidate,
+		f.reviewMerge(t), DecisionActor{Kind: "config_key"}))
+	empty, err := f.repo.GetHostObservations(f.ctx, f.host, 10, 1)
+	require.NoError(t, err)
+	assert.Empty(t, empty.Data)
+	assert.Equal(t, page.LastObservedBy, empty.LastObservedBy)
+	require.NotNil(t, empty.LastEnrichedBy)
+	assert.Equal(t, held.RunID, empty.LastEnrichedBy.RunID)
+	assert.Equal(t, held.ObserverName, empty.LastEnrichedBy.ObserverName)
+	assert.Equal(t, held.ObservedAt, empty.LastEnrichedBy.ObservedAt)
+	assert.Equal(t, &held.MAC, empty.LastEnrichedBy.ObservedMAC)
 }
