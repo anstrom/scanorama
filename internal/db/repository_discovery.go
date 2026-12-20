@@ -20,7 +20,8 @@ import (
 
 // DiscoveryRepository implements DiscoveryStore against a *DB connection.
 type DiscoveryRepository struct {
-	db *DB
+	db    *DB
+	sweep *localSweep
 }
 
 // NewDiscoveryRepository creates a new DiscoveryRepository.

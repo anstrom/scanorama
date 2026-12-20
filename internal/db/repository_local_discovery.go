@@ -47,9 +47,13 @@ func (r *DiscoveryRepository) RecordLocalDiscovery(
 			return DiscoveryInventoryResult{}, apierrors.ErrConflictWithReason("local discovery", "run stopped")
 		}
 	}
+	run.sweep = r.sweep
 	result, err := h.storeLocal(ctx, tx, report, run)
-	if err != nil || result.Replay {
-		return result, err
+	if err != nil {
+		return DiscoveryInventoryResult{}, err
+	}
+	if result.Replay {
+		return result, nil
 	}
 	if run.registered {
 		if err := report.saveDiscoveryReceipt(ctx, tx, digest[:], result); err != nil {
@@ -88,6 +92,7 @@ func (h *DiscoveredHost) normalizeLocal() error {
 }
 
 type localDiscoveryRun struct {
+	sweep               *localSweep
 	source              reportSource
 	start               time.Time
 	registered, stopped bool
@@ -197,16 +202,14 @@ func (h DiscoveredHost) storeLocal(
 		return DiscoveryInventoryResult{HostID: report.HostID, CandidateID: id, Outcome: inventoryHeld}, nil
 	}
 	result := DiscoveryInventoryResult{HostID: report.HostID, Outcome: inventoryCreated}
-	if !created {
-		if err := h.updateLocal(ctx, tx, report, owner); err != nil {
-			return DiscoveryInventoryResult{}, err
-		}
-		result.Outcome = inventoryUpdated
+	if created {
+		return result, run.recordCreation(ctx, tx, h, report)
 	}
-	if err := report.saveDiscoverySighting(ctx, tx, run.source, owner.device, created, owner.prior); err != nil {
+	if err := h.updateLocal(ctx, tx, report, owner); err != nil {
 		return DiscoveryInventoryResult{}, err
 	}
-	return result, nil
+	result.Outcome = inventoryUpdated
+	return result, report.saveDiscoverySighting(ctx, tx, run.source, owner.device, false, owner.prior)
 }
 
 func (h DiscoveredHost) updateLocal(
