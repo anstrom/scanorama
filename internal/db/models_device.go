@@ -14,6 +14,15 @@ type Device struct {
 	Notes     *string   `db:"notes"      json:"notes,omitempty"`
 	CreatedAt time.Time `db:"created_at" json:"created_at"`
 	UpdatedAt time.Time `db:"updated_at" json:"updated_at"`
+	Tags      []string  `json:"tags"`
+	//nolint:lll // Swagger enum list
+	ManualDeviceType       *string `json:"manual_device_type,omitempty" enums:"router,switch,access_point,firewall,server,workstation,laptop,hypervisor,nas,printer,camera,phone,tablet,tv_media,appliance,climate,energy,iot,smart_home,game_console,voip,unknown"`
+	ManualDeviceTypeReason *string `json:"manual_device_type_reason,omitempty" maxLength:"500"`
+	//nolint:lll // Swagger enum list
+	ManualOSFamily  *string `json:"manual_os_family,omitempty" enums:"Linux,Windows,macOS,iOS,Android,BSD,Embedded,Other"`
+	ManualOSName    *string `json:"manual_os_name,omitempty" maxLength:"100"`
+	ManualOSVersion *string `json:"manual_os_version,omitempty" maxLength:"100"`
+	ManualOSReason  *string `json:"manual_os_reason,omitempty" maxLength:"500"`
 }
 
 // DeviceKnownMAC records one MAC address ever seen for a device.
@@ -85,6 +94,11 @@ type DeviceSummary struct {
 	Name      string    `json:"name"`
 	MACCount  int       `json:"mac_count"`
 	HostCount int       `json:"host_count"`
+	Tags      []string  `json:"tags"`
+	//nolint:lll // Swagger enum list
+	ManualDeviceType *string `json:"manual_device_type,omitempty" enums:"router,switch,access_point,firewall,server,workstation,laptop,hypervisor,nas,printer,camera,phone,tablet,tv_media,appliance,climate,energy,iot,smart_home,game_console,voip,unknown"`
+	//nolint:lll // Swagger enum list
+	ManualOSFamily *string `json:"manual_os_family,omitempty" enums:"Linux,Windows,macOS,iOS,Android,BSD,Embedded,Other"`
 }
 
 // CreateDeviceInput holds the fields accepted by POST /api/v1/devices.
@@ -94,10 +108,20 @@ type CreateDeviceInput struct {
 }
 
 // UpdateDeviceInput holds the fields accepted by PUT /api/v1/devices/{id}.
-// Nil fields are left unchanged (COALESCE semantics in the repository).
+// Each supplied type or OS replaces its details. Use "unset" to clear that group.
+// Omit tags to preserve them or send an empty list to clear them.
 type UpdateDeviceInput struct {
-	Name  *string `json:"name,omitempty"`
-	Notes *string `json:"notes,omitempty"`
+	Name  *string   `json:"name,omitempty"`
+	Notes *string   `json:"notes,omitempty"`
+	Tags  *[]string `json:"tags,omitempty" maxItems:"100"`
+	//nolint:lll // Swagger enum list
+	ManualDeviceType       *string `json:"manual_device_type,omitempty" enums:"router,switch,access_point,firewall,server,workstation,laptop,hypervisor,nas,printer,camera,phone,tablet,tv_media,appliance,climate,energy,iot,smart_home,game_console,voip,unknown,unset"`
+	ManualDeviceTypeReason *string `json:"manual_device_type_reason,omitempty" maxLength:"500"`
+	//nolint:lll // Swagger enum list
+	ManualOSFamily  *string `json:"manual_os_family,omitempty" enums:"Linux,Windows,macOS,iOS,Android,BSD,Embedded,Other,unset"`
+	ManualOSName    *string `json:"manual_os_name,omitempty" maxLength:"100"`
+	ManualOSVersion *string `json:"manual_os_version,omitempty" maxLength:"100"`
+	ManualOSReason  *string `json:"manual_os_reason,omitempty" maxLength:"500"`
 }
 
 // DeviceSignals bundles a device with its known MACs and names for bulk matching.

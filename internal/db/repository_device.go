@@ -27,7 +27,8 @@ func (r *DeviceRepository) ListDevices(ctx context.Context) ([]DeviceSummary, er
 	q := `
 		SELECT d.id, d.name,
 		       COUNT(DISTINCT m.id) AS mac_count,
-		       COUNT(DISTINCT h.id) AS host_count
+		       COUNT(DISTINCT h.id) AS host_count,
+               d.tags, d.manual_device_type, d.manual_os_family
 		FROM devices d
 		LEFT JOIN device_known_macs m ON m.device_id = d.id
 		LEFT JOIN hosts h             ON h.device_id = d.id AND h.retired_at IS NULL
@@ -47,7 +48,8 @@ func (r *DeviceRepository) ListDevices(ctx context.Context) ([]DeviceSummary, er
 	result := make([]DeviceSummary, 0)
 	for rows.Next() {
 		var s DeviceSummary
-		if err := rows.Scan(&s.ID, &s.Name, &s.MACCount, &s.HostCount); err != nil {
+		if err := rows.Scan(&s.ID, &s.Name, &s.MACCount, &s.HostCount,
+			pq.Array(&s.Tags), &s.ManualDeviceType, &s.ManualOSFamily); err != nil {
 			return nil, fmt.Errorf("scan device summary: %w", err)
 		}
 		result = append(result, s)
@@ -55,13 +57,23 @@ func (r *DeviceRepository) ListDevices(ctx context.Context) ([]DeviceSummary, er
 	return result, rows.Err()
 }
 
+const deviceColumns = `d.id, d.name, d.notes, d.created_at, d.updated_at, d.tags,
+    d.manual_device_type, d.manual_device_type_reason,
+    d.manual_os_family, d.manual_os_name, d.manual_os_version, d.manual_os_reason`
+
+func (d *Device) scanTargets() []any {
+	return []any{&d.ID, &d.Name, &d.Notes, &d.CreatedAt, &d.UpdatedAt, pq.Array(&d.Tags),
+		&d.ManualDeviceType, &d.ManualDeviceTypeReason,
+		&d.ManualOSFamily, &d.ManualOSName, &d.ManualOSVersion, &d.ManualOSReason}
+}
+
 // CreateDevice inserts a new device record.
 func (r *DeviceRepository) CreateDevice(ctx context.Context, input CreateDeviceInput) (*Device, error) {
-	q := `INSERT INTO devices (name, notes) VALUES ($1, $2)
-	      RETURNING id, name, notes, created_at, updated_at`
+	q := `INSERT INTO devices AS d (name, notes) VALUES ($1, $2)
+	      RETURNING ` + deviceColumns
 	d := &Device{}
 	err := r.db.QueryRowContext(ctx, q, input.Name, input.Notes).
-		Scan(&d.ID, &d.Name, &d.Notes, &d.CreatedAt, &d.UpdatedAt)
+		Scan(d.scanTargets()...)
 	if err != nil {
 		return nil, sanitizeDBError("create device", err)
 	}
@@ -70,10 +82,10 @@ func (r *DeviceRepository) CreateDevice(ctx context.Context, input CreateDeviceI
 
 // GetDevice retrieves a device by ID.
 func (r *DeviceRepository) GetDevice(ctx context.Context, id uuid.UUID) (*Device, error) {
-	q := `SELECT id, name, notes, created_at, updated_at FROM devices WHERE id = $1`
+	q := `SELECT ` + deviceColumns + ` FROM devices d WHERE d.id = $1`
 	d := &Device{}
 	err := r.db.QueryRowContext(ctx, q, id).
-		Scan(&d.ID, &d.Name, &d.Notes, &d.CreatedAt, &d.UpdatedAt)
+		Scan(d.scanTargets()...)
 	if stderrors.Is(err, sql.ErrNoRows) {
 		return nil, errors.NewScanError(errors.CodeNotFound, "device not found")
 	}
@@ -83,18 +95,28 @@ func (r *DeviceRepository) GetDevice(ctx context.Context, id uuid.UUID) (*Device
 	return d, nil
 }
 
-// UpdateDevice updates name and/or notes (nil fields are left unchanged).
+// UpdateDevice changes only the supplied groups, in a single device-row update.
+// Replacing a classification also replaces its details, including its reason.
 func (r *DeviceRepository) UpdateDevice(ctx context.Context, id uuid.UUID, input UpdateDeviceInput) (*Device, error) {
-	q := `
-		UPDATE devices SET
-		    name       = COALESCE($2, name),
-		    notes      = COALESCE($3, notes),
-		    updated_at = NOW()
-		WHERE id = $1
-		RETURNING id, name, notes, created_at, updated_at`
+	const q = `UPDATE devices AS d SET
+        name = COALESCE($2, name), notes = COALESCE($3, notes),
+        tags = COALESCE($4::text[], tags),
+        manual_device_type = CASE WHEN $5::text IS NULL THEN manual_device_type ELSE NULLIF($5,'unset') END,
+        manual_device_type_reason = CASE WHEN $5 IS NULL THEN manual_device_type_reason ELSE NULLIF($6,'') END,
+        manual_os_family = CASE WHEN $7::text IS NULL THEN manual_os_family ELSE NULLIF($7,'unset') END,
+        manual_os_name = CASE WHEN $7 IS NULL THEN manual_os_name ELSE NULLIF($8,'') END,
+        manual_os_version = CASE WHEN $7 IS NULL THEN manual_os_version ELSE NULLIF($9,'') END,
+        manual_os_reason = CASE WHEN $7 IS NULL THEN manual_os_reason ELSE NULLIF($10,'') END,
+        updated_at = NOW()
+        WHERE id = $1 RETURNING ` + deviceColumns
+	var tags any
+	if input.Tags != nil {
+		tags = pq.Array(*input.Tags)
+	}
 	d := &Device{}
-	err := r.db.QueryRowContext(ctx, q, id, input.Name, input.Notes).
-		Scan(&d.ID, &d.Name, &d.Notes, &d.CreatedAt, &d.UpdatedAt)
+	err := r.db.QueryRowContext(ctx, q, id, input.Name, input.Notes, tags,
+		input.ManualDeviceType, input.ManualDeviceTypeReason, input.ManualOSFamily,
+		input.ManualOSName, input.ManualOSVersion, input.ManualOSReason).Scan(d.scanTargets()...)
 	if stderrors.Is(err, sql.ErrNoRows) {
 		return nil, errors.NewScanError(errors.CodeNotFound, "device not found")
 	}
@@ -324,13 +346,13 @@ func (r *DeviceRepository) UpsertSuggestion(
 
 // FindDeviceByMAC returns the device that owns the given MAC address, or nil when none match.
 func (r *DeviceRepository) FindDeviceByMAC(ctx context.Context, mac string) (*Device, error) {
-	q := `SELECT d.id, d.name, d.notes, d.created_at, d.updated_at
+	q := `SELECT ` + deviceColumns + `
 	      FROM devices d
 	      JOIN device_known_macs m ON m.device_id = d.id
 	      WHERE m.mac_address = $1::macaddr`
 	d := &Device{}
 	err := r.db.QueryRowContext(ctx, q, mac).
-		Scan(&d.ID, &d.Name, &d.Notes, &d.CreatedAt, &d.UpdatedAt)
+		Scan(d.scanTargets()...)
 	if stderrors.Is(err, sql.ErrNoRows) {
 		return nil, nil //nolint:nilnil // intentional: no match is not an error
 	}
@@ -342,7 +364,7 @@ func (r *DeviceRepository) FindDeviceByMAC(ctx context.Context, mac string) (*De
 
 // FindDevicesByName returns all devices that have the given (name, source) pair.
 func (r *DeviceRepository) FindDevicesByName(ctx context.Context, name, source string) ([]*Device, error) {
-	q := `SELECT d.id, d.name, d.notes, d.created_at, d.updated_at
+	q := `SELECT ` + deviceColumns + `
 	      FROM devices d
 	      JOIN device_known_names n ON n.device_id = d.id
 	      WHERE n.name = $1 AND n.source = $2`
@@ -355,7 +377,7 @@ func (r *DeviceRepository) FindDevicesByName(ctx context.Context, name, source s
 	result := make([]*Device, 0)
 	for rows.Next() {
 		d := &Device{}
-		if err := rows.Scan(&d.ID, &d.Name, &d.Notes, &d.CreatedAt, &d.UpdatedAt); err != nil {
+		if err := rows.Scan(d.scanTargets()...); err != nil {
 			return nil, fmt.Errorf("scan device by name: %w", err)
 		}
 		result = append(result, d)
@@ -371,7 +393,7 @@ func (r *DeviceRepository) FindDevicesByName(ctx context.Context, name, source s
 func (r *DeviceRepository) AllDevicesWithSignals(ctx context.Context) ([]DeviceSignals, error) {
 	// ── pass 1: devices + MACs ────────────────────────────────────────────
 	macRows, err := r.db.QueryContext(ctx, `
-		SELECT d.id, d.name, d.notes, d.created_at, d.updated_at,
+		SELECT `+deviceColumns+`,
 		       m.mac_address
 		FROM devices d
 		LEFT JOIN device_known_macs m ON m.device_id = d.id
@@ -389,7 +411,7 @@ func (r *DeviceRepository) AllDevicesWithSignals(ctx context.Context) ([]DeviceS
 			d   Device
 			mac *string
 		)
-		if err := macRows.Scan(&d.ID, &d.Name, &d.Notes, &d.CreatedAt, &d.UpdatedAt, &mac); err != nil {
+		if err := macRows.Scan(append(d.scanTargets(), &mac)...); err != nil {
 			return nil, fmt.Errorf("scan device signals (mac): %w", err)
 		}
 		if _, ok := byID[d.ID]; !ok {
