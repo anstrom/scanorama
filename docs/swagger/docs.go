@@ -4772,7 +4772,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "List sightings newest first. The full-history summaries are null when unknown.\nReviewed merges retain the reported MAC on each accepted observation.\nobserved_mac is null when unrecorded. Later host edits never change it.",
+                "description": "List sightings newest first. The full-history summaries are null when unknown.\nlast_enriched_by is the latest accepted enrichment by observation time, independent\nof later scans or discovery. Reports held for review are excluded until accepted.\nReviewed merges retain the reported MAC on each accepted observation.\nobserved_mac is null when unrecorded. Later host edits never change it.",
                 "produces": [
                     "application/json"
                 ],
@@ -12980,6 +12980,14 @@ const docTemplate = `{
                     }
                 },
                 "first_discovered_by": {
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/db.HostObservation"
+                        }
+                    ],
+                    "x-nullable": true
+                },
+                "last_enriched_by": {
                     "allOf": [
                         {
                             "$ref": "#/definitions/db.HostObservation"
