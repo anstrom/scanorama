@@ -859,26 +859,21 @@ func (r *HostRepository) GetHost(ctx context.Context, id uuid.UUID) (*Host, erro
 	return host, nil
 }
 
-// UpdateHost updates an existing host.
+// requireHostChange uses the write itself to check for a current host.
+// A separate existence check could race retirement or deletion.
+func requireHostChange(result sql.Result, id uuid.UUID, op string) error {
+	n, err := rowsAffected(result, op)
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return errors.ErrNotFoundWithID("host", id.String())
+	}
+	return nil
+}
+
+// UpdateHost updates a current host.
 func (r *HostRepository) UpdateHost(ctx context.Context, id uuid.UUID, input UpdateHostInput) (*Host, error) {
-	// Start a transaction.
-	tx, err := r.db.DB.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, fmt.Errorf("failed to begin transaction: %w", err)
-	}
-	defer rollbackTx(tx)
-
-	// Check if the host exists.
-	var exists bool
-	err = tx.QueryRowContext(ctx,
-		"SELECT EXISTS(SELECT 1 FROM hosts WHERE id = $1)", id).Scan(&exists)
-	if err != nil {
-		return nil, sanitizeDBError("check host existence", err)
-	}
-	if !exists {
-		return nil, errors.ErrNotFoundWithID("host", id.String())
-	}
-
 	// Build dynamic SET clause from non-nil pointer fields.
 	setParts, args := buildHostUpdateSet(input)
 	argIndex := len(args) + 1
@@ -897,21 +892,19 @@ func (r *HostRepository) UpdateHost(ctx context.Context, id uuid.UUID, input Upd
 	queryBuilder.WriteString(strings.Join(setParts, ", "))
 	queryBuilder.WriteString(" WHERE id = $")
 	queryBuilder.WriteString(strconv.Itoa(argIndex))
+	queryBuilder.WriteString(" AND retired_at IS NULL")
 	updateQuery := queryBuilder.String()
 
 	args = append(args, id)
 
-	_, err = tx.ExecContext(ctx, updateQuery, args...)
+	result, err := r.db.ExecContext(ctx, updateQuery, args...)
 	if err != nil {
 		return nil, sanitizeDBError("update host", err)
 	}
 
-	// Commit transaction.
-	if err = tx.Commit(); err != nil {
-		return nil, fmt.Errorf("failed to commit transaction: %w", err)
+	if err := requireHostChange(result, id, "update host"); err != nil {
+		return nil, err
 	}
-
-	// Retrieve and return the updated host.
 	return r.GetHost(ctx, id)
 }
 
@@ -976,59 +969,30 @@ func (r *HostRepository) UpdateCustomName(ctx context.Context, id uuid.UUID, nam
 	}
 
 	result, err := r.db.ExecContext(ctx,
-		`UPDATE hosts SET custom_name = $1 WHERE id = $2`,
+		`UPDATE hosts SET custom_name = $1 WHERE id = $2 AND retired_at IS NULL`,
 		sv, id)
 	if err != nil {
 		return nil, sanitizeDBError("update host custom_name", err)
 	}
 
-	rows, rErr := result.RowsAffected()
-	if rErr != nil {
-		return nil, fmt.Errorf("custom_name update: rows affected: %w", rErr)
+	if err := requireHostChange(result, id, "custom_name update"); err != nil {
+		return nil, err
 	}
-	if rows == 0 {
-		return nil, errors.ErrNotFoundWithID("host", id.String())
-	}
-
 	return r.GetHost(ctx, id)
 }
 
-// DeleteHost deletes a host by ID.
+// DeleteHost deletes a current host by ID. A stale request must not cascade
+// into the former occupant's observation history.
 func (r *HostRepository) DeleteHost(ctx context.Context, id uuid.UUID) error {
-	// Start a transaction.
-	tx, err := r.db.DB.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("failed to begin transaction: %w", err)
-	}
-	defer rollbackTx(tx)
-
-	// Check if the host exists.
-	var exists bool
-	err = tx.QueryRowContext(ctx,
-		"SELECT EXISTS(SELECT 1 FROM hosts WHERE id = $1)", id).Scan(&exists)
-	if err != nil {
-		return sanitizeDBError("check host existence", err)
-	}
-	if !exists {
-		return errors.ErrNotFoundWithID("host", id.String())
-	}
-
-	// Delete the host (CASCADE will handle related port_scans, services, etc.).
-	_, err = tx.ExecContext(ctx, "DELETE FROM hosts WHERE id = $1", id)
+	result, err := r.db.ExecContext(ctx, "DELETE FROM hosts WHERE id = $1 AND retired_at IS NULL", id)
 	if err != nil {
 		return sanitizeDBError("delete host", err)
 	}
-
-	// Commit transaction.
-	if err = tx.Commit(); err != nil {
-		return fmt.Errorf("failed to commit transaction: %w", err)
-	}
-
-	return nil
+	return requireHostChange(result, id, "delete host")
 }
 
 // BulkDeleteHosts deletes multiple hosts by ID in a single transaction.
-// It returns the count of hosts actually deleted (IDs that did not exist are silently skipped).
+// It returns the count of hosts actually deleted (missing and retired IDs are skipped).
 // Returns an error only for genuine database failures.
 func (r *HostRepository) BulkDeleteHosts(ctx context.Context, ids []uuid.UUID) (int64, error) {
 	if len(ids) == 0 {
@@ -1037,7 +1001,7 @@ func (r *HostRepository) BulkDeleteHosts(ctx context.Context, ids []uuid.UUID) (
 
 	// pq.Array lets us pass a Go slice as a Postgres ARRAY parameter.
 	result, err := r.db.ExecContext(ctx,
-		`DELETE FROM hosts WHERE id = ANY($1::uuid[])`,
+		`DELETE FROM hosts WHERE id = ANY($1::uuid[]) AND retired_at IS NULL`,
 		pq.Array(ids),
 	)
 	if err != nil {
@@ -1444,17 +1408,13 @@ func (r *HostRepository) GetAllTags(ctx context.Context) ([]string, error) {
 // UpdateHostTags replaces the tags on a host with the provided list.
 func (r *HostRepository) UpdateHostTags(ctx context.Context, id uuid.UUID, tags []string) error {
 	result, err := r.db.ExecContext(ctx,
-		`UPDATE hosts SET tags = $1 WHERE id = $2`,
+		`UPDATE hosts SET tags = $1 WHERE id = $2 AND retired_at IS NULL`,
 		pq.Array(tags), id,
 	)
 	if err != nil {
 		return sanitizeDBError("update host tags", err)
 	}
-	n, _ := result.RowsAffected()
-	if n == 0 {
-		return errors.ErrNotFoundWithID("host", id.String())
-	}
-	return nil
+	return requireHostChange(result, id, "update host tags")
 }
 
 // AddHostTags appends tags to a host's tag list, deduplicating the result.
@@ -1462,17 +1422,13 @@ func (r *HostRepository) AddHostTags(ctx context.Context, id uuid.UUID, tags []s
 	const query = `
 		UPDATE hosts
 		SET tags = (SELECT array_agg(DISTINCT t) FROM unnest(tags || $1::text[]) t)
-		WHERE id = $2
+		WHERE id = $2 AND retired_at IS NULL
 	`
 	result, err := r.db.ExecContext(ctx, query, pq.Array(tags), id)
 	if err != nil {
 		return sanitizeDBError("add host tags", err)
 	}
-	n, _ := result.RowsAffected()
-	if n == 0 {
-		return errors.ErrNotFoundWithID("host", id.String())
-	}
-	return nil
+	return requireHostChange(result, id, "add host tags")
 }
 
 // RemoveHostTags removes the given tags from a host's tag list.
@@ -1480,17 +1436,13 @@ func (r *HostRepository) RemoveHostTags(ctx context.Context, id uuid.UUID, tags 
 	const query = `
 		UPDATE hosts
 		SET tags = array(SELECT unnest(tags) EXCEPT ALL SELECT unnest($1::text[]))
-		WHERE id = $2
+		WHERE id = $2 AND retired_at IS NULL
 	`
 	result, err := r.db.ExecContext(ctx, query, pq.Array(tags), id)
 	if err != nil {
 		return sanitizeDBError("remove host tags", err)
 	}
-	n, _ := result.RowsAffected()
-	if n == 0 {
-		return errors.ErrNotFoundWithID("host", id.String())
-	}
-	return nil
+	return requireHostChange(result, id, "remove host tags")
 }
 
 // BulkUpdateTags applies a tag operation to multiple hosts in one query.
@@ -1504,15 +1456,15 @@ func (r *HostRepository) BulkUpdateTags(
 	var query string
 	switch action {
 	case "set":
-		query = `UPDATE hosts SET tags = $1::text[] WHERE id = ANY($2::uuid[])`
+		query = `UPDATE hosts SET tags = $1::text[] WHERE id = ANY($2::uuid[]) AND retired_at IS NULL`
 	case "add":
 		query = `UPDATE hosts
                  SET tags = (SELECT array_agg(DISTINCT t) FROM unnest(tags || $1::text[]) t)
-                 WHERE id = ANY($2::uuid[])`
+                 WHERE id = ANY($2::uuid[]) AND retired_at IS NULL`
 	case "remove":
 		query = `UPDATE hosts
                  SET tags = array(SELECT unnest(tags) EXCEPT ALL SELECT unnest($1::text[]))
-                 WHERE id = ANY($2::uuid[])`
+                 WHERE id = ANY($2::uuid[]) AND retired_at IS NULL`
 	default:
 		return 0, fmt.Errorf("unknown bulk tag action %q: must be add, remove, or set", action)
 	}

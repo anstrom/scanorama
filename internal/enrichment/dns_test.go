@@ -264,7 +264,7 @@ func TestEnrichHost_PTRFound_SetsHostname(t *testing.T) {
 		// forward lookups — the assertions focus on the PTR handling path.
 	)
 
-	// hostDB: UpdateHost path — BEGIN, SELECT EXISTS (true), UPDATE, COMMIT, GetHost.
+	// UpdateHost checks for a current host in the write, then reloads it.
 	now := time.Now().UTC()
 	hostCols := []string{
 		"id", "ip_address", "hostname", "mac_address", "vendor",
@@ -272,13 +272,9 @@ func TestEnrichHost_PTRFound_SetsHostname(t *testing.T) {
 		"last_seen", "created_at", "status", "ignore_scanning",
 		"timeout_count", "open_port_count", "scan_count",
 	}
-	hostMock.ExpectBegin()
-	hostMock.ExpectQuery("SELECT EXISTS").
-		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
-	hostMock.ExpectExec("UPDATE hosts").
+	hostMock.ExpectExec("UPDATE hosts SET hostname = .* AND retired_at IS NULL").
 		WillReturnResult(sqlmock.NewResult(1, 1))
-	hostMock.ExpectCommit()
-	// GetHost after commit.
+	// GetHost after update.
 	hostMock.ExpectQuery("SELECT .+ FROM hosts").
 		WillReturnRows(sqlmock.NewRows(hostCols).AddRow(
 			hostID, "192.0.2.1", ptrName, nil, nil,
@@ -607,14 +603,9 @@ func TestMaybeSetHostname_UpdateHostSucceeds(t *testing.T) {
 	hostname := "discovered.example.com"
 	now := time.Now().UTC()
 
-	// Full UpdateHost transaction sequence.
-	hostMock.ExpectBegin()
-	hostMock.ExpectQuery("SELECT EXISTS").
-		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
-	hostMock.ExpectExec("UPDATE hosts").
+	hostMock.ExpectExec("UPDATE hosts SET hostname = .* AND retired_at IS NULL").
 		WillReturnResult(sqlmock.NewResult(1, 1))
-	hostMock.ExpectCommit()
-	// GetHost after commit: main row + fetchHostPorts + fetchHostScanCount + GetHostGroups.
+	// GetHost after update: main row + fetchHostPorts + fetchHostScanCount + GetHostGroups.
 	hostMock.ExpectQuery("SELECT").
 		WillReturnRows(sqlmock.NewRows(getHostCols).AddRow(
 			hostID, "192.0.2.1", &hostname, nil, nil,
@@ -660,8 +651,8 @@ func TestMaybeSetHostname_UpdateHostFails(t *testing.T) {
 	dnsDB, _ := newMockDB(t)
 	hostDB, hostMock := newMockDB(t)
 
-	// UpdateHost fails immediately at BEGIN.
-	hostMock.ExpectBegin().WillReturnError(fmt.Errorf("db unavailable"))
+	hostMock.ExpectExec("UPDATE hosts SET hostname = .* AND retired_at IS NULL").
+		WillReturnError(fmt.Errorf("db unavailable"))
 
 	resolver := internaldns.New(resolverDB)
 	enricher := NewDNSEnricher(resolver, db.NewDNSRepository(dnsDB), db.NewHostRepository(hostDB))
