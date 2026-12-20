@@ -42,18 +42,23 @@ const deviceObservationsSQL = `
 func (r *DeviceRepository) GetDeviceObservations(
 	ctx context.Context, id uuid.UUID, offset, limit int,
 ) ([]DeviceObservation, int64, error) {
-	var total int64
+	return readDevicePage[DeviceObservation](ctx, r, deviceObservationsSQL, id, offset, limit, "observations")
+}
+
+func readDevicePage[T any](
+	ctx context.Context, r *DeviceRepository, query string, id uuid.UUID, offset, limit int, resource string,
+) (rows []T, total int64, err error) {
 	var raw []byte
-	err := r.db.QueryRowContext(ctx, deviceObservationsSQL, id, limit, offset).Scan(&total, &raw)
+	err = r.db.QueryRowContext(ctx, query, id, limit, offset).Scan(&total, &raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, 0, apierrors.ErrNotFoundWithID("device", id.String())
 	}
 	if err != nil {
-		return nil, 0, sanitizeDBError("list device observations", err)
+		return nil, 0, sanitizeDBError("list device "+resource, err)
 	}
-	rows := make([]DeviceObservation, 0)
+	rows = make([]T, 0)
 	if err := json.Unmarshal(raw, &rows); err != nil {
-		return nil, 0, fmt.Errorf("decode device observations: %w", err)
+		return nil, 0, fmt.Errorf("decode device %s: %w", resource, err)
 	}
 	return rows, total, nil
 }
