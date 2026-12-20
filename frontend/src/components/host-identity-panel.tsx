@@ -32,7 +32,7 @@ export function HostIdentityPanel({
   onManageClick,
 }: HostIdentityPanelProps) {
   const candidates = host.name_candidates ?? [];
-  const displayName = host.display_name ?? host.ip_address ?? "—";
+  const displayName = host.display_name || host.stored_ip || host.ip_address || "—";
   const source = host.display_name_source ?? "ip";
 
   if (mode === "compact") {
@@ -149,7 +149,7 @@ function FullPanel({
 
   const hostId = host.id ?? "";
   const canRename = useCan("PATCH", `/hosts/${hostId}/custom-name`);
-  const canRefresh = useCan("POST", `/smart-scan/hosts/${hostId}/refresh-identity`);
+  const canRefresh = useCan("POST", `/smart-scan/hosts/${hostId}/refresh-identity`) && !host.stored_ip;
 
   async function save(name: string | null) {
     if (!hostId) return;

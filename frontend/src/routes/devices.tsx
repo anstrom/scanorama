@@ -266,7 +266,7 @@ export function DeviceDetailPage({ id, onClose }: DeviceDetailPageProps) {
               {hosts.map((h) => (
                 <div key={h.id} className="flex items-center justify-between gap-2 py-1.5 border-b border-border/40 last:border-0">
                   <div className="flex items-center gap-2 min-w-0">
-                    <span className="font-mono text-xs text-text-primary shrink-0">{h.ip_address}</span>
+                    <span className="font-mono text-xs text-text-primary shrink-0">{h.stored_ip ?? h.ip_address}</span>
                     {h.hostname && (
                       <span className="text-xs text-text-muted truncate">{h.hostname}</span>
                     )}
@@ -277,7 +277,7 @@ export function DeviceDetailPage({ id, onClose }: DeviceDetailPageProps) {
                     {canDetach && (
                       <button
                         type="button"
-                        aria-label={`Detach ${h.ip_address}`}
+                        aria-label={`Detach ${h.stored_ip ?? h.ip_address}`}
                         onClick={() => { if (h.id) void handleDetach(h.id); }}
                         disabled={isDetaching}
                         className="p-0.5 rounded text-text-muted hover:text-danger hover:bg-danger/10 transition-colors"

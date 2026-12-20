@@ -3424,6 +3424,19 @@ describe("historical host details", () => {
     return screen.getByRole("dialog", { name: /host details/i });
   }
 
+  it("displays a stored prefix without offering it as a scan target", async () => {
+    const masked = { ...mockFullHost, ip_address: "", stored_ip: "192.0.2.10/28" };
+    mockUseHosts.mockReturnValue(makeUseHostsResult({ data: { data: [masked] } }));
+    const panel = await openHistorical(masked);
+    expect(screen.getByRole("table")).toHaveTextContent(masked.stored_ip);
+    expect(within(panel).getByRole("note")).toHaveTextContent("shortened IP prefix");
+    expect(panel).toHaveTextContent(masked.stored_ip);
+    expect(screen.queryByRole("button", { name: /^scan( |$)/i })).not.toBeInTheDocument();
+    expect(within(panel).queryByRole("button", { name: /smart scan/i })).not.toBeInTheDocument();
+    await userEvent.click(within(panel).getByRole("button", { name: "identity" }));
+    expect(within(panel).queryByRole("button", { name: /refresh identity now/i })).not.toBeInTheDocument();
+  });
+
   /** Asserts the panel offers no control that would change the host. */
   function expectNoWriteControls(panel: HTMLElement) {
     for (const name of [
