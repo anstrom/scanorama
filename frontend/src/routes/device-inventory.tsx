@@ -89,7 +89,8 @@ export function DeviceInventoryPage() {
       ) : !devices.data?.length ? (
         <div className="space-y-1 text-sm text-text-secondary">
           <p>
-            No devices identified yet. Unassigned addresses remain searchable in
+            No devices identified yet. Scanorama checks for named hosts every minute.
+            Refresh this page to see new devices. Unassigned addresses remain searchable in
             Hosts.
           </p>
           {canIdentify && (

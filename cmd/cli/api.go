@@ -184,8 +184,14 @@ func runAPIServer(_ *cobra.Command, _ []string) error {
 	signal.Notify(sigChan, syscall.SIGINT, syscall.SIGTERM)
 	defer signal.Stop(sigChan)
 
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	return serveUntilSignal(apiServer, sigChan, logger, func() error {
-		return announceAPIServer(cfg, logger)
+		if err := announceAPIServer(cfg, logger); err != nil {
+			return err
+		}
+		go api.RunNamedDevices(ctx, database, logger.Logger)
+		return nil
 	})
 }
 

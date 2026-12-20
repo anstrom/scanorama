@@ -326,6 +326,15 @@ func (d *Daemon) Start() error {
 		return fmt.Errorf("failed to initialize API server: %w", err)
 	}
 
+	// Keep one inventory worker across API configuration reloads.
+	if database := d.getDatabase(); database != nil {
+		d.backgroundWG.Add(1)
+		go func() {
+			defer d.backgroundWG.Done()
+			api.RunNamedDevices(d.ctx, database, slog.Default())
+		}()
+	}
+
 	// Start the main daemon loop. It returns once the context is cancelled —
 	// by SIGTERM/SIGINT or Stop — and Start then releases everything itself,
 	// since a signal-driven shutdown has no Stop caller to do it.

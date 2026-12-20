@@ -71,3 +71,24 @@ func TestStartMaintenance_DeactivatesExpiredKeysAndStops(t *testing.T) {
 	assert.Eventually(t, func() bool { return mock.ExpectationsWereMet() == nil }, 2*time.Second, time.Millisecond)
 	s.stopMaintenance()
 }
+
+func TestRunNamedDevicesOnStartup(t *testing.T) {
+	conn, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer conn.Close()
+	mock.ExpectQuery("SELECT h.id,host").WillReturnRows(sqlmock.NewRows([]string{"id"}))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		RunNamedDevices(ctx, &db.DB{DB: sqlx.NewDb(conn, "sqlmock")}, slog.Default())
+	}()
+	require.Eventually(t, func() bool { return mock.ExpectationsWereMet() == nil }, 2*time.Second, time.Millisecond)
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("inventory worker did not stop")
+	}
+}
