@@ -41,11 +41,13 @@ const manualOSDetailsSQL = `(COALESCE(os_details, '{}'::jsonb) - 'manual_reason'
 // Both upserts target the partial index on current addresses. Until the global
 // unique constraint is dropped it can also match a retired row, so guard the
 // UPDATE itself and report a conflict when RETURNING yields no row.
-func retiredAddressConflict() error {
-	return errors.ErrConflictWithReason("host", "address belongs to a retired host")
+func hostOwnershipConflict() error {
+	return errors.ErrConflictWithReason("host", "address is retired or belongs to another host")
 }
 
-// CreateOrUpdate creates a new host or updates the current host at its address.
+// CreateOrUpdate inserts a host or updates the current occupant of its address.
+// A supplied ID must match on update. An address-only write returns the actual
+// owner ID so any later write stays bound to that host.
 func (r *HostRepository) CreateOrUpdate(ctx context.Context, host *Host) error {
 	query := `
 		INSERT INTO hosts (
@@ -82,15 +84,17 @@ func (r *HostRepository) CreateOrUpdate(ctx context.Context, host *Host) error {
 			response_time_ms = EXCLUDED.response_time_ms,
 			discovery_count = hosts.discovery_count + 1,
 			last_seen = NOW()
-		WHERE hosts.retired_at IS NULL
-		RETURNING
-			first_seen, last_seen`
+		WHERE hosts.retired_at IS NULL`
 
-	if host.ID == uuid.Nil {
-		host.ID = uuid.New()
+	input := *host
+	if input.ID == uuid.Nil {
+		input.ID = uuid.New()
+	} else {
+		query += " AND hosts.id = EXCLUDED.id"
 	}
+	query += " RETURNING id, first_seen, last_seen"
 
-	rows, err := r.db.NamedQueryContext(ctx, query, host)
+	rows, err := r.db.NamedQueryContext(ctx, query, &input)
 	if err != nil {
 		return sanitizeDBError("create or update host", err)
 	}
@@ -104,9 +108,9 @@ func (r *HostRepository) CreateOrUpdate(ctx context.Context, host *Host) error {
 		if err := rows.Err(); err != nil {
 			return sanitizeDBError("create or update host", err)
 		}
-		return retiredAddressConflict()
+		return hostOwnershipConflict()
 	}
-	return sanitizeDBError("scan created/updated host", rows.Scan(&host.FirstSeen, &host.LastSeen))
+	return sanitizeDBError("scan created/updated host", rows.Scan(&host.ID, &host.FirstSeen, &host.LastSeen))
 }
 
 // UpsertForScan atomically inserts a new host by IP address, or — if a host
@@ -166,7 +170,7 @@ func (r *HostRepository) UpsertForScan(ctx context.Context, ipAddr IPAddr, statu
 		&host.DeviceID,
 	)
 	if stderrors.Is(err, sql.ErrNoRows) {
-		return nil, retiredAddressConflict()
+		return nil, hostOwnershipConflict()
 	}
 	if err != nil {
 		return nil, sanitizeDBError("upsert host for scan", err)

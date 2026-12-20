@@ -37,7 +37,7 @@ func TestCurrentHostAddresses(t *testing.T) {
 	require.NoError(t, NewMigrator(database.DB).Up(ctx))
 
 	retired := seedRetiredHost(ctx, t, database)
-	before := retiredHostSnapshot(ctx, t, database, retired)
+	before := hostHistorySnapshot(ctx, t, database, retired)
 	ip := IPAddr{IP: net.ParseIP(currentAddrIP)}
 	hosts, discovery := NewHostRepository(database), NewDiscoveryRepository(database)
 
@@ -58,14 +58,14 @@ func TestCurrentHostAddresses(t *testing.T) {
 		assert.True(t, errors.IsConflict(err), "CreateOrUpdate: want a conflict, got %v", err)
 		_, err = hosts.UpsertForScan(ctx, ip, HostStatusUp, "")
 		assert.True(t, errors.IsConflict(err), "UpsertForScan: want a conflict, got %v", err)
-		assert.Equal(t, before, retiredHostSnapshot(ctx, t, database, retired))
+		assert.Equal(t, before, hostHistorySnapshot(ctx, t, database, retired))
 	})
 
 	t.Run("current address only", func(t *testing.T) {
 		_, err := database.ExecContext(ctx, "ALTER TABLE hosts DROP CONSTRAINT IF EXISTS unique_ip_address")
 		require.NoError(t, err)
 		testCurrentOwnerWrites(ctx, t, database, ip, retired)
-		assert.Equal(t, before, retiredHostSnapshot(ctx, t, database, retired),
+		assert.Equal(t, before, hostHistorySnapshot(ctx, t, database, retired),
 			"the retired host's row and history must not change")
 	})
 }
@@ -79,6 +79,7 @@ func testCurrentOwnerWrites(ctx context.Context, t *testing.T, database *DB, ip 
 	require.NoError(t, err)
 	assert.NotEqual(t, retired, current.ID)
 	assert.Nil(t, current.RetiredAt)
+	testDelayedHostWrite(ctx, t, database, current, retired)
 	upserted, err := hosts.UpsertForScan(ctx, ip, HostStatusUp, "printer.lan")
 	require.NoError(t, err)
 	assert.Equal(t, current.ID, upserted.ID, "a scan must update the current owner, not insert another")
@@ -109,6 +110,35 @@ func testCurrentOwnerWrites(ctx context.Context, t *testing.T, database *DB, ip 
 	assert.Equal(t, HostStatusDown, currentHostStatus(ctx, t, database, current.ID))
 }
 
+// A follow-up write can arrive after its original host has been replaced.
+func testDelayedHostWrite(ctx context.Context, t *testing.T, database *DB, current *Host, retired uuid.UUID) {
+	t.Helper()
+	repo := NewHostRepository(database)
+	before := hostHistorySnapshot(ctx, t, database, current.ID)
+	mac := &MACAddr{}
+	require.NoError(t, mac.UnmarshalText([]byte("02:00:00:00:00:84")))
+	for _, id := range []uuid.UUID{retired, uuid.New()} {
+		stale := &Host{
+			ID: id, IPAddress: current.IPAddress, Status: HostStatusDown,
+			Hostname: strPtr("previous.lan"), MACAddress: mac, OSFamily: strPtr("BSD"),
+		}
+		err := repo.CreateOrUpdate(ctx, stale)
+		assert.True(t, errors.IsConflict(err), "wrong owner: want conflict, got %v", err)
+		assert.Equal(t, id, stale.ID)
+		assert.Equal(t, before, hostHistorySnapshot(ctx, t, database, current.ID))
+	}
+
+	// An address-only upsert should return the owner's real ID for later writes.
+	update := &Host{IPAddress: current.IPAddress, Status: HostStatusUp}
+	require.NoError(t, repo.CreateOrUpdate(ctx, update))
+	assert.Equal(t, current.ID, update.ID)
+	update.Hostname = strPtr("replacement.lan")
+	require.NoError(t, repo.CreateOrUpdate(ctx, update))
+	got, err := repo.GetByIP(ctx, current.IPAddress)
+	require.NoError(t, err)
+	assert.Equal(t, update.Hostname, got.Hostname)
+}
+
 // seedRetiredHost stores a former occupant of the address with manual data
 // and history. Its stale "up" status would make it a target for every
 // status writer that ignores retired_at.
@@ -135,9 +165,9 @@ func seedRetiredHost(ctx context.Context, t *testing.T, database *DB) uuid.UUID 
 	return id
 }
 
-// retiredHostSnapshot is the retired host's whole row plus its history,
+// hostHistorySnapshot is the host's whole row plus its history,
 // so any write that reaches the host shows up as a difference.
-func retiredHostSnapshot(ctx context.Context, t *testing.T, database *DB, id uuid.UUID) string {
+func hostHistorySnapshot(ctx context.Context, t *testing.T, database *DB, id uuid.UUID) string {
 	t.Helper()
 	var snapshot string
 	require.NoError(t, database.GetContext(ctx, &snapshot, `SELECT jsonb_build_object(

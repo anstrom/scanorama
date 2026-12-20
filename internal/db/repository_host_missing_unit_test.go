@@ -21,6 +21,7 @@ import (
 func TestCreateOrUpdate_InsertPopulatesTimestamps(t *testing.T) {
 	db, mock := newMockDB(t)
 
+	id := uuid.New()
 	now := time.Now().UTC().Truncate(time.Second)
 	host := &Host{
 		IPAddress: IPAddr{IP: net.ParseIP("10.1.2.3")},
@@ -29,13 +30,13 @@ func TestCreateOrUpdate_InsertPopulatesTimestamps(t *testing.T) {
 
 	mock.ExpectQuery(`INSERT INTO hosts`).
 		WillReturnRows(
-			sqlmock.NewRows([]string{"first_seen", "last_seen"}).
-				AddRow(now, now),
+			sqlmock.NewRows([]string{"id", "first_seen", "last_seen"}).
+				AddRow(id, now, now),
 		)
 
 	require.NoError(t, NewHostRepository(db).CreateOrUpdate(context.Background(), host))
 
-	assert.False(t, host.ID == uuid.Nil, "ID should be assigned when nil on input")
+	assert.Equal(t, id, host.ID, "the returned ID identifies the current owner")
 	assert.WithinDuration(t, now, host.FirstSeen, time.Second)
 	assert.WithinDuration(t, now, host.LastSeen, time.Second)
 	require.NoError(t, mock.ExpectationsWereMet())
@@ -49,7 +50,7 @@ func TestCreateOrUpdate_PreservesExistingID(t *testing.T) {
 	now := time.Now().UTC()
 
 	mock.ExpectQuery(`INSERT INTO hosts`).
-		WillReturnRows(sqlmock.NewRows([]string{"first_seen", "last_seen"}).AddRow(now, now))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "first_seen", "last_seen"}).AddRow(id, now, now))
 
 	require.NoError(t, NewHostRepository(db).CreateOrUpdate(context.Background(), host))
 	assert.Equal(t, id, host.ID, "pre-set ID must not be replaced")
@@ -58,8 +59,8 @@ func TestCreateOrUpdate_PreservesExistingID(t *testing.T) {
 
 func TestCreateOrUpdate_RowError(t *testing.T) {
 	db, mock := newMockDB(t)
-	mock.ExpectQuery(`INSERT INTO hosts`).WillReturnRows(sqlmock.NewRows([]string{"first_seen", "last_seen"}).
-		AddRow(time.Now(), time.Now()).RowError(0, errors.New("connection reset")))
+	mock.ExpectQuery(`INSERT INTO hosts`).WillReturnRows(sqlmock.NewRows([]string{"id", "first_seen", "last_seen"}).
+		AddRow(uuid.New(), time.Now(), time.Now()).RowError(0, errors.New("connection reset")))
 
 	err := NewHostRepository(db).CreateOrUpdate(context.Background(), &Host{})
 	require.ErrorContains(t, err, "create or update host")
