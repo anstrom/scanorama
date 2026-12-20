@@ -18,8 +18,9 @@ const actions: Record<NonNullable<Decision["action"]>, string> = {
   replace: "Replaced this host at the address",
 };
 
-// Each record is a snapshot taken when the decision was made. The device may
-// have been deleted since, so it is plain text and nothing links to a record.
+// Each record is a snapshot taken when the decision was made. The device or
+// replacement host may have been deleted or replaced since, so they are plain
+// text and nothing links to a record.
 function DecisionRow({ decision }: { decision: Decision }) {
   const { action, ip_address, incumbent_mac, candidate_mac, incumbent_device_id, decided_at } = decision;
   return (
@@ -43,6 +44,12 @@ function DecisionRow({ decision }: { decision: Decision }) {
           <>
             <dt className="text-text-muted">Device at the time</dt>
             <dd className="font-mono">{incumbent_device_id}</dd>
+          </>
+        )}
+        {decision.replacement_host_id && (
+          <>
+            <dt className="text-text-muted">New host at the time</dt>
+            <dd className="font-mono">{decision.replacement_host_id}</dd>
           </>
         )}
         <ReportLine label="Reported by" report={decision.report} />

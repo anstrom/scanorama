@@ -29,7 +29,7 @@ import { useHostNetworks } from "../../api/hooks/use-host-networks";
 import { useToast } from "../../components/toast-provider";
 import { HostScanPanel } from "./host-scan-panel";
 import { RunScanModal, StatusBadge, Skeleton } from "../../components";
-import { formatAbsoluteTime, formatRelativeTime } from "../../lib/utils";
+import { formatRelativeTime } from "../../lib/utils";
 import { cn, formatTargets } from "../../lib/utils";
 import { ReadOnlyScope, useCan } from "../../lib/permissions";
 import { TagInput } from "../../components/tag-input";
@@ -51,6 +51,7 @@ import type { HostResponse, HostWithDetails } from "./types";
 import { AlertsSection } from "./alerts-section";
 import { DeviceSection } from "./device-section";
 import { AddressCandidatesSection } from "./address-candidates-section";
+import { HistoricalNotice, PredecessorNotice } from "./host-notices";
 import { AddressDecisionHistory } from "./address-decision-history";
 import { IdentityDecisionHistory } from "./identity-decision-history";
 import { IdentityMatchesSection } from "./identity-matches-section";
@@ -62,49 +63,9 @@ import { useBannerExpansion } from "./use-banner-expansion";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Show when the host retired and link to the current occupant, if known. */
-function HistoricalNotice({
-  retiredAt,
-  currentHostId,
-}: {
-  retiredAt: string;
-  currentHostId?: string;
-}) {
-  const retired = new Date(retiredAt);
-  const valid = !Number.isNaN(retired.getTime());
-  return (
-    <div
-      role="note"
-      aria-label="Historical record"
-      className="px-5 py-3 border-b border-warning/30 bg-warning/10 text-xs space-y-1.5 shrink-0"
-    >
-      <p className="font-medium text-warning flex items-center gap-1.5">
-        <History className="h-3.5 w-3.5" aria-hidden="true" />
-        Historical record — read-only
-      </p>
-      <p className="text-text-secondary">
-        Retired{" "}
-        <time dateTime={retiredAt} className="font-medium text-text-primary">
-          {valid ? formatAbsoluteTime(retired) : retiredAt}
-        </time>
-        {valid && ` (${formatRelativeTime(retiredAt)})`}. These details belong
-        to the former occupant of this address.
-      </p>
-      {currentHostId ? (
-        <Link
-          from="/hosts"
-          to="/hosts"
-          search={(prev) => ({ ...prev, hostId: currentHostId, certPort: undefined })}
-          resetScroll={false}
-          className="inline-flex items-center gap-1 font-medium text-accent hover:underline"
-        >
-          Open current host →
-        </Link>
-      ) : (
-        <p className="text-text-muted">No current host at this address.</p>
-      )}
-    </div>
-  );
+/** A UUID host reference other than self, or undefined. */
+function otherHostId(id: string | undefined, self: string | undefined) {
+  return id && UUID_RE.test(id) && id !== self ? id : undefined;
 }
 
 /** Position in the hosts list, and how to step to the host before or after. */
@@ -146,10 +107,9 @@ export function HostDetailPanel({
   const retiredAt = h.retired_at || undefined;
   const isHistorical = retiredAt !== undefined;
   const readOnly = isHistorical || !full || isError;
-  const currentHostId =
-    h.current_host_id && UUID_RE.test(h.current_host_id) && h.current_host_id !== host.id
-      ? h.current_host_id
-      : undefined;
+  const currentHostId = otherHostId(h.current_host_id, host.id);
+  // The immediate predecessor; its own record links further back.
+  const previousHostId = otherHostId(h.previous_host_id, host.id);
   // Reference time for certificate urgency, refreshed every minute.
   const now = useNow();
   const bannerExpansion = useBannerExpansion();
@@ -357,8 +317,14 @@ export function HostDetailPanel({
           </div>
         </div>
 
-        {retiredAt && (
-          <HistoricalNotice retiredAt={retiredAt} currentHostId={currentHostId} />
+        {retiredAt ? (
+          <HistoricalNotice
+            retiredAt={retiredAt}
+            currentHostId={currentHostId}
+            previousHostId={previousHostId}
+          />
+        ) : previousHostId && (
+          <PredecessorNotice previousHostId={previousHostId} />
         )}
 
         {!host.ip_address && !full ? (
