@@ -285,7 +285,23 @@ describe("useActivityFeed", () => {
     expect(result.current[0].detail).toContain("-1 gone");
   });
 
-  it("adds discovery_completed with 'No changes' when counts are zero", () => {
+  it("shows a status change alone in discovery history and live updates", () => {
+    const data = { job_id: "past", status: "completed", changed_hosts: 1 };
+    mockUseRecentActivity.mockReturnValue({
+      data: [{ type: "discovery_update", data, timestamp: "2025-01-01T00:00:00Z" }],
+    } as unknown as ReturnType<typeof useRecentActivity>);
+    const { result } = renderHookWithQuery(() => useActivityFeed());
+    expect(result.current[0].detail).toBe("1 changed");
+    act(() => {
+      getHandler("discovery_update")({
+        data: { ...data, job_id: "live", changed_hosts: 2 },
+        timestamp: ts(),
+      });
+    });
+    expect(result.current.map((e) => e.detail)).toEqual(["2 changed", "1 changed"]);
+  });
+
+  it("adds discovery_completed with 'No changes recorded' when counts are zero", () => {
     const { result } = renderHookWithQuery(() => useActivityFeed());
     const handler = getHandler("discovery_update");
 
@@ -296,7 +312,7 @@ describe("useActivityFeed", () => {
       });
     });
 
-    expect(result.current[0].detail).toBe("No changes");
+    expect(result.current[0].detail).toBe("No changes recorded");
   });
 
   it("suppresses duplicate discovery status ticks", () => {
@@ -478,7 +494,7 @@ describe("useActivityFeed", () => {
       ["host_status_change", "Host offline", "192.168.1.9"],
       ["scan_completed", "Scan completed", "10.0.1.0/24"],
       ["scan_started", "Scan queued", "10.0.3.0/24 · waiting for a worker"],
-      ["discovery_completed", "Discovery completed", "10.0.2.0/24 · No changes"],
+      ["discovery_completed", "Discovery completed", "10.0.2.0/24 · No changes recorded"],
       ["host_status_change", "Host online", "10.0.2.7"],
     ];
     expect(fixture).toHaveLength(expected.length);

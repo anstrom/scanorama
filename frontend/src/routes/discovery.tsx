@@ -270,13 +270,16 @@ function ChangesTab({ diff, isLoading, isError }: ChangesTabProps) {
   if (isEmpty) {
     return (
       <p className="text-xs text-text-muted">
-        No changes detected in this run.
+        No changes recorded for this run. Older runs may have incomplete records.
       </p>
     );
   }
 
   return (
     <div className="space-y-4">
+      <p className="text-xs text-text-muted">
+        New and Changed show only events recorded by this run. Older runs may have incomplete records.
+      </p>
       <DiffSection
         title="New"
         count={diff.new_hosts.length}
@@ -297,9 +300,9 @@ function ChangesTab({ diff, isLoading, isError }: ChangesTabProps) {
         showStatusChange
       />
       <section>
-        <h4 className="text-xs font-medium text-text-muted mb-2">Unchanged</h4>
+        <h4 className="text-xs font-medium text-text-muted mb-2">Other hosts in this network</h4>
         <p className="text-xs text-text-muted">
-          {diff.unchanged_count} hosts unchanged
+          {diff.unchanged_count} {diff.unchanged_count === 1 ? "host" : "hosts"} without a recorded change
         </p>
       </section>
 

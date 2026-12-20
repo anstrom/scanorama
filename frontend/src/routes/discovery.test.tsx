@@ -54,6 +54,7 @@ import {
   useDiscoveryCompare,
   type DeviceSuggestion,
   type DiscoveryDiff,
+  type DiscoveryDiffHost,
 } from "../api/hooks/use-discovery";
 
 import {
@@ -666,8 +667,7 @@ describe("DiscoveryPage", () => {
             status: "up",
             previous_status: "down",
             last_seen: new Date(Date.now() - 3_600_000).toISOString(),
-            first_seen: new Date().toISOString(),
-          },
+          } satisfies DiscoveryDiffHost,
         ],
         unchanged_count: 42,
       },
@@ -686,7 +686,8 @@ describe("DiscoveryPage", () => {
     expect(within(dialog).getByText(/gone \(1\)/i)).toBeInTheDocument();
     expect(within(dialog).getByText(/changed \(1\)/i)).toBeInTheDocument();
     expect(within(dialog).getByText("10.0.1.50")).toBeInTheDocument();
-    expect(within(dialog).getByText("42 hosts unchanged")).toBeInTheDocument();
+    expect(within(dialog).getByText("42 hosts without a recorded change")).toBeInTheDocument();
+    expect(within(dialog).getByText(/older runs may have incomplete records/i)).toBeInTheDocument();
     // status change arrow
     expect(within(dialog).getByText(/down → up/i)).toBeInTheDocument();
   });
@@ -712,7 +713,7 @@ describe("DiscoveryPage", () => {
     const changesTab = within(dialog).getByRole("button", { name: /changes/i });
     await userEvent.click(changesTab);
     expect(
-      within(dialog).getByText(/no changes detected in this run/i),
+      within(dialog).getByText(/no changes recorded for this run/i),
     ).toBeInTheDocument();
   });
 
@@ -1155,14 +1156,14 @@ describe("DiscoveryPage — ?job= deep link", () => {
     } as unknown as ReturnType<typeof useDiscoveryDiff>);
     render(<DiscoveryPage />);
     const panel = screen.getByRole("dialog", { name: "Discovery job details" });
-    expect(within(panel).getByText("5 hosts unchanged")).toBeInTheDocument();
+    expect(within(panel).getByText("5 hosts without a recorded change")).toBeInTheDocument();
   });
 
   it("opens a job that has not completed on the Overview tab", () => {
     mockUseSearch.mockReturnValue({ job: "job-2", tab: "changes" });
     render(<DiscoveryPage />);
     const panel = screen.getByRole("dialog", { name: "Discovery job details" });
-    expect(within(panel).queryByText(/hosts unchanged/)).not.toBeInTheDocument();
+    expect(within(panel).queryByText(/hosts without a recorded change/)).not.toBeInTheDocument();
     expect(within(panel).getByRole("button", { name: "Changes" })).toBeDisabled();
   });
 

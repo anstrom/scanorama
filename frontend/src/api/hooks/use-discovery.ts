@@ -26,7 +26,7 @@ export interface DiscoveryDiffHost {
   vendor?: string;
   mac_address?: string;
   last_seen: string;
-  first_seen: string;
+  first_seen?: string;
 }
 
 export interface DeviceSuggestion {

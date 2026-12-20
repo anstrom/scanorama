@@ -148,7 +148,7 @@ function RecentDiscoveryChanges() {
           ○ {diff.changed_hosts.length} changed
         </Link>
         <span className="text-text-muted">
-          {diff.unchanged_count} unchanged
+          {plural(diff.unchanged_count, "host")} without a recorded change
         </span>
       </div>
     </div>
