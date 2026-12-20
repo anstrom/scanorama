@@ -1,3 +1,5 @@
+import { useSlowTargets } from "../api/hooks/use-slow-targets";
+import { formatScanTime } from "../lib/scan-time";
 import React, { useState } from "react";
 import { X, Square, Trash2, RotateCw } from "lucide-react";
 import { useProfile } from "../api/hooks/use-profiles";
@@ -64,6 +66,36 @@ function TargetList({ targets }: { targets: string[] }) {
         ))}
       </ul>
     </details>
+  );
+}
+
+function TimeoutTargets({ scanId }: { scanId: string }) {
+  const { data, isLoading, isError } = useSlowTargets([], false, scanId);
+  return (
+    <section className="space-y-2 rounded border border-border p-3 text-xs text-text-secondary">
+      <h3 className="font-medium text-text-primary">Timeout review</h3>
+      {isLoading ? (
+        <Skeleton className="h-4 w-full" />
+      ) : isError ? (
+        <p>Could not load target timings.</p>
+      ) : !data?.total ? (
+        <p>No matching hosts have a slow scan on record. This run may have timed out before it saved measurements.</p>
+      ) : (
+        <>
+          <p>These targets were slow in their latest measured scan. That alone cannot establish the cause of this timeout.</p>
+          <ul className="space-y-1">
+            {data.hosts.map((h) => (
+              <li key={h.id} className="flex flex-wrap justify-between gap-1">
+                <a className="font-mono text-accent hover:underline" href={`/hosts?hostId=${h.id}`}>{h.ip_address}</a>
+                <span className="tabular-nums">{formatScanTime(h.scan_duration_ms, h.scan_port_count)}</span>
+              </li>
+            ))}
+          </ul>
+          {data.total > data.hosts.length && <p>Showing the slowest {data.hosts.length} of {data.total}.</p>}
+          <p>Review each host’s scan history. Consider “Exclude slow targets” for a retry or exclude a host from scheduled scans in Hosts.</p>
+        </>
+      )}
+    </section>
   );
 }
 
@@ -443,6 +475,10 @@ export function ScanDetailPanel({
               )}
             </div>
           </section>
+
+          {scan.id && scan.status === "failed" && /timed? out|timeout|deadline exceeded/i.test(scan.error_message ?? "") && (
+            <TimeoutTargets scanId={scan.id} />
+          )}
 
           {/* Results */}
           <section>
