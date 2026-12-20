@@ -829,9 +829,8 @@ func TestNetworkService_UpdateNetwork_RecountsHostsForCIDR(t *testing.T) {
 	now := time.Now().UTC()
 
 	mock.ExpectQuery(`UPDATE networks\s+SET[\s\S]*`+
-		`host_count = \(\s*SELECT COUNT\(\*\) FROM hosts WHERE ip_address <<= \$3::cidr\s*\),\s*`+
-		`active_host_count = \(\s*SELECT COUNT\(\*\) FROM hosts\s+`+
-		`WHERE ip_address <<= \$3::cidr AND status = 'up'\s*\)`).
+		`\(host_count, active_host_count\) = \(SELECT COUNT\(\*\), COUNT\(\*\) FILTER \(WHERE status = 'up'\)\s+`+
+		`FROM hosts WHERE retired_at IS NULL AND ip_address <<= \$3::cidr\)`).
 		WithArgs(id, "net", "10.0.1.0/24", "", "tcp", true, true).
 		WillReturnRows(sqlmock.NewRows(networkColumns).AddRow(
 			id, "net", "10.0.1.0/24", "", "tcp",
