@@ -3947,7 +3947,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Get host details by ID",
+                "description": "Get host details by ID, including read-only history for retired hosts.\nFor retired hosts, current_host_id identifies the current occupant of the address, if any.\nIt can differ from the immediate successor recorded in a replacement decision.",
                 "produces": [
                     "application/json"
                 ],
@@ -9427,7 +9427,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Queues an identity_enrichment scan for a host, probing mDNS/SNMP/DNS/TLS surfaces so post-scan\nenrichment can fill in name signals. Runs even when the host already has a usable name.\nReturns 409 when the host is gone, ignored or covered by a network exclusion.",
+                "description": "Queues an identity_enrichment scan for a host, probing mDNS/SNMP/DNS/TLS surfaces so post-scan\nenrichment can fill in name signals. Runs even when the host already has a usable name.\nReturns 409 when the host is retired, gone, ignored or covered by a network exclusion.",
                 "produces": [
                     "application/json"
                 ],
@@ -9493,7 +9493,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Returns the recommended next scan stage for the specified host.",
+                "description": "Returns the recommended next scan stage for the specified host. Retired hosts always return skip.",
                 "produces": [
                     "application/json"
                 ],
@@ -9553,7 +9553,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Evaluates the host's knowledge gaps and queues the appropriate scan.\nReturns 409 when the host is gone, ignored or covered by a network exclusion.",
+                "description": "Evaluates the host's knowledge gaps and queues the appropriate scan.\nReturns 409 when the host is retired, gone, ignored or covered by a network exclusion.",
                 "produces": [
                     "application/json"
                 ],
@@ -13041,6 +13041,10 @@ const docTemplate = `{
                 "created_at": {
                     "type": "string"
                 },
+                "current_host_id": {
+                    "description": "CurrentHostID is present on a historical record only when its address currently has an owner.",
+                    "type": "string"
+                },
                 "custom_name": {
                     "description": "CustomName is the user-defined override (nil when unset).",
                     "type": "string"
@@ -13272,6 +13276,10 @@ const docTemplate = `{
                 },
                 "response_time_ms": {
                     "type": "integer"
+                },
+                "retired_at": {
+                    "description": "RetiredAt marks a historical record. Status and evidence belong to the former occupant.",
+                    "type": "string"
                 },
                 "scan_count": {
                     "type": "integer"
