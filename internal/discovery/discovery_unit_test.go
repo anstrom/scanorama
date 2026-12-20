@@ -665,7 +665,7 @@ func TestSaveDiscoveredHosts_Empty_NoError(t *testing.T) {
 	engine, mock := newEngine(t)
 	ctx := context.Background()
 
-	err := engine.saveDiscoveredHosts(ctx, []Result{})
+	err := engine.saveDiscoveredHosts(ctx, []Result{}, uuid.Nil)
 	assert.NoError(t, err)
 	// No DB calls should have been made.
 	assert.NoError(t, mock.ExpectationsWereMet())
@@ -693,7 +693,7 @@ func TestSaveDiscoveredHosts_NewHost_Inserted(t *testing.T) {
 		},
 	}
 
-	err := engine.saveDiscoveredHosts(ctx, results)
+	err := engine.saveDiscoveredHosts(ctx, results, uuid.Nil)
 	assert.NoError(t, err)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
@@ -721,7 +721,7 @@ func TestSaveDiscoveredHosts_ExistingHost_Updated(t *testing.T) {
 		},
 	}
 
-	err := engine.saveDiscoveredHosts(ctx, results)
+	err := engine.saveDiscoveredHosts(ctx, results, uuid.Nil)
 	assert.NoError(t, err)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
@@ -741,7 +741,7 @@ func TestSaveDiscoveredHosts_InsertError_ReturnsError(t *testing.T) {
 
 	results := []Result{{IPAddress: ip, Status: "up", Method: "tcp"}}
 
-	err := engine.saveDiscoveredHosts(ctx, results)
+	err := engine.saveDiscoveredHosts(ctx, results, uuid.Nil)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "errors saving hosts")
 }
@@ -762,7 +762,7 @@ func TestSaveDiscoveredHosts_UpdateError_ReturnsError(t *testing.T) {
 
 	results := []Result{{IPAddress: ip, Status: "down", Method: "arp"}}
 
-	err := engine.saveDiscoveredHosts(ctx, results)
+	err := engine.saveDiscoveredHosts(ctx, results, uuid.Nil)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "errors saving hosts")
 }
@@ -780,7 +780,7 @@ func TestSaveDiscoveredHosts_SelectError_CollectsError(t *testing.T) {
 
 	results := []Result{{IPAddress: ip, Status: "up", Method: "tcp"}}
 
-	err := engine.saveDiscoveredHosts(ctx, results)
+	err := engine.saveDiscoveredHosts(ctx, results, uuid.Nil)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "errors saving hosts")
 }
@@ -811,7 +811,7 @@ func TestSaveDiscoveredHosts_MultipleHosts_PartialFailure(t *testing.T) {
 		{IPAddress: ip2, Status: "up", Method: "tcp"},
 	}
 
-	err := engine.saveDiscoveredHosts(ctx, results)
+	err := engine.saveDiscoveredHosts(ctx, results, uuid.Nil)
 	require.Error(t, err, "a partial failure should be surfaced")
 	assert.Contains(t, err.Error(), "errors saving hosts")
 	assert.NoError(t, mock.ExpectationsWereMet())
@@ -835,7 +835,7 @@ func TestSaveDiscoveredHosts_MultipleHosts_AllSucceed(t *testing.T) {
 			WillReturnResult(sqlmock.NewResult(1, 1))
 	}
 
-	err := engine.saveDiscoveredHosts(ctx, hosts)
+	err := engine.saveDiscoveredHosts(ctx, hosts, uuid.Nil)
 	assert.NoError(t, err)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
@@ -974,7 +974,7 @@ func TestSaveDiscoveredHosts_WithVendorAndRTT_Inserted(t *testing.T) {
 		},
 	}
 
-	err := engine.saveDiscoveredHosts(ctx, results)
+	err := engine.saveDiscoveredHosts(ctx, results, uuid.Nil)
 	assert.NoError(t, err)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
@@ -1004,7 +1004,7 @@ func TestSaveDiscoveredHosts_WithVendorAndRTT_Updated(t *testing.T) {
 		},
 	}
 
-	err := engine.saveDiscoveredHosts(ctx, results)
+	err := engine.saveDiscoveredHosts(ctx, results, uuid.Nil)
 	assert.NoError(t, err)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
@@ -1039,7 +1039,7 @@ func TestSaveDiscoveredHosts_EmptyVendorAndZeroRTT(t *testing.T) {
 		{IPAddress: ip2, Status: "up", Method: "ping"},
 	}
 
-	err := engine.saveDiscoveredHosts(ctx, results)
+	err := engine.saveDiscoveredHosts(ctx, results, uuid.Nil)
 	assert.NoError(t, err)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
@@ -1131,4 +1131,31 @@ func TestClassifyDiscoveredHosts_ClassifiesVendorHost(t *testing.T) {
 		{IPAddress: net.ParseIP("192.168.1.50"), Vendor: "Synology Incorporated"},
 	})
 	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestDiscoveryObservation(t *testing.T) {
+	database, mock := newMockDB(t)
+	engine := NewEngine(database)
+	when := time.Now().UTC().Truncate(time.Second)
+	runID := uuid.New()
+	host := nmap.Host{
+		Addresses: []nmap.Address{{Addr: "192.0.2.8", AddrType: "ipv4"}},
+		Status:    nmap.Status{State: "up"},
+		EndTime:   nmap.Timestamp(when),
+	}
+	convert := func() []Result {
+		return engine.convertNmapResultsToDiscovery(&nmap.Run{Hosts: []nmap.Host{host}}, methodPing)
+	}
+	mock.ExpectQuery("SELECT id FROM hosts").WithArgs("192.0.2.8").WillReturnError(sql.ErrNoRows)
+	mock.ExpectExec("WITH saved AS .*INSERT INTO hosts .*INSERT INTO host_observations").
+		WithArgs("192.0.2.8", "up", methodPing, nil, nil, nil, runID, when, true).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	require.NoError(t, engine.saveDiscoveredHosts(context.Background(), convert(), runID))
+	require.NoError(t, mock.ExpectationsWereMet())
+
+	host.EndTime = nmap.Timestamp{}
+	start := time.Now()
+	assert.False(t, convert()[0].observedAt.Before(start))
+	host.Status.Reason = "user-set"
+	assert.True(t, convert()[0].observedAt.IsZero(), "assumed-up is not a sighting")
 }
