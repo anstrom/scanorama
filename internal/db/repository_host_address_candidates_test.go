@@ -17,7 +17,7 @@ func TestHostAddressCandidatePage(t *testing.T) {
 	repo := NewHostRepository(database)
 	host := uuid.New()
 	query := func() *sqlmock.ExpectedQuery {
-		return mock.ExpectQuery("WITH reports AS .*FROM host_address_candidates").WithArgs(host, 5, 10)
+		return mock.ExpectQuery("WITH reports AS .*FROM host_address_candidates").WithArgs(host, 5, 10, nil)
 	}
 	rows := func(data string) *sqlmock.Rows {
 		return sqlmock.NewRows([]string{"total", "data"}).AddRow(7, data)

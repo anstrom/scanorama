@@ -38,8 +38,10 @@ func TestHostAddressCandidatesProvenance(t *testing.T) {
 		ObservationKind: "enrichment", RunID: latest.RunID, ObserverID: latest.ObserverID,
 		ObserverKind: "agent", ObserverName: latest.ObserverName, ObservedAt: latest.ObservedAt,
 	}
+	require.Len(t, page[0].EvidenceVersion, 64)
 	assert.Equal(t, HostAddressCandidate{
-		ID: id, IPAddress: macConflictIP, IncumbentDeviceID: &f.device,
+		EvidenceVersion: page[0].EvidenceVersion,
+		ID:              id, IPAddress: macConflictIP, IncumbentDeviceID: &f.device,
 		IncumbentMAC: macConflictIncumbent, CandidateMAC: macConflictCandidate,
 		ReportCount: 1, FirstReport: want, LatestReport: want,
 	}, page[0])
@@ -102,6 +104,7 @@ func TestHostAddressCandidatesOwnership(t *testing.T) {
 	original := f.pending(t, 0, 1, 1)[0]
 	assert.False(t, original.IncumbentChanged)
 	original.IncumbentChanged = true
+	original.EvidenceVersion = ""
 	_, err = f.database.ExecContext(f.ctx, "UPDATE hosts SET device_id = NULL WHERE id = $1", f.host)
 	require.NoError(t, err)
 	assert.Equal(t, original, f.pending(t, 0, 1, 1)[0])
