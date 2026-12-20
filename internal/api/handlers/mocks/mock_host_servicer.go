@@ -469,6 +469,46 @@ func (c *MockHostServicerGetHostAddressCandidatesCall) DoAndReturn(f func(contex
 	return c
 }
 
+// GetHostAddressDecisions mocks base method.
+func (m *MockHostServicer) GetHostAddressDecisions(ctx context.Context, hostID uuid.UUID, offset, limit int) ([]db.HostAddressDecisionRecord, int64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetHostAddressDecisions", ctx, hostID, offset, limit)
+	ret0, _ := ret[0].([]db.HostAddressDecisionRecord)
+	ret1, _ := ret[1].(int64)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
+}
+
+// GetHostAddressDecisions indicates an expected call of GetHostAddressDecisions.
+func (mr *MockHostServicerMockRecorder) GetHostAddressDecisions(ctx, hostID, offset, limit any) *MockHostServicerGetHostAddressDecisionsCall {
+	mr.mock.ctrl.T.Helper()
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetHostAddressDecisions", reflect.TypeOf((*MockHostServicer)(nil).GetHostAddressDecisions), ctx, hostID, offset, limit)
+	return &MockHostServicerGetHostAddressDecisionsCall{Call: call}
+}
+
+// MockHostServicerGetHostAddressDecisionsCall wrap *gomock.Call
+type MockHostServicerGetHostAddressDecisionsCall struct {
+	*gomock.Call
+}
+
+// Return rewrite *gomock.Call.Return
+func (c *MockHostServicerGetHostAddressDecisionsCall) Return(arg0 []db.HostAddressDecisionRecord, arg1 int64, arg2 error) *MockHostServicerGetHostAddressDecisionsCall {
+	c.Call = c.Call.Return(arg0, arg1, arg2)
+	return c
+}
+
+// Do rewrite *gomock.Call.Do
+func (c *MockHostServicerGetHostAddressDecisionsCall) Do(f func(context.Context, uuid.UUID, int, int) ([]db.HostAddressDecisionRecord, int64, error)) *MockHostServicerGetHostAddressDecisionsCall {
+	c.Call = c.Call.Do(f)
+	return c
+}
+
+// DoAndReturn rewrite *gomock.Call.DoAndReturn
+func (c *MockHostServicerGetHostAddressDecisionsCall) DoAndReturn(f func(context.Context, uuid.UUID, int, int) ([]db.HostAddressDecisionRecord, int64, error)) *MockHostServicerGetHostAddressDecisionsCall {
+	c.Call = c.Call.DoAndReturn(f)
+	return c
+}
+
 // GetHostGroups mocks base method.
 func (m *MockHostServicer) GetHostGroups(ctx context.Context, hostID uuid.UUID) ([]db.HostGroupSummary, error) {
 	m.ctrl.T.Helper()

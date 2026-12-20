@@ -502,6 +502,36 @@ definitions:
     - action
     - evidence_version
     type: object
+  db.HostAddressDecisionRecord:
+    properties:
+      action:
+        enum:
+        - keep_separate
+        - merge
+        - replace
+        type: string
+      actor_kind:
+        enum:
+        - api_key
+        - oidc
+        - config_key
+        - unauthenticated
+        type: string
+      candidate_id:
+        type: string
+      candidate_mac:
+        type: string
+      decided_at:
+        type: string
+      incumbent_device_id:
+        type: string
+      incumbent_mac:
+        type: string
+      ip_address:
+        type: string
+      report:
+        $ref: '#/definitions/db.HostAddressReport'
+    type: object
   db.HostAddressReport:
     properties:
       observation_kind:
@@ -1767,6 +1797,15 @@ definitions:
       data:
         items:
           $ref: '#/definitions/db.HostAddressCandidate'
+        type: array
+      pagination:
+        $ref: '#/definitions/handlers.PaginationInfo'
+    type: object
+  handlers.HostAddressDecisionsResponse:
+    properties:
+      data:
+        items:
+          $ref: '#/definitions/db.HostAddressDecisionRecord'
         type: array
       pagination:
         $ref: '#/definitions/handlers.PaginationInfo'
@@ -5987,6 +6026,61 @@ paths:
       security:
       - ApiKeyAuth: []
       summary: Keep a conflicting MAC report separate from a host
+      tags:
+      - Hosts
+  /hosts/{hostId}/address-decisions:
+    get:
+      description: |-
+        Return reviews of address candidates made against this host ID, newest first.
+        Each record is the snapshot stored when the decision was made and never changes afterward.
+        incumbent_mac, candidate_mac and incumbent_device_id are omitted when the snapshot lacks them.
+        report is the observation the reviewer decided on. A retired host keeps its history.
+        Actor IDs are not returned. This endpoint is read-only.
+      operationId: getHostAddressDecisions
+      parameters:
+      - description: Host ID
+        format: uuid
+        in: path
+        name: hostId
+        required: true
+        type: string
+      - default: 1
+        description: Page number
+        in: query
+        name: page
+        type: integer
+      - default: 50
+        description: Items per page
+        in: query
+        maximum: 100
+        name: page_size
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.HostAddressDecisionsResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: List address decisions for a host
       tags:
       - Hosts
   /hosts/{hostId}/device-decisions:
