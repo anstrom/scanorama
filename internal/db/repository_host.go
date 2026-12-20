@@ -585,7 +585,7 @@ func (r *HostRepository) CreateHost(ctx context.Context, input CreateHostInput) 
 	if err != nil {
 		// Check for PostgreSQL constraint violations.
 		if pqErr := pq.As(err, pqerror.UniqueViolation); pqErr != nil {
-			if pqErr.Constraint == "unique_ip_address" {
+			if pqErr.Constraint == "unique_ip_address" || pqErr.Constraint == "idx_hosts_current_ip_address" {
 				return nil, errors.ErrConflictWithReason("host",
 					fmt.Sprintf("IP address %s already exists", input.IPAddress))
 			}

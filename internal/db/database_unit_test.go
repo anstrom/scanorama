@@ -1310,30 +1310,22 @@ func newMockDB(t *testing.T) (*DB, sqlmock.Sqlmock) {
 	return &DB{DB: sqlx.NewDb(sqlDB, "sqlmock")}, mock
 }
 
-// TestCreateHost_UniqueIPConflict verifies that CreateHost translates a
-// PostgreSQL unique-violation on the unique_ip_address constraint into a
-// typed conflict error via pq.As.
+// Both indexes enforce the same invariant for current addresses.
 func TestCreateHost_UniqueIPConflict(t *testing.T) {
-	db, mock := newMockDB(t)
-
-	pqErr := &pq.Error{
-		Code:       pqerror.UniqueViolation,
-		Constraint: "unique_ip_address",
-		Message:    "duplicate key value violates unique constraint \"unique_ip_address\"",
+	for _, constraint := range []string{"unique_ip_address", "idx_hosts_current_ip_address"} {
+		t.Run(constraint, func(t *testing.T) {
+			db, mock := newMockDB(t)
+			mock.ExpectExec("INSERT INTO hosts").WillReturnError(&pq.Error{
+				Code: pqerror.UniqueViolation, Constraint: constraint,
+			})
+			input := CreateHostInput{IPAddress: "10.0.0.1"}
+			_, err := NewHostRepository(db).CreateHost(t.Context(), input)
+			require.Error(t, err)
+			assert.True(t, errors.IsCode(err, errors.CodeConflict), "expected CodeConflict, got: %v", err)
+			assert.Contains(t, err.Error(), input.IPAddress)
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
 	}
-	mock.ExpectExec("INSERT INTO hosts").WillReturnError(pqErr)
-
-	hostData := CreateHostInput{
-		IPAddress: "10.0.0.1",
-	}
-
-	_, err := NewHostRepository(db).CreateHost(context.Background(), hostData)
-
-	require.Error(t, err)
-	assert.True(t, errors.IsCode(err, errors.CodeConflict),
-		"expected CodeConflict, got: %v", err)
-	assert.Contains(t, err.Error(), "10.0.0.1")
-	require.NoError(t, mock.ExpectationsWereMet())
 }
 
 // TestCreateHost_UniqueViolationOtherConstraint verifies that a unique

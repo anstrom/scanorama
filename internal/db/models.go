@@ -395,6 +395,9 @@ type Host struct {
 	ResponseTimeMinMS *int       `db:"response_time_min_ms" json:"response_time_min_ms,omitempty"`
 	ResponseTimeMaxMS *int       `db:"response_time_max_ms" json:"response_time_max_ms,omitempty"`
 	ResponseTimeAvgMS *int       `db:"response_time_avg_ms" json:"response_time_avg_ms,omitempty"`
+	// RetiredAt maps the ownership boundary for GetByIP's SELECT *.
+	// Retirement is independent of reachability and stays internal for now.
+	RetiredAt *time.Time `db:"retired_at" json:"-"`
 	// ExcludeScheduledScans skips only scheduler-selected work.
 	ExcludeScheduledScans bool `db:"exclude_scheduled_scans" json:"exclude_scheduled_scans"`
 	// Tags is the list of user-defined labels assigned to this host.
