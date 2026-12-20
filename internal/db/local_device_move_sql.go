@@ -6,6 +6,7 @@ package db
 const moveEvidenceSQL = `
 SELECT a.id, p.run_id
 FROM hosts h
+JOIN devices d ON d.id=h.device_id
 JOIN device_address_assignments a ON a.host_id=h.id AND a.device_id=h.device_id
     AND a.ended_at IS NULL AND a.ip_address=h.ip_address
 JOIN networks n ON n.id=$6 AND n.cidr=$7::cidr AND n.is_active AND n.scan_enabled
@@ -20,6 +21,7 @@ JOIN discovery_jobs j ON j.id=p.run_id AND j.network_id=n.id AND j.network=n.cid
 WHERE h.id=$1 AND h.device_id=$2 AND h.mac_address=$3 AND h.retired_at IS NULL
     AND h.last_seen < $8 AND h.ignore_scanning IS NOT TRUE AND h.exclude_scheduled_scans IS NOT TRUE
     AND COALESCE(h.device_type,'') NOT IN ('router','switch','access_point','firewall')
+    AND COALESCE(d.manual_device_type,'') NOT IN ('router','switch','access_point','firewall')
     AND p.observed_at >= COALESCE(a.linked_at,a.recorded_at)
     AND p.observed_at <= p.recorded_at AND p.recorded_at <= j.completed_at
     AND p.observed_at < $9 AND $9::timestamptz <= clock_timestamp() AND p.run_id <> $10

@@ -93,7 +93,7 @@ func (run localDiscoveryRun) match(
         FROM device_known_macs m JOIN devices d ON d.id=m.device_id
         JOIN hosts h ON h.device_id=d.id AND h.mac_address=m.mac_address
         WHERE m.mac_address=$1 AND h.retired_at IS NULL
-        LIMIT 1 FOR KEY SHARE OF d SKIP LOCKED FOR NO KEY UPDATE OF h,m SKIP LOCKED`
+        LIMIT 1 FOR SHARE OF d SKIP LOCKED FOR NO KEY UPDATE OF h,m SKIP LOCKED`
 	var source uuid.UUID
 	var ip string
 	var claimed bool
