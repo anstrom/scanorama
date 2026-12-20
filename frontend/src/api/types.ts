@@ -542,6 +542,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/devices/{id}/service-history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List service history for a device
+         * @description One row per open port on each retained scan attributed to this device at observation time.
+         *     Includes former addresses and unnamed ports, newest scans first. Later links never transfer history.
+         *     Deleting a scan or host removes its port results. This history does not indicate current availability.
+         */
+        get: operations["getDeviceServiceHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/discovery": {
         parameters: {
             query?: never;
@@ -2884,6 +2906,20 @@ export interface components {
             run_available?: boolean;
             run_id?: string;
         };
+        "db.DeviceServiceRecord": {
+            host_id?: string;
+            observed_at?: string;
+            observed_ip?: string;
+            /** @enum {string} */
+            observer_kind?: "server" | "agent";
+            observer_name?: string;
+            port?: number;
+            protocol?: string;
+            run_id?: string;
+            service_name?: string;
+            service_product?: string;
+            service_version?: string;
+        };
         "db.DeviceSuggestion": {
             confidence_reason?: string;
             confidence_score?: number;
@@ -3537,6 +3573,10 @@ export interface components {
         };
         "handlers.DeviceObservationsResponse": {
             data?: components["schemas"]["db.DeviceObservation"][];
+            pagination?: components["schemas"]["handlers.PaginationInfo"];
+        };
+        "handlers.DeviceServiceHistoryResponse": {
+            data?: components["schemas"]["db.DeviceServiceRecord"][];
             pagination?: components["schemas"]["handlers.PaginationInfo"];
         };
         "handlers.DeviceTypeCount": {
@@ -6426,6 +6466,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["handlers.DeviceObservationsResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    getDeviceServiceHistory: {
+        parameters: {
+            query?: {
+                /** @description Page number */
+                page?: number;
+                /** @description Items per page */
+                page_size?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Device ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.DeviceServiceHistoryResponse"];
                 };
             };
             /** @description Bad Request */

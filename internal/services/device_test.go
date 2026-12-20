@@ -15,16 +15,17 @@ import (
 
 // mockDeviceRepo is a test double for deviceRepository.
 type mockDeviceRepo struct {
-	reviewsFn      func(context.Context, int, int) ([]db.AddressReview, int64, error)
-	device         *db.Device
-	createErr      error
-	getErr         error
-	deleteErr      error
-	acceptFn       func(context.Context, uuid.UUID, db.DecisionActor) error
-	dismissFn      func(context.Context, uuid.UUID, db.DecisionActor) error
-	assignmentsFn  func(context.Context, uuid.UUID, int, int) ([]db.DeviceAddressAssignment, int64, error)
-	observationsFn func(context.Context, uuid.UUID, int, int) ([]db.DeviceObservation, int64, error)
-	decisionsFn    func(context.Context, uuid.UUID, int, int) ([]db.DeviceDecision, int64, error)
+	reviewsFn        func(context.Context, int, int) ([]db.AddressReview, int64, error)
+	device           *db.Device
+	createErr        error
+	getErr           error
+	deleteErr        error
+	acceptFn         func(context.Context, uuid.UUID, db.DecisionActor) error
+	dismissFn        func(context.Context, uuid.UUID, db.DecisionActor) error
+	assignmentsFn    func(context.Context, uuid.UUID, int, int) ([]db.DeviceAddressAssignment, int64, error)
+	observationsFn   func(context.Context, uuid.UUID, int, int) ([]db.DeviceObservation, int64, error)
+	serviceHistoryFn func(context.Context, uuid.UUID, int, int) ([]db.DeviceServiceRecord, int64, error)
+	decisionsFn      func(context.Context, uuid.UUID, int, int) ([]db.DeviceDecision, int64, error)
 }
 
 func (m *mockDeviceRepo) ListDevices(_ context.Context) ([]db.DeviceSummary, error) {
@@ -258,4 +259,34 @@ func TestDeviceServiceListAddressReviews(t *testing.T) {
 	}
 	_, _, err = svc.ListAddressReviews(t.Context(), 0, 5)
 	require.ErrorIs(t, err, assert.AnError)
+}
+
+func (m *mockDeviceRepo) GetDeviceServiceHistory(
+	ctx context.Context, id uuid.UUID, offset, limit int,
+) ([]db.DeviceServiceRecord, int64, error) {
+	return m.serviceHistoryFn(ctx, id, offset, limit)
+}
+
+func TestDeviceServiceHistoryPage(t *testing.T) {
+	want := uuid.New()
+	row := db.DeviceServiceRecord{HostID: uuid.New()}
+	repo := &mockDeviceRepo{serviceHistoryFn: func(ctx context.Context, id uuid.UUID, offset, limit int) (
+		[]db.DeviceServiceRecord, int64, error,
+	) {
+		assert.Equal(t, t.Context(), ctx)
+		assert.Equal(t, want, id)
+		assert.Equal(t, 5, offset)
+		assert.Equal(t, 5, limit)
+		return []db.DeviceServiceRecord{row}, 6, nil
+	}}
+	svc := NewDeviceService(repo, slog.Default())
+	rows, total, err := svc.GetDeviceServiceHistory(t.Context(), want, 5, 5)
+	require.NoError(t, err)
+	assert.EqualValues(t, 6, total)
+	assert.Equal(t, []db.DeviceServiceRecord{row}, rows)
+	repo.serviceHistoryFn = func(context.Context, uuid.UUID, int, int) ([]db.DeviceServiceRecord, int64, error) {
+		return nil, 0, errors.ErrNotFoundWithID("device", want.String())
+	}
+	_, _, err = svc.GetDeviceServiceHistory(t.Context(), want, 0, 5)
+	assert.True(t, errors.IsNotFound(err))
 }

@@ -29,6 +29,9 @@ type deviceRepository interface {
 	GetDeviceObservations(
 		ctx context.Context, id uuid.UUID, offset, limit int,
 	) ([]db.DeviceObservation, int64, error)
+	GetDeviceServiceHistory(
+		ctx context.Context, id uuid.UUID, offset, limit int,
+	) ([]db.DeviceServiceRecord, int64, error)
 	GetDeviceDecisions(ctx context.Context, hostID uuid.UUID, offset, limit int) ([]db.DeviceDecision, int64, error)
 }
 
@@ -126,4 +129,11 @@ func (s *DeviceService) GetDeviceObservations(
 // ListAddressReviews returns current records grouped by affected IP.
 func (s *DeviceService) ListAddressReviews(ctx context.Context, offset, limit int) ([]db.AddressReview, int64, error) {
 	return s.repo.ListAddressReviews(ctx, offset, limit)
+}
+
+// GetDeviceServiceHistory lists open ports attributed to this device when recorded.
+func (s *DeviceService) GetDeviceServiceHistory(
+	ctx context.Context, id uuid.UUID, offset, limit int,
+) ([]db.DeviceServiceRecord, int64, error) {
+	return s.repo.GetDeviceServiceHistory(ctx, id, offset, limit)
 }
