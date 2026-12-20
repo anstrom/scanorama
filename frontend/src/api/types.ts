@@ -443,7 +443,9 @@ export interface paths {
         };
         /**
          * Get device
-         * @description Returns device settings, known MACs, known names and attached hosts.
+         * @description Merged devices are read-only. merged_into_device_id identifies the immediate successor.
+         *     Devices holding merged history cannot be deleted.
+         *     Returns device settings, known MACs, known names and attached hosts.
          *     Device tags and manual classifications are independent of host settings.
          */
         get: operations["getDevice"];
@@ -2832,6 +2834,7 @@ export interface components {
         };
         "db.Device": {
             created_at?: string;
+            holds_merged_history?: boolean;
             id?: string;
             /** @enum {string} */
             manual_device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "appliance" | "climate" | "energy" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
@@ -2841,6 +2844,7 @@ export interface components {
             manual_os_name?: string;
             manual_os_reason?: string;
             manual_os_version?: string;
+            merged_into_device_id?: string;
             name?: string;
             notes?: string;
             tags?: string[];
@@ -2881,6 +2885,7 @@ export interface components {
         };
         "db.DeviceDetail": {
             created_at?: string;
+            holds_merged_history?: boolean;
             hosts?: components["schemas"]["db.AttachedHostSummary"][];
             id?: string;
             known_macs?: components["schemas"]["db.DeviceKnownMAC"][];
@@ -2893,6 +2898,7 @@ export interface components {
             manual_os_name?: string;
             manual_os_reason?: string;
             manual_os_version?: string;
+            merged_into_device_id?: string;
             name?: string;
             notes?: string;
             tags?: string[];
@@ -6224,6 +6230,15 @@ export interface operations {
                     "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
+            /** @description Device merge history prevents this change */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
             /** @description Internal Server Error */
             500: {
                 headers: {
@@ -6274,6 +6289,15 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Device merge history prevents this change */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6404,7 +6428,7 @@ export interface operations {
                     "*/*": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
-            /** @description Host already linked to a different device */
+            /** @description Host already linked to a different device or destination merged */
             409: {
                 headers: {
                     [name: string]: unknown;

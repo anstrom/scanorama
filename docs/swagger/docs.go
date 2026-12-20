@@ -1446,7 +1446,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Returns device settings, known MACs, known names and attached hosts.\nDevice tags and manual classifications are independent of host settings.",
+                "description": "Merged devices are read-only. merged_into_device_id identifies the immediate successor.\nDevices holding merged history cannot be deleted.\nReturns device settings, known MACs, known names and attached hosts.\nDevice tags and manual classifications are independent of host settings.",
                 "produces": [
                     "application/json"
                 ],
@@ -1560,6 +1560,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
+                    "409": {
+                        "description": "Device merge history prevents this change",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
@@ -1608,6 +1614,12 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Device merge history prevents this change",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -1750,7 +1762,7 @@ const docTemplate = `{
                         }
                     },
                     "409": {
-                        "description": "Host already linked to a different device",
+                        "description": "Host already linked to a different device or destination merged",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -11131,6 +11143,9 @@ const docTemplate = `{
                 "created_at": {
                     "type": "string"
                 },
+                "holds_merged_history": {
+                    "type": "boolean"
+                },
                 "id": {
                     "type": "string"
                 },
@@ -11189,6 +11204,9 @@ const docTemplate = `{
                 "manual_os_version": {
                     "type": "string",
                     "maxLength": 100
+                },
+                "merged_into_device_id": {
+                    "type": "string"
                 },
                 "name": {
                     "type": "string"
@@ -11319,6 +11337,9 @@ const docTemplate = `{
                 "created_at": {
                     "type": "string"
                 },
+                "holds_merged_history": {
+                    "type": "boolean"
+                },
                 "hosts": {
                     "type": "array",
                     "items": {
@@ -11395,6 +11416,9 @@ const docTemplate = `{
                 "manual_os_version": {
                     "type": "string",
                     "maxLength": 100
+                },
+                "merged_into_device_id": {
+                    "type": "string"
                 },
                 "name": {
                     "type": "string"

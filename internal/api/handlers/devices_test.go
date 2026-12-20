@@ -237,6 +237,8 @@ func TestGetDevice_Success(t *testing.T) {
 
 	id := uuid.New()
 	detail := makeDeviceDetail(id, "Router")
+	next := uuid.New()
+	detail.MergedIntoDeviceID, detail.HoldsMergedHistory = &next, true
 	typ, family := "router", "Embedded"
 	detail.ManualDeviceType, detail.ManualOSFamily = &typ, &family
 
@@ -259,6 +261,8 @@ func TestGetDevice_Success(t *testing.T) {
 	assert.Equal(t, "Embedded", raw["manual_os_family"])
 	assert.Equal(t, []any{}, raw["tags"])
 	assert.NotContains(t, raw, "manual_os_reason")
+	assert.Equal(t, next.String(), raw["merged_into_device_id"])
+	assert.Equal(t, true, raw["holds_merged_history"])
 }
 
 func TestGetDevice_NotFound(t *testing.T) {
@@ -858,4 +862,21 @@ func TestListDevices_NilIsEmptyArray(t *testing.T) {
 
 	require.Equal(t, http.StatusOK, w.Code)
 	assert.JSONEq(t, `{"devices":[]}`, w.Body.String())
+}
+
+func TestMergedDeviceWriteConflict(t *testing.T) {
+	h, svc, ctrl := newDeviceHandlerWithMock(t)
+	defer ctrl.Finish()
+	id := uuid.New()
+	err := apierrors.NewDatabaseError(apierrors.CodeConflict, "Device merge history prevents this change")
+	svc.EXPECT().UpdateDevice(gomock.Any(), id, gomock.Any()).Return(nil, err)
+	svc.EXPECT().DeleteDevice(gomock.Any(), id).Return(err)
+	router := newDeviceRouter(h)
+	for _, method := range []string{http.MethodPut, http.MethodDelete} {
+		req := httptest.NewRequest(method, "/devices/"+id.String(), bytes.NewBufferString(`{"name":"Office"}`))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		assert.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+	}
 }
