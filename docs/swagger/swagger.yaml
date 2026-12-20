@@ -321,10 +321,62 @@ definitions:
         type: string
       id:
         type: string
+      manual_device_type:
+        enum:
+        - router
+        - switch
+        - access_point
+        - firewall
+        - server
+        - workstation
+        - laptop
+        - hypervisor
+        - nas
+        - printer
+        - camera
+        - phone
+        - tablet
+        - tv_media
+        - appliance
+        - climate
+        - energy
+        - iot
+        - smart_home
+        - game_console
+        - voip
+        - unknown
+        type: string
+      manual_device_type_reason:
+        maxLength: 500
+        type: string
+      manual_os_family:
+        enum:
+        - Linux
+        - Windows
+        - macOS
+        - iOS
+        - Android
+        - BSD
+        - Embedded
+        - Other
+        type: string
+      manual_os_name:
+        maxLength: 100
+        type: string
+      manual_os_reason:
+        maxLength: 500
+        type: string
+      manual_os_version:
+        maxLength: 100
+        type: string
       name:
         type: string
       notes:
         type: string
+      tags:
+        items:
+          type: string
+        type: array
       updated_at:
         type: string
     type: object
@@ -412,10 +464,62 @@ definitions:
         items:
           $ref: '#/definitions/db.DeviceKnownName'
         type: array
+      manual_device_type:
+        enum:
+        - router
+        - switch
+        - access_point
+        - firewall
+        - server
+        - workstation
+        - laptop
+        - hypervisor
+        - nas
+        - printer
+        - camera
+        - phone
+        - tablet
+        - tv_media
+        - appliance
+        - climate
+        - energy
+        - iot
+        - smart_home
+        - game_console
+        - voip
+        - unknown
+        type: string
+      manual_device_type_reason:
+        maxLength: 500
+        type: string
+      manual_os_family:
+        enum:
+        - Linux
+        - Windows
+        - macOS
+        - iOS
+        - Android
+        - BSD
+        - Embedded
+        - Other
+        type: string
+      manual_os_name:
+        maxLength: 100
+        type: string
+      manual_os_reason:
+        maxLength: 500
+        type: string
+      manual_os_version:
+        maxLength: 100
+        type: string
       name:
         type: string
       notes:
         type: string
+      tags:
+        items:
+          type: string
+        type: array
       updated_at:
         type: string
     type: object
@@ -480,8 +584,48 @@ definitions:
         type: string
       mac_count:
         type: integer
+      manual_device_type:
+        enum:
+        - router
+        - switch
+        - access_point
+        - firewall
+        - server
+        - workstation
+        - laptop
+        - hypervisor
+        - nas
+        - printer
+        - camera
+        - phone
+        - tablet
+        - tv_media
+        - appliance
+        - climate
+        - energy
+        - iot
+        - smart_home
+        - game_console
+        - voip
+        - unknown
+        type: string
+      manual_os_family:
+        enum:
+        - Linux
+        - Windows
+        - macOS
+        - iOS
+        - Android
+        - BSD
+        - Embedded
+        - Other
+        type: string
       name:
         type: string
+      tags:
+        items:
+          type: string
+        type: array
     type: object
   db.DiffHost:
     properties:
@@ -1324,10 +1468,64 @@ definitions:
     type: object
   db.UpdateDeviceInput:
     properties:
+      manual_device_type:
+        enum:
+        - router
+        - switch
+        - access_point
+        - firewall
+        - server
+        - workstation
+        - laptop
+        - hypervisor
+        - nas
+        - printer
+        - camera
+        - phone
+        - tablet
+        - tv_media
+        - appliance
+        - climate
+        - energy
+        - iot
+        - smart_home
+        - game_console
+        - voip
+        - unknown
+        - unset
+        type: string
+      manual_device_type_reason:
+        maxLength: 500
+        type: string
+      manual_os_family:
+        enum:
+        - Linux
+        - Windows
+        - macOS
+        - iOS
+        - Android
+        - BSD
+        - Embedded
+        - Other
+        - unset
+        type: string
+      manual_os_name:
+        maxLength: 100
+        type: string
+      manual_os_reason:
+        maxLength: 500
+        type: string
+      manual_os_version:
+        maxLength: 100
+        type: string
       name:
         type: string
       notes:
         type: string
+      tags:
+        items:
+          type: string
+        type: array
     type: object
   db.WebhookCreateResponse:
     properties:
@@ -4596,7 +4794,8 @@ paths:
       - certificates
   /devices:
     get:
-      description: Returns all known devices with MAC and host counts.
+      description: Returns devices with address and MAC counts, device tags and any
+        manual type and OS family.
       operationId: listDevices
       produces:
       - application/json
@@ -4690,8 +4889,9 @@ paths:
       tags:
       - Devices
     get:
-      description: Returns the full device view including known MACs, known names,
-        and attached hosts.
+      description: |-
+        Returns device settings, known MACs, known names and attached hosts.
+        Device tags and manual classifications are independent of host settings.
       operationId: getDevice
       parameters:
       - description: Device ID
@@ -4731,7 +4931,12 @@ paths:
     put:
       consumes:
       - application/json
-      description: Updates a device name and/or notes. Omitted fields are left unchanged.
+      description: |-
+        Updates device settings without changing attached addresses or their scan exclusions.
+        Omit a setting to keep it. Send tags as an empty array to clear them.
+        Supply manual_device_type with its optional reason, or manual_os_family with its
+        optional name, version and reason. Each choice replaces all details in its group.
+        Send "unset" for either choice to clear that group. "unknown" is a manual device type.
       operationId: updateDevice
       parameters:
       - description: Device ID

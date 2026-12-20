@@ -63,7 +63,7 @@ func (s *DeviceService) GetDeviceDetail(ctx context.Context, id uuid.UUID) (*db.
 	return s.repo.GetDeviceDetail(ctx, id)
 }
 
-// UpdateDevice applies name/notes changes to an existing device.
+// UpdateDevice applies device settings without editing its addresses.
 func (s *DeviceService) UpdateDevice(
 	ctx context.Context, id uuid.UUID, input db.UpdateDeviceInput,
 ) (*db.Device, error) {

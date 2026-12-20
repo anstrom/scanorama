@@ -33,7 +33,7 @@ func NewDeviceHandler(svc DeviceServicer, logger *slog.Logger, m *metrics.Regist
 // ListDevices handles GET /api/v1/devices.
 //
 //	@Summary	List devices
-//	@Description	Returns all known devices with MAC and host counts.
+//	@Description	Returns devices with address and MAC counts, device tags and any manual type and OS family.
 //	@Tags	Devices
 //	@Produce	json
 //	@Success	200 {object} DeviceListResponse
@@ -90,7 +90,10 @@ func (h *DeviceHandler) CreateDevice(w http.ResponseWriter, r *http.Request) {
 // GetDevice handles GET /api/v1/devices/{id}.
 //
 //	@Summary	Get device
-//	@Description	Returns the full device view including known MACs, known names, and attached hosts.
+//	@Description	Returns device settings, known MACs, known names and attached hosts.
+//
+// @Description Device tags and manual classifications are independent of host settings.
+//
 //	@Tags	Devices
 //	@Produce	json
 //	@Param	id  path      string  true  "Device ID" format(uuid)
@@ -119,7 +122,13 @@ func (h *DeviceHandler) GetDevice(w http.ResponseWriter, r *http.Request) {
 // UpdateDevice handles PUT /api/v1/devices/{id}.
 //
 //	@Summary	Update device
-//	@Description	Updates a device name and/or notes. Omitted fields are left unchanged.
+//	@Description	Updates device settings without changing attached addresses or their scan exclusions.
+//
+// @Description Omit a setting to keep it. Send tags as an empty array to clear them.
+// @Description Supply manual_device_type with its optional reason, or manual_os_family with its
+// @Description optional name, version and reason. Each choice replaces all details in its group.
+// @Description Send "unset" for either choice to clear that group. "unknown" is a manual device type.
+//
 //	@Tags	Devices
 //	@Accept	json
 //	@Produce	json
@@ -141,6 +150,10 @@ func (h *DeviceHandler) UpdateDevice(w http.ResponseWriter, r *http.Request) {
 	}
 	var input db.UpdateDeviceInput
 	if err := parseJSON(r, &input); err != nil {
+		writeError(w, r, http.StatusBadRequest, err)
+		return
+	}
+	if err := validateDeviceUpdate(&input); err != nil {
 		writeError(w, r, http.StatusBadRequest, err)
 		return
 	}

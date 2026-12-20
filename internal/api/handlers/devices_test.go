@@ -54,6 +54,7 @@ func makeDeviceSummary(id uuid.UUID, name string) db.DeviceSummary {
 	return db.DeviceSummary{
 		ID:        id,
 		Name:      name,
+		Tags:      []string{},
 		MACCount:  0,
 		HostCount: 0,
 	}
@@ -63,6 +64,7 @@ func makeDevice(id uuid.UUID, name string) *db.Device {
 	return &db.Device{
 		ID:        id,
 		Name:      name,
+		Tags:      []string{},
 		CreatedAt: time.Now(),
 		UpdatedAt: time.Now(),
 	}
@@ -106,7 +108,8 @@ func TestListDevices_ReturnsDevices(t *testing.T) {
 
 	devices, ok := resp["devices"].([]any)
 	require.True(t, ok, "expected 'devices' key with a JSON array value")
-	assert.Len(t, devices, 2)
+	require.Len(t, devices, 2)
+	assert.Equal(t, []any{}, devices[0].(map[string]any)["tags"])
 }
 
 func TestListDevices_EmptyList(t *testing.T) {
@@ -234,6 +237,8 @@ func TestGetDevice_Success(t *testing.T) {
 
 	id := uuid.New()
 	detail := makeDeviceDetail(id, "Router")
+	typ, family := "router", "Embedded"
+	detail.ManualDeviceType, detail.ManualOSFamily = &typ, &family
 
 	svc.EXPECT().
 		GetDeviceDetail(gomock.Any(), id).
@@ -250,6 +255,10 @@ func TestGetDevice_Success(t *testing.T) {
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
 	assert.Equal(t, id.String(), raw["id"])
 	assert.Equal(t, "Router", raw["name"])
+	assert.Equal(t, "router", raw["manual_device_type"])
+	assert.Equal(t, "Embedded", raw["manual_os_family"])
+	assert.Equal(t, []any{}, raw["tags"])
+	assert.NotContains(t, raw, "manual_os_reason")
 }
 
 func TestGetDevice_NotFound(t *testing.T) {
