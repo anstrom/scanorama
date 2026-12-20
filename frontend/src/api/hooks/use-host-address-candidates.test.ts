@@ -2,10 +2,20 @@ import { waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderHookWithQuery } from "../../test/utils";
 import { api } from "../client";
-import { useHostAddressCandidates } from "./use-host-address-candidates";
+import {
+  useHostAddressCandidates,
+  useKeepHostAddressCandidateSeparate,
+} from "./use-host-address-candidates";
 
-vi.mock("../client", () => ({ api: { GET: vi.fn() } }));
+vi.mock("../client", () => ({ api: { GET: vi.fn(), POST: vi.fn() } }));
 const mockGet = vi.mocked(api.GET);
+const mockPost = vi.mocked(api.POST);
+const decided = (status = 204, error?: { message: string }) =>
+  Promise.resolve({
+    data: undefined,
+    error,
+    response: new Response(null, { status }),
+  }) as ReturnType<typeof mockPost>;
 const ok = (data: unknown) =>
   Promise.resolve({ data, error: undefined, response: new Response() }) as ReturnType<typeof mockGet>;
 const fail = (message: string) =>
@@ -76,5 +86,44 @@ describe("useHostAddressCandidates", () => {
     const { result } = renderHookWithQuery(() => useHostAddressCandidates("", 1));
     expect(result.current.fetchStatus).toBe("idle");
     expect(mockGet).not.toHaveBeenCalled();
+  });
+});
+
+describe("useKeepHostAddressCandidateSeparate", () => {
+  const path = "/hosts/{hostId}/address-candidates/{candidateId}/decision";
+  const decision = { hostId: "a", candidateId: "c1", evidenceVersion: "v1" };
+  beforeEach(() => vi.resetAllMocks());
+
+  it("posts keep_separate with the reviewed version and refreshes host data", async () => {
+    mockPost.mockReturnValue(decided());
+    const { result, actHook, queryClient } = renderHookWithQuery(() => useKeepHostAddressCandidateSeparate());
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+    await actHook(async () => {
+      await result.current.mutateAsync(decision);
+    });
+    expect(mockPost).toHaveBeenCalledExactlyOnceWith(path, {
+      params: { path: { hostId: "a", candidateId: "c1" } },
+      body: { action: "keep_separate", evidence_version: "v1" },
+    });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["hosts"] });
+  });
+
+  it.each([409, 404])("surfaces a %i and still reloads the candidates", async (status) => {
+    mockGet
+      .mockReturnValueOnce(ok({ data: [{ id: "c1" }] }))
+      .mockReturnValue(ok({ data: [] }));
+    mockPost.mockReturnValue(decided(status, { message: "comparison changed" }));
+    const { result, actHook } = renderHookWithQuery(() => ({
+      list: useHostAddressCandidates("a", 1),
+      keep: useKeepHostAddressCandidateSeparate(),
+    }));
+    await waitFor(() => expect(result.current.list.data?.data).toHaveLength(1));
+    let caught: unknown;
+    await actHook(async () => {
+      await result.current.keep.mutateAsync(decision).catch((error: unknown) => { caught = error; });
+    });
+    expect(caught).toMatchObject({ status, message: "comparison changed" });
+    await waitFor(() => expect(result.current.list.data?.data).toEqual([]));
+    expect(mockGet).toHaveBeenCalledTimes(2);
   });
 });

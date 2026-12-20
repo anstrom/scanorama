@@ -1,8 +1,15 @@
-import { useState } from "react";
-import { useHostAddressCandidates } from "../../api/hooks/use-host-address-candidates";
+import { useId, useRef, useState, type FormEvent } from "react";
+import { getErrorMessage, isConflict, isNotFound } from "../../api/errors";
+import {
+  useHostAddressCandidates,
+  useKeepHostAddressCandidateSeparate,
+} from "../../api/hooks/use-host-address-candidates";
 import type { components } from "../../api/types";
+import { Button } from "../../components/button";
 import { PaginationBar } from "../../components/pagination-bar";
 import { Skeleton } from "../../components/skeleton";
+import { useToast } from "../../components/toast-provider";
+import { useCan } from "../../lib/permissions";
 import { formatAbsoluteTime } from "../../lib/utils";
 
 type Candidate = components["schemas"]["db.HostAddressCandidate"];
@@ -37,7 +44,118 @@ function ReportLine({ label, report }: { label: string; report?: Report }) {
   );
 }
 
-function CandidateRow({ candidate }: { candidate: Candidate }) {
+function KeepSeparateForm({ hostId, candidate, version, onClose }: {
+  hostId: string;
+  candidate: Candidate;
+  version: string;
+  onClose: () => void;
+}) {
+  const id = useId();
+  const { toast } = useToast();
+  const { mutateAsync, isPending } = useKeepHostAddressCandidateSeparate();
+  const sending = useRef(false);
+  const [error, setError] = useState("");
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    // isPending lags a fast double click by one render.
+    if (sending.current) return;
+    sending.current = true;
+    setError("");
+    try {
+      await mutateAsync({ hostId, candidateId: candidate.id ?? "", evidenceVersion: version });
+    } catch (err) {
+      sending.current = false;
+      if (!isConflict(err) && !isNotFound(err)) {
+        setError(getErrorMessage(err, "Could not save the decision."));
+        return;
+      }
+      toast.error("This report changed. Check the latest details and choose again.");
+      onClose();
+      return;
+    }
+    toast.success("Report kept separate.");
+    onClose();
+  }
+
+  return (
+    <form
+      noValidate
+      aria-labelledby={`${id}-title`}
+      onSubmit={(event) => void submit(event)}
+      className="space-y-2 border-t border-border/60 pt-2"
+    >
+      <p id={`${id}-title`} className="font-medium text-text-primary">Keep this report separate?</p>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5">
+        <dt className="text-text-muted">Address</dt>
+        <dd className="font-mono text-text-primary"><bdi>{candidate.ip_address ?? "—"}</bdi></dd>
+        <dt className="text-text-muted">Stored MAC</dt>
+        <dd className="font-mono text-text-primary">{candidate.incumbent_mac || "None"}</dd>
+        <dt className="text-text-muted">Reported MAC</dt>
+        <dd className="font-mono text-text-primary">{candidate.candidate_mac ?? "—"}</dd>
+      </dl>
+      <p>
+        The stored host, its manual settings and its device link stay as they are.
+        Scanorama keeps reports of this MAC separate and creates no second host at this address.
+        You won’t be asked again about this MAC unless the stored MAC or device link changes.
+      </p>
+      {error && <p role="alert" className="text-danger">{error}</p>}
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" loading={isPending}>Confirm keep separate</Button>
+        <Button type="button" variant="secondary" onClick={onClose} disabled={isPending} autoFocus>
+          Cancel
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function CandidateDecision({ hostId, candidate }: { hostId: string; candidate: Candidate }) {
+  // The version on screen when the reviewer chose Keep separate. A refresh
+  // that changes the comparison withdraws the confirmation instead of
+  // updating it.
+  const [review, setReview] = useState<"changed" | { version: string }>();
+  const version = candidate.evidence_version;
+  const decidable = !!candidate.id && !!version && !candidate.incumbent_changed;
+  if (review && review !== "changed" && (review.version !== version || !decidable)) {
+    // Discard the old choice even if a future refresh restores its evidence.
+    setReview("changed");
+    return null;
+  }
+  if (!decidable) return null;
+  if (review && review !== "changed") {
+    return (
+      <KeepSeparateForm
+        hostId={hostId}
+        candidate={candidate}
+        version={review.version}
+        onClose={() => setReview(undefined)}
+      />
+    );
+  }
+  return (
+    <div className="space-y-2 border-t border-border/60 pt-2">
+      {review && (
+        <p role="status" className="text-warning">
+          This report changed while you were reviewing it. Check the details and choose again.
+        </p>
+      )}
+      <Button
+        variant="secondary"
+        aria-label={`Keep ${candidate.candidate_mac ?? "this MAC"} separate`}
+        onClick={() => setReview({ version })}
+      >
+        Keep separate
+      </Button>
+    </div>
+  );
+}
+
+function CandidateRow({ hostId, candidate, canDecide }: {
+  hostId: string;
+  candidate: Candidate;
+  canDecide: boolean;
+}) {
   const { ip_address, incumbent_mac, candidate_mac, first_report, latest_report } = candidate;
   const count = candidate.report_count ?? 0;
   const single = count <= 1 || sameReport(first_report, latest_report) || !first_report;
@@ -67,15 +185,17 @@ function CandidateRow({ candidate }: { candidate: Candidate }) {
           The stored MAC or device link has changed since this comparison.
         </p>
       )}
+      {canDecide && <CandidateDecision hostId={hostId} candidate={candidate} />}
     </li>
   );
 }
 
 // AddressCandidatesSection lists MAC addresses reported for this host's
-// address that differ from the one it has. It is read-only, and hidden when
-// there is nothing to show on the first page.
+// address that differ from the one it has. Reviewers with host write access can keep a
+// report separate. The section is hidden when there is nothing on the first page.
 export function AddressCandidatesSection({ hostId }: { hostId: string }) {
   const [page, setPage] = useState(1);
+  const canDecide = useCan("POST", `/hosts/${hostId}/address-candidates`);
   const { data, isLoading, isError, refetch } = useHostAddressCandidates(hostId, page);
   const candidates = data?.data ?? [];
   const totalPages = data?.pagination?.total_pages ?? 0;
@@ -107,7 +227,7 @@ export function AddressCandidatesSection({ hostId }: { hostId: string }) {
           </p>
           <ul className="space-y-2">
             {candidates.map((candidate) => (
-              <CandidateRow key={candidate.id} candidate={candidate} />
+              <CandidateRow key={candidate.id} hostId={hostId} candidate={candidate} canDecide={canDecide} />
             ))}
           </ul>
           {totalPages > 1 && (

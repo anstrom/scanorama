@@ -1,14 +1,27 @@
+import { useState } from "react";
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { useHostAddressCandidates } from "../../api/hooks/use-host-address-candidates";
+import { ApiError } from "../../api/errors";
+import {
+  useHostAddressCandidates,
+  useKeepHostAddressCandidateSeparate,
+} from "../../api/hooks/use-host-address-candidates";
+import { useCan } from "../../lib/permissions";
 import { renderWithRouter } from "../../test/utils";
 import { AddressCandidatesSection } from "./address-candidates-section";
 
 vi.mock("../../api/hooks/use-host-address-candidates", () => ({
   useHostAddressCandidates: vi.fn(),
+  useKeepHostAddressCandidateSeparate: vi.fn(),
 }));
+vi.mock("../../lib/permissions", () => ({ useCan: vi.fn() }));
 const mockCandidates = vi.mocked(useHostAddressCandidates);
+const mockKeep = vi.mocked(useKeepHostAddressCandidateSeparate);
+const mockCan = vi.mocked(useCan);
+const mutateAsync = vi.fn();
+const keepResult = (isPending = false) =>
+  ({ mutateAsync, isPending }) as unknown as ReturnType<typeof useKeepHostAddressCandidateSeparate>;
 
 const first = {
   observation_kind: "scan",
@@ -53,6 +66,9 @@ const region = () => screen.getByRole("region", { name: "Conflicting MAC reports
 describe("AddressCandidatesSection", () => {
   beforeEach(() => {
     mockCandidates.mockReset().mockReturnValue(result());
+    mockCan.mockReset().mockReturnValue(false);
+    mutateAsync.mockReset().mockResolvedValue(undefined);
+    mockKeep.mockReset().mockReturnValue(keepResult());
   });
 
   it("shows both MACs, the report count and the first and latest observers", async () => {
@@ -78,7 +94,7 @@ describe("AddressCandidatesSection", () => {
     expect(row.queryByText(/has changed since this comparison/)).not.toBeInTheDocument();
   });
 
-  it("is read-only and exposes no raw IDs", async () => {
+  it("is read-only without hosts write access and exposes no raw IDs", async () => {
     await renderWithRouter(<AddressCandidatesSection hostId="a" />);
     const section = region();
     expect(within(section).queryByRole("link")).not.toBeInTheDocument();
@@ -148,5 +164,165 @@ describe("AddressCandidatesSection", () => {
     await userEvent.click(screen.getByRole("button", { name: "Return to first page" }));
     expect(mockCandidates).toHaveBeenLastCalledWith("a", 1);
     expect(screen.getByRole("listitem")).toHaveTextContent("192.0.2.10");
+  });
+
+  describe("keep separate", () => {
+    const hostId = "a1111111-1111-4111-8111-111111111111";
+    const versioned = { ...candidate, evidence_version: "v1" };
+    const show = (c: object) =>
+      mockCandidates.mockReturnValue(result({ data: { data: [c], pagination: { total_pages: 1 } } }));
+    const keepButton = () => screen.queryByRole("button", { name: "Keep 02:00:00:00:00:02 separate" });
+    const confirm = () => screen.getByRole("button", { name: "Confirm keep separate" });
+
+    beforeEach(() => {
+      mockCan.mockReturnValue(true);
+      show(versioned);
+    });
+
+    it.each([
+      ["admin", true],
+      ["operator", false],
+      ["readonly", false],
+    ])("asks for hosts write access, which %s has: %s", async (role, allowed) => {
+      const { roleAllows } = await vi.importActual<typeof import("../../lib/permissions")>(
+        "../../lib/permissions",
+      );
+      mockCan.mockImplementation((method, path) => roleAllows(role, method, path));
+      await renderWithRouter(<AddressCandidatesSection hostId={hostId} />);
+      expect(mockCan).toHaveBeenCalledWith("POST", `/hosts/${hostId}/address-candidates`);
+      expect(!!keepButton()).toBe(allowed);
+    });
+
+    it.each([
+      ["the stored MAC or device link changed", { incumbent_changed: true }],
+      ["there is no version", { evidence_version: undefined }],
+      ["there is no ID", { id: undefined }],
+    ])("offers no action when %s", async (_name, overrides) => {
+      show({ ...versioned, ...overrides });
+      await renderWithRouter(<AddressCandidatesSection hostId={hostId} />);
+      expect(within(region()).queryByRole("button")).not.toBeInTheDocument();
+    });
+
+    it("previews the address and both MACs, states what stays, and sends the shown version", async () => {
+      await renderWithRouter(<AddressCandidatesSection hostId={hostId} />);
+      await userEvent.click(keepButton()!);
+      const form = within(screen.getByRole("form", { name: "Keep this report separate?" }));
+      expect(form.getByText("Address").nextElementSibling).toHaveTextContent("192.0.2.10");
+      expect(form.getByText("Stored MAC").nextElementSibling).toHaveTextContent("02:00:00:00:00:01");
+      expect(form.getByText("Reported MAC").nextElementSibling).toHaveTextContent("02:00:00:00:00:02");
+      const text = form.getByText(/stored host/).textContent;
+      expect(text).toMatch(/stored host, its manual settings and its device link stay as they are/);
+      expect(text).toMatch(/keeps reports of this MAC separate/);
+      expect(text).toMatch(/creates no second host at this address/);
+      expect(text).toMatch(/asked again about this MAC unless the stored MAC or device link changes/);
+      // The evidence stays visible while confirming.
+      expect(screen.getByText("Latest report")).toBeInTheDocument();
+      expect(mutateAsync).not.toHaveBeenCalled();
+
+      await userEvent.click(confirm());
+      expect(mutateAsync).toHaveBeenCalledExactlyOnceWith({
+        hostId, candidateId: "cand-1", evidenceVersion: "v1",
+      });
+      expect(await screen.findByText("Report kept separate.")).toBeInTheDocument();
+      expect(screen.queryByRole("form")).not.toBeInTheDocument();
+    });
+
+    it("cancels without deciding", async () => {
+      await renderWithRouter(<AddressCandidatesSection hostId={hostId} />);
+      await userEvent.click(keepButton()!);
+      await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(screen.queryByRole("form")).not.toBeInTheDocument();
+      expect(mutateAsync).not.toHaveBeenCalled();
+    });
+
+    it("withdraws an open confirmation when a refresh changes the comparison", async () => {
+      function Refreshing() {
+        const [, refresh] = useState(0);
+        return (
+          <>
+            <button type="button" onClick={() => refresh((n) => n + 1)}>Refresh</button>
+            <AddressCandidatesSection hostId={hostId} />
+          </>
+        );
+      }
+      await renderWithRouter(<Refreshing />);
+      const refresh = () => userEvent.click(screen.getByRole("button", { name: "Refresh" }));
+      await userEvent.click(keepButton()!);
+      await refresh();
+      expect(screen.getByRole("form")).toBeInTheDocument();
+
+      show({ ...versioned, evidence_version: "v2" });
+      await refresh();
+      expect(screen.queryByRole("form")).not.toBeInTheDocument();
+      expect(screen.getByRole("status")).toHaveTextContent("This report changed while you were reviewing it.");
+
+      // The original evidence coming back does not reopen the form.
+      show(versioned);
+      await refresh();
+      expect(screen.queryByRole("form")).not.toBeInTheDocument();
+
+      show({ ...versioned, evidence_version: "v2" });
+      await refresh();
+      await userEvent.click(keepButton()!);
+      await userEvent.click(confirm());
+      expect(mutateAsync).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ evidenceVersion: "v2" }));
+    });
+
+    it("withdraws an open confirmation when the stored MAC changes", async () => {
+      function Refreshing() {
+        const [, refresh] = useState(0);
+        return (
+          <>
+            <button type="button" onClick={() => refresh((n) => n + 1)}>Refresh</button>
+            <AddressCandidatesSection hostId={hostId} />
+          </>
+        );
+      }
+      await renderWithRouter(<Refreshing />);
+      await userEvent.click(keepButton()!);
+      show({ ...versioned, incumbent_changed: true });
+      await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
+      expect(screen.queryByRole("form")).not.toBeInTheDocument();
+      expect(keepButton()).not.toBeInTheDocument();
+      expect(mutateAsync).not.toHaveBeenCalled();
+    });
+
+    it.each([409, 404])("closes and asks for another look on a %i", async (status) => {
+      mutateAsync.mockRejectedValue(new ApiError(status, { message: "changed" }));
+      await renderWithRouter(<AddressCandidatesSection hostId={hostId} />);
+      await userEvent.click(keepButton()!);
+      await userEvent.click(confirm());
+      expect(await screen.findByText(/This report changed\. Check the latest details/)).toBeInTheDocument();
+      expect(screen.queryByRole("form")).not.toBeInTheDocument();
+      expect(screen.queryByText("Report kept separate.")).not.toBeInTheDocument();
+    });
+
+    it("keeps the confirmation open with the server's message on another failure", async () => {
+      mutateAsync.mockRejectedValue(new ApiError(500, { message: "database unavailable" }));
+      await renderWithRouter(<AddressCandidatesSection hostId={hostId} />);
+      await userEvent.click(keepButton()!);
+      await userEvent.click(confirm());
+      expect(await within(screen.getByRole("form")).findByRole("alert")).toHaveTextContent("database unavailable");
+      expect(screen.queryByText("Report kept separate.")).not.toBeInTheDocument();
+    });
+
+    it("sends one decision for a double click and blocks submits while saving", async () => {
+      let resolve!: () => void;
+      mutateAsync.mockReturnValue(new Promise<void>((done) => { resolve = done; }));
+      await renderWithRouter(<AddressCandidatesSection hostId={hostId} />);
+      await userEvent.click(keepButton()!);
+      await userEvent.dblClick(confirm());
+      expect(mutateAsync).toHaveBeenCalledOnce();
+      resolve();
+      expect(await screen.findByText("Report kept separate.")).toBeInTheDocument();
+    });
+
+    it("disables the confirmation while the decision is pending", async () => {
+      mockKeep.mockReturnValue(keepResult(true));
+      await renderWithRouter(<AddressCandidatesSection hostId={hostId} />);
+      await userEvent.click(keepButton()!);
+      expect(confirm()).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    });
   });
 });
