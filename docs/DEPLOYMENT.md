@@ -362,6 +362,22 @@ decisions stay intact. An empty result alone cannot establish ownership.
 The migration builds indexes on `host_observations` and
 `host_address_candidates`. Writes to these tables can wait until it commits.
 
+#### Device settings after migration 080
+
+Existing device IDs, names and notes stay intact. Devices start with an empty
+tag list and no manual device type or operating system. The migration adds
+storage only. Existing clients can continue to update names and notes.
+
+A host tag or manual classification may describe one address or interface.
+For example, a laptop's wired address might have the tag `office` and its
+wireless address the tag `home`. Both tags stay on the addresses where they
+were set. The same rule applies when all addresses agree or the device has
+only one address. Only an explicit device edit should make a value apply
+to the whole device. Scan exclusions and timing labels stay address-specific.
+
+The migration checks constraints while holding a lock on `devices`. Reads
+and writes to that table can wait until the migration commits.
+
 ---
 
 ## Running Scanorama
