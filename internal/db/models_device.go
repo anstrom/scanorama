@@ -53,6 +53,8 @@ type DeviceSuggestion struct {
 // It contains only the columns populated by listAttachedHosts — using the full
 // Host type would serialize misleading zero values for unscanned fields.
 type AttachedHostSummary struct {
+	// StoredIP preserves a legacy prefix for display. When present, ip_address is empty.
+	StoredIP   string    `json:"stored_ip,omitempty"`
 	ID         uuid.UUID `json:"id"`
 	IPAddress  IPAddr    `json:"ip_address"`
 	MACAddress *MACAddr  `json:"mac_address,omitempty"`

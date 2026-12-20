@@ -35,6 +35,7 @@ func TestListAddressReviews(t *testing.T) {
 	single := add("192.0.2.2/25", nil)
 	add("192.0.2.1", nil)
 	before := deviceReviewSnapshot(ctx, t, database)
+	checkReviewDestinations(t, database, d, narrow, full)
 	page(0, 3, AddressReview{"192.0.2.2", []AddressReviewRecord{{single, "192.0.2.2/25", nil}}})
 	page(1, 3, AddressReview{"192.0.2.10", []AddressReviewRecord{
 		{masked, "192.0.2.10/24", nil}, {narrow, "192.0.2.10/28", &d}, {full, "192.0.2.10/32", &d},
@@ -48,4 +49,41 @@ func TestListAddressReviews(t *testing.T) {
 	require.NoError(t, err)
 	page(0, 1, last)
 	page(1, 1)
+}
+
+func checkReviewDestinations(t *testing.T, database *DB, device, masked, full uuid.UUID) {
+	t.Helper()
+	ctx := t.Context()
+	detail, err := NewDeviceRepository(database).GetDeviceDetail(ctx, device)
+	require.NoError(t, err)
+	require.Len(t, detail.Hosts, 2)
+	const prefix = "192.0.2.10/28"
+	for i := range detail.Hosts {
+		h := &detail.Hosts[i]
+		if h.ID == masked {
+			assert.Equal(t, prefix, h.StoredIP)
+			assert.Empty(t, h.IPAddress.String())
+		} else {
+			assert.Equal(t, full, h.ID)
+			assert.Empty(t, h.StoredIP)
+			assert.Equal(t, "192.0.2.10", h.IPAddress.String())
+		}
+	}
+	hosts := NewHostRepository(database)
+	host, err := hosts.GetHost(ctx, masked)
+	require.NoError(t, err)
+	assert.Equal(t, prefix, host.StoredIP)
+	assert.Empty(t, host.IPAddress.String())
+	rows, _, err := hosts.ListHosts(ctx, &HostFilters{}, 0, 10)
+	require.NoError(t, err)
+	stored := make(map[uuid.UUID]string)
+	for _, row := range rows {
+		stored[row.ID] = row.StoredIP
+		if row.StoredIP != "" {
+			assert.Empty(t, row.IPAddress.String())
+		}
+	}
+	assert.Equal(t, prefix, stored[masked])
+	assert.Equal(t, "", stored[full])
+	assert.Contains(t, stored, full)
 }

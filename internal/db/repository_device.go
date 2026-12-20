@@ -204,13 +204,15 @@ func (r *DeviceRepository) listAttachedHosts(ctx context.Context, deviceID uuid.
 	result := make([]AttachedHostSummary, 0)
 	for rows.Next() {
 		var h AttachedHostSummary
+		var address string
 		if err := rows.Scan(
-			&h.ID, &h.IPAddress, &h.MACAddress, &h.Hostname, &h.Status,
+			&h.ID, &address, &h.MACAddress, &h.Hostname, &h.Status,
 			&h.OSFamily, &h.Vendor, &h.FirstSeen, &h.LastSeen,
 			&h.DeviceType, &h.DeviceTypeSource,
 		); err != nil {
 			return nil, fmt.Errorf("scan attached host: %w", err)
 		}
+		h.IPAddress, h.StoredIP = inventoryAddress(address)
 		result = append(result, h)
 	}
 	return result, rows.Err()

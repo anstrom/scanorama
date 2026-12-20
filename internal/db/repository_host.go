@@ -762,6 +762,15 @@ const getHostQuery = `
 	`
 
 // GetHost retrieves a host by ID.
+// inventoryAddress keeps a legacy inet prefix visible without presenting it
+// as either a subnet target or a verified individual address.
+func inventoryAddress(raw string) (address IPAddr, storedIP string) {
+	if strings.Contains(raw, "/") {
+		return IPAddr{}, raw
+	}
+	return IPAddr{IP: net.ParseIP(raw)}, ""
+}
+
 // hostScanVars holds the nullable scan variables for a single hosts row.
 // Grouping them in a struct keeps GetHost under the funlen limit and allows
 // the field-assignment logic to live in the applyHostScanVars helper.
@@ -875,7 +884,7 @@ func (r *HostRepository) GetHost(ctx context.Context, id uuid.UUID) (*Host, erro
 	}
 
 	// Convert IP address and apply nullable fields via helper.
-	host.IPAddress = IPAddr{IP: net.ParseIP(vars.ipAddress)}
+	host.IPAddress, host.StoredIP = inventoryAddress(vars.ipAddress)
 	applyHostScanVars(host, vars)
 
 	if err := r.fetchHostPorts(ctx, id, host); err != nil {
@@ -1392,7 +1401,7 @@ func scanSingleHostRow(rows *sql.Rows) (*Host, error) {
 		return nil, fmt.Errorf("failed to scan host row: %w", err)
 	}
 
-	host.IPAddress = IPAddr{IP: net.ParseIP(ipAddress)}
+	host.IPAddress, host.StoredIP = inventoryAddress(ipAddress)
 	applyHostScanVars(host, vars)
 
 	// Aggregated port counts are list-specific; when NULL (host has never

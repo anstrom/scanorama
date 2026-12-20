@@ -10716,6 +10716,10 @@ const docTemplate = `{
                 "status": {
                     "type": "string"
                 },
+                "stored_ip": {
+                    "description": "StoredIP preserves a legacy prefix for display. When present, ip_address is empty.",
+                    "type": "string"
+                },
                 "vendor": {
                     "type": "string"
                 }
@@ -13599,6 +13603,10 @@ const docTemplate = `{
                     ]
                 },
                 "status_changed_at": {
+                    "type": "string"
+                },
+                "stored_ip": {
+                    "description": "StoredIP preserves a legacy prefix for display. When present, ip_address is empty.",
                     "type": "string"
                 },
                 "tags": {
