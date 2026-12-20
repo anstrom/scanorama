@@ -188,6 +188,10 @@ func (r *NetworkRepository) DeleteExclusion(ctx context.Context, exclusionID uui
 	return nil
 }
 
+// Keep the network totals and both CIDR recounts on the same ownership rule.
+const currentHostCountsSQL = `SELECT COUNT(*), COUNT(*) FILTER (WHERE status = 'up')
+	FROM hosts WHERE retired_at IS NULL`
+
 // Stats returns the network, host and exclusion counts.
 func (r *NetworkRepository) Stats(ctx context.Context) (*NetworkStats, error) {
 	statsQuery := `
@@ -211,9 +215,7 @@ func (r *NetworkRepository) Stats(ctx context.Context) (*NetworkStats, error) {
 	// One statement, so both counts come from the same snapshot and the
 	// active count can never exceed the total while hosts are being written.
 	var totalHosts, activeHosts int
-	err = r.db.QueryRowContext(ctx,
-		`SELECT COUNT(*), COUNT(*) FILTER (WHERE status = 'up') FROM hosts`,
-	).Scan(&totalHosts, &activeHosts)
+	err = r.db.QueryRowContext(ctx, currentHostCountsSQL).Scan(&totalHosts, &activeHosts)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get host counts: %w", err)
 	}
@@ -310,13 +312,7 @@ func (r *NetworkRepository) InsertNetwork(
 	const backfillQuery = `
 		UPDATE networks
 		SET
-			host_count = (
-				SELECT COUNT(*) FROM hosts WHERE ip_address <<= $1
-			),
-			active_host_count = (
-				SELECT COUNT(*) FROM hosts
-				WHERE ip_address <<= $1 AND status = 'up'
-			),
+			(host_count, active_host_count) = (` + currentHostCountsSQL + ` AND ip_address <<= $1),
 			updated_at = NOW()
 		WHERE id = $2
 		RETURNING host_count, active_host_count, updated_at`
@@ -350,13 +346,7 @@ func (r *NetworkRepository) UpdateNetwork(
 			discovery_method = $5,
 			is_active = $6,
 			scan_enabled = $7,
-			host_count = (
-				SELECT COUNT(*) FROM hosts WHERE ip_address <<= $3::cidr
-			),
-			active_host_count = (
-				SELECT COUNT(*) FROM hosts
-				WHERE ip_address <<= $3::cidr AND status = 'up'
-			),
+			(host_count, active_host_count) = (` + currentHostCountsSQL + ` AND ip_address <<= $3::cidr),
 			updated_at = NOW()
 		WHERE id = $1
 		RETURNING
