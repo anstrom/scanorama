@@ -4,6 +4,9 @@ import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { RunScanModal } from "./run-scan-modal";
 
+vi.mock("../api/hooks/use-slow-targets", () => ({ useSlowTargets: vi.fn() }));
+import { useSlowTargets } from "../api/hooks/use-slow-targets";
+
 vi.mock("../api/hooks/use-profiles", () => ({
   useProfiles: vi.fn(),
 }));
@@ -82,6 +85,11 @@ function mockSuggestions(
 }
 
 function setupDefaultMocks() {
+  vi.mocked(useSlowTargets).mockReturnValue({
+    data: { hosts: [], total: 0 },
+    isLoading: false,
+    isError: false,
+  } as unknown as ReturnType<typeof useSlowTargets>);
   mockUseProfiles.mockReturnValue({
     data: {
       data: mockProfiles,
@@ -1039,4 +1047,81 @@ it("allows a later network page and drops the previous selection", async () => {
   expect(screen.getByLabelText("Select network")).toHaveValue("");
   await user.selectOptions(screen.getByLabelText("Select network"), "network-2");
   expect(screen.getByLabelText("Select network")).toHaveValue("network-2");
+});
+
+describe("RunScanModal slow targets", () => {
+  function preview(overrides = {}) {
+    vi.mocked(useSlowTargets).mockReturnValue({
+      data: {
+        total: 1,
+        hosts: [{ id: "host-a", ip_address: "192.0.2.9", scan_duration_ms: 12000, scan_port_count: 100 }],
+      },
+      isLoading: false,
+      isError: false,
+      ...overrides,
+    } as unknown as ReturnType<typeof useSlowTargets>);
+  }
+
+  it("warns on profile defaults and large overrides, and opts out only when checked", async () => {
+    const user = userEvent.setup();
+    preview();
+    const targets = ["192.0.2.9", "192.0.2.11"];
+    render(<RunScanModal initialTargets={targets} onClose={vi.fn()} />);
+    expect(useSlowTargets).toHaveBeenCalledWith(targets, false);
+    const checkbox = screen.getByRole("checkbox", { name: "Exclude slow targets" });
+    expect(checkbox).not.toBeChecked();
+    expect(screen.getByText("192.0.2.9")).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText("Select profile"), "p2");
+    expect(screen.getByRole("alert")).toHaveTextContent("may time out");
+    await user.type(screen.getByLabelText("Ports override"), "1-999");
+    expect(screen.queryByRole("alert")).toBeNull();
+    await user.type(screen.getByLabelText("Ports override"), ",2000");
+    expect(screen.getByRole("alert")).toHaveTextContent("may time out");
+    await user.click(checkbox);
+    expect(screen.queryByRole("alert")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Run scan" }));
+    expect(mockUseCreateScan.mock.results[0].value.mutateAsync).toHaveBeenCalledWith(
+      expect.objectContaining({ targets, profile_id: "p2", ports: "1-999,2000", exclude_slow: true }),
+    );
+  });
+
+  it("keeps a large scan available when the user reviews and accepts the warning", async () => {
+    const user = userEvent.setup();
+    preview();
+    render(<RunScanModal initialTarget="192.0.2.0/24" onClose={vi.fn()} />);
+    await user.selectOptions(screen.getByLabelText("Select profile"), "p3");
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Run scan" }));
+    expect(mockUseCreateScan.mock.results[0].value.mutateAsync).toHaveBeenCalledWith({
+      name: "Ad-hoc scan: 192.0.2.0/24", targets: ["192.0.2.0/24"], profile_id: "p3",
+    });
+  });
+
+  it("hides stale results during a new lookup and reports lookup failures", async () => {
+    const user = userEvent.setup();
+    preview({ isLoading: true });
+    const dialog = <RunScanModal initialTarget="192.0.2.0/24" onClose={vi.fn()} />;
+    const { rerender } = render(dialog);
+    await user.selectOptions(screen.getByLabelText("Select profile"), "p3");
+    expect(screen.getByText(/Checking for slow targets/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Run scan" })).toBeDisabled();
+    expect(screen.queryByText("192.0.2.9")).toBeNull();
+    preview({ isError: true });
+    rerender(<RunScanModal initialTarget="192.0.2.0/24" onClose={vi.fn()} />);
+    expect(screen.getByText(/Could not check for slow targets/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Run scan" })).toBeEnabled();
+    expect(screen.queryByText("192.0.2.9")).toBeNull();
+  });
+
+  it("supports one-run exclusion with Smart scan", async () => {
+    const user = userEvent.setup();
+    render(<RunScanModal initialTarget="192.0.2.0/24" onClose={vi.fn()} />);
+    await user.click(screen.getByRole("radio", { name: "Smart" }));
+    expect(useSlowTargets).toHaveBeenLastCalledWith(["192.0.2.0/24"], true);
+    await user.click(screen.getByRole("checkbox", { name: "Exclude slow targets" }));
+    await user.click(screen.getByRole("button", { name: "Run Smart scan" }));
+    expect(mockUseTriggerBatch.mock.results[0].value.mutateAsync).toHaveBeenCalledWith({
+      network_cidr: "192.0.2.0/24", exclude_slow: true,
+    });
+  });
 });
