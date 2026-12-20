@@ -891,7 +891,8 @@ export interface paths {
          * @description Compare reported MACs with the MAC stored at the time of each conflict.
          *     Candidates are review evidence held apart from the inventory and never change the host record.
          *     first_report and latest_report are the earliest and latest reports by observation time.
-         *     incumbent_changed means the stored MAC or device link differs from that original snapshot.
+         *     incumbent_changed means the address, MAC or device assignment changed since the comparison.
+         *     Returning to the same values does not make an earlier comparison actionable again.
          *     evidence_version identifies the comparison for a keep_separate decision. It is omitted when
          *     the conflict is outdated or its evidence is unavailable, and such a candidate cannot be decided.
          *     A retired host returns an empty list. This endpoint is read-only.
@@ -919,8 +920,8 @@ export interface paths {
          * @description keep_separate is the only action. It retains the candidate's evidence and leaves the
          *     current host record, its MAC and device link unchanged. The candidate MAC does not become
          *     a second active owner of the address.
-         *     The same address, incumbent MAC and candidate MAC pair is no longer offered for review.
-         *     A report of a different MAC or device at the address may still prompt a new review.
+         *     Further reports of this MAC pair stay resolved while the host identity remains unchanged.
+         *     After reassignment a report starts a new comparison, even if the previous values return.
          *     evidence_version must equal the candidate's evidence_version the reviewer saw. A candidate
          *     without one is outdated and cannot be decided. A changed comparison returns 409.
          *     Exact retries have no effect.
