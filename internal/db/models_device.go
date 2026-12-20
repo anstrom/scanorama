@@ -111,3 +111,13 @@ type DeviceKnownNameSignal struct {
 	Name   string
 	Source string
 }
+
+// DecisionActor holds only the authenticated identity needed for the audit.
+// Never include credentials, token hashes or session identifiers.
+type DecisionActor struct {
+	Kind        string
+	Name        string
+	APIKeyID    string
+	OIDCIssuer  string
+	OIDCSubject string
+}

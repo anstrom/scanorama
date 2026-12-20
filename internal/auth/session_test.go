@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -382,6 +383,10 @@ func TestAuthenticator_LoginOIDC(t *testing.T) {
 	info, ok := a.Session(ctx, token)
 	require.True(t, ok)
 	assert.Equal(t, SessionMethodOIDC, info.Method)
+	assert.Equal(t, testIssuer, info.OIDCIssuer)
+	body, err := json.Marshal(info)
+	require.NoError(t, err)
+	assert.NotContains(t, string(body), testIssuer)
 	assert.Equal(t, "Ada Lovelace", info.DisplayName)
 	assert.Equal(t, RoleOperator, info.Role)
 	assert.Equal(t, "oid-1", info.Subject)
@@ -427,6 +432,10 @@ func TestAuthenticator_SessionInfoForKeys(t *testing.T) {
 	info, ok := a.Session(ctx, dbToken)
 	require.True(t, ok)
 	assert.Equal(t, SessionMethodAPIKey, info.Method)
+	assert.Equal(t, "key-1", info.APIKeyID)
+	body, err := json.Marshal(info)
+	require.NoError(t, err)
+	assert.NotContains(t, string(body), "key-1")
 	assert.Equal(t, "ui", info.DisplayName)
 	assert.Empty(t, info.Role, "API key sessions carry no role")
 
@@ -435,6 +444,7 @@ func TestAuthenticator_SessionInfoForKeys(t *testing.T) {
 	info, ok = a.Session(ctx, cfgToken)
 	require.True(t, ok)
 	assert.Equal(t, "Config API key", info.DisplayName)
+	assert.Empty(t, info.APIKeyID)
 }
 
 func TestAuthenticator_ListAndRevokeSessions(t *testing.T) {
