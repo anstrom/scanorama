@@ -26,7 +26,7 @@ func TestPortRepository_OSFamilyPorts(t *testing.T) {
 
 func TestPortRepository_FleetTopOpenPorts(t *testing.T) {
 	database, mock := newMockDB(t)
-	mock.ExpectQuery(exactSQL(`SELECT port FROM ` + currentPortScans + ` cps WHERE state = 'open'
+	mock.ExpectQuery(exactSQL(`SELECT port ` + inventoryOpenPortsFrom + `
 		AND protocol = 'tcp' GROUP BY port ORDER BY COUNT(DISTINCT host_id) DESC, port LIMIT $1`)).
 		WithArgs(2).
 		WillReturnRows(sqlmock.NewRows([]string{"port"}).AddRow(443).AddRow(22))

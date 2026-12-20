@@ -55,7 +55,8 @@ func (r *StatsRepository) HostsByStatus(ctx context.Context) (map[string]int, er
 	ctx, cancel := context.WithTimeout(ctx, statsQueryTimeout)
 	defer cancel()
 
-	rows, err := r.db.QueryContext(ctx, `SELECT status, COUNT(*) FROM hosts GROUP BY status`)
+	rows, err := r.db.QueryContext(ctx,
+		`SELECT status, COUNT(*) FROM hosts WHERE retired_at IS NULL GROUP BY status`)
 	if err != nil {
 		return nil, fmt.Errorf("count hosts by status: %w", err)
 	}
@@ -84,7 +85,7 @@ func (r *StatsRepository) TopOSFamilies(ctx context.Context) ([]OSFamilyCount, e
 
 	rows, err := r.db.QueryContext(ctx,
 		`SELECT os_family, COUNT(*) as cnt FROM hosts
-		WHERE os_family IS NOT NULL AND os_family != ''
+		WHERE retired_at IS NULL AND os_family IS NOT NULL AND os_family != ''
 		GROUP BY os_family ORDER BY cnt DESC LIMIT 10`)
 	if err != nil {
 		return nil, fmt.Errorf("count hosts by OS family: %w", err)
@@ -113,7 +114,7 @@ func (r *StatsRepository) HostsByDeviceType(ctx context.Context) ([]DeviceTypeCo
 
 	rows, err := r.db.QueryContext(ctx,
 		`SELECT COALESCE(device_type, 'unknown') AS device_type, COUNT(*) AS cnt FROM hosts
-		GROUP BY 1 ORDER BY cnt DESC, device_type`)
+		WHERE retired_at IS NULL GROUP BY 1 ORDER BY cnt DESC, device_type`)
 	if err != nil {
 		return nil, fmt.Errorf("count hosts by device type: %w", err)
 	}
@@ -140,11 +141,11 @@ func (r *StatsRepository) TopOpenPorts(ctx context.Context) ([]PortCount, error)
 	ctx, cancel := context.WithTimeout(ctx, statsQueryTimeout)
 	defer cancel()
 
-	// currentPortScans is a compile-time constant; the query takes no input.
+	// inventoryOpenPortsFrom is a compile-time constant; the query takes no input.
 	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
 	rows, err := r.db.QueryContext(ctx,
-		`SELECT port, COUNT(DISTINCT host_id) AS cnt FROM `+currentPortScans+` cps
-		WHERE state = 'open' GROUP BY port ORDER BY cnt DESC, port LIMIT 5`)
+		`SELECT port, COUNT(DISTINCT host_id) AS cnt `+inventoryOpenPortsFrom+`
+		GROUP BY port ORDER BY cnt DESC, port LIMIT 5`)
 	if err != nil {
 		return nil, fmt.Errorf("count open ports: %w", err)
 	}
@@ -173,7 +174,7 @@ func (r *StatsRepository) StaleHostCount(ctx context.Context) (int, error) {
 	var count int
 	row := r.db.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM hosts
-		WHERE last_seen < NOW() - INTERVAL '7 days' AND status != 'gone'`)
+		WHERE retired_at IS NULL AND last_seen < NOW() - INTERVAL '7 days' AND status != 'gone'`)
 	if err := row.Scan(&count); err != nil {
 		return 0, fmt.Errorf("count stale hosts: %w", err)
 	}
@@ -214,7 +215,7 @@ func (r *StatsRepository) KnowledgeScoreStats(ctx context.Context) (KnowledgeSco
 			COUNT(*) FILTER (WHERE knowledge_score >= 25 AND knowledge_score < 50),
 			COUNT(*) FILTER (WHERE knowledge_score >= 50 AND knowledge_score < 75),
 			COUNT(*) FILTER (WHERE knowledge_score >= 75)
-		FROM hosts
+		FROM hosts WHERE retired_at IS NULL
 	`)
 	if err := row.Scan(&avg, &stats.Band0to25, &stats.Band25to50, &stats.Band50to75, &stats.Band75to100); err != nil {
 		return KnowledgeScoreStats{}, fmt.Errorf("knowledge score stats: %w", err)

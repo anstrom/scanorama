@@ -20,6 +20,13 @@ const currentPortScans = `(
 	ORDER BY host_id, port, COALESCE(protocol, 'tcp'), scanned_at DESC NULLS LAST, id DESC
 )`
 
+// inventoryOpenPortsFrom limits aggregate counts to current occupants.
+// Keep currentPortScans available for historical lookups by host ID.
+const inventoryOpenPortsFrom = `
+	FROM ` + currentPortScans + ` cps
+	JOIN hosts h ON h.id = cps.host_id
+	WHERE h.retired_at IS NULL AND cps.state = 'open'`
+
 // hostHasOpenPortSQL is a condition that holds when the host in the outer
 // query's h has at least one port whose latest state is open.
 const hostHasOpenPortSQL = `EXISTS (
