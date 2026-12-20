@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../api/errors";
 import {
   useHostAddressCandidates,
-  useKeepHostAddressCandidateSeparate,
+  useDecideHostAddressCandidate,
 } from "../../api/hooks/use-host-address-candidates";
 import { useCan } from "../../lib/permissions";
 import { renderWithRouter } from "../../test/utils";
@@ -13,15 +13,15 @@ import { AddressCandidatesSection } from "./address-candidates-section";
 
 vi.mock("../../api/hooks/use-host-address-candidates", () => ({
   useHostAddressCandidates: vi.fn(),
-  useKeepHostAddressCandidateSeparate: vi.fn(),
+  useDecideHostAddressCandidate: vi.fn(),
 }));
 vi.mock("../../lib/permissions", () => ({ useCan: vi.fn() }));
 const mockCandidates = vi.mocked(useHostAddressCandidates);
-const mockKeep = vi.mocked(useKeepHostAddressCandidateSeparate);
+const mockDecide = vi.mocked(useDecideHostAddressCandidate);
 const mockCan = vi.mocked(useCan);
 const mutateAsync = vi.fn();
-const keepResult = (isPending = false) =>
-  ({ mutateAsync, isPending }) as unknown as ReturnType<typeof useKeepHostAddressCandidateSeparate>;
+const decideResult = (isPending = false) =>
+  ({ mutateAsync, isPending }) as unknown as ReturnType<typeof useDecideHostAddressCandidate>;
 
 const first = {
   observation_kind: "scan",
@@ -68,7 +68,7 @@ describe("AddressCandidatesSection", () => {
     mockCandidates.mockReset().mockReturnValue(result());
     mockCan.mockReset().mockReturnValue(false);
     mutateAsync.mockReset().mockResolvedValue(undefined);
-    mockKeep.mockReset().mockReturnValue(keepResult());
+    mockDecide.mockReset().mockReturnValue(decideResult());
   });
 
   it("shows both MACs, the report count and the first and latest observers", async () => {
@@ -91,7 +91,7 @@ describe("AddressCandidatesSection", () => {
     expect(latestLine).toHaveTextContent("lab-agent (agent)");
     expect(latestLine).toHaveTextContent("discovery");
     expect(latestLine.querySelector("time")).toHaveAttribute("datetime", latest.observed_at);
-    expect(row.queryByText(/has changed since this comparison/)).not.toBeInTheDocument();
+    expect(row.queryByText(/changed since this comparison/)).not.toBeInTheDocument();
   });
 
   it("is read-only without hosts write access and exposes no raw IDs", async () => {
@@ -119,12 +119,12 @@ describe("AddressCandidatesSection", () => {
     expect(row.getAllByText("Scanorama server")).toHaveLength(1);
   });
 
-  it("warns when the address's MAC or device link changed since the report", async () => {
+  it("warns when the host's identity changed since the report", async () => {
     mockCandidates.mockReturnValue(result({
       data: { data: [{ ...candidate, incumbent_changed: true }], pagination: { total_pages: 1 } },
     }));
     await renderWithRouter(<AddressCandidatesSection hostId="a" />);
-    expect(screen.getByText(/MAC or device link has changed since this comparison/)).toBeInTheDocument();
+    expect(screen.getByText("Host identity changed since this comparison.")).toBeInTheDocument();
   });
 
   it("renders nothing when the first page is empty", async () => {
@@ -198,7 +198,7 @@ describe("AddressCandidatesSection", () => {
       ["there is no version", { evidence_version: undefined }],
       ["there is no ID", { id: undefined }],
     ])("offers no action when %s", async (_name, overrides) => {
-      show({ ...versioned, ...overrides });
+      show({ ...versioned, merge_available: true, ...overrides });
       await renderWithRouter(<AddressCandidatesSection hostId={hostId} />);
       expect(within(region()).queryByRole("button")).not.toBeInTheDocument();
     });
@@ -221,7 +221,7 @@ describe("AddressCandidatesSection", () => {
 
       await userEvent.click(confirm());
       expect(mutateAsync).toHaveBeenCalledExactlyOnceWith({
-        hostId, candidateId: "cand-1", evidenceVersion: "v1",
+        hostId, candidateId: "cand-1", action: "keep_separate", evidenceVersion: "v1",
       });
       expect(await screen.findByText("Report kept separate.")).toBeInTheDocument();
       expect(screen.queryByRole("form")).not.toBeInTheDocument();
@@ -318,9 +318,185 @@ describe("AddressCandidatesSection", () => {
     });
 
     it("disables the confirmation while the decision is pending", async () => {
-      mockKeep.mockReturnValue(keepResult(true));
+      mockDecide.mockReturnValue(decideResult(true));
       await renderWithRouter(<AddressCandidatesSection hostId={hostId} />);
       await userEvent.click(keepButton()!);
+      expect(confirm()).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    });
+  });
+  describe("merge", () => {
+    const hostId = "a1111111-1111-4111-8111-111111111111";
+    const mergeable = {
+      ...candidate,
+      evidence_version: "v1",
+      merge_available: true,
+      incumbent_vendor: "Old Vendor Inc",
+      merge_vendor: "New Vendor Ltd",
+    };
+    const show = (c: object) =>
+      mockCandidates.mockReturnValue(result({ data: { data: [c], pagination: { total_pages: 1 } } }));
+    const mergeButton = () => screen.queryByRole("button", { name: "Merge 02:00:00:00:00:02 into this host" });
+    const keepButton = () => screen.queryByRole("button", { name: "Keep 02:00:00:00:00:02 separate" });
+    const confirm = () => screen.getByRole("button", { name: "Confirm merge" });
+    const form = () => within(screen.getByRole("form", { name: "Merge this report into this host?" }));
+
+    beforeEach(() => {
+      mockCan.mockReturnValue(true);
+      show(mergeable);
+    });
+
+    it("offers Merge beside Keep separate when the server allows it", async () => {
+      await renderWithRouter(<AddressCandidatesSection hostId={hostId} />);
+      expect(mergeButton()).toBeInTheDocument();
+      expect(keepButton()).toBeInTheDocument();
+      expect(screen.queryByText(/can’t be merged/)).not.toBeInTheDocument();
+    });
+
+    it("offers neither action without hosts write access", async () => {
+      mockCan.mockReturnValue(false);
+      await renderWithRouter(<AddressCandidatesSection hostId={hostId} />);
+      expect(within(region()).queryByRole("button")).not.toBeInTheDocument();
+    });
+
+    it("keeps Keep separate and explains why when merging is unavailable", async () => {
+      show({ ...mergeable, merge_available: false });
+      await renderWithRouter(<AddressCandidatesSection hostId={hostId} />);
+      expect(mergeButton()).not.toBeInTheDocument();
+      expect(screen.getByText(/This reported MAC can’t be merged into this host/)).toBeInTheDocument();
+      await userEvent.click(keepButton()!);
+      await userEvent.click(screen.getByRole("button", { name: "Confirm keep separate" }));
+      expect(mutateAsync).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ action: "keep_separate" }));
+    });
+
+    it("hides Merge without a reported availability", async () => {
+      show({ ...mergeable, merge_available: undefined });
+      await renderWithRouter(<AddressCandidatesSection hostId={hostId} />);
+      expect(mergeButton()).not.toBeInTheDocument();
+      expect(keepButton()).toBeInTheDocument();
+    });
+
+    it("previews both MACs, the vendor outcome, the device and what the merge keeps", async () => {
+      await renderWithRouter(<AddressCandidatesSection hostId={hostId} />);
+      await userEvent.click(mergeButton()!);
+      const f = form();
+      expect(f.getByText("Address").nextElementSibling).toHaveTextContent("192.0.2.10");
+      expect(f.getByText("Stored MAC").nextElementSibling).toHaveTextContent("02:00:00:00:00:01");
+      expect(f.getByText("Reported MAC").nextElementSibling).toHaveTextContent("02:00:00:00:00:02");
+      expect(f.getByText("Vendor now").nextElementSibling).toHaveTextContent("Old Vendor Inc");
+      expect(f.getByText("Vendor after merge").nextElementSibling).toHaveTextContent("New Vendor Ltd");
+      expect(f.getByRole("link", { name: "Linked device" })).toHaveAttribute("href", "/devices/device-uuid-1");
+      const preview = f.getByRole("list").textContent;
+      expect(preview).toMatch(/same device as this host and updates this host’s MAC/);
+      expect(preview).toMatch(/Accepts all 4 reviewed reports, with their original observers and times/);
+      expect(preview).toMatch(/Keeps this host’s ID, manual settings, confirmed device link and other history/);
+      expect(preview).toMatch(/linked device also remembers 02:00:00:00:00:02/);
+      expect(preview).toMatch(/Creates no new host or device/);
+      expect(mutateAsync).not.toHaveBeenCalled();
+
+      await userEvent.click(confirm());
+      expect(mutateAsync).toHaveBeenCalledExactlyOnceWith({
+        hostId, candidateId: "cand-1", action: "merge", evidenceVersion: "v1",
+      });
+      expect(await screen.findByText("Reported MAC merged into this host.")).toBeInTheDocument();
+      expect(screen.queryByRole("form")).not.toBeInTheDocument();
+    });
+
+    it("shows an unknown vendor and no device when the server reports none", async () => {
+      show({
+        ...mergeable,
+        report_count: 1,
+        incumbent_vendor: undefined,
+        merge_vendor: undefined,
+        incumbent_device_id: undefined,
+      });
+      await renderWithRouter(<AddressCandidatesSection hostId={hostId} />);
+      await userEvent.click(mergeButton()!);
+      const f = form();
+      expect(f.getByText("Vendor now").nextElementSibling).toHaveTextContent("Unknown");
+      expect(f.getByText("Vendor after merge").nextElementSibling).toHaveTextContent("Unknown");
+      expect(f.queryByText("Device")).not.toBeInTheDocument();
+      const preview = f.getByRole("list").textContent;
+      expect(preview).toMatch(/Accepts the 1 reviewed report,/);
+      expect(preview).not.toMatch(/device link/);
+      expect(preview).not.toMatch(/linked device/);
+    });
+
+    it("withdraws an open merge when the server stops offering it", async () => {
+      function Refreshing() {
+        const [, refresh] = useState(0);
+        return (
+          <>
+            <button type="button" onClick={() => refresh((n) => n + 1)}>Refresh</button>
+            <AddressCandidatesSection hostId={hostId} />
+          </>
+        );
+      }
+      await renderWithRouter(<Refreshing />);
+      await userEvent.click(mergeButton()!);
+      show({ ...mergeable, merge_available: false });
+      await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
+      expect(screen.queryByRole("form")).not.toBeInTheDocument();
+      expect(screen.getByRole("status")).toHaveTextContent("This report changed while you were reviewing it.");
+      expect(mergeButton()).not.toBeInTheDocument();
+      expect(keepButton()).toBeInTheDocument();
+      expect(mutateAsync).not.toHaveBeenCalled();
+    });
+
+    it("withdraws an open merge when a refresh changes the comparison", async () => {
+      function Refreshing() {
+        const [, refresh] = useState(0);
+        return (
+          <>
+            <button type="button" onClick={() => refresh((n) => n + 1)}>Refresh</button>
+            <AddressCandidatesSection hostId={hostId} />
+          </>
+        );
+      }
+      await renderWithRouter(<Refreshing />);
+      await userEvent.click(mergeButton()!);
+      show({ ...mergeable, evidence_version: "v2" });
+      await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
+      expect(screen.queryByRole("form")).not.toBeInTheDocument();
+      show(mergeable);
+      await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
+      expect(screen.queryByRole("form")).not.toBeInTheDocument();
+      expect(mutateAsync).not.toHaveBeenCalled();
+    });
+
+    it.each([409, 404])("closes and asks for another look on a %i", async (status) => {
+      mutateAsync.mockRejectedValue(new ApiError(status, { message: "changed" }));
+      await renderWithRouter(<AddressCandidatesSection hostId={hostId} />);
+      await userEvent.click(mergeButton()!);
+      await userEvent.click(confirm());
+      expect(await screen.findByText(/This report changed\. Check the latest details/)).toBeInTheDocument();
+      expect(screen.queryByRole("form")).not.toBeInTheDocument();
+      expect(screen.queryByText("Reported MAC merged into this host.")).not.toBeInTheDocument();
+    });
+
+    it("keeps the confirmation open with the server's message on another failure", async () => {
+      mutateAsync.mockRejectedValue(new ApiError(500, { message: "database unavailable" }));
+      await renderWithRouter(<AddressCandidatesSection hostId={hostId} />);
+      await userEvent.click(mergeButton()!);
+      await userEvent.click(confirm());
+      expect(await within(screen.getByRole("form")).findByRole("alert")).toHaveTextContent("database unavailable");
+    });
+
+    it("sends one merge for a double click", async () => {
+      let resolve!: () => void;
+      mutateAsync.mockReturnValue(new Promise<void>((done) => { resolve = done; }));
+      await renderWithRouter(<AddressCandidatesSection hostId={hostId} />);
+      await userEvent.click(mergeButton()!);
+      await userEvent.dblClick(confirm());
+      expect(mutateAsync).toHaveBeenCalledOnce();
+      resolve();
+      expect(await screen.findByText("Reported MAC merged into this host.")).toBeInTheDocument();
+    });
+
+    it("disables the merge confirmation while pending", async () => {
+      mockDecide.mockReturnValue(decideResult(true));
+      await renderWithRouter(<AddressCandidatesSection hostId={hostId} />);
+      await userEvent.click(mergeButton()!);
       expect(confirm()).toBeDisabled();
       expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
     });
