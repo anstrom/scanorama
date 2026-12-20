@@ -15,7 +15,77 @@ make dev-setup   # Go modules, npm dependencies, golangci-lint, git hooks
 make dev         # dev database, backend (as root, for nmap SYN scans) and Vite frontend
 ```
 
-`make help` lists every target.
+Other useful targets:
+
+```bash
+make dev-db-shell  # psql shell to the dev database
+make dev-nuke      # tear down the dev DB and delete all data
+make docs          # regenerate the OpenAPI spec and frontend API types
+make help          # list every target
+```
+
+### Frontend
+
+```bash
+cd frontend
+npm install
+npm run dev      # dev server at http://localhost:5173 (proxies /api and /ws to :8080)
+npm test         # Vitest unit tests
+npm run build    # production build to frontend/dist/
+```
+
+### Docker (development and testing)
+
+Docker is used for development and testing only. Scanorama itself runs on the host; the Compose
+stacks in `docker/` provide supporting services:
+
+| Stack | Service | Port | Notes |
+|---|---|---|---|
+| `docker-compose.dev.yml` | `postgres` | 5432 | Dev database `scanorama_dev`; matches `config/environments/config.dev.yaml` |
+| `docker-compose.dev.yml` | `pgadmin` (profile `tools`) | 5050 | pgAdmin UI |
+| `docker-compose.dev.yml` | `nginx-test`, `ssh-test` (profile `targets`) | 8081, 2222 | Scan targets, started with `make dev-targets` |
+| `docker-compose.test.yml` | `postgres` | 5433 | Integration-test database on tmpfs; `make test` starts and stops it |
+
+A host PostgreSQL already listening on 5432 (e.g. Homebrew) captures `localhost` connections and
+causes `role "scanorama_dev" does not exist`.
+
+Releases also publish `ghcr.io/anstrom/scanorama` images. They run `nmap` without raw-socket
+access, so SYN and OS-detection scans do not work in them, and they are not a supported deployment
+([#554](https://github.com/anstrom/scanorama/issues/554)).
+
+## Project Structure
+
+```
+scanorama/
+├── cmd/
+│   ├── scanorama/          Entry point
+│   └── cli/                Cobra commands (api, daemon, scan, discover, schedule, mcp, ...)
+├── internal/
+│   ├── api/                Server, route registration, handlers/, middleware/
+│   ├── services/           Business logic between handlers and repositories
+│   ├── db/                 Repositories, models, embedded SQL migrations, filter expressions
+│   ├── scanning/           Scan queue and nmap execution
+│   ├── discovery/          Host discovery and DNS sweep
+│   ├── enrichment/         Banner grabbing, DNS, mDNS, SNMP, fingerprints
+│   ├── devicetype/         Rule-based device type classifier
+│   ├── mcpserver/          Stdio MCP server over the REST API
+│   ├── scheduler/          Cron-driven scans and discovery
+│   ├── profiles/           Scan profile management
+│   ├── daemon/             Daemon lifecycle and privilege handling
+│   ├── auth/, crypto/      API keys, OIDC/sessions, AES-GCM secrets
+│   ├── frontend/           Serves the web UI embedded in the binary
+│   └── config/, dns/, errors/, logging/, metrics/, nmapexec/, oui/
+├── frontend/src/
+│   ├── api/                Type-safe fetch client, generated types, TanStack Query hooks
+│   ├── components/         Shared UI components
+│   ├── lib/                Utilities (filter expressions, auth, WebSocket)
+│   └── routes/             Page components, one file per route
+├── config/environments/    Dev, example, and full-reference config files
+├── deploy/                 systemd unit, install script, production config, package scripts
+├── docker/                 Dev and test Docker Compose stacks
+├── docs/                   CONFIGURATION.md, DEPLOYMENT.md, CLI.md, MCP.md, swagger/
+└── test/                   End-to-end tests (skipped under -short) and their fixtures
+```
 
 ## Workflow
 

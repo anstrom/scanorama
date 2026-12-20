@@ -1,6 +1,6 @@
 # Scanorama Configuration Reference
 
-This document is the authoritative reference for every configuration setting in Scanorama. For deployment-specific guidance (building, running, systemd, database setup), see [DEPLOYMENT.md](DEPLOYMENT.md).
+This document is the authoritative reference for every configuration setting in Scanorama. For deployment-specific guidance (building, running, systemd, database setup), see [DEPLOYMENT.md](DEPLOYMENT.md). For CLI, REST API, and device workflows, see [CLI.md](CLI.md); for MCP setup, see [MCP.md](MCP.md).
 
 ---
 
@@ -93,7 +93,13 @@ All environment variables use the `SCANORAMA_` prefix. They are read during cons
 | `SCANORAMA_USER` | string | *(empty)* | User to drop privileges to after startup |
 | `SCANORAMA_GROUP` | string | *(empty)* | Group to drop privileges to after startup |
 
-> **Tip:** For secrets like `SCANORAMA_DB_PASSWORD`, use a root-owned `EnvironmentFile` in your systemd unit rather than putting the password in the YAML config. See the [systemd section in DEPLOYMENT.md](DEPLOYMENT.md#systemd-service-recommended-for-production).
+> **Tip:** For secrets like `SCANORAMA_DB_PASSWORD`, use a root-owned `EnvironmentFile` in your systemd unit rather than putting the password in the YAML config. See the [systemd section in DEPLOYMENT.md](DEPLOYMENT.md#installing-as-a-systemd-service-recommended-for-production).
+
+### MAC Vendor Data
+
+| Variable | Type | Default | Description |
+|----------|------|---------|-------------|
+| `SCANORAMA_IEEE_DATA_DIR` | string | `/usr/share/ieee-data` | Directory containing system `ieee-data` OUI registry files. Used as the primary vendor source only when newer than the snapshot embedded in the binary. |
 
 ---
 
@@ -274,6 +280,83 @@ that sets `X-Forwarded-Proto: https`); on plain HTTP the key and the session coo
 unencrypted, so terminate TLS in front of scanorama when it is reachable beyond a trusted host. Web UI
 sessions need the database. A dedicated key for the UI (`scanorama apikeys create`) can be revoked without
 affecting scripts.
+
+#### Single Sign-On with Microsoft Entra ID (OIDC)
+
+The web UI can sign people in through an OpenID Connect provider instead of an API key. The
+first supported provider is Microsoft Entra ID; any provider that issues a role claim in its ID
+token works. API keys stay valid for the CLI, scripts and `scanorama mcp`, and the sign-in
+dialog keeps its API key field.
+
+Scanorama uses the authorization code flow with PKCE as a confidential client. The ID token is
+checked for issuer, audience, nonce, expiry (60 s of clock skew) and an RS256 or ES256
+signature. Its role claim maps to one of the three roles, which limit what the session may do:
+
+| Entra app role | Scanorama role | May |
+|---|---|---|
+| `Scanorama.Admin` | `admin` | everything, including changing settings, webhooks, alert rules, SNMP credentials, logs and sessions |
+| `Scanorama.Operator` | `operator` | read; create, run, edit and delete scans, schedules and discovery jobs; trigger smart scans; create and edit scan profiles |
+| `Scanorama.Reader` | `readonly` | read |
+
+Reading covers hosts, scans, networks, profiles, schedules, settings and the dashboard. Webhooks
+and their delivery logs, alert rules, SNMP credentials, server logs and the session list expose
+credentials or other users, so only admins can read them.
+
+A user with none of these roles gets a 403 page. A user with several gets the highest. **The
+role is fixed at sign-in:** a promotion, demotion or removal in Entra takes effect at the user's
+next sign-in. To apply it sooner, an admin revokes the user's sessions. Sessions last 12 hours,
+or 30 days with "Remember on this device".
+
+- `GET /api/v1/auth/sessions` lists live sessions with each OIDC user's `oidc_subject` and
+  `preferred_username`.
+- `DELETE /api/v1/auth/sessions?subject=<oidc_subject>` ends all of that user's sessions.
+- `DELETE /api/v1/auth/sessions/{id}` ends one session.
+
+**Entra setup in the portal** (the deployment repository manages the same registration with
+OpenTofu; this is the manual alternative):
+
+1. **Microsoft Entra ID → App registrations → New registration.** Name it `Scanorama`, choose
+   *Accounts in this organizational directory only*, and add a **Web** redirect URI:
+   `https://<your-host>/api/v1/auth/oidc/callback`.
+2. **App roles → Create app role** three times, for *Users/Groups*, with the values
+   `Scanorama.Admin`, `Scanorama.Operator` and `Scanorama.Reader`.
+3. **Certificates & secrets → New client secret.** Copy the value and store it in a file
+   readable only by the scanorama user (mode 600; config validation warns otherwise), e.g.
+   `/etc/scanorama/oidc-client-secret`. Note the expiry and rotate it before then.
+4. **Enterprise applications → Scanorama → Users and groups → Add user/group**, and assign each
+   person (or group) one of the app roles. Under **Properties**, set *Assignment required* to
+   *Yes* so unassigned users are stopped at Entra.
+5. Note the **Application (client) ID** and **Directory (tenant) ID** from the overview page.
+
+Then enable it in the config (it needs `auth_enabled: true`):
+
+```yaml
+api:
+  auth_enabled: true
+  oidc:
+    enabled: true
+    issuer: "https://login.microsoftonline.com/<tenant-id>/v2.0"   # one tenant; "common" is rejected
+    client_id: "<application-client-id>"
+    client_secret_file: "/etc/scanorama/oidc-client-secret"       # or client_secret: "..."
+    redirect_url: "https://<your-host>/api/v1/auth/oidc/callback"  # exactly as registered
+    # Defaults, shown for reference:
+    # scopes: ["openid", "profile", "email"]
+    # role_claim: "roles"
+    # role_map: {Scanorama.Admin: admin, Scanorama.Operator: operator, Scanorama.Reader: readonly}
+    # button_label: "Microsoft"                                    # "Sign in with Microsoft"
+```
+
+Notes:
+
+- The server fetches the provider's discovery document at startup and retries in the background
+  if Entra is unreachable; it never fails to start because of it, and OIDC sign-in works once
+  discovery succeeds.
+- The state, nonce and PKCE verifier of a sign-in in progress travel in a 10-minute signed
+  cookie. Its key is derived from the client secret, so restarts do not break a sign-in in
+  progress; rotating the secret does.
+- Serve the UI over HTTPS (Entra requires an https redirect URI except for `localhost`) and set
+  `trusted_proxies` behind a reverse proxy.
+- Turning OIDC off, or changing the issuer, ends existing OIDC sessions.
 
 #### CORS Settings
 
