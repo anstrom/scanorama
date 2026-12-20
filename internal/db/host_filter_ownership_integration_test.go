@@ -9,6 +9,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/anstrom/scanorama/internal/errors"
 )
 
 const (
@@ -58,16 +60,14 @@ func TestListHosts_SlowTargetOwnership(t *testing.T) {
 	assert.Equal(t, []uuid.UUID{original}, listByName(slowOwnerOldName))
 
 	filter := &HostFilters{SlowTargets: []string{slowOwnerOldName}}
-	selected, err := repo.slowTargetsForFilter(ctx, filter)
+	where, args, empty, err := repo.resolveHostFilters(ctx, filter)
 	require.NoError(t, err)
-	require.Equal(t, []uuid.UUID{original}, selected)
+	require.False(t, empty)
 
 	_, err = database.ExecContext(ctx, "UPDATE hosts SET retired_at = now() WHERE id = $1", original)
 	require.NoError(t, err)
 	successor := insertSlowHost(slowOwnerNewName)
 
-	where, args := buildHostFilters(filter)
-	where, args = appendSlowHostFilter(where, args, selected)
 	count, err := repo.getHostCount(ctx, where, args)
 	require.NoError(t, err)
 	assert.Zero(t, count, "a replacement must not match an in-flight query for the previous owner")
@@ -93,4 +93,39 @@ func TestListHosts_SlowTargetOwnership(t *testing.T) {
 			assert.Zero(t, total)
 		}
 	}
+}
+
+// "All matching" must never expand a filtered host list to the entire inventory.
+func TestSlowInventoryBulkSelection(t *testing.T) {
+	ctx := t.Context()
+	database, _ := newDiscoveryScratchDB(ctx, t, "")
+	repo := NewHostRepository(database)
+	host := inventoryExec(t, database, `INSERT INTO hosts(ip_address,hostname)
+		VALUES ($1,$2) RETURNING id`, slowOwnerIP, slowOwnerNewName)
+	inventoryExec(t, database, `INSERT INTO hosts(ip_address,hostname)
+		VALUES ('198.51.100.61','unrelated.test') RETURNING id`)
+	job := inventoryExec(t, database, `INSERT INTO scan_jobs(status,started_at,completed_at,execution_details)
+		VALUES ('completed',now(),now(),'{"scan_targets":["198.51.100.0/24"]}') RETURNING id`)
+	jobs := NewScanJobRepository(database)
+	require.NoError(t, jobs.RecordHostTiming(ctx, job, host, slowOwnerDuration, slowOwnerPorts))
+
+	for _, filter := range []*HostFilters{
+		{SlowTargets: []string{slowOwnerNewName}},
+		{SlowScanID: &job},
+	} {
+		ids, err := repo.ListHostIDs(ctx, filter, 501)
+		require.NoError(t, err)
+		assert.Equal(t, []uuid.UUID{host}, ids)
+		ids, err = repo.ListReclassifiableHostIDs(ctx, filter)
+		require.NoError(t, err)
+		assert.Equal(t, []uuid.UUID{host}, ids)
+	}
+
+	ids, err := repo.ListHostIDs(ctx, &HostFilters{SlowTargets: []string{slowOwnerOldName}}, 501)
+	require.NoError(t, err)
+	assert.Equal(t, []uuid.UUID{}, ids)
+
+	missing := uuid.New()
+	_, err = repo.ListHostIDs(ctx, &HostFilters{SlowScanID: &missing}, 501)
+	require.True(t, errors.IsNotFound(err), "missing job must stop bulk selection: %v", err)
 }
