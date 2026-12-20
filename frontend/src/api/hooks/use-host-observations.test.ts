@@ -31,6 +31,7 @@ describe("useHostObservations", () => {
       ok({
         first_discovered_by: observation,
         last_observed_by: { observer_name: "HQ" },
+        last_enriched_by: { observer_name: "Lab", observed_mac: "AA:BB" },
         data: [observation],
         pagination: { page: 2, total_pages: 2 },
       }),
@@ -47,6 +48,10 @@ describe("useHostObservations", () => {
     expect(result.current.data?.data).toEqual([observation]);
     expect(result.current.data?.first_discovered_by).toEqual(observation);
     expect(result.current.data?.last_observed_by?.observer_name).toBe("HQ");
+    expect(result.current.data?.last_enriched_by).toEqual({
+      observer_name: "Lab",
+      observed_mac: "AA:BB",
+    });
   });
 
   it("isolates cached results by host and page", async () => {
