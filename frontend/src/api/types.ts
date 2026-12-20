@@ -538,8 +538,10 @@ export interface paths {
         };
         /**
          * List what a discovery run changed
-         * @description Returns the hosts that appeared, disappeared or changed since the previous run on the same
-         *     network.
+         * @description New hosts have a creation observation from this run. Changed hosts have a recorded transition
+         *     to up during this run. Both use the observed IP, MAC when reported and observation time.
+         *     Older runs may lack these records. Gone hosts come from timeout events. Unchanged counts
+         *     other hosts in the network at run end, including hosts without a sighting.
          */
         get: operations["getDiscoveryDiff"];
         put?: never;

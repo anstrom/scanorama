@@ -18,20 +18,21 @@ const (
 // ActivityEvent is one entry of the recent activity history. Which fields are
 // set depends on Kind:
 //   - scan: ID, Status, Target, Error
-//   - discovery: ID, Status, Target (the network), HostsFound, NewHosts, GoneHosts
+//   - discovery: ID, Status, Target (the network), HostsFound, NewHosts, GoneHosts, ChangedHosts
 //   - host_status: ID (the host ID), Target (its IP address), OldStatus, NewStatus
 type ActivityEvent struct {
-	Kind       string
-	At         time.Time
-	ID         string
-	Status     string
-	Target     string
-	Error      string
-	HostsFound int
-	NewHosts   int
-	GoneHosts  int
-	OldStatus  string
-	NewStatus  string
+	Kind         string
+	At           time.Time
+	ID           string
+	Status       string
+	Target       string
+	Error        string
+	HostsFound   int
+	NewHosts     int
+	GoneHosts    int
+	ChangedHosts int
+	OldStatus    string
+	NewStatus    string
 }
 
 // ActivityRepository reads recent scan, discovery and host status events
@@ -69,19 +70,19 @@ const (
 		ORDER BY at DESC
 		LIMIT $1`
 
-	// New and gone counts use the same rules as GetDiscoveryDiff.
+	// Discovery counts use the same rules as GetDiscoveryDiff.
 	recentDiscoveriesQuery = `
 		SELECT dj.id::text,
 		       COALESCE(dj.status, ''),
 		       COALESCE(dj.completed_at, dj.started_at) AS at,
 		       dj.network::text,
 		       COALESCE(dj.hosts_discovered, 0),
-		       (SELECT COUNT(*) FROM hosts h
-		         WHERE h.ip_address <<= dj.network::cidr
-		           AND h.first_seen >= dj.created_at
-		           AND (dj.completed_at IS NULL OR h.first_seen <= dj.completed_at)),
+		       (SELECT COUNT(*) FROM host_observations o
+		         WHERE o.run_id=dj.id AND o.observation_kind='discovery' AND o.created_host),
 		       (SELECT COUNT(*) FROM host_timeout_events te
-		         WHERE te.discovery_run_id = dj.id)
+		         WHERE te.discovery_run_id = dj.id),
+		       (SELECT COUNT(*) FROM host_observations o
+		         WHERE o.run_id=dj.id AND o.observation_kind='discovery' AND o.discovery_status_from IS NOT NULL)
 		FROM discovery_jobs dj
 		WHERE dj.started_at IS NOT NULL
 		ORDER BY at DESC
@@ -164,7 +165,8 @@ func scanScanActivity(rows *sql.Rows) (ActivityEvent, error) {
 
 func scanDiscoveryActivity(rows *sql.Rows) (ActivityEvent, error) {
 	ev := ActivityEvent{Kind: ActivityKindDiscovery}
-	err := rows.Scan(&ev.ID, &ev.Status, &ev.At, &ev.Target, &ev.HostsFound, &ev.NewHosts, &ev.GoneHosts)
+	err := rows.Scan(&ev.ID, &ev.Status, &ev.At, &ev.Target, &ev.HostsFound, &ev.NewHosts,
+		&ev.GoneHosts, &ev.ChangedHosts)
 	return ev, err
 }
 

@@ -422,6 +422,15 @@ func (r *DiscoveryRepository) StopDiscoveryJob(ctx context.Context, id uuid.UUID
 	return nil
 }
 
+// A single run can claim only its own creations and transitions. Use the
+// sighting for the observed facts, even after the address changes hands.
+// Hostname and vendor are display labels from the original host record.
+const discoveryDiffObservations = `
+		SELECT h.id, host(o.observed_ip), h.hostname, 'up', o.discovery_status_from,
+		       h.vendor, o.observed_mac::text, o.observed_at, h.first_seen
+		FROM host_observations o JOIN hosts h ON h.id=o.host_id
+		WHERE o.observation_kind='discovery' AND o.run_id=$1 AND `
+
 // GetDiscoveryDiff computes a diff for a single discovery run, returning the
 // sets of new, gone, and changed hosts along with an unchanged count.
 // Returns a not-found error (convertible to HTTP 404) when the job does not exist.
@@ -438,15 +447,8 @@ func (r *DiscoveryRepository) GetDiscoveryDiff(ctx context.Context, jobID uuid.U
 	}
 
 	// ── new hosts ──────────────────────────────────────────────────────────
-	newHosts, err := r.queryDiffHosts(ctx, `
-		SELECT h.id, host(h.ip_address) AS ip_address, h.hostname,
-		       h.status, h.previous_status, h.vendor, h.mac_address::text, h.last_seen, h.first_seen
-		FROM hosts h
-		JOIN discovery_jobs dj ON dj.id = $1
-		WHERE h.ip_address <<= dj.network::cidr
-		  AND h.first_seen >= dj.created_at
-		  AND (dj.completed_at IS NULL OR h.first_seen <= dj.completed_at)
-		ORDER BY h.first_seen ASC`, jobID, "query new hosts for diff")
+	newHosts, err := r.queryDiffHosts(ctx, discoveryDiffObservations+`o.created_host
+		ORDER BY o.observed_at, h.id`, jobID, "query new hosts for diff")
 	if err != nil {
 		return nil, err
 	}
@@ -464,19 +466,8 @@ func (r *DiscoveryRepository) GetDiscoveryDiff(ctx context.Context, jobID uuid.U
 	}
 
 	// ── changed hosts ──────────────────────────────────────────────────────
-	changedHosts, err := r.queryDiffHosts(ctx, `
-		SELECT DISTINCT ON (h.id)
-		       h.id, host(h.ip_address) AS ip_address, h.hostname,
-		       h.status, h.previous_status, h.vendor, h.mac_address::text, h.last_seen, h.first_seen
-		FROM hosts h
-		JOIN host_status_events se ON se.host_id = h.id
-		JOIN discovery_jobs dj ON dj.id = $1
-		WHERE h.ip_address <<= dj.network::cidr
-		  AND se.changed_at >= dj.created_at
-		  AND (dj.completed_at IS NULL OR se.changed_at <= dj.completed_at)
-		  AND se.to_status != 'gone'
-		  AND h.first_seen < dj.created_at
-		ORDER BY h.id, se.changed_at DESC`, jobID, "query changed hosts for diff")
+	changedHosts, err := r.queryDiffHosts(ctx, discoveryDiffObservations+`o.discovery_status_from IS NOT NULL
+		ORDER BY o.observed_at, h.id`, jobID, "query changed hosts for diff")
 	if err != nil {
 		return nil, err
 	}

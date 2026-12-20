@@ -399,7 +399,7 @@ func activityEventToMessage(ev *db.ActivityEvent) (WebSocketMessage, bool) {
 		msg.Type = wsTypeDiscoveryUpdate
 		msg.Data = &DiscoveryUpdateMessage{
 			JobID: ev.ID, Network: ev.Target, Status: ev.Status,
-			HostsFound: ev.HostsFound, NewHosts: ev.NewHosts, GoneHosts: ev.GoneHosts,
+			HostsFound: ev.HostsFound, NewHosts: ev.NewHosts, GoneHosts: ev.GoneHosts, ChangedHosts: ev.ChangedHosts,
 		}
 	case db.ActivityKindHostStatus:
 		msg.Type = wsTypeHostStatusChange
