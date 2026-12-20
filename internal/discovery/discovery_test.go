@@ -441,7 +441,7 @@ func TestSaveDiscoveredHostsEmptyResults(t *testing.T) {
 
 	// Test with empty results - this should not make any database calls
 	results := []Result{}
-	err := engine.saveDiscoveredHosts(ctx, results, uuid.Nil)
+	err := engine.saveDiscoveredHosts(ctx, sweep{hosts: results}, uuid.Nil, "")
 	assert.NoError(t, err)
 }
 
