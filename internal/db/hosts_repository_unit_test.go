@@ -574,6 +574,7 @@ var getHostColumns = []string{
 	"device_type", "device_type_source", "device_type_confidence",
 	"device_type_evidence",
 	"os_source", "scan_duration_ms", "scan_port_count", "slow", "retired_at", "current_host_id", "previous_host_id",
+	"identity_revision",
 }
 
 func TestGetHost_Success(t *testing.T) {
@@ -620,7 +621,7 @@ func TestGetHost_Success(t *testing.T) {
 			"printer", "inferred", 85, // device_type, device_type_source, device_type_confidence
 			[]byte(`[{"source":"port","detail":"9100/tcp","points":25}]`), // device_type_evidence
 			"manual", 42000, 100, true, // os_source, scan_duration_ms
-			nil, nil, nil, // retired_at, current_host_id, previous_host_id
+			nil, nil, nil, int64(0), // retirement, owner, predecessor, identity revision
 		))
 
 	// fetchHostPorts — return empty result set (no ports for this host).

@@ -165,3 +165,26 @@ func TestIdentifyHostRequiresUnassignedSingleAddress(t *testing.T) {
 	}
 	require.Zero(t, f.count(t, "SELECT count(*) FROM host_device_decisions"))
 }
+
+func TestIdentificationRevisionOnDetail(t *testing.T) {
+	f := newInheritedFixture(t)
+	repo := NewHostRepository(f.database)
+	read := func(id uuid.UUID) *int64 {
+		t.Helper()
+		h, err := repo.GetHost(f.ctx, id)
+		require.NoError(t, err)
+		return h.IdentityRevision
+	}
+	require.Nil(t, read(f.wired))
+	require.Nil(t, read(f.retired))
+	prefix := inventoryExec(t, f.database, "INSERT INTO hosts(ip_address) VALUES ('192.0.2.0/24') RETURNING id")
+	require.Nil(t, read(prefix))
+	require.Equal(t, new(int64), read(f.loose))
+	f.exec(t, "UPDATE hosts SET mac_address=$1 WHERE id=$2", mergeTxMACWired, f.loose)
+	req := identifyRequest()
+	req.IdentityRevision = read(f.loose)
+	require.Equal(t, int64(1), *req.IdentityRevision)
+	_, err := f.repo.IdentifyHost(f.ctx, f.loose, req, configActor())
+	require.NoError(t, err)
+	require.Nil(t, read(f.loose))
+}

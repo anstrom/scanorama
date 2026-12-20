@@ -402,6 +402,8 @@ type Host struct {
 	// GetHost resolves the current occupant for historical records only.
 	CurrentHostID  *uuid.UUID `db:"-" json:"-"`
 	PreviousHostID *uuid.UUID `db:"-" json:"-"`
+	// IdentityRevision is present only on current, unassigned single-address details.
+	IdentityRevision *int64 `db:"-" json:"-"`
 	// ExcludeScheduledScans skips only scheduler-selected work.
 	ExcludeScheduledScans bool `db:"exclude_scheduled_scans" json:"exclude_scheduled_scans"`
 	// Tags is the list of user-defined labels assigned to this host.
