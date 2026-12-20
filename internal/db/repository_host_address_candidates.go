@@ -16,7 +16,7 @@ import (
 	"github.com/anstrom/scanorama/internal/oui"
 )
 
-// HostAddressReport identifies the source of one held observation. Its name
+// HostAddressReport identifies the source of one observation. Its name
 // belongs to that report, independent of later changes to the observer.
 type HostAddressReport struct {
 	ObservationKind string    `json:"observation_kind" enums:"discovery,scan,enrichment"`
@@ -30,25 +30,33 @@ type HostAddressReport struct {
 // HostAddressCandidate compares MACs at the time of the conflict. The
 // incumbent may since have acquired another MAC or device link.
 type HostAddressCandidate struct {
-	ReplaceAvailable  bool              `json:"replace_available"`
-	ReplaceVendor     string            `json:"replace_vendor,omitempty"`
-	MergeAvailable    bool              `json:"merge_available"`
-	IncumbentVendor   string            `json:"incumbent_vendor,omitempty"`
-	MergeVendor       string            `json:"merge_vendor,omitempty"`
-	EvidenceVersion   string            `json:"evidence_version,omitempty"`
-	ID                uuid.UUID         `json:"id"`
-	IPAddress         string            `json:"ip_address"`
-	IncumbentMAC      string            `json:"incumbent_mac"`
-	CandidateMAC      string            `json:"candidate_mac"`
-	IncumbentDeviceID *uuid.UUID        `json:"incumbent_device_id,omitempty"`
-	IncumbentChanged  bool              `json:"incumbent_changed"`
-	ReportCount       int64             `json:"report_count"`
-	FirstReport       HostAddressReport `json:"first_report"`
-	LatestReport      HostAddressReport `json:"latest_report"`
+	ReplaceAvailable      bool               `json:"replace_available"`
+	ReplaceVendor         string             `json:"replace_vendor,omitempty"`
+	MergeAvailable        bool               `json:"merge_available"`
+	IncumbentVendor       string             `json:"incumbent_vendor,omitempty"`
+	MergeVendor           string             `json:"merge_vendor,omitempty"`
+	EvidenceVersion       string             `json:"evidence_version,omitempty"`
+	ID                    uuid.UUID          `json:"id"`
+	IPAddress             string             `json:"ip_address"`
+	IncumbentMAC          string             `json:"incumbent_mac"`
+	CandidateMAC          string             `json:"candidate_mac"`
+	IncumbentDeviceID     *uuid.UUID         `json:"incumbent_device_id,omitempty"`
+	IncumbentChanged      bool               `json:"incumbent_changed"`
+	ReportCount           int64              `json:"report_count"`
+	FirstReport           HostAddressReport  `json:"first_report"`
+	LatestReport          HostAddressReport  `json:"latest_report"`
+	IncumbentFirstReport  *HostAddressReport `json:"incumbent_first_report,omitempty"`
+	IncumbentLatestReport *HostAddressReport `json:"incumbent_latest_report,omitempty"`
 }
 
 const reviewableReportTime = `observed_at >= TIMESTAMPTZ '0001-01-01 00:00:00+00'
 			AND observed_at < TIMESTAMPTZ '10000-01-01 00:00:00+00'`
+
+const addressReportJSON = `json_build_object(
+				'observation_kind', observation_kind, 'run_id', run_id,
+				'observer_kind', observer_kind, 'observer_id', observer_id, 'observer_name', observer_name,
+				'observed_at', to_char(observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
+			)`
 
 // Page comparisons, not individual reports. Count and page share a snapshot.
 // Use opposite ends of the same ordering for the two source records, even
@@ -56,13 +64,14 @@ const reviewableReportTime = `observed_at >= TIMESTAMPTZ '0001-01-01 00:00:00+00
 const hostAddressCandidatesSQL = `
 	WITH reports AS NOT MATERIALIZED (
 		SELECT candidate_id, observation_kind, run_id, observed_at,
-			json_build_object(
-				'observation_kind', observation_kind, 'run_id', run_id,
-				'observer_kind', observer_kind, 'observer_id', observer_id, 'observer_name', observer_name,
-				'observed_at', to_char(observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
-			) AS report
+			` + addressReportJSON + ` AS report
 		FROM host_address_candidate_observations
 		WHERE host_id = $1 AND ` + reviewableReportTime + `
+	), accepted AS NOT MATERIALIZED (
+		SELECT observation_kind, run_id, observed_at, ` + addressReportJSON + ` AS report
+		FROM host_observations a JOIN hosts h ON h.id = a.host_id
+		WHERE a.host_id = $1 AND a.observed_ip = h.ip_address AND a.observed_mac = h.mac_address
+			AND ` + reviewableReportTime + `
 	), pending AS (
 		SELECT c.id, c.incumbent_device_id, c.incumbent_revision, c.evidence_key,
 			bool_and(o.observation_kind IN ('discovery','enrichment')) AS supported_reports,
@@ -100,6 +109,10 @@ const hostAddressCandidatesSQL = `
 				OR h.device_id IS DISTINCT FROM p.incumbent_device_id
 				OR h.mac_address::text IS DISTINCT FROM p.incumbent_mac,
 			'report_count', p.report_count,
+			'incumbent_first_report', (SELECT report FROM accepted
+				ORDER BY observed_at, run_id, observation_kind DESC LIMIT 1),
+			'incumbent_latest_report', (SELECT report FROM accepted
+				ORDER BY observed_at DESC, run_id DESC, observation_kind LIMIT 1),
 			'first_report', (SELECT r.report FROM reports r WHERE r.candidate_id = p.id
 				ORDER BY observed_at, run_id DESC, observation_kind DESC LIMIT 1),
 			'latest_report', (SELECT r.report FROM reports r WHERE r.candidate_id = p.id
@@ -154,7 +167,13 @@ func addressCandidates(
 	for i := range rows {
 		row := &rows[i]
 		candidates[i] = row.HostAddressCandidate
-		if row.IncumbentChanged || !row.MACOnly || individualMAC(row.IncumbentMAC) == "" ||
+		if row.IncumbentChanged {
+			// The accepted reports describe the current identity, not this past comparison.
+			candidates[i].IncumbentFirstReport = nil
+			candidates[i].IncumbentLatestReport = nil
+			continue
+		}
+		if !row.MACOnly || individualMAC(row.IncumbentMAC) == "" ||
 			individualMAC(row.CandidateMAC) == "" {
 			continue
 		}
