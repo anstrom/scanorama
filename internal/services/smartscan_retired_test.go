@@ -178,3 +178,18 @@ func TestReEvaluateHosts_DoesNotAutoQueueRetiredHost(t *testing.T) {
 	// smartRepo is nil: reaching the loop guard would panic as well.
 	svc.ReEvaluateHosts(nil, []uuid.UUID{host.ID})
 }
+
+func TestStoredPrefixIsNotATarget(t *testing.T) {
+	host := hostUp("192.0.2.10")
+	host.IPAddress = db.IPAddr{}
+	host.StoredIP = "192.0.2.10/28"
+	svc := noSideEffectsService(t, host)
+	stage, err := svc.EvaluateHostByID(t.Context(), host.ID)
+	require.NoError(t, err)
+	assert.Equal(t, stageSkip, stage.Stage)
+	assert.Equal(t, reasonHostPrefix, stage.Reason)
+	_, err = svc.QueueSmartScan(t.Context(), host.ID)
+	require.True(t, apierrors.IsConflict(err), "%v", err)
+	_, err = svc.QueueIdentityEnrichment(t.Context(), host.ID)
+	require.True(t, apierrors.IsConflict(err), "%v", err)
+}
