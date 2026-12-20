@@ -153,3 +153,18 @@ export function useDismissSuggestion() {
     },
   });
 }
+
+export function useDeviceAssignments(id: string, page: number) {
+  const query = { page, page_size: 5 };
+  return useQuery({
+    queryKey: ["devices", id, "address-assignments", query],
+    queryFn: async () => {
+      const { data, error, response } = await api.GET("/devices/{id}/address-assignments", {
+        params: { path: { id }, query },
+      });
+      if (error) throw new ApiError(response.status, error);
+      return data;
+    },
+    enabled: !!id,
+  });
+}

@@ -1,4 +1,5 @@
 import { X, Cpu, Wifi, Tag, Pencil, Trash2, Link2Off } from "lucide-react";
+import { DeviceAddressHistory } from "./device-address-history";
 import { useState } from "react";
 import { Button } from "../components/button";
 import { StatusBadge, Skeleton } from "../components";
@@ -290,6 +291,8 @@ export function DeviceDetailPage({ id, onClose }: DeviceDetailPageProps) {
             </div>
           )}
         </section>
+
+        <DeviceAddressHistory key={id} id={id} />
 
         {/* Delete */}
         {canDelete && <div className="pt-2 border-t border-border">

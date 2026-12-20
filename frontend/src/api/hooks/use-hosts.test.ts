@@ -8,6 +8,7 @@ import {
   useHostScans,
   useUpdateHost,
   useDeleteHost,
+  useBulkDeleteHosts,
   useUpdateCustomName,
   useRefreshIdentity,
   useSetDeviceType,
@@ -522,6 +523,17 @@ describe("useDeleteHost", () => {
     expect(invalidateSpy).toHaveBeenCalledWith(
       expect.objectContaining({ queryKey: ["hosts"] }),
     );
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["devices"] });
+  });
+
+  it("refreshes assignment history after bulk deletion", async () => {
+    mockDelete.mockResolvedValue(okDelete());
+    const { result, actHook, queryClient } = renderHookWithQuery(() => useBulkDeleteHosts());
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+    await actHook(async () => {
+      await result.current.mutateAsync(["host-1", "host-2"]);
+    });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["devices"] });
   });
 
   it("throws ApiError when the DELETE request fails", async () => {
