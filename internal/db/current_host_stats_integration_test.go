@@ -24,8 +24,6 @@ func TestCurrentHostStats(t *testing.T) {
 	}
 	t.Cleanup(cleanup)
 	require.NoError(t, NewMigrator(database.DB).Up(ctx))
-	_, err = database.ExecContext(ctx, "ALTER TABLE hosts DROP CONSTRAINT IF EXISTS unique_ip_address")
-	require.NoError(t, err)
 
 	network := inventoryExec(t, database, "INSERT INTO networks (name, cidr) VALUES ('office', $1) RETURNING id",
 		currentAddrNetwork)

@@ -19,8 +19,6 @@ import (
 func TestHostScanEvidenceAcrossHandover(t *testing.T) {
 	ctx := context.Background()
 	database, _ := newDiscoveryScratchDB(ctx, t, "")
-	_, err := database.ExecContext(ctx, "ALTER TABLE hosts DROP CONSTRAINT IF EXISTS unique_ip_address")
-	require.NoError(t, err)
 	old := inventoryExec(t, database, `INSERT INTO hosts(ip_address, first_seen, retired_at)
 		VALUES ($1, '2025-01-01', '2025-02-01') RETURNING id`, currentAddrIP)
 	current := inventoryExec(t, database, `INSERT INTO hosts(ip_address, first_seen)
@@ -54,7 +52,7 @@ func TestHostScanEvidenceAcrossHandover(t *testing.T) {
 
 	// A discovery run ID is in a different namespace from a scan job ID.
 	otherKind := crossingJob()
-	_, err = database.ExecContext(ctx, `INSERT INTO host_observations
+	_, err := database.ExecContext(ctx, `INSERT INTO host_observations
 		(host_id, observed_ip, observation_kind, run_id, observer_kind, observer_id, observer_name, observed_at)
 		VALUES ($1, $2, 'discovery', $3, `+serverObserverSQL+`, now())`, current, currentAddrIP, otherKind)
 	require.NoError(t, err)
@@ -82,8 +80,6 @@ func checkEvidenceJobs(t *testing.T, repo *HostRepository, host uuid.UUID, want 
 func TestHostScanAmbiguousOwnership(t *testing.T) {
 	ctx := context.Background()
 	database, _ := newDiscoveryScratchDB(ctx, t, "")
-	_, err := database.ExecContext(ctx, "ALTER TABLE hosts DROP CONSTRAINT IF EXISTS unique_ip_address")
-	require.NoError(t, err)
 	repo := NewHostRepository(database)
 	occupant := func(start, end any) uuid.UUID {
 		t.Helper()
@@ -104,6 +100,6 @@ func TestHostScanAmbiguousOwnership(t *testing.T) {
 	checkEvidenceJobs(t, repo, second)
 	checkEvidenceJobs(t, repo, third)
 
-	_, _, err = repo.GetHostScans(ctx, uuid.New(), 0, 10)
+	_, _, err := repo.GetHostScans(ctx, uuid.New(), 0, 10)
 	require.True(t, errors.IsNotFound(err), "missing host: %v", err)
 }

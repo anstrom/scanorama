@@ -25,8 +25,6 @@ func TestAlertRulesAcrossAddressReuse(t *testing.T) {
 	require.NoError(t, err)
 	_, err = database.ExecContext(ctx, "UPDATE hosts SET retired_at = now() WHERE id = $1", former)
 	require.NoError(t, err)
-	_, err = database.ExecContext(ctx, "ALTER TABLE hosts DROP CONSTRAINT IF EXISTS unique_ip_address")
-	require.NoError(t, err)
 	current := insertCurrentEditHost(t, database, currentAddrIP)
 	for _, id := range []uuid.UUID{former, uuid.New()} {
 		rule, err := create(id)

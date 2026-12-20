@@ -33,8 +33,6 @@ func TestCurrentHostInventory(t *testing.T) {
 	require.NoError(t, jobs.RecordHostTiming(ctx, job, retired, 12000, 100))
 
 	// Both records have the same IP. Only the retired one has a device and is up.
-	_, err = database.ExecContext(ctx, "ALTER TABLE hosts DROP CONSTRAINT IF EXISTS unique_ip_address")
-	require.NoError(t, err)
 	_, err = database.ExecContext(ctx, `INSERT INTO hosts(id, ip_address, status, tags)
 		VALUES ($1, $2, 'down', '{studio}')`, current, currentAddrIP)
 	require.NoError(t, err)
@@ -131,14 +129,11 @@ func TestHistoricalHostDetails(t *testing.T) {
 		assert.Contains(t, host.Tags, "office")
 	}
 	checkOriginal(nil)
-	// Only the scratch database allows a second occupant.
-	_, err := database.ExecContext(ctx, "ALTER TABLE hosts DROP CONSTRAINT IF EXISTS unique_ip_address")
-	require.NoError(t, err)
 	insertCurrentEditHost(t, database, "192.0.2.85")
 	first := insertCurrentEditHost(t, database, currentAddrIP)
 	checkOriginal(&first)
 
-	_, err = database.ExecContext(ctx, "UPDATE hosts SET retired_at=now() WHERE id=$1", first)
+	_, err := database.ExecContext(ctx, "UPDATE hosts SET retired_at=now() WHERE id=$1", first)
 	require.NoError(t, err)
 	checkOriginal(nil)
 	second := insertCurrentEditHost(t, database, currentAddrIP)

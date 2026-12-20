@@ -20,9 +20,6 @@ import (
 func TestCurrentServiceInventory(t *testing.T) {
 	ctx := context.Background()
 	database, _ := newDiscoveryScratchDB(ctx, t, "")
-	// Let a successor share the retired host's address, only in this database.
-	_, err := database.ExecContext(ctx, "ALTER TABLE hosts DROP CONSTRAINT IF EXISTS unique_ip_address")
-	require.NoError(t, err)
 	network := insertDiscoveryTestNetwork(ctx, t, database, "current-services", currentAddrNetwork)
 	retired, current := seedCurrentServiceInventory(ctx, t, database, network)
 

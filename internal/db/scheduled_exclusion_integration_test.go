@@ -70,9 +70,6 @@ func TestScheduledExclusionsAfterAddressReuse(t *testing.T) {
 		assert.Empty(t, rows, "retired address without a successor")
 	}
 
-	// Simulate address reuse only in the disposable database.
-	_, err := database.ExecContext(ctx, "ALTER TABLE hosts DROP CONSTRAINT IF EXISTS unique_ip_address")
-	require.NoError(t, err)
 	current := inventoryExec(t, database, `INSERT INTO hosts(ip_address, status)
 		VALUES ($1, 'up') RETURNING id`, currentAddrIP)
 

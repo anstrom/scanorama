@@ -16,8 +16,6 @@ import (
 func TestDiscoveryOwnership(t *testing.T) {
 	ctx := t.Context()
 	database, _ := newDiscoveryScratchDB(ctx, t, "")
-	_, err := database.ExecContext(ctx, "ALTER TABLE hosts DROP CONSTRAINT IF EXISTS unique_ip_address")
-	require.NoError(t, err)
 	repo := NewDiscoveryRepository(database)
 	handover := time.Date(2025, 6, 1, 12, 0, 0, 0, time.UTC)
 	before := handover.Add(-time.Hour)

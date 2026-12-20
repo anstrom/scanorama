@@ -72,8 +72,6 @@ func TestHostAddressHistorySnapshot(t *testing.T) {
 	_, err = f.database.ExecContext(f.ctx,
 		"UPDATE hosts SET device_id=NULL, mac_address=NULL, retired_at=now() WHERE id=$1", f.host)
 	require.NoError(t, err)
-	_, err = f.database.ExecContext(f.ctx, "ALTER TABLE hosts DROP CONSTRAINT IF EXISTS unique_ip_address")
-	require.NoError(t, err)
 	next := inventoryExec(t, f.database, "INSERT INTO hosts(ip_address) VALUES($1) RETURNING id", macConflictIP)
 	f.addressHistory(t, next, 0, 5, 0)
 	assert.Equal(t, row, f.addressHistory(t, f.host, 0, 5, 1)[0])

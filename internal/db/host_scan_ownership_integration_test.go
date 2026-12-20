@@ -34,8 +34,6 @@ type ownedScanJob struct {
 func TestGetHostScans_StoredOwnership(t *testing.T) {
 	ctx := context.Background()
 	database, _ := newDiscoveryScratchDB(ctx, t, "")
-	_, err := database.ExecContext(ctx, "ALTER TABLE hosts DROP CONSTRAINT IF EXISTS unique_ip_address")
-	require.NoError(t, err)
 
 	start := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
 	handover := start.Add(10 * 24 * time.Hour)
@@ -44,7 +42,7 @@ func TestGetHostScans_StoredOwnership(t *testing.T) {
 	from := func(d time.Duration) *time.Time { ts := start.Add(d); return &ts }
 
 	first, next := uuid.New(), uuid.New()
-	_, err = database.ExecContext(ctx, `INSERT INTO hosts (id, ip_address, status, first_seen, last_seen, retired_at)
+	_, err := database.ExecContext(ctx, `INSERT INTO hosts (id, ip_address, status, first_seen, last_seen, retired_at)
 		VALUES ($1, $3, 'up', $4, $5, $5), ($2, $3, 'up', $5, $5, NULL)`,
 		first, next, ownedScanIP, start, handover)
 	require.NoError(t, err)
