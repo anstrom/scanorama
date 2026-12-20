@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { Cpu, Network } from "lucide-react";
+import { AddressPrefixReviews } from "./address-prefix-reviews";
 import { useDevices } from "../api/hooks/use-devices";
 import { useHosts } from "../api/hooks/use-hosts";
 import { PaginationBar, Skeleton, StatCard } from "../components";
@@ -68,6 +69,7 @@ export function DeviceInventoryPage() {
           subtext="View addresses without a device link in Hosts →"
         />
       </div>
+      <AddressPrefixReviews devices={devices.data} />
       {devices.isLoading ? (
         <Skeleton className="h-24 w-full" />
       ) : devices.isError ? (

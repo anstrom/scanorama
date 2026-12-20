@@ -315,7 +315,11 @@ though both refer to the same IP. Migration 076 builds a partial index on
 current hosts with a shorter prefix. The index build blocks writes to `hosts`
 until the migration commits. It leaves all records and device links unchanged.
 
-Use the following read-only query to check for affected records.
+Open **Devices** and expand the prefix review notice to inspect the affected
+addresses. Each IP appears once with links to its current host records and
+any linked devices. The notice disappears when no addresses need review.
+The read-only endpoint `GET /api/v1/devices/reviews/address-prefixes` also
+groups records by IP. To inspect individual records directly, run this query.
 
 ```sql
 SELECT address, stored_ip, host_id, device_id, current_records
