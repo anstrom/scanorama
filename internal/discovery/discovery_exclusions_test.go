@@ -58,7 +58,7 @@ func TestScanNetwork_SkipsExcludedTargets(t *testing.T) {
 		},
 	}
 	runID := uuid.New()
-	expectKnownHostSeen(mock, "10.0.1.1")
+	expectKnownHostSeen(mock)
 	mock.ExpectExec(`WITH updated AS`).
 		WithArgs(db.HostStatusUp, db.HostStatusGone, "10.0.1.0/28",
 			pq.Array([]string{"10.0.1.1"}), runID, pq.Array([]string{"10.0.1.4/30", "10.0.1.10/32"})).
@@ -123,7 +123,7 @@ func TestRunDiscovery_KeepsExcludedHostsFromGoingGone(t *testing.T) {
 
 	// Every up host in the network but the one that answered is a candidate
 	// for "gone", except the excluded ones, which were never probed.
-	expectKnownHostSeen(mock, "10.0.1.1")
+	expectKnownHostSeen(mock)
 	mock.ExpectExec(`WITH updated AS`).
 		WithArgs(db.HostStatusUp, db.HostStatusGone, "10.0.1.0/28",
 			pq.Array([]string{"10.0.1.1"}), job.ID, pq.Array([]string{"10.0.1.4/30", "10.0.1.10/32"})).

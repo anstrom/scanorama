@@ -11,6 +11,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	apierrors "github.com/anstrom/scanorama/internal/errors"
 )
 
 func TestHostObservationHistory(t *testing.T) {
@@ -25,7 +27,7 @@ func TestHostObservationHistory(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	discovery, scan, device := uuid.New(), uuid.New(), uuid.New()
 	exec(`INSERT INTO discovery_jobs (id, network, method, status, completed_at)
-		VALUES ($1, '192.0.2.0/24', 'ping', 'completed', NOW())`, discovery)
+		VALUES ($1, '192.0.2.0/24', 'ping', 'running', NULL)`, discovery)
 	t.Cleanup(func() { exec("DELETE FROM discovery_jobs WHERE id=$1", discovery) })
 	exec(`INSERT INTO scan_jobs (id, status, started_at, completed_at) VALUES ($1, 'completed', NOW(), NOW())`, scan)
 	t.Cleanup(func() { exec("DELETE FROM scan_jobs WHERE id=$1", scan) })
@@ -35,6 +37,7 @@ func TestHostObservationHistory(t *testing.T) {
 	d := NewDiscoveryRepository(database)
 	h := &DiscoveredHost{IPAddress: ip, Status: HostStatusUp, Method: "ping", RunID: discovery, ObservedAt: now}
 	require.NoError(t, d.InsertDiscoveredHost(ctx, h))
+	exec("UPDATE discovery_jobs SET status='completed', completed_at=NOW() WHERE id=$1", discovery)
 	t.Cleanup(func() { exec("DELETE FROM hosts WHERE ip_address=$1", ip) })
 	exec("UPDATE hosts SET device_id=$1 WHERE ip_address=$2", device, ip)
 	repo := NewHostRepository(database)
@@ -50,8 +53,9 @@ func TestHostObservationHistory(t *testing.T) {
 	batch[0].DeviceID = nil
 	batch[0].ObservedAt = now.Add(time.Hour)
 	require.NoError(t, repo.RecordServerScans(ctx, scan, batch))
-	h.ObservedAt = now.Add(time.Hour)
 	require.NoError(t, d.UpdateDiscoveredHost(ctx, h))
+	h.ObservedAt = now.Add(time.Hour)
+	require.True(t, apierrors.IsConflict(d.UpdateDiscoveredHost(ctx, h)))
 
 	agent := uuid.New()
 	exec(`INSERT INTO host_observations (host_id, observed_ip, observer_kind, observer_id, observer_name,

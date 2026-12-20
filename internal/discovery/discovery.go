@@ -266,7 +266,6 @@ func (e *Engine) recordResults(
 		} else {
 			slog.Info("saved discovered hosts to database", "count", len(found))
 		}
-		e.classifyDiscoveredHosts(ctx, found)
 	}
 
 	if ipnet.IP == nil {
@@ -908,23 +907,14 @@ func resolveVendor(tbl *oui.Table, mac, nmapVendor string) string {
 // ouiBaseBits is the size of an MA-L assignment, the only kind nmap knows.
 const ouiBaseBits = 24
 
-// classifyDiscoveredHosts re-runs the device type classifier for discovered
-// hosts that reported a MAC vendor, the one classifier signal discovery adds.
-// Errors are logged: classification must not fail a discovery run.
-func (e *Engine) classifyDiscoveredHosts(ctx context.Context, results []Result) {
-	repo := db.NewHostRepository(e.db)
-	for i := range results {
-		if results[i].Vendor == "" {
-			continue
-		}
-		host, err := repo.GetByIP(ctx, db.IPAddr{IP: results[i].IPAddress})
-		if err != nil {
-			slog.Debug("device type: discovered host not found", "ip", results[i].IPAddress, "error", err)
-			continue
-		}
-		if err := repo.RefreshDeviceType(ctx, host.ID); err != nil {
-			slog.Warn("device type classification failed", "ip", results[i].IPAddress, "error", err)
-		}
+// Classify only the host that accepted this evidence. A later lookup by
+// address could classify a successor or mutate the subject of a pending review.
+func (e *Engine) classifyDiscovery(ctx context.Context, saved db.DiscoveryInventoryResult, vendor string) {
+	if vendor == "" || saved.Replay || saved.CandidateID != uuid.Nil {
+		return
+	}
+	if err := db.NewHostRepository(e.db).RefreshDeviceType(ctx, saved.HostID); err != nil {
+		slog.Warn("device type classification failed", "host_id", saved.HostID, "error", err)
 	}
 }
 
@@ -939,13 +929,6 @@ func (e *Engine) saveDiscoveredHosts(ctx context.Context, results []Result, runI
 
 	for i := range results {
 		result := results[i]
-		exists, err := repo.HostExistsByIP(ctx, result.IPAddress.String())
-		if err != nil {
-			slog.Error("error checking existing host", "ip", result.IPAddress, "error", err)
-			errors = append(errors, fmt.Sprintf("failed to check host %s: %v", result.IPAddress, err))
-			continue
-		}
-
 		host := &db.DiscoveredHost{
 			IPAddress:      result.IPAddress.String(),
 			Status:         result.Status,
@@ -956,6 +939,22 @@ func (e *Engine) saveDiscoveredHosts(ctx context.Context, results []Result, runI
 			RunID:          runID,
 			ObservedAt:     result.observedAt,
 		}
+		if host.Confirmed() {
+			saved, err := repo.RecordLocalDiscovery(ctx, *host)
+			if err != nil {
+				errors = append(errors, fmt.Sprintf("failed to record host %s: %v", result.IPAddress, err))
+			} else {
+				e.classifyDiscovery(ctx, saved, host.Vendor)
+			}
+			continue
+		}
+		exists, err := repo.HostExistsByIP(ctx, result.IPAddress.String())
+		if err != nil {
+			slog.Error("error checking existing host", "ip", result.IPAddress, "error", err)
+			errors = append(errors, fmt.Sprintf("failed to check host %s: %v", result.IPAddress, err))
+			continue
+		}
+
 		if exists {
 			if err := repo.UpdateDiscoveredHost(ctx, host); err != nil {
 				slog.Warn("failed to update host", "ip", result.IPAddress, "error", err)
