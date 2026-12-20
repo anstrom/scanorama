@@ -55,24 +55,26 @@ func TestHostAddressCandidateDecisionRoute(t *testing.T) {
 	hostID, candidateID := uuid.New(), uuid.New()
 	version := strings.Repeat("ab", 32)
 	path := "/hosts/" + hostID.String() + "/address-candidates/" + candidateID.String() + "/decision"
-	svc.EXPECT().DecideHostAddressCandidate(gomock.Any(), hostID, candidateID, db.HostAddressDecision{
-		Action: "keep_separate", EvidenceVersion: version,
-	}, db.DecisionActor{Kind: "unauthenticated"}).Return(nil)
-	w := httptest.NewRecorder()
-	router.ServeHTTP(w, httptest.NewRequest(http.MethodPost, path,
-		strings.NewReader(`{"action":"keep_separate","evidence_version":"`+version+`"}`)))
-	require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+	for _, action := range []string{"merge", "keep_separate"} {
+		svc.EXPECT().DecideHostAddressCandidate(gomock.Any(), hostID, candidateID, db.HostAddressDecision{
+			Action: action, EvidenceVersion: version,
+		}, db.DecisionActor{Kind: "unauthenticated"}).Return(nil)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, httptest.NewRequest(http.MethodPost, path,
+			strings.NewReader(`{"action":"`+action+`","evidence_version":"`+version+`"}`)))
+		require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+	}
 
 	// Both UUID constraints reject malformed paths before handler validation.
 	for _, bad := range []string{
 		"/hosts/invalid/address-candidates/" + candidateID.String() + "/decision",
 		"/hosts/" + hostID.String() + "/address-candidates/invalid/decision",
 	} {
-		w = httptest.NewRecorder()
+		w := httptest.NewRecorder()
 		router.ServeHTTP(w, httptest.NewRequest(http.MethodPost, bad, http.NoBody))
 		assert.Equal(t, http.StatusNotFound, w.Code, bad)
 	}
-	w = httptest.NewRecorder()
+	w := httptest.NewRecorder()
 	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, http.NoBody))
 	assert.Equal(t, http.StatusMethodNotAllowed, w.Code)
 }

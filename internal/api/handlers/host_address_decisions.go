@@ -14,15 +14,20 @@ import (
 
 // DecideHostAddressCandidate handles POST /api/v1/hosts/{hostId}/address-candidates/{candidateId}/decision.
 //
-//	@Summary	Keep a conflicting MAC report separate from a host
-//	@Description	keep_separate is the only action. It retains the candidate's evidence and leaves the
-//	@Description	current host record, its MAC and device link unchanged. The candidate MAC does not become
-//	@Description	a second active owner of the address.
-//	@Description	Further reports of this MAC pair stay resolved while the host identity remains unchanged.
-//	@Description	After reassignment a report starts a new comparison, even if the previous values return.
+//	@Summary	Merge a conflicting MAC report into a host or keep it separate
+//	@Description	merge applies the reviewed MAC and all held reports, with their original sources, to the
+//	@Description	current host. Manual settings and the device link stay. A linked device also registers the
+//	@Description	new MAC. Confirmed ownership of the address does not transfer. A nonempty vendor stays
+//	@Description	unless it matches the lookup for the old MAC; an empty vendor takes the new MAC's lookup.
+//	@Description	merge requires merge_available on the candidate. A MAC known for another device returns 409.
+//	@Description	keep_separate retains the candidate's evidence and leaves the current host record, its MAC
+//	@Description	and device link unchanged. The candidate MAC does not become a second active owner of the
+//	@Description	address. Further reports of this MAC pair stay resolved while the host identity remains
+//	@Description	unchanged. After reassignment a report starts a new comparison, even if the previous
+//	@Description	values return.
 //	@Description	evidence_version must equal the candidate's evidence_version the reviewer saw. A candidate
 //	@Description	without one is outdated and cannot be decided. A changed comparison returns 409.
-//	@Description	Exact retries have no effect.
+//	@Description	Exact retries have no effect. A different decision for a decided candidate returns 409.
 //	@Tags	Hosts
 //	@Accept	json
 //	@Param	hostId path string true "Host ID" format(uuid)
@@ -33,7 +38,7 @@ import (
 //	@Failure	401 {object} ErrorResponse
 //	@Failure	403 {object} ErrorResponse "Host write access required"
 //	@Failure	404 {object} ErrorResponse "Unknown host"
-//	@Failure	409 {object} ErrorResponse "Candidate evidence changed, resolved or decided differently"
+//	@Failure	409 {object} ErrorResponse "Evidence changed, merge unavailable or decided differently"
 //	@Failure	500 {object} ErrorResponse
 //	@Security	ApiKeyAuth
 //	@Router	/hosts/{hostId}/address-candidates/{candidateId}/decision [post]
@@ -71,10 +76,12 @@ func (h *HostHandler) DecideHostAddressCandidate(w http.ResponseWriter, r *http.
 }
 
 // validateAddressDecision checks the request shape. Whether the evidence is
-// still current is the repository's check.
+// still current and a merge is available are the repository's checks.
 func validateAddressDecision(d db.HostAddressDecision) error {
-	if d.Action != identityActionKeepSeparate {
-		return fmt.Errorf("action must be %q", identityActionKeepSeparate)
+	switch d.Action {
+	case identityActionMerge, identityActionKeepSeparate:
+	default:
+		return fmt.Errorf("action must be %q or %q", identityActionMerge, identityActionKeepSeparate)
 	}
 	if !evidenceVersionPattern.MatchString(d.EvidenceVersion) {
 		return errors.New("evidence_version must be 64 lowercase hexadecimal characters")
