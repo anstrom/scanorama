@@ -94,7 +94,7 @@ vi.mock("../api/hooks/use-host-identity-matches", () => ({
 vi.mock("../api/hooks/use-host-address-candidates", () => ({
   useHostAddressCandidates: vi.fn(),
   useHostAddressDecisions: vi.fn(),
-  useKeepHostAddressCandidateSeparate: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
+  useDecideHostAddressCandidate: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
 }));
 
 vi.mock("../api/hooks/use-host-observations", () => ({

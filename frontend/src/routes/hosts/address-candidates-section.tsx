@@ -1,8 +1,10 @@
 import { useId, useRef, useState, type FormEvent } from "react";
+import { Link } from "@tanstack/react-router";
 import { getErrorMessage, isConflict, isNotFound } from "../../api/errors";
 import {
+  useDecideHostAddressCandidate,
   useHostAddressCandidates,
-  useKeepHostAddressCandidateSeparate,
+  type HostAddressCandidateDecision,
 } from "../../api/hooks/use-host-address-candidates";
 import type { components } from "../../api/types";
 import { Button } from "../../components/button";
@@ -14,6 +16,7 @@ import { formatAbsoluteTime } from "../../lib/utils";
 
 type Candidate = components["schemas"]["db.HostAddressCandidate"];
 type Report = components["schemas"]["db.HostAddressReport"];
+type Action = HostAddressCandidateDecision["action"];
 
 const TITLE = "Conflicting MAC reports";
 
@@ -44,17 +47,48 @@ export function ReportLine({ label, report }: { label: string; report?: Report }
   );
 }
 
-function KeepSeparateForm({ hostId, candidate, version, onClose }: {
+function Vendor({ name }: { name?: string }) {
+  return name ? <bdi className="text-text-primary">{name}</bdi> : <span className="text-text-muted">Unknown</span>;
+}
+
+function reportsText(count: number) {
+  return count === 1 ? "the 1 reviewed report" : `all ${count} reviewed reports`;
+}
+
+function MergePreview({ candidate }: { candidate: Candidate }) {
+  const mac = candidate.candidate_mac ?? "the reported MAC";
+  const linked = !!candidate.incumbent_device_id;
+  return (
+    <ul className="list-disc space-y-0.5 pl-4">
+      <li>
+        Treats <span className="font-mono">{mac}</span> as the same device as this host and
+        updates this host’s MAC to it.
+      </li>
+      <li>
+        Accepts {reportsText(candidate.report_count ?? 0)}, with their original observers and times.
+      </li>
+      <li>
+        Keeps this host’s ID, manual settings, {linked ? "confirmed device link " : ""}and other history.
+      </li>
+      {linked && <li>The linked device also remembers <span className="font-mono">{mac}</span>.</li>}
+      <li>Creates no new host or device.</li>
+    </ul>
+  );
+}
+
+function DecisionForm({ hostId, candidate, action, version, onClose }: {
   hostId: string;
   candidate: Candidate;
+  action: Action;
   version: string;
   onClose: () => void;
 }) {
   const id = useId();
   const { toast } = useToast();
-  const { mutateAsync, isPending } = useKeepHostAddressCandidateSeparate();
+  const { mutateAsync, isPending } = useDecideHostAddressCandidate();
   const sending = useRef(false);
   const [error, setError] = useState("");
+  const merge = action === "merge";
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -63,7 +97,7 @@ function KeepSeparateForm({ hostId, candidate, version, onClose }: {
     sending.current = true;
     setError("");
     try {
-      await mutateAsync({ hostId, candidateId: candidate.id ?? "", evidenceVersion: version });
+      await mutateAsync({ hostId, candidateId: candidate.id ?? "", action, evidenceVersion: version });
     } catch (err) {
       sending.current = false;
       if (!isConflict(err) && !isNotFound(err)) {
@@ -74,7 +108,7 @@ function KeepSeparateForm({ hostId, candidate, version, onClose }: {
       onClose();
       return;
     }
-    toast.success("Report kept separate.");
+    toast.success(merge ? "Reported MAC merged into this host." : "Report kept separate.");
     onClose();
   }
 
@@ -85,7 +119,9 @@ function KeepSeparateForm({ hostId, candidate, version, onClose }: {
       onSubmit={(event) => void submit(event)}
       className="space-y-2 border-t border-border/60 pt-2"
     >
-      <p id={`${id}-title`} className="font-medium text-text-primary">Keep this report separate?</p>
+      <p id={`${id}-title`} className="font-medium text-text-primary">
+        {merge ? "Merge this report into this host?" : "Keep this report separate?"}
+      </p>
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5">
         <dt className="text-text-muted">Address</dt>
         <dd className="font-mono text-text-primary"><bdi>{candidate.ip_address ?? "—"}</bdi></dd>
@@ -93,15 +129,43 @@ function KeepSeparateForm({ hostId, candidate, version, onClose }: {
         <dd className="font-mono text-text-primary">{candidate.incumbent_mac || "None"}</dd>
         <dt className="text-text-muted">Reported MAC</dt>
         <dd className="font-mono text-text-primary">{candidate.candidate_mac ?? "—"}</dd>
+        {merge && (
+          <>
+            <dt className="text-text-muted">Vendor now</dt>
+            <dd><Vendor name={candidate.incumbent_vendor} /></dd>
+            <dt className="text-text-muted">Vendor after merge</dt>
+            <dd><Vendor name={candidate.merge_vendor} /></dd>
+            {candidate.incumbent_device_id && (
+              <>
+                <dt className="text-text-muted">Device</dt>
+                <dd>
+                  <Link
+                    to="/devices/$id"
+                    params={{ id: candidate.incumbent_device_id }}
+                    className="text-accent hover:underline"
+                  >
+                    Linked device
+                  </Link>
+                </dd>
+              </>
+            )}
+          </>
+        )}
       </dl>
-      <p>
-        The stored host, its manual settings and its device link stay as they are.
-        Scanorama keeps reports of this MAC separate and creates no second host at this address.
-        You won’t be asked again about this MAC unless the stored MAC or device link changes.
-      </p>
+      {merge ? (
+        <MergePreview candidate={candidate} />
+      ) : (
+        <p>
+          The stored host, its manual settings and its device link stay as they are.
+          Scanorama keeps reports of this MAC separate and creates no second host at this address.
+          You won’t be asked again about this MAC unless the stored MAC or device link changes.
+        </p>
+      )}
       {error && <p role="alert" className="text-danger">{error}</p>}
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" loading={isPending}>Confirm keep separate</Button>
+        <Button type="submit" loading={isPending}>
+          {merge ? "Confirm merge" : "Confirm keep separate"}
+        </Button>
         <Button type="button" variant="secondary" onClick={onClose} disabled={isPending} autoFocus>
           Cancel
         </Button>
@@ -111,13 +175,17 @@ function KeepSeparateForm({ hostId, candidate, version, onClose }: {
 }
 
 function CandidateDecision({ hostId, candidate }: { hostId: string; candidate: Candidate }) {
-  // The version on screen when the reviewer chose Keep separate. A refresh
-  // that changes the comparison withdraws the confirmation instead of
-  // updating it.
-  const [review, setReview] = useState<"changed" | { version: string }>();
+  // The action and version on screen when the reviewer chose. A refresh that
+  // changes the comparison, or withdraws Merge, closes the confirmation
+  // instead of updating it.
+  const [review, setReview] = useState<"changed" | { action: Action; version: string }>();
   const version = candidate.evidence_version;
   const decidable = !!candidate.id && !!version && !candidate.incumbent_changed;
-  if (review && review !== "changed" && (review.version !== version || !decidable)) {
+  const mergeable = decidable && candidate.merge_available === true;
+  if (
+    review && review !== "changed" &&
+    (review.version !== version || !decidable || (review.action === "merge" && !mergeable))
+  ) {
     // Discard the old choice even if a future refresh restores its evidence.
     setReview("changed");
     return null;
@@ -125,14 +193,16 @@ function CandidateDecision({ hostId, candidate }: { hostId: string; candidate: C
   if (!decidable) return null;
   if (review && review !== "changed") {
     return (
-      <KeepSeparateForm
+      <DecisionForm
         hostId={hostId}
         candidate={candidate}
+        action={review.action}
         version={review.version}
         onClose={() => setReview(undefined)}
       />
     );
   }
+  const mac = candidate.candidate_mac ?? "this MAC";
   return (
     <div className="space-y-2 border-t border-border/60 pt-2">
       {review && (
@@ -140,13 +210,29 @@ function CandidateDecision({ hostId, candidate }: { hostId: string; candidate: C
           This report changed while you were reviewing it. Check the details and choose again.
         </p>
       )}
-      <Button
-        variant="secondary"
-        aria-label={`Keep ${candidate.candidate_mac ?? "this MAC"} separate`}
-        onClick={() => setReview({ version })}
-      >
-        Keep separate
-      </Button>
+      {candidate.merge_available === false && (
+        <p className="text-text-muted">
+          This reported MAC can’t be merged into this host. You can still keep it separate.
+        </p>
+      )}
+      <div className="flex flex-wrap gap-2">
+        {mergeable && (
+          <Button
+            variant="secondary"
+            aria-label={`Merge ${mac} into this host`}
+            onClick={() => setReview({ action: "merge", version })}
+          >
+            Merge
+          </Button>
+        )}
+        <Button
+          variant="secondary"
+          aria-label={`Keep ${mac} separate`}
+          onClick={() => setReview({ action: "keep_separate", version })}
+        >
+          Keep separate
+        </Button>
+      </div>
     </div>
   );
 }
@@ -182,7 +268,7 @@ function CandidateRow({ hostId, candidate, canDecide }: {
       </dl>
       {candidate.incumbent_changed && (
         <p className="text-warning">
-          The stored MAC or device link has changed since this comparison.
+          Host identity changed since this comparison.
         </p>
       )}
       {canDecide && <CandidateDecision hostId={hostId} candidate={candidate} />}
@@ -192,7 +278,7 @@ function CandidateRow({ hostId, candidate, canDecide }: {
 
 // AddressCandidatesSection lists MAC addresses reported for this host's
 // address that differ from the one it has. Reviewers with host write access can keep a
-// report separate. The section is hidden when there is nothing on the first page.
+// report separate or merge it when allowed. Hide an empty first page.
 export function AddressCandidatesSection({ hostId }: { hostId: string }) {
   const [page, setPage] = useState(1);
   const canDecide = useCan("POST", `/hosts/${hostId}/address-candidates`);
@@ -226,8 +312,13 @@ export function AddressCandidatesSection({ hostId }: { hostId: string }) {
             that another device took over this address.
           </p>
           <ul className="space-y-2">
-            {candidates.map((candidate) => (
-              <CandidateRow key={candidate.id} hostId={hostId} candidate={candidate} canDecide={canDecide} />
+            {candidates.map((candidate, index) => (
+              <CandidateRow
+                key={candidate.id ?? `unavailable-${index}`}
+                hostId={hostId}
+                candidate={candidate}
+                canDecide={canDecide}
+              />
             ))}
           </ul>
           {totalPages > 1 && (
