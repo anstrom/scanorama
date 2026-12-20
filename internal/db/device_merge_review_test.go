@@ -44,3 +44,34 @@ func TestDeviceMergeReviewReadFailures(t *testing.T) {
 	require.ErrorContains(t, err, "lock merged devices")
 	require.NoError(t, mock.ExpectationsWereMet())
 }
+
+func TestMergeWarningReadErrors(t *testing.T) {
+	database, mock := newMockDB(t)
+	p := DeviceMergePreview{Source: DeviceMergeDevice{ID: uuid.New()}}
+	for _, stage := range []string{"shared", "pending"} {
+		mock.ExpectBegin()
+		tx, err := database.Beginx()
+		require.NoError(t, err)
+		shared := mock.ExpectQuery("SELECT DISTINCT observed_mac").WithArgs(p.Source.ID)
+		if stage == "shared" {
+			shared.WillReturnError(sqlmock.ErrCancelled)
+		} else {
+			shared.WillReturnRows(sqlmock.NewRows([]string{"mac"}))
+			mock.ExpectQuery("SELECT c.id::text").WithArgs(p.Source.ID).WillReturnError(sqlmock.ErrCancelled)
+		}
+		require.ErrorContains(t, p.loadWarnings(t.Context(), tx), stage)
+		mock.ExpectRollback()
+		require.NoError(t, tx.Rollback())
+	}
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestMergeVersionBindsComparisonIDs(t *testing.T) {
+	p := DeviceMergePreview{PendingMACComparisons: 1, pendingIDs: []string{uuid.NewString()}}
+	before, err := p.version()
+	require.NoError(t, err)
+	p.pendingIDs[0] = uuid.NewString()
+	after, err := p.version()
+	require.NoError(t, err)
+	require.NotEqual(t, before, after)
+}
