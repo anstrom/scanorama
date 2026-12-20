@@ -41,7 +41,8 @@ func (c *HostAddressCandidate) mergeReports(ctx context.Context, tx *sqlx.Tx, ho
 		SELECT host_id, $3, $4, observation_kind, run_id,
 		       observer_kind, observer_id, observer_name, observed_at, $5::macaddr
 		FROM host_address_candidate_observations
-		WHERE host_id=$1 AND candidate_id=$2 AND observation_kind='enrichment' AND ` + reviewableReportTime
+		WHERE host_id=$1 AND candidate_id=$2 AND observation_kind IN ('discovery','enrichment')
+		AND ` + reviewableReportTime
 	res, err = tx.ExecContext(ctx, accept, hostID, c.ID, c.IPAddress, c.IncumbentDeviceID, c.CandidateMAC)
 	if err != nil {
 		return sanitizeDBError("accept reviewed MAC reports", err)

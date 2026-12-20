@@ -133,12 +133,15 @@ func (t MACEnrichmentTarget) store(
 	if individualMAC(t.mac) == "" {
 		return MACEnrichmentResult{}, apierrors.ErrConflictWithReason("host", "invalid stored MAC")
 	}
-	id, err := report.save(ctx, tx, t.mac, device)
+	id, err := report.save(ctx, tx, t.mac, device, "enrichment")
 	return MACEnrichmentResult{CandidateID: id}, err
 }
 
 // Follow the review lock order to serialize device claims and link changes.
 func (t MACEnrichmentTarget) lock(ctx context.Context, tx *sqlx.Tx, mac string) error {
+	if mac == "" {
+		return lockAddressOwners(ctx, tx, t.hostID, mac)
+	}
 	const owner = "SELECT id FROM devices WHERE id=$1 FOR KEY SHARE"
 	if t.device.Valid {
 		if _, err := tx.ExecContext(ctx, owner, t.device.UUID); err != nil {
@@ -152,7 +155,7 @@ func (t MACEnrichmentTarget) lock(ctx context.Context, tx *sqlx.Tx, mac string) 
 	return lockAddressOwners(ctx, tx, t.hostID, mac)
 }
 
-func (report MACEnrichmentReport) accept(ctx context.Context, tx *sqlx.Tx, device *uuid.UUID) error {
+func (report MACEnrichmentReport) recordOwnedMAC(ctx context.Context, tx *sqlx.Tx, device *uuid.UUID) error {
 	const claims = `SELECT EXISTS(
 		SELECT 1 FROM device_known_macs WHERE mac_address=$1 AND device_id IS DISTINCT FROM $2::uuid
 		UNION ALL
@@ -169,6 +172,13 @@ func (report MACEnrichmentReport) accept(ctx context.Context, tx *sqlx.Tx, devic
 		if err := recordDeviceMAC(ctx, tx, *device, report.MAC, report.ObservedAt, report.ObservedAt); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+func (report MACEnrichmentReport) accept(ctx context.Context, tx *sqlx.Tx, device *uuid.UUID) error {
+	if err := report.recordOwnedMAC(ctx, tx, device); err != nil {
+		return err
 	}
 	const update = `UPDATE hosts SET mac_address=$2, vendor=COALESCE(NULLIF(vendor,''),NULLIF($3,''))
 		WHERE id=$1 AND retired_at IS NULL AND (mac_address IS NULL OR mac_address=$2)
