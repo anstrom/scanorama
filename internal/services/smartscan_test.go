@@ -834,7 +834,7 @@ func TestGetSuggestions_PassesNetworkCIDRFilter(t *testing.T) {
 	for _, cidr := range []string{"", "192.168.1.0/24"} {
 		t.Run("cidr="+cidr, func(t *testing.T) {
 			database, mock := newSmartScanMockDB(t)
-			mock.ExpectQuery(`FROM hosts h\s+WHERE NULLIF\(\$2::text, ''\) IS NULL OR h.ip_address <<=`).
+			mock.ExpectQuery(`WHERE h\.retired_at IS NULL AND \(NULLIF\(\$2::text, ''\) IS NULL OR h\.ip_address <<=`).
 				WithArgs(sqlmock.AnyArg(), cidr).
 				WillReturnRows(sqlmock.NewRows(
 					[]string{"no_os_info", "no_ports", "no_services", "stale", "well_known", "total"},

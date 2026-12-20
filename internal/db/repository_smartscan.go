@@ -31,7 +31,7 @@ func NewSmartScanRepository(db *DB) *SmartScanRepository {
 	return &SmartScanRepository{db: db}
 }
 
-// SuggestionCounts counts hosts per knowledge gap. Hosts last seen before
+// SuggestionCounts counts current hosts per knowledge gap. Hosts last seen before
 // staleBefore count as stale. A non-empty networkCIDR restricts the counts to
 // hosts inside it; a bare IP matches only that host.
 func (r *SmartScanRepository) SuggestionCounts(
@@ -54,7 +54,8 @@ func (r *SmartScanRepository) SuggestionCounts(
 			COUNT(*) FILTER (WHERE knowledge_score >= 80)                                            AS well_known,
 			COUNT(*)                                                                                  AS total
 		FROM hosts h
-		WHERE NULLIF($2::text, '') IS NULL OR h.ip_address <<= NULLIF($2::text, '')::inet
+		WHERE h.retired_at IS NULL
+		  AND (NULLIF($2::text, '') IS NULL OR h.ip_address <<= NULLIF($2::text, '')::inet)
 	`, staleBefore, networkCIDR)
 	if err := row.Scan(&c.NoOSInfo, &c.NoPorts, &c.NoServices, &c.Stale, &c.WellKnown, &c.Total); err != nil {
 		return SmartScanSuggestionCounts{}, fmt.Errorf("failed to query suggestion counts: %w", err)
@@ -68,7 +69,7 @@ func (r *SmartScanRepository) UpHostsByOSFamily(ctx context.Context) ([]OSFamily
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT os_family, COUNT(*) AS host_count
 		FROM hosts
-		WHERE os_family IS NOT NULL AND os_family != '' AND status = 'up'
+		WHERE retired_at IS NULL AND os_family IS NOT NULL AND os_family != '' AND status = 'up'
 		GROUP BY os_family
 		ORDER BY host_count DESC`)
 	if err != nil {
@@ -76,7 +77,7 @@ func (r *SmartScanRepository) UpHostsByOSFamily(ctx context.Context) ([]OSFamily
 	}
 	defer func() { _ = rows.Close() }()
 
-	var families []OSFamilyCount
+	families := make([]OSFamilyCount, 0)
 	for rows.Next() {
 		var fc OSFamilyCount
 		if err := rows.Scan(&fc.Family, &fc.Count); err != nil {

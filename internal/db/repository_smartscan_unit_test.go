@@ -21,11 +21,13 @@ const wantSuggestionCountsSQL = `
 	EXISTS ( SELECT 1 FROM port_banners pb WHERE pb.host_id = h.id AND pb.service IS NOT NULL AND
 	pb.service != '' AND NOT pb.service_guessed)) AS no_services, COUNT(*) FILTER (WHERE last_seen < $1
 	AND status <> 'gone') AS stale, COUNT(*) FILTER (WHERE knowledge_score >= 80) AS well_known,
-	COUNT(*) AS total FROM hosts h WHERE NULLIF($2::text, '') IS NULL OR h.ip_address <<=
-	NULLIF($2::text, '')::inet`
+	COUNT(*) AS total FROM hosts h WHERE h.retired_at IS NULL
+	AND (NULLIF($2::text, '') IS NULL OR h.ip_address <<=
+	NULLIF($2::text, '')::inet)`
 
 const wantUpHostsByOSFamilySQL = `
-	SELECT os_family, COUNT(*) AS host_count FROM hosts WHERE os_family IS NOT NULL AND os_family != ''
+	SELECT os_family, COUNT(*) AS host_count FROM hosts WHERE retired_at IS NULL
+	AND os_family IS NOT NULL AND os_family != ''
 	AND status = 'up' GROUP BY os_family ORDER BY host_count DESC`
 
 const wantAutoQueuedCountSQL = `
