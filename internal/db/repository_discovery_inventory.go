@@ -243,6 +243,7 @@ func (report MACEnrichmentReport) applyDiscovery(
 		id, err := report.save(ctx, tx, t.mac, device, "discovery")
 		return DiscoveryInventoryResult{HostID: report.HostID, Outcome: inventoryHeld, CandidateID: id}, err
 	}
+	var prior *string
 	if !created {
 		// A shared MAC at another address is evidence for review. Never
 		// auto-link an unassigned host, or transfer a confirmed device claim.
@@ -251,12 +252,17 @@ func (report MACEnrichmentReport) applyDiscovery(
 				return DiscoveryInventoryResult{}, err
 			}
 		}
-		const update = `UPDATE hosts SET status='up', discovery_method=$2,
+		// The target lock is held through the observation insert.
+		const update = `WITH prior AS (
+			SELECT id AS owner_id, NULLIF(status,'up') AS status_from FROM hosts WHERE id=$1 AND retired_at IS NULL
+		)
+		UPDATE hosts SET status='up', discovery_method=$2,
 			last_seen=GREATEST(last_seen,clock_timestamp()), discovery_count=COALESCE(discovery_count,0)+1,
 			timeout_count=0, mac_address=COALESCE(mac_address,NULLIF($3,'')::macaddr),
 			vendor=CASE WHEN COALESCE(vendor,'')='' AND $4<>'' THEN $4 ELSE vendor END
-			WHERE id=$1 AND retired_at IS NULL`
-		_, err := tx.ExecContext(ctx, update, report.HostID, method, report.MAC, oui.VendorFor(report.MAC))
+			FROM prior WHERE id=prior.owner_id RETURNING prior.status_from`
+		err := tx.QueryRowContext(ctx, update, report.HostID, method, report.MAC,
+			oui.VendorFor(report.MAC)).Scan(&prior)
 		if err != nil {
 			return DiscoveryInventoryResult{}, sanitizeDBError("update discovery inventory", err)
 		}
@@ -264,9 +270,9 @@ func (report MACEnrichmentReport) applyDiscovery(
 	}
 	const sighting = `INSERT INTO host_observations
 		(host_id,observed_ip,device_id_at_observation,observation_kind,run_id,
-		 observer_kind,observer_id,observer_name,observed_at,observed_mac,created_host)
-		VALUES ($1,$2,$3,'discovery',$4,$5,$6,$7,$8,NULLIF($9,'')::macaddr,$10)`
+		 observer_kind,observer_id,observer_name,observed_at,observed_mac,created_host,discovery_status_from)
+		VALUES ($1,$2,$3,'discovery',$4,$5,$6,$7,$8,NULLIF($9,'')::macaddr,$10,$11)`
 	_, err := tx.ExecContext(ctx, sighting, report.HostID, report.ObservedIP, device, report.RunID,
-		report.observerKind(), report.ObserverID, report.ObserverName, report.ObservedAt, report.MAC, created)
+		report.observerKind(), report.ObserverID, report.ObserverName, report.ObservedAt, report.MAC, created, prior)
 	return result, sanitizeDBError("store discovery observation", err)
 }

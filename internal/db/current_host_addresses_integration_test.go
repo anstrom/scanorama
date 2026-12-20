@@ -47,8 +47,12 @@ func TestCurrentHostAddresses(t *testing.T) {
 	t.Run("current address only", func(t *testing.T) {
 		require.NoError(t, migrator.executeMigration(ctx, database.DB, currentAddressOwnershipMigration))
 		require.Equal(t, before, hostHistorySnapshot(ctx, t, database, retired))
+		// Current discovery writers also require the later observation columns.
+		// Take a fresh snapshot after the schema change adds those JSON keys.
+		require.NoError(t, migrator.Up(ctx))
+		upgraded := hostHistorySnapshot(ctx, t, database, retired)
 		testCurrentOwnerWrites(ctx, t, database, ip, retired)
-		assert.Equal(t, before, hostHistorySnapshot(ctx, t, database, retired),
+		assert.Equal(t, upgraded, hostHistorySnapshot(ctx, t, database, retired),
 			"the retired host's row and history must not change")
 	})
 }
