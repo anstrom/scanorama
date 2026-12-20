@@ -19,6 +19,8 @@ type HostAddressDecisionsResponse struct {
 //	@Description	Each record is the snapshot stored when the decision was made and never changes afterward.
 //	@Description	incumbent_mac, candidate_mac and incumbent_device_id are omitted when the snapshot lacks them.
 //	@Description	report is the observation the reviewer decided on. A retired host keeps its history.
+//	@Description	replacement_host_id is the host a replace decision created, as recorded at that time. It is
+//	@Description	omitted for other actions and does not imply that host still owns the address.
 //	@Description	Actor IDs are not returned. This endpoint is read-only.
 //	@Tags	Hosts
 //	@Produce	json

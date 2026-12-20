@@ -175,6 +175,8 @@ type HostResponse struct {
 	RetiredAt *time.Time `json:"retired_at,omitempty"`
 	// CurrentHostID is present on a historical record only when its address currently has an owner.
 	CurrentHostID *uuid.UUID `json:"current_host_id,omitempty"`
+	// PreviousHostID is the retired host this record replaced at its address, if any.
+	PreviousHostID *uuid.UUID `json:"previous_host_id,omitempty"`
 	// OpenPorts counts the ports whose latest state is open.
 	OpenPorts int `json:"open_ports"`
 	// ObservedPorts counts every port ever observed, whatever its latest state.
@@ -390,6 +392,8 @@ func (h *HostHandler) CreateHost(w http.ResponseWriter, r *http.Request) {
 //	@Description	Get host details by ID, including read-only history for retired hosts.
 //	@Description	For retired hosts, current_host_id identifies the current occupant of the address, if any.
 //	@Description	It can differ from the immediate successor recorded in a replacement decision.
+//	@Description	previous_host_id identifies the immediate predecessor after a replacement. The new host
+//	@Description	keeps the address and scan exclusions. Each host has its own identity and history.
 //	@Tags	Hosts
 //	@Produce	json
 //	@Param	hostId path string true "Host ID" format(uuid)
@@ -1368,6 +1372,7 @@ func (h *HostHandler) hostToResponse(host *db.Host) HostResponse {
 		FirstSeen:             host.FirstSeen,
 		RetiredAt:             host.RetiredAt,
 		CurrentHostID:         host.CurrentHostID,
+		PreviousHostID:        host.PreviousHostID,
 		CreatedAt:             host.FirstSeen,
 		UpdatedAt:             host.LastSeen,
 		CustomName:            host.CustomName,

@@ -862,6 +862,8 @@ export interface paths {
          * @description Get host details by ID, including read-only history for retired hosts.
          *     For retired hosts, current_host_id identifies the current occupant of the address, if any.
          *     It can differ from the immediate successor recorded in a replacement decision.
+         *     previous_host_id identifies the immediate predecessor after a replacement. The new host
+         *     keeps the address and scan exclusions. Each host has its own identity and history.
          */
         get: operations["getHost"];
         /**
@@ -900,6 +902,10 @@ export interface paths {
          *     merge_available says whether a merge decision can apply the candidate MAC to this host.
          *     incumbent_vendor is the host's current vendor. merge_vendor is the vendor the host would have
          *     after a merge. Either is omitted when unknown.
+         *     replace_available says whether a replace decision can retire this host and start a new one
+         *     for the candidate MAC. A MAC registered to any device or on a current device-linked host
+         *     is ineligible. replace_vendor is the vendor lookup for the candidate MAC, the vendor
+         *     the new host would have. It is omitted when unknown.
          *     A retired host returns an empty list. This endpoint is read-only.
          */
         get: operations["getHostAddressCandidates"];
@@ -921,7 +927,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Merge a conflicting MAC report into a host or keep it separate
+         * Merge, keep separate or replace a host after a conflicting MAC report
          * @description merge applies the reviewed MAC and all held reports, with their original sources, to the
          *     current host. Manual settings and the device link stay. A linked device also registers the
          *     new MAC. Confirmed ownership of the address does not transfer. A nonempty vendor stays
@@ -932,6 +938,15 @@ export interface paths {
          *     address. Further reports of this MAC pair stay resolved while the host identity remains
          *     unchanged. After reassignment a report starts a new comparison, even if the previous
          *     values return.
+         *     replace is an administrator's determination that a different device now uses the address.
+         *     Confirm the device change independently. Replace starts a new host at the same
+         *     address with the candidate MAC, its vendor lookup and status unknown. The new host keeps
+         *     the scan exclusions of the host it retires. Tags, manual identity, device link, services and
+         *     observations are not copied, and held reports stay as evidence on the retired host.
+         *     replace requires replace_available on the candidate and confirmed_mac equal to the
+         *     candidate_mac the reviewer saw, in its lowercase colon-separated form. Other actions must
+         *     omit confirmed_mac. A different MAC, a changed comparison or an unavailable replacement
+         *     returns 409.
          *     evidence_version must equal the candidate's evidence_version the reviewer saw. A candidate
          *     without one is outdated and cannot be decided. A changed comparison returns 409.
          *     Exact retries have no effect. A different decision for a decided candidate returns 409.
@@ -956,6 +971,8 @@ export interface paths {
          *     Each record is the snapshot stored when the decision was made and never changes afterward.
          *     incumbent_mac, candidate_mac and incumbent_device_id are omitted when the snapshot lacks them.
          *     report is the observation the reviewer decided on. A retired host keeps its history.
+         *     replacement_host_id is the host a replace decision created, as recorded at that time. It is
+         *     omitted for other actions and does not imply that host still owns the address.
          *     Actor IDs are not returned. This endpoint is read-only.
          */
         get: operations["getHostAddressDecisions"];
@@ -2760,11 +2777,14 @@ export interface components {
             latest_report?: components["schemas"]["db.HostAddressReport"];
             merge_available?: boolean;
             merge_vendor?: string;
+            replace_available?: boolean;
+            replace_vendor?: string;
             report_count?: number;
         };
         "db.HostAddressDecision": {
             /** @enum {string} */
-            action: "keep_separate" | "merge";
+            action: "keep_separate" | "merge" | "replace";
+            confirmed_mac?: string;
             evidence_version: string;
         };
         "db.HostAddressDecisionRecord": {
@@ -2778,6 +2798,7 @@ export interface components {
             incumbent_device_id?: string;
             incumbent_mac?: string;
             ip_address?: string;
+            replacement_host_id?: string;
             report?: components["schemas"]["db.HostAddressReport"];
         };
         "db.HostAddressReport": {
@@ -3592,6 +3613,8 @@ export interface components {
             /** @description OSVersion is the OS generation / version string returned by nmap. */
             os_version_detail?: string;
             ports?: components["schemas"]["db.PortInfo"][];
+            /** @description PreviousHostID is the retired host this record replaced at its address, if any. */
+            previous_host_id?: string;
             previous_status?: string;
             response_time_avg_ms?: number;
             response_time_max_ms?: number;
@@ -8056,7 +8079,7 @@ export interface operations {
                     "*/*": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
-            /** @description Evidence changed, merge unavailable or decided differently */
+            /** @description Evidence changed, action unavailable or decided differently */
             409: {
                 headers: {
                     [name: string]: unknown;

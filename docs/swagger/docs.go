@@ -3953,7 +3953,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Get host details by ID, including read-only history for retired hosts.\nFor retired hosts, current_host_id identifies the current occupant of the address, if any.\nIt can differ from the immediate successor recorded in a replacement decision.",
+                "description": "Get host details by ID, including read-only history for retired hosts.\nFor retired hosts, current_host_id identifies the current occupant of the address, if any.\nIt can differ from the immediate successor recorded in a replacement decision.\nprevious_host_id identifies the immediate predecessor after a replacement. The new host\nkeeps the address and scan exclusions. Each host has its own identity and history.",
                 "produces": [
                     "application/json"
                 ],
@@ -4162,7 +4162,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Compare reported MACs with the MAC stored at the time of each conflict.\nCandidates are review evidence held apart from the inventory and never change the host record.\nfirst_report and latest_report are the earliest and latest reports by observation time.\nincumbent_changed means the address, MAC or device assignment changed since the comparison.\nReturning to the same values does not make an earlier comparison actionable again.\nevidence_version identifies the comparison for a decision. It is omitted when the conflict is\noutdated or its evidence is unavailable, and such a candidate cannot be decided.\nmerge_available says whether a merge decision can apply the candidate MAC to this host.\nincumbent_vendor is the host's current vendor. merge_vendor is the vendor the host would have\nafter a merge. Either is omitted when unknown.\nA retired host returns an empty list. This endpoint is read-only.",
+                "description": "Compare reported MACs with the MAC stored at the time of each conflict.\nCandidates are review evidence held apart from the inventory and never change the host record.\nfirst_report and latest_report are the earliest and latest reports by observation time.\nincumbent_changed means the address, MAC or device assignment changed since the comparison.\nReturning to the same values does not make an earlier comparison actionable again.\nevidence_version identifies the comparison for a decision. It is omitted when the conflict is\noutdated or its evidence is unavailable, and such a candidate cannot be decided.\nmerge_available says whether a merge decision can apply the candidate MAC to this host.\nincumbent_vendor is the host's current vendor. merge_vendor is the vendor the host would have\nafter a merge. Either is omitted when unknown.\nreplace_available says whether a replace decision can retire this host and start a new one\nfor the candidate MAC. A MAC registered to any device or on a current device-linked host\nis ineligible. replace_vendor is the vendor lookup for the candidate MAC, the vendor\nthe new host would have. It is omitted when unknown.\nA retired host returns an empty list. This endpoint is read-only.",
                 "produces": [
                     "application/json"
                 ],
@@ -4237,14 +4237,14 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "merge applies the reviewed MAC and all held reports, with their original sources, to the\ncurrent host. Manual settings and the device link stay. A linked device also registers the\nnew MAC. Confirmed ownership of the address does not transfer. A nonempty vendor stays\nunless it matches the lookup for the old MAC; an empty vendor takes the new MAC's lookup.\nmerge requires merge_available on the candidate. A MAC known for another device returns 409.\nkeep_separate retains the candidate's evidence and leaves the current host record, its MAC\nand device link unchanged. The candidate MAC does not become a second active owner of the\naddress. Further reports of this MAC pair stay resolved while the host identity remains\nunchanged. After reassignment a report starts a new comparison, even if the previous\nvalues return.\nevidence_version must equal the candidate's evidence_version the reviewer saw. A candidate\nwithout one is outdated and cannot be decided. A changed comparison returns 409.\nExact retries have no effect. A different decision for a decided candidate returns 409.",
+                "description": "merge applies the reviewed MAC and all held reports, with their original sources, to the\ncurrent host. Manual settings and the device link stay. A linked device also registers the\nnew MAC. Confirmed ownership of the address does not transfer. A nonempty vendor stays\nunless it matches the lookup for the old MAC; an empty vendor takes the new MAC's lookup.\nmerge requires merge_available on the candidate. A MAC known for another device returns 409.\nkeep_separate retains the candidate's evidence and leaves the current host record, its MAC\nand device link unchanged. The candidate MAC does not become a second active owner of the\naddress. Further reports of this MAC pair stay resolved while the host identity remains\nunchanged. After reassignment a report starts a new comparison, even if the previous\nvalues return.\nreplace is an administrator's determination that a different device now uses the address.\nConfirm the device change independently. Replace starts a new host at the same\naddress with the candidate MAC, its vendor lookup and status unknown. The new host keeps\nthe scan exclusions of the host it retires. Tags, manual identity, device link, services and\nobservations are not copied, and held reports stay as evidence on the retired host.\nreplace requires replace_available on the candidate and confirmed_mac equal to the\ncandidate_mac the reviewer saw, in its lowercase colon-separated form. Other actions must\nomit confirmed_mac. A different MAC, a changed comparison or an unavailable replacement\nreturns 409.\nevidence_version must equal the candidate's evidence_version the reviewer saw. A candidate\nwithout one is outdated and cannot be decided. A changed comparison returns 409.\nExact retries have no effect. A different decision for a decided candidate returns 409.",
                 "consumes": [
                     "application/json"
                 ],
                 "tags": [
                     "Hosts"
                 ],
-                "summary": "Merge a conflicting MAC report into a host or keep it separate",
+                "summary": "Merge, keep separate or replace a host after a conflicting MAC report",
                 "operationId": "decideHostAddressCandidate",
                 "parameters": [
                     {
@@ -4302,7 +4302,7 @@ const docTemplate = `{
                         }
                     },
                     "409": {
-                        "description": "Evidence changed, merge unavailable or decided differently",
+                        "description": "Evidence changed, action unavailable or decided differently",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -4323,7 +4323,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Return reviews of address candidates made against this host ID, newest first.\nEach record is the snapshot stored when the decision was made and never changes afterward.\nincumbent_mac, candidate_mac and incumbent_device_id are omitted when the snapshot lacks them.\nreport is the observation the reviewer decided on. A retired host keeps its history.\nActor IDs are not returned. This endpoint is read-only.",
+                "description": "Return reviews of address candidates made against this host ID, newest first.\nEach record is the snapshot stored when the decision was made and never changes afterward.\nincumbent_mac, candidate_mac and incumbent_device_id are omitted when the snapshot lacks them.\nreport is the observation the reviewer decided on. A retired host keeps its history.\nreplacement_host_id is the host a replace decision created, as recorded at that time. It is\nomitted for other actions and does not imply that host still owns the address.\nActor IDs are not returned. This endpoint is read-only.",
                 "produces": [
                     "application/json"
                 ],
@@ -11014,6 +11014,12 @@ const docTemplate = `{
                 "merge_vendor": {
                     "type": "string"
                 },
+                "replace_available": {
+                    "type": "boolean"
+                },
+                "replace_vendor": {
+                    "type": "string"
+                },
                 "report_count": {
                     "type": "integer"
                 }
@@ -11030,8 +11036,12 @@ const docTemplate = `{
                     "type": "string",
                     "enum": [
                         "keep_separate",
-                        "merge"
+                        "merge",
+                        "replace"
                     ]
+                },
+                "confirmed_mac": {
+                    "type": "string"
                 },
                 "evidence_version": {
                     "type": "string"
@@ -11074,6 +11084,9 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "ip_address": {
+                    "type": "string"
+                },
+                "replacement_host_id": {
                     "type": "string"
                 },
                 "report": {
@@ -13267,6 +13280,10 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/db.PortInfo"
                     }
+                },
+                "previous_host_id": {
+                    "description": "PreviousHostID is the retired host this record replaced at its address, if any.",
+                    "type": "string"
                 },
                 "previous_status": {
                     "type": "string"

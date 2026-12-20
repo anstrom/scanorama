@@ -25,6 +25,10 @@ type HostAddressCandidatesResponse struct {
 //	@Description	merge_available says whether a merge decision can apply the candidate MAC to this host.
 //	@Description	incumbent_vendor is the host's current vendor. merge_vendor is the vendor the host would have
 //	@Description	after a merge. Either is omitted when unknown.
+//	@Description	replace_available says whether a replace decision can retire this host and start a new one
+//	@Description	for the candidate MAC. A MAC registered to any device or on a current device-linked host
+//	@Description	is ineligible. replace_vendor is the vendor lookup for the candidate MAC, the vendor
+//	@Description	the new host would have. It is omitted when unknown.
 //	@Description	A retired host returns an empty list. This endpoint is read-only.
 //	@Tags	Hosts
 //	@Produce	json

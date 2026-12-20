@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/gorilla/mux"
@@ -12,9 +14,16 @@ import (
 	"github.com/anstrom/scanorama/internal/db"
 )
 
+// addressActionReplace retires the current host and starts a new one for the candidate MAC.
+const addressActionReplace = "replace"
+
+// confirmedMACPattern matches the canonical MAC form a candidate reports: six
+// lowercase hexadecimal octets separated by colons.
+var confirmedMACPattern = regexp.MustCompile(`^([0-9a-f]{2}:){5}[0-9a-f]{2}$`)
+
 // DecideHostAddressCandidate handles POST /api/v1/hosts/{hostId}/address-candidates/{candidateId}/decision.
 //
-//	@Summary	Merge a conflicting MAC report into a host or keep it separate
+//	@Summary	Merge, keep separate or replace a host after a conflicting MAC report
 //	@Description	merge applies the reviewed MAC and all held reports, with their original sources, to the
 //	@Description	current host. Manual settings and the device link stay. A linked device also registers the
 //	@Description	new MAC. Confirmed ownership of the address does not transfer. A nonempty vendor stays
@@ -25,6 +34,15 @@ import (
 //	@Description	address. Further reports of this MAC pair stay resolved while the host identity remains
 //	@Description	unchanged. After reassignment a report starts a new comparison, even if the previous
 //	@Description	values return.
+//	@Description	replace is an administrator's determination that a different device now uses the address.
+//	@Description	Confirm the device change independently. Replace starts a new host at the same
+//	@Description	address with the candidate MAC, its vendor lookup and status unknown. The new host keeps
+//	@Description	the scan exclusions of the host it retires. Tags, manual identity, device link, services and
+//	@Description	observations are not copied, and held reports stay as evidence on the retired host.
+//	@Description	replace requires replace_available on the candidate and confirmed_mac equal to the
+//	@Description	candidate_mac the reviewer saw, in its lowercase colon-separated form. Other actions must
+//	@Description	omit confirmed_mac. A different MAC, a changed comparison or an unavailable replacement
+//	@Description	returns 409.
 //	@Description	evidence_version must equal the candidate's evidence_version the reviewer saw. A candidate
 //	@Description	without one is outdated and cannot be decided. A changed comparison returns 409.
 //	@Description	Exact retries have no effect. A different decision for a decided candidate returns 409.
@@ -38,7 +56,7 @@ import (
 //	@Failure	401 {object} ErrorResponse
 //	@Failure	403 {object} ErrorResponse "Host write access required"
 //	@Failure	404 {object} ErrorResponse "Unknown host"
-//	@Failure	409 {object} ErrorResponse "Evidence changed, merge unavailable or decided differently"
+//	@Failure	409 {object} ErrorResponse "Evidence changed, action unavailable or decided differently"
 //	@Failure	500 {object} ErrorResponse
 //	@Security	ApiKeyAuth
 //	@Router	/hosts/{hostId}/address-candidates/{candidateId}/decision [post]
@@ -56,11 +74,19 @@ func (h *HostHandler) DecideHostAddressCandidate(w http.ResponseWriter, r *http.
 		return
 	}
 	var decision db.HostAddressDecision
-	if err := parseJSON(r, &decision); err != nil {
+	fields, err := parseJSONWithFields(r, &decision)
+	if err != nil {
 		writeError(w, r, http.StatusBadRequest, err)
 		return
 	}
-	if err := validateAddressDecision(decision); err != nil {
+	// Match encoding/json's case-insensitive field handling, including null.
+	hasConfirmation := false
+	for key := range fields {
+		if strings.EqualFold(key, "confirmed_mac") {
+			hasConfirmation = true
+		}
+	}
+	if err := validateAddressDecision(decision, hasConfirmation); err != nil {
 		writeError(w, r, http.StatusBadRequest, err)
 		return
 	}
@@ -76,12 +102,21 @@ func (h *HostHandler) DecideHostAddressCandidate(w http.ResponseWriter, r *http.
 }
 
 // validateAddressDecision checks the request shape. Whether the evidence is
-// still current and a merge is available are the repository's checks.
-func validateAddressDecision(d db.HostAddressDecision) error {
+// still current, the action is available and confirmed_mac matches the
+// candidate are the repository's checks.
+func validateAddressDecision(d db.HostAddressDecision, hasConfirmation bool) error {
 	switch d.Action {
 	case identityActionMerge, identityActionKeepSeparate:
+		if hasConfirmation {
+			return fmt.Errorf("confirmed_mac is only accepted with action %q", addressActionReplace)
+		}
+	case addressActionReplace:
+		if !confirmedMACPattern.MatchString(d.ConfirmedMAC) {
+			return errors.New("confirmed_mac must be the candidate MAC as lowercase colon-separated octets")
+		}
 	default:
-		return fmt.Errorf("action must be %q or %q", identityActionMerge, identityActionKeepSeparate)
+		return fmt.Errorf("action must be %q, %q or %q",
+			identityActionMerge, identityActionKeepSeparate, addressActionReplace)
 	}
 	if !evidenceVersionPattern.MatchString(d.EvidenceVersion) {
 		return errors.New("evidence_version must be 64 lowercase hexadecimal characters")

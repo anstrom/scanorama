@@ -61,6 +61,7 @@ func TestHostHandler_GetHostAddressCandidates(t *testing.T) {
 		IncumbentDeviceID: &deviceID, ReportCount: 3, FirstReport: first, LatestReport: latest,
 		EvidenceVersion: testEvidenceVersion, MergeAvailable: true,
 		IncumbentVendor: "Old Vendor", MergeVendor: "New Vendor",
+		ReplaceAvailable: true, ReplaceVendor: "Candidate Vendor",
 	}
 	// The accepted MAC moved on after this candidate was recorded, so its
 	// incumbent is stale but kept for review rather than dropped.
@@ -98,6 +99,8 @@ func TestHostHandler_GetHostAddressCandidates(t *testing.T) {
 	assert.Equal(t, true, got["merge_available"])
 	assert.Equal(t, "Old Vendor", got["incumbent_vendor"])
 	assert.Equal(t, "New Vendor", got["merge_vendor"])
+	assert.Equal(t, true, got["replace_available"])
+	assert.Equal(t, "Candidate Vendor", got["replace_vendor"])
 	assert.Equal(t, map[string]any{
 		"observation_kind": "discovery", "run_id": firstRun.String(),
 		"observer_kind": "agent", "observer_id": agentID.String(), "observer_name": "Branch agent",
@@ -117,10 +120,12 @@ func TestHostHandler_GetHostAddressCandidates(t *testing.T) {
 	assert.Equal(t, 1.0, stale["report_count"])
 	// An outdated conflict has no evidence version and cannot be decided.
 	assert.NotContains(t, stale, "evidence_version")
-	// merge_available is always present; unknown vendors are omitted.
+	// merge_available and replace_available are always present; unknown vendors are omitted.
 	assert.Equal(t, false, stale["merge_available"])
+	assert.Equal(t, false, stale["replace_available"])
 	assert.NotContains(t, stale, "incumbent_vendor")
 	assert.NotContains(t, stale, "merge_vendor")
+	assert.NotContains(t, stale, "replace_vendor")
 }
 
 // A known host without candidates, including a retired one, is an empty page, not a missing host.

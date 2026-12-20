@@ -1363,6 +1363,7 @@ func TestHostHandler_GetHost_Mock(t *testing.T) {
 		assert.Equal(t, id.String(), resp["id"])
 		assert.NotContains(t, resp, "retired_at")
 		assert.NotContains(t, resp, "current_host_id")
+		assert.NotContains(t, resp, "previous_host_id")
 	})
 
 	t.Run("returns 404 when not found", func(t *testing.T) {
@@ -3646,4 +3647,24 @@ func TestHostHandler_GetHost_History(t *testing.T) {
 			assert.Equal(t, current.String(), raw["current_host_id"])
 		}
 	}
+}
+
+// A host created by a replace decision names its immediate predecessor.
+func TestHostHandler_GetHost_PreviousHost(t *testing.T) {
+	id, previous := uuid.New(), uuid.New()
+	h, store, ctrl := newHostHandlerWithMock(t)
+	defer ctrl.Finish()
+	host := makeHost(id, "192.0.2.84")
+	host.PreviousHostID = &previous
+	store.EXPECT().GetHost(gomock.Any(), id).Return(host, nil)
+	router, _ := routerWithID(http.MethodGet, "/api/v1/hosts/{id}", h.GetHost)
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/hosts/"+id.String(), http.NoBody))
+
+	require.Equal(t, http.StatusOK, w.Code)
+	var raw map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
+	assert.Equal(t, previous.String(), raw["previous_host_id"])
+	assert.NotContains(t, raw, "retired_at")
+	assert.NotContains(t, raw, "current_host_id")
 }
