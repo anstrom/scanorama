@@ -1,7 +1,10 @@
 package handlers
 
 import (
+	"context"
 	"net/http"
+
+	"github.com/google/uuid"
 
 	"github.com/anstrom/scanorama/internal/db"
 )
@@ -34,6 +37,16 @@ type HostIdentityMatchesResponse struct {
 //	@Router	/hosts/{hostId}/identity-matches [get]
 //	@ID	getHostIdentityMatches
 func (h *HostHandler) GetHostIdentityMatches(w http.ResponseWriter, r *http.Request) {
+	writeHostIdentityPage(h, w, r, h.service.GetHostIdentityMatches,
+		"get identity matches for", "api_host_identity_matches_retrieved_total")
+}
+
+// writeHostIdentityPage serves a page of identity data for the host in the path.
+// Both named Swagger responses use an empty array for an empty page.
+func writeHostIdentityPage[T any](
+	h *HostHandler, w http.ResponseWriter, r *http.Request,
+	get func(context.Context, uuid.UUID, int, int) ([]T, int64, error), operation, metric string,
+) {
 	hostID, err := extractUUIDFromPath(r)
 	if err != nil {
 		writeError(w, r, http.StatusBadRequest, err)
@@ -45,19 +58,16 @@ func (h *HostHandler) GetHostIdentityMatches(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	data, total, err := h.service.GetHostIdentityMatches(r.Context(), hostID, params.Offset, params.PageSize)
+	data, total, err := get(r.Context(), hostID, params.Offset, params.PageSize)
 	if err != nil {
-		handleDatabaseError(w, r, err, "get identity matches for", entityTypeHost, h.logger)
+		handleDatabaseError(w, r, err, operation, entityTypeHost, h.logger)
 		return
 	}
 	if data == nil {
-		data = make([]db.HostIdentityMatch, 0)
+		data = make([]T, 0)
 	}
-	writeJSON(w, r, http.StatusOK, HostIdentityMatchesResponse{
-		Data:       data,
-		Pagination: newPaginationInfo(params, total),
-	})
+	writePaginatedResponse(w, r, data, params, total)
 	if h.metrics != nil {
-		h.metrics.Counter("api_host_identity_matches_retrieved_total", nil)
+		h.metrics.Counter(metric, nil)
 	}
 }

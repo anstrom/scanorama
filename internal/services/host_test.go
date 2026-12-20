@@ -36,6 +36,7 @@ type mockHostRepo struct {
 	bulkDeleteHostsFn  func(ctx context.Context, ids []uuid.UUID) (int64, error)
 	getHostScansFn     func(ctx context.Context, hostID uuid.UUID, offset, limit int) ([]*db.Scan, int64, error)
 	identityMatchesFn  func(context.Context, uuid.UUID, int, int) ([]db.HostIdentityMatch, int64, error)
+	decisionsFn        func(context.Context, uuid.UUID, int, int) ([]db.HostIdentityDecisionRecord, int64, error)
 	decideIdentityFn   func(context.Context, uuid.UUID, uuid.UUID, db.HostIdentityDecision, db.DecisionActor) error
 	observationsFn     func(ctx context.Context, id uuid.UUID, offset, limit int) (*db.HostObservationHistory, error)
 	getAllTagsFn       func(ctx context.Context) ([]string, error)
@@ -128,6 +129,12 @@ func (m *mockHostRepo) GetHostIdentityMatches(
 	ctx context.Context, hostID uuid.UUID, offset, limit int,
 ) ([]db.HostIdentityMatch, int64, error) {
 	return m.identityMatchesFn(ctx, hostID, offset, limit)
+}
+
+func (m *mockHostRepo) GetHostIdentityDecisions(
+	ctx context.Context, hostID uuid.UUID, offset, limit int,
+) ([]db.HostIdentityDecisionRecord, int64, error) {
+	return m.decisionsFn(ctx, hostID, offset, limit)
 }
 
 func (m *mockHostRepo) DecideHostIdentity(
@@ -429,6 +436,38 @@ func TestGetHostIdentityMatches_NotFound(t *testing.T) {
 		},
 	}
 	_, _, err := NewHostService(repo, slog.Default()).GetHostIdentityMatches(t.Context(), uuid.New(), 0, 50)
+	assert.True(t, errors.IsNotFound(err))
+}
+
+func TestGetHostIdentityDecisions(t *testing.T) {
+	hostID := uuid.New()
+	records := []db.HostIdentityDecisionRecord{{ID: uuid.New(), Action: "keep_separate"}}
+	repo := &mockHostRepo{
+		decisionsFn: func(
+			ctx context.Context, id uuid.UUID, offset, limit int,
+		) ([]db.HostIdentityDecisionRecord, int64, error) {
+			assert.Equal(t, t.Context(), ctx)
+			assert.Equal(t, hostID, id)
+			assert.Equal(t, 10, offset)
+			assert.Equal(t, 5, limit)
+			return records, 11, nil
+		},
+	}
+	got, total, err := NewHostService(repo, slog.Default()).GetHostIdentityDecisions(t.Context(), hostID, 10, 5)
+	require.NoError(t, err)
+	assert.Equal(t, records, got)
+	assert.Equal(t, int64(11), total)
+}
+
+func TestGetHostIdentityDecisions_NotFound(t *testing.T) {
+	repo := &mockHostRepo{
+		decisionsFn: func(
+			context.Context, uuid.UUID, int, int,
+		) ([]db.HostIdentityDecisionRecord, int64, error) {
+			return nil, 0, errors.NewScanError(errors.CodeNotFound, "host not found")
+		},
+	}
+	_, _, err := NewHostService(repo, slog.Default()).GetHostIdentityDecisions(t.Context(), uuid.New(), 0, 50)
 	assert.True(t, errors.IsNotFound(err))
 }
 

@@ -4167,6 +4167,81 @@ const docTemplate = `{
                 }
             }
         },
+        "/hosts/{hostId}/identity-decisions": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Return Merge and Keep separate decisions involving the host, newest first.\nsuperseded_at marks decisions replaced by a later review of the same pair.\nselected and other show the requested host and its peer immediately before the decision.\nDifferences are oriented to the selected host. Actor IDs are not returned.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Hosts"
+                ],
+                "summary": "List identity decisions for a host",
+                "operationId": "getHostIdentityDecisions",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Host ID",
+                        "name": "hostId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "default": 1,
+                        "description": "Page number",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "maximum": 100,
+                        "type": "integer",
+                        "default": 50,
+                        "description": "Items per page",
+                        "name": "page_size",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.HostIdentityDecisionsResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/hosts/{hostId}/identity-matches": {
             "get": {
                 "security": [
@@ -10645,6 +10720,23 @@ const docTemplate = `{
                 }
             }
         },
+        "db.HostIdentityAddress": {
+            "type": "object",
+            "properties": {
+                "device_id": {
+                    "type": "string"
+                },
+                "device_name": {
+                    "type": "string"
+                },
+                "host_id": {
+                    "type": "string"
+                },
+                "ip_address": {
+                    "type": "string"
+                }
+            }
+        },
         "db.HostIdentityDecision": {
             "type": "object",
             "required": [
@@ -10664,6 +10756,63 @@ const docTemplate = `{
                     "maxLength": 255
                 },
                 "evidence_version": {
+                    "type": "string"
+                }
+            }
+        },
+        "db.HostIdentityDecisionRecord": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string",
+                    "enum": [
+                        "merge",
+                        "keep_separate"
+                    ]
+                },
+                "actor_kind": {
+                    "type": "string",
+                    "enum": [
+                        "api_key",
+                        "oidc",
+                        "config_key",
+                        "unauthenticated"
+                    ]
+                },
+                "created_device": {
+                    "type": "boolean"
+                },
+                "decided_at": {
+                    "type": "string"
+                },
+                "differences": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/db.HostIdentityEvidence"
+                    }
+                },
+                "id": {
+                    "type": "string"
+                },
+                "other": {
+                    "$ref": "#/definitions/db.HostIdentityAddress"
+                },
+                "result_device_id": {
+                    "type": "string"
+                },
+                "result_device_name": {
+                    "type": "string"
+                },
+                "selected": {
+                    "$ref": "#/definitions/db.HostIdentityAddress"
+                },
+                "shared": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/db.HostIdentityEvidence"
+                    }
+                },
+                "superseded_at": {
                     "type": "string"
                 }
             }
@@ -12270,6 +12419,20 @@ const docTemplate = `{
                 "name": {
                     "type": "string",
                     "maxLength": 100
+                }
+            }
+        },
+        "handlers.HostIdentityDecisionsResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/db.HostIdentityDecisionRecord"
+                    }
+                },
+                "pagination": {
+                    "$ref": "#/definitions/handlers.PaginationInfo"
                 }
             }
         },

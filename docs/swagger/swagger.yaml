@@ -496,6 +496,17 @@ definitions:
       name:
         type: string
     type: object
+  db.HostIdentityAddress:
+    properties:
+      device_id:
+        type: string
+      device_name:
+        type: string
+      host_id:
+        type: string
+      ip_address:
+        type: string
+    type: object
   db.HostIdentityDecision:
     properties:
       action:
@@ -511,6 +522,45 @@ definitions:
     required:
     - action
     - evidence_version
+    type: object
+  db.HostIdentityDecisionRecord:
+    properties:
+      action:
+        enum:
+        - merge
+        - keep_separate
+        type: string
+      actor_kind:
+        enum:
+        - api_key
+        - oidc
+        - config_key
+        - unauthenticated
+        type: string
+      created_device:
+        type: boolean
+      decided_at:
+        type: string
+      differences:
+        items:
+          $ref: '#/definitions/db.HostIdentityEvidence'
+        type: array
+      id:
+        type: string
+      other:
+        $ref: '#/definitions/db.HostIdentityAddress'
+      result_device_id:
+        type: string
+      result_device_name:
+        type: string
+      selected:
+        $ref: '#/definitions/db.HostIdentityAddress'
+      shared:
+        items:
+          $ref: '#/definitions/db.HostIdentityEvidence'
+        type: array
+      superseded_at:
+        type: string
     type: object
   db.HostIdentityEvidence:
     properties:
@@ -1654,6 +1704,15 @@ definitions:
       name:
         maxLength: 100
         type: string
+    type: object
+  handlers.HostIdentityDecisionsResponse:
+    properties:
+      data:
+        items:
+          $ref: '#/definitions/db.HostIdentityDecisionRecord'
+        type: array
+      pagination:
+        $ref: '#/definitions/handlers.PaginationInfo'
     type: object
   handlers.HostIdentityMatchesResponse:
     properties:
@@ -5791,6 +5850,60 @@ paths:
       security:
       - ApiKeyAuth: []
       summary: List device suggestion decisions for a host
+      tags:
+      - Hosts
+  /hosts/{hostId}/identity-decisions:
+    get:
+      description: |-
+        Return Merge and Keep separate decisions involving the host, newest first.
+        superseded_at marks decisions replaced by a later review of the same pair.
+        selected and other show the requested host and its peer immediately before the decision.
+        Differences are oriented to the selected host. Actor IDs are not returned.
+      operationId: getHostIdentityDecisions
+      parameters:
+      - description: Host ID
+        format: uuid
+        in: path
+        name: hostId
+        required: true
+        type: string
+      - default: 1
+        description: Page number
+        in: query
+        name: page
+        type: integer
+      - default: 50
+        description: Items per page
+        in: query
+        maximum: 100
+        name: page_size
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.HostIdentityDecisionsResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: List identity decisions for a host
       tags:
       - Hosts
   /hosts/{hostId}/identity-matches:

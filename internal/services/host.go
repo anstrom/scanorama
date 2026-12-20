@@ -36,6 +36,9 @@ type hostRepository interface {
 	GetHostIdentityMatches(
 		ctx context.Context, hostID uuid.UUID, offset, limit int,
 	) ([]db.HostIdentityMatch, int64, error)
+	GetHostIdentityDecisions(
+		ctx context.Context, hostID uuid.UUID, offset, limit int,
+	) ([]db.HostIdentityDecisionRecord, int64, error)
 	DecideHostIdentity(
 		ctx context.Context, hostID, otherID uuid.UUID, decision db.HostIdentityDecision, actor db.DecisionActor,
 	) error
@@ -264,6 +267,13 @@ func (s *HostService) GetHostIdentityMatches(
 	ctx context.Context, hostID uuid.UUID, offset, limit int,
 ) ([]db.HostIdentityMatch, int64, error) {
 	return s.repo.GetHostIdentityMatches(ctx, hostID, offset, limit)
+}
+
+// GetHostIdentityDecisions returns stored identity decisions involving the host, newest first.
+func (s *HostService) GetHostIdentityDecisions(
+	ctx context.Context, hostID uuid.UUID, offset, limit int,
+) ([]db.HostIdentityDecisionRecord, int64, error) {
+	return s.repo.GetHostIdentityDecisions(ctx, hostID, offset, limit)
 }
 
 // DecideHostIdentity records a reviewer's merge or keep-separate decision for two hosts.
