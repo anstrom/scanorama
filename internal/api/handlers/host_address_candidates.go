@@ -1,0 +1,39 @@
+package handlers
+
+import (
+	"net/http"
+
+	"github.com/anstrom/scanorama/internal/db"
+)
+
+// HostAddressCandidatesResponse lists pending MAC conflicts at a host's current address.
+type HostAddressCandidatesResponse struct {
+	Data       []db.HostAddressCandidate `json:"data"`
+	Pagination PaginationInfo            `json:"pagination"`
+}
+
+// GetHostAddressCandidates handles GET /api/v1/hosts/{id}/address-candidates.
+//
+//	@Summary	List pending MAC conflicts at a host's address
+//	@Description	Compare reported MACs with the MAC stored at the time of each conflict.
+//	@Description	Candidates are review evidence held apart from the inventory and never change the host record.
+//	@Description	first_report and latest_report are the earliest and latest reports by observation time.
+//	@Description	incumbent_changed means the stored MAC or device link differs from that original snapshot.
+//	@Description	A retired host returns an empty list. This endpoint is read-only.
+//	@Tags	Hosts
+//	@Produce	json
+//	@Param	hostId path string true "Host ID" format(uuid)
+//	@Param	page query int false "Page number" default(1)
+//	@Param	page_size query int false "Items per page" default(50) maximum(100)
+//	@Success	200 {object} HostAddressCandidatesResponse
+//	@Failure	400 {object} ErrorResponse
+//	@Failure	401 {object} ErrorResponse
+//	@Failure	404 {object} ErrorResponse
+//	@Failure	500 {object} ErrorResponse
+//	@Security	ApiKeyAuth
+//	@Router	/hosts/{hostId}/address-candidates [get]
+//	@ID	getHostAddressCandidates
+func (h *HostHandler) GetHostAddressCandidates(w http.ResponseWriter, r *http.Request) {
+	writeHostIdentityPage(h, w, r, h.service.GetHostAddressCandidates,
+		"get address candidates for", "api_host_address_candidates_retrieved_total")
+}

@@ -467,6 +467,49 @@ definitions:
       days:
         type: integer
     type: object
+  db.HostAddressCandidate:
+    properties:
+      candidate_mac:
+        type: string
+      first_report:
+        $ref: '#/definitions/db.HostAddressReport'
+      id:
+        type: string
+      incumbent_changed:
+        type: boolean
+      incumbent_device_id:
+        type: string
+      incumbent_mac:
+        type: string
+      ip_address:
+        type: string
+      latest_report:
+        $ref: '#/definitions/db.HostAddressReport'
+      report_count:
+        type: integer
+    type: object
+  db.HostAddressReport:
+    properties:
+      observation_kind:
+        enum:
+        - discovery
+        - scan
+        - enrichment
+        type: string
+      observed_at:
+        type: string
+      observer_id:
+        type: string
+      observer_kind:
+        enum:
+        - server
+        - agent
+        type: string
+      observer_name:
+        type: string
+      run_id:
+        type: string
+    type: object
   db.HostGroup:
     properties:
       color:
@@ -1704,6 +1747,15 @@ definitions:
       name:
         maxLength: 100
         type: string
+    type: object
+  handlers.HostAddressCandidatesResponse:
+    properties:
+      data:
+        items:
+          $ref: '#/definitions/db.HostAddressCandidate'
+        type: array
+      pagination:
+        $ref: '#/definitions/handlers.PaginationInfo'
     type: object
   handlers.HostIdentityDecisionsResponse:
     properties:
@@ -5799,6 +5851,61 @@ paths:
       security:
       - ApiKeyAuth: []
       summary: Update host
+      tags:
+      - Hosts
+  /hosts/{hostId}/address-candidates:
+    get:
+      description: |-
+        Compare reported MACs with the MAC stored at the time of each conflict.
+        Candidates are review evidence held apart from the inventory and never change the host record.
+        first_report and latest_report are the earliest and latest reports by observation time.
+        incumbent_changed means the stored MAC or device link differs from that original snapshot.
+        A retired host returns an empty list. This endpoint is read-only.
+      operationId: getHostAddressCandidates
+      parameters:
+      - description: Host ID
+        format: uuid
+        in: path
+        name: hostId
+        required: true
+        type: string
+      - default: 1
+        description: Page number
+        in: query
+        name: page
+        type: integer
+      - default: 50
+        description: Items per page
+        in: query
+        maximum: 100
+        name: page_size
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.HostAddressCandidatesResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: List pending MAC conflicts at a host's address
       tags:
       - Hosts
   /hosts/{hostId}/device-decisions:

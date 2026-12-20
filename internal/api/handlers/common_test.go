@@ -209,6 +209,11 @@ func (nilHostServicer) GetHostIdentityDecisions(
 ) ([]db.HostIdentityDecisionRecord, int64, error) {
 	panic("nilHostServicer: GetHostIdentityDecisions called unexpectedly")
 }
+func (nilHostServicer) GetHostAddressCandidates(
+	_ context.Context, _ uuid.UUID, _, _ int,
+) ([]db.HostAddressCandidate, int64, error) {
+	panic("nilHostServicer: GetHostAddressCandidates called unexpectedly")
+}
 func (nilHostServicer) DecideHostIdentity(
 	_ context.Context, _, _ uuid.UUID, _ db.HostIdentityDecision, _ db.DecisionActor,
 ) error {

@@ -879,6 +879,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/hosts/{hostId}/address-candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List pending MAC conflicts at a host's address
+         * @description Compare reported MACs with the MAC stored at the time of each conflict.
+         *     Candidates are review evidence held apart from the inventory and never change the host record.
+         *     first_report and latest_report are the earliest and latest reports by observation time.
+         *     incumbent_changed means the stored MAC or device link differs from that original snapshot.
+         *     A retired host returns an empty list. This endpoint is read-only.
+         */
+        get: operations["getHostAddressCandidates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/hosts/{hostId}/device-decisions": {
         parameters: {
             query?: never;
@@ -2659,6 +2683,27 @@ export interface components {
             certificates?: components["schemas"]["db.ExpiringCertificate"][];
             days?: number;
         };
+        "db.HostAddressCandidate": {
+            candidate_mac?: string;
+            first_report?: components["schemas"]["db.HostAddressReport"];
+            id?: string;
+            incumbent_changed?: boolean;
+            incumbent_device_id?: string;
+            incumbent_mac?: string;
+            ip_address?: string;
+            latest_report?: components["schemas"]["db.HostAddressReport"];
+            report_count?: number;
+        };
+        "db.HostAddressReport": {
+            /** @enum {string} */
+            observation_kind?: "discovery" | "scan" | "enrichment";
+            observed_at?: string;
+            observer_id?: string;
+            /** @enum {string} */
+            observer_kind?: "server" | "agent";
+            observer_name?: string;
+            run_id?: string;
+        };
         "db.HostGroup": {
             color?: string;
             created_at?: string;
@@ -3276,6 +3321,10 @@ export interface components {
             color?: string;
             description?: string;
             name?: string;
+        };
+        "handlers.HostAddressCandidatesResponse": {
+            data?: components["schemas"]["db.HostAddressCandidate"][];
+            pagination?: components["schemas"]["handlers.PaginationInfo"];
         };
         "handlers.HostIdentityDecisionsResponse": {
             data?: components["schemas"]["db.HostIdentityDecisionRecord"][];
@@ -7774,6 +7823,70 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    getHostAddressCandidates: {
+        parameters: {
+            query?: {
+                /** @description Page number */
+                page?: number;
+                /** @description Items per page */
+                page_size?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Host ID */
+                hostId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.HostAddressCandidatesResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
         };

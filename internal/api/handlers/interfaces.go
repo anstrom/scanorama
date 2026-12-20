@@ -109,6 +109,9 @@ type HostServicer interface {
 	GetHostIdentityDecisions(
 		ctx context.Context, hostID uuid.UUID, offset, limit int,
 	) ([]db.HostIdentityDecisionRecord, int64, error)
+	GetHostAddressCandidates(
+		ctx context.Context, hostID uuid.UUID, offset, limit int,
+	) ([]db.HostAddressCandidate, int64, error)
 	DecideHostIdentity(
 		ctx context.Context, hostID, otherID uuid.UUID, decision db.HostIdentityDecision, actor db.DecisionActor,
 	) error
