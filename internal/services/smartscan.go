@@ -715,7 +715,7 @@ func (s *SmartScanService) QueueSmartScan(ctx context.Context, hostID uuid.UUID)
 	}
 	if stage.Stage == stageSkip {
 		if stage.Reason == reasonHostRetired || stage.Reason == reasonHostIgnored ||
-			stage.Reason == reasonHostExcluded {
+			stage.Reason == reasonHostExcluded || stage.Reason == reasonHostPrefix {
 			return uuid.Nil, apierrors.NewScanError(apierrors.CodeConflict, stage.Reason)
 		}
 		return uuid.Nil, nil
@@ -824,10 +824,9 @@ func isBatchExclusion(reason string) bool {
 }
 
 // batchSkipDetail reports whether a batch lists a skipped host in its
-// details: an exclusion, or a retired host, which only an explicit host ID
-// list can bring into a batch and whose caller should learn why it got no scan.
+// details: an exclusion, a retired host, or a stored prefix that needs review.
 func batchSkipDetail(reason string) bool {
-	return isBatchExclusion(reason) || reason == reasonHostRetired
+	return isBatchExclusion(reason) || reason == reasonHostRetired || reason == reasonHostPrefix
 }
 
 // evaluateBatchHost evaluates host for a batch. A batch limited to the
@@ -1024,14 +1023,18 @@ const reasonHostIgnored = "host is gone or excluded from scanning"
 // device, so a scan by its ID would probe that device.
 const reasonHostRetired = "host is retired and its former address may belong to another host"
 
+const reasonHostPrefix = "host has a shortened IP prefix that needs review"
+
 // skipReason returns why host must never be scanned, or "" when it may be:
-// it is retired, gone, marked to be ignored, or its address is in excluded.
+// it is retired, has a shortened prefix, is gone, ignored or excluded.
 // Retirement is checked first, whatever the record's status: a retired
 // record can keep an up status after another device took its address.
 func skipReason(host *db.Host, excluded db.ExclusionList) string {
 	switch {
 	case host.RetiredAt != nil:
 		return reasonHostRetired
+	case host.StoredIP != "":
+		return reasonHostPrefix
 	case host.Status == hostStatusGone || host.IgnoreScanning:
 		return reasonHostIgnored
 	case excluded.Contains(host.IPAddress.IP):
@@ -1042,15 +1045,15 @@ func skipReason(host *db.Host, excluded db.ExclusionList) string {
 }
 
 // loadExclusions returns the network exclusions that apply to hosts, with
-// the same time bound as the other per-host queries. Retired hosts are left
-// out: skipReason refuses them before exclusions matter.
+// the same time bound as the other per-host queries. Skip retired records and
+// shortened prefixes because neither has an eligible address.
 func (s *SmartScanService) loadExclusions(ctx context.Context, hosts []*db.Host) (db.ExclusionList, error) {
 	if s.exclusionsFn == nil {
 		return nil, nil
 	}
 	targets := make([]string, 0, len(hosts))
 	for _, host := range hosts {
-		if host.RetiredAt == nil {
+		if host.RetiredAt == nil && host.StoredIP == "" {
 			targets = append(targets, host.IPAddress.String())
 		}
 	}
