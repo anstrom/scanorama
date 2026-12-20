@@ -10,6 +10,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/anstrom/scanorama/internal/errors"
 )
 
 // A job can span a handover, or be the first evidence that creates a host.
@@ -101,4 +103,7 @@ func TestHostScanAmbiguousOwnership(t *testing.T) {
 	checkEvidenceJobs(t, repo, first, direct)
 	checkEvidenceJobs(t, repo, second)
 	checkEvidenceJobs(t, repo, third)
+
+	_, _, err = repo.GetHostScans(ctx, uuid.New(), 0, 10)
+	require.True(t, errors.IsNotFound(err), "missing host: %v", err)
 }

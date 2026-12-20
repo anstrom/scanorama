@@ -1437,9 +1437,6 @@ func TestHostHandler_GetHostScans_Mock(t *testing.T) {
 		scan := makeScan(scanID, "Host Scan", "completed", "connect")
 
 		store.EXPECT().
-			GetHost(gomock.Any(), hostID).
-			Return(makeHost(hostID, "192.168.1.1"), nil)
-		store.EXPECT().
 			GetHostScans(gomock.Any(), hostID, 0, 50).
 			Return([]*db.Scan{scan}, int64(1), nil)
 
@@ -1462,8 +1459,8 @@ func TestHostHandler_GetHostScans_Mock(t *testing.T) {
 
 		hostID := uuid.New()
 		store.EXPECT().
-			GetHost(gomock.Any(), hostID).
-			Return(nil, errors.ErrNotFoundWithID("host", hostID.String()))
+			GetHostScans(gomock.Any(), hostID, 0, 50).
+			Return(nil, int64(0), errors.ErrNotFoundWithID("host", hostID.String()))
 
 		router, _ := routerWithID(http.MethodGet, "/api/v1/hosts/{id}/scans", h.GetHostScans)
 		req := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/v1/hosts/%s/scans", hostID), nil)
@@ -1478,9 +1475,6 @@ func TestHostHandler_GetHostScans_Mock(t *testing.T) {
 		defer ctrl.Finish()
 
 		hostID := uuid.New()
-		store.EXPECT().
-			GetHost(gomock.Any(), hostID).
-			Return(makeHost(hostID, "10.0.0.1"), nil)
 		store.EXPECT().
 			GetHostScans(gomock.Any(), hostID, 0, 50).
 			Return(nil, int64(0), fmt.Errorf("db error"))
