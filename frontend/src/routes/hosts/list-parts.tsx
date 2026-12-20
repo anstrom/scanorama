@@ -42,6 +42,11 @@ export function SkeletonRows({
               <Skeleton className="h-3 w-10" />
             </Td>
           )}
+          {["speed", "scanTime", "portTime"].map((key) => colVis[key] && (
+            <Td key={key}>
+              <Skeleton className="h-3 w-16" />
+            </Td>
+          ))}
           {colVis.os && (
             <Td>
               <Skeleton className="h-3 w-20" />
@@ -97,4 +102,26 @@ export function ConfidenceCell({ host }: { host: HostResponse }) {
     );
   }
   return <span className="text-text-muted">—</span>;
+}
+
+export function HostTags({ host, onFilter }: { host: HostResponse; onFilter: (tag: string) => void }) {
+  const tags = new Set([...(host.automatic_tags ?? []), ...(host.tags ?? [])]);
+  return (
+    <Td onClick={(event) => event.stopPropagation()}>
+      <div className="flex flex-wrap gap-1">
+        {!tags.size && <span className="text-text-muted">—</span>}
+        {[...tags].map((tag) => (
+          <button
+            key={tag}
+            type="button"
+            title={host.automatic_tags?.includes(tag) ? "Automatic · at least 100 ms/port and 10 s total" : undefined}
+            onClick={() => onFilter(tag)}
+            className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[11px] font-medium bg-accent/15 text-accent border border-accent/20 hover:bg-accent/25 transition-colors cursor-pointer"
+          >
+            {tag}
+          </button>
+        ))}
+      </div>
+    </Td>
+  );
 }
