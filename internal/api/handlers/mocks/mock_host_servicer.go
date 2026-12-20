@@ -431,6 +431,45 @@ func (c *MockHostServicerGetHostNetworksCall) DoAndReturn(f func(context.Context
 	return c
 }
 
+// GetHostObservations mocks base method.
+func (m *MockHostServicer) GetHostObservations(ctx context.Context, hostID uuid.UUID, offset, limit int) (*db.HostObservationHistory, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetHostObservations", ctx, hostID, offset, limit)
+	ret0, _ := ret[0].(*db.HostObservationHistory)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetHostObservations indicates an expected call of GetHostObservations.
+func (mr *MockHostServicerMockRecorder) GetHostObservations(ctx, hostID, offset, limit any) *MockHostServicerGetHostObservationsCall {
+	mr.mock.ctrl.T.Helper()
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetHostObservations", reflect.TypeOf((*MockHostServicer)(nil).GetHostObservations), ctx, hostID, offset, limit)
+	return &MockHostServicerGetHostObservationsCall{Call: call}
+}
+
+// MockHostServicerGetHostObservationsCall wrap *gomock.Call
+type MockHostServicerGetHostObservationsCall struct {
+	*gomock.Call
+}
+
+// Return rewrite *gomock.Call.Return
+func (c *MockHostServicerGetHostObservationsCall) Return(arg0 *db.HostObservationHistory, arg1 error) *MockHostServicerGetHostObservationsCall {
+	c.Call = c.Call.Return(arg0, arg1)
+	return c
+}
+
+// Do rewrite *gomock.Call.Do
+func (c *MockHostServicerGetHostObservationsCall) Do(f func(context.Context, uuid.UUID, int, int) (*db.HostObservationHistory, error)) *MockHostServicerGetHostObservationsCall {
+	c.Call = c.Call.Do(f)
+	return c
+}
+
+// DoAndReturn rewrite *gomock.Call.DoAndReturn
+func (c *MockHostServicerGetHostObservationsCall) DoAndReturn(f func(context.Context, uuid.UUID, int, int) (*db.HostObservationHistory, error)) *MockHostServicerGetHostObservationsCall {
+	c.Call = c.Call.DoAndReturn(f)
+	return c
+}
+
 // GetHostScans mocks base method.
 func (m *MockHostServicer) GetHostScans(ctx context.Context, hostID uuid.UUID, offset, limit int) ([]*db.Scan, int64, error) {
 	m.ctrl.T.Helper()

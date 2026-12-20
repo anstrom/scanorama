@@ -35,6 +35,7 @@ type hostRepository interface {
 	DeleteHost(ctx context.Context, id uuid.UUID) error
 	BulkDeleteHosts(ctx context.Context, ids []uuid.UUID) (int64, error)
 	GetHostScans(ctx context.Context, hostID uuid.UUID, offset, limit int) ([]*db.Scan, int64, error)
+	GetHostObservations(ctx context.Context, hostID uuid.UUID, offset, limit int) (*db.HostObservationHistory, error)
 	GetAllTags(ctx context.Context) ([]string, error)
 	UpdateHostTags(ctx context.Context, id uuid.UUID, tags []string) error
 	AddHostTags(ctx context.Context, id uuid.UUID, tags []string) error
@@ -252,6 +253,13 @@ func (s *HostService) GetHostScans(
 	ctx context.Context, hostID uuid.UUID, offset, limit int,
 ) ([]*db.Scan, int64, error) {
 	return s.repo.GetHostScans(ctx, hostID, offset, limit)
+}
+
+// GetHostObservations returns a page of sightings and summaries for the host's full observation history.
+func (s *HostService) GetHostObservations(
+	ctx context.Context, hostID uuid.UUID, offset, limit int,
+) (*db.HostObservationHistory, error) {
+	return s.repo.GetHostObservations(ctx, hostID, offset, limit)
 }
 
 // ListTags returns a deduplicated, sorted list of all tags in use across all hosts.

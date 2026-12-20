@@ -270,6 +270,7 @@ func (s *Server) setupHostRoutes(api *mux.Router, h *apihandlers.HostHandler) {
 	api.HandleFunc("/hosts/"+uuidID, h.DeleteHost).Methods("DELETE")
 	api.HandleFunc("/hosts/"+uuidID+"/custom-name", h.UpdateCustomName).Methods("PATCH")
 	api.HandleFunc("/hosts/"+uuidID+"/scans", h.GetHostScans).Methods("GET")
+	api.HandleFunc("/hosts/"+uuidID+"/observations", h.GetHostObservations).Methods("GET")
 	api.HandleFunc("/hosts/"+uuidID+"/networks", h.GetHostNetworks).Methods("GET")
 	s.setupHostDeviceTypeRoutes(api, h)
 }

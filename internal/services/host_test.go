@@ -35,6 +35,7 @@ type mockHostRepo struct {
 	deleteHostFn       func(ctx context.Context, id uuid.UUID) error
 	bulkDeleteHostsFn  func(ctx context.Context, ids []uuid.UUID) (int64, error)
 	getHostScansFn     func(ctx context.Context, hostID uuid.UUID, offset, limit int) ([]*db.Scan, int64, error)
+	observationsFn     func(ctx context.Context, id uuid.UUID, offset, limit int) (*db.HostObservationHistory, error)
 	getAllTagsFn       func(ctx context.Context) ([]string, error)
 	updateHostTagsFn   func(ctx context.Context, id uuid.UUID, tags []string) error
 	addHostTagsFn      func(ctx context.Context, id uuid.UUID, tags []string) error
@@ -119,6 +120,12 @@ func (m *mockHostRepo) GetHostScans(
 	ctx context.Context, hostID uuid.UUID, offset, limit int,
 ) ([]*db.Scan, int64, error) {
 	return m.getHostScansFn(ctx, hostID, offset, limit)
+}
+
+func (m *mockHostRepo) GetHostObservations(
+	ctx context.Context, hostID uuid.UUID, offset, limit int,
+) (*db.HostObservationHistory, error) {
+	return m.observationsFn(ctx, hostID, offset, limit)
 }
 
 func (m *mockHostRepo) GetAllTags(ctx context.Context) ([]string, error) {
@@ -379,6 +386,35 @@ func TestGetHostScans_Delegates(t *testing.T) {
 	assert.Equal(t, hostID, gotHostID)
 	assert.Equal(t, 10, gotOffset)
 	assert.Equal(t, 50, gotLimit)
+}
+
+func TestGetHostObservations(t *testing.T) {
+	hostID := uuid.New()
+	history := &db.HostObservationHistory{Total: 12, LastObservedBy: &db.HostObservation{RunID: uuid.New()}}
+	repo := &mockHostRepo{
+		observationsFn: func(_ context.Context, id uuid.UUID, offset, limit int) (*db.HostObservationHistory, error) {
+			assert.Equal(t, hostID, id)
+			assert.Equal(t, 10, offset)
+			assert.Equal(t, 5, limit)
+			return history, nil
+		},
+	}
+	svc := NewHostService(repo, slog.Default())
+	got, err := svc.GetHostObservations(t.Context(), hostID, 10, 5)
+	require.NoError(t, err)
+	assert.Equal(t, history, got)
+}
+
+func TestGetHostObservations_NotFound(t *testing.T) {
+	repo := &mockHostRepo{
+		observationsFn: func(context.Context, uuid.UUID, int, int) (*db.HostObservationHistory, error) {
+			return nil, errors.NewScanError(errors.CodeNotFound, "host not found")
+		},
+	}
+	svc := NewHostService(repo, slog.Default())
+	got, err := svc.GetHostObservations(t.Context(), uuid.New(), 0, 50)
+	require.True(t, errors.IsNotFound(err))
+	assert.Nil(t, got)
 }
 
 // ---------------------------------------------------------------------------

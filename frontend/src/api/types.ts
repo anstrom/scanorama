@@ -899,6 +899,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/hosts/{hostId}/observations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List host observations
+         * @description List sightings newest first. The full-history summaries are null when unknown.
+         */
+        get: operations["getHostObservations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/hosts/{hostId}/scans": {
         parameters: {
             query?: never;
@@ -2549,6 +2569,20 @@ export interface components {
             id?: string;
             name?: string;
         };
+        "db.HostObservation": {
+            device_id_at_observation?: string | null;
+            /** @enum {string} */
+            observation_kind?: "discovery" | "scan" | "enrichment";
+            observed_at?: string;
+            observed_ip?: string;
+            observer_id?: string;
+            /** @enum {string} */
+            observer_kind?: "server" | "agent";
+            observer_name?: string;
+            recorded_at?: string;
+            run_available?: boolean;
+            run_id?: string;
+        };
         "db.HostSNMPData": {
             collected_at?: string;
             host_id?: string;
@@ -3102,6 +3136,12 @@ export interface components {
             reason?: string;
             /** @description Version is the OS version, e.g. "17.4". */
             version?: string;
+        };
+        "handlers.HostObservationsResponse": {
+            data?: components["schemas"]["db.HostObservation"][];
+            first_discovered_by?: components["schemas"]["db.HostObservation"] | null;
+            last_observed_by?: components["schemas"]["db.HostObservation"] | null;
+            pagination?: components["schemas"]["handlers.PaginationInfo"];
         };
         "handlers.HostRequest": {
             /**
@@ -7511,6 +7551,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["db.Network"][];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    getHostObservations: {
+        parameters: {
+            query?: {
+                /** @description Page number */
+                page?: number;
+                /** @description Items per page */
+                page_size?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Host ID */
+                hostId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.HostObservationsResponse"];
                 };
             };
             /** @description Bad Request */
