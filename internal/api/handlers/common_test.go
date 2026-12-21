@@ -220,6 +220,26 @@ func (nilHostServicer) GetHostGroups(_ context.Context, _ uuid.UUID) ([]db.HostG
 func (nilHostServicer) GetHostNetworks(_ context.Context, _ uuid.UUID) ([]*db.Network, error) {
 	panic("nilHostServicer: GetHostNetworks called unexpectedly")
 }
+func (nilHostServicer) GetHostIPHistory(_ context.Context, _ uuid.UUID) ([]db.HostIPHistoryEntry, error) {
+	panic("nilHostServicer: GetHostIPHistory called unexpectedly")
+}
+func (nilHostServicer) GetHostMACConflicts(_ context.Context, _ uuid.UUID) ([]db.HostMACConflict, error) {
+	panic("nilHostServicer: GetHostMACConflicts called unexpectedly")
+}
+func (nilHostServicer) ResolveHostMACConflict(
+	_ context.Context, _ uuid.UUID, _, _ string,
+) (*db.ResolveMACConflictResult, error) {
+	panic("nilHostServicer: ResolveHostMACConflict called unexpectedly")
+}
+func (nilHostServicer) GetHostDuplicates(_ context.Context, _ uuid.UUID) ([]db.HostDuplicateMatch, error) {
+	panic("nilHostServicer: GetHostDuplicates called unexpectedly")
+}
+func (nilHostServicer) MergeHosts(_ context.Context, _, _ uuid.UUID) (*db.MergeHostResult, error) {
+	panic("nilHostServicer: MergeHosts called unexpectedly")
+}
+func (nilHostServicer) DismissHostDuplicate(_ context.Context, _, _ uuid.UUID) error {
+	panic("nilHostServicer: DismissHostDuplicate called unexpectedly")
+}
 
 // nilProfileServicer is a ProfileServicer that panics if any method is called.
 type nilProfileServicer struct{}

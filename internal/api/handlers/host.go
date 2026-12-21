@@ -195,6 +195,8 @@ type HostResponse struct {
 	IgnoreScanning bool `json:"ignore_scanning"`
 	// ExcludeScheduledScans applies only when the scheduler selects targets.
 	ExcludeScheduledScans bool `json:"exclude_scheduled_scans"`
+	// IPVacated is true when another host took over this host's last known IP.
+	IPVacated bool `json:"ip_vacated"`
 	// DiscoveryMethod is how the host was first found.
 	DiscoveryMethod string `json:"discovery_method,omitempty"`
 	// DeviceID and DeviceName identify the device the host is attached to.
@@ -1379,6 +1381,7 @@ func (h *HostHandler) hostToResponse(host *db.Host) HostResponse {
 		DeviceName:            host.DeviceName,
 		IgnoreScanning:        host.IgnoreScanning,
 		ExcludeScheduledScans: host.ExcludeScheduledScans,
+		IPVacated:             host.IPVacated,
 		Banners:               []*db.PortBanner{},
 		Certificates:          []*db.Certificate{},
 	}

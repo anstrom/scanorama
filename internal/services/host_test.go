@@ -42,6 +42,48 @@ type mockHostRepo struct {
 	bulkUpdateTagsFn   func(ctx context.Context, ids []uuid.UUID, tags []string, action string) (int64, error)
 	getHostGroupsFn    func(ctx context.Context, hostID uuid.UUID) ([]db.HostGroupSummary, error)
 	getHostNetworksFn  func(ctx context.Context, hostID uuid.UUID) ([]*db.Network, error)
+	getIPHistoryFn     func(ctx context.Context, hostID uuid.UUID) ([]db.HostIPHistoryEntry, error)
+	getMACConflictsFn  func(ctx context.Context, hostID uuid.UUID) ([]db.HostMACConflict, error)
+	resolveConflictFn  func(ctx context.Context, hostID uuid.UUID, mac, action string) (
+		*db.ResolveMACConflictResult, error)
+	getDuplicatesFn func(ctx context.Context, hostID uuid.UUID) ([]db.HostDuplicateMatch, error)
+	mergeHostsFn    func(ctx context.Context, targetID, sourceID uuid.UUID) (*db.MergeHostResult, error)
+	dismissDupFn    func(ctx context.Context, hostID, otherID uuid.UUID) error
+}
+
+func (m *mockHostRepo) GetHostIPHistory(ctx context.Context, hostID uuid.UUID) ([]db.HostIPHistoryEntry, error) {
+	if m.getIPHistoryFn == nil {
+		return []db.HostIPHistoryEntry{}, nil
+	}
+	return m.getIPHistoryFn(ctx, hostID)
+}
+
+func (m *mockHostRepo) GetHostMACConflicts(ctx context.Context, hostID uuid.UUID) ([]db.HostMACConflict, error) {
+	if m.getMACConflictsFn == nil {
+		return []db.HostMACConflict{}, nil
+	}
+	return m.getMACConflictsFn(ctx, hostID)
+}
+
+func (m *mockHostRepo) ResolveHostMACConflict(
+	ctx context.Context, hostID uuid.UUID, mac, action string,
+) (*db.ResolveMACConflictResult, error) {
+	return m.resolveConflictFn(ctx, hostID, mac, action)
+}
+
+func (m *mockHostRepo) GetHostDuplicates(ctx context.Context, hostID uuid.UUID) ([]db.HostDuplicateMatch, error) {
+	if m.getDuplicatesFn == nil {
+		return []db.HostDuplicateMatch{}, nil
+	}
+	return m.getDuplicatesFn(ctx, hostID)
+}
+
+func (m *mockHostRepo) MergeHosts(ctx context.Context, targetID, sourceID uuid.UUID) (*db.MergeHostResult, error) {
+	return m.mergeHostsFn(ctx, targetID, sourceID)
+}
+
+func (m *mockHostRepo) DismissHostDuplicate(ctx context.Context, hostID, otherID uuid.UUID) error {
+	return m.dismissDupFn(ctx, hostID, otherID)
 }
 
 func (m *mockHostRepo) GetHostNetworks(ctx context.Context, hostID uuid.UUID) ([]*db.Network, error) {

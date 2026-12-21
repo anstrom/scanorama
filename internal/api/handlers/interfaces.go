@@ -110,6 +110,13 @@ type HostServicer interface {
 	BulkUpdateTags(ctx context.Context, ids []uuid.UUID, tags []string, action string) (int64, error)
 	GetHostGroups(ctx context.Context, hostID uuid.UUID) ([]db.HostGroupSummary, error)
 	GetHostNetworks(ctx context.Context, hostID uuid.UUID) ([]*db.Network, error)
+	GetHostIPHistory(ctx context.Context, hostID uuid.UUID) ([]db.HostIPHistoryEntry, error)
+	GetHostMACConflicts(ctx context.Context, hostID uuid.UUID) ([]db.HostMACConflict, error)
+	ResolveHostMACConflict(ctx context.Context, hostID uuid.UUID, mac, action string) (
+		*db.ResolveMACConflictResult, error)
+	GetHostDuplicates(ctx context.Context, hostID uuid.UUID) ([]db.HostDuplicateMatch, error)
+	MergeHosts(ctx context.Context, targetID, sourceID uuid.UUID) (*db.MergeHostResult, error)
+	DismissHostDuplicate(ctx context.Context, hostID, otherID uuid.UUID) error
 }
 
 // ProfileServicer is the service-level interface consumed by ProfileHandler.

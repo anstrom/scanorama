@@ -26,6 +26,9 @@ import (
 // a 400 "invalid id: stats". A malformed ID in these collections is 404.
 const uuidID = "{id:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}}"
 
+// uuidOtherID is the second host ID in a pair route, constrained like uuidID.
+const uuidOtherID = "{otherId:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}}"
+
 // routeLabel returns a route template without its variables' patterns,
 // "/networks/{id}" for "/networks/{id:[0-9a-fA-F]{8}-...}", to label metrics
 // with.
@@ -280,6 +283,12 @@ func (s *Server) setupHostRoutes(api *mux.Router, h *apihandlers.HostHandler) {
 	api.HandleFunc("/hosts/"+uuidID+"/custom-name", h.UpdateCustomName).Methods("PATCH")
 	api.HandleFunc("/hosts/"+uuidID+"/scans", h.GetHostScans).Methods("GET")
 	api.HandleFunc("/hosts/"+uuidID+"/networks", h.GetHostNetworks).Methods("GET")
+	api.HandleFunc("/hosts/"+uuidID+"/ip-history", h.GetHostIPHistory).Methods("GET")
+	api.HandleFunc("/hosts/"+uuidID+"/mac-conflicts", h.GetHostMACConflicts).Methods("GET")
+	api.HandleFunc("/hosts/"+uuidID+"/mac-conflicts/{mac}/resolve", h.ResolveHostMACConflict).Methods("POST")
+	api.HandleFunc("/hosts/"+uuidID+"/duplicates", h.GetHostDuplicates).Methods("GET")
+	api.HandleFunc("/hosts/"+uuidID+"/merge", h.MergeHosts).Methods("POST")
+	api.HandleFunc("/hosts/"+uuidID+"/duplicates/"+uuidOtherID+"/dismiss", h.DismissHostDuplicate).Methods("POST")
 	s.setupHostDeviceTypeRoutes(api, h)
 }
 

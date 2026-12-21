@@ -42,6 +42,13 @@ type hostRepository interface {
 	BulkUpdateTags(ctx context.Context, ids []uuid.UUID, tags []string, action string) (int64, error)
 	GetHostGroups(ctx context.Context, hostID uuid.UUID) ([]db.HostGroupSummary, error)
 	GetHostNetworks(ctx context.Context, hostID uuid.UUID) ([]*db.Network, error)
+	GetHostIPHistory(ctx context.Context, hostID uuid.UUID) ([]db.HostIPHistoryEntry, error)
+	GetHostMACConflicts(ctx context.Context, hostID uuid.UUID) ([]db.HostMACConflict, error)
+	ResolveHostMACConflict(ctx context.Context, hostID uuid.UUID, mac, action string) (
+		*db.ResolveMACConflictResult, error)
+	GetHostDuplicates(ctx context.Context, hostID uuid.UUID) ([]db.HostDuplicateMatch, error)
+	MergeHosts(ctx context.Context, targetID, sourceID uuid.UUID) (*db.MergeHostResult, error)
+	DismissHostDuplicate(ctx context.Context, hostID, otherID uuid.UUID) error
 }
 
 // HostService handles business logic for host management.
@@ -293,4 +300,70 @@ func (s *HostService) GetHostGroups(ctx context.Context, hostID uuid.UUID) ([]db
 // (never nil) is returned when the host belongs to no registered network.
 func (s *HostService) GetHostNetworks(ctx context.Context, hostID uuid.UUID) ([]*db.Network, error) {
 	return s.repo.GetHostNetworks(ctx, hostID)
+}
+
+// GetHostIPHistory returns current and past IPs recorded for hostID.
+func (s *HostService) GetHostIPHistory(
+	ctx context.Context, hostID uuid.UUID,
+) ([]db.HostIPHistoryEntry, error) {
+	return s.repo.GetHostIPHistory(ctx, hostID)
+}
+
+// GetHostMACConflicts returns unresolved MAC conflicts recorded for hostID.
+func (s *HostService) GetHostMACConflicts(
+	ctx context.Context, hostID uuid.UUID,
+) ([]db.HostMACConflict, error) {
+	return s.repo.GetHostMACConflicts(ctx, hostID)
+}
+
+// ResolveHostMACConflict resolves a pending MAC conflict and triggers a
+// best-effort device-type refresh for the affected host.
+func (s *HostService) ResolveHostMACConflict(
+	ctx context.Context, hostID uuid.UUID, mac, action string,
+) (*db.ResolveMACConflictResult, error) {
+	res, err := s.repo.ResolveHostMACConflict(ctx, hostID, mac, action)
+	if err != nil {
+		return nil, err
+	}
+	reclassifyID := hostID
+	if res.NewHostID != nil {
+		reclassifyID = *res.NewHostID
+	}
+	if err := s.repo.ReclassifyDeviceType(ctx, reclassifyID); err != nil &&
+		!errors.IsCode(err, errors.CodeConflict) {
+		s.logger.Warn("reclassify after MAC conflict resolution failed",
+			"host_id", reclassifyID, "error", err)
+	}
+	return res, nil
+}
+
+// GetHostDuplicates returns other hosts sharing strong identity signals.
+func (s *HostService) GetHostDuplicates(
+	ctx context.Context, hostID uuid.UUID,
+) ([]db.HostDuplicateMatch, error) {
+	return s.repo.GetHostDuplicates(ctx, hostID)
+}
+
+// MergeHosts merges sourceID into targetID, deletes sourceID, and triggers a
+// best-effort device-type refresh for the surviving target host.
+func (s *HostService) MergeHosts(
+	ctx context.Context, targetID, sourceID uuid.UUID,
+) (*db.MergeHostResult, error) {
+	res, err := s.repo.MergeHosts(ctx, targetID, sourceID)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.repo.ReclassifyDeviceType(ctx, targetID); err != nil &&
+		!errors.IsCode(err, errors.CodeConflict) {
+		s.logger.Warn("reclassify after host merge failed",
+			"host_id", targetID, "error", err)
+	}
+	return res, nil
+}
+
+// DismissHostDuplicate suppresses a duplicate match for (hostID, otherID).
+func (s *HostService) DismissHostDuplicate(
+	ctx context.Context, hostID, otherID uuid.UUID,
+) error {
+	return s.repo.DismissHostDuplicate(ctx, hostID, otherID)
 }
