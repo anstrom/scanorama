@@ -91,6 +91,11 @@ scanning:
   # SNMPv2c community string used for post-scan SNMP enrichment
   snmp_community: "public"
 
+  # Oldest nmap that runs without an "outdated" warning at startup and on the
+  # admin status page. Empty means the built-in recommendation (7.95). An older
+  # nmap still scans; its service and OS fingerprint databases are just older.
+  # nmap_min_version: "7.95"
+
 # API Server Configuration
 api:
   # Enable REST API server

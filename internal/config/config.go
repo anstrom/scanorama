@@ -20,6 +20,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/nmapexec"
 )
 
 const (
@@ -154,6 +155,20 @@ type ScanningConfig struct {
 	// SNMPCommunity is the SNMPv2c community string used for post-scan SNMP
 	// enrichment. Defaults to "public".
 	SNMPCommunity string `yaml:"snmp_community" json:"snmp_community"`
+
+	// NmapMinVersion is the oldest nmap that does not draw an "outdated"
+	// warning at startup and on the admin status page, such as "7.95". Empty
+	// means nmapexec.RecommendedMinVersion. An older nmap still runs.
+	NmapMinVersion string `yaml:"nmap_min_version" json:"nmap_min_version"`
+}
+
+// NmapMinimum returns the configured minimum nmap version, or the
+// recommended one when none is set.
+func (c *ScanningConfig) NmapMinimum() string {
+	if v := strings.TrimSpace(c.NmapMinVersion); v != "" {
+		return v
+	}
+	return nmapexec.RecommendedMinVersion
 }
 
 // RetryConfig holds retry settings for failed scans.

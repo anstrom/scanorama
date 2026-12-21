@@ -5,7 +5,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/nmapexec"
 )
 
 // validFullConfig returns a fully populated, valid Config for use in tests.
@@ -454,6 +457,30 @@ func TestValidateScanningConfig_ValidScanTypes(t *testing.T) {
 			assertNoError(t, result, "scan_mode")
 		})
 	}
+}
+
+func TestValidateScanningConfig_NmapMinVersion(t *testing.T) {
+	for _, v := range []string{"", "7.95", "7.993", "7.94SVN"} {
+		t.Run("valid_"+v, func(t *testing.T) {
+			cfg := validScanningConfig()
+			cfg.NmapMinVersion = v
+			assertNoError(t, ValidateScanningConfig(cfg), "nmap_min_version")
+		})
+	}
+	for _, v := range []string{"latest", "7", "seven.95"} {
+		t.Run("invalid_"+v, func(t *testing.T) {
+			cfg := validScanningConfig()
+			cfg.NmapMinVersion = v
+			assertHasError(t, ValidateScanningConfig(cfg), "nmap_min_version")
+		})
+	}
+}
+
+func TestScanningConfig_NmapMinimum(t *testing.T) {
+	cfg := validScanningConfig()
+	assert.Equal(t, nmapexec.RecommendedMinVersion, cfg.NmapMinimum(), "unset falls back to the recommendation")
+	cfg.NmapMinVersion = " 7.99 "
+	assert.Equal(t, "7.99", cfg.NmapMinimum())
 }
 
 func TestValidateScanningConfig_ZeroWorkerPool(t *testing.T) {
