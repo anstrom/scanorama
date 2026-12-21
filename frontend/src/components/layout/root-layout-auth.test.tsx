@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -51,8 +51,27 @@ function stubApi(session: Record<string, unknown>) {
     }
     return Promise.resolve(page());
   }) as never);
-  mockApiFetch.mockImplementation(() =>
-    Promise.resolve(new Response("[]", { status: 200 })),
+  mockApiFetch.mockImplementation(() => groupsResponse());
+}
+
+// Makes the first /auth/session request fail like an unreachable server; every
+// later request gets whatever stubApi() set up.
+function failSessionCheckOnce() {
+  const stubbed = mockGet.getMockImplementation()!;
+  let failed = false;
+  mockGet.mockImplementation(((path: string, ...rest: unknown[]) => {
+    if (path === SESSION && !failed) {
+      failed = true;
+      return Promise.reject(new TypeError("Failed to fetch"));
+    }
+    return (stubbed as (...a: unknown[]) => unknown)(path, ...rest);
+  }) as never);
+}
+
+// useGroups() reads { groups, total } from the raw fetch.
+function groupsResponse() {
+  return Promise.resolve(
+    new Response(JSON.stringify({ groups: [], total: 0 }), { status: 200 }),
   );
 }
 
@@ -122,8 +141,10 @@ describe("RootLayout authentication gate", () => {
     renderLayout();
 
     expect(await screen.findByRole("dialog")).toBeInTheDocument();
-    // Let any effect that was going to fire a query do so.
-    await new Promise((r) => setTimeout(r, 50));
+    // Flush pending effects and timers, so a query that was going to fire has.
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
 
     expect(screen.queryByText("probe page")).not.toBeInTheDocument();
     expect(protectedRequests()).toEqual([]);
@@ -144,7 +165,7 @@ describe("RootLayout authentication gate", () => {
     await screen.findByRole("dialog");
     expect(protectedRequests()).toEqual([]);
 
-    markSignedIn({ display_name: "ada" });
+    act(() => markSignedIn({ display_name: "ada" }));
 
     expect(await screen.findByText("probe page")).toBeInTheDocument();
     await waitFor(() => expect(requestedGroups()).toBe(true));
@@ -179,18 +200,62 @@ describe("RootLayout authentication gate", () => {
     renderLayout();
     expect(await screen.findByText("probe page")).toBeInTheDocument();
 
-    markAuthRequired();
+    act(() => markAuthRequired());
 
     expect(await screen.findByLabelText(/api key/i)).toBeInTheDocument();
     expect(screen.getByText("probe page")).toBeInTheDocument();
   });
 
-  it("still shows the page when the session check cannot reach the server", async () => {
+  it("holds the page back and offers a retry when the session check cannot reach the server", async () => {
     mockGet.mockRejectedValue(new TypeError("Failed to fetch"));
-    mockApiFetch.mockResolvedValue(new Response("[]", { status: 200 }));
+    mockApiFetch.mockImplementation(() => groupsResponse());
     renderLayout();
 
-    // Errors from the page's own requests are more useful than a blank screen.
+    expect(
+      await screen.findByText(/unable to reach the server to verify your session/i),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+    expect(screen.queryByText("probe page")).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(protectedRequests()).toEqual([]);
+  });
+
+  it("shows the same recoverable message when the session check answers with a server error", async () => {
+    mockGet.mockResolvedValue({
+      data: undefined,
+      error: { message: "boom" },
+      response: new Response(null, { status: 500 }),
+    } as never);
+    mockApiFetch.mockImplementation(() => groupsResponse());
+    renderLayout();
+
+    expect(await screen.findByRole("button", { name: "Retry" })).toBeInTheDocument();
+    expect(protectedRequests()).toEqual([]);
+  });
+
+  it("recovers when Retry reaches the server and auth is disabled", async () => {
+    stubApi({ auth_enabled: false, authenticated: false });
+    failSessionCheckOnce();
+    renderLayout();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+
     expect(await screen.findByText("probe page")).toBeInTheDocument();
+    expect(
+      screen.queryByText(/unable to reach the server/i),
+    ).not.toBeInTheDocument();
+    await waitFor(() => expect(requestedGroups()).toBe(true));
+  });
+
+  it("opens the sign-in prompt when Retry finds auth on and no session", async () => {
+    stubApi({ auth_enabled: true, authenticated: false });
+    failSessionCheckOnce();
+    renderLayout();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    expect(screen.queryByText("probe page")).not.toBeInTheDocument();
+    expect(protectedRequests()).toEqual([]);
   });
 });

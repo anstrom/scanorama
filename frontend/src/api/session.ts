@@ -2,6 +2,7 @@ import { API_BASE_URL, api } from "./client";
 import {
   authGeneration,
   markAuthRequired,
+  markSessionCheckFailed,
   markSessionKnown,
   markSignedIn,
   setOIDCLabel,
@@ -13,22 +14,47 @@ const HTTP_UNAVAILABLE = 503;
 
 export type SignInResult = { ok: true } | { ok: false; message: string };
 
+/** How long the session check may take before it counts as failed. */
+export const SESSION_CHECK_TIMEOUT_MS = 10_000;
+
 /**
  * Asks the server whether auth is on and whether this browser is signed in,
- * so the prompt opens before any data request fails. No-op when auth is off.
+ * so the prompt opens before any data request fails.
+ *
+ * Auth being off ({ auth_enabled: false }) releases the app at once. A check
+ * that cannot be completed (timeout, network error, non-2xx answer) is not
+ * the same thing: it records a failed check, which keeps protected queries
+ * held back and lets the layout offer a retry.
  */
-export async function checkSession(): Promise<void> {
+export async function checkSession(
+  timeoutMs: number = SESSION_CHECK_TIMEOUT_MS,
+): Promise<void> {
   const gen = authGeneration();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   let data;
+  let status: number;
   try {
-    ({ data } = await api.GET("/auth/session"));
+    const result = await api.GET("/auth/session", {
+      signal: controller.signal,
+    });
+    data = result.data;
+    status = result.response.status;
   } catch {
-    // Server unreachable: data requests will fail visibly on their own, and
-    // a later 401 still opens the prompt.
-    markSessionKnown();
+    markSessionCheckFailed();
+    return;
+  } finally {
+    clearTimeout(timer);
+  }
+  if (status === HTTP_UNAUTHORIZED) {
+    markAuthRequired(gen);
     return;
   }
-  if (!data?.auth_enabled) {
+  if (status < 200 || status >= 300 || !data) {
+    markSessionCheckFailed();
+    return;
+  }
+  if (!data.auth_enabled) {
     markSessionKnown();
     return;
   }
