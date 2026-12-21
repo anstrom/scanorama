@@ -91,8 +91,7 @@ const HOST_COLUMNS: ColumnDef[] = [
   { key: "device_type", label: "Type" },
   { key: "confidence", label: "Confidence" },
   { key: "speed", label: "Avg RTT" },
-  { key: "scanTime", label: "Scan time" },
-  { key: "portTime", label: "Time/port" },
+  { key: "portTime", label: "Time/port", defaultVisible: false },
   { key: "os", label: "OS" },
   { key: "mac", label: "MAC Address" },
   { key: "vendor", label: "Vendor" },
@@ -164,7 +163,14 @@ export function HostsPage() {
     setAllMatchingKey(null);
   }, []);
   const [colVis, setColVis] = useState<Record<string, boolean>>(() =>
-    Object.fromEntries(HOST_COLUMNS.map((c) => [c.key, true])),
+    Object.fromEntries(
+      HOST_COLUMNS.map((c) => [
+        c.key,
+        c.key === "portTime" && sortBy === "scan_ms_per_port"
+          ? true
+          : (c.defaultVisible ?? true),
+      ]),
+    ),
   );
   const [showFilterBuilder, setShowFilterBuilder] = useState(activeFilter !== null);
   const { mutateAsync: bulkDeleteHosts, isPending: isBulkDeleting } =
@@ -729,10 +735,6 @@ export function HostsPage() {
                     onSort={handleSort}
                   />
                 )}
-                {colVis.scanTime && (
-                  <SortTh label="Scan time" column="scan_duration_ms"
-                    sortBy={sortBy} sortOrder={sortOrder} onSort={handleSort} />
-                )}
                 {colVis.portTime && (
                   <SortTh label="Time/port" column="scan_ms_per_port"
                     sortBy={sortBy} sortOrder={sortOrder} onSort={handleSort} />
@@ -870,16 +872,17 @@ export function HostsPage() {
                             <HostSpeed ms={host.response_time_avg_ms} />
                           </Td>
                         )}
-                        {colVis.scanTime && (
-                          <Td className="whitespace-nowrap tabular-nums">
-                            <span title="Latest measured time for this host in a completed scan">
-                              {host.scan_duration_ms ? formatDuration(host.scan_duration_ms) : "—"}
-                            </span>
-                          </Td>
-                        )}
                         {colVis.portTime && (
                           <Td className="whitespace-nowrap tabular-nums">
-                            {formatPortTime(host.scan_duration_ms, host.scan_port_count)}
+                            <span
+                              title={
+                                host.scan_duration_ms && host.scan_port_count
+                                  ? `${formatDuration(host.scan_duration_ms)} across ${host.scan_port_count.toLocaleString()} ${host.scan_port_count === 1 ? "port" : "ports"}`
+                                  : undefined
+                              }
+                            >
+                              {formatPortTime(host.scan_duration_ms, host.scan_port_count)}
+                            </span>
                           </Td>
                         )}
                         {colVis.os && (

@@ -42,7 +42,7 @@ export function SkeletonRows({
               <Skeleton className="h-3 w-10" />
             </Td>
           )}
-          {["speed", "scanTime", "portTime"].map((key) => colVis[key] && (
+          {["speed", "portTime"].map((key) => colVis[key] && (
             <Td key={key}>
               <Skeleton className="h-3 w-16" />
             </Td>
