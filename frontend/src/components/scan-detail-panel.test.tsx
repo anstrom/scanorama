@@ -173,3 +173,21 @@ describe("Timeout review", () => {
     expect(screen.queryByText("Timeout review")).not.toBeInTheDocument();
   });
 });
+
+describe("ScanDetailPanel nmap version", () => {
+  it("shows the nmap that ran the scan", () => {
+    render(
+      <ScanDetailPanel
+        scan={makeScan({ nmap_version: "7.94SVN" })}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("nmap")).toBeInTheDocument();
+    expect(screen.getByText("7.94SVN")).toBeInTheDocument();
+  });
+
+  it("leaves the row out for a scan that did not record it", () => {
+    render(<ScanDetailPanel scan={makeScan()} onClose={vi.fn()} />);
+    expect(screen.queryByText("nmap")).not.toBeInTheDocument();
+  });
+});
