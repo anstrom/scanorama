@@ -1073,7 +1073,9 @@ func TestClassifyMDNSModel(t *testing.T) {
 	}{
 		{"MacBookPro18,3", Laptop}, {"MacBook", Laptop},
 		{"iMac21,1", Workstation}, {"Macmini9,1", Workstation},
-		{"MacPro7,1", Workstation}, {"Mac14,2", Workstation}, {"Mac15,12", Workstation},
+		{"MacPro7,1", Workstation}, {"Mac14,3", Workstation}, {"Mac13,1", Workstation},
+		{"Mac14,2", Laptop}, {"Mac15,12", Laptop}, {"mac16,13", Laptop}, {"Mac16,11", Workstation},
+		{"WatchGuard", Unknown}, {"iPhoneCase", Unknown}, {"iPadStand", Unknown}, {"iMacPro", Unknown},
 		{"AppleTV11,1", TVMedia}, {"AudioAccessory5,1", TVMedia},
 		{"iPhone15,2", Phone}, {"iPad13,4", Tablet}, {"Watch6,1", IoT},
 		{"mACbookAir10,1", Laptop},
@@ -1086,11 +1088,22 @@ func TestClassifyMDNSModel(t *testing.T) {
 				assert.Empty(t, got.Scores)
 				return
 			}
-			assert.Greater(t, got.Confidence, Threshold)
+			assert.Equal(t, 90, got.Scores[tc.want])
 			assert.Len(t, got.Scores, 1)
 			require.Len(t, got.Evidence, 1)
 			assert.Equal(t, EvidenceMDNSModel, got.Evidence[0].Source)
 			assert.Equal(t, tc.model, got.Evidence[0].Detail)
 		})
 	}
+}
+
+func TestClassifyUnknownMacModel(t *testing.T) {
+	s := Signals{MDNSModel: "Mac99,1"}
+	got := Classify(s)
+	assert.Equal(t, Unknown, got.Type)
+	assert.Equal(t, 25, got.Scores[Workstation])
+	assert.Equal(t, 20, got.Scores[Laptop])
+
+	s.Hostnames = names("Andreass-MacBook-Air")
+	assert.Equal(t, Laptop, Classify(s).Type)
 }

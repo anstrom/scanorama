@@ -569,6 +569,10 @@ func scoreMDNS(t *tally, services []string) {
 
 func scoreMDNSModel(t *tally, model string) {
 	model = strings.TrimSpace(model)
+	if kind, ok := macModels[strings.ToLower(model)]; ok {
+		t.add(EvidenceMDNSModel, model, weights{kind: 90}, percent)
+		return
+	}
 	for _, r := range compiledModelRules {
 		if r.re.MatchString(model) {
 			t.add(EvidenceMDNSModel, model, r.add, percent)
