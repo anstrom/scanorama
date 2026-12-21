@@ -97,10 +97,10 @@ func actionForMethod(method string) string {
 }
 
 // resourceForPath maps an API path to the resource whose permission a write
-// to it needs. Paths outside the scan, discovery, host, network and profile
-// areas (settings, SNMP credentials, alerts, webhooks, sessions, anything
-// new) belong to admin, so a new endpoint is admin-only for role sessions
-// until it is mapped here.
+// to it needs. Paths outside the scan, discovery, host, network (DNS zones
+// included) and profile areas (settings, SNMP credentials, alerts, webhooks,
+// sessions, anything new) belong to admin, so a new endpoint is admin-only
+// for role sessions until it is mapped here.
 func resourceForPath(path string) string {
 	segments := strings.Split(strings.Trim(path, "/"), "/")
 	switch segments[0] {
@@ -113,6 +113,15 @@ func resourceForPath(path string) string {
 	case "hosts", "tags", "devices", "groups":
 		return ResourceHosts
 	case "exclusions":
+		return ResourceNetworks
+	case "dns-zones":
+		// Syncing a zone reads its DNS server, as a discovery run probes a
+		// network; changing a zone changes network configuration. Reads
+		// are open: a zone's secret is never returned.
+		const zoneActionSegment = 2
+		if len(segments) > zoneActionSegment && segments[zoneActionSegment] == "sync" {
+			return ResourceDiscovery
+		}
 		return ResourceNetworks
 	case "networks":
 		// Starting a discovery or a scan of a network is scan work, not a
