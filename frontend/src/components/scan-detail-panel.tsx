@@ -465,6 +465,9 @@ export function ScanDetailPanel({
                   )
                 }
               />
+              {scan.nmap_version && (
+                <MetaRow label="nmap" value={scan.nmap_version} />
+              )}
               {scan.error_message && (
                 <MetaRow
                   label="Error"
