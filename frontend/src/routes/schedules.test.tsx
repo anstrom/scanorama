@@ -733,7 +733,7 @@ describe("SchedulesPage — run metrics", () => {
     const recoveredRow = rowOf("Recovered Job");
     expect(recoveredRow.getByText("5 runs")).toBeInTheDocument();
     expect(recoveredRow.getByText(/2 failed/)).toBeInTheDocument();
-    expect(recoveredRow.getByLabelText("5 runs: 2 succeeded, 2 failed, 1 skipped")).toBeInTheDocument();
+    expect(recoveredRow.getByText(", 2 succeeded, 1 skipped")).toHaveClass("sr-only");
     expect(recoveredRow.queryByLabelText(/last run failed/i)).not.toBeInTheDocument();
   });
 

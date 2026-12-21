@@ -32,14 +32,15 @@ export function RunsSummary({ schedule: s }: { schedule: ScheduleResponse }) {
     skipped > 0
       ? `${succeeded} succeeded, ${failed} failed, ${skipped} skipped`
       : `${succeeded} succeeded, ${failed} failed`;
+  const srExtra =
+    skipped > 0
+      ? `, ${succeeded} succeeded, ${skipped} skipped`
+      : `, ${succeeded} succeeded`;
   return (
-    <span
-      title={breakdown}
-      aria-label={`${plural(runs, "run")}: ${breakdown}`}
-      className="whitespace-nowrap"
-    >
-      {plural(runs, "run")}
+    <span title={breakdown} className="whitespace-nowrap">
+      <span>{plural(runs, "run")}</span>
       {failed > 0 && <span className="text-danger"> · {failed} failed</span>}
+      <span className="sr-only">{srExtra}</span>
     </span>
   );
 }
