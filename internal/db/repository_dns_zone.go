@@ -215,7 +215,7 @@ func (r *DNSZoneRepository) Update(ctx context.Context, id uuid.UUID, prepare DN
 		id, in.Name, in.ZoneName, in.Provider, in.NetworkID, in.Config,
 		in.ClearSecret, enc, in.Enabled, in.SyncIntervalMinutes))
 	if err != nil {
-		return nil, zoneError("update dns zone", err)
+		return nil, zoneError("dns zone update", err)
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, sanitizeDBError("commit dns zone update", err)
@@ -227,11 +227,11 @@ func (r *DNSZoneRepository) Update(ctx context.Context, id uuid.UUID, prepare DN
 func (r *DNSZoneRepository) Delete(ctx context.Context, id uuid.UUID) error {
 	result, err := r.db.ExecContext(ctx, `DELETE FROM dns_zones WHERE id = $1`, id)
 	if err != nil {
-		return sanitizeDBError("delete dns zone", err)
+		return sanitizeDBError("dns zone delete", err)
 	}
 	n, err := result.RowsAffected()
 	if err != nil {
-		return sanitizeDBError("delete dns zone rows affected", err)
+		return sanitizeDBError("dns zone delete rows affected", err)
 	}
 	if n == 0 {
 		return errors.ErrNotFound(dnsZoneEntity)
@@ -347,7 +347,7 @@ func (r *DNSZoneRepository) ReplaceZoneRecords(
 		WHERE id = $1
 		RETURNING last_record_count, last_matched_hosts`,
 		zoneID, serial).Scan(&stats.RecordCount, &stats.MatchedHosts); err != nil {
-		return nil, zoneError("update dns zone sync state", err)
+		return nil, zoneError("dns zone sync state update", err)
 	}
 
 	if err := tx.Commit(); err != nil {
@@ -380,7 +380,7 @@ func insertZoneRecords(ctx context.Context, tx execer, zoneID uuid.UUID, records
 			AS u(fqdn, rtype, value, ip, ttl)
 		ON CONFLICT DO NOTHING`,
 		zoneID, pq.Array(fqdns), pq.Array(types), pq.Array(values), pq.Array(ips), pq.Array(ttls)); err != nil {
-		return sanitizeDBError("insert dns zone records", err)
+		return sanitizeDBError("dns zone record insert", err)
 	}
 	return nil
 }
