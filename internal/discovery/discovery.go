@@ -254,7 +254,8 @@ func (e *Engine) ScanNetwork(ctx context.Context, cfg *Config, runID uuid.UUID) 
 // did not answer as gone, recording a timeout event keyed to runID. Excluded
 // addresses were never probed, so they are left alone. Every discovery path
 // (Discover and ScanNetwork) goes through here, so they agree on which hosts
-// are gone. Errors are logged: the run itself succeeded.
+// are gone. It then fires the post-discovery hook for new hosts and the sweep
+// hook for the range. Errors are logged: the run itself succeeded.
 func (e *Engine) recordResults(
 	ctx context.Context, ipnet net.IPNet, method string, result sweep, runID uuid.UUID,
 ) {
@@ -278,6 +279,9 @@ func (e *Engine) recordResults(
 	e.markGoneHosts(ctx, ipnet, method, result, runID)
 
 	dispatchPostDiscoveryHook(e.db, newIPs)
+	if ipnet.IP != nil {
+		dispatchSweepHook(ipnet.String())
+	}
 }
 
 func (e *Engine) markGoneHosts(
