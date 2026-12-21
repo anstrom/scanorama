@@ -1409,6 +1409,22 @@ describe("HostsPage", () => {
       expect(within(panel).getByText("443")).toBeInTheDocument();
     });
 
+    it("marks a MAC read from the router's ARP table", async () => {
+      mockUseHost.mockReturnValue(makeUseHostResult({
+        data: { ...mockFullHost, mac_source: "arp_router" },
+      }));
+      const panel = within(await openPanel());
+      expect(panel.getByText("(router ARP)")).toBeInTheDocument();
+    });
+
+    it("shows no source hint for a MAC seen locally", async () => {
+      mockUseHost.mockReturnValue(makeUseHostResult({
+        data: { ...mockFullHost, mac_source: "arp" },
+      }));
+      const panel = within(await openPanel());
+      expect(panel.queryByText("(router ARP)")).not.toBeInTheDocument();
+    });
+
     it("keeps host measurements separate from total scan duration", async () => {
       mockUseHost.mockReturnValue(makeUseHostResult({
         data: { ...mockFullHost, scan_duration_ms: 12000, scan_port_count: 100, automatic_tags: ["slow-scan"] },
