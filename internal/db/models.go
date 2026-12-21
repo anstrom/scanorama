@@ -367,10 +367,14 @@ type PortInfo struct {
 
 // Host represents a discovered host.
 type Host struct {
-	ID           uuid.UUID  `db:"id" json:"id"`
-	IPAddress    IPAddr     `db:"ip_address" json:"ip_address"`
-	Hostname     *string    `db:"hostname" json:"hostname,omitempty"`
-	MACAddress   *MACAddr   `db:"mac_address" json:"mac_address,omitempty"`
+	ID         uuid.UUID `db:"id" json:"id"`
+	IPAddress  IPAddr    `db:"ip_address" json:"ip_address"`
+	Hostname   *string   `db:"hostname" json:"hostname,omitempty"`
+	MACAddress *MACAddr  `db:"mac_address" json:"mac_address,omitempty"`
+	// MACSource says how MACAddress was learned: MACSourceARP on the scanner's
+	// segment, MACSourceRouterARP from a gateway's ARP table; nil for MACs
+	// stored before sources were recorded, which were all seen locally.
+	MACSource    *string    `db:"mac_source" json:"mac_source,omitempty"`
 	Vendor       *string    `db:"vendor" json:"vendor,omitempty"`
 	OSFamily     *string    `db:"os_family" json:"os_family,omitempty"`
 	OSName       *string    `db:"os_name" json:"os_name,omitempty"`
@@ -587,6 +591,14 @@ type ActiveHost struct {
 	TotalPortsScanned int       `db:"total_ports_scanned" json:"total_ports_scanned"`
 }
 
+// hosts.mac_source values.
+const (
+	// MACSourceARP is a MAC seen on the scanner's own segment (ARP or ND).
+	MACSourceARP = "arp"
+	// MACSourceRouterARP is a MAC read from a gateway's ARP table over SNMP.
+	MACSourceRouterARP = "arp_router"
+)
+
 // Network represents a network configured for discovery and scanning.
 type Network struct {
 	ID                  uuid.UUID   `db:"id" json:"id"`
@@ -599,7 +611,10 @@ type Network struct {
 	ScanIntervalSeconds int         `db:"scan_interval_seconds" json:"scan_interval_seconds"`
 	ScanPorts           string      `db:"scan_ports" json:"scan_ports"`
 	// ScanType is the scan type used when this network is scanned.
-	ScanType        string     `db:"scan_type" json:"scan_type"`
+	ScanType string `db:"scan_type" json:"scan_type"`
+	// GatewayIP is the router whose SNMP ARP table supplies MAC addresses for
+	// hosts on this network; omitted when none is configured.
+	GatewayIP       *IPAddr    `db:"gateway_ip" json:"gateway_ip,omitempty"`
 	LastDiscovery   *time.Time `db:"last_discovery" json:"last_discovery,omitempty"`
 	LastScan        *time.Time `db:"last_scan" json:"last_scan,omitempty"`
 	HostCount       int        `db:"host_count" json:"host_count"`

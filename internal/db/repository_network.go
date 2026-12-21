@@ -41,7 +41,7 @@ func (r *NetworkRepository) GetNetwork(ctx context.Context, id uuid.UUID) (*Netw
 		SELECT
 			id, name, cidr, description, discovery_method,
 			is_active, scan_enabled, last_discovery, last_scan,
-			scan_interval_seconds, scan_ports, scan_type,
+			scan_interval_seconds, scan_ports, scan_type, gateway_ip,
 			host_count, active_host_count, created_at, updated_at, created_by
 		FROM networks
 		WHERE id = $1`
@@ -272,7 +272,7 @@ func (r *NetworkRepository) InsertNetwork(
 		RETURNING
 			id, name, cidr, description, discovery_method,
 			is_active, scan_enabled, last_discovery, last_scan,
-			scan_interval_seconds, scan_ports, scan_type,
+			scan_interval_seconds, scan_ports, scan_type, gateway_ip,
 			host_count, active_host_count, created_at, updated_at, created_by`
 
 	network := &Network{}
@@ -289,6 +289,7 @@ func (r *NetworkRepository) InsertNetwork(
 		&network.ScanIntervalSeconds,
 		&network.ScanPorts,
 		&network.ScanType,
+		&network.GatewayIP,
 		&network.HostCount,
 		&network.ActiveHostCount,
 		&network.CreatedAt,
@@ -362,7 +363,7 @@ func (r *NetworkRepository) UpdateNetwork(
 		RETURNING
 			id, name, cidr, description, discovery_method,
 			is_active, scan_enabled, last_discovery, last_scan,
-			scan_interval_seconds, scan_ports, scan_type,
+			scan_interval_seconds, scan_ports, scan_type, gateway_ip,
 			host_count, active_host_count, created_at, updated_at, created_by`
 
 	network := &Network{}
@@ -379,6 +380,7 @@ func (r *NetworkRepository) UpdateNetwork(
 		&network.ScanIntervalSeconds,
 		&network.ScanPorts,
 		&network.ScanType,
+		&network.GatewayIP,
 		&network.HostCount,
 		&network.ActiveHostCount,
 		&network.CreatedAt,
@@ -429,7 +431,7 @@ func (r *NetworkRepository) ListNetworks(ctx context.Context, activeOnly bool) (
 		SELECT
 			id, name, cidr, description, discovery_method,
 			is_active, scan_enabled, last_discovery, last_scan,
-			scan_interval_seconds, scan_ports, scan_type,
+			scan_interval_seconds, scan_ports, scan_type, gateway_ip,
 			host_count, active_host_count, created_at, updated_at, created_by
 		FROM networks`
 
@@ -455,7 +457,7 @@ func (r *NetworkRepository) SearchNetworks(ctx context.Context, query string, li
 		SELECT
 			id, name, cidr, description, discovery_method,
 			is_active, scan_enabled, last_discovery, last_scan,
-			scan_interval_seconds, scan_ports, scan_type,
+			scan_interval_seconds, scan_ports, scan_type, gateway_ip,
 			host_count, active_host_count, created_at, updated_at, created_by
 		FROM networks
 		WHERE name ILIKE $1 OR cidr::text ILIKE $1
