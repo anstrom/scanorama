@@ -916,22 +916,29 @@ func storeScanResults(
 
 // scanStats is the scan_stats JSON stored on a scan job.
 type scanStats struct {
-	HostsUp         int    `json:"hosts_up"`
-	HostsDown       int    `json:"hosts_down"`
-	TotalHosts      int    `json:"total_hosts"`
-	DurationSeconds int    `json:"duration_seconds"`
-	NmapVersion     string `json:"nmap_version,omitempty"`
+	HostsUp         int     `json:"hosts_up"`
+	HostsDown       int     `json:"hosts_down"`
+	TotalHosts      int     `json:"total_hosts"`
+	DurationSeconds float64 `json:"duration_seconds"`
+	NmapVersion     string  `json:"nmap_version,omitempty"`
 }
 
 // scanStatsJSON encodes result's summary for scan_jobs.scan_stats. It
 // records the nmap version so a service or OS guess can be traced to the
 // fingerprint databases that produced it.
 func scanStatsJSON(result *ScanResult) (string, error) {
+	// RunScanWithContext defers Complete until after storage. Capture elapsed
+	// scan time here without including the database writes.
+	duration := result.Duration
+	if duration == 0 && !result.StartTime.IsZero() {
+		duration = time.Since(result.StartTime)
+	}
+
 	b, err := json.Marshal(scanStats{
 		HostsUp:         result.Stats.Up,
 		HostsDown:       result.Stats.Down,
 		TotalHosts:      result.Stats.Total,
-		DurationSeconds: int(result.Duration.Seconds()),
+		DurationSeconds: duration.Seconds(),
 		NmapVersion:     result.NmapVersion,
 	})
 	if err != nil {

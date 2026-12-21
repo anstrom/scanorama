@@ -3,6 +3,7 @@ package scanning
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"net"
 	"os"
@@ -584,8 +585,7 @@ func TestStoreScanResults_ExistingJobUpdatesStats(t *testing.T) {
 		ScanID:   &scanID,
 	}
 	result := &ScanResult{
-		StartTime:   time.Now(),
-		Duration:    2 * time.Second,
+		StartTime:   time.Now().Add(-2 * time.Second),
 		Stats:       HostStats{Up: 1, Down: 0, Total: 1},
 		NmapVersion: "7.94SVN",
 		Hosts: []Host{
@@ -611,8 +611,10 @@ func TestStoreScanResults_ExistingJobUpdatesStats(t *testing.T) {
 	require.NoError(t, database.QueryRowContext(ctx,
 		`SELECT COALESCE(scan_stats::text, '') FROM scan_jobs WHERE id = $1`, scanID,
 	).Scan(&scanStats))
-	assert.Contains(t, string(scanStats), "hosts_up",
-		"scan_stats should be updated on the existing row")
+	var stats map[string]any
+	require.NoError(t, json.Unmarshal(scanStats, &stats))
+	assert.Equal(t, float64(1), stats["hosts_up"])
+	assert.GreaterOrEqual(t, stats["duration_seconds"], float64(2))
 
 	// The nmap version stored in scan_stats reads back with the scan.
 	stored, err := db.NewScanRepository(database).GetScan(ctx, scanID)

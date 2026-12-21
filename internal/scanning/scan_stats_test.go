@@ -46,6 +46,18 @@ func TestScanStatsJSON(t *testing.T) {
 		}, raw)
 	})
 
+	t.Run("preserves sub-second duration", func(t *testing.T) {
+		out, err := scanStatsJSON(&ScanResult{
+			StartTime: time.Now().Add(-time.Second),
+			Duration:  250 * time.Millisecond,
+		})
+		require.NoError(t, err)
+
+		var raw map[string]any
+		require.NoError(t, json.Unmarshal([]byte(out), &raw))
+		assert.Equal(t, 0.25, raw["duration_seconds"])
+	})
+
 	t.Run("without nmap version", func(t *testing.T) {
 		out, err := scanStatsJSON(&ScanResult{})
 		require.NoError(t, err)
@@ -54,14 +66,16 @@ func TestScanStatsJSON(t *testing.T) {
 		require.NoError(t, json.Unmarshal([]byte(out), &raw))
 		assert.NotContains(t, raw, "nmap_version", "an unknown version is left out, not stored as \"\"")
 		assert.Contains(t, raw, "hosts_up")
+		assert.Equal(t, float64(0), raw["duration_seconds"])
 	})
 }
 
-// statsWithNmapVersion matches a scan_stats argument whose nmap_version is
-// want.
-type statsWithNmapVersion struct{ want string }
+type expectedScanStats struct {
+	version    string
+	minSeconds float64
+}
 
-func (m statsWithNmapVersion) Match(v driver.Value) bool {
+func (m expectedScanStats) Match(v driver.Value) bool {
 	var b []byte
 	switch x := v.(type) {
 	case []byte:
@@ -72,23 +86,23 @@ func (m statsWithNmapVersion) Match(v driver.Value) bool {
 		return false
 	}
 	var stats struct {
-		NmapVersion string `json:"nmap_version"`
+		NmapVersion     string  `json:"nmap_version"`
+		DurationSeconds float64 `json:"duration_seconds"`
 	}
-	return json.Unmarshal(b, &stats) == nil && stats.NmapVersion == m.want
+	return json.Unmarshal(b, &stats) == nil && stats.NmapVersion == m.version && stats.DurationSeconds >= m.minSeconds
 }
 
-// TestStoreScanResults_Mock_StoresNmapVersion verifies that the scan job's
-// stats record the nmap version that ran the scan.
-func TestStoreScanResults_Mock_StoresNmapVersion(t *testing.T) {
+func TestStoreScanResults_Mock_StoresNmapVersionAndDuration(t *testing.T) {
 	database, mock, cleanup := newMockScanDB(t)
 	defer cleanup()
 
 	scanID := uuid.New()
 	config := &ScanConfig{Targets: []string{"10.0.0.1"}, Ports: "80", ScanType: "connect", ScanID: &scanID}
-	result := &ScanResult{StartTime: time.Now(), Hosts: []Host{}, NmapVersion: "7.993"}
+	// RunScanWithContext stores results before its deferred Complete runs.
+	result := &ScanResult{StartTime: time.Now().Add(-time.Second), Hosts: []Host{}, NmapVersion: "7.993"}
 
 	mock.ExpectExec(`UPDATE scan_jobs`).
-		WithArgs(statsWithNmapVersion{want: "7.993"}, sqlmock.AnyArg()).
+		WithArgs(expectedScanStats{version: "7.993", minSeconds: 1}, sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
 	require.NoError(t, storeScanResults(context.Background(), database, config, result, &scanID))
