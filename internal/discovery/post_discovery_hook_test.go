@@ -94,3 +94,48 @@ func TestRunPostDiscoveryHook_RecoversPanicAndNilSafe(t *testing.T) {
 		}, nil, []net.IP{net.ParseIP("10.3.0.1")})
 	})
 }
+
+func TestRecordResults_InvokesSweepHookForRange(t *testing.T) {
+	database, mock := newDiscoveryMockDB(t)
+	engine := NewEngine(database)
+
+	swept := make(chan string, 1)
+	SetSweepHook(func(cidr string) { swept <- cidr })
+	t.Cleanup(func() { SetSweepHook(nil) })
+
+	// An existing host: no new IPs, yet the sweep hook still fires.
+	expectRecordUpdate(mock, "10.4.0.5", uuid.New())
+
+	_, ipnet, err := net.ParseCIDR("10.4.0.0/24")
+	require.NoError(t, err)
+	engine.recordResults(context.Background(), *ipnet, methodDNS, sweep{
+		hosts: []Result{{IPAddress: net.ParseIP("10.4.0.5"), Status: "up", Method: methodDNS}},
+	}, uuid.New())
+
+	select {
+	case got := <-swept:
+		assert.Equal(t, "10.4.0.0/24", got)
+	case <-time.After(2 * time.Second):
+		t.Fatal("sweep hook was not called")
+	}
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestDispatchSweepHook_RecoversPanicAndSkipsEmptyRange(t *testing.T) {
+	called := make(chan struct{}, 1)
+	SetSweepHook(func(string) {
+		called <- struct{}{}
+		panic("boom")
+	})
+	t.Cleanup(func() { SetSweepHook(nil) })
+
+	dispatchSweepHook("")
+	dispatchSweepHook("10.5.0.0/24")
+
+	select {
+	case <-called:
+	case <-time.After(2 * time.Second):
+		t.Fatal("sweep hook was not called")
+	}
+	assert.Len(t, called, 0, "an empty range dispatches nothing")
+}
