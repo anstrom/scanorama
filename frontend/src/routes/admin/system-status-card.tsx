@@ -5,11 +5,43 @@ import {
   GitCommit,
   Package,
   AlertCircle,
+  Radar,
+  TriangleAlert,
 } from "lucide-react";
 import { useAdminStatus, useVersion } from "../../api/hooks/use-system";
 import { StatusBadge, Skeleton } from "../../components";
 import { cn, formatRelativeTime } from "../../lib/utils";
 import { HealthBadge, InfoRow } from "./shared";
+import type { components } from "../../api/types";
+
+type NmapInfo = components["schemas"]["api.AdminNmapInfo"];
+
+// NmapValue shows the nmap version, flagging a missing or outdated nmap.
+function NmapValue({ nmap }: { nmap: NmapInfo | undefined }) {
+  if (!nmap) return <>—</>;
+  if (!nmap.found) {
+    return (
+      <span className="text-danger" title={nmap.error}>
+        not found
+      </span>
+    );
+  }
+  if (!nmap.version) {
+    return (
+      <span className="text-text-muted" title={nmap.error}>
+        unknown
+      </span>
+    );
+  }
+  return (
+    <span title={nmap.path}>
+      {nmap.version}
+      {nmap.outdated && (
+        <span className="ml-1.5 font-sans text-warning">outdated</span>
+      )}
+    </span>
+  );
+}
 
 // ── Section 1 — System Status ──────────────────────────────────────────────────
 
@@ -30,6 +62,7 @@ export function SystemStatusCard() {
     (status?.admin_status as string | undefined) ?? "unknown";
   const serverAddress = (serverInfo.address as string | undefined) ?? "—";
   const database = adminStatus?.database;
+  const nmap = adminStatus?.nmap;
   const dbStatus = !database
     ? null
     : database.configured === false
@@ -108,6 +141,13 @@ export function SystemStatusCard() {
         )}
 
         <InfoRow
+          icon={Radar}
+          label="nmap"
+          value={<NmapValue nmap={nmap} />}
+          mono
+        />
+
+        <InfoRow
           icon={Clock}
           label="Timestamp"
           value={
@@ -117,6 +157,21 @@ export function SystemStatusCard() {
           }
         />
       </div>
+
+      {nmap?.outdated && (
+        <div
+          role="status"
+          className="flex items-start gap-2 mb-4 text-xs text-warning"
+        >
+          <TriangleAlert className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+          <span>
+            nmap {nmap.version} is older than the recommended{" "}
+            {nmap.recommended_minimum}. Service and OS identification use its
+            older fingerprint databases. See &ldquo;Getting a current
+            nmap&rdquo; in the deployment guide.
+          </span>
+        </div>
+      )}
 
       <div className="h-px bg-border mb-4" />
 
