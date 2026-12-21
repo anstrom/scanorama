@@ -9,6 +9,8 @@ import {
   SCHEDULE_TYPE_LABELS,
   type NetworkResponse,
 } from "./constants";
+import { LastErrorIndicator, RunsSummary } from "./schedule-run-stats";
+import { formatLastDuration } from "./schedule-run-format";
 import {
   RunNowButton,
   ScheduleDetailPanel,
@@ -101,6 +103,7 @@ export function NetworkSchedulesTab({ network }: NetworkSchedulesTabProps) {
                       {s.name ?? "—"}
                     </span>
                     <ScheduleEnabledBadge enabled={s.enabled ?? false} />
+                    <LastErrorIndicator schedule={s} />
                   </div>
                   <div className="flex items-center gap-2 mt-0.5 text-[11px] text-text-muted flex-wrap">
                     <span>{typeLabel}</span>
@@ -113,6 +116,12 @@ export function NetworkSchedulesTab({ network }: NetworkSchedulesTabProps) {
                       <span>
                         · next {formatRelativeTime(s.next_run, { future: true })}
                       </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2 mt-0.5 text-[11px] text-text-secondary flex-wrap">
+                    <RunsSummary schedule={s} />
+                    {s.last_duration != null && (
+                      <span>· last {formatLastDuration(s.last_duration)}</span>
                     )}
                   </div>
                 </div>
