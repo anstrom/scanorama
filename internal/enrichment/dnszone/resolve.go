@@ -217,6 +217,9 @@ func (r *cnameResolver) follow(name string, depth int) ([]netip.Addr, error) {
 func (r *cnameResolver) mergeAddrs(
 	result []netip.Addr, seen map[netip.Addr]struct{}, ips []netip.Addr,
 ) ([]netip.Addr, map[netip.Addr]struct{}, error) {
+	if r.maxRecords > 0 && len(result) > r.maxRecords {
+		return nil, nil, fmt.Errorf("%w: more than %d after CNAME expansion", ErrTooManyRecords, r.maxRecords)
+	}
 	if seen == nil {
 		seen = make(map[netip.Addr]struct{}, len(result))
 		copied := make([]netip.Addr, 0, len(result))

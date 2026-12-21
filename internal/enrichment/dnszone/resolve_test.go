@@ -200,13 +200,24 @@ func TestResolveCNAMEs_ExpansionCap(t *testing.T) {
 		require.ErrorIs(t, err, ErrTooManyRecords)
 	})
 
-	t.Run("intermediate merge checks cancellation", func(t *testing.T) {
+	t.Run("intermediate merge checks cap on initial target and cancellation directly", func(t *testing.T) {
+		// First target already exceeds maxRecords and second target is duplicate:
+		// mergeAddrs must reject before copying or sorting.
+		oversized := fanIn(0, 15)
+		oversized = append(oversized, cname("m1.z", "lb.z"), cname("m2.z", "lb.z"),
+			cname("hub.z", "m1.z"), cname("hub.z", "m2.z"))
+		rCap := newCNAMEResolver(context.Background(), oversized, 10)
+		_, err := rCap.resolve("hub.z")
+		require.ErrorIs(t, err, ErrTooManyRecords)
+
+		// Isolate mergeAddrs cancellation via r.resolve directly.
 		recs := fanIn(0, ctxCheckInterval)
 		recs = append(recs, cname("m1.z", "lb.z"), cname("m2.z", "lb.z"),
-			cname("hub.z", "m1.z"), cname("hub.z", "m2.z"), cname("top.z", "hub.z"))
+			cname("hub.z", "m1.z"), cname("hub.z", "m2.z"))
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
-		_, err := ResolveCNAMEs(ctx, recs, 0)
+		rCancel := newCNAMEResolver(ctx, recs, 0)
+		_, err = rCancel.resolve("hub.z")
 		require.ErrorIs(t, err, context.Canceled)
 	})
 }
