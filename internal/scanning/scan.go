@@ -892,7 +892,10 @@ func storeScanResults(
 	}
 	var hostIDs []uuid.UUID
 	if len(storedHosts) > 0 {
-		enrichers = append(enrichers, func() { runDNSEnrichment(database, storedHosts) })
+		enrichers = append(enrichers,
+			func() { runDNSEnrichment(database, storedHosts) },
+			func() { runMDNSEnrichment(database, storedHosts) },
+		)
 		hostIDs = make([]uuid.UUID, 0, len(storedHosts))
 		for _, h := range storedHosts {
 			hostIDs = append(hostIDs, h.ID)
@@ -1227,6 +1230,56 @@ func runDNSEnrichment(database *db.DB, hosts []*db.Host) {
 		ids = append(ids, h.ID)
 	}
 	refreshDeviceTypes(ctx, hostRepo, ids...)
+}
+
+const (
+	mdnsEnrichmentTimeout = 1 * time.Minute
+	mdnsRefreshTimeout    = 30 * time.Second
+)
+
+type mdnsHostsEnricher interface {
+	EnrichHosts(ctx context.Context, hosts []*db.Host, writer enrichment.MDNSNameWriter) []uuid.UUID
+}
+
+// runMDNSEnrichment queries stored hosts for unicast mDNS PTR names, persists
+// any resolved .local names via DeviceRepository.UpdateMDNSName, and refreshes
+// device types for hosts whose mDNS name was updated. Runs concurrently with
+// DNS, banner, and SNMP enrichment after scan results are stored.
+func runMDNSEnrichment(database *db.DB, hosts []*db.Host) {
+	defer func() {
+		if r := recover(); r != nil {
+			logging.Error("panic in mDNS enrichment goroutine", "error", r)
+		}
+	}()
+
+	ctx, cancel := context.WithTimeout(context.Background(), mdnsEnrichmentTimeout)
+	defer cancel()
+
+	enrichHostsMDNS(
+		ctx,
+		hosts,
+		enrichment.NewMDNSEnricher(),
+		db.NewDeviceRepository(database),
+		db.NewHostRepository(database),
+	)
+}
+
+func enrichHostsMDNS(
+	ctx context.Context,
+	hosts []*db.Host,
+	enricher mdnsHostsEnricher,
+	writer enrichment.MDNSNameWriter,
+	refresher deviceTypeRefresher,
+) {
+	updatedIDs := enricher.EnrichHosts(ctx, hosts, writer)
+	if len(updatedIDs) == 0 {
+		return
+	}
+	// Use a dedicated refresh budget so a deadline hit during slow mDNS
+	// lookups does not discard device-type refreshes for names already saved.
+	refreshCtx, cancel := context.WithTimeout(context.Background(), mdnsRefreshTimeout)
+	defer cancel()
+	refreshDeviceTypes(refreshCtx, refresher, updatedIDs...)
 }
 
 // bannerEnrichmentTimeout is the maximum wall-clock time allowed for a full
