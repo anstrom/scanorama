@@ -172,11 +172,48 @@ func TestResolveCNAMEs_ExpansionCap(t *testing.T) {
 		_, err = ResolveCNAMEs(context.Background(), fanIn(2, 3), 8)
 		assert.ErrorIs(t, err, ErrTooManyRecords)
 	})
+
+	t.Run("intermediate multi-target merge deduplicates and honors cap", func(t *testing.T) {
+		// hub.z has 50 CNAME targets all pointing to shared lb.z (20 addresses):
+		// deduplicating during merge keeps the merged set at 20 instead of 1,000.
+		recs := fanIn(0, 20)
+		for i := range 50 {
+			mid := fmt.Sprintf("m%d.z", i)
+			recs = append(recs, cname(mid, "lb.z"), cname("hub.z", mid))
+		}
+		r := newCNAMEResolver(context.Background(), recs, 20)
+		ips, err := r.resolve("hub.z")
+		require.NoError(t, err)
+		assert.Len(t, ips, 20)
+
+		// Disjoint targets exceeding maxRecords fail inside follow before full expansion.
+		disjoint := make([]Record, 0, 31)
+		disjoint = append(disjoint, cname("top.z", "hub.z"))
+		for i := range 5 {
+			tName := fmt.Sprintf("t%d.z", i)
+			disjoint = append(disjoint, cname("hub.z", tName))
+			for j := range 5 {
+				disjoint = append(disjoint, a(tName, fmt.Sprintf("10.0.%d.%d", i, j)))
+			}
+		}
+		_, err = ResolveCNAMEs(context.Background(), disjoint, 10)
+		require.ErrorIs(t, err, ErrTooManyRecords)
+	})
+
+	t.Run("intermediate merge checks cancellation", func(t *testing.T) {
+		recs := fanIn(0, ctxCheckInterval)
+		recs = append(recs, cname("m1.z", "lb.z"), cname("m2.z", "lb.z"),
+			cname("hub.z", "m1.z"), cname("hub.z", "m2.z"), cname("top.z", "hub.z"))
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		_, err := ResolveCNAMEs(ctx, recs, 0)
+		require.ErrorIs(t, err, context.Canceled)
+	})
 }
 
 func TestResolveCNAMEs_FanInResolvesSharedTargetOnce(t *testing.T) {
 	recs := append(fanIn(0, 3), cname("mid.z", "lb.z"))
-	r := newCNAMEResolver(context.Background(), recs)
+	r := newCNAMEResolver(context.Background(), recs, 0)
 
 	first, err := r.resolve("mid.z")
 	require.NoError(t, err)

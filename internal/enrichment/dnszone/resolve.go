@@ -47,7 +47,7 @@ func InZone(name, zone string) bool {
 // past it, the error wraps ErrTooManyRecords. Resolution stops with ctx's
 // error when ctx ends.
 func ResolveCNAMEs(ctx context.Context, records []Record, maxRecords int) ([]Record, error) {
-	r := newCNAMEResolver(ctx, records)
+	r := newCNAMEResolver(ctx, records, maxRecords)
 	out := make([]Record, 0, len(records))
 	for _, rec := range records {
 		if err := r.tick(); err != nil {
@@ -91,21 +91,23 @@ type memoKey struct {
 // (name, depth) resolves once, so CNAMEs fanning in on a shared target cost
 // one resolution of it, and resolved address sets are shared, not copied.
 type cnameResolver struct {
-	ctx     context.Context
-	addrs   map[string][]netip.Addr // sorted, distinct
-	targets map[string][]string     // distinct
-	memo    map[memoKey][]netip.Addr
-	steps   int
+	ctx        context.Context
+	maxRecords int
+	addrs      map[string][]netip.Addr // sorted, distinct
+	targets    map[string][]string     // distinct
+	memo       map[memoKey][]netip.Addr
+	steps      int
 }
 
 // newCNAMEResolver sets ResolvedIP on the address records of records and
 // indexes their addresses and CNAME targets by owner.
-func newCNAMEResolver(ctx context.Context, records []Record) *cnameResolver {
+func newCNAMEResolver(ctx context.Context, records []Record, maxRecords int) *cnameResolver {
 	r := &cnameResolver{
-		ctx:     ctx,
-		addrs:   make(map[string][]netip.Addr),
-		targets: make(map[string][]string),
-		memo:    make(map[memoKey][]netip.Addr),
+		ctx:        ctx,
+		maxRecords: maxRecords,
+		addrs:      make(map[string][]netip.Addr),
+		targets:    make(map[string][]string),
+		memo:       make(map[memoKey][]netip.Addr),
 	}
 	seenAddr := make(map[string]map[netip.Addr]struct{})
 	seenTarget := make(map[string]map[string]struct{})
@@ -185,41 +187,62 @@ func (r *cnameResolver) follow(name string, depth int) ([]netip.Addr, error) {
 	}
 
 	var result []netip.Addr
-	merged := false
+	var seen map[netip.Addr]struct{}
 	for _, next := range r.targets[name] {
 		ips, err := r.follow(next, depth+1)
 		if err != nil {
 			return nil, err
 		}
-		switch {
-		case len(ips) == 0:
-		case result == nil:
+		if len(ips) == 0 {
+			continue
+		}
+		if result == nil {
 			result = ips // shared until a second target adds to it
-		default:
-			if !merged {
-				result = append([]netip.Addr(nil), result...)
-				merged = true
-			}
-			result = append(result, ips...)
+			continue
+		}
+		result, seen, err = r.mergeAddrs(result, seen, ips)
+		if err != nil {
+			return nil, err
 		}
 	}
-	if merged {
-		result = distinctSorted(result)
+	if seen != nil {
+		sortAddrs(result)
 	}
 	r.memo[key] = result
 	return result, nil
 }
 
-// distinctSorted sorts ips and drops repeats, in place.
-func distinctSorted(ips []netip.Addr) []netip.Addr {
-	sortAddrs(ips)
-	out := ips[:0]
+// mergeAddrs merges ips into result while deduplicating, checking cancellation,
+// and enforcing r.maxRecords before any full-slice copy or sort.
+func (r *cnameResolver) mergeAddrs(
+	result []netip.Addr, seen map[netip.Addr]struct{}, ips []netip.Addr,
+) ([]netip.Addr, map[netip.Addr]struct{}, error) {
+	if seen == nil {
+		seen = make(map[netip.Addr]struct{}, len(result))
+		copied := make([]netip.Addr, 0, len(result))
+		for _, ip := range result {
+			if err := r.tick(); err != nil {
+				return nil, nil, err
+			}
+			seen[ip] = struct{}{}
+			copied = append(copied, ip)
+		}
+		result = copied
+	}
 	for _, ip := range ips {
-		if len(out) == 0 || ip != out[len(out)-1] {
-			out = append(out, ip)
+		if err := r.tick(); err != nil {
+			return nil, nil, err
+		}
+		if _, dup := seen[ip]; dup {
+			continue
+		}
+		seen[ip] = struct{}{}
+		result = append(result, ip)
+		if r.maxRecords > 0 && len(result) > r.maxRecords {
+			return nil, nil, fmt.Errorf("%w: more than %d after CNAME expansion", ErrTooManyRecords, r.maxRecords)
 		}
 	}
-	return out
+	return result, seen, nil
 }
 
 // maxZoneNameLength is the longest DNS name, in presentation form without
