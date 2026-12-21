@@ -60,8 +60,9 @@ func (r *HostRepository) GetHostMACConflicts(
 
 // ResolveHostMACConflict resolves a pending MAC conflict for hostID.
 //
-//   - same_host: updates the host's MAC (and vendor if available), records the
-//     MAC in host_known_macs, and deletes the conflict row.
+//   - same_host: updates the host's MAC and vendor, records the MAC in
+//     host_known_macs, and deletes the conflict row. A MAC with no known
+//     vendor clears the vendor of the MAC it replaces.
 //   - new_host: vacates the incumbent host (status='gone', ip_vacated=true),
 //     creates a new host at that IP with the reported MAC/vendor, records its
 //     initial IP/MAC history, and deletes the conflict row.
@@ -168,7 +169,12 @@ func applySameHostResolution(
 		UPDATE hosts
 		SET mac_address = $2::macaddr,
 		    mac_source  = $4,
-		    vendor      = COALESCE(NULLIF($3, ''), vendor)
+		    -- The old MAC's vendor does not name the new one.
+		    vendor      = CASE
+		        WHEN $3 <> '' THEN $3
+		        WHEN mac_address IS NULL THEN vendor
+		        ELSE NULL
+		    END
 		WHERE id = $1`
 	if _, err := tx.ExecContext(ctx, updateHost, hostID, mac, reported.vendor, reported.source); err != nil {
 		return nil, sanitizeDBError("update host mac from conflict", err)

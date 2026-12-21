@@ -163,6 +163,48 @@ func TestHostDHCPIdentity_MACConflictAndMerge(t *testing.T) {
 	assert.Empty(t, dups)
 }
 
+// TestHostDHCPIdentity_ResolveSameHostVendor checks the vendor a same_host
+// resolution leaves: the new MAC's vendor when it has one, and none when the
+// new MAC has no vendor, rather than the vendor of the MAC it replaced.
+func TestHostDHCPIdentity_ResolveSameHostVendor(t *testing.T) {
+	database := connectTestDB(t)
+	ctx := context.Background()
+	repo := NewHostRepository(database)
+
+	for _, tc := range []struct {
+		name, ip, oldMAC, newMAC, conflictVendor string
+		wantVendor                               *string
+	}{
+		{name: "conflict vendor replaces the old one", ip: "192.0.2.240",
+			oldMAC: "00:11:22:33:44:c0", newMAC: "fc:ff:ff:00:00:c1", conflictVendor: "Beta",
+			wantVendor: func() *string { v := "Beta"; return &v }()},
+		{name: "no vendor clears the old one", ip: "192.0.2.241",
+			oldMAC: "00:11:22:33:44:c2", newMAC: "fc:ff:ff:00:00:c3"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			host := &Host{ID: uuid.New(), IPAddress: IPAddr{IP: net.ParseIP(tc.ip)}, Status: HostStatusUp}
+			require.NoError(t, repo.CreateOrUpdate(ctx, host))
+			t.Cleanup(func() { _, _ = database.ExecContext(ctx, "DELETE FROM hosts WHERE id = $1", host.ID) })
+			_, err := database.ExecContext(ctx,
+				`UPDATE hosts SET mac_address = $2::macaddr, vendor = 'Acme' WHERE id = $1`, host.ID, tc.oldMAC)
+			require.NoError(t, err)
+			_, err = database.ExecContext(ctx,
+				`INSERT INTO host_mac_conflicts (host_id, reported_mac, vendor) VALUES ($1, $2::macaddr, NULLIF($3, ''))`,
+				host.ID, tc.newMAC, tc.conflictVendor)
+			require.NoError(t, err)
+
+			_, err = repo.ResolveHostMACConflict(ctx, host.ID, tc.newMAC, MACConflictActionSameHost)
+			require.NoError(t, err)
+
+			got, err := repo.GetHost(ctx, host.ID)
+			require.NoError(t, err)
+			require.NotNil(t, got.MACAddress)
+			assert.Equal(t, tc.newMAC, got.MACAddress.String())
+			assert.Equal(t, tc.wantVendor, got.Vendor)
+		})
+	}
+}
+
 func TestDiscoveryDHCP_MoveAndSwap(t *testing.T) {
 	database := connectTestDB(t)
 	ctx := context.Background()
