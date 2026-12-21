@@ -11,6 +11,7 @@ env:
 
 permissions:
   contents: read
+  actions: write # required by the called main.yml Semgrep job (rules cache)
   checks: write
   pull-requests: write
   security-events: write
