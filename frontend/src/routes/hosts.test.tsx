@@ -2056,6 +2056,54 @@ describe("HostsPage", () => {
       expect(mockToastError).toHaveBeenCalledWith("Network error");
     });
 
+    it.each([true, false])("toggles the VIP flag from %s without changing other fields", async (isVIP) => {
+      const mutateAsync = vi.fn().mockResolvedValue({});
+      mockUseUpdateHost.mockReturnValue(makeMutationResult({ mutateAsync }));
+      mockUseHost.mockReturnValue(makeUseHostResult({
+        data: { ...mockFullHost, is_vip: isVIP, vip_reason: "MetalLB" },
+      }));
+      const panel = within(await openPanel());
+      const checkbox = panel.getByLabelText("Floating VIP / cluster address");
+      if (isVIP) {
+        expect(checkbox).toBeChecked();
+        expect(panel.getByText("VIP")).toBeInTheDocument();
+        expect(panel.getByText("MetalLB")).toBeInTheDocument();
+      } else {
+        expect(checkbox).not.toBeChecked();
+        expect(panel.queryByText("VIP")).not.toBeInTheDocument();
+      }
+      expect(panel.queryByText("Possible floating VIP")).not.toBeInTheDocument();
+      await userEvent.click(checkbox);
+      expect(mutateAsync).toHaveBeenCalledWith({
+        hostId: mockFullHost.id,
+        body: { is_vip: !isVIP },
+      });
+    });
+
+    it("shows a VIP hint and waits for the editor to mark the host", async () => {
+      const mutateAsync = vi.fn().mockResolvedValue({});
+      mockUseUpdateHost.mockReturnValue(makeMutationResult({ mutateAsync }));
+      mockUseHost.mockReturnValue(makeUseHostResult({
+        data: { ...mockFullHost, vip_hint: "Virtual MAC prefix (VRRP/CARP)" },
+      }));
+      const panel = within(await openPanel());
+      expect(panel.getByText("Possible floating VIP")).toBeInTheDocument();
+      expect(panel.getByText(/Virtual MAC prefix/)).toBeInTheDocument();
+      expect(mutateAsync).not.toHaveBeenCalled();
+      await userEvent.click(panel.getByRole("button", { name: "Mark as VIP" }));
+      expect(mutateAsync).toHaveBeenCalledWith({ hostId: mockFullHost.id, body: { is_vip: true } });
+    });
+
+    it("keeps the VIP flag unchanged on failure", async () => {
+      const mutateAsync = vi.fn().mockRejectedValue(new Error("unavailable"));
+      mockUseUpdateHost.mockReturnValue(makeMutationResult({ mutateAsync }));
+      const panel = within(await openPanel());
+      const checkbox = panel.getByLabelText("Floating VIP / cluster address");
+      await userEvent.click(checkbox);
+      expect(checkbox).not.toBeChecked();
+      expect(mockToastError).toHaveBeenCalledWith("Failed to update the VIP flag.");
+    });
+
     it.each([true, false])("changes only scheduled exclusion from %s", async (excluded) => {
       const mutateAsync = vi.fn().mockResolvedValue({});
       mockUseUpdateHost.mockReturnValue(makeMutationResult({ mutateAsync }));
@@ -3063,6 +3111,17 @@ describe("HostsPage URL state", () => {
         expect(vi.mocked(useHostAlertRules)).not.toHaveBeenCalled();
       },
     );
+
+    it.each([true, false])("shows VIP information without write controls to readers (VIP %s)", async (isVIP) => {
+      signIn("readonly");
+      mockUseHost.mockReturnValue(makeUseHostResult({
+        data: { ...mockFullHost, is_vip: isVIP, vip_hint: "Virtual MAC prefix (HSRP)" },
+      }));
+      const panel = within(await openPanel());
+      expect(panel.getByText(isVIP ? "VIP" : "Possible floating VIP")).toBeInTheDocument();
+      expect(panel.queryByLabelText("Floating VIP / cluster address")).not.toBeInTheDocument();
+      expect(panel.queryByRole("button", { name: "Mark as VIP" })).not.toBeInTheDocument();
+    });
 
     it("keeps scanning in the panel for an operator but not a reader", async () => {
       signIn("operator");

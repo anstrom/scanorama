@@ -52,6 +52,7 @@ import { DeviceSection } from "./device-section";
 import { DuplicatesSection } from "./duplicates-section";
 import { IPHistorySection } from "./ip-history-section";
 import { MACConflictsSection } from "./mac-conflicts-section";
+import { VIPSection } from "./vip-section";
 import { MetaRow } from "./meta-row";
 import { PortsAndServicesSection } from "./services-section";
 import { InterfacesSection, SNMPSection } from "./snmp-section";
@@ -151,6 +152,15 @@ export function HostDetailPanel({
   // Delete
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  async function setVIP(isVIP: boolean) {
+    try {
+      await updateHost({ hostId: h.id ?? "", body: { is_vip: isVIP } });
+      toast.success(isVIP ? "Marked as a floating VIP." : "VIP flag removed.");
+    } catch {
+      toast.error("Failed to update the VIP flag.");
+    }
+  }
 
   async function setScheduledExclusion(excluded: boolean) {
     try {
@@ -256,6 +266,11 @@ export function HostDetailPanel({
             </p>
             <div className="flex items-center gap-1.5 flex-wrap">
               <StatusBadge status={h.status ?? "unknown"} />
+              {h.is_vip && (
+                <span className="rounded-full border border-accent/20 bg-accent/10 px-2 py-0.5 text-[11px] font-medium text-accent">
+                  VIP
+                </span>
+              )}
               {h.ip_vacated && (
                 <span className="inline-flex items-center rounded-full border border-warning/30 bg-warning/10 px-2 py-0.5 text-[11px] font-medium text-warning">
                   IP vacated
@@ -357,7 +372,21 @@ export function HostDetailPanel({
 
           {detailTab === "overview" && <>
 
-          {h.id && (
+          {!h.is_vip && h.vip_hint && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-accent/20 bg-accent/5 p-3 text-xs">
+              <p className="text-text-secondary">
+                <span className="font-medium text-text-primary">Possible floating VIP</span>
+                {" · "}{h.vip_hint}
+              </p>
+              {canEditHost && (
+                <Button variant="secondary" disabled={isUpdatingHost} onClick={() => void setVIP(true)}>
+                  Mark as VIP
+                </Button>
+              )}
+            </div>
+          )}
+
+          {h.id && !h.is_vip && (
             <MACConflictsSection
               key={`conflicts-${h.id}`}
               hostId={h.id}
@@ -563,6 +592,15 @@ export function HostDetailPanel({
               </div>
             )}
           </section>
+
+          {!isLoading && (
+            <VIPSection
+              host={h}
+              canEdit={canEditHost}
+              disabled={isUpdatingHost}
+              onChange={(isVIP) => void setVIP(isVIP)}
+            />
+          )}
 
           {!isLoading && (canEditHost || h.exclude_scheduled_scans) && (
             <section className="space-y-1 text-xs">

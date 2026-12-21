@@ -836,6 +836,11 @@ export function HostsPage() {
                         <Td className="font-mono text-text-primary whitespace-nowrap">
                           <span className="inline-flex items-center gap-1.5">
                             <span>{host.ip_address ?? "—"}</span>
+                            {host.is_vip && (
+                              <span title="Floating VIP / cluster address" className="font-sans rounded-full bg-accent/10 text-accent border border-accent/20 px-1.5 py-0.25 text-[10px]">
+                                VIP
+                              </span>
+                            )}
                             {host.ip_vacated && (
                               <span title="Another host took over this IP" className="font-sans rounded-full bg-warning/10 text-warning border border-warning/20 px-1.5 py-0.25 text-[10px]">
                                 IP vacated
