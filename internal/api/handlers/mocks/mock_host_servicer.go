@@ -314,6 +314,44 @@ func (c *MockHostServicerDeleteHostCall) DoAndReturn(f func(context.Context, uui
 	return c
 }
 
+// DismissHostDuplicate mocks base method.
+func (m *MockHostServicer) DismissHostDuplicate(ctx context.Context, hostID, otherID uuid.UUID) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DismissHostDuplicate", ctx, hostID, otherID)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// DismissHostDuplicate indicates an expected call of DismissHostDuplicate.
+func (mr *MockHostServicerMockRecorder) DismissHostDuplicate(ctx, hostID, otherID any) *MockHostServicerDismissHostDuplicateCall {
+	mr.mock.ctrl.T.Helper()
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DismissHostDuplicate", reflect.TypeOf((*MockHostServicer)(nil).DismissHostDuplicate), ctx, hostID, otherID)
+	return &MockHostServicerDismissHostDuplicateCall{Call: call}
+}
+
+// MockHostServicerDismissHostDuplicateCall wrap *gomock.Call
+type MockHostServicerDismissHostDuplicateCall struct {
+	*gomock.Call
+}
+
+// Return rewrite *gomock.Call.Return
+func (c *MockHostServicerDismissHostDuplicateCall) Return(arg0 error) *MockHostServicerDismissHostDuplicateCall {
+	c.Call = c.Call.Return(arg0)
+	return c
+}
+
+// Do rewrite *gomock.Call.Do
+func (c *MockHostServicerDismissHostDuplicateCall) Do(f func(context.Context, uuid.UUID, uuid.UUID) error) *MockHostServicerDismissHostDuplicateCall {
+	c.Call = c.Call.Do(f)
+	return c
+}
+
+// DoAndReturn rewrite *gomock.Call.DoAndReturn
+func (c *MockHostServicerDismissHostDuplicateCall) DoAndReturn(f func(context.Context, uuid.UUID, uuid.UUID) error) *MockHostServicerDismissHostDuplicateCall {
+	c.Call = c.Call.DoAndReturn(f)
+	return c
+}
+
 // GetHost mocks base method.
 func (m *MockHostServicer) GetHost(ctx context.Context, id uuid.UUID) (*db.Host, error) {
 	m.ctrl.T.Helper()
@@ -353,6 +391,45 @@ func (c *MockHostServicerGetHostCall) DoAndReturn(f func(context.Context, uuid.U
 	return c
 }
 
+// GetHostDuplicates mocks base method.
+func (m *MockHostServicer) GetHostDuplicates(ctx context.Context, hostID uuid.UUID) ([]db.HostDuplicateMatch, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetHostDuplicates", ctx, hostID)
+	ret0, _ := ret[0].([]db.HostDuplicateMatch)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetHostDuplicates indicates an expected call of GetHostDuplicates.
+func (mr *MockHostServicerMockRecorder) GetHostDuplicates(ctx, hostID any) *MockHostServicerGetHostDuplicatesCall {
+	mr.mock.ctrl.T.Helper()
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetHostDuplicates", reflect.TypeOf((*MockHostServicer)(nil).GetHostDuplicates), ctx, hostID)
+	return &MockHostServicerGetHostDuplicatesCall{Call: call}
+}
+
+// MockHostServicerGetHostDuplicatesCall wrap *gomock.Call
+type MockHostServicerGetHostDuplicatesCall struct {
+	*gomock.Call
+}
+
+// Return rewrite *gomock.Call.Return
+func (c *MockHostServicerGetHostDuplicatesCall) Return(arg0 []db.HostDuplicateMatch, arg1 error) *MockHostServicerGetHostDuplicatesCall {
+	c.Call = c.Call.Return(arg0, arg1)
+	return c
+}
+
+// Do rewrite *gomock.Call.Do
+func (c *MockHostServicerGetHostDuplicatesCall) Do(f func(context.Context, uuid.UUID) ([]db.HostDuplicateMatch, error)) *MockHostServicerGetHostDuplicatesCall {
+	c.Call = c.Call.Do(f)
+	return c
+}
+
+// DoAndReturn rewrite *gomock.Call.DoAndReturn
+func (c *MockHostServicerGetHostDuplicatesCall) DoAndReturn(f func(context.Context, uuid.UUID) ([]db.HostDuplicateMatch, error)) *MockHostServicerGetHostDuplicatesCall {
+	c.Call = c.Call.DoAndReturn(f)
+	return c
+}
+
 // GetHostGroups mocks base method.
 func (m *MockHostServicer) GetHostGroups(ctx context.Context, hostID uuid.UUID) ([]db.HostGroupSummary, error) {
 	m.ctrl.T.Helper()
@@ -388,6 +465,84 @@ func (c *MockHostServicerGetHostGroupsCall) Do(f func(context.Context, uuid.UUID
 
 // DoAndReturn rewrite *gomock.Call.DoAndReturn
 func (c *MockHostServicerGetHostGroupsCall) DoAndReturn(f func(context.Context, uuid.UUID) ([]db.HostGroupSummary, error)) *MockHostServicerGetHostGroupsCall {
+	c.Call = c.Call.DoAndReturn(f)
+	return c
+}
+
+// GetHostIPHistory mocks base method.
+func (m *MockHostServicer) GetHostIPHistory(ctx context.Context, hostID uuid.UUID) ([]db.HostIPHistoryEntry, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetHostIPHistory", ctx, hostID)
+	ret0, _ := ret[0].([]db.HostIPHistoryEntry)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetHostIPHistory indicates an expected call of GetHostIPHistory.
+func (mr *MockHostServicerMockRecorder) GetHostIPHistory(ctx, hostID any) *MockHostServicerGetHostIPHistoryCall {
+	mr.mock.ctrl.T.Helper()
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetHostIPHistory", reflect.TypeOf((*MockHostServicer)(nil).GetHostIPHistory), ctx, hostID)
+	return &MockHostServicerGetHostIPHistoryCall{Call: call}
+}
+
+// MockHostServicerGetHostIPHistoryCall wrap *gomock.Call
+type MockHostServicerGetHostIPHistoryCall struct {
+	*gomock.Call
+}
+
+// Return rewrite *gomock.Call.Return
+func (c *MockHostServicerGetHostIPHistoryCall) Return(arg0 []db.HostIPHistoryEntry, arg1 error) *MockHostServicerGetHostIPHistoryCall {
+	c.Call = c.Call.Return(arg0, arg1)
+	return c
+}
+
+// Do rewrite *gomock.Call.Do
+func (c *MockHostServicerGetHostIPHistoryCall) Do(f func(context.Context, uuid.UUID) ([]db.HostIPHistoryEntry, error)) *MockHostServicerGetHostIPHistoryCall {
+	c.Call = c.Call.Do(f)
+	return c
+}
+
+// DoAndReturn rewrite *gomock.Call.DoAndReturn
+func (c *MockHostServicerGetHostIPHistoryCall) DoAndReturn(f func(context.Context, uuid.UUID) ([]db.HostIPHistoryEntry, error)) *MockHostServicerGetHostIPHistoryCall {
+	c.Call = c.Call.DoAndReturn(f)
+	return c
+}
+
+// GetHostMACConflicts mocks base method.
+func (m *MockHostServicer) GetHostMACConflicts(ctx context.Context, hostID uuid.UUID) ([]db.HostMACConflict, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetHostMACConflicts", ctx, hostID)
+	ret0, _ := ret[0].([]db.HostMACConflict)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetHostMACConflicts indicates an expected call of GetHostMACConflicts.
+func (mr *MockHostServicerMockRecorder) GetHostMACConflicts(ctx, hostID any) *MockHostServicerGetHostMACConflictsCall {
+	mr.mock.ctrl.T.Helper()
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetHostMACConflicts", reflect.TypeOf((*MockHostServicer)(nil).GetHostMACConflicts), ctx, hostID)
+	return &MockHostServicerGetHostMACConflictsCall{Call: call}
+}
+
+// MockHostServicerGetHostMACConflictsCall wrap *gomock.Call
+type MockHostServicerGetHostMACConflictsCall struct {
+	*gomock.Call
+}
+
+// Return rewrite *gomock.Call.Return
+func (c *MockHostServicerGetHostMACConflictsCall) Return(arg0 []db.HostMACConflict, arg1 error) *MockHostServicerGetHostMACConflictsCall {
+	c.Call = c.Call.Return(arg0, arg1)
+	return c
+}
+
+// Do rewrite *gomock.Call.Do
+func (c *MockHostServicerGetHostMACConflictsCall) Do(f func(context.Context, uuid.UUID) ([]db.HostMACConflict, error)) *MockHostServicerGetHostMACConflictsCall {
+	c.Call = c.Call.Do(f)
+	return c
+}
+
+// DoAndReturn rewrite *gomock.Call.DoAndReturn
+func (c *MockHostServicerGetHostMACConflictsCall) DoAndReturn(f func(context.Context, uuid.UUID) ([]db.HostMACConflict, error)) *MockHostServicerGetHostMACConflictsCall {
 	c.Call = c.Call.DoAndReturn(f)
 	return c
 }
@@ -589,6 +744,45 @@ func (c *MockHostServicerListTagsCall) DoAndReturn(f func(context.Context) ([]st
 	return c
 }
 
+// MergeHosts mocks base method.
+func (m *MockHostServicer) MergeHosts(ctx context.Context, targetID, sourceID uuid.UUID) (*db.MergeHostResult, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "MergeHosts", ctx, targetID, sourceID)
+	ret0, _ := ret[0].(*db.MergeHostResult)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// MergeHosts indicates an expected call of MergeHosts.
+func (mr *MockHostServicerMockRecorder) MergeHosts(ctx, targetID, sourceID any) *MockHostServicerMergeHostsCall {
+	mr.mock.ctrl.T.Helper()
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "MergeHosts", reflect.TypeOf((*MockHostServicer)(nil).MergeHosts), ctx, targetID, sourceID)
+	return &MockHostServicerMergeHostsCall{Call: call}
+}
+
+// MockHostServicerMergeHostsCall wrap *gomock.Call
+type MockHostServicerMergeHostsCall struct {
+	*gomock.Call
+}
+
+// Return rewrite *gomock.Call.Return
+func (c *MockHostServicerMergeHostsCall) Return(arg0 *db.MergeHostResult, arg1 error) *MockHostServicerMergeHostsCall {
+	c.Call = c.Call.Return(arg0, arg1)
+	return c
+}
+
+// Do rewrite *gomock.Call.Do
+func (c *MockHostServicerMergeHostsCall) Do(f func(context.Context, uuid.UUID, uuid.UUID) (*db.MergeHostResult, error)) *MockHostServicerMergeHostsCall {
+	c.Call = c.Call.Do(f)
+	return c
+}
+
+// DoAndReturn rewrite *gomock.Call.DoAndReturn
+func (c *MockHostServicerMergeHostsCall) DoAndReturn(f func(context.Context, uuid.UUID, uuid.UUID) (*db.MergeHostResult, error)) *MockHostServicerMergeHostsCall {
+	c.Call = c.Call.DoAndReturn(f)
+	return c
+}
+
 // ReclassifyDeviceType mocks base method.
 func (m *MockHostServicer) ReclassifyDeviceType(ctx context.Context, id uuid.UUID) (*db.Host, error) {
 	m.ctrl.T.Helper()
@@ -662,6 +856,45 @@ func (c *MockHostServicerRemoveHostTagsCall) Do(f func(context.Context, uuid.UUI
 
 // DoAndReturn rewrite *gomock.Call.DoAndReturn
 func (c *MockHostServicerRemoveHostTagsCall) DoAndReturn(f func(context.Context, uuid.UUID, []string) error) *MockHostServicerRemoveHostTagsCall {
+	c.Call = c.Call.DoAndReturn(f)
+	return c
+}
+
+// ResolveHostMACConflict mocks base method.
+func (m *MockHostServicer) ResolveHostMACConflict(ctx context.Context, hostID uuid.UUID, mac, action string) (*db.ResolveMACConflictResult, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ResolveHostMACConflict", ctx, hostID, mac, action)
+	ret0, _ := ret[0].(*db.ResolveMACConflictResult)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ResolveHostMACConflict indicates an expected call of ResolveHostMACConflict.
+func (mr *MockHostServicerMockRecorder) ResolveHostMACConflict(ctx, hostID, mac, action any) *MockHostServicerResolveHostMACConflictCall {
+	mr.mock.ctrl.T.Helper()
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ResolveHostMACConflict", reflect.TypeOf((*MockHostServicer)(nil).ResolveHostMACConflict), ctx, hostID, mac, action)
+	return &MockHostServicerResolveHostMACConflictCall{Call: call}
+}
+
+// MockHostServicerResolveHostMACConflictCall wrap *gomock.Call
+type MockHostServicerResolveHostMACConflictCall struct {
+	*gomock.Call
+}
+
+// Return rewrite *gomock.Call.Return
+func (c *MockHostServicerResolveHostMACConflictCall) Return(arg0 *db.ResolveMACConflictResult, arg1 error) *MockHostServicerResolveHostMACConflictCall {
+	c.Call = c.Call.Return(arg0, arg1)
+	return c
+}
+
+// Do rewrite *gomock.Call.Do
+func (c *MockHostServicerResolveHostMACConflictCall) Do(f func(context.Context, uuid.UUID, string, string) (*db.ResolveMACConflictResult, error)) *MockHostServicerResolveHostMACConflictCall {
+	c.Call = c.Call.Do(f)
+	return c
+}
+
+// DoAndReturn rewrite *gomock.Call.DoAndReturn
+func (c *MockHostServicerResolveHostMACConflictCall) DoAndReturn(f func(context.Context, uuid.UUID, string, string) (*db.ResolveMACConflictResult, error)) *MockHostServicerResolveHostMACConflictCall {
 	c.Call = c.Call.DoAndReturn(f)
 	return c
 }

@@ -1021,6 +1021,441 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/hosts/{id}/duplicates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List possible duplicate hosts
+         * @description Return other hosts sharing strong identity signals (MAC, mDNS/PTR, SSH key, TLS certificate)
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Host UUID */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["db.HostDuplicateMatch"][];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handlers.ErrorResponse"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handlers.ErrorResponse"];
+                    };
+                };
+                /** @description Internal Server Error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handlers.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hosts/{id}/duplicates/{otherId}/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Dismiss a duplicate host suggestion
+         * @description Mark two hosts as distinct so they are no longer suggested as duplicates
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Host UUID */
+                    id: string;
+                    /** @description Other host UUID */
+                    otherId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Dismissed */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handlers.ErrorResponse"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handlers.ErrorResponse"];
+                    };
+                };
+                /** @description Internal Server Error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handlers.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hosts/{id}/ip-history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get host IP history
+         * @description Return current and historical IP addresses observed for a host
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Host UUID */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["db.HostIPHistoryEntry"][];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handlers.ErrorResponse"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handlers.ErrorResponse"];
+                    };
+                };
+                /** @description Internal Server Error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handlers.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hosts/{id}/mac-conflicts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List host MAC conflicts
+         * @description Return unresolved conflicting MAC reports recorded at this host's IP
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Host UUID */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["db.HostMACConflict"][];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handlers.ErrorResponse"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handlers.ErrorResponse"];
+                    };
+                };
+                /** @description Internal Server Error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handlers.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hosts/{id}/mac-conflicts/{mac}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resolve a host MAC conflict
+         * @description Resolve a conflicting MAC as either the same host (update MAC) or a new host at this IP
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Host UUID */
+                    id: string;
+                    /** @description Conflicting MAC address */
+                    mac: string;
+                };
+                cookie?: never;
+            };
+            /** @description Resolution action */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["handlers.ResolveMACConflictRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["db.ResolveMACConflictResult"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handlers.ErrorResponse"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handlers.ErrorResponse"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handlers.ErrorResponse"];
+                    };
+                };
+                /** @description Internal Server Error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handlers.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hosts/{id}/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Merge a duplicate host into this host
+         * @description Merge source_host_id history, ports, banners, certs, groups, and tags into id and delete source
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Target host UUID to keep */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            /** @description Source host UUID to merge and delete */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["handlers.MergeHostRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["db.MergeHostResult"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handlers.ErrorResponse"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handlers.ErrorResponse"];
+                    };
+                };
+                /** @description Internal Server Error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handlers.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/hosts/{id}/os": {
         parameters: {
             query?: never;
@@ -2532,6 +2967,24 @@ export interface components {
             certificates?: components["schemas"]["db.ExpiringCertificate"][];
             days?: number;
         };
+        "db.HostDuplicateMatch": {
+            custom_name?: string;
+            first_seen?: string;
+            host_id?: string;
+            hostname?: string;
+            ip_address?: string;
+            ip_vacated?: boolean;
+            last_seen?: string;
+            mac_address?: string;
+            signals?: components["schemas"]["db.HostDuplicateSignal"][];
+            status?: string;
+            vendor?: string;
+        };
+        "db.HostDuplicateSignal": {
+            /** @enum {string} */
+            kind?: "mac" | "name" | "ssh_key" | "certificate";
+            values?: string[];
+        };
         "db.HostGroup": {
             color?: string;
             created_at?: string;
@@ -2548,6 +3001,21 @@ export interface components {
             id?: string;
             name?: string;
         };
+        "db.HostIPHistoryEntry": {
+            first_seen?: string;
+            host_id?: string;
+            id?: string;
+            ip_address?: string;
+            is_current?: boolean;
+            last_seen?: string;
+        };
+        "db.HostMACConflict": {
+            first_seen?: string;
+            host_id?: string;
+            last_seen?: string;
+            reported_mac?: string;
+            vendor?: string;
+        };
         "db.HostSNMPData": {
             collected_at?: string;
             host_id?: string;
@@ -2561,6 +3029,10 @@ export interface components {
             /** @description SysObjectID is the vendor's object identifier, e.g. ".1.3.6.1.4.1.9.1.1208". */
             sys_object_id?: string;
             sys_uptime_cs?: number;
+        };
+        "db.MergeHostResult": {
+            source_host_id?: string;
+            target_host_id?: string;
         };
         "db.Network": {
             active_host_count?: number;
@@ -2632,6 +3104,12 @@ export interface components {
             protocol?: string;
             service?: string;
             state?: string;
+        };
+        "db.ResolveMACConflictResult": {
+            /** @enum {string} */
+            action?: "same_host" | "new_host";
+            host_id?: string;
+            new_host_id?: string;
         };
         "db.SNMPCredentialSafe": {
             /** @description redactedSecret if set */
@@ -3191,6 +3669,8 @@ export interface components {
             /** @description IgnoreScanning is true when the host is excluded from automatic scans. */
             ignore_scanning?: boolean;
             ip_address?: string;
+            /** @description IPVacated is true when another host took over this host's last known IP. */
+            ip_vacated?: boolean;
             knowledge_score?: number;
             last_scan_id?: number;
             last_seen?: string;
@@ -3319,6 +3799,9 @@ export interface components {
             data?: components["schemas"]["logging.LogEntry"][];
             pagination?: components["schemas"]["handlers.PaginationMeta"];
         };
+        "handlers.MergeHostRequest": {
+            source_host_id?: string;
+        };
         "handlers.NameCandidateResponse": {
             name?: string;
             not_usable_reason?: string;
@@ -3438,6 +3921,10 @@ export interface components {
         };
         "handlers.RenameNetworkRequest": {
             new_name: string;
+        };
+        "handlers.ResolveMACConflictRequest": {
+            /** @enum {string} */
+            action?: "same_host" | "new_host";
         };
         "handlers.RevokedSessions": {
             revoked?: number;

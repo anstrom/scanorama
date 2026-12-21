@@ -434,6 +434,47 @@ definitions:
       days:
         type: integer
     type: object
+  db.HostDuplicateMatch:
+    properties:
+      custom_name:
+        type: string
+      first_seen:
+        type: string
+      host_id:
+        type: string
+      hostname:
+        type: string
+      ip_address:
+        type: string
+      ip_vacated:
+        type: boolean
+      last_seen:
+        type: string
+      mac_address:
+        type: string
+      signals:
+        items:
+          $ref: '#/definitions/db.HostDuplicateSignal'
+        type: array
+      status:
+        type: string
+      vendor:
+        type: string
+    type: object
+  db.HostDuplicateSignal:
+    properties:
+      kind:
+        enum:
+        - mac
+        - name
+        - ssh_key
+        - certificate
+        type: string
+      values:
+        items:
+          type: string
+        type: array
+    type: object
   db.HostGroup:
     properties:
       color:
@@ -463,6 +504,34 @@ definitions:
       name:
         type: string
     type: object
+  db.HostIPHistoryEntry:
+    properties:
+      first_seen:
+        type: string
+      host_id:
+        type: string
+      id:
+        type: string
+      ip_address:
+        type: string
+      is_current:
+        type: boolean
+      last_seen:
+        type: string
+    type: object
+  db.HostMACConflict:
+    properties:
+      first_seen:
+        type: string
+      host_id:
+        type: string
+      last_seen:
+        type: string
+      reported_mac:
+        type: string
+      vendor:
+        type: string
+    type: object
   db.HostSNMPData:
     properties:
       collected_at:
@@ -489,6 +558,13 @@ definitions:
         type: string
       sys_uptime_cs:
         type: integer
+    type: object
+  db.MergeHostResult:
+    properties:
+      source_host_id:
+        type: string
+      target_host_id:
+        type: string
     type: object
   db.Network:
     properties:
@@ -628,6 +704,18 @@ definitions:
       service:
         type: string
       state:
+        type: string
+    type: object
+  db.ResolveMACConflictResult:
+    properties:
+      action:
+        enum:
+        - same_host
+        - new_host
+        type: string
+      host_id:
+        type: string
+      new_host_id:
         type: string
     type: object
   db.SNMPCredentialSafe:
@@ -1718,6 +1806,10 @@ definitions:
         type: boolean
       ip_address:
         type: string
+      ip_vacated:
+        description: IPVacated is true when another host took over this host's last
+          known IP.
+        type: boolean
       knowledge_score:
         type: integer
       last_scan_id:
@@ -1925,6 +2017,11 @@ definitions:
         type: array
       pagination:
         $ref: '#/definitions/handlers.PaginationMeta'
+    type: object
+  handlers.MergeHostRequest:
+    properties:
+      source_host_id:
+        type: string
     type: object
   handlers.NameCandidateResponse:
     properties:
@@ -2173,6 +2270,14 @@ definitions:
         type: string
     required:
     - new_name
+    type: object
+  handlers.ResolveMACConflictRequest:
+    properties:
+      action:
+        enum:
+        - same_host
+        - new_host
+        type: string
     type: object
   handlers.RevokedSessions:
     properties:
@@ -5977,6 +6082,230 @@ paths:
       security:
       - ApiKeyAuth: []
       summary: Reclassify a host's device type now
+      tags:
+      - Hosts
+  /hosts/{id}/duplicates:
+    get:
+      description: Return other hosts sharing strong identity signals (MAC, mDNS/PTR,
+        SSH key, TLS certificate)
+      parameters:
+      - description: Host UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/db.HostDuplicateMatch'
+            type: array
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      summary: List possible duplicate hosts
+      tags:
+      - Hosts
+  /hosts/{id}/duplicates/{otherId}/dismiss:
+    post:
+      description: Mark two hosts as distinct so they are no longer suggested as duplicates
+      parameters:
+      - description: Host UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Other host UUID
+        in: path
+        name: otherId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: Dismissed
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      summary: Dismiss a duplicate host suggestion
+      tags:
+      - Hosts
+  /hosts/{id}/ip-history:
+    get:
+      description: Return current and historical IP addresses observed for a host
+      parameters:
+      - description: Host UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/db.HostIPHistoryEntry'
+            type: array
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      summary: Get host IP history
+      tags:
+      - Hosts
+  /hosts/{id}/mac-conflicts:
+    get:
+      description: Return unresolved conflicting MAC reports recorded at this host's
+        IP
+      parameters:
+      - description: Host UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/db.HostMACConflict'
+            type: array
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      summary: List host MAC conflicts
+      tags:
+      - Hosts
+  /hosts/{id}/mac-conflicts/{mac}/resolve:
+    post:
+      consumes:
+      - application/json
+      description: Resolve a conflicting MAC as either the same host (update MAC)
+        or a new host at this IP
+      parameters:
+      - description: Host UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Conflicting MAC address
+        in: path
+        name: mac
+        required: true
+        type: string
+      - description: Resolution action
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.ResolveMACConflictRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/db.ResolveMACConflictResult'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      summary: Resolve a host MAC conflict
+      tags:
+      - Hosts
+  /hosts/{id}/merge:
+    post:
+      consumes:
+      - application/json
+      description: Merge source_host_id history, ports, banners, certs, groups, and
+        tags into id and delete source
+      parameters:
+      - description: Target host UUID to keep
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Source host UUID to merge and delete
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.MergeHostRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/db.MergeHostResult'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      summary: Merge a duplicate host into this host
       tags:
       - Hosts
   /hosts/{id}/os:
