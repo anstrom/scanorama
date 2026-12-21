@@ -282,27 +282,30 @@ func (r *DeviceRepository) UpsertSuggestion(
 
 // AcceptSuggestion attaches the host to the device and deletes the suggestion.
 func (r *DeviceRepository) AcceptSuggestion(ctx context.Context, suggestionID uuid.UUID) error {
-	var hostID, deviceID uuid.UUID
-	err := r.db.QueryRowContext(ctx,
-		`SELECT host_id, device_id FROM device_suggestions WHERE id = $1 AND dismissed = FALSE`,
-		suggestionID).Scan(&hostID, &deviceID)
+	// Consume the suggestion and check the host at write time in one statement.
+	// A missing suggestion returns no row. A VIP consumes it without attaching.
+	const q = `
+		WITH suggestion AS (
+			DELETE FROM device_suggestions WHERE id = $1 AND dismissed = FALSE
+			RETURNING host_id, device_id
+		), attached AS (
+			UPDATE hosts h SET device_id = s.device_id
+			FROM suggestion s WHERE h.id = s.host_id AND NOT h.is_vip
+			RETURNING h.id
+		)
+		SELECT EXISTS (SELECT 1 FROM attached) FROM suggestion`
+	var attached bool
+	err := r.db.QueryRowContext(ctx, q, suggestionID).Scan(&attached)
 	if stderrors.Is(err, sql.ErrNoRows) {
 		return errors.NewScanError(errors.CodeNotFound, "suggestion not found")
 	}
 	if err != nil {
-		return sanitizeDBError("get suggestion for accept", err)
+		return sanitizeDBError("accept suggestion", err)
 	}
-	// Check the flag at write time, even for suggestions made before the host was marked.
-	res, err := r.db.ExecContext(ctx,
-		`UPDATE hosts SET device_id = $1 WHERE id = $2 AND NOT is_vip`, deviceID, hostID)
-	if err != nil {
-		return sanitizeDBError("attach suggested host", err)
+	if !attached {
+		return errors.NewDatabaseError(errors.CodeConflict, "cannot attach a VIP to a device from a suggestion")
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return errors.NewScanError(errors.CodeNotFound, "suggestion no longer applicable")
-	}
-	_, err = r.db.ExecContext(ctx, `DELETE FROM device_suggestions WHERE id = $1`, suggestionID)
-	return sanitizeDBError("delete accepted suggestion", err)
+	return nil
 }
 
 // DismissSuggestion marks a suggestion as dismissed.

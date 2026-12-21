@@ -5842,6 +5842,15 @@ export interface operations {
                     "*/*": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
+            /** @description Host is a VIP */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
             /** @description Internal Server Error */
             500: {
                 headers: {
