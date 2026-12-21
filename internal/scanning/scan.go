@@ -5,6 +5,7 @@ package scanning
 
 import (
 	"context"
+	"encoding/json"
 	stderrors "errors"
 	"fmt"
 	"log/slog"
@@ -546,6 +547,8 @@ func buildTimingOption(timing string) nmap.Option {
 
 // convertNmapResults converts nmap results to our internal format.
 func convertNmapResults(result *nmap.Run, scanResult *ScanResult) {
+	scanResult.NmapVersion = result.Version
+
 	// Convert stats
 	scanResult.Stats = HostStats{
 		Up:    result.Stats.Hosts.Up,
@@ -850,8 +853,10 @@ func storeScanResults(
 ) error {
 	logging.Debug("Storing scan results", "targets", config.Targets)
 
-	statsJSON := fmt.Sprintf(`{"hosts_up": %d, "hosts_down": %d, "total_hosts": %d, "duration_seconds": %d}`,
-		result.Stats.Up, result.Stats.Down, result.Stats.Total, int(result.Duration.Seconds()))
+	statsJSON, err := scanStatsJSON(result)
+	if err != nil {
+		return err
+	}
 
 	jobRepo := db.NewScanJobRepository(database)
 
@@ -867,7 +872,6 @@ func storeScanResults(
 			logging.Warn("Failed to update scan job stats", "job_id", jobID, "error", err)
 		}
 	} else {
-		var err error
 		jobID, err = createAdhocScanJob(ctx, database, jobRepo, config, result, statsJSON)
 		if err != nil {
 			return err
@@ -908,6 +912,32 @@ func storeScanResults(
 	go enrichThenReEvaluate(database, hostIDs, enrichers...)
 
 	return nil
+}
+
+// scanStats is the scan_stats JSON stored on a scan job.
+type scanStats struct {
+	HostsUp         int    `json:"hosts_up"`
+	HostsDown       int    `json:"hosts_down"`
+	TotalHosts      int    `json:"total_hosts"`
+	DurationSeconds int    `json:"duration_seconds"`
+	NmapVersion     string `json:"nmap_version,omitempty"`
+}
+
+// scanStatsJSON encodes result's summary for scan_jobs.scan_stats. It
+// records the nmap version so a service or OS guess can be traced to the
+// fingerprint databases that produced it.
+func scanStatsJSON(result *ScanResult) (string, error) {
+	b, err := json.Marshal(scanStats{
+		HostsUp:         result.Stats.Up,
+		HostsDown:       result.Stats.Down,
+		TotalHosts:      result.Stats.Total,
+		DurationSeconds: int(result.Duration.Seconds()),
+		NmapVersion:     result.NmapVersion,
+	})
+	if err != nil {
+		return "", fmt.Errorf("encode scan stats: %w", err)
+	}
+	return string(b), nil
 }
 
 // enrichThenReEvaluate runs the enrichment tasks concurrently and, once all
