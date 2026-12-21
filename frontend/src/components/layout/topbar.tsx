@@ -23,7 +23,10 @@ function wsDotClass(status: WsStatus): string {
   }
 }
 
-function wsLabel(status: WsStatus): string {
+function wsLabel(status: WsStatus, signInRequired: boolean): string {
+  // The socket stays closed while the sign-in prompt is open; that is not an
+  // outage, so don't call it one.
+  if (signInRequired && status === "disconnected") return "Sign-in required";
   switch (status) {
     case "connected":
       return "Live";
@@ -68,7 +71,7 @@ export function Topbar({ title }: TopbarProps) {
   const { data: health } = useHealth();
   const isHealthy = health?.status === "healthy";
   const wsStatus = useWsStatus();
-  const { signedIn, user } = useAuth();
+  const { signedIn, user, authRequired } = useAuth();
 
   return (
     <header className="flex items-center justify-between h-12 px-4 border-b border-border bg-surface">
@@ -100,7 +103,7 @@ export function Topbar({ title }: TopbarProps) {
               wsStatus === "error" && "text-danger",
             )}
           >
-            {wsLabel(wsStatus)}
+            {wsLabel(wsStatus, authRequired)}
           </span>
         </div>
 
