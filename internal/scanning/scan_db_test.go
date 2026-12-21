@@ -425,6 +425,59 @@ func TestGetOrCreateHostSafely_ExistingHost(t *testing.T) {
 	assert.Equal(t, firstID, secondHost.ID, "should return same host ID")
 }
 
+// TestPersistOSData_KeepsMACChangedSinceUpsert is the regression test for an
+// OS write restoring a stale MAC: the host's router MAC changes between the
+// scan's UpsertForScan and its OS write, and the OS write must keep the new
+// MAC, its vendor and its arp_router source.
+func TestPersistOSData_KeepsMACChangedSinceUpsert(t *testing.T) {
+	database := setupTestDB(t)
+	if database == nil {
+		return
+	}
+	ctx := context.Background()
+	hostRepo := db.NewHostRepository(database)
+	const (
+		ip   = "10.48.2.20"
+		macA = "bc:24:11:00:20:0a"
+		macB = "fc:ff:ff:00:20:0b"
+	)
+	cleanupHost(t, database, ip)
+
+	ipAddr := db.IPAddr{IP: net.ParseIP(ip)}
+	created, err := hostRepo.UpsertForScan(ctx, ipAddr, db.HostStatusUp, "")
+	require.NoError(t, err)
+	outcome, err := hostRepo.SetRouterARPMAC(ctx, created.ID, ip, macA, "Proxmox Server Solutions GmbH")
+	require.NoError(t, err)
+	require.Equal(t, db.RouterARPStored, outcome)
+
+	// The scan reads the host: MAC A.
+	snapshot, err := getOrCreateHostSafely(ctx, database, hostRepo, ipAddr, &Host{Address: ip, Status: "up"})
+	require.NoError(t, err)
+	require.NotNil(t, snapshot.MACAddress)
+	require.Equal(t, macA, snapshot.MACAddress.String())
+
+	// Meanwhile the router reports MAC B and the conflict is accepted.
+	outcome, err = hostRepo.SetRouterARPMAC(ctx, created.ID, ip, macB, "")
+	require.NoError(t, err)
+	require.Equal(t, db.RouterARPConflict, outcome)
+	_, err = hostRepo.ResolveHostMACConflict(ctx, created.ID, macB, db.MACConflictActionSameHost)
+	require.NoError(t, err)
+
+	// The scan then writes its OS match from the snapshot.
+	persistOSData(ctx, hostRepo, snapshot, &Host{Address: ip, OSName: "Linux 6.1", OSFamily: "linux"})
+
+	got, err := hostRepo.GetHost(ctx, created.ID)
+	require.NoError(t, err)
+	require.NotNil(t, got.MACAddress)
+	assert.Equal(t, macB, got.MACAddress.String(), "the OS write keeps the MAC set since the scan read the host")
+	require.NotNil(t, got.MACSource)
+	assert.Equal(t, db.MACSourceRouterARP, *got.MACSource)
+	assert.Nil(t, got.Vendor, "MAC B has no vendor; MAC A's is not restored")
+	require.NotNil(t, got.OSName)
+	assert.Equal(t, "Linux 6.1", *got.OSName, "the OS fields are written")
+	assert.Equal(t, macA, snapshot.MACAddress.String(), "the caller's host is left as it was read")
+}
+
 // TestStoreScanResults_ScanIDRoundTrip verifies the critical invariant that
 // when a ScanID is passed to storeScanResults the resulting port_scans rows
 // are stored with that exact job_id, so GetScanResults can retrieve them.

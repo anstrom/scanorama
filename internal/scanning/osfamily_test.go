@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"testing"
 
 	"github.com/DATA-DOG/go-sqlmock"
@@ -145,6 +146,32 @@ func TestPersistOSData_AmbiguousRescanClearsPreviousGuess(t *testing.T) {
 
 	persistOSData(context.Background(), db.NewHostRepository(database), row, host)
 	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+// The OS write leaves the MAC and vendor out: the host as UpsertForScan read
+// it may be stale, and nil keeps the stored MAC, vendor and mac_source.
+func TestPersistOSData_LeavesMACAndVendorOut(t *testing.T) {
+	database, mock, cleanup := newMockScanDB(t)
+	defer cleanup()
+
+	mac, err := net.ParseMAC("bc:24:11:00:00:01")
+	require.NoError(t, err)
+	vendor := "Proxmox Server Solutions GmbH"
+	row := &db.Host{MACAddress: &db.MACAddr{HardwareAddr: mac}, Vendor: &vendor}
+	host := &Host{Address: "192.168.0.115", OSName: "Linux 6.1", OSFamily: "linux"}
+
+	anyArg := sqlmock.AnyArg()
+	mock.ExpectQuery(`ON CONFLICT`).
+		WithArgs(anyArg, anyArg, anyArg, nil, nil,
+			"linux", "Linux 6.1", anyArg, anyArg, anyArg, anyArg,
+			anyArg, anyArg, anyArg, anyArg).
+		WillReturnRows(sqlmock.NewRows([]string{"first_seen", "last_seen"}))
+
+	persistOSData(context.Background(), db.NewHostRepository(database), row, host)
+	require.NoError(t, mock.ExpectationsWereMet())
+	require.NotNil(t, row.MACAddress, "the caller's host keeps its MAC")
+	assert.Equal(t, "bc:24:11:00:00:01", row.MACAddress.String())
+	assert.Equal(t, &vendor, row.Vendor)
 }
 
 func TestConvertNmapHost_SameNormalizedFamily(t *testing.T) {
