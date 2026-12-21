@@ -836,7 +836,7 @@ func (r *HostRepository) GetHost(ctx context.Context, id uuid.UUID) (*Host, erro
 	// Convert IP address and apply nullable fields via helper.
 	host.IPAddress = IPAddr{IP: net.ParseIP(vars.ipAddress)}
 	applyHostScanVars(host, vars)
-	if !host.IsVIP && host.MACAddress != nil {
+	if !host.IsVIP && !host.IPVacated && host.MACAddress != nil {
 		if protocol := macidentity.VirtualRouterProtocol(host.MACAddress.HardwareAddr); protocol != "" {
 			host.VIPHint = "Virtual MAC prefix (" + protocol + ")"
 		}
@@ -865,15 +865,14 @@ func (r *HostRepository) UpdateHost(ctx context.Context, id uuid.UUID, input Upd
 	}
 	defer rollbackTx(tx)
 
-	// Check if the host exists.
-	var exists bool
-	err = tx.QueryRowContext(ctx,
-		"SELECT EXISTS(SELECT 1 FROM hosts WHERE id = $1)", id).Scan(&exists)
-	if err != nil {
-		return nil, sanitizeDBError("check host existence", err)
-	}
-	if !exists {
+	// Serialize VIP transitions with discovery and other edits.
+	var wasVIP bool
+	err = tx.QueryRowContext(ctx, "SELECT is_vip FROM hosts WHERE id = $1 FOR UPDATE", id).Scan(&wasVIP)
+	if stderrors.Is(err, sql.ErrNoRows) {
 		return nil, errors.ErrNotFoundWithID("host", id.String())
+	}
+	if err != nil {
+		return nil, sanitizeDBError("lock host for update", err)
 	}
 
 	// Build dynamic SET clause from non-nil pointer fields.
@@ -903,9 +902,17 @@ func (r *HostRepository) UpdateHost(ctx context.Context, id uuid.UUID, input Upd
 		return nil, sanitizeDBError("update host", err)
 	}
 
-	if input.IsVIP != nil && *input.IsVIP {
+	switch {
+	case input.IsVIP != nil && *input.IsVIP:
 		if _, err = tx.ExecContext(ctx, `DELETE FROM host_mac_conflicts WHERE host_id = $1`, id); err != nil {
 			return nil, sanitizeDBError("clear VIP MAC conflicts", err)
+		}
+	case input.IsVIP != nil && wasVIP:
+		// Only the current MAC can identify the host once the address stops floating.
+		const pruneMACs = `DELETE FROM host_known_macs m USING hosts h
+			WHERE m.host_id = h.id AND h.id = $1 AND m.mac_address IS DISTINCT FROM h.mac_address`
+		if _, err = tx.ExecContext(ctx, pruneMACs, id); err != nil {
+			return nil, sanitizeDBError("clear former VIP MACs", err)
 		}
 	}
 

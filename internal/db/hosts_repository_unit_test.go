@@ -347,8 +347,8 @@ func TestUpdateHost_Unit(t *testing.T) {
 	t.Run("not found returns CodeNotFound", func(t *testing.T) {
 		db, mock := newMockDB(t)
 		mock.ExpectBegin()
-		mock.ExpectQuery(`SELECT EXISTS`).
-			WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
+		mock.ExpectQuery(`SELECT is_vip FROM hosts`).
+			WillReturnRows(sqlmock.NewRows([]string{"is_vip"}))
 		mock.ExpectRollback()
 
 		hostname := "srv"
@@ -360,8 +360,8 @@ func TestUpdateHost_Unit(t *testing.T) {
 	t.Run("empty input returns validation error without hitting DB", func(t *testing.T) {
 		db, mock := newMockDB(t)
 		mock.ExpectBegin()
-		mock.ExpectQuery(`SELECT EXISTS`).
-			WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+		mock.ExpectQuery(`SELECT is_vip FROM hosts`).
+			WillReturnRows(sqlmock.NewRows([]string{"is_vip"}).AddRow(false))
 		mock.ExpectRollback()
 
 		_, err := NewHostRepository(db).UpdateHost(context.Background(), id, UpdateHostInput{})
@@ -373,8 +373,8 @@ func TestUpdateHost_Unit(t *testing.T) {
 		db, mock := newMockDB(t)
 		hostname := "new-host"
 		mock.ExpectBegin()
-		mock.ExpectQuery(`SELECT EXISTS`).
-			WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+		mock.ExpectQuery(`SELECT is_vip FROM hosts`).
+			WillReturnRows(sqlmock.NewRows([]string{"is_vip"}).AddRow(false))
 		mock.ExpectExec(`UPDATE hosts`).WillReturnError(fmt.Errorf("constraint violation"))
 		mock.ExpectRollback()
 
@@ -387,8 +387,8 @@ func TestUpdateHost_Unit(t *testing.T) {
 		db, mock := newMockDB(t)
 		empty := ""
 		mock.ExpectBegin()
-		mock.ExpectQuery(`SELECT EXISTS`).
-			WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+		mock.ExpectQuery(`SELECT is_vip FROM hosts`).
+			WillReturnRows(sqlmock.NewRows([]string{"is_vip"}).AddRow(false))
 		mock.ExpectExec(`UPDATE hosts SET hostname = NULL WHERE id = \$1`).
 			WithArgs(id).
 			WillReturnError(fmt.Errorf("stop after update"))
@@ -403,8 +403,8 @@ func TestUpdateHost_Unit(t *testing.T) {
 		db, mock := newMockDB(t)
 		hostname := "web-01"
 		mock.ExpectBegin()
-		mock.ExpectQuery(`SELECT EXISTS`).
-			WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+		mock.ExpectQuery(`SELECT is_vip FROM hosts`).
+			WillReturnRows(sqlmock.NewRows([]string{"is_vip"}).AddRow(false))
 		mock.ExpectExec(`UPDATE hosts SET hostname = \$1 WHERE id = \$2`).
 			WithArgs(hostname, id).
 			WillReturnError(fmt.Errorf("stop after update"))
@@ -419,8 +419,8 @@ func TestUpdateHost_Unit(t *testing.T) {
 		db, mock := newMockDB(t)
 		empty := ""
 		mock.ExpectBegin()
-		mock.ExpectQuery(`SELECT EXISTS`).
-			WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+		mock.ExpectQuery(`SELECT is_vip FROM hosts`).
+			WillReturnRows(sqlmock.NewRows([]string{"is_vip"}).AddRow(false))
 		mock.ExpectExec(`UPDATE hosts SET notes = NULL WHERE id = \$1`).
 			WithArgs(id).
 			WillReturnError(fmt.Errorf("stop after update"))
@@ -435,8 +435,8 @@ func TestUpdateHost_Unit(t *testing.T) {
 		db, mock := newMockDB(t)
 		notes := "rack 4"
 		mock.ExpectBegin()
-		mock.ExpectQuery(`SELECT EXISTS`).
-			WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+		mock.ExpectQuery(`SELECT is_vip FROM hosts`).
+			WillReturnRows(sqlmock.NewRows([]string{"is_vip"}).AddRow(false))
 		mock.ExpectExec(`UPDATE hosts SET notes = \$1 WHERE id = \$2`).
 			WithArgs(notes, id).
 			WillReturnError(fmt.Errorf("stop after update"))
@@ -452,8 +452,8 @@ func TestUpdateHost_Unit(t *testing.T) {
 		hostname := "web-01"
 		notes := "rack 4"
 		mock.ExpectBegin()
-		mock.ExpectQuery(`SELECT EXISTS`).
-			WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+		mock.ExpectQuery(`SELECT is_vip FROM hosts`).
+			WillReturnRows(sqlmock.NewRows([]string{"is_vip"}).AddRow(false))
 		mock.ExpectExec(
 			`UPDATE hosts SET hostname = \$1, notes = \$2 WHERE id = \$3`).
 			WithArgs(hostname, notes, id).
@@ -466,16 +466,16 @@ func TestUpdateHost_Unit(t *testing.T) {
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 
-	t.Run("existence check error is wrapped", func(t *testing.T) {
+	t.Run("row lock error is wrapped", func(t *testing.T) {
 		db, mock := newMockDB(t)
 		mock.ExpectBegin()
-		mock.ExpectQuery(`SELECT EXISTS`).WillReturnError(fmt.Errorf("db error"))
+		mock.ExpectQuery(`SELECT is_vip FROM hosts`).WillReturnError(fmt.Errorf("db error"))
 		mock.ExpectRollback()
 
 		hostname := "x"
 		_, err := NewHostRepository(db).UpdateHost(context.Background(), id, UpdateHostInput{Hostname: &hostname})
 		require.Error(t, err)
-		assert.Contains(t, err.Error(), "check host existence")
+		assert.Contains(t, err.Error(), "lock host for update")
 	})
 }
 
@@ -807,8 +807,8 @@ func TestUpdateHost_VIPCleanupFailureRollsBack(t *testing.T) {
 	database, mock := newMockDB(t)
 	id, flag := uuid.New(), true
 	mock.ExpectBegin()
-	mock.ExpectQuery("SELECT EXISTS").WithArgs(id).
-		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+	mock.ExpectQuery("SELECT is_vip FROM hosts").WithArgs(id).
+		WillReturnRows(sqlmock.NewRows([]string{"is_vip"}).AddRow(false))
 	mock.ExpectExec("UPDATE hosts SET is_vip").WithArgs(true, id).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec("DELETE FROM host_mac_conflicts").WithArgs(id).WillReturnError(context.Canceled)

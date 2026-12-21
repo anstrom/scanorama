@@ -174,10 +174,7 @@ func TestRecordDiscoveredHost_VIPFollowsIP(t *testing.T) {
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec("INSERT INTO host_ip_history").WithArgs(id, ip, true).
 		WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectExec("INSERT INTO host_known_macs").WithArgs(id, mac).
-		WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectExec("DELETE FROM host_mac_conflicts").WithArgs(id, mac).
-		WillReturnResult(sqlmock.NewResult(0, 0))
+	// Backing node MACs are observations only, never VIP identity.
 	mock.ExpectCommit()
 	out, err := NewDiscoveryRepository(database).RecordDiscoveredHost(context.Background(), &DiscoveredHost{
 		IPAddress: ip, MACAddress: mac, Status: HostStatusUp, Method: DiscoveryMethodARP, Vendor: "Beta",

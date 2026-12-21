@@ -136,7 +136,7 @@ func (r *DiscoveryRepository) recordSightingAtOccupiedIP(
 		return SightingOutcome{}, err
 	}
 	if sameHost {
-		return SightingOutcome{}, updateOccupiedHostSighting(ctx, tx, incumbent.id, h, incomingMAC)
+		return SightingOutcome{}, updateOccupiedHostSighting(ctx, tx, incumbent, h, incomingMAC)
 	}
 
 	// Different MAC at an occupied IP. If the MAC uniquely identifies another
@@ -258,7 +258,7 @@ func isSameHostMAC(ctx context.Context, tx *sqlx.Tx, incumbent occupiedHost, inc
 }
 
 func updateOccupiedHostSighting(
-	ctx context.Context, tx *sqlx.Tx, hostID uuid.UUID, h *DiscoveredHost, incomingMAC string,
+	ctx context.Context, tx *sqlx.Tx, incumbent occupiedHost, h *DiscoveredHost, incomingMAC string,
 ) error {
 	const updateQuery = `
 		UPDATE hosts SET
@@ -284,20 +284,21 @@ func updateOccupiedHostSighting(
 				ELSE response_time_avg_ms END
 		WHERE id = $1`
 	args := h.args()
-	args[0] = hostID
+	args[0] = incumbent.id
 	if _, err := tx.ExecContext(ctx, updateQuery, args...); err != nil {
 		return sanitizeDBError("update discovered host", err)
 	}
-	if err := upsertHostIPHistory(ctx, tx, hostID, h.IPAddress, true); err != nil {
+	if err := upsertHostIPHistory(ctx, tx, incumbent.id, h.IPAddress, true); err != nil {
 		return err
 	}
-	if incomingMAC != "" {
-		if err := upsertHostKnownMAC(ctx, tx, hostID, incomingMAC); err != nil {
+	// A VIP's current MAC identifies its backing node, not the floating address.
+	if !incumbent.isVIP && incomingMAC != "" {
+		if err := upsertHostKnownMAC(ctx, tx, incumbent.id, incomingMAC); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx,
 			`DELETE FROM host_mac_conflicts WHERE host_id = $1 AND reported_mac = $2::macaddr`,
-			hostID, incomingMAC,
+			incumbent.id, incomingMAC,
 		); err != nil {
 			return sanitizeDBError("clear matching mac conflict", err)
 		}
