@@ -117,6 +117,7 @@ func (r *DiscoveryRepository) UpdateDiscoveredHost(ctx context.Context, h *Disco
 					discovery_count = COALESCE(discovery_count, 0) + 1,
 					vendor = COALESCE($4, vendor),
 					mac_address = COALESCE($5::macaddr, mac_address),
+					mac_source = CASE WHEN $5::macaddr IS NOT NULL THEN 'arp' ELSE mac_source END,
 					timeout_count = 0,
 					response_time_ms = CASE WHEN $6::integer IS NOT NULL THEN $6::integer ELSE response_time_ms END,
 					response_time_min_ms = CASE WHEN $6::integer IS NOT NULL
@@ -139,9 +140,10 @@ func (r *DiscoveryRepository) UpdateDiscoveredHost(ctx context.Context, h *Disco
 func (r *DiscoveryRepository) InsertDiscoveredHost(ctx context.Context, h *DiscoveredHost) error {
 	insertQuery := `
 				INSERT INTO hosts (ip_address, status, discovery_method, first_seen, last_seen, discovery_count,
-				                   vendor, mac_address,
+				                   vendor, mac_address, mac_source,
 				                   response_time_ms, response_time_min_ms, response_time_max_ms, response_time_avg_ms)
-				VALUES ($1, $2, $3, NOW(), NOW(), 1, $4, $5::macaddr, $6, $6, $6, $6)`
+				VALUES ($1, $2, $3, NOW(), NOW(), 1, $4, $5::macaddr,
+				        CASE WHEN $5::macaddr IS NOT NULL THEN 'arp' END, $6, $6, $6, $6)`
 
 	_, err := r.db.ExecContext(ctx, insertQuery, h.args()...)
 	return err

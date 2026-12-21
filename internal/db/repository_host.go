@@ -55,6 +55,10 @@ func (r *HostRepository) CreateOrUpdate(ctx context.Context, host *Host) error {
 		DO UPDATE SET
 			hostname = EXCLUDED.hostname,
 			mac_address = COALESCE(EXCLUDED.mac_address, hosts.mac_address),
+			-- Scans write back the MAC they read, so only a new MAC is a local sighting.
+			mac_source = CASE
+				WHEN EXCLUDED.mac_address IS NOT NULL AND EXCLUDED.mac_address IS DISTINCT FROM hosts.mac_address
+				THEN 'arp' ELSE hosts.mac_source END,
 			vendor = COALESCE(EXCLUDED.vendor, hosts.vendor),
 			-- A manual OS survives scans; os_details still records nmap's match.
 			os_family = CASE WHEN hosts.os_source = 'manual' THEN hosts.os_family
