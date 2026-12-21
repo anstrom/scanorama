@@ -40,7 +40,7 @@ const maxBatchHostsQuery = 500
 // for a specific host.
 type ScanStage struct {
 	// Stage is the recommended next step; skip means nothing is needed.
-	Stage string `json:"stage" enums:"os_detection,port_expansion,service_scan,identity_enrichment,device_identification,refresh,skip"` //nolint:lll // swagger enum list
+	Stage string `json:"stage" enums:"os_detection,port_expansion,service_scan,identity_enrichment,device_identification,full_tcp,refresh,skip"` //nolint:lll // swagger enum list
 	// ScanType is the nmap scan type to use.
 	ScanType string `json:"scan_type"`
 	// Ports is the port specification.
@@ -155,6 +155,9 @@ const (
 	// stageDeviceIdentification probes the device type classifier's ports
 	// on a host whose type is unknown or low confidence.
 	stageDeviceIdentification = "device_identification"
+	// stageFullTCP scans all 65535 TCP ports on genuinely fast, non-filtered
+	// hosts when opt-in full TCP follow-ups are enabled or explicitly batched.
+	stageFullTCP = "full_tcp"
 )
 
 // Device identification stage tuning.
@@ -253,6 +256,10 @@ type SmartScanService struct {
 	// Overridable in tests.
 	tier0EnrichFn func(ctx context.Context, database *db.DB, hosts []*db.Host)
 
+	// fullTCPTimingFn reads the host's latest scan timing and TCP port-state
+	// breakdown to decide Full TCP eligibility. Nil disables timing lookup.
+	fullTCPTimingFn func(ctx context.Context, hostID uuid.UUID) (db.HostFullTCPTiming, error)
+
 	// auto-progression: re-queue hosts whose knowledge score is still below
 	// threshold after a scan completes. Disabled by default (opt-in).
 	autoProgressEnabled   bool
@@ -317,6 +324,7 @@ func NewSmartScanService(
 	svc.failUnqueuedFn = svc.smartRepo.FailUnqueuedScan
 	svc.hostByIPFn = hostRepo.GetByIP
 	svc.tier0EnrichFn = runTier0Enrichment
+	svc.fullTCPTimingFn = svc.smartRepo.HostFullTCPTiming
 	return svc
 }
 
@@ -876,6 +884,9 @@ func (s *SmartScanService) evaluateBatchHost(
 	if filter.Stage == stageDeviceIdentification {
 		return s.evaluateDeviceIdentification(ctx, host, excluded), nil
 	}
+	if filter.Stage == stageFullTCP {
+		return s.evaluateFullTCP(ctx, host, excluded), nil
+	}
 	return s.evaluateHost(ctx, host, excluded)
 }
 
@@ -959,13 +970,15 @@ func (s *SmartScanService) ReEvaluateHosts(_ *db.DB, hostIDs []uuid.UUID) {
 		}
 		s.logger.Debug("Post-scan stage evaluation", "host_id", id, "stage", stage.Stage, "reason", stage.Reason)
 
-		if !s.autoProgressEnabled || stage.Stage == stageSkip {
+		if !s.autoProgressEnabled {
 			continue
 		}
-		if host.KnowledgeScore >= s.autoProgressThreshold {
-			continue
+		if stage.Stage != stageSkip && host.KnowledgeScore < s.autoProgressThreshold {
+			if s.autoQueueStage(ctx, host, stage) || s.stageInFlight(ctx, host, stage.Stage) {
+				continue
+			}
 		}
-		s.autoQueueStage(ctx, host, stage)
+		s.maybeAutoQueueFullTCP(ctx, host, excluded)
 	}
 }
 
@@ -981,6 +994,12 @@ func (s *SmartScanService) ReEvaluateHosts(_ *db.DB, hostIDs []uuid.UUID) {
 // post-scan hooks in this process, which is the only place auto scans are
 // queued from.
 func (s *SmartScanService) autoQueueStage(ctx context.Context, host *db.Host, stage *ScanStage) bool {
+	return s.autoQueueStageWithWindow(ctx, host, stage, s.effectiveAutoWindow())
+}
+
+func (s *SmartScanService) autoQueueStageWithWindow(
+	ctx context.Context, host *db.Host, stage *ScanStage, window time.Duration,
+) bool {
 	id := host.ID
 	ip := host.IPAddress.String()
 
@@ -994,7 +1013,7 @@ func (s *SmartScanService) autoQueueStage(ctx context.Context, host *db.Host, st
 			"host_id", id, "max_per_window", s.autoProgressMaxPerWin)
 		return false
 	}
-	if s.stageInFlight(ctx, host, stage.Stage) || s.stageTaken(ctx, ip, stage.Stage) {
+	if s.stageInFlight(ctx, host, stage.Stage) || s.stageTakenWithin(ctx, ip, stage.Stage, window) {
 		s.logger.Debug("Auto-progression skipped: stage already queued or tried",
 			"host_id", id, "stage", stage.Stage)
 		return false
@@ -1015,15 +1034,16 @@ func (s *SmartScanService) effectiveAutoWindow() time.Duration {
 	return time.Duration(AutoProgressDefaultWindowHours) * time.Hour
 }
 
-// stageTaken reports whether a smart scan of stage for hostIP is pending or
-// running, or ran within the auto-progression window. On a query
-// error it reports true: skipping one follow-up scan is cheaper than queuing
-// duplicates.
-func (s *SmartScanService) stageTaken(ctx context.Context, hostIP, stage string) bool {
+// stageTakenWithin reports whether a smart scan of stage for hostIP is pending
+// or running, or ran within window. On a query error it reports true: skipping
+// one follow-up scan is cheaper than queuing duplicates.
+func (s *SmartScanService) stageTakenWithin(
+	ctx context.Context, hostIP, stage string, window time.Duration,
+) bool {
 	if s.stageTakenFn == nil {
 		return false
 	}
-	taken, err := s.stageTakenFn(ctx, smartScanName(hostIP, stage), time.Now().Add(-s.effectiveAutoWindow()))
+	taken, err := s.stageTakenFn(ctx, smartScanName(hostIP, stage), time.Now().Add(-window))
 	if err != nil {
 		s.logger.Warn("Auto-progression skipped: stage check failed", "host", hostIP, "stage", stage, "error", err)
 		return true

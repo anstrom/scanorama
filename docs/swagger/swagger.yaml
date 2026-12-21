@@ -3092,14 +3092,16 @@ definitions:
       os_family:
         type: string
       stage:
-        description: Stage limits the batch to one stage; empty means every eligible
-          stage.
+        description: |-
+          Stage limits the batch to one stage; empty runs standard gap stages
+          (full_tcp is opt-in and only runs in a batch when explicitly requested).
         enum:
         - os_detection
         - port_expansion
         - service_scan
         - identity_enrichment
         - device_identification
+        - full_tcp
         - refresh
         type: string
     type: object
@@ -3271,6 +3273,7 @@ definitions:
         - service_scan
         - identity_enrichment
         - device_identification
+        - full_tcp
         - refresh
         - skip
         type: string

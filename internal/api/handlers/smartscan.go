@@ -277,8 +277,9 @@ func (h *SmartScanHandler) TriggerBatch(w http.ResponseWriter, r *http.Request) 
 
 type triggerBatchRequest struct {
 	ExcludeSlow bool `json:"exclude_slow,omitempty"`
-	// Stage limits the batch to one stage; empty means every eligible stage.
-	Stage       string   `json:"stage" enums:"os_detection,port_expansion,service_scan,identity_enrichment,device_identification,refresh"` //nolint:lll // swagger enum list
+	// Stage limits the batch to one stage; empty runs standard gap stages
+	// (full_tcp is opt-in and only runs in a batch when explicitly requested).
+	Stage       string   `json:"stage" enums:"os_detection,port_expansion,service_scan,identity_enrichment,device_identification,full_tcp,refresh"` //nolint:lll // swagger enum list
 	HostIDs     []string `json:"host_ids"`
 	NetworkCIDR string   `json:"network_cidr"`
 	OSFamily    string   `json:"os_family"`
