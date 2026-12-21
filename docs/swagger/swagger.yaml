@@ -18,6 +18,29 @@ definitions:
       open_connections:
         type: integer
     type: object
+  api.AdminNmapInfo:
+    properties:
+      error:
+        example: nmap not found in PATH
+        type: string
+      found:
+        type: boolean
+      outdated:
+        type: boolean
+      path:
+        example: /usr/bin/nmap
+        type: string
+      platform:
+        example: x86_64-pc-linux-gnu
+        type: string
+      recommended_minimum:
+        example: "7.95"
+        type: string
+      version:
+        example: 7.94SVN
+        type: string
+        x-nullable: true
+    type: object
   api.AdminServerInfo:
     properties:
       address:
@@ -35,6 +58,8 @@ definitions:
         type: string
       database:
         $ref: '#/definitions/api.AdminDatabaseInfo'
+      nmap:
+        $ref: '#/definitions/api.AdminNmapInfo'
       server_info:
         $ref: '#/definitions/api.AdminServerInfo'
       timestamp:
@@ -2361,6 +2386,13 @@ definitions:
         type: string
       network_id:
         type: string
+      nmap_version:
+        description: |-
+          NmapVersion is the nmap that ran the scan, which names the service and
+          OS fingerprint databases its results come from. Omitted for a scan that
+          did not record it.
+        example: 7.94SVN
+        type: string
       open_ports:
         type: integer
       options:
@@ -3697,6 +3729,7 @@ paths:
   /admin/status:
     get:
       description: Returns administrative status information, including database connectivity
+        and the nmap version
       operationId: getAdminStatus
       produces:
       - application/json

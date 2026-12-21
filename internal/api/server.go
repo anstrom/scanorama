@@ -111,6 +111,10 @@ type Server struct {
 	// reclassifier runs POST /hosts/device-type/reclassify in the
 	// background; stopWorkers stops it. Nil without a database.
 	reclassifier *services.DeviceTypeReclassifier
+
+	// detectNmap reports the nmap in PATH; nmapexec.Detect, replaced in
+	// tests.
+	detectNmap func(context.Context) (nmapexec.Info, error)
 }
 
 // Config holds API server configuration.
@@ -197,6 +201,7 @@ func New(cfg *config.Config, database *db.DB) (*Server, error) {
 		scanQueue:       scanQueue,
 		authenticator:   auth.NewAuthenticator(apiConfig.AuthEnabled, apiConfig.APIKeys, database),
 		deps:            newWiring(database, logger),
+		detectNmap:      nmapexec.Detect,
 	}
 
 	if err := server.setupOIDC(cfg); err != nil {
@@ -265,6 +270,8 @@ func (s *Server) Start(ctx context.Context) error {
 	// Lift the nmap halt a previously stopped server left, e.g. before a
 	// daemon restart: this server's jobs may run nmap.
 	nmapexec.Resume()
+	// Reading nmap's version starts a process; do not hold up startup for it.
+	go s.logNmapVersion(context.WithoutCancel(ctx))
 
 	// Start the scan queue worker pool before marking the server as running.
 	// This ensures all workers have called wg.Add(1) before any concurrent

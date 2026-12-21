@@ -121,7 +121,7 @@ export interface paths {
         };
         /**
          * Admin status
-         * @description Returns administrative status information, including database connectivity
+         * @description Returns administrative status information, including database connectivity and the nmap version
          */
         get: operations["getAdminStatus"];
         put?: never;
@@ -2761,6 +2761,20 @@ export interface components {
             max_open_connections?: number;
             open_connections?: number;
         };
+        "api.AdminNmapInfo": {
+            /** @example nmap not found in PATH */
+            error?: string;
+            found?: boolean;
+            outdated?: boolean;
+            /** @example /usr/bin/nmap */
+            path?: string;
+            /** @example x86_64-pc-linux-gnu */
+            platform?: string;
+            /** @example 7.95 */
+            recommended_minimum?: string;
+            /** @example 7.94SVN */
+            version?: string | null;
+        };
         "api.AdminServerInfo": {
             /** @example 127.0.0.1:8080 */
             address?: string;
@@ -2771,6 +2785,7 @@ export interface components {
             /** @example active */
             admin_status?: string;
             database?: components["schemas"]["api.AdminDatabaseInfo"];
+            nmap?: components["schemas"]["api.AdminNmapInfo"];
             server_info?: components["schemas"]["api.AdminServerInfo"];
             timestamp?: string;
         };
@@ -3964,6 +3979,13 @@ export interface components {
             id?: string;
             name?: string;
             network_id?: string;
+            /**
+             * @description NmapVersion is the nmap that ran the scan, which names the service and
+             *     OS fingerprint databases its results come from. Omitted for a scan that
+             *     did not record it.
+             * @example 7.94SVN
+             */
+            nmap_version?: string;
             open_ports?: number;
             options?: {
                 [key: string]: string;

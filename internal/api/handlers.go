@@ -183,7 +183,7 @@ func (s *Server) metricsHandler(w http.ResponseWriter, r *http.Request) {
 // adminStatusHandler godoc
 //
 //	@Summary	Admin status
-//	@Description	Returns administrative status information, including database connectivity
+//	@Description	Returns administrative status information, including database connectivity and the nmap version
 //	@Tags	Admin
 //	@Produce	json
 //	@Security	ApiKeyAuth
@@ -202,6 +202,7 @@ func (s *Server) adminStatusHandler(w http.ResponseWriter, r *http.Request) {
 			WriteTimeout: s.httpServer.WriteTimeout,
 		},
 		Database: s.adminDatabaseInfo(r.Context()),
+		Nmap:     s.adminNmapInfo(r.Context()),
 	}
 
 	s.WriteJSON(w, r, http.StatusOK, response)
@@ -279,6 +280,7 @@ type AdminStatusResponse struct {
 	Timestamp   time.Time         `json:"timestamp"`
 	ServerInfo  AdminServerInfo   `json:"server_info"`
 	Database    AdminDatabaseInfo `json:"database"`
+	Nmap        AdminNmapInfo     `json:"nmap"`
 }
 
 // AdminDatabaseInfo reports whether the database answers a ping and the

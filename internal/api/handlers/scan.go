@@ -110,6 +110,10 @@ type ScanResponse struct {
 	NetworkID *uuid.UUID `json:"network_id,omitempty"`
 	HostsUp   *int       `json:"hosts_up,omitempty"`
 	OpenPorts *int       `json:"open_ports,omitempty"`
+	// NmapVersion is the nmap that ran the scan, which names the service and
+	// OS fingerprint databases its results come from. Omitted for a scan that
+	// did not record it.
+	NmapVersion *string `json:"nmap_version,omitempty" example:"7.94SVN"`
 }
 
 // ScanResultsResponse represents one page of a scan's results.
@@ -828,6 +832,7 @@ func scanToScanResponse(scan *db.Scan) ScanResponse {
 
 	resp.ErrorMessage = scan.ErrorMessage
 	resp.PortsScanned = scan.PortsScanned
+	resp.NmapVersion = scan.NmapVersion
 	resp.Source = scan.Source
 	resp.NetworkID = scan.NetworkID
 	resp.HostsUp = scan.HostsUp
