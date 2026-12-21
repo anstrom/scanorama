@@ -65,14 +65,18 @@ const wantInsertNetworkSQL = `
 	created_by`
 
 const wantBackfillCountsSQL = `
-	UPDATE networks SET host_count = ( SELECT COUNT(*) FROM hosts WHERE ip_address <<= $1 ),
-	active_host_count = ( SELECT COUNT(*) FROM hosts WHERE ip_address <<= $1 AND status = 'up' ),
+	UPDATE networks SET host_count = ( SELECT COUNT(*) FROM hosts WHERE NOT ip_vacated AND ip_address <<= $1 ),
+	active_host_count = (
+		SELECT COUNT(*) FROM hosts WHERE NOT ip_vacated AND ip_address <<= $1 AND status = 'up'
+	),
 	updated_at = NOW() WHERE id = $2 RETURNING host_count, active_host_count, updated_at`
 
 const wantUpdateNetworkSQL = `
 	UPDATE networks SET name = $2, cidr = $3, description = $4, discovery_method = $5, is_active = $6,
-	scan_enabled = $7, host_count = ( SELECT COUNT(*) FROM hosts WHERE ip_address <<= $3::cidr ),
-	active_host_count = ( SELECT COUNT(*) FROM hosts WHERE ip_address <<= $3::cidr AND status = 'up' ),
+	scan_enabled = $7, host_count = ( SELECT COUNT(*) FROM hosts WHERE NOT ip_vacated AND ip_address <<= $3::cidr ),
+	active_host_count = (
+		SELECT COUNT(*) FROM hosts WHERE NOT ip_vacated AND ip_address <<= $3::cidr AND status = 'up'
+	),
 	updated_at = NOW() WHERE id = $1 RETURNING id, name, cidr, description, discovery_method, is_active,
 	scan_enabled, last_discovery, last_scan, scan_interval_seconds, scan_ports, scan_type, host_count,
 	active_host_count, created_at, updated_at,

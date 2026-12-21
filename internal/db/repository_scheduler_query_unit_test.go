@@ -14,10 +14,13 @@ func TestScheduledScanHostQuery(t *testing.T) {
 		wantArgs     []any
 	}{
 		{
-			name:         "no filters",
-			filter:       ScheduledScanFilter{},
-			wantContains: []string{"FROM hosts", "WHERE ignore_scanning = false AND exclude_scheduled_scans = false"},
-			wantArgs:     []any{},
+			name:   "no filters",
+			filter: ScheduledScanFilter{},
+			wantContains: []string{
+				"FROM hosts",
+				"WHERE ignore_scanning = false AND exclude_scheduled_scans = false AND ip_vacated = false",
+			},
+			wantArgs: []any{},
 		},
 		{
 			name:         "live hosts only",

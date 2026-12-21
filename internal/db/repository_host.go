@@ -51,7 +51,7 @@ func (r *HostRepository) CreateOrUpdate(ctx context.Context, host *Host) error {
 			:os_family, :os_name, :os_version, :os_confidence, :os_method, :os_details,
 			:status, :discovery_method, :response_time_ms, :discovery_count
 		)
-		ON CONFLICT (ip_address)
+		ON CONFLICT (ip_address) WHERE NOT ip_vacated
 		DO UPDATE SET
 			hostname = EXCLUDED.hostname,
 			mac_address = COALESCE(EXCLUDED.mac_address, hosts.mac_address),
@@ -113,7 +113,7 @@ func (r *HostRepository) UpsertForScan(ctx context.Context, ipAddr IPAddr, statu
 	const query = `
 		INSERT INTO hosts (ip_address, status, hostname)
 		VALUES ($1, $2, NULLIF($3, ''))
-		ON CONFLICT (ip_address)
+		ON CONFLICT (ip_address) WHERE NOT ip_vacated
 		DO UPDATE SET
 			status    = EXCLUDED.status,
 			last_seen  = NOW(),
@@ -183,7 +183,7 @@ func (r *HostRepository) UpsertForScan(ctx context.Context, ipAddr IPAddr, statu
 // host was not seen. A host that is already down is not updated again, so the
 // hosts update triggers do not fire for it.
 func (r *HostRepository) MarkDownForScan(ctx context.Context, ipAddr IPAddr) error {
-	const query = `UPDATE hosts SET status = $2 WHERE ip_address = $1 AND status IS DISTINCT FROM $2`
+	const query = `UPDATE hosts SET status = $2 WHERE ip_address = $1 AND NOT ip_vacated AND status IS DISTINCT FROM $2`
 
 	if _, err := r.db.ExecContext(ctx, query, ipAddr.String(), HostStatusDown); err != nil {
 		return sanitizeDBError("mark host down for scan", err)
@@ -232,6 +232,7 @@ func (r *HostRepository) MarkGoneHosts(
 			   SET status        = CASE WHEN status = $1 THEN $2 ELSE status END,
 			       timeout_count = timeout_count + 1
 			 WHERE ip_address <<= $3::cidr
+			   AND NOT ip_vacated
 			   AND status        IN ($1, $2)
 			   AND NOT (ip_address = ANY($4::inet[]))
 			   AND NOT (ip_address <<= ANY($6::cidr[]))
@@ -267,7 +268,7 @@ func (r *HostRepository) GetByIP(ctx context.Context, ip IPAddr) (*Host, error) 
 	query := `
 		SELECT *
 		FROM hosts
-		WHERE ip_address = $1`
+		WHERE ip_address = $1 AND NOT ip_vacated`
 
 	if err := r.db.GetContext(ctx, &host, query, ip); err != nil {
 		return nil, sanitizeDBError("get host", err)
@@ -406,7 +407,7 @@ const listHostsBaseQuery = `
 			h.response_time_min_ms,
 			h.response_time_max_ms,
 			h.response_time_avg_ms,
-			h.ignore_scanning, h.exclude_scheduled_scans,
+			h.ignore_scanning, h.exclude_scheduled_scans, h.ip_vacated,
 			h.first_seen,
 			h.last_seen,
 			h.status,
@@ -453,7 +454,7 @@ const listHostsGroupBy = `
 			h.os_name, h.os_version, h.os_confidence, h.os_detected_at, h.os_method,
 			h.os_details, h.discovery_method,
 			h.response_time_ms, h.response_time_min_ms, h.response_time_max_ms, h.response_time_avg_ms,
-			h.ignore_scanning, h.exclude_scheduled_scans, h.first_seen, h.last_seen, h.status,
+			h.ignore_scanning, h.exclude_scheduled_scans, h.ip_vacated, h.first_seen, h.last_seen, h.status,
 			h.status_changed_at, h.previous_status, h.timeout_count, h.tags, h.knowledge_score,
 			h.device_id, h.mdns_name, dv.name, h.custom_name, h.hostname_source, h.notes,
 			h.device_type, h.device_type_source, h.device_type_confidence, h.os_source,
@@ -584,7 +585,7 @@ func (r *HostRepository) CreateHost(ctx context.Context, input CreateHostInput) 
 	if err != nil {
 		// Check for PostgreSQL constraint violations.
 		if pqErr := pq.As(err, pqerror.UniqueViolation); pqErr != nil {
-			if pqErr.Constraint == "unique_ip_address" {
+			if pqErr.Constraint == "unique_ip_address" || pqErr.Constraint == "idx_hosts_current_ip" {
 				return nil, errors.ErrConflictWithReason("host",
 					fmt.Sprintf("IP address %s already exists", input.IPAddress))
 			}
@@ -679,7 +680,7 @@ const getHostQuery = `
 			h.response_time_min_ms,
 			h.response_time_max_ms,
 			h.response_time_avg_ms,
-			h.ignore_scanning, h.exclude_scheduled_scans,
+			h.ignore_scanning, h.exclude_scheduled_scans, h.ip_vacated,
 			h.first_seen,
 			h.last_seen,
 			h.status,
@@ -789,7 +790,7 @@ func (r *HostRepository) GetHost(ctx context.Context, id uuid.UUID) (*Host, erro
 		&vars.responseTimeMinMS,
 		&vars.responseTimeMaxMS,
 		&vars.responseTimeAvgMS,
-		&vars.ignoreScanning, &host.ExcludeScheduledScans,
+		&vars.ignoreScanning, &host.ExcludeScheduledScans, &host.IPVacated,
 		&host.FirstSeen,
 		&host.LastSeen,
 		&host.Status,
@@ -1324,7 +1325,7 @@ func scanSingleHostRow(rows *sql.Rows) (*Host, error) {
 		&vars.responseTimeMinMS,
 		&vars.responseTimeMaxMS,
 		&vars.responseTimeAvgMS,
-		&vars.ignoreScanning, &host.ExcludeScheduledScans,
+		&vars.ignoreScanning, &host.ExcludeScheduledScans, &host.IPVacated,
 		&host.FirstSeen,
 		&host.LastSeen,
 		&host.Status,

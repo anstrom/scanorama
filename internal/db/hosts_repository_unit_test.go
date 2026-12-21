@@ -108,7 +108,8 @@ func TestUpsertForScan_Unit(t *testing.T) {
 
 func TestMarkDownForScan_Unit(t *testing.T) {
 	ip := IPAddr{IP: net.ParseIP("10.0.0.7")}
-	const query = `^UPDATE hosts SET status = \$2 WHERE ip_address = \$1 AND status IS DISTINCT FROM \$2$`
+	const query = `^UPDATE hosts SET status = \$2 ` +
+		`WHERE ip_address = \$1 AND NOT ip_vacated AND status IS DISTINCT FROM \$2$`
 
 	t.Run("existing host — status updated, last_seen untouched", func(t *testing.T) {
 		db, mock := newMockDB(t)
@@ -629,7 +630,7 @@ var getHostColumns = []string{
 	"os_detected_at", "os_method", "os_details",
 	"discovery_method",
 	"response_time_ms", "response_time_min_ms", "response_time_max_ms", "response_time_avg_ms",
-	"ignore_scanning", "exclude_scheduled_scans",
+	"ignore_scanning", "exclude_scheduled_scans", "ip_vacated",
 	"first_seen", "last_seen", "status",
 	"status_changed_at", "previous_status", "timeout_count",
 	"tags",
@@ -671,7 +672,7 @@ func TestGetHost_Success(t *testing.T) {
 			&now, &osMethod, nil,
 			&discovery,
 			&rtt, &rttMin, &rttMax, &rttAvg,
-			&ignore, true,
+			&ignore, true, false,
 			now, now, "up",
 			&now, &prevStatus, 3,
 			pq.StringArray{},

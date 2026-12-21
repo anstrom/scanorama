@@ -397,6 +397,8 @@ type Host struct {
 	ResponseTimeAvgMS *int       `db:"response_time_avg_ms" json:"response_time_avg_ms,omitempty"`
 	// ExcludeScheduledScans skips only scheduler-selected work.
 	ExcludeScheduledScans bool `db:"exclude_scheduled_scans" json:"exclude_scheduled_scans"`
+	// IPVacated is true when another host took over this host's last known IP.
+	IPVacated bool `db:"ip_vacated" json:"ip_vacated"`
 	// Tags is the list of user-defined labels assigned to this host.
 	// Populated from the hosts.tags column (TEXT[] array).
 	// pq.StringArray (not []string) is required so sqlx SELECT * auto-mapping
