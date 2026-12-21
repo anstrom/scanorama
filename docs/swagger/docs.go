@@ -13882,7 +13882,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "stage": {
-                    "description": "Stage limits the batch to one stage; empty means every eligible stage.",
+                    "description": "Stage limits the batch to one stage; empty runs standard gap stages\n(full_tcp is opt-in and only runs in a batch when explicitly requested).",
                     "type": "string",
                     "enum": [
                         "os_detection",
@@ -13890,6 +13890,7 @@ const docTemplate = `{
                         "service_scan",
                         "identity_enrichment",
                         "device_identification",
+                        "full_tcp",
                         "refresh"
                     ]
                 }
@@ -14142,6 +14143,7 @@ const docTemplate = `{
                         "service_scan",
                         "identity_enrichment",
                         "device_identification",
+                        "full_tcp",
                         "refresh",
                         "skip"
                     ]

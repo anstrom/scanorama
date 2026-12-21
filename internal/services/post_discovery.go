@@ -206,22 +206,7 @@ func (s *SmartScanService) readBoolSetting(ctx context.Context, key string, fall
 }
 
 func (s *SmartScanService) readAutoScanMaxHosts(ctx context.Context) int {
-	if s.settingsRepo == nil {
-		return DefaultAutoScanMaxHosts
-	}
-	qCtx, cancel := context.WithTimeout(ctx, postDiscoverySettingTimeout)
-	defer cancel()
-	n, err := s.settingsRepo.GetIntSetting(qCtx, SettingAutoScanMaxHosts)
-	if err != nil {
-		if !apierrors.IsNotFound(err) {
-			s.logger.Warn("Failed to read auto_scan_max_hosts; using default", "error", err)
-		}
-		return DefaultAutoScanMaxHosts
-	}
-	if n <= 0 {
-		return DefaultAutoScanMaxHosts
-	}
-	return min(n, MaxBatchLimit)
+	return min(s.readIntSetting(ctx, SettingAutoScanMaxHosts, DefaultAutoScanMaxHosts), MaxBatchLimit)
 }
 
 // runTier0Enrichment performs zero-nmap DNS and unicast mDNS enrichment for

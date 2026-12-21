@@ -3911,10 +3911,11 @@ export interface components {
             network_cidr?: string;
             os_family?: string;
             /**
-             * @description Stage limits the batch to one stage; empty means every eligible stage.
+             * @description Stage limits the batch to one stage; empty runs standard gap stages
+             *     (full_tcp is opt-in and only runs in a batch when explicitly requested).
              * @enum {string}
              */
-            stage?: "os_detection" | "port_expansion" | "service_scan" | "identity_enrichment" | "device_identification" | "refresh";
+            stage?: "os_detection" | "port_expansion" | "service_scan" | "identity_enrichment" | "device_identification" | "full_tcp" | "refresh";
         };
         "handlers.triggerHostResponse": {
             host_id?: string;
@@ -4010,7 +4011,7 @@ export interface components {
              * @description Stage is the recommended next step; skip means nothing is needed.
              * @enum {string}
              */
-            stage?: "os_detection" | "port_expansion" | "service_scan" | "identity_enrichment" | "device_identification" | "refresh" | "skip";
+            stage?: "os_detection" | "port_expansion" | "service_scan" | "identity_enrichment" | "device_identification" | "full_tcp" | "refresh" | "skip";
         };
         "services.SuggestionGroup": {
             /** @description matches ScanStage.Stage */
