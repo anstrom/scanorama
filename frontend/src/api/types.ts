@@ -591,6 +591,105 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/dns-zones": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List DNS zones
+         * @description Returns the configured DNS zones. A zone's secret is never returned, only has_secret.
+         */
+        get: operations["listDNSZones"];
+        put?: never;
+        /**
+         * Create a DNS zone
+         * @description Adds a zone to sync forward records from. For provider axfr, config.server is the
+         *     primary (host or host:port, port 53 by default); with config.tsig_name the zone
+         *     needs secret, the base64 TSIG key, and config.tsig_algorithm may be hmac-sha1,
+         *     hmac-sha224, hmac-sha256 (default), hmac-sha384 or hmac-sha512. The Azure providers
+         *     are not supported yet.
+         */
+        post: operations["createDNSZone"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/dns-zones/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get a DNS zone */
+        get: operations["getDNSZone"];
+        /**
+         * Update a DNS zone
+         * @description Replaces a zone's settings. Omit secret, or send "", to keep the stored secret;
+         *     send clear_secret to remove it. The zone syncs again on the next periodic run.
+         */
+        put: operations["updateDNSZone"];
+        post?: never;
+        /**
+         * Delete a DNS zone
+         * @description Deletes a zone and its synced records.
+         */
+        delete: operations["deleteDNSZone"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/dns-zones/{id}/records": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List a DNS zone's records
+         * @description Returns a page of the records the zone's last successful sync stored, ordered by name.
+         *     A CNAME has one record per address its chain through the zone ends at, or one without
+         *     an address when it leaves the zone or resolves to nothing.
+         */
+        get: operations["listDNSZoneRecords"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/dns-zones/{id}/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sync a DNS zone now
+         * @description Reads the zone from its provider, replaces its records and matches them to hosts,
+         *     whether or not the zone is enabled, and waits for the result (up to two minutes).
+         *     A failed sync is stored as the zone's last_error, and the zone keeps its last good records.
+         *     A sync that finishes after the zone was updated stores nothing and returns 409.
+         */
+        post: operations["syncDNSZone"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/exclusions": {
         parameters: {
             query?: never;
@@ -2889,6 +2988,59 @@ export interface components {
             ttl?: number;
             value?: string;
         };
+        "db.DNSZone": {
+            config?: components["schemas"]["db.DNSZoneConfig"];
+            created_at?: string;
+            /** @description Enabled controls the periodic sync; a sync on request runs either way. */
+            enabled?: boolean;
+            has_secret?: boolean;
+            id?: string;
+            last_attempted_at?: string;
+            last_error?: string;
+            last_matched_hosts?: number;
+            last_record_count?: number;
+            last_serial?: number;
+            last_synced_at?: string;
+            name?: string;
+            /** @description NetworkID scopes host matching to one network; nil matches hosts in any. */
+            network_id?: string;
+            /** @enum {string} */
+            provider?: "axfr" | "azure_dns" | "azure_private_dns";
+            /** @description SyncIntervalMinutes is the periodic sync interval; 0 syncs only on request. */
+            sync_interval_minutes?: number;
+            updated_at?: string;
+            zone_name?: string;
+        };
+        "db.DNSZoneConfig": {
+            /** @description Server is the AXFR primary, as host or host:port (port 53 when omitted). */
+            server?: string;
+            /**
+             * @description TSIGAlgorithm is the TSIG HMAC: hmac-sha1, hmac-sha224, hmac-sha256
+             *     (when omitted), hmac-sha384 or hmac-sha512.
+             */
+            tsig_algorithm?: string;
+            /**
+             * @description TSIGName is the TSIG key name. When set, the zone needs a secret: the
+             *     base64 TSIG key.
+             */
+            tsig_name?: string;
+        };
+        "db.DNSZoneRecord": {
+            fqdn?: string;
+            /** @description HostID is the host holding ResolvedIP, when one is known. */
+            host_id?: string;
+            id?: string;
+            last_seen?: string;
+            record_type?: string;
+            /**
+             * @description ResolvedIP is the address an A/AAAA record holds, or the one a CNAME's
+             *     intra-zone chain ends at.
+             */
+            resolved_ip?: string;
+            ttl?: number;
+            value?: string;
+            zone_id?: string;
+        };
         "db.Device": {
             created_at?: string;
             id?: string;
@@ -3476,6 +3628,9 @@ export interface components {
         };
         "handlers.CustomNameRequest": {
             custom_name?: string;
+        };
+        "handlers.DNSZoneListResponse": {
+            zones?: components["schemas"]["db.DNSZone"][];
         };
         "handlers.DetectedOSResponse": {
             /** @description Confidence is nmap's accuracy for the match (0-100). */
@@ -4382,6 +4537,32 @@ export interface components {
             secret?: string;
             url?: string;
         };
+        "handlers.dnsZoneRequest": {
+            /** @description ClearSecret removes the stored secret on update. */
+            clear_secret?: boolean;
+            /** @description Config holds the provider's non-secret settings; axfr needs server. */
+            config?: components["schemas"]["db.DNSZoneConfig"];
+            /** @description Enabled controls the periodic sync; true when omitted. */
+            enabled?: boolean;
+            /** @description Name is the zone's display label, unique across zones. */
+            name: string;
+            /** @description NetworkID scopes host matching to one network; omit for a global zone. */
+            network_id?: string;
+            /** @enum {string} */
+            provider: "axfr" | "azure_dns" | "azure_private_dns";
+            /**
+             * @description Secret is write-only: the base64 TSIG key for axfr. On update, omit it
+             *     or send "" to keep the stored secret.
+             */
+            secret?: string;
+            /**
+             * @description SyncIntervalMinutes is the periodic sync interval: 0 syncs on request
+             *     only, otherwise 5 to 10080; 60 when omitted.
+             */
+            sync_interval_minutes?: number;
+            /** @description ZoneName is the zone's DNS name, e.g. example.com. */
+            zone_name: string;
+        };
         "handlers.groupMemberResponse": {
             hostname?: string;
             id?: string;
@@ -4513,6 +4694,15 @@ export interface components {
             queued?: number;
             skipped?: number;
         };
+        "services.DNSZoneSyncSummary": {
+            duration_ms?: number;
+            matched_hosts?: number;
+            record_count?: number;
+            /** @description Serial is the zone's SOA serial, when the provider reports one. */
+            serial?: number;
+            synced_at?: string;
+            zone_id?: string;
+        };
         "services.ExclusionCounts": {
             global?: number;
             network?: number;
@@ -4576,6 +4766,12 @@ export interface components {
     responses: never;
     parameters: never;
     requestBodies: {
+        /** @description Zone */
+        "handlers.dnsZoneRequest": {
+            content: {
+                "application/json": components["schemas"]["handlers.dnsZoneRequest"];
+            };
+        };
         /** @description Exclusion configuration */
         "handlers.CreateExclusionRequest": {
             content: {
@@ -6660,6 +6856,355 @@ export interface operations {
             };
             /** @description Internal Server Error */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    listDNSZones: {
+        parameters: {
+            query?: {
+                /** @description Only zones scoped to this network */
+                network_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.DNSZoneListResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    createDNSZone: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["handlers.dnsZoneRequest"];
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["db.DNSZone"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description A zone with this name exists */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    getDNSZone: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Zone ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["db.DNSZone"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateDNSZone: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Zone ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["handlers.dnsZoneRequest"];
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["db.DNSZone"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description A zone with this name exists */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteDNSZone: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Zone ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    listDNSZoneRecords: {
+        parameters: {
+            query?: {
+                /** @description Only records matched to a host (true) or not matched (false) */
+                matched?: boolean;
+                /** @description Only records of this type */
+                type?: "A" | "AAAA" | "CNAME" | "TXT" | "SRV";
+                /** @description Only records whose name, value or address contains this text */
+                search?: string;
+                /** @description Page number */
+                page?: number;
+                /** @description Items per page (max 100) */
+                page_size?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Zone ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.PaginatedResponse"] & {
+                        data?: components["schemas"]["db.DNSZoneRecord"][];
+                    };
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    syncDNSZone: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Zone ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["services.DNSZoneSyncSummary"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description The zone is already syncing, or was updated while it synced */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description The provider could not be read */
+            502: {
                 headers: {
                     [name: string]: unknown;
                 };

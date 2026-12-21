@@ -14,6 +14,7 @@ import (
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/discovery"
 	"github.com/anstrom/scanorama/internal/enrichment"
+	"github.com/anstrom/scanorama/internal/enrichment/dnszone"
 	"github.com/anstrom/scanorama/internal/frontend"
 	"github.com/anstrom/scanorama/internal/profiles"
 	"github.com/anstrom/scanorama/internal/scanning"
@@ -352,8 +353,10 @@ func (s *Server) setupScheduleRoutes(api *mux.Router, h *apihandlers.ScheduleHan
 	api.HandleFunc("/schedules/"+uuidID+"/smart-scan", h.UpdateSmartScanSchedule).Methods("PUT")
 }
 
-// setupNetworkRoutes registers network CRUD, control, and exclusion endpoints.
+// setupNetworkRoutes registers network CRUD, control, and exclusion
+// endpoints, and the DNS zones that feed the networks' host inventory.
 func (s *Server) setupNetworkRoutes(api *mux.Router, h *apihandlers.NetworkHandler) {
+	s.setupDNSZoneRoutes(api)
 	api.HandleFunc("/networks", h.ListNetworks).Methods("GET")
 	api.HandleFunc("/networks", h.CreateNetwork).Methods("POST")
 	api.HandleFunc("/networks/stats", h.GetNetworkStats).Methods("GET")
@@ -371,6 +374,21 @@ func (s *Server) setupNetworkRoutes(api *mux.Router, h *apihandlers.NetworkHandl
 	api.HandleFunc("/exclusions", h.ListGlobalExclusions).Methods("GET")
 	api.HandleFunc("/exclusions", h.CreateGlobalExclusion).Methods("POST")
 	api.HandleFunc("/exclusions/{id}", h.DeleteExclusion).Methods("DELETE")
+}
+
+// setupDNSZoneRoutes wires the DNS zone service, whose periodic sync the
+// maintenance loop runs, and registers its endpoints.
+func (s *Server) setupDNSZoneRoutes(api *mux.Router) {
+	s.dnsZones = services.NewDNSZoneService(
+		db.NewDNSZoneRepository(s.database), dnszone.DefaultRegistry(), s.logger)
+	h := apihandlers.NewDNSZoneHandler(s.dnsZones, s.logger)
+	api.HandleFunc("/dns-zones", h.ListDNSZones).Methods("GET")
+	api.HandleFunc("/dns-zones", h.CreateDNSZone).Methods("POST")
+	api.HandleFunc("/dns-zones/"+uuidID, h.GetDNSZone).Methods("GET")
+	api.HandleFunc("/dns-zones/"+uuidID, h.UpdateDNSZone).Methods("PUT")
+	api.HandleFunc("/dns-zones/"+uuidID, h.DeleteDNSZone).Methods("DELETE")
+	api.HandleFunc("/dns-zones/"+uuidID+"/sync", h.SyncDNSZone).Methods("POST")
+	api.HandleFunc("/dns-zones/"+uuidID+"/records", h.ListDNSZoneRecords).Methods("GET")
 }
 
 // setupHostDeviceTypeRoutes registers the device type and OS override

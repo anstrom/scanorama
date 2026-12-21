@@ -2152,6 +2152,434 @@
                 }
             }
         },
+        "/dns-zones": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Returns the configured DNS zones. A zone's secret is never returned, only has_secret.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "DNS Zones"
+                ],
+                "summary": "List DNS zones",
+                "operationId": "listDNSZones",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Only zones scoped to this network",
+                        "name": "network_id",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DNSZoneListResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Adds a zone to sync forward records from. For provider axfr, config.server is the\nprimary (host or host:port, port 53 by default); with config.tsig_name the zone\nneeds secret, the base64 TSIG key, and config.tsig_algorithm may be hmac-sha1,\nhmac-sha224, hmac-sha256 (default), hmac-sha384 or hmac-sha512. The Azure providers\nare not supported yet.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "DNS Zones"
+                ],
+                "summary": "Create a DNS zone",
+                "operationId": "createDNSZone",
+                "parameters": [
+                    {
+                        "description": "Zone",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.dnsZoneRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/db.DNSZone"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "A zone with this name exists",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/dns-zones/{id}": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "DNS Zones"
+                ],
+                "summary": "Get a DNS zone",
+                "operationId": "getDNSZone",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Zone ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/db.DNSZone"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Replaces a zone's settings. Omit secret, or send \"\", to keep the stored secret;\nsend clear_secret to remove it. The zone syncs again on the next periodic run.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "DNS Zones"
+                ],
+                "summary": "Update a DNS zone",
+                "operationId": "updateDNSZone",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Zone ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Zone",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.dnsZoneRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/db.DNSZone"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "A zone with this name exists",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Deletes a zone and its synced records.",
+                "tags": [
+                    "DNS Zones"
+                ],
+                "summary": "Delete a DNS zone",
+                "operationId": "deleteDNSZone",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Zone ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Deleted"
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/dns-zones/{id}/records": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Returns a page of the records the zone's last successful sync stored, ordered by name.\nA CNAME has one record per address its chain through the zone ends at, or one without\nan address when it leaves the zone or resolves to nothing.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "DNS Zones"
+                ],
+                "summary": "List a DNS zone's records",
+                "operationId": "listDNSZoneRecords",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Zone ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Only records matched to a host (true) or not matched (false)",
+                        "name": "matched",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "A",
+                            "AAAA",
+                            "CNAME",
+                            "TXT",
+                            "SRV"
+                        ],
+                        "type": "string",
+                        "description": "Only records of this type",
+                        "name": "type",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Only records whose name, value or address contains this text",
+                        "name": "search",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "default": 1,
+                        "description": "Page number",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "default": 50,
+                        "description": "Items per page (max 100)",
+                        "name": "page_size",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/handlers.PaginatedResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/db.DNSZoneRecord"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/dns-zones/{id}/sync": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Reads the zone from its provider, replaces its records and matches them to hosts,\nwhether or not the zone is enabled, and waits for the result (up to two minutes).\nA failed sync is stored as the zone's last_error, and the zone keeps its last good records.\nA sync that finishes after the zone was updated stores nothing and returns 409.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "DNS Zones"
+                ],
+                "summary": "Sync a DNS zone now",
+                "operationId": "syncDNSZone",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Zone ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/services.DNSZoneSyncSummary"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "The zone is already syncing, or was updated while it synced",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "The provider could not be read",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/exclusions": {
             "get": {
                 "security": [
@@ -10297,6 +10725,121 @@
                 }
             }
         },
+        "db.DNSZone": {
+            "type": "object",
+            "properties": {
+                "config": {
+                    "$ref": "#/definitions/db.DNSZoneConfig"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "enabled": {
+                    "description": "Enabled controls the periodic sync; a sync on request runs either way.",
+                    "type": "boolean"
+                },
+                "has_secret": {
+                    "type": "boolean"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "last_attempted_at": {
+                    "type": "string"
+                },
+                "last_error": {
+                    "type": "string"
+                },
+                "last_matched_hosts": {
+                    "type": "integer"
+                },
+                "last_record_count": {
+                    "type": "integer"
+                },
+                "last_serial": {
+                    "type": "integer"
+                },
+                "last_synced_at": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "network_id": {
+                    "description": "NetworkID scopes host matching to one network; nil matches hosts in any.",
+                    "type": "string"
+                },
+                "provider": {
+                    "type": "string",
+                    "enum": [
+                        "axfr",
+                        "azure_dns",
+                        "azure_private_dns"
+                    ]
+                },
+                "sync_interval_minutes": {
+                    "description": "SyncIntervalMinutes is the periodic sync interval; 0 syncs only on request.",
+                    "type": "integer"
+                },
+                "updated_at": {
+                    "type": "string"
+                },
+                "zone_name": {
+                    "type": "string"
+                }
+            }
+        },
+        "db.DNSZoneConfig": {
+            "type": "object",
+            "properties": {
+                "server": {
+                    "description": "Server is the AXFR primary, as host or host:port (port 53 when omitted).",
+                    "type": "string"
+                },
+                "tsig_algorithm": {
+                    "description": "TSIGAlgorithm is the TSIG HMAC: hmac-sha1, hmac-sha224, hmac-sha256\n(when omitted), hmac-sha384 or hmac-sha512.",
+                    "type": "string"
+                },
+                "tsig_name": {
+                    "description": "TSIGName is the TSIG key name. When set, the zone needs a secret: the\nbase64 TSIG key.",
+                    "type": "string"
+                }
+            }
+        },
+        "db.DNSZoneRecord": {
+            "type": "object",
+            "properties": {
+                "fqdn": {
+                    "type": "string"
+                },
+                "host_id": {
+                    "description": "HostID is the host holding ResolvedIP, when one is known.",
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "last_seen": {
+                    "type": "string"
+                },
+                "record_type": {
+                    "type": "string"
+                },
+                "resolved_ip": {
+                    "description": "ResolvedIP is the address an A/AAAA record holds, or the one a CNAME's\nintra-zone chain ends at.",
+                    "type": "string"
+                },
+                "ttl": {
+                    "type": "integer"
+                },
+                "value": {
+                    "type": "string"
+                },
+                "zone_id": {
+                    "type": "string"
+                }
+            }
+        },
         "db.Device": {
             "type": "object",
             "properties": {
@@ -11937,6 +12480,17 @@
             "properties": {
                 "custom_name": {
                     "type": "string"
+                }
+            }
+        },
+        "handlers.DNSZoneListResponse": {
+            "type": "object",
+            "properties": {
+                "zones": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/db.DNSZone"
+                    }
                 }
             }
         },
@@ -14263,6 +14817,60 @@
                 }
             }
         },
+        "handlers.dnsZoneRequest": {
+            "type": "object",
+            "required": [
+                "name",
+                "provider",
+                "zone_name"
+            ],
+            "properties": {
+                "clear_secret": {
+                    "description": "ClearSecret removes the stored secret on update.",
+                    "type": "boolean"
+                },
+                "config": {
+                    "description": "Config holds the provider's non-secret settings; axfr needs server.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/db.DNSZoneConfig"
+                        }
+                    ]
+                },
+                "enabled": {
+                    "description": "Enabled controls the periodic sync; true when omitted.",
+                    "type": "boolean"
+                },
+                "name": {
+                    "description": "Name is the zone's display label, unique across zones.",
+                    "type": "string"
+                },
+                "network_id": {
+                    "description": "NetworkID scopes host matching to one network; omit for a global zone.",
+                    "type": "string"
+                },
+                "provider": {
+                    "type": "string",
+                    "enum": [
+                        "axfr",
+                        "azure_dns",
+                        "azure_private_dns"
+                    ]
+                },
+                "secret": {
+                    "description": "Secret is write-only: the base64 TSIG key for axfr. On update, omit it\nor send \"\" to keep the stored secret.",
+                    "type": "string"
+                },
+                "sync_interval_minutes": {
+                    "description": "SyncIntervalMinutes is the periodic sync interval: 0 syncs on request\nonly, otherwise 5 to 10080; 60 when omitted.",
+                    "type": "integer"
+                },
+                "zone_name": {
+                    "description": "ZoneName is the zone's DNS name, e.g. example.com.",
+                    "type": "string"
+                }
+            }
+        },
         "handlers.groupMemberResponse": {
             "type": "object",
             "properties": {
@@ -14612,6 +15220,30 @@
                 },
                 "skipped": {
                     "type": "integer"
+                }
+            }
+        },
+        "services.DNSZoneSyncSummary": {
+            "type": "object",
+            "properties": {
+                "duration_ms": {
+                    "type": "integer"
+                },
+                "matched_hosts": {
+                    "type": "integer"
+                },
+                "record_count": {
+                    "type": "integer"
+                },
+                "serial": {
+                    "description": "Serial is the zone's SOA serial, when the provider reports one.",
+                    "type": "integer"
+                },
+                "synced_at": {
+                    "type": "string"
+                },
+                "zone_id": {
+                    "type": "string"
                 }
             }
         },

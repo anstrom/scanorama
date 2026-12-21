@@ -94,6 +94,8 @@ type Server struct {
 	dnsResolver       *internaldns.Resolver
 	maintenanceCancel context.CancelFunc
 	maintenanceWG     sync.WaitGroup
+	// dnsZones syncs DNS zones; the maintenance loop runs its periodic sync.
+	dnsZones *services.DNSZoneService
 
 	// activity publishes live events to the dashboard Activity panel;
 	// hostStatusCancel stops its database listener for host status changes.

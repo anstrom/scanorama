@@ -263,6 +263,95 @@ definitions:
       value:
         type: string
     type: object
+  db.DNSZone:
+    properties:
+      config:
+        $ref: '#/definitions/db.DNSZoneConfig'
+      created_at:
+        type: string
+      enabled:
+        description: Enabled controls the periodic sync; a sync on request runs either
+          way.
+        type: boolean
+      has_secret:
+        type: boolean
+      id:
+        type: string
+      last_attempted_at:
+        type: string
+      last_error:
+        type: string
+      last_matched_hosts:
+        type: integer
+      last_record_count:
+        type: integer
+      last_serial:
+        type: integer
+      last_synced_at:
+        type: string
+      name:
+        type: string
+      network_id:
+        description: NetworkID scopes host matching to one network; nil matches hosts
+          in any.
+        type: string
+      provider:
+        enum:
+        - axfr
+        - azure_dns
+        - azure_private_dns
+        type: string
+      sync_interval_minutes:
+        description: SyncIntervalMinutes is the periodic sync interval; 0 syncs only
+          on request.
+        type: integer
+      updated_at:
+        type: string
+      zone_name:
+        type: string
+    type: object
+  db.DNSZoneConfig:
+    properties:
+      server:
+        description: Server is the AXFR primary, as host or host:port (port 53 when
+          omitted).
+        type: string
+      tsig_algorithm:
+        description: |-
+          TSIGAlgorithm is the TSIG HMAC: hmac-sha1, hmac-sha224, hmac-sha256
+          (when omitted), hmac-sha384 or hmac-sha512.
+        type: string
+      tsig_name:
+        description: |-
+          TSIGName is the TSIG key name. When set, the zone needs a secret: the
+          base64 TSIG key.
+        type: string
+    type: object
+  db.DNSZoneRecord:
+    properties:
+      fqdn:
+        type: string
+      host_id:
+        description: HostID is the host holding ResolvedIP, when one is known.
+        type: string
+      id:
+        type: string
+      last_seen:
+        type: string
+      record_type:
+        type: string
+      resolved_ip:
+        description: |-
+          ResolvedIP is the address an A/AAAA record holds, or the one a CNAME's
+          intra-zone chain ends at.
+        type: string
+      ttl:
+        type: integer
+      value:
+        type: string
+      zone_id:
+        type: string
+    type: object
   db.Device:
     properties:
       created_at:
@@ -1402,6 +1491,13 @@ definitions:
     properties:
       custom_name:
         type: string
+    type: object
+  handlers.DNSZoneListResponse:
+    properties:
+      zones:
+        items:
+          $ref: '#/definitions/db.DNSZone'
+        type: array
     type: object
   handlers.DetectedOSResponse:
     properties:
@@ -3140,6 +3236,49 @@ definitions:
       url:
         type: string
     type: object
+  handlers.dnsZoneRequest:
+    properties:
+      clear_secret:
+        description: ClearSecret removes the stored secret on update.
+        type: boolean
+      config:
+        allOf:
+        - $ref: '#/definitions/db.DNSZoneConfig'
+        description: Config holds the provider's non-secret settings; axfr needs server.
+      enabled:
+        description: Enabled controls the periodic sync; true when omitted.
+        type: boolean
+      name:
+        description: Name is the zone's display label, unique across zones.
+        type: string
+      network_id:
+        description: NetworkID scopes host matching to one network; omit for a global
+          zone.
+        type: string
+      provider:
+        enum:
+        - axfr
+        - azure_dns
+        - azure_private_dns
+        type: string
+      secret:
+        description: |-
+          Secret is write-only: the base64 TSIG key for axfr. On update, omit it
+          or send "" to keep the stored secret.
+        type: string
+      sync_interval_minutes:
+        description: |-
+          SyncIntervalMinutes is the periodic sync interval: 0 syncs on request
+          only, otherwise 5 to 10080; 60 when omitted.
+        type: integer
+      zone_name:
+        description: ZoneName is the zone's DNS name, e.g. example.com.
+        type: string
+    required:
+    - name
+    - provider
+    - zone_name
+    type: object
   handlers.groupMemberResponse:
     properties:
       hostname:
@@ -3385,6 +3524,22 @@ definitions:
         type: integer
       skipped:
         type: integer
+    type: object
+  services.DNSZoneSyncSummary:
+    properties:
+      duration_ms:
+        type: integer
+      matched_hosts:
+        type: integer
+      record_count:
+        type: integer
+      serial:
+        description: Serial is the zone's SOA serial, when the provider reports one.
+        type: integer
+      synced_at:
+        type: string
+      zone_id:
+        type: string
     type: object
   services.ExclusionCounts:
     properties:
@@ -4936,6 +5091,298 @@ paths:
       summary: Compare two discovery runs
       tags:
       - Discovery
+  /dns-zones:
+    get:
+      description: Returns the configured DNS zones. A zone's secret is never returned,
+        only has_secret.
+      operationId: listDNSZones
+      parameters:
+      - description: Only zones scoped to this network
+        format: uuid
+        in: query
+        name: network_id
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.DNSZoneListResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: List DNS zones
+      tags:
+      - DNS Zones
+    post:
+      consumes:
+      - application/json
+      description: |-
+        Adds a zone to sync forward records from. For provider axfr, config.server is the
+        primary (host or host:port, port 53 by default); with config.tsig_name the zone
+        needs secret, the base64 TSIG key, and config.tsig_algorithm may be hmac-sha1,
+        hmac-sha224, hmac-sha256 (default), hmac-sha384 or hmac-sha512. The Azure providers
+        are not supported yet.
+      operationId: createDNSZone
+      parameters:
+      - description: Zone
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.dnsZoneRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/db.DNSZone'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "409":
+          description: A zone with this name exists
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Create a DNS zone
+      tags:
+      - DNS Zones
+  /dns-zones/{id}:
+    delete:
+      description: Deletes a zone and its synced records.
+      operationId: deleteDNSZone
+      parameters:
+      - description: Zone ID
+        format: uuid
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "204":
+          description: Deleted
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Delete a DNS zone
+      tags:
+      - DNS Zones
+    get:
+      operationId: getDNSZone
+      parameters:
+      - description: Zone ID
+        format: uuid
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/db.DNSZone'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get a DNS zone
+      tags:
+      - DNS Zones
+    put:
+      consumes:
+      - application/json
+      description: |-
+        Replaces a zone's settings. Omit secret, or send "", to keep the stored secret;
+        send clear_secret to remove it. The zone syncs again on the next periodic run.
+      operationId: updateDNSZone
+      parameters:
+      - description: Zone ID
+        format: uuid
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Zone
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.dnsZoneRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/db.DNSZone'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "409":
+          description: A zone with this name exists
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Update a DNS zone
+      tags:
+      - DNS Zones
+  /dns-zones/{id}/records:
+    get:
+      description: |-
+        Returns a page of the records the zone's last successful sync stored, ordered by name.
+        A CNAME has one record per address its chain through the zone ends at, or one without
+        an address when it leaves the zone or resolves to nothing.
+      operationId: listDNSZoneRecords
+      parameters:
+      - description: Zone ID
+        format: uuid
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Only records matched to a host (true) or not matched (false)
+        in: query
+        name: matched
+        type: boolean
+      - description: Only records of this type
+        enum:
+        - A
+        - AAAA
+        - CNAME
+        - TXT
+        - SRV
+        in: query
+        name: type
+        type: string
+      - description: Only records whose name, value or address contains this text
+        in: query
+        name: search
+        type: string
+      - default: 1
+        description: Page number
+        in: query
+        name: page
+        type: integer
+      - default: 50
+        description: Items per page (max 100)
+        in: query
+        name: page_size
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/handlers.PaginatedResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/db.DNSZoneRecord'
+                  type: array
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: List a DNS zone's records
+      tags:
+      - DNS Zones
+  /dns-zones/{id}/sync:
+    post:
+      description: |-
+        Reads the zone from its provider, replaces its records and matches them to hosts,
+        whether or not the zone is enabled, and waits for the result (up to two minutes).
+        A failed sync is stored as the zone's last_error, and the zone keeps its last good records.
+        A sync that finishes after the zone was updated stores nothing and returns 409.
+      operationId: syncDNSZone
+      parameters:
+      - description: Zone ID
+        format: uuid
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/services.DNSZoneSyncSummary'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "409":
+          description: The zone is already syncing, or was updated while it synced
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "502":
+          description: The provider could not be read
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Sync a DNS zone now
+      tags:
+      - DNS Zones
   /exclusions:
     get:
       description: Get all global exclusion rules not tied to a specific network

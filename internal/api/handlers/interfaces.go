@@ -197,6 +197,19 @@ type AlertServicer interface {
 	DeleteAlertRule(ctx context.Context, id uuid.UUID) error
 }
 
+// DNSZoneServicer is the service-level interface consumed by DNSZoneHandler.
+type DNSZoneServicer interface {
+	ListZones(ctx context.Context, filter db.DNSZoneFilter) ([]*db.DNSZone, error)
+	CreateZone(ctx context.Context, in db.DNSZoneInput) (*db.DNSZone, error)
+	GetZone(ctx context.Context, id uuid.UUID) (*db.DNSZone, error)
+	UpdateZone(ctx context.Context, id uuid.UUID, in db.DNSZoneInput) (*db.DNSZone, error)
+	DeleteZone(ctx context.Context, id uuid.UUID) error
+	SyncZone(ctx context.Context, id uuid.UUID) (*services.DNSZoneSyncSummary, error)
+	ListRecords(
+		ctx context.Context, id uuid.UUID, filter db.DNSZoneRecordFilter, offset, limit int,
+	) ([]*db.DNSZoneRecord, int64, error)
+}
+
 // WebhookServicer is the service-level interface consumed by WebhookHandler.
 //
 //nolint:dupl // interface is structurally similar to the test mock by design
