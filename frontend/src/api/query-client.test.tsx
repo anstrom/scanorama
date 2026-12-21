@@ -28,6 +28,21 @@ describe("shouldRetryQuery", () => {
     );
   });
 
+  it.each([401, 403])(
+    "never retries a plain Error carrying status %i",
+    (status) => {
+      // use-dashboard and use-expiring-certs throw these, not ApiErrors.
+      const err = Object.assign(new Error("request failed"), { status });
+      expect(shouldRetryQuery(0, err)).toBe(false);
+    },
+  );
+
+  it("still retries a plain Error with a non-auth status once", () => {
+    const err = Object.assign(new Error("request failed"), { status: 502 });
+    expect(shouldRetryQuery(0, err)).toBe(true);
+    expect(shouldRetryQuery(1, err)).toBe(false);
+  });
+
   it("does not retry anything while the sign-in prompt is open", () => {
     markAuthRequired();
     // Some hooks throw the bare response body, which carries no status.
@@ -57,6 +72,18 @@ describe("createQueryClient", () => {
     );
     // The default retry delay is 1s, longer than waitFor's timeout, so a retry
     // would keep the query from ever reaching the error state here.
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(queryFn).toHaveBeenCalledTimes(1);
+  });
+
+  it("runs a query that fails with a plain Error status 401 exactly once", async () => {
+    const queryFn = vi
+      .fn()
+      .mockRejectedValue(Object.assign(new Error("unauthorized"), { status: 401 }));
+    const { result } = renderHook(
+      () => useQuery({ queryKey: ["plain-401"], queryFn }),
+      { wrapper: wrapperFor(createQueryClient()) },
+    );
     await waitFor(() => expect(result.current.isError).toBe(true));
     expect(queryFn).toHaveBeenCalledTimes(1);
   });
