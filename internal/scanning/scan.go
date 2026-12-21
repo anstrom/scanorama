@@ -1148,12 +1148,21 @@ func processHostForScan(ctx context.Context, database *db.DB, hostRepo *db.HostR
 }
 
 // persistOSData writes OS detection fields from a scan Host onto the db.Host record.
+//
+// dbHost's MAC and vendor are as UpsertForScan read them, and a router ARP
+// update or a resolved MAC conflict may have changed them since. The write
+// leaves them out, so CreateOrUpdate keeps the stored MAC, vendor and
+// mac_source rather than restoring the old MAC as a local sighting.
 func persistOSData(ctx context.Context, hostRepo *db.HostRepository, dbHost *db.Host, host *Host) {
 	applyOSData(dbHost, host)
-	if updateErr := hostRepo.CreateOrUpdate(ctx, dbHost); updateErr != nil {
+	write := *dbHost
+	write.MACAddress, write.Vendor = nil, nil
+	if updateErr := hostRepo.CreateOrUpdate(ctx, &write); updateErr != nil {
 		logging.Warn("Failed to update OS detection data for host",
 			"address", host.Address, "error", updateErr)
+		return
 	}
+	dbHost.FirstSeen, dbHost.LastSeen = write.FirstSeen, write.LastSeen
 }
 
 // applyOSData copies the OS detection fields of a scan Host onto dbHost.
