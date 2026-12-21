@@ -5,6 +5,8 @@ import (
 	"strings"
 
 	"github.com/Ullaakut/nmap/v3"
+
+	"github.com/anstrom/scanorama/internal/osfamily"
 )
 
 // OS detection methods stored in hosts.os_method.
@@ -12,6 +14,30 @@ const (
 	osMethodNmap = "nmap"
 	osMethodSMB  = "smb"
 )
+
+// applyNmapClasses keeps the first class when all classes normalize to
+// the same family. Neither class order nor the order of names in a match
+// like "macOS or iOS" ranks the alternatives. Keep those classes only in
+// os_details so filters, profiles and device scoring see no guessed family
+// or device class. The classifier can still use the full match name.
+func applyNmapClasses(host *Host, classes []nmap.OSClass) {
+	if len(classes) == 0 {
+		return
+	}
+	first := classes[0]
+	family := osfamily.FromNmap(first.Vendor, first.Family, first.Type, host.OSName)
+	for _, c := range classes[1:] {
+		if osfamily.FromNmap(c.Vendor, c.Family, c.Type, host.OSName) != family {
+			host.ambiguousClasses = classes
+			return
+		}
+	}
+	host.OSFamily = family
+	host.OSRawFamily = first.Family
+	host.OSVendor = first.Vendor
+	host.OSDeviceClass = first.Type
+	host.OSVersion = first.OSGeneration
+}
 
 // osDetails is the JSON stored in hosts.os_details: nmap's best osclass
 // before normalization, so the product line and device class stay available,
@@ -30,6 +56,8 @@ type osDetails struct {
 	Family      string `json:"family,omitempty"`
 	Generation  string `json:"generation,omitempty"`
 	DeviceClass string `json:"device_class,omitempty"`
+	// Classes preserves nmap's raw alternatives for a multi-family match.
+	Classes []nmap.OSClass `json:"classes,omitempty"`
 	// OpenAndClosedTCP is true when nmap fingerprinted against an open and a
 	// closed TCP port. The device type classifier reads it under this key.
 	OpenAndClosedTCP *bool `json:"open_and_closed_tcp,omitempty"`
@@ -47,10 +75,11 @@ func marshalOSDetails(host *Host) []byte {
 		Family:           host.OSRawFamily,
 		Generation:       host.OSVersion,
 		DeviceClass:      host.OSDeviceClass,
+		Classes:          host.ambiguousClasses,
 		OpenAndClosedTCP: host.OSPortEvidence,
 	}
 	if d.Name == "" && d.OSFamily == "" && d.Vendor == "" && d.Family == "" && d.DeviceClass == "" &&
-		d.Generation == "" && d.OpenAndClosedTCP == nil {
+		d.Generation == "" && len(d.Classes) == 0 && d.OpenAndClosedTCP == nil {
 		return nil
 	}
 	b, err := json.Marshal(d)

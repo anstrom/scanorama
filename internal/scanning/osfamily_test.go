@@ -32,6 +32,69 @@ func TestConvertNmapHost_ProductLineFamilyNormalized(t *testing.T) {
 	assert.Equal(t, osMethodNmap, result.OSMethod)
 }
 
+func TestConvertNmapHost_AmbiguousFamilies(t *testing.T) {
+	const name = "Apple macOS 10.13 (High Sierra) - 10.15 (Catalina) or iOS 11.0 - 13.4 (Darwin 17.0.0 - 19.6.0)"
+	phone := nmap.OSClass{Vendor: "Apple", Family: "iOS", Type: "phone", OSGeneration: "11.X"}
+	mac := nmap.OSClass{Vendor: "Apple", Family: "Mac OS X", Type: "general purpose", OSGeneration: "10.13.X"}
+	for _, tt := range []struct {
+		name    string
+		classes []nmap.OSClass
+	}{
+		{"phone first", []nmap.OSClass{phone, mac}},
+		{"Mac first", []nmap.OSClass{mac, phone}},
+		{"different family last", []nmap.OSClass{mac, {Family: "macOS"}, phone}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			h := makeNmapHost("192.168.0.115", nil, []nmap.OSMatch{{Name: name, Accuracy: 94, Classes: tt.classes}})
+			host := convertNmapHost(&h)
+			require.NotNil(t, host)
+			assert.Empty(t, host.OSFamily)
+			assert.Empty(t, host.OSVersion)
+			assert.Empty(t, host.OSDeviceClass)
+
+			// A rescan must replace the old phone guess. A nil pointer would
+			// leave the column untouched in CreateOrUpdate.
+			family, version := phone.Family, phone.OSGeneration
+			row := &db.Host{OSFamily: &family, OSVersion: &version, OSDetails: db.JSONB(`{"device_class":"phone"}`)}
+			applyOSData(row, host)
+			require.NotNil(t, row.OSFamily)
+			require.NotNil(t, row.OSVersion)
+			assert.Empty(t, *row.OSFamily)
+			assert.Empty(t, *row.OSVersion)
+			require.NotNil(t, row.OSName)
+			assert.Equal(t, name, *row.OSName)
+
+			var details map[string]json.RawMessage
+			require.NoError(t, json.Unmarshal(row.OSDetails, &details))
+			for _, key := range []string{"os_family", "family", "vendor", "generation", "device_class"} {
+				assert.NotContains(t, details, key)
+			}
+			assert.JSONEq(t, fmt.Sprintf("%q", name), string(details["name"]))
+			assert.JSONEq(t, "94", string(details["accuracy"]))
+			assert.JSONEq(t, `"nmap"`, string(details["method"]))
+			assert.Contains(t, details, "open_and_closed_tcp")
+			var classes []nmap.OSClass
+			require.NoError(t, json.Unmarshal(details["classes"], &classes))
+			assert.Equal(t, tt.classes, classes)
+		})
+	}
+}
+
+func TestConvertNmapHost_SameNormalizedFamily(t *testing.T) {
+	match := nmap.OSMatch{Name: "Apple OS X 10.10", Classes: []nmap.OSClass{
+		{Family: "Mac OS X", Type: "general purpose", OSGeneration: "10.10"},
+		{Family: "macOS", OSGeneration: "10.11"},
+	}}
+	h := makeNmapHost("192.168.0.115", nil, []nmap.OSMatch{match})
+	host := convertNmapHost(&h)
+	require.NotNil(t, host)
+	assert.Equal(t, osfamily.MacOS, host.OSFamily)
+	assert.Equal(t, "Mac OS X", host.OSRawFamily)
+	assert.Equal(t, "general purpose", host.OSDeviceClass)
+	assert.Equal(t, "10.10", host.OSVersion)
+	assert.NotContains(t, string(marshalOSDetails(host)), `"classes"`)
+}
+
 func TestApplyOSData_KeepsNmapClassInOSDetails(t *testing.T) {
 	host := &Host{
 		OSName:        "Microsoft Xbox 360 Dashboard",

@@ -25,7 +25,6 @@ import (
 	"github.com/anstrom/scanorama/internal/logging"
 	"github.com/anstrom/scanorama/internal/metrics"
 	"github.com/anstrom/scanorama/internal/nmapexec"
-	"github.com/anstrom/scanorama/internal/osfamily"
 )
 
 // Constants for scan configuration validation.
@@ -703,14 +702,7 @@ func convertNmapHost(h *nmap.Host) *Host {
 		host.OSMethod = osMethodNmap
 		reliable := osPortEvidence(h)
 		host.OSPortEvidence = &reliable
-		if len(best.Classes) > 0 {
-			class := best.Classes[0]
-			host.OSRawFamily = class.Family
-			host.OSVendor = class.Vendor
-			host.OSDeviceClass = class.Type
-			host.OSVersion = class.OSGeneration
-			host.OSFamily = osfamily.FromNmap(class.Vendor, class.Family, class.Type, best.Name)
-		}
+		applyNmapClasses(host, best.Classes)
 	}
 
 	// Apply host-level NSE scripts (smb-os-discovery, nbstat) after OS detection
@@ -1112,7 +1104,7 @@ func processHostForScan(ctx context.Context, database *db.DB, hostRepo *db.HostR
 	}
 
 	// Persist OS detection data when nmap returned results.
-	if host.OSName != "" || host.OSFamily != "" {
+	if host.OSName != "" || host.OSFamily != "" || len(host.ambiguousClasses) > 0 {
 		persistOSData(ctx, hostRepo, dbHost, host)
 	}
 
@@ -1165,15 +1157,18 @@ func persistOSData(ctx context.Context, hostRepo *db.HostRepository, dbHost *db.
 }
 
 // applyOSData copies the OS detection fields of a scan Host onto dbHost.
-// Empty fields are left alone so they do not erase stored values.
+// Empty fields normally leave stored values alone. For a multi-family
+// match, explicitly clear a previous guess: CreateOrUpdate keeps the old
+// family and version on nil and protects manual overrides separately.
 func applyOSData(dbHost *db.Host, host *Host) {
-	if host.OSFamily != "" {
+	ambiguous := len(host.ambiguousClasses) > 0
+	if host.OSFamily != "" || ambiguous {
 		dbHost.OSFamily = &host.OSFamily
 	}
-	if host.OSName != "" {
+	if host.OSName != "" || ambiguous {
 		dbHost.OSName = &host.OSName
 	}
-	if host.OSVersion != "" {
+	if host.OSVersion != "" || ambiguous {
 		dbHost.OSVersion = &host.OSVersion
 	}
 	if host.OSAccuracy > 0 {
