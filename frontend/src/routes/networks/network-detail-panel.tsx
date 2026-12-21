@@ -23,11 +23,12 @@ import { formatRelativeTime, formatAbsoluteTime, cn } from "../../lib/utils";
 import { DISCOVERY_METHOD_LABELS, type NetworkResponse } from "./constants";
 import { ExclusionsSection } from "./exclusions-section";
 import { NetworkDiscoveriesTab } from "./network-discoveries-tab";
+import { NetworkSchedulesTab } from "./network-schedules-tab";
 import { MetaRow, NetworkActiveBadge } from "./shared";
 
 // ── Network detail panel ──────────────────────────────────────────────────────
 
-type DetailTab = "overview" | "discoveries" | "exclusions";
+type DetailTab = "overview" | "discoveries" | "schedules" | "exclusions";
 
 interface DetailPanelProps {
   network: NetworkResponse;
@@ -132,6 +133,7 @@ export function NetworkDetailPanel({
   const tabs: { id: DetailTab; label: string }[] = [
     { id: "overview", label: "Overview" },
     { id: "discoveries", label: "Discoveries" },
+    { id: "schedules", label: "Schedules" },
     { id: "exclusions", label: "Exclusions" },
   ];
 
@@ -395,6 +397,10 @@ export function NetworkDetailPanel({
 
           {activeTab === "discoveries" && n.id && (
             <NetworkDiscoveriesTab network={n} />
+          )}
+
+          {activeTab === "schedules" && n.id && (
+            <NetworkSchedulesTab network={n} />
           )}
 
           {activeTab === "exclusions" && n.id && (

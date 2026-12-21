@@ -4,6 +4,5 @@ export { HostsPage } from "./hosts";
 export { NetworksPage } from "./networks";
 export { DiscoveryPage } from "./discovery";
 export { ProfilesPage } from "./profiles";
-export { SchedulesPage } from "./schedules";
 export { AdminPage } from "./admin";
 export { ExclusionsPage } from "./exclusions";

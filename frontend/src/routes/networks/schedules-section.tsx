@@ -1,39 +1,37 @@
 import { useState, useCallback } from "react";
-import { Plus, X, Pencil, Play } from "lucide-react";
-import { SortHeader } from "../components/sort-header";
-import type { SortOrder } from "../components/sort-header";
-import { Button } from "../components/button";
+import { Plus, X, Pencil, Play, Clock } from "lucide-react";
+import { SortHeader } from "../../components/sort-header";
+import type { SortOrder } from "../../components/sort-header";
+import { Button } from "../../components/button";
 import {
   useSchedules,
   useEnableSchedule,
   useDisableSchedule,
   useDeleteSchedule,
   useRunSchedule,
-} from "../api/hooks/use-schedules";
-import { Skeleton, PaginationBar } from "../components";
+} from "../../api/hooks/use-schedules";
+import { Skeleton, PaginationBar } from "../../components";
 import {
   ScheduleFormModal,
   type ScheduleType,
-} from "../components/create-schedule-modal";
-import { DISCOVERY_METHOD_LABELS } from "../lib/discovery-methods";
-import { useToast } from "../components/toast-provider";
+} from "../../components/create-schedule-modal";
+import { DISCOVERY_METHOD_LABELS } from "../../lib/discovery-methods";
+import { useToast } from "../../components/toast-provider";
 import {
   formatRelativeTime,
   formatAbsoluteTime,
   formatSchedulerTime,
   cn,
   describeCron,
-} from "../lib/utils";
-import type { components } from "../api/types";
-import { ColumnToggle } from "../components/column-toggle";
-import type { ColumnDef } from "../components/column-toggle";
-import { useCan } from "../lib/permissions";
-
-type ScheduleResponse = components["schemas"]["handlers.ScheduleResponse"];
+} from "../../lib/utils";
+import { ColumnToggle } from "../../components/column-toggle";
+import type { ColumnDef } from "../../components/column-toggle";
+import { useCan } from "../../lib/permissions";
+import { SCHEDULE_TYPE_LABELS, type ScheduleResponse } from "./constants";
 
 const PAGE_SIZE = 25;
 
-// ── Column definitions ───────────────────────────────────────────────────────────────────────────────
+// ── Column definitions ────────────────────────────────────────────────────────
 
 const SCHEDULE_COLUMNS: ColumnDef[] = [
   { key: "name", label: "Name", alwaysVisible: true },
@@ -46,7 +44,7 @@ const SCHEDULE_COLUMNS: ColumnDef[] = [
 
 type StatusFilter = "all" | "enabled" | "disabled";
 
-// ── Badge ─────────────────────────────────────────────────────────────────────
+// ── Helpers & badges ──────────────────────────────────────────────────────────
 
 // schedulerTitle is a tooltip with the instant in scheduler time and, when it
 // reads differently, in the browser's time.
@@ -68,7 +66,7 @@ function NextRunText({ nextRun, timezone }: { nextRun: string; timezone?: string
   );
 }
 
-function ScheduleEnabledBadge({ enabled }: { enabled: boolean }) {
+export function ScheduleEnabledBadge({ enabled }: { enabled: boolean }) {
   return (
     <span
       className={cn(
@@ -127,7 +125,7 @@ function SkeletonRows({ colVis }: { colVis: Record<string, boolean> }) {
  * Starts one run of the schedule now, with its stored settings. A disabled
  * schedule cannot run; the button says why.
  */
-function RunNowButton({
+export function RunNowButton({
   schedule,
   compact = false,
 }: {
@@ -184,12 +182,6 @@ function RunNowButton({
     </Button>
   );
 }
-
-const SCHEDULE_TYPE_LABELS: Record<string, string> = {
-  scan: "Scan",
-  discovery: "Discovery",
-  smart_scan: "Smart scan",
-};
 
 /** What a schedule's run does, by type, in the detail panel. */
 function ScheduleSettingsRows({ s }: { s: ScheduleResponse }) {
@@ -261,7 +253,7 @@ interface ScheduleDetailPanelProps {
   onClose: () => void;
 }
 
-function ScheduleDetailPanel({
+export function ScheduleDetailPanel({
   schedule: s,
   onClose,
 }: ScheduleDetailPanelProps) {
@@ -537,15 +529,16 @@ function ScheduleDetailPanel({
   );
 }
 
-// ── Schedules page ────────────────────────────────────────────────────────────
+// ── All-networks schedules section ────────────────────────────────────────────
 
-export function SchedulesPage() {
+export function SchedulesSection() {
   const [page, setPage] = useState(1);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [sortBy, setSortBy] = useState("name");
   const [sortOrder, setSortOrder] = useState<SortOrder>("asc");
-  const [selectedSchedule, setSelectedSchedule] =
-    useState<ScheduleResponse | null>(null);
+  const [selectedScheduleId, setSelectedScheduleId] = useState<string | null>(
+    null,
+  );
   const [showCreateModal, setShowCreateModal] = useState(false);
   const canCreate = useCan("POST", "/schedules");
   const [colVis, setColVis] = useState<Record<string, boolean>>(() =>
@@ -583,9 +576,13 @@ export function SchedulesPage() {
     ...(statusFilter === "disabled" ? { enabled: false } : {}),
   };
 
-  const { data, isLoading } = useSchedules(queryParams);
+  const { data, isLoading, isError } = useSchedules(queryParams);
 
   const schedules = data?.data ?? [];
+  const selectedSchedule =
+    selectedScheduleId != null
+      ? (schedules.find((row) => row.id === selectedScheduleId) ?? null)
+      : null;
   const pagination = data?.pagination;
   const totalPages = pagination?.total_pages ?? 1;
 
@@ -595,9 +592,14 @@ export function SchedulesPage() {
   }
 
   return (
-    <div className="flex flex-col gap-4 h-full">
-      {/* Toolbar */}
-      <div className="flex items-center gap-3 flex-wrap">
+    <div className="space-y-3">
+      {/* Header & toolbar */}
+      <div className="flex flex-wrap items-center gap-3">
+        <h2 className="text-sm font-medium text-text-primary flex items-center gap-2">
+          <Clock className="h-4 w-4 text-text-muted" />
+          Schedules
+        </h2>
+
         <select
           value={statusFilter}
           onChange={(e) => handleStatusFilterChange(e.target.value)}
@@ -625,6 +627,7 @@ export function SchedulesPage() {
         {canCreate && (
           <Button
             onClick={() => setShowCreateModal(true)}
+            variant="secondary"
             className="text-xs h-7 px-3"
           >
             <Plus className="h-3 w-3 mr-1" />
@@ -634,162 +637,175 @@ export function SchedulesPage() {
       </div>
 
       {/* Table */}
-      <div className="flex-1 overflow-auto rounded border border-border">
-        <table className="w-full text-xs border-collapse min-w-160">
-          <thead>
-            <tr className="bg-surface-raised border-b border-border text-left">
-              <SortHeader
-                label="Name"
-                column="name"
-                sortBy={sortBy}
-                sortOrder={sortOrder}
-                onSort={handleSort}
-                className="px-4 py-2.5"
-              />
-              <SortHeader
-                label="Cron"
-                column="cron_expression"
-                sortBy={sortBy}
-                sortOrder={sortOrder}
-                onSort={handleSort}
-                className="px-4 py-2.5"
-              />
-              {colVis.next_run && (
+      <div className="bg-surface rounded-lg border border-border overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs border-collapse min-w-160">
+            <thead>
+              <tr className="bg-surface-raised border-b border-border text-left">
                 <SortHeader
-                  label="Next Run"
-                  column="next_run"
+                  label="Name"
+                  column="name"
                   sortBy={sortBy}
                   sortOrder={sortOrder}
                   onSort={handleSort}
                   className="px-4 py-2.5"
                 />
-              )}
-              {colVis.last_run && (
                 <SortHeader
-                  label="Last Run"
-                  column="last_run"
+                  label="Cron"
+                  column="cron_expression"
                   sortBy={sortBy}
                   sortOrder={sortOrder}
                   onSort={handleSort}
                   className="px-4 py-2.5"
                 />
-              )}
-              <SortHeader
-                label="Status"
-                column="enabled"
-                sortBy={sortBy}
-                sortOrder={sortOrder}
-                onSort={handleSort}
-                className="px-4 py-2.5"
-              />
-              {colVis.profile && (
-                <th className="px-4 py-2.5 font-medium text-text-secondary whitespace-nowrap">
-                  Network
+                {colVis.next_run && (
+                  <SortHeader
+                    label="Next Run"
+                    column="next_run"
+                    sortBy={sortBy}
+                    sortOrder={sortOrder}
+                    onSort={handleSort}
+                    className="px-4 py-2.5"
+                  />
+                )}
+                {colVis.last_run && (
+                  <SortHeader
+                    label="Last Run"
+                    column="last_run"
+                    sortBy={sortBy}
+                    sortOrder={sortOrder}
+                    onSort={handleSort}
+                    className="px-4 py-2.5"
+                  />
+                )}
+                <SortHeader
+                  label="Status"
+                  column="enabled"
+                  sortBy={sortBy}
+                  sortOrder={sortOrder}
+                  onSort={handleSort}
+                  className="px-4 py-2.5"
+                />
+                {colVis.profile && (
+                  <th className="px-4 py-2.5 font-medium text-text-secondary whitespace-nowrap">
+                    Network
+                  </th>
+                )}
+                <th className="px-2 py-2.5 w-10">
+                  <span className="sr-only">Actions</span>
                 </th>
-              )}
-              <th className="px-2 py-2.5 w-10">
-                <span className="sr-only">Actions</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {isLoading ? (
-              <SkeletonRows colVis={colVis} />
-            ) : schedules.length === 0 ? (
-              <tr>
-                <td
-                  colSpan={visibleColCount}
-                  className="px-4 py-10 text-center text-text-muted"
-                >
-                  No schedules found.
-                </td>
               </tr>
-            ) : (
-              schedules.map((schedule) => {
-                // A smart scan targets a CIDR (or every network), not a saved network.
-                const targetDisplay =
-                  schedule.type === "smart_scan"
-                    ? schedule.network_cidr || "All networks"
-                    : (schedule.network_name ?? "—");
-
-                return (
-                  <tr
-                    key={schedule.id}
-                    onClick={() => setSelectedSchedule(schedule)}
-                    className={cn(
-                      "border-b border-border cursor-pointer transition-colors",
-                      "hover:bg-surface-raised",
-                      selectedSchedule?.id === schedule.id && "bg-accent/8",
-                    )}
+            </thead>
+            <tbody>
+              {isLoading ? (
+                <SkeletonRows colVis={colVis} />
+              ) : isError ? (
+                <tr>
+                  <td
+                    colSpan={visibleColCount}
+                    className="px-4 py-8 text-center text-danger"
                   >
-                    <td className="px-4 py-2.5 text-text-primary font-medium truncate max-w-45">
-                      {schedule.name ?? "—"}
-                    </td>
-                    <td
-                      className="px-4 py-2.5 text-text-secondary font-mono whitespace-nowrap"
-                      title={schedule.cron_expr}
-                    >
-                      {schedule.cron_expr
-                        ? describeCron(schedule.cron_expr)
-                        : "—"}
-                    </td>
-                    {colVis.next_run && (
-                      <td
-                        className="px-4 py-2.5 text-text-muted whitespace-nowrap"
-                        title={
-                          schedule.next_run
-                            ? schedulerTitle(schedule.next_run, schedule.timezone)
-                            : undefined
-                        }
-                      >
-                        {schedule.next_run
-                          ? formatRelativeTime(schedule.next_run, { future: true })
-                          : "—"}
-                      </td>
-                    )}
-                    {colVis.last_run && (
-                      <td className="px-4 py-2.5 text-text-muted whitespace-nowrap">
-                        {schedule.last_run
-                          ? formatRelativeTime(schedule.last_run)
-                          : "—"}
-                      </td>
-                    )}
-                    <td className="px-4 py-2.5">
-                      <ScheduleEnabledBadge
-                        enabled={schedule.enabled ?? false}
-                      />
-                    </td>
-                    {colVis.profile && (
-                      <td className="px-4 py-2.5 text-text-secondary font-mono whitespace-nowrap">
-                        {targetDisplay}
-                      </td>
-                    )}
-                    <td className="px-2 py-1.5 text-right">
-                      <RunNowButton schedule={schedule} compact />
-                    </td>
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
-      </div>
+                    Failed to load schedules.
+                  </td>
+                </tr>
+              ) : schedules.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={visibleColCount}
+                    className="px-4 py-8 text-center text-text-muted"
+                  >
+                    No schedules found.
+                  </td>
+                </tr>
+              ) : (
+                schedules.map((schedule) => {
+                  // A smart scan targets a CIDR (or every network), not a saved network.
+                  const targetDisplay =
+                    schedule.type === "smart_scan"
+                      ? schedule.network_cidr || "All networks"
+                      : (schedule.network_name ?? "—");
 
-      {/* Pagination */}
-      {!isLoading && schedules.length > 0 && totalPages > 1 && (
-        <PaginationBar
-          page={page}
-          totalPages={totalPages}
-          onPrev={() => setPage((p) => Math.max(1, p - 1))}
-          onNext={() => setPage((p) => Math.min(totalPages, p + 1))}
-        />
-      )}
+                  return (
+                    <tr
+                      key={schedule.id}
+                      onClick={() => setSelectedScheduleId(schedule.id ?? null)}
+                      className={cn(
+                        "border-b border-border/50 last:border-0 cursor-pointer transition-colors",
+                        "hover:bg-surface-raised/50",
+                        selectedScheduleId === schedule.id && "bg-accent/8",
+                      )}
+                    >
+                      <td className="px-4 py-2.5 text-text-primary font-medium truncate max-w-45">
+                        {schedule.name ?? "—"}
+                      </td>
+                      <td
+                        className="px-4 py-2.5 text-text-secondary font-mono whitespace-nowrap"
+                        title={schedule.cron_expr}
+                      >
+                        {schedule.cron_expr
+                          ? describeCron(schedule.cron_expr)
+                          : "—"}
+                      </td>
+                      {colVis.next_run && (
+                        <td
+                          className="px-4 py-2.5 text-text-muted whitespace-nowrap"
+                          title={
+                            schedule.next_run
+                              ? schedulerTitle(schedule.next_run, schedule.timezone)
+                              : undefined
+                          }
+                        >
+                          {schedule.next_run
+                            ? formatRelativeTime(schedule.next_run, { future: true })
+                            : "—"}
+                        </td>
+                      )}
+                      {colVis.last_run && (
+                        <td className="px-4 py-2.5 text-text-muted whitespace-nowrap">
+                          {schedule.last_run
+                            ? formatRelativeTime(schedule.last_run)
+                            : "—"}
+                        </td>
+                      )}
+                      <td className="px-4 py-2.5">
+                        <ScheduleEnabledBadge
+                          enabled={schedule.enabled ?? false}
+                        />
+                      </td>
+                      {colVis.profile && (
+                        <td className="px-4 py-2.5 text-text-secondary font-mono whitespace-nowrap">
+                          {targetDisplay}
+                        </td>
+                      )}
+                      <td className="px-2 py-1.5 text-right">
+                        <RunNowButton schedule={schedule} compact />
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Pagination */}
+        {!isLoading && schedules.length > 0 && totalPages > 1 && (
+          <div className="px-4 pb-3">
+            <PaginationBar
+              page={page}
+              totalPages={totalPages}
+              onPrev={() => setPage((p) => Math.max(1, p - 1))}
+              onNext={() => setPage((p) => Math.min(totalPages, p + 1))}
+            />
+          </div>
+        )}
+      </div>
 
       {/* Schedule detail panel */}
       {selectedSchedule && (
         <ScheduleDetailPanel
           schedule={selectedSchedule}
-          onClose={() => setSelectedSchedule(null)}
+          onClose={() => setSelectedScheduleId(null)}
         />
       )}
 

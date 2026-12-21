@@ -1,7 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { SchedulesPage } from "./schedules";
+import { SchedulesSection as SchedulesPage } from "./networks/schedules-section";
 import { formatAbsoluteTime } from "../lib/utils";
 import { markSignedIn, resetAuthForTests } from "../lib/auth";
 

@@ -129,8 +129,8 @@ Served directly by the binary at `http://127.0.0.1:8080`:
   port/banner/certificate details, and scan history
 - **Scans, Services & Ports** — launch scans, compare scan diffs, browse observed services, and
   look up the built-in port database
-- **Networks & Discovery, Schedules, Profiles, Groups, Exclusions, Admin** — manage networks,
-  discovery runs, schedules, profiles, groups, exclusions, and system status
+- **Networks, Profiles, Groups, Exclusions, Admin** — manage networks, discovery runs,
+  schedules, profiles, groups, exclusions, and system status
 
 ### CLI
 

@@ -3,6 +3,7 @@ import {
   createRouter,
   createRoute,
   createRootRoute,
+  redirect,
 } from "@tanstack/react-router";
 import { z } from "zod";
 import { RootLayout } from "./components/layout/root-layout";
@@ -15,7 +16,6 @@ import { NetworksPage } from "./routes/networks";
 import { ExclusionsPage } from "./routes/exclusions";
 import { DiscoveryPage } from "./routes/discovery";
 import { ProfilesPage } from "./routes/profiles";
-import { SchedulesPage } from "./routes/schedules";
 import { AdminPage } from "./routes/admin";
 import { GroupsPage } from "./routes/groups";
 import { PortsPage } from "./routes/ports";
@@ -98,7 +98,10 @@ const profilesRoute = createRoute({
 const schedulesRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/schedules",
-  component: SchedulesPage,
+  beforeLoad: () => {
+    throw redirect({ to: "/networks" });
+  },
+  component: () => null,
 });
 
 const adminRoute = createRoute({

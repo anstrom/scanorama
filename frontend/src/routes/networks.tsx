@@ -15,6 +15,7 @@ import {
 } from "./networks/constants";
 import { DiscoverySection } from "./networks/discovery-section";
 import { NetworkDetailPanel } from "./networks/network-detail-panel";
+import { SchedulesSection } from "./networks/schedules-section";
 import { NetworkActiveBadge, NetworkSkeletonRows } from "./networks/shared";
 
 // ── Networks page ─────────────────────────────────────────────────────────────
@@ -243,6 +244,9 @@ export function NetworksPage() {
           />
         )}
       </div>
+
+      {/* ── Schedules section ─────────────────────────────────────────── */}
+      <SchedulesSection />
 
       {/* ── Discovery section ─────────────────────────────────────────── */}
       <DiscoverySection />
