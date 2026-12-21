@@ -36,7 +36,7 @@ func TestVIPFailover(t *testing.T) {
 	)
 	id := vipTestHost(t, database, ip, "cluster", macA)
 	node := vipTestHost(t, database, "192.0.2.202", "node-a", macA)
-	vipTestHost(t, database, "192.0.2.203", "node-b", macB)
+	nodeB := vipTestHost(t, database, "192.0.2.203", "node-b", macB)
 	host, err := hosts.GetHost(ctx, id)
 	require.NoError(t, err)
 	assert.False(t, host.IsVIP)
@@ -75,6 +75,10 @@ func TestVIPFailover(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, macB, host.MACAddress.String())
 	assert.Equal(t, "Beta", *host.Vendor)
+	var known []string
+	const knownMACs = "SELECT mac_address::text FROM host_known_macs WHERE host_id = $1"
+	require.NoError(t, database.SelectContext(ctx, &known, knownMACs, id))
+	assert.NotContains(t, known, macB)
 	conflicts, err = hosts.GetHostMACConflicts(ctx, id)
 	require.NoError(t, err)
 	assert.Empty(t, conflicts)
@@ -89,6 +93,26 @@ func TestVIPFailover(t *testing.T) {
 	require.NoError(t, err)
 	assert.Nil(t, host.Vendor)
 	assert.Equal(t, macA, host.MACAddress.String())
+
+	// Simulate a backing MAC retained by an earlier version before unflagging.
+	require.NoError(t, upsertHostKnownMAC(ctx, database, id, macB))
+	flag = false
+	host, err = hosts.UpdateHost(ctx, id, UpdateHostInput{IsVIP: &flag})
+	require.NoError(t, err)
+	assert.False(t, host.IsVIP)
+	require.NoError(t, database.SelectContext(ctx, &known, knownMACs, id))
+	assert.Equal(t, []string{macA}, known)
+	dups, err = hosts.GetHostDuplicates(ctx, nodeB)
+	require.NoError(t, err)
+	assert.Empty(t, dups)
+
+	sighting.IPAddress, sighting.MACAddress = "192.0.2.210", macB
+	out, err = discovery.RecordDiscoveredHost(ctx, sighting, subnet, nil, true)
+	require.NoError(t, err)
+	assert.Equal(t, "192.0.2.203", out.MovedFromIP)
+	host, err = hosts.GetHost(ctx, nodeB)
+	require.NoError(t, err)
+	assert.Equal(t, sighting.IPAddress, host.IPAddress.String())
 }
 
 func TestVIPDeviceAndDHCPMatching(t *testing.T) {
@@ -166,4 +190,37 @@ func TestVIPHintsRequireActivePeers(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "Virtual MAC prefix (VRRP/CARP)", host.VIPHint)
 	assert.False(t, host.IsVIP)
+
+	_, err = database.ExecContext(ctx, "UPDATE hosts SET ip_vacated = TRUE WHERE id = $1", router)
+	require.NoError(t, err)
+	host, err = hosts.GetHost(ctx, router)
+	require.NoError(t, err)
+	assert.Empty(t, host.VIPHint)
+}
+
+func TestVIPCleanupOnlyOnTransition(t *testing.T) {
+	database := connectTestDB(t)
+	ctx := context.Background()
+	hosts := NewHostRepository(database)
+	id := vipTestHost(t, database, "192.0.2.211", "multi", "00:11:22:33:45:11")
+	require.NoError(t, upsertHostKnownMAC(ctx, database, id, "00:11:22:33:45:12"))
+
+	const countMACs = "SELECT count(*) FROM host_known_macs WHERE host_id = $1"
+	var count int
+	flag := false
+	_, err := hosts.UpdateHost(ctx, id, UpdateHostInput{IsVIP: &flag})
+	require.NoError(t, err)
+	require.NoError(t, database.GetContext(ctx, &count, countMACs, id))
+	assert.Equal(t, 2, count, "ordinary edits must preserve known interfaces")
+
+	flag = true
+	_, err = hosts.UpdateHost(ctx, id, UpdateHostInput{IsVIP: &flag})
+	require.NoError(t, err)
+	_, err = database.ExecContext(ctx, "UPDATE hosts SET mac_address = NULL WHERE id = $1", id)
+	require.NoError(t, err)
+	flag = false
+	_, err = hosts.UpdateHost(ctx, id, UpdateHostInput{IsVIP: &flag})
+	require.NoError(t, err)
+	require.NoError(t, database.GetContext(ctx, &count, countMACs, id))
+	assert.Zero(t, count, "without a current MAC all previous MACs are stale")
 }

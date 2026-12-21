@@ -264,7 +264,7 @@ func TestEnrichHost_PTRFound_SetsHostname(t *testing.T) {
 		// forward lookups — the assertions focus on the PTR handling path.
 	)
 
-	// hostDB: UpdateHost path — BEGIN, SELECT EXISTS (true), UPDATE, COMMIT, GetHost.
+	// hostDB: UpdateHost path — BEGIN, lock host, UPDATE, COMMIT, GetHost.
 	now := time.Now().UTC()
 	hostCols := []string{
 		"id", "ip_address", "hostname", "mac_address", "vendor",
@@ -273,8 +273,8 @@ func TestEnrichHost_PTRFound_SetsHostname(t *testing.T) {
 		"timeout_count", "open_port_count", "scan_count",
 	}
 	hostMock.ExpectBegin()
-	hostMock.ExpectQuery("SELECT EXISTS").
-		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+	hostMock.ExpectQuery("SELECT is_vip FROM hosts").
+		WillReturnRows(sqlmock.NewRows([]string{"is_vip"}).AddRow(false))
 	hostMock.ExpectExec("UPDATE hosts").
 		WillReturnResult(sqlmock.NewResult(1, 1))
 	hostMock.ExpectCommit()
@@ -607,8 +607,8 @@ func TestMaybeSetHostname_UpdateHostSucceeds(t *testing.T) {
 
 	// Full UpdateHost transaction sequence.
 	hostMock.ExpectBegin()
-	hostMock.ExpectQuery("SELECT EXISTS").
-		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+	hostMock.ExpectQuery("SELECT is_vip FROM hosts").
+		WillReturnRows(sqlmock.NewRows([]string{"is_vip"}).AddRow(false))
 	hostMock.ExpectExec("UPDATE hosts").
 		WillReturnResult(sqlmock.NewResult(1, 1))
 	hostMock.ExpectCommit()

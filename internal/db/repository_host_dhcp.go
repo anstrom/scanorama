@@ -258,6 +258,7 @@ func applyNewHostResolution(
 // fingerprint, or TLS certificate) while excluding pairs recorded in
 // host_dismissed_duplicates and dropping high-fanout MACs/certificates shared
 // by more than 2 other hosts (legacy proxy-ARP or shared wildcard/fleet certs).
+// Exclude VIP pairs for every signal because VIPs also serve their backing nodes' TLS certificates and SSH keys.
 const hostDuplicateQuery = `
 	WITH my_macs(mac) AS MATERIALIZED (
 		SELECT mac FROM (
