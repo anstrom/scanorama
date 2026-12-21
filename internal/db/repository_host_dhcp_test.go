@@ -119,6 +119,39 @@ func TestHostRepository_ResolveHostMACConflict_SameHost(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
+// A replacement MAC with no known vendor (no conflict vendor, no OUI match)
+// clears the vendor the host had for its old MAC.
+func TestHostRepository_ResolveHostMACConflict_SameHostClearsStaleVendor(t *testing.T) {
+	database, mock := newMockDB(t)
+	hostID := uuid.New()
+	const (
+		oldMAC = "aa:bb:cc:dd:ee:01"
+		newMAC = "fc:ff:ff:00:00:02" // unassigned OUI: no vendor
+	)
+
+	mock.ExpectBegin()
+	mock.ExpectQuery(`SELECT host\(ip_address\), ip_vacated, mac_address::text`).WithArgs(hostID).
+		WillReturnRows(sqlmock.NewRows([]string{"ip", "vacated", "mac"}).AddRow("192.168.1.42", false, oldMAC))
+	mock.ExpectQuery(`FROM host_mac_conflicts`).WithArgs(hostID, newMAC, MACSourceARP).
+		WillReturnRows(sqlmock.NewRows([]string{"vendor", "mac_source"}).AddRow(nil, MACSourceARP))
+	mock.ExpectExec(`INSERT INTO host_known_macs`).WithArgs(hostID, oldMAC).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(`(?s)UPDATE hosts\s+SET mac_address .*WHEN \$3 <> '' THEN \$3\s+`+
+		`WHEN mac_address IS NULL THEN vendor\s+ELSE NULL`).
+		WithArgs(hostID, newMAC, "", MACSourceARP).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(`INSERT INTO host_known_macs`).WithArgs(hostID, newMAC).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(`DELETE FROM host_mac_conflicts`).WithArgs(hostID, newMAC).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+
+	_, err := NewHostRepository(database).ResolveHostMACConflict(
+		context.Background(), hostID, newMAC, MACConflictActionSameHost)
+	require.NoError(t, err)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
 // TestHostRepository_ResolveHostMACConflict_TakesConflictSource checks that
 // the host given a conflict's MAC takes the conflict's mac_source, not the
 // incumbent's: a local sighting on a routed host becomes arp, and a router
