@@ -13,6 +13,7 @@ import (
 	"github.com/anstrom/scanorama/internal/api/middleware"
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/discovery"
+	"github.com/anstrom/scanorama/internal/enrichment"
 	"github.com/anstrom/scanorama/internal/frontend"
 	"github.com/anstrom/scanorama/internal/profiles"
 	"github.com/anstrom/scanorama/internal/scanning"
@@ -104,6 +105,7 @@ func (s *Server) setupRoutes() {
 	certHandler := apihandlers.NewCertificateHandler(d.bannerRepo, s.logger, s.metrics)
 	profileManager := profiles.NewManager(s.database)
 	smartScanSvc := s.newSmartScanService(profileManager)
+	s.wireRouterARPEnrichment()
 	smartScanHandler := apihandlers.NewSmartScanHandler(smartScanSvc, s.logger)
 
 	s.scheduler = s.buildScheduler(profileManager, smartScanSvc)
@@ -173,6 +175,24 @@ func (s *Server) newSmartScanService(profileManager *profiles.Manager) *services
 	scanning.SetPostScanHook(svc.ReEvaluateHosts)
 	discovery.SetPostDiscoveryHook(svc.OnHostsDiscovered)
 	return svc
+}
+
+// wireRouterARPEnrichment reads the gateway's ARP table after each discovery
+// sweep of a network that has one, so hosts on routed subnets get MACs and
+// vendors. Scheduled discoveries run through the same engine and hook.
+func (s *Server) wireRouterARPEnrichment() {
+	if hook := s.routerARPSweepHook(); hook != nil {
+		discovery.SetSweepHook(hook)
+	}
+}
+
+// routerARPSweepHook returns the discovery sweep hook that runs router ARP
+// enrichment, or nil without a database.
+func (s *Server) routerARPSweepHook() func(cidr string) {
+	if s.database == nil {
+		return nil
+	}
+	return enrichment.NewRouterARPEnricher(s.database, s.logger).OnSweep
 }
 
 // newHostHandler builds the host handler with its optional enrichment
