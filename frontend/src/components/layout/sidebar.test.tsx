@@ -37,7 +37,7 @@ async function renderSidebar(url = "/") {
       </>
     ),
   });
-  const paths = ["/", "/hosts", "/scans", "/scans/diff", "/networks", "/discovery", "/services"];
+  const paths = ["/", "/hosts", "/scans", "/scans/diff", "/networks", "/discovery", "/schedules", "/services"];
   const router = createRouter({
     routeTree: rootRoute.addChildren(
       paths.map((path) =>
@@ -102,7 +102,7 @@ describe("Sidebar navigation", () => {
 
   it("links the main pages", async () => {
     await renderSidebar();
-    expect(screen.getByText("Networks & Discovery").closest("a")).toHaveAttribute("href", "#/networks");
+    expect(screen.getByText("Networks").closest("a")).toHaveAttribute("href", "#/networks");
     expect(screen.getByText("Hosts").closest("a")).toHaveAttribute("href", "#/hosts");
     expect(screen.getByText("Services").closest("a")).toHaveAttribute("href", "#/services");
   });
@@ -110,7 +110,14 @@ describe("Sidebar navigation", () => {
   it("keeps Networks active for a linked discovery job", async () => {
     await renderSidebar("/discovery?job=example");
     expect(
-      await screen.findByRole("link", { name: "Networks & Discovery" }),
+      await screen.findByRole("link", { name: "Networks" }),
+    ).toHaveAttribute("aria-current", "page");
+  });
+
+  it("keeps Networks active for the legacy /schedules path", async () => {
+    await renderSidebar("/schedules");
+    expect(
+      await screen.findByRole("link", { name: "Networks" }),
     ).toHaveAttribute("aria-current", "page");
   });
 
@@ -142,9 +149,11 @@ describe("Sidebar navigation", () => {
     );
   });
 
-  it("has no Discovery entry", async () => {
+  it("has no Discovery or Schedules entries", async () => {
     await renderSidebar();
     expect(screen.queryByText("Discovery")).not.toBeInTheDocument();
     expect(document.querySelector('a[href="#/discovery"]')).toBeNull();
+    expect(screen.queryByText("Schedules")).not.toBeInTheDocument();
+    expect(document.querySelector('a[href="#/schedules"]')).toBeNull();
   });
 });

@@ -34,6 +34,32 @@ vi.mock("../api/hooks/use-discovery", () => ({
   useRerunDiscovery: vi.fn(),
 }));
 
+vi.mock("../api/hooks/use-schedules", () => ({
+  useSchedules: vi.fn(),
+  useEnableSchedule: vi.fn(),
+  useDisableSchedule: vi.fn(),
+  useDeleteSchedule: vi.fn(),
+  useRunSchedule: vi.fn(),
+}));
+
+const mockScheduleModalProps = vi.fn();
+vi.mock("../components/create-schedule-modal", () => ({
+  ScheduleFormModal: (props: {
+    mode: string;
+    initial?: { network_id?: string; settings?: { network_cidr?: string } };
+    onClose: () => void;
+  }) => {
+    mockScheduleModalProps(props);
+    return (
+      <div role="dialog" aria-label="Schedule Form">
+        <button type="button" onClick={props.onClose}>
+          Close schedule modal
+        </button>
+      </div>
+    );
+  },
+}));
+
 vi.mock("../components/create-discovery-modal", () => ({
   CreateDiscoveryModal: ({ onClose }: { onClose: () => void }) => (
     <div role="dialog" aria-label="Create Discovery">
@@ -101,6 +127,14 @@ import {
   useRerunDiscovery,
 } from "../api/hooks/use-discovery";
 
+import {
+  useSchedules,
+  useEnableSchedule,
+  useDisableSchedule,
+  useDeleteSchedule,
+  useRunSchedule,
+} from "../api/hooks/use-schedules";
+
 vi.mock("../api/hooks/use-smart-scan", () => ({
   useSmartScanSuggestions: vi.fn(),
   useTriggerSmartScanBatch: vi.fn(),
@@ -133,6 +167,11 @@ const mockUseDiscoveryJobs = vi.mocked(useDiscoveryJobs);
 const mockUseStartDiscovery = vi.mocked(useStartDiscovery);
 const mockUseStopDiscovery = vi.mocked(useStopDiscovery);
 const mockUseRerunDiscovery = vi.mocked(useRerunDiscovery);
+const mockUseSchedules = vi.mocked(useSchedules);
+const mockUseEnableSchedule = vi.mocked(useEnableSchedule);
+const mockUseDisableSchedule = vi.mocked(useDisableSchedule);
+const mockUseDeleteSchedule = vi.mocked(useDeleteSchedule);
+const mockUseRunSchedule = vi.mocked(useRunSchedule);
 
 // ── Fixtures ──────────────────────────────────────────────────────────────────
 
@@ -243,6 +282,17 @@ function makeUseNetworkDiscoveryJobsResult(overrides = {}) {
   } as unknown as ReturnType<typeof useNetworkDiscoveryJobs>;
 }
 
+function makeUseSchedulesResult(overrides = {}) {
+  return {
+    data: {
+      data: [],
+      pagination: { page: 1, page_size: 25, total_items: 0, total_pages: 1 },
+    },
+    isLoading: false,
+    ...overrides,
+  } as unknown as ReturnType<typeof useSchedules>;
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   resetAuthForTests();
@@ -285,6 +335,19 @@ beforeEach(() => {
   );
   mockUseRerunDiscovery.mockReturnValue(
     idleMutation as unknown as ReturnType<typeof useRerunDiscovery>,
+  );
+  mockUseSchedules.mockReturnValue(makeUseSchedulesResult());
+  mockUseEnableSchedule.mockReturnValue(
+    idleMutation as unknown as ReturnType<typeof useEnableSchedule>,
+  );
+  mockUseDisableSchedule.mockReturnValue(
+    idleMutation as unknown as ReturnType<typeof useDisableSchedule>,
+  );
+  mockUseDeleteSchedule.mockReturnValue(
+    idleMutation as unknown as ReturnType<typeof useDeleteSchedule>,
+  );
+  mockUseRunSchedule.mockReturnValue(
+    idleMutation as unknown as ReturnType<typeof useRunSchedule>,
   );
   mockUseSmartScanSuggestions.mockReturnValue({
     data: undefined,
@@ -400,26 +463,27 @@ describe("NetworksPage — empty state", () => {
 describe("NetworksPage — table structure", () => {
   it("renders all column headers", () => {
     render(<NetworksPage />);
+    const networksTable = within(screen.getAllByRole("table")[0]);
     expect(
-      screen.getByRole("columnheader", { name: "Name" }),
+      networksTable.getByRole("columnheader", { name: "Name" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("columnheader", { name: "CIDR" }),
+      networksTable.getByRole("columnheader", { name: "CIDR" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("columnheader", { name: "Hosts" }),
+      networksTable.getByRole("columnheader", { name: "Hosts" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("columnheader", { name: "Active" }),
+      networksTable.getByRole("columnheader", { name: "Active" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("columnheader", { name: "Discovery" }),
+      networksTable.getByRole("columnheader", { name: "Discovery" }),
     ).toBeInTheDocument();
     expect(
-      screen.getAllByRole("columnheader", { name: "Status" }).length,
-    ).toBeGreaterThanOrEqual(1);
+      networksTable.getByRole("columnheader", { name: "Status" }),
+    ).toBeInTheDocument();
     expect(
-      screen.getByRole("columnheader", { name: "Last Discovery" }),
+      networksTable.getByRole("columnheader", { name: "Last Discovery" }),
     ).toBeInTheDocument();
   });
 
@@ -1106,11 +1170,30 @@ describe("NetworksPage — role-aware write controls", () => {
         data: [{ id: "ex-1", excluded_cidr: "192.168.1.5/32" }],
       }),
     );
+    mockUseSchedules.mockReturnValue(
+      makeUseSchedulesResult({
+        data: {
+          data: [
+            {
+              id: "sched-role-1",
+              name: "Nightly Office Scan",
+              type: "scan",
+              cron_expr: "0 2 * * *",
+              enabled: true,
+              network_id: "net-1",
+              network_name: "Office LAN",
+            },
+          ],
+          pagination: onePage,
+        },
+      }),
+    );
   }
 
   async function openPanel() {
     render(<NetworksPage />);
-    await userEvent.click(screen.getByText("Office LAN").closest("tr")!);
+    const networksTable = within(screen.getAllByRole("table")[0]);
+    await userEvent.click(networksTable.getByText("Office LAN").closest("tr")!);
     return screen.getByRole("dialog", { name: /network details/i });
   }
 
@@ -1141,6 +1224,13 @@ describe("NetworksPage — role-aware write controls", () => {
     expect(within(panel).queryByRole("button", { name: /run new/i })).not.toBeInTheDocument();
     expect(within(panel).queryByRole("button", { name: /run again/i })).not.toBeInTheDocument();
 
+    await openTab(panel, /^schedules$/i);
+    expect(within(panel).queryByRole("button", { name: /^add$/i })).not.toBeInTheDocument();
+    expect(
+      within(panel).queryByRole("button", { name: /run .* now/i }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /create schedule/i })).not.toBeInTheDocument();
+
     await openTab(panel, /^exclusions$/i);
     expect(within(panel).getByText("192.168.1.5/32")).toBeInTheDocument();
     expect(within(panel).queryByRole("button", { name: /^add$/i })).not.toBeInTheDocument();
@@ -1170,10 +1260,205 @@ describe("NetworksPage — role-aware write controls", () => {
     expect(within(panel).getByRole("button", { name: /run new/i })).toBeInTheDocument();
     expect(within(panel).getByRole("button", { name: /run again/i })).toBeInTheDocument();
 
+    await openTab(panel, /^schedules$/i);
+    expect(within(panel).getByText("Nightly Office Scan")).toBeInTheDocument();
+    expect(within(panel).getByRole("button", { name: /^add$/i })).toBeInTheDocument();
+    expect(
+      within(panel).getByRole("button", { name: /run nightly office scan now/i }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /create schedule/i })).toBeInTheDocument();
+
     await openTab(panel, /^exclusions$/i);
     expect(within(panel).queryByRole("button", { name: /^add$/i })).not.toBeInTheDocument();
     expect(
       within(panel).queryByRole("button", { name: /delete exclusion/i }),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe("NetworksPage — schedules section and network tab", () => {
+  const sampleSchedules = [
+    {
+      id: "sched-net1",
+      name: "Office Nightly Scan",
+      type: "scan",
+      cron_expr: "0 2 * * *",
+      enabled: true,
+      network_id: "net-1",
+      network_name: "Office LAN",
+    },
+    {
+      id: "sched-smart-net1",
+      name: "Office Smart Scan",
+      type: "smart_scan",
+      cron_expr: "0 4 * * *",
+      enabled: true,
+      network_cidr: "192.168.1.0/24",
+    },
+    {
+      id: "sched-other",
+      name: "DMZ Discovery",
+      type: "discovery",
+      cron_expr: "0 3 * * *",
+      enabled: false,
+      network_id: "net-2",
+      network_name: "DMZ",
+    },
+    {
+      id: "sched-global",
+      name: "Fleet Smart Scan",
+      type: "smart_scan",
+      cron_expr: "0 5 * * *",
+      enabled: true,
+      network_cidr: "",
+    },
+  ];
+
+  it("renders the page-level Schedules section with all schedules", () => {
+    mockUseSchedules.mockReturnValue(
+      makeUseSchedulesResult({
+        data: {
+          data: sampleSchedules,
+          pagination: { page: 1, page_size: 25, total_items: 4, total_pages: 1 },
+        },
+      }),
+    );
+    render(<NetworksPage />);
+    expect(screen.getByRole("heading", { name: "Schedules" })).toBeInTheDocument();
+    expect(screen.getByText("Office Nightly Scan")).toBeInTheDocument();
+    expect(screen.getByText("Fleet Smart Scan")).toBeInTheDocument();
+  });
+
+  it("shows only schedules scoped to the selected network in its Schedules tab", async () => {
+    mockUseSchedules.mockReturnValue(
+      makeUseSchedulesResult({
+        data: {
+          data: sampleSchedules,
+          pagination: { page: 1, page_size: 25, total_items: 4, total_pages: 1 },
+        },
+      }),
+    );
+    render(<NetworksPage />);
+    const networksTable = within(screen.getAllByRole("table")[0]);
+    await userEvent.click(networksTable.getByText("Office LAN").closest("tr")!);
+    const panel = screen.getByRole("dialog", { name: /network details/i });
+
+    await userEvent.click(within(panel).getByRole("button", { name: /^schedules$/i }));
+
+    expect(within(panel).getByText("Office Nightly Scan")).toBeInTheDocument();
+    expect(within(panel).getByText("Office Smart Scan")).toBeInTheDocument();
+    expect(within(panel).queryByText("DMZ Discovery")).not.toBeInTheDocument();
+    expect(within(panel).queryByText("Fleet Smart Scan")).not.toBeInTheDocument();
+  });
+
+  it("shows empty state in the Schedules tab when a network has no schedules", async () => {
+    render(<NetworksPage />);
+    await userEvent.click(screen.getByText("Office LAN").closest("tr")!);
+    const panel = screen.getByRole("dialog", { name: /network details/i });
+
+    await userEvent.click(within(panel).getByRole("button", { name: /^schedules$/i }));
+
+    expect(
+      within(panel).getByText("No schedules configured for this network."),
+    ).toBeInTheDocument();
+  });
+
+  it("prefills network_id and network_cidr when adding a schedule from the network panel", async () => {
+    render(<NetworksPage />);
+    await userEvent.click(screen.getByText("Office LAN").closest("tr")!);
+    const panel = screen.getByRole("dialog", { name: /network details/i });
+
+    await userEvent.click(within(panel).getByRole("button", { name: /^schedules$/i }));
+    await userEvent.click(within(panel).getByRole("button", { name: /^add$/i }));
+
+    expect(screen.getByRole("dialog", { name: "Schedule Form" })).toBeInTheDocument();
+    expect(mockScheduleModalProps).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mode: "create",
+        initial: {
+          network_id: "net-1",
+          settings: { network_cidr: "192.168.1.0/24" },
+        },
+      }),
+    );
+  });
+
+  it("opens ScheduleDetailPanel when clicking a schedule in the network tab", async () => {
+    mockUseSchedules.mockReturnValue(
+      makeUseSchedulesResult({
+        data: {
+          data: sampleSchedules,
+          pagination: { page: 1, page_size: 25, total_items: 4, total_pages: 1 },
+        },
+      }),
+    );
+    render(<NetworksPage />);
+    const networksTable = within(screen.getAllByRole("table")[0]);
+    await userEvent.click(networksTable.getByText("Office LAN").closest("tr")!);
+    const panel = screen.getByRole("dialog", { name: /network details/i });
+
+    await userEvent.click(within(panel).getByRole("button", { name: /^schedules$/i }));
+    await userEvent.click(within(panel).getByText("Office Nightly Scan"));
+
+    expect(screen.getByRole("dialog", { name: "Schedule details" })).toBeInTheDocument();
+  });
+
+  it("shows loading skeletons in the Schedules tab while loading", async () => {
+    mockUseSchedules.mockReturnValue(
+      makeUseSchedulesResult({ isLoading: true, data: undefined }),
+    );
+    render(<NetworksPage />);
+    const networksTable = within(screen.getAllByRole("table")[0]);
+    await userEvent.click(networksTable.getByText("Office LAN").closest("tr")!);
+    const panel = screen.getByRole("dialog", { name: /network details/i });
+
+    await userEvent.click(within(panel).getByRole("button", { name: /^schedules$/i }));
+
+    expect(panel.querySelectorAll(".animate-pulse").length).toBeGreaterThan(0);
+  });
+
+  it("shows an error message when loading schedules fails", async () => {
+    mockUseSchedules.mockReturnValue(
+      makeUseSchedulesResult({ isError: true, data: undefined }),
+    );
+    render(<NetworksPage />);
+    expect(screen.getByText("Failed to load schedules.")).toBeInTheDocument();
+
+    const networksTable = within(screen.getAllByRole("table")[0]);
+    await userEvent.click(networksTable.getByText("Office LAN").closest("tr")!);
+    const panel = screen.getByRole("dialog", { name: /network details/i });
+    await userEvent.click(within(panel).getByRole("button", { name: /^schedules$/i }));
+
+    expect(within(panel).getByRole("alert")).toHaveTextContent(
+      "Failed to load schedules.",
+    );
+  });
+
+  it("does not open ScheduleDetailPanel when clicking Run now inside the Schedules tab", async () => {
+    const runAsync = vi.fn().mockResolvedValue(undefined);
+    mockUseRunSchedule.mockReturnValue({
+      ...idleMutation,
+      mutateAsync: runAsync,
+    } as unknown as ReturnType<typeof useRunSchedule>);
+    mockUseSchedules.mockReturnValue(
+      makeUseSchedulesResult({
+        data: {
+          data: sampleSchedules,
+          pagination: { page: 1, page_size: 25, total_items: 4, total_pages: 1 },
+        },
+      }),
+    );
+    render(<NetworksPage />);
+    const networksTable = within(screen.getAllByRole("table")[0]);
+    await userEvent.click(networksTable.getByText("Office LAN").closest("tr")!);
+    const panel = screen.getByRole("dialog", { name: /network details/i });
+    await userEvent.click(within(panel).getByRole("button", { name: /^schedules$/i }));
+
+    await userEvent.click(
+      within(panel).getByRole("button", { name: "Run Office Nightly Scan now" }),
+    );
+
+    expect(runAsync).toHaveBeenCalledWith("sched-net1");
+    expect(screen.queryByRole("dialog", { name: "Schedule details" })).not.toBeInTheDocument();
   });
 });

@@ -7,7 +7,6 @@ import {
   Server,
   Network,
   SlidersHorizontal,
-  Clock,
   Shield,
   ShieldOff,
   Layers,
@@ -33,11 +32,10 @@ const mainNav: NavItem[] = [
   { label: "Scans", href: "#/scans", icon: Radar },
   { label: "Hosts", href: "#/hosts", icon: Server },
   { label: "Services", href: "#/services", icon: Boxes },
-  { label: "Networks & Discovery", href: "#/networks", icon: Network },
+  { label: "Networks", href: "#/networks", icon: Network },
   { label: "Exclusions", href: "#/exclusions", icon: ShieldOff },
   { label: "Groups", href: "#/groups", icon: Layers },
   { label: "Profiles", href: "#/profiles", icon: SlidersHorizontal },
-  { label: "Schedules", href: "#/schedules", icon: Clock },
   { label: "Port Database", href: "#/ports", icon: Database },
 ];
 
@@ -97,7 +95,8 @@ export function Sidebar() {
           ? currentPath === "/"
           : currentPath === routePath ||
             currentPath.startsWith(`${routePath}/`) ||
-            (routePath === "/networks" && currentPath === "/discovery");
+            (routePath === "/networks" &&
+              (currentPath === "/discovery" || currentPath === "/schedules"));
       return (
         <NavLink
           key={item.href}

@@ -12,8 +12,22 @@ vi.mock("../../lib/use-ws", () => ({
 vi.mock("../../api/hooks/use-system", () => ({ useHealth: () => ({}) }));
 vi.mock("../../api/hooks/use-groups", () => ({ useGroups: () => ({ data: [] }) }));
 vi.mock("../../api/hooks/use-networks", () => ({
+  useNetworks: () => ({ data: { data: [], pagination: { page: 1, page_size: 25, total_items: 0, total_pages: 1 } } }),
   useGlobalExclusions: () => ({ data: [] }),
   useDeleteExclusion: () => ({}),
+}));
+vi.mock("../../api/hooks/use-discovery", () => ({
+  useDiscoveryJobs: () => ({ data: { data: [], pagination: { page: 1, page_size: 10, total_items: 0, total_pages: 0 } } }),
+  useStartDiscovery: () => ({ mutate: vi.fn() }),
+  useStopDiscovery: () => ({ mutate: vi.fn() }),
+  useRerunDiscovery: () => ({ mutate: vi.fn(), isPending: false }),
+}));
+vi.mock("../../api/hooks/use-schedules", () => ({
+  useSchedules: () => ({ data: { data: [], pagination: { page: 1, page_size: 25, total_items: 0, total_pages: 1 } } }),
+  useEnableSchedule: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useDisableSchedule: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useDeleteSchedule: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useRunSchedule: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
 vi.mock("../../api/hooks/use-scan-diff", () => ({
   useScanDiff: () => ({ data: { entries: [] } }),
@@ -25,6 +39,7 @@ vi.mock("../theme-toggle", () => ({ ThemeToggle: () => null }));
 it.each([
   ["/groups", "Groups", "Create group"],
   ["/exclusions", "Exclusions", "Add exclusion"],
+  ["/networks", "Networks", "Add network"],
   ["/scans/diff?a=baseline&b=current", "Scan Comparison", "Back to scans"],
 ])("renders one primary heading on %s", async (url, title, pageText) => {
   const testRouter = createRouter({
@@ -35,6 +50,17 @@ it.each([
   // Wait for the real page to mount before counting layout and page headings.
   expect(await screen.findByText(pageText)).toBeVisible();
   expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(title);
+});
+
+it("redirects /schedules to /networks", async () => {
+  const testRouter = createRouter({
+    routeTree: router.routeTree,
+    history: createMemoryHistory({ initialEntries: ["/schedules"] }),
+  });
+  render(<RouterProvider router={testRouter} />, { wrapper: createQueryWrapper().Wrapper });
+  expect(await screen.findByText("Add network")).toBeVisible();
+  expect(testRouter.state.location.pathname).toBe("/networks");
+  expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Networks");
 });
 
 it("restores the scroll position of the content area on Back and Forward", async () => {
