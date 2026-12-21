@@ -219,6 +219,29 @@ func TestEvaluateHost_OSDetectionWhenNoOSAndUp(t *testing.T) {
 	assert.NotEmpty(t, stage.Ports)
 }
 
+func TestEvaluateHost_AmbiguousOSFingerprint(t *testing.T) {
+	host := hostUp("10.0.0.2")
+	host.OSFamily = strPtr("")
+	host.OSName = strPtr("Apple macOS 10.13 or iOS 11.0")
+	require.False(t, needsDeviceIdentification(host))
+
+	for _, tt := range []struct {
+		ports, services bool
+		want            string
+	}{
+		{false, false, "port_expansion"},
+		{true, false, "service_scan"},
+		{true, true, "skip"},
+	} {
+		t.Run(tt.want, func(t *testing.T) {
+			stage, err := newTestService(tt.ports, tt.services).EvaluateHost(context.Background(), host)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, stage.Stage)
+			assert.False(t, stage.OSDetection)
+		})
+	}
+}
+
 func TestEvaluateHost_NoOSOnDownHostSkips(t *testing.T) {
 	svc := newTestService(false, false)
 	host := hostUp("10.0.0.3")

@@ -447,7 +447,7 @@ func (s *SmartScanService) evaluateHost(
 		return &ScanStage{Stage: stageSkip, Reason: reason}, nil
 	}
 
-	hasOS := host.OSFamily != nil && *host.OSFamily != ""
+	hasOS := osFingerprintLabel(host) != ""
 	hasOpenPorts, hasServices := s.portKnowledge(ctx, host)
 	isStale := time.Since(host.LastSeen) > staleThreshold
 	identify := host.Status == "up" && needsDeviceIdentification(host)
@@ -716,7 +716,7 @@ func (s *SmartScanService) stageWithProfile(ctx context.Context, host *db.Host, 
 		stageServiceScan:   "open ports found but no service banners — generic service scan",
 	}
 	profileReason := map[string]string{
-		stagePortExpansion: fmt.Sprintf("OS known (%s) but no ports found — using profile", safeStr(host.OSFamily)),
+		stagePortExpansion: fmt.Sprintf("OS known (%s) but no ports found — using profile", osFingerprintLabel(host)),
 		stageServiceScan:   "open ports found but no service banners — service scan",
 	}
 
@@ -741,11 +741,16 @@ func (s *SmartScanService) stageWithProfile(ctx context.Context, host *db.Host, 
 	}
 }
 
-func safeStr(s *string) string {
-	if s == nil {
-		return ""
+// osFingerprintLabel falls back to the match name when nmap found a
+// fingerprint but its classes disagree on the OS family.
+func osFingerprintLabel(host *db.Host) string {
+	if host.OSFamily != nil && *host.OSFamily != "" {
+		return *host.OSFamily
 	}
-	return *s
+	if host.OSName != nil {
+		return *host.OSName
+	}
+	return ""
 }
 
 // QueueSmartScan evaluates a single host and queues the recommended scan.

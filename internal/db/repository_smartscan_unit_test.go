@@ -14,8 +14,8 @@ import (
 
 // The statements the repository must send, pinned in full.
 const wantSuggestionCountsSQL = `
-	SELECT COUNT(*) FILTER (WHERE status = 'up' AND (os_family IS NULL OR os_family = '')) AS
-	no_os_info, COUNT(*) FILTER (WHERE os_family IS NOT NULL AND os_family != '' AND NOT ` +
+	SELECT COUNT(*) FILTER (WHERE status = 'up' AND COALESCE(NULLIF(os_family, ''), os_name, '') = '') AS
+	no_os_info, COUNT(*) FILTER (WHERE COALESCE(NULLIF(os_family, ''), os_name, '') != '' AND NOT ` +
 	hostHasOpenPortSQL + `) AS no_ports, COUNT(*) FILTER
 	(WHERE ` + hostHasOpenPortSQL + ` AND NOT
 	EXISTS ( SELECT 1 FROM port_banners pb WHERE pb.host_id = h.id AND pb.service IS NOT NULL AND
