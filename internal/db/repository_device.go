@@ -242,14 +242,15 @@ func (r *DeviceRepository) DetachHost(ctx context.Context, deviceID, hostID uuid
 	return nil
 }
 
-// UpsertKnownMAC inserts or touches a known MAC record for a device.
-func (r *DeviceRepository) UpsertKnownMAC(ctx context.Context, deviceID uuid.UUID, mac string) error {
+// UpsertKnownMAC learns the current MAC from a physical host, never from a VIP.
+func (r *DeviceRepository) UpsertKnownMAC(ctx context.Context, deviceID, hostID uuid.UUID) error {
 	q := `
 		INSERT INTO device_known_macs (device_id, mac_address, first_seen, last_seen)
-		VALUES ($1, $2::macaddr, NOW(), NOW())
+		SELECT $1, mac_address, NOW(), NOW() FROM hosts
+		WHERE id = $2 AND NOT is_vip AND mac_address IS NOT NULL
 		ON CONFLICT (mac_address) DO UPDATE
 		    SET last_seen = NOW()`
-	_, err := r.db.ExecContext(ctx, q, deviceID, mac)
+	_, err := r.db.ExecContext(ctx, q, deviceID, hostID)
 	return sanitizeDBError("upsert known mac", err)
 }
 
@@ -270,7 +271,7 @@ func (r *DeviceRepository) UpsertSuggestion(
 ) error {
 	q := `
 		INSERT INTO device_suggestions (host_id, device_id, confidence_score, confidence_reason)
-		VALUES ($1, $2, $3, $4)
+		SELECT id, $2, $3, $4 FROM hosts WHERE id = $1 AND NOT is_vip
 		ON CONFLICT (host_id, device_id) DO UPDATE
 		    SET confidence_score  = $3,
 		        confidence_reason = $4,
@@ -291,8 +292,14 @@ func (r *DeviceRepository) AcceptSuggestion(ctx context.Context, suggestionID uu
 	if err != nil {
 		return sanitizeDBError("get suggestion for accept", err)
 	}
-	if err := r.AttachHost(ctx, deviceID, hostID); err != nil {
-		return err
+	// Check the flag at write time, even for suggestions made before the host was marked.
+	res, err := r.db.ExecContext(ctx,
+		`UPDATE hosts SET device_id = $1 WHERE id = $2 AND NOT is_vip`, deviceID, hostID)
+	if err != nil {
+		return sanitizeDBError("attach suggested host", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return errors.NewScanError(errors.CodeNotFound, "suggestion no longer applicable")
 	}
 	_, err = r.db.ExecContext(ctx, `DELETE FROM device_suggestions WHERE id = $1`, suggestionID)
 	return sanitizeDBError("delete accepted suggestion", err)
@@ -314,14 +321,16 @@ func (r *DeviceRepository) DismissSuggestion(ctx context.Context, suggestionID u
 	return nil
 }
 
-// FindDeviceByMAC returns the device that owns the given MAC address, or nil when none match.
-func (r *DeviceRepository) FindDeviceByMAC(ctx context.Context, mac string) (*Device, error) {
+// FindDeviceByMAC looks up the source host's current MAC. A shared MAC
+// must still match for the physical node while returning nil for the VIP.
+func (r *DeviceRepository) FindDeviceByMAC(ctx context.Context, hostID uuid.UUID) (*Device, error) {
 	q := `SELECT d.id, d.name, d.notes, d.created_at, d.updated_at
 	      FROM devices d
 	      JOIN device_known_macs m ON m.device_id = d.id
-	      WHERE m.mac_address = $1::macaddr`
+	      JOIN hosts h ON h.mac_address = m.mac_address
+	      WHERE h.id = $1 AND NOT h.is_vip`
 	d := &Device{}
-	err := r.db.QueryRowContext(ctx, q, mac).
+	err := r.db.QueryRowContext(ctx, q, hostID).
 		Scan(&d.ID, &d.Name, &d.Notes, &d.CreatedAt, &d.UpdatedAt)
 	if stderrors.Is(err, sql.ErrNoRows) {
 		return nil, nil //nolint:nilnil // intentional: no match is not an error
@@ -455,7 +464,8 @@ func (r *DeviceRepository) GetSuggestionsForDiscovery(
 		SELECT id, host_id, device_id, confidence_score, confidence_reason,
 		       dismissed, created_at
 		FROM device_suggestions
-		WHERE host_id = ANY($1::uuid[]) AND dismissed = FALSE`
+		WHERE host_id = ANY($1::uuid[]) AND dismissed = FALSE
+		  AND NOT EXISTS (SELECT 1 FROM hosts WHERE id = device_suggestions.host_id AND is_vip)`
 
 	rows, err := r.db.QueryContext(ctx, q, pq.Array(strs))
 	if err != nil {

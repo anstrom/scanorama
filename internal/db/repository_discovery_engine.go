@@ -115,7 +115,8 @@ func (r *DiscoveryRepository) UpdateDiscoveredHost(ctx context.Context, h *Disco
 					discovery_method = $3,
 					last_seen = NOW(),
 					discovery_count = COALESCE(discovery_count, 0) + 1,
-					vendor = COALESCE($4, vendor),
+					vendor = CASE WHEN is_vip AND $5::macaddr IS NOT NULL AND $5::macaddr IS DISTINCT FROM mac_address
+						THEN $4 ELSE COALESCE($4, vendor) END,
 					mac_address = COALESCE($5::macaddr, mac_address),
 					mac_source = CASE WHEN $5::macaddr IS NOT NULL THEN 'arp' ELSE mac_source END,
 					timeout_count = 0,

@@ -25,9 +25,9 @@ func oneHostUpNmap(t *testing.T, ip string) {
 // expectKnownHostSeen expects the lookup and update of an existing host.
 func expectKnownHostSeen(mock sqlmock.Sqlmock, ip string) {
 	mock.ExpectBegin()
-	mock.ExpectQuery(`SELECT id, mac_address::text FROM hosts`).
+	mock.ExpectQuery(`SELECT id, mac_address::text, is_vip FROM hosts`).
 		WithArgs(ip).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "mac_address"}).AddRow(uuid.New(), nil))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "mac_address", "is_vip"}).AddRow(uuid.New(), nil, false))
 	mock.ExpectExec(`UPDATE hosts SET`).WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(`INSERT INTO host_ip_history`).WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()

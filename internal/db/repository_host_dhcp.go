@@ -201,7 +201,7 @@ func applyNewHostResolution(
 	const findExistingOwner = `
 		SELECT h.id
 		FROM hosts h
-		WHERE h.id <> $1
+		WHERE h.id <> $1 AND NOT h.is_vip
 		  AND (h.mac_address = $2::macaddr
 		       OR EXISTS (SELECT 1 FROM host_known_macs m WHERE m.host_id = h.id AND m.mac_address = $2::macaddr))
 		ORDER BY h.id
@@ -354,6 +354,7 @@ const hostDuplicateQuery = `
 			SELECT host_id, kind, value,
 			       COUNT(*) OVER (PARTITION BY kind, value) AS match_count
 			FROM raw_matches
+			WHERE NOT EXISTS (SELECT 1 FROM hosts WHERE id IN ($1, raw_matches.host_id) AND is_vip)
 		) counted
 		WHERE kind NOT IN ('mac', 'certificate') OR match_count <= 2
 	),

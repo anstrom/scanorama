@@ -36,9 +36,9 @@ func TestSaveDiscoveredHosts_ReturnsOnlyNewlyInsertedIPs(t *testing.T) {
 
 	// Host 3: brand new -> insert fails -> NOT returned in newIPs.
 	mock.ExpectBegin()
-	mock.ExpectQuery(`SELECT id, mac_address::text FROM hosts`).
+	mock.ExpectQuery(`SELECT id, mac_address::text, is_vip FROM hosts`).
 		WithArgs("10.1.0.3").
-		WillReturnRows(sqlmock.NewRows([]string{"id", "mac_address"}))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "mac_address", "is_vip"}))
 	mock.ExpectQuery(`INSERT INTO hosts`).WillReturnError(errors.New("duplicate"))
 	mock.ExpectRollback()
 

@@ -383,14 +383,15 @@ func TestDeviceRepository_AllDevicesWithSignals_WithData(t *testing.T) {
 // ── FindDeviceByMAC ───────────────────────────────────────────────────────
 
 func TestDeviceRepository_FindDeviceByMAC_Found(t *testing.T) {
+	hostID := uuid.New()
 	db, mock := newMockDB(t)
 	id := uuid.New()
 
 	mock.ExpectQuery(`SELECT d.id, d.name, d.notes, d.created_at, d.updated_at`).
-		WithArgs("00:11:22:33:44:55").
+		WithArgs(hostID).
 		WillReturnRows(makeDeviceRow(id, "Router"))
 
-	device, err := NewDeviceRepository(db).FindDeviceByMAC(context.Background(), "00:11:22:33:44:55")
+	device, err := NewDeviceRepository(db).FindDeviceByMAC(context.Background(), hostID)
 
 	require.NoError(t, err)
 	require.NotNil(t, device)
@@ -404,7 +405,7 @@ func TestDeviceRepository_FindDeviceByMAC_NotFound(t *testing.T) {
 	mock.ExpectQuery(`SELECT d.id, d.name, d.notes, d.created_at, d.updated_at`).
 		WillReturnRows(sqlmock.NewRows(deviceCols)) // empty
 
-	device, err := NewDeviceRepository(db).FindDeviceByMAC(context.Background(), "00:ff:ff:ff:ff:ff")
+	device, err := NewDeviceRepository(db).FindDeviceByMAC(context.Background(), uuid.New())
 
 	require.NoError(t, err)
 	assert.Nil(t, device, "no match should return nil, nil")

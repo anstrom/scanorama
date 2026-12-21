@@ -372,7 +372,7 @@ func TestHostRepository_GetHost_PopulatesTags(t *testing.T) {
 				nil,                // os_details
 				nil,                // discovery_method
 				nil, nil, nil, nil, // response_time fields
-				false, false, false, // ignore_scanning, exclude_scheduled_scans, ip_vacated
+				false, false, false, false, nil, // ignore_scanning, exclude_scheduled_scans, ip_vacated
 				now, now, "up", // first_seen, last_seen, status
 				nil, nil, 0, // status_changed_at, previous_status, timeout_count
 				pq.StringArray{"prod", "web"}, // tags
@@ -380,7 +380,7 @@ func TestHostRepository_GetHost_PopulatesTags(t *testing.T) {
 				nil, nil, nil, nil, nil,       // device_id, mdns_name, mdns_model, mdns_osxvers, device_name
 				nil, nil, nil, // custom_name, hostname_source, notes
 				nil, nil, nil, // device_type, device_type_source, device_type_confidence
-				nil,                       // device_type_evidence
+				nil, "", // device_type_evidence, vip_hint
 				nil, nil, nil, nil, false, // os_source, mac_source, scan timing
 			))
 
@@ -420,7 +420,7 @@ func TestHostRepository_GetHost_EmptyTags(t *testing.T) {
 				nil, nil, nil,
 				nil, nil,
 				nil, nil, nil, nil,
-				false, false, false,
+				false, false, false, false, nil,
 				now, now, "up",
 				nil, nil, 0,
 				pq.StringArray{},
@@ -428,7 +428,7 @@ func TestHostRepository_GetHost_EmptyTags(t *testing.T) {
 				nil, nil, nil, nil, nil, // device_id, mdns_name, mdns_model, mdns_osxvers, device_name
 				nil, nil, nil, // custom_name, hostname_source, notes
 				nil, nil, nil, // device_type, device_type_source, device_type_confidence
-				nil,                       // device_type_evidence
+				nil, "", // device_type_evidence, vip_hint
 				nil, nil, nil, nil, false, // os_source, mac_source, scan timing
 			))
 
@@ -462,9 +462,9 @@ func TestHostRepository_ScanHostRows_PopulatesTags(t *testing.T) {
 	// columns and the trailing device/identity columns shared with GetHost.
 	// device_id, mdns_name, mdns_model, mdns_osxvers, device_name, custom_name, hostname_source, notes,
 	// device_type, device_type_source, device_type_confidence, os_source
-	// The list query does not select device_type_evidence or mac_source (GetHost only).
+	// The list query does not select device_type_evidence, vip_hint or mac_source (GetHost only).
 	const trailingCols = 11
-	hostCols := getHostColumns[:len(getHostColumns)-6]
+	hostCols := getHostColumns[:len(getHostColumns)-7]
 	hostBaseCols := hostCols[:len(hostCols)-trailingCols]
 	listCols := append(append([]string{}, hostBaseCols...),
 		"open_ports", "total_ports_scanned", "scan_count",
@@ -485,7 +485,7 @@ func TestHostRepository_ScanHostRows_PopulatesTags(t *testing.T) {
 				nil, nil, nil,
 				nil, nil,
 				nil, nil, nil, nil,
-				false, false, false,
+				false, false, false, false, nil,
 				now, now, "up",
 				nil, nil, 0,
 				pq.StringArray{"staging"},
