@@ -1394,6 +1394,8 @@ func TestHostHandler_GetHost_Mock(t *testing.T) {
 
 		id := uuid.New()
 		host := makeHost(id, "10.0.0.1")
+		model, version := "MacBookPro18,3", "23"
+		host.MDNSModel, host.MDNSOSXVersion = &model, &version
 		store.EXPECT().GetHost(gomock.Any(), id).Return(host, nil)
 
 		router, _ := routerWithID(http.MethodGet, "/api/v1/hosts/{id}", h.GetHost)
@@ -1405,6 +1407,8 @@ func TestHostHandler_GetHost_Mock(t *testing.T) {
 		var resp map[string]interface{}
 		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
 		assert.Equal(t, id.String(), resp["id"])
+		assert.Equal(t, model, resp["mdns_model"])
+		assert.Equal(t, version, resp["mdns_osxvers"])
 	})
 
 	t.Run("returns 404 when not found", func(t *testing.T) {
