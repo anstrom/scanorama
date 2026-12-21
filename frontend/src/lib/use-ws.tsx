@@ -19,9 +19,10 @@ const WsContext = createContext<WsContextValue>(INITIAL);
 
 export function WsProvider({ children }: { children: ReactNode }) {
   // Reconnect on sign-in / sign-out so the handshake carries the current
-  // session cookie; stay disconnected while the sign-in prompt is open rather
-  // than retrying into 401s.
-  const { signedIn, authRequired } = useAuth();
+  // session cookie. /api/v1/ws is not a public path, so wait until the session
+  // check has answered, and stay disconnected while the sign-in prompt is open,
+  // rather than connecting into a 401.
+  const { signedIn, authRequired, sessionKnown } = useAuth();
   // Bundle manager + status into one state object so we never read a ref during
   // render and never call setState synchronously in the effect body.
   // The effect only subscribes; the manager is delivered to state via the
@@ -29,7 +30,7 @@ export function WsProvider({ children }: { children: ReactNode }) {
   const [ctx, setCtx] = useState<WsContextValue>(INITIAL);
 
   useEffect(() => {
-    if (authRequired) return;
+    if (!sessionKnown || authRequired) return;
     const wsProtocol = window.location.protocol === "https:" ? "wss:" : "ws:";
     const url = `${wsProtocol}//${window.location.host}/api/v1/ws`;
     const mgr = new WsManager(url);
@@ -53,7 +54,7 @@ export function WsProvider({ children }: { children: ReactNode }) {
       mgr.disconnect();
       setCtx(INITIAL);
     };
-  }, [signedIn, authRequired]);
+  }, [signedIn, authRequired, sessionKnown]);
 
   return <WsContext.Provider value={ctx}>{children}</WsContext.Provider>;
 }
