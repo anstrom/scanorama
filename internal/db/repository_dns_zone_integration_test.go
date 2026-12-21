@@ -366,3 +366,52 @@ func TestDNSZoneRepository_ConcurrentUpdatesApplyInTurn(t *testing.T) {
 	assert.Equal(t, zone.ConfigVersion+2, got.ConfigVersion)
 	assert.Equal(t, "127.0.0.3:53", got.Config.Server)
 }
+
+// A synced zone's forward names find their hosts in the host search, and the
+// host list carries them for display names.
+func TestHostRepository_DNSZoneNamesIntegration(t *testing.T) {
+	database := connectTestDB(t)
+	ctx := context.Background()
+	f := setupDNSZoneFixture(t, database)
+	zones := NewDNSZoneRepository(database)
+	hosts := NewHostRepository(database)
+
+	zone, err := zones.Create(ctx, DNSZoneInput{
+		Name: "dnszone-it-hostnames", ZoneName: "example.test", Provider: DNSZoneProviderAXFR,
+		Config: DNSZoneConfig{Server: "127.0.0.1:53"}, Enabled: true, SyncIntervalMinutes: 60,
+	})
+	require.NoError(t, err)
+	_, err = zones.ReplaceZoneRecords(ctx, zone.ID, zone.ConfigVersion, nil, zoneRecords())
+	require.NoError(t, err)
+
+	t.Run("search by a CNAME alias finds the hosts it points at", func(t *testing.T) {
+		listed, total, err := hosts.ListHosts(ctx, &HostFilters{Search: "WWW.example", Network: "127.77.0.0/16"}, 0, 10)
+		require.NoError(t, err)
+		assert.Equal(t, int64(2), total)
+		ids := []uuid.UUID{}
+		for _, h := range listed {
+			ids = append(ids, h.ID)
+		}
+		assert.ElementsMatch(t, []uuid.UUID{f.inNetHost, f.outNetHost}, ids)
+	})
+
+	t.Run("search by an address record finds its host", func(t *testing.T) {
+		listed, total, err := hosts.ListHosts(ctx, &HostFilters{Search: "a.example.test"}, 0, 10)
+		require.NoError(t, err)
+		assert.Equal(t, int64(1), total)
+		require.Len(t, listed, 1)
+		assert.Equal(t, f.inNetHost, listed[0].ID)
+	})
+
+	t.Run("list rows carry the host's forward names, not TXT", func(t *testing.T) {
+		listed, _, err := hosts.ListHosts(ctx, &HostFilters{Network: "127.77.1.10/32"}, 0, 10)
+		require.NoError(t, err)
+		require.Len(t, listed, 1)
+		names := []string{}
+		for _, n := range listed[0].DNSZoneNames {
+			names = append(names, n.RecordType+" "+n.FQDN)
+			assert.Equal(t, "example.test", n.ZoneName)
+		}
+		assert.Equal(t, []string{"A a.example.test", "CNAME www.example.test"}, names)
+	})
+}

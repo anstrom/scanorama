@@ -532,6 +532,9 @@ func (r *HostRepository) ListHosts(
 	if err != nil {
 		return nil, 0, err
 	}
+	if err := r.attachDNSZoneNames(ctx, hosts); err != nil {
+		return nil, 0, err
+	}
 
 	return hosts, total, nil
 }
@@ -1264,25 +1267,13 @@ func buildHostFilters(filters *HostFilters) (whereClause string, args []interfac
 		whereClause = appendWhere(whereClause, fmt.Sprintf("h.ip_address <<= $%d", len(args)))
 	}
 
-	// Search is an ILIKE across ip_address (cast to text) and hostname.
-	// It cannot be represented as a simple equality filterCondition, so we
-	// append it manually after the standard conditions have been built.
+	// Search is an ILIKE across ip_address (cast to text), hostname and the
+	// forward names (records and CNAME aliases) synced DNS zones give the
+	// host. It cannot be represented as a simple equality filterCondition, so
+	// we append it manually after the standard conditions have been built.
 	if filters.Search != "" {
-		paramIdx := len(args) + 1
-		pattern := containsPattern(filters.Search)
-		searchFragment := fmt.Sprintf(
-			" AND (h.ip_address::text ILIKE $%d OR h.hostname ILIKE $%d)",
-			paramIdx, paramIdx,
-		)
-		if whereClause == "" {
-			whereClause = fmt.Sprintf(
-				"WHERE (h.ip_address::text ILIKE $%d OR h.hostname ILIKE $%d)",
-				paramIdx, paramIdx,
-			)
-		} else {
-			whereClause += searchFragment
-		}
-		args = append(args, pattern)
+		args = append(args, containsPattern(filters.Search))
+		whereClause = appendWhere(whereClause, hostSearchCondition(len(args)))
 	}
 
 	if filters.Vendor != "" {
@@ -1314,6 +1305,13 @@ func buildHostFilters(filters *HostFilters) (whereClause string, args []interfac
 	}
 
 	return whereClause, args
+}
+
+// hostSearchCondition matches a host whose address, hostname or DNS zone
+// name contains the pattern in placeholder $n.
+func hostSearchCondition(n int) string {
+	return fmt.Sprintf(`(h.ip_address::text ILIKE $%[1]d OR h.hostname ILIKE $%[1]d
+		OR EXISTS (SELECT 1 FROM dns_zone_records dzr WHERE dzr.host_id = h.id AND dzr.fqdn ILIKE $%[1]d))`, n)
 }
 
 // getHostCount gets total count of hosts matching filters.

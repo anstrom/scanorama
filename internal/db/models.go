@@ -437,6 +437,9 @@ type Host struct {
 	MDNSOSXVersion *string `db:"mdns_osxvers" json:"mdns_osxvers,omitempty"`
 	// DeviceName is the name of the attached device, populated by JOIN in GetHost/ListHosts.
 	DeviceName *string `db:"-" json:"device_name,omitempty"`
+	// DNSZoneNames are the forward names (A, AAAA and CNAME records) synced DNS
+	// zones give the host. Populated by ListHosts only, for display names.
+	DNSZoneNames []HostDNSZoneName `db:"-" json:"-"`
 	// CustomName is a user-defined display-name override. When non-null it wins
 	// over any auto-discovered candidate in display_name resolution. Enrichers
 	// never write this column; only the Identity tab's custom-name input does.
