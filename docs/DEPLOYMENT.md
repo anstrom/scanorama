@@ -12,7 +12,7 @@ This guide covers building Scanorama from source, configuring it for your enviro
 |------------|-----------------|-------|
 | **Go** | see `go.mod` | Required to build from source |
 | **Node.js** | see `.nvmrc` | Required to build from source (web UI) |
-| **nmap** | 7.80+ | Must be installed on the host running the daemon; required for all scans and discovery |
+| **nmap** | 7.80+ (7.95+ recommended) | Must be installed on the host running the daemon; required for all scans and discovery |
 | **PostgreSQL** | 14+ | Primary data store; must be accessible from the host running the daemon |
 
 ### Optional
@@ -41,6 +41,41 @@ nmap --version
 > **Important:** SYN scans (`syn`, `stealth`, `aggressive`, `comprehensive` scan types) require
 > nmap to run as root or with `CAP_NET_RAW` and `CAP_NET_ADMIN` Linux capabilities.
 > `connect`-type scans do not need elevated privileges.
+
+### Getting a current nmap
+
+nmap names services and operating systems by matching replies against two databases that ship
+with the binary, `nmap-service-probes` and `nmap-os-db`. An older nmap means older fingerprints,
+and more hosts that come back unidentified or misidentified.
+
+Debian and Ubuntu LTS releases freeze nmap for their whole support life. Ubuntu 24.04, for
+example, ships `7.94SVN`, a snapshot from August 2023. `nmap --version` shows the version, and the
+package version (`apt-cache policy nmap`) shows the snapshot date.
+
+Scanorama logs the nmap path and version at startup and shows them on the admin status page. It
+warns when the version is older than `scanning.nmap_min_version` (7.95 unless configured) but
+still runs it. Each scan records the nmap version that ran it, shown in the scan's details.
+
+nmap publishes no `.deb` packages. To get a current release on Debian or Ubuntu, build it from
+the source tarball on [nmap.org/download](https://nmap.org/download):
+
+```sh
+sudo apt-get install build-essential libssl-dev
+curl -LO https://nmap.org/dist/nmap-<version>.tar.bz2   # check the signature as nmap.org describes
+tar xjf nmap-<version>.tar.bz2 && cd nmap-<version>
+./configure --without-zenmap --without-ndiff
+make && sudo make install                               # installs /usr/local/bin/nmap
+```
+
+nmap builds its bundled copies of libpcap, libpcre, liblua and libdnet when the system has none.
+Then make sure the service finds the new binary and that it can open raw sockets:
+
+- `/usr/local/bin` comes before `/usr/bin` in systemd's default `PATH`, so the new nmap wins. You
+  can also remove the distro package (`sudo apt-get remove nmap`).
+- File capabilities belong to a binary, so grant them to the new one:
+  `sudo setcap cap_net_raw,cap_net_admin+eip /usr/local/bin/nmap` (see
+  [nmap Privileges](#nmap-privileges)).
+- Restart scanorama. The startup log line `Using nmap` shows the path and version it found.
 
 ---
 
