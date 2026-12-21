@@ -25,9 +25,8 @@ directly on a Linux host alongside PostgreSQL and `nmap`.
    choose a discovery method (`arp`, `ping`/`icmp`, `tcp`, or `dns` reverse lookup).
 2. **Discover & track changes** — run discovery on demand or on a cron schedule. Scanorama keeps
    full history, marks missing hosts `gone` instead of deleting them, and lets you diff any two runs.
-3. **Inspect hosts & identify devices** — each host collects MAC vendor, OS fingerprint, response
+3. **Inspect & classify hosts** — each host collects MAC vendor, OS fingerprint, response
    times, open ports, service banners, HTTP titles, TLS certificates, DNS, mDNS, and SNMP details.
-   Separate **Devices** let you link changing IP addresses to the same machine and merge duplicates.
 4. **Scan, automate & integrate** — run ad-hoc scans, reusable scan profiles, or **Smart Scans**
    that fill in missing host information automatically. Stream live progress over WebSockets, send
    webhook alerts, scrape `/metrics` with Prometheus, or query the inventory via CLI, REST API, or
@@ -47,13 +46,9 @@ directly on a Linux host alongside PostgreSQL and `nmap`.
 - **Exclusions** — global and per-network IP/CIDR exclusion lists respected by every discovery and
   scan job
 
-### Host & Device Inventory
+### Host Inventory
 - **Host enrichment** — embedded IEEE OUI vendor lookup, banner grabbing, HTTP titles, TLS
   certificate inspection with expiry warnings, DNS, mDNS, and SNMP interface data
-- **Device tracking** — separates physical/logical devices from transient IP addresses; creates a
-  separate device automatically for never-assigned addresses with a meaningful name (at startup and
-  every minute), supports automatic local ARP/MAC linking, address assignment history, and duplicate
-  device merging
 - **Automatic classification** — rule-based device-type classifier (hypervisor, switch, router,
   NAS, server, camera, printer, IoT, etc.) with confidence scores and manual overrides
 - **Filtering & exploration** — compound `AND`/`OR` filter builder (with shareable `?filter=` URLs
@@ -130,8 +125,8 @@ Served directly by the binary at `http://127.0.0.1:8080`:
 
 - **Dashboard** — fleet summary, OS and device-type breakdown, top ports, 7-day scan activity, live
   activity feed, recent discovery changes, and expiring TLS certificates
-- **Hosts & Devices** — searchable, filterable inventory with slide-over inspection panels,
-  port/banner/certificate details, and device assignment history
+- **Hosts** — searchable, filterable inventory with slide-over inspection panels,
+  port/banner/certificate details, and scan history
 - **Scans, Services & Ports** — launch scans, compare scan diffs, browse observed services, and
   look up the built-in port database
 - **Networks & Discovery, Schedules, Profiles, Groups, Exclusions, Admin** — manage networks,
@@ -149,8 +144,8 @@ scanorama scan --targets 192.168.1.0/24 --ports "22,80,443" --type syn
 scanorama schedule add-discovery "nightly" "0 2 * * *" office
 ```
 
-See [docs/CLI.md](docs/CLI.md) for the full CLI reference, REST API examples, advanced filter
-syntax, and device identification/merging guides.
+See [docs/CLI.md](docs/CLI.md) for the full CLI reference, REST API examples, and advanced filter
+syntax.
 
 ### MCP Server (AI Assistants)
 
@@ -199,7 +194,7 @@ structure, commit conventions, and testing rules.
 |---|---|
 | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Packages, building from source, systemd, PostgreSQL setup, `nmap` privileges, TLS, monitoring, upgrades |
 | [docs/CONFIGURATION.md](docs/CONFIGURATION.md) | Every config setting, environment variables, OIDC / Microsoft Entra ID SSO, validation, hot-reload |
-| [docs/CLI.md](docs/CLI.md) | CLI commands, REST API & WebSockets, advanced filter syntax, device identification & merging |
+| [docs/CLI.md](docs/CLI.md) | CLI commands, REST API & WebSockets, and advanced filter syntax |
 | [docs/MCP.md](docs/MCP.md) | MCP server setup for Claude Desktop / Claude Code, flags, tools, and trust boundaries |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Local development, Docker dev/test stacks, project structure, commit format, linting, and tests |
 | `/swagger/` | Interactive OpenAPI documentation served by any running Scanorama instance |

@@ -1,8 +1,7 @@
-# CLI, API & Device Workflows
+# CLI & API Reference
 
-Reference for the `scanorama` CLI, REST API endpoints, advanced host filter syntax, and device
-identification workflows. For full interactive API documentation, open `/swagger/` on any running
-Scanorama instance.
+Reference for the `scanorama` CLI, REST API endpoints, and advanced host filter syntax. For full
+interactive API documentation, open `/swagger/` on any running Scanorama instance.
 
 ---
 
@@ -121,49 +120,6 @@ scanorama daemon stop      # Stop daemon
 
 ---
 
-## Device Identification & Merging
-
-Scanorama keeps **hosts** (IP addresses seen on a network) separate from **devices** (physical or
-logical machines that may change IP over time or hold multiple interfaces).
-
-### Identify a device after discovery
-
-At startup and every minute, Scanorama creates a separate device for each current address with a
-meaningful name that has never been assigned. It tries the custom name, mDNS name, SNMP system
-name, and hostname in that order. IP-based labels and placeholders such as `unknown` are skipped.
-Addresses with unresolved MAC conflicts or ambiguous prefixes wait for review. Detaching a device
-or deleting it leaves the address unassigned.
-
-Two addresses named `printer` get separate device IDs. A name alone never merges devices or claims
-a MAC. Later name changes leave the device name and ID intact.
-
-The **Devices** page counts unassigned addresses separately. To identify one manually, open it in
-**Hosts** and select **Identify device** (requires an account that can edit hosts).
-
-- Create a new device once you have verified its identity, or link the address to an existing
-  device. Enter a reason for the decision.
-- A MAC address is optional. Multiple addresses can report the same MAC (for example via proxy
-  ARP), so verify other evidence before linking them.
-- Linking affects only the selected address. Earlier observations keep their original attribution,
-  and host notes, tags, and scan exclusions remain on the address.
-- A later local discovery can automatically link a new IP to an existing device when its known MAC
-  has direct ARP replies on the same network across separate runs (see
-  [CONFIGURATION.md](CONFIGURATION.md#when-local-discovery-links-a-new-ip-to-an-existing-device)).
-  A missed response alone never ends an assignment.
-
-### Merge duplicate devices
-
-Open either device in **Devices**, select **Merge device**, and choose which ID to keep.
-
-- Review both IDs, the addresses and known MACs that will move, and the resulting settings.
-- Resolve any conflicting settings before merging. A shared MAC alone is insufficient evidence, and
-  pending MAC comparisons on moving addresses will need a fresh review.
-- Enter a reason and confirm the preview. The merge is permanent: the retired device remains
-  readable with a link to the kept device, and the kept device displays both histories with earlier
-  records attributed to their original device IDs.
-
----
-
 ## REST API & WebSockets
 
 All endpoints (except `/api/v1/health`, `/api/v1/liveness`, and `/api/v1/version`) require
@@ -176,7 +132,7 @@ authentication via `X-API-Key: <key>` (or a web UI session cookie) when `api.aut
 |------|-----------|
 | **System** | `GET /api/v1/health`, `/liveness`, `/status`, `/version`, `/metrics`, `/admin/status`, `/admin/workers`, `/admin/logs` |
 | **Hosts** | `GET/POST/DELETE /api/v1/hosts`, `GET/PUT/DELETE /api/v1/hosts/{id}`, `GET /api/v1/hosts/{id}/scans` |
-| **Devices** | `GET/POST /api/v1/devices`, `GET/PUT/DELETE /api/v1/devices/{id}`, device merge preview/confirm |
+| **Devices** | `GET/POST /api/v1/devices`, `GET/PUT/DELETE /api/v1/devices/{id}` |
 | **Scans** | `GET/POST /api/v1/scans`, `GET/PUT/DELETE /api/v1/scans/{id}`, `/results`, `POST /start`, `POST /stop` |
 | **Discovery** | `GET/POST /api/v1/discovery`, `GET /compare?run_a=&run_b=`, `GET /{id}/diff`, `POST /{id}/start`, `POST /{id}/stop` |
 | **Networks** | `GET/POST /api/v1/networks`, `/stats`, `/{id}/enable`, `/{id}/disable`, `/{id}/rename`, `/{id}/discover`, `/{id}/scan`, `/{id}/exclusions` |

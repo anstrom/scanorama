@@ -1,6 +1,6 @@
 # Scanorama Configuration Reference
 
-This document is the authoritative reference for every configuration setting in Scanorama. For deployment-specific guidance (building, running, systemd, database setup), see [DEPLOYMENT.md](DEPLOYMENT.md). For CLI, REST API, and device workflows, see [CLI.md](CLI.md); for MCP setup, see [MCP.md](MCP.md).
+This document is the authoritative reference for every configuration setting in Scanorama. For deployment-specific guidance (building, running, systemd, database setup), see [DEPLOYMENT.md](DEPLOYMENT.md). For CLI and REST API reference, see [CLI.md](CLI.md); for MCP setup, see [MCP.md](MCP.md).
 
 ---
 
