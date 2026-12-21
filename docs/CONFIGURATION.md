@@ -186,6 +186,7 @@ Controls the scan execution engine: worker pool, timeouts, default scan paramete
 | Max Concurrent Targets | `max_concurrent_targets` | int | `100` | Maximum number of targets scanned concurrently within a single job. |
 | Enable Service Detection | `enable_service_detection` | bool | `true` | Run nmap service/version detection probes on open ports. |
 | Enable OS Detection | `enable_os_detection` | bool | `false` | Run nmap OS fingerprinting (requires elevated privileges). |
+| nmap Minimum Version | `nmap_min_version` | string | `7.95` | Oldest nmap that runs without an "outdated" warning in the startup log and on the admin status page. An older nmap still scans. See [Getting a current nmap](DEPLOYMENT.md#getting-a-current-nmap). |
 
 #### Retry Settings
 

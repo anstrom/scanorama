@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/nmapexec"
 )
 
 // Severity represents the severity level of a validation issue.
@@ -565,6 +566,15 @@ func ValidateScanningConfig(
 
 	validateScanningRetry(cfg, section, result)
 	validateScanningRateLimit(cfg, section, result)
+
+	if v := strings.TrimSpace(cfg.NmapMinVersion); v != "" {
+		if _, ok := nmapexec.ParseVersion(v); !ok {
+			result.addError(
+				section, "nmap_min_version",
+				fmt.Sprintf("invalid nmap_min_version: %q (want a version such as 7.95)", cfg.NmapMinVersion),
+			)
+		}
+	}
 
 	// Warn on high worker pool sizes
 	if cfg.WorkerPoolSize > largeWorkerPoolThreshold {
