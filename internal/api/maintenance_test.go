@@ -15,6 +15,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/enrichment/dnszone"
+	"github.com/anstrom/scanorama/internal/services"
 )
 
 func TestRunPeriodic_RunsImmediatelyThenOnEveryTick(t *testing.T) {
@@ -66,6 +68,27 @@ func TestStartMaintenance_DeactivatesExpiredKeysAndStops(t *testing.T) {
 	s := &Server{
 		database: &db.DB{DB: sqlx.NewDb(mockDB, "sqlmock")},
 		logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
+	}
+	s.startMaintenance(context.Background())
+	assert.Eventually(t, func() bool { return mock.ExpectationsWereMet() == nil }, 2*time.Second, time.Millisecond)
+	s.stopMaintenance()
+}
+
+func TestStartMaintenance_SyncsDueDNSZones(t *testing.T) {
+	mockDB, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = mockDB.Close() })
+	mock.MatchExpectationsInOrder(false)
+	mock.ExpectExec(`UPDATE api_keys`).WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectQuery(`SELECT id FROM dns_zones\s+WHERE enabled AND sync_interval_minutes > 0`).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}))
+
+	database := &db.DB{DB: sqlx.NewDb(mockDB, "sqlmock")}
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	s := &Server{
+		database: database,
+		logger:   logger,
+		dnsZones: services.NewDNSZoneService(db.NewDNSZoneRepository(database), dnszone.DefaultRegistry(), logger),
 	}
 	s.startMaintenance(context.Background())
 	assert.Eventually(t, func() bool { return mock.ExpectationsWereMet() == nil }, 2*time.Second, time.Millisecond)

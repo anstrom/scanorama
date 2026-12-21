@@ -14,13 +14,16 @@ const (
 	apiKeyCleanupInterval = time.Hour
 	// dnsRefreshInterval is how often stale DNS cache entries are re-resolved.
 	dnsRefreshInterval = 15 * time.Minute
+	// dnsZoneSyncCheckInterval is how often DNS zones are checked for a due
+	// periodic sync; each zone's own interval decides whether it syncs.
+	dnsZoneSyncCheckInterval = time.Minute
 	// maintenanceStopTimeout bounds how long shutdown waits for the tasks.
 	maintenanceStopTimeout = 5 * time.Second
 )
 
 // startMaintenance runs the periodic housekeeping: deactivating expired API
-// keys, refreshing stale DNS cache entries and pruning the OIDC sign-in rate
-// limits. It runs until stopMaintenance.
+// keys, refreshing stale DNS cache entries, syncing DNS zones that are due and
+// pruning the OIDC sign-in rate limits. It runs until stopMaintenance.
 func (s *Server) startMaintenance(ctx context.Context) {
 	if s.database == nil {
 		return
@@ -48,6 +51,14 @@ func (s *Server) startMaintenance(ctx context.Context) {
 		go func() {
 			defer s.maintenanceWG.Done()
 			runPeriodic(mctx, s.logger, "dns cache refresh", dnsRefreshInterval, s.dnsResolver.RefreshStale)
+		}()
+	}
+
+	if s.dnsZones != nil {
+		s.maintenanceWG.Add(1)
+		go func() {
+			defer s.maintenanceWG.Done()
+			runPeriodic(mctx, s.logger, "dns zone sync", dnsZoneSyncCheckInterval, s.dnsZones.SyncDue)
 		}()
 	}
 

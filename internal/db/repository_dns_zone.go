@@ -1,0 +1,536 @@
+// Package db — DNS zone persistence. A zone's provider secret is encrypted
+// with internal/crypto; only GetWithSecret, for the sync path, decrypts it.
+package db
+
+import (
+	"context"
+	"database/sql"
+	stderrors "errors"
+	"fmt"
+	"strings"
+
+	"github.com/google/uuid"
+	"github.com/lib/pq"
+
+	appcrypto "github.com/anstrom/scanorama/internal/crypto"
+	"github.com/anstrom/scanorama/internal/errors"
+)
+
+const dnsZoneEntity = "dns_zone"
+
+// ErrDNSZoneConfigChanged is wrapped by the conflict a sync's write returns
+// when the zone was updated after the sync read it: the result came from the
+// zone's old settings and is not stored.
+var ErrDNSZoneConfigChanged = stderrors.New("dns zone settings changed during the sync")
+
+// ErrDNSZoneSecretDecrypt is wrapped by the error for a stored secret that
+// cannot be decrypted, e.g. after the encryption key changed.
+var ErrDNSZoneSecretDecrypt = stderrors.New("failed to decrypt stored zone credential")
+
+// configChanged is the conflict a sync's write returns for a stale version.
+func configChanged() error {
+	return errors.WrapScanError(errors.CodeConflict,
+		"dns_zone conflict: the zone's settings changed during the sync; its result was discarded",
+		ErrDNSZoneConfigChanged)
+}
+
+// decryptZoneSecret decrypts a stored secret; NULL decrypts to "".
+func decryptZoneSecret(enc sql.NullString) (string, error) {
+	secret, err := appcrypto.Decrypt(enc.String)
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", ErrDNSZoneSecretDecrypt, err)
+	}
+	return secret, nil
+}
+
+// dnsZoneColumns selects a zone without its ciphertext: has_secret only says
+// whether one is stored.
+const dnsZoneColumns = `id, name, zone_name, provider, network_id, config,
+	secret_enc IS NOT NULL AS has_secret, enabled, sync_interval_minutes,
+	last_synced_at, last_attempted_at, last_serial, last_record_count,
+	last_matched_hosts, last_error, config_version, created_at, updated_at`
+
+const dnsZoneRecordColumns = `r.id, r.zone_id, r.fqdn, r.record_type, r.value,
+	host(r.resolved_ip), r.ttl, r.host_id, r.last_seen`
+
+// DNSZoneRepository handles DNS zones and their synced records.
+type DNSZoneRepository struct {
+	db *DB
+}
+
+// NewDNSZoneRepository creates a DNSZoneRepository.
+func NewDNSZoneRepository(db *DB) *DNSZoneRepository {
+	return &DNSZoneRepository{db: db}
+}
+
+func scanDNSZone(s rowScanner, extra ...any) (*DNSZone, error) {
+	z := &DNSZone{}
+	dest := append([]any{
+		&z.ID, &z.Name, &z.ZoneName, &z.Provider, &z.NetworkID, &z.Config,
+		&z.HasSecret, &z.Enabled, &z.SyncIntervalMinutes,
+		&z.LastSyncedAt, &z.LastAttemptedAt, &z.LastSerial, &z.LastRecordCount,
+		&z.LastMatchedHosts, &z.LastError, &z.ConfigVersion, &z.CreatedAt, &z.UpdatedAt,
+	}, extra...)
+	if err := s.Scan(dest...); err != nil {
+		return nil, err
+	}
+	return z, nil
+}
+
+// zoneError maps a missing row to a not-found error and sanitizes the rest.
+func zoneError(operation string, err error) error {
+	if stderrors.Is(err, sql.ErrNoRows) {
+		return errors.ErrNotFound(dnsZoneEntity)
+	}
+	return sanitizeDBError(operation, err)
+}
+
+// List returns the configured zones, ordered by name.
+func (r *DNSZoneRepository) List(ctx context.Context, filter DNSZoneFilter) ([]*DNSZone, error) {
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT `+dnsZoneColumns+` FROM dns_zones
+		WHERE $1::uuid IS NULL OR network_id = $1
+		ORDER BY lower(name)`, filter.NetworkID)
+	if err != nil {
+		return nil, sanitizeDBError("list dns zones", err)
+	}
+	defer rows.Close() //nolint:errcheck
+
+	zones := make([]*DNSZone, 0)
+	for rows.Next() {
+		z, err := scanDNSZone(rows)
+		if err != nil {
+			return nil, sanitizeDBError("scan dns zone", err)
+		}
+		zones = append(zones, z)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, sanitizeDBError("iterate dns zones", err)
+	}
+	return zones, nil
+}
+
+// Get returns a zone without its secret.
+func (r *DNSZoneRepository) Get(ctx context.Context, id uuid.UUID) (*DNSZone, error) {
+	z, err := scanDNSZone(r.db.QueryRowContext(ctx,
+		`SELECT `+dnsZoneColumns+` FROM dns_zones WHERE id = $1`, id))
+	if err != nil {
+		return nil, zoneError("get dns zone", err)
+	}
+	return z, nil
+}
+
+// GetWithSecret returns a zone with its secret decrypted, for syncing it.
+// When the secret cannot be decrypted it returns the zone without its secret
+// and an error wrapping ErrDNSZoneSecretDecrypt, so the caller can still
+// record the failure on the zone.
+func (r *DNSZoneRepository) GetWithSecret(ctx context.Context, id uuid.UUID) (*DNSZoneWithSecret, error) {
+	var enc sql.NullString
+	z, err := scanDNSZone(r.db.QueryRowContext(ctx,
+		`SELECT `+dnsZoneColumns+`, secret_enc FROM dns_zones WHERE id = $1`, id), &enc)
+	if err != nil {
+		return nil, zoneError("get dns zone", err)
+	}
+	secret, err := decryptZoneSecret(enc)
+	if err != nil {
+		return &DNSZoneWithSecret{DNSZone: *z}, err
+	}
+	return &DNSZoneWithSecret{DNSZone: *z, Secret: secret}, nil
+}
+
+// encryptSecret encrypts a plaintext secret; nil stands for none.
+func encryptSecret(secret string) (*string, error) {
+	if secret == "" {
+		return nil, nil
+	}
+	enc, err := appcrypto.Encrypt(secret)
+	if err != nil {
+		return nil, fmt.Errorf("encrypt dns zone secret: %w", err)
+	}
+	return &enc, nil
+}
+
+// Create stores a new zone, encrypting its secret.
+func (r *DNSZoneRepository) Create(ctx context.Context, in DNSZoneInput) (*DNSZone, error) {
+	enc, err := encryptSecret(in.Secret)
+	if err != nil {
+		return nil, err
+	}
+	z, err := scanDNSZone(r.db.QueryRowContext(ctx, `
+		INSERT INTO dns_zones
+			(name, zone_name, provider, network_id, config, secret_enc, enabled, sync_interval_minutes)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+		RETURNING `+dnsZoneColumns,
+		in.Name, in.ZoneName, in.Provider, in.NetworkID, in.Config, enc, in.Enabled, in.SyncIntervalMinutes))
+	if err != nil {
+		return nil, sanitizeDBError("create dns zone", err)
+	}
+	return z, nil
+}
+
+// Update replaces a zone's settings with those prepare returns. The zone's
+// row stays locked from reading its current settings until the new ones are
+// stored, so concurrent updates apply one after another, each prepared from
+// the settings the one before stored. prepare's error is returned as is.
+//
+// An empty Secret keeps the stored one unless ClearSecret removes it. Every
+// update bumps the zone's config version, so a sync already running stores
+// nothing, and makes the zone due for the periodic sync again right away.
+func (r *DNSZoneRepository) Update(ctx context.Context, id uuid.UUID, prepare DNSZoneUpdateFunc) (*DNSZone, error) {
+	tx, err := r.db.BeginTx(ctx)
+	if err != nil {
+		return nil, sanitizeDBError("begin dns zone update", err)
+	}
+	defer rollbackTx(tx)
+
+	var stored sql.NullString
+	current, err := scanDNSZone(tx.QueryRowContext(ctx,
+		`SELECT `+dnsZoneColumns+`, secret_enc FROM dns_zones WHERE id = $1 FOR UPDATE`, id), &stored)
+	if err != nil {
+		return nil, zoneError("lock dns zone", err)
+	}
+	in, err := prepare(current, func() (string, error) { return decryptZoneSecret(stored) })
+	if err != nil {
+		return nil, err
+	}
+	enc, err := encryptSecret(in.Secret)
+	if err != nil {
+		return nil, err
+	}
+	z, err := scanDNSZone(tx.QueryRowContext(ctx, `
+		UPDATE dns_zones SET
+			name                  = $2,
+			zone_name             = $3,
+			provider              = $4,
+			network_id            = $5,
+			config                = $6,
+			secret_enc            = CASE WHEN $7 THEN NULL ELSE COALESCE($8, secret_enc) END,
+			enabled               = $9,
+			sync_interval_minutes = $10,
+			last_attempted_at     = NULL,
+			config_version        = config_version + 1,
+			updated_at            = NOW()
+		WHERE id = $1
+		RETURNING `+dnsZoneColumns,
+		id, in.Name, in.ZoneName, in.Provider, in.NetworkID, in.Config,
+		in.ClearSecret, enc, in.Enabled, in.SyncIntervalMinutes))
+	if err != nil {
+		return nil, zoneError("dns zone update", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, sanitizeDBError("commit dns zone update", err)
+	}
+	return z, nil
+}
+
+// Delete removes a zone and, by cascade, its records.
+func (r *DNSZoneRepository) Delete(ctx context.Context, id uuid.UUID) error {
+	result, err := r.db.ExecContext(ctx, `DELETE FROM dns_zones WHERE id = $1`, id)
+	if err != nil {
+		return sanitizeDBError("dns zone delete", err)
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return sanitizeDBError("dns zone delete rows affected", err)
+	}
+	if n == 0 {
+		return errors.ErrNotFound(dnsZoneEntity)
+	}
+	return nil
+}
+
+// ListDueForSync returns the enabled zones with a sync interval whose last
+// sync attempt is at least that interval ago, or that were never synced.
+func (r *DNSZoneRepository) ListDueForSync(ctx context.Context) ([]uuid.UUID, error) {
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT id FROM dns_zones
+		WHERE enabled AND sync_interval_minutes > 0
+		  AND (last_attempted_at IS NULL
+		       OR last_attempted_at <= NOW() - make_interval(mins => sync_interval_minutes))
+		ORDER BY last_attempted_at NULLS FIRST`)
+	if err != nil {
+		return nil, sanitizeDBError("list dns zones due for sync", err)
+	}
+	defer rows.Close() //nolint:errcheck
+
+	ids := make([]uuid.UUID, 0)
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, sanitizeDBError("scan dns zone id", err)
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, sanitizeDBError("iterate dns zones due for sync", err)
+	}
+	return ids, nil
+}
+
+// dedupeRecords drops repeated records, keeping the first of each.
+func dedupeRecords(records []DNSZoneRecordInput) []DNSZoneRecordInput {
+	type key struct{ fqdn, rtype, value, ip string }
+	seen := make(map[key]struct{}, len(records))
+	out := make([]DNSZoneRecordInput, 0, len(records))
+	for _, rec := range records {
+		k := key{rec.FQDN, rec.RecordType, rec.Value, rec.ResolvedIP}
+		if _, dup := seen[k]; dup {
+			continue
+		}
+		seen[k] = struct{}{}
+		out = append(out, rec)
+	}
+	return out
+}
+
+// ReplaceZoneRecords stores a successful sync in one transaction: the zone's
+// records are replaced by records, each address record is matched to the
+// current (non-vacated) host holding its address — within the zone's network
+// when it has one — and the zone's sync metadata is updated, clearing
+// last_error. configVersion is the zone's config version the sync read: when
+// the zone has been updated since, nothing is stored and the error is a
+// conflict wrapping ErrDNSZoneConfigChanged.
+func (r *DNSZoneRepository) ReplaceZoneRecords(
+	ctx context.Context, zoneID uuid.UUID, configVersion int64, serial *int64, records []DNSZoneRecordInput,
+) (*DNSZoneSyncStats, error) {
+	records = dedupeRecords(records)
+
+	tx, err := r.db.BeginTx(ctx)
+	if err != nil {
+		return nil, sanitizeDBError("begin dns zone sync", err)
+	}
+	defer rollbackTx(tx)
+
+	// Lock the zone so a concurrent update or delete waits, or makes this a
+	// conflict or a not-found.
+	var networkID *uuid.UUID
+	var version int64
+	if err := tx.QueryRowContext(ctx,
+		`SELECT network_id, config_version FROM dns_zones WHERE id = $1 FOR UPDATE`,
+		zoneID).Scan(&networkID, &version); err != nil {
+		return nil, zoneError("lock dns zone", err)
+	}
+	if version != configVersion {
+		return nil, configChanged()
+	}
+
+	if _, err := tx.ExecContext(ctx, `DELETE FROM dns_zone_records WHERE zone_id = $1`, zoneID); err != nil {
+		return nil, sanitizeDBError("clear dns zone records", err)
+	}
+	if err := insertZoneRecords(ctx, tx, zoneID, records); err != nil {
+		return nil, err
+	}
+
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE dns_zone_records rec SET host_id = h.id
+		FROM hosts h
+		WHERE rec.zone_id = $1
+		  AND rec.resolved_ip IS NOT NULL
+		  AND h.ip_address = rec.resolved_ip
+		  AND NOT h.ip_vacated
+		  AND ($2::uuid IS NULL
+		       OR EXISTS (SELECT 1 FROM networks n WHERE n.id = $2 AND h.ip_address <<= n.cidr))`,
+		zoneID, networkID); err != nil {
+		return nil, sanitizeDBError("match dns zone records to hosts", err)
+	}
+
+	stats := &DNSZoneSyncStats{}
+	if err := tx.QueryRowContext(ctx, `
+		UPDATE dns_zones SET
+			last_synced_at     = NOW(),
+			last_attempted_at  = NOW(),
+			last_serial        = $2,
+			last_record_count  = (SELECT COUNT(*) FROM dns_zone_records WHERE zone_id = $1),
+			last_matched_hosts = (SELECT COUNT(DISTINCT host_id) FROM dns_zone_records
+			                      WHERE zone_id = $1 AND host_id IS NOT NULL),
+			last_error         = NULL
+		WHERE id = $1
+		RETURNING last_record_count, last_matched_hosts`,
+		zoneID, serial).Scan(&stats.RecordCount, &stats.MatchedHosts); err != nil {
+		return nil, zoneError("dns zone sync state update", err)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, sanitizeDBError("commit dns zone sync", err)
+	}
+	return stats, nil
+}
+
+// insertZoneRecords bulk-inserts records in one statement.
+func insertZoneRecords(ctx context.Context, tx execer, zoneID uuid.UUID, records []DNSZoneRecordInput) error {
+	if len(records) == 0 {
+		return nil
+	}
+	fqdns := make([]string, len(records))
+	types := make([]string, len(records))
+	values := make([]string, len(records))
+	ips := make([]string, len(records))
+	ttls := make([]int64, len(records))
+	for i, rec := range records {
+		fqdns[i] = rec.FQDN
+		types[i] = rec.RecordType
+		values[i] = rec.Value
+		ips[i] = rec.ResolvedIP
+		ttls[i] = int64(rec.TTL)
+	}
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO dns_zone_records (zone_id, fqdn, record_type, value, resolved_ip, ttl)
+		SELECT $1, u.fqdn, u.rtype, u.value, NULLIF(u.ip, '')::inet, u.ttl
+		FROM unnest($2::text[], $3::text[], $4::text[], $5::text[], $6::int[])
+			AS u(fqdn, rtype, value, ip, ttl)
+		ON CONFLICT DO NOTHING`,
+		zoneID, pq.Array(fqdns), pq.Array(types), pq.Array(values), pq.Array(ips), pq.Array(ttls)); err != nil {
+		return sanitizeDBError("dns zone record insert", err)
+	}
+	return nil
+}
+
+// execer is satisfied by *sql.Tx, *sqlx.Tx and *DB.
+type execer interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
+// RecordSyncError stores a failed sync's error on the zone and keeps the
+// records the last successful sync stored. configVersion is the zone's config
+// version the sync read: when the zone has been updated since, nothing is
+// stored and the error is a conflict wrapping ErrDNSZoneConfigChanged.
+func (r *DNSZoneRepository) RecordSyncError(
+	ctx context.Context, zoneID uuid.UUID, configVersion int64, errMsg string,
+) error {
+	// One conditional statement: an update committing first makes it match
+	// no row, as Postgres re-checks the condition on the row it waited for.
+	result, err := r.db.ExecContext(ctx, `
+		UPDATE dns_zones SET last_error = $3, last_attempted_at = NOW()
+		WHERE id = $1 AND config_version = $2`,
+		zoneID, configVersion, errMsg)
+	if err != nil {
+		return sanitizeDBError("record dns zone sync error", err)
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return sanitizeDBError("record dns zone sync error rows affected", err)
+	}
+	if n > 0 {
+		return nil
+	}
+	var exists bool
+	if err := r.db.QueryRowContext(ctx,
+		`SELECT EXISTS (SELECT 1 FROM dns_zones WHERE id = $1)`, zoneID).Scan(&exists); err != nil {
+		return sanitizeDBError("check dns zone", err)
+	}
+	if !exists {
+		return errors.ErrNotFound(dnsZoneEntity)
+	}
+	return configChanged()
+}
+
+// zoneRecordWhere builds the WHERE clause of a zone record list.
+func zoneRecordWhere(zoneID uuid.UUID, filter DNSZoneRecordFilter) (clause string, args []any) {
+	conds := []string{"r.zone_id = $1"}
+	args = []any{zoneID}
+	if filter.Matched != nil {
+		if *filter.Matched {
+			conds = append(conds, "r.host_id IS NOT NULL")
+		} else {
+			conds = append(conds, "r.host_id IS NULL")
+		}
+	}
+	if filter.RecordType != "" {
+		args = append(args, strings.ToUpper(filter.RecordType))
+		conds = append(conds, fmt.Sprintf("r.record_type = $%d", len(args)))
+	}
+	if filter.Search != "" {
+		args = append(args, containsPattern(filter.Search))
+		n := len(args)
+		conds = append(conds, fmt.Sprintf(
+			"(r.fqdn ILIKE $%d OR r.value ILIKE $%d OR host(r.resolved_ip) ILIKE $%d)", n, n, n))
+	}
+	return " WHERE " + strings.Join(conds, " AND "), args
+}
+
+func scanZoneRecord(s rowScanner, extra ...any) (*DNSZoneRecord, error) {
+	rec := &DNSZoneRecord{}
+	dest := append([]any{
+		&rec.ID, &rec.ZoneID, &rec.FQDN, &rec.RecordType, &rec.Value,
+		&rec.ResolvedIP, &rec.TTL, &rec.HostID, &rec.LastSeen,
+	}, extra...)
+	if err := s.Scan(dest...); err != nil {
+		return nil, err
+	}
+	return rec, nil
+}
+
+// ListZoneRecords returns a page of a zone's records, ordered by name, and the
+// total number matching filter. A zone that does not exist is not found.
+func (r *DNSZoneRepository) ListZoneRecords(
+	ctx context.Context, zoneID uuid.UUID, filter DNSZoneRecordFilter, offset, limit int,
+) ([]*DNSZoneRecord, int64, error) {
+	var exists bool
+	if err := r.db.QueryRowContext(ctx,
+		`SELECT EXISTS (SELECT 1 FROM dns_zones WHERE id = $1)`, zoneID).Scan(&exists); err != nil {
+		return nil, 0, sanitizeDBError("check dns zone", err)
+	}
+	if !exists {
+		return nil, 0, errors.ErrNotFound(dnsZoneEntity)
+	}
+
+	where, args := zoneRecordWhere(zoneID, filter)
+	var total int64
+	if err := r.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM dns_zone_records r`+where, args...).Scan(&total); err != nil {
+		return nil, 0, sanitizeDBError("count dns zone records", err)
+	}
+
+	args = append(args, limit, offset)
+	rows, err := r.db.QueryContext(ctx, fmt.Sprintf(
+		`SELECT `+dnsZoneRecordColumns+` FROM dns_zone_records r%s
+		ORDER BY r.fqdn, r.record_type, r.value, r.resolved_ip NULLS FIRST
+		LIMIT $%d OFFSET $%d`, where, len(args)-1, len(args)), args...)
+	if err != nil {
+		return nil, 0, sanitizeDBError("list dns zone records", err)
+	}
+	defer rows.Close() //nolint:errcheck
+
+	records := make([]*DNSZoneRecord, 0)
+	for rows.Next() {
+		rec, err := scanZoneRecord(rows)
+		if err != nil {
+			return nil, 0, sanitizeDBError("scan dns zone record", err)
+		}
+		records = append(records, rec)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, sanitizeDBError("iterate dns zone records", err)
+	}
+	return records, total, nil
+}
+
+// ListHostDNSRecords returns the zone records matched to a host, with the
+// zones they came from.
+func (r *DNSZoneRepository) ListHostDNSRecords(ctx context.Context, hostID uuid.UUID) ([]*HostDNSRecord, error) {
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT `+dnsZoneRecordColumns+`, z.zone_name, z.name
+		FROM dns_zone_records r
+		JOIN dns_zones z ON z.id = r.zone_id
+		WHERE r.host_id = $1
+		ORDER BY r.fqdn, r.record_type, z.name`, hostID)
+	if err != nil {
+		return nil, sanitizeDBError("list host dns records", err)
+	}
+	defer rows.Close() //nolint:errcheck
+
+	records := make([]*HostDNSRecord, 0)
+	for rows.Next() {
+		rec := &HostDNSRecord{}
+		base, err := scanZoneRecord(rows, &rec.ZoneName, &rec.ZoneLabel)
+		if err != nil {
+			return nil, sanitizeDBError("scan host dns record", err)
+		}
+		rec.DNSZoneRecord = *base
+		records = append(records, rec)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, sanitizeDBError("iterate host dns records", err)
+	}
+	return records, nil
+}
