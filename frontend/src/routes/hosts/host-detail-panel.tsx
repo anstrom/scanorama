@@ -494,6 +494,7 @@ export function HostDetailPanel({
                     ) : undefined
                   }
                 />
+                {h.mdns_model && <MetaRow label="Model" value={h.mdns_model} />}
                 <MetaRow
                   label="Status"
                   value={<StatusBadge status={h.status ?? "unknown"} />}
