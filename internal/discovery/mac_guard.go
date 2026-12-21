@@ -3,6 +3,8 @@ package discovery
 import (
 	"net"
 	"strings"
+
+	"github.com/anstrom/scanorama/internal/macidentity"
 )
 
 const (
@@ -10,14 +12,6 @@ const (
 	macMulticastBit    = 0x01
 	macLocallyAdminBit = 0x02
 )
-
-// virtualRouterMACPrefixes lists well-known FHRP MAC prefixes (VRRP, HSRP,
-// GLBP) whose MACs can float between routers independently of a single host.
-var virtualRouterMACPrefixes = []string{
-	"00:00:5e:00:01:", "00:00:5e:00:02:", // VRRP
-	"00:00:0c:07:ac:", "00:00:0c:9f:f", "00:05:73:a0:0", // HSRP
-	"00:07:b4:00:", "00:07:b4:01:", "00:07:b4:02:", "00:07:b4:03:", // GLBP
-}
 
 // normalizeSweepMAC parses raw and returns a lowercase colon-separated MAC, or
 // "" when raw is empty or not a valid 6-byte Ethernet MAC.
@@ -71,10 +65,5 @@ func isEligibleMoveMAC(rawMAC string, macIPCounts map[string]int) bool {
 	if hw[0]&macMulticastBit != 0 || hw[0]&macLocallyAdminBit != 0 {
 		return false
 	}
-	for _, prefix := range virtualRouterMACPrefixes {
-		if strings.HasPrefix(mac, prefix) {
-			return false
-		}
-	}
-	return true
+	return macidentity.VirtualRouterProtocol(hw) == ""
 }

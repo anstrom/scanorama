@@ -582,7 +582,7 @@ var getHostCols = []string{
 	"os_detected_at", "os_method", "os_details",
 	"discovery_method",
 	"response_time_ms", "response_time_min_ms", "response_time_max_ms", "response_time_avg_ms",
-	"ignore_scanning", "exclude_scheduled_scans", "ip_vacated",
+	"ignore_scanning", "exclude_scheduled_scans", "ip_vacated", "is_vip", "vip_reason",
 	"first_seen", "last_seen", "status",
 	"status_changed_at", "previous_status", "timeout_count",
 	"tags",
@@ -590,7 +590,7 @@ var getHostCols = []string{
 	"device_id", "mdns_name", "mdns_model", "mdns_osxvers", "device_name",
 	"custom_name", "hostname_source", "notes",
 	"device_type", "device_type_source", "device_type_confidence",
-	"device_type_evidence",
+	"device_type_evidence", "vip_hint",
 	"os_source", "mac_source", "scan_duration_ms", "scan_port_count", "slow",
 }
 
@@ -620,7 +620,7 @@ func TestMaybeSetHostname_UpdateHostSucceeds(t *testing.T) {
 			nil, nil, nil,
 			nil,
 			nil, nil, nil, nil,
-			false, false, false,
+			false, false, false, false, nil,
 			now, now, "up",
 			nil, nil, 0,
 			pq.StringArray{},
@@ -628,7 +628,7 @@ func TestMaybeSetHostname_UpdateHostSucceeds(t *testing.T) {
 			nil, nil, nil, nil, nil, // device_id, mdns_name, mdns_model, mdns_osxvers, device_name
 			nil, nil, nil, // custom_name, hostname_source, notes
 			nil, nil, nil, // device_type, device_type_source, device_type_confidence
-			nil,                       // device_type_evidence
+			nil, "", // device_type_evidence, vip_hint
 			nil, nil, nil, nil, false, // os_source, mac_source and scan timing
 		))
 	hostMock.ExpectQuery("SELECT DISTINCT").

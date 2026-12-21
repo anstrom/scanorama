@@ -630,7 +630,7 @@ var getHostColumns = []string{
 	"os_detected_at", "os_method", "os_details",
 	"discovery_method",
 	"response_time_ms", "response_time_min_ms", "response_time_max_ms", "response_time_avg_ms",
-	"ignore_scanning", "exclude_scheduled_scans", "ip_vacated",
+	"ignore_scanning", "exclude_scheduled_scans", "ip_vacated", "is_vip", "vip_reason",
 	"first_seen", "last_seen", "status",
 	"status_changed_at", "previous_status", "timeout_count",
 	"tags",
@@ -638,7 +638,7 @@ var getHostColumns = []string{
 	"device_id", "mdns_name", "mdns_model", "mdns_osxvers", "device_name",
 	"custom_name", "hostname_source", "notes",
 	"device_type", "device_type_source", "device_type_confidence",
-	"device_type_evidence",
+	"device_type_evidence", "vip_hint",
 	"os_source", "mac_source", "scan_duration_ms", "scan_port_count", "slow",
 }
 
@@ -672,7 +672,7 @@ func TestGetHost_Success(t *testing.T) {
 			&now, &osMethod, nil,
 			&discovery,
 			&rtt, &rttMin, &rttMax, &rttAvg,
-			&ignore, true, false,
+			&ignore, true, false, false, nil,
 			now, now, "up",
 			&now, &prevStatus, 3,
 			pq.StringArray{},
@@ -686,7 +686,7 @@ func TestGetHost_Success(t *testing.T) {
 			&notes,                    // notes
 			"printer", "inferred", 85, // device_type, device_type_source, device_type_confidence
 			[]byte(`[{"source":"port","detail":"9100/tcp","points":25}]`), // device_type_evidence
-			"manual", "arp_router", 42000, 100, true, // os_source, mac_source, scan timing
+			"", "manual", "arp_router", 42000, 100, true, // os_source, mac_source, scan timing
 		))
 
 	// fetchHostPorts — return empty result set (no ports for this host).
@@ -800,5 +800,20 @@ func TestSlowTargetsLookupFailure(t *testing.T) {
 	_, _, err := NewHostRepository(database).ListHosts(
 		context.Background(), &HostFilters{SlowTargets: []string{"::1"}}, 0, 1)
 	require.ErrorContains(t, err, "look up slow targets")
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestUpdateHost_VIPCleanupFailureRollsBack(t *testing.T) {
+	database, mock := newMockDB(t)
+	id, flag := uuid.New(), true
+	mock.ExpectBegin()
+	mock.ExpectQuery("SELECT EXISTS").WithArgs(id).
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+	mock.ExpectExec("UPDATE hosts SET is_vip").WithArgs(true, id).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec("DELETE FROM host_mac_conflicts").WithArgs(id).WillReturnError(context.Canceled)
+	mock.ExpectRollback()
+	_, err := NewHostRepository(database).UpdateHost(context.Background(), id, UpdateHostInput{IsVIP: &flag})
+	require.Error(t, err)
 	require.NoError(t, mock.ExpectationsWereMet())
 }

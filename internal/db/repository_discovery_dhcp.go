@@ -103,14 +103,16 @@ func (r *DiscoveryRepository) MarkVacatedHostsGone(ctx context.Context, hostIDs 
 }
 
 type occupiedHost struct {
-	id  uuid.UUID
-	mac sql.NullString
+	id    uuid.UUID
+	mac   sql.NullString
+	isVIP bool
 }
 
 func lockCurrentHostAtIP(ctx context.Context, tx *sqlx.Tx, ip string) (occupiedHost, bool, error) {
 	var row occupiedHost
-	const q = `SELECT id, mac_address::text FROM hosts WHERE ip_address = $1::inet AND NOT ip_vacated FOR UPDATE`
-	err := tx.QueryRowContext(ctx, q, ip).Scan(&row.id, &row.mac)
+	const q = `SELECT id, mac_address::text, is_vip FROM hosts
+		WHERE ip_address = $1::inet AND NOT ip_vacated FOR UPDATE`
+	err := tx.QueryRowContext(ctx, q, ip).Scan(&row.id, &row.mac, &row.isVIP)
 	if errors.Is(err, sql.ErrNoRows) {
 		return occupiedHost{}, false, nil
 	}
@@ -241,7 +243,7 @@ func (r *DiscoveryRepository) recordSightingAtFreeIP(
 }
 
 func isSameHostMAC(ctx context.Context, tx *sqlx.Tx, incumbent occupiedHost, incomingMAC string) (bool, error) {
-	if incomingMAC == "" || !incumbent.mac.Valid || incumbent.mac.String == "" {
+	if incumbent.isVIP || incomingMAC == "" || !incumbent.mac.Valid || incumbent.mac.String == "" {
 		return true, nil
 	}
 	if strings.EqualFold(incumbent.mac.String, incomingMAC) {
@@ -264,7 +266,8 @@ func updateOccupiedHostSighting(
 			discovery_method = $3,
 			last_seen = NOW(),
 			discovery_count = COALESCE(discovery_count, 0) + 1,
-			vendor = COALESCE($4, vendor),
+			vendor = CASE WHEN is_vip AND $5::macaddr IS NOT NULL AND $5::macaddr IS DISTINCT FROM mac_address
+				THEN $4 ELSE COALESCE($4, vendor) END,
 			mac_address = COALESCE($5::macaddr, mac_address),
 			mac_source = CASE WHEN $5::macaddr IS NOT NULL THEN 'arp' ELSE mac_source END,
 			timeout_count = 0,
@@ -323,7 +326,7 @@ func findUniqueMovableHostByMAC(
 	const q = `
 		SELECT h.id, host(h.ip_address)
 		FROM hosts h
-		WHERE (h.mac_address = $1::macaddr
+		WHERE NOT h.is_vip AND (h.mac_address = $1::macaddr
 		       OR EXISTS (SELECT 1 FROM host_known_macs m WHERE m.host_id = h.id AND m.mac_address = $1::macaddr))
 		  AND ($2::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR h.id <> $2::uuid)
 		  AND COALESCE(h.device_type, '') NOT IN ('router', 'switch', 'access_point', 'firewall')

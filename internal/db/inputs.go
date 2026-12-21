@@ -69,6 +69,8 @@ type UpdateHostInput struct {
 	OSVersion             *string
 	IgnoreScanning        *bool
 	ExcludeScheduledScans *bool
+	IsVIP                 *bool
+	VIPReason             *string
 	Status                *string
 	// Tags replaces the host's entire tag list when non-nil.
 	// A pointer to an empty slice clears all tags; nil means "leave unchanged".

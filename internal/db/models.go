@@ -400,7 +400,10 @@ type Host struct {
 	ResponseTimeMaxMS *int       `db:"response_time_max_ms" json:"response_time_max_ms,omitempty"`
 	ResponseTimeAvgMS *int       `db:"response_time_avg_ms" json:"response_time_avg_ms,omitempty"`
 	// ExcludeScheduledScans skips only scheduler-selected work.
-	ExcludeScheduledScans bool `db:"exclude_scheduled_scans" json:"exclude_scheduled_scans"`
+	ExcludeScheduledScans bool    `db:"exclude_scheduled_scans" json:"exclude_scheduled_scans"`
+	IsVIP                 bool    `db:"is_vip" json:"is_vip"`
+	VIPReason             *string `db:"vip_reason" json:"vip_reason,omitempty"`
+	VIPHint               string  `db:"-" json:"vip_hint,omitempty"`
 	// IPVacated is true when another host took over this host's last known IP.
 	IPVacated bool `db:"ip_vacated" json:"ip_vacated"`
 	// Tags is the list of user-defined labels assigned to this host.

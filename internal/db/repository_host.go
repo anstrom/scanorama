@@ -17,6 +17,7 @@ import (
 	"github.com/lib/pq/pqerror"
 
 	"github.com/anstrom/scanorama/internal/errors"
+	"github.com/anstrom/scanorama/internal/macidentity"
 	"github.com/anstrom/scanorama/internal/osfamily"
 )
 
@@ -59,7 +60,9 @@ func (r *HostRepository) CreateOrUpdate(ctx context.Context, host *Host) error {
 			mac_source = CASE
 				WHEN EXCLUDED.mac_address IS NOT NULL AND EXCLUDED.mac_address IS DISTINCT FROM hosts.mac_address
 				THEN 'arp' ELSE hosts.mac_source END,
-			vendor = COALESCE(EXCLUDED.vendor, hosts.vendor),
+			vendor = CASE WHEN hosts.is_vip AND EXCLUDED.mac_address IS NOT NULL
+				AND EXCLUDED.mac_address IS DISTINCT FROM hosts.mac_address THEN EXCLUDED.vendor
+				ELSE COALESCE(EXCLUDED.vendor, hosts.vendor) END,
 			-- A manual OS survives scans; os_details still records nmap's match.
 			os_family = CASE WHEN hosts.os_source = 'manual' THEN hosts.os_family
 				ELSE COALESCE(EXCLUDED.os_family, hosts.os_family) END,
@@ -411,7 +414,7 @@ const listHostsBaseQuery = `
 			h.response_time_min_ms,
 			h.response_time_max_ms,
 			h.response_time_avg_ms,
-			h.ignore_scanning, h.exclude_scheduled_scans, h.ip_vacated,
+			h.ignore_scanning, h.exclude_scheduled_scans, h.ip_vacated, h.is_vip, h.vip_reason,
 			h.first_seen,
 			h.last_seen,
 			h.status,
@@ -458,7 +461,8 @@ const listHostsGroupBy = `
 			h.os_name, h.os_version, h.os_confidence, h.os_detected_at, h.os_method,
 			h.os_details, h.discovery_method,
 			h.response_time_ms, h.response_time_min_ms, h.response_time_max_ms, h.response_time_avg_ms,
-			h.ignore_scanning, h.exclude_scheduled_scans, h.ip_vacated, h.first_seen, h.last_seen, h.status,
+			h.ignore_scanning, h.exclude_scheduled_scans, h.ip_vacated, h.is_vip, h.vip_reason,
+			h.first_seen, h.last_seen, h.status,
 			h.status_changed_at, h.previous_status, h.timeout_count, h.tags, h.knowledge_score,
 			h.device_id, h.mdns_name, h.mdns_model, h.mdns_osxvers, dv.name, h.custom_name, h.hostname_source, h.notes,
 			h.device_type, h.device_type_source, h.device_type_confidence, h.os_source,
@@ -684,7 +688,7 @@ const getHostQuery = `
 			h.response_time_min_ms,
 			h.response_time_max_ms,
 			h.response_time_avg_ms,
-			h.ignore_scanning, h.exclude_scheduled_scans, h.ip_vacated,
+			h.ignore_scanning, h.exclude_scheduled_scans, h.ip_vacated, h.is_vip, h.vip_reason,
 			h.first_seen,
 			h.last_seen,
 			h.status,
@@ -703,6 +707,7 @@ const getHostQuery = `
 			h.device_type_source,
 			h.device_type_confidence,
 			h.device_type_evidence,
+			` + vipHintSQL + ` AS vip_hint,
 			h.os_source,
 			h.mac_source,
 			timing.duration_ms AS scan_duration_ms, timing.port_count, COALESCE(timing.slow, false)
@@ -797,7 +802,7 @@ func (r *HostRepository) GetHost(ctx context.Context, id uuid.UUID) (*Host, erro
 		&vars.responseTimeMinMS,
 		&vars.responseTimeMaxMS,
 		&vars.responseTimeAvgMS,
-		&vars.ignoreScanning, &host.ExcludeScheduledScans, &host.IPVacated,
+		&vars.ignoreScanning, &host.ExcludeScheduledScans, &host.IPVacated, &host.IsVIP, &host.VIPReason,
 		&host.FirstSeen,
 		&host.LastSeen,
 		&host.Status,
@@ -816,6 +821,7 @@ func (r *HostRepository) GetHost(ctx context.Context, id uuid.UUID) (*Host, erro
 		&vars.deviceTypeSource,
 		&vars.deviceTypeConfidence,
 		&vars.deviceTypeEvidence,
+		&host.VIPHint,
 		&vars.osSource,
 		&vars.macSource,
 		&host.ScanDurationMs, &host.ScanPortCount, &host.SlowScan,
@@ -830,6 +836,11 @@ func (r *HostRepository) GetHost(ctx context.Context, id uuid.UUID) (*Host, erro
 	// Convert IP address and apply nullable fields via helper.
 	host.IPAddress = IPAddr{IP: net.ParseIP(vars.ipAddress)}
 	applyHostScanVars(host, vars)
+	if !host.IsVIP && host.MACAddress != nil {
+		if protocol := macidentity.VirtualRouterProtocol(host.MACAddress.HardwareAddr); protocol != "" {
+			host.VIPHint = "Virtual MAC prefix (" + protocol + ")"
+		}
+	}
 
 	if err := r.fetchHostPorts(ctx, id, host); err != nil {
 		return nil, err
@@ -892,6 +903,12 @@ func (r *HostRepository) UpdateHost(ctx context.Context, id uuid.UUID, input Upd
 		return nil, sanitizeDBError("update host", err)
 	}
 
+	if input.IsVIP != nil && *input.IsVIP {
+		if _, err = tx.ExecContext(ctx, `DELETE FROM host_mac_conflicts WHERE host_id = $1`, id); err != nil {
+			return nil, sanitizeDBError("clear VIP MAC conflicts", err)
+		}
+	}
+
 	// Commit transaction.
 	if err = tx.Commit(); err != nil {
 		return nil, fmt.Errorf("failed to commit transaction: %w", err)
@@ -926,6 +943,10 @@ func buildHostUpdateSet(input UpdateHostInput) (setParts []string, args []interf
 
 	addClearableStr(filterFieldHostname, input.Hostname)
 	addClearableStr("notes", input.Notes)
+	addClearableStr("vip_reason", input.VIPReason)
+	if input.IsVIP != nil {
+		addArg("is_vip", *input.IsVIP)
+	}
 	addStr(filterFieldVendor, input.Vendor)
 	addStr(filterFieldOSFamily, input.OSFamily)
 	addStr("os_name", input.OSName)
@@ -1333,7 +1354,7 @@ func scanSingleHostRow(rows *sql.Rows) (*Host, error) {
 		&vars.responseTimeMinMS,
 		&vars.responseTimeMaxMS,
 		&vars.responseTimeAvgMS,
-		&vars.ignoreScanning, &host.ExcludeScheduledScans, &host.IPVacated,
+		&vars.ignoreScanning, &host.ExcludeScheduledScans, &host.IPVacated, &host.IsVIP, &host.VIPReason,
 		&host.FirstSeen,
 		&host.LastSeen,
 		&host.Status,
