@@ -3,6 +3,8 @@ package db
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 
@@ -209,4 +211,64 @@ func (r *SmartScanRepository) HostHasIdentifiedServices(ctx context.Context, hos
 		)`, hostID,
 	).Scan(&exists)
 	return exists, err
+}
+
+// HostFullTCPTiming summarizes the latest completed scan timing and current
+// TCP port-state counts used to decide whether a host is fast and responsive
+// enough for a full 1-65535 TCP scan.
+type HostFullTCPTiming struct {
+	HasTiming     bool
+	Slow          bool
+	PortCount     int
+	MsPerPort     float64
+	OpenCount     int
+	ClosedCount   int
+	FilteredCount int
+}
+
+// HostFullTCPTiming loads the host's latest scan timing sample and current TCP
+// port-state breakdown. Missing timing data or rows without a known port count
+// return HasTiming=false with a nil error.
+func (r *SmartScanRepository) HostFullTCPTiming(
+	ctx context.Context, hostID uuid.UUID,
+) (HostFullTCPTiming, error) {
+	var (
+		portCount sql.NullInt64
+		msPerPort sql.NullFloat64
+		slow      sql.NullBool
+	)
+	err := r.db.QueryRowContext(ctx, `
+		SELECT port_count, ms_per_port, slow
+		FROM latest_host_scan_timing
+		WHERE host_id = $1
+	`, hostID).Scan(&portCount, &msPerPort, &slow)
+	if errors.Is(err, sql.ErrNoRows) {
+		return HostFullTCPTiming{}, nil
+	}
+	if err != nil {
+		return HostFullTCPTiming{}, fmt.Errorf("failed to query host scan timing: %w", err)
+	}
+	if !portCount.Valid || !msPerPort.Valid || !slow.Valid {
+		return HostFullTCPTiming{}, nil
+	}
+
+	out := HostFullTCPTiming{
+		HasTiming: true,
+		Slow:      slow.Bool,
+		PortCount: int(portCount.Int64),
+		MsPerPort: msPerPort.Float64,
+	}
+
+	err = r.db.QueryRowContext(ctx, `
+		SELECT
+			COUNT(*) FILTER (WHERE state = 'open')     AS open_count,
+			COUNT(*) FILTER (WHERE state = 'closed')   AS closed_count,
+			COUNT(*) FILTER (WHERE state = 'filtered') AS filtered_count
+		FROM `+currentPortScans+` cps
+		WHERE cps.host_id = $1 AND cps.protocol = 'tcp'
+	`, hostID).Scan(&out.OpenCount, &out.ClosedCount, &out.FilteredCount)
+	if err != nil {
+		return HostFullTCPTiming{}, fmt.Errorf("failed to query host TCP port states: %w", err)
+	}
+	return out, nil
 }
