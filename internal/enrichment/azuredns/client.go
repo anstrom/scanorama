@@ -18,6 +18,9 @@ const (
 	maxErrorBodyBytes = 64 << 10
 )
 
+// ErrTooManyRecords indicates a listing exceeded the configured record limit.
+var ErrTooManyRecords = errors.New("exceeded Azure DNS record limit")
+
 var safeErrorCode = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}$`)
 
 // Client reads one Azure DNS zone.
@@ -75,6 +78,9 @@ func (c *Client) Sync(ctx context.Context) (Result, error) {
 		}
 		for j := range p.Value {
 			result.appendSet(c.cfg.ZoneName, &p.Value[j])
+			if c.cfg.MaxRecords > 0 && len(result.Records) > c.cfg.MaxRecords {
+				return Result{}, ErrTooManyRecords
+			}
 		}
 		if err := ctx.Err(); err != nil {
 			return Result{}, err

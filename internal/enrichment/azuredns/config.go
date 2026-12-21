@@ -32,6 +32,9 @@ type Config struct {
 	ZoneName       string
 	ZoneType       string
 
+	// MaxRecords bounds the complete listing across pages. Zero leaves it uncapped.
+	MaxRecords int `json:"-"`
+
 	// Trusted test overrides. Leave unset for Azure.
 	TokenEndpoint string       `json:"-"`
 	ARMEndpoint   string       `json:"-"`
