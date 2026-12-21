@@ -6,6 +6,7 @@ export interface ColumnDef {
   key: string;
   label: string;
   alwaysVisible?: boolean;
+  defaultVisible?: boolean;
 }
 
 export interface ColumnToggleProps {
@@ -56,7 +57,7 @@ export function ColumnToggle({ columns, visibility, onToggle }: ColumnToggleProp
           )}
         >
           {columns.map((col) => {
-            const checked = visibility[col.key] ?? true;
+            const checked = visibility[col.key] ?? col.defaultVisible ?? true;
             const disabled = col.alwaysVisible === true;
             return (
               <label

@@ -835,20 +835,39 @@ describe("HostsPage", () => {
     expect(speeds).toEqual(["0 ms", "100 ms", "101 msSlow", "—"]);
   });
 
-  it("shows scan time, rates and automatic tags separately from RTT", async () => {
+  it("hides Time/port by default, omits raw Scan time, and keeps automatic tags visible", async () => {
     mockUseHosts.mockReturnValue(makeUseHostsResult({
       data: { data: [{...mockHosts[0], scan_duration_ms: 12000, scan_port_count: 100,
         automatic_tags: ["slow-scan"], tags: ["printer"]}, mockHosts[1]] },
     }));
     render(<HostsPage />);
-    expect(screen.getByText("12.0 s")).toBeInTheDocument();
-    expect(screen.getByText("120 ms/port")).toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: "Scan time" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: "Time/port" })).not.toBeInTheDocument();
+    expect(screen.queryByText("12.0 s")).not.toBeInTheDocument();
     expect(screen.getByRole("button", {name: "slow-scan"})).toBeInTheDocument();
     expect(screen.getByRole("button", {name: "printer"})).toBeInTheDocument();
-    for (const [name, sort_by] of [["Time/port", "scan_ms_per_port"], ["Scan time", "scan_duration_ms"]]) {
-      await userEvent.click(screen.getByRole("columnheader", {name}));
-      expect(mockUseHosts).toHaveBeenLastCalledWith(expect.objectContaining({sort_by, sort_order: "desc"}));
-    }
+
+    // Enabling Time/port via Columns reveals the rate with its scan context tooltip and sorting.
+    await userEvent.click(screen.getByRole("button", { name: /toggle columns/i }));
+    await userEvent.click(screen.getByRole("menuitemcheckbox", { name: "Time/port" }));
+    const rate = screen.getByText("120 ms/port");
+    expect(rate).toBeInTheDocument();
+    expect(rate).toHaveAttribute("title", "12.0 s across 100 ports");
+
+    await userEvent.click(screen.getByRole("columnheader", { name: "Time/port" }));
+    expect(mockUseHosts).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sort_by: "scan_ms_per_port", sort_order: "desc" }),
+    );
+  });
+
+  it("shows Time/port initially when URL is sorted by scan_ms_per_port", () => {
+    urlState.reset({ sort: "scan_ms_per_port", order: "desc" });
+    mockUseHosts.mockReturnValue(makeUseHostsResult({
+      data: { data: [{ ...mockHosts[0], scan_duration_ms: 12000, scan_port_count: 100 }] },
+    }));
+    render(<HostsPage />);
+    expect(screen.getByRole("columnheader", { name: "Time/port" })).toBeInTheDocument();
+    expect(screen.getByText("120 ms/port")).toBeInTheDocument();
   });
 
   it("sorts Avg RTT slowest first, then fastest first", async () => {
