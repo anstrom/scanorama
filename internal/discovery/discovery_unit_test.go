@@ -800,7 +800,7 @@ func TestSaveDiscoveredHostsInNetwork_ReconcilesDisplacedReplacement(t *testing.
 		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
 	mock.ExpectQuery(`SELECT h\.id, host\(h\.ip_address\)`).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "ip"}))
-	mock.ExpectExec(`INSERT INTO host_mac_conflicts`).WithArgs(hostAID, macB, "").
+	mock.ExpectExec(`INSERT INTO host_mac_conflicts`).WithArgs(hostAID, macB, "", db.MACSourceARP).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 

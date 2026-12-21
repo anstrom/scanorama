@@ -75,7 +75,7 @@ func TestDiscoveryRepository_RecordDiscoveredHost_UnknownMACConflict(t *testing.
 	mock.ExpectQuery(`SELECT h\.id, host\(h\.ip_address\)`).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "ip"}))
 	// Conflict recorded; incumbent hosts row is NOT overwritten.
-	mock.ExpectExec(`INSERT INTO host_mac_conflicts`).WithArgs(incumbentID, reportedMAC, "Dell").
+	mock.ExpectExec(`INSERT INTO host_mac_conflicts`).WithArgs(incumbentID, reportedMAC, "Dell", MACSourceARP).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 

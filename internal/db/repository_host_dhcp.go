@@ -65,6 +65,9 @@ func (r *HostRepository) GetHostMACConflicts(
 //   - new_host: vacates the incumbent host (status='gone', ip_vacated=true),
 //     creates a new host at that IP with the reported MAC/vendor, records its
 //     initial IP/MAC history, and deletes the conflict row.
+//
+// Either way the host given the MAC takes the conflict's mac_source: who
+// reported the MAC, not how the incumbent learned its own.
 func (r *HostRepository) ResolveHostMACConflict(
 	ctx context.Context, hostID uuid.UUID, rawMAC, action string,
 ) (*ResolveMACConflictResult, error) {
@@ -99,13 +102,17 @@ func (r *HostRepository) ResolveHostMACConflict(
 		return nil, sanitizeDBError("lock host for conflict resolution", err)
 	}
 
+	// The conflict's source says who reported the MAC, and so where the host
+	// learned it once accepted. Conflicts from before sources were recorded
+	// were all seen locally.
 	var conflictVendor sql.NullString
+	var source string
 	const lockConflict = `
-		SELECT vendor
+		SELECT vendor, COALESCE(mac_source, $3)
 		FROM host_mac_conflicts
 		WHERE host_id = $1 AND reported_mac = $2::macaddr
 		FOR UPDATE`
-	err = tx.QueryRowContext(ctx, lockConflict, hostID, mac).Scan(&conflictVendor)
+	err = tx.QueryRowContext(ctx, lockConflict, hostID, mac, MACSourceARP).Scan(&conflictVendor, &source)
 	if stderrors.Is(err, sql.ErrNoRows) {
 		return nil, apierrors.NewScanError(apierrors.CodeNotFound, "MAC conflict not found")
 	}
@@ -118,11 +125,12 @@ func (r *HostRepository) ResolveHostMACConflict(
 		vendor = oui.VendorFor(mac)
 	}
 
+	reported := reportedMAC{mac: mac, vendor: vendor, source: source}
 	var result *ResolveMACConflictResult
 	if action == MACConflictActionSameHost {
-		result, err = applySameHostResolution(ctx, tx, hostID, mac, vendor, oldMAC)
+		result, err = applySameHostResolution(ctx, tx, hostID, reported, oldMAC)
 	} else {
-		result, err = applyNewHostResolution(ctx, tx, hostID, ipStr, vacated, mac, vendor)
+		result, err = applyNewHostResolution(ctx, tx, hostID, ipStr, vacated, reported)
 	}
 	if err != nil {
 		return nil, err
@@ -141,9 +149,16 @@ func (r *HostRepository) ResolveHostMACConflict(
 	return result, nil
 }
 
+// reportedMAC is the MAC of a conflict being resolved: its vendor, empty when
+// unknown, and its mac_source, who reported it.
+type reportedMAC struct {
+	mac, vendor, source string
+}
+
 func applySameHostResolution(
-	ctx context.Context, tx *sqlx.Tx, hostID uuid.UUID, mac, vendor string, oldMAC sql.NullString,
+	ctx context.Context, tx *sqlx.Tx, hostID uuid.UUID, reported reportedMAC, oldMAC sql.NullString,
 ) (*ResolveMACConflictResult, error) {
+	mac := reported.mac
 	if oldMAC.Valid && oldMAC.String != "" {
 		if err := upsertHostKnownMAC(ctx, tx, hostID, oldMAC.String); err != nil {
 			return nil, err
@@ -152,9 +167,10 @@ func applySameHostResolution(
 	const updateHost = `
 		UPDATE hosts
 		SET mac_address = $2::macaddr,
+		    mac_source  = $4,
 		    vendor      = COALESCE(NULLIF($3, ''), vendor)
 		WHERE id = $1`
-	if _, err := tx.ExecContext(ctx, updateHost, hostID, mac, vendor); err != nil {
+	if _, err := tx.ExecContext(ctx, updateHost, hostID, mac, reported.vendor, reported.source); err != nil {
 		return nil, sanitizeDBError("update host mac from conflict", err)
 	}
 	if err := upsertHostKnownMAC(ctx, tx, hostID, mac); err != nil {
@@ -167,8 +183,9 @@ func applySameHostResolution(
 }
 
 func applyNewHostResolution(
-	ctx context.Context, tx *sqlx.Tx, hostID uuid.UUID, ipStr string, vacated bool, mac, vendor string,
+	ctx context.Context, tx *sqlx.Tx, hostID uuid.UUID, ipStr string, vacated bool, reported reportedMAC,
 ) (*ResolveMACConflictResult, error) {
+	mac := reported.mac
 	if vacated {
 		return nil, apierrors.ErrConflictWithReason("host", "host IP was already vacated")
 	}
@@ -208,10 +225,12 @@ func applyNewHostResolution(
 
 	var newHostID uuid.UUID
 	const createNew = `
-		INSERT INTO hosts (ip_address, mac_address, vendor, status, first_seen, last_seen, discovery_count)
-		VALUES ($1::inet, $2::macaddr, NULLIF($3, ''), $4, NOW(), NOW(), 1)
+		INSERT INTO hosts (ip_address, mac_address, mac_source, vendor, status, first_seen, last_seen, discovery_count)
+		VALUES ($1::inet, $2::macaddr, $5, NULLIF($3, ''), $4, NOW(), NOW(), 1)
 		RETURNING id`
-	if err := tx.QueryRowContext(ctx, createNew, ipStr, mac, vendor, HostStatusUp).Scan(&newHostID); err != nil {
+	err = tx.QueryRowContext(ctx, createNew, ipStr, mac, reported.vendor, HostStatusUp, reported.source).
+		Scan(&newHostID)
+	if err != nil {
 		return nil, sanitizeDBError("create replacement host", err)
 	}
 	if err := upsertHostIPHistory(ctx, tx, newHostID, ipStr, true); err != nil {
@@ -655,6 +674,7 @@ func mergeHostScalarFields(
 			mdns_model = COALESCE(NULLIF(t.mdns_model, ''), s.mdns_model),
 			mdns_osxvers = COALESCE(NULLIF(t.mdns_osxvers, ''), s.mdns_osxvers),
 			mac_address = COALESCE(t.mac_address, s.mac_address),
+			mac_source  = CASE WHEN t.mac_address IS NOT NULL THEN t.mac_source ELSE s.mac_source END,
 			vendor      = COALESCE(NULLIF(t.vendor, ''), s.vendor),
 			device_id   = COALESCE(t.device_id, s.device_id),
 			ignore_scanning         = (t.ignore_scanning OR s.ignore_scanning),

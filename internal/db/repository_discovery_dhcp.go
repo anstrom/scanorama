@@ -156,12 +156,14 @@ func (r *DiscoveryRepository) recordSightingAtOccupiedIP(
 
 	// Unknown or ineligible conflicting MAC: keep incumbent untouched and record conflict.
 	const upsertConflict = `
-		INSERT INTO host_mac_conflicts (host_id, reported_mac, vendor, first_seen, last_seen)
-		VALUES ($1, $2::macaddr, NULLIF($3, ''), NOW(), NOW())
+		INSERT INTO host_mac_conflicts (host_id, reported_mac, vendor, mac_source, first_seen, last_seen)
+		VALUES ($1, $2::macaddr, NULLIF($3, ''), $4, NOW(), NOW())
 		ON CONFLICT (host_id, reported_mac) DO UPDATE SET
-			last_seen = NOW(),
-			vendor    = COALESCE(NULLIF(EXCLUDED.vendor, ''), host_mac_conflicts.vendor)`
-	if _, err := tx.ExecContext(ctx, upsertConflict, incumbent.id, incomingMAC, h.Vendor); err != nil {
+			last_seen  = NOW(),
+			vendor     = COALESCE(NULLIF(EXCLUDED.vendor, ''), host_mac_conflicts.vendor),
+			-- A MAC seen locally is local, whoever reported it first.
+			mac_source = EXCLUDED.mac_source`
+	if _, err := tx.ExecContext(ctx, upsertConflict, incumbent.id, incomingMAC, h.Vendor, MACSourceARP); err != nil {
 		return SightingOutcome{}, sanitizeDBError("record host mac conflict", err)
 	}
 	return SightingOutcome{RecordedConflict: true}, nil
@@ -219,9 +221,10 @@ func (r *DiscoveryRepository) recordSightingAtFreeIP(
 	var id uuid.UUID
 	const insertQuery = `
 		INSERT INTO hosts (ip_address, status, discovery_method, first_seen, last_seen, discovery_count,
-		                   vendor, mac_address,
+		                   vendor, mac_address, mac_source,
 		                   response_time_ms, response_time_min_ms, response_time_max_ms, response_time_avg_ms)
-		VALUES ($1, $2, $3, NOW(), NOW(), 1, $4, $5::macaddr, $6, $6, $6, $6)
+		VALUES ($1, $2, $3, NOW(), NOW(), 1, $4, $5::macaddr,
+		        CASE WHEN $5::macaddr IS NOT NULL THEN 'arp' END, $6, $6, $6, $6)
 		RETURNING id`
 	if err := tx.QueryRowContext(ctx, insertQuery, h.args()...).Scan(&id); err != nil {
 		return SightingOutcome{}, sanitizeDBError("insert discovered host", err)
@@ -263,6 +266,7 @@ func updateOccupiedHostSighting(
 			discovery_count = COALESCE(discovery_count, 0) + 1,
 			vendor = COALESCE($4, vendor),
 			mac_address = COALESCE($5::macaddr, mac_address),
+			mac_source = CASE WHEN $5::macaddr IS NOT NULL THEN 'arp' ELSE mac_source END,
 			timeout_count = 0,
 			response_time_ms = CASE WHEN $6::integer IS NOT NULL THEN $6::integer ELSE response_time_ms END,
 			response_time_min_ms = CASE WHEN $6::integer IS NOT NULL
@@ -412,6 +416,7 @@ func moveHostToIP(
 			discovery_count = COALESCE(discovery_count, 0) + 1,
 			vendor = COALESCE($5, vendor),
 			mac_address = COALESCE($6::macaddr, mac_address),
+			mac_source = CASE WHEN $6::macaddr IS NOT NULL THEN 'arp' ELSE mac_source END,
 			timeout_count = 0,
 			response_time_ms = CASE WHEN $7::integer IS NOT NULL THEN $7::integer ELSE response_time_ms END,
 			response_time_min_ms = CASE WHEN $7::integer IS NOT NULL

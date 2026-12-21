@@ -96,11 +96,13 @@ func TestHostRepository_ResolveHostMACConflict_SameHost(t *testing.T) {
 	mock.ExpectBegin()
 	mock.ExpectQuery(`SELECT host\(ip_address\), ip_vacated, mac_address::text`).WithArgs(hostID).
 		WillReturnRows(sqlmock.NewRows([]string{"ip", "vacated", "mac"}).AddRow("192.168.1.42", false, oldMAC))
-	mock.ExpectQuery(`SELECT vendor\s+FROM host_mac_conflicts`).WithArgs(hostID, newMAC).
-		WillReturnRows(sqlmock.NewRows([]string{"vendor"}).AddRow("Apple"))
+	mock.ExpectQuery(`SELECT vendor, COALESCE\(mac_source, \$3\)\s+FROM host_mac_conflicts`).
+		WithArgs(hostID, newMAC, MACSourceARP).
+		WillReturnRows(sqlmock.NewRows([]string{"vendor", "mac_source"}).AddRow("Apple", MACSourceARP))
 	mock.ExpectExec(`INSERT INTO host_known_macs`).WithArgs(hostID, oldMAC).
 		WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectExec(`UPDATE hosts\s+SET mac_address`).WithArgs(hostID, newMAC, "Apple").
+	mock.ExpectExec(`UPDATE hosts\s+SET mac_address = \$2::macaddr,\s+mac_source  = \$4`).
+		WithArgs(hostID, newMAC, "Apple", MACSourceARP).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(`INSERT INTO host_known_macs`).WithArgs(hostID, newMAC).
 		WillReturnResult(sqlmock.NewResult(0, 1))
@@ -117,6 +119,73 @@ func TestHostRepository_ResolveHostMACConflict_SameHost(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
+// TestHostRepository_ResolveHostMACConflict_TakesConflictSource checks that
+// the host given a conflict's MAC takes the conflict's mac_source, not the
+// incumbent's: a local sighting on a routed host becomes arp, and a router
+// report on a host seen locally becomes arp_router.
+func TestHostRepository_ResolveHostMACConflict_TakesConflictSource(t *testing.T) {
+	const (
+		oldMAC = "aa:bb:cc:dd:ee:01"
+		newMAC = "aa:bb:cc:dd:ee:02"
+		ip     = "192.168.1.42"
+	)
+	for _, source := range []string{MACSourceARP, MACSourceRouterARP} {
+		t.Run("same host from "+source, func(t *testing.T) {
+			database, mock := newMockDB(t)
+			hostID := uuid.New()
+			mock.ExpectBegin()
+			mock.ExpectQuery(`SELECT host\(ip_address\), ip_vacated, mac_address::text`).WithArgs(hostID).
+				WillReturnRows(sqlmock.NewRows([]string{"ip", "vacated", "mac"}).AddRow(ip, false, oldMAC))
+			mock.ExpectQuery(`FROM host_mac_conflicts`).WithArgs(hostID, newMAC, MACSourceARP).
+				WillReturnRows(sqlmock.NewRows([]string{"vendor", "mac_source"}).AddRow("Apple", source))
+			mock.ExpectExec(`INSERT INTO host_known_macs`).WithArgs(hostID, oldMAC).
+				WillReturnResult(sqlmock.NewResult(0, 1))
+			mock.ExpectExec(`UPDATE hosts\s+SET mac_address`).WithArgs(hostID, newMAC, "Apple", source).
+				WillReturnResult(sqlmock.NewResult(0, 1))
+			mock.ExpectExec(`INSERT INTO host_known_macs`).WithArgs(hostID, newMAC).
+				WillReturnResult(sqlmock.NewResult(0, 1))
+			mock.ExpectExec(`DELETE FROM host_mac_conflicts`).WithArgs(hostID, newMAC).
+				WillReturnResult(sqlmock.NewResult(0, 1))
+			mock.ExpectCommit()
+
+			_, err := NewHostRepository(database).ResolveHostMACConflict(
+				context.Background(), hostID, newMAC, MACConflictActionSameHost)
+			require.NoError(t, err)
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+
+		t.Run("new host from "+source, func(t *testing.T) {
+			database, mock := newMockDB(t)
+			hostID, newHostID := uuid.New(), uuid.New()
+			mock.ExpectBegin()
+			mock.ExpectQuery(`SELECT host\(ip_address\), ip_vacated, mac_address::text`).WithArgs(hostID).
+				WillReturnRows(sqlmock.NewRows([]string{"ip", "vacated", "mac"}).AddRow(ip, false, oldMAC))
+			mock.ExpectQuery(`FROM host_mac_conflicts`).WithArgs(hostID, newMAC, MACSourceARP).
+				WillReturnRows(sqlmock.NewRows([]string{"vendor", "mac_source"}).AddRow("Apple", source))
+			mock.ExpectQuery(`SELECT h\.id\s+FROM hosts h`).WithArgs(hostID, newMAC).
+				WillReturnError(sql.ErrNoRows)
+			mock.ExpectExec(`UPDATE hosts\s+SET status`).WithArgs(hostID, HostStatusGone).
+				WillReturnResult(sqlmock.NewResult(0, 1))
+			mock.ExpectExec(`UPDATE host_ip_history SET is_current = FALSE`).WithArgs(hostID).
+				WillReturnResult(sqlmock.NewResult(0, 1))
+			mock.ExpectQuery(`INSERT INTO hosts`).WithArgs(ip, newMAC, "Apple", HostStatusUp, source).
+				WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(newHostID))
+			mock.ExpectExec(`INSERT INTO host_ip_history`).WithArgs(newHostID, ip, true).
+				WillReturnResult(sqlmock.NewResult(0, 1))
+			mock.ExpectExec(`INSERT INTO host_known_macs`).WithArgs(newHostID, newMAC).
+				WillReturnResult(sqlmock.NewResult(0, 1))
+			mock.ExpectExec(`DELETE FROM host_mac_conflicts`).WithArgs(hostID, newMAC).
+				WillReturnResult(sqlmock.NewResult(0, 1))
+			mock.ExpectCommit()
+
+			_, err := NewHostRepository(database).ResolveHostMACConflict(
+				context.Background(), hostID, newMAC, MACConflictActionNewHost)
+			require.NoError(t, err)
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
+}
+
 func TestHostRepository_ResolveHostMACConflict_NewHost(t *testing.T) {
 	database, mock := newMockDB(t)
 	repo := NewHostRepository(database)
@@ -128,15 +197,16 @@ func TestHostRepository_ResolveHostMACConflict_NewHost(t *testing.T) {
 	mock.ExpectQuery(`SELECT host\(ip_address\), ip_vacated, mac_address::text`).WithArgs(hostID).
 		WillReturnRows(sqlmock.NewRows([]string{"ip", "vacated", "mac"}).
 			AddRow("192.168.1.42", false, "aa:bb:cc:dd:ee:01"))
-	mock.ExpectQuery(`SELECT vendor\s+FROM host_mac_conflicts`).WithArgs(hostID, newMAC).
-		WillReturnRows(sqlmock.NewRows([]string{"vendor"}).AddRow("Raspberry Pi"))
+	mock.ExpectQuery(`SELECT vendor, COALESCE\(mac_source, \$3\)\s+FROM host_mac_conflicts`).
+		WithArgs(hostID, newMAC, MACSourceARP).
+		WillReturnRows(sqlmock.NewRows([]string{"vendor", "mac_source"}).AddRow("Raspberry Pi", MACSourceARP))
 	mock.ExpectQuery(`SELECT h\.id\s+FROM hosts h`).WithArgs(hostID, newMAC).
 		WillReturnError(sql.ErrNoRows)
 	mock.ExpectExec(`UPDATE hosts\s+SET status = \$2, ip_vacated = TRUE`).WithArgs(hostID, HostStatusGone).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(`UPDATE host_ip_history SET is_current = FALSE`).WithArgs(hostID).
 		WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectQuery(`INSERT INTO hosts`).WithArgs("192.168.1.42", newMAC, "Raspberry Pi", HostStatusUp).
+	mock.ExpectQuery(`INSERT INTO hosts`).WithArgs("192.168.1.42", newMAC, "Raspberry Pi", HostStatusUp, MACSourceARP).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(newHostID))
 	mock.ExpectExec(`INSERT INTO host_ip_history`).WithArgs(newHostID, "192.168.1.42", true).
 		WillReturnResult(sqlmock.NewResult(0, 1))
@@ -164,8 +234,9 @@ func TestHostRepository_ResolveHostMACConflict_NewHostExistingMACOwner(t *testin
 	mock.ExpectQuery(`SELECT host\(ip_address\), ip_vacated, mac_address::text`).WithArgs(hostID).
 		WillReturnRows(sqlmock.NewRows([]string{"ip", "vacated", "mac"}).
 			AddRow("192.168.1.42", false, "aa:bb:cc:dd:ee:01"))
-	mock.ExpectQuery(`SELECT vendor\s+FROM host_mac_conflicts`).WithArgs(hostID, newMAC).
-		WillReturnRows(sqlmock.NewRows([]string{"vendor"}).AddRow("Raspberry Pi"))
+	mock.ExpectQuery(`SELECT vendor, COALESCE\(mac_source, \$3\)\s+FROM host_mac_conflicts`).
+		WithArgs(hostID, newMAC, MACSourceARP).
+		WillReturnRows(sqlmock.NewRows([]string{"vendor", "mac_source"}).AddRow("Raspberry Pi", MACSourceARP))
 	mock.ExpectQuery(`SELECT h\.id\s+FROM hosts h`).WithArgs(hostID, newMAC).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(existingOwner))
 	mock.ExpectRollback()
@@ -186,7 +257,8 @@ func TestHostRepository_ResolveHostMACConflict_ConflictNotFound(t *testing.T) {
 	mock.ExpectBegin()
 	mock.ExpectQuery(`SELECT host\(ip_address\)`).WithArgs(hostID).
 		WillReturnRows(sqlmock.NewRows([]string{"ip", "vacated", "mac"}).AddRow("192.168.1.42", false, nil))
-	mock.ExpectQuery(`SELECT vendor\s+FROM host_mac_conflicts`).WithArgs(hostID, mac).
+	mock.ExpectQuery(`SELECT vendor, COALESCE\(mac_source, \$3\)\s+FROM host_mac_conflicts`).
+		WithArgs(hostID, mac, MACSourceARP).
 		WillReturnError(sql.ErrNoRows)
 	mock.ExpectRollback()
 
