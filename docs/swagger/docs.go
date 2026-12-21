@@ -430,7 +430,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Returns administrative status information, including database connectivity",
+                "description": "Returns administrative status information, including database connectivity and the nmap version",
                 "produces": [
                     "application/json"
                 ],
@@ -9949,6 +9949,38 @@ const docTemplate = `{
                 }
             }
         },
+        "api.AdminNmapInfo": {
+            "type": "object",
+            "properties": {
+                "error": {
+                    "type": "string",
+                    "example": "nmap not found in PATH"
+                },
+                "found": {
+                    "type": "boolean"
+                },
+                "outdated": {
+                    "type": "boolean"
+                },
+                "path": {
+                    "type": "string",
+                    "example": "/usr/bin/nmap"
+                },
+                "platform": {
+                    "type": "string",
+                    "example": "x86_64-pc-linux-gnu"
+                },
+                "recommended_minimum": {
+                    "type": "string",
+                    "example": "7.95"
+                },
+                "version": {
+                    "type": "string",
+                    "x-nullable": true,
+                    "example": "7.94SVN"
+                }
+            }
+        },
         "api.AdminServerInfo": {
             "type": "object",
             "properties": {
@@ -9973,6 +10005,9 @@ const docTemplate = `{
                 },
                 "database": {
                     "$ref": "#/definitions/api.AdminDatabaseInfo"
+                },
+                "nmap": {
+                    "$ref": "#/definitions/api.AdminNmapInfo"
                 },
                 "server_info": {
                     "$ref": "#/definitions/api.AdminServerInfo"
@@ -13207,6 +13242,11 @@ const docTemplate = `{
                 },
                 "network_id": {
                     "type": "string"
+                },
+                "nmap_version": {
+                    "description": "NmapVersion is the nmap that ran the scan, which names the service and\nOS fingerprint databases its results come from. Omitted for a scan that\ndid not record it.",
+                    "type": "string",
+                    "example": "7.94SVN"
                 },
                 "open_ports": {
                     "type": "integer"

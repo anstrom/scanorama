@@ -275,6 +275,50 @@ func TestScanHandler_GetScan_Mock(t *testing.T) {
 		assert.Equal(t, id.String(), resp["id"])
 	})
 
+	t.Run("reports the nmap version that ran the scan", func(t *testing.T) {
+		h, store, ctrl := newScanHandlerWithMock(t)
+		defer ctrl.Finish()
+
+		id := uuid.New()
+		scan := makeScan(id, "My Scan", "completed", "syn")
+		version := "7.94SVN"
+		scan.NmapVersion = &version
+
+		store.EXPECT().
+			GetScan(gomock.Any(), id).
+			Return(scan, nil)
+
+		router, _ := routerWithID(http.MethodGet, "/api/v1/scans/{id}", h.GetScan)
+		req := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/v1/scans/%s", id), nil)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusOK, w.Code)
+		var resp map[string]any
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+		assert.Equal(t, "7.94SVN", resp["nmap_version"])
+	})
+
+	t.Run("omits nmap_version when the scan did not record one", func(t *testing.T) {
+		h, store, ctrl := newScanHandlerWithMock(t)
+		defer ctrl.Finish()
+
+		id := uuid.New()
+		store.EXPECT().
+			GetScan(gomock.Any(), id).
+			Return(makeScan(id, "Old Scan", "completed", "syn"), nil)
+
+		router, _ := routerWithID(http.MethodGet, "/api/v1/scans/{id}", h.GetScan)
+		req := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/v1/scans/%s", id), nil)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusOK, w.Code)
+		var resp map[string]any
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+		assert.NotContains(t, resp, "nmap_version")
+	})
+
 	t.Run("encodes schedule_id as a UUID string", func(t *testing.T) {
 		h, store, ctrl := newScanHandlerWithMock(t)
 		defer ctrl.Finish()
