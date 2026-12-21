@@ -9,6 +9,9 @@ import { OnboardingWizard } from "../onboarding-wizard";
 import { SignInModal } from "../sign-in-modal";
 import { useKeyboardShortcuts } from "../../hooks/use-keyboard-shortcuts";
 import { useWs } from "../../lib/use-ws";
+import { checkSession } from "../../api/session";
+import { Button } from "../button";
+import { useAuth } from "../../lib/auth";
 import { MAIN_SCROLL_ID } from "../../lib/scroll";
 import type { WsMessage } from "../../lib/ws";
 
@@ -94,9 +97,58 @@ function GlobalShortcuts() {
   );
 }
 
+// ── Session check failure ──────────────────────────────────────────────────────
+// Shown in place of the page when /auth/session could not be answered (timeout,
+// network error, server error). The page's protected queries stay held back
+// rather than all failing with 401, and Retry runs the check again.
+
+function SessionCheckFailed() {
+  const [retrying, setRetrying] = useState(false);
+
+  async function retry() {
+    setRetrying(true);
+    try {
+      await checkSession();
+    } finally {
+      setRetrying(false);
+    }
+  }
+
+  return (
+    <div
+      role="alert"
+      className="mx-auto mt-16 max-w-md space-y-3 text-center text-sm"
+    >
+      <p className="font-medium text-text-primary">
+        Unable to reach the server to verify your session
+      </p>
+      <p className="text-xs text-text-secondary">
+        Check that the server is running and your connection is up, then try
+        again.
+      </p>
+      <Button onClick={() => void retry()} loading={retrying}>
+        Retry
+      </Button>
+    </div>
+  );
+}
+
 // ── Root layout ────────────────────────────────────────────────────────────────
 
 export function RootLayout() {
+  // Pages and the onboarding wizard run authenticated queries as soon as they
+  // mount. Hold them back on first load until the session check has answered
+  // and no sign-in is pending, so a signed-out load does not fire a wave of
+  // requests that are all going to be 401. Once released they stay mounted: a
+  // 401 later (an expired session) opens the prompt over the page instead of
+  // discarding what is on it. The sign-in prompt is always mounted. If the
+  // session check itself fails, the page stays held back and a retry message
+  // takes its place.
+  const { authRequired, sessionKnown, sessionCheckFailed } = useAuth();
+  const [released, setReleased] = useState(false);
+  const ready = Boolean(sessionKnown) && !authRequired;
+  if (ready && !released) setReleased(true);
+  const showPage = ready || released;
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const title = routeTitles[pathname] ?? "Scanorama";
 
@@ -104,7 +156,7 @@ export function RootLayout() {
     <ToastProvider>
       <DiscoveryNotifications />
       <GlobalShortcuts />
-      <OnboardingWizard />
+      {showPage && <OnboardingWizard />}
       <SignInModal />
       <div className="flex h-screen overflow-hidden">
         <Sidebar />
@@ -114,7 +166,11 @@ export function RootLayout() {
             data-scroll-restoration-id={MAIN_SCROLL_ID}
             className="flex-1 overflow-y-auto p-4"
           >
-            <Outlet />
+            {showPage ? (
+              <Outlet />
+            ) : sessionCheckFailed ? (
+              <SessionCheckFailed />
+            ) : null}
           </main>
         </div>
       </div>

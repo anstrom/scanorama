@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { usePollInterval, usePollingPaused } from "../poll";
 import { api } from "../client";
 import { ApiError } from "../errors";
 import type { components, operations } from "../types";
@@ -18,6 +19,7 @@ type ScanListParams = NonNullable<
 export type ScanSortColumn = NonNullable<ScanListParams["sort_by"]>;
 
 export function useScans(params: ScanListParams = {}) {
+  const paused = usePollingPaused();
   return useQuery({
     queryKey: ["scans", "list", params],
     queryFn: async () => {
@@ -27,17 +29,20 @@ export function useScans(params: ScanListParams = {}) {
       if (error) throw new ApiError(response.status, error);
       return data;
     },
-    refetchInterval: (query) => {
-      const scans = query.state.data?.data ?? [];
-      const hasActive = scans.some(
-        (s) => s.status === "pending" || s.status === "running",
-      );
-      return hasActive ? 3_000 : false;
-    },
+    refetchInterval: paused
+      ? false
+      : (query) => {
+          const scans = query.state.data?.data ?? [];
+          const hasActive = scans.some(
+            (s) => s.status === "pending" || s.status === "running",
+          );
+          return hasActive ? 3_000 : false;
+        },
   });
 }
 
 export function useScan(id: string) {
+  const paused = usePollingPaused();
   return useQuery({
     queryKey: ["scans", "detail", id],
     queryFn: async () => {
@@ -50,10 +55,12 @@ export function useScan(id: string) {
     enabled: !!id,
     // Follow a pending or running scan until it finishes, so a detail panel
     // opened for a scan that was just started shows its progress and result.
-    refetchInterval: (query) =>
-      isActiveScanStatus(query.state.data?.status)
-        ? ACTIVE_SCAN_POLL_MS
-        : false,
+    refetchInterval: paused
+      ? false
+      : (query) =>
+          isActiveScanStatus(query.state.data?.status)
+            ? ACTIVE_SCAN_POLL_MS
+            : false,
   });
 }
 
@@ -174,8 +181,9 @@ export function useScanResults(
       return data as ScanResultsResponse | undefined;
     },
     enabled: !!scanId,
-    refetchInterval:
+    refetchInterval: usePollInterval(
       scanStatus === "pending" || scanStatus === "running" ? 3_000 : false,
+    ),
   });
 }
 
@@ -189,7 +197,7 @@ export function useRecentScans(limit = 5) {
       if (error) throw new ApiError(response.status, error);
       return data;
     },
-    refetchInterval: 30_000,
+    refetchInterval: usePollInterval(30_000),
   });
 }
 

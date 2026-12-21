@@ -1,0 +1,261 @@
+import { describe, it, expect, beforeEach, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+
+// The real session check, sign-in prompt, onboarding wizard and top bar run
+// against a stubbed API, so the test sees every request the layout causes.
+vi.mock("../../api/client", () => ({
+  API_BASE_URL: "/api/v1",
+  api: { GET: vi.fn(), POST: vi.fn(), DELETE: vi.fn() },
+  apiFetch: vi.fn(),
+}));
+vi.mock("../theme-toggle", () => ({ ThemeToggle: () => null }));
+
+import { api, apiFetch } from "../../api/client";
+import { createQueryClient } from "../../api/query-client";
+import { useGroups } from "../../api/hooks/use-groups";
+import { markAuthRequired, markSignedIn, resetAuthForTests } from "../../lib/auth";
+import { RootLayout } from "./root-layout";
+
+const mockGet = vi.mocked(api.GET);
+const mockApiFetch = vi.mocked(apiFetch);
+
+const SESSION = "/auth/session";
+// Reachable without credentials, so they run even when signed out.
+const PUBLIC_PATHS = [SESSION, "/health", "/version"];
+
+const page = (items: unknown[] = []) => ({
+  data: { data: items, pagination: { page: 1, page_size: 25, total_items: 0, total_pages: 0 } },
+  error: undefined,
+  response: new Response(null, { status: 200 }),
+});
+
+function stubApi(session: Record<string, unknown>) {
+  mockGet.mockImplementation(((path: string) => {
+    if (path === SESSION) {
+      return Promise.resolve({
+        data: session,
+        error: undefined,
+        response: new Response(null, { status: 200 }),
+      });
+    }
+    if (path === "/health") {
+      return Promise.resolve({ ...page(), data: { status: "healthy" } });
+    }
+    return Promise.resolve(page());
+  }) as never);
+  mockApiFetch.mockImplementation(() => groupsResponse());
+}
+
+// Makes the first /auth/session request fail like an unreachable server; every
+// later request gets whatever stubApi() set up.
+function failSessionCheckOnce() {
+  const stubbed = mockGet.getMockImplementation()!;
+  let failed = false;
+  mockGet.mockImplementation(((path: string, ...rest: unknown[]) => {
+    if (path === SESSION && !failed) {
+      failed = true;
+      return Promise.reject(new TypeError("Failed to fetch"));
+    }
+    return (stubbed as (...a: unknown[]) => unknown)(path, ...rest);
+  }) as never);
+}
+
+// useGroups() reads { groups, total } from the raw fetch.
+function groupsResponse() {
+  return Promise.resolve(
+    new Response(JSON.stringify({ groups: [], total: 0 }), { status: 200 }),
+  );
+}
+
+function requestedPaths(): string[] {
+  const typed = mockGet.mock.calls.map((c) => c[0] as string);
+  const raw = mockApiFetch.mock.calls.map((c) => c[0] as string);
+  return [...typed, ...raw];
+}
+
+function requestedGroups(): boolean {
+  return requestedPaths().some((p) => p.endsWith("/groups"));
+}
+
+function protectedRequests(): string[] {
+  return requestedPaths().filter((p) => !PUBLIC_PATHS.includes(p));
+}
+
+// A page that queries as soon as it mounts, like the dashboard does.
+function Probe() {
+  useGroups();
+  return <p>probe page</p>;
+}
+
+function renderLayout() {
+  const rootRoute = createRootRoute({ component: RootLayout });
+  const indexRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/",
+    component: Probe,
+  });
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([indexRoute]),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+  render(
+    <QueryClientProvider client={createQueryClient()}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+}
+
+// Node's experimental global localStorage shadows jsdom's and is unusable; the
+// onboarding wizard reads it, so give it a working in-memory one.
+function memoryStorage(): Storage {
+  const store = new Map<string, string>();
+  return {
+    getItem: (k) => store.get(k) ?? null,
+    setItem: (k, v) => void store.set(k, v),
+    removeItem: (k) => void store.delete(k),
+    clear: () => store.clear(),
+    get length() {
+      return store.size;
+    },
+    key: (i) => [...store.keys()][i] ?? null,
+  };
+}
+
+describe("RootLayout authentication gate", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetAuthForTests();
+    vi.stubGlobal("localStorage", memoryStorage());
+  });
+
+  it("fires no protected request while signed out behind the sign-in prompt", async () => {
+    stubApi({ auth_enabled: true, authenticated: false });
+    renderLayout();
+
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    // Flush pending effects and timers, so a query that was going to fire has.
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+
+    expect(screen.queryByText("probe page")).not.toBeInTheDocument();
+    expect(protectedRequests()).toEqual([]);
+  });
+
+  it("shows sign-in required, not Offline, in the header while signed out", async () => {
+    stubApi({ auth_enabled: true, authenticated: false });
+    renderLayout();
+
+    await screen.findByRole("dialog");
+    expect(screen.getByText("Sign-in required")).toBeInTheDocument();
+    expect(screen.queryByText("Offline")).not.toBeInTheDocument();
+  });
+
+  it("runs the page's queries once the user is signed in", async () => {
+    stubApi({ auth_enabled: true, authenticated: false });
+    renderLayout();
+    await screen.findByRole("dialog");
+    expect(protectedRequests()).toEqual([]);
+
+    act(() => markSignedIn({ display_name: "ada" }));
+
+    expect(await screen.findByText("probe page")).toBeInTheDocument();
+    await waitFor(() => expect(requestedGroups()).toBe(true));
+    expect(screen.queryByLabelText(/api key/i)).not.toBeInTheDocument();
+  });
+
+  it("runs the page's queries right away when this browser already has a session", async () => {
+    stubApi({
+      auth_enabled: true,
+      authenticated: true,
+      user: { display_name: "ada", auth_method: "api_key" },
+    });
+    renderLayout();
+
+    expect(await screen.findByText("probe page")).toBeInTheDocument();
+    await waitFor(() => expect(requestedGroups()).toBe(true));
+    expect(screen.queryByLabelText(/api key/i)).not.toBeInTheDocument();
+  });
+
+  it("runs the page's queries when auth is disabled", async () => {
+    stubApi({ auth_enabled: false, authenticated: false });
+    renderLayout();
+
+    expect(await screen.findByText("probe page")).toBeInTheDocument();
+    await waitFor(() => expect(requestedGroups()).toBe(true));
+    expect(screen.queryByLabelText(/api key/i)).not.toBeInTheDocument();
+    expect(screen.queryByText("Sign-in required")).not.toBeInTheDocument();
+  });
+
+  it("keeps the page mounted when a later 401 opens the sign-in prompt", async () => {
+    stubApi({ auth_enabled: true, authenticated: true, user: { display_name: "ada" } });
+    renderLayout();
+    expect(await screen.findByText("probe page")).toBeInTheDocument();
+
+    act(() => markAuthRequired());
+
+    expect(await screen.findByLabelText(/api key/i)).toBeInTheDocument();
+    expect(screen.getByText("probe page")).toBeInTheDocument();
+  });
+
+  it("holds the page back and offers a retry when the session check cannot reach the server", async () => {
+    mockGet.mockRejectedValue(new TypeError("Failed to fetch"));
+    mockApiFetch.mockImplementation(() => groupsResponse());
+    renderLayout();
+
+    expect(
+      await screen.findByText(/unable to reach the server to verify your session/i),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+    expect(screen.queryByText("probe page")).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(protectedRequests()).toEqual([]);
+  });
+
+  it("shows the same recoverable message when the session check answers with a server error", async () => {
+    mockGet.mockResolvedValue({
+      data: undefined,
+      error: { message: "boom" },
+      response: new Response(null, { status: 500 }),
+    } as never);
+    mockApiFetch.mockImplementation(() => groupsResponse());
+    renderLayout();
+
+    expect(await screen.findByRole("button", { name: "Retry" })).toBeInTheDocument();
+    expect(protectedRequests()).toEqual([]);
+  });
+
+  it("recovers when Retry reaches the server and auth is disabled", async () => {
+    stubApi({ auth_enabled: false, authenticated: false });
+    failSessionCheckOnce();
+    renderLayout();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+
+    expect(await screen.findByText("probe page")).toBeInTheDocument();
+    expect(
+      screen.queryByText(/unable to reach the server/i),
+    ).not.toBeInTheDocument();
+    await waitFor(() => expect(requestedGroups()).toBe(true));
+  });
+
+  it("opens the sign-in prompt when Retry finds auth on and no session", async () => {
+    stubApi({ auth_enabled: true, authenticated: false });
+    failSessionCheckOnce();
+    renderLayout();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    expect(screen.queryByText("probe page")).not.toBeInTheDocument();
+    expect(protectedRequests()).toEqual([]);
+  });
+});

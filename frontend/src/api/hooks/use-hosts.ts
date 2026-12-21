@@ -1,4 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { usePollInterval } from "../poll";
 import { api } from "../client";
 import { ApiError } from "../errors";
 import type { components, operations } from "../types";
@@ -48,7 +49,7 @@ export function useActiveHostCount() {
       if (error) throw new ApiError(response.status, error);
       return data?.pagination?.total_items ?? 0;
     },
-    refetchInterval: 30_000,
+    refetchInterval: usePollInterval(30_000),
   });
 }
 

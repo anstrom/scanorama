@@ -63,6 +63,28 @@ describe("Topbar", () => {
     expect(screen.getByText("Live")).toBeInTheDocument();
   });
 
+  it("shows 'Sign-in required', not 'Offline', while the sign-in prompt is open", () => {
+    mockUseWsStatus.mockReturnValue("disconnected");
+    mockUseAuth.mockReturnValue({ authRequired: true, signedIn: false });
+    render(<Topbar title="Test" />);
+    expect(screen.getByText("Sign-in required")).toBeInTheDocument();
+    expect(screen.queryByText("Offline")).not.toBeInTheDocument();
+  });
+
+  it("shows 'Offline' when WS is disconnected and no sign-in is pending", () => {
+    mockUseWsStatus.mockReturnValue("disconnected");
+    render(<Topbar title="Test" />);
+    expect(screen.getByText("Offline")).toBeInTheDocument();
+    expect(screen.queryByText("Sign-in required")).not.toBeInTheDocument();
+  });
+
+  it("shows 'WS Error' even with the sign-in prompt open", () => {
+    mockUseWsStatus.mockReturnValue("error");
+    mockUseAuth.mockReturnValue({ authRequired: true, signedIn: false });
+    render(<Topbar title="Test" />);
+    expect(screen.getByText("WS Error")).toBeInTheDocument();
+  });
+
   it("shows 'Healthy' when API is healthy", () => {
     render(<Topbar title="Test" />);
     expect(screen.getByText("Healthy")).toBeInTheDocument();

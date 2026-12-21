@@ -1,4 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { usePollingPaused } from "../poll";
 import { api, apiFetch } from "../client";
 import { ApiError } from "../errors";
 
@@ -51,6 +52,7 @@ export interface DiscoveryDiff {
 // ── Queries ──────────────────────────────────────────────────────────────────
 
 export function useDiscoveryJobs(params: DiscoveryListParams = {}) {
+  const paused = usePollingPaused();
   return useQuery({
     queryKey: ["discovery", params],
     queryFn: async () => {
@@ -60,13 +62,15 @@ export function useDiscoveryJobs(params: DiscoveryListParams = {}) {
       if (error) throw error;
       return data;
     },
-    refetchInterval: (query) => {
-      const jobs = query.state.data?.data ?? [];
-      const hasActive = jobs.some(
-        (j) => j.status === "pending" || j.status === "running",
-      );
-      return hasActive ? 3_000 : false;
-    },
+    refetchInterval: paused
+      ? false
+      : (query) => {
+          const jobs = query.state.data?.data ?? [];
+          const hasActive = jobs.some(
+            (j) => j.status === "pending" || j.status === "running",
+          );
+          return hasActive ? 3_000 : false;
+        },
   });
 }
 

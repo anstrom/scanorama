@@ -1,6 +1,7 @@
-import { waitFor } from "@testing-library/react";
+import { act, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHookWithQuery } from "../../test/utils";
+import { markAuthRequired, markSignedIn, resetAuthForTests } from "../../lib/auth";
 import {
   useScans,
   useScan,
@@ -119,6 +120,45 @@ describe("useScans", () => {
     expect(result.current.data?.data?.[0].id).toBe("scan-1");
     expect(result.current.data?.data?.[1].id).toBe("scan-2");
     expect(result.current.data?.pagination?.total_items).toBe(2);
+  });
+
+  it("cancels scheduled active-scan polls when auth becomes required and resumes on sign-in", async () => {
+    resetAuthForTests();
+    vi.useFakeTimers();
+    try {
+      mockGet.mockResolvedValue(
+        ok({
+          data: [{ ...mockScans[0], status: "running" }],
+          pagination: mockPagination,
+        }),
+      );
+      renderHookWithQuery(() => useScans());
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(mockGet).toHaveBeenCalledTimes(1);
+
+      // Auth expires mid-interval after the 3s timer is already scheduled.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1_500);
+        markAuthRequired();
+      });
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(9_000);
+      });
+      expect(mockGet).toHaveBeenCalledTimes(1);
+
+      // Signing back in re-arms polling.
+      await act(async () => {
+        markSignedIn();
+        await vi.advanceTimersByTimeAsync(3_000);
+      });
+      expect(mockGet).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+      resetAuthForTests();
+    }
   });
 
   it("enters error state when api.GET returns an error", async () => {

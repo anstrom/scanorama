@@ -1,5 +1,6 @@
 import { apiFetch as authedFetch } from "../client";
 import { useQuery } from "@tanstack/react-query";
+import { usePollInterval } from "../poll";
 
 const BASE = import.meta.env.VITE_API_BASE_URL ?? "/api/v1";
 
@@ -35,6 +36,6 @@ export function useExpiringCerts(days = 30) {
       apiFetch<ExpiringCertificatesResponse>(
         `/certificates/expiring?days=${days}`,
       ),
-    refetchInterval: 5 * 60_000, // refresh every 5 minutes
+    refetchInterval: usePollInterval(5 * 60_000), // refresh every 5 minutes
   });
 }

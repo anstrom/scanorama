@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 
 vi.mock("./client", () => ({
   API_BASE_URL: "/api/v1",
@@ -6,7 +6,13 @@ vi.mock("./client", () => ({
 }));
 
 import { api } from "./client";
-import { checkSession, oidcLoginURL, signIn, signOut } from "./session";
+import {
+  SESSION_CHECK_TIMEOUT_MS,
+  checkSession,
+  oidcLoginURL,
+  signIn,
+  signOut,
+} from "./session";
 import { getAuthState, markSignedIn, resetAuthForTests } from "../lib/auth";
 
 const mockGet = vi.mocked(api.GET);
@@ -29,7 +35,9 @@ describe("checkSession", () => {
   it("does nothing when auth is disabled", async () => {
     mockGet.mockReturnValue(res({ auth_enabled: false, authenticated: false }));
     await checkSession();
-    expect(mockGet).toHaveBeenCalledWith("/auth/session");
+    expect(mockGet).toHaveBeenCalledWith("/auth/session", {
+      signal: expect.any(AbortSignal),
+    });
     expect(getAuthState()).toEqual({ authRequired: false, signedIn: false, sessionKnown: true });
   });
 
@@ -45,10 +53,15 @@ describe("checkSession", () => {
     expect(getAuthState()).toEqual({ authRequired: false, signedIn: true, sessionKnown: true });
   });
 
-  it("stays quiet when the server is unreachable", async () => {
+  it("records a failed check, not a released session, when the server is unreachable", async () => {
     mockGet.mockRejectedValue(new TypeError("Failed to fetch"));
     await expect(checkSession()).resolves.toBeUndefined();
-    expect(getAuthState()).toEqual({ authRequired: false, signedIn: false, sessionKnown: true });
+    expect(getAuthState()).toEqual({
+      authRequired: false,
+      signedIn: false,
+      sessionCheckFailed: true,
+    });
+    expect(getAuthState().sessionKnown).toBeFalsy();
   });
 
   it("does not reopen the prompt if sign-in finished while it was in flight", async () => {
@@ -64,10 +77,71 @@ describe("checkSession", () => {
     expect(getAuthState()).toEqual({ authRequired: false, signedIn: true, sessionKnown: true });
   });
 
-  it("stays quiet when the check fails", async () => {
+  it("records a failed check on a server error", async () => {
     mockGet.mockReturnValue(res(undefined, 500));
     await checkSession();
-    expect(getAuthState()).toEqual({ authRequired: false, signedIn: false, sessionKnown: true });
+    expect(getAuthState().sessionCheckFailed).toBe(true);
+    expect(getAuthState().sessionKnown).toBeFalsy();
+  });
+
+  it("opens the prompt when the session check itself gets 401", async () => {
+    mockGet.mockReturnValue(res(undefined, 401));
+    await checkSession();
+    expect(getAuthState()).toEqual({ authRequired: true, signedIn: false, sessionKnown: true });
+  });
+
+  it("clears a failed check once a retry gets an answer", async () => {
+    mockGet.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await checkSession();
+    expect(getAuthState().sessionCheckFailed).toBe(true);
+
+    mockGet.mockReturnValue(res({ auth_enabled: false, authenticated: false }));
+    await checkSession();
+    expect(getAuthState().sessionCheckFailed).toBeFalsy();
+    expect(getAuthState().sessionKnown).toBe(true);
+  });
+
+  describe("when the server never answers", () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("aborts the request and records a failed check after the timeout", async () => {
+      let signal: AbortSignal | undefined;
+      mockGet.mockImplementation(((_path: string, init?: { signal?: AbortSignal }) => {
+        signal = init?.signal;
+        return new Promise((_resolve, reject) => {
+          signal?.addEventListener("abort", () =>
+            reject(new DOMException("aborted", "AbortError")),
+          );
+        });
+      }) as never);
+
+      const pending = checkSession();
+      await vi.advanceTimersByTimeAsync(SESSION_CHECK_TIMEOUT_MS - 1);
+      expect(signal?.aborted).toBe(false);
+      expect(getAuthState().sessionCheckFailed).toBeFalsy();
+
+      await vi.advanceTimersByTimeAsync(1);
+      await pending;
+      expect(signal?.aborted).toBe(true);
+      expect(getAuthState().sessionCheckFailed).toBe(true);
+      expect(getAuthState().sessionKnown).toBeFalsy();
+    });
+
+    it("honors a custom timeout", async () => {
+      mockGet.mockImplementation(((_path: string, init?: { signal?: AbortSignal }) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(new Error("aborted")));
+        })) as never);
+      const pending = checkSession(50);
+      await vi.advanceTimersByTimeAsync(50);
+      await pending;
+      expect(getAuthState().sessionCheckFailed).toBe(true);
+    });
   });
 });
 

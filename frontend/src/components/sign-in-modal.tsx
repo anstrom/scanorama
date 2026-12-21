@@ -45,6 +45,10 @@ function SignInForm({ oidcLabel }: { oidcLabel?: string }) {
       setError(result.message);
       return;
     }
+    // A request sent before the session expired may still be in flight.
+    // invalidateQueries() would reuse it, and its 401 would leave the query
+    // in error with no retry, so abort those first and refetch from scratch.
+    await queryClient.cancelQueries();
     void queryClient.invalidateQueries();
   }
 

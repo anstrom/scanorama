@@ -1,4 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { usePollInterval } from "../poll";
 import { api, apiFetch } from "../client";
 import type { components } from "../types";
 
@@ -51,7 +52,7 @@ export function useNetworkStats() {
       if (error) throw error;
       return data;
     },
-    refetchInterval: 30_000,
+    refetchInterval: usePollInterval(30_000),
   });
 }
 
@@ -344,7 +345,7 @@ export function useNetworkDiscoveryJobs(
       }>;
     },
     enabled: !!networkId,
-    refetchInterval: 10_000,
+    refetchInterval: usePollInterval(10_000),
   });
 }
 
