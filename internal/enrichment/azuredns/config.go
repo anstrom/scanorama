@@ -4,6 +4,8 @@ package azuredns
 import (
 	"errors"
 	"fmt"
+	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -68,13 +70,50 @@ func (cfg *Config) Validate() error {
 	return nil
 }
 
+// String redacts ClientSecret so %v / %+v formatting never leaks credentials.
+func (cfg Config) String() string {
+	return fmt.Sprintf(
+		"azuredns.Config{ZoneName:%q ZoneType:%q ResourceGroup:%q "+
+			"SubscriptionID:%q TenantID:%q ClientID:%q ClientSecret:[REDACTED]}",
+		cfg.ZoneName, cfg.ZoneType, cfg.ResourceGroup, cfg.SubscriptionID, cfg.TenantID, cfg.ClientID,
+	)
+}
+
+// LogValue redacts ClientSecret for structured slog output.
+func (cfg Config) LogValue() slog.Value {
+	return slog.GroupValue(
+		slog.String("zone_name", cfg.ZoneName),
+		slog.String("zone_type", cfg.ZoneType),
+		slog.String("resource_group", cfg.ResourceGroup),
+		slog.String("subscription_id", cfg.SubscriptionID),
+		slog.String("tenant_id", cfg.TenantID),
+		slog.String("client_id", cfg.ClientID),
+		slog.String("client_secret", "[REDACTED]"),
+	)
+}
+
 func validEndpoint(endpoint string) bool {
 	if endpoint == "" {
 		return true
 	}
 	u, err := url.Parse(endpoint)
-	return err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Hostname() != "" &&
-		u.User == nil && !strings.ContainsAny(endpoint, "?#")
+	if err != nil || u.Hostname() == "" || u.User != nil || strings.ContainsAny(endpoint, "?#") {
+		return false
+	}
+	switch u.Scheme {
+	case "https":
+		return true
+	case "http":
+		// Plain HTTP is allowed only for loopback test servers.
+		host := strings.ToLower(u.Hostname())
+		if host == "localhost" {
+			return true
+		}
+		ip := net.ParseIP(host)
+		return ip != nil && ip.IsLoopback()
+	default:
+		return false
+	}
 }
 
 // NewClient validates a copy of cfg. The caller's HTTP client is never modified.

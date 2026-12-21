@@ -8,13 +8,17 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 )
 
 const (
-	maxPages     = 500
-	maxPageBytes = 16 << 20
+	maxPages          = 500
+	maxPageBytes      = 16 << 20
+	maxErrorBodyBytes = 64 << 10
 )
+
+var safeErrorCode = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}$`)
 
 // Client reads one Azure DNS zone.
 type Client struct {
@@ -22,7 +26,14 @@ type Client struct {
 	http *http.Client
 }
 
+// String redacts embedded credentials.
+func (c *Client) String() string {
+	return fmt.Sprintf("azuredns.Client{%s}", c.cfg.String())
+}
+
 // Result contains a complete listing and the SOA serial, when available.
+// Note: Azure DNS does not automatically increment the SOA serial when records
+// change, so Serial is informational only and must not be used to skip a sync.
 type Result struct {
 	Records []Record
 	Serial  *int64
@@ -78,7 +89,7 @@ func (c *Client) Sync(ctx context.Context) (Result, error) {
 
 func (c *Client) fetchPage(ctx context.Context, origin *url.URL, link, token string) (page, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, link, http.NoBody)
-	if err != nil || req.URL.User != nil || req.URL.Scheme != origin.Scheme || req.URL.Host != origin.Host {
+	if err != nil || req.URL.User != nil || !sameOrigin(req.URL, origin) {
 		return page{}, errors.New("invalid or cross-origin ARM link")
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
@@ -93,8 +104,32 @@ func (c *Client) fetchPage(ctx context.Context, origin *url.URL, link, token str
 	return p, nil
 }
 
-// Never surface response text, redirect URLs or transport diagnostics that
-// might echo a credential. Preserve cancellation and timeout errors.
+func sameOrigin(a, b *url.URL) bool {
+	if !strings.EqualFold(a.Scheme, b.Scheme) {
+		return false
+	}
+	if !strings.EqualFold(a.Hostname(), b.Hostname()) {
+		return false
+	}
+	return effectivePort(a) == effectivePort(b)
+}
+
+func effectivePort(u *url.URL) string {
+	if p := u.Port(); p != "" {
+		return p
+	}
+	if strings.EqualFold(u.Scheme, "https") {
+		return "443"
+	}
+	if strings.EqualFold(u.Scheme, "http") {
+		return "80"
+	}
+	return ""
+}
+
+// Never surface free-text response messages, redirect URLs or credential-bearing
+// fields. Preserve cancellation, timeout, safe transport causes, and validated
+// short ARM/Entra error codes.
 func (c *Client) doJSON(req *http.Request, limit int64, dst any) error {
 	resp, err := c.http.Do(req)
 	if err != nil {
@@ -102,6 +137,10 @@ func (c *Client) doJSON(req *http.Request, limit int64, dst any) error {
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
+		errBody, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodyBytes))
+		if code := extractSafeErrorCode(errBody); code != "" {
+			return fmt.Errorf("HTTP %d (%s)", resp.StatusCode, code)
+		}
 		return fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
@@ -117,12 +156,45 @@ func (c *Client) doJSON(req *http.Request, limit int64, dst any) error {
 	return nil
 }
 
+// extractSafeErrorCode parses only validated short ARM error.code or Entra
+// error / AADSTS error_codes from a non-200 JSON body, never free-text prose.
+func extractSafeErrorCode(body []byte) string {
+	if len(body) == 0 {
+		return ""
+	}
+	var payload struct {
+		Error      json.RawMessage `json:"error"`
+		ErrorCodes []int           `json:"error_codes"`
+	}
+	if err := json.Unmarshal(body, &payload); err != nil || len(payload.Error) == 0 {
+		return ""
+	}
+	var entraErr string
+	if json.Unmarshal(payload.Error, &entraErr) == nil && safeErrorCode.MatchString(entraErr) {
+		if len(payload.ErrorCodes) > 0 && payload.ErrorCodes[0] > 0 {
+			return fmt.Sprintf("%s:AADSTS%d", entraErr, payload.ErrorCodes[0])
+		}
+		return entraErr
+	}
+	var armErr struct {
+		Code string `json:"code"`
+	}
+	if json.Unmarshal(payload.Error, &armErr) == nil && safeErrorCode.MatchString(armErr.Code) {
+		return armErr.Code
+	}
+	return ""
+}
+
 func requestError(ctx context.Context, err error) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		return context.DeadlineExceeded
+	}
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) && urlErr.Err != nil {
+		return fmt.Errorf("azure HTTP request failed: %w", urlErr.Err)
 	}
 	return errors.New("failed to complete Azure HTTP request")
 }

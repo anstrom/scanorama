@@ -299,7 +299,9 @@ func TestConfig(t *testing.T) {
 	_, err = NewClient(cfg)
 	require.Error(t, err)
 
-	for _, endpoint := range []string{"file:///tmp", "relative", "https://user@example.org", "https://a/?q=1"} {
+	for _, endpoint := range []string{
+		"file:///tmp", "relative", "https://user@example.org", "https://a/?q=1", "http://management.azure.com",
+	} {
 		cfg = testConfig()
 		cfg.TokenEndpoint = endpoint
 		require.Error(t, cfg.Validate())
@@ -307,4 +309,37 @@ func TestConfig(t *testing.T) {
 		cfg.ARMEndpoint = endpoint
 		require.Error(t, cfg.Validate())
 	}
+}
+
+func TestSecretRedactionInFormattingAndLogs(t *testing.T) {
+	cfg := testConfig()
+	cfg.ClientSecret = "super-secret-value-xyz"
+	client, err := NewClient(cfg)
+	require.NoError(t, err)
+
+	assert.NotContains(t, cfg.String(), cfg.ClientSecret)
+	assert.NotContains(t, fmt.Sprintf("%+v", cfg), cfg.ClientSecret)
+	assert.NotContains(t, client.String(), cfg.ClientSecret)
+	assert.NotContains(t, cfg.LogValue().String(), cfg.ClientSecret)
+}
+
+func TestSafeErrorCodeExtractionAndOriginNormalization(t *testing.T) {
+	armErr := []byte(`{"error":{"code":"AuthorizationFailed","message":"secret text"}}`)
+	assert.Equal(t, "AuthorizationFailed", extractSafeErrorCode(armErr))
+	entraErr := []byte(`{"error":"invalid_client","error_codes":[7000215],"error_description":"never show"}`)
+	assert.Equal(t, "invalid_client:AADSTS7000215", extractSafeErrorCode(entraErr))
+	assert.Empty(t, extractSafeErrorCode([]byte(`{"error":{"code":"contains spaces and secret"}}`)))
+
+	origin, err := url.Parse("https://management.azure.com")
+	require.NoError(t, err)
+	same, err := url.Parse("HTTPS://MANAGEMENT.AZURE.COM:443/subscriptions/x")
+	require.NoError(t, err)
+	otherPort, err := url.Parse("https://management.azure.com:8443/subscriptions/x")
+	require.NoError(t, err)
+	downgrade, err := url.Parse("http://management.azure.com/subscriptions/x")
+	require.NoError(t, err)
+
+	assert.True(t, sameOrigin(same, origin))
+	assert.False(t, sameOrigin(otherPort, origin))
+	assert.False(t, sameOrigin(downgrade, origin))
 }
