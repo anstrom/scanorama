@@ -597,6 +597,135 @@ describe("SchedulesPage — smart scan rows", () => {
   });
 });
 
+// ── Run metrics ───────────────────────────────────────────────────────────────
+
+describe("SchedulesPage — run metrics", () => {
+  const withRuns = [
+    {
+      id: "ok",
+      name: "Healthy",
+      cron_expr: "0 2 * * *",
+      enabled: true,
+      run_count: 12,
+      success_count: 12,
+      error_count: 0,
+      last_duration: 4_200_000_000, // 4.2 s in nanoseconds
+    },
+    {
+      id: "bad",
+      name: "Flaky",
+      cron_expr: "0 3 * * *",
+      enabled: true,
+      run_count: 5,
+      success_count: 3,
+      error_count: 2,
+      last_duration: 850_000_000, // 850 ms
+      last_error: "nmap exited with status 1",
+    },
+    {
+      id: "new",
+      name: "Fresh",
+      cron_expr: "0 4 * * *",
+      enabled: true,
+    },
+  ];
+
+  function renderWithRuns() {
+    mockUseSchedules.mockReturnValue(
+      makeUseSchedulesResult({ data: { data: withRuns, pagination: mockPagination } }),
+    );
+    return render(<SchedulesPage />);
+  }
+
+  function rowOf(name: string) {
+    return within(screen.getByText(name).closest("tr")!);
+  }
+
+  it("renders Runs and Last Duration column headers", () => {
+    renderWithRuns();
+    expect(screen.getByRole("columnheader", { name: "Runs" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Last Duration" })).toBeInTheDocument();
+  });
+
+  it("shows the run count and converts last_duration from nanoseconds", () => {
+    renderWithRuns();
+    const row = rowOf("Healthy");
+    expect(row.getByText("12 runs")).toBeInTheDocument();
+    expect(row.getByText("4.2 s")).toBeInTheDocument();
+    expect(row.queryByText(/failed/)).not.toBeInTheDocument();
+    expect(row.queryByLabelText("Last run failed")).not.toBeInTheDocument();
+    expect(rowOf("Flaky").getByText("850 ms")).toBeInTheDocument();
+  });
+
+  it("flags failed runs and puts the last error in a tooltip", () => {
+    renderWithRuns();
+    const row = rowOf("Flaky");
+    expect(row.getByText("5 runs")).toBeInTheDocument();
+    expect(row.getByText(/2 failed/)).toHaveClass("text-danger");
+    expect(row.getByLabelText("Last run failed").closest("span[title]")).toHaveAttribute(
+      "title",
+      "Last error: nmap exited with status 1",
+    );
+  });
+
+  it("shows 'Never run' and a dash for a schedule without runs", () => {
+    renderWithRuns();
+    const row = rowOf("Fresh");
+    expect(row.getByText("Never run")).toBeInTheDocument();
+    const headers = screen.getAllByRole("columnheader").map((h) => h.textContent);
+    const cell = screen.getByText("Fresh").closest("tr")!.querySelectorAll("td")[
+      headers.indexOf("Last Duration")
+    ];
+    expect(cell).toHaveTextContent("—");
+  });
+
+  it("hides the columns when toggled off", async () => {
+    const user = userEvent.setup();
+    renderWithRuns();
+    await user.click(screen.getByRole("button", { name: "Toggle Runs" }));
+    await user.click(screen.getByRole("button", { name: "Toggle Last Duration" }));
+    expect(screen.queryByRole("columnheader", { name: "Runs" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: "Last Duration" })).not.toBeInTheDocument();
+    expect(screen.queryByText("12 runs")).not.toBeInTheDocument();
+  });
+
+  it("shows run history and the last error in the detail panel", async () => {
+    const user = userEvent.setup();
+    renderWithRuns();
+    await user.click(screen.getByText("Flaky"));
+    const panel = screen.getByRole("dialog", { name: "Schedule details" });
+
+    expect(within(panel).getByText("Run history")).toBeInTheDocument();
+    expect(within(panel).getByText("Runs").nextSibling).toHaveTextContent("5");
+    expect(within(panel).getByText("Succeeded").nextSibling).toHaveTextContent("3");
+    expect(within(panel).getByText("Failed").nextSibling).toHaveTextContent("2");
+    expect(within(panel).getByText("Last duration").nextSibling).toHaveTextContent("850 ms");
+    expect(within(panel).getByRole("alert")).toHaveTextContent("nmap exited with status 1");
+  });
+
+  it("shows no error block in the detail panel when the last run succeeded", async () => {
+    const user = userEvent.setup();
+    renderWithRuns();
+    await user.click(screen.getByText("Healthy"));
+    const panel = screen.getByRole("dialog", { name: "Schedule details" });
+
+    expect(within(panel).getByText("Failed").nextSibling).toHaveTextContent("0");
+    expect(within(panel).getByText("Last duration").nextSibling).toHaveTextContent("4.2 s");
+    expect(within(panel).queryByRole("alert")).not.toBeInTheDocument();
+    expect(within(panel).queryByText("Last error")).not.toBeInTheDocument();
+  });
+
+  it("shows zero counts and a dash for a schedule that never ran", async () => {
+    const user = userEvent.setup();
+    renderWithRuns();
+    await user.click(screen.getByText("Fresh"));
+    const panel = screen.getByRole("dialog", { name: "Schedule details" });
+
+    expect(within(panel).getByText("Runs").nextSibling).toHaveTextContent("0");
+    expect(within(panel).getByText("Last duration").nextSibling).toHaveTextContent("—");
+  });
+});
+
 // ── Run now ───────────────────────────────────────────────────────────────────
 
 describe("SchedulesPage — run now", () => {

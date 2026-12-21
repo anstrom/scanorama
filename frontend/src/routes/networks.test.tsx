@@ -1403,6 +1403,95 @@ describe("NetworksPage — schedules section and network tab", () => {
     expect(screen.getByRole("dialog", { name: "Schedule details" })).toBeInTheDocument();
   });
 
+  it("shows run counts, last duration and last error per schedule in the network tab", async () => {
+    mockUseSchedules.mockReturnValue(
+      makeUseSchedulesResult({
+        data: {
+          data: [
+            {
+              ...sampleSchedules[0],
+              run_count: 8,
+              success_count: 6,
+              error_count: 2,
+              last_duration: 2_500_000_000, // nanoseconds
+              last_error: "host unreachable",
+            },
+            {
+              ...sampleSchedules[1],
+              run_count: 3,
+              success_count: 3,
+              error_count: 0,
+              last_duration: 120_000_000,
+            },
+          ],
+          pagination: { page: 1, page_size: 25, total_items: 2, total_pages: 1 },
+        },
+      }),
+    );
+    render(<NetworksPage />);
+    const networksTable = within(screen.getAllByRole("table")[0]);
+    await userEvent.click(networksTable.getByText("Office LAN").closest("tr")!);
+    const panel = screen.getByRole("dialog", { name: /network details/i });
+    await userEvent.click(within(panel).getByRole("button", { name: /^schedules$/i }));
+
+    const failing = within(
+      within(panel).getByText("Office Nightly Scan").closest("[role=button]") as HTMLElement,
+    );
+    expect(failing.getByText("8 runs")).toBeInTheDocument();
+    expect(failing.getByText(/2 failed/)).toBeInTheDocument();
+    expect(failing.getByText("· last 2.5 s")).toBeInTheDocument();
+    expect(failing.getByLabelText("Last run failed").closest("span[title]")).toHaveAttribute(
+      "title",
+      "Last error: host unreachable",
+    );
+
+    const healthy = within(
+      within(panel).getByText("Office Smart Scan").closest("[role=button]") as HTMLElement,
+    );
+    expect(healthy.getByText("3 runs")).toBeInTheDocument();
+    expect(healthy.getByText("· last 120 ms")).toBeInTheDocument();
+    expect(healthy.queryByLabelText("Last run failed")).not.toBeInTheDocument();
+  });
+
+  it("shows 'Never run' in the network tab for a schedule without runs", async () => {
+    mockUseSchedules.mockReturnValue(
+      makeUseSchedulesResult({
+        data: {
+          data: sampleSchedules,
+          pagination: { page: 1, page_size: 25, total_items: 4, total_pages: 1 },
+        },
+      }),
+    );
+    render(<NetworksPage />);
+    const networksTable = within(screen.getAllByRole("table")[0]);
+    await userEvent.click(networksTable.getByText("Office LAN").closest("tr")!);
+    const panel = screen.getByRole("dialog", { name: /network details/i });
+    await userEvent.click(within(panel).getByRole("button", { name: /^schedules$/i }));
+
+    expect(within(panel).getAllByText("Never run")).toHaveLength(2);
+    expect(within(panel).queryByText(/· last/)).not.toBeInTheDocument();
+  });
+
+  it("shows the last error in the detail panel opened from the network tab", async () => {
+    mockUseSchedules.mockReturnValue(
+      makeUseSchedulesResult({
+        data: {
+          data: [{ ...sampleSchedules[0], run_count: 1, error_count: 1, last_error: "boom" }],
+          pagination: { page: 1, page_size: 25, total_items: 1, total_pages: 1 },
+        },
+      }),
+    );
+    render(<NetworksPage />);
+    const networksTable = within(screen.getAllByRole("table")[0]);
+    await userEvent.click(networksTable.getByText("Office LAN").closest("tr")!);
+    const panel = screen.getByRole("dialog", { name: /network details/i });
+    await userEvent.click(within(panel).getByRole("button", { name: /^schedules$/i }));
+    await userEvent.click(within(panel).getByText("Office Nightly Scan"));
+
+    const details = screen.getByRole("dialog", { name: "Schedule details" });
+    expect(within(details).getByRole("alert")).toHaveTextContent("boom");
+  });
+
   it("shows loading skeletons in the Schedules tab while loading", async () => {
     mockUseSchedules.mockReturnValue(
       makeUseSchedulesResult({ isLoading: true, data: undefined }),

@@ -28,6 +28,8 @@ import { ColumnToggle } from "../../components/column-toggle";
 import type { ColumnDef } from "../../components/column-toggle";
 import { useCan } from "../../lib/permissions";
 import { SCHEDULE_TYPE_LABELS, type ScheduleResponse } from "./constants";
+import { LastErrorIndicator, RunsSummary } from "./schedule-run-stats";
+import { formatLastDuration, lastErrorOf } from "./schedule-run-format";
 
 const PAGE_SIZE = 25;
 
@@ -40,6 +42,8 @@ const SCHEDULE_COLUMNS: ColumnDef[] = [
   { key: "profile", label: "Profile" },
   { key: "next_run", label: "Next Run" },
   { key: "last_run", label: "Last Run" },
+  { key: "runs", label: "Runs" },
+  { key: "last_duration", label: "Last Duration" },
 ];
 
 type StatusFilter = "all" | "enabled" | "disabled";
@@ -102,6 +106,16 @@ function SkeletonRows({ colVis }: { colVis: Record<string, boolean> }) {
           {colVis.last_run && (
             <td className="px-4 py-2.5">
               <Skeleton className="h-3 w-20" />
+            </td>
+          )}
+          {colVis.runs && (
+            <td className="px-4 py-2.5">
+              <Skeleton className="h-3 w-16" />
+            </td>
+          )}
+          {colVis.last_duration && (
+            <td className="px-4 py-2.5">
+              <Skeleton className="h-3 w-12" />
             </td>
           )}
           <td className="px-4 py-2.5">
@@ -471,6 +485,34 @@ export function ScheduleDetailPanel({
             />
           </section>
 
+          {/* Run history */}
+          <section className="space-y-2">
+            <h3 className="text-xs font-semibold text-text-primary uppercase tracking-wide">
+              Run history
+            </h3>
+            <MetaRow label="Runs" value={String(s.run_count ?? 0)} />
+            <MetaRow label="Succeeded" value={String(s.success_count ?? 0)} />
+            <MetaRow
+              label="Failed"
+              value={
+                (s.error_count ?? 0) > 0 ? (
+                  <span className="text-danger font-medium">{s.error_count}</span>
+                ) : (
+                  "0"
+                )
+              }
+            />
+            <MetaRow label="Last duration" value={formatLastDuration(s.last_duration)} />
+            {lastErrorOf(s) && (
+              <div role="alert" className="rounded border border-danger/30 bg-danger/10 px-3 py-2">
+                <p className="text-xs font-medium text-danger">Last error</p>
+                <p className="mt-0.5 text-xs text-text-secondary break-words whitespace-pre-wrap">
+                  {lastErrorOf(s)}
+                </p>
+              </div>
+            )}
+          </section>
+
           {/* Settings */}
           <section className="space-y-2">
             <h3 className="text-xs font-semibold text-text-primary uppercase tracking-wide">
@@ -678,6 +720,16 @@ export function SchedulesSection() {
                     className="px-4 py-2.5"
                   />
                 )}
+                {colVis.runs && (
+                  <th className="px-4 py-2.5 font-medium text-text-secondary whitespace-nowrap">
+                    Runs
+                  </th>
+                )}
+                {colVis.last_duration && (
+                  <th className="px-4 py-2.5 font-medium text-text-secondary whitespace-nowrap">
+                    Last Duration
+                  </th>
+                )}
                 <SortHeader
                   label="Status"
                   column="enabled"
@@ -736,7 +788,10 @@ export function SchedulesSection() {
                       )}
                     >
                       <td className="px-4 py-2.5 text-text-primary font-medium truncate max-w-45">
-                        {schedule.name ?? "—"}
+                        <span className="inline-flex items-center gap-1.5 max-w-full">
+                          <span className="truncate">{schedule.name ?? "—"}</span>
+                          <LastErrorIndicator schedule={schedule} />
+                        </span>
                       </td>
                       <td
                         className="px-4 py-2.5 text-text-secondary font-mono whitespace-nowrap"
@@ -765,6 +820,16 @@ export function SchedulesSection() {
                           {schedule.last_run
                             ? formatRelativeTime(schedule.last_run)
                             : "—"}
+                        </td>
+                      )}
+                      {colVis.runs && (
+                        <td className="px-4 py-2.5 text-text-muted whitespace-nowrap">
+                          <RunsSummary schedule={schedule} />
+                        </td>
+                      )}
+                      {colVis.last_duration && (
+                        <td className="px-4 py-2.5 text-text-muted whitespace-nowrap">
+                          {formatLastDuration(schedule.last_duration)}
                         </td>
                       )}
                       <td className="px-4 py-2.5">
