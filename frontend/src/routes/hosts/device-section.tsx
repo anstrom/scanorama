@@ -15,12 +15,7 @@ export function DeviceSection({ h }: { h: HostWithDetails }) {
   const canDetach = useCan("DELETE", `/devices/${h.device_id ?? "x"}/hosts/${h.id ?? "x"}`);
 
   if (!h.device_id) {
-    return (
-      <section data-testid="device-section">
-        <h3 className="text-xs font-medium text-text-primary mb-3">Device</h3>
-        <p className="text-xs text-text-muted">No device assigned.</p>
-      </section>
-    );
+    return null;
   }
 
   async function handleDetach() {

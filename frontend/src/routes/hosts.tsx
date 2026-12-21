@@ -400,13 +400,12 @@ export function HostsPage() {
     }
   }, [selectedIds, hosts, clearSelection]);
 
+  const scannableSelectedIPs = useMemo(
+    () => hosts.filter((h) => selectedIds.has(h.id ?? "") && !h.ip_vacated).map((h) => h.ip_address ?? "").filter(Boolean),
+    [hosts, selectedIds],
+  );
   function handleScanSelected() {
-    const ips = hosts
-      .filter((h) => selectedIds.has(h.id ?? ""))
-      .map((h) => h.ip_address ?? "")
-      .filter(Boolean);
-    if (ips.length === 0) return;
-    setBulkScanIPs(ips);
+    if (scannableSelectedIPs.length > 0) setBulkScanIPs(scannableSelectedIPs);
   }
 
   async function handleBulkDelete() {
@@ -628,7 +627,7 @@ export function HostsPage() {
             onToggleAllMatching={() => setAllMatchingKey(allMatching ? null : filterKey)}
             onDeviceType={canBulkClassify ? () => setBulkDialog("device_type") : undefined}
             onOS={canBulkOS ? () => setBulkDialog("os") : undefined}
-            onScan={canScan ? handleScanSelected : undefined}
+            onScan={canScan && scannableSelectedIPs.length > 0 ? handleScanSelected : undefined}
             onAddToGroup={canAddToGroup ? (groupId) => void handleBulkAddToGroup(groupId) : undefined}
             onDelete={canBulkDelete ? () => void handleBulkDelete() : undefined}
             onClear={clearSelection}
@@ -833,7 +832,14 @@ export function HostsPage() {
                           />}
                         </Td>
                         <Td className="font-mono text-text-primary whitespace-nowrap">
-                          {host.ip_address ?? "—"}
+                          <span className="inline-flex items-center gap-1.5">
+                            <span>{host.ip_address ?? "—"}</span>
+                            {host.ip_vacated && (
+                              <span title="Another host took over this IP" className="font-sans rounded-full bg-warning/10 text-warning border border-warning/20 px-1.5 py-0.25 text-[10px]">
+                                IP vacated
+                              </span>
+                            )}
+                          </span>
                         </Td>
                         {colVis.hostname && (
                           <Td
@@ -941,6 +947,8 @@ export function HostsPage() {
                         <Td>
                           {canScan && <button
                             type="button"
+                            disabled={Boolean(host.ip_vacated)}
+                            title={host.ip_vacated ? "IP vacated — another host now holds this address" : undefined}
                             onClick={(e) => {
                               e.stopPropagation();
                               setScanIP(host.ip_address ?? "");
@@ -950,6 +958,7 @@ export function HostsPage() {
                               "flex items-center gap-1 px-2 py-1 rounded text-xs",
                               "text-text-muted border border-border",
                               "hover:text-accent hover:border-accent hover:bg-accent/5",
+                              "disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:text-text-muted disabled:hover:border-border disabled:hover:bg-transparent",
                               "transition-colors",
                             )}
                           >
