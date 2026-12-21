@@ -340,6 +340,7 @@ export function NetworkDetailPanel({
                       : undefined
                   }
                 />
+                <MetaRow label="Gateway IP" value={n.gateway_ip} />
                 <MetaRow
                   label="Scan enabled"
                   value={

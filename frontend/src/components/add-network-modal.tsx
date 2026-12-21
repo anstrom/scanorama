@@ -5,6 +5,8 @@ import { Button } from "./button";
 import { useCreateNetwork } from "../api/hooks/use-networks";
 import { useToast } from "./toast-provider";
 import { cn } from "../lib/utils";
+import { GatewayIPField } from "./gateway-ip-field";
+import { gatewayIPError } from "../lib/gateway-ip";
 import {
   DISCOVERY_METHODS,
   type DiscoveryMethod,
@@ -23,6 +25,7 @@ export function AddNetworkModal({ onClose, onCreated }: AddNetworkModalProps) {
   const [name, setName] = useState("");
   const [cidr, setCidr] = useState("");
   const [description, setDescription] = useState("");
+  const [gatewayIP, setGatewayIP] = useState("");
   const [discoveryMethod, setDiscoveryMethod] =
     useState<DiscoveryMethod>("ping");
   const [scanEnabled, setScanEnabled] = useState(true);
@@ -55,11 +58,18 @@ export function AddNetworkModal({ onClose, onCreated }: AddNetworkModalProps) {
       return;
     }
 
+    const gatewayError = gatewayIPError(gatewayIP);
+    if (gatewayError) {
+      setError(gatewayError);
+      return;
+    }
+
     try {
       const created = await createNetwork({
         name: trimmedName,
         cidr: trimmedCidr,
         description: description.trim() || undefined,
+        gateway_ip: gatewayIP.trim() || undefined,
         discovery_method: discoveryMethod,
         scan_enabled: scanEnabled,
         is_active: true,
@@ -195,6 +205,13 @@ export function AddNetworkModal({ onClose, onCreated }: AddNetworkModalProps) {
               )}
             />
           </div>
+
+          {/* Gateway IP */}
+          <GatewayIPField
+            id={`${id}-gateway`}
+            value={gatewayIP}
+            onChange={setGatewayIP}
+          />
 
           {/* Discovery method */}
           <div className="space-y-1.5">

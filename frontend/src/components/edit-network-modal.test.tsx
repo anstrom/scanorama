@@ -148,6 +148,82 @@ describe("EditNetworkModal", () => {
     });
   });
 
+  it("pre-fills the gateway IP and sends a changed one", async () => {
+    const user = userEvent.setup();
+    const mockMutateAsync = vi.fn().mockResolvedValue({ ...mockNetwork });
+    mockUseUpdateNetwork.mockReturnValue({
+      mutateAsync: mockMutateAsync,
+      isPending: false,
+    } as unknown as ReturnType<typeof useUpdateNetwork>);
+
+    render(
+      <EditNetworkModal
+        network={{ ...mockNetwork, gateway_ip: "10.0.0.1" }}
+        onClose={vi.fn()}
+      />,
+    );
+
+    const gateway = screen.getByLabelText(/gateway ip/i);
+    expect(gateway).toHaveValue("10.0.0.1");
+    await user.clear(gateway);
+    await user.type(gateway, "192.168.1.1");
+    await user.click(screen.getByRole("button", { name: /save changes/i }));
+
+    await waitFor(() => {
+      expect(mockMutateAsync).toHaveBeenCalledWith(
+        expect.objectContaining({
+          body: expect.objectContaining({ gateway_ip: "192.168.1.1" }),
+        }),
+      );
+    });
+  });
+
+  it("sends an empty gateway IP to clear it", async () => {
+    const user = userEvent.setup();
+    const mockMutateAsync = vi.fn().mockResolvedValue({ ...mockNetwork });
+    mockUseUpdateNetwork.mockReturnValue({
+      mutateAsync: mockMutateAsync,
+      isPending: false,
+    } as unknown as ReturnType<typeof useUpdateNetwork>);
+
+    render(
+      <EditNetworkModal
+        network={{ ...mockNetwork, gateway_ip: "10.0.0.1" }}
+        onClose={vi.fn()}
+      />,
+    );
+
+    await user.clear(screen.getByLabelText(/gateway ip/i));
+    await user.click(screen.getByRole("button", { name: /save changes/i }));
+
+    await waitFor(() => {
+      expect(mockMutateAsync).toHaveBeenCalledWith(
+        expect.objectContaining({
+          body: expect.objectContaining({ gateway_ip: "" }),
+        }),
+      );
+    });
+  });
+
+  it("rejects a gateway IP that is a range", async () => {
+    const user = userEvent.setup();
+    const mockMutateAsync = vi.fn();
+    mockUseUpdateNetwork.mockReturnValue({
+      mutateAsync: mockMutateAsync,
+      isPending: false,
+    } as unknown as ReturnType<typeof useUpdateNetwork>);
+
+    render(<EditNetworkModal network={mockNetwork} onClose={vi.fn()} />);
+
+    await user.type(screen.getByLabelText(/gateway ip/i), "10.0.0.0/24");
+    await user.click(screen.getByRole("button", { name: /save changes/i }));
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      /gateway ip must be an ip address/i,
+    );
+    expect(mockMutateAsync).not.toHaveBeenCalled();
+  });
+
   it("calls onClose when the Cancel button is clicked", async () => {
     const user = userEvent.setup();
     const onClose = vi.fn();
