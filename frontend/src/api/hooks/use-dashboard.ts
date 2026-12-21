@@ -1,5 +1,6 @@
 import { apiFetch as authedFetch } from "../client";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { pollInterval } from "../poll";
 
 const BASE = import.meta.env.VITE_API_BASE_URL ?? "/api/v1";
 
@@ -52,7 +53,7 @@ export function useStatsSummary() {
   return useQuery({
     queryKey: ["stats", "summary"],
     queryFn: () => apiFetch<StatsSummary>("/stats/summary"),
-    refetchInterval: 60_000,
+    refetchInterval: pollInterval(60_000),
   });
 }
 

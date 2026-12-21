@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { pollInterval, pollingPaused } from "../poll";
 import { api } from "../client";
 import { ApiError } from "../errors";
 import type { components, operations } from "../types";
@@ -28,6 +29,7 @@ export function useScans(params: ScanListParams = {}) {
       return data;
     },
     refetchInterval: (query) => {
+      if (pollingPaused()) return false;
       const scans = query.state.data?.data ?? [];
       const hasActive = scans.some(
         (s) => s.status === "pending" || s.status === "running",
@@ -51,7 +53,7 @@ export function useScan(id: string) {
     // Follow a pending or running scan until it finishes, so a detail panel
     // opened for a scan that was just started shows its progress and result.
     refetchInterval: (query) =>
-      isActiveScanStatus(query.state.data?.status)
+      !pollingPaused() && isActiveScanStatus(query.state.data?.status)
         ? ACTIVE_SCAN_POLL_MS
         : false,
   });
@@ -174,8 +176,9 @@ export function useScanResults(
       return data as ScanResultsResponse | undefined;
     },
     enabled: !!scanId,
-    refetchInterval:
+    refetchInterval: pollInterval(
       scanStatus === "pending" || scanStatus === "running" ? 3_000 : false,
+    ),
   });
 }
 
@@ -189,7 +192,7 @@ export function useRecentScans(limit = 5) {
       if (error) throw new ApiError(response.status, error);
       return data;
     },
-    refetchInterval: 30_000,
+    refetchInterval: pollInterval(30_000),
   });
 }
 

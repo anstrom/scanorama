@@ -1,4 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { pollingPaused } from "../poll";
 import { api, apiFetch } from "../client";
 import { ApiError } from "../errors";
 
@@ -61,6 +62,7 @@ export function useDiscoveryJobs(params: DiscoveryListParams = {}) {
       return data;
     },
     refetchInterval: (query) => {
+      if (pollingPaused()) return false;
       const jobs = query.state.data?.data ?? [];
       const hasActive = jobs.some(
         (j) => j.status === "pending" || j.status === "running",
