@@ -1157,7 +1157,7 @@ func persistOSData(ctx context.Context, hostRepo *db.HostRepository, dbHost *db.
 }
 
 // applyOSData copies the OS detection fields of a scan Host onto dbHost.
-// Empty fields normally leave stored values alone. For a multi-family
+// Empty fields normally leave stored values alone. For an ambiguous
 // match, explicitly clear a previous guess: CreateOrUpdate keeps the old
 // family and version on nil and protects manual overrides separately.
 func applyOSData(dbHost *db.Host, host *Host) {
