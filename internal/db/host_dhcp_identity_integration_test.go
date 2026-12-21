@@ -157,3 +157,92 @@ func TestHostDHCPIdentity_MACConflictAndMerge(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, dups)
 }
+
+func TestDiscoveryDHCP_MoveAndSwap(t *testing.T) {
+	database := connectTestDB(t)
+	ctx := context.Background()
+	discRepo := NewDiscoveryRepository(database)
+	hostRepo := NewHostRepository(database)
+
+	const (
+		subnet = "198.51.100.0/24"
+		ip1    = "198.51.100.10"
+		ip2    = "198.51.100.20"
+		ip3    = "198.51.100.30"
+		mac1   = "bc:24:11:10:00:01"
+		mac2   = "bc:24:11:10:00:02"
+	)
+
+	// Sweep 1: discover host1 at ip1 and host2 at ip2.
+	_, err := discRepo.RecordDiscoveredHost(ctx, &DiscoveredHost{
+		IPAddress: ip1, Status: HostStatusUp, Method: DiscoveryMethodARP, MACAddress: mac1,
+	}, subnet, nil, true)
+	require.NoError(t, err)
+	_, err = discRepo.RecordDiscoveredHost(ctx, &DiscoveredHost{
+		IPAddress: ip2, Status: HostStatusUp, Method: DiscoveryMethodARP, MACAddress: mac2,
+	}, subnet, nil, true)
+	require.NoError(t, err)
+
+	h1, err := hostRepo.GetByIP(ctx, IPAddr{IP: net.ParseIP(ip1)})
+	require.NoError(t, err)
+	h2, err := hostRepo.GetByIP(ctx, IPAddr{IP: net.ParseIP(ip2)})
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, _ = database.ExecContext(ctx, "DELETE FROM hosts WHERE id IN ($1, $2)", h1.ID, h2.ID)
+	})
+
+	// Sweep 2: host1 moves via DHCP from ip1 → ip3 (ip1 silent).
+	_, err = discRepo.RecordDiscoveredHost(ctx, &DiscoveredHost{
+		IPAddress: ip3, Status: HostStatusUp, Method: DiscoveryMethodARP, MACAddress: mac1,
+	}, subnet, nil, true)
+	require.NoError(t, err)
+
+	moved1, err := hostRepo.GetHost(ctx, h1.ID)
+	require.NoError(t, err)
+	assert.Equal(t, ip3, moved1.IPAddress.String())
+	assert.False(t, moved1.IPVacated)
+
+	hist1, err := hostRepo.GetHostIPHistory(ctx, h1.ID)
+	require.NoError(t, err)
+	require.Len(t, hist1, 2)
+	assert.Equal(t, ip3, hist1[0].IPAddress)
+	assert.True(t, hist1[0].IsCurrent)
+	assert.Equal(t, ip1, hist1[1].IPAddress)
+	assert.False(t, hist1[1].IsCurrent)
+
+	// Sweep 3: host1 (ip3) and host2 (ip2) swap IPs in a single sweep without
+	// emitting any spurious "gone" status transition.
+	out1, err := discRepo.RecordDiscoveredHost(ctx, &DiscoveredHost{
+		IPAddress: ip3, Status: HostStatusUp, Method: DiscoveryMethodARP, MACAddress: mac2,
+	}, subnet, nil, true)
+	require.NoError(t, err)
+	assert.Equal(t, h1.ID, out1.VacatedHostID)
+	assert.Equal(t, ip2, out1.MovedFromIP)
+
+	out2, err := discRepo.RecordDiscoveredHost(ctx, &DiscoveredHost{
+		IPAddress: ip2, Status: HostStatusUp, Method: DiscoveryMethodARP, MACAddress: mac1,
+	}, subnet, nil, true)
+	require.NoError(t, err)
+	assert.Equal(t, uuid.Nil, out2.VacatedHostID)
+
+	require.NoError(t, discRepo.MarkVacatedHostsGone(ctx, []uuid.UUID{out1.VacatedHostID}))
+
+	swapped1, err := hostRepo.GetHost(ctx, h1.ID)
+	require.NoError(t, err)
+	assert.Equal(t, ip2, swapped1.IPAddress.String())
+	assert.False(t, swapped1.IPVacated)
+	assert.Equal(t, HostStatusUp, swapped1.Status)
+
+	swapped2, err := hostRepo.GetHost(ctx, h2.ID)
+	require.NoError(t, err)
+	assert.Equal(t, ip3, swapped2.IPAddress.String())
+	assert.False(t, swapped2.IPVacated)
+	assert.Equal(t, HostStatusUp, swapped2.Status)
+
+	var goneEvents int
+	require.NoError(t, database.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM host_status_events WHERE host_id IN ($1, $2) AND to_status = 'gone'`,
+		h1.ID, h2.ID).Scan(&goneEvents))
+	assert.Zero(t, goneEvents, "A↔B swap must not emit spurious gone transitions")
+	assert.False(t, swapped2.IPVacated)
+}

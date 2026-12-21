@@ -2,7 +2,6 @@ package discovery
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"net"
 	"testing"
@@ -30,22 +29,18 @@ func TestSaveDiscoveredHosts_ReturnsOnlyNewlyInsertedIPs(t *testing.T) {
 	engine := NewEngine(database)
 
 	// Host 1: already exists -> update, NOT returned in newIPs.
-	mock.ExpectQuery(`SELECT id FROM hosts WHERE ip_address = \$1`).
-		WithArgs("10.1.0.1").
-		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(uuid.New().String()))
-	mock.ExpectExec(`UPDATE hosts SET`).WillReturnResult(sqlmock.NewResult(0, 1))
+	expectRecordUpdate(mock, "10.1.0.1", uuid.New())
 
 	// Host 2: brand new -> insert succeeds -> returned in newIPs.
-	mock.ExpectQuery(`SELECT id FROM hosts WHERE ip_address = \$1`).
-		WithArgs("10.1.0.2").
-		WillReturnError(sql.ErrNoRows)
-	mock.ExpectExec(`INSERT INTO hosts`).WillReturnResult(sqlmock.NewResult(1, 1))
+	expectRecordInsert(mock, "10.1.0.2", false)
 
 	// Host 3: brand new -> insert fails -> NOT returned in newIPs.
-	mock.ExpectQuery(`SELECT id FROM hosts WHERE ip_address = \$1`).
+	mock.ExpectBegin()
+	mock.ExpectQuery(`SELECT id, mac_address::text FROM hosts`).
 		WithArgs("10.1.0.3").
-		WillReturnError(sql.ErrNoRows)
-	mock.ExpectExec(`INSERT INTO hosts`).WillReturnError(errors.New("duplicate"))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "mac_address"}))
+	mock.ExpectQuery(`INSERT INTO hosts`).WillReturnError(errors.New("duplicate"))
+	mock.ExpectRollback()
 
 	results := []Result{
 		{IPAddress: net.ParseIP("10.1.0.1"), Status: "up", Method: methodPing},
@@ -70,10 +65,7 @@ func TestRecordResults_InvokesPostDiscoveryHookForNewHosts(t *testing.T) {
 	})
 	t.Cleanup(func() { SetPostDiscoveryHook(nil) })
 
-	mock.ExpectQuery(`SELECT id FROM hosts WHERE ip_address = \$1`).
-		WithArgs("10.2.0.5").
-		WillReturnError(sql.ErrNoRows)
-	mock.ExpectExec(`INSERT INTO hosts`).WillReturnResult(sqlmock.NewResult(1, 1))
+	expectRecordInsert(mock, "10.2.0.5", false)
 
 	// DNS method skips MarkGoneHosts so no extra DB query is expected.
 	_, ipnet, err := net.ParseCIDR("10.2.0.0/24")

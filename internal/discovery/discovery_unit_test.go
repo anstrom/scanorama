@@ -671,19 +671,44 @@ func TestSaveDiscoveredHosts_Empty_NoError(t *testing.T) {
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
+func expectRecordInsert(mock sqlmock.Sqlmock, ip string, withMAC bool) {
+	mock.ExpectBegin()
+	mock.ExpectQuery(`SELECT id, mac_address::text FROM hosts`).
+		WithArgs(ip).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "mac_address"}))
+	if withMAC {
+		mock.ExpectQuery(`SELECT h\.id, host\(h\.ip_address\)`).
+			WillReturnRows(sqlmock.NewRows([]string{"id", "ip"}))
+	}
+	mock.ExpectQuery(`INSERT INTO hosts`).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(uuid.New()))
+	mock.ExpectExec(`INSERT INTO host_ip_history`).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	if withMAC {
+		mock.ExpectExec(`INSERT INTO host_known_macs`).
+			WillReturnResult(sqlmock.NewResult(0, 1))
+	}
+	mock.ExpectCommit()
+}
+
+func expectRecordUpdate(mock sqlmock.Sqlmock, ip string, existingID uuid.UUID) {
+	mock.ExpectBegin()
+	mock.ExpectQuery(`SELECT id, mac_address::text FROM hosts`).
+		WithArgs(ip).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "mac_address"}).AddRow(existingID, nil))
+	mock.ExpectExec(`UPDATE hosts SET`).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(`INSERT INTO host_ip_history`).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+}
+
 func TestSaveDiscoveredHosts_NewHost_Inserted(t *testing.T) {
 	engine, mock := newEngine(t)
 	ctx := context.Background()
 
 	ip := net.ParseIP("192.168.1.50")
-
-	// SELECT returns no rows → host does not exist yet → INSERT path.
-	mock.ExpectQuery(`SELECT id FROM hosts`).
-		WithArgs("192.168.1.50").
-		WillReturnRows(sqlmock.NewRows([]string{"id"})) // empty = not found
-
-	mock.ExpectExec(`INSERT INTO hosts`).
-		WillReturnResult(sqlmock.NewResult(1, 1))
+	expectRecordInsert(mock, "192.168.1.50", false)
 
 	results := []Result{
 		{
@@ -703,15 +728,7 @@ func TestSaveDiscoveredHosts_ExistingHost_Updated(t *testing.T) {
 	ctx := context.Background()
 
 	ip := net.ParseIP("10.0.0.5")
-	existingID := uuid.New().String()
-
-	// SELECT returns an existing row → UPDATE path.
-	mock.ExpectQuery(`SELECT id FROM hosts`).
-		WithArgs("10.0.0.5").
-		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(existingID))
-
-	mock.ExpectExec(`UPDATE hosts`).
-		WillReturnResult(sqlmock.NewResult(0, 1))
+	expectRecordUpdate(mock, "10.0.0.5", uuid.New())
 
 	results := []Result{
 		{
@@ -726,18 +743,126 @@ func TestSaveDiscoveredHosts_ExistingHost_Updated(t *testing.T) {
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
+// TestSaveDiscoveredHostsInNetwork_SharedMACSkipsMove verifies that when two
+// IPs in the same sweep report the same MAC (proxy-ARP / multi-homed host),
+// neither sighting triggers a MAC-based move lookup.
+func TestSaveDiscoveredHostsInNetwork_SharedMACSkipsMove(t *testing.T) {
+	engine, mock := newEngine(t)
+	ctx := context.Background()
+	const sharedMAC = "bc:24:11:aa:bb:cc"
+
+	for _, ip := range []string{"192.168.1.10", "192.168.1.11"} {
+		mock.ExpectBegin()
+		mock.ExpectQuery(`SELECT id, mac_address::text FROM hosts`).
+			WithArgs(ip).
+			WillReturnRows(sqlmock.NewRows([]string{"id", "mac_address"}))
+		// No findUniqueMovableHostByMAC query expected because macCounts[sharedMAC] == 2.
+		mock.ExpectQuery(`INSERT INTO hosts`).
+			WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(uuid.New()))
+		mock.ExpectExec(`INSERT INTO host_ip_history`).
+			WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectExec(`INSERT INTO host_known_macs`).
+			WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectCommit()
+	}
+
+	results := []Result{
+		{IPAddress: net.ParseIP("192.168.1.10"), Status: "up", Method: "arp", MACAddress: sharedMAC},
+		{IPAddress: net.ParseIP("192.168.1.11"), Status: "up", Method: "arp", MACAddress: sharedMAC},
+	}
+	newIPs, err := engine.saveDiscoveredHostsInNetwork(ctx, "192.168.1.0/24", results)
+	require.NoError(t, err)
+	assert.Len(t, newIPs, 2)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+// TestSaveDiscoveredHostsInNetwork_ReconcilesDisplacedReplacement verifies that
+// when a brand-new MAC appears at host A's old IP (.10) BEFORE host A is seen
+// at its new IP (.50) in the same sweep, the replacement host at .10 is
+// reconciled and inserted once A moves away instead of being lost.
+func TestSaveDiscoveredHostsInNetwork_ReconcilesDisplacedReplacement(t *testing.T) {
+	engine, mock := newEngine(t)
+	ctx := context.Background()
+	hostAID := uuid.New()
+	hostBID := uuid.New()
+	const (
+		ipOld = "192.168.1.10"
+		ipNew = "192.168.1.50"
+		macA  = "bc:24:11:00:00:0a"
+		macB  = "bc:24:11:00:00:0b"
+	)
+
+	// 1. Sighting (ipOld, macB): occupied by host A (macA), macB unknown -> records conflict.
+	mock.ExpectBegin()
+	mock.ExpectQuery(`SELECT id, mac_address::text FROM hosts`).WithArgs(ipOld).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "mac_address"}).AddRow(hostAID, macA))
+	mock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM host_known_macs`).WithArgs(hostAID, macB).
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
+	mock.ExpectQuery(`SELECT h\.id, host\(h\.ip_address\)`).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "ip"}))
+	mock.ExpectExec(`INSERT INTO host_mac_conflicts`).WithArgs(hostAID, macB, "").
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+
+	// 2. Sighting (ipNew, macA): free IP, macA matches host A -> moves A from ipOld to ipNew.
+	mock.ExpectBegin()
+	mock.ExpectQuery(`SELECT id, mac_address::text FROM hosts`).WithArgs(ipNew).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "mac_address"}))
+	mock.ExpectQuery(`SELECT h\.id, host\(h\.ip_address\)`).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "ip"}).AddRow(hostAID, ipOld))
+	mock.ExpectExec(`INSERT INTO host_ip_history`).WithArgs(hostAID, ipOld, false).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(`UPDATE host_ip_history SET is_current = FALSE`).WithArgs(hostAID).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(`UPDATE hosts SET\s+ip_address = \$2::inet`).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(`INSERT INTO host_ip_history`).WithArgs(hostAID, ipNew, true).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(`INSERT INTO host_known_macs`).WithArgs(hostAID, macA).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(`DELETE FROM host_mac_conflicts WHERE host_id = \$1`).WithArgs(hostAID).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+
+	// 3. Reconciliation replays (ipOld, macB): ipOld is now free -> inserts replacement host B!
+	mock.ExpectBegin()
+	mock.ExpectQuery(`SELECT id, mac_address::text FROM hosts`).WithArgs(ipOld).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "mac_address"}))
+	mock.ExpectQuery(`SELECT h\.id, host\(h\.ip_address\)`).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "ip"}))
+	mock.ExpectQuery(`INSERT INTO hosts`).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(hostBID))
+	mock.ExpectExec(`INSERT INTO host_ip_history`).WithArgs(hostBID, ipOld, true).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(`INSERT INTO host_known_macs`).WithArgs(hostBID, macB).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+
+	results := []Result{
+		{IPAddress: net.ParseIP(ipOld), Status: "up", Method: "arp", MACAddress: macB},
+		{IPAddress: net.ParseIP(ipNew), Status: "up", Method: "arp", MACAddress: macA},
+	}
+	newIPs, err := engine.saveDiscoveredHostsInNetwork(ctx, "192.168.1.0/24", results)
+	require.NoError(t, err)
+	// Only the newly created replacement host at ipOld is returned as new; the DHCP move at ipNew is not.
+	require.Len(t, newIPs, 1)
+	assert.Equal(t, ipOld, newIPs[0].String())
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
 func TestSaveDiscoveredHosts_InsertError_ReturnsError(t *testing.T) {
 	engine, mock := newEngine(t)
 	ctx := context.Background()
 
 	ip := net.ParseIP("10.0.0.10")
 
-	mock.ExpectQuery(`SELECT id FROM hosts`).
+	mock.ExpectBegin()
+	mock.ExpectQuery(`SELECT id, mac_address::text FROM hosts`).
 		WithArgs("10.0.0.10").
-		WillReturnRows(sqlmock.NewRows([]string{"id"})) // not found
-
-	mock.ExpectExec(`INSERT INTO hosts`).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "mac_address"}))
+	mock.ExpectQuery(`INSERT INTO hosts`).
 		WillReturnError(fmt.Errorf("unique constraint violation"))
+	mock.ExpectRollback()
 
 	results := []Result{{IPAddress: ip, Status: "up", Method: "tcp"}}
 
@@ -751,14 +876,15 @@ func TestSaveDiscoveredHosts_UpdateError_ReturnsError(t *testing.T) {
 	ctx := context.Background()
 
 	ip := net.ParseIP("10.0.0.20")
-	existingID := uuid.New().String()
+	existingID := uuid.New()
 
-	mock.ExpectQuery(`SELECT id FROM hosts`).
+	mock.ExpectBegin()
+	mock.ExpectQuery(`SELECT id, mac_address::text FROM hosts`).
 		WithArgs("10.0.0.20").
-		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(existingID))
-
-	mock.ExpectExec(`UPDATE hosts`).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "mac_address"}).AddRow(existingID, nil))
+	mock.ExpectExec(`UPDATE hosts SET`).
 		WillReturnError(fmt.Errorf("deadlock detected"))
+	mock.ExpectRollback()
 
 	results := []Result{{IPAddress: ip, Status: "down", Method: "arp"}}
 
@@ -773,10 +899,11 @@ func TestSaveDiscoveredHosts_SelectError_CollectsError(t *testing.T) {
 
 	ip := net.ParseIP("10.0.0.30")
 
-	// Returning a real (non-ErrNoRows) error from the SELECT.
-	mock.ExpectQuery(`SELECT id FROM hosts`).
+	mock.ExpectBegin()
+	mock.ExpectQuery(`SELECT id, mac_address::text FROM hosts`).
 		WithArgs("10.0.0.30").
 		WillReturnError(fmt.Errorf("table hosts does not exist"))
+	mock.ExpectRollback()
 
 	results := []Result{{IPAddress: ip, Status: "up", Method: "tcp"}}
 
@@ -793,18 +920,16 @@ func TestSaveDiscoveredHosts_MultipleHosts_PartialFailure(t *testing.T) {
 	ip2 := net.ParseIP("10.1.0.2")
 
 	// First host: success (insert path).
-	mock.ExpectQuery(`SELECT id FROM hosts`).
-		WithArgs("10.1.0.1").
-		WillReturnRows(sqlmock.NewRows([]string{"id"}))
-	mock.ExpectExec(`INSERT INTO hosts`).
-		WillReturnResult(sqlmock.NewResult(1, 1))
+	expectRecordInsert(mock, "10.1.0.1", false)
 
 	// Second host: SELECT succeeds but UPDATE fails.
-	mock.ExpectQuery(`SELECT id FROM hosts`).
+	mock.ExpectBegin()
+	mock.ExpectQuery(`SELECT id, mac_address::text FROM hosts`).
 		WithArgs("10.1.0.2").
-		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(uuid.New().String()))
-	mock.ExpectExec(`UPDATE hosts`).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "mac_address"}).AddRow(uuid.New(), nil))
+	mock.ExpectExec(`UPDATE hosts SET`).
 		WillReturnError(fmt.Errorf("timeout"))
+	mock.ExpectRollback()
 
 	results := []Result{
 		{IPAddress: ip1, Status: "up", Method: "tcp"},
@@ -828,11 +953,7 @@ func TestSaveDiscoveredHosts_MultipleHosts_AllSucceed(t *testing.T) {
 	}
 
 	for _, h := range hosts {
-		mock.ExpectQuery(`SELECT id FROM hosts`).
-			WithArgs(h.IPAddress.String()).
-			WillReturnRows(sqlmock.NewRows([]string{"id"}))
-		mock.ExpectExec(`INSERT INTO hosts`).
-			WillReturnResult(sqlmock.NewResult(1, 1))
+		expectRecordInsert(mock, h.IPAddress.String(), false)
 	}
 
 	err := engine.saveDiscoveredHosts(ctx, hosts)
@@ -954,14 +1075,8 @@ func TestSaveDiscoveredHosts_WithVendorAndRTT_Inserted(t *testing.T) {
 	ctx := context.Background()
 
 	ip := net.ParseIP("10.10.10.1")
-
-	// SELECT returns no rows → INSERT path with non-nil $4/$5/$6.
-	mock.ExpectQuery(`SELECT id FROM hosts`).
-		WithArgs("10.10.10.1").
-		WillReturnRows(sqlmock.NewRows([]string{"id"}))
-
-	mock.ExpectExec(`INSERT INTO hosts`).
-		WillReturnResult(sqlmock.NewResult(1, 1))
+	// bc:24:11:dd:ee:ff is globally administered (non-LAA), so MAC move lookup runs first.
+	expectRecordInsert(mock, "10.10.10.1", true)
 
 	results := []Result{
 		{
@@ -969,7 +1084,7 @@ func TestSaveDiscoveredHosts_WithVendorAndRTT_Inserted(t *testing.T) {
 			Status:       "up",
 			Method:       "arp",
 			Vendor:       "Apple",
-			MACAddress:   "aa:bb:cc:dd:ee:ff",
+			MACAddress:   "bc:24:11:dd:ee:ff",
 			ResponseTime: 5 * time.Millisecond,
 		},
 	}
@@ -984,15 +1099,7 @@ func TestSaveDiscoveredHosts_WithVendorAndRTT_Updated(t *testing.T) {
 	ctx := context.Background()
 
 	ip := net.ParseIP("10.10.10.2")
-	existingID := uuid.New().String()
-
-	// SELECT returns existing ID → UPDATE path with non-nil $4/$6.
-	mock.ExpectQuery(`SELECT id FROM hosts`).
-		WithArgs("10.10.10.2").
-		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(existingID))
-
-	mock.ExpectExec(`UPDATE hosts`).
-		WillReturnResult(sqlmock.NewResult(0, 1))
+	expectRecordUpdate(mock, "10.10.10.2", uuid.New())
 
 	results := []Result{
 		{
@@ -1017,24 +1124,11 @@ func TestSaveDiscoveredHosts_EmptyVendorAndZeroRTT(t *testing.T) {
 
 	ip1 := net.ParseIP("10.10.10.3")
 	ip2 := net.ParseIP("10.10.10.4")
-	existingID := uuid.New().String()
 
-	// First host: no existing row → INSERT with all nil nullable args.
-	mock.ExpectQuery(`SELECT id FROM hosts`).
-		WithArgs("10.10.10.3").
-		WillReturnRows(sqlmock.NewRows([]string{"id"}))
-	mock.ExpectExec(`INSERT INTO hosts`).
-		WillReturnResult(sqlmock.NewResult(1, 1))
-
-	// Second host: existing row → UPDATE with all nil nullable args.
-	mock.ExpectQuery(`SELECT id FROM hosts`).
-		WithArgs("10.10.10.4").
-		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(existingID))
-	mock.ExpectExec(`UPDATE hosts`).
-		WillReturnResult(sqlmock.NewResult(0, 1))
+	expectRecordInsert(mock, "10.10.10.3", false)
+	expectRecordUpdate(mock, "10.10.10.4", uuid.New())
 
 	results := []Result{
-		// Vendor="", MACAddress="", ResponseTime=0 → all nullable args become nil.
 		{IPAddress: ip1, Status: "up", Method: "ping"},
 		{IPAddress: ip2, Status: "up", Method: "ping"},
 	}
