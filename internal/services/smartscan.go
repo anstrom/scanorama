@@ -429,14 +429,14 @@ func (s *SmartScanService) evaluateHost(
 	isStale := time.Since(host.LastSeen) > staleThreshold
 	identify := host.Status == "up" && needsDeviceIdentification(host)
 
-	if !hasOS && host.Status == "up" {
+	if !hasOS && host.Status == "up" && (!identify || !s.stageCompletedRecently(ctx, host, stageOSDetection)) {
 		return s.stageOSDetection(ctx, host), nil
 	}
 	// A host whose device type is uncertain moves past a gap stage that was
 	// already tried, so an unnamed host or one whose port or service scan
 	// found nothing still reaches device identification.
 	for _, gap := range gapStages(host, hasOS, hasOpenPorts, hasServices) {
-		if !identify || !s.stageTriedRecently(ctx, host, gap) {
+		if !identify || !s.stageCompletedRecently(ctx, host, gap) {
 			return s.stageForGap(ctx, host, gap), nil
 		}
 	}
@@ -509,6 +509,33 @@ func (s *SmartScanService) stageForGap(ctx context.Context, host *db.Host, gap s
 		return s.stageIdentityEnrichment(ctx, host)
 	}
 	return s.stageWithProfile(ctx, host, gap)
+}
+
+// stageCompletedRecently reports whether stage ran and finished within
+// identificationRetryInterval (not merely pending or running). If a scan of
+// stage is still in flight, it returns false so evaluateHost keeps
+// recommending stage — allowing in-flight deduplication to skip re-queuing
+// rather than advancing to a later stage prematurely.
+func (s *SmartScanService) stageCompletedRecently(ctx context.Context, host *db.Host, stage string) bool {
+	if s.stageInFlight(ctx, host, stage) {
+		return false
+	}
+	return s.stageTriedRecently(ctx, host, stage)
+}
+
+// stageInFlight reports whether a smart scan of stage for host is currently
+// pending or running. On a query error it reports true so evaluateHost does
+// not advance to another stage while the current one may still be running.
+func (s *SmartScanService) stageInFlight(ctx context.Context, host *db.Host, stage string) bool {
+	if s.inFlightFn == nil {
+		return false
+	}
+	inFlight, err := s.inFlightFn(ctx, smartScanName(host.IPAddress.String(), stage))
+	if err != nil {
+		s.logger.Warn("Smart scan in-flight check failed", "host_id", host.ID, "stage", stage, "error", err)
+		return true
+	}
+	return inFlight
 }
 
 // stageTriedRecently reports whether a smart scan of stage for the host is
