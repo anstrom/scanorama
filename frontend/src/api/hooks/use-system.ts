@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../client";
 import type { components } from "../types";
-import { pollInterval } from "../poll";
+import { usePollInterval } from "../poll";
 
 export type VersionInfo = components["schemas"]["api.VersionResponse"];
 
@@ -25,7 +25,7 @@ export function useStatus() {
       if (error) throw error;
       return data;
     },
-    refetchInterval: pollInterval(30_000),
+    refetchInterval: usePollInterval(30_000),
   });
 }
 
@@ -49,7 +49,7 @@ export function useAdminStatus() {
       if (error) throw error;
       return data;
     },
-    refetchInterval: pollInterval(30_000),
+    refetchInterval: usePollInterval(30_000),
   });
 }
 
@@ -64,7 +64,7 @@ export function useWorkers() {
       if (error) throw error;
       return data;
     },
-    refetchInterval: pollInterval(10_000),
+    refetchInterval: usePollInterval(10_000),
   });
 }
 

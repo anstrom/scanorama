@@ -1,8 +1,7 @@
-import { waitFor } from "@testing-library/react";
+import { act, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHookWithQuery } from "../../test/utils";
 import { markAuthRequired, markSignedIn, resetAuthForTests } from "../../lib/auth";
-import type { Query } from "@tanstack/react-query";
 import {
   useScans,
   useScan,
@@ -123,29 +122,43 @@ describe("useScans", () => {
     expect(result.current.data?.pagination?.total_items).toBe(2);
   });
 
-  it("polls active scans, but pauses while the sign-in prompt is open", async () => {
+  it("cancels scheduled active-scan polls when auth becomes required and resumes on sign-in", async () => {
     resetAuthForTests();
-    mockGet.mockResolvedValue(
-      ok({
-        data: [{ ...mockScans[0], status: "running" }],
-        pagination: mockPagination,
-      }),
-    );
-    const { result, queryClient } = renderHookWithQuery(() => useScans());
-    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    vi.useFakeTimers();
+    try {
+      mockGet.mockResolvedValue(
+        ok({
+          data: [{ ...mockScans[0], status: "running" }],
+          pagination: mockPagination,
+        }),
+      );
+      renderHookWithQuery(() => useScans());
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(mockGet).toHaveBeenCalledTimes(1);
 
-    const query = queryClient.getQueryCache().findAll({ queryKey: ["scans", "list"] })[0];
-    const interval = query.observers[0].options.refetchInterval as (
-      q: Query,
-    ) => number | false;
-    expect(interval(query)).toBe(3_000);
+      // Auth expires mid-interval after the 3s timer is already scheduled.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1_500);
+        markAuthRequired();
+      });
 
-    markAuthRequired();
-    expect(interval(query)).toBe(false);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(9_000);
+      });
+      expect(mockGet).toHaveBeenCalledTimes(1);
 
-    markSignedIn();
-    expect(interval(query)).toBe(3_000);
-    resetAuthForTests();
+      // Signing back in re-arms polling.
+      await act(async () => {
+        markSignedIn();
+        await vi.advanceTimersByTimeAsync(3_000);
+      });
+      expect(mockGet).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+      resetAuthForTests();
+    }
   });
 
   it("enters error state when api.GET returns an error", async () => {

@@ -1,23 +1,24 @@
-import { getAuthState } from "../lib/auth";
+import { useAuth } from "../lib/auth";
 
 /**
- * True while the sign-in prompt is open. Every poll of a protected endpoint
- * would only come back 401 then, so polling pauses. It resumes with the
- * refetch that signing in triggers: that refetch re-evaluates the interval,
- * which no longer pauses.
+ * Reactively reports whether protected polling is paused because the sign-in
+ * prompt is open. Subscribing via `useAuth()` causes hooks to re-render with
+ * `refetchInterval: false` as soon as `authRequired` becomes true, clearing
+ * any already-scheduled TanStack Query timer instead of letting it fire behind
+ * the prompt.
  */
-export function pollingPaused(): boolean {
-  return getAuthState().authRequired;
+export function usePollingPaused(): boolean {
+  return useAuth().authRequired;
 }
 
 /**
- * A `refetchInterval` for a protected endpoint that polls at a fixed rate
- * (or not at all, for false), paused while signed out. For intervals that
- * depend on the query's data, start the callback with `pollingPaused()`.
+ * Reactively gates a fixed `refetchInterval` on the sign-in state.
+ * For data-driven intervals, read `const paused = usePollingPaused()` and pass
+ * `refetchInterval: paused ? false : (query) => ...`.
  *
- * Do not use it for public endpoints (/health, /version): the header status
+ * Do not use for public endpoints (/health, /version): the header status
  * keeps polling behind the prompt.
  */
-export function pollInterval(interval: number | false): () => number | false {
-  return () => (pollingPaused() ? false : interval);
+export function usePollInterval(interval: number | false): number | false {
+  return usePollingPaused() ? false : interval;
 }
