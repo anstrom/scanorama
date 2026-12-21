@@ -137,6 +137,9 @@ func (c *Client) doJSON(req *http.Request, limit int64, dst any) error {
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
+		if ctxErr := req.Context().Err(); ctxErr != nil {
+			return ctxErr
+		}
 		errBody, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodyBytes))
 		if code := extractSafeErrorCode(errBody); code != "" {
 			return fmt.Errorf("HTTP %d (%s)", resp.StatusCode, code)
