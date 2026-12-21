@@ -16,7 +16,13 @@ const SETTING_SECTIONS: Record<string, { label: string; keys: string[] }> = {
   },
   discovery: {
     label: "Discovery",
-    keys: ["discovery.ping_timeout_ms", "discovery.methods"],
+    keys: [
+      "discovery.ping_timeout_ms",
+      "discovery.methods",
+      "discovery.auto_enrich_new_hosts",
+      "discovery.auto_scan_new_hosts",
+      "discovery.auto_scan_max_hosts",
+    ],
   },
   retention: {
     label: "Data Retention",
