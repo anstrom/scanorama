@@ -170,6 +170,7 @@ func TestNetworkService_CreateGetUpdateDelete_Integration(t *testing.T) {
 		"ping",
 		true,
 		true,
+		"", // gateway_ip
 	)
 	require.NoError(t, err)
 	assert.NotNil(t, network)
@@ -197,6 +198,7 @@ func TestNetworkService_CreateGetUpdateDelete_Integration(t *testing.T) {
 		"tcp",
 		false, // is_active
 		false, // scan_enabled
+		nil,   // gateway_ip: keep
 	)
 	require.NoError(t, err)
 	assert.Equal(t, "Updated Network", updated.Name)
@@ -251,7 +253,7 @@ func TestNetworkService_CreateNetwork_ValidationErrors_Integration(t *testing.T)
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := service.CreateNetwork(ctx, tt.networkName, tt.cidr, "Test", tt.method, true, true)
+			_, err := service.CreateNetwork(ctx, tt.networkName, tt.cidr, "Test", tt.method, true, true, "")
 			assert.Error(t, err)
 			assert.Contains(t, err.Error(), tt.errorContains)
 		})
@@ -275,12 +277,13 @@ func TestNetworkService_ListNetworks_Integration(t *testing.T) {
 
 	// Create test networks
 	deleteStaleNetwork(t, database, "Active Network", "10.1.0.0/24")
-	activeNetwork, err := service.CreateNetwork(ctx, "Active Network", "10.1.0.0/24", "Test", "ping", true, true)
+	activeNetwork, err := service.CreateNetwork(ctx, "Active Network", "10.1.0.0/24", "Test", "ping", true, true, "")
 	require.NoError(t, err)
 	defer service.DeleteNetwork(ctx, activeNetwork.ID)
 
 	deleteStaleNetwork(t, database, "Inactive Network", "10.2.0.0/24")
-	inactiveNetwork, err := service.CreateNetwork(ctx, "Inactive Network", "10.2.0.0/24", "Test", "ping", false, false)
+	inactiveNetwork, err := service.CreateNetwork(ctx, "Inactive Network", "10.2.0.0/24", "Test", "ping",
+		false, false, "")
 	require.NoError(t, err)
 	defer service.DeleteNetwork(ctx, inactiveNetwork.ID)
 
@@ -314,7 +317,7 @@ func TestNetworkService_AddRemoveExclusion_Integration(t *testing.T) {
 
 	// Create a test network
 	deleteStaleNetwork(t, database, "Exclusion Test", "10.4.0.0/24")
-	network, err := service.CreateNetwork(ctx, "Exclusion Test", "10.4.0.0/24", "Test", "ping", true, true)
+	network, err := service.CreateNetwork(ctx, "Exclusion Test", "10.4.0.0/24", "Test", "ping", true, true, "")
 	require.NoError(t, err)
 	defer service.DeleteNetwork(ctx, network.ID)
 
@@ -433,7 +436,7 @@ func TestNetworkService_UpdateNetwork_NotFound_Integration(t *testing.T) {
 	service := NewNetworkService(database)
 	ctx := context.Background()
 
-	_, err := service.UpdateNetwork(ctx, uuid.New(), "Test", "10.0.0.0/24", "Test", "ping", true, true)
+	_, err := service.UpdateNetwork(ctx, uuid.New(), "Test", "10.0.0.0/24", "Test", "ping", true, true, nil)
 	assert.Error(t, err)
 }
 
@@ -487,7 +490,7 @@ func TestCreateNetwork_BackfillsHostCount(t *testing.T) {
 	})
 
 	svc := NewNetworkService(database)
-	network, err := svc.CreateNetwork(ctx, networkName, cidr, "", "tcp", true, true)
+	network, err := svc.CreateNetwork(ctx, networkName, cidr, "", "tcp", true, true, "")
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		_, _ = database.ExecContext(context.Background(),
@@ -546,7 +549,7 @@ func TestUpdateNetwork_RecountsHostsForNewCIDR(t *testing.T) {
 	})
 
 	svc := NewNetworkService(database)
-	network, err := svc.CreateNetwork(ctx, networkName, oldCIDR, "", "tcp", true, true)
+	network, err := svc.CreateNetwork(ctx, networkName, oldCIDR, "", "tcp", true, true, "")
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		_, _ = database.ExecContext(context.Background(),
@@ -554,7 +557,7 @@ func TestUpdateNetwork_RecountsHostsForNewCIDR(t *testing.T) {
 	})
 	require.Equal(t, 2, network.HostCount, "precondition: old range counted on create")
 
-	updated, err := svc.UpdateNetwork(ctx, network.ID, networkName, newCIDR, "", "tcp", true, true)
+	updated, err := svc.UpdateNetwork(ctx, network.ID, networkName, newCIDR, "", "tcp", true, true, nil)
 	require.NoError(t, err)
 
 	assert.Equal(t, 3, updated.HostCount, "UpdateNetwork return value must count the new range")
@@ -586,16 +589,16 @@ func TestUpdateNetwork_DuplicateCIDRIsConflict(t *testing.T) {
 		`DELETE FROM networks WHERE name LIKE 'dup-cidr-test-%' OR cidr::text IN ($1, $2)`, cidrA, cidrB)
 
 	svc := NewNetworkService(database)
-	a, err := svc.CreateNetwork(ctx, "dup-cidr-test-a", cidrA, "", "tcp", true, true)
+	a, err := svc.CreateNetwork(ctx, "dup-cidr-test-a", cidrA, "", "tcp", true, true, "")
 	require.NoError(t, err)
-	b, err := svc.CreateNetwork(ctx, "dup-cidr-test-b", cidrB, "", "tcp", true, true)
+	b, err := svc.CreateNetwork(ctx, "dup-cidr-test-b", cidrB, "", "tcp", true, true, "")
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		_, _ = database.ExecContext(context.Background(),
 			`DELETE FROM networks WHERE id IN ($1, $2)`, a.ID, b.ID)
 	})
 
-	_, err = svc.UpdateNetwork(ctx, b.ID, "dup-cidr-test-b", cidrA, "", "tcp", true, true)
+	_, err = svc.UpdateNetwork(ctx, b.ID, "dup-cidr-test-b", cidrA, "", "tcp", true, true, nil)
 	require.Error(t, err)
 	assert.True(t, apierrors.IsConflict(err), "duplicate cidr must be a conflict, got %v", err)
 }

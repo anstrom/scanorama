@@ -164,11 +164,13 @@ func (s *NetworkService) normalizeCIDR(cidr string) (string, error) {
 	return "", fmt.Errorf("invalid CIDR or IP address: %s", cidr)
 }
 
-// CreateNetwork creates a new network.
+// CreateNetwork creates a new network. gatewayIP is the router whose ARP
+// table supplies MAC addresses for its hosts, or empty for none.
 func (s *NetworkService) CreateNetwork(
 	ctx context.Context,
 	name, cidr, description, method string,
 	isActive, scanEnabled bool,
+	gatewayIP string,
 ) (*db.Network, error) {
 	// Validate CIDR
 	_, ipNet, err := net.ParseCIDR(cidr)
@@ -185,16 +187,22 @@ func (s *NetworkService) CreateNetwork(
 		return nil, fmt.Errorf("invalid discovery method: %s", method)
 	}
 
+	if err := validateGatewayIP(gatewayIP); err != nil {
+		return nil, err
+	}
+
 	// Store the network address: the cidr column rejects host bits (10.0.1.7/24).
-	return s.repo.InsertNetwork(ctx, name, ipNet.String(), description, canonical, isActive, scanEnabled)
+	return s.repo.InsertNetwork(ctx, name, ipNet.String(), description, canonical, isActive, scanEnabled, gatewayIP)
 }
 
-// UpdateNetwork updates an existing network.
+// UpdateNetwork updates an existing network. gatewayIP replaces its gateway
+// when not nil, an empty value clearing it; nil keeps the stored one.
 func (s *NetworkService) UpdateNetwork(
 	ctx context.Context,
 	id uuid.UUID,
 	name, cidr, description, method string,
 	active, scanEnabled bool,
+	gatewayIP *string,
 ) (*db.Network, error) {
 	// Validate CIDR
 	_, ipNet, err := net.ParseCIDR(cidr)
@@ -210,7 +218,21 @@ func (s *NetworkService) UpdateNetwork(
 		return nil, fmt.Errorf("invalid discovery method: %s", method)
 	}
 
-	return s.repo.UpdateNetwork(ctx, id, name, cidr, description, canonical, active, scanEnabled)
+	if gatewayIP != nil {
+		if err := validateGatewayIP(*gatewayIP); err != nil {
+			return nil, err
+		}
+	}
+
+	return s.repo.UpdateNetwork(ctx, id, name, cidr, description, canonical, active, scanEnabled, gatewayIP)
+}
+
+// validateGatewayIP accepts an IP address or an empty value, meaning no gateway.
+func validateGatewayIP(gatewayIP string) error {
+	if gatewayIP != "" && net.ParseIP(gatewayIP) == nil {
+		return fmt.Errorf("invalid gateway IP %q", gatewayIP)
+	}
+	return nil
 }
 
 // DeleteNetwork deletes a network and all its exclusions.

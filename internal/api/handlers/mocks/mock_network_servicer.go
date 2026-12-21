@@ -122,18 +122,18 @@ func (c *MockNetworkServicerApplicableExclusionsCall) DoAndReturn(f func(context
 }
 
 // CreateNetwork mocks base method.
-func (m *MockNetworkServicer) CreateNetwork(ctx context.Context, name, cidr, description, method string, active, scanEnabled bool) (*db.Network, error) {
+func (m *MockNetworkServicer) CreateNetwork(ctx context.Context, name, cidr, description, method string, active, scanEnabled bool, gatewayIP string) (*db.Network, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "CreateNetwork", ctx, name, cidr, description, method, active, scanEnabled)
+	ret := m.ctrl.Call(m, "CreateNetwork", ctx, name, cidr, description, method, active, scanEnabled, gatewayIP)
 	ret0, _ := ret[0].(*db.Network)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // CreateNetwork indicates an expected call of CreateNetwork.
-func (mr *MockNetworkServicerMockRecorder) CreateNetwork(ctx, name, cidr, description, method, active, scanEnabled any) *MockNetworkServicerCreateNetworkCall {
+func (mr *MockNetworkServicerMockRecorder) CreateNetwork(ctx, name, cidr, description, method, active, scanEnabled, gatewayIP any) *MockNetworkServicerCreateNetworkCall {
 	mr.mock.ctrl.T.Helper()
-	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateNetwork", reflect.TypeOf((*MockNetworkServicer)(nil).CreateNetwork), ctx, name, cidr, description, method, active, scanEnabled)
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateNetwork", reflect.TypeOf((*MockNetworkServicer)(nil).CreateNetwork), ctx, name, cidr, description, method, active, scanEnabled, gatewayIP)
 	return &MockNetworkServicerCreateNetworkCall{Call: call}
 }
 
@@ -149,13 +149,13 @@ func (c *MockNetworkServicerCreateNetworkCall) Return(arg0 *db.Network, arg1 err
 }
 
 // Do rewrite *gomock.Call.Do
-func (c *MockNetworkServicerCreateNetworkCall) Do(f func(context.Context, string, string, string, string, bool, bool) (*db.Network, error)) *MockNetworkServicerCreateNetworkCall {
+func (c *MockNetworkServicerCreateNetworkCall) Do(f func(context.Context, string, string, string, string, bool, bool, string) (*db.Network, error)) *MockNetworkServicerCreateNetworkCall {
 	c.Call = c.Call.Do(f)
 	return c
 }
 
 // DoAndReturn rewrite *gomock.Call.DoAndReturn
-func (c *MockNetworkServicerCreateNetworkCall) DoAndReturn(f func(context.Context, string, string, string, string, bool, bool) (*db.Network, error)) *MockNetworkServicerCreateNetworkCall {
+func (c *MockNetworkServicerCreateNetworkCall) DoAndReturn(f func(context.Context, string, string, string, string, bool, bool, string) (*db.Network, error)) *MockNetworkServicerCreateNetworkCall {
 	c.Call = c.Call.DoAndReturn(f)
 	return c
 }
@@ -432,18 +432,18 @@ func (c *MockNetworkServicerRemoveExclusionCall) DoAndReturn(f func(context.Cont
 }
 
 // UpdateNetwork mocks base method.
-func (m *MockNetworkServicer) UpdateNetwork(ctx context.Context, id uuid.UUID, name, cidr, description, method string, active, scanEnabled bool) (*db.Network, error) {
+func (m *MockNetworkServicer) UpdateNetwork(ctx context.Context, id uuid.UUID, name, cidr, description, method string, active, scanEnabled bool, gatewayIP *string) (*db.Network, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "UpdateNetwork", ctx, id, name, cidr, description, method, active, scanEnabled)
+	ret := m.ctrl.Call(m, "UpdateNetwork", ctx, id, name, cidr, description, method, active, scanEnabled, gatewayIP)
 	ret0, _ := ret[0].(*db.Network)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // UpdateNetwork indicates an expected call of UpdateNetwork.
-func (mr *MockNetworkServicerMockRecorder) UpdateNetwork(ctx, id, name, cidr, description, method, active, scanEnabled any) *MockNetworkServicerUpdateNetworkCall {
+func (mr *MockNetworkServicerMockRecorder) UpdateNetwork(ctx, id, name, cidr, description, method, active, scanEnabled, gatewayIP any) *MockNetworkServicerUpdateNetworkCall {
 	mr.mock.ctrl.T.Helper()
-	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateNetwork", reflect.TypeOf((*MockNetworkServicer)(nil).UpdateNetwork), ctx, id, name, cidr, description, method, active, scanEnabled)
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateNetwork", reflect.TypeOf((*MockNetworkServicer)(nil).UpdateNetwork), ctx, id, name, cidr, description, method, active, scanEnabled, gatewayIP)
 	return &MockNetworkServicerUpdateNetworkCall{Call: call}
 }
 
@@ -459,13 +459,13 @@ func (c *MockNetworkServicerUpdateNetworkCall) Return(arg0 *db.Network, arg1 err
 }
 
 // Do rewrite *gomock.Call.Do
-func (c *MockNetworkServicerUpdateNetworkCall) Do(f func(context.Context, uuid.UUID, string, string, string, string, bool, bool) (*db.Network, error)) *MockNetworkServicerUpdateNetworkCall {
+func (c *MockNetworkServicerUpdateNetworkCall) Do(f func(context.Context, uuid.UUID, string, string, string, string, bool, bool, *string) (*db.Network, error)) *MockNetworkServicerUpdateNetworkCall {
 	c.Call = c.Call.Do(f)
 	return c
 }
 
 // DoAndReturn rewrite *gomock.Call.DoAndReturn
-func (c *MockNetworkServicerUpdateNetworkCall) DoAndReturn(f func(context.Context, uuid.UUID, string, string, string, string, bool, bool) (*db.Network, error)) *MockNetworkServicerUpdateNetworkCall {
+func (c *MockNetworkServicerUpdateNetworkCall) DoAndReturn(f func(context.Context, uuid.UUID, string, string, string, string, bool, bool, *string) (*db.Network, error)) *MockNetworkServicerUpdateNetworkCall {
 	c.Call = c.Call.DoAndReturn(f)
 	return c
 }

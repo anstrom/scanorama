@@ -3057,6 +3057,11 @@ export interface components {
             description?: string;
             /** @enum {string} */
             discovery_method?: "ping" | "tcp" | "arp" | "icmp" | "dns";
+            /**
+             * @description GatewayIP is the router whose SNMP ARP table supplies MAC addresses for
+             *     hosts on this network; omitted when none is configured.
+             */
+            gateway_ip?: string;
             host_count?: number;
             id?: string;
             is_active?: boolean;
@@ -3455,6 +3460,12 @@ export interface components {
              * @enum {string}
              */
             discovery_method: "ping" | "tcp" | "arp" | "icmp" | "dns" | "tcp_connect";
+            /**
+             * @description GatewayIP is the router whose ARP table, read over SNMP, supplies MAC
+             *     addresses for hosts on this network. Optional.
+             * @example 192.168.0.1
+             */
+            gateway_ip?: string;
             is_active?: boolean;
             name: string;
             scan_enabled?: boolean;
@@ -3690,6 +3701,12 @@ export interface components {
             last_scan_id?: number;
             last_seen?: string;
             mac_address?: string;
+            /**
+             * @description MACSource says how the MAC was learned: arp on the scanner's segment,
+             *     arp_router from a gateway's ARP table; omitted when unrecorded.
+             * @enum {string}
+             */
+            mac_source?: "arp" | "arp_router";
             mdns_model?: string;
             mdns_osxvers?: string;
             metadata?: {
@@ -4258,6 +4275,13 @@ export interface components {
              * @enum {string}
              */
             discovery_method?: "ping" | "tcp" | "arp" | "icmp" | "dns" | "tcp_connect";
+            /**
+             * @description GatewayIP is the router whose ARP table, read over SNMP, supplies MAC
+             *     addresses for hosts on this network. An empty string clears it; omit it
+             *     to keep the current one.
+             * @example 192.168.0.1
+             */
+            gateway_ip?: string;
             is_active?: boolean;
             name?: string;
             scan_enabled?: boolean;

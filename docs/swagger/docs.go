@@ -10818,6 +10818,10 @@ const docTemplate = `{
                         "dns"
                     ]
                 },
+                "gateway_ip": {
+                    "description": "GatewayIP is the router whose SNMP ARP table supplies MAC addresses for\nhosts on this network; omitted when none is configured.",
+                    "type": "string"
+                },
                 "host_count": {
                     "type": "integer"
                 },
@@ -11899,6 +11903,11 @@ const docTemplate = `{
                         "tcp_connect"
                     ]
                 },
+                "gateway_ip": {
+                    "description": "GatewayIP is the router whose ARP table, read over SNMP, supplies MAC\naddresses for hosts on this network. Optional.",
+                    "type": "string",
+                    "example": "192.168.0.1"
+                },
                 "is_active": {
                     "type": "boolean"
                 },
@@ -12487,6 +12496,14 @@ const docTemplate = `{
                 },
                 "mac_address": {
                     "type": "string"
+                },
+                "mac_source": {
+                    "description": "MACSource says how the MAC was learned: arp on the scanner's segment,\narp_router from a gateway's ARP table; omitted when unrecorded.",
+                    "type": "string",
+                    "enum": [
+                        "arp",
+                        "arp_router"
+                    ]
                 },
                 "mdns_model": {
                     "type": "string"
@@ -13953,6 +13970,11 @@ const docTemplate = `{
                         "dns",
                         "tcp_connect"
                     ]
+                },
+                "gateway_ip": {
+                    "description": "GatewayIP is the router whose ARP table, read over SNMP, supplies MAC\naddresses for hosts on this network. An empty string clears it; omit it\nto keep the current one.",
+                    "type": "string",
+                    "example": "192.168.0.1"
                 },
                 "is_active": {
                     "type": "boolean"

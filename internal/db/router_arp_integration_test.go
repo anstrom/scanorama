@@ -15,7 +15,7 @@ import (
 )
 
 // TestRouterARP_Integration runs the router ARP statements against Postgres:
-// gateway networks are listed by overlap, candidates exclude locally seen
+// the gateway round-trips through a network's insert and updates, candidates exclude locally seen
 // MACs, a router MAC fills an empty host and records it as known, and a
 // later local sighting takes the MAC over so the router no longer can.
 func TestRouterARP_Integration(t *testing.T) {
@@ -26,11 +26,17 @@ func TestRouterARP_Integration(t *testing.T) {
 	discovery := NewDiscoveryRepository(database)
 
 	network, err := networks.InsertNetwork(ctx, "router-arp-it-"+uuid.NewString()[:8],
-		"100.64.251.0/24", "", "ping", true, true)
+		"100.64.251.0/24", "", "ping", true, true, "203.0.113.1")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = networks.DeleteNetwork(ctx, network.ID) })
-	_, err = database.ExecContext(ctx, "UPDATE networks SET gateway_ip = '203.0.113.1' WHERE id = $1", network.ID)
+	require.NotNil(t, network.GatewayIP)
+	assert.Equal(t, "203.0.113.1", network.GatewayIP.String())
+
+	kept, err := networks.UpdateNetwork(ctx, network.ID, network.Name, "100.64.251.0/24", "renamed", "ping",
+		true, true, nil)
 	require.NoError(t, err)
+	require.NotNil(t, kept.GatewayIP, "an update without a gateway keeps the stored one")
+	assert.Equal(t, "203.0.113.1", kept.GatewayIP.String())
 
 	listed, err := networks.ListGatewayNetworks(ctx, "100.64.250.0/23")
 	require.NoError(t, err)
@@ -101,6 +107,12 @@ func TestRouterARP_Integration(t *testing.T) {
 	outcome, err = hosts.SetRouterARPMAC(ctx, routed, "100.64.251.10", "bc:24:11:00:00:01", "")
 	require.NoError(t, err)
 	assert.Equal(t, RouterARPUnchanged, outcome, "once seen locally, the router no longer supplies the MAC")
+
+	empty := ""
+	cleared, err := networks.UpdateNetwork(ctx, network.ID, network.Name, "100.64.251.0/24", "", "ping",
+		true, true, &empty)
+	require.NoError(t, err)
+	assert.Nil(t, cleared.GatewayIP)
 }
 
 // TestMACSource_Integration covers every write of a MAC against Postgres:

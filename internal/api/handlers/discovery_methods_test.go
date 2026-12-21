@@ -105,7 +105,7 @@ func TestDiscoveryMethods_CreateNetwork(t *testing.T) {
 			network := makeNetwork(uuid.New(), "Lab", "10.0.0.0/24")
 			network.DiscoveryMethod = tc.stored
 			svc.EXPECT().
-				CreateNetwork(gomock.Any(), "Lab", "10.0.0.0/24", "", tc.stored, true, true).
+				CreateNetwork(gomock.Any(), "Lab", "10.0.0.0/24", "", tc.stored, true, true, "").
 				Return(network, nil)
 
 			body := fmt.Sprintf(`{"name":"Lab","cidr":"10.0.0.0/24","discovery_method":%q}`, tc.sent)
@@ -153,7 +153,7 @@ func TestDiscoveryMethods_UpdateNetwork(t *testing.T) {
 			updated.DiscoveryMethod = tc.stored
 			svc.EXPECT().GetNetworkByID(gomock.Any(), id).Return(current, nil)
 			svc.EXPECT().
-				UpdateNetwork(gomock.Any(), id, "Lab", "10.0.0.0/24", "", tc.stored, true, true).
+				UpdateNetwork(gomock.Any(), id, "Lab", "10.0.0.0/24", "", tc.stored, true, true, nil).
 				Return(updated, nil)
 
 			body := fmt.Sprintf(`{"discovery_method":%q}`, tc.sent)

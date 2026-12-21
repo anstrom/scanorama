@@ -58,8 +58,9 @@ const wantExclusionStatsSQL = `
 	network_exclusions WHERE enabled = true`
 
 const wantInsertNetworkSQL = `
-	INSERT INTO networks ( name, cidr, description, discovery_method, is_active, scan_enabled ) VALUES (
-	$1, $2, $3, $4, $5, $6 ) RETURNING id, name, cidr, description, discovery_method, is_active,
+	INSERT INTO networks ( name, cidr, description, discovery_method, is_active, scan_enabled, gateway_ip )
+	VALUES ( $1, $2, $3, $4, $5, $6, NULLIF($7, '')::inet )
+	RETURNING id, name, cidr, description, discovery_method, is_active,
 	scan_enabled, last_discovery, last_scan, scan_interval_seconds, scan_ports, scan_type, gateway_ip, host_count,
 	active_host_count, created_at, updated_at,
 	created_by`
@@ -73,7 +74,8 @@ const wantBackfillCountsSQL = `
 
 const wantUpdateNetworkSQL = `
 	UPDATE networks SET name = $2, cidr = $3, description = $4, discovery_method = $5, is_active = $6,
-	scan_enabled = $7, host_count = ( SELECT COUNT(*) FROM hosts WHERE NOT ip_vacated AND ip_address <<= $3::cidr ),
+	scan_enabled = $7, gateway_ip = CASE WHEN $8 THEN NULLIF($9, '')::inet ELSE gateway_ip END,
+	host_count = ( SELECT COUNT(*) FROM hosts WHERE NOT ip_vacated AND ip_address <<= $3::cidr ),
 	active_host_count = (
 		SELECT COUNT(*) FROM hosts WHERE NOT ip_vacated AND ip_address <<= $3::cidr AND status = 'up'
 	),
@@ -305,13 +307,13 @@ func TestNetworkRepository_InsertNetwork(t *testing.T) {
 	updated := time.Now().Add(time.Minute).UTC().Truncate(time.Second)
 
 	mock.ExpectQuery(exactSQL(wantInsertNetworkSQL)).
-		WithArgs("office", "10.0.0.0/24", "main site", "arp", true, false).
+		WithArgs("office", "10.0.0.0/24", "main site", "arp", true, false, "").
 		WillReturnRows(sqlmock.NewRows(networkCols).AddRow(networkRepoRow(id, "office", "10.0.0.0/24")...))
 	mock.ExpectQuery(exactSQL(wantBackfillCountsSQL)).WithArgs("10.0.0.0/24", id).
 		WillReturnRows(sqlmock.NewRows([]string{"host_count", "active_host_count", "updated_at"}).
 			AddRow(12, 9, updated))
 
-	got, err := repo.InsertNetwork(context.Background(), "office", "10.0.0.0/24", "main site", "arp", true, false)
+	got, err := repo.InsertNetwork(context.Background(), "office", "10.0.0.0/24", "main site", "arp", true, false, "")
 
 	require.NoError(t, err)
 	assert.Equal(t, id, got.ID)
@@ -329,7 +331,7 @@ func TestNetworkRepository_InsertNetwork_Errors(t *testing.T) {
 		mock.ExpectQuery(exactSQL(wantInsertNetworkSQL)).WillReturnError(errNetworkRepo)
 
 		_, err := NewNetworkRepository(database).InsertNetwork(ctx, "office", "10.0.0.0/24", "", "ping",
-			true, true)
+			true, true, "")
 
 		require.ErrorIs(t, err, errNetworkRepo)
 		assert.Contains(t, err.Error(), "insert network")
@@ -342,7 +344,7 @@ func TestNetworkRepository_InsertNetwork_Errors(t *testing.T) {
 		mock.ExpectQuery(exactSQL(wantInsertNetworkSQL)).WillReturnError(&pq.Error{Code: "23505"})
 
 		_, err := NewNetworkRepository(database).InsertNetwork(ctx, "office", "10.0.0.0/24", "", "ping",
-			true, true)
+			true, true, "")
 
 		assert.True(t, apierrors.IsConflict(err), "a duplicate is a conflict, got %v", err)
 		require.NoError(t, mock.ExpectationsWereMet())
@@ -356,7 +358,7 @@ func TestNetworkRepository_InsertNetwork_Errors(t *testing.T) {
 			WillReturnError(&pq.Error{Code: "22P02", Message: `invalid cidr value: "10.0.0.5/24"`})
 
 		_, err := NewNetworkRepository(database).InsertNetwork(ctx, "office", "10.0.0.5/24", "", "ping",
-			true, true)
+			true, true, "")
 
 		assert.True(t, apierrors.IsCode(err, apierrors.CodeValidation), "got %v", err)
 		assert.NotContains(t, err.Error(), "invalid cidr value")
@@ -371,7 +373,7 @@ func TestNetworkRepository_InsertNetwork_Errors(t *testing.T) {
 		mock.ExpectQuery(exactSQL(wantBackfillCountsSQL)).WillReturnError(errNetworkRepo)
 
 		_, err := NewNetworkRepository(database).InsertNetwork(ctx, "office", "10.0.0.0/24", "", "ping",
-			true, true)
+			true, true, "")
 
 		require.ErrorIs(t, err, errNetworkRepo)
 		assert.Contains(t, err.Error(), "failed to backfill host counts")
@@ -385,11 +387,11 @@ func TestNetworkRepository_UpdateNetwork(t *testing.T) {
 	ctx := context.Background()
 	id := uuid.New()
 	update := func() (*Network, error) {
-		return repo.UpdateNetwork(ctx, id, "lab", "10.1.0.0/16", "moved", "tcp", false, true)
+		return repo.UpdateNetwork(ctx, id, "lab", "10.1.0.0/16", "moved", "tcp", false, true, nil)
 	}
 
 	mock.ExpectQuery(exactSQL(wantUpdateNetworkSQL)).
-		WithArgs(id, "lab", "10.1.0.0/16", "moved", "tcp", false, true).
+		WithArgs(id, "lab", "10.1.0.0/16", "moved", "tcp", false, true, false, "").
 		WillReturnRows(sqlmock.NewRows(networkCols).AddRow(networkRepoRow(id, "lab", "10.1.0.0/16")...))
 	got, err := update()
 	require.NoError(t, err)
@@ -478,4 +480,80 @@ func TestNetworkRepository_SearchNetworks(t *testing.T) {
 	require.ErrorIs(t, err, errNetworkRepo)
 
 	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+// A network's gateway is written by the insert and update themselves, so a
+// failed write never leaves a network without the gateway it was saved with.
+func TestNetworkRepository_GatewayIP(t *testing.T) {
+	ctx := context.Background()
+	id := uuid.New()
+	withGateway := func(gateway driver.Value) []driver.Value {
+		row := networkRepoRow(id, "office", "192.168.0.0/24")
+		row[12] = gateway // gateway_ip
+		return row
+	}
+
+	t.Run("insert stores the gateway", func(t *testing.T) {
+		database, mock := newMockDB(t)
+		mock.ExpectQuery(exactSQL(wantInsertNetworkSQL)).
+			WithArgs("office", "192.168.0.0/24", "", "ping", true, true, "10.0.0.1").
+			WillReturnRows(sqlmock.NewRows(networkCols).AddRow(withGateway("10.0.0.1")...))
+		mock.ExpectQuery(exactSQL(wantBackfillCountsSQL)).
+			WillReturnRows(sqlmock.NewRows([]string{"host_count", "active_host_count", "updated_at"}).
+				AddRow(0, 0, time.Now()))
+
+		got, err := NewNetworkRepository(database).InsertNetwork(ctx, "office", "192.168.0.0/24", "", "ping",
+			true, true, "10.0.0.1")
+
+		require.NoError(t, err)
+		require.NotNil(t, got.GatewayIP)
+		assert.Equal(t, "10.0.0.1", got.GatewayIP.String())
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("update replaces the gateway", func(t *testing.T) {
+		database, mock := newMockDB(t)
+		gateway := "10.0.0.2"
+		mock.ExpectQuery(exactSQL(wantUpdateNetworkSQL)).
+			WithArgs(id, "office", "192.168.0.0/24", "", "ping", true, true, true, "10.0.0.2").
+			WillReturnRows(sqlmock.NewRows(networkCols).AddRow(withGateway("10.0.0.2")...))
+
+		got, err := NewNetworkRepository(database).UpdateNetwork(ctx, id, "office", "192.168.0.0/24", "", "ping",
+			true, true, &gateway)
+
+		require.NoError(t, err)
+		require.NotNil(t, got.GatewayIP)
+		assert.Equal(t, "10.0.0.2", got.GatewayIP.String())
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("update with an empty gateway clears it", func(t *testing.T) {
+		database, mock := newMockDB(t)
+		cleared := ""
+		mock.ExpectQuery(exactSQL(wantUpdateNetworkSQL)).
+			WithArgs(id, "office", "192.168.0.0/24", "", "ping", true, true, true, "").
+			WillReturnRows(sqlmock.NewRows(networkCols).AddRow(withGateway(nil)...))
+
+		got, err := NewNetworkRepository(database).UpdateNetwork(ctx, id, "office", "192.168.0.0/24", "", "ping",
+			true, true, &cleared)
+
+		require.NoError(t, err)
+		assert.Nil(t, got.GatewayIP)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("update without a gateway keeps the stored one", func(t *testing.T) {
+		database, mock := newMockDB(t)
+		mock.ExpectQuery(exactSQL(wantUpdateNetworkSQL)).
+			WithArgs(id, "office", "192.168.0.0/24", "", "ping", true, true, false, "").
+			WillReturnRows(sqlmock.NewRows(networkCols).AddRow(withGateway("10.0.0.1")...))
+
+		got, err := NewNetworkRepository(database).UpdateNetwork(ctx, id, "office", "192.168.0.0/24", "", "ping",
+			true, true, nil)
+
+		require.NoError(t, err)
+		require.NotNil(t, got.GatewayIP)
+		assert.Equal(t, "10.0.0.1", got.GatewayIP.String())
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
 }
