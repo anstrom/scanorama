@@ -389,7 +389,7 @@ func TestRouterARPEnricher_FillsMatchingHosts(t *testing.T) {
 			AddRow(current, "192.168.0.11", "00:11:22:33:44:55"))
 	mock.ExpectBegin()
 	mock.ExpectQuery(lockHostQuery).WithArgs(matched, "192.168.0.10", "bc:24:11:00:00:01").
-		WillReturnRows(sqlmock.NewRows([]string{"mac", "source", "known"}).AddRow("", "", false))
+		WillReturnRows(sqlmock.NewRows([]string{"mac", "source", "known", "is_vip"}).AddRow("", "", false, false))
 	mock.ExpectExec(setMACQuery).
 		WithArgs(matched, "bc:24:11:00:00:01", "Proxmox Server Solutions GmbH", db.MACSourceRouterARP).
 		WillReturnResult(sqlmock.NewResult(0, 1))
@@ -428,8 +428,8 @@ func TestRouterARPEnricher_SkipsHostThatGainedLocalMAC(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"id", "host", "mac"}).AddRow(id, "192.168.0.10", ""))
 	mock.ExpectBegin()
 	mock.ExpectQuery(lockHostQuery).
-		WillReturnRows(sqlmock.NewRows([]string{"mac", "source", "known"}).
-			AddRow("00:11:22:33:44:55", db.MACSourceARP, false))
+		WillReturnRows(sqlmock.NewRows([]string{"mac", "source", "known", "is_vip"}).
+			AddRow("00:11:22:33:44:55", db.MACSourceARP, false, false))
 	mock.ExpectRollback()
 
 	res, err := e.EnrichNetwork(context.Background(),
@@ -458,8 +458,8 @@ func TestRouterARPEnricher_RecordsChangedRouterMACAsConflict(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"id", "host", "mac"}).AddRow(id, "192.168.0.10", "00:11:22:33:44:55"))
 	mock.ExpectBegin()
 	mock.ExpectQuery(lockHostQuery).WithArgs(id, "192.168.0.10", "bc:24:11:00:00:01").
-		WillReturnRows(sqlmock.NewRows([]string{"mac", "source", "known"}).
-			AddRow("00:11:22:33:44:55", db.MACSourceRouterARP, false))
+		WillReturnRows(sqlmock.NewRows([]string{"mac", "source", "known", "is_vip"}).
+			AddRow("00:11:22:33:44:55", db.MACSourceRouterARP, false, false))
 	mock.ExpectExec(conflictQuery).WithArgs(id, "bc:24:11:00:00:01", "Proxmox Server Solutions GmbH",
 		db.MACSourceRouterARP).
 		WillReturnResult(sqlmock.NewResult(0, 1))

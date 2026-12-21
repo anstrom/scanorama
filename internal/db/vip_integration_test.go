@@ -238,3 +238,41 @@ func TestVIPCleanupOnlyOnTransition(t *testing.T) {
 	require.NoError(t, database.GetContext(ctx, &count, countMACs, id))
 	assert.Zero(t, count, "without a current MAC all previous MACs are stale")
 }
+
+func TestVIPRouterARPFailover(t *testing.T) {
+	database := connectTestDB(t)
+	ctx := context.Background()
+	hosts := NewHostRepository(database)
+	const ip = "192.0.2.211"
+	var id uuid.UUID
+	require.NoError(t, database.QueryRowContext(ctx,
+		"INSERT INTO hosts (ip_address, status, is_vip) VALUES ($1, 'up', TRUE) RETURNING id", ip).Scan(&id))
+	t.Cleanup(func() { _, _ = database.ExecContext(ctx, "DELETE FROM hosts WHERE id = $1", id) })
+
+	for _, node := range []struct{ mac, vendor string }{
+		{"00:11:22:33:45:11", "Alpha"},
+		{"00:11:22:33:45:12", "Beta"},
+		{"00:11:22:33:45:13", ""},
+	} {
+		outcome, err := hosts.SetRouterARPMAC(ctx, id, ip, node.mac, node.vendor)
+		require.NoError(t, err)
+		require.Equal(t, RouterARPStored, outcome)
+		host, err := hosts.GetHost(ctx, id)
+		require.NoError(t, err)
+		require.NotNil(t, host.MACAddress)
+		assert.Equal(t, node.mac, host.MACAddress.String())
+		if node.vendor == "" {
+			assert.Nil(t, host.Vendor)
+		} else {
+			assert.Equal(t, &node.vendor, host.Vendor)
+		}
+		require.NotNil(t, host.MACSource)
+		assert.Equal(t, MACSourceRouterARP, *host.MACSource)
+	}
+	conflicts, err := hosts.GetHostMACConflicts(ctx, id)
+	require.NoError(t, err)
+	assert.Empty(t, conflicts)
+	var known int
+	require.NoError(t, database.GetContext(ctx, &known, "SELECT COUNT(*) FROM host_known_macs WHERE host_id = $1", id))
+	assert.Zero(t, known)
+}

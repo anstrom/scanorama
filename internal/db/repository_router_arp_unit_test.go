@@ -21,7 +21,7 @@ const wantListRouterARPCandidatesSQL = `
 
 const wantLockRouterARPHostSQL = `
 	SELECT COALESCE(h.mac_address::text, ''), COALESCE(h.mac_source, ''),
-	EXISTS(SELECT 1 FROM host_known_macs m WHERE m.host_id = h.id AND m.mac_address = $3::macaddr)
+	EXISTS(SELECT 1 FROM host_known_macs m WHERE m.host_id = h.id AND m.mac_address = $3::macaddr), h.is_vip
 	FROM hosts h WHERE h.id = $1 AND h.ip_address = $2::inet AND NOT h.ip_vacated FOR UPDATE OF h`
 
 const wantSetRouterARPMACSQL = `
@@ -109,16 +109,32 @@ func TestHostRepository_SetRouterARPMAC(t *testing.T) {
 	ctx := context.Background()
 	id := uuid.New()
 	const ip, mac, vendor = "192.168.0.10", "bc:24:11:00:00:01", "Proxmox Server Solutions GmbH"
-	lockCols := []string{"mac", "source", "known"}
+	lockCols := []string{"mac", "source", "known", "is_vip"}
 
 	t.Run("stores the mac and records it as known", func(t *testing.T) {
 		database, mock := newMockDB(t)
 		mock.ExpectBegin()
 		mock.ExpectQuery(exactSQL(wantLockRouterARPHostSQL)).WithArgs(id, ip, mac).
-			WillReturnRows(sqlmock.NewRows(lockCols).AddRow("", "", false))
+			WillReturnRows(sqlmock.NewRows(lockCols).AddRow("", "", false, false))
 		mock.ExpectExec(exactSQL(wantSetRouterARPMACSQL)).WithArgs(id, mac, vendor, MACSourceRouterARP).
 			WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectExec(exactSQL(wantUpsertKnownMACSQL)).WithArgs(id, mac).
+			WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectCommit()
+
+		got, err := NewHostRepository(database).SetRouterARPMAC(ctx, id, ip, mac, vendor)
+
+		require.NoError(t, err)
+		assert.Equal(t, RouterARPStored, got)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("VIP failover replaces the router mac without learning the backing node", func(t *testing.T) {
+		database, mock := newMockDB(t)
+		mock.ExpectBegin()
+		mock.ExpectQuery(exactSQL(wantLockRouterARPHostSQL)).WithArgs(id, ip, mac).
+			WillReturnRows(sqlmock.NewRows(lockCols).AddRow("00:11:22:33:44:55", MACSourceRouterARP, false, true))
+		mock.ExpectExec(exactSQL(wantSetRouterARPMACSQL)).WithArgs(id, mac, vendor, MACSourceRouterARP).
 			WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectCommit()
 
@@ -135,7 +151,7 @@ func TestHostRepository_SetRouterARPMAC(t *testing.T) {
 		database, mock := newMockDB(t)
 		mock.ExpectBegin()
 		mock.ExpectQuery(exactSQL(wantLockRouterARPHostSQL)).WithArgs(id, ip, mac).
-			WillReturnRows(sqlmock.NewRows(lockCols).AddRow("00:11:22:33:44:55", MACSourceRouterARP, false))
+			WillReturnRows(sqlmock.NewRows(lockCols).AddRow("00:11:22:33:44:55", MACSourceRouterARP, false, false))
 		mock.ExpectExec(exactSQL(wantRouterARPConflictSQL)).WithArgs(id, mac, vendor, MACSourceRouterARP).
 			WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectCommit()
@@ -151,7 +167,7 @@ func TestHostRepository_SetRouterARPMAC(t *testing.T) {
 		database, mock := newMockDB(t)
 		mock.ExpectBegin()
 		mock.ExpectQuery(exactSQL(wantLockRouterARPHostSQL)).
-			WillReturnRows(sqlmock.NewRows(lockCols).AddRow("00:11:22:33:44:55", MACSourceARP, false))
+			WillReturnRows(sqlmock.NewRows(lockCols).AddRow("00:11:22:33:44:55", MACSourceARP, false, false))
 		mock.ExpectRollback()
 
 		got, err := NewHostRepository(database).SetRouterARPMAC(ctx, id, ip, mac, vendor)
@@ -190,7 +206,7 @@ func TestHostRepository_SetRouterARPMAC(t *testing.T) {
 		database, mock := newMockDB(t)
 		mock.ExpectBegin()
 		mock.ExpectQuery(exactSQL(wantLockRouterARPHostSQL)).
-			WillReturnRows(sqlmock.NewRows(lockCols).AddRow("", "", false))
+			WillReturnRows(sqlmock.NewRows(lockCols).AddRow("", "", false, false))
 		mock.ExpectExec(exactSQL(wantSetRouterARPMACSQL)).WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectExec(exactSQL(wantUpsertKnownMACSQL)).WillReturnError(errNetworkRepo)
 		mock.ExpectRollback()
@@ -206,7 +222,7 @@ func TestHostRepository_SetRouterARPMAC(t *testing.T) {
 		database, mock := newMockDB(t)
 		mock.ExpectBegin()
 		mock.ExpectQuery(exactSQL(wantLockRouterARPHostSQL)).
-			WillReturnRows(sqlmock.NewRows(lockCols).AddRow("00:11:22:33:44:55", MACSourceRouterARP, false))
+			WillReturnRows(sqlmock.NewRows(lockCols).AddRow("00:11:22:33:44:55", MACSourceRouterARP, false, false))
 		mock.ExpectExec(exactSQL(wantRouterARPConflictSQL)).WillReturnError(errNetworkRepo)
 		mock.ExpectRollback()
 
