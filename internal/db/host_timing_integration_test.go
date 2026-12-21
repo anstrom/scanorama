@@ -31,7 +31,7 @@ func TestHostTimingMigration(t *testing.T) {
             VALUES($1,$2,22,'open',20000),($1,$2,53,'closed',20000)`, job, hostID)
 		require.NoError(t, err)
 	}
-	migration, err := migrationFiles.ReadFile("061_host_scan_timings.sql")
+	migration, err := migrationFiles.ReadFile("059_host_scan_timings.sql")
 	require.NoError(t, err)
 	_, err = tx.ExecContext(ctx, string(migration))
 	require.NoError(t, err)
