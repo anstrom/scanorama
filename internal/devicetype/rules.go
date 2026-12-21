@@ -534,13 +534,21 @@ var oidRules = []oidRule{
 	{"1.3.6.1.4.1.8072", weights{Server: 10}},                 // Net-SNMP (Linux/BSD)
 }
 
-// hostnameRule matches a host name (DNS, mDNS, SNMP sysName or the user's
-// custom name) against a regular expression. Patterns are compiled
-// case-insensitively; most anchor on a non-letter boundary so that "sw01"
-// matches but "answer" does not.
-type hostnameRule struct {
+// patternRule matches a case-insensitive regular expression.
+type patternRule struct {
 	pattern string
 	add     weights
+}
+
+// Model identifiers are stronger than generic OS guesses or AirPlay services.
+// The comma distinguishes Apple's numbered Mac families from arbitrary names.
+var mdnsModelRules = []patternRule{
+	{`^MacBook`, weights{Laptop: 90}},
+	{`^(?:iMac|Macmini|MacPro|Mac[0-9]+,)`, weights{Workstation: 90}},
+	{`^(?:AppleTV|AudioAccessory)`, weights{TVMedia: 90}},
+	{`^iPhone`, weights{Phone: 90}},
+	{`^iPad`, weights{Tablet: 90}},
+	{`^Watch`, weights{IoT: 90}},
 }
 
 // b is the left boundary shared by hostname patterns: start of name or a
@@ -551,7 +559,7 @@ const (
 	e = `(?:[^a-z]|$)`
 )
 
-var hostnameRules = []hostnameRule{
+var hostnameRules = []patternRule{
 	{`iphone`, weights{Phone: 55}},
 	{`ipad`, weights{Tablet: 55}},
 	{`macbook`, weights{Laptop: 55}},

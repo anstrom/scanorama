@@ -1065,3 +1065,32 @@ func TestClassify_OpenWrt(t *testing.T) {
 		})
 	}
 }
+
+func TestClassifyMDNSModel(t *testing.T) {
+	for _, tc := range []struct {
+		model string
+		want  Type
+	}{
+		{"MacBookPro18,3", Laptop}, {"MacBook", Laptop},
+		{"iMac21,1", Workstation}, {"Macmini9,1", Workstation},
+		{"MacPro7,1", Workstation}, {"Mac14,2", Workstation}, {"Mac15,12", Workstation},
+		{"AppleTV11,1", TVMedia}, {"AudioAccessory5,1", TVMedia},
+		{"iPhone15,2", Phone}, {"iPad13,4", Tablet}, {"Watch6,1", IoT},
+		{"mACbookAir10,1", Laptop},
+		{"Mac14", Unknown}, {"Macintosh", Unknown}, {"not-iPad", Unknown}, {"", Unknown},
+	} {
+		t.Run(tc.model, func(t *testing.T) {
+			got := Classify(Signals{MDNSModel: " " + tc.model + " "})
+			require.Equal(t, tc.want, got.Type)
+			if tc.want == Unknown {
+				assert.Empty(t, got.Scores)
+				return
+			}
+			assert.Greater(t, got.Confidence, Threshold)
+			assert.Len(t, got.Scores, 1)
+			require.Len(t, got.Evidence, 1)
+			assert.Equal(t, EvidenceMDNSModel, got.Evidence[0].Source)
+			assert.Equal(t, tc.model, got.Evidence[0].Detail)
+		})
+	}
+}
