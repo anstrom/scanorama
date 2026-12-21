@@ -192,6 +192,84 @@ describe("AdminPage", () => {
     });
   });
 
+  describe("nmap status", () => {
+    const withNmap = (nmap: Record<string, unknown> | undefined) =>
+      mockUseAdminStatus.mockReturnValue({
+        data: { admin_status: "active", nmap },
+        isLoading: false,
+        isError: false,
+      } as any);
+
+    it("shows the version of a current nmap without a warning", () => {
+      withNmap({
+        found: true,
+        path: "/usr/local/bin/nmap",
+        version: "7.993",
+        outdated: false,
+        recommended_minimum: "7.95",
+      });
+      render(<AdminPage />);
+      expect(screen.getByText("7.993")).toHaveAttribute(
+        "title",
+        "/usr/local/bin/nmap",
+      );
+      expect(screen.queryByText("outdated")).not.toBeInTheDocument();
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    });
+
+    it("flags an outdated nmap and explains why it matters", () => {
+      withNmap({
+        found: true,
+        path: "/usr/bin/nmap",
+        version: "7.94SVN",
+        outdated: true,
+        recommended_minimum: "7.95",
+      });
+      render(<AdminPage />);
+      expect(screen.getByText("outdated")).toHaveClass("text-warning");
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "nmap 7.94SVN is older than the recommended 7.95",
+      );
+    });
+
+    it("shows not found with the error when nmap is missing", () => {
+      withNmap({
+        found: false,
+        version: null,
+        outdated: false,
+        recommended_minimum: "7.95",
+        error: "nmap not found in PATH",
+      });
+      render(<AdminPage />);
+      const value = screen.getByText("not found");
+      expect(value).toHaveClass("text-danger");
+      expect(value).toHaveAttribute("title", "nmap not found in PATH");
+    });
+
+    it("shows unknown when the version could not be read", () => {
+      withNmap({
+        found: true,
+        path: "/usr/bin/nmap",
+        version: null,
+        outdated: false,
+        recommended_minimum: "7.95",
+        error: "exit status 2",
+      });
+      render(<AdminPage />);
+      expect(screen.getByText("unknown")).toHaveAttribute(
+        "title",
+        "exit status 2",
+      );
+    });
+
+    it("shows a dash when the response carries no nmap info", () => {
+      withNmap(undefined);
+      render(<AdminPage />);
+      const label = screen.getByText("nmap");
+      expect(label.parentElement).toHaveTextContent(/^nmap—$/);
+    });
+  });
+
   it("renders the Workers section heading", () => {
     render(<AdminPage />);
     expect(screen.getByText("Workers")).toBeInTheDocument();
