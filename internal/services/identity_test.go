@@ -287,6 +287,7 @@ func TestConfidenceFor(t *testing.T) {
 		{SourceCustom, confidenceCustom},
 		{SourceMDNS, confidenceMDNS},
 		{SourceSNMP, confidenceSNMP},
+		{SourceDNSZone, confidenceDNSZone},
 		{SourcePTR, confidencePTR},
 		{SourceCert, confidenceCert},
 		{SourceIP, confidenceIP},
