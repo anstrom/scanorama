@@ -242,6 +242,17 @@ type SmartScanService struct {
 	// Nil means nothing is marked; tests only.
 	failUnqueuedFn func(ctx context.Context, id uuid.UUID) error
 
+	// settingsRepo reads runtime settings for post-discovery onboarding and
+	// optional Smart Scan stages. Nil falls back to safe defaults.
+	settingsRepo smartScanSettingsReader
+
+	// hostByIPFn looks up a host row by IP for post-discovery hooks.
+	hostByIPFn func(ctx context.Context, ip db.IPAddr) (*db.Host, error)
+
+	// tier0EnrichFn runs lightweight post-discovery DNS + mDNS enrichment.
+	// Overridable in tests.
+	tier0EnrichFn func(ctx context.Context, database *db.DB, hosts []*db.Host)
+
 	// auto-progression: re-queue hosts whose knowledge score is still below
 	// threshold after a scan completes. Disabled by default (opt-in).
 	autoProgressEnabled   bool
@@ -287,13 +298,15 @@ func NewSmartScanService(
 	dispatcher ScanEnqueuer,
 	logger *slog.Logger,
 ) *SmartScanService {
+	hostRepo := db.NewHostRepository(database)
 	svc := &SmartScanService{
 		database:       database,
 		smartRepo:      db.NewSmartScanRepository(database),
-		hostRepo:       db.NewHostRepository(database),
+		hostRepo:       hostRepo,
 		profileManager: profileManager,
 		scanRepo:       db.NewScanRepository(database),
 		dispatcher:     dispatcher,
+		settingsRepo:   db.NewSettingsRepository(database),
 		logger:         logger.With("service", "smart_scan"),
 	}
 	svc.hasOpenPortsFn = svc.queryHasOpenPorts
@@ -302,6 +315,8 @@ func NewSmartScanService(
 	svc.stageTakenFn = svc.smartRepo.SmartScanStageTaken
 	svc.inFlightFn = svc.smartRepo.SmartScanInFlight
 	svc.failUnqueuedFn = svc.smartRepo.FailUnqueuedScan
+	svc.hostByIPFn = hostRepo.GetByIP
+	svc.tier0EnrichFn = runTier0Enrichment
 	return svc
 }
 
@@ -965,7 +980,7 @@ func (s *SmartScanService) ReEvaluateHosts(_ *db.DB, hostIDs []uuid.UUID) {
 // The per-host lock makes the check and the insert atomic against other
 // post-scan hooks in this process, which is the only place auto scans are
 // queued from.
-func (s *SmartScanService) autoQueueStage(ctx context.Context, host *db.Host, stage *ScanStage) {
+func (s *SmartScanService) autoQueueStage(ctx context.Context, host *db.Host, stage *ScanStage) bool {
 	id := host.ID
 	ip := host.IPAddress.String()
 
@@ -977,19 +992,27 @@ func (s *SmartScanService) autoQueueStage(ctx context.Context, host *db.Host, st
 	if s.autoProgressMaxPerWin > 0 && s.exceedsAutoQueueLimit(ctx, ip) {
 		s.logger.Debug("Auto-progression skipped: loop guard triggered",
 			"host_id", id, "max_per_window", s.autoProgressMaxPerWin)
-		return
+		return false
 	}
-	if s.stageTaken(ctx, ip, stage.Stage) {
+	if s.stageInFlight(ctx, host, stage.Stage) || s.stageTaken(ctx, ip, stage.Stage) {
 		s.logger.Debug("Auto-progression skipped: stage already queued or tried",
 			"host_id", id, "stage", stage.Stage)
-		return
+		return false
 	}
 	if _, err := s.createAndQueueScan(ctx, host, stage, db.ScanSourceAuto); err != nil {
 		s.logger.Warn("Auto-progression queue failed", "host_id", id, "error", err)
-		return
+		return false
 	}
 	s.logger.Info("Auto-progression queued next scan stage",
 		"host_id", id, "stage", stage.Stage, "score", host.KnowledgeScore)
+	return true
+}
+
+func (s *SmartScanService) effectiveAutoWindow() time.Duration {
+	if s.autoProgressWindow > 0 {
+		return s.autoProgressWindow
+	}
+	return time.Duration(AutoProgressDefaultWindowHours) * time.Hour
 }
 
 // stageTaken reports whether a smart scan of stage for hostIP is pending or
@@ -1000,7 +1023,7 @@ func (s *SmartScanService) stageTaken(ctx context.Context, hostIP, stage string)
 	if s.stageTakenFn == nil {
 		return false
 	}
-	taken, err := s.stageTakenFn(ctx, smartScanName(hostIP, stage), time.Now().Add(-s.autoProgressWindow))
+	taken, err := s.stageTakenFn(ctx, smartScanName(hostIP, stage), time.Now().Add(-s.effectiveAutoWindow()))
 	if err != nil {
 		s.logger.Warn("Auto-progression skipped: stage check failed", "host", hostIP, "stage", stage, "error", err)
 		return true
@@ -1013,7 +1036,10 @@ func (s *SmartScanService) stageTaken(ctx context.Context, hostIP, stage string)
 // prevents runaway re-queuing when a host is stuck below the threshold.
 // hostIP is the dotted-decimal IP address stored in execution_details.scan_targets.
 func (s *SmartScanService) exceedsAutoQueueLimit(ctx context.Context, hostIP string) bool {
-	windowStart := time.Now().Add(-s.autoProgressWindow)
+	if s.smartRepo == nil {
+		return false
+	}
+	windowStart := time.Now().Add(-s.effectiveAutoWindow())
 	count, err := s.smartRepo.AutoQueuedScanCount(ctx, hostIP, windowStart)
 	if err != nil {
 		// On query error, allow the queue to proceed (fail open).
