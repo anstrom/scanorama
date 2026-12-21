@@ -365,3 +365,15 @@ func TestSyncRecordLimitAcrossPages(t *testing.T) {
 	require.ErrorIs(t, err, ErrTooManyRecords)
 	assert.Zero(t, result)
 }
+
+func TestSyncRedactsSecretInErrorCode(t *testing.T) {
+	cfg := testConfig()
+	cfg.ClientSecret = "secret-like-a-code"
+	client := testClient(t, cfg, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = fmt.Fprintf(w, `{"error":"invalid_%s"}`, r.FormValue("client_secret"))
+	})
+	_, err := client.Sync(t.Context())
+	require.ErrorContains(t, err, "401")
+	assert.NotContains(t, err.Error(), cfg.ClientSecret)
+}

@@ -147,7 +147,8 @@ func (c *Client) doJSON(req *http.Request, limit int64, dst any) error {
 			return ctxErr
 		}
 		errBody, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodyBytes))
-		if code := extractSafeErrorCode(errBody); code != "" {
+		// A reflected client secret can itself match the error code grammar.
+		if code := extractSafeErrorCode(errBody); code != "" && !strings.Contains(code, c.cfg.ClientSecret) {
 			return fmt.Errorf("HTTP %d (%s)", resp.StatusCode, code)
 		}
 		return fmt.Errorf("HTTP %d", resp.StatusCode)
