@@ -108,7 +108,7 @@ func TestNetworkService_CreateNetwork_InvalidCIDR(t *testing.T) {
 
 	_, err := svc.CreateNetwork(
 		context.Background(),
-		"net-1", "not-a-cidr", "desc", "ping", true, true,
+		"net-1", "not-a-cidr", "desc", "ping", true, true, "",
 	)
 
 	assert.Error(t, err)
@@ -123,7 +123,7 @@ func TestNetworkService_CreateNetwork_InvalidMethod(t *testing.T) {
 
 	_, err := svc.CreateNetwork(
 		context.Background(),
-		"net-1", "10.0.0.0/8", "desc", "invalid-method", true, true,
+		"net-1", "10.0.0.0/8", "desc", "invalid-method", true, true, "",
 	)
 
 	assert.Error(t, err)
@@ -155,6 +155,7 @@ func TestNetworkService_CreateNetwork_ValidMethodsAccepted(t *testing.T) {
 					stored,
 					true,
 					true,
+					"",
 				).
 				WillReturnRows(sqlmock.NewRows(networkColumns).AddRow(
 					id, "net-1", "10.0.0.0/8", "desc", stored,
@@ -171,7 +172,7 @@ func TestNetworkService_CreateNetwork_ValidMethodsAccepted(t *testing.T) {
 
 			network, err := svc.CreateNetwork(
 				context.Background(),
-				"net-1", "10.0.0.0/8", "desc", method, true, true,
+				"net-1", "10.0.0.0/8", "desc", method, true, true, "",
 			)
 
 			assert.NoError(t, err)
@@ -191,7 +192,7 @@ func TestNetworkService_CreateNetwork_StoresNetworkAddress(t *testing.T) {
 	now := time.Now().UTC()
 
 	mock.ExpectQuery(`INSERT INTO networks`).
-		WithArgs("lab", "10.123.0.0/24", "", "ping", true, true).
+		WithArgs("lab", "10.123.0.0/24", "", "ping", true, true, "").
 		WillReturnRows(sqlmock.NewRows(networkColumns).AddRow(
 			id, "lab", "10.123.0.0/24", "", "ping",
 			true, true, nil, nil, 3600, "22,80", "connect", nil, 0, 0, now, now, nil,
@@ -202,7 +203,7 @@ func TestNetworkService_CreateNetwork_StoresNetworkAddress(t *testing.T) {
 			[]string{"host_count", "active_host_count", "updated_at"},
 		).AddRow(0, 0, now))
 
-	_, err := svc.CreateNetwork(context.Background(), "lab", "10.123.0.5/24", "", "ping", true, true)
+	_, err := svc.CreateNetwork(context.Background(), "lab", "10.123.0.5/24", "", "ping", true, true, "")
 
 	require.NoError(t, err)
 	assert.NoError(t, mock.ExpectationsWereMet())
@@ -218,7 +219,7 @@ func TestNetworkService_UpdateNetwork_InvalidCIDR(t *testing.T) {
 
 	_, err := svc.UpdateNetwork(
 		context.Background(),
-		uuid.New(), "net-1", "bad-cidr", "desc", "ping", true, true,
+		uuid.New(), "net-1", "bad-cidr", "desc", "ping", true, true, nil,
 	)
 
 	assert.Error(t, err)
@@ -233,7 +234,7 @@ func TestNetworkService_UpdateNetwork_SingleHost(t *testing.T) {
 
 	_, err := svc.UpdateNetwork(
 		context.Background(),
-		uuid.New(), "net-1", "10.0.0.5/32", "desc", "ping", true, true,
+		uuid.New(), "net-1", "10.0.0.5/32", "desc", "ping", true, true, nil,
 	)
 
 	require.Error(t, err)
@@ -247,7 +248,7 @@ func TestNetworkService_UpdateNetwork_InvalidMethod(t *testing.T) {
 
 	_, err := svc.UpdateNetwork(
 		context.Background(),
-		uuid.New(), "net-1", "192.168.0.0/24", "desc", "nmap", true, true,
+		uuid.New(), "net-1", "192.168.0.0/24", "desc", "nmap", true, true, nil,
 	)
 
 	assert.Error(t, err)
@@ -802,7 +803,7 @@ func TestNetworkService_UpdateNetwork_Success(t *testing.T) {
 	now := time.Now().UTC()
 
 	mock.ExpectQuery(`UPDATE networks`).
-		WithArgs(id, "net-updated", "10.0.0.0/8", "new desc", "tcp", true, true).
+		WithArgs(id, "net-updated", "10.0.0.0/8", "new desc", "tcp", true, true, false, "").
 		WillReturnRows(sqlmock.NewRows(networkColumns).AddRow(
 			id, "net-updated", "10.0.0.0/8", "new desc", "tcp",
 			true, true, nil, nil, 3600, "22,80", "connect", nil, 0, 0, now, now, nil,
@@ -810,7 +811,7 @@ func TestNetworkService_UpdateNetwork_Success(t *testing.T) {
 
 	network, err := svc.UpdateNetwork(
 		context.Background(),
-		id, "net-updated", "10.0.0.0/8", "new desc", "tcp", true, true,
+		id, "net-updated", "10.0.0.0/8", "new desc", "tcp", true, true, nil,
 	)
 	require.NoError(t, err)
 	assert.Equal(t, "net-updated", network.Name)
@@ -832,13 +833,13 @@ func TestNetworkService_UpdateNetwork_RecountsHostsForCIDR(t *testing.T) {
 		`host_count = \(\s*SELECT COUNT\(\*\) FROM hosts WHERE NOT ip_vacated AND ip_address <<= \$3::cidr\s*\),\s*`+
 		`active_host_count = \(\s*SELECT COUNT\(\*\) FROM hosts\s+`+
 		`WHERE NOT ip_vacated AND ip_address <<= \$3::cidr AND status = 'up'\s*\)`).
-		WithArgs(id, "net", "10.0.1.0/24", "", "tcp", true, true).
+		WithArgs(id, "net", "10.0.1.0/24", "", "tcp", true, true, false, "").
 		WillReturnRows(sqlmock.NewRows(networkColumns).AddRow(
 			id, "net", "10.0.1.0/24", "", "tcp",
 			true, true, nil, nil, 3600, "22,80", "connect", nil, 5, 2, now, now, nil,
 		))
 
-	network, err := svc.UpdateNetwork(context.Background(), id, "net", "10.0.1.0/24", "", "tcp", true, true)
+	network, err := svc.UpdateNetwork(context.Background(), id, "net", "10.0.1.0/24", "", "tcp", true, true, nil)
 	require.NoError(t, err)
 	assert.Equal(t, 5, network.HostCount)
 	assert.Equal(t, 2, network.ActiveHostCount)
@@ -855,13 +856,13 @@ func TestNetworkService_UpdateNetwork_WritesScanEnabled(t *testing.T) {
 	now := time.Now().UTC()
 
 	mock.ExpectQuery(`UPDATE networks\s+SET[\s\S]*is_active = \$6,\s*scan_enabled = \$7,`).
-		WithArgs(id, "net", "10.0.1.0/24", "", "tcp", true, false).
+		WithArgs(id, "net", "10.0.1.0/24", "", "tcp", true, false, false, "").
 		WillReturnRows(sqlmock.NewRows(networkColumns).AddRow(
 			id, "net", "10.0.1.0/24", "", "tcp",
 			true, false, nil, nil, 3600, "22,80", "connect", nil, 0, 0, now, now, nil,
 		))
 
-	network, err := svc.UpdateNetwork(context.Background(), id, "net", "10.0.1.0/24", "", "tcp", true, false)
+	network, err := svc.UpdateNetwork(context.Background(), id, "net", "10.0.1.0/24", "", "tcp", true, false, nil)
 	require.NoError(t, err)
 	assert.True(t, network.IsActive)
 	assert.False(t, network.ScanEnabled)
@@ -875,12 +876,12 @@ func TestNetworkService_UpdateNetwork_NotFound(t *testing.T) {
 	id := uuid.New()
 
 	mock.ExpectQuery(`UPDATE networks`).
-		WithArgs(id, "net-1", "10.0.0.0/8", "desc", "ping", true, true).
+		WithArgs(id, "net-1", "10.0.0.0/8", "desc", "ping", true, true, false, "").
 		WillReturnError(sql.ErrNoRows)
 
 	_, err := svc.UpdateNetwork(
 		context.Background(),
-		id, "net-1", "10.0.0.0/8", "desc", "ping", true, true,
+		id, "net-1", "10.0.0.0/8", "desc", "ping", true, true, nil,
 	)
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), id.String())
@@ -896,12 +897,12 @@ func TestNetworkService_UpdateNetwork_DuplicateIsConflict(t *testing.T) {
 	id := uuid.New()
 
 	mock.ExpectQuery(`UPDATE networks`).
-		WithArgs(id, "net-1", "10.0.0.0/8", "desc", "ping", true, true).
+		WithArgs(id, "net-1", "10.0.0.0/8", "desc", "ping", true, true, false, "").
 		WillReturnError(&pq.Error{Code: pqerror.UniqueViolation, Constraint: "networks_cidr_key"})
 
 	_, err := svc.UpdateNetwork(
 		context.Background(),
-		id, "net-1", "10.0.0.0/8", "desc", "ping", true, true,
+		id, "net-1", "10.0.0.0/8", "desc", "ping", true, true, nil,
 	)
 	require.Error(t, err)
 	assert.True(t, apierrors.IsConflict(err), "unique violation must map to a conflict, got %v", err)
@@ -916,12 +917,12 @@ func TestNetworkService_UpdateNetwork_DBError(t *testing.T) {
 	id := uuid.New()
 
 	mock.ExpectQuery(`UPDATE networks`).
-		WithArgs(id, "net-1", "10.0.0.0/8", "desc", "ping", true, true).
+		WithArgs(id, "net-1", "10.0.0.0/8", "desc", "ping", true, true, false, "").
 		WillReturnError(sql.ErrConnDone)
 
 	_, err := svc.UpdateNetwork(
 		context.Background(),
-		id, "net-1", "10.0.0.0/8", "desc", "ping", true, true,
+		id, "net-1", "10.0.0.0/8", "desc", "ping", true, true, nil,
 	)
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "update network")
@@ -965,4 +966,67 @@ func TestNetworkService_ApplicableExclusions_DBError(t *testing.T) {
 	_, err := svc.ApplicableExclusions(context.Background(), []string{"10.0.1.5"})
 	require.ErrorIs(t, err, sql.ErrConnDone)
 	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestNetworkService_GatewayIP(t *testing.T) {
+	t.Run("create stores the gateway", func(t *testing.T) {
+		svc, mock, cleanup := newMockService(t)
+		defer cleanup()
+		id := uuid.New()
+		now := time.Now().UTC()
+
+		mock.ExpectQuery(`INSERT INTO networks`).
+			WithArgs("lab", "192.168.0.0/24", "", "ping", true, true, "10.0.0.1").
+			WillReturnRows(sqlmock.NewRows(networkColumns).AddRow(
+				id, "lab", "192.168.0.0/24", "", "ping",
+				true, true, nil, nil, 3600, "22,80", "connect", "10.0.0.1", 0, 0, now, now, nil,
+			))
+		mock.ExpectQuery(`UPDATE networks`).
+			WillReturnRows(sqlmock.NewRows([]string{"host_count", "active_host_count", "updated_at"}).
+				AddRow(0, 0, now))
+
+		network, err := svc.CreateNetwork(context.Background(), "lab", "192.168.0.0/24", "", "ping",
+			true, true, "10.0.0.1")
+
+		require.NoError(t, err)
+		require.NotNil(t, network.GatewayIP)
+		assert.Equal(t, "10.0.0.1", network.GatewayIP.String())
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("update replaces the gateway", func(t *testing.T) {
+		svc, mock, cleanup := newMockService(t)
+		defer cleanup()
+		id := uuid.New()
+		now := time.Now().UTC()
+		gateway := "10.0.0.2"
+
+		mock.ExpectQuery(`UPDATE networks`).
+			WithArgs(id, "lab", "192.168.0.0/24", "", "ping", true, true, true, "10.0.0.2").
+			WillReturnRows(sqlmock.NewRows(networkColumns).AddRow(
+				id, "lab", "192.168.0.0/24", "", "ping",
+				true, true, nil, nil, 3600, "22,80", "connect", "10.0.0.2", 0, 0, now, now, nil,
+			))
+
+		network, err := svc.UpdateNetwork(context.Background(), id, "lab", "192.168.0.0/24", "", "ping",
+			true, true, &gateway)
+
+		require.NoError(t, err)
+		require.NotNil(t, network.GatewayIP)
+		assert.Equal(t, "10.0.0.2", network.GatewayIP.String())
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("rejects a gateway that is not an IP address", func(t *testing.T) {
+		svc, mock, cleanup := newMockService(t)
+		defer cleanup()
+		bad := "router"
+
+		_, err := svc.CreateNetwork(context.Background(), "lab", "192.168.0.0/24", "", "ping", true, true, bad)
+		require.Error(t, err)
+		_, err = svc.UpdateNetwork(context.Background(), uuid.New(), "lab", "192.168.0.0/24", "", "ping",
+			true, true, &bad)
+		require.Error(t, err)
+		assert.NoError(t, mock.ExpectationsWereMet(), "nothing is written")
+	})
 }

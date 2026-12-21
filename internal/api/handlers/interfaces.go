@@ -143,10 +143,11 @@ type NetworkServicer interface {
 	ListNetworks(ctx context.Context, activeOnly bool) ([]*db.Network, error)
 	GetNetworkByID(ctx context.Context, id uuid.UUID) (*services.NetworkWithExclusions, error)
 	CreateNetwork(
-		ctx context.Context, name, cidr, description, method string, active, scanEnabled bool,
+		ctx context.Context, name, cidr, description, method string, active, scanEnabled bool, gatewayIP string,
 	) (*db.Network, error)
 	UpdateNetwork(
 		ctx context.Context, id uuid.UUID, name, cidr, description, method string, active, scanEnabled bool,
+		gatewayIP *string,
 	) (*db.Network, error)
 	DeleteNetwork(ctx context.Context, id uuid.UUID) error
 	AddExclusion(ctx context.Context, networkID *uuid.UUID, cidr, reason string) (*db.NetworkExclusion, error)

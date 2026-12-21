@@ -624,7 +624,7 @@ func TestNetworkHandler_RenameNetwork_Mock(t *testing.T) {
 		svc.EXPECT().
 			UpdateNetwork(
 				gomock.Any(), networkID, gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(),
-				gomock.Any(), gomock.Any(),
+				gomock.Any(), gomock.Any(), gomock.Any(),
 			).
 			Return(nil, fmt.Errorf("network name already exists"))
 
@@ -651,7 +651,7 @@ func TestNetworkHandler_RenameNetwork_Mock(t *testing.T) {
 			GetNetworkByID(gomock.Any(), networkID).
 			Return(&services.NetworkWithExclusions{Network: network}, nil)
 		svc.EXPECT().
-			UpdateNetwork(gomock.Any(), networkID, "NewName", "10.0.0.0/8", "", "tcp", true, false).
+			UpdateNetwork(gomock.Any(), networkID, "NewName", "10.0.0.0/8", "", "tcp", true, false, nil).
 			Return(updated, nil)
 
 		r := mux.NewRouter()

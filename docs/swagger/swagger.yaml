@@ -611,6 +611,11 @@ definitions:
         - icmp
         - dns
         type: string
+      gateway_ip:
+        description: |-
+          GatewayIP is the router whose SNMP ARP table supplies MAC addresses for
+          hosts on this network; omitted when none is configured.
+        type: string
       host_count:
         type: integer
       id:
@@ -1367,6 +1372,12 @@ definitions:
         - dns
         - tcp_connect
         type: string
+      gateway_ip:
+        description: |-
+          GatewayIP is the router whose ARP table, read over SNMP, supplies MAC
+          addresses for hosts on this network. Optional.
+        example: 192.168.0.1
+        type: string
       is_active:
         type: boolean
       name:
@@ -1843,6 +1854,14 @@ definitions:
       last_seen:
         type: string
       mac_address:
+        type: string
+      mac_source:
+        description: |-
+          MACSource says how the MAC was learned: arp on the scanner's segment,
+          arp_router from a gateway's ARP table; omitted when unrecorded.
+        enum:
+        - arp
+        - arp_router
         type: string
       mdns_model:
         type: string
@@ -2910,6 +2929,13 @@ definitions:
         - icmp
         - dns
         - tcp_connect
+        type: string
+      gateway_ip:
+        description: |-
+          GatewayIP is the router whose ARP table, read over SNMP, supplies MAC
+          addresses for hosts on this network. An empty string clears it; omit it
+          to keep the current one.
+        example: 192.168.0.1
         type: string
       is_active:
         type: boolean

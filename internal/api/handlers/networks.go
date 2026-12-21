@@ -88,6 +88,9 @@ type CreateNetworkRequest struct {
 	DiscoveryMethod string `json:"discovery_method" validate:"required,oneof=ping tcp arp icmp dns tcp_connect"`
 	IsActive        *bool  `json:"is_active,omitempty"`
 	ScanEnabled     *bool  `json:"scan_enabled,omitempty"`
+	// GatewayIP is the router whose ARP table, read over SNMP, supplies MAC
+	// addresses for hosts on this network. Optional.
+	GatewayIP *string `json:"gateway_ip,omitempty" example:"192.168.0.1"`
 }
 
 // UpdateNetworkRequest represents the request body for updating a network.
@@ -101,6 +104,10 @@ type UpdateNetworkRequest struct {
 	DiscoveryMethod *string `json:"discovery_method,omitempty" validate:"omitempty,oneof=ping tcp arp icmp dns tcp_connect"`
 	IsActive        *bool   `json:"is_active,omitempty"`
 	ScanEnabled     *bool   `json:"scan_enabled,omitempty"`
+	// GatewayIP is the router whose ARP table, read over SNMP, supplies MAC
+	// addresses for hosts on this network. An empty string clears it; omit it
+	// to keep the current one.
+	GatewayIP *string `json:"gateway_ip,omitempty" example:"192.168.0.1"`
 }
 
 // RenameNetworkRequest represents the request body for renaming a network.
@@ -241,7 +248,7 @@ func (h *NetworkHandler) validateCreateNetworkRequest(req *CreateNetworkRequest)
 		return err
 	}
 	req.DiscoveryMethod = method
-	return nil
+	return normalizeGatewayIP(req.GatewayIP)
 }
 
 func (h *NetworkHandler) validateUpdateNetworkRequest(req *UpdateNetworkRequest) error {
@@ -265,6 +272,26 @@ func (h *NetworkHandler) validateUpdateNetworkRequest(req *UpdateNetworkRequest)
 		}
 		req.DiscoveryMethod = &method
 	}
+	return normalizeGatewayIP(req.GatewayIP)
+}
+
+// normalizeGatewayIP checks a gateway_ip field and rewrites it in canonical
+// form: surrounding space trimmed, an IPv4-mapped address written as IPv4.
+// An empty value is kept: it means no gateway.
+func normalizeGatewayIP(gatewayIP *string) error {
+	if gatewayIP == nil {
+		return nil
+	}
+	trimmed := strings.TrimSpace(*gatewayIP)
+	if trimmed == "" {
+		*gatewayIP = ""
+		return nil
+	}
+	ip := net.ParseIP(trimmed)
+	if ip == nil {
+		return fmt.Errorf("invalid gateway_ip %q: must be an IP address", trimmed)
+	}
+	*gatewayIP = ip.String()
 	return nil
 }
 
@@ -470,8 +497,13 @@ func (h *NetworkHandler) CreateNetwork(w http.ResponseWriter, r *http.Request) {
 		description = *req.Description
 	}
 
+	gatewayIP := ""
+	if req.GatewayIP != nil {
+		gatewayIP = *req.GatewayIP
+	}
+
 	network, err := h.service.CreateNetwork(
-		r.Context(), req.Name, req.CIDR, description, req.DiscoveryMethod, isActive, scanEnabled,
+		r.Context(), req.Name, req.CIDR, description, req.DiscoveryMethod, isActive, scanEnabled, gatewayIP,
 	)
 	if err != nil {
 		if errors.IsConflict(err) {
@@ -579,7 +611,8 @@ func (h *NetworkHandler) UpdateNetwork(w http.ResponseWriter, r *http.Request) {
 	}
 
 	updatedNetwork, err := h.service.UpdateNetwork(r.Context(), id, network.Name,
-		network.CIDR.String(), description, network.DiscoveryMethod, network.IsActive, network.ScanEnabled)
+		network.CIDR.String(), description, network.DiscoveryMethod, network.IsActive, network.ScanEnabled,
+		req.GatewayIP)
 	if err != nil {
 		handleDatabaseError(w, r, err, "update", "network", h.logger)
 		return
@@ -706,7 +739,7 @@ func (h *NetworkHandler) RenameNetwork(w http.ResponseWriter, r *http.Request) {
 	}
 
 	updatedNetwork, err := h.service.UpdateNetwork(r.Context(), id, req.NewName,
-		network.CIDR.String(), description, network.DiscoveryMethod, network.IsActive, network.ScanEnabled)
+		network.CIDR.String(), description, network.DiscoveryMethod, network.IsActive, network.ScanEnabled, nil)
 	if err != nil {
 		if strings.Contains(err.Error(), "already exists") {
 			writeError(w, r, http.StatusConflict, fmt.Errorf("network name %q already exists", req.NewName))
@@ -771,7 +804,7 @@ func (h *NetworkHandler) updateNetworkStatus(
 	}
 
 	updatedNetwork, err := h.service.UpdateNetwork(r.Context(), id, network.Name,
-		network.CIDR.String(), description, network.DiscoveryMethod, network.IsActive, network.ScanEnabled)
+		network.CIDR.String(), description, network.DiscoveryMethod, network.IsActive, network.ScanEnabled, nil)
 	if err != nil {
 		handleDatabaseError(w, r, err, action, "network", h.logger)
 		return

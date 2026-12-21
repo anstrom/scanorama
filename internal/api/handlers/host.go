@@ -166,11 +166,14 @@ type HostResponse struct {
 	Metadata   map[string]string     `json:"metadata,omitempty"`
 	Status     string                `json:"status" enums:"up,down,unknown,gone"`
 	MACAddress string                `json:"mac_address,omitempty"`
-	Ports      []db.PortInfo         `json:"ports,omitempty"`
-	FirstSeen  time.Time             `json:"first_seen"`
-	LastSeen   *time.Time            `json:"last_seen,omitempty"`
-	LastScanID *int64                `json:"last_scan_id,omitempty"`
-	ScanCount  int                   `json:"scan_count"`
+	// MACSource says how the MAC was learned: arp on the scanner's segment,
+	// arp_router from a gateway's ARP table; omitted when unrecorded.
+	MACSource  string        `json:"mac_source,omitempty" enums:"arp,arp_router"`
+	Ports      []db.PortInfo `json:"ports,omitempty"`
+	FirstSeen  time.Time     `json:"first_seen"`
+	LastSeen   *time.Time    `json:"last_seen,omitempty"`
+	LastScanID *int64        `json:"last_scan_id,omitempty"`
+	ScanCount  int           `json:"scan_count"`
 	// OpenPorts counts the ports whose latest state is open.
 	OpenPorts int `json:"open_ports"`
 	// ObservedPorts counts every port ever observed, whatever its latest state.
@@ -1424,6 +1427,9 @@ func (h *HostHandler) hostToResponse(host *db.Host) HostResponse {
 
 	if host.MACAddress != nil {
 		response.MACAddress = host.MACAddress.String()
+		if host.MACSource != nil {
+			response.MACSource = *host.MACSource
+		}
 	}
 
 	response.OpenPorts = host.OpenPorts

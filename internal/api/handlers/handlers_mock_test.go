@@ -1972,7 +1972,7 @@ func TestNetworkHandler_CreateNetwork_Mock(t *testing.T) {
 		network := makeNetwork(id, "New Network", "192.168.1.0/24")
 
 		svc.EXPECT().
-			CreateNetwork(gomock.Any(), "New Network", "192.168.1.0/24", "", "ping", true, true).
+			CreateNetwork(gomock.Any(), "New Network", "192.168.1.0/24", "", "ping", true, true, "").
 			Return(network, nil)
 
 		body := `{"name":"New Network","cidr":"192.168.1.0/24","discovery_method":"ping"}`
@@ -2007,7 +2007,7 @@ func TestNetworkHandler_CreateNetwork_Mock(t *testing.T) {
 
 		id := uuid.New()
 		svc.EXPECT().
-			CreateNetwork(gomock.Any(), "Lab", "10.123.0.0/24", "", "ping", true, true).
+			CreateNetwork(gomock.Any(), "Lab", "10.123.0.0/24", "", "ping", true, true, "").
 			Return(makeNetwork(id, "Lab", "10.123.0.0/24"), nil)
 
 		body := `{"name":"Lab","cidr":"10.123.0.5/24","discovery_method":"ping"}`
@@ -2043,7 +2043,7 @@ func TestNetworkHandler_CreateNetwork_Mock(t *testing.T) {
 		defer ctrl.Finish()
 
 		svc.EXPECT().
-			CreateNetwork(gomock.Any(), "Lab", "10.123.0.0/24", "", "ping", true, true).
+			CreateNetwork(gomock.Any(), "Lab", "10.123.0.0/24", "", "ping", true, true, "").
 			Return(nil, errors.NewDatabaseError(errors.CodeValidation, "Invalid value"))
 
 		body := `{"name":"Lab","cidr":"10.123.0.0/24","discovery_method":"ping"}`
@@ -2061,7 +2061,7 @@ func TestNetworkHandler_CreateNetwork_Mock(t *testing.T) {
 		defer ctrl.Finish()
 
 		svc.EXPECT().
-			CreateNetwork(gomock.Any(), "Dup Network", "10.0.0.0/8", "", "ping", true, true).
+			CreateNetwork(gomock.Any(), "Dup Network", "10.0.0.0/8", "", "ping", true, true, "").
 			Return(nil, errors.ErrConflictWithReason("network", "name or cidr already in use"))
 
 		body := `{"name":"Dup Network","cidr":"10.0.0.0/8","discovery_method":"ping"}`
@@ -2179,7 +2179,7 @@ func TestNetworkHandler_UpdateNetwork_Mock(t *testing.T) {
 			GetNetworkByID(gomock.Any(), id).
 			Return(nwe, nil)
 		svc.EXPECT().
-			UpdateNetwork(gomock.Any(), id, "New Name", "10.0.0.0/24", "", "ping", true, true).
+			UpdateNetwork(gomock.Any(), id, "New Name", "10.0.0.0/24", "", "ping", true, true, nil).
 			Return(updated, nil)
 
 		body := `{"name":"New Name"}`
@@ -2211,7 +2211,7 @@ func TestNetworkHandler_UpdateNetwork_Mock(t *testing.T) {
 			GetNetworkByID(gomock.Any(), id).
 			Return(nwe, nil)
 		svc.EXPECT().
-			UpdateNetwork(gomock.Any(), id, "Net", "10.0.1.0/24", "", "ping", true, true).
+			UpdateNetwork(gomock.Any(), id, "Net", "10.0.1.0/24", "", "ping", true, true, nil).
 			Return(updated, nil)
 
 		body := `{"cidr":"10.0.1.7/24"}`
@@ -2269,7 +2269,7 @@ func TestNetworkHandler_UpdateNetwork_Mock(t *testing.T) {
 		}
 		svc.EXPECT().GetNetworkByID(gomock.Any(), id).Return(nwe, nil)
 		svc.EXPECT().
-			UpdateNetwork(gomock.Any(), id, "Net", "10.0.0.0/16", "", "ping", true, true).
+			UpdateNetwork(gomock.Any(), id, "Net", "10.0.0.0/16", "", "ping", true, true, nil).
 			Return(makeNetwork(id, "Net", "10.0.0.0/16"), nil)
 
 		body := `{"cidr":"10.0.0.0/16"}`
@@ -2295,7 +2295,7 @@ func TestNetworkHandler_UpdateNetwork_Mock(t *testing.T) {
 		}
 		svc.EXPECT().GetNetworkByID(gomock.Any(), id).Return(nwe, nil)
 		svc.EXPECT().
-			UpdateNetwork(gomock.Any(), id, "Renamed", "10.0.1.0/24", "", "ping", true, true).
+			UpdateNetwork(gomock.Any(), id, "Renamed", "10.0.1.0/24", "", "ping", true, true, nil).
 			Return(makeNetwork(id, "Renamed", "10.0.1.0/24"), nil)
 
 		body := `{"name":"Renamed","cidr":"10.0.1.0/24"}`
@@ -2321,7 +2321,7 @@ func TestNetworkHandler_UpdateNetwork_Mock(t *testing.T) {
 			GetNetworkByID(gomock.Any(), id).
 			Return(nwe, nil)
 		svc.EXPECT().
-			UpdateNetwork(gomock.Any(), id, "Net", "10.0.1.0/24", "", "ping", true, true).
+			UpdateNetwork(gomock.Any(), id, "Net", "10.0.1.0/24", "", "ping", true, true, nil).
 			Return(nil, conflictErr("network", "name or cidr already in use"))
 
 		body := `{"cidr":"10.0.1.0/24"}`
@@ -2346,7 +2346,7 @@ func TestNetworkHandler_UpdateNetwork_Mock(t *testing.T) {
 
 		svc.EXPECT().GetNetworkByID(gomock.Any(), id).Return(nwe, nil)
 		svc.EXPECT().
-			UpdateNetwork(gomock.Any(), id, "Net", "10.0.0.0/24", "", "ping", true, false).
+			UpdateNetwork(gomock.Any(), id, "Net", "10.0.0.0/24", "", "ping", true, false, nil).
 			Return(updated, nil)
 
 		router, _ := routerWithID(http.MethodPut, "/api/v1/networks/{id}", h.UpdateNetwork)
@@ -2475,7 +2475,7 @@ func TestNetworkHandler_EnableDisableNetwork_Mock(t *testing.T) {
 			GetNetworkByID(gomock.Any(), id).
 			Return(nwe, nil)
 		svc.EXPECT().
-			UpdateNetwork(gomock.Any(), id, "Net", "10.0.0.0/24", "", "ping", true, true).
+			UpdateNetwork(gomock.Any(), id, "Net", "10.0.0.0/24", "", "ping", true, true, nil).
 			Return(enabled, nil)
 
 		router, _ := routerWithID(http.MethodPost, "/api/v1/networks/{id}/enable", h.EnableNetwork)
@@ -2505,7 +2505,7 @@ func TestNetworkHandler_EnableDisableNetwork_Mock(t *testing.T) {
 			GetNetworkByID(gomock.Any(), id).
 			Return(nwe, nil)
 		svc.EXPECT().
-			UpdateNetwork(gomock.Any(), id, "Net", "10.0.0.0/24", "", "ping", false, false).
+			UpdateNetwork(gomock.Any(), id, "Net", "10.0.0.0/24", "", "ping", false, false, nil).
 			Return(disabled, nil)
 
 		router, _ := routerWithID(http.MethodPost, "/api/v1/networks/{id}/disable", h.DisableNetwork)

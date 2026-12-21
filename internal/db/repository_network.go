@@ -251,12 +251,14 @@ func (r *NetworkRepository) Stats(ctx context.Context) (*NetworkStats, error) {
 }
 
 // InsertNetwork stores a new network and backfills its host counts from the
-// hosts already inside its CIDR. It returns a conflict error when the name or
-// CIDR is already in use. The inputs must already be validated.
+// hosts already inside its CIDR. gatewayIP is the network's gateway, or empty
+// for none. It returns a conflict error when the name or CIDR is already in
+// use. The inputs must already be validated.
 func (r *NetworkRepository) InsertNetwork(
 	ctx context.Context,
 	name, cidr, description, method string,
 	isActive, scanEnabled bool,
+	gatewayIP string,
 ) (*Network, error) {
 	query := `
 		INSERT INTO networks (
@@ -265,9 +267,10 @@ func (r *NetworkRepository) InsertNetwork(
 			description,
 			discovery_method,
 			is_active,
-			scan_enabled
+			scan_enabled,
+			gateway_ip
 		) VALUES (
-			$1, $2, $3, $4, $5, $6
+			$1, $2, $3, $4, $5, $6, NULLIF($7, '')::inet
 		)
 		RETURNING
 			id, name, cidr, description, discovery_method,
@@ -276,7 +279,9 @@ func (r *NetworkRepository) InsertNetwork(
 			host_count, active_host_count, created_at, updated_at, created_by`
 
 	network := &Network{}
-	err := r.db.QueryRowContext(ctx, query, name, cidr, description, method, isActive, scanEnabled).Scan(
+	err := r.db.QueryRowContext(ctx, query,
+		name, cidr, description, method, isActive, scanEnabled, gatewayIP,
+	).Scan(
 		&network.ID,
 		&network.Name,
 		&network.CIDR,
@@ -331,13 +336,16 @@ func (r *NetworkRepository) InsertNetwork(
 }
 
 // UpdateNetwork replaces a network's fields and recounts the hosts inside its
-// CIDR. It returns a not-found error for an unknown ID and a conflict error
-// when the name or CIDR is already in use. The inputs must already be validated.
+// CIDR. gatewayIP replaces the gateway when not nil, an empty value clearing
+// it; nil keeps the stored one. It returns a not-found error for an unknown ID
+// and a conflict error when the name or CIDR is already in use. The inputs
+// must already be validated.
 func (r *NetworkRepository) UpdateNetwork(
 	ctx context.Context,
 	id uuid.UUID,
 	name, cidr, description, method string,
 	active, scanEnabled bool,
+	gatewayIP *string,
 ) (*Network, error) {
 	// Always recount hosts for the network's CIDR in the same statement. The
 	// update_network_host_counts trigger only fires on hosts changes, so a
@@ -351,6 +359,7 @@ func (r *NetworkRepository) UpdateNetwork(
 			discovery_method = $5,
 			is_active = $6,
 			scan_enabled = $7,
+			gateway_ip = CASE WHEN $8 THEN NULLIF($9, '')::inet ELSE gateway_ip END,
 			host_count = (
 				SELECT COUNT(*) FROM hosts WHERE NOT ip_vacated AND ip_address <<= $3::cidr
 			),
@@ -367,7 +376,13 @@ func (r *NetworkRepository) UpdateNetwork(
 			host_count, active_host_count, created_at, updated_at, created_by`
 
 	network := &Network{}
-	err := r.db.QueryRowContext(ctx, query, id, name, cidr, description, method, active, scanEnabled).Scan(
+	setGateway, gateway := gatewayIP != nil, ""
+	if gatewayIP != nil {
+		gateway = *gatewayIP
+	}
+	err := r.db.QueryRowContext(ctx, query,
+		id, name, cidr, description, method, active, scanEnabled, setGateway, gateway,
+	).Scan(
 		&network.ID,
 		&network.Name,
 		&network.CIDR,
