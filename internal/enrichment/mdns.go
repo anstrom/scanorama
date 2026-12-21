@@ -20,7 +20,7 @@ const (
 	mdnsDefaultTimeout = 2 * time.Second
 	mdnsDefaultPort    = 5353
 	mdnsConcurrency    = 10
-	mdnsServiceBudget  = 300 * time.Millisecond
+	mdnsServiceBudget  = 750 * time.Millisecond
 
 	deviceInfoService = "_device-info._tcp.local."
 	airPlayService    = "_airplay._tcp.local."
@@ -40,9 +40,10 @@ type MDNSWriter interface {
 // This is not multicast mDNS browsing — it is a targeted unicast query sent
 // directly to the host IP. No listener is required.
 type MDNSEnricher struct {
-	timeout time.Duration
-	port    int
-	logger  *slog.Logger
+	timeout        time.Duration
+	serviceTimeout time.Duration
+	port           int
+	logger         *slog.Logger
 }
 
 // MDNSOption configures an MDNSEnricher.
@@ -51,6 +52,12 @@ type MDNSOption func(*MDNSEnricher)
 // WithMDNSTimeout overrides the per-host deadline (default: 2s).
 func WithMDNSTimeout(d time.Duration) MDNSOption {
 	return func(e *MDNSEnricher) { e.timeout = d }
+}
+
+// WithMDNSServiceTimeout limits all DNS-SD follow-ups together (default 750ms).
+// The per-host deadline still applies.
+func WithMDNSServiceTimeout(d time.Duration) MDNSOption {
+	return func(e *MDNSEnricher) { e.serviceTimeout = d }
 }
 
 // WithMDNSPort overrides the destination port (default: 5353). Intended for
@@ -62,9 +69,10 @@ func WithMDNSPort(p int) MDNSOption {
 // NewMDNSEnricher creates an MDNSEnricher with the given options.
 func NewMDNSEnricher(opts ...MDNSOption) *MDNSEnricher {
 	e := &MDNSEnricher{
-		timeout: mdnsDefaultTimeout,
-		port:    mdnsDefaultPort,
-		logger:  slog.Default(),
+		timeout:        mdnsDefaultTimeout,
+		serviceTimeout: mdnsServiceBudget,
+		port:           mdnsDefaultPort,
+		logger:         slog.Default(),
 	}
 	for _, o := range opts {
 		o(e)
@@ -111,6 +119,9 @@ func (e *MDNSEnricher) query(ctx context.Context, target, name string, qtype uin
 	msg := new(dns.Msg)
 	msg.SetQuestion(name, qtype)
 	msg.RecursionDesired = false
+	if dns.IsSubDomain("local.", name) {
+		msg.SetEdns0(dns.DefaultMsgSize, false)
+	}
 	client := &dns.Client{Net: "udp", Timeout: e.timeout, UDPSize: dns.DefaultMsgSize}
 	resp, _, err := client.ExchangeContext(ctx, msg, target)
 	if err != nil || resp.Rcode != dns.RcodeSuccess {
@@ -120,7 +131,7 @@ func (e *MDNSEnricher) query(ctx context.Context, target, name string, qtype uin
 }
 
 func (e *MDNSEnricher) serviceRecords(ctx context.Context, target, name string) []dns.RR {
-	ctx, cancel := context.WithTimeout(ctx, mdnsServiceBudget)
+	ctx, cancel := context.WithTimeout(ctx, e.serviceTimeout)
 	defer cancel()
 
 	// Device-info often exists only under the host label. AirPlay and RAOP

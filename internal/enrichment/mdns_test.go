@@ -28,6 +28,12 @@ func serveMDNS(t *testing.T, reply func(dns.Question, *dns.Msg) bool) int {
 		PacketConn:        pc,
 		NotifyStartedFunc: func() { close(ready) },
 		Handler: dns.HandlerFunc(func(w dns.ResponseWriter, req *dns.Msg) {
+			if req.Question[0].Name != reverseLoopback {
+				if opt := req.IsEdns0(); assert.NotNil(t, opt) {
+					assert.Equal(t, uint16(4096), opt.UDPSize())
+					assert.False(t, opt.Do())
+				}
+			}
 			resp := new(dns.Msg).SetReply(req)
 			if reply(req.Question[0], resp) {
 				assert.NoError(t, w.WriteMsg(resp))
@@ -163,12 +169,14 @@ func TestMDNSEnricher_SilentServicesKeepName(t *testing.T) {
 		resp.Answer = []dns.RR{ptrRecord(q.Name, "printer.local.")}
 		return true
 	})
-	e := enrichment.NewMDNSEnricher(enrichment.WithMDNSPort(port))
+	e := enrichment.NewMDNSEnricher(
+		enrichment.WithMDNSPort(port), enrichment.WithMDNSServiceTimeout(50*time.Millisecond),
+	)
 	start := time.Now()
 	info, err := e.Enrich(context.Background(), "127.0.0.1")
 	require.NoError(t, err)
 	assert.Equal(t, db.MDNSInfo{Name: "printer.local"}, info)
-	assert.Less(t, time.Since(start), time.Second)
+	assert.Less(t, time.Since(start), 500*time.Millisecond)
 }
 
 func TestMDNSEnricher_Enrich_Success(t *testing.T) {
