@@ -15,28 +15,55 @@ const (
 	osMethodSMB  = "smb"
 )
 
-// applyNmapClasses keeps the first class when all classes normalize to
-// the same family. Neither class order nor the order of names in a match
-// like "macOS or iOS" ranks the alternatives. Keep those classes only in
-// os_details so filters, profiles and device scoring see no guessed family
-// or device class. The classifier can still use the full match name.
+// applyNmapClasses keeps the first class per normalized family. A fingerprint
+// can describe both an appliance and its underlying OS, in either order.
 func applyNmapClasses(host *Host, classes []nmap.OSClass) {
-	if len(classes) == 0 {
-		return
-	}
-	first := classes[0]
-	family := osfamily.FromNmap(first.Vendor, first.Family, first.Type, host.OSName)
-	for _, c := range classes[1:] {
-		if osfamily.FromNmap(c.Vendor, c.Family, c.Type, host.OSName) != family {
-			host.ambiguousClasses = classes
-			return
+	first := make(map[string]*nmap.OSClass)
+	for i := range classes {
+		c := &classes[i]
+		family := osfamily.FromNmap(c.Vendor, c.Family, c.Type, host.OSName)
+		if first[family] == nil {
+			first[family] = c
 		}
 	}
-	host.OSFamily = family
-	host.OSRawFamily = first.Family
-	host.OSVendor = first.Vendor
-	host.OSDeviceClass = first.Type
-	host.OSVersion = first.OSGeneration
+
+	// Resolve specializations only after seeing every class. Android can
+	// itself be listed alongside both an embedded device and Linux.
+	if first[osfamily.Embedded] != nil {
+		delete(first, osfamily.Linux)
+		delete(first, osfamily.BSD)
+		delete(first, osfamily.Windows)
+		delete(first, osfamily.Other)
+	}
+	if first[osfamily.Android] != nil {
+		delete(first, osfamily.Linux)
+		delete(first, osfamily.Embedded)
+	}
+
+	if len(first) > 1 {
+		// Peer families like macOS and iOS have no confidence ranking.
+		// Preserve the alternatives without scoring any one device class.
+		for _, c := range classes {
+			host.ambiguousClasses = append(host.ambiguousClasses, osClassDetails{
+				Vendor: c.Vendor, Family: c.Family, Type: c.Type, Generation: c.OSGeneration,
+			})
+		}
+		return
+	}
+	for family, c := range first {
+		host.OSFamily = family
+		host.OSRawFamily = c.Family
+		host.OSVendor = c.Vendor
+		host.OSDeviceClass = c.Type
+		host.OSVersion = c.OSGeneration
+	}
+}
+
+type osClassDetails struct {
+	Vendor     string `json:"vendor"`
+	Family     string `json:"osfamily"`
+	Type       string `json:"type"`
+	Generation string `json:"osgen"`
 }
 
 // osDetails is the JSON stored in hosts.os_details: nmap's best osclass
@@ -48,16 +75,16 @@ func applyNmapClasses(host *Host, classes []nmap.OSClass) {
 // from here. Every detection rewrites the whole object, so an SMB result
 // does not sit next to an older nmap match.
 type osDetails struct {
-	Name        string `json:"name,omitempty"`
-	OSFamily    string `json:"os_family,omitempty"`
-	Method      string `json:"method,omitempty"`
-	Accuracy    int    `json:"accuracy,omitempty"`
-	Vendor      string `json:"vendor,omitempty"`
-	Family      string `json:"family,omitempty"`
-	Generation  string `json:"generation,omitempty"`
-	DeviceClass string `json:"device_class,omitempty"`
-	// Classes preserves nmap's raw alternatives for a multi-family match.
-	Classes []nmap.OSClass `json:"classes,omitempty"`
+	Name             string           `json:"name,omitempty"`
+	OSFamily         string           `json:"os_family,omitempty"`
+	Method           string           `json:"method,omitempty"`
+	Accuracy         int              `json:"accuracy,omitempty"`
+	Vendor           string           `json:"vendor,omitempty"`
+	Family           string           `json:"family,omitempty"`
+	Generation       string           `json:"generation,omitempty"`
+	DeviceClass      string           `json:"device_class,omitempty"`
+	AmbiguousClasses bool             `json:"ambiguous_classes,omitempty"`
+	Classes          []osClassDetails `json:"classes,omitempty"`
 	// OpenAndClosedTCP is true when nmap fingerprinted against an open and a
 	// closed TCP port. The device type classifier reads it under this key.
 	OpenAndClosedTCP *bool `json:"open_and_closed_tcp,omitempty"`
@@ -75,6 +102,7 @@ func marshalOSDetails(host *Host) []byte {
 		Family:           host.OSRawFamily,
 		Generation:       host.OSVersion,
 		DeviceClass:      host.OSDeviceClass,
+		AmbiguousClasses: len(host.ambiguousClasses) > 0,
 		Classes:          host.ambiguousClasses,
 		OpenAndClosedTCP: host.OSPortEvidence,
 	}

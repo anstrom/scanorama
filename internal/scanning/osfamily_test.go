@@ -1,10 +1,12 @@
 package scanning
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"testing"
 
+	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/Ullaakut/nmap/v3"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -73,11 +75,76 @@ func TestConvertNmapHost_AmbiguousFamilies(t *testing.T) {
 			assert.JSONEq(t, "94", string(details["accuracy"]))
 			assert.JSONEq(t, `"nmap"`, string(details["method"]))
 			assert.Contains(t, details, "open_and_closed_tcp")
-			var classes []nmap.OSClass
+			assert.JSONEq(t, "true", string(details["ambiguous_classes"]))
+			var classes []map[string]string
 			require.NoError(t, json.Unmarshal(details["classes"], &classes))
-			assert.Equal(t, tt.classes, classes)
+			require.Len(t, classes, len(tt.classes))
+			for i, class := range tt.classes {
+				assert.Equal(t, map[string]string{
+					"vendor": class.Vendor, "osfamily": class.Family, "type": class.Type, "osgen": class.OSGeneration,
+				}, classes[i])
+			}
 		})
 	}
+}
+
+func TestConvertNmapHost_SpecializedFamilies(t *testing.T) {
+	linux := nmap.OSClass{Vendor: "Linux", Family: "Linux", Type: "general purpose", OSGeneration: "4.X"}
+	android := nmap.OSClass{Vendor: "Google", Family: "Android", Type: "phone", OSGeneration: "11"}
+	wap := nmap.OSClass{Vendor: "Actiontec", Family: "embedded", Type: "WAP", OSGeneration: "3"}
+	for _, tt := range []struct {
+		name       string
+		classes    []nmap.OSClass
+		wantFamily string
+		wantClass  nmap.OSClass
+	}{
+		{"Android 11 (Linux 4.19)", []nmap.OSClass{linux, android}, osfamily.Android, android},
+		{"Android appliance", []nmap.OSClass{android, wap}, osfamily.Android, android},
+		{"Android appliance on Linux", []nmap.OSClass{wap, linux, android}, osfamily.Android, android},
+		{"Actiontec WAP (Linux 2.6)", []nmap.OSClass{wap, linux}, osfamily.Embedded, wap},
+		{"BSD appliance", []nmap.OSClass{{Family: "FreeBSD"}, wap}, osfamily.Embedded, wap},
+		{"Windows appliance", []nmap.OSClass{{Family: "Windows"}, wap}, osfamily.Embedded, wap},
+		{"Other appliance", []nmap.OSClass{{Family: "Other"}, wap}, osfamily.Embedded, wap},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			h := makeNmapHost("192.168.0.115", nil, []nmap.OSMatch{{Name: tt.name, Classes: tt.classes}})
+			host := convertNmapHost(&h)
+			require.NotNil(t, host)
+			assert.Equal(t, tt.wantFamily, host.OSFamily)
+			assert.Equal(t, tt.wantClass.Family, host.OSRawFamily)
+			assert.Equal(t, tt.wantClass.Vendor, host.OSVendor)
+			assert.Equal(t, tt.wantClass.OSGeneration, host.OSVersion)
+			assert.Equal(t, tt.wantClass.Type, host.OSDeviceClass)
+			assert.NotContains(t, string(marshalOSDetails(host)), `"classes"`)
+			assert.NotContains(t, string(marshalOSDetails(host)), `"ambiguous_classes"`)
+		})
+	}
+}
+
+func TestPersistOSData_AmbiguousRescanClearsPreviousGuess(t *testing.T) {
+	database, mock, cleanup := newMockScanDB(t)
+	defer cleanup()
+
+	const name = "Windows or Linux"
+	h := makeNmapHost("192.168.0.115", nil, []nmap.OSMatch{{
+		Name: name, Classes: []nmap.OSClass{{Family: "Windows"}, {Family: "Linux"}},
+	}})
+	host := convertNmapHost(&h)
+	require.NotNil(t, host)
+	family, version := "Windows", "10"
+	row := &db.Host{OSFamily: &family, OSVersion: &version}
+
+	// Empty strings replace the old guess on conflict. NULL would retain it.
+	anyArg := sqlmock.AnyArg()
+	mock.ExpectQuery(`ON CONFLICT .*ELSE COALESCE\(EXCLUDED.os_family, hosts.os_family\) END`+
+		`.*ELSE COALESCE\(EXCLUDED.os_version, hosts.os_version\) END`).
+		WithArgs(anyArg, anyArg, anyArg, anyArg, anyArg,
+			"", name, "", nil, "nmap", anyArg,
+			anyArg, anyArg, anyArg, anyArg).
+		WillReturnRows(sqlmock.NewRows([]string{"first_seen", "last_seen"}))
+
+	persistOSData(context.Background(), db.NewHostRepository(database), row, host)
+	require.NoError(t, mock.ExpectationsWereMet())
 }
 
 func TestConvertNmapHost_SameNormalizedFamily(t *testing.T) {
@@ -147,8 +214,14 @@ func TestApplyOSData_SMBReplacesAnOlderNmapMatch(t *testing.T) {
 
 func TestApplyOSData_NoDetectionLeavesDetailsAlone(t *testing.T) {
 	existing := db.JSONB(`{"family":"Linux"}`)
-	dbHost := &db.Host{OSDetails: existing}
-	applyOSData(dbHost, &Host{})
+	family, version := "Linux", "5.X"
+	dbHost := &db.Host{OSFamily: &family, OSVersion: &version, OSDetails: existing}
+	h := makeNmapHost("192.168.0.115", nil, nil)
+	host := convertNmapHost(&h)
+	require.NotNil(t, host)
+	applyOSData(dbHost, host)
+	assert.Equal(t, &family, dbHost.OSFamily)
+	assert.Equal(t, &version, dbHost.OSVersion)
 	assert.Equal(t, existing, dbHost.OSDetails)
 	assert.Nil(t, dbHost.OSConfidence, "zero accuracy must not be stored")
 }
