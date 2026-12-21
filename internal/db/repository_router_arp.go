@@ -98,13 +98,10 @@ const (
 )
 
 // SetRouterARPMAC applies mac, read from a gateway's ARP table for ip, to the
-// host hostID. A host with no MAC, or whose router MAC is replaced by one it
-// is already known to have, gets mac with vendor and mac_source arp_router,
-// and mac joins its known MACs; vendor replaces the stored one when it is
-// not empty, and otherwise a vendor that belonged to a different MAC is
-// cleared. A different, unknown MAC is recorded as a MAC conflict and the
-// host is left alone: the address may have gone to another device. A host
-// with a locally seen MAC, or that has left ip, is never changed.
+// host hostID. A local MAC takes precedence and a host that left ip is skipped.
+// A changed router MAC must already be known or it is recorded as a conflict.
+// A VIP can switch freely between backing nodes and never learns their MACs
+// as its own. Replacing a MAC also clears its vendor if the new one is unknown.
 func (r *HostRepository) SetRouterARPMAC(
 	ctx context.Context, hostID uuid.UUID, ip, mac, vendor string,
 ) (RouterARPOutcome, error) {
@@ -115,13 +112,14 @@ func (r *HostRepository) SetRouterARPMAC(
 	defer rollbackTx(tx)
 
 	var current, source string
-	var known bool
+	var known, isVIP bool
 	err = tx.QueryRowContext(ctx, `
 		SELECT COALESCE(h.mac_address::text, ''), COALESCE(h.mac_source, ''),
-		       EXISTS(SELECT 1 FROM host_known_macs m WHERE m.host_id = h.id AND m.mac_address = $3::macaddr)
+		       EXISTS(SELECT 1 FROM host_known_macs m WHERE m.host_id = h.id AND m.mac_address = $3::macaddr),
+		       h.is_vip
 		FROM hosts h
 		WHERE h.id = $1 AND h.ip_address = $2::inet AND NOT h.ip_vacated
-		FOR UPDATE OF h`, hostID, ip, mac).Scan(&current, &source, &known)
+		FOR UPDATE OF h`, hostID, ip, mac).Scan(&current, &source, &known, &isVIP)
 	if stderrors.Is(err, sql.ErrNoRows) {
 		return RouterARPUnchanged, nil
 	}
@@ -129,10 +127,13 @@ func (r *HostRepository) SetRouterARPMAC(
 		return RouterARPUnchanged, sanitizeDBError("lock host for router arp", err)
 	}
 
-	outcome := routerARPOutcome(current, source, mac, known)
+	outcome := routerARPOutcome(current, source, mac, known || isVIP)
 	switch outcome {
 	case RouterARPStored:
 		err = storeRouterARPMAC(ctx, tx, hostID, mac, vendor)
+		if err == nil && !isVIP {
+			err = upsertHostKnownMAC(ctx, tx, hostID, mac)
+		}
 	case RouterARPConflict:
 		err = recordRouterARPConflict(ctx, tx, hostID, mac, vendor)
 	default:
@@ -149,13 +150,13 @@ func (r *HostRepository) SetRouterARPMAC(
 
 // routerARPOutcome decides what a router MAC does to a host whose stored MAC
 // is current (empty for none), learned from source.
-func routerARPOutcome(current, source, mac string, known bool) RouterARPOutcome {
+func routerARPOutcome(current, source, mac string, knownOrVIP bool) RouterARPOutcome {
 	switch {
 	case current == "":
 		return RouterARPStored
 	case source != MACSourceRouterARP, strings.EqualFold(current, mac):
 		return RouterARPUnchanged
-	case known:
+	case knownOrVIP:
 		return RouterARPStored
 	default:
 		return RouterARPConflict
@@ -175,7 +176,7 @@ func storeRouterARPMAC(ctx context.Context, tx *sqlx.Tx, hostID uuid.UUID, mac, 
 		WHERE id = $1`, hostID, mac, vendor, MACSourceRouterARP); err != nil {
 		return sanitizeDBError("set router arp mac", err)
 	}
-	return upsertHostKnownMAC(ctx, tx, hostID, mac)
+	return nil
 }
 
 // recordRouterARPConflict records mac, read from a gateway, as a MAC conflict
