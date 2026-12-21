@@ -745,10 +745,7 @@ func TestConvertNmapHost_EmptyClassesSlice_FamilyAndVersionEmpty(t *testing.T) {
 	}
 }
 
-// TestConvertNmapHost_MultipleClasses_UsesFirstClass verifies that when a match
-// has more than one OS class, only the first class is used for OSFamily and
-// OSVersion (the true branch of `if len(best.Classes) > 0`, multi-element path).
-func TestConvertNmapHost_MultipleClasses_UsesFirstClass(t *testing.T) {
+func TestConvertNmapHost_SameFamilyUsesFirstGeneration(t *testing.T) {
 	match := nmap.OSMatch{
 		Name:     "Linux 5.x",
 		Accuracy: 85,

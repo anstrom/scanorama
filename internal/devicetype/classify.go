@@ -635,10 +635,10 @@ const macWithoutLockdownPoints = 25
 var macOSName = regexp.MustCompile(`(?i)(?:^|\W)(?:macos|mac os x|os x)(?:\W|$)`)
 
 // scoreMacWithoutLockdown tells a Mac from the iOS devices nmap often gives
-// the same fingerprint ("Apple macOS 10.13 - 10.15 or iOS 11.0 - 13.4",
-// whose first osclass, the one stored, is an iOS phone). When the guess names
-// macOS and the lockdown port was probed and found closed, the iOS readings
-// are ruled out and the host is a Mac. A port never probed proves nothing.
+// the same fingerprint ("Apple macOS 10.13 - 10.15 or iOS 11.0 - 13.4").
+// When the guess names macOS and the lockdown port was probed and found
+// closed, the iOS readings are ruled out and the host is a Mac. A port
+// never probed proves nothing.
 // The guess must name macOS itself: nmap names iOS, tvOS and watchOS
 // fingerprints after their Darwin kernel too ("Apple iOS 13.7 (Darwin 19.6.0)").
 func scoreMacWithoutLockdown(t *tally, s Signals) {

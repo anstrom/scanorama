@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Ullaakut/nmap/v3"
 	"github.com/google/uuid"
 )
 
@@ -271,6 +272,8 @@ type Host struct {
 	OSRawFamily   string
 	OSVendor      string
 	OSDeviceClass string
+	// ambiguousClasses holds all candidate classes when the match spans OS families.
+	ambiguousClasses []nmap.OSClass
 	// OSMethod says how the OS was detected: "nmap" or "smb".
 	OSMethod string
 	// OSPortEvidence is whether nmap had an open and a closed TCP port for

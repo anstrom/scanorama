@@ -17,7 +17,7 @@ func ports(p ...Port) []Port         { return p }
 func names(n ...string) []string     { return n }
 
 // macOSOrIOS is an nmap match that cannot tell macOS from iOS; its first
-// osclass is iOS (a phone), which is what the scanner stores.
+// osclass is iOS (a phone), which older scans stored as the only class.
 const macOSOrIOS = "Apple macOS 10.13 (High Sierra) - 10.15 (Catalina) or iOS 11.0 - 13.4 " +
 	"(Darwin 17.0.0 - 19.6.0)"
 
@@ -94,9 +94,8 @@ func TestClassify_EachType(t *testing.T) {
 		{"workstation: possessive Mac hostname", Signals{Hostnames: names("Annas-Mac.local")}, Workstation},
 		{"workstation: duplicate Mac hostname", Signals{Hostnames: names("Mac-2")}, Workstation},
 		{
-			// nmap often names one fingerprint for macOS and iOS and lists the
-			// iOS phone class first, so the guess splits between workstation
-			// and phone; the hostname decides.
+			// Older scans stored the first class (iOS phone), splitting
+			// the guess between workstation and phone. The hostname decides.
 			"workstation: Mac hostname with macOS-or-iOS guess and AirPlay",
 			Signals{
 				OSFamily:       "iOS",
@@ -808,7 +807,10 @@ func TestClassify_MacWithoutLockdown(t *testing.T) {
 		in   Signals
 		want Type
 	}{
-		{"macOS or iOS guess, 62078 closed", withClosed(mac, tcp(62078), tcp(22)), Workstation},
+		{"legacy iOS class, 62078 closed", withClosed(mac, tcp(62078), tcp(22)), Workstation},
+		{"macOS or iOS without a chosen class, 62078 closed",
+			withClosed(Signals{OSName: macOSOrIOS, OSAccuracy: 94,
+				OSPortEvidence: OSPortsOpenAndClosed, OpenPorts: mac.OpenPorts}, tcp(62078)), Workstation},
 		{"macOS guess, 62078 closed",
 			withClosed(Signals{OSFamily: "macOS", OSName: "Apple macOS 12 (Monterey)", OSAccuracy: 91,
 				OSPortEvidence: OSPortsOpenAndClosed, OpenPorts: ports(tcp(7000))}, tcp(62078)),
