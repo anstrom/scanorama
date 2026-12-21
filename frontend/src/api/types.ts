@@ -609,8 +609,9 @@ export interface paths {
          * @description Adds a zone to sync forward records from. For provider axfr, config.server is the
          *     primary (host or host:port, port 53 by default); with config.tsig_name the zone
          *     needs secret, the base64 TSIG key, and config.tsig_algorithm may be hmac-sha1,
-         *     hmac-sha224, hmac-sha256 (default), hmac-sha384 or hmac-sha512. The Azure providers
-         *     are not supported yet.
+         *     hmac-sha224, hmac-sha256 (default), hmac-sha384 or hmac-sha512. Both azure_dns and
+         *     azure_private_dns require config.tenant_id, config.client_id, config.subscription_id,
+         *     config.resource_group and the Azure client secret in secret.
          */
         post: operations["createDNSZone"];
         delete?: never;
@@ -631,7 +632,7 @@ export interface paths {
         /**
          * Update a DNS zone
          * @description Replaces a zone's settings. Omit secret, or send "", to keep the stored secret;
-         *     send clear_secret to remove it. The zone syncs again on the next periodic run.
+         *     only unsigned AXFR permits clear_secret. The zone syncs again on the next periodic run.
          */
         put: operations["updateDNSZone"];
         post?: never;
@@ -3012,8 +3013,16 @@ export interface components {
             zone_name?: string;
         };
         "db.DNSZoneConfig": {
+            /** @description ClientID is the Azure application ID. Supply its client secret separately. */
+            client_id?: string;
+            /** @description ResourceGroup is the Azure resource group containing the zone. */
+            resource_group?: string;
             /** @description Server is the AXFR primary, as host or host:port (port 53 when omitted). */
             server?: string;
+            /** @description SubscriptionID identifies the Azure subscription containing the zone. */
+            subscription_id?: string;
+            /** @description TenantID identifies the Azure tenant of the service principal. */
+            tenant_id?: string;
             /**
              * @description TSIGAlgorithm is the TSIG HMAC: hmac-sha1, hmac-sha224, hmac-sha256
              *     (when omitted), hmac-sha384 or hmac-sha512.
@@ -4538,9 +4547,12 @@ export interface components {
             url?: string;
         };
         "handlers.dnsZoneRequest": {
-            /** @description ClearSecret removes the stored secret on update. */
+            /** @description ClearSecret removes the stored secret on update only for unsigned AXFR. */
             clear_secret?: boolean;
-            /** @description Config holds the provider's non-secret settings; axfr needs server. */
+            /**
+             * @description Config holds non-secret settings. AXFR requires server. Public and private
+             *     Azure DNS require tenant_id, client_id, subscription_id and resource_group.
+             */
             config?: components["schemas"]["db.DNSZoneConfig"];
             /** @description Enabled controls the periodic sync; true when omitted. */
             enabled?: boolean;
@@ -4551,8 +4563,8 @@ export interface components {
             /** @enum {string} */
             provider: "axfr" | "azure_dns" | "azure_private_dns";
             /**
-             * @description Secret is write-only: the base64 TSIG key for axfr. On update, omit it
-             *     or send "" to keep the stored secret.
+             * @description Secret is the write-only base64 TSIG key for AXFR or the required Azure
+             *     client secret. On update, omit it or send "" to keep the stored secret.
              */
             secret?: string;
             /**
