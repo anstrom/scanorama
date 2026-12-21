@@ -788,6 +788,27 @@ func TestClassify_WatchOS(t *testing.T) {
 	assert.Equal(t, Phone, res.Type)
 }
 
+func TestClassify_OSXName(t *testing.T) {
+	for _, tt := range []struct {
+		name                string
+		workstation, laptop int
+	}{
+		{"Apple OS X 10.10 (Yosemite)", 30, 10},
+		{"Apple OS X 10.8 (Mountain Lion) - 10.9 (Mavericks)", 30, 10},
+		{"(os x)", 30, 10},
+		{"Mac OS X 10.9", 30, 10}, // overlapping keywords score once
+		{"Cisco IOS XR", 0, 0},
+		{"RouterOS X", 0, 0},
+		{"OS Xpress", 0, 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got := Classify(exact(Signals{OSName: tt.name}))
+			assert.Equal(t, tt.workstation, got.Scores[Workstation])
+			assert.Equal(t, tt.laptop, got.Scores[Laptop])
+		})
+	}
+}
+
 // TestClassify_MacWithoutLockdown covers an Apple OS guess that names macOS
 // on a host whose 62078/tcp, which every iPhone, iPad and Apple TV opens, was
 // probed and found closed: the host is a Mac. The signals are those of an
@@ -841,8 +862,9 @@ func TestClassify_MacWithoutLockdown(t *testing.T) {
 	res := Classify(withClosed(mac, tcp(62078)))
 	assert.Contains(t, res.Evidence, Evidence{Source: EvidenceClosedPort, Detail: "62078/tcp", Points: 25})
 
-	osX := Classify(Signals{OSName: "Apple OS X 10.10 (Yosemite)", ClosedPorts: ports(tcp(62078))})
-	assert.Equal(t, macWithoutLockdownPoints, osX.Scores[Workstation], "nmap also says OS X")
+	osX := Classify(exact(Signals{OSName: "Apple OS X 10.10", ClosedPorts: ports(tcp(62078))}))
+	assert.Equal(t, Workstation, osX.Type)
+	assert.Equal(t, 30+macWithoutLockdownPoints, osX.Scores[Workstation])
 }
 
 // TestClassify_IdentificationPortRules covers the port rules added for the

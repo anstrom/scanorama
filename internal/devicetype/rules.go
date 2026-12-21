@@ -207,7 +207,7 @@ var textRules = []keywordRule{
 	{[]string{"linux", "nginx", "apache"}, weights{Server: 10}},
 	// Workstations.
 	{[]string{"windows"}, weights{Workstation: 30}},
-	{[]string{"mac os x", "macos"}, weights{Workstation: 30, Laptop: 10}},
+	{[]string{"mac os x", "macos", "os x"}, weights{Workstation: 30, Laptop: 10}},
 	{[]string{"darwin"}, weights{Workstation: 15}},
 }
 
