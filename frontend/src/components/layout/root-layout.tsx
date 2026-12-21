@@ -9,6 +9,7 @@ import { OnboardingWizard } from "../onboarding-wizard";
 import { SignInModal } from "../sign-in-modal";
 import { useKeyboardShortcuts } from "../../hooks/use-keyboard-shortcuts";
 import { useWs } from "../../lib/use-ws";
+import { useAuth } from "../../lib/auth";
 import { MAIN_SCROLL_ID } from "../../lib/scroll";
 import type { WsMessage } from "../../lib/ws";
 
@@ -97,6 +98,17 @@ function GlobalShortcuts() {
 // ── Root layout ────────────────────────────────────────────────────────────────
 
 export function RootLayout() {
+  // Pages and the onboarding wizard run authenticated queries as soon as they
+  // mount. Hold them back on first load until the session check has answered
+  // and no sign-in is pending, so a signed-out load does not fire a wave of
+  // requests that are all going to be 401. Once released they stay mounted: a
+  // 401 later (an expired session) opens the prompt over the page instead of
+  // discarding what is on it. The sign-in prompt is always mounted.
+  const { authRequired, sessionKnown } = useAuth();
+  const [released, setReleased] = useState(false);
+  const ready = Boolean(sessionKnown) && !authRequired;
+  if (ready && !released) setReleased(true);
+  const showPage = ready || released;
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const title = routeTitles[pathname] ?? "Scanorama";
 
@@ -104,7 +116,7 @@ export function RootLayout() {
     <ToastProvider>
       <DiscoveryNotifications />
       <GlobalShortcuts />
-      <OnboardingWizard />
+      {showPage && <OnboardingWizard />}
       <SignInModal />
       <div className="flex h-screen overflow-hidden">
         <Sidebar />
@@ -114,7 +126,7 @@ export function RootLayout() {
             data-scroll-restoration-id={MAIN_SCROLL_ID}
             className="flex-1 overflow-y-auto p-4"
           >
-            <Outlet />
+            {showPage ? <Outlet /> : null}
           </main>
         </div>
       </div>

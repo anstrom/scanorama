@@ -1,9 +1,10 @@
 import { createQueryWrapper } from "../../test/utils";
 import { render, screen } from "@testing-library/react";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
-import { expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import { router } from "../../router";
 import { MAIN_SCROLL_ID } from "../../lib/scroll";
+import { markSessionKnown, resetAuthForTests } from "../../lib/auth";
 
 vi.mock("../../lib/use-ws", () => ({
   useWs: () => ({ manager: null }),
@@ -35,6 +36,13 @@ vi.mock("../../api/hooks/use-scan-diff", () => ({
 vi.mock("../onboarding-wizard", () => ({ OnboardingWizard: () => null }));
 vi.mock("../sign-in-modal", () => ({ SignInModal: () => null }));
 vi.mock("../theme-toggle", () => ({ ThemeToggle: () => null }));
+
+// SignInModal is mocked, so the session check never runs: say it has answered
+// (auth disabled), otherwise the layout holds the page back.
+beforeEach(() => {
+  resetAuthForTests();
+  markSessionKnown();
+});
 
 it.each([
   ["/groups", "Groups", "Create group"],
