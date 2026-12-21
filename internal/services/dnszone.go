@@ -176,6 +176,10 @@ func (s *DNSZoneService) validate(in *db.DNSZoneInput, secret string) error {
 	in.Config.Server = strings.TrimSpace(in.Config.Server)
 	in.Config.TSIGName = strings.TrimSpace(in.Config.TSIGName)
 	in.Config.TSIGAlgorithm = strings.ToLower(strings.TrimSpace(in.Config.TSIGAlgorithm))
+	in.Config.TenantID = strings.TrimSpace(in.Config.TenantID)
+	in.Config.ClientID = strings.TrimSpace(in.Config.ClientID)
+	in.Config.SubscriptionID = strings.TrimSpace(in.Config.SubscriptionID)
+	in.Config.ResourceGroup = strings.TrimSpace(in.Config.ResourceGroup)
 
 	syncer, err := s.syncers.Get(in.Provider)
 	if err != nil {

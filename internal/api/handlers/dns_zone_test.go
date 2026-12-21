@@ -195,7 +195,7 @@ func TestDNSZoneHandler_Create(t *testing.T) {
 
 	t.Run("400 unknown config field", func(t *testing.T) {
 		w := serveDNSZones(t, &mockDNSZoneServicer{}, "POST", "/dns-zones",
-			`{"name":"lab","zone_name":"z","provider":"axfr","config":{"tenant_id":"x"}}`)
+			`{"name":"lab","zone_name":"z","provider":"azure_dns","config":{"arm_endpoint":"x"}}`)
 		assert.Equal(t, http.StatusBadRequest, w.Code)
 	})
 
@@ -400,4 +400,55 @@ func TestDNSZoneHandler_ListRecords(t *testing.T) {
 		w := serveDNSZones(t, svc, "GET", "/dns-zones/"+id.String()+"/records", "")
 		assert.Equal(t, http.StatusNotFound, w.Code)
 	})
+}
+
+func TestDNSZoneHandler_Azure(t *testing.T) {
+	for _, provider := range []string{db.DNSZoneProviderAzureDNS, db.DNSZoneProviderAzurePrivateDNS} {
+		t.Run(provider, func(t *testing.T) {
+			zone := sampleZone()
+			zone.Provider = provider
+			zone.Config = db.DNSZoneConfig{
+				TenantID: "tenant", ClientID: "client", SubscriptionID: "sub", ResourceGroup: "rg",
+			}
+			svc := &mockDNSZoneServicer{
+				createFn: func(_ context.Context, in db.DNSZoneInput) (*db.DNSZone, error) {
+					assert.Equal(t, provider, in.Provider)
+					assert.Equal(t, zone.Config, in.Config)
+					assert.Equal(t, "write-only", in.Secret)
+					return zone, nil
+				},
+				updateFn: func(_ context.Context, id uuid.UUID, in db.DNSZoneInput) (*db.DNSZone, error) {
+					assert.Equal(t, zone.ID, id)
+					assert.Equal(t, provider, in.Provider)
+					assert.Equal(t, zone.Config, in.Config)
+					assert.Empty(t, in.Secret)
+					if in.ClearSecret {
+						return nil, errors.NewScanError(errors.CodeValidation, "missing Azure DNS credentials")
+					}
+					return zone, nil
+				},
+			}
+			body := fmt.Sprintf(`{"name":"lab","zone_name":"lab.example.com","provider":%q,
+				"config":{"tenant_id":"tenant","client_id":"client",
+					"subscription_id":"sub","resource_group":"rg"}`, provider)
+			w := serveDNSZones(t, svc, "POST", "/dns-zones", body+`,"secret":"write-only"}`)
+			require.Equal(t, http.StatusCreated, w.Code)
+			assert.NotContains(t, w.Body.String(), "write-only")
+			raw := decodeMap(t, w)
+			assert.Equal(t, provider, raw["provider"])
+			assert.Equal(t, true, raw["has_secret"])
+			assert.NotContains(t, raw, "secret")
+			assert.Equal(t, map[string]any{
+				"tenant_id": "tenant", "client_id": "client", "subscription_id": "sub", "resource_group": "rg",
+			}, raw["config"])
+
+			path := "/dns-zones/" + zone.ID.String()
+			w = serveDNSZones(t, svc, "PUT", path, body+"}")
+			require.Equal(t, http.StatusOK, w.Code)
+			assert.Equal(t, true, decodeMap(t, w)["has_secret"])
+			w = serveDNSZones(t, svc, "PUT", path, body+`,"clear_secret":true}`)
+			require.Equal(t, http.StatusBadRequest, w.Code)
+			assert.Equal(t, "missing Azure DNS credentials", decodeMap(t, w)["message"])
+		})
+	}
 }

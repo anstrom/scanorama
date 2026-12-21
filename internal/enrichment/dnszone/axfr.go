@@ -112,6 +112,9 @@ func tsigAlgorithm(name string) (string, error) {
 // Validate checks the server address and the TSIG key.
 func (s *AXFRSyncer) Validate(zone *db.DNSZoneWithSecret) error {
 	cfg := zone.Config
+	if cfg.TenantID != "" || cfg.ClientID != "" || cfg.SubscriptionID != "" || cfg.ResourceGroup != "" {
+		return fmt.Errorf("cannot use Azure DNS settings with AXFR")
+	}
 	if _, err := serverAddress(cfg.Server); err != nil {
 		return err
 	}

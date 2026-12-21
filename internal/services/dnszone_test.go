@@ -79,7 +79,7 @@ func (f *fakeSyncer) Sync(ctx context.Context, zone *db.DNSZoneWithSecret) (*dns
 const validTSIGKey = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
 
 func newDNSZoneTestService(repo *fakeDNSZoneRepo, syncer *fakeSyncer) *DNSZoneService {
-	reg := dnszone.Registry{db.DNSZoneProviderAXFR: dnszone.NewAXFRSyncer()}
+	reg := dnszone.DefaultRegistry()
 	if syncer != nil {
 		reg[db.DNSZoneProviderAXFR] = syncer
 	}
@@ -117,8 +117,7 @@ func TestDNSZoneService_CreateZone(t *testing.T) {
 		{"bad zone name", func(in *db.DNSZoneInput) { in.ZoneName = "bad name" }, "not a valid DNS name"},
 		{"interval too short", func(in *db.DNSZoneInput) { in.SyncIntervalMinutes = 3 }, "sync_interval_minutes"},
 		{"interval too long", func(in *db.DNSZoneInput) { in.SyncIntervalMinutes = 100000 }, "sync_interval_minutes"},
-		{"unimplemented provider", func(in *db.DNSZoneInput) { in.Provider = db.DNSZoneProviderAzureDNS },
-			`provider "azure_dns" is not supported`},
+		{"AXFR settings on Azure", func(in *db.DNSZoneInput) { in.Provider = db.DNSZoneProviderAzureDNS }, "AXFR"},
 		{"unknown provider", func(in *db.DNSZoneInput) { in.Provider = "route53" }, "not supported"},
 		{"provider config", func(in *db.DNSZoneInput) { in.Config.Server = "" }, "config.server is required"},
 		{"tsig without secret", func(in *db.DNSZoneInput) { in.Config.TSIGName = "k" }, "needs a secret"},
@@ -289,7 +288,7 @@ func TestDNSZoneService_SyncZone_UnsupportedStoredProvider(t *testing.T) {
 	recorded := false
 	repo := &fakeDNSZoneRepo{
 		getWithSecretFn: func(context.Context, uuid.UUID) (*db.DNSZoneWithSecret, error) {
-			return &db.DNSZoneWithSecret{DNSZone: db.DNSZone{ID: id, Provider: db.DNSZoneProviderAzureDNS}}, nil
+			return &db.DNSZoneWithSecret{DNSZone: db.DNSZone{ID: id, Provider: "unknown"}}, nil
 		},
 		recordErrorFn: func(context.Context, uuid.UUID, int64, string) error { recorded = true; return nil },
 	}
@@ -677,6 +676,112 @@ func TestDueForSync(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			assert.Equal(t, tt.want, dueForSync(&tt.zone, now))
+		})
+	}
+}
+
+func TestDNSZoneService_AzureCredentials(t *testing.T) {
+	for _, provider := range []string{db.DNSZoneProviderAzureDNS, db.DNSZoneProviderAzurePrivateDNS} {
+		t.Run(provider, func(t *testing.T) {
+			var stored db.DNSZoneInput
+			id := uuid.New()
+			reads := 0
+			repo := &fakeDNSZoneRepo{
+				createFn: func(_ context.Context, in db.DNSZoneInput) (*db.DNSZone, error) {
+					stored = in
+					return &db.DNSZone{
+						ID: id, Provider: in.Provider, Config: in.Config, HasSecret: in.Secret != "",
+					}, nil
+				},
+				updateFn: func(_ context.Context, id uuid.UUID, prepare db.DNSZoneUpdateFunc) (*db.DNSZone, error) {
+					next, err := prepare(&db.DNSZone{ID: id, Provider: provider}, func() (string, error) {
+						reads++
+						return stored.Secret, nil
+					})
+					if err != nil {
+						return nil, err
+					}
+					assert.Empty(t, next.Secret, "keep the encrypted secret in place")
+					assert.False(t, next.ClearSecret)
+					return &db.DNSZone{ID: id, Config: next.Config}, nil
+				},
+			}
+			svc := newDNSZoneTestService(repo, nil)
+			in := validInput()
+			in.Provider = provider
+			in.Config = db.DNSZoneConfig{
+				TenantID: " tenant ", ClientID: " client ", SubscriptionID: " sub ", ResourceGroup: " RG ",
+			}
+			_, err := svc.CreateZone(t.Context(), in)
+			require.True(t, errors.IsCode(err, errors.CodeValidation))
+
+			in.Secret = " write-only "
+			zone, err := svc.CreateZone(t.Context(), in)
+			require.NoError(t, err)
+			assert.Equal(t, provider, zone.Provider)
+			assert.True(t, zone.HasSecret)
+			assert.Equal(t, in.Secret, stored.Secret)
+			assert.Equal(t, db.DNSZoneConfig{
+				TenantID: "tenant", ClientID: "client", SubscriptionID: "sub", ResourceGroup: "RG",
+			}, zone.Config)
+
+			in.Secret = ""
+			in.Config.ResourceGroup = " moved "
+			updated, err := svc.UpdateZone(t.Context(), id, in)
+			require.NoError(t, err)
+			assert.Equal(t, "moved", updated.Config.ResourceGroup)
+			assert.Equal(t, 1, reads)
+
+			in.ClearSecret = true
+			_, err = svc.UpdateZone(t.Context(), id, in)
+			require.ErrorContains(t, err, "credentials")
+			assert.True(t, errors.IsCode(err, errors.CodeValidation))
+			assert.Equal(t, 1, reads, "explicit clearing must not reuse the stored secret")
+		})
+	}
+}
+
+func TestDNSZoneService_AzureUnchangedSerial(t *testing.T) {
+	for _, provider := range []string{db.DNSZoneProviderAzureDNS, db.DNSZoneProviderAzurePrivateDNS} {
+		t.Run(provider, func(t *testing.T) {
+			serial := int64(7)
+			id := uuid.New()
+			zone := db.DNSZoneWithSecret{
+				DNSZone: db.DNSZone{ID: id, Provider: provider, LastSerial: &serial, ConfigVersion: 3},
+				Secret:  "stored-credential",
+			}
+			repo := &fakeDNSZoneRepo{
+				getWithSecretFn: func(context.Context, uuid.UUID) (*db.DNSZoneWithSecret, error) {
+					return &zone, nil
+				},
+				replaceFn: func(_ context.Context, gotID uuid.UUID, version int64, gotSerial *int64,
+					records []db.DNSZoneRecordInput) (*db.DNSZoneSyncStats, error) {
+					assert.Equal(t, id, gotID)
+					assert.Equal(t, zone.ConfigVersion, version)
+					assert.Equal(t, &serial, gotSerial)
+					require.Len(t, records, 2)
+					assert.Equal(t, "192.0.2.1", records[0].ResolvedIP)
+					assert.Equal(t, "192.0.2.1", records[1].ResolvedIP)
+					assert.Equal(t, dnszone.TypeCNAME, records[1].RecordType)
+					return &db.DNSZoneSyncStats{RecordCount: len(records), MatchedHosts: 1}, nil
+				},
+			}
+			syncer := &fakeSyncer{syncFn: func(
+				_ context.Context, z *db.DNSZoneWithSecret,
+			) (*dnszone.SyncResult, error) {
+				assert.Equal(t, zone.Secret, z.Secret)
+				ip := netip.MustParseAddr("192.0.2.1")
+				return &dnszone.SyncResult{Serial: &serial, Records: []dnszone.Record{
+					{FQDN: "lb.test", Type: dnszone.TypeA, Value: ip.String(), ResolvedIP: ip},
+					{FQDN: "app.test", Type: dnszone.TypeCNAME, Value: "lb.test", ResolvedIP: ip},
+				}}, nil
+			}}
+			svc := NewDNSZoneService(repo, dnszone.Registry{provider: syncer}, slog.New(slog.DiscardHandler))
+			summary, err := svc.SyncZone(t.Context(), id)
+			require.NoError(t, err)
+			assert.Equal(t, &serial, summary.Serial)
+			assert.Equal(t, 2, summary.RecordCount)
+			assert.Equal(t, 1, summary.MatchedHosts)
 		})
 	}
 }

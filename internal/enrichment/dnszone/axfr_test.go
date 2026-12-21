@@ -433,6 +433,12 @@ func TestRegistry(t *testing.T) {
 	require.NoError(t, err)
 	assert.IsType(t, &AXFRSyncer{}, s)
 
-	_, err = r.Get(db.DNSZoneProviderAzureDNS)
+	for _, provider := range []string{db.DNSZoneProviderAzureDNS, db.DNSZoneProviderAzurePrivateDNS} {
+		s, err = r.Get(provider)
+		require.NoError(t, err)
+		assert.IsType(t, &AzureSyncer{}, s)
+	}
+
+	_, err = r.Get("unknown")
 	assert.ErrorIs(t, err, ErrUnsupportedProvider)
 }

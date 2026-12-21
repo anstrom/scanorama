@@ -29,6 +29,15 @@ type DNSZoneConfig struct {
 	// TSIGAlgorithm is the TSIG HMAC: hmac-sha1, hmac-sha224, hmac-sha256
 	// (when omitted), hmac-sha384 or hmac-sha512.
 	TSIGAlgorithm string `json:"tsig_algorithm,omitempty"`
+
+	// TenantID identifies the Azure tenant of the service principal.
+	TenantID string `json:"tenant_id,omitempty"`
+	// ClientID is the Azure application ID. Supply its client secret separately.
+	ClientID string `json:"client_id,omitempty"`
+	// SubscriptionID identifies the Azure subscription containing the zone.
+	SubscriptionID string `json:"subscription_id,omitempty"`
+	// ResourceGroup is the Azure resource group containing the zone.
+	ResourceGroup string `json:"resource_group,omitempty"`
 }
 
 // Value encodes the config for a JSONB column.

@@ -1,6 +1,5 @@
-// Package dnszone syncs DNS zones from their providers — a zone transfer
-// (AXFR, optionally TSIG-signed) today, cloud DNS APIs later — into
-// normalized forward records for host inventory enrichment.
+// Package dnszone syncs AXFR and Azure DNS zones into normalized forward
+// records for host inventory enrichment.
 package dnszone
 
 import (
@@ -58,7 +57,12 @@ type Registry map[string]ZoneSyncer
 
 // DefaultRegistry returns the syncers of every implemented provider.
 func DefaultRegistry() Registry {
-	return Registry{db.DNSZoneProviderAXFR: NewAXFRSyncer()}
+	azure := NewAzureSyncer()
+	return Registry{
+		db.DNSZoneProviderAXFR:            NewAXFRSyncer(),
+		db.DNSZoneProviderAzureDNS:        azure,
+		db.DNSZoneProviderAzurePrivateDNS: azure,
+	}
 }
 
 // Get returns the syncer for provider, or an error wrapping
