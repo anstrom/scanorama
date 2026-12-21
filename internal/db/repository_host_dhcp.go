@@ -1,0 +1,777 @@
+package db
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	stderrors "errors"
+	"fmt"
+	"net"
+	"strings"
+
+	"github.com/google/uuid"
+	"github.com/jmoiron/sqlx"
+
+	apierrors "github.com/anstrom/scanorama/internal/errors"
+	"github.com/anstrom/scanorama/internal/oui"
+)
+
+// GetHostIPHistory returns all IPs observed for a host, current first then newest.
+func (r *HostRepository) GetHostIPHistory(
+	ctx context.Context, hostID uuid.UUID,
+) ([]HostIPHistoryEntry, error) {
+	if err := r.ensureHostExists(ctx, hostID); err != nil {
+		return nil, err
+	}
+
+	const query = `
+		SELECT id, host_id, host(ip_address) AS ip_address, first_seen, last_seen, is_current
+		FROM host_ip_history
+		WHERE host_id = $1
+		ORDER BY is_current DESC, last_seen DESC, id DESC`
+
+	entries := make([]HostIPHistoryEntry, 0)
+	if err := r.db.SelectContext(ctx, &entries, query, hostID); err != nil {
+		return nil, sanitizeDBError("get host ip history", err)
+	}
+	return entries, nil
+}
+
+// GetHostMACConflicts returns all unresolved MAC conflicts recorded for a host.
+func (r *HostRepository) GetHostMACConflicts(
+	ctx context.Context, hostID uuid.UUID,
+) ([]HostMACConflict, error) {
+	if err := r.ensureHostExists(ctx, hostID); err != nil {
+		return nil, err
+	}
+
+	const query = `
+		SELECT host_id, reported_mac::text AS reported_mac, vendor, first_seen, last_seen
+		FROM host_mac_conflicts
+		WHERE host_id = $1
+		ORDER BY last_seen DESC, reported_mac`
+
+	conflicts := make([]HostMACConflict, 0)
+	if err := r.db.SelectContext(ctx, &conflicts, query, hostID); err != nil {
+		return nil, sanitizeDBError("get host mac conflicts", err)
+	}
+	return conflicts, nil
+}
+
+// ResolveHostMACConflict resolves a pending MAC conflict for hostID.
+//
+//   - same_host: updates the host's MAC (and vendor if available), records the
+//     MAC in host_known_macs, and deletes the conflict row.
+//   - new_host: vacates the incumbent host (status='gone', ip_vacated=true),
+//     creates a new host at that IP with the reported MAC/vendor, records its
+//     initial IP/MAC history, and deletes the conflict row.
+func (r *HostRepository) ResolveHostMACConflict(
+	ctx context.Context, hostID uuid.UUID, rawMAC, action string,
+) (*ResolveMACConflictResult, error) {
+	mac, err := normalizeMACParam(rawMAC)
+	if err != nil {
+		return nil, err
+	}
+	if action != MACConflictActionSameHost && action != MACConflictActionNewHost {
+		return nil, apierrors.NewScanError(
+			apierrors.CodeValidation, "action must be 'same_host' or 'new_host'")
+	}
+
+	tx, err := r.db.BeginTx(ctx)
+	if err != nil {
+		return nil, sanitizeDBError("begin resolve mac conflict", err)
+	}
+	defer rollbackTx(tx)
+
+	var ipStr string
+	var vacated bool
+	var oldMAC sql.NullString
+	const lockHost = `
+		SELECT host(ip_address), ip_vacated, mac_address::text
+		FROM hosts
+		WHERE id = $1
+		FOR UPDATE`
+	err = tx.QueryRowContext(ctx, lockHost, hostID).Scan(&ipStr, &vacated, &oldMAC)
+	if stderrors.Is(err, sql.ErrNoRows) {
+		return nil, apierrors.ErrNotFoundWithID("host", hostID.String())
+	}
+	if err != nil {
+		return nil, sanitizeDBError("lock host for conflict resolution", err)
+	}
+
+	var conflictVendor sql.NullString
+	const lockConflict = `
+		SELECT vendor
+		FROM host_mac_conflicts
+		WHERE host_id = $1 AND reported_mac = $2::macaddr
+		FOR UPDATE`
+	err = tx.QueryRowContext(ctx, lockConflict, hostID, mac).Scan(&conflictVendor)
+	if stderrors.Is(err, sql.ErrNoRows) {
+		return nil, apierrors.NewScanError(apierrors.CodeNotFound, "MAC conflict not found")
+	}
+	if err != nil {
+		return nil, sanitizeDBError("lock mac conflict", err)
+	}
+
+	vendor := strings.TrimSpace(conflictVendor.String)
+	if vendor == "" {
+		vendor = oui.VendorFor(mac)
+	}
+
+	var result *ResolveMACConflictResult
+	if action == MACConflictActionSameHost {
+		result, err = applySameHostResolution(ctx, tx, hostID, mac, vendor, oldMAC)
+	} else {
+		result, err = applyNewHostResolution(ctx, tx, hostID, ipStr, vacated, mac, vendor)
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := tx.ExecContext(ctx,
+		`DELETE FROM host_mac_conflicts WHERE host_id = $1 AND reported_mac = $2::macaddr`,
+		hostID, mac,
+	); err != nil {
+		return nil, sanitizeDBError("delete resolved mac conflict", err)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, sanitizeDBError("commit mac conflict resolution", err)
+	}
+	return result, nil
+}
+
+func applySameHostResolution(
+	ctx context.Context, tx *sqlx.Tx, hostID uuid.UUID, mac, vendor string, oldMAC sql.NullString,
+) (*ResolveMACConflictResult, error) {
+	if oldMAC.Valid && oldMAC.String != "" {
+		if err := upsertHostKnownMAC(ctx, tx, hostID, oldMAC.String); err != nil {
+			return nil, err
+		}
+	}
+	const updateHost = `
+		UPDATE hosts
+		SET mac_address = $2::macaddr,
+		    vendor      = COALESCE(NULLIF($3, ''), vendor)
+		WHERE id = $1`
+	if _, err := tx.ExecContext(ctx, updateHost, hostID, mac, vendor); err != nil {
+		return nil, sanitizeDBError("update host mac from conflict", err)
+	}
+	if err := upsertHostKnownMAC(ctx, tx, hostID, mac); err != nil {
+		return nil, err
+	}
+	return &ResolveMACConflictResult{
+		Action: MACConflictActionSameHost,
+		HostID: hostID,
+	}, nil
+}
+
+func applyNewHostResolution(
+	ctx context.Context, tx *sqlx.Tx, hostID uuid.UUID, ipStr string, vacated bool, mac, vendor string,
+) (*ResolveMACConflictResult, error) {
+	if vacated {
+		return nil, apierrors.ErrConflictWithReason("host", "host IP was already vacated")
+	}
+
+	// Refuse to create a duplicate host if another host already owns this MAC.
+	var existingOwner uuid.UUID
+	const findExistingOwner = `
+		SELECT h.id
+		FROM hosts h
+		WHERE h.id <> $1
+		  AND (h.mac_address = $2::macaddr
+		       OR EXISTS (SELECT 1 FROM host_known_macs m WHERE m.host_id = h.id AND m.mac_address = $2::macaddr))
+		ORDER BY h.id
+		LIMIT 1`
+	err := tx.QueryRowContext(ctx, findExistingOwner, hostID, mac).Scan(&existingOwner)
+	if err == nil {
+		return nil, apierrors.ErrConflictWithReason("host",
+			fmt.Sprintf("MAC %s already belongs to host %s; inspect or merge that host instead", mac, existingOwner))
+	}
+	if !stderrors.Is(err, sql.ErrNoRows) {
+		return nil, sanitizeDBError("check existing mac owner", err)
+	}
+
+	const vacateOld = `
+		UPDATE hosts
+		SET status = $2, ip_vacated = TRUE
+		WHERE id = $1`
+	if _, err := tx.ExecContext(ctx, vacateOld, hostID, HostStatusGone); err != nil {
+		return nil, sanitizeDBError("vacate incumbent host", err)
+	}
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE host_ip_history SET is_current = FALSE WHERE host_id = $1 AND is_current`,
+		hostID,
+	); err != nil {
+		return nil, sanitizeDBError("close incumbent ip history", err)
+	}
+
+	var newHostID uuid.UUID
+	const createNew = `
+		INSERT INTO hosts (ip_address, mac_address, vendor, status, first_seen, last_seen, discovery_count)
+		VALUES ($1::inet, $2::macaddr, NULLIF($3, ''), $4, NOW(), NOW(), 1)
+		RETURNING id`
+	if err := tx.QueryRowContext(ctx, createNew, ipStr, mac, vendor, HostStatusUp).Scan(&newHostID); err != nil {
+		return nil, sanitizeDBError("create replacement host", err)
+	}
+	if err := upsertHostIPHistory(ctx, tx, newHostID, ipStr, true); err != nil {
+		return nil, err
+	}
+	if err := upsertHostKnownMAC(ctx, tx, newHostID, mac); err != nil {
+		return nil, err
+	}
+
+	return &ResolveMACConflictResult{
+		Action:    MACConflictActionNewHost,
+		HostID:    hostID,
+		NewHostID: &newHostID,
+	}, nil
+}
+
+// hostDuplicateQuery matches hosts sharing strong identity signals (globally
+// administered unicast non-FHRP MAC, normalized mDNS/PTR name, SSH host key
+// fingerprint, or TLS certificate) while excluding pairs recorded in
+// host_dismissed_duplicates and dropping high-fanout MACs/certificates shared
+// by more than 2 other hosts (legacy proxy-ARP or shared wildcard/fleet certs).
+const hostDuplicateQuery = `
+	WITH my_macs(mac) AS MATERIALIZED (
+		SELECT mac FROM (
+			SELECT mac_address AS mac FROM hosts WHERE id = $1 AND mac_address IS NOT NULL
+			UNION
+			SELECT mac_address AS mac FROM host_known_macs WHERE host_id = $1
+		) raw_macs
+		WHERE mac NOT IN ('00:00:00:00:00:00', 'ff:ff:ff:ff:ff:ff')
+		  AND substr(mac::text, 2, 1) IN ('0', '4', '8', 'c')
+		  AND mac::text NOT LIKE '00:00:5e:00:01:%'
+		  AND mac::text NOT LIKE '00:00:5e:00:02:%'
+		  AND mac::text NOT LIKE '00:00:0c:07:ac:%'
+	),
+	my_names(val) AS MATERIALIZED (
+		SELECT val FROM (
+			SELECT lower(rtrim(btrim(mdns_name), '.')) AS val FROM hosts
+			WHERE id = $1 AND mdns_name IS NOT NULL
+			UNION
+			SELECT lower(rtrim(btrim(value), '.')) AS val FROM host_dns_records
+			WHERE host_id = $1 AND record_type = 'PTR'
+		) raw_names
+		WHERE val NOT IN ('', 'localhost', 'unknown', 'localhost.localdomain')
+		  AND val !~ '[[:space:]*:]|^[0-9.]+$'
+	),
+	my_ssh(val) AS MATERIALIZED (
+		SELECT DISTINCT fp FROM (
+			SELECT COALESCE(
+				substring(token FROM '^(SHA256:[A-Za-z0-9+/]{43})=?$'),
+				'MD5:' || substring(lower(token) FROM '^(?:md5:)?((?:[0-9a-f]{2}:){15}[0-9a-f]{2})$')
+			) AS fp
+			FROM (
+				SELECT substring(btrim(ssh_key_fingerprint) FROM
+					'^(?:[0-9]+[[:space:]]+)?([^[:space:]]+)(?:[[:space:]]+[(][A-Za-z0-9@._+-]+[)])?$') AS token
+				FROM port_banners
+				WHERE host_id = $1 AND ssh_key_fingerprint IS NOT NULL
+			) t
+		) parsed
+		WHERE fp IS NOT NULL
+	),
+	my_certs(val) AS MATERIALIZED (
+		SELECT DISTINCT format('CN=%s; issuer=%s; %s..%s', btrim(subject_cn), btrim(issuer),
+			not_before AT TIME ZONE 'UTC', not_after AT TIME ZONE 'UTC') AS val
+		FROM certificates
+		WHERE host_id = $1
+		  AND subject_cn ~ '[^[:space:]]' AND issuer ~ '[^[:space:]]' AND not_before < not_after
+	),
+	raw_matches(host_id, kind, value) AS (
+		SELECT h.id, 'mac', m.mac::text
+		FROM my_macs m
+		JOIN hosts h ON h.mac_address = m.mac
+		WHERE h.id <> $1
+		UNION
+		SELECT km.host_id, 'mac', m.mac::text
+		FROM my_macs m
+		JOIN host_known_macs km ON km.mac_address = m.mac
+		WHERE km.host_id <> $1
+		UNION
+		SELECT h.id, 'name', m.val
+		FROM my_names m
+		JOIN hosts h ON h.mdns_name IS NOT NULL AND lower(rtrim(btrim(h.mdns_name), '.')) = m.val
+		WHERE h.id <> $1
+		UNION
+		SELECT r.host_id, 'name', m.val
+		FROM my_names m
+		JOIN host_dns_records r ON r.record_type = 'PTR' AND lower(rtrim(btrim(r.value), '.')) = m.val
+		WHERE r.host_id <> $1
+		UNION
+		SELECT pb.host_id, 'ssh_key', m.val
+		FROM my_ssh m
+		JOIN port_banners pb ON pb.ssh_key_fingerprint IS NOT NULL
+		  AND COALESCE(
+			substring(
+				substring(btrim(pb.ssh_key_fingerprint) FROM
+					'^(?:[0-9]+[[:space:]]+)?([^[:space:]]+)(?:[[:space:]]+[(][A-Za-z0-9@._+-]+[)])?$')
+				FROM '^(SHA256:[A-Za-z0-9+/]{43})=?$'),
+			'MD5:' || substring(lower(
+				substring(btrim(pb.ssh_key_fingerprint) FROM
+					'^(?:[0-9]+[[:space:]]+)?([^[:space:]]+)(?:[[:space:]]+[(][A-Za-z0-9@._+-]+[)])?$'))
+				FROM '^(?:md5:)?((?:[0-9a-f]{2}:){15}[0-9a-f]{2})$')
+		  ) = m.val
+		WHERE pb.host_id <> $1
+		UNION
+		SELECT c.host_id, 'certificate', m.val
+		FROM my_certs m
+		JOIN certificates c
+		  ON c.subject_cn ~ '[^[:space:]]' AND c.issuer ~ '[^[:space:]]' AND c.not_before < c.not_after
+		  AND format('CN=%s; issuer=%s; %s..%s', btrim(c.subject_cn), btrim(c.issuer),
+			c.not_before AT TIME ZONE 'UTC', c.not_after AT TIME ZONE 'UTC') = m.val
+		WHERE c.host_id <> $1
+	),
+	filtered_matches AS (
+		SELECT host_id, kind, value
+		FROM (
+			SELECT host_id, kind, value,
+			       COUNT(*) OVER (PARTITION BY kind, value) AS match_count
+			FROM raw_matches
+		) counted
+		WHERE kind NOT IN ('mac', 'certificate') OR match_count <= 2
+	),
+	shared AS (
+		SELECT host_id, kind, array_agg(DISTINCT value ORDER BY value) AS vals
+		FROM filtered_matches
+		GROUP BY host_id, kind
+	),
+	grouped AS (
+		SELECT s.host_id,
+		       COUNT(*) AS signal_count,
+		       json_agg(json_build_object('kind', s.kind, 'values', s.vals) ORDER BY s.kind) AS signals
+		FROM shared s
+		WHERE NOT EXISTS (
+			SELECT 1 FROM host_dismissed_duplicates d
+			WHERE d.host_low = LEAST($1, s.host_id) AND d.host_high = GREATEST($1, s.host_id)
+		)
+		GROUP BY s.host_id
+	)
+	SELECT h.id, host(h.ip_address), h.ip_vacated, h.hostname, h.custom_name,
+	       h.mac_address::text, h.vendor, h.status, h.first_seen, h.last_seen, g.signals
+	FROM grouped g
+	JOIN hosts h ON h.id = g.host_id
+	ORDER BY g.signal_count DESC, h.last_seen DESC, h.id
+	LIMIT 25`
+
+// GetHostDuplicates returns other hosts sharing strong identity signals with hostID.
+func (r *HostRepository) GetHostDuplicates(
+	ctx context.Context, hostID uuid.UUID,
+) ([]HostDuplicateMatch, error) {
+	if err := r.ensureHostExists(ctx, hostID); err != nil {
+		return nil, err
+	}
+
+	rows, err := r.db.QueryContext(ctx, hostDuplicateQuery, hostID)
+	if err != nil {
+		return nil, sanitizeDBError("get host duplicates", err)
+	}
+	defer closeRows(rows)
+
+	matches := make([]HostDuplicateMatch, 0)
+	for rows.Next() {
+		var m HostDuplicateMatch
+		var signalsRaw []byte
+		if err := rows.Scan(
+			&m.HostID, &m.IPAddress, &m.IPVacated, &m.Hostname, &m.CustomName,
+			&m.MACAddress, &m.Vendor, &m.Status, &m.FirstSeen, &m.LastSeen, &signalsRaw,
+		); err != nil {
+			return nil, fmt.Errorf("scan host duplicate: %w", err)
+		}
+		if err := json.Unmarshal(signalsRaw, &m.Signals); err != nil {
+			return nil, fmt.Errorf("decode host duplicate signals: %w", err)
+		}
+		matches = append(matches, m)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate host duplicates: %w", err)
+	}
+	return matches, nil
+}
+
+// DismissHostDuplicate hides a duplicate suggestion for the pair (hostID, otherID).
+func (r *HostRepository) DismissHostDuplicate(
+	ctx context.Context, hostID, otherID uuid.UUID,
+) error {
+	if hostID == otherID {
+		return apierrors.NewScanError(apierrors.CodeValidation, "cannot dismiss a host against itself")
+	}
+	if err := r.ensureHostExists(ctx, hostID); err != nil {
+		return err
+	}
+	if err := r.ensureHostExists(ctx, otherID); err != nil {
+		return err
+	}
+
+	low, high := orderedUUIDs(hostID, otherID)
+	const query = `
+		INSERT INTO host_dismissed_duplicates (host_low, host_high)
+		VALUES ($1, $2)
+		ON CONFLICT (host_low, host_high) DO NOTHING`
+	if _, err := r.db.ExecContext(ctx, query, low, high); err != nil {
+		return sanitizeDBError("dismiss host duplicate", err)
+	}
+	return nil
+}
+
+// MergeHosts merges sourceID into targetID in one transaction and deletes sourceID.
+// Rows are locked in ascending UUID order; if a concurrent discovery sweep locks
+// the same two rows by IP then mover in the opposite order, PostgreSQL deadlock
+// detection aborts one transaction cleanly (discovery logs and skips the sighting).
+func (r *HostRepository) MergeHosts(
+	ctx context.Context, targetID, sourceID uuid.UUID,
+) (*MergeHostResult, error) {
+	if targetID == sourceID {
+		return nil, apierrors.NewScanError(apierrors.CodeValidation, "cannot merge a host into itself")
+	}
+
+	tx, err := r.db.BeginTx(ctx)
+	if err != nil {
+		return nil, sanitizeDBError("begin merge hosts", err)
+	}
+	defer rollbackTx(tx)
+
+	target, source, err := lockMergePair(ctx, tx, targetID, sourceID)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := mergeHostHistoryAndMACs(ctx, tx, target, source); err != nil {
+		return nil, err
+	}
+	if err := mergeHostChildTables(ctx, tx, targetID, sourceID); err != nil {
+		return nil, err
+	}
+	if err := mergeHostScalarFields(ctx, tx, target, source); err != nil {
+		return nil, err
+	}
+
+	if _, err := tx.ExecContext(ctx, `DELETE FROM hosts WHERE id = $1`, sourceID); err != nil {
+		return nil, sanitizeDBError("delete merged source host", err)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, sanitizeDBError("commit merge hosts", err)
+	}
+	return &MergeHostResult{
+		TargetHostID: targetID,
+		SourceHostID: sourceID,
+	}, nil
+}
+
+type mergeHostRow struct {
+	id        uuid.UUID
+	ip        string
+	ipVacated bool
+	mac       sql.NullString
+	status    string
+}
+
+func lockMergePair(
+	ctx context.Context, tx *sqlx.Tx, targetID, sourceID uuid.UUID,
+) (target, source mergeHostRow, err error) {
+	low, high := orderedUUIDs(targetID, sourceID)
+	const query = `
+		SELECT id, host(ip_address), ip_vacated, mac_address::text, status
+		FROM hosts
+		WHERE id IN ($1, $2)
+		ORDER BY id
+		FOR UPDATE`
+	rows, err := tx.QueryContext(ctx, query, low, high)
+	if err != nil {
+		return target, source, sanitizeDBError("lock hosts for merge", err)
+	}
+	defer closeRows(rows)
+
+	var foundTarget, foundSource bool
+	for rows.Next() {
+		var row mergeHostRow
+		if err := rows.Scan(&row.id, &row.ip, &row.ipVacated, &row.mac, &row.status); err != nil {
+			return target, source, fmt.Errorf("scan merge host: %w", err)
+		}
+		switch row.id {
+		case targetID:
+			target = row
+			foundTarget = true
+		case sourceID:
+			source = row
+			foundSource = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return target, source, fmt.Errorf("iterate merge hosts: %w", err)
+	}
+	if !foundTarget {
+		return target, source, apierrors.ErrNotFoundWithID("host", targetID.String())
+	}
+	if !foundSource {
+		return target, source, apierrors.ErrNotFoundWithID("host", sourceID.String())
+	}
+	return target, source, nil
+}
+
+func mergeHostHistoryAndMACs(
+	ctx context.Context, tx *sqlx.Tx, target, source mergeHostRow,
+) error {
+	// Ensure both hosts' current IPs exist in IP history before folding.
+	if err := upsertHostIPHistory(ctx, tx, target.id, target.ip, !target.ipVacated); err != nil {
+		return err
+	}
+	if err := upsertHostIPHistory(ctx, tx, source.id, source.ip, false); err != nil {
+		return err
+	}
+
+	const copyIPHistory = `
+		INSERT INTO host_ip_history (host_id, ip_address, first_seen, last_seen, is_current)
+		SELECT $1, ip_address, first_seen, last_seen, FALSE
+		FROM host_ip_history
+		WHERE host_id = $2
+		ON CONFLICT (host_id, ip_address) DO UPDATE SET
+			first_seen = LEAST(host_ip_history.first_seen, EXCLUDED.first_seen),
+			last_seen  = GREATEST(host_ip_history.last_seen, EXCLUDED.last_seen)`
+	if _, err := tx.ExecContext(ctx, copyIPHistory, target.id, source.id); err != nil {
+		return sanitizeDBError("merge host ip history", err)
+	}
+
+	if source.mac.Valid && source.mac.String != "" {
+		if err := upsertHostKnownMAC(ctx, tx, target.id, source.mac.String); err != nil {
+			return err
+		}
+	}
+	const copyMACs = `
+		INSERT INTO host_known_macs (host_id, mac_address, first_seen, last_seen)
+		SELECT $1, mac_address, first_seen, last_seen
+		FROM host_known_macs
+		WHERE host_id = $2
+		ON CONFLICT (host_id, mac_address) DO UPDATE SET
+			first_seen = LEAST(host_known_macs.first_seen, EXCLUDED.first_seen),
+			last_seen  = GREATEST(host_known_macs.last_seen, EXCLUDED.last_seen)`
+	if _, err := tx.ExecContext(ctx, copyMACs, target.id, source.id); err != nil {
+		return sanitizeDBError("merge host known macs", err)
+	}
+	return nil
+}
+
+func mergeHostChildTables(ctx context.Context, tx *sqlx.Tx, targetID, sourceID uuid.UUID) error {
+	statements := []struct {
+		name  string
+		query string
+	}{
+		{
+			name: "merge port scans",
+			query: `UPDATE port_scans s SET host_id = $1
+				WHERE s.host_id = $2 AND NOT EXISTS (
+					SELECT 1 FROM port_scans t
+					WHERE t.host_id = $1 AND t.job_id = s.job_id
+					  AND t.port = s.port AND t.protocol = s.protocol
+				)`,
+		},
+		{
+			name: "merge certificates",
+			query: `UPDATE certificates s SET host_id = $1
+				WHERE s.host_id = $2 AND NOT EXISTS (
+					SELECT 1 FROM certificates t WHERE t.host_id = $1 AND t.port = s.port
+				)`,
+		},
+		{
+			name: "merge port banners",
+			query: `UPDATE port_banners s SET host_id = $1
+				WHERE s.host_id = $2 AND NOT EXISTS (
+					SELECT 1 FROM port_banners t
+					WHERE t.host_id = $1 AND t.port = s.port AND t.protocol = s.protocol
+				)`,
+		},
+		{
+			name: "merge snmp data",
+			query: `UPDATE host_snmp_data SET host_id = $1
+				WHERE host_id = $2 AND NOT EXISTS (
+					SELECT 1 FROM host_snmp_data WHERE host_id = $1
+				)`,
+		},
+		{
+			name: "merge scan timings",
+			query: `UPDATE host_scan_timings s SET host_id = $1
+				WHERE s.host_id = $2 AND NOT EXISTS (
+					SELECT 1 FROM host_scan_timings t WHERE t.host_id = $1 AND t.job_id = s.job_id
+				)`,
+		},
+		{
+			name: "merge group memberships",
+			query: `INSERT INTO host_group_members (group_id, host_id)
+				SELECT group_id, $1 FROM host_group_members WHERE host_id = $2
+				ON CONFLICT DO NOTHING`,
+		},
+		{
+			name: "merge device suggestions",
+			query: `INSERT INTO device_suggestions (
+					host_id, device_id, confidence_score, confidence_reason, dismissed, created_at
+				)
+				SELECT $1, device_id, confidence_score, confidence_reason, dismissed, created_at
+				FROM device_suggestions WHERE host_id = $2
+				ON CONFLICT (host_id, device_id) DO NOTHING`,
+		},
+		{name: "merge dns records", query: `UPDATE host_dns_records SET host_id = $1 WHERE host_id = $2`},
+		{name: "merge host history", query: `UPDATE host_history SET host_id = $1 WHERE host_id = $2`},
+		{name: "merge status events", query: `UPDATE host_status_events SET host_id = $1 WHERE host_id = $2`},
+		{name: "merge timeout events", query: `UPDATE host_timeout_events SET host_id = $1 WHERE host_id = $2`},
+		{name: "merge alert rules", query: `UPDATE alert_rules SET host_id = $1 WHERE host_id = $2`},
+	}
+	// Source's pending host_mac_conflicts and host_dismissed_duplicates rows
+	// intentionally cascade-delete when the source host row is removed.
+
+	for _, stmt := range statements {
+		if _, err := tx.ExecContext(ctx, stmt.query, targetID, sourceID); err != nil {
+			return sanitizeDBError(stmt.name, err)
+		}
+	}
+	return nil
+}
+
+func mergeHostScalarFields(
+	ctx context.Context, tx *sqlx.Tx, target, source mergeHostRow,
+) error {
+	// If target's IP was vacated while source holds an active IP, transfer the
+	// active IP onto target (vacate source first to satisfy the unique index).
+	adoptSourceIP := target.ipVacated && !source.ipVacated
+	if adoptSourceIP {
+		if _, err := tx.ExecContext(ctx, `UPDATE hosts SET ip_vacated = TRUE WHERE id = $1`, source.id); err != nil {
+			return sanitizeDBError("vacate source before ip transfer", err)
+		}
+	}
+
+	const mergeRow = `
+		UPDATE hosts t SET
+			ip_address  = CASE WHEN $3 THEN s.ip_address ELSE t.ip_address END,
+			ip_vacated  = CASE WHEN $3 THEN FALSE ELSE t.ip_vacated END,
+			status      = CASE WHEN $3 THEN s.status ELSE t.status END,
+			hostname    = COALESCE(NULLIF(t.hostname, ''), s.hostname),
+			hostname_source = CASE
+				WHEN COALESCE(t.hostname, '') <> '' THEN t.hostname_source
+				ELSE s.hostname_source
+			END,
+			custom_name = COALESCE(NULLIF(t.custom_name, ''), s.custom_name),
+			mdns_name   = COALESCE(NULLIF(t.mdns_name, ''), s.mdns_name),
+			mac_address = COALESCE(t.mac_address, s.mac_address),
+			vendor      = COALESCE(NULLIF(t.vendor, ''), s.vendor),
+			device_id   = COALESCE(t.device_id, s.device_id),
+			ignore_scanning         = (t.ignore_scanning OR s.ignore_scanning),
+			exclude_scheduled_scans = (t.exclude_scheduled_scans OR s.exclude_scheduled_scans),
+			notes       = CASE
+				WHEN COALESCE(t.notes, '') = '' THEN s.notes
+				WHEN COALESCE(s.notes, '') = '' OR t.notes = s.notes THEN t.notes
+				ELSE t.notes || E'\n\n' || s.notes
+			END,
+			tags = COALESCE(
+				(SELECT array_agg(DISTINCT tag ORDER BY tag) FROM unnest(t.tags || s.tags) AS tag),
+				'{}'::text[]
+			),
+			first_seen      = LEAST(t.first_seen, s.first_seen),
+			last_seen       = GREATEST(t.last_seen, s.last_seen),
+			discovery_count = COALESCE(t.discovery_count, 0) + COALESCE(s.discovery_count, 0),
+			os_family       = COALESCE(NULLIF(t.os_family, ''), s.os_family),
+			os_name         = CASE WHEN COALESCE(t.os_family, '') = '' THEN s.os_name ELSE t.os_name END,
+			os_version      = CASE WHEN COALESCE(t.os_family, '') = '' THEN s.os_version ELSE t.os_version END,
+			os_confidence   = CASE WHEN COALESCE(t.os_family, '') = '' THEN s.os_confidence ELSE t.os_confidence END,
+			os_detected_at  = CASE WHEN COALESCE(t.os_family, '') = '' THEN s.os_detected_at ELSE t.os_detected_at END,
+			os_method       = CASE WHEN COALESCE(t.os_family, '') = '' THEN s.os_method ELSE t.os_method END,
+			os_details      = CASE WHEN COALESCE(t.os_family, '') = '' THEN s.os_details ELSE t.os_details END,
+			os_source       = CASE WHEN COALESCE(t.os_family, '') = '' THEN s.os_source ELSE t.os_source END,
+			device_type     = CASE
+				WHEN COALESCE(t.device_type, '') IN ('', 'unknown') THEN s.device_type
+				ELSE t.device_type
+			END,
+			device_type_source = CASE
+				WHEN COALESCE(t.device_type, '') IN ('', 'unknown') THEN s.device_type_source
+				ELSE t.device_type_source
+			END,
+			device_type_confidence = CASE
+				WHEN COALESCE(t.device_type, '') IN ('', 'unknown') THEN s.device_type_confidence
+				ELSE t.device_type_confidence
+			END,
+			device_type_evidence = CASE
+				WHEN COALESCE(t.device_type, '') IN ('', 'unknown') THEN s.device_type_evidence
+				ELSE t.device_type_evidence
+			END
+		FROM hosts s
+		WHERE t.id = $1 AND s.id = $2`
+	if _, err := tx.ExecContext(ctx, mergeRow, target.id, source.id, adoptSourceIP); err != nil {
+		return sanitizeDBError("merge host metadata", err)
+	}
+
+	if adoptSourceIP {
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE host_ip_history SET is_current = (ip_address = $2::inet) WHERE host_id = $1`,
+			target.id, source.ip,
+		); err != nil {
+			return sanitizeDBError("mark adopted ip current", err)
+		}
+	}
+
+	if source.mac.Valid && source.mac.String != "" {
+		if _, err := tx.ExecContext(ctx,
+			`DELETE FROM host_mac_conflicts WHERE host_id = $1 AND reported_mac = $2::macaddr`,
+			target.id, source.mac.String,
+		); err != nil {
+			return sanitizeDBError("clear resolved conflict on merge", err)
+		}
+	}
+	return nil
+}
+
+func (r *HostRepository) ensureHostExists(ctx context.Context, id uuid.UUID) error {
+	var exists bool
+	const q = `SELECT EXISTS(SELECT 1 FROM hosts WHERE id = $1)`
+	if err := r.db.QueryRowContext(ctx, q, id).Scan(&exists); err != nil {
+		return sanitizeDBError("check host existence", err)
+	}
+	if !exists {
+		return apierrors.ErrNotFoundWithID("host", id.String())
+	}
+	return nil
+}
+
+func upsertHostIPHistory(
+	ctx context.Context, q sqlx.ExtContext, hostID uuid.UUID, ipStr string, isCurrent bool,
+) error {
+	const query = `
+		INSERT INTO host_ip_history (host_id, ip_address, first_seen, last_seen, is_current)
+		VALUES ($1, $2::inet, NOW(), NOW(), $3)
+		ON CONFLICT (host_id, ip_address) DO UPDATE SET
+			last_seen  = NOW(),
+			is_current = CASE WHEN EXCLUDED.is_current THEN TRUE ELSE host_ip_history.is_current END`
+	if _, err := q.ExecContext(ctx, query, hostID, ipStr, isCurrent); err != nil {
+		return sanitizeDBError("upsert host ip history", err)
+	}
+	return nil
+}
+
+func upsertHostKnownMAC(
+	ctx context.Context, q sqlx.ExtContext, hostID uuid.UUID, mac string,
+) error {
+	const query = `
+		INSERT INTO host_known_macs (host_id, mac_address, first_seen, last_seen)
+		VALUES ($1, $2::macaddr, NOW(), NOW())
+		ON CONFLICT (host_id, mac_address) DO UPDATE SET last_seen = NOW()`
+	if _, err := q.ExecContext(ctx, query, hostID, mac); err != nil {
+		return sanitizeDBError("upsert host known mac", err)
+	}
+	return nil
+}
+
+const macAddrByteLen = 6
+
+func normalizeMACParam(raw string) (string, error) {
+	hw, err := net.ParseMAC(strings.TrimSpace(raw))
+	if err != nil || len(hw) != macAddrByteLen {
+		return "", apierrors.NewScanError(apierrors.CodeValidation, fmt.Sprintf("invalid MAC address %q", raw))
+	}
+	return strings.ToLower(hw.String()), nil
+}
+
+func orderedUUIDs(a, b uuid.UUID) (low, high uuid.UUID) {
+	if a.String() < b.String() {
+		return a, b
+	}
+	return b, a
+}

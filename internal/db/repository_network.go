@@ -311,11 +311,11 @@ func (r *NetworkRepository) InsertNetwork(
 		UPDATE networks
 		SET
 			host_count = (
-				SELECT COUNT(*) FROM hosts WHERE ip_address <<= $1
+				SELECT COUNT(*) FROM hosts WHERE NOT ip_vacated AND ip_address <<= $1
 			),
 			active_host_count = (
 				SELECT COUNT(*) FROM hosts
-				WHERE ip_address <<= $1 AND status = 'up'
+				WHERE NOT ip_vacated AND ip_address <<= $1 AND status = 'up'
 			),
 			updated_at = NOW()
 		WHERE id = $2
@@ -351,11 +351,11 @@ func (r *NetworkRepository) UpdateNetwork(
 			is_active = $6,
 			scan_enabled = $7,
 			host_count = (
-				SELECT COUNT(*) FROM hosts WHERE ip_address <<= $3::cidr
+				SELECT COUNT(*) FROM hosts WHERE NOT ip_vacated AND ip_address <<= $3::cidr
 			),
 			active_host_count = (
 				SELECT COUNT(*) FROM hosts
-				WHERE ip_address <<= $3::cidr AND status = 'up'
+				WHERE NOT ip_vacated AND ip_address <<= $3::cidr AND status = 'up'
 			),
 			updated_at = NOW()
 		WHERE id = $1
