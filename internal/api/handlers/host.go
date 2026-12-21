@@ -122,6 +122,10 @@ type HostUpdateRequest struct {
 	Active *bool `json:"active,omitempty"`
 	// ExcludeScheduledScans skips scheduled scans and scheduled Smart scans only.
 	ExcludeScheduledScans *bool `json:"exclude_scheduled_scans,omitempty"`
+	// IsVIP marks a floating address whose backing MAC may change during failover.
+	IsVIP *bool `json:"is_vip,omitempty"`
+	// VIPReason records why the address floats. An empty string clears it.
+	VIPReason *string `json:"vip_reason,omitempty" maxLength:"10000"`
 	// Notes sets the free-form host notes; an empty string clears them.
 	Notes *string `json:"notes,omitempty" maxLength:"10000"`
 
@@ -198,6 +202,11 @@ type HostResponse struct {
 	IgnoreScanning bool `json:"ignore_scanning"`
 	// ExcludeScheduledScans applies only when the scheduler selects targets.
 	ExcludeScheduledScans bool `json:"exclude_scheduled_scans"`
+	// IsVIP disables MAC conflict alerts and MAC-based host and device matching.
+	IsVIP     bool    `json:"is_vip"`
+	VIPReason *string `json:"vip_reason,omitempty"`
+	// VIPHint is advisory evidence on host detail. It never sets IsVIP.
+	VIPHint string `json:"vip_hint,omitempty"`
 	// IPVacated is true when another host took over this host's last known IP.
 	IPVacated bool `json:"ip_vacated"`
 	// DiscoveryMethod is how the host was first found.
@@ -486,7 +495,7 @@ func (h *HostHandler) UpdateHost(w http.ResponseWriter, r *http.Request) {
 			// compatibility fields, instead of failing in the DB layer.
 			if hostUpdateIsEmpty(&input) {
 				return db.UpdateHostInput{}, errors.NewScanError(errors.CodeValidation,
-					"no updatable fields in request (expected hostname, os, os_version, tags, active or notes)")
+					"no updatable fields in request")
 			}
 			return input, nil
 		},
@@ -1226,7 +1235,8 @@ func (h *HostHandler) requestToCreateHost(req *HostRequest) db.CreateHostInput {
 // hostUpdateIsEmpty reports whether input would leave the host unchanged.
 func hostUpdateIsEmpty(input *db.UpdateHostInput) bool {
 	return input.Hostname == nil && input.OSFamily == nil && input.OSName == nil &&
-		input.Tags == nil && input.IgnoreScanning == nil && input.Notes == nil && input.ExcludeScheduledScans == nil
+		input.Tags == nil && input.IgnoreScanning == nil && input.Notes == nil && input.ExcludeScheduledScans == nil &&
+		input.IsVIP == nil && input.VIPReason == nil
 }
 
 // validateHostUpdateRequest enforces the same length limits as host creation
@@ -1240,6 +1250,9 @@ func validateHostUpdateRequest(req *HostUpdateRequest) error {
 	}
 	if req.OSVersion != nil && len(*req.OSVersion) > maxOSInfoLength {
 		return fmt.Errorf("OS version too long (max %d characters)", maxOSInfoLength)
+	}
+	if req.VIPReason != nil && utf8.RuneCountInString(*req.VIPReason) > maxHostNotesLength {
+		return fmt.Errorf("VIP reason too long (max %d characters)", maxHostNotesLength)
 	}
 	if req.Notes != nil && utf8.RuneCountInString(*req.Notes) > maxHostNotesLength {
 		return fmt.Errorf("notes too long (max %d characters)", maxHostNotesLength)
@@ -1258,6 +1271,8 @@ func (h *HostHandler) requestToUpdateHost(req *HostUpdateRequest) db.UpdateHostI
 		Tags:                  req.Tags,
 		Notes:                 req.Notes,
 		ExcludeScheduledScans: req.ExcludeScheduledScans,
+		IsVIP:                 req.IsVIP,
+		VIPReason:             req.VIPReason,
 	}
 	// Empty OS strings have always meant "leave unchanged"; keep that.
 	if req.OS != nil && *req.OS != "" {
@@ -1388,6 +1403,9 @@ func (h *HostHandler) hostToResponse(host *db.Host) HostResponse {
 		MDNSOSXVersion:        host.MDNSOSXVersion,
 		IgnoreScanning:        host.IgnoreScanning,
 		ExcludeScheduledScans: host.ExcludeScheduledScans,
+		IsVIP:                 host.IsVIP,
+		VIPReason:             host.VIPReason,
+		VIPHint:               host.VIPHint,
 		IPVacated:             host.IPVacated,
 		Banners:               []*db.PortBanner{},
 		Certificates:          []*db.Certificate{},

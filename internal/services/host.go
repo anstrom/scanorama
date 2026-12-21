@@ -153,7 +153,8 @@ func (s *HostService) manualOSFromUpdate(
 func updateInputIsEmpty(input db.UpdateHostInput) bool {
 	return input.Hostname == nil && input.Vendor == nil && input.OSFamily == nil && input.OSName == nil &&
 		input.OSVersion == nil && input.IgnoreScanning == nil && input.Status == nil && input.Tags == nil &&
-		input.Notes == nil && input.ExcludeScheduledScans == nil
+		input.Notes == nil && input.ExcludeScheduledScans == nil &&
+		input.IsVIP == nil && input.VIPReason == nil
 }
 
 // UpdateCustomName sets or clears the user-defined display-name override for

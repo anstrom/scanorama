@@ -3697,6 +3697,8 @@ export interface components {
             ip_address?: string;
             /** @description IPVacated is true when another host took over this host's last known IP. */
             ip_vacated?: boolean;
+            /** @description IsVIP disables MAC conflict alerts and MAC-based host and device matching. */
+            is_vip?: boolean;
             knowledge_score?: number;
             last_scan_id?: number;
             last_seen?: string;
@@ -3774,6 +3776,9 @@ export interface components {
             timeout_count?: number;
             updated_at?: string;
             vendor?: string;
+            /** @description VIPHint is advisory evidence on host detail. It never sets IsVIP. */
+            vip_hint?: string;
+            vip_reason?: string;
         };
         "handlers.HostUpdateRequest": {
             /** @description Active toggles scanning (ignore_scanning = !active). */
@@ -3789,6 +3794,8 @@ export interface components {
              *     is immutable.
              */
             ip_address?: string;
+            /** @description IsVIP marks a floating address whose backing MAC may change during failover. */
+            is_vip?: boolean;
             metadata?: {
                 [key: string]: string;
             };
@@ -3806,6 +3813,8 @@ export interface components {
             os_version?: string;
             /** @description Tags replaces the tag list; an empty list clears it. */
             tags?: string[];
+            /** @description VIPReason records why the address floats. An empty string clears it. */
+            vip_reason?: string;
         };
         "handlers.JobInfo": {
             duration?: number;

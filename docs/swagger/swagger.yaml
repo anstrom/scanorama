@@ -1847,6 +1847,10 @@ definitions:
         description: IPVacated is true when another host took over this host's last
           known IP.
         type: boolean
+      is_vip:
+        description: IsVIP disables MAC conflict alerts and MAC-based host and device
+          matching.
+        type: boolean
       knowledge_score:
         type: integer
       last_scan_id:
@@ -1972,6 +1976,11 @@ definitions:
         type: string
       vendor:
         type: string
+      vip_hint:
+        description: VIPHint is advisory evidence on host detail. It never sets IsVIP.
+        type: string
+      vip_reason:
+        type: string
     type: object
   handlers.HostUpdateRequest:
     properties:
@@ -1993,6 +2002,10 @@ definitions:
           shape; hosts have no stored description (notes replace it) and the IP
           is immutable.
         type: string
+      is_vip:
+        description: IsVIP marks a floating address whose backing MAC may change during
+          failover.
+        type: boolean
       metadata:
         additionalProperties:
           type: string
@@ -2017,6 +2030,11 @@ definitions:
         items:
           type: string
         type: array
+      vip_reason:
+        description: VIPReason records why the address floats. An empty string clears
+          it.
+        maxLength: 10000
+        type: string
     type: object
   handlers.JobInfo:
     properties:
