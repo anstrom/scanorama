@@ -6,7 +6,9 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider, useQuery } from "@tanstack/react-query";
+import { ApiError } from "../api/errors";
+import { createQueryClient } from "../api/query-client";
 
 vi.mock("../api/session", () => ({
   checkSession: vi.fn(),
@@ -138,5 +140,55 @@ describe("SignInModal", () => {
       "/api/v1/auth/oidc/login?remember=true",
     );
     vi.unstubAllGlobals();
+  });
+});
+
+describe("SignInModal with a request in flight when the session expired", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockCheck.mockResolvedValue(undefined);
+    resetAuthForTests();
+  });
+
+  it("refetches with the new session instead of keeping the stale 401", async () => {
+    // The first request left before the session expired and is still pending
+    // when the user signs back in; the second is the refetch after sign-in.
+    let failStale!: (err: unknown) => void;
+    const queryFn = vi
+      .fn()
+      .mockImplementationOnce(
+        () => new Promise((_resolve, reject) => (failStale = reject)),
+      )
+      .mockResolvedValue("fresh data");
+
+    function Probe() {
+      const { data, isError } = useQuery({ queryKey: ["protected"], queryFn });
+      return <p>{isError ? "failed" : (data ?? "loading")}</p>;
+    }
+
+    mockSignIn.mockImplementation(async () => {
+      markSignedIn();
+      return { ok: true };
+    });
+    act(() => markAuthRequired());
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <Probe />
+        <SignInModal />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(queryFn).toHaveBeenCalledTimes(1));
+
+    submitKey("sk_good");
+    await waitFor(() => expect(queryFn).toHaveBeenCalledTimes(2));
+
+    // The stale request now comes back 401. It must not decide the outcome.
+    await act(async () => {
+      failStale(new ApiError(401, null));
+    });
+
+    expect(await screen.findByText("fresh data")).toBeInTheDocument();
+    expect(screen.queryByText("failed")).not.toBeInTheDocument();
+    expect(queryFn).toHaveBeenCalledTimes(2);
   });
 });
