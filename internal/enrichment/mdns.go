@@ -106,11 +106,9 @@ func (e *MDNSEnricher) Enrich(ctx context.Context, ip string) (db.MDNSInfo, erro
 		}
 	}
 
-	// Some responders include service TXT records with the reverse answer.
 	if info.Name != "" {
-		records = append(records, e.serviceRecords(ctx, target, info.Name)...)
+		readModel(e.serviceRecords(ctx, target, info.Name, records), &info)
 	}
-	readModel(records, &info)
 	return info, nil
 }
 
@@ -130,39 +128,130 @@ func (e *MDNSEnricher) query(ctx context.Context, target, name string, qtype uin
 	return append(resp.Answer, resp.Extra...)
 }
 
-func (e *MDNSEnricher) serviceRecords(ctx context.Context, target, name string) []dns.RR {
+// A sleep proxy may include records for other hosts in the reverse reply.
+// Only trust a host label or an instance explicitly tied to this host by SRV.
+func reverseTXT(records []dns.RR, label, fqdn string) []dns.RR {
+	var result []dns.RR
+	for _, rr := range records {
+		txt, ok := rr.(*dns.TXT)
+		if !ok {
+			continue
+		}
+		name := txt.Hdr.Name
+		target := srvTarget(records, name)
+		if strings.EqualFold(target, fqdn) {
+			result = append(result, txt)
+		} else if target == "" && (strings.EqualFold(name, label+deviceInfoService) ||
+			strings.EqualFold(name, label+airPlayService) || strings.EqualFold(name, label+raopService)) {
+			result = append(result, txt)
+		}
+	}
+	return result
+}
+
+func (e *MDNSEnricher) serviceRecords(ctx context.Context, target, name string, reverse []dns.RR) []dns.RR {
 	ctx, cancel := context.WithTimeout(ctx, e.serviceTimeout)
 	defer cancel()
 
-	// Device-info often exists only under the host label. AirPlay and RAOP
-	// instance names can differ from the host name, so ask for their PTRs.
-	label := name[:len(name)-len(".local")]
+	fqdn := dns.Fqdn(name)
+	label := name[:len(name)-len(".local")] + "."
+	records := reverseTXT(reverse, label, fqdn)
 	var direct, airplay, raop []dns.RR
 	var wg sync.WaitGroup
-	wg.Go(func() { airplay = e.browseService(ctx, target, airPlayService) })
-	wg.Go(func() { raop = e.browseService(ctx, target, raopService) })
-	direct = e.query(ctx, target, label+"."+deviceInfoService, dns.TypeTXT)
+	wg.Go(func() {
+		instance, extra := e.browseService(ctx, target, raopService, fqdn)
+		raop = e.instanceTXT(ctx, target, instance, extra)
+	})
+
+	// A silent host-label lookup must not consume the friendly-name budget.
+	// Keep listening for a late direct response even after starting fallback.
+	directDone := make(chan struct{})
+	deadline, _ := ctx.Deadline()
+	halfway := time.After(time.Until(deadline) / 2)
+	wg.Go(func() {
+		defer close(directDone)
+		direct = e.instanceTXT(ctx, target, label+deviceInfoService, nil)
+	})
+	instance, extra := e.browseService(ctx, target, airPlayService, fqdn)
+	wg.Go(func() { airplay = e.instanceTXT(ctx, target, instance, extra) })
+
+	var friendly []dns.RR
+	if instance != "" && !strings.EqualFold(instance, label+airPlayService) {
+		var info db.MDNSInfo
+		readModel(matchingTXT(records, label+deviceInfoService), &info)
+		select {
+		case <-directDone:
+			readModel(direct, &info)
+		case <-halfway:
+		}
+		if info.Model == "" || info.OSXVersion == "" {
+			owner := instance[:len(instance)-len(airPlayService)] + deviceInfoService
+			friendly = e.instanceTXT(ctx, target, owner, extra)
+		}
+	}
 	wg.Wait()
-	return append(append(direct, airplay...), raop...)
+	records = append(records, direct...)
+	records = append(records, friendly...)
+	records = append(records, airplay...)
+	return append(records, raop...)
 }
 
-// browseService follows at most one instance, and only when the PTR response
-// didn't already include its TXT record.
-func (e *MDNSEnricher) browseService(ctx context.Context, target, service string) []dns.RR {
+// browseService prefers an SRV match regardless of PTR order. Without SRV,
+// accept a single unambiguous PTR, never a known proxy target.
+func (e *MDNSEnricher) browseService(ctx context.Context, target, service, fqdn string) (string, []dns.RR) {
 	records := e.query(ctx, target, service, dns.TypePTR)
+	var candidate string
+	var ambiguous bool
 	for _, rr := range records {
 		ptr, ok := rr.(*dns.PTR)
 		if !ok || !strings.EqualFold(ptr.Hdr.Name, service) || !isInstance(ptr.Ptr, service) {
 			continue
 		}
-		for _, extra := range records {
-			if txt, ok := extra.(*dns.TXT); ok && strings.EqualFold(txt.Hdr.Name, ptr.Ptr) {
-				return records
-			}
+		host := srvTarget(records, ptr.Ptr)
+		if strings.EqualFold(host, fqdn) {
+			return ptr.Ptr, records
 		}
-		return append(records, e.query(ctx, target, ptr.Ptr, dns.TypeTXT)...)
+		if host == "" {
+			if candidate != "" && !strings.EqualFold(candidate, ptr.Ptr) {
+				ambiguous = true
+			}
+			candidate = ptr.Ptr
+		}
 	}
-	return records
+	if ambiguous {
+		return "", nil
+	}
+	return candidate, records
+}
+
+func srvTarget(records []dns.RR, name string) string {
+	for _, rr := range records {
+		if srv, ok := rr.(*dns.SRV); ok && strings.EqualFold(srv.Hdr.Name, name) {
+			return srv.Target
+		}
+	}
+	return ""
+}
+
+// Only return TXT records for the chosen owner, including on a follow-up.
+func (e *MDNSEnricher) instanceTXT(ctx context.Context, target, owner string, extra []dns.RR) []dns.RR {
+	if owner == "" {
+		return nil
+	}
+	if records := matchingTXT(extra, owner); len(records) != 0 {
+		return records
+	}
+	return matchingTXT(e.query(ctx, target, owner, dns.TypeTXT), owner)
+}
+
+func matchingTXT(records []dns.RR, owner string) []dns.RR {
+	var result []dns.RR
+	for _, rr := range records {
+		if txt, ok := rr.(*dns.TXT); ok && strings.EqualFold(txt.Hdr.Name, owner) {
+			result = append(result, txt)
+		}
+	}
+	return result
 }
 
 func isInstance(name, service string) bool {

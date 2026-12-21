@@ -119,6 +119,8 @@ func TestMDNSEnricher_ServiceRecords(t *testing.T) {
 				case deviceInfo:
 					assert.Equal(t, dns.TypeTXT, q.Qtype)
 					resp.Answer = []dns.RR{txtRecord(strings.ToUpper(deviceInfo), tc.direct...)}
+				case "LivingRoom._device-info._tcp.local.":
+					assert.Equal(t, dns.TypeTXT, q.Qtype)
 				case airPlay:
 					assert.Equal(t, dns.TypePTR, q.Qtype)
 					if tc.airplay != nil {
@@ -145,20 +147,136 @@ func TestMDNSEnricher_ServiceRecords(t *testing.T) {
 	}
 }
 
-func TestMDNSEnricher_ModelWithoutNameTriggersRefresh(t *testing.T) {
+func srvRecord(name, target string) *dns.SRV {
+	return &dns.SRV{Hdr: dns.RR_Header{Name: name, Rrtype: dns.TypeSRV, Class: dns.ClassINET}, Target: target}
+}
+
+func TestMDNSEnricher_ReverseTXTRequiresOwner(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		answer bool
+		extra  []dns.RR
+		want   db.MDNSInfo
+	}{
+		{"no reverse name", false, []dns.RR{
+			txtRecord("Home._device-info._tcp.local.", "model=Mac14,2"),
+		}, db.MDNSInfo{}},
+		{"host label", true, []dns.RR{
+			txtRecord("Other._device-info._tcp.local.", "model=Mac14,2", "osxvers=23"),
+			txtRecord("HOME._device-info._tcp.local.", "model=Mac14,3"),
+		}, db.MDNSInfo{Name: "home.local", Model: "Mac14,3"}},
+		{"verified instance", true, []dns.RR{
+			txtRecord("Other._airplay._tcp.local.", "model=Mac14,2"),
+			txtRecord("Kitchen._airplay._tcp.local.", "model=AppleTV5,3"),
+			srvRecord("Kitchen._airplay._tcp.local.", "home.LOCAL."),
+		}, db.MDNSInfo{Name: "home.local", Model: "AppleTV5,3"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			port := serveMDNS(t, func(q dns.Question, resp *dns.Msg) bool {
+				if q.Name == reverseLoopback {
+					if tc.answer {
+						resp.Answer = []dns.RR{ptrRecord(q.Name, "home.local.")}
+					}
+					resp.Extra = tc.extra
+				}
+				return true
+			})
+			info, err := enrichment.NewMDNSEnricher(enrichment.WithMDNSPort(port)).Enrich(t.Context(), "127.0.0.1")
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, info)
+		})
+	}
+}
+
+func TestMDNSEnricher_SleepProxy(t *testing.T) {
+	for _, service := range []string{"_airplay._tcp.local.", "_raop._tcp.local."} {
+		t.Run(service, func(t *testing.T) {
+			guest, home := "Sleeping."+service, "Kitchen."+service
+			port := serveMDNS(t, func(q dns.Question, resp *dns.Msg) bool {
+				switch q.Name {
+				case reverseLoopback:
+					resp.Answer = []dns.RR{ptrRecord(q.Name, "Home.local.")}
+					resp.Extra = []dns.RR{txtRecord(guest, "model=Mac14,5")}
+				case service:
+					resp.Answer = []dns.RR{ptrRecord(service, guest), ptrRecord(service, home)}
+					resp.Extra = []dns.RR{
+						srvRecord(guest, "mac.local."), txtRecord(guest, "model=Mac14,5"),
+						srvRecord(home, "home.LOCAL."),
+					}
+				case home:
+					resp.Answer = []dns.RR{txtRecord(guest, "model=Mac14,5"), txtRecord(home, "model=AppleTV5,3")}
+				case guest:
+					t.Error("followed the proxied instance")
+				}
+				return true
+			})
+			info, err := enrichment.NewMDNSEnricher(enrichment.WithMDNSPort(port)).Enrich(t.Context(), "127.0.0.1")
+			require.NoError(t, err)
+			assert.Equal(t, db.MDNSInfo{Name: "Home.local", Model: "AppleTV5,3"}, info)
+		})
+	}
+}
+
+func TestMDNSEnricher_SkipsUnownedInstances(t *testing.T) {
+	const (
+		airplay = "_airplay._tcp.local."
+		raop    = "_raop._tcp.local."
+	)
 	port := serveMDNS(t, func(q dns.Question, resp *dns.Msg) bool {
-		assert.Equal(t, reverseLoopback, q.Name)
-		resp.Extra = []dns.RR{
-			txtRecord("Home._raop._tcp.local.", "model=AudioAccessory5,1"),
-			txtRecord("Home._device-info._tcp.local.", "model=Mac14,2", "osxvers=23"),
+		switch q.Name {
+		case reverseLoopback:
+			resp.Answer = []dns.RR{ptrRecord(q.Name, "home.local.")}
+		case "home._device-info._tcp.local.":
+			resp.Extra = []dns.RR{txtRecord("Guest._device-info._tcp.local.", "model=Mac14,2")}
+		case airplay:
+			resp.Answer = []dns.RR{ptrRecord(q.Name, "Guest."+airplay)}
+			resp.Extra = []dns.RR{
+				srvRecord("Guest."+airplay, "guest.local."), txtRecord("Guest."+airplay, "model=Mac14,2"),
+			}
+		case raop:
+			resp.Answer = []dns.RR{ptrRecord(q.Name, "A."+raop), ptrRecord(q.Name, "B."+raop)}
+			resp.Extra = []dns.RR{txtRecord("A."+raop, "am=AppleTV5,3")}
+		default:
+			t.Errorf("unexpected follow-up %v", q)
 		}
 		return true
 	})
-	e := enrichment.NewMDNSEnricher(enrichment.WithMDNSPort(port))
-	host := &db.Host{ID: uuid.New(), IPAddress: db.IPAddr{IP: net.ParseIP("127.0.0.1")}}
-	writer := &fakeMDNSWriter{}
-	assert.Equal(t, []uuid.UUID{host.ID}, e.EnrichHosts(context.Background(), []*db.Host{host}, writer))
-	assert.Equal(t, db.MDNSInfo{Model: "Mac14,2", OSXVersion: "23"}, writer.written[host.ID])
+	info, err := enrichment.NewMDNSEnricher(enrichment.WithMDNSPort(port)).Enrich(t.Context(), "127.0.0.1")
+	require.NoError(t, err)
+	assert.Equal(t, db.MDNSInfo{Name: "home.local"}, info)
+}
+
+func TestMDNSEnricher_FriendlyDeviceInfo(t *testing.T) {
+	const (
+		service  = "_airplay._tcp.local."
+		friendly = `Andreas\'s\ MacBook\ Pro.`
+	)
+	port := serveMDNS(t, func(q dns.Question, resp *dns.Msg) bool {
+		switch q.Name {
+		case reverseLoopback:
+			resp.Answer = []dns.RR{ptrRecord(q.Name, "mbp.local.")}
+		case "mbp._device-info._tcp.local.":
+			return false
+		case service:
+			resp.Answer = []dns.RR{ptrRecord(service, friendly+service)}
+			resp.Extra = []dns.RR{
+				srvRecord(friendly+service, "mbp.local."), txtRecord(friendly+service, "model=Mac14,2"),
+			}
+		case friendly + "_device-info._tcp.local.":
+			resp.Answer = []dns.RR{txtRecord(q.Name, "osxvers=24")}
+		case "_raop._tcp.local.":
+			return false
+		default:
+			t.Errorf("unexpected query %v", q)
+		}
+		return true
+	})
+	e := enrichment.NewMDNSEnricher(
+		enrichment.WithMDNSPort(port), enrichment.WithMDNSServiceTimeout(200*time.Millisecond),
+	)
+	info, err := e.Enrich(t.Context(), "127.0.0.1")
+	require.NoError(t, err)
+	assert.Equal(t, db.MDNSInfo{Name: "mbp.local", Model: "Mac14,2", OSXVersion: "24"}, info)
 }
 
 func TestMDNSEnricher_SilentServicesKeepName(t *testing.T) {
