@@ -12,7 +12,14 @@ import { useCan } from "../../lib/permissions";
 const SETTING_SECTIONS: Record<string, { label: string; keys: string[] }> = {
   scanning: {
     label: "Scanning",
-    keys: ["scan.default_timing", "scan.max_concurrent"],
+    keys: [
+      "scan.default_timing",
+      "scan.max_concurrent",
+      "smartscan.auto_full_tcp",
+      "smartscan.full_tcp_max_ms_per_port",
+      "smartscan.full_tcp_min_sample_ports",
+      "smartscan.full_tcp_cooldown_days",
+    ],
   },
   discovery: {
     label: "Discovery",
@@ -66,8 +73,12 @@ function SettingField({
     if (setting.type === "bool") {
       jsonValue = localValue === "true" ? "true" : "false";
     } else if (setting.type === "int") {
-      const n = parseInt(localValue, 10);
-      jsonValue = isNaN(n) ? setting.value : String(n);
+      const trimmed = localValue.trim();
+      if (!/^\d+$/.test(trimmed)) {
+        toast.error("Please enter a non-negative whole number.");
+        return;
+      }
+      jsonValue = String(Number(trimmed));
     } else {
       jsonValue = localValue;
     }
@@ -121,6 +132,8 @@ function SettingField({
         ) : (
           <input
             type={setting.type === "int" ? "number" : "text"}
+            min={setting.type === "int" ? 0 : undefined}
+            step={setting.type === "int" ? 1 : undefined}
             value={localValue}
             onChange={(e) => handleChange(e.target.value)}
             readOnly={readOnly}
