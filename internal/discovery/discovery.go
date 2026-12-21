@@ -261,8 +261,12 @@ func (e *Engine) recordResults(
 	found := result.hosts
 	var newIPs []net.IP
 	if len(found) > 0 {
+		sweepCIDR := ""
+		if ipnet.IP != nil {
+			sweepCIDR = ipnet.String()
+		}
 		var saveErr error
-		newIPs, saveErr = e.saveDiscoveredHostsTrackNew(ctx, found)
+		newIPs, saveErr = e.saveDiscoveredHostsInNetwork(ctx, sweepCIDR, found)
 		if saveErr != nil {
 			slog.Warn("failed to save some discovered hosts", "error", saveErr)
 		} else {
@@ -938,53 +942,129 @@ func (e *Engine) saveDiscoveredHosts(ctx context.Context, results []Result) erro
 
 // saveDiscoveredHostsTrackNew saves discovery results to the hosts table and
 // returns the IP addresses of newly inserted hosts (excluding existing updated
-// hosts and any failed inserts).
+// hosts, DHCP moves, and any failed inserts).
 func (e *Engine) saveDiscoveredHostsTrackNew(ctx context.Context, results []Result) ([]net.IP, error) {
+	return e.saveDiscoveredHostsInNetwork(ctx, "", results)
+}
+
+// saveDiscoveredHostsInNetwork persists discovery results for a swept subnet,
+// computing sweep-wide MAC counts once so proxy-ARP/shared MACs never trigger
+// automatic DHCP host moves, and returns IPs of genuinely new hosts.
+func (e *Engine) saveDiscoveredHostsInNetwork(
+	ctx context.Context, sweepCIDR string, results []Result,
+) ([]net.IP, error) {
 	if len(results) == 0 {
 		return nil, nil
 	}
 
-	var (
-		errors []string
-		newIPs []net.IP
-	)
+	macCounts := countSweepMACs(results)
+	ambiguousIPs := make([]string, 0)
+	for i := range results {
+		if results[i].IPAddress != nil && normalizeSweepMAC(results[i].MACAddress) == "" {
+			ambiguousIPs = append(ambiguousIPs, results[i].IPAddress.String())
+		}
+	}
+
+	var saveErrors []string
+	var newIPs []net.IP
+	var vacatedIDs []uuid.UUID
+	conflictedByIP := make(map[string]conflictedSighting)
+	movedFromIPs := make([]string, 0)
+	movedFromSeen := make(map[string]struct{})
 	repo := db.NewDiscoveryRepository(e.db)
 
 	for i := range results {
 		result := results[i]
-		exists, err := repo.HostExistsByIP(ctx, result.IPAddress.String())
-		if err != nil {
-			slog.Error("error checking existing host", "ip", result.IPAddress, "error", err)
-			errors = append(errors, fmt.Sprintf("failed to check host %s: %v", result.IPAddress, err))
-			continue
-		}
-
 		host := &db.DiscoveredHost{
 			IPAddress:      result.IPAddress.String(),
 			Status:         result.Status,
 			Method:         result.Method,
 			Vendor:         result.Vendor,
-			MACAddress:     result.MACAddress,
+			MACAddress:     normalizeSweepMAC(result.MACAddress),
 			ResponseTimeMS: int(result.ResponseTime.Milliseconds()),
 		}
-		if exists {
-			if err := repo.UpdateDiscoveredHost(ctx, host); err != nil {
-				slog.Warn("failed to update host", "ip", result.IPAddress, "error", err)
-				errors = append(errors, fmt.Sprintf("failed to update host %s: %v", result.IPAddress, err))
+		allowMove := isEligibleMoveMAC(result.MACAddress, macCounts)
+		outcome, err := repo.RecordDiscoveredHost(ctx, host, sweepCIDR, ambiguousIPs, allowMove)
+		if err != nil {
+			slog.Warn("failed to save discovered host", "ip", result.IPAddress, "error", err)
+			saveErrors = append(saveErrors, fmt.Sprintf("failed to save host %s: %v", result.IPAddress, err))
+			continue
+		}
+		if outcome.Created {
+			newIPs = append(newIPs, result.IPAddress)
+		}
+		if outcome.VacatedHostID != uuid.Nil {
+			vacatedIDs = append(vacatedIDs, outcome.VacatedHostID)
+		}
+		if outcome.MovedFromIP != "" {
+			if _, seen := movedFromSeen[outcome.MovedFromIP]; !seen {
+				movedFromSeen[outcome.MovedFromIP] = struct{}{}
+				movedFromIPs = append(movedFromIPs, outcome.MovedFromIP)
 			}
-			continue
 		}
-		if err := repo.InsertDiscoveredHost(ctx, host); err != nil {
-			slog.Warn("failed to insert host", "ip", result.IPAddress, "error", err)
-			errors = append(errors, fmt.Sprintf("failed to insert host %s: %v", result.IPAddress, err))
-			continue
+		if outcome.RecordedConflict {
+			conflictedByIP[host.IPAddress] = conflictedSighting{
+				ip: result.IPAddress, host: host, allowMove: allowMove,
+			}
 		}
-		newIPs = append(newIPs, result.IPAddress)
 	}
 
-	if len(errors) > 0 {
-		return newIPs, fmt.Errorf("errors saving hosts: %s", strings.Join(errors, "; "))
+	reconcileNewIPs, reconcileVacated, reconcileErrs := reconcileDisplacedSightings(
+		ctx, repo, sweepCIDR, ambiguousIPs, movedFromIPs, conflictedByIP)
+	newIPs = append(newIPs, reconcileNewIPs...)
+	vacatedIDs = append(vacatedIDs, reconcileVacated...)
+	saveErrors = append(saveErrors, reconcileErrs...)
+
+	if len(vacatedIDs) > 0 {
+		if err := repo.MarkVacatedHostsGone(ctx, vacatedIDs); err != nil {
+			slog.Warn("failed to mark vacated hosts gone", "count", len(vacatedIDs), "error", err)
+			saveErrors = append(saveErrors, fmt.Sprintf("failed to mark vacated hosts gone: %v", err))
+		}
+	}
+
+	if len(saveErrors) > 0 {
+		return newIPs, fmt.Errorf("errors saving hosts: %s", strings.Join(saveErrors, "; "))
 	}
 
 	return newIPs, nil
+}
+
+type conflictedSighting struct {
+	ip        net.IP
+	host      *db.DiscoveredHost
+	allowMove bool
+}
+
+// reconcileDisplacedSightings replays any sighting that initially collided with
+// an incumbent that later moved away in the same sweep (e.g. a replacement host
+// seen at .10 before the previous owner was seen at .50).
+func reconcileDisplacedSightings(
+	ctx context.Context,
+	repo *db.DiscoveryRepository,
+	sweepCIDR string,
+	ambiguousIPs []string,
+	movedFromIPs []string,
+	conflictedByIP map[string]conflictedSighting,
+) (newIPs []net.IP, vacatedIDs []uuid.UUID, errs []string) {
+	for _, oldIP := range movedFromIPs {
+		sighting, ok := conflictedByIP[oldIP]
+		if !ok {
+			continue
+		}
+		outcome, err := repo.RecordDiscoveredHost(
+			ctx, sighting.host, sweepCIDR, ambiguousIPs, sighting.allowMove)
+		if err != nil {
+			slog.Warn("failed to reconcile displaced discovered host",
+				"ip", sighting.host.IPAddress, "error", err)
+			errs = append(errs, fmt.Sprintf("failed to save host %s: %v", sighting.host.IPAddress, err))
+			continue
+		}
+		if outcome.Created && sighting.ip != nil {
+			newIPs = append(newIPs, sighting.ip)
+		}
+		if outcome.VacatedHostID != uuid.Nil {
+			vacatedIDs = append(vacatedIDs, outcome.VacatedHostID)
+		}
+	}
+	return newIPs, vacatedIDs, errs
 }

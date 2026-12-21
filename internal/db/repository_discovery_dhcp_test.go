@@ -1,0 +1,161 @@
+package db
+
+import (
+	"context"
+	"testing"
+
+	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/google/uuid"
+	"github.com/lib/pq"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestDiscoveryRepository_RecordDiscoveredHost_MovesByMAC(t *testing.T) {
+	database, mock := newMockDB(t)
+	repo := NewDiscoveryRepository(database)
+	moverID := uuid.New()
+	const (
+		oldIP = "192.168.1.42"
+		newIP = "192.168.1.55"
+		mac   = "bc:24:11:00:00:01"
+	)
+
+	mock.ExpectBegin()
+	// No current host at newIP.
+	mock.ExpectQuery(`SELECT id, mac_address::text FROM hosts`).WithArgs(newIP).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "mac_address"}))
+	// Unique existing host owns mac in the swept subnet.
+	mock.ExpectQuery(`SELECT h\.id, host\(h\.ip_address\)`).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "ip"}).AddRow(moverID, oldIP))
+	mock.ExpectExec(`INSERT INTO host_ip_history`).WithArgs(moverID, oldIP, false).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(`UPDATE host_ip_history SET is_current = FALSE`).WithArgs(moverID).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(`UPDATE hosts SET\s+ip_address = \$2::inet`).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(`INSERT INTO host_ip_history`).WithArgs(moverID, newIP, true).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(`INSERT INTO host_known_macs`).WithArgs(moverID, mac).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(`DELETE FROM host_mac_conflicts WHERE host_id = \$1`).WithArgs(moverID).
+		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectCommit()
+
+	outcome, err := repo.RecordDiscoveredHost(context.Background(), &DiscoveredHost{
+		IPAddress:  newIP,
+		Status:     HostStatusUp,
+		Method:     DiscoveryMethodARP,
+		MACAddress: mac,
+		Vendor:     "Proxmox",
+	}, "192.168.1.0/24", nil, true)
+	require.NoError(t, err)
+	assert.Equal(t, uuid.Nil, outcome.VacatedHostID)
+	assert.Equal(t, oldIP, outcome.MovedFromIP)
+	assert.False(t, outcome.RecordedConflict)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestDiscoveryRepository_RecordDiscoveredHost_UnknownMACConflict(t *testing.T) {
+	database, mock := newMockDB(t)
+	repo := NewDiscoveryRepository(database)
+	incumbentID := uuid.New()
+	const (
+		ip          = "192.168.1.42"
+		storedMAC   = "bc:24:11:00:00:01"
+		reportedMAC = "bc:24:11:00:00:99"
+	)
+
+	mock.ExpectBegin()
+	mock.ExpectQuery(`SELECT id, mac_address::text FROM hosts`).WithArgs(ip).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "mac_address"}).AddRow(incumbentID, storedMAC))
+	mock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM host_known_macs`).WithArgs(incumbentID, reportedMAC).
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
+	// No other known host owns reportedMAC.
+	mock.ExpectQuery(`SELECT h\.id, host\(h\.ip_address\)`).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "ip"}))
+	// Conflict recorded; incumbent hosts row is NOT overwritten.
+	mock.ExpectExec(`INSERT INTO host_mac_conflicts`).WithArgs(incumbentID, reportedMAC, "Dell").
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+
+	outcome, err := repo.RecordDiscoveredHost(context.Background(), &DiscoveredHost{
+		IPAddress:  ip,
+		Status:     HostStatusUp,
+		Method:     DiscoveryMethodARP,
+		MACAddress: reportedMAC,
+		Vendor:     "Dell",
+	}, "192.168.1.0/24", nil, true)
+	require.NoError(t, err)
+	assert.Equal(t, uuid.Nil, outcome.VacatedHostID)
+	assert.True(t, outcome.RecordedConflict)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestDiscoveryRepository_RecordDiscoveredHost_ReusedIPSwap(t *testing.T) {
+	database, mock := newMockDB(t)
+	repo := NewDiscoveryRepository(database)
+	incumbentID := uuid.New()
+	moverID := uuid.New()
+	const (
+		ip          = "192.168.1.42"
+		moverOldIP  = "192.168.1.50"
+		storedMAC   = "bc:24:11:00:00:01"
+		incomingMAC = "bc:24:11:00:00:02"
+	)
+
+	mock.ExpectBegin()
+	mock.ExpectQuery(`SELECT id, mac_address::text FROM hosts`).WithArgs(ip).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "mac_address"}).AddRow(incumbentID, storedMAC))
+	mock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM host_known_macs`).WithArgs(incumbentID, incomingMAC).
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
+	mock.ExpectQuery(`SELECT h\.id, host\(h\.ip_address\)`).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "ip"}).AddRow(moverID, moverOldIP))
+	// Vacate incumbent without flipping status mid-sweep.
+	mock.ExpectExec(`UPDATE hosts SET ip_vacated = TRUE WHERE id = \$1`).WithArgs(incumbentID).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(`UPDATE host_ip_history SET is_current = FALSE`).WithArgs(incumbentID).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	// Move known host onto ip.
+	mock.ExpectExec(`INSERT INTO host_ip_history`).WithArgs(moverID, moverOldIP, false).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(`UPDATE host_ip_history SET is_current = FALSE`).WithArgs(moverID).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(`UPDATE hosts SET\s+ip_address = \$2::inet`).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(`INSERT INTO host_ip_history`).WithArgs(moverID, ip, true).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(`INSERT INTO host_known_macs`).WithArgs(moverID, incomingMAC).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(`DELETE FROM host_mac_conflicts WHERE host_id = \$1`).WithArgs(moverID).
+		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectCommit()
+
+	outcome, err := repo.RecordDiscoveredHost(context.Background(), &DiscoveredHost{
+		IPAddress:  ip,
+		Status:     HostStatusUp,
+		Method:     DiscoveryMethodARP,
+		MACAddress: incomingMAC,
+	}, "192.168.1.0/24", nil, true)
+	require.NoError(t, err)
+	assert.Equal(t, incumbentID, outcome.VacatedHostID)
+	assert.Equal(t, moverOldIP, outcome.MovedFromIP)
+	assert.False(t, outcome.RecordedConflict)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestDiscoveryRepository_MarkVacatedHostsGone(t *testing.T) {
+	database, mock := newMockDB(t)
+	repo := NewDiscoveryRepository(database)
+
+	// Empty slice is a no-op.
+	require.NoError(t, repo.MarkVacatedHostsGone(context.Background(), nil))
+
+	ids := []uuid.UUID{uuid.New()}
+	mock.ExpectExec(`UPDATE hosts\s+SET status = \$1\s+WHERE id = ANY\(\$2::uuid\[\]\)\s+AND ip_vacated`).
+		WithArgs(HostStatusGone, pq.Array(ids)).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+
+	require.NoError(t, repo.MarkVacatedHostsGone(context.Background(), ids))
+	require.NoError(t, mock.ExpectationsWereMet())
+}
