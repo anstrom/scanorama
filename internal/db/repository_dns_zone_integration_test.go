@@ -1,0 +1,368 @@
+//go:build integration
+
+package db
+
+import (
+	"context"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/anstrom/scanorama/internal/errors"
+)
+
+// dnsZoneFixture holds the hosts and network a DNS zone test matches against.
+type dnsZoneFixture struct {
+	networkID   uuid.UUID
+	inNetHost   uuid.UUID // 127.77.1.10, inside the network
+	outNetHost  uuid.UUID // 127.77.2.10, outside it
+	vacatedHost uuid.UUID // 127.77.1.20, its address taken over
+}
+
+func setupDNSZoneFixture(t *testing.T, database *DB) dnsZoneFixture {
+	t.Helper()
+	ctx := context.Background()
+	const cidr = "127.77.1.0/24"
+	ips := []string{"127.77.1.10", "127.77.2.10", "127.77.1.20"}
+
+	// Clear rows a killed earlier run may have left behind.
+	_, err := database.ExecContext(ctx, `DELETE FROM hosts WHERE ip_address <<= '127.77.0.0/16'::inet`)
+	require.NoError(t, err)
+	_, err = database.ExecContext(ctx, `DELETE FROM networks WHERE cidr = $1::cidr`, cidr)
+	require.NoError(t, err)
+	_, err = database.ExecContext(ctx, `DELETE FROM dns_zones WHERE name LIKE 'dnszone-it-%'`)
+	require.NoError(t, err)
+
+	f := dnsZoneFixture{networkID: uuid.New(), inNetHost: uuid.New(), outNetHost: uuid.New(), vacatedHost: uuid.New()}
+	_, err = database.ExecContext(ctx,
+		`INSERT INTO networks (id, name, cidr) VALUES ($1, $2, $3::cidr)`,
+		f.networkID, "dnszone-it-"+f.networkID.String()[:8], cidr)
+	require.NoError(t, err)
+	for i, id := range []uuid.UUID{f.inNetHost, f.outNetHost, f.vacatedHost} {
+		_, err = database.ExecContext(ctx,
+			`INSERT INTO hosts (id, ip_address, status, ip_vacated) VALUES ($1, $2::inet, 'up', $3)`,
+			id, ips[i], id == f.vacatedHost)
+		require.NoError(t, err)
+	}
+	t.Cleanup(func() {
+		bg := context.Background()
+		_, _ = database.ExecContext(bg, `DELETE FROM dns_zones WHERE name LIKE 'dnszone-it-%'`)
+		_, _ = database.ExecContext(bg, `DELETE FROM hosts WHERE ip_address <<= '127.77.0.0/16'::inet`)
+		_, _ = database.ExecContext(bg, `DELETE FROM networks WHERE id = $1`, f.networkID)
+	})
+	return f
+}
+
+func zoneRecords() []DNSZoneRecordInput {
+	return []DNSZoneRecordInput{
+		{FQDN: "a.example.test", RecordType: "A", Value: "127.77.1.10", ResolvedIP: "127.77.1.10", TTL: 300},
+		{FQDN: "b.example.test", RecordType: "A", Value: "127.77.2.10", ResolvedIP: "127.77.2.10", TTL: 300},
+		{FQDN: "old.example.test", RecordType: "A", Value: "127.77.1.20", ResolvedIP: "127.77.1.20", TTL: 300},
+		// A CNAME to a two-address name: one row per address.
+		{FQDN: "www.example.test", RecordType: "CNAME", Value: "lb.example.test", ResolvedIP: "127.77.1.10"},
+		{FQDN: "www.example.test", RecordType: "CNAME", Value: "lb.example.test", ResolvedIP: "127.77.2.10"},
+		{FQDN: "ext.example.test", RecordType: "CNAME", Value: "cdn.other.test"},
+		{FQDN: "example.test", RecordType: "TXT", Value: "v=spf1 -all"},
+		// A repeat is dropped.
+		{FQDN: "example.test", RecordType: "TXT", Value: "v=spf1 -all"},
+	}
+}
+
+// setTo is an update that stores in as is.
+func setTo(in DNSZoneInput) DNSZoneUpdateFunc {
+	return func(*DNSZone, func() (string, error)) (DNSZoneInput, error) { return in, nil }
+}
+
+func TestDNSZoneRepository_Integration(t *testing.T) {
+	database := connectTestDB(t)
+	ctx := context.Background()
+	f := setupDNSZoneFixture(t, database)
+	repo := NewDNSZoneRepository(database)
+
+	input := DNSZoneInput{
+		Name: "dnszone-it-global", ZoneName: "example.test", Provider: DNSZoneProviderAXFR,
+		Config:  DNSZoneConfig{Server: "127.0.0.1:53", TSIGName: "xfr-key"},
+		Enabled: true, SyncIntervalMinutes: 60, Secret: "c2VjcmV0",
+	}
+	zone, err := repo.Create(ctx, input)
+	require.NoError(t, err)
+	assert.True(t, zone.HasSecret)
+	assert.Equal(t, "xfr-key", zone.Config.TSIGName)
+
+	t.Run("secret is stored encrypted and decrypted only for sync", func(t *testing.T) {
+		var enc string
+		require.NoError(t, database.QueryRowContext(ctx,
+			`SELECT secret_enc FROM dns_zones WHERE id = $1`, zone.ID).Scan(&enc))
+		assert.NotEqual(t, "c2VjcmV0", enc)
+
+		withSecret, err := repo.GetWithSecret(ctx, zone.ID)
+		require.NoError(t, err)
+		assert.Equal(t, "c2VjcmV0", withSecret.Secret)
+	})
+
+	t.Run("duplicate name conflicts", func(t *testing.T) {
+		dup := input
+		dup.Name = "DNSZONE-IT-GLOBAL"
+		_, err := repo.Create(ctx, dup)
+		assert.True(t, errors.IsConflict(err), "got %v", err)
+	})
+
+	t.Run("sync replaces records and matches non-vacated hosts", func(t *testing.T) {
+		serial := int64(2026122101)
+		stats, err := repo.ReplaceZoneRecords(ctx, zone.ID, zone.ConfigVersion, &serial, zoneRecords())
+		require.NoError(t, err)
+		assert.Equal(t, 7, stats.RecordCount)
+		assert.Equal(t, 2, stats.MatchedHosts)
+
+		got, err := repo.Get(ctx, zone.ID)
+		require.NoError(t, err)
+		require.NotNil(t, got.LastSerial)
+		assert.Equal(t, serial, *got.LastSerial)
+		assert.NotNil(t, got.LastSyncedAt)
+		assert.Nil(t, got.LastError)
+
+		matched := true
+		recs, total, err := repo.ListZoneRecords(ctx, zone.ID, DNSZoneRecordFilter{Matched: &matched}, 0, 50)
+		require.NoError(t, err)
+		assert.EqualValues(t, 4, total)
+		for _, r := range recs {
+			assert.NotEqual(t, "old.example.test", r.FQDN, "vacated host must not match")
+		}
+
+		hostRecs, err := repo.ListHostDNSRecords(ctx, f.inNetHost)
+		require.NoError(t, err)
+		require.Len(t, hostRecs, 2)
+		assert.Equal(t, "a.example.test", hostRecs[0].FQDN)
+		assert.Equal(t, "www.example.test", hostRecs[1].FQDN)
+		assert.Equal(t, "example.test", hostRecs[1].ZoneName)
+		assert.Equal(t, "dnszone-it-global", hostRecs[1].ZoneLabel)
+	})
+
+	t.Run("record filters", func(t *testing.T) {
+		unmatched := false
+		recs, total, err := repo.ListZoneRecords(ctx, zone.ID, DNSZoneRecordFilter{Matched: &unmatched}, 0, 50)
+		require.NoError(t, err)
+		assert.EqualValues(t, 3, total)
+		assert.Len(t, recs, 3)
+
+		_, total, err = repo.ListZoneRecords(ctx, zone.ID, DNSZoneRecordFilter{RecordType: "cname"}, 0, 50)
+		require.NoError(t, err)
+		assert.EqualValues(t, 3, total)
+
+		recs, total, err = repo.ListZoneRecords(ctx, zone.ID, DNSZoneRecordFilter{Search: "127.77.2"}, 0, 50)
+		require.NoError(t, err)
+		assert.EqualValues(t, 2, total)
+		for _, r := range recs {
+			require.NotNil(t, r.ResolvedIP)
+			assert.Equal(t, "127.77.2.10", *r.ResolvedIP)
+		}
+
+		recs, total, err = repo.ListZoneRecords(ctx, zone.ID, DNSZoneRecordFilter{}, 2, 2)
+		require.NoError(t, err)
+		assert.EqualValues(t, 7, total)
+		assert.Len(t, recs, 2)
+	})
+
+	t.Run("a failed sync keeps the records", func(t *testing.T) {
+		require.NoError(t, repo.RecordSyncError(ctx, zone.ID, zone.ConfigVersion, "connection refused"))
+		got, err := repo.Get(ctx, zone.ID)
+		require.NoError(t, err)
+		require.NotNil(t, got.LastError)
+		assert.Equal(t, "connection refused", *got.LastError)
+		assert.Equal(t, 7, got.LastRecordCount)
+		_, total, err := repo.ListZoneRecords(ctx, zone.ID, DNSZoneRecordFilter{}, 0, 50)
+		require.NoError(t, err)
+		assert.EqualValues(t, 7, total)
+	})
+
+	t.Run("a network-scoped zone matches only hosts in that network", func(t *testing.T) {
+		scoped := input
+		scoped.Name = "dnszone-it-scoped"
+		scoped.NetworkID = &f.networkID
+		scoped.Secret = ""
+		sz, err := repo.Create(ctx, scoped)
+		require.NoError(t, err)
+		assert.False(t, sz.HasSecret)
+
+		stats, err := repo.ReplaceZoneRecords(ctx, sz.ID, sz.ConfigVersion, nil, zoneRecords())
+		require.NoError(t, err)
+		assert.Equal(t, 1, stats.MatchedHosts)
+
+		zones, err := repo.List(ctx, DNSZoneFilter{NetworkID: &f.networkID})
+		require.NoError(t, err)
+		require.Len(t, zones, 1)
+		assert.Equal(t, sz.ID, zones[0].ID)
+	})
+
+	t.Run("update keeps, replaces and clears the secret", func(t *testing.T) {
+		upd := input
+		upd.Secret = ""
+		upd.SyncIntervalMinutes = 0
+		got, err := repo.Update(ctx, zone.ID, setTo(upd))
+		require.NoError(t, err)
+		assert.True(t, got.HasSecret)
+		assert.Equal(t, 0, got.SyncIntervalMinutes)
+		withSecret, err := repo.GetWithSecret(ctx, zone.ID)
+		require.NoError(t, err)
+		assert.Equal(t, "c2VjcmV0", withSecret.Secret)
+
+		upd.Secret = "bmV3"
+		_, err = repo.Update(ctx, zone.ID, setTo(upd))
+		require.NoError(t, err)
+		withSecret, err = repo.GetWithSecret(ctx, zone.ID)
+		require.NoError(t, err)
+		assert.Equal(t, "bmV3", withSecret.Secret)
+
+		upd.Secret = ""
+		upd.ClearSecret = true
+		got, err = repo.Update(ctx, zone.ID, setTo(upd))
+		require.NoError(t, err)
+		assert.False(t, got.HasSecret)
+	})
+
+	t.Run("due zones", func(t *testing.T) {
+		due, err := repo.ListDueForSync(ctx)
+		require.NoError(t, err)
+		// The global zone now syncs only on request; the scoped zone synced just now.
+		assert.NotContains(t, due, zone.ID)
+
+		_, err = database.ExecContext(ctx,
+			`UPDATE dns_zones SET last_attempted_at = NOW() - interval '2 hours' WHERE name = 'dnszone-it-scoped'`)
+		require.NoError(t, err)
+		due, err = repo.ListDueForSync(ctx)
+		require.NoError(t, err)
+		assert.Len(t, due, 1)
+	})
+
+	t.Run("delete cascades to records and is not found after", func(t *testing.T) {
+		require.NoError(t, repo.Delete(ctx, zone.ID))
+		var n int
+		require.NoError(t, database.QueryRowContext(ctx,
+			`SELECT COUNT(*) FROM dns_zone_records WHERE zone_id = $1`, zone.ID).Scan(&n))
+		assert.Zero(t, n)
+
+		assert.True(t, errors.IsNotFound(repo.Delete(ctx, zone.ID)))
+		_, err := repo.Get(ctx, zone.ID)
+		assert.True(t, errors.IsNotFound(err))
+		_, err = repo.ReplaceZoneRecords(ctx, zone.ID, zone.ConfigVersion, nil, zoneRecords())
+		assert.True(t, errors.IsNotFound(err))
+		assert.True(t, errors.IsNotFound(repo.RecordSyncError(ctx, zone.ID, zone.ConfigVersion, "x")))
+		_, _, err = repo.ListZoneRecords(ctx, zone.ID, DNSZoneRecordFilter{}, 0, 50)
+		assert.True(t, errors.IsNotFound(err))
+	})
+
+	t.Run("schema rejects bad zone names and intervals", func(t *testing.T) {
+		bad := input
+		bad.Name = "dnszone-it-bad"
+		bad.ZoneName = "Example.test."
+		_, err := repo.Create(ctx, bad)
+		assert.True(t, errors.IsCode(err, errors.CodeValidation), "got %v", err)
+
+		bad.ZoneName = "example.test"
+		bad.SyncIntervalMinutes = 3
+		_, err = repo.Create(ctx, bad)
+		assert.True(t, errors.IsCode(err, errors.CodeValidation), "got %v", err)
+	})
+}
+
+func TestDNSZoneRepository_StaleSyncStoresNothing(t *testing.T) {
+	database := connectTestDB(t)
+	ctx := context.Background()
+	setupDNSZoneFixture(t, database)
+	repo := NewDNSZoneRepository(database)
+
+	input := DNSZoneInput{
+		Name: "dnszone-it-stale", ZoneName: "example.test", Provider: DNSZoneProviderAXFR,
+		Config: DNSZoneConfig{Server: "127.0.0.1:53"}, Enabled: true, SyncIntervalMinutes: 60,
+	}
+	zone, err := repo.Create(ctx, input)
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), zone.ConfigVersion)
+
+	// A sync reads the zone, then an update points it at another server.
+	read, err := repo.GetWithSecret(ctx, zone.ID)
+	require.NoError(t, err)
+	moved := input
+	moved.Config.Server = "127.0.0.2:53"
+	updated, err := repo.Update(ctx, zone.ID, setTo(moved))
+	require.NoError(t, err)
+	assert.Equal(t, read.ConfigVersion+1, updated.ConfigVersion)
+
+	// The sync, finishing late, stores neither records nor an error.
+	_, err = repo.ReplaceZoneRecords(ctx, zone.ID, read.ConfigVersion, nil, zoneRecords())
+	assert.ErrorIs(t, err, ErrDNSZoneConfigChanged)
+	assert.True(t, errors.IsConflict(err))
+	err = repo.RecordSyncError(ctx, zone.ID, read.ConfigVersion, "connection refused")
+	assert.ErrorIs(t, err, ErrDNSZoneConfigChanged)
+
+	got, err := repo.Get(ctx, zone.ID)
+	require.NoError(t, err)
+	assert.Nil(t, got.LastAttemptedAt, "the zone stays due for a sync with its new settings")
+	assert.Nil(t, got.LastSyncedAt)
+	assert.Nil(t, got.LastError)
+	assert.Zero(t, got.LastRecordCount)
+	_, total, err := repo.ListZoneRecords(ctx, zone.ID, DNSZoneRecordFilter{}, 0, 50)
+	require.NoError(t, err)
+	assert.Zero(t, total)
+	due, err := repo.ListDueForSync(ctx)
+	require.NoError(t, err)
+	assert.Contains(t, due, zone.ID)
+
+	// A sync of the new settings stores.
+	_, err = repo.ReplaceZoneRecords(ctx, zone.ID, updated.ConfigVersion, nil, zoneRecords())
+	require.NoError(t, err)
+}
+
+func TestDNSZoneRepository_ConcurrentUpdatesApplyInTurn(t *testing.T) {
+	database := connectTestDB(t)
+	ctx := context.Background()
+	setupDNSZoneFixture(t, database)
+	repo := NewDNSZoneRepository(database)
+
+	input := DNSZoneInput{
+		Name: "dnszone-it-concurrent", ZoneName: "example.test", Provider: DNSZoneProviderAXFR,
+		Config: DNSZoneConfig{Server: "127.0.0.1:53"}, Enabled: true, SyncIntervalMinutes: 60,
+	}
+	zone, err := repo.Create(ctx, input)
+	require.NoError(t, err)
+
+	// The first update holds the row while the second starts: the second
+	// prepares from what the first stored, not from what both read.
+	var mu sync.Mutex
+	seen := make([]int64, 0, 2)
+	firstIn, release := make(chan struct{}), make(chan struct{})
+	update := func(server string, hold bool) {
+		_, err := repo.Update(ctx, zone.ID, func(current *DNSZone, _ func() (string, error)) (DNSZoneInput, error) {
+			mu.Lock()
+			seen = append(seen, current.ConfigVersion)
+			mu.Unlock()
+			if hold {
+				close(firstIn)
+				<-release
+			}
+			next := input
+			next.Config.Server = server
+			return next, nil
+		})
+		assert.NoError(t, err)
+	}
+
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() { defer wg.Done(); update("127.0.0.2:53", true) }()
+	<-firstIn
+	go func() { defer wg.Done(); update("127.0.0.3:53", false) }()
+	time.Sleep(100 * time.Millisecond) // let the second block on the row lock
+	close(release)
+	wg.Wait()
+
+	assert.Equal(t, []int64{zone.ConfigVersion, zone.ConfigVersion + 1}, seen)
+	got, err := repo.Get(ctx, zone.ID)
+	require.NoError(t, err)
+	assert.Equal(t, zone.ConfigVersion+2, got.ConfigVersion)
+	assert.Equal(t, "127.0.0.3:53", got.Config.Server)
+}
