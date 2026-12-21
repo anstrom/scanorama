@@ -23,6 +23,10 @@ import (
 // whose type is unknown or low confidence.
 const DeviceIdentificationProfileID = "device-identification"
 
+// FullTCPProfileID is the built-in profile (migration 018) that scans all
+// 65535 TCP ports; smart scan uses it for the conditional full_tcp stage.
+const FullTCPProfileID = "template-full-tcp"
+
 // ProfileRepository implements ProfileStore against a *DB connection.
 type ProfileRepository struct {
 	db *DB
