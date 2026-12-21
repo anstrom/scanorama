@@ -533,6 +533,21 @@ func TestAcceptSuggestion_NotFound(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, w.Code)
 }
 
+func TestAcceptSuggestion_VIPConflict(t *testing.T) {
+	h, svc, ctrl := newDeviceHandlerWithMock(t)
+	defer ctrl.Finish()
+
+	id := uuid.New()
+	svc.EXPECT().AcceptSuggestion(gomock.Any(), id).
+		Return(apierrors.NewDatabaseError(apierrors.CodeConflict, "host is a VIP"))
+
+	req := httptest.NewRequest(http.MethodPost, "/devices/suggestions/"+id.String()+"/accept", nil)
+	w := httptest.NewRecorder()
+	newDeviceRouter(h).ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusConflict, w.Code)
+}
+
 // ── DismissSuggestion ─────────────────────────────────────────────────────────
 
 func TestDismissSuggestion_Success(t *testing.T) {

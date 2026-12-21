@@ -298,41 +298,31 @@ func TestDeviceRepository_UpsertSuggestion_Success(t *testing.T) {
 
 // ── AcceptSuggestion ──────────────────────────────────────────────────────
 
-func TestDeviceRepository_AcceptSuggestion_Success(t *testing.T) {
-	db, mock := newMockDB(t)
-	suggestionID := uuid.New()
-	hostID, deviceID := uuid.New(), uuid.New()
+func TestDeviceRepository_AcceptSuggestion(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		rows *sqlmock.Rows
+		code errors.ErrorCode
+	}{
+		{"success", sqlmock.NewRows([]string{"attached"}).AddRow(true), ""},
+		{"VIP", sqlmock.NewRows([]string{"attached"}).AddRow(false), errors.CodeConflict},
+		{"not found", sqlmock.NewRows([]string{"attached"}), errors.CodeNotFound},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db, mock := newMockDB(t)
+			id := uuid.New()
+			mock.ExpectQuery(`DELETE FROM device_suggestions .* UPDATE hosts .* AND NOT h.is_vip`).
+				WithArgs(id).WillReturnRows(tc.rows)
 
-	mock.ExpectQuery(`SELECT host_id, device_id FROM device_suggestions`).
-		WithArgs(suggestionID).
-		WillReturnRows(sqlmock.NewRows([]string{"host_id", "device_id"}).
-			AddRow(hostID, deviceID))
-
-	mock.ExpectExec(`UPDATE hosts SET device_id`).
-		WithArgs(deviceID, hostID).
-		WillReturnResult(sqlmock.NewResult(1, 1))
-
-	mock.ExpectExec(`DELETE FROM device_suggestions`).
-		WithArgs(suggestionID).
-		WillReturnResult(sqlmock.NewResult(1, 1))
-
-	err := NewDeviceRepository(db).AcceptSuggestion(context.Background(), suggestionID)
-
-	require.NoError(t, err)
-	require.NoError(t, mock.ExpectationsWereMet())
-}
-
-func TestDeviceRepository_AcceptSuggestion_NotFound(t *testing.T) {
-	db, mock := newMockDB(t)
-
-	mock.ExpectQuery(`SELECT host_id, device_id FROM device_suggestions`).
-		WillReturnRows(sqlmock.NewRows([]string{"host_id", "device_id"})) // empty
-
-	err := NewDeviceRepository(db).AcceptSuggestion(context.Background(), uuid.New())
-
-	require.Error(t, err)
-	assert.True(t, errors.IsCode(err, errors.CodeNotFound))
-	require.NoError(t, mock.ExpectationsWereMet())
+			err := NewDeviceRepository(db).AcceptSuggestion(context.Background(), id)
+			if tc.code == "" {
+				require.NoError(t, err)
+			} else {
+				assert.True(t, errors.IsCode(err, tc.code), "unexpected error: %v", err)
+			}
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
 }
 
 // ── AllDevicesWithSignals ─────────────────────────────────────────────────

@@ -9,6 +9,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/anstrom/scanorama/internal/errors"
 )
 
 func vipTestHost(t *testing.T, database *DB, ip, hostname, mac string) uuid.UUID {
@@ -132,7 +134,10 @@ func TestVIPDeviceAndDHCPMatching(t *testing.T) {
 	flag := true
 	_, err = hosts.UpdateHost(ctx, id, UpdateHostInput{IsVIP: &flag})
 	require.NoError(t, err)
-	require.Error(t, devices.AcceptSuggestion(ctx, suggestions[0].ID))
+	err = devices.AcceptSuggestion(ctx, suggestions[0].ID)
+	require.True(t, errors.IsConflict(err), "unexpected error: %v", err)
+	err = devices.AcceptSuggestion(ctx, suggestions[0].ID)
+	require.True(t, errors.IsNotFound(err), "VIP suggestion should be consumed: %v", err)
 	require.NoError(t, devices.UpsertKnownMAC(ctx, device.ID, id))
 	known, err := devices.listKnownMACs(ctx, device.ID)
 	require.NoError(t, err)
@@ -159,6 +164,15 @@ func TestVIPDeviceAndDHCPMatching(t *testing.T) {
 	require.NoError(t, err)
 	assert.Nil(t, host.DeviceID)
 	assert.Equal(t, "192.0.2.204", host.IPAddress.String())
+
+	require.NoError(t, devices.UpsertSuggestion(ctx, node, device.ID, 80, "shared MAC"))
+	suggestions, err = devices.GetSuggestionsForDiscovery(ctx, []uuid.UUID{node})
+	require.NoError(t, err)
+	require.Len(t, suggestions, 1)
+	require.NoError(t, devices.AcceptSuggestion(ctx, suggestions[0].ID))
+	host, err = hosts.GetHost(ctx, node)
+	require.NoError(t, err)
+	assert.Equal(t, &device.ID, host.DeviceID)
 }
 
 func TestVIPHintsRequireActivePeers(t *testing.T) {
