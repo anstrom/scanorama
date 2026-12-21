@@ -652,6 +652,8 @@ func mergeHostScalarFields(
 			END,
 			custom_name = COALESCE(NULLIF(t.custom_name, ''), s.custom_name),
 			mdns_name   = COALESCE(NULLIF(t.mdns_name, ''), s.mdns_name),
+			mdns_model = COALESCE(NULLIF(t.mdns_model, ''), s.mdns_model),
+			mdns_osxvers = COALESCE(NULLIF(t.mdns_osxvers, ''), s.mdns_osxvers),
 			mac_address = COALESCE(t.mac_address, s.mac_address),
 			vendor      = COALESCE(NULLIF(t.vendor, ''), s.vendor),
 			device_id   = COALESCE(t.device_id, s.device_id),

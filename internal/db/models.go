@@ -425,6 +425,9 @@ type Host struct {
 	DeviceID *uuid.UUID `db:"device_id" json:"device_id,omitempty"`
 	// MDNSName is the most recently resolved mDNS .local name for this host/IP.
 	MDNSName *string `db:"mdns_name" json:"mdns_name,omitempty"`
+	// Hardware identifier and optional OS version from mDNS TXT records.
+	MDNSModel      *string `db:"mdns_model" json:"mdns_model,omitempty"`
+	MDNSOSXVersion *string `db:"mdns_osxvers" json:"mdns_osxvers,omitempty"`
 	// DeviceName is the name of the attached device, populated by JOIN in GetHost/ListHosts.
 	DeviceName *string `db:"-" json:"device_name,omitempty"`
 	// CustomName is a user-defined display-name override. When non-null it wins

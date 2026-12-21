@@ -635,7 +635,7 @@ var getHostColumns = []string{
 	"status_changed_at", "previous_status", "timeout_count",
 	"tags",
 	"knowledge_score",
-	"device_id", "mdns_name", "device_name",
+	"device_id", "mdns_name", "mdns_model", "mdns_osxvers", "device_name",
 	"custom_name", "hostname_source", "notes",
 	"device_type", "device_type_source", "device_type_confidence",
 	"device_type_evidence",
@@ -676,9 +676,10 @@ func TestGetHost_Success(t *testing.T) {
 			now, now, "up",
 			&now, &prevStatus, 3,
 			pq.StringArray{},
-			60,                        // knowledge_score
-			nil,                       // device_id
-			nil,                       // mdns_name
+			60,              // knowledge_score
+			nil,             // device_id
+			nil,             // mdns_name
+			"Mac14,2", "23", // mdns_model, mdns_osxvers
 			nil,                       // device_name
 			nil,                       // custom_name
 			nil,                       // hostname_source
@@ -722,6 +723,8 @@ func TestGetHost_Success(t *testing.T) {
 	assert.Equal(t, 3, host.TimeoutCount)
 	assert.True(t, host.ExcludeScheduledScans)
 	assert.Equal(t, 5, host.ScanCount)
+	assert.Equal(t, "Mac14,2", *host.MDNSModel)
+	assert.Equal(t, "23", *host.MDNSOSXVersion)
 	assert.Equal(t, 42000, *host.ScanDurationMs)
 	require.NotNil(t, host.Notes)
 	assert.Equal(t, notes, *host.Notes)

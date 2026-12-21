@@ -88,6 +88,9 @@ func TestHostDHCPIdentity_MACConflictAndMerge(t *testing.T) {
 		hostB.ID)
 	require.NoError(t, err)
 	require.NoError(t, upsertHostIPHistory(ctx, database, hostB.ID, ipB, true))
+	devices := NewDeviceRepository(database)
+	require.NoError(t, devices.UpdateMDNSInfo(ctx, hostB.ID, MDNSInfo{Model: "Macmini9,1", OSXVersion: "23"}))
+	require.NoError(t, devices.UpdateMDNSInfo(ctx, hostB.ID, MDNSInfo{Name: "nas.local"}))
 
 	// Attach a device suggestion to hostB to verify MergeHosts repoints it.
 	var devID uuid.UUID
@@ -115,6 +118,8 @@ func TestHostDHCPIdentity_MACConflictAndMerge(t *testing.T) {
 	finalA, err := repo.GetHost(ctx, hostA.ID)
 	require.NoError(t, err)
 	assert.False(t, finalA.IPVacated)
+	assert.Equal(t, "Macmini9,1", *finalA.MDNSModel)
+	assert.Equal(t, "23", *finalA.MDNSOSXVersion)
 	assert.Equal(t, ipB, finalA.IPAddress.String())
 	assert.Equal(t, HostStatusUp, finalA.Status)
 	assert.True(t, finalA.IgnoreScanning)

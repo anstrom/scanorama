@@ -39,6 +39,7 @@ const deviceTypeHostQuery = `
 		COALESCE(h.device_type_source, ''),
 		COALESCE(h.hostname, ''),
 		COALESCE(h.mdns_name, ''),
+		COALESCE(h.mdns_model, ''),
 		COALESCE(h.custom_name, ''),
 		COALESCE(sd.sys_descr, ''),
 		COALESCE(sd.sys_object_id, ''),
@@ -100,7 +101,7 @@ func (r *HostRepository) LoadDeviceTypeSignals(
 	err = r.db.QueryRowContext(ctx, deviceTypeHostQuery, hostID).Scan(
 		&sig.Vendor, &sig.OSFamily, &sig.OSName, &sig.OSAccuracy, &sig.OSDeviceClass, &portEvidence,
 		&osSource, &currentSource,
-		&hostname, &mdnsName, &customName, &sig.SNMPSysDescr, &sig.SNMPSysObjectID, &sysName,
+		&hostname, &mdnsName, &sig.MDNSModel, &customName, &sig.SNMPSysDescr, &sig.SNMPSysObjectID, &sysName,
 	)
 	if err != nil {
 		if stderrors.Is(err, sql.ErrNoRows) {

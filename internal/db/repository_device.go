@@ -479,7 +479,20 @@ func (r *DeviceRepository) GetSuggestionsForDiscovery(
 
 // UpdateMDNSName writes the most-recently resolved mDNS name to hosts.mdns_name.
 func (r *DeviceRepository) UpdateMDNSName(ctx context.Context, hostID uuid.UUID, name string) error {
-	_, err := r.db.ExecContext(ctx,
-		`UPDATE hosts SET mdns_name = $2 WHERE id = $1`, hostID, name)
-	return sanitizeDBError("update mdns name", err)
+	return r.UpdateMDNSInfo(ctx, hostID, MDNSInfo{Name: name})
+}
+
+// MDNSInfo holds the non-empty observations from one mDNS lookup.
+type MDNSInfo struct {
+	Name, Model, OSXVersion string
+}
+
+// UpdateMDNSInfo saves a partial response without losing previously observed fields.
+func (r *DeviceRepository) UpdateMDNSInfo(ctx context.Context, hostID uuid.UUID, info MDNSInfo) error {
+	_, err := r.db.ExecContext(ctx, `UPDATE hosts SET
+		mdns_name = COALESCE(NULLIF($2, ''), mdns_name),
+		mdns_model = COALESCE(NULLIF($3, ''), mdns_model),
+		mdns_osxvers = COALESCE(NULLIF($4, ''), mdns_osxvers)
+		WHERE id = $1`, hostID, info.Name, info.Model, info.OSXVersion)
+	return sanitizeDBError("update mdns info", err)
 }
