@@ -299,6 +299,10 @@ type Scan struct {
 	HostsUp      *int       `json:"hosts_up,omitempty" db:"-"`
 	OpenPorts    *int       `json:"open_ports,omitempty" db:"-"`
 	PortsScanned *string    `json:"ports_scanned,omitempty" db:"-"`
+	// NmapVersion is the version of the nmap that ran the scan, recorded in
+	// its stats; nil for a scan that has not finished or that predates the
+	// recording.
+	NmapVersion *string `json:"nmap_version,omitempty" db:"-"`
 	// RunOptions holds the scan's profile settings and one-run exclusions.
 	// Only GetScan fills it; nil means the scan has none.
 	RunOptions *ScanRunOptions `json:"-" db:"-"`

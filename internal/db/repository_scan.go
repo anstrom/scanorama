@@ -85,14 +85,16 @@ func buildScanFilters(filters ScanFilters) (whereClause string, args []interface
 }
 
 // scanOriginResultColumns are the columns processScanRow reads after
-// execution_details: what started the scan and a summary of its result. Every
+// execution_details: what started the scan, a summary of its result and the
+// nmap version that ran it. Every
 // query that feeds processScanRow selects them.
 const scanOriginResultColumns = `
 			sj.source,
 			sj.network_id,
 			NULLIF(sj.scan_stats->>'hosts_up', '')::int                    AS hosts_up,
 			(SELECT COUNT(*) FROM port_scans ps
-				WHERE ps.job_id = sj.id AND ps.state = 'open')             AS open_ports`
+				WHERE ps.job_id = sj.id AND ps.state = 'open')             AS open_ports,
+			NULLIF(sj.scan_stats->>'nmap_version', '')                     AS nmap_version`
 
 // scanNameExpr and scanTargetsExpr are what ?search= matches: the scan's own
 // name (or its network's) and its stored target list or network CIDR.
@@ -180,6 +182,7 @@ func processScanRow(rows *sql.Rows, extra ...any) (*Scan, error) {
 		&networkID,
 		&hostsUp,
 		&openPorts,
+		&scan.NmapVersion,
 	}
 	err := rows.Scan(slices.Concat(dest, extra)...)
 	if err != nil {
@@ -526,7 +529,8 @@ func (r *ScanRepository) GetScan(ctx context.Context, id uuid.UUID) (*Scan, erro
 			sj.completed_at,
 			sj.error_message,
 			COALESCE((sj.execution_details->>'os_detection')::boolean, false)              AS os_detection,
-			sj.execution_details::text                                                     AS execution_details
+			sj.execution_details::text                                                     AS execution_details,
+			NULLIF(sj.scan_stats->>'nmap_version', '')                                     AS nmap_version
 		FROM scan_jobs sj
 		LEFT JOIN networks n ON sj.network_id = n.id
 		LEFT JOIN scan_profiles sp ON sj.profile_id = sp.id
@@ -558,6 +562,7 @@ func (r *ScanRepository) GetScan(ctx context.Context, id uuid.UUID) (*Scan, erro
 		&scan.ErrorMessage,
 		&osDetection,
 		&execDetailsStr,
+		&scan.NmapVersion,
 	)
 	if err != nil {
 		if stderrors.Is(err, sql.ErrNoRows) {

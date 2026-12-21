@@ -584,9 +584,10 @@ func TestStoreScanResults_ExistingJobUpdatesStats(t *testing.T) {
 		ScanID:   &scanID,
 	}
 	result := &ScanResult{
-		StartTime: time.Now(),
-		Duration:  2 * time.Second,
-		Stats:     HostStats{Up: 1, Down: 0, Total: 1},
+		StartTime:   time.Now(),
+		Duration:    2 * time.Second,
+		Stats:       HostStats{Up: 1, Down: 0, Total: 1},
+		NmapVersion: "7.94SVN",
 		Hosts: []Host{
 			{
 				Address: "10.48.45.1",
@@ -612,6 +613,12 @@ func TestStoreScanResults_ExistingJobUpdatesStats(t *testing.T) {
 	).Scan(&scanStats))
 	assert.Contains(t, string(scanStats), "hosts_up",
 		"scan_stats should be updated on the existing row")
+
+	// The nmap version stored in scan_stats reads back with the scan.
+	stored, err := db.NewScanRepository(database).GetScan(ctx, scanID)
+	require.NoError(t, err)
+	require.NotNil(t, stored.NmapVersion)
+	assert.Equal(t, "7.94SVN", *stored.NmapVersion)
 
 	// port_scans must be present.
 	var portCount int
