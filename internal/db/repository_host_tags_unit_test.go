@@ -380,8 +380,8 @@ func TestHostRepository_GetHost_PopulatesTags(t *testing.T) {
 				nil, nil, nil, nil, nil,       // device_id, mdns_name, mdns_model, mdns_osxvers, device_name
 				nil, nil, nil, // custom_name, hostname_source, notes
 				nil, nil, nil, // device_type, device_type_source, device_type_confidence
-				nil,                  // device_type_evidence
-				nil, nil, nil, false, // os_source, scan_duration_ms
+				nil,                       // device_type_evidence
+				nil, nil, nil, nil, false, // os_source, mac_source, scan timing
 			))
 
 	// fetchHostPorts — no ports.
@@ -428,8 +428,8 @@ func TestHostRepository_GetHost_EmptyTags(t *testing.T) {
 				nil, nil, nil, nil, nil, // device_id, mdns_name, mdns_model, mdns_osxvers, device_name
 				nil, nil, nil, // custom_name, hostname_source, notes
 				nil, nil, nil, // device_type, device_type_source, device_type_confidence
-				nil,                  // device_type_evidence
-				nil, nil, nil, false, // os_source, scan_duration_ms
+				nil,                       // device_type_evidence
+				nil, nil, nil, nil, false, // os_source, mac_source, scan timing
 			))
 
 	mock.ExpectQuery("SELECT DISTINCT").
@@ -462,9 +462,9 @@ func TestHostRepository_ScanHostRows_PopulatesTags(t *testing.T) {
 	// columns and the trailing device/identity columns shared with GetHost.
 	// device_id, mdns_name, mdns_model, mdns_osxvers, device_name, custom_name, hostname_source, notes,
 	// device_type, device_type_source, device_type_confidence, os_source
-	// The list query does not select device_type_evidence (GetHost only).
+	// The list query does not select device_type_evidence or mac_source (GetHost only).
 	const trailingCols = 11
-	hostCols := getHostColumns[:len(getHostColumns)-5]
+	hostCols := getHostColumns[:len(getHostColumns)-6]
 	hostBaseCols := hostCols[:len(hostCols)-trailingCols]
 	listCols := append(append([]string{}, hostBaseCols...),
 		"open_ports", "total_ports_scanned", "scan_count",

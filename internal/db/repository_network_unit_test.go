@@ -21,7 +21,7 @@ import (
 // The statements the repository must send, pinned in full.
 const wantGetNetworkSQL = `
 	SELECT id, name, cidr, description, discovery_method, is_active, scan_enabled, last_discovery,
-	last_scan, scan_interval_seconds, scan_ports, scan_type, host_count, active_host_count,
+	last_scan, scan_interval_seconds, scan_ports, scan_type, gateway_ip, host_count, active_host_count,
 	created_at, updated_at, created_by FROM networks WHERE id
 	= $1`
 
@@ -60,7 +60,7 @@ const wantExclusionStatsSQL = `
 const wantInsertNetworkSQL = `
 	INSERT INTO networks ( name, cidr, description, discovery_method, is_active, scan_enabled ) VALUES (
 	$1, $2, $3, $4, $5, $6 ) RETURNING id, name, cidr, description, discovery_method, is_active,
-	scan_enabled, last_discovery, last_scan, scan_interval_seconds, scan_ports, scan_type, host_count,
+	scan_enabled, last_discovery, last_scan, scan_interval_seconds, scan_ports, scan_type, gateway_ip, host_count,
 	active_host_count, created_at, updated_at,
 	created_by`
 
@@ -78,7 +78,7 @@ const wantUpdateNetworkSQL = `
 		SELECT COUNT(*) FROM hosts WHERE NOT ip_vacated AND ip_address <<= $3::cidr AND status = 'up'
 	),
 	updated_at = NOW() WHERE id = $1 RETURNING id, name, cidr, description, discovery_method, is_active,
-	scan_enabled, last_discovery, last_scan, scan_interval_seconds, scan_ports, scan_type, host_count,
+	scan_enabled, last_discovery, last_scan, scan_interval_seconds, scan_ports, scan_type, gateway_ip, host_count,
 	active_host_count, created_at, updated_at,
 	created_by`
 
@@ -87,19 +87,19 @@ const wantDeleteNetworkSQL = `
 
 const wantListNetworksSQL = `
 	SELECT id, name, cidr, description, discovery_method, is_active, scan_enabled, last_discovery,
-	last_scan, scan_interval_seconds, scan_ports, scan_type, host_count, active_host_count,
+	last_scan, scan_interval_seconds, scan_ports, scan_type, gateway_ip, host_count, active_host_count,
 	created_at, updated_at, created_by FROM networks`
 
 const wantSearchNetworksSQL = `
 	SELECT id, name, cidr, description, discovery_method, is_active, scan_enabled, last_discovery,
-	last_scan, scan_interval_seconds, scan_ports, scan_type, host_count, active_host_count,
+	last_scan, scan_interval_seconds, scan_ports, scan_type, gateway_ip, host_count, active_host_count,
 	created_at, updated_at, created_by FROM networks WHERE
 	name ILIKE $1 OR cidr::text ILIKE $1 ORDER BY name LIMIT $2`
 
 var (
 	networkCols = []string{
 		"id", "name", "cidr", "description", "discovery_method", "is_active", "scan_enabled",
-		"last_discovery", "last_scan", "scan_interval_seconds", "scan_ports", "scan_type", "host_count",
+		"last_discovery", "last_scan", "scan_interval_seconds", "scan_ports", "scan_type", "gateway_ip", "host_count",
 		"active_host_count",
 		"created_at", "updated_at", "created_by",
 	}
@@ -112,7 +112,7 @@ var (
 func networkRepoRow(id uuid.UUID, name, cidr string) []driver.Value {
 	now := time.Now()
 	return []driver.Value{id.String(), name, cidr, nil, "ping", true, true, nil, nil, 3600, "22,80",
-		"connect", 4, 3, now, now, nil}
+		"connect", nil, 4, 3, now, now, nil}
 }
 
 func exclusionRow(id uuid.UUID, networkID *uuid.UUID, cidr string) []driver.Value {
