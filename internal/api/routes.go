@@ -12,6 +12,7 @@ import (
 	apihandlers "github.com/anstrom/scanorama/internal/api/handlers"
 	"github.com/anstrom/scanorama/internal/api/middleware"
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/discovery"
 	"github.com/anstrom/scanorama/internal/frontend"
 	"github.com/anstrom/scanorama/internal/profiles"
 	"github.com/anstrom/scanorama/internal/scanning"
@@ -99,14 +100,7 @@ func (s *Server) setupRoutes() {
 		services.NewDeviceService(db.NewDeviceRepository(s.database), s.logger), s.logger, s.metrics)
 	certHandler := apihandlers.NewCertificateHandler(d.bannerRepo, s.logger, s.metrics)
 	profileManager := profiles.NewManager(s.database)
-	smartScanSvc := services.NewSmartScanService(s.database, profileManager, s.scanEnqueuer(), s.logger).
-		WithAutoProgression(
-			services.AutoProgressDefaultThreshold,
-			services.AutoProgressDefaultMaxPerWindow,
-			services.AutoProgressDefaultWindowHours,
-		).
-		WithPortListResolver(services.NewPortListResolver(s.database, s.logger))
-	scanning.SetPostScanHook(smartScanSvc.ReEvaluateHosts)
+	smartScanSvc := s.newSmartScanService(profileManager)
 	smartScanHandler := apihandlers.NewSmartScanHandler(smartScanSvc, s.logger)
 
 	s.scheduler = s.buildScheduler(profileManager, smartScanSvc)
@@ -161,6 +155,21 @@ func (s *Server) setupRoutes() {
 	// limiting do not apply, and route-less request logging would label metrics
 	// by raw path. Security headers are applied explicitly.
 	s.router.NotFoundHandler = middleware.SecurityHeaders()(frontend.Handler())
+}
+
+// newSmartScanService constructs SmartScanService and wires its post-scan and
+// post-discovery hooks.
+func (s *Server) newSmartScanService(profileManager *profiles.Manager) *services.SmartScanService {
+	svc := services.NewSmartScanService(s.database, profileManager, s.scanEnqueuer(), s.logger).
+		WithAutoProgression(
+			services.AutoProgressDefaultThreshold,
+			services.AutoProgressDefaultMaxPerWindow,
+			services.AutoProgressDefaultWindowHours,
+		).
+		WithPortListResolver(services.NewPortListResolver(s.database, s.logger))
+	scanning.SetPostScanHook(svc.ReEvaluateHosts)
+	discovery.SetPostDiscoveryHook(svc.OnHostsDiscovered)
+	return svc
 }
 
 // newHostHandler builds the host handler with its optional enrichment
