@@ -85,6 +85,15 @@ vi.mock("../api/hooks/use-host-networks", () => ({
   })),
 }));
 
+vi.mock("../api/hooks/use-host-dhcp-identity", () => ({
+  useHostIPHistory: vi.fn(() => ({ data: [], isLoading: false, isError: false })),
+  useHostMACConflicts: vi.fn(() => ({ data: [], isLoading: false, isError: false })),
+  useResolveHostMACConflict: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
+  useHostDuplicates: vi.fn(() => ({ data: [], isLoading: false, isError: false })),
+  useMergeHosts: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
+  useDismissHostDuplicate: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
+}));
+
 vi.mock("../api/hooks/use-devices", () => ({
   useDetachHost: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
 }));
@@ -1884,10 +1893,25 @@ describe("HostsPage", () => {
 
     // ── Device card ────────────────────────────────────────────────
 
-    it("shows 'No device assigned.' when host has no device_id", async () => {
+    it("hides the device section when host has no device_id", async () => {
       // mockFullHost has no device_id by default
       const panel = await openPanel();
-      expect(within(panel).getByText("No device assigned.")).toBeInTheDocument();
+      expect(within(panel).queryByTestId("device-section")).not.toBeInTheDocument();
+    });
+
+    it("shows IP vacated badge and hides scan buttons when ip_vacated is true", async () => {
+      mockUseHost.mockReturnValue(
+        makeUseHostResult({
+          data: {
+            ...mockFullHost,
+            status: "gone",
+            ip_vacated: true,
+          } as unknown as typeof mockFullHost,
+        }),
+      );
+      const panel = await openPanel();
+      expect(within(panel).getByText("IP vacated")).toBeInTheDocument();
+      expect(within(panel).queryByRole("button", { name: /^scan$/i })).not.toBeInTheDocument();
     });
 
     it("shows device name as a link when host has device_id", async () => {
@@ -3041,6 +3065,40 @@ describe("HostsPage URL state", () => {
       const panel = await openPanel();
       expect(within(panel).queryByRole("button", { name: "alerts" })).not.toBeInTheDocument();
       expect(vi.mocked(useHostAlertRules)).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("vacated IP hosts", () => {
+    it("shows IP vacated badge, disables row Scan, and hides bulk Scan when only vacated hosts are selected", async () => {
+      vi.mocked(useHosts).mockReturnValue({
+        data: {
+          data: [
+            {
+              ...mockHosts[0]!,
+              id: "host-vacated",
+              ip_address: "192.168.1.42",
+              ip_vacated: true,
+              status: "gone",
+            },
+          ],
+          pagination: { page: 1, page_size: 25, total_items: 1, total_pages: 1 },
+        },
+        isLoading: false,
+        isError: false,
+      } as unknown as ReturnType<typeof useHosts>);
+
+      render(<HostsPage />);
+      expect(screen.getByText("IP vacated")).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Scan 192.168.1.42" }),
+      ).toBeDisabled();
+
+      await userEvent.click(
+        screen.getByRole("checkbox", { name: "Select 192.168.1.42" }),
+      );
+      expect(
+        screen.queryByRole("button", { name: /^scan selected/i }),
+      ).not.toBeInTheDocument();
     });
   });
 });

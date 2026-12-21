@@ -25,6 +25,7 @@ import {
   useDeleteHost,
 } from "../../api/hooks/use-hosts";
 import { useHostNetworks } from "../../api/hooks/use-host-networks";
+import { useHostDuplicates } from "../../api/hooks/use-host-dhcp-identity";
 import { useToast } from "../../components/toast-provider";
 import { StatusBadge, Skeleton } from "../../components";
 import { formatRelativeTime } from "../../lib/utils";
@@ -48,6 +49,9 @@ import { OSEditor } from "../../components/os-editor";
 import type { HostResponse, HostWithDetails } from "./types";
 import { AlertsSection } from "./alerts-section";
 import { DeviceSection } from "./device-section";
+import { DuplicatesSection } from "./duplicates-section";
+import { IPHistorySection } from "./ip-history-section";
+import { MACConflictsSection } from "./mac-conflicts-section";
 import { MetaRow } from "./meta-row";
 import { PortsAndServicesSection } from "./services-section";
 import { InterfacesSection, SNMPSection } from "./snmp-section";
@@ -101,8 +105,9 @@ export function HostDetailPanel({
   const canAddToGroup = useCan("POST", "/groups/x/hosts");
   // Alert rules carry channel URLs: only admin may read them.
   const canSeeAlerts = useCan("GET", `${hostPath}/alerts`);
-  const canScan = useCan("POST", "/scans");
-  const canSmartScan = useCan("POST", `/smart-scan${hostPath}/trigger`);
+  const canScan = useCan("POST", "/scans") && !h.ip_vacated;
+  const canSmartScan = useCan("POST", `/smart-scan${hostPath}/trigger`) && !h.ip_vacated;
+  const { data: duplicates = [] } = useHostDuplicates(host.id ?? "");
 
   // Active detail tab. "interfaces" is only shown when SNMP interface data is
   // present; "identity" is always available.
@@ -249,7 +254,14 @@ export function HostDetailPanel({
             <p className="text-sm font-mono text-text-primary truncate">
               {h.ip_address ?? "—"}
             </p>
-            <StatusBadge status={h.status ?? "unknown"} />
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <StatusBadge status={h.status ?? "unknown"} />
+              {h.ip_vacated && (
+                <span className="inline-flex items-center rounded-full border border-warning/30 bg-warning/10 px-2 py-0.5 text-[11px] font-medium text-warning">
+                  IP vacated
+                </span>
+              )}
+            </div>
           </div>
           <div className="flex items-center gap-1 shrink-0">
             {listNav && (
@@ -318,6 +330,11 @@ export function HostDetailPanel({
               )}
             >
               {tab}
+              {tab === "identity" && duplicates.length > 0 && (
+                <span className="ml-1.5 inline-flex items-center rounded-full bg-accent/15 px-1.5 text-[10px] font-semibold text-accent">
+                  {duplicates.length}
+                </span>
+              )}
             </button>
           ))}
         </div>
@@ -339,6 +356,15 @@ export function HostDetailPanel({
           )}
 
           {detailTab === "overview" && <>
+
+          {h.id && (
+            <MACConflictsSection
+              key={`conflicts-${h.id}`}
+              hostId={h.id}
+              ipAddress={h.ip_address}
+              storedMac={h.mac_address}
+            />
+          )}
 
           {/* Device type */}
           <section>
@@ -883,6 +909,18 @@ export function HostDetailPanel({
                 Identity
               </h3>
               <HostIdentityPanel host={h} mode="full" />
+              {h.id && (
+                <>
+                  <MACConflictsSection
+                    key={`id-conflicts-${h.id}`}
+                    hostId={h.id}
+                    ipAddress={h.ip_address}
+                    storedMac={h.mac_address}
+                  />
+                  <IPHistorySection key={`ip-history-${h.id}`} hostId={h.id} />
+                  <DuplicatesSection key={`duplicates-${h.id}`} hostId={h.id} />
+                </>
+              )}
             </section>
           )}
 
