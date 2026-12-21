@@ -377,7 +377,7 @@ func TestHostRepository_GetHost_PopulatesTags(t *testing.T) {
 				nil, nil, 0, // status_changed_at, previous_status, timeout_count
 				pq.StringArray{"prod", "web"}, // tags
 				0,                             // knowledge_score
-				nil, nil, nil,                 // device_id, mdns_name, device_name
+				nil, nil, nil, nil, nil,       // device_id, mdns_name, mdns_model, mdns_osxvers, device_name
 				nil, nil, nil, // custom_name, hostname_source, notes
 				nil, nil, nil, // device_type, device_type_source, device_type_confidence
 				nil,                  // device_type_evidence
@@ -424,8 +424,8 @@ func TestHostRepository_GetHost_EmptyTags(t *testing.T) {
 				now, now, "up",
 				nil, nil, 0,
 				pq.StringArray{},
-				0,             // knowledge_score
-				nil, nil, nil, // device_id, mdns_name, device_name
+				0,                       // knowledge_score
+				nil, nil, nil, nil, nil, // device_id, mdns_name, mdns_model, mdns_osxvers, device_name
 				nil, nil, nil, // custom_name, hostname_source, notes
 				nil, nil, nil, // device_type, device_type_source, device_type_confidence
 				nil,                  // device_type_evidence
@@ -460,10 +460,10 @@ func TestHostRepository_ScanHostRows_PopulatesTags(t *testing.T) {
 
 	// The listHosts query selects aggregate columns between the standard host
 	// columns and the trailing device/identity columns shared with GetHost.
-	// device_id, mdns_name, device_name, custom_name, hostname_source, notes,
+	// device_id, mdns_name, mdns_model, mdns_osxvers, device_name, custom_name, hostname_source, notes,
 	// device_type, device_type_source, device_type_confidence, os_source
 	// The list query does not select device_type_evidence (GetHost only).
-	const trailingCols = 9
+	const trailingCols = 11
 	hostCols := getHostColumns[:len(getHostColumns)-5]
 	hostBaseCols := hostCols[:len(hostCols)-trailingCols]
 	listCols := append(append([]string{}, hostBaseCols...),
@@ -493,7 +493,7 @@ func TestHostRepository_ScanHostRows_PopulatesTags(t *testing.T) {
 				sql.NullInt64{Int64: 2, Valid: true}, // open_ports
 				int64(3),                             // total_ports_scanned
 				sql.NullInt64{Int64: 1, Valid: true}, // scan_count
-				nil, nil, nil,                        // device_id, mdns_name, device_name
+				nil, nil, nil, nil, nil,              // device_id, mdns_name, mdns_model, mdns_osxvers, device_name
 				nil, nil, nil, // custom_name, hostname_source, notes
 				nil, nil, nil, // device_type, device_type_source, device_type_confidence
 				"manual", 41000, 100, true, // os_source, scan_duration_ms

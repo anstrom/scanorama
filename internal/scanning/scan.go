@@ -1270,12 +1270,11 @@ const (
 )
 
 type mdnsHostsEnricher interface {
-	EnrichHosts(ctx context.Context, hosts []*db.Host, writer enrichment.MDNSNameWriter) []uuid.UUID
+	EnrichHosts(ctx context.Context, hosts []*db.Host, writer enrichment.MDNSWriter) []uuid.UUID
 }
 
-// runMDNSEnrichment queries stored hosts for unicast mDNS PTR names, persists
-// any resolved .local names via DeviceRepository.UpdateMDNSName, and refreshes
-// device types for hosts whose mDNS name was updated. Runs concurrently with
+// runMDNSEnrichment saves mDNS names and model metadata, then refreshes
+// device types for updated hosts. Runs concurrently with
 // DNS, banner, and SNMP enrichment after scan results are stored.
 func runMDNSEnrichment(database *db.DB, hosts []*db.Host) {
 	defer func() {
@@ -1300,7 +1299,7 @@ func enrichHostsMDNS(
 	ctx context.Context,
 	hosts []*db.Host,
 	enricher mdnsHostsEnricher,
-	writer enrichment.MDNSNameWriter,
+	writer enrichment.MDNSWriter,
 	refresher deviceTypeRefresher,
 ) {
 	updatedIDs := enricher.EnrichHosts(ctx, hosts, writer)
@@ -1308,7 +1307,7 @@ func enrichHostsMDNS(
 		return
 	}
 	// Use a dedicated refresh budget so a deadline hit during slow mDNS
-	// lookups does not discard device-type refreshes for names already saved.
+	// lookups does not discard device-type refreshes for observations already saved.
 	refreshCtx, cancel := context.WithTimeout(context.Background(), mdnsRefreshTimeout)
 	defer cancel()
 	refreshDeviceTypes(refreshCtx, refresher, updatedIDs...)

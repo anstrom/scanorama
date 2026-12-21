@@ -202,6 +202,8 @@ type HostResponse struct {
 	// DeviceID and DeviceName identify the device the host is attached to.
 	DeviceID       *string           `json:"device_id,omitempty"`
 	DeviceName     *string           `json:"device_name,omitempty"`
+	MDNSModel      *string           `json:"mdns_model,omitempty"`
+	MDNSOSXVersion *string           `json:"mdns_osxvers,omitempty"`
 	Banners        []*db.PortBanner  `json:"banners"`
 	Certificates   []*db.Certificate `json:"certificates"`
 	SNMPData       *db.HostSNMPData  `json:"snmp_data"`
@@ -254,7 +256,7 @@ type DetectedOSResponse struct {
 // inferred device type.
 type DeviceTypeEvidenceResponse struct {
 	// Source is the kind of signal.
-	Source string `json:"source" enums:"os_guess,os_manual,vendor,hostname,port,port_category,closed_port,mdns,banner,snmp_sysdescr,snmp_sysobjectid,http_title,openwrt"` //nolint:lll // swagger enum list
+	Source string `json:"source" enums:"os_guess,os_manual,vendor,hostname,port,port_category,closed_port,mdns,mdns_model,banner,snmp_sysdescr,snmp_sysobjectid,http_title,openwrt"` //nolint:lll // swagger enum list
 	// Detail is the matched value: an OS match with its accuracy, a hostname,
 	// a port ("8291/tcp"), a vendor or a keyword found in a banner.
 	Detail string `json:"detail"`
@@ -1379,6 +1381,8 @@ func (h *HostHandler) hostToResponse(host *db.Host) HostResponse {
 		HostnameSource:        host.HostnameSource,
 		NameCandidates:        []NameCandidateResponse{},
 		DeviceName:            host.DeviceName,
+		MDNSModel:             host.MDNSModel,
+		MDNSOSXVersion:        host.MDNSOSXVersion,
 		IgnoreScanning:        host.IgnoreScanning,
 		ExcludeScheduledScans: host.ExcludeScheduledScans,
 		IPVacated:             host.IPVacated,

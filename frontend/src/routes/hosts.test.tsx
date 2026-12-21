@@ -1224,6 +1224,21 @@ describe("HostsPage", () => {
       expect(panel).toBeInTheDocument();
     });
 
+    it("shows the advertised mDNS model in Identity", async () => {
+      mockUseHost.mockReturnValue(
+        makeUseHostResult({ data: { ...mockFullHost, mdns_model: "MacBookPro18,3" } }),
+      );
+      const panel = await openPanel();
+      const identity = within(panel).getByRole("heading", { name: /Identity/ }).closest("section")!;
+      expect(within(identity).getByText("Model")).toBeInTheDocument();
+      expect(within(identity).getByText("MacBookPro18,3")).toBeInTheDocument();
+    });
+
+    it("omits the model row when no mDNS model was reported", async () => {
+      const panel = await openPanel();
+      expect(within(panel).queryByText("Model")).not.toBeInTheDocument();
+    });
+
     it("shows the host IP address in the panel header", async () => {
       const panel = await openPanel();
       // The IP appears in multiple places inside the panel (header, Identity row,

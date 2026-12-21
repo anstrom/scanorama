@@ -70,6 +70,8 @@ type Signals struct {
 	// SNMPSysDescr and SNMPSysObjectID come from SNMP enrichment.
 	SNMPSysDescr    string
 	SNMPSysObjectID string
+	// MDNSModel is the hardware identifier from a DNS-SD TXT record.
+	MDNSModel string
 	// MDNSServices lists DNS-SD service types the host advertises, e.g.
 	// "_ipp._tcp" or "_googlecast._tcp.local.".
 	MDNSServices []string
@@ -109,6 +111,7 @@ const (
 	// EvidenceClosedPort is a port that was probed and found closed.
 	EvidenceClosedPort EvidenceSource = "closed_port"
 	EvidenceMDNS       EvidenceSource = "mdns"
+	EvidenceMDNSModel  EvidenceSource = "mdns_model"
 	EvidenceBanner     EvidenceSource = "banner"
 	EvidenceSNMPDescr  EvidenceSource = "snmp_sysdescr"
 	EvidenceSNMPOID    EvidenceSource = "snmp_sysobjectid"
@@ -129,12 +132,7 @@ type Evidence struct {
 	Points int `json:"points"`
 }
 
-type compiledKeywordRule struct {
-	re  *regexp.Regexp
-	add weights
-}
-
-type compiledHostnameRule struct {
+type compiledRule struct {
 	re  *regexp.Regexp
 	add weights
 }
@@ -142,27 +140,28 @@ type compiledHostnameRule struct {
 var (
 	compiledVendorRules   = compileKeywordRules(vendorRules)
 	compiledTextRules     = compileKeywordRules(textRules)
-	compiledHostnameRules = compileHostnameRules(hostnameRules)
+	compiledModelRules    = compilePatternRules(mdnsModelRules)
+	compiledHostnameRules = compilePatternRules(hostnameRules)
 	compiledTitleRules    = compileKeywordRules(titleRules)
 )
 
-func compileKeywordRules(rules []keywordRule) []compiledKeywordRule {
-	out := make([]compiledKeywordRule, 0, len(rules))
+func compileKeywordRules(rules []keywordRule) []compiledRule {
+	out := make([]compiledRule, 0, len(rules))
 	for _, r := range rules {
 		quoted := make([]string, len(r.keywords))
 		for i, k := range r.keywords {
 			quoted[i] = regexp.QuoteMeta(k)
 		}
 		re := regexp.MustCompile(`(?i)(?:^|\W)(?:` + strings.Join(quoted, "|") + `)(?:\W|$)`)
-		out = append(out, compiledKeywordRule{re: re, add: r.add})
+		out = append(out, compiledRule{re: re, add: r.add})
 	}
 	return out
 }
 
-func compileHostnameRules(rules []hostnameRule) []compiledHostnameRule {
-	out := make([]compiledHostnameRule, 0, len(rules))
+func compilePatternRules(rules []patternRule) []compiledRule {
+	out := make([]compiledRule, 0, len(rules))
 	for _, r := range rules {
-		out = append(out, compiledHostnameRule{re: regexp.MustCompile(`(?i)` + r.pattern), add: r.add})
+		out = append(out, compiledRule{re: regexp.MustCompile(`(?i)` + r.pattern), add: r.add})
 	}
 	return out
 }
@@ -214,6 +213,7 @@ func Classify(s Signals) Result {
 	scoreSysObjectID(t, s.SNMPSysObjectID)
 	scorePorts(t, s.OpenPorts)
 	scoreMDNS(t, s.MDNSServices)
+	scoreMDNSModel(t, s.MDNSModel)
 	scoreHostnames(t, s.Hostnames)
 	scoreMacWithoutLockdown(t, s)
 	if openWrt {
@@ -414,7 +414,7 @@ func scoreBannersAndTitles(t *tally, banners, titles []string, openWrt bool) {
 
 // scoreKeywords applies every rule that matches text once, at full weight.
 // The evidence detail is the keyword that matched.
-func scoreKeywords(t *tally, src EvidenceSource, rules []compiledKeywordRule, text string) {
+func scoreKeywords(t *tally, src EvidenceSource, rules []compiledRule, text string) {
 	if strings.TrimSpace(text) == "" {
 		return
 	}
@@ -563,6 +563,20 @@ func scoreMDNS(t *tally, services []string) {
 		seen[key] = true
 		if w, ok := mdnsRules[key]; ok {
 			t.add(EvidenceMDNS, key, w, percent)
+		}
+	}
+}
+
+func scoreMDNSModel(t *tally, model string) {
+	model = strings.TrimSpace(model)
+	if kind, ok := macModels[strings.ToLower(model)]; ok {
+		t.add(EvidenceMDNSModel, model, weights{kind: 90}, percent)
+		return
+	}
+	for _, r := range compiledModelRules {
+		if r.re.MatchString(model) {
+			t.add(EvidenceMDNSModel, model, r.add, percent)
+			return
 		}
 	}
 }

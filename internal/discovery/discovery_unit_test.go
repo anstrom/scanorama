@@ -1209,8 +1209,11 @@ func TestClassifyDiscoveredHosts_ClassifiesVendorHost(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(id))
 	mock.ExpectQuery(`FROM hosts h\s+LEFT JOIN host_snmp_data`).
 		WithArgs(id).
-		WillReturnRows(sqlmock.NewRows([]string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n"}).
-			AddRow("Synology Incorporated", "", "", 0, "", "", "", "", "", "", "", "", "", ""))
+		WillReturnRows(sqlmock.NewRows([]string{
+			"vendor", "os_family", "os_name", "os_confidence", "device_class", "open_and_closed_tcp",
+			"os_source", "device_type_source", "hostname", "mdns_name", "mdns_model", "custom_name",
+			"sys_descr", "sys_object_id", "sys_name",
+		}).AddRow("Synology Incorporated", "", "", 0, "", "", "", "", "", "", "", "", "", "", ""))
 	mock.ExpectQuery(`FROM port_scans`).WithArgs(id).
 		WillReturnRows(sqlmock.NewRows([]string{"port", "protocol", "state", "category"}))
 	mock.ExpectQuery(`FROM port_banners`).

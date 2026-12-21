@@ -270,7 +270,7 @@ func TestDeviceRepository_UpdateMDNSName_Success(t *testing.T) {
 	hostID := uuid.New()
 
 	mock.ExpectExec(`UPDATE hosts SET mdns_name`).
-		WithArgs(hostID, "myphone.local").
+		WithArgs(hostID, "myphone.local", "", "").
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
 	err := NewDeviceRepository(db).UpdateMDNSName(context.Background(), hostID, "myphone.local")
@@ -486,5 +486,20 @@ func TestDeviceRepository_GetDeviceDetail_HostDeviceTypes(t *testing.T) {
 	assert.Equal(t, "manual", *detail.Hosts[0].DeviceTypeSource)
 	assert.Equal(t, "unknown", detail.Hosts[1].DeviceType)
 	assert.Nil(t, detail.Hosts[1].DeviceTypeSource)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestDeviceRepository_UpdateMDNSInfo(t *testing.T) {
+	db, mock := newMockDB(t)
+	id := uuid.New()
+	repo := NewDeviceRepository(db)
+	const update = `UPDATE hosts SET mdns_name = COALESCE.*` +
+		`mdns_model = COALESCE.*mdns_osxvers = COALESCE.*WHERE id = \$1`
+	mock.ExpectExec(update).WithArgs(id, "mac.local", "Mac14,2", "23").WillReturnResult(sqlmock.NewResult(0, 1))
+	require.NoError(t, repo.UpdateMDNSInfo(context.Background(), id, MDNSInfo{
+		Name: "mac.local", Model: "Mac14,2", OSXVersion: "23",
+	}))
+	mock.ExpectExec(update).WithArgs(id, "", "iPad13,4", "").WillReturnError(fmt.Errorf("write failed"))
+	require.Error(t, repo.UpdateMDNSInfo(context.Background(), id, MDNSInfo{Model: "iPad13,4"}))
 	require.NoError(t, mock.ExpectationsWereMet())
 }

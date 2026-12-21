@@ -3492,7 +3492,7 @@ export interface components {
              * @description Source is the kind of signal.
              * @enum {string}
              */
-            source?: "os_guess" | "os_manual" | "vendor" | "hostname" | "port" | "port_category" | "closed_port" | "mdns" | "banner" | "snmp_sysdescr" | "snmp_sysobjectid" | "http_title" | "openwrt";
+            source?: "os_guess" | "os_manual" | "vendor" | "hostname" | "port" | "port_category" | "closed_port" | "mdns" | "mdns_model" | "banner" | "snmp_sysdescr" | "snmp_sysobjectid" | "http_title" | "openwrt";
         };
         "handlers.DeviceTypeRequest": {
             /** @enum {string} */
@@ -3690,6 +3690,8 @@ export interface components {
             last_scan_id?: number;
             last_seen?: string;
             mac_address?: string;
+            mdns_model?: string;
+            mdns_osxvers?: string;
             metadata?: {
                 [key: string]: string;
             };

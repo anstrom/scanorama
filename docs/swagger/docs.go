@@ -11994,6 +11994,7 @@ const docTemplate = `{
                         "port_category",
                         "closed_port",
                         "mdns",
+                        "mdns_model",
                         "banner",
                         "snmp_sysdescr",
                         "snmp_sysobjectid",
@@ -12485,6 +12486,12 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "mac_address": {
+                    "type": "string"
+                },
+                "mdns_model": {
+                    "type": "string"
+                },
+                "mdns_osxvers": {
                     "type": "string"
                 },
                 "metadata": {

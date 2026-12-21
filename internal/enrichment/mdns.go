@@ -1,6 +1,7 @@
 package enrichment
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
@@ -19,12 +20,17 @@ const (
 	mdnsDefaultTimeout = 2 * time.Second
 	mdnsDefaultPort    = 5353
 	mdnsConcurrency    = 10
+	mdnsServiceBudget  = 750 * time.Millisecond
+
+	deviceInfoService = "_device-info._tcp.local."
+	airPlayService    = "_airplay._tcp.local."
+	raopService       = "_raop._tcp.local."
 )
 
-// MDNSNameWriter persists resolved mDNS .local names for hosts.
+// MDNSWriter persists mDNS names and DNS-SD metadata for hosts.
 // *db.DeviceRepository satisfies this interface.
-type MDNSNameWriter interface {
-	UpdateMDNSName(ctx context.Context, hostID uuid.UUID, name string) error
+type MDNSWriter interface {
+	UpdateMDNSInfo(ctx context.Context, hostID uuid.UUID, info db.MDNSInfo) error
 }
 
 // MDNSEnricher queries a host directly (unicast) on its mDNS port using a
@@ -34,17 +40,24 @@ type MDNSNameWriter interface {
 // This is not multicast mDNS browsing — it is a targeted unicast query sent
 // directly to the host IP. No listener is required.
 type MDNSEnricher struct {
-	timeout time.Duration
-	port    int
-	logger  *slog.Logger
+	timeout        time.Duration
+	serviceTimeout time.Duration
+	port           int
+	logger         *slog.Logger
 }
 
 // MDNSOption configures an MDNSEnricher.
 type MDNSOption func(*MDNSEnricher)
 
-// WithMDNSTimeout overrides the per-query deadline (default: 2s).
+// WithMDNSTimeout overrides the per-host deadline (default: 2s).
 func WithMDNSTimeout(d time.Duration) MDNSOption {
 	return func(e *MDNSEnricher) { e.timeout = d }
+}
+
+// WithMDNSServiceTimeout limits all DNS-SD follow-ups together (default 750ms).
+// The per-host deadline still applies.
+func WithMDNSServiceTimeout(d time.Duration) MDNSOption {
+	return func(e *MDNSEnricher) { e.serviceTimeout = d }
 }
 
 // WithMDNSPort overrides the destination port (default: 5353). Intended for
@@ -56,9 +69,10 @@ func WithMDNSPort(p int) MDNSOption {
 // NewMDNSEnricher creates an MDNSEnricher with the given options.
 func NewMDNSEnricher(opts ...MDNSOption) *MDNSEnricher {
 	e := &MDNSEnricher{
-		timeout: mdnsDefaultTimeout,
-		port:    mdnsDefaultPort,
-		logger:  slog.Default(),
+		timeout:        mdnsDefaultTimeout,
+		serviceTimeout: mdnsServiceBudget,
+		port:           mdnsDefaultPort,
+		logger:         slog.Default(),
 	}
 	for _, o := range opts {
 		o(e)
@@ -66,68 +80,223 @@ func NewMDNSEnricher(opts ...MDNSOption) *MDNSEnricher {
 	return e
 }
 
-// Enrich sends a unicast DNS PTR query to <ip>:<port> and returns the resolved
-// .local name, stripped of its trailing dot. Returns ("", nil) when the host
-// does not respond, returns NXDOMAIN, or has no PTR record — a non-response is
-// not treated as an error.
-func (e *MDNSEnricher) Enrich(ctx context.Context, ip string) (string, error) {
+// Enrich only follows up on hosts that answered the reverse PTR query.
+// Silent hosts cost one lookup. All DNS-SD requests share a short budget
+// within the host deadline, even when a service needs a second exchange.
+func (e *MDNSEnricher) Enrich(ctx context.Context, ip string) (db.MDNSInfo, error) {
 	arpa, err := dns.ReverseAddr(ip)
 	if err != nil {
-		return "", fmt.Errorf("mdns: build reverse addr for %s: %w", ip, err)
+		return db.MDNSInfo{}, fmt.Errorf("mdns: build reverse addr for %s: %w", ip, err)
 	}
 
-	msg := new(dns.Msg)
-	msg.SetQuestion(arpa, dns.TypePTR)
-	msg.RecursionDesired = false
-
-	timeout := e.timeout
-	if dl, ok := ctx.Deadline(); ok {
-		if remaining := time.Until(dl); remaining > 0 && remaining < timeout {
-			timeout = remaining
-		}
-	}
-
-	client := &dns.Client{
-		Net:     "udp",
-		Timeout: timeout,
-	}
-
+	ctx, cancel := context.WithTimeout(ctx, e.timeout)
+	defer cancel()
 	target := net.JoinHostPort(ip, fmt.Sprintf("%d", e.port))
-	resp, _, err := client.ExchangeContext(ctx, msg, target)
-	if err != nil {
-		// Timeout or connection refused — the host simply does not support mDNS.
-		e.logger.Debug("mdns: no response", "ip", ip, "error", err)
-		return "", nil
-	}
-	if resp == nil || len(resp.Answer) == 0 {
-		return "", nil
-	}
-
-	for _, rr := range resp.Answer {
+	records := e.query(ctx, target, arpa, dns.TypePTR)
+	var info db.MDNSInfo
+	for _, rr := range records {
 		ptr, ok := rr.(*dns.PTR)
-		if !ok {
-			continue
-		}
-		if !strings.EqualFold(ptr.Hdr.Name, arpa) {
+		if !ok || !strings.EqualFold(ptr.Hdr.Name, arpa) {
 			continue
 		}
 		name := strings.TrimSpace(strings.TrimSuffix(ptr.Ptr, "."))
-		if !strings.HasSuffix(strings.ToLower(name), ".local") {
-			continue
+		if strings.HasSuffix(strings.ToLower(name), ".local") {
+			info.Name = name
+			break
 		}
-		e.logger.Debug("mdns: resolved", "ip", ip, "name", name)
-		return name, nil
 	}
-	return "", nil
+
+	if info.Name != "" {
+		readModel(e.serviceRecords(ctx, target, info.Name, records), &info)
+	}
+	return info, nil
 }
 
-// EnrichHosts queries each host for its mDNS PTR name with bounded concurrency
-// and persists non-empty names via writer. It returns the IDs of hosts whose
-// mDNS name was successfully persisted so callers can refresh dependent fields
-// such as device type. Errors are logged rather than returned: enrichment is
-// best-effort.
+// query treats missing or negative replies as a normal absence of data.
+func (e *MDNSEnricher) query(ctx context.Context, target, name string, qtype uint16) []dns.RR {
+	msg := new(dns.Msg)
+	msg.SetQuestion(name, qtype)
+	msg.RecursionDesired = false
+	if dns.IsSubDomain("local.", name) {
+		msg.SetEdns0(dns.DefaultMsgSize, false)
+	}
+	client := &dns.Client{Net: "udp", Timeout: e.timeout, UDPSize: dns.DefaultMsgSize}
+	resp, _, err := client.ExchangeContext(ctx, msg, target)
+	if err != nil || resp.Rcode != dns.RcodeSuccess {
+		return nil
+	}
+	return append(resp.Answer, resp.Extra...)
+}
+
+// A sleep proxy may include records for other hosts in the reverse reply.
+// Only trust a host label or an instance explicitly tied to this host by SRV.
+func reverseTXT(records []dns.RR, label, fqdn string) []dns.RR {
+	var result []dns.RR
+	for _, rr := range records {
+		txt, ok := rr.(*dns.TXT)
+		if !ok {
+			continue
+		}
+		name := txt.Hdr.Name
+		target := srvTarget(records, name)
+		if strings.EqualFold(target, fqdn) {
+			result = append(result, txt)
+		} else if target == "" && (strings.EqualFold(name, label+deviceInfoService) ||
+			strings.EqualFold(name, label+airPlayService) || strings.EqualFold(name, label+raopService)) {
+			result = append(result, txt)
+		}
+	}
+	return result
+}
+
+func (e *MDNSEnricher) serviceRecords(ctx context.Context, target, name string, reverse []dns.RR) []dns.RR {
+	ctx, cancel := context.WithTimeout(ctx, e.serviceTimeout)
+	defer cancel()
+
+	fqdn := dns.Fqdn(name)
+	label := name[:len(name)-len(".local")] + "."
+	records := reverseTXT(reverse, label, fqdn)
+	var direct, airplay, raop []dns.RR
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		instance, extra := e.browseService(ctx, target, raopService, fqdn)
+		raop = e.instanceTXT(ctx, target, instance, extra)
+	})
+
+	// A silent host-label lookup must not consume the friendly-name budget.
+	// Keep listening for a late direct response even after starting fallback.
+	directDone := make(chan struct{})
+	deadline, _ := ctx.Deadline()
+	halfway := time.After(time.Until(deadline) / 2)
+	wg.Go(func() {
+		defer close(directDone)
+		direct = e.instanceTXT(ctx, target, label+deviceInfoService, nil)
+	})
+	instance, extra := e.browseService(ctx, target, airPlayService, fqdn)
+	wg.Go(func() { airplay = e.instanceTXT(ctx, target, instance, extra) })
+
+	var friendly []dns.RR
+	if instance != "" && !strings.EqualFold(instance, label+airPlayService) {
+		var info db.MDNSInfo
+		readModel(matchingTXT(records, label+deviceInfoService), &info)
+		select {
+		case <-directDone:
+			readModel(direct, &info)
+		case <-halfway:
+		}
+		if info.Model == "" || info.OSXVersion == "" {
+			owner := instance[:len(instance)-len(airPlayService)] + deviceInfoService
+			friendly = e.instanceTXT(ctx, target, owner, extra)
+		}
+	}
+	wg.Wait()
+	records = append(records, direct...)
+	records = append(records, friendly...)
+	records = append(records, airplay...)
+	return append(records, raop...)
+}
+
+// browseService prefers an SRV match regardless of PTR order. Without SRV,
+// accept a single unambiguous PTR, never a known proxy target.
+func (e *MDNSEnricher) browseService(ctx context.Context, target, service, fqdn string) (string, []dns.RR) {
+	records := e.query(ctx, target, service, dns.TypePTR)
+	var candidate string
+	var ambiguous bool
+	for _, rr := range records {
+		ptr, ok := rr.(*dns.PTR)
+		if !ok || !strings.EqualFold(ptr.Hdr.Name, service) || !isInstance(ptr.Ptr, service) {
+			continue
+		}
+		host := srvTarget(records, ptr.Ptr)
+		if strings.EqualFold(host, fqdn) {
+			return ptr.Ptr, records
+		}
+		if host == "" {
+			if candidate != "" && !strings.EqualFold(candidate, ptr.Ptr) {
+				ambiguous = true
+			}
+			candidate = ptr.Ptr
+		}
+	}
+	if ambiguous {
+		return "", nil
+	}
+	return candidate, records
+}
+
+func srvTarget(records []dns.RR, name string) string {
+	for _, rr := range records {
+		if srv, ok := rr.(*dns.SRV); ok && strings.EqualFold(srv.Hdr.Name, name) {
+			return srv.Target
+		}
+	}
+	return ""
+}
+
+// Only return TXT records for the chosen owner, including on a follow-up.
+func (e *MDNSEnricher) instanceTXT(ctx context.Context, target, owner string, extra []dns.RR) []dns.RR {
+	if owner == "" {
+		return nil
+	}
+	if records := matchingTXT(extra, owner); len(records) != 0 {
+		return records
+	}
+	return matchingTXT(e.query(ctx, target, owner, dns.TypeTXT), owner)
+}
+
+func matchingTXT(records []dns.RR, owner string) []dns.RR {
+	var result []dns.RR
+	for _, rr := range records {
+		if txt, ok := rr.(*dns.TXT); ok && strings.EqualFold(txt.Hdr.Name, owner) {
+			result = append(result, txt)
+		}
+	}
+	return result
+}
+
+func isInstance(name, service string) bool {
+	return dns.CountLabel(name) == dns.CountLabel(service)+1 && dns.IsSubDomain(service, name)
+}
+
+// readModel uses service priority, independent of packet or arrival order.
+// A device can supply osxvers separately from its model.
+func readModel(records []dns.RR, info *db.MDNSInfo) {
+	for _, service := range []string{deviceInfoService, airPlayService, raopService} {
+		for _, rr := range records {
+			txt, ok := rr.(*dns.TXT)
+			if ok && isInstance(txt.Hdr.Name, service) {
+				readTXT(txt.Txt, service, info)
+			}
+		}
+	}
+}
+
+func readTXT(fields []string, service string, info *db.MDNSInfo) {
+	if info.Model == "" {
+		if service == raopService {
+			info.Model = txtValue(fields, "am")
+		}
+		info.Model = cmp.Or(info.Model, txtValue(fields, "model"))
+	}
+	if info.OSXVersion == "" {
+		info.OSXVersion = txtValue(fields, "osxvers")
+	}
+}
+
+func txtValue(fields []string, want string) string {
+	for _, field := range fields {
+		key, value, ok := strings.Cut(field, "=")
+		if ok && strings.EqualFold(strings.TrimSpace(key), want) && strings.TrimSpace(value) != "" {
+			return strings.TrimSpace(value)
+		}
+	}
+	return ""
+}
+
+// EnrichHosts returns the IDs whose names or DNS-SD metadata were saved
+// so the caller can immediately refresh device types. Errors are best-effort.
 func (e *MDNSEnricher) EnrichHosts(
-	ctx context.Context, hosts []*db.Host, writer MDNSNameWriter,
+	ctx context.Context, hosts []*db.Host, writer MDNSWriter,
 ) []uuid.UUID {
 	if len(hosts) == 0 || writer == nil {
 		return nil
@@ -159,19 +328,18 @@ func (e *MDNSEnricher) EnrichHosts(
 			defer wg.Done()
 			defer func() { <-sem }()
 
-			name, err := e.Enrich(ctx, host.IPAddress.String())
+			info, err := e.Enrich(ctx, host.IPAddress.String())
 			if err != nil {
 				e.logger.Debug("mdns: enrichment failed",
 					"host_id", host.ID, "ip", host.IPAddress.String(), "error", err)
 				return
 			}
-			name = strings.TrimSpace(name)
-			if name == "" {
+			if info == (db.MDNSInfo{}) {
 				return
 			}
-			if err := writer.UpdateMDNSName(ctx, host.ID, name); err != nil {
-				e.logger.Warn("mdns: failed to persist resolved name",
-					"host_id", host.ID, "name", name, "error", err)
+			if err := writer.UpdateMDNSInfo(ctx, host.ID, info); err != nil {
+				e.logger.Warn("mdns: failed to persist host info",
+					"host_id", host.ID, "name", info.Name, "error", err)
 				return
 			}
 			mu.Lock()
