@@ -18,7 +18,7 @@ type stubMDNSEnricher struct {
 }
 
 func (s *stubMDNSEnricher) EnrichHosts(
-	_ context.Context, _ []*db.Host, _ enrichment.MDNSNameWriter,
+	_ context.Context, _ []*db.Host, _ enrichment.MDNSWriter,
 ) []uuid.UUID {
 	s.called = true
 	return s.updated
@@ -26,7 +26,7 @@ func (s *stubMDNSEnricher) EnrichHosts(
 
 type stubMDNSWriter struct{}
 
-func (stubMDNSWriter) UpdateMDNSName(_ context.Context, _ uuid.UUID, _ string) error { return nil }
+func (stubMDNSWriter) UpdateMDNSInfo(_ context.Context, _ uuid.UUID, _ db.MDNSInfo) error { return nil }
 
 type stubRefresher struct {
 	refreshed []uuid.UUID
