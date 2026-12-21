@@ -123,6 +123,24 @@ func TestResponseWriter(t *testing.T) {
 
 		assert.Equal(t, http.StatusOK, rw.statusCode)
 	})
+
+	t.Run("a handler behind the logging middleware can extend its write deadline", func(t *testing.T) {
+		server, err := New(createTestConfig(), nil)
+		require.NoError(t, err)
+		var deadlineErr error
+		handler := server.loggingMiddleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			deadlineErr = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(time.Minute))
+			w.WriteHeader(http.StatusNoContent)
+		}))
+		ts := httptest.NewServer(handler)
+		defer ts.Close()
+
+		resp, err := http.Get(ts.URL)
+		require.NoError(t, err)
+		_ = resp.Body.Close()
+		assert.Equal(t, http.StatusNoContent, resp.StatusCode)
+		assert.NoError(t, deadlineErr)
+	})
 }
 
 func TestSecurityHeadersWiring(t *testing.T) {
