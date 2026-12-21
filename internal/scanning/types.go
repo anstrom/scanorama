@@ -230,6 +230,9 @@ type ScanResult struct {
 	Duration time.Duration
 	// Error is any error that occurred during the scan
 	Error error
+	// NmapVersion is the version of the nmap that ran the scan, from its
+	// XML report ("7.94SVN"); empty when the report does not say.
+	NmapVersion string
 }
 
 // NewScanResult creates a new scan result with the current time as start time.
