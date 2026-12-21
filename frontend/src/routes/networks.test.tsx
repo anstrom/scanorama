@@ -1440,7 +1440,9 @@ describe("NetworksPage — schedules section and network tab", () => {
     expect(failing.getByText("8 runs")).toBeInTheDocument();
     expect(failing.getByText(/2 failed/)).toBeInTheDocument();
     expect(failing.getByText("· last 2.5 s")).toBeInTheDocument();
-    expect(failing.getByLabelText("Last run failed").closest("span[title]")).toHaveAttribute(
+    expect(
+      failing.getByLabelText("Last run failed: host unreachable").closest("span[title]"),
+    ).toHaveAttribute(
       "title",
       "Last error: host unreachable",
     );
@@ -1450,7 +1452,7 @@ describe("NetworksPage — schedules section and network tab", () => {
     );
     expect(healthy.getByText("3 runs")).toBeInTheDocument();
     expect(healthy.getByText("· last 120 ms")).toBeInTheDocument();
-    expect(healthy.queryByLabelText("Last run failed")).not.toBeInTheDocument();
+    expect(healthy.queryByLabelText(/last run failed/i)).not.toBeInTheDocument();
   });
 
   it("shows 'Never run' in the network tab for a schedule without runs", async () => {

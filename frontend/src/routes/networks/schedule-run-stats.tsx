@@ -15,11 +15,27 @@ function plural(n: number, word: string): string {
 /** "12 runs" with "2 failed" in red after it when any run failed. */
 export function RunsSummary({ schedule: s }: { schedule: ScheduleResponse }) {
   const runs = s.run_count ?? 0;
+  const succeeded = s.success_count ?? 0;
   const failed = s.error_count ?? 0;
-  if (runs === 0) return <span>Never run</span>;
+  if (runs === 0) {
+    if (s.last_run) {
+      return (
+        <span title="Previous runs occurred before run history tracking was enabled">
+          No recorded runs
+        </span>
+      );
+    }
+    return <span>Never run</span>;
+  }
+  const skipped = Math.max(0, runs - succeeded - failed);
+  const breakdown =
+    skipped > 0
+      ? `${succeeded} succeeded, ${failed} failed, ${skipped} skipped`
+      : `${succeeded} succeeded, ${failed} failed`;
   return (
     <span
-      title={`${s.success_count ?? 0} succeeded, ${failed} failed`}
+      title={breakdown}
+      aria-label={`${plural(runs, "run")}: ${breakdown}`}
       className="whitespace-nowrap"
     >
       {plural(runs, "run")}
@@ -29,8 +45,8 @@ export function RunsSummary({ schedule: s }: { schedule: ScheduleResponse }) {
 }
 
 /**
- * A warning icon whose tooltip is the last run's error. Renders nothing when
- * the last run did not fail.
+ * A warning icon whose tooltip and accessible label carry the last run's error.
+ * Renders nothing when the last run did not fail.
  */
 export function LastErrorIndicator({
   schedule: s,
@@ -45,7 +61,7 @@ export function LastErrorIndicator({
     <span title={`Last error: ${error}`} className={cn("inline-flex", className)}>
       <AlertTriangle
         className="h-3.5 w-3.5 text-danger shrink-0"
-        aria-label="Last run failed"
+        aria-label={`Last run failed: ${error}`}
       />
     </span>
   );

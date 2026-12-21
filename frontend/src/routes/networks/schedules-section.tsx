@@ -788,10 +788,17 @@ export function SchedulesSection() {
                       )}
                     >
                       <td className="px-4 py-2.5 text-text-primary font-medium truncate max-w-45">
-                        <span className="inline-flex items-center gap-1.5 max-w-full">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedScheduleId(schedule.id ?? null);
+                          }}
+                          className="inline-flex items-center gap-1.5 max-w-full text-left hover:text-accent focus:outline-none focus-visible:underline cursor-pointer"
+                        >
                           <span className="truncate">{schedule.name ?? "—"}</span>
                           <LastErrorIndicator schedule={schedule} />
-                        </span>
+                        </button>
                       </td>
                       <td
                         className="px-4 py-2.5 text-text-secondary font-mono whitespace-nowrap"
@@ -823,12 +830,12 @@ export function SchedulesSection() {
                         </td>
                       )}
                       {colVis.runs && (
-                        <td className="px-4 py-2.5 text-text-muted whitespace-nowrap">
+                        <td className="px-4 py-2.5 text-text-secondary whitespace-nowrap">
                           <RunsSummary schedule={schedule} />
                         </td>
                       )}
                       {colVis.last_duration && (
-                        <td className="px-4 py-2.5 text-text-muted whitespace-nowrap">
+                        <td className="px-4 py-2.5 text-text-secondary whitespace-nowrap">
                           {formatLastDuration(schedule.last_duration)}
                         </td>
                       )}

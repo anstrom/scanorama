@@ -653,19 +653,97 @@ describe("SchedulesPage — run metrics", () => {
     expect(row.getByText("12 runs")).toBeInTheDocument();
     expect(row.getByText("4.2 s")).toBeInTheDocument();
     expect(row.queryByText(/failed/)).not.toBeInTheDocument();
-    expect(row.queryByLabelText("Last run failed")).not.toBeInTheDocument();
+    expect(row.queryByLabelText(/last run failed/i)).not.toBeInTheDocument();
     expect(rowOf("Flaky").getByText("850 ms")).toBeInTheDocument();
   });
 
-  it("flags failed runs and puts the last error in a tooltip", () => {
+  it("flags failed runs and puts the last error in tooltip and accessible label", () => {
     renderWithRuns();
     const row = rowOf("Flaky");
     expect(row.getByText("5 runs")).toBeInTheDocument();
     expect(row.getByText(/2 failed/)).toHaveClass("text-danger");
-    expect(row.getByLabelText("Last run failed").closest("span[title]")).toHaveAttribute(
+    const icon = row.getByLabelText("Last run failed: nmap exited with status 1");
+    expect(icon.closest("span[title]")).toHaveAttribute(
       "title",
       "Last error: nmap exited with status 1",
     );
+  });
+
+  it("shows 'No recorded runs' for migrated schedules with last_run and zero counts", () => {
+    mockUseSchedules.mockReturnValue(
+      makeUseSchedulesResult({
+        data: {
+          data: [
+            {
+              id: "migrated",
+              name: "Legacy Job",
+              cron_expr: "0 1 * * *",
+              enabled: true,
+              last_run: "2026-01-01T00:00:00Z",
+              run_count: 0,
+              success_count: 0,
+              error_count: 0,
+            },
+          ],
+          pagination: mockPagination,
+        },
+      }),
+    );
+    render(<SchedulesPage />);
+    const row = rowOf("Legacy Job");
+    expect(row.getByText("No recorded runs")).toBeInTheDocument();
+    expect(row.queryByText("Never run")).not.toBeInTheDocument();
+  });
+
+  it("handles singular run, zero duration, skipped runs, and recovered schedules", () => {
+    mockUseSchedules.mockReturnValue(
+      makeUseSchedulesResult({
+        data: {
+          data: [
+            {
+              id: "single",
+              name: "Single Run",
+              cron_expr: "0 1 * * *",
+              enabled: true,
+              run_count: 1,
+              success_count: 1,
+              error_count: 0,
+              last_duration: 0,
+            },
+            {
+              id: "recovered",
+              name: "Recovered Job",
+              cron_expr: "0 2 * * *",
+              enabled: true,
+              run_count: 5,
+              success_count: 2,
+              error_count: 2,
+              last_duration: 1_500_000_000,
+            },
+          ],
+          pagination: mockPagination,
+        },
+      }),
+    );
+    render(<SchedulesPage />);
+    const singleRow = rowOf("Single Run");
+    expect(singleRow.getByText("1 run")).toBeInTheDocument();
+    expect(singleRow.getByText("0 ms")).toBeInTheDocument();
+
+    const recoveredRow = rowOf("Recovered Job");
+    expect(recoveredRow.getByText("5 runs")).toBeInTheDocument();
+    expect(recoveredRow.getByText(/2 failed/)).toBeInTheDocument();
+    expect(recoveredRow.getByLabelText("5 runs: 2 succeeded, 2 failed, 1 skipped")).toBeInTheDocument();
+    expect(recoveredRow.queryByLabelText(/last run failed/i)).not.toBeInTheDocument();
+  });
+
+  it("opens the detail panel via keyboard on the schedule name button", async () => {
+    const user = userEvent.setup();
+    renderWithRuns();
+    const btn = screen.getByRole("button", { name: /^Flaky/ });
+    btn.focus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("dialog", { name: "Schedule details" })).toBeInTheDocument();
   });
 
   it("shows 'Never run' and a dash for a schedule without runs", () => {

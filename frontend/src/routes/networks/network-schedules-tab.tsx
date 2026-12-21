@@ -118,7 +118,7 @@ export function NetworkSchedulesTab({ network }: NetworkSchedulesTabProps) {
                       </span>
                     )}
                   </div>
-                  <div className="flex items-center gap-2 mt-0.5 text-[11px] text-text-muted flex-wrap">
+                  <div className="flex items-center gap-2 mt-0.5 text-[11px] text-text-secondary flex-wrap">
                     <RunsSummary schedule={s} />
                     {s.last_duration != null && (
                       <span>· last {formatLastDuration(s.last_duration)}</span>
