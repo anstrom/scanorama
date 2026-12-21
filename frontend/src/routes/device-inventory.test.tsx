@@ -18,7 +18,7 @@ const laptop = { id: "d1", name: "Laptop", host_count: 2, mac_count: 3 };
 const printer = { id: "d2", name: "Printer", host_count: 0, mac_count: 0 };
 
 function devices(
-  data?: (typeof laptop)[],
+  data?: NonNullable<ReturnType<typeof useDevices>["data"]>,
   state: "loaded" | "loading" | "error" = "loaded",
 ) {
   vi.mocked(useDevices).mockReturnValue({
@@ -63,12 +63,43 @@ describe("DeviceInventoryPage", () => {
       "href",
       "/devices/d2",
     );
-    expect(table.getByRole("row", { name: /Laptop/ })).toHaveAccessibleName(
-      /2 3$/,
+    expect(table.getByRole("row", { name: /Printer/ })).toHaveTextContent(
+      "No current IP",
     );
-    expect(table.getByRole("row", { name: /Printer/ })).toHaveAccessibleName(
-      /0 0$/,
-    );
+  });
+
+  it("distinguishes identical names by any current address or observed MAC", async () => {
+    const user = userEvent.setup();
+    devices([
+      {
+        ...printer,
+        addresses: [{ address: "192.0.2.1", device_type: "router" }],
+      },
+      {
+        ...laptop,
+        name: "Printer",
+        addresses: [
+          { address: "192.0.2.2" },
+          {
+            address: "2001:db8::5",
+            mac: "aa:bb:cc:11:22:33",
+            vendor: "Example",
+          },
+        ],
+      },
+    ]);
+    await renderWithRouter(<DeviceInventoryPage />);
+    expect(screen.getByText("Router")).toBeInTheDocument();
+    expect(screen.getByText("Example")).toBeInTheDocument();
+    for (const term of ["2001:db8", "AA:BB", "Example"]) {
+      const input = screen.getByRole("searchbox");
+      await user.clear(input);
+      await user.type(input, term);
+      expect(screen.getByRole("link", { name: /Printer/ })).toHaveAttribute(
+        "href",
+        "/devices/d1",
+      );
+    }
   });
 
   it("displays and searches device tags, type and OS without an attached IP", async () => {
@@ -87,7 +118,9 @@ describe("DeviceInventoryPage", () => {
       const input = screen.getByRole("searchbox");
       await user.clear(input);
       await user.type(input, term.toUpperCase());
-      expect(screen.queryByRole("row", { name: /Laptop/ })).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("row", { name: /Laptop/ }),
+      ).not.toBeInTheDocument();
       expect(screen.getByRole("row", { name: /Printer/ })).toBeInTheDocument();
     }
   });
@@ -107,8 +140,12 @@ describe("DeviceInventoryPage", () => {
   it("links to exactly the filter used for the total when all addresses are unassigned", async () => {
     devices([]);
     await renderWithRouter(<DeviceInventoryPage />);
-    expect(screen.getByText(/checks for named hosts every minute/)).toBeInTheDocument();
-    expect(screen.getByText(/Refresh this page to see new devices/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/checks for named hosts every minute/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Refresh this page to see new devices/),
+    ).toBeInTheDocument();
     expect(screen.getByText(/No devices identified yet/)).toBeInTheDocument();
     expect(screen.getByText("0")).toBeInTheDocument();
     const link = screen.getByRole("link", { name: /Unassigned addresses/ });
@@ -329,9 +366,13 @@ describe("IP address prefix review", () => {
     devices([]);
     await renderWithRouter(<DeviceInventoryPage />);
     const guidance = screen.getByText(/To create the first device/);
-    expect(guidance).toHaveTextContent("choose Identify device on its Overview");
+    expect(guidance).toHaveTextContent(
+      "choose Identify device on its Overview",
+    );
     expect(guidance).toHaveTextContent("MAC ownership does not change");
-    const link = within(guidance).getByRole("link", { name: "unassigned address" });
+    const link = within(guidance).getByRole("link", {
+      name: "unassigned address",
+    });
     const url = new URL(link.getAttribute("href")!, "http://localhost");
     expect(url.pathname).toBe("/hosts");
     expect(
@@ -340,7 +381,11 @@ describe("IP address prefix review", () => {
   });
 
   it("omits identification guidance for sessions that cannot write hosts", async () => {
-    markSignedIn({ display_name: "Ada", auth_method: "oidc", role: "readonly" });
+    markSignedIn({
+      display_name: "Ada",
+      auth_method: "oidc",
+      role: "readonly",
+    });
     devices([]);
     await renderWithRouter(<DeviceInventoryPage />);
     expect(screen.getByText(/No devices identified yet/)).toBeInTheDocument();

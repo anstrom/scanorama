@@ -54,7 +54,7 @@ const inventory = [
     name: `Switch ${i}`,
     host_count: 1,
   })),
-  { id: "printer", name: "Office printer", host_count: 1, tags: ["floor-2"] },
+  { id: "printer", name: "Office printer", host_count: 2, tags: ["floor-2"], addresses: [{ address: "192.0.2.25" }, { address: "2001:db8::25" }] },
 ];
 
 function setDevices(overrides: Record<string, unknown> = {}) {
@@ -210,6 +210,18 @@ describe("address correction", () => {
     expect(screen.queryByRole("button", { name: /^Correct/ })).toBeNull();
   });
 
+  it("clears a selected destination when its address changes", async () => {
+    const { user, dialog } = await openReview();
+    await chooseTarget(user, dialog);
+    const radio = within(dialog).getByRole("radio", { name: /Office printer/ });
+    expect(radio).toBeChecked();
+    setDevices({ data: inventory.map(d => d.id === "printer"
+      ? { ...d, addresses: [{ address: "192.0.2.99" }] } : d) });
+    bump();
+    expect(within(dialog).getByText("192.0.2.99")).toBeInTheDocument();
+    expect(radio).not.toBeChecked();
+  });
+
   it("moves to a device found beyond the first page and binds to revision zero", async () => {
     const { user, dialog } = await openReview();
     const facts = within(dialog).getByLabelText("Reviewed assignment");
@@ -226,9 +238,10 @@ describe("address correction", () => {
       within(dialog).getByText("No other device matches."),
     ).toBeInTheDocument();
     await user.clear(within(dialog).getByRole("searchbox"));
-    expect(
-      within(dialog).getByText(/Showing 10 of 31 matches/),
-    ).toBeInTheDocument();
+    expect(within(dialog).getAllByRole("radio", { name: /Switch/ })).toHaveLength(30);
+    await user.type(within(dialog).getByRole("searchbox"), "192.0.2.25");
+    expect(within(dialog).getByRole("radio", { name: /Office printer/ })).toBeInTheDocument();
+    await user.clear(within(dialog).getByRole("searchbox"));
     await user.type(within(dialog).getByRole("searchbox"), "other-29");
     expect(within(dialog).getByText("Switch 29")).toBeInTheDocument();
     await user.clear(within(dialog).getByRole("searchbox"));
@@ -242,6 +255,7 @@ describe("address correction", () => {
     await user.click(next);
 
     expect(facts).toHaveTextContent("ToOffice printer");
+    expect(within(facts).getByText("192.0.2.25, 2001:db8::25")).toBeInTheDocument();
     expect(within(facts).getByText("printer")).toBeInTheDocument();
     expect(dialog).toHaveTextContent("MAC record moves with the address");
     expect(facts).toHaveTextContent("ReasonWrong MAC match");

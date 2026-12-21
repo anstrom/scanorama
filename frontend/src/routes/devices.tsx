@@ -79,6 +79,7 @@ export function DeviceDetailPage({ id: routeId, onClose }: DeviceDetailPageProps
   const [editing, setEditing] = useState<string>();
   const [merging, setMerging] = useState<string>();
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [confirmDetachId, setConfirmDetachId] = useState<string>();
 
   const { data: device, isLoading, isError } = useDevice(id);
   const { mutateAsync: deleteDevice, isPending: isDeleting } = useDeleteDevice();
@@ -107,6 +108,7 @@ export function DeviceDetailPage({ id: routeId, onClose }: DeviceDetailPageProps
     } catch (err) {
       toast.error(getErrorMessage(err, "Failed to detach host."));
     }
+    setConfirmDetachId(undefined);
   }
 
   if (isLoading) {
@@ -213,15 +215,97 @@ export function DeviceDetailPage({ id: routeId, onClose }: DeviceDetailPageProps
           )}
         </div>
 
-        {/* Known MACs */}
+        {/* Attached hosts */}
         <section>
-          <h2 className="text-xs font-medium text-text-primary flex items-center gap-1.5 mb-2">
-            <Wifi className="h-3.5 w-3.5 text-text-muted" />
-            Known MACs
-          </h2>
-          {knownMacs.length === 0 ? (
-            <p className="text-xs text-text-muted">No MACs recorded.</p>
+          <h2 className="text-xs font-medium text-text-primary mb-2">Attached Hosts</h2>
+          {hosts.length === 0 ? (
+            <p className="text-xs text-text-muted">No hosts attached.</p>
           ) : (
+            <div className="space-y-0.5">
+              {hosts.map((h) => {
+                const address = h.stored_ip ?? h.ip_address;
+                const hostId = h.id;
+                return (
+                  <div key={h.id} className="py-1.5 border-b border-border/40 last:border-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        {hostId ? (
+                          <Link
+                            to="/hosts"
+                            search={{ hostId }}
+                            className="font-mono text-xs text-accent hover:underline shrink-0"
+                          >
+                            {address}
+                          </Link>
+                        ) : (
+                          <span className="font-mono text-xs text-text-primary shrink-0">{address}</span>
+                        )}
+                        {h.hostname && (
+                          <span className="text-xs text-text-muted truncate">{h.hostname}</span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <DeviceTypeBadge type={h.device_type} source={h.device_type_source} />
+                        <StatusBadge status={h.status ?? "unknown"} />
+                        {mayDetach && hostId && confirmDetachId !== hostId && (
+                          <button
+                            type="button"
+                            title="Detach address" aria-label={`Detach ${address}`}
+                            onClick={() => setConfirmDetachId(hostId)}
+                            disabled={isDetaching}
+                            className="p-0.5 rounded text-text-muted hover:text-danger hover:bg-danger/10 transition-colors"
+                          >
+                            <Link2Off className="h-3 w-3" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    {(h.mac_address || h.vendor) && (
+                      <p className="mt-0.5 text-[10px] text-text-muted">
+                        {h.mac_address && <>Reported MAC <span className="font-mono">{h.mac_address}</span></>}
+                        {h.mac_address && h.vendor && " · "}
+                        {h.vendor}
+                      </p>
+                    )}
+                    {mayDetach && hostId && confirmDetachId === hostId && (
+                      <div className="mt-1 flex flex-wrap items-center gap-2">
+                        <span className="text-xs text-text-muted">Detach {address} from this device? It will stay unassigned.</span>
+                        <Button
+                          variant="danger"
+                          onClick={() => void handleDetach(hostId)}
+                          loading={isDetaching}
+                          className="text-xs h-6 px-2"
+                        >
+                          Confirm
+                        </Button>
+                        <Button
+                          variant="secondary"
+                          onClick={() => setConfirmDetachId(undefined)}
+                          className="text-xs h-6 px-2"
+                        >
+                          Cancel
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          {mayDetach && hosts.length > 0 && (
+            <p className="mt-2 text-[10px] text-text-muted">
+              To move an address to another device or split it off, use IP assignment history below.
+            </p>
+          )}
+        </section>
+
+        {/* Known MACs */}
+        {knownMacs.length > 0 && (
+          <section>
+            <h2 className="text-xs font-medium text-text-primary flex items-center gap-1.5 mb-2">
+              <Wifi className="h-3.5 w-3.5 text-text-muted" />
+              Known MACs
+            </h2>
             <div className="space-y-1">
               {knownMacs.map((m) => (
                 <div key={m.id} className="flex items-center justify-between gap-2 py-1 border-b border-border/40 last:border-0">
@@ -232,18 +316,16 @@ export function DeviceDetailPage({ id: routeId, onClose }: DeviceDetailPageProps
                 </div>
               ))}
             </div>
-          )}
-        </section>
+          </section>
+        )}
 
         {/* Known Names */}
-        <section>
-          <h2 className="text-xs font-medium text-text-primary flex items-center gap-1.5 mb-2">
-            <Tag className="h-3.5 w-3.5 text-text-muted" />
-            Known Names
-          </h2>
-          {knownNames.length === 0 ? (
-            <p className="text-xs text-text-muted">No names recorded.</p>
-          ) : (
+        {knownNames.length > 0 && (
+          <section>
+            <h2 className="text-xs font-medium text-text-primary flex items-center gap-1.5 mb-2">
+              <Tag className="h-3.5 w-3.5 text-text-muted" />
+              Known Names
+            </h2>
             <div className="space-y-1">
               {knownNames.map((n) => (
                 <div key={n.id} className="flex items-center justify-between gap-2 py-1 border-b border-border/40 last:border-0">
@@ -252,44 +334,8 @@ export function DeviceDetailPage({ id: routeId, onClose }: DeviceDetailPageProps
                 </div>
               ))}
             </div>
-          )}
-        </section>
-
-        {/* Attached hosts */}
-        <section>
-          <h2 className="text-xs font-medium text-text-primary mb-2">Attached Hosts</h2>
-          {hosts.length === 0 ? (
-            <p className="text-xs text-text-muted">No hosts attached.</p>
-          ) : (
-            <div className="space-y-0.5">
-              {hosts.map((h) => (
-                <div key={h.id} className="flex items-center justify-between gap-2 py-1.5 border-b border-border/40 last:border-0">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="font-mono text-xs text-text-primary shrink-0">{h.stored_ip ?? h.ip_address}</span>
-                    {h.hostname && (
-                      <span className="text-xs text-text-muted truncate">{h.hostname}</span>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <DeviceTypeBadge type={h.device_type} source={h.device_type_source} />
-                    <StatusBadge status={h.status ?? "unknown"} />
-                    {mayDetach && (
-                      <button
-                        type="button"
-                        aria-label={`Detach ${h.stored_ip ?? h.ip_address}`}
-                        onClick={() => { if (h.id) void handleDetach(h.id); }}
-                        disabled={isDetaching}
-                        className="p-0.5 rounded text-text-muted hover:text-danger hover:bg-danger/10 transition-colors"
-                      >
-                        <Link2Off className="h-3 w-3" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
+          </section>
+        )}
 
         <DeviceAddressHistory
           key={`assignments-${id}`}

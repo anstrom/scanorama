@@ -218,7 +218,7 @@ func TestDeviceRepository_ListDevices_Empty(t *testing.T) {
 
 	mock.ExpectQuery(`SELECT d.id, d.name`).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "mac_count", "host_count",
-			"tags", "manual_device_type", "manual_os_family"}))
+			"tags", "manual_device_type", "manual_os_family", "addresses"}))
 
 	result, err := NewDeviceRepository(db).ListDevices(context.Background())
 
@@ -233,8 +233,9 @@ func TestDeviceRepository_ListDevices_ReturnsRows(t *testing.T) {
 
 	mock.ExpectQuery(`SELECT d.id, d.name`).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "mac_count", "host_count",
-			"tags", "manual_device_type", "manual_os_family"}).
-			AddRow(id, "Router", 2, 3, "{lab}", "router", "Embedded"))
+			"tags", "manual_device_type", "manual_os_family", "addresses"}).
+			AddRow(id, "Router", 2, 3, "{lab}", "router", "Embedded",
+				`[{"address":"192.0.2.1","mac":"00:11:22:33:44:55","vendor":"Example"}]`))
 
 	result, err := NewDeviceRepository(db).ListDevices(context.Background())
 
@@ -242,6 +243,8 @@ func TestDeviceRepository_ListDevices_ReturnsRows(t *testing.T) {
 	require.Len(t, result, 1)
 	assert.Equal(t, "Router", result[0].Name)
 	assert.Equal(t, 2, result[0].MACCount)
+	assert.Equal(t, []DeviceAddress{{Address: "192.0.2.1", MAC: "00:11:22:33:44:55", Vendor: "Example"}},
+		result[0].Addresses)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 

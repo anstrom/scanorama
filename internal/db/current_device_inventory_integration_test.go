@@ -29,11 +29,18 @@ func TestCurrentDeviceInventory(t *testing.T) {
 	insertDeviceHost(ctx, t, database, "192.0.2.11", linked, true)
 	loose := insertDeviceHost(ctx, t, database, "192.0.2.12", uuid.NullUUID{}, true)
 
+	_, err = database.ExecContext(ctx, "UPDATE hosts SET mac_address='00:11:22:33:44:55',vendor='Example' WHERE id=$1", current)
+	require.NoError(t, err)
 	devices, err := repo.ListDevices(ctx)
 	require.NoError(t, err)
 	counts := make(map[uuid.UUID]int, len(devices))
 	for _, d := range devices {
 		counts[d.ID] = d.HostCount
+		if d.ID == laptop.ID {
+			assert.Equal(t, []DeviceAddress{{Address: "192.0.2.10", MAC: "00:11:22:33:44:55", Vendor: "Example"}}, d.Addresses)
+		} else {
+			assert.Equal(t, []DeviceAddress{}, d.Addresses)
+		}
 	}
 	assert.Equal(t, map[uuid.UUID]int{oldPrinter: 0, laptop.ID: 1}, counts)
 

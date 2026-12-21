@@ -1,3 +1,4 @@
+import { matchesDevice } from "../lib/device-search";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { X } from "lucide-react";
 import type { components } from "../api/types";
@@ -19,7 +20,7 @@ type DeviceSummary = components["schemas"]["db.DeviceSummary"];
 
 const MAX_CORRECTION_REASON = 500;
 const MAX_DEVICE_NAME = 255;
-const MAX_MATCHES = 10;
+
 
 const field = cn(controlStyles.field, "mt-1 w-full");
 
@@ -72,11 +73,8 @@ export function CorrectAddressButton({
   );
 }
 
-function matchesSearch(device: DeviceSummary, term: string) {
-  if (!term) return true;
-  return [device.name, device.id, ...(device.tags ?? [])].some((v) =>
-    v?.toLowerCase().includes(term),
-  );
+function addressLabel(device: DeviceSummary) {
+  return device.addresses?.map(a => [a.address, a.mac].filter(Boolean).join(" · ")).join(", ") || device.id;
 }
 
 /** Searchable choice of an existing device, excluding sourceId. */
@@ -96,12 +94,14 @@ export function TargetPicker({
   const term = search.trim().toLowerCase();
   // GET /devices returns the whole inventory, so the search spans every page.
   const matches = (devices.data ?? []).filter(
-    (d) => d.id && d.id !== sourceId && matchesSearch(d, term),
+    (d) => d.id && d.id !== sourceId && matchesDevice(d, term),
   );
-  const shown = matches.slice(0, MAX_MATCHES);
-  const selected = shown.find((device) => device.id === target?.id);
+  const selected = matches.find((device) => device.id === target?.id);
   useEffect(() => {
-    if (target && (!selected || selected.name !== target.name)) onSelect(undefined);
+    if (target && (!selected || selected.name !== target.name ||
+      addressLabel(selected) !== addressLabel(target))) {
+      onSelect(undefined);
+    }
   }, [target, selected, onSelect]);
   return (
     <div className="space-y-1">
@@ -110,7 +110,7 @@ export function TargetPicker({
         <input
           type="search"
           className={field}
-          placeholder="Search by name, tag or device ID"
+          placeholder="Search by name, IP, MAC, tag or ID"
           value={search}
           onChange={(e) => {
             setSearch(e.target.value);
@@ -142,7 +142,7 @@ export function TargetPicker({
             aria-label={label}
             className="max-h-48 space-y-0.5 overflow-auto rounded border border-border p-1"
           >
-            {shown.map((d) => (
+            {matches.map((d) => (
               <label
                 key={d.id}
                 className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 hover:bg-surface-raised"
@@ -155,7 +155,7 @@ export function TargetPicker({
                 />
                 <bdi className="text-text-primary">{d.name}</bdi>
                 <span className="block break-all font-mono text-xs text-text-muted">
-                  {d.id}
+                  {addressLabel(d)}
                 </span>
                 <span className="text-text-muted">
                   {d.host_count ?? 0} address
@@ -164,12 +164,6 @@ export function TargetPicker({
               </label>
             ))}
           </div>
-          {matches.length > shown.length && (
-            <p className="text-text-muted">
-              Showing {shown.length} of {matches.length} matches. Refine the
-              search to see more.
-            </p>
-          )}
         </>
       )}
     </div>
@@ -348,6 +342,9 @@ export function AddressCorrectionDialog({
                   " (new device)"
                 ) : (
                   <span className="block break-all font-mono text-xs text-text-muted">
+                    {target?.addresses?.length ? (
+                      <span className="block">{addressLabel(target)}</span>
+                    ) : null}
                     {target?.id}
                   </span>
                 )}

@@ -11467,6 +11467,23 @@ const docTemplate = `{
                 }
             }
         },
+        "db.DeviceAddress": {
+            "type": "object",
+            "properties": {
+                "address": {
+                    "type": "string"
+                },
+                "device_type": {
+                    "type": "string"
+                },
+                "mac": {
+                    "type": "string"
+                },
+                "vendor": {
+                    "type": "string"
+                }
+            }
+        },
         "db.DeviceAddressAssignment": {
             "type": "object",
             "properties": {
@@ -12114,6 +12131,12 @@ const docTemplate = `{
         "db.DeviceSummary": {
             "type": "object",
             "properties": {
+                "addresses": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/db.DeviceAddress"
+                    }
+                },
                 "host_count": {
                     "type": "integer"
                 },

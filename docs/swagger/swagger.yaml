@@ -384,6 +384,17 @@ definitions:
       updated_at:
         type: string
     type: object
+  db.DeviceAddress:
+    properties:
+      address:
+        type: string
+      device_type:
+        type: string
+      mac:
+        type: string
+      vendor:
+        type: string
+    type: object
   db.DeviceAddressAssignment:
     properties:
       automatic_link:
@@ -850,6 +861,10 @@ definitions:
     type: object
   db.DeviceSummary:
     properties:
+      addresses:
+        items:
+          $ref: '#/definitions/db.DeviceAddress'
+        type: array
       host_count:
         type: integer
       id:
