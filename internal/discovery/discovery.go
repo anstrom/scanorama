@@ -259,8 +259,11 @@ func (e *Engine) recordResults(
 	ctx context.Context, ipnet net.IPNet, method string, result sweep, runID uuid.UUID,
 ) {
 	found := result.hosts
+	var newIPs []net.IP
 	if len(found) > 0 {
-		if saveErr := e.saveDiscoveredHosts(ctx, found); saveErr != nil {
+		var saveErr error
+		newIPs, saveErr = e.saveDiscoveredHostsTrackNew(ctx, found)
+		if saveErr != nil {
 			slog.Warn("failed to save some discovered hosts", "error", saveErr)
 		} else {
 			slog.Info("saved discovered hosts to database", "count", len(found))
@@ -268,6 +271,14 @@ func (e *Engine) recordResults(
 		e.classifyDiscoveredHosts(ctx, found)
 	}
 
+	e.markGoneHosts(ctx, ipnet, method, result, runID)
+
+	dispatchPostDiscoveryHook(e.db, newIPs)
+}
+
+func (e *Engine) markGoneHosts(
+	ctx context.Context, ipnet net.IPNet, method string, result sweep, runID uuid.UUID,
+) {
 	if ipnet.IP == nil {
 		return
 	}
@@ -275,6 +286,7 @@ func (e *Engine) recordResults(
 		slog.Warn("not marking missing hosts gone", "network", ipnet.String(), "reason", reason)
 		return
 	}
+	found := result.hosts
 	foundIPs := make([]string, 0, len(found))
 	for i := range found {
 		foundIPs = append(foundIPs, found[i].IPAddress.String())
@@ -920,11 +932,22 @@ func (e *Engine) classifyDiscoveredHosts(ctx context.Context, results []Result) 
 
 // saveDiscoveredHosts saves discovery results to the hosts table.
 func (e *Engine) saveDiscoveredHosts(ctx context.Context, results []Result) error {
+	_, err := e.saveDiscoveredHostsTrackNew(ctx, results)
+	return err
+}
+
+// saveDiscoveredHostsTrackNew saves discovery results to the hosts table and
+// returns the IP addresses of newly inserted hosts (excluding existing updated
+// hosts and any failed inserts).
+func (e *Engine) saveDiscoveredHostsTrackNew(ctx context.Context, results []Result) ([]net.IP, error) {
 	if len(results) == 0 {
-		return nil
+		return nil, nil
 	}
 
-	var errors []string
+	var (
+		errors []string
+		newIPs []net.IP
+	)
 	repo := db.NewDiscoveryRepository(e.db)
 
 	for i := range results {
@@ -954,12 +977,14 @@ func (e *Engine) saveDiscoveredHosts(ctx context.Context, results []Result) erro
 		if err := repo.InsertDiscoveredHost(ctx, host); err != nil {
 			slog.Warn("failed to insert host", "ip", result.IPAddress, "error", err)
 			errors = append(errors, fmt.Sprintf("failed to insert host %s: %v", result.IPAddress, err))
+			continue
 		}
+		newIPs = append(newIPs, result.IPAddress)
 	}
 
 	if len(errors) > 0 {
-		return fmt.Errorf("errors saving hosts: %s", strings.Join(errors, "; "))
+		return newIPs, fmt.Errorf("errors saving hosts: %s", strings.Join(errors, "; "))
 	}
 
-	return nil
+	return newIPs, nil
 }
