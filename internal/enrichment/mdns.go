@@ -1,6 +1,7 @@
 package enrichment
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
@@ -164,29 +165,32 @@ func readModel(records []dns.RR, info *db.MDNSInfo) {
 		for _, rr := range records {
 			txt, ok := rr.(*dns.TXT)
 			if ok && isInstance(txt.Hdr.Name, service) {
-				readTXT(txt.Txt, info)
+				readTXT(txt.Txt, service, info)
 			}
 		}
 	}
 }
 
-func readTXT(fields []string, info *db.MDNSInfo) {
+func readTXT(fields []string, service string, info *db.MDNSInfo) {
+	if info.Model == "" {
+		if service == raopService {
+			info.Model = txtValue(fields, "am")
+		}
+		info.Model = cmp.Or(info.Model, txtValue(fields, "model"))
+	}
+	if info.OSXVersion == "" {
+		info.OSXVersion = txtValue(fields, "osxvers")
+	}
+}
+
+func txtValue(fields []string, want string) string {
 	for _, field := range fields {
 		key, value, ok := strings.Cut(field, "=")
-		if !ok {
-			continue
-		}
-		switch strings.ToLower(strings.TrimSpace(key)) {
-		case "model":
-			if info.Model == "" {
-				info.Model = strings.TrimSpace(value)
-			}
-		case "osxvers":
-			if info.OSXVersion == "" {
-				info.OSXVersion = strings.TrimSpace(value)
-			}
+		if ok && strings.EqualFold(strings.TrimSpace(key), want) && strings.TrimSpace(value) != "" {
+			return strings.TrimSpace(value)
 		}
 	}
+	return ""
 }
 
 // EnrichHosts returns the IDs whose names or DNS-SD metadata were saved

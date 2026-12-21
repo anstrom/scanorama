@@ -72,13 +72,13 @@ func TestMDNSEnricher_ServiceRecords(t *testing.T) {
 		name                   string
 		direct                 []string
 		airplay                []string
-		raopModel              string
+		raop                   []string
 		wantModel, wantVersion string
 	}{
 		{
 			name:    "device-info wins over both services",
 			direct:  []string{"flag", "model=", "MoDeL= MacBookPro18,3 ", "OSXVERS=23"},
-			airplay: []string{"model=AppleTV11,1"}, raopModel: "AudioAccessory5,1",
+			airplay: []string{"model=AppleTV11,1"}, raop: []string{"am=AudioAccessory5,1"},
 			wantModel: "MacBookPro18,3", wantVersion: "23",
 		},
 		{
@@ -87,8 +87,17 @@ func TestMDNSEnricher_ServiceRecords(t *testing.T) {
 			wantModel: "AppleTV11,1", wantVersion: "24",
 		},
 		{
-			name:      "RAOP PTR requires a TXT follow-up",
-			raopModel: "AudioAccessory5,1", wantModel: "AudioAccessory5,1",
+			name: "RAOP PTR requires a TXT follow-up",
+			raop: []string{"am=AudioAccessory5,1"}, wantModel: "AudioAccessory5,1",
+		},
+		{
+			name: "RAOP prefers am over model",
+			raop: []string{"model=Other", "AM=AudioAccessory5,1"}, wantModel: "AudioAccessory5,1",
+		},
+		{
+			name:   "RAOP falls back to model and other services ignore am",
+			direct: []string{"am=Other"}, airplay: []string{"am=Other"},
+			raop: []string{"am= ", "model=AppleTV5,3"}, wantModel: "AppleTV5,3",
 		},
 		{
 			name:   "empty and unrelated TXT ignored",
@@ -111,12 +120,12 @@ func TestMDNSEnricher_ServiceRecords(t *testing.T) {
 						resp.Extra = []dns.RR{txtRecord(tv, tc.airplay...)}
 					}
 				case raop:
-					if tc.raopModel != "" {
+					if tc.raop != nil {
 						resp.Answer = []dns.RR{ptrRecord(q.Name, speaker)}
 					}
 				case speaker:
 					assert.Equal(t, dns.TypeTXT, q.Qtype)
-					resp.Answer = []dns.RR{txtRecord(speaker, "model="+tc.raopModel)}
+					resp.Answer = []dns.RR{txtRecord(speaker, tc.raop...)}
 				default:
 					t.Errorf("unexpected question %v", q)
 				}
