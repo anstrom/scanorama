@@ -42,8 +42,8 @@ func (r *SmartScanRepository) SuggestionCounts(
 	var c SmartScanSuggestionCounts
 	row := r.db.QueryRowContext(ctx, `
 		SELECT
-			COUNT(*) FILTER (WHERE status = 'up' AND (os_family IS NULL OR os_family = ''))           AS no_os_info,
-			COUNT(*) FILTER (WHERE os_family IS NOT NULL AND os_family != ''
+			COUNT(*) FILTER (WHERE status = 'up' AND COALESCE(NULLIF(os_family, ''), os_name, '') = '') AS no_os_info,
+			COUNT(*) FILTER (WHERE COALESCE(NULLIF(os_family, ''), os_name, '') != ''
 			                   AND NOT `+hostHasOpenPortSQL+`)                                     AS no_ports,
 			COUNT(*) FILTER (WHERE `+hostHasOpenPortSQL+`
 			                   AND NOT EXISTS (
