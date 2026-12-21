@@ -5,6 +5,8 @@ import { Button } from "./button";
 import { useUpdateNetwork } from "../api/hooks/use-networks";
 import { useToast } from "./toast-provider";
 import { cn } from "../lib/utils";
+import { GatewayIPField } from "./gateway-ip-field";
+import { gatewayIPError } from "../lib/gateway-ip";
 import {
   DISCOVERY_METHODS,
   type DiscoveryMethod,
@@ -17,6 +19,7 @@ export interface EditNetworkModalProps {
     cidr?: string;
     description?: string;
     discovery_method?: string;
+    gateway_ip?: string;
     scan_enabled?: boolean;
     is_active?: boolean;
   };
@@ -36,6 +39,7 @@ export function EditNetworkModal({
   const [name, setName] = useState(network.name ?? "");
   const [cidr, setCidr] = useState(network.cidr ?? "");
   const [description, setDescription] = useState(network.description ?? "");
+  const [gatewayIP, setGatewayIP] = useState(network.gateway_ip ?? "");
   const [discoveryMethod, setDiscoveryMethod] = useState<DiscoveryMethod>(
     (network.discovery_method as DiscoveryMethod) ?? "ping",
   );
@@ -68,6 +72,12 @@ export function EditNetworkModal({
       return;
     }
 
+    const gatewayError = gatewayIPError(gatewayIP);
+    if (gatewayError) {
+      setError(gatewayError);
+      return;
+    }
+
     try {
       await updateNetwork({
         networkId: network.id ?? "",
@@ -75,6 +85,8 @@ export function EditNetworkModal({
           name: trimmedName,
           cidr: trimmedCidr,
           description: description.trim() || undefined,
+          // An empty string clears a stored gateway.
+          gateway_ip: gatewayIP.trim(),
           discovery_method: discoveryMethod,
           scan_enabled: scanEnabled,
           is_active: network.is_active ?? true,
@@ -204,6 +216,13 @@ export function EditNetworkModal({
               )}
             />
           </div>
+
+          {/* Gateway IP */}
+          <GatewayIPField
+            id={`${id}-gateway`}
+            value={gatewayIP}
+            onChange={setGatewayIP}
+          />
 
           {/* Discovery method */}
           <div className="space-y-1.5">

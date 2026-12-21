@@ -77,6 +77,49 @@ describe("AddNetworkModal", () => {
     );
   });
 
+  it("sends the gateway IP when one is given", async () => {
+    const mutateAsync = mockCreate({ id: "net-1", cidr: "192.168.0.0/24" });
+    const user = userEvent.setup();
+    render(<AddNetworkModal onClose={vi.fn()} />);
+    await user.type(screen.getByLabelText("Name"), "Lab");
+    await user.type(screen.getByLabelText("CIDR block"), "192.168.0.0/24");
+    await user.type(screen.getByLabelText(/gateway ip/i), " 10.0.0.1 ");
+    await user.click(screen.getByRole("button", { name: "Add network" }));
+
+    await waitFor(() =>
+      expect(mutateAsync).toHaveBeenCalledWith(
+        expect.objectContaining({ gateway_ip: "10.0.0.1" }),
+      ),
+    );
+  });
+
+  it("leaves the gateway IP out when none is given", async () => {
+    const mutateAsync = mockCreate({ id: "net-1", cidr: "10.0.0.0/24" });
+
+    await submit("10.0.0.0/24");
+
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalled());
+    expect(mutateAsync.mock.calls[0][0]).not.toHaveProperty(
+      "gateway_ip",
+      expect.anything(),
+    );
+  });
+
+  it("rejects a gateway IP that is a hostname", async () => {
+    const mutateAsync = mockCreate({ id: "net-1", cidr: "10.0.0.0/24" });
+    const user = userEvent.setup();
+    render(<AddNetworkModal onClose={vi.fn()} />);
+    await user.type(screen.getByLabelText("Name"), "Lab");
+    await user.type(screen.getByLabelText("CIDR block"), "10.0.0.0/24");
+    await user.type(screen.getByLabelText(/gateway ip/i), "router");
+    await user.click(screen.getByRole("button", { name: "Add network" }));
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      /gateway ip must be an ip address/i,
+    );
+    expect(mutateAsync).not.toHaveBeenCalled();
+  });
+
   it("shows the server's error when creation fails", async () => {
     mockCreate(new Error('cidr "10.0.0.5/32" is a single host, not a network'));
 

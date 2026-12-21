@@ -186,6 +186,7 @@ const mockNetworks = [
     discovery_method: "ping",
     scan_enabled: true,
     description: "Main office network",
+    gateway_ip: "192.168.1.254",
     created_by: "admin",
     created_at: "2024-01-01T00:00:00Z",
     updated_at: "2024-06-01T00:00:00Z",
@@ -641,6 +642,14 @@ describe("NetworksPage — detail panel", () => {
     await userEvent.click(screen.getByText("Office LAN").closest("tr")!);
     const panel = screen.getByRole("dialog", { name: /network details/i });
     expect(within(panel).getByText("Main office network")).toBeInTheDocument();
+  });
+
+  it("shows the network's gateway IP in the detail panel", async () => {
+    render(<NetworksPage />);
+    await userEvent.click(screen.getByText("Office LAN").closest("tr")!);
+    const panel = screen.getByRole("dialog", { name: /network details/i });
+    expect(within(panel).getByText("Gateway IP")).toBeInTheDocument();
+    expect(within(panel).getByText("192.168.1.254")).toBeInTheDocument();
   });
 
   it("closes the detail panel when the close button is clicked", async () => {
