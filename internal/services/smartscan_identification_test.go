@@ -228,6 +228,25 @@ func TestEvaluateHost_DeviceIdentificationAfterTriedGapStages(t *testing.T) {
 			h.Hostname = nil
 			return h
 		}, true, true, []string{stageIdentityEnrichment}, stageIdentityEnrichment},
+		{"unknown host without OS: os_detection first", func() *db.Host {
+			h := hostUp("10.0.9.10")
+			h.DeviceType, h.DeviceTypeSource, h.DeviceTypeConfidence = strPtr("unknown"), strPtr("inferred"), intPtr(0)
+			return h
+		}, false, false, nil, stageOSDetection},
+		{"unknown unnamed host after failed os_detection advances to identity_enrichment", func() *db.Host {
+			h := hostUp("10.0.9.11")
+			h.Hostname = nil
+			h.DeviceType, h.DeviceTypeSource, h.DeviceTypeConfidence = strPtr("unknown"), strPtr("inferred"), intPtr(0)
+			return h
+		}, false, false, []string{stageOSDetection}, stageIdentityEnrichment},
+		{"unknown named host after failed os_detection advances to device_identification", func() *db.Host {
+			h := hostUp("10.0.9.12")
+			h.DeviceType, h.DeviceTypeSource, h.DeviceTypeConfidence = strPtr("unknown"), strPtr("inferred"), intPtr(0)
+			return h
+		}, false, false, []string{stageOSDetection}, stageDeviceIdentification},
+		{"confident host without OS keeps os_detection even if tried recently", func() *db.Host {
+			return hostUp("10.0.9.13")
+		}, false, false, []string{stageOSDetection}, stageOSDetection},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -238,6 +257,46 @@ func TestEvaluateHost_DeviceIdentificationAfterTriedGapStages(t *testing.T) {
 			assert.Equal(t, tt.want, stage.Stage, stage.Reason)
 		})
 	}
+}
+
+func TestEvaluateHost_DoesNotAdvancePastInFlightOSDetection(t *testing.T) {
+	unknownHost := func() *db.Host {
+		h := hostUp("10.0.9.14")
+		h.Hostname = nil
+		h.DeviceType, h.DeviceTypeSource, h.DeviceTypeConfidence = strPtr("unknown"), strPtr("inferred"), intPtr(0)
+		return h
+	}
+
+	t.Run("pending or running os_detection stays on os_detection", func(t *testing.T) {
+		svc := newTestService(false, false)
+		svc.stageTakenFn = takenStages(stageOSDetection)
+		svc.inFlightFn = func(_ context.Context, name string) (bool, error) {
+			return strings.HasSuffix(name, "["+stageOSDetection+"]"), nil
+		}
+		stage, err := svc.EvaluateHost(context.Background(), unknownHost())
+		require.NoError(t, err)
+		assert.Equal(t, stageOSDetection, stage.Stage)
+	})
+
+	t.Run("in-flight check error does not advance prematurely", func(t *testing.T) {
+		svc := newTestService(false, false)
+		svc.stageTakenFn = takenStages(stageOSDetection)
+		svc.inFlightFn = func(context.Context, string) (bool, error) {
+			return false, errors.New("db timeout")
+		}
+		stage, err := svc.EvaluateHost(context.Background(), unknownHost())
+		require.NoError(t, err)
+		assert.Equal(t, stageOSDetection, stage.Stage)
+	})
+
+	t.Run("completed os_detection advances to next stage", func(t *testing.T) {
+		svc := newTestService(false, false)
+		svc.stageTakenFn = takenStages(stageOSDetection)
+		svc.inFlightFn = func(context.Context, string) (bool, error) { return false, nil }
+		stage, err := svc.EvaluateHost(context.Background(), unknownHost())
+		require.NoError(t, err)
+		assert.Equal(t, stageIdentityEnrichment, stage.Stage)
+	})
 }
 
 func TestQueueBatch_DeviceIdentificationStageReachesHostsWithGaps(t *testing.T) {
