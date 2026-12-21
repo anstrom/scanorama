@@ -12485,6 +12485,10 @@ const docTemplate = `{
                     "description": "IPVacated is true when another host took over this host's last known IP.",
                     "type": "boolean"
                 },
+                "is_vip": {
+                    "description": "IsVIP disables MAC conflict alerts and MAC-based host and device matching.",
+                    "type": "boolean"
+                },
                 "knowledge_score": {
                     "type": "integer"
                 },
@@ -12639,6 +12643,13 @@ const docTemplate = `{
                 },
                 "vendor": {
                     "type": "string"
+                },
+                "vip_hint": {
+                    "description": "VIPHint is advisory evidence on host detail. It never sets IsVIP.",
+                    "type": "string"
+                },
+                "vip_reason": {
+                    "type": "string"
                 }
             }
         },
@@ -12664,6 +12675,10 @@ const docTemplate = `{
                     "description": "Accepted for compatibility with clients that send the full HostRequest\nshape; hosts have no stored description (notes replace it) and the IP\nis immutable.",
                     "type": "string"
                 },
+                "is_vip": {
+                    "description": "IsVIP marks a floating address whose backing MAC may change during failover.",
+                    "type": "boolean"
+                },
                 "metadata": {
                     "type": "object",
                     "additionalProperties": {
@@ -12688,6 +12703,11 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                },
+                "vip_reason": {
+                    "description": "VIPReason records why the address floats. An empty string clears it.",
+                    "type": "string",
+                    "maxLength": 10000
                 }
             }
         },

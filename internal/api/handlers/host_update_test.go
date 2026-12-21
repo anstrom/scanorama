@@ -64,6 +64,8 @@ func TestHostHandler_UpdateHost_OmittedFieldsAreUnchanged(t *testing.T) {
 	assert.Equal(t, "new-name", *svc.got.Hostname)
 	assert.Nil(t, svc.got.IgnoreScanning, "omitted active must not change ignore_scanning")
 	assert.Nil(t, svc.got.ExcludeScheduledScans)
+	assert.Nil(t, svc.got.IsVIP)
+	assert.Nil(t, svc.got.VIPReason)
 	assert.Nil(t, svc.got.OSFamily)
 	assert.Nil(t, svc.got.OSName)
 	assert.Nil(t, svc.got.Tags)
@@ -235,4 +237,47 @@ func TestHostHandler_UpdateHost_ScheduledExclusion(t *testing.T) {
 	w := putHost(t, svc, `{"exclude_scheduled_scans":"no"}`)
 	assert.Equal(t, http.StatusBadRequest, w.Code)
 	assert.Nil(t, svc.got)
+}
+
+func TestHostHandler_UpdateHost_VIP(t *testing.T) {
+	reason := "MetalLB"
+	svc := &captureUpdateHostServicer{host: &db.Host{IsVIP: true, VIPReason: &reason}}
+	w := putHost(t, svc, `{"is_vip":true,"vip_reason":"MetalLB"}`)
+	require.Equal(t, http.StatusOK, w.Code)
+	require.NotNil(t, svc.got.IsVIP)
+	assert.True(t, *svc.got.IsVIP)
+	assert.Equal(t, &reason, svc.got.VIPReason)
+	var raw map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
+	assert.Equal(t, true, raw["is_vip"])
+	assert.Equal(t, reason, raw["vip_reason"])
+	assert.NotContains(t, raw, "vip_hint")
+
+	svc.host = &db.Host{VIPHint: "Virtual MAC prefix (HSRP)"}
+	w = putHost(t, svc, `{"is_vip":false}`)
+	require.Equal(t, http.StatusOK, w.Code)
+	require.NotNil(t, svc.got.IsVIP)
+	assert.False(t, *svc.got.IsVIP)
+	assert.Nil(t, svc.got.VIPReason)
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
+	assert.Equal(t, false, raw["is_vip"])
+	assert.Equal(t, svc.host.VIPHint, raw["vip_hint"])
+
+	w = putHost(t, svc, `{"vip_reason":""}`)
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.Nil(t, svc.got.IsVIP)
+	require.NotNil(t, svc.got.VIPReason)
+	assert.Empty(t, *svc.got.VIPReason)
+}
+
+func TestHostHandler_UpdateHost_InvalidVIP(t *testing.T) {
+	for _, body := range []string{
+		`{"is_vip":"yes"}`, `{"vip_reason":false}`,
+		`{"vip_reason":"` + strings.Repeat("a", maxHostNotesLength+1) + `"}`,
+	} {
+		svc := &captureUpdateHostServicer{}
+		w := putHost(t, svc, body)
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+		assert.Nil(t, svc.got)
+	}
 }
