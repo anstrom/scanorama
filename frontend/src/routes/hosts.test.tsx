@@ -564,6 +564,18 @@ beforeEach(async () => {
 
 describe("HostsPage", () => {
   // ── Filter controls ──────────────────────────────────────────
+  it("truncates the hostname while retaining its full tooltip", () => {
+    const hostname = "long-hostname-".repeat(5) + ".example.com";
+    const result = makeUseHostsResult();
+    mockUseHosts.mockReturnValue(makeUseHostsResult({
+      data: { ...result.data!, data: [{ ...mockHosts[0]!, hostname }] },
+    }));
+    render(<HostsPage />);
+    const name = screen.getByText(hostname);
+    expect(name).toHaveAttribute("title", hostname);
+    expect(name.parentElement).toHaveClass("max-w-64", "[&>button:first-child]:truncate");
+  });
+
   it("renders the search input", () => {
     render(<HostsPage />);
     expect(
