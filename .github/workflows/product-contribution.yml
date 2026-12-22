@@ -1,0 +1,39 @@
+name: Product contribution
+
+on:
+  pull_request:
+    paths:
+      - 'internal/products/products/**'
+      - 'internal/products/platforms/**'
+      - 'internal/products/generic/**'
+      - 'internal/products/testdata/**'
+      - 'internal/products/schema.json'
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out trusted baseline
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: baseline
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: baseline/go.mod
+          cache: false
+      - name: Build trusted validator
+        working-directory: baseline
+        run: go build -mod=readonly -o "$RUNNER_TEMP/validate-contribution" ./cmd/validate-contribution
+      - name: Check out proposed merge as data
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: candidate
+          persist-credentials: false
+      - name: Validate offline
+        run: '"$RUNNER_TEMP/validate-contribution" candidate'
