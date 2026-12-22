@@ -63,6 +63,23 @@ catalog changes. Keep confirmation under manual approval in your client.
        strength: strong
    ```
 
+   When stored evidence identifies a shared platform rather than a single product, use
+   `kind: platform` instead (`manufacturer` is optional). A platform match never establishes
+   a product on its own, and private products can reference it via `platforms:`:
+
+   ```yaml
+   schema_version: 1
+   kind: platform
+   id: local-shared-gateway
+   name: Shared gateway platform
+   provenance: Confirmed local gateway family
+   rules:
+     - signal: hostname
+       operator: regex
+       pattern: '^gateway-[0-9]{4}-[0-9]{4}-[0-9]{4}$'
+       strength: moderate
+   ```
+
 3. Inspect the before and after rules and target match. Check `unrelated_affected` and
    `manual_affected` for unintended matches before approving. Narrow the pattern and
    preview again if needed. Counts reflect stored observations at preview time.
