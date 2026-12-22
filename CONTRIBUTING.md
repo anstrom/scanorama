@@ -1,5 +1,8 @@
 # Contributing to Scanorama
 
+For a public product match, follow the [contributor and maintainer walkthrough](docs/PRODUCT_CONTRIBUTIONS.md).
+You can prepare and review the files without installing developer tools.
+
 ## Prerequisites
 
 - Go (the version in `go.mod`'s `toolchain` line)
