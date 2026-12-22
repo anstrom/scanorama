@@ -725,6 +725,26 @@ describe("useSetDeviceType", () => {
     expect(result.current.isPending).toBe(false);
   });
 
+  it("sends the reason with a device type", async () => {
+    mockPut.mockResolvedValue(putOk(mockHost));
+    const { result, actHook } = renderHookWithQuery(() => useSetDeviceType());
+
+    await actHook(async () => {
+      await result.current.mutateAsync({
+        hostId: "host-1",
+        deviceType: "printer",
+        reason: "Confirmed by user",
+      });
+    });
+
+    expect(mockPut).toHaveBeenCalledWith(
+      "/hosts/{id}/device-type",
+      expect.objectContaining({
+        body: { device_type: "printer", reason: "Confirmed by user" },
+      }),
+    );
+  });
+
   it("calls PUT /hosts/{id}/device-type with the chosen type", async () => {
     mockPut.mockResolvedValue(
       putOk({ ...mockHost, device_type: "printer", device_type_source: "manual" }),
@@ -939,6 +959,23 @@ describe("useSetHostOS", () => {
       params: { path: { id: "host-1" } },
       body: { family: "iOS", name: "Apple tvOS", version: "17" },
     });
+  });
+
+  it("sends the reason with a manual OS", async () => {
+    mockPut.mockResolvedValue(putOk(mockHost));
+    const { result, actHook } = renderHookWithQuery(() => useSetHostOS());
+
+    await actHook(async () => {
+      await result.current.mutateAsync({
+        hostId: "host-1",
+        os: { family: "Linux", reason: "Confirmed by user" },
+      });
+    });
+
+    expect(mockPut).toHaveBeenCalledWith(
+      "/hosts/{id}/os",
+      expect.objectContaining({ body: { family: "Linux", reason: "Confirmed by user" } }),
+    );
   });
 
   it("sends automatic to restore the detected OS", async () => {

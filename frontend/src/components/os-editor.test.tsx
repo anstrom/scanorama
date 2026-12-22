@@ -153,3 +153,87 @@ describe("OSEditor — roles", () => {
     expect(screen.getByRole("button", { name: "Automatic" })).toBeInTheDocument();
   });
 });
+
+describe("OSEditor — confirm", () => {
+  const button = () => screen.queryByRole("button", { name: "Confirm OS" });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetAuthForTests();
+    markSessionKnown();
+  });
+
+  it("saves the detected OS as confirmed by the user", async () => {
+    const mutateAsync = setup();
+    renderEditor({ version: "5.4" });
+    await userEvent.click(button()!);
+    expect(mutateAsync).toHaveBeenCalledWith({
+      hostId: "h1",
+      os: { family: "Linux", name: "Linux 5.4", version: "5.4", reason: "Confirmed by user" },
+    });
+    expect(await screen.findByText("OS confirmed.")).toBeInTheDocument();
+  });
+
+  it("confirms a family without name or version", async () => {
+    const mutateAsync = setup();
+    renderEditor({ name: null });
+    await userEvent.click(button()!);
+    expect(mutateAsync).toHaveBeenCalledWith({
+      hostId: "h1",
+      os: { family: "Linux", name: "", version: "", reason: "Confirmed by user" },
+    });
+  });
+
+  it.each([
+    ["a manual OS", { source: "manual" }],
+    ["no OS", { family: undefined, name: undefined }],
+    ["an empty family", { family: "" }],
+    ["a family the API cannot store", { family: "Plan 9" }],
+  ])("is not offered for %s", (_name, props) => {
+    setup();
+    renderEditor(props);
+    expect(button()).not.toBeInTheDocument();
+  });
+
+  it("is offered for a name at the length the API accepts", () => {
+    setup();
+    renderEditor({ name: "x".repeat(100) });
+    expect(button()).toBeInTheDocument();
+  });
+
+  it.each([
+    ["name", { name: "x".repeat(101) }],
+    ["version", { version: "x".repeat(101) }],
+  ])("is not offered when the %s is longer than the API accepts", (_field, props) => {
+    setup();
+    renderEditor(props);
+    expect(button()).not.toBeInTheDocument();
+  });
+
+  it.each(["readonly", "operator"] as const)("is not offered to a %s", (role) => {
+    markSignedIn({ display_name: "Ada", auth_method: "oidc", role });
+    setup();
+    renderEditor();
+    expect(button()).not.toBeInTheDocument();
+  });
+
+  it("is not offered while editing", async () => {
+    setup();
+    renderEditor();
+    await userEvent.click(screen.getByRole("button", { name: /edit os/i }));
+    expect(button()).not.toBeInTheDocument();
+  });
+
+  it("is disabled while saving", () => {
+    setup(vi.fn(), true);
+    renderEditor();
+    expect(button()).toBeDisabled();
+  });
+
+  it("shows an error toast when confirming fails", async () => {
+    setup(vi.fn().mockRejectedValue(new Error("host is gone")));
+    renderEditor();
+    await userEvent.click(button()!);
+    expect(await screen.findByText("host is gone")).toBeInTheDocument();
+  });
+});
