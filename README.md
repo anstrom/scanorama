@@ -51,6 +51,10 @@ directly on a Linux host alongside PostgreSQL and `nmap`.
   certificate inspection with expiry warnings, DNS, mDNS, and SNMP interface data
 - **Automatic classification** — rule-based device-type classifier (hypervisor, switch, router,
   NAS, server, camera, printer, IoT, etc.) with confidence scores and manual overrides
+- **Product recognition** — see which stored observations identify a product or a shared
+  platform. For example, a Linkplay match alone leaves the exact model unresolved. Scanorama
+  needs model-specific evidence to identify a WiiM Pro. Product matches leave
+  device types and manual overrides unchanged.
 - **Filtering & exploration** — compound `AND`/`OR` filter builder (with shareable `?filter=` URLs
   and saved presets), groups, tags, bulk actions, server-side sorting, keyboard navigation, and a
   `Cmd+K` / `Ctrl+K` command palette
@@ -125,8 +129,12 @@ Served directly by the binary at `http://127.0.0.1:8080`:
 
 - **Dashboard** — fleet summary, OS and device-type breakdown, top ports, 7-day scan activity, live
   activity feed, recent discovery changes, and expiring TLS certificates
-- **Hosts** — searchable, filterable inventory with slide-over inspection panels,
-  port/banner/certificate details, and scan history
+- **Hosts** — search and filter the inventory, inspect ports, banners and certificates, and
+  review scan history. Open **Overview → Product match** to compare the evidence for each
+  candidate without starting another scan.
+- **Products** — search the [built-in catalog](docs/PRODUCTS.md) by name, alias or manufacturer.
+  Select **With matching rules** to hide entries that only help classify device types.
+  With authentication enabled, the page also includes active private definitions.
 - **Scans, Services & Ports** — launch scans, compare scan diffs, browse observed services, and
   look up the built-in port database
 - **Networks, Profiles, Groups, Exclusions, Admin** — manage networks, discovery runs,
@@ -151,14 +159,33 @@ syntax.
 
 `scanorama mcp` serves your inventory over stdio to MCP clients such as Claude Desktop or Claude
 Code so an assistant can review open ports, banners, TLS names, and OUI vendors to help identify
-unknown hosts. Read-only by default; `--allow-writes` and `--allow-scans` are opt-in.
+unknown hosts. It starts read-only. Inventory edits (`--allow-writes`), scans (`--allow-scans`)
+and private catalog changes (`--allow-catalog-writes`) each have a separate switch.
 
 ```bash
 claude mcp add scanorama --env SCANORAMA_API_KEY=sk_live_... \
   -- scanorama mcp --server https://scanorama.lan
 ```
 
-See [docs/MCP.md](docs/MCP.md) for setup, tool lists, and safety/privacy details.
+### When you recognize an unknown product
+
+With authentication enabled, ask your assistant to check `get_product_match` and preview
+how a rule would affect the stored inventory. You can choose either path independently.
+
+- **[Remember it privately](docs/MCP.md#remember-a-product-on-this-installation)** — preview
+  a reusable rule with `preview_private_rule`, then approve it with `confirm_private_rule`.
+  Saving requires both `api.allow_catalog_writes: true` on the server and
+  `--allow-catalog-writes` when starting `scanorama mcp`. Private rules survive upgrades
+  and stay out of public exports. No GitHub account is needed.
+- **[Contribute a match](docs/PRODUCT_CONTRIBUTIONS.md)** — after you confirm the manufacturer
+  and model firsthand, `preview_product_contribution` can prepare a YAML definition and
+  synthetic test cases for an exact, distinctive HTTP title. MCP reports aggregate impact. To inspect
+  individual hosts, run [`scanorama contribution-impact`](docs/PRODUCT_CONTRIBUTIONS.md#inspect-affected-hosts-locally)
+  with the saved patch and local database access. You review and publish the patch separately
+  through your GitHub client.
+
+A hosted assistant can receive inventory details even if you never publish a patch.
+See [MCP setup and privacy](docs/MCP.md) before connecting a client.
 
 ---
 
@@ -196,6 +223,8 @@ structure, commit conventions, and testing rules.
 | [docs/CONFIGURATION.md](docs/CONFIGURATION.md) | Every config setting, environment variables, OIDC / Microsoft Entra ID SSO, validation, hot-reload |
 | [docs/CLI.md](docs/CLI.md) | CLI commands, REST API & WebSockets, and advanced filter syntax |
 | [docs/MCP.md](docs/MCP.md) | MCP server setup for Claude Desktop / Claude Code, flags, tools, and trust boundaries |
+| [Supported products](docs/PRODUCTS.md) | Built-in product and platform rules, supported signals, and device-type hints |
+| [Product contributions](docs/PRODUCT_CONTRIBUTIONS.md) | Preview a patch, inspect local impact, and submit or review a contribution |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Local development, Docker dev/test stacks, project structure, commit format, linting, and tests |
 | `/swagger/` | Interactive OpenAPI documentation served by any running Scanorama instance |
 
