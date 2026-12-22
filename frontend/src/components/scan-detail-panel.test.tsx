@@ -202,6 +202,11 @@ function mockResults(overrides: Record<string, unknown> = {}) {
   } as unknown as ReturnType<typeof useScanResults>);
 }
 
+// The value cell beside a metadata label.
+function metaValue(label: string) {
+  return screen.getByText(label, { selector: "span" }).nextElementSibling;
+}
+
 function renderScan(overrides: Record<string, unknown> = {}) {
   render(<ScanDetailPanel scan={makeScan(overrides)} onClose={vi.fn()} />);
 }
@@ -211,5 +216,44 @@ describe("ScanDetailPanel header", () => {
     mockResults();
     renderScan();
     expect(screen.getByText("completed")).toHaveClass("self-start");
+  });
+});
+
+describe("ScanDetailPanel ports", () => {
+  beforeEach(() => mockResults());
+
+  it.each([
+    ["mixed protocols", "T:21,22,3389,U:53,123", "TCP: 21, 22, 3389; UDP: 53, 123"],
+    ["lowercase prefixes", "t:22,u:53", "TCP: 22; UDP: 53"],
+    ["a plain list", "22,80,443", "22, 80, 443"],
+    ["a range", "1-1024", "1-1024"],
+    ["ports before a prefix", "80,U:53", "80; UDP: 53"],
+    ["an SCTP list", "S:36412", "SCTP: 36412"],
+  ])("formats %s", (_label, ports, expected) => {
+    renderScan({ ports });
+    expect(metaValue("Ports")).toHaveTextContent(expected, {
+      normalizeWhitespace: false,
+    });
+  });
+
+  it.each([undefined, ""])("shows no port text for %j", (ports) => {
+    renderScan({ ports });
+    expect(metaValue("Ports")).toHaveTextContent("—");
+  });
+
+  it("wraps values between words, not inside numbers", () => {
+    renderScan({ ports: "22,80" });
+    expect(metaValue("Ports")).not.toHaveClass("break-all");
+    expect(metaValue("Ports")).toHaveClass("min-w-0", "wrap-break-word");
+  });
+
+  it("does not repeat the port list when there are no port counts", () => {
+    renderScan({ ports: "T:22,U:53", ports_scanned: "T:22,U:53" });
+    expect(screen.queryByText("Ports scanned")).not.toBeInTheDocument();
+  });
+
+  it("formats ports_scanned when it differs from ports", () => {
+    renderScan({ ports: "1-1024", ports_scanned: "22,80" });
+    expect(metaValue("Ports scanned")).toHaveTextContent("22, 80");
   });
 });

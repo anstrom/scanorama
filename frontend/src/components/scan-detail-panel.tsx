@@ -48,9 +48,35 @@ function MetaRow({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <div className="flex gap-2 text-xs">
       <span className="text-text-muted w-28 shrink-0">{label}</span>
-      <span className="text-text-secondary break-all">{value ?? "—"}</span>
+      <span className="text-text-secondary min-w-0 wrap-break-word">
+        {value ?? "—"}
+      </span>
     </div>
   );
+}
+
+const PROTOCOL_LABELS: Record<string, string> = {
+  T: "TCP",
+  U: "UDP",
+  S: "SCTP",
+};
+
+// formatPortSpec makes an nmap port list readable: "T:22,80,U:53" becomes
+// "TCP: 22, 80; UDP: 53". A prefix applies to every port up to the next one,
+// and ports before the first prefix stay unlabeled.
+function formatPortSpec(spec: string | undefined): string | undefined {
+  const groups: { label?: string; ports: string[] }[] = [{ ports: [] }];
+  for (const token of (spec ?? "").split(",")) {
+    const [, prefix, port = ""] = /^\s*(?:([TUS]):)?(.*)$/i.exec(token) ?? [];
+    if (prefix) {
+      groups.push({ label: PROTOCOL_LABELS[prefix.toUpperCase()], ports: [] });
+    }
+    if (port.trim()) groups[groups.length - 1].ports.push(port.trim());
+  }
+  const parts = groups
+    .filter((g) => g.ports.length > 0)
+    .map((g) => (g.label ? `${g.label}: ` : "") + g.ports.join(", "));
+  return parts.length > 0 ? parts.join("; ") : undefined;
 }
 
 // TargetList shows a count of a scan's targets that expands to the full
@@ -250,6 +276,14 @@ export function ScanDetailPanel({
       ? pageHostCount
       : undefined;
 
+  // The server usually copies `ports` into `ports_scanned`; don't list it twice.
+  const portsScanned =
+    scan.ports_scanned === scan.ports
+      ? undefined
+      : formatPortSpec(scan.ports_scanned);
+  const showPortsScanned =
+    resultsLoading || portCounts.length > 0 || portsScanned !== undefined;
+
   // OS info belongs to a single host, so it is only shown when the scan
   // covered exactly one host; for a multi-host scan any one row's OS would
   // describe whichever host happens to be on the current page.
@@ -411,7 +445,7 @@ export function ScanDetailPanel({
                 />
               )}
               <MetaRow label="Scan type" value={scan.scan_type} />
-              <MetaRow label="Ports" value={scan.ports} />
+              <MetaRow label="Ports" value={formatPortSpec(scan.ports)} />
               {!resultsLoading && osInfo && (
                 <>
                   <MetaRow label="OS" value={osLabel} />
@@ -447,27 +481,29 @@ export function ScanDetailPanel({
                     : undefined
                 }
               />
-              <MetaRow
-                label="Ports scanned"
-                value={
-                  resultsLoading ? (
-                    "…"
-                  ) : portCounts.length > 0 ? (
-                    <span className="flex flex-wrap gap-2">
-                      {portCounts.map(([state, count]) => (
-                        <span key={state} className="flex items-center gap-1">
-                          <StatusBadge status={state} />
-                          <span className="tabular-nums text-text-secondary">
-                            {count}
+              {showPortsScanned && (
+                <MetaRow
+                  label="Ports scanned"
+                  value={
+                    resultsLoading ? (
+                      "…"
+                    ) : portCounts.length > 0 ? (
+                      <span className="flex flex-wrap gap-2">
+                        {portCounts.map(([state, count]) => (
+                          <span key={state} className="flex items-center gap-1">
+                            <StatusBadge status={state} />
+                            <span className="tabular-nums text-text-secondary">
+                              {count}
+                            </span>
                           </span>
-                        </span>
-                      ))}
-                    </span>
-                  ) : (
-                    (scan.ports_scanned ?? "—")
-                  )
-                }
-              />
+                        ))}
+                      </span>
+                    ) : (
+                      portsScanned
+                    )
+                  }
+                />
+              )}
               {scan.nmap_version && (
                 <MetaRow label="nmap" value={scan.nmap_version} />
               )}
