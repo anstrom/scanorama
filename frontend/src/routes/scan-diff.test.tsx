@@ -236,3 +236,66 @@ describe("ScanDiffPage", () => {
     expect(screen.getByText(idB)).toBeInTheDocument();
   });
 });
+
+describe("ScanDiffPage closed-only ports", () => {
+  const port = (n: number, status: string, state: string, prev_state?: string) => ({
+    port: n,
+    protocol: "tcp",
+    state,
+    status: status as "new",
+    prev_state,
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    setupDefaultMocks();
+    mockUseSearch.mockReturnValue({ a: idA, b: idB });
+  });
+
+  function mockPorts(ports: ReturnType<typeof port>[], counts: Partial<ScanDiff>) {
+    mockUseScanDiff.mockReturnValue({
+      data: { ...mockDiff, ports, ...counts },
+      isLoading: false,
+      isError: false,
+      error: null,
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    } as any);
+  }
+
+  it("hides ports only ever seen closed and leaves them out of the counts", async () => {
+    mockPorts(
+      [
+        port(443, "new", "open"),
+        port(8080, "new", "closed"),
+        port(8081, "closed", "closed", "closed"),
+        port(8082, "unchanged", "closed"),
+        port(22, "changed", "closed", "open"),
+      ],
+      { new_count: 2, closed_count: 1, changed_count: 1, unchanged_count: 1 },
+    );
+    await renderWithRouter(<ScanDiffPage />);
+
+    expect(screen.getByText("443/tcp")).toBeInTheDocument();
+    expect(screen.getByText("22/tcp")).toBeInTheDocument();
+    expect(screen.queryByText("8080/tcp")).not.toBeInTheDocument();
+    expect(screen.queryByText("8081/tcp")).not.toBeInTheDocument();
+    expect(screen.queryByText("8082/tcp")).not.toBeInTheDocument();
+    expect(screen.getByText("new").parentElement).toHaveTextContent("1 new");
+    expect(screen.queryByText("closed", { selector: "span.rounded-full" })).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("checkbox", { name: "Show closed-only ports (3)" }));
+    expect(screen.getByText("8080/tcp")).toBeInTheDocument();
+    expect(screen.getByText("new").parentElement).toHaveTextContent("2 new");
+  });
+
+  it("says so when every port was only ever seen closed", async () => {
+    mockPorts([port(8080, "new", "closed")], {
+      new_count: 1,
+      closed_count: 0,
+      changed_count: 0,
+      unchanged_count: 0,
+    });
+    await renderWithRouter(<ScanDiffPage />);
+    expect(screen.getByText("Only closed ports were observed.")).toBeInTheDocument();
+  });
+});

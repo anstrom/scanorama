@@ -87,6 +87,16 @@ function ScanLabel({ role, id, scan }: { role: "Baseline" | "Current"; id?: stri
   );
 }
 
+// ── Closed-only ports ─────────────────────────────────────────────────────────
+
+/**
+ * A port no scan saw as anything but closed. A wider port list in one scan
+ * reports each of these as new, which is not a change worth reading.
+ */
+function isClosedOnly(entry: ScanDiffEntry) {
+  return entry.state === "closed" && (entry.prev_state ?? "closed") === "closed";
+}
+
 // ── Port row ─────────────────────────────────────────────────────────────────
 
 function PortRow({ entry }: { entry: ScanDiffEntry }) {
@@ -163,6 +173,7 @@ export function ScanDiffPage() {
 
   // The diff reads from baseline to current, so the order waits for the
   // timestamps: the URL order is only whichever scan was ticked first.
+  const [showClosedOnly, setShowClosedOnly] = useState(false);
   const ordering = scanA.isLoading || scanB.isLoading;
   const ordered = chronological(
     { id: scanAId, scan: scanA.data },
@@ -174,6 +185,19 @@ export function ScanDiffPage() {
     ordering ? undefined : baseline.id,
     ordering ? undefined : current.id,
   );
+
+  const ports = diff?.ports ?? [];
+  const closedOnly = ports.filter(isClosedOnly);
+  const hidden = showClosedOnly ? [] : closedOnly;
+  const visible = ports.filter((p) => !hidden.includes(p));
+  const count = (status: DiffStatus, total = 0) =>
+    total - hidden.filter((p) => p.status === status).length;
+  const counts = {
+    new: count("new", diff?.new_count),
+    closed: count("closed", diff?.closed_count),
+    changed: count("changed", diff?.changed_count),
+    unchanged: count("unchanged", diff?.unchanged_count),
+  };
 
   // ── Missing params ──────────────────────────────────────────────────────────
   if (!scanAId || !scanBId) {
@@ -239,36 +263,45 @@ export function ScanDiffPage() {
 
           {/* Summary counts */}
           <div className="flex flex-wrap gap-3 text-sm">
-            {(diff.new_count ?? 0) > 0 && (
+            {counts.new > 0 && (
               <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-3 py-1 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300">
-                <span className="font-semibold">{diff.new_count}</span> new
+                <span className="font-semibold">{counts.new}</span> new
               </span>
             )}
-            {(diff.closed_count ?? 0) > 0 && (
+            {counts.closed > 0 && (
               <span className="inline-flex items-center gap-1.5 rounded-full bg-red-100 px-3 py-1 text-red-800 dark:bg-red-900/40 dark:text-red-300">
-                <span className="font-semibold">{diff.closed_count}</span> closed
+                <span className="font-semibold">{counts.closed}</span> closed
               </span>
             )}
-            {(diff.changed_count ?? 0) > 0 && (
+            {counts.changed > 0 && (
               <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-3 py-1 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
-                <span className="font-semibold">{diff.changed_count}</span> changed
+                <span className="font-semibold">{counts.changed}</span> changed
               </span>
             )}
-            {(diff.unchanged_count ?? 0) > 0 && (
+            {counts.unchanged > 0 && (
               <span className="inline-flex items-center gap-1.5 rounded-full bg-surface-muted px-3 py-1 text-text-muted">
-                <span className="font-semibold">{diff.unchanged_count}</span> unchanged
+                <span className="font-semibold">{counts.unchanged}</span> unchanged
               </span>
             )}
-            {diff.new_count === 0 &&
-              diff.closed_count === 0 &&
-              diff.changed_count === 0 &&
-              (diff.unchanged_count ?? 0) === 0 && (
+            {hidden.length === 0 && Object.values(counts).every((n) => n === 0) && (
               <span className="text-text-muted">No changes detected between these scans.</span>
             )}
           </div>
 
+          {closedOnly.length > 0 && (
+            <label className="flex items-center gap-1.5 text-xs text-text-secondary cursor-pointer">
+              <input
+                type="checkbox"
+                checked={showClosedOnly}
+                onChange={(e) => setShowClosedOnly(e.target.checked)}
+                className="cursor-pointer"
+              />
+              Show closed-only ports ({closedOnly.length})
+            </label>
+          )}
+
           {/* Port table */}
-          {diff.ports && diff.ports.length > 0 ? (
+          {visible.length > 0 ? (
             <div className="overflow-x-auto rounded-lg border border-border">
               <table className="w-full text-xs border-collapse">
                 <thead>
@@ -281,14 +314,16 @@ export function ScanDiffPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {diff.ports.map((entry, i) => (
+                  {visible.map((entry, i) => (
                     <PortRow key={`${entry.port}-${entry.protocol}-${i}`} entry={entry} />
                   ))}
                 </tbody>
               </table>
             </div>
           ) : (
-            <p className="text-sm text-text-muted">No port data for these scans.</p>
+            <p className="text-sm text-text-muted">
+              {hidden.length > 0 ? "Only closed ports were observed." : "No port data for these scans."}
+            </p>
           )}
         </>
       )}
