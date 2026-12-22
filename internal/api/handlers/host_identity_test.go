@@ -9,7 +9,9 @@ import (
 	"testing"
 	"time"
 
+	sqlmock "github.com/DATA-DOG/go-sqlmock"
 	"github.com/google/uuid"
+	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
@@ -204,4 +206,87 @@ func TestHostHandler_ListHosts_DNSZoneDisplayNameAndSearch(t *testing.T) {
 	assert.NotContains(t, first, "dns_zone_records", "list rows carry no zone records")
 	second := rows[1].(map[string]any)
 	assert.Equal(t, "ptr", second["display_name_source"])
+}
+
+// The list and the detail view load a host's names differently; they must
+// still show the same one.
+func TestHostHandler_ListAndGetHostAgreeOnDisplayName(t *testing.T) {
+	const (
+		zoneName = "k8s-node-1.lab.local"
+		sysName  = "core-sw"
+		mdnsName = "printer.local"
+		custom   = "My switch"
+	)
+	str := func(s string) *string { return &s }
+	tests := map[string]struct {
+		custom, mdns, snmp, zone *string
+		wantName, wantSource     string
+	}{
+		"snmp beats dns_zone":         {snmp: str(sysName), zone: str(zoneName), wantName: sysName, wantSource: "snmp"},
+		"dns_zone beats ptr":          {zone: str(zoneName), wantName: zoneName, wantSource: "dns_zone"},
+		"an empty sysName is no name": {snmp: str(""), zone: str(zoneName), wantName: zoneName, wantSource: "dns_zone"},
+		"an unusable sysName is passed over": {
+			snmp: str("bad\x01name"), zone: str(zoneName), wantName: zoneName, wantSource: "dns_zone",
+		},
+		"mdns beats snmp and dns_zone": {
+			mdns: str(mdnsName), snmp: str(sysName), zone: str(zoneName), wantName: mdnsName, wantSource: "mdns",
+		},
+		"custom beats every source": {
+			custom: str(custom), mdns: str(mdnsName), snmp: str(sysName), zone: str(zoneName),
+			wantName: custom, wantSource: "custom",
+		},
+		"ptr without either": {wantName: "host.example.com", wantSource: "ptr"},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			h, store, ctrl := newHostHandlerWithMock(t)
+			defer ctrl.Finish()
+			hostID := uuid.New()
+			collected := time.Now()
+
+			// What GetHost loads: the row, SNMP data and zone records.
+			detail := makeHost(hostID, "10.0.0.5")
+			detail.CustomName, detail.MDNSName = tc.custom, tc.mdns
+			zoneRecords := make([]*db.HostDNSRecord, 0, 1)
+			mockDB, mock, err := sqlmock.New()
+			require.NoError(t, err)
+			defer mockDB.Close()
+			snmpRows := sqlmock.NewRows([]string{
+				"host_id", "sys_name", "sys_descr", "sys_location", "sys_contact", "sys_uptime",
+				"if_count", "interfaces", "community", "collected_at", "sys_object_id",
+			})
+			// What ListHosts loads: the same row with the names attached.
+			listed := *detail
+			if tc.snmp != nil {
+				snmpRows.AddRow(hostID, *tc.snmp, nil, nil, nil, nil, nil, []byte("[]"), nil, collected, nil)
+				listed.SNMPName = &db.HostSNMPName{SysName: *tc.snmp, CollectedAt: collected}
+			}
+			if tc.zone != nil {
+				zoneRecords = append(zoneRecords, hostZoneRecord(hostID, *tc.zone, "A", "10.0.0.5"))
+				listed.DNSZoneNames = []db.HostDNSZoneName{{FQDN: *tc.zone, RecordType: "A", ZoneName: "lab.local"}}
+			}
+			mock.ExpectQuery("FROM host_snmp_data").WithArgs(hostID).WillReturnRows(snmpRows)
+			h.WithSNMPRepository(db.NewSNMPRepository(&db.DB{DB: sqlx.NewDb(mockDB, "sqlmock")})).
+				WithDNSZoneRepository(&mockHostDNSZoneRecordLister{
+					listFn: func(context.Context, uuid.UUID) ([]*db.HostDNSRecord, error) { return zoneRecords, nil },
+				})
+			store.EXPECT().GetHost(gomock.Any(), hostID).Return(detail, nil)
+			store.EXPECT().ListHosts(gomock.Any(), gomock.Any(), 0, gomock.Any()).
+				Return([]*db.Host{&listed}, int64(1), nil)
+
+			got := getHostJSON(t, h, hostID)
+			w := httptest.NewRecorder()
+			h.ListHosts(w, httptest.NewRequest(http.MethodGet, "/api/v1/hosts", http.NoBody))
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			var page map[string]any
+			require.NoError(t, json.NewDecoder(w.Body).Decode(&page))
+			row := page["data"].([]any)[0].(map[string]any)
+
+			for view, raw := range map[string]map[string]any{"detail": got, "list": row} {
+				assert.Equal(t, tc.wantName, raw["display_name"], view)
+				assert.Equal(t, tc.wantSource, raw["display_name_source"], view)
+			}
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
 }

@@ -1445,8 +1445,9 @@ func (h *HostHandler) hostToResponse(host *db.Host) HostResponse {
 	}
 
 	// Best-effort display name using the fields on the Host row and, on list
-	// rows, the host's DNS zone names. GetHost overrides this later with the
-	// full-fat resolution that includes DNS records, cert subjects and SNMP data.
+	// rows, the host's DNS zone names and SNMP sysName. GetHost overrides this
+	// later with the full-fat resolution that includes DNS records, cert
+	// subjects and SNMP data.
 	resolution := services.ResolveDisplayName(
 		basicIdentityInputs(host),
 		services.DefaultIdentityRankOrder,

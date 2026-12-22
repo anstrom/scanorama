@@ -415,3 +415,27 @@ func TestHostRepository_DNSZoneNamesIntegration(t *testing.T) {
 		assert.Equal(t, []string{"A a.example.test", "CNAME www.example.test"}, names)
 	})
 }
+
+// The host list carries each host's SNMP name for display names.
+func TestHostRepository_SNMPNamesIntegration(t *testing.T) {
+	database := connectTestDB(t)
+	ctx := context.Background()
+	f := setupDNSZoneFixture(t, database)
+	sysName := "core-sw"
+	snmp := NewSNMPRepository(database)
+	require.NoError(t, snmp.UpsertSNMPData(ctx, &HostSNMPData{HostID: f.inNetHost, SysName: &sysName}))
+	require.NoError(t, snmp.UpsertSNMPData(ctx, &HostSNMPData{HostID: f.outNetHost}))
+
+	listed, _, err := NewHostRepository(database).ListHosts(ctx, &HostFilters{Network: "127.77.0.0/16"}, 0, 10)
+	require.NoError(t, err)
+	require.Len(t, listed, 3)
+	for _, h := range listed {
+		if h.ID != f.inNetHost {
+			assert.Nil(t, h.SNMPName)
+			continue
+		}
+		require.NotNil(t, h.SNMPName)
+		assert.Equal(t, sysName, h.SNMPName.SysName)
+		assert.False(t, h.SNMPName.CollectedAt.IsZero())
+	}
+}

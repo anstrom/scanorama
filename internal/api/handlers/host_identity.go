@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -17,9 +18,9 @@ type HostDNSZoneRecordLister interface {
 }
 
 // basicIdentityInputs builds an IdentityInputs snapshot using only fields that
-// live on the Host row itself, plus the DNS zone names ListHosts batch-loads
-// for each row — no joins against host_dns_records, certificates, or
-// host_snmp_data. hosts.hostname is passed as a PTR
+// live on the Host row itself, plus the DNS zone names and SNMP sysName
+// ListHosts batch-loads for each row — no joins against host_dns_records or
+// certificates. hosts.hostname is passed as a PTR
 // observation because that's the historical source (the DNS enricher was the
 // sole writer before migration 027 added hostname_source). The quality filter
 // (DNSNameIsUsable) still gates it, so garbage ISP PTR values are rejected
@@ -39,6 +40,9 @@ func basicIdentityInputs(host *db.Host) services.IdentityInputs {
 			{Name: *host.Hostname, ObservedAt: host.LastSeen},
 		}
 	}
+	if host.SNMPName != nil {
+		setSNMPName(&in, &host.SNMPName.SysName, host.SNMPName.CollectedAt)
+	}
 	if len(host.DNSZoneNames) > 0 {
 		in.DNSZoneRecords = make([]services.DNSZoneObservation, 0, len(host.DNSZoneNames))
 		for _, n := range host.DNSZoneNames {
@@ -48,6 +52,15 @@ func basicIdentityInputs(host *db.Host) services.IdentityInputs {
 		}
 	}
 	return in
+}
+
+// setSNMPName sets the SNMP name candidate, unless sysName is empty.
+func setSNMPName(in *services.IdentityInputs, sysName *string, collectedAt time.Time) {
+	if sysName == nil || *sysName == "" {
+		return
+	}
+	in.SNMPSysName = sysName
+	in.SNMPSeenAt = collectedAt
 }
 
 // identityRelations is the related-table data GetHost loads for a host's
@@ -78,11 +91,8 @@ func fullIdentityInputs(host *db.Host, rel identityRelations) services.IdentityI
 		in.PTRRecords = ptrs
 	}
 
-	if snmp != nil && snmp.SysName != nil && *snmp.SysName != "" {
-		in.SNMPSysName = snmp.SysName
-		if !snmp.CollectedAt.IsZero() {
-			in.SNMPSeenAt = snmp.CollectedAt
-		}
+	if snmp != nil {
+		setSNMPName(&in, snmp.SysName, snmp.CollectedAt)
 	}
 
 	if rel.dnsZoneRecords != nil {
