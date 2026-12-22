@@ -80,6 +80,12 @@ catalog changes. Keep confirmation under manual approval in your client.
        strength: moderate
    ```
 
+   `tls_product` and `http_server` match only normalized tokens (`wiim-pro` and `linkplay`,
+   plus `esp-idf` for `http_server`), not raw certificate names or `Server` headers. A private
+   definition is rejected if any one of its `tls_product` or `http_server` conditions can match
+   none of them, even when its other conditions could match. For other devices, use
+   `hostname`, `http_title`, `os_text` or `service_banner`.
+
 3. Inspect the before and after rules and target match. Check `unrelated_affected` and
    `manual_affected` for unintended matches before approving. Narrow the pattern and
    preview again if needed. Counts reflect stored observations at preview time.
