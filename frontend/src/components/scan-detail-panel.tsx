@@ -305,7 +305,10 @@ export function ScanDetailPanel({
             >
               {formatTargets(scan.targets)}
             </p>
-            <StatusBadge status={scan.status ?? "unknown"} />
+            <StatusBadge
+              status={scan.status ?? "unknown"}
+              className="self-start"
+            />
           </div>
           <button
             type="button"

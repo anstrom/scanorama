@@ -19,6 +19,7 @@ vi.mock("./toast-provider", () => ({
 }));
 
 import { ScanDetailPanel } from "./scan-detail-panel";
+import { useScanResults } from "../api/hooks/use-scans";
 import { markSignedIn, resetAuthForTests } from "../lib/auth";
 
 type PanelScan = React.ComponentProps<typeof ScanDetailPanel>["scan"];
@@ -189,5 +190,26 @@ describe("ScanDetailPanel nmap version", () => {
   it("leaves the row out for a scan that did not record it", () => {
     render(<ScanDetailPanel scan={makeScan()} onClose={vi.fn()} />);
     expect(screen.queryByText("nmap")).not.toBeInTheDocument();
+  });
+});
+
+function mockResults(overrides: Record<string, unknown> = {}) {
+  vi.mocked(useScanResults).mockReturnValue({
+    data: { results: [] },
+    isLoading: false,
+    isError: false,
+    ...overrides,
+  } as unknown as ReturnType<typeof useScanResults>);
+}
+
+function renderScan(overrides: Record<string, unknown> = {}) {
+  render(<ScanDetailPanel scan={makeScan(overrides)} onClose={vi.fn()} />);
+}
+
+describe("ScanDetailPanel header", () => {
+  it("keeps the status badge from stretching", () => {
+    mockResults();
+    renderScan();
+    expect(screen.getByText("completed")).toHaveClass("self-start");
   });
 });
