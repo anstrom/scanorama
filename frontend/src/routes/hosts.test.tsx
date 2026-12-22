@@ -1803,7 +1803,7 @@ describe("HostsPage", () => {
       );
       // The confirm button is a danger-variant Button labelled "Confirm"
       await userEvent.click(
-        within(panel).getByRole("button", { name: /confirm/i }),
+        within(panel).getByRole("button", { name: "Confirm" }),
       );
 
       expect(mutateAsync).toHaveBeenCalledWith("host-1");

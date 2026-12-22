@@ -191,3 +191,56 @@ describe("DeviceTypeEditor — roles", () => {
     expect(screen.getByRole("button", { name: /reclassify/i })).toBeInTheDocument();
   });
 });
+
+describe("DeviceTypeEditor — confirm", () => {
+  const button = () => screen.queryByRole("button", { name: "Confirm device type" });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetAuthForTests();
+    markSessionKnown();
+  });
+
+  it("saves the inferred type as confirmed by the user", async () => {
+    const mutateAsync = setup();
+    renderEditor();
+    await userEvent.click(button()!);
+    expect(mutateAsync).toHaveBeenCalledWith({
+      hostId: "h1",
+      deviceType: "server",
+      reason: "Confirmed by user",
+    });
+    expect(await screen.findByText("Device type confirmed as Server.")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["a manual type", { source: "manual" }],
+    ["an unknown type", { type: "unknown" }],
+    ["an empty type", { type: "" }],
+    ["an unclassified host", { source: undefined }],
+  ])("is not offered for %s", (_name, props) => {
+    setup();
+    renderEditor(props);
+    expect(button()).not.toBeInTheDocument();
+  });
+
+  it.each(["readonly", "operator"] as const)("is not offered to a %s", (role) => {
+    markSignedIn({ display_name: "Ada", auth_method: "oidc", role });
+    setup();
+    renderEditor();
+    expect(button()).not.toBeInTheDocument();
+  });
+
+  it("is disabled while saving", () => {
+    setup(vi.fn(), true);
+    renderEditor();
+    expect(button()).toBeDisabled();
+  });
+
+  it("shows an error toast when confirming fails", async () => {
+    setup(vi.fn().mockRejectedValue(new Error("host is gone")));
+    renderEditor();
+    await userEvent.click(button()!);
+    expect(await screen.findByText("host is gone")).toBeInTheDocument();
+  });
+});

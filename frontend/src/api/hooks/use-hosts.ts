@@ -148,7 +148,8 @@ export function useUpdateCustomName() {
 
 // useSetDeviceType sets a manual device type for a host via
 // PUT /hosts/{id}/device-type, or clears the override when deviceType is null
-// (the backend then re-runs classification). Invalidates host and dashboard
+// (the backend then re-runs classification). A reason is kept with a manual
+// type; the API takes none with null. Invalidates host and dashboard
 // stats queries so labels and the device-type widget refresh.
 export function useSetDeviceType() {
   const queryClient = useQueryClient();
@@ -156,9 +157,11 @@ export function useSetDeviceType() {
     mutationFn: async ({
       hostId,
       deviceType,
+      reason,
     }: {
       hostId: string;
       deviceType: DeviceType | null;
+      reason?: string;
     }) => {
       const { data, error, response } = await api.PUT(
         "/hosts/{id}/device-type",
@@ -166,7 +169,7 @@ export function useSetDeviceType() {
           params: { path: { id: hostId } },
           // Send an explicit null to clear: the generated type cannot say
           // "nullable", but the API reads null as "clear the override".
-          body: { device_type: deviceType } as unknown as {
+          body: { device_type: deviceType, reason } as unknown as {
             device_type?: DeviceType;
           },
         },
@@ -231,7 +234,7 @@ export type OSFamily = NonNullable<
 
 /** A manual OS, or "automatic" to hand the OS back to detection. */
 export type OSOverride =
-  | { family: OSFamily; name?: string; version?: string }
+  | { family: OSFamily; name?: string; version?: string; reason?: string }
   | "automatic";
 
 /**

@@ -14,6 +14,9 @@ import { useToast } from "./toast-provider";
 /** nmap's last OS match, kept while the OS is set manually. */
 type DetectedOS = components["schemas"]["handlers.DetectedOSResponse"];
 
+/** The reason stored when a user confirms a detected OS as it is. */
+const CONFIRM_REASON = "Confirmed by user";
+
 /** The longest OS name or version the API accepts. */
 const MAX_OS_TEXT = 100;
 
@@ -30,6 +33,11 @@ interface OSEditorProps {
   detected?: DetectedOS | null;
 }
 
+/** Whether the API accepts text as an OS name or version; it counts code points. */
+function fitsAPI(text?: string | null): boolean {
+  return [...(text ?? "")].length <= MAX_OS_TEXT;
+}
+
 /** "Microsoft Xbox 360 Dashboard (Embedded, 100%)" */
 function describeDetected(d: DetectedOS): string {
   const extra = [d.family, d.confidence != null ? `${d.confidence}%` : null].filter(Boolean);
@@ -40,7 +48,7 @@ function describeDetected(d: DetectedOS): string {
 /**
  * Shows a host's OS and lets the user set it by hand. A manual OS survives
  * scans; "Automatic" hands it back to detection and restores nmap's last
- * match.
+ * match. "Confirm" keeps a detected OS as a manual one.
  */
 export function OSEditor({
   hostId,
@@ -55,6 +63,8 @@ export function OSEditor({
   const { mutateAsync, isPending } = useSetHostOS();
   const canEdit = useCan("PUT", `/hosts/${hostId}/os`);
   const manual = source === "manual";
+  // nmap names can be longer than a manual OS allows.
+  const canConfirm = canEdit && !manual && fitsAPI(name) && fitsAPI(version);
   const [editing, setEditing] = useState(false);
   const [draftFamily, setDraftFamily] = useState(isOSFamily(family) ? family : OS_FAMILIES[0]);
   const [draftName, setDraftName] = useState(name ?? "");
@@ -70,6 +80,20 @@ export function OSEditor({
     setDraftName(name ?? "");
     setDraftVersion(version ?? "");
     setEditing(true);
+  }
+
+  async function confirm() {
+    if (!isOSFamily(family)) return;
+    try {
+      await mutateAsync({
+        hostId,
+        os: { family, name: name ?? "", version: version ?? "", reason: CONFIRM_REASON },
+      });
+    } catch (err) {
+      toast.error(getErrorMessage(err, "Failed to confirm the OS."));
+      return;
+    }
+    toast.success("OS confirmed.");
   }
 
   async function save(os: OSOverride) {
@@ -158,6 +182,18 @@ export function OSEditor({
           family ? (
             <span className="flex items-center gap-1.5">
               {family}
+              {canConfirm && isOSFamily(family) && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  aria-label="Confirm OS"
+                  title="Keep this OS as set manually. An inferred device type is recalculated."
+                  disabled={isPending}
+                  onClick={() => void confirm()}
+                >
+                  Confirm
+                </Button>
+              )}
               {manual && (
                 <span className="px-1 rounded text-[10px] border border-border/60 text-text-muted">
                   set manually

@@ -12,11 +12,15 @@ import {
   isDeviceType,
   toDeviceType,
 } from "../lib/device-types";
+import { Button } from "./button";
 import { DeviceTypeBadge } from "./device-type-badge";
 import { useToast } from "./toast-provider";
 
 /** Select value meaning "no manual override; let the classifier decide". */
 const AUTOMATIC = "";
+
+/** The reason stored when a user confirms an inferred type as it is. */
+const CONFIRM_REASON = "Confirmed by user";
 
 /** One signal behind an inferred device type, as the API returns it. */
 type DeviceTypeEvidence = components["schemas"]["handlers.DeviceTypeEvidenceResponse"];
@@ -52,6 +56,7 @@ interface DeviceTypeEditorProps {
 /**
  * Shows a host's device type and lets the user override it. Choosing
  * "Automatic" clears a manual override so the classifier takes over again.
+ * "Confirm" keeps an inferred type as a manual one.
  */
 export function DeviceTypeEditor({
   hostId,
@@ -67,6 +72,18 @@ export function DeviceTypeEditor({
   const canReclassify = useCan("POST", `/hosts/${hostId}/device-type/reclassify`);
   const manual = source === "manual";
   const current = manual ? toDeviceType(type) : AUTOMATIC;
+  const shown = toDeviceType(type);
+  const canConfirm = canSet && source === "inferred" && shown !== "unknown";
+
+  async function handleConfirm() {
+    try {
+      await mutateAsync({ hostId, deviceType: shown, reason: CONFIRM_REASON });
+    } catch (err) {
+      toast.error(getErrorMessage(err, "Failed to confirm the device type."));
+      return;
+    }
+    toast.success(`Device type confirmed as ${DEVICE_TYPE_META[shown].label}.`);
+  }
 
   async function handleChange(value: string) {
     if (value === current) return;
@@ -100,6 +117,18 @@ export function DeviceTypeEditor({
     <div className="space-y-1.5">
       <div className="flex items-center gap-2">
         <DeviceTypeBadge type={type} source={source} confidence={confidence} />
+        {canConfirm && (
+          <Button
+            variant="secondary"
+            size="sm"
+            aria-label="Confirm device type"
+            title="Keep this type as set manually"
+            disabled={isPending || isReclassifying}
+            onClick={() => void handleConfirm()}
+          >
+            Confirm
+          </Button>
+        )}
         {canSet && (
           <>
             <label className="sr-only" htmlFor={`device-type-${hostId}`}>
