@@ -4869,6 +4869,7 @@ export interface components {
         };
         "handlers.privateCatalogMatch": {
             ambiguous?: boolean;
+            platforms?: string[];
             product_id?: string;
             source?: string;
         };

@@ -3494,6 +3494,10 @@ definitions:
     properties:
       ambiguous:
         type: boolean
+      platforms:
+        items:
+          type: string
+        type: array
       product_id:
         type: string
       source:

@@ -2,6 +2,7 @@ package products
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -282,4 +283,72 @@ func TestStoreRequiresExplicitRulesArray(t *testing.T) {
 			require.NoError(t, store.Reload())
 		})
 	}
+}
+
+func privatePlatform(id, pattern string) LocalRule {
+	return LocalRule{
+		ID: id,
+		YAML: fmt.Sprintf(`schema_version: 1
+kind: platform
+id: %s
+name: Private %s
+provenance: Local platform observation
+rules:
+  - {signal: hostname, operator: prefix, pattern: %q, strength: strong}
+`, id, id, pattern),
+	}
+}
+
+func TestStorePrivatePlatformRules(t *testing.T) {
+	store := openTestStore(t, t.TempDir(), "")
+	platform := privatePlatform("local-overkiz", "gateway-")
+	saveTestRules(t, store, platform)
+
+	eval := store.Snapshot().Catalog.Evaluate(Signals{"hostname": {"gateway-2026-6918-8097"}})
+	assert.Empty(t, eval.ProductID)
+	assert.Empty(t, eval.ProductCandidates)
+	require.Len(t, eval.PlatformMatches, 1)
+	assert.Equal(t, "local-overkiz", eval.PlatformMatches[0].ID)
+
+	// Embedded catalog stays isolated from private platform rules.
+	embedded, err := LoadEmbedded()
+	require.NoError(t, err)
+	assert.Empty(t, embedded.Evaluate(Signals{"hostname": {"gateway-2026-6918-8097"}}).PlatformMatches)
+
+	// A platform ID conflicting with a built-in without an explicit override fails.
+	conflict := LocalRule{
+		ID: "local-linkplay",
+		YAML: `schema_version: 1
+kind: platform
+id: linkplay
+name: Conflicting Linkplay
+provenance: Local test
+rules:
+  - {signal: hostname, operator: prefix, pattern: linkplay-, strength: moderate}
+`,
+	}
+	_, err = store.Preview(store.Snapshot().Revision, []LocalRule{conflict})
+	require.ErrorIs(t, err, ErrInvalidPrivateRules)
+
+	// A private product may reference a private platform via platforms:.
+	product := LocalRule{
+		ID: "local-tahoma",
+		YAML: `schema_version: 1
+kind: product
+id: local-tahoma
+manufacturer: Somfy
+name: TaHoma
+platforms: [local-overkiz]
+provenance: Local test
+`,
+	}
+	saveTestRules(t, store, platform, product)
+	assert.Equal(t, SourcePrivate, store.Snapshot().Catalog.Source("local-overkiz"))
+	assert.Equal(t, SourcePrivate, store.Snapshot().Catalog.Source("local-tahoma"))
+
+	// Disabling a private platform while an active product references it is rejected.
+	disabledPlatform := platform
+	disabledPlatform.Disabled = true
+	_, err = store.Preview(store.Snapshot().Revision, []LocalRule{disabledPlatform, product})
+	require.ErrorIs(t, err, ErrInvalidPrivateRules)
 }

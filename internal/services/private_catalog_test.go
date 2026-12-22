@@ -160,9 +160,74 @@ func TestPrivateCatalogLookupPlatformCandidates(t *testing.T) {
 	lookup, err := service.Lookup(t.Context(), id)
 	require.NoError(t, err)
 	assert.Empty(t, lookup.Match.ProductID)
+	assert.Equal(t, []string{"linkplay"}, lookup.Match.Platforms)
 	assert.Equal(t, []products.ProductRef{{
 		ID: "wiim-pro", Name: "WiiM Pro", Manufacturer: "WiiM", Platforms: []string{"linkplay"},
 	}}, lookup.PlatformCandidates)
+}
+
+func TestPrivateCatalogPlatformUpsertDisableRollback(t *testing.T) {
+	target, other := uuid.New(), uuid.New()
+	hosts := &privateCatalogHostMock{
+		ids:    []uuid.UUID{target, other},
+		manual: other,
+		data: map[uuid.UUID]devicetype.Signals{
+			target: {Hostnames: []string{"gateway-2026-6918-8097"}},
+			other:  {Hostnames: []string{"gateway-1111-2222-3333"}},
+		},
+	}
+	service := openPrivateCatalogService(t, t.TempDir(), hosts)
+	platformRule := &products.LocalRule{
+		ID: "local-overkiz",
+		YAML: `schema_version: 1
+kind: platform
+id: local-overkiz
+name: Overkiz gateway platform
+provenance: Confirmed local gateway family
+rules:
+  - signal: hostname
+    operator: regex
+    pattern: '^gateway-[0-9]{4}-[0-9]{4}-[0-9]{4}$'
+    strength: moderate
+`,
+	}
+
+	proposal := previewPrivateAction(t, service, PrivateCatalogRequest{
+		Action: PrivateCatalogUpsert, Rule: platformRule, TargetHost: target,
+	})
+	require.NotNil(t, proposal.Target)
+	assert.Empty(t, proposal.Target.Before.Platforms)
+	assert.Equal(t, []string{"local-overkiz"}, proposal.Target.After.Platforms)
+	assert.Empty(t, proposal.Target.After.ProductID)
+	assert.Equal(t, PrivateCatalogImpact{
+		Evaluated: 2, Affected: 2, UnrelatedAffected: 1, ManualAffected: 1,
+	}, proposal.Impact)
+
+	require.NoError(t, service.Confirm(t.Context(), "alice", proposal.Handle))
+	lookup, err := service.Lookup(t.Context(), target)
+	require.NoError(t, err)
+	assert.Empty(t, lookup.Match.ProductID)
+	assert.Equal(t, []string{"local-overkiz"}, lookup.Match.Platforms)
+
+	// Disable the platform rule and confirm it stops matching.
+	disable := previewPrivateAction(t, service, PrivateCatalogRequest{
+		Action: PrivateCatalogDisable, RuleID: "local-overkiz", TargetHost: target,
+	})
+	assert.Equal(t, 2, disable.Impact.Affected)
+	require.NoError(t, service.Confirm(t.Context(), "alice", disable.Handle))
+	lookup, err = service.Lookup(t.Context(), target)
+	require.NoError(t, err)
+	assert.Empty(t, lookup.Match.Platforms)
+
+	// Roll back to restore the platform match.
+	undo := previewPrivateAction(t, service, PrivateCatalogRequest{
+		Action: PrivateCatalogRollback, TargetHost: target,
+	})
+	assert.Equal(t, []string{"local-overkiz"}, undo.Target.After.Platforms)
+	require.NoError(t, service.Confirm(t.Context(), "alice", undo.Handle))
+	lookup, err = service.Lookup(t.Context(), target)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"local-overkiz"}, lookup.Match.Platforms)
 }
 
 func TestPrivateCatalogReviseDisableEnableRollback(t *testing.T) {

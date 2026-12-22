@@ -71,7 +71,7 @@ func (s *PrivateCatalogService) previewImpact(
 		}
 		oldMatch, newMatch := privateProductDecision(before, signals), privateProductDecision(after, signals)
 		manual := source == string(devicetype.SourceManual)
-		impact.record(oldMatch != newMatch, id != target, manual)
+		impact.record(!samePrivateMatch(oldMatch, newMatch), id != target, manual)
 		if id == target {
 			targetImpact = &PrivateCatalogTarget{HostID: id, Before: oldMatch, After: newMatch, Manual: manual}
 		}
@@ -122,12 +122,17 @@ func (s *PrivateCatalogService) Lookup(ctx context.Context, hostID uuid.UUID) (P
 		return PrivateCatalogLookup{}, privateLookupError(ctx)
 	}
 	summary := snapshot.Catalog.MatchSummary(signals)
+	platforms := make([]string, 0, len(summary.Platforms))
+	for _, match := range summary.Platforms {
+		platforms = append(platforms, match.ID)
+	}
 	return PrivateCatalogLookup{
 		Revision: snapshot.Revision,
 		Match: PrivateProductMatch{
 			ProductID: summary.ProductID,
 			Source:    snapshot.Catalog.Source(summary.ProductID),
 			Ambiguous: summary.Ambiguous,
+			Platforms: platforms,
 		},
 		PlatformCandidates: summary.PlatformCandidates,
 		Manual:             source == string(devicetype.SourceManual),
@@ -143,9 +148,19 @@ func privateLookupError(ctx context.Context) error {
 
 func privateProductDecision(catalog *products.Catalog, signals products.Signals) PrivateProductMatch {
 	result := catalog.Evaluate(signals)
-	return PrivateProductMatch{
-		ProductID: result.ProductID, Source: catalog.Source(result.ProductID), Ambiguous: result.Ambiguous,
+	platforms := make([]string, 0, len(result.PlatformMatches))
+	for _, match := range result.PlatformMatches {
+		platforms = append(platforms, match.ID)
 	}
+	return PrivateProductMatch{
+		ProductID: result.ProductID, Source: catalog.Source(result.ProductID),
+		Ambiguous: result.Ambiguous, Platforms: platforms,
+	}
+}
+
+func samePrivateMatch(a, b PrivateProductMatch) bool {
+	return a.ProductID == b.ProductID && a.Source == b.Source &&
+		a.Ambiguous == b.Ambiguous && slices.Equal(a.Platforms, b.Platforms)
 }
 
 func storedProductSignals(signal *devicetype.Signals) products.Signals {
