@@ -58,6 +58,9 @@ func (t *tools) addCatalogTools(s *mcp.Server, writes bool) {
 			"A platform rule never establishes a product. " +
 			"Set signal, operator (exact, contains, prefix, regex), pattern and strength (weak, moderate, strong). " +
 			"A strong hostname or http_title can identify a product. " +
+			"tls_product and http_server match only normalized tokens: wiim-pro or linkplay, " +
+			"and for http_server also esp-idf. " +
+			"For other devices use hostname, http_title, os_text or service_banner. " +
 			"For additions use the local- ID in YAML. For overrides use target_id in YAML. " +
 			"Supply target_host to distinguish unrelated matches. Show changes and manual-label warnings. " + approval,
 		InputSchema: schemaFor[catalogPreviewInput](func(p map[string]*jsonschema.Schema) {
