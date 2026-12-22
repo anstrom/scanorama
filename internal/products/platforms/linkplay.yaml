@@ -1,0 +1,8 @@
+schema_version: 1
+kind: platform
+id: linkplay
+name: Linkplay
+provenance: Shared identifier from the synthetic examples in Scanorama issue 1607.
+rules:
+  - {signal: tls_product, operator: exact, pattern: linkplay, strength: moderate}
+  - {signal: http_server, operator: exact, pattern: linkplay, strength: moderate}

@@ -38,7 +38,8 @@ use their own case flags. Evidence keeps the strongest matching rule per
 definition, signal, and trimmed value.
 
 A product qualifies with at least one strong match on OS text, a service banner,
-an HTTP title, SNMP text or OID, or an mDNS service. If a platform or generic
+an HTTP title, a TLS product or HTTP server token, SNMP text or OID, or an
+mDNS service. If a platform or generic
 pack also matches the same signal and value, the evidence is marked as shared
 and cannot qualify the product. Weak and moderate evidence is reported without
 accumulating toward acceptance. If multiple products qualify, the result
@@ -50,6 +51,36 @@ the complete catalog and evaluate it alongside the baseline. A replacement
 uses the existing canonical path. The [synthetic fixtures](testdata/catalog-fixtures.yaml)
 exercise the full catalog, with product and platform expectations checked
 alongside independent device-type expectations.
+
+## Stored TLS and HTTP facts
+
+For one host, start with `signals := products.Signals{}`. For each stored
+leaf certificate call `signals.AddCertificateCN(cert.SubjectCN)`. For each
+stored port banner call `signals.AddHTTPHeaders(banner.HTTPResponseHeaders)`.
+Both methods work offline. They omit missing, malformed and unknown values.
+An absent token means no evidence, including when a device returns a 404.
+
+The adapters accept up to 16 KiB of header JSON and up to 128 printable
+ASCII bytes per common name or Server value. They compare whole names
+case-insensitively after trimming spaces. Only Server may have a slash and
+a dotted numeric version. The reviewed vocabulary for #1426 is:
+
+| Stored name | tls_product | http_server |
+| --- | --- | --- |
+| WiiM Pro, WiiMPro, WiiM-Pro | wiim-pro | wiim-pro |
+| Linkplay | linkplay | linkplay |
+| ESP-IDF | absent | esp-idf |
+
+Only canonical tokens enter these signals and their evidence. The evaluator
+also checks direct inputs. Keep names, versions, other headers, raw banners,
+issuers and SANs private. The examples are synthetic and make no claim about
+which names a particular firmware exposes.
+
+There is no structured response-body signature in the stored banner fields.
+The existing synthetic `http_body` example exercises the shared platform rule
+only. For body-only responses, #1426 would need a reviewed parser to supply
+a normalized stack fact. No raw body retention is needed. Neither that
+signature nor a shared server identifies a Mill heater.
 
 ## Local catalog storage
 

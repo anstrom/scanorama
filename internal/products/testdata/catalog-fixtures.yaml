@@ -50,3 +50,31 @@
     osname: Embedded
   product: ""
   type: unknown
+
+- name: wiim-pro-positive
+  signals:
+    tls_product: [wiim-pro]
+    http_server: [linkplay]
+  product: wiim-pro
+  platforms: [linkplay]
+  type: unknown
+
+- name: wiim-pro-near-miss
+  signals:
+    tls_product: [wiim-pro-plus]
+  product: ""
+  type: unknown
+
+- name: wiim-pro-insufficient-evidence
+  signals:
+    tls_product: [linkplay]
+  product: ""
+  platforms: [linkplay]
+  type: unknown
+
+- name: esp-idf-server-without-model
+  signals:
+    http_server: [esp-idf]
+  product: ""
+  platforms: [esp-idf]
+  type: unknown

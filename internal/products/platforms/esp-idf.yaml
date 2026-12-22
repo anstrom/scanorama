@@ -12,3 +12,4 @@ rules:
     operator: exact
     pattern: Nothing matches the given URI
     strength: weak
+  - {signal: http_server, operator: exact, pattern: esp-idf, strength: moderate}
