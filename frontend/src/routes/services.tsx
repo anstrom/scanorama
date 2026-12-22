@@ -817,9 +817,16 @@ export function ServicesPage() {
               </TableMessage>
             ) : groups.length === 0 ? (
               <TableMessage colSpan={COLUMN_COUNT}>
-                {hasFilters
-                  ? "No services match the current filters."
-                  : "No open services recorded yet. Run a scan to fill the inventory."}
+                {hasFilters ? (
+                  <>
+                    No services match the current filters.{" "}
+                    <button type="button" onClick={clearFilters} className="text-accent hover:underline">
+                      Clear filters
+                    </button>
+                  </>
+                ) : (
+                  "No open services recorded yet. Run a scan to fill the inventory."
+                )}
               </TableMessage>
             ) : (
               groups.map((g) => {

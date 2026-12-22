@@ -683,10 +683,22 @@ describe("ServicesPage", () => {
     });
     expect(screen.getByText("No services match the current filters.")).toBeInTheDocument();
 
-    await click(screen.getByRole("button", { name: "Clear filters" }));
+    await click(screen.getAllByRole("button", { name: "Clear filters" })[0]);
     expect(screen.getByLabelText("Filter by service name")).toHaveValue("");
     expect(lastListParams().attention).toBeUndefined();
     expect(screen.queryByRole("button", { name: "Clear filters" })).not.toBeInTheDocument();
+  });
+
+  it("offers Clear filters inside the empty table an attention pill leads to", async () => {
+    mockUseServices.mockReturnValue(
+      servicesResult({ data: { data: [], pagination: { total_items: 0 } } }),
+    );
+    const { router } = await renderServices("/services?product=OpenSSH&version=9.6");
+    await click(screen.getByRole("button", { name: "Databases 2" }));
+
+    const table = screen.getByRole("table", { name: "Services" });
+    await click(within(table).getByRole("button", { name: "Clear filters" }));
+    expect(urlSearch(router)).toEqual({});
   });
 
   it("shows error states for the list and the summary", async () => {
