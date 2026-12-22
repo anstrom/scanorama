@@ -593,3 +593,19 @@ describe("ProfilesPage — drawer Escape", () => {
     expect(drawer()).toBeInTheDocument();
   });
 });
+
+describe("ProfilesPage — long port lists", () => {
+  it("truncates the Ports cell and keeps the full list in its tooltip", () => {
+    const ports = Array.from({ length: 200 }, (_, i) => i + 1).join(",");
+    mockUseProfiles.mockReturnValue(
+      makeUseProfilesResult({
+        data: { data: [{ ...mockProfiles[0], ports }], pagination: mockPagination },
+      }),
+    );
+    render(<ProfilesPage />);
+
+    const cell = screen.getByTitle(ports);
+    expect(cell).toHaveTextContent(ports);
+    expect(cell).toHaveClass("truncate", "max-w-48");
+  });
+});

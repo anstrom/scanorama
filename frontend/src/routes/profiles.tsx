@@ -642,8 +642,11 @@ export function ProfilesPage() {
                       : "\u2014"}
                   </td>
                   {colVis.ports && (
-                    <td className="px-4 py-2.5 font-mono text-text-secondary whitespace-nowrap">
-                      {profile.ports ?? "\u2014"}
+                    <td className="px-4 py-2.5 font-mono text-text-secondary">
+                      {/* The width sits on a block: table cells ignore max-width. */}
+                      <div className="truncate max-w-48" title={profile.ports}>
+                        {profile.ports || "\u2014"}
+                      </div>
                     </td>
                   )}
                   {colVis.description && (
