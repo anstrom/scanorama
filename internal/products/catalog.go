@@ -20,6 +20,7 @@ type Catalog struct {
 	definitions []Definition
 	rulesHash   string
 	matchers    []compiledDefinition
+	sources     map[string]Source
 }
 
 // LoadEmbedded loads the built-in definitions.
@@ -53,7 +54,7 @@ func Load(files map[string][]byte) (*Catalog, error) {
 		slices.SortFunc(definition.Rules, compareRules)
 		definitions = append(definitions, definition)
 	}
-	return buildCatalog(definitions)
+	return buildCatalog(definitions, nil)
 }
 
 // WithDefinition returns a new catalog with one proposed addition or replacement.
@@ -73,10 +74,10 @@ func (c *Catalog) WithDefinition(path string, data []byte) (*Catalog, error) {
 	} else {
 		definitions = slices.Insert(definitions, index, proposal)
 	}
-	return buildCatalog(definitions)
+	return buildCatalog(definitions, c.sources)
 }
 
-func buildCatalog(definitions []Definition) (*Catalog, error) {
+func buildCatalog(definitions []Definition, sources map[string]Source) (*Catalog, error) {
 	byID := make(map[string]Definition, len(definitions))
 	for i := range definitions {
 		definition := &definitions[i]
@@ -90,11 +91,13 @@ func buildCatalog(definitions []Definition) (*Catalog, error) {
 	if err := validateReferences(definitions, byID); err != nil {
 		return nil, err
 	}
-	hash, err := hashRules(definitions)
+	hash, err := hashRules(definitions, sources)
 	if err != nil {
 		return nil, err
 	}
-	return &Catalog{definitions: definitions, rulesHash: hash, matchers: compileDefinitions(definitions)}, nil
+	return &Catalog{
+		definitions: definitions, rulesHash: hash, matchers: compileDefinitions(definitions), sources: sources,
+	}, nil
 }
 
 func validateReferences(definitions []Definition, byID map[string]Definition) error {
@@ -132,11 +135,17 @@ func (c *Catalog) RulesHash() string {
 	return c.rulesHash
 }
 
-func hashRules(definitions []Definition) (string, error) {
+// Source reports the owner of a definition in an installation catalog.
+func (c *Catalog) Source(id string) Source {
+	return c.sources[id]
+}
+
+func hashRules(definitions []Definition, sources map[string]Source) (string, error) {
 	type ruleGroup struct {
-		Kind  Kind   `json:"kind"`
-		ID    string `json:"id"`
-		Rules []Rule `json:"rules"`
+		Kind          Kind   `json:"kind"`
+		ID            string `json:"id"`
+		Rules         []Rule `json:"rules"`
+		LocalHostname bool   `json:"local_hostname,omitempty"`
 	}
 	groups := make([]ruleGroup, 0, len(definitions))
 	for i := range definitions {
@@ -144,7 +153,13 @@ func hashRules(definitions []Definition) (string, error) {
 		if len(definition.Rules) == 0 {
 			continue
 		}
-		groups = append(groups, ruleGroup{Kind: definition.Kind, ID: definition.ID, Rules: definition.Rules})
+		localHostname := definition.Kind == KindProduct && sources[definition.ID] == SourcePrivate &&
+			slices.ContainsFunc(definition.Rules, func(rule Rule) bool {
+				return rule.Signal == hostnameSignal && rule.Strength == StrengthStrong
+			})
+		groups = append(groups, ruleGroup{
+			Kind: definition.Kind, ID: definition.ID, Rules: definition.Rules, LocalHostname: localHostname,
+		})
 	}
 	encoded, err := json.Marshal(groups)
 	if err != nil {
