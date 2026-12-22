@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/anstrom/scanorama/internal/osfamily"
+
 	"github.com/lib/pq"
 
 	"github.com/anstrom/scanorama/internal/errors"
@@ -341,10 +343,10 @@ func (r *PortRepository) OSFamilyPorts(ctx context.Context, osFamily string, lim
 	return r.queryPorts(ctx, "query OS family ports", `
 		SELECT port
 		FROM port_definitions
-		WHERE os_families @> ARRAY[$1]::text[]
+		WHERE EXISTS (SELECT 1 FROM unnest(os_families) AS f WHERE lower(f) = ANY($1))
 		  AND protocol = 'tcp'
 		ORDER BY is_standard DESC, port ASC
-		LIMIT $2`, osFamily, limit)
+		LIMIT $2`, pq.Array(osfamily.Spellings(osFamily)), limit)
 }
 
 // FleetTopOpenPorts returns the limit TCP ports open now on the most hosts,

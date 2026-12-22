@@ -27,7 +27,8 @@ const wantProfileGetSQL = `
 const wantProfileByOSFamilySQL = `
 	SELECT id, name, COALESCE(description, '') AS description, os_family, os_pattern, ports, scan_type,
 	COALESCE(timing, '') AS timing, scripts, options,
-	priority, built_in, created_at, updated_at FROM scan_profiles WHERE $1 = ANY(os_family) OR
+	priority, built_in, created_at, updated_at FROM scan_profiles
+	WHERE EXISTS (SELECT 1 FROM unnest(os_family) AS f WHERE lower(f) = ANY($1)) OR
 	array_length(os_family, 1) IS NULL ORDER BY priority DESC, name ASC`
 
 const wantProfileInsertSQL = `
@@ -82,7 +83,7 @@ func TestProfileCatalog_ListByPriority(t *testing.T) {
 func TestProfileCatalog_ListForOSFamily(t *testing.T) {
 	database, mock := newMockDB(t)
 	mock.ExpectQuery(exactSQL(wantProfileByOSFamilySQL)).
-		WithArgs("linux").
+		WithArgs(pq.Array([]string{"linux"})).
 		WillReturnRows(sqlmock.NewRows(profileCatalogCols).AddRow(profileCatalogRow("linux-server", 50)...))
 
 	got, err := NewProfileCatalog(database).ListForOSFamily(context.Background(), "linux")

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/lib/pq"
+
 	sqlmock "github.com/DATA-DOG/go-sqlmock"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -12,9 +14,11 @@ import (
 
 func TestPortRepository_OSFamilyPorts(t *testing.T) {
 	database, mock := newMockDB(t)
-	mock.ExpectQuery("SELECT port\\s+FROM port_definitions\\s+WHERE os_families @> ARRAY\\[\\$1\\]::text\\[\\]\\s+"+
+	mock.ExpectQuery("SELECT port\\s+FROM port_definitions\\s+WHERE EXISTS "+
+		"\\(SELECT 1 FROM unnest\\(os_families\\) AS f "+
+		"WHERE lower\\(f\\) = ANY\\(\\$1\\)\\)\\s+"+
 		"AND protocol = 'tcp'\\s+ORDER BY is_standard DESC, port ASC\\s+LIMIT \\$2").
-		WithArgs("windows", 3).
+		WithArgs(pq.Array([]string{"windows"}), 3).
 		WillReturnRows(sqlmock.NewRows([]string{"port"}).AddRow(135).AddRow(445).AddRow(3389))
 
 	got, err := NewPortRepository(database).OSFamilyPorts(context.Background(), "windows", 3)

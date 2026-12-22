@@ -4,7 +4,10 @@
 // db layer and services can share one mapping.
 package osfamily
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // OS families stored in hosts.os_family. nmap's osfamily attribute mixes
 // operating systems ("Linux", "Windows") with product lines ("2-Series",
@@ -115,6 +118,25 @@ func Known(name string) (string, bool) {
 		}
 	}
 	return c, false
+}
+
+// Spellings returns, lower-cased and sorted, every name that denotes the same
+// family as name: "macOS" gives "mac os x", "macos" and "os x". A name it does
+// not know gives only itself. Queries use it to match families stored before
+// normalization.
+func Spellings(name string) []string {
+	canonical := Canonical(name)
+	spellings := []string{}
+	for alias, family := range aliases {
+		if family == canonical {
+			spellings = append(spellings, alias)
+		}
+	}
+	if len(spellings) == 0 {
+		return []string{strings.ToLower(canonical)}
+	}
+	slices.Sort(spellings)
+	return spellings
 }
 
 // Equal reports whether two family names denote the same normalized family.
