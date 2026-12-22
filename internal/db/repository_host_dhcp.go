@@ -722,7 +722,15 @@ func mergeHostScalarFields(
 			device_type_evidence = CASE
 				WHEN COALESCE(t.device_type, '') IN ('', 'unknown') THEN s.device_type_evidence
 				ELSE t.device_type_evidence
-			END
+			END,
+			-- The user's product answer moves as a whole, and the target's wins.
+			product_confirmation_status = COALESCE(t.product_confirmation_status, s.product_confirmation_status),
+			product_confirmation_id = CASE WHEN t.product_confirmation_status IS NULL
+				THEN s.product_confirmation_id ELSE t.product_confirmation_id END,
+			product_confirmation_reason = CASE WHEN t.product_confirmation_status IS NULL
+				THEN s.product_confirmation_reason ELSE t.product_confirmation_reason END,
+			product_confirmed_at = CASE WHEN t.product_confirmation_status IS NULL
+				THEN s.product_confirmed_at ELSE t.product_confirmed_at END
 		FROM hosts s
 		WHERE t.id = $1 AND s.id = $2`
 	if _, err := tx.ExecContext(ctx, mergeRow, target.id, source.id, adoptSourceIP); err != nil {
