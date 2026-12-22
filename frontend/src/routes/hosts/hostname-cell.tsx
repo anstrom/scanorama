@@ -2,9 +2,17 @@ import { useUpdateHost } from "../../api/hooks/use-hosts";
 import { InlineEditText } from "../../components/inline-edit-text";
 import { useToast } from "../../components/toast-provider";
 import { cn } from "../../lib/utils";
-import type { HostResponse, HostWithDetails } from "./types";
+import type { HostResponse } from "./types";
 
-/** A host's hostname in the hosts table: editable inline when allowed. */
+/** Display-name sources that are real DNS names: a zone record, or a
+ * certificate name DNS resolves to the host. */
+const DNS_NAME_SOURCES = new Set(["cert", "dns_zone"]);
+
+/**
+ * A host's name in the hosts table. A real DNS name takes precedence over the
+ * hostname field, which holds what nmap's reverse lookup or the user set;
+ * editing still edits the hostname field. Editable inline when allowed.
+ */
 export function HostnameCell({
   host,
   editable,
@@ -14,23 +22,28 @@ export function HostnameCell({
 }) {
   const { mutateAsync: updateHost } = useUpdateHost();
   const { toast } = useToast();
-  const placeholder = (host as HostWithDetails).display_name ?? "—";
+  const { display_name: displayName, display_name_source: source } = host;
+  const placeholder = displayName ?? "—";
+  const dnsName = source && DNS_NAME_SOURCES.has(source) ? displayName : undefined;
+  const shown = dnsName || host.hostname;
+  const title =
+    dnsName && host.hostname && host.hostname !== dnsName ? `Hostname: ${host.hostname}` : undefined;
 
   if (!editable) {
     return (
       <span
-        className={cn(
-          "text-xs break-all",
-          host.hostname ? "text-text-secondary" : "text-text-muted italic",
-        )}
+        title={title}
+        className={cn("text-xs break-all", shown ? "text-text-secondary" : "text-text-muted italic")}
       >
-        {host.hostname || placeholder}
+        {shown || placeholder}
       </span>
     );
   }
   return (
     <InlineEditText
       value={host.hostname ?? ""}
+      displayValue={dnsName}
+      title={title}
       placeholder={placeholder}
       onSave={async (val) => {
         await updateHost({ hostId: host.id ?? "", body: { hostname: val } });

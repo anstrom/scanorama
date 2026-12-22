@@ -4,6 +4,10 @@ import { cn } from "../lib/utils";
 
 export interface InlineEditTextProps {
   value: string;
+  /** Shown instead of value while not editing; the editor still starts from value. */
+  displayValue?: string;
+  /** Tooltip on the shown value. */
+  title?: string;
   placeholder?: string;
   multiline?: boolean;
   onSave: (newValue: string) => Promise<void>;
@@ -19,6 +23,8 @@ export interface InlineEditTextProps {
  */
 export function InlineEditText({
   value,
+  displayValue,
+  title,
   placeholder = "—",
   multiline = false,
   onSave,
@@ -144,7 +150,8 @@ export function InlineEditText({
     );
   }
 
-  const isEmpty = !value;
+  const shown = displayValue || value;
+  const isEmpty = !shown;
   return (
     <div className={cn("flex items-center gap-1.5 group min-w-0", className)}>
       <button
@@ -152,6 +159,7 @@ export function InlineEditText({
         onClick={startEditing}
         disabled={disabled}
         aria-label="Edit"
+        title={title}
         className={cn(
           "text-left break-all min-w-0 flex-1",
           "text-xs",
@@ -162,7 +170,7 @@ export function InlineEditText({
           disabled && "cursor-default",
         )}
       >
-        {isEmpty ? placeholder : value}
+        {isEmpty ? placeholder : shown}
       </button>
       {!disabled && (
         <button

@@ -1,0 +1,93 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { HostnameCell } from "./hostname-cell";
+import type { HostResponse } from "./types";
+
+const mockToastSuccess = vi.fn();
+vi.mock("../../components/toast-provider", () => ({
+  useToast: () => ({ toast: { success: mockToastSuccess, error: vi.fn() } }),
+}));
+
+const mockUpdateHost = vi.fn();
+vi.mock("../../api/hooks/use-hosts", () => ({
+  useUpdateHost: () => ({ mutateAsync: mockUpdateHost, isPending: false }),
+}));
+
+function host(fields: Partial<HostResponse>) {
+  return { id: "host-1", ip_address: "10.0.0.60", ...fields } as HostResponse;
+}
+
+describe("HostnameCell", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockUpdateHost.mockResolvedValue({});
+  });
+
+  it.each(["cert", "dns_zone"] as const)("shows the DNS name over the hostname when it comes from %s", (source) => {
+    render(
+      <HostnameCell
+        host={host({
+          hostname: "scanorama",
+          display_name: "scanorama.s6.synkope.io",
+          display_name_source: source,
+        })}
+        editable={false}
+      />,
+    );
+    const name = screen.getByText("scanorama.s6.synkope.io");
+    expect(name).toHaveAttribute("title", "Hostname: scanorama");
+    expect(screen.queryByText("scanorama")).not.toBeInTheDocument();
+  });
+
+  it.each(["mdns", "snmp", "ptr"] as const)("keeps the hostname when the display name comes from %s", (source) => {
+    render(
+      <HostnameCell
+        host={host({ hostname: "nas", display_name: "nas-mdns", display_name_source: source })}
+        editable={false}
+      />,
+    );
+    expect(screen.getByText("nas")).toBeInTheDocument();
+    expect(screen.queryByText("nas-mdns")).not.toBeInTheDocument();
+  });
+
+  it("shows the DNS name when there is no hostname, without a tooltip", () => {
+    render(
+      <HostnameCell
+        host={host({ display_name: "web.example.com", display_name_source: "cert" })}
+        editable={false}
+      />,
+    );
+    expect(screen.getByText("web.example.com")).not.toHaveAttribute("title");
+  });
+
+  it("falls back to the display name as a placeholder", () => {
+    render(<HostnameCell host={host({ display_name: "10.0.0.60", display_name_source: "ip" })} editable={false} />);
+    expect(screen.getByText("10.0.0.60")).toHaveClass("italic");
+  });
+
+  it("shows the DNS name when editable and edits the hostname field", async () => {
+    render(
+      <HostnameCell
+        host={host({
+          hostname: "scanorama",
+          display_name: "scanorama.s6.synkope.io",
+          display_name_source: "cert",
+        })}
+        editable
+      />,
+    );
+    const shown = screen.getByRole("button", { name: "Edit" });
+    expect(shown).toHaveTextContent("scanorama.s6.synkope.io");
+    expect(shown).toHaveAttribute("title", "Hostname: scanorama");
+
+    await userEvent.click(shown);
+    const input = screen.getByRole("textbox");
+    expect(input).toHaveValue("scanorama");
+    await userEvent.clear(input);
+    await userEvent.type(input, "scanner{Enter}");
+
+    expect(mockUpdateHost).toHaveBeenCalledWith({ hostId: "host-1", body: { hostname: "scanner" } });
+    expect(mockToastSuccess).toHaveBeenCalledWith("Hostname updated.");
+  });
+});
