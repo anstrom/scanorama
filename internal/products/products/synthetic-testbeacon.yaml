@@ -1,0 +1,11 @@
+schema_version: 1
+kind: product
+id: synthetic-testbeacon
+name: TestBeacon
+manufacturer: Synthetic
+provenance: Public manufacturer and product identity confirmed firsthand by the contributor.
+rules:
+  - signal: http_title
+    operator: exact
+    pattern: Synthetic TestBeacon
+    strength: strong

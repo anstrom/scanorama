@@ -1,0 +1,16 @@
+- name: synthetic-testbeacon-http-2d99c6c6b0d860dda7db99cd733d6c0696f737c97fe43387b8b42992a532b8fb-positive
+  signals:
+    http_title:
+        - Synthetic TestBeacon
+  product: synthetic-testbeacon
+  type: unknown
+- name: synthetic-testbeacon-http-2d99c6c6b0d860dda7db99cd733d6c0696f737c97fe43387b8b42992a532b8fb-near-miss
+  signals:
+    http_title:
+        - Synthetic TestBeacon Setup
+  product: ""
+  type: unknown
+- name: synthetic-testbeacon-http-2d99c6c6b0d860dda7db99cd733d6c0696f737c97fe43387b8b42992a532b8fb-insufficient-evidence
+  signals: {}
+  product: ""
+  type: unknown
