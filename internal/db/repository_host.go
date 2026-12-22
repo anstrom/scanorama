@@ -1311,10 +1311,12 @@ func buildHostFilters(filters *HostFilters) (whereClause string, args []interfac
 }
 
 // hostSearchCondition matches a host whose address, hostname or DNS zone
-// name contains the pattern in placeholder $n.
+// name contains the pattern in placeholder $n. Zone names are those for the
+// address the host holds now.
 func hostSearchCondition(n int) string {
 	return fmt.Sprintf(`(h.ip_address::text ILIKE $%[1]d OR h.hostname ILIKE $%[1]d
-		OR EXISTS (SELECT 1 FROM dns_zone_records dzr WHERE dzr.host_id = h.id AND dzr.fqdn ILIKE $%[1]d))`, n)
+		OR EXISTS (SELECT 1 FROM dns_zone_records r JOIN dns_zones z ON z.id = r.zone_id
+			WHERE r.fqdn ILIKE $%[1]d AND `+dnsZoneRecordOwner+`))`, n)
 }
 
 // getHostCount gets total count of hosts matching filters.

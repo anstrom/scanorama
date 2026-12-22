@@ -20,9 +20,9 @@ func indexHosts(hosts []*Host) (byID map[uuid.UUID]*Host, ids any) {
 }
 
 // attachDNSZoneNames loads, in one query, the forward names synced DNS zones
-// give each host (A, AAAA and CNAME records matched to it) and sets them on
-// the hosts, so the host list resolves display names from them without a
-// query per host.
+// give each host (A, AAAA and CNAME records for the address it holds now)
+// and sets them on the hosts, so the host list resolves display names from
+// them without a query per host.
 func (r *HostRepository) attachDNSZoneNames(ctx context.Context, hosts []*Host) error {
 	if len(hosts) == 0 {
 		return nil
@@ -30,12 +30,11 @@ func (r *HostRepository) attachDNSZoneNames(ctx context.Context, hosts []*Host) 
 	byID, ids := indexHosts(hosts)
 
 	rows, err := r.db.QueryContext(ctx, `
-		SELECT r.host_id, r.fqdn, r.record_type, z.zone_name, r.last_seen
-		FROM dns_zone_records r
-		JOIN dns_zones z ON z.id = r.zone_id
-		WHERE r.host_id = ANY($1::uuid[])
+		SELECT h.id, r.fqdn, r.record_type, z.zone_name, r.last_seen
+		FROM `+dnsZoneRecordTables+`
+		WHERE h.id = ANY($1::uuid[])
 		  AND r.record_type IN ('A', 'AAAA', 'CNAME')
-		ORDER BY r.host_id, r.fqdn, r.record_type`, ids)
+		ORDER BY h.id, r.fqdn, r.record_type`, ids)
 	if err != nil {
 		return sanitizeDBError("host dns zone names lookup", err)
 	}

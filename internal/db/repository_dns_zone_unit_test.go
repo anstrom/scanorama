@@ -204,7 +204,7 @@ func TestDNSZoneRepository_RecordSyncError(t *testing.T) {
 func TestDNSZoneRepository_ReplaceZoneRecordsRollsBackOnMissingZone(t *testing.T) {
 	database, mock := newMockDB(t)
 	mock.ExpectBegin()
-	mock.ExpectQuery(`SELECT network_id, config_version FROM dns_zones WHERE id = \$1 FOR UPDATE`).
+	mock.ExpectQuery(`SELECT config_version FROM dns_zones WHERE id = \$1 FOR UPDATE`).
 		WillReturnError(sql.ErrNoRows)
 	mock.ExpectRollback()
 
@@ -217,9 +217,9 @@ func TestDNSZoneRepository_ReplaceZoneRecordsStaleVersion(t *testing.T) {
 	database, mock := newMockDB(t)
 	id := uuid.New()
 	mock.ExpectBegin()
-	mock.ExpectQuery(`SELECT network_id, config_version FROM dns_zones WHERE id = \$1 FOR UPDATE`).
+	mock.ExpectQuery(`SELECT config_version FROM dns_zones WHERE id = \$1 FOR UPDATE`).
 		WithArgs(id).
-		WillReturnRows(sqlmock.NewRows([]string{"network_id", "config_version"}).AddRow(nil, int64(4)))
+		WillReturnRows(sqlmock.NewRows([]string{"config_version"}).AddRow(int64(4)))
 	// Nothing is deleted, inserted or updated.
 	mock.ExpectRollback()
 
@@ -304,12 +304,12 @@ func TestZoneRecordWhere(t *testing.T) {
 	id := uuid.New()
 	matched := true
 	clause, args := zoneRecordWhere(id, DNSZoneRecordFilter{Matched: &matched, RecordType: "cname", Search: "50%"})
-	assert.Equal(t, " WHERE r.zone_id = $1 AND r.host_id IS NOT NULL AND r.record_type = $2 AND "+
+	assert.Equal(t, " WHERE r.zone_id = $1 AND h.id IS NOT NULL AND r.record_type = $2 AND "+
 		"(r.fqdn ILIKE $3 OR r.value ILIKE $3 OR host(r.resolved_ip) ILIKE $3)", clause)
 	assert.Equal(t, []any{id, "CNAME", `%50\%%`}, args)
 
 	unmatched := false
 	clause, args = zoneRecordWhere(id, DNSZoneRecordFilter{Matched: &unmatched})
-	assert.Regexp(t, regexp.MustCompile(`r\.host_id IS NULL$`), clause)
+	assert.Regexp(t, regexp.MustCompile(`h\.id IS NULL$`), clause)
 	assert.Len(t, args, 1)
 }

@@ -18,8 +18,11 @@ func TestHostSearchCondition_MatchesDNSZoneNames(t *testing.T) {
 	require.Len(t, args, 2)
 	assert.Equal(t, "%grafana%", args[1])
 	assert.Contains(t, where, "h.ip_address::text ILIKE $2 OR h.hostname ILIKE $2")
-	assert.Contains(t, where,
-		"EXISTS (SELECT 1 FROM dns_zone_records dzr WHERE dzr.host_id = h.id AND dzr.fqdn ILIKE $2)")
+	// A zone name matches through the address the host holds now, never
+	// through the host the last sync stored.
+	assert.Regexp(t, `EXISTS \(SELECT 1 FROM dns_zone_records r .*\s+WHERE r\.fqdn ILIKE \$2 AND `+
+		`h\.ip_address = r\.resolved_ip\s+AND NOT h\.ip_vacated\s+AND \(z\.network_id IS NULL`, where)
+	assert.NotContains(t, where, "host_id")
 }
 
 func TestHostSearchCondition_AloneStartsWhere(t *testing.T) {
@@ -27,17 +30,17 @@ func TestHostSearchCondition_AloneStartsWhere(t *testing.T) {
 
 	require.Len(t, args, 1)
 	assert.Regexp(t, `^WHERE \(h\.ip_address::text ILIKE \$1`, where)
-	assert.Contains(t, where, "dzr.fqdn ILIKE $1")
+	assert.Contains(t, where, "r.fqdn ILIKE $1")
 }
 
 // The count query shares the WHERE clause, so a zone-name search counts the
 // same hosts it lists.
 func TestListHosts_SearchByDNSZoneNameInCountAndList(t *testing.T) {
 	db, mock := newMockDB(t)
-	mock.ExpectQuery(`SELECT COUNT\(DISTINCT h\.id\).*dzr\.fqdn ILIKE \$1`).
+	mock.ExpectQuery(`SELECT COUNT\(DISTINCT h\.id\).*r\.fqdn ILIKE \$1`).
 		WithArgs("%grafana.lab%").
 		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
-	mock.ExpectQuery(`dzr\.fqdn ILIKE \$1`).
+	mock.ExpectQuery(`r\.fqdn ILIKE \$1`).
 		WithArgs("%grafana.lab%", 10, 0).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}))
 
@@ -57,9 +60,10 @@ func TestAttachDNSZoneNames(t *testing.T) {
 
 	t.Run("loads every host's names in one query", func(t *testing.T) {
 		db, mock := newMockDB(t)
-		mock.ExpectQuery(`FROM dns_zone_records r\s+JOIN dns_zones z .*record_type IN \('A', 'AAAA', 'CNAME'\)`).
+		mock.ExpectQuery(`FROM dns_zone_records r\s+JOIN dns_zones z .*h\.id = ANY.*` +
+			`record_type IN \('A', 'AAAA', 'CNAME'\)`).
 			WithArgs(sqlmock.AnyArg()).
-			WillReturnRows(sqlmock.NewRows([]string{"host_id", "fqdn", "record_type", "zone_name", "last_seen"}).
+			WillReturnRows(sqlmock.NewRows([]string{"id", "fqdn", "record_type", "zone_name", "last_seen"}).
 				AddRow(h1.ID, "grafana.lab.local", "CNAME", "lab.local", seen).
 				AddRow(h1.ID, "k8s-node-1.lab.local", "A", "lab.local", seen).
 				AddRow(uuid.New(), "stray.lab.local", "A", "lab.local", seen))

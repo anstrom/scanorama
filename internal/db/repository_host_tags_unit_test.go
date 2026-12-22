@@ -500,7 +500,7 @@ func TestHostRepository_ScanHostRows_PopulatesTags(t *testing.T) {
 			))
 	// The page's DNS zone names load in one query after the rows.
 	mock.ExpectQuery("FROM dns_zone_records").
-		WillReturnRows(sqlmock.NewRows([]string{"host_id", "fqdn", "record_type", "zone_name", "last_seen"}))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "fqdn", "record_type", "zone_name", "last_seen"}))
 	// So do their SNMP names.
 	collected := now.Add(-time.Hour)
 	mock.ExpectQuery("FROM host_snmp_data").

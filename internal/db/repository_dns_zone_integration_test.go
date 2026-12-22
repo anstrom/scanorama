@@ -416,6 +416,137 @@ func TestHostRepository_DNSZoneNamesIntegration(t *testing.T) {
 	})
 }
 
+// hostZoneNames returns the DNS zone names each host found by filters has.
+func hostZoneNames(t *testing.T, repo *HostRepository, filters *HostFilters) map[uuid.UUID][]string {
+	t.Helper()
+	listed, total, err := repo.ListHosts(context.Background(), filters, 0, 50)
+	require.NoError(t, err)
+	assert.EqualValues(t, len(listed), total)
+	out := make(map[uuid.UUID][]string, len(listed))
+	for _, h := range listed {
+		out[h.ID] = []string{}
+		for _, n := range h.DNSZoneNames {
+			out[h.ID] = append(out[h.ID], n.FQDN)
+		}
+	}
+	return out
+}
+
+// After DHCP hands an address to another host, the names of that address go
+// with it right away, not at the zone's next sync.
+func TestDNSZoneRecords_FollowReassignedAddress(t *testing.T) {
+	database := connectTestDB(t)
+	ctx := context.Background()
+	f := setupDNSZoneFixture(t, database)
+	zones := NewDNSZoneRepository(database)
+	hosts := NewHostRepository(database)
+
+	create := func(name string, networkID *uuid.UUID, records []DNSZoneRecordInput) *DNSZone {
+		z, err := zones.Create(ctx, DNSZoneInput{
+			Name: name, ZoneName: "example.test", Provider: DNSZoneProviderAXFR, NetworkID: networkID,
+			Config: DNSZoneConfig{Server: "127.0.0.1:53"}, Enabled: true, SyncIntervalMinutes: 60,
+		})
+		require.NoError(t, err)
+		_, err = zones.ReplaceZoneRecords(ctx, z.ID, z.ConfigVersion, nil, records)
+		require.NoError(t, err)
+		return z
+	}
+	global := create("dnszone-it-moved", nil, []DNSZoneRecordInput{
+		{FQDN: "node.example.test", RecordType: "A", Value: "127.77.1.10", ResolvedIP: "127.77.1.10"},
+		{FQDN: "alias.example.test", RecordType: "CNAME", Value: "node.example.test", ResolvedIP: "127.77.1.10"},
+		{FQDN: "free.example.test", RecordType: "A", Value: "127.77.1.11", ResolvedIP: "127.77.1.11"},
+		{FQDN: "far.example.test", RecordType: "A", Value: "127.77.2.30", ResolvedIP: "127.77.2.30"},
+	})
+	scoped := create("dnszone-it-moved-scoped", &f.networkID, []DNSZoneRecordInput{
+		{FQDN: "in.example.test", RecordType: "A", Value: "127.77.1.11", ResolvedIP: "127.77.1.11"},
+		{FQDN: "out.example.test", RecordType: "A", Value: "127.77.2.30", ResolvedIP: "127.77.2.30"},
+	})
+
+	hostA, hostB := f.inNetHost, uuid.New()
+	names := func(id uuid.UUID) []string {
+		recs, err := zones.ListHostDNSRecords(ctx, id)
+		require.NoError(t, err)
+		out := []string{}
+		for _, r := range recs {
+			require.NotNil(t, r.HostID)
+			assert.Equal(t, id, *r.HostID)
+			out = append(out, r.FQDN)
+		}
+		return out
+	}
+	search := func(term string) map[uuid.UUID][]string {
+		return hostZoneNames(t, hosts, &HostFilters{Search: term, Network: "127.77.0.0/16"})
+	}
+	owners := func(z *DNSZone, matched bool) map[string]uuid.UUID {
+		recs, total, err := zones.ListZoneRecords(ctx, z.ID, DNSZoneRecordFilter{Matched: &matched}, 0, 50)
+		require.NoError(t, err)
+		assert.EqualValues(t, len(recs), total)
+		out := map[string]uuid.UUID{}
+		for _, r := range recs {
+			assert.Equal(t, matched, r.HostID != nil, r.FQDN)
+			if r.HostID != nil {
+				out[r.FQDN] = *r.HostID
+			} else {
+				out[r.FQDN] = uuid.Nil
+			}
+		}
+		return out
+	}
+
+	require.Equal(t, []string{"alias.example.test", "node.example.test"}, names(hostA))
+	require.Contains(t, search("alias.example"), hostA)
+
+	// Host A moves from .10 to .11 and host B is given .10; no sync runs.
+	_, err := database.ExecContext(ctx, `UPDATE hosts SET ip_address = '127.77.1.11' WHERE id = $1`, hostA)
+	require.NoError(t, err)
+	_, err = database.ExecContext(ctx,
+		`INSERT INTO hosts (id, ip_address, status) VALUES ($1, '127.77.1.10', 'up')`, hostB)
+	require.NoError(t, err)
+
+	t.Run("host records", func(t *testing.T) {
+		assert.Equal(t, []string{"alias.example.test", "node.example.test"}, names(hostB))
+		assert.Equal(t, []string{"free.example.test", "in.example.test"}, names(hostA))
+	})
+	t.Run("host search and list names", func(t *testing.T) {
+		assert.Equal(t, map[uuid.UUID][]string{
+			hostB: {"alias.example.test", "node.example.test"},
+		}, search("alias.example"))
+		assert.Equal(t, map[uuid.UUID][]string{
+			hostA: {"free.example.test", "in.example.test"},
+		}, search("free.example"))
+	})
+	t.Run("zone records", func(t *testing.T) {
+		assert.Equal(t, map[string]uuid.UUID{
+			"node.example.test": hostB, "alias.example.test": hostB, "free.example.test": hostA,
+		}, owners(global, true))
+		assert.Equal(t, map[string]uuid.UUID{"far.example.test": uuid.Nil}, owners(global, false))
+	})
+
+	t.Run("a scoped zone names no host outside its network", func(t *testing.T) {
+		_, err := database.ExecContext(ctx,
+			`UPDATE hosts SET ip_address = '127.77.2.30' WHERE id = $1`, f.outNetHost)
+		require.NoError(t, err)
+
+		assert.Equal(t, map[string]uuid.UUID{"in.example.test": hostA}, owners(scoped, true))
+		assert.Equal(t, map[string]uuid.UUID{"out.example.test": uuid.Nil}, owners(scoped, false))
+		assert.Equal(t, []string{"far.example.test"}, names(f.outNetHost), "only the global zone names it")
+		assert.Empty(t, search("out.example"))
+		assert.Equal(t, map[uuid.UUID][]string{f.outNetHost: {"far.example.test"}}, search("far.example"))
+	})
+
+	t.Run("a vacated host has no zone names", func(t *testing.T) {
+		_, err := database.ExecContext(ctx, `UPDATE hosts SET ip_vacated = TRUE WHERE id = $1`, hostB)
+		require.NoError(t, err)
+
+		assert.Empty(t, names(hostB))
+		assert.Empty(t, search("alias.example"))
+		listed := hostZoneNames(t, hosts, &HostFilters{Network: "127.77.1.10/32"})
+		assert.Equal(t, map[uuid.UUID][]string{hostB: {}}, listed)
+		assert.Equal(t, map[string]uuid.UUID{"free.example.test": hostA, "far.example.test": f.outNetHost},
+			owners(global, true))
+	})
+}
+
 // The host list carries each host's SNMP name for display names.
 func TestHostRepository_SNMPNamesIntegration(t *testing.T) {
 	database := connectTestDB(t)
