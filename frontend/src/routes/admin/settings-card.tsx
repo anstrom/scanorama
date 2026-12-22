@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Settings, Save, AlertTriangle } from "lucide-react";
 import { useSettings, useUpdateSetting } from "../../api/hooks/use-dashboard";
 import { Skeleton } from "../../components";
@@ -6,6 +6,7 @@ import { cn } from "../../lib/utils";
 import { Button } from "../../components/button";
 import { useToast } from "../../components/toast-provider";
 import { useCan } from "../../lib/permissions";
+import { intBounds, settingError } from "./setting-validation";
 
 // ── Section 3 — Settings editor ───────────────────────────────────────────────
 
@@ -61,6 +62,10 @@ function SettingField({
   const { mutateAsync: updateSetting, isPending } = useUpdateSetting();
 
   const needsRestart = RESTART_REQUIRED.has(setting.key);
+  const id = useId();
+  const errorId = `${id}-error`;
+  const error = settingError(setting.key, setting.type, localValue);
+  const bounds = setting.type === "int" ? intBounds(setting.key) : undefined;
 
   function handleChange(v: string) {
     setLocalValue(v);
@@ -73,12 +78,7 @@ function SettingField({
     if (setting.type === "bool") {
       jsonValue = localValue === "true" ? "true" : "false";
     } else if (setting.type === "int") {
-      const trimmed = localValue.trim();
-      if (!/^\d+$/.test(trimmed)) {
-        toast.error("Please enter a non-negative whole number.");
-        return;
-      }
-      jsonValue = String(Number(trimmed));
+      jsonValue = String(Number(localValue.trim()));
     } else {
       jsonValue = localValue;
     }
@@ -97,9 +97,12 @@ function SettingField({
     <div className="flex items-start gap-3 py-2.5 border-b border-border/40 last:border-0">
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-1.5 mb-0.5">
-          <span className="text-xs font-medium text-text-primary capitalize">
+          <label
+            htmlFor={id}
+            className="text-xs font-medium text-text-primary capitalize"
+          >
             {label}
-          </span>
+          </label>
           {needsRestart && (
             <span
               title="Requires server restart"
@@ -113,10 +116,16 @@ function SettingField({
         {setting.description && (
           <p className="text-[11px] text-text-muted">{setting.description}</p>
         )}
+        {error && (
+          <p id={errorId} role="alert" className="text-[11px] text-danger">
+            {error}
+          </p>
+        )}
       </div>
       <div className="flex items-center gap-2 shrink-0">
         {setting.type === "bool" ? (
           <select
+            id={id}
             value={localValue}
             onChange={(e) => handleChange(e.target.value)}
             disabled={readOnly}
@@ -131,8 +140,12 @@ function SettingField({
           </select>
         ) : (
           <input
+            id={id}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={error ? errorId : undefined}
             type={setting.type === "int" ? "number" : "text"}
-            min={setting.type === "int" ? 0 : undefined}
+            min={bounds?.min}
+            max={bounds?.max}
             step={setting.type === "int" ? 1 : undefined}
             value={localValue}
             onChange={(e) => handleChange(e.target.value)}
@@ -148,7 +161,7 @@ function SettingField({
           <Button
             onClick={() => void handleSave()}
             loading={isPending}
-            disabled={!dirty}
+            disabled={!dirty || error !== null}
             icon={<Save className="h-3 w-3" />}
             className="text-xs h-7 px-2"
           >

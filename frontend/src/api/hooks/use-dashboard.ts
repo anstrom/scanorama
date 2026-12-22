@@ -8,7 +8,8 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await authedFetch(`${BASE}${path}`, init);
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw Object.assign(new Error("API error"), { status: res.status, body });
+    const { message } = body as { message?: string };
+    throw Object.assign(new Error(message ?? "API error"), { status: res.status, body });
   }
   return res.json() as Promise<T>;
 }
