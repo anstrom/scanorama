@@ -224,6 +224,7 @@ func TestListTools_DefaultIsReadOnly(t *testing.T) {
 		"list_hosts": true, "get_host": true, "list_unidentified_hosts": true,
 		"search_services": true, "get_network_summary": true,
 		"list_private_rules": true, "get_product_match": true, "preview_private_rule": true,
+		"preview_product_contribution": true,
 	}, names)
 }
 

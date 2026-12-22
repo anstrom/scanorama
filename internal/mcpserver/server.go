@@ -51,6 +51,7 @@ func New(c *Client, opts Options) *mcp.Server {
 	t := &tools{c: c}
 	t.addReadTools(s)
 	t.addCatalogTools(s, opts.AllowCatalogWrites)
+	t.addContributionTool(s)
 	if opts.AllowWrites {
 		t.addWriteTools(s)
 	}
