@@ -121,8 +121,13 @@ export function useDeleteProfile() {
       });
       if (error) throw new ApiError(response.status, error);
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["profiles"] });
+    // Skips the deleted item's own queries: an open drawer still has them
+    // mounted, and refetching them would 404.
+    onSuccess: (_data, profileId) => {
+      void queryClient.invalidateQueries({
+        queryKey: ["profiles"],
+        predicate: (query) => query.queryKey[1] !== profileId,
+      });
     },
   });
 }

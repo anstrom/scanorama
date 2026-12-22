@@ -117,8 +117,13 @@ export function useDeleteGroup() {
   return useMutation({
     mutationFn: (id: string) =>
       apiFetch<void>(`/groups/${id}`, { method: "DELETE" }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["groups"] });
+    // Skips the deleted item's own queries: an open drawer still has them
+    // mounted, and refetching them would 404.
+    onSuccess: (_data, id) => {
+      void queryClient.invalidateQueries({
+        queryKey: ["groups"],
+        predicate: (query) => query.queryKey[1] !== id,
+      });
     },
   });
 }
