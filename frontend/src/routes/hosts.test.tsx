@@ -822,7 +822,7 @@ describe("HostsPage", () => {
     expect(confidence(5)).toHaveTextContent("0%");
   });
 
-  it("shows average response time, marking only values above 100 ms as slow", () => {
+  it("shows average response time, without a slow badge above 100 ms", () => {
     mockUseHosts.mockReturnValue(makeUseHostsResult({
       data: {
         data: [0, 100, 101, undefined].map((ms, i) => ({
@@ -836,7 +836,7 @@ describe("HostsPage", () => {
     const speeds = screen.getAllByRole("row").slice(1).map(
       (row) => within(row).getAllByRole("cell")[index].textContent,
     );
-    expect(speeds).toEqual(["0 ms", "100 ms", "101 msSlow", "—"]);
+    expect(speeds).toEqual(["0 ms", "100 ms", "101 ms", "—"]);
   });
 
   it("hides Time/port by default, omits raw Scan time, and keeps automatic tags visible", async () => {
