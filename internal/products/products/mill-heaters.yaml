@@ -1,0 +1,7 @@
+schema_version: 1
+kind: product
+id: mill-heaters
+name: Mill heaters
+manufacturer: Mill
+provenance: Local API observation and operator note described in Scanorama issue 1532.
+notes: The local API may need to be enabled in the app before the status endpoint answers.

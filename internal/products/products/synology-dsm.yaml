@@ -1,0 +1,12 @@
+schema_version: 1
+kind: product
+id: synology-dsm
+name: DiskStation Manager
+manufacturer: Synology
+aliases: [DSM]
+provenance: Existing Synology evidence in Scanorama's device type rules.
+rules:
+  - signal: os_text
+    operator: contains
+    pattern: Synology DiskStation
+    strength: strong

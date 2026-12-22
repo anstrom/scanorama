@@ -1,0 +1,14 @@
+schema_version: 1
+kind: platform
+id: esp-idf
+name: Espressif IoT Development Framework
+manufacturer: Espressif
+aliases: [ESP-IDF]
+provenance: Shared HTTP response described in Scanorama issue 1532.
+documentation:
+  - https://github.com/espressif/esp-idf
+rules:
+  - signal: http_body
+    operator: exact
+    pattern: Nothing matches the given URI
+    strength: weak
