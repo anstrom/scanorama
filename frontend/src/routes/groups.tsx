@@ -445,7 +445,7 @@ function GroupDetailPanel({ group, onClose, onEdit }: GroupDetailPanelProps) {
 
 export function GroupsPage() {
   const { toast } = useToast();
-  const [selectedGroup, setSelectedGroup] = useState<HostGroup | null>(null);
+  const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
   const [editingGroup, setEditingGroup] = useState<HostGroup | undefined>(undefined);
   const [showFormModal, setShowFormModal] = useState(false);
   const [search, setSearch] = useState("");
@@ -453,6 +453,8 @@ export function GroupsPage() {
   const { data: groups = [], isLoading } = useGroups();
   const canCreate = useCan("POST", "/groups");
   const canEdit = useCan("PUT", "/groups/x");
+  // Looked up on each render, so the drawer follows edits to the group.
+  const selectedGroup = groups.find((g) => g.id === selectedGroupId);
 
   const filteredGroups = search.trim()
     ? groups.filter(
@@ -565,11 +567,11 @@ export function GroupsPage() {
                     : filteredGroups.map((group) => (
                       <tr
                         key={group.id}
-                        onClick={() => setSelectedGroup(group)}
+                        onClick={() => setSelectedGroupId(group.id)}
                         className={cn(
                           "border-b border-border/50 cursor-pointer transition-colors",
                           "hover:bg-surface-raised",
-                          selectedGroup?.id === group.id && "bg-surface-raised",
+                          selectedGroupId === group.id && "bg-surface-raised",
                         )}
                       >
                         <td className="py-3 px-4">
@@ -619,7 +621,7 @@ export function GroupsPage() {
       {selectedGroup && (
         <GroupDetailPanel
           group={selectedGroup}
-          onClose={() => setSelectedGroup(null)}
+          onClose={() => setSelectedGroupId(null)}
           onEdit={() => handleEdit(selectedGroup)}
         />
       )}

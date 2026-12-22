@@ -7,6 +7,7 @@ import { markSignedIn, resetAuthForTests } from "../lib/auth";
 // ── Mock hooks ────────────────────────────────────────────────────────────────
 
 vi.mock("../api/hooks/use-profiles", () => ({
+  useProfile: vi.fn(() => ({ data: undefined })),
   useProfiles: vi.fn(),
   useDeleteProfile: vi.fn(),
   useCloneProfile: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
@@ -53,7 +54,7 @@ vi.mock("../components/column-toggle", () => ({
   ),
 }));
 
-import { useProfiles, useDeleteProfile, useProfileStats } from "../api/hooks/use-profiles";
+import { useProfile, useProfiles, useDeleteProfile, useProfileStats } from "../api/hooks/use-profiles";
 
 const mockUseProfiles = vi.mocked(useProfiles);
 const mockUseDeleteProfile = vi.mocked(useDeleteProfile);
@@ -124,6 +125,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   resetAuthForTests();
   mockUseProfiles.mockReturnValue(makeUseProfilesResult());
+  vi.mocked(useProfile).mockReturnValue({ data: undefined } as ReturnType<typeof useProfile>);
   mockUseDeleteProfile.mockReturnValue(
     idleMutation as unknown as ReturnType<typeof useDeleteProfile>,
   );
@@ -533,5 +535,38 @@ describe("ProfilesPage per role", () => {
     expect(
       within(panel).queryByRole("button", { name: /^delete$/i }),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe("ProfilesPage — open drawer follows the server data", () => {
+  const edited = { ...mockProfiles[0], description: "Edited description" };
+
+  async function openFirst() {
+    const view = render(<ProfilesPage />);
+    await userEvent.click(screen.getByText("Quick scan"));
+    return view;
+  }
+
+  it("shows an edit that arrives with the refetched list", async () => {
+    const { rerender } = await openFirst();
+    mockUseProfiles.mockReturnValue(
+      makeUseProfilesResult({ data: { data: [edited], pagination: mockPagination } }),
+    );
+    rerender(<ProfilesPage />);
+
+    const drawer = screen.getByRole("dialog", { name: "Profile details" });
+    expect(within(drawer).getByText("Edited description")).toBeInTheDocument();
+  });
+
+  it("shows an edit to a profile that moved off the current page", async () => {
+    const { rerender } = await openFirst();
+    mockUseProfiles.mockReturnValue(
+      makeUseProfilesResult({ data: { data: [], pagination: mockPagination } }),
+    );
+    vi.mocked(useProfile).mockReturnValue({ data: edited } as unknown as ReturnType<typeof useProfile>);
+    rerender(<ProfilesPage />);
+
+    const drawer = screen.getByRole("dialog", { name: "Profile details" });
+    expect(within(drawer).getByText("Edited description")).toBeInTheDocument();
   });
 });

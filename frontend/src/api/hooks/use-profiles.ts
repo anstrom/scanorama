@@ -30,6 +30,8 @@ export function useProfileStats(id: string | undefined) {
     enabled: !!id,
     // Stats are not time-critical; cache for 60 s before background refresh.
     staleTime: 60_000,
+    // Dropped on unmount, as for useProfile: a new profile can reuse the ID.
+    gcTime: 0,
   });
 }
 
@@ -44,6 +46,9 @@ export function useProfile(id: string | undefined) {
       return data;
     },
     enabled: !!id,
+    // IDs come from the name, so a new profile can reuse a deleted one's ID.
+    // Drop the entry on unmount so it is never shown for the new profile.
+    gcTime: 0,
   });
 }
 
@@ -101,9 +106,9 @@ export function useUpdateProfile() {
       if (error) throw new ApiError(response.status, error);
       return data;
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["profiles"] });
-    },
+    // Returned so the save resolves after the refetch: reopening Edit must not
+    // show, and then save back, the old values.
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["profiles"] }),
   });
 }
 
