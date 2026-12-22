@@ -50,3 +50,46 @@ the complete catalog and evaluate it alongside the baseline. A replacement
 uses the existing canonical path. The [synthetic fixtures](testdata/catalog-fixtures.yaml)
 exercise the full catalog, with product and platform expectations checked
 alongside independent device-type expectations.
+
+## Local catalog storage
+
+Pass the configured daemon work directory to `OpenStore` and pass
+`AdminCatalogDir` to enable the standard administrator directory. The private
+directory is `<work_dir>/products.d`, normally `/var/lib/scanorama/products.d`.
+It is service-owned with mode `0700`. The managed `catalog.json` and its lock
+use mode `0600`. On a container or other replaceable installation, mount a
+persistent volume at the work directory or its `products.d` subdirectory.
+Keep the administrator directory separate and mount it read-only for the
+daemon if applicable.
+
+The optional administrator file is `/etc/scanorama/products.d/catalog.json`.
+It contains a JSON object with a `rules` array. Each entry has an `id` and a
+`yaml` string containing one v1 definition. Administrator IDs match their
+definition IDs. Private additions use `local-` IDs; a private override also
+uses a `local-` storage ID, while its YAML keeps the embedded definition's
+ID and kind. To replace an embedded definition, include
+`override: {"target_id": "...", "target_version": "..."}` as JSON metadata.
+Use the embedded entry version reported by the store. Replacement applies
+the entire YAML definition, and an administrator's active definition is
+protected from private replacement.
+
+`Snapshot` exposes the active sources, local diagnostics, private rules, and
+revision. Pass that revision and the proposed complete private rule set to
+`Preview`, evaluate the returned candidate, then pass the same preview to
+`Save`. A stale revision requires a fresh snapshot and preview. Removing a
+private override from the proposed set restores the embedded rule. Use
+`Rollback` with the current revision to recover the prior saved set after
+validation.
+
+The store activates each layer as a unit. At startup, a rejected private
+layer leaves the administrator and embedded rules active. A rejected
+administrator layer leaves only embedded rules active until repaired.
+Reload failures keep the last valid catalog and expose a recovery diagnostic.
+Rejected files are kept for repair. Public callers should use the embedded
+catalog for exports and documentation.
+
+Back up the private `catalog.json` with its ownership and permissions. It
+contains both the current and previous revisions in one atomic snapshot.
+Restore it with the daemon stopped, preserving service ownership and mode
+`0600`, then start the daemon to validate it against the installed catalog.
+Back up any separately managed administrator file alongside it.
