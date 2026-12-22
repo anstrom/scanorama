@@ -1,5 +1,10 @@
 # Product catalog definitions
 
+See the [generated list of supported products](../../docs/PRODUCTS.md).
+Public drafts include only the definition and its fixtures. After accepting a
+contribution, maintainers run `make product-docs` and commit the refreshed
+reference separately.
+
 Each file contains one YAML document conforming to [schema.json](schema.json).
 Use a stable, globally unique lowercase ID with hyphens between words. The
 catalog uses paths relative to this directory.
