@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Scanorama contribution definition v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "kind", "id", "name", "provenance"],
+  "properties": {
+    "schema_version": {"type": "integer", "const": 1},
+    "kind": {"enum": ["product", "platform", "generic"]},
+    "id": {"$ref": "#/$defs/id"},
+    "name": {"$ref": "#/$defs/text"},
+    "manufacturer": {"$ref": "#/$defs/text"},
+    "aliases": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/text"}},
+    "provenance": {"$ref": "#/$defs/text", "description": "Public source or origin of the definition."},
+    "documentation": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {"type": "string", "format": "uri", "pattern": "^https?://[^/\\s?#]+"}
+    },
+    "notes": {"$ref": "#/$defs/text", "description": "Operator-facing notes."},
+    "platforms": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {"$ref": "#/$defs/id"},
+      "description": "Informational references to shared platform IDs."
+    },
+    "rules": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/rule"}}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"kind": {"const": "product"}}},
+      "then": {"required": ["manufacturer"]},
+      "else": {"not": {"required": ["platforms"]}}
+    },
+    {
+      "if": {"properties": {"kind": {"const": "generic"}}},
+      "then": {"required": ["rules"], "properties": {"rules": {"minItems": 1}}}
+    }
+  ],
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"},
+    "text": {"type": "string", "pattern": "\\S"},
+    "rule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["signal", "operator", "pattern", "strength"],
+      "properties": {
+        "signal": {
+          "enum": [
+            "mac_vendor", "os_text", "os_family", "os_class", "service_banner",
+            "http_title", "http_body", "snmp_text", "snmp_oid", "mdns_service",
+            "hostname", "port", "port_category"
+          ]
+        },
+        "operator": {"enum": ["exact", "contains", "prefix", "regex"]},
+        "pattern": {"$ref": "#/$defs/text", "description": "Literal text or Go regular expression."},
+        "strength": {"enum": ["weak", "moderate", "strong"]}
+      }
+    }
+  }
+}
