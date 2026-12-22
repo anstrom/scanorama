@@ -172,6 +172,9 @@ func localDefinition(rule *LocalRule, source Source) (Definition, error) {
 		if !localIDPattern.MatchString(rule.ID) {
 			return Definition{}, fmt.Errorf("private rule ID must be a lowercase hyphenated identifier")
 		}
+		if slices.ContainsFunc(definition.Rules, func(r Rule) bool { return !matchesStoredToken(r) }) {
+			return Definition{}, errUnmatchableSignal
+		}
 	} else if rule.ID != definition.ID {
 		return Definition{}, fmt.Errorf("administrator rule ID must match its definition ID")
 	}
