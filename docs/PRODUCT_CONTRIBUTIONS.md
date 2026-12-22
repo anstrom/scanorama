@@ -42,6 +42,30 @@ these counts. Investigate unexpected matches locally before proceeding.
 No classification changes are saved. The response contains aggregate
 warnings and no host records. Keep the impact summary and request private.
 
+## Inspect affected hosts locally
+
+Save just the `export.patch` JSON object as `patch.json`. On a trusted machine
+with direct read access to the same Scanorama database, run the following
+command with your configuration, target UUID and confirmed public identity.
+
+```sh
+scanorama contribution-impact 00000000-0000-4000-8000-000000000001 \
+  --config /etc/scanorama/config.yaml --manufacturer Northstar --product WaveBox \
+  --confirm-public-identity --patch patch.json
+```
+
+The command regenerates the candidate from stored evidence and checks the
+saved patch before displaying results. It makes no scans or inventory changes.
+If the patch is stale, request a new preview and save the new patch.
+
+Compare the target and each other affected host before and after the change.
+Device type, score and evidence are shown once because product rules leave
+device inference unchanged. A manual conflict flags a disagreement with the
+inferred type. The manual label stays in place.
+
+**Keep this output private.** It contains host UUIDs and observed values.
+Do not paste it into an assistant conversation or pull request.
+
 ## Review and submit without a checkout
 
 1. Have the assistant show the **exact diff**, commit message, destination,
