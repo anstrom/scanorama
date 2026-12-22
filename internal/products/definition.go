@@ -34,25 +34,25 @@ const (
 
 // Rule describes one match against a stored signal.
 type Rule struct {
-	Signal   string   `json:"signal"`
-	Operator Operator `json:"operator"`
-	Pattern  string   `json:"pattern"`
-	Strength Strength `json:"strength"`
+	Signal   string   `json:"signal" yaml:"signal"`
+	Operator Operator `json:"operator" yaml:"operator"`
+	Pattern  string   `json:"pattern" yaml:"pattern"`
+	Strength Strength `json:"strength" yaml:"strength"`
 }
 
 // Definition describes a product line, shared platform, or generic rule pack.
 type Definition struct {
-	SchemaVersion int      `json:"schema_version"`
-	Kind          Kind     `json:"kind"`
-	ID            string   `json:"id"`
-	Name          string   `json:"name"`
-	Manufacturer  string   `json:"manufacturer,omitempty"`
-	Aliases       []string `json:"aliases,omitempty"`
-	Provenance    string   `json:"provenance"`
-	Documentation []string `json:"documentation,omitempty"`
-	Notes         string   `json:"notes,omitempty"`
-	Platforms     []string `json:"platforms,omitempty"`
-	Rules         []Rule   `json:"rules,omitempty"`
+	SchemaVersion int      `json:"schema_version" yaml:"schema_version"`
+	Kind          Kind     `json:"kind" yaml:"kind"`
+	ID            string   `json:"id" yaml:"id"`
+	Name          string   `json:"name" yaml:"name"`
+	Manufacturer  string   `json:"manufacturer,omitempty" yaml:"manufacturer,omitempty"`
+	Aliases       []string `json:"aliases,omitempty" yaml:"aliases,omitempty"`
+	Provenance    string   `json:"provenance" yaml:"provenance"`
+	Documentation []string `json:"documentation,omitempty" yaml:"documentation,omitempty"`
+	Notes         string   `json:"notes,omitempty" yaml:"notes,omitempty"`
+	Platforms     []string `json:"platforms,omitempty" yaml:"platforms,omitempty"`
+	Rules         []Rule   `json:"rules,omitempty" yaml:"rules,omitempty"`
 }
 
 func (d Definition) canonicalPath() string {
