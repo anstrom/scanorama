@@ -272,6 +272,7 @@ export function DNSZonesSection() {
 
       {selected && (
         <DNSZoneDetailPanel
+          key={selected.id}
           zone={selected}
           networkLabel={networkScopeLabel(selected, networkNames)}
           onClose={() => setSelectedId(null)}
@@ -279,7 +280,13 @@ export function DNSZonesSection() {
         />
       )}
 
-      {modal && <DNSZoneModal zone={modal.zone} onClose={() => setModal(null)} />}
+      {modal && (
+        <DNSZoneModal
+          key={modal.zone?.id ?? "new"}
+          zone={modal.zone}
+          onClose={() => setModal(null)}
+        />
+      )}
     </div>
   );
 }

@@ -5,6 +5,7 @@ import { Button } from "../../components/button";
 import { PaginationBar, Skeleton } from "../../components";
 import { DNSRecordTypeBadge } from "../../components/dns-record-type-badge";
 import { useToast } from "../../components/toast-provider";
+import { useDialogDismiss } from "../../hooks/use-dialog-dismiss";
 import {
   useDeleteDNSZone,
   useDNSZoneRecords,
@@ -227,6 +228,7 @@ export function DNSZoneDetailPanel({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  const dismissProps = useDialogDismiss(onClose);
   const { toast } = useToast();
   const { mutateAsync: deleteZone, isPending: isDeleting } = useDeleteDNSZone();
 
@@ -265,13 +267,15 @@ export function DNSZoneDetailPanel({
       <div className="fixed inset-0 bg-black/40 z-40" onClick={onClose} aria-hidden="true" />
       <div
         role="dialog"
+        {...dismissProps}
+        aria-modal="true"
         aria-label="DNS zone details"
         className={cn(
           "fixed top-0 right-0 bottom-0 z-50",
           "w-full max-w-160",
           "bg-surface border-l border-border",
           "flex flex-col overflow-hidden",
-          "shadow-xl",
+          "shadow-xl focus:outline-none",
         )}
       >
         <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-border shrink-0">
@@ -327,6 +331,7 @@ export function DNSZoneDetailPanel({
                 <Button
                   variant="secondary"
                   onClick={() => setConfirmDelete(false)}
+                  autoFocus
                   className="text-xs h-7 px-3"
                 >
                   Cancel

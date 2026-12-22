@@ -131,7 +131,7 @@ export function DNSZoneModal({ zone, onClose }: DNSZoneModalProps) {
 
   return (
     <>
-      <div className="fixed inset-0 bg-black/50 z-40" onClick={onClose} aria-hidden="true" />
+      <div className="fixed inset-0 bg-black/50 z-50" onClick={onClose} aria-hidden="true" />
       <div
         role="dialog"
         {...dismissProps}

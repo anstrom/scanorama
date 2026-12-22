@@ -446,6 +446,79 @@ describe("DNSZoneDetailPanel record pages", () => {
   });
 });
 
+describe("zone dialogs and the keyboard", () => {
+  const details = () => screen.getByRole("dialog", { name: "DNS zone details" });
+
+  it("moves focus into the panel, keeps Tab in it and returns focus on Escape", async () => {
+    await renderWithRouter(<DNSZonesSection />);
+    const opener = screen.getByRole("button", { name: "View records of Home LAN" });
+    await userEvent.click(opener);
+
+    expect(details()).toHaveFocus();
+    expect(details()).toHaveAttribute("aria-modal", "true");
+    await userEvent.tab({ shift: true });
+    const last = document.activeElement;
+    expect(details()).toContainElement(last as HTMLElement);
+    await userEvent.tab();
+    expect(within(details()).getByRole("button", { name: "Close panel" })).toHaveFocus();
+    await userEvent.tab({ shift: true });
+    expect(last).toHaveFocus();
+
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(opener).toHaveFocus();
+  });
+
+  it("closes only the editor on Escape and returns to the panel's Edit button", async () => {
+    await renderWithRouter(<DNSZonesSection />);
+    await userEvent.click(screen.getByRole("button", { name: "View records of Home LAN" }));
+    const edit = within(details()).getByRole("button", { name: "Edit" });
+    await userEvent.click(edit);
+    const editor = screen.getByRole("dialog", { name: "Edit DNS Zone" });
+    within(editor).getByRole("button", { name: "Save changes" }).focus();
+    await userEvent.tab();
+    expect(within(editor).getByRole("button", { name: "Close dialog" })).toHaveFocus();
+
+    await userEvent.keyboard("{Escape}");
+
+    expect(screen.queryByRole("dialog", { name: "Edit DNS Zone" })).toBeNull();
+    expect(edit).toHaveFocus();
+  });
+
+  it("focuses Cancel when asked to confirm a delete", async () => {
+    await renderWithRouter(<DNSZonesSection />);
+    await userEvent.click(screen.getByRole("button", { name: "View records of Home LAN" }));
+    await userEvent.click(within(details()).getByRole("button", { name: "Delete" }));
+    expect(within(details()).getByRole("button", { name: "Cancel" })).toHaveFocus();
+  });
+
+  it("starts the panel afresh for another zone", async () => {
+    syncMutate.mockResolvedValue({ record_count: 42, matched_hosts: 7 });
+    await renderWithRouter(<DNSZonesSection />);
+    await userEvent.click(screen.getByRole("button", { name: "View records of Home LAN" }));
+    await userEvent.click(within(details()).getByRole("button", { name: /Sync now/ }));
+    await within(details()).findByText(/^Synced:/);
+    await userEvent.click(within(details()).getByRole("button", { name: "Delete" }));
+
+    await userEvent.click(screen.getByRole("button", { name: "View records of Corp Private" }));
+
+    expect(within(details()).getByText("corp.internal")).toBeInTheDocument();
+    expect(within(details()).queryByText(/^Synced:/)).toBeNull();
+    expect(within(details()).queryByRole("button", { name: "Yes, delete" })).toBeNull();
+  });
+
+  it("starts the editor afresh for another zone", async () => {
+    await renderWithRouter(<DNSZonesSection />);
+    await userEvent.click(screen.getByRole("button", { name: "Edit Home LAN" }));
+    await userEvent.type(screen.getByLabelText("Display name"), " edited");
+    await userEvent.click(screen.getByRole("button", { name: "Edit Corp Private" }));
+    expect(screen.getByLabelText("Display name")).toHaveValue("Corp Private");
+    expect(screen.getByLabelText("Tenant ID")).toHaveValue("tenant-1");
+    await userEvent.click(screen.getByRole("button", { name: "Add zone" }));
+    expect(screen.getByLabelText("Display name")).toHaveValue("");
+  });
+});
+
 // ── Add / edit modal ──────────────────────────────────────────────────────────
 
 describe("DNSZoneModal", () => {
