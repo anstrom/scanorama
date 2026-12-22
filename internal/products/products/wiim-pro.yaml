@@ -1,0 +1,10 @@
+schema_version: 1
+kind: product
+id: wiim-pro
+name: WiiM Pro
+manufacturer: WiiM
+platforms: [linkplay]
+provenance: Synthetic model identifiers from the examples in Scanorama issue 1607.
+rules:
+  - {signal: tls_product, operator: exact, pattern: wiim-pro, strength: strong}
+  - {signal: http_server, operator: exact, pattern: wiim-pro, strength: strong}

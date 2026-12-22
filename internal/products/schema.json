@@ -48,7 +48,7 @@
         "signal": {
           "enum": [
             "mac_vendor", "os_text", "os_family", "os_class", "service_banner",
-            "http_title", "http_body", "snmp_text", "snmp_oid", "mdns_service",
+            "http_title", "http_body", "http_server", "tls_product", "snmp_text", "snmp_oid", "mdns_service",
             "hostname", "port", "port_category"
           ]
         },

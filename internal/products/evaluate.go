@@ -126,7 +126,7 @@ func (result *Evaluation) addProduct(id string, evidence []Evidence, shared map[
 
 func identitySignal(signal string) bool {
 	switch signal {
-	case "os_text", "service_banner", "http_title", "snmp_text", "snmp_oid", "mdns_service":
+	case tlsProduct, httpServer, "os_text", "service_banner", "http_title", "snmp_text", "snmp_oid", "mdns_service":
 		return true
 	default:
 		return false
@@ -137,7 +137,7 @@ func (d *compiledDefinition) match(signals Signals) []Evidence {
 	matched := make(map[observation]Rule)
 	for _, matcher := range d.rules {
 		for _, raw := range signals[matcher.rule.Signal] {
-			value := strings.TrimSpace(raw)
+			value := normalizedValue(matcher.rule.Signal, raw)
 			if value == "" || !matcher.matches(value) {
 				continue
 			}
