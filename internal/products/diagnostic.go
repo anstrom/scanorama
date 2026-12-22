@@ -73,8 +73,11 @@ func CatalogFailureReason(err error) string {
 
 func definitionConflict(rule *LocalRule, err error) error {
 	reason := "invalid definition, check the YAML schema and rule ID"
-	if errors.Is(err, errUnsupportedSchema) {
+	switch {
+	case errors.Is(err, errUnsupportedSchema):
 		reason = "unsupported schema_version"
+	case errors.Is(err, errUnmatchableSignal):
+		reason = errUnmatchableSignal.Error()
 	}
 	return &ruleConflict{rule.ID, reason, err}
 }

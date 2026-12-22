@@ -352,3 +352,59 @@ provenance: Local test
 	_, err = store.Preview(store.Snapshot().Revision, []LocalRule{disabledPlatform, product})
 	require.ErrorIs(t, err, ErrInvalidPrivateRules)
 }
+
+func privateSignalProduct(signal, operator, pattern string) LocalRule {
+	rule := privateProduct("local-signal", fmt.Sprintf("'%s'", pattern))
+	rule.YAML = strings.Replace(rule.YAML, "signal: http_title, operator: exact",
+		"signal: "+signal+", operator: "+operator, 1)
+	return rule
+}
+
+func TestStorePrivateNormalizedSignals(t *testing.T) {
+	store := openTestStore(t, t.TempDir(), "")
+	revision := store.Snapshot().Revision
+	for _, signal := range []string{tlsProduct, httpServer} {
+		for _, operator := range []string{"exact", "prefix", "contains", "regex"} {
+			t.Run("rejects "+signal+" "+operator, func(t *testing.T) {
+				_, err := store.Preview(revision, []LocalRule{privateSignalProduct(signal, operator, "nginx")})
+				require.ErrorIs(t, err, ErrInvalidPrivateRules)
+				assert.Equal(t, "local-signal: "+errUnmatchableSignal.Error(), RuleConflictMessage(err))
+			})
+		}
+		t.Run("accepts "+signal, func(t *testing.T) {
+			_, err := store.Preview(revision, []LocalRule{privateSignalProduct(signal, "exact", "linkplay")})
+			require.NoError(t, err)
+		})
+	}
+	for _, signal := range []string{"hostname", "http_title"} {
+		t.Run("ignores "+signal, func(t *testing.T) {
+			_, err := store.Preview(revision, []LocalRule{privateSignalProduct(signal, "exact", "nginx")})
+			require.NoError(t, err)
+		})
+	}
+	t.Run("rejects one unmatchable rule among valid ones", func(t *testing.T) {
+		rule := privateSignalProduct(httpServer, "exact", "linkplay")
+		rule.YAML += "  - {signal: tls_product, operator: exact, pattern: nginx, strength: strong}\n"
+		_, err := store.Preview(revision, []LocalRule{rule})
+		require.ErrorIs(t, err, errUnmatchableSignal)
+	})
+}
+
+// A rule saved before the check existed must remain recoverable.
+func TestStoreDisablesStoredUnmatchableRule(t *testing.T) {
+	workDir := t.TempDir()
+	openTestStore(t, workDir, "")
+	rule := privateSignalProduct(httpServer, "exact", "nginx")
+	data, err := json.Marshal(savedCatalog{Format: storeFormat, Generation: 1, Rules: []LocalRule{rule}})
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(workDir, localDirName, stateName), data, 0o600))
+	store := openTestStore(t, workDir, "")
+	require.Len(t, store.Snapshot().Diagnostics, 1)
+	assert.Contains(t, store.Snapshot().Diagnostics[0].SafeMessage(), errUnmatchableSignal.Error())
+	rule.Disabled = true
+	saveTestRules(t, store, rule)
+	assert.Empty(t, store.Snapshot().Diagnostics)
+	rule.Disabled = false
+	_, err = store.Preview(store.Snapshot().Revision, []LocalRule{rule})
+	require.ErrorIs(t, err, errUnmatchableSignal)
+}

@@ -55,16 +55,20 @@ func compileDefinitions(definitions []Definition) []compiledDefinition {
 		}
 		rules := make([]compiledRule, 0, len(definition.Rules))
 		for _, rule := range definition.Rules {
-			matcher := compiledRule{rule: rule}
-			if rule.Operator == OperatorRegex {
-				// ValidateDefinition already checked this expression.
-				matcher.regex = regexp.MustCompile(rule.Pattern)
-			}
-			rules = append(rules, matcher)
+			rules = append(rules, compileRule(rule))
 		}
 		compiled = append(compiled, compiledDefinition{id: definition.ID, kind: definition.Kind, rules: rules})
 	}
 	return compiled
+}
+
+// compileRule requires a rule whose expression validateValues accepted.
+func compileRule(rule Rule) compiledRule {
+	matcher := compiledRule{rule: rule}
+	if rule.Operator == OperatorRegex {
+		matcher.regex = regexp.MustCompile(rule.Pattern)
+	}
+	return matcher
 }
 
 type observation struct {

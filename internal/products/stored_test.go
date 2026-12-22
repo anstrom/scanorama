@@ -84,3 +84,34 @@ func TestOtherProductOnSharedStack(t *testing.T) {
 	assert.Equal(t, "synthetic-product", lamp.ProductID)
 	assert.Equal(t, stack.PlatformMatches, lamp.PlatformMatches)
 }
+
+func TestMatchesStoredToken(t *testing.T) {
+	for _, test := range []struct {
+		signal   string
+		operator Operator
+		pattern  string
+		want     bool
+	}{
+		{tlsProduct, OperatorExact, "wiim-pro", true},
+		{tlsProduct, OperatorExact, "esp-idf", false},
+		{tlsProduct, OperatorExact, "WiiM Pro", false},
+		{tlsProduct, OperatorPrefix, "link", true},
+		{tlsProduct, OperatorPrefix, "gateway-", false},
+		{tlsProduct, OperatorContains, "iim", true},
+		{tlsProduct, OperatorContains, ".local", false},
+		{tlsProduct, OperatorRegex, "^(linkplay|other)$", true},
+		{tlsProduct, OperatorRegex, `^[0-9]{4}-[0-9]{4}-[0-9]{4}\.local$`, false},
+		{httpServer, OperatorExact, "esp-idf", true},
+		{httpServer, OperatorExact, "nginx", false},
+		{httpServer, OperatorPrefix, "esp", true},
+		{httpServer, OperatorPrefix, "nginx", false},
+		{httpServer, OperatorContains, "play", true},
+		{httpServer, OperatorContains, "httpd", false},
+		{httpServer, OperatorRegex, "(?i)ESP-IDF", true},
+		{httpServer, OperatorRegex, "^nginx", false},
+		{"hostname", OperatorExact, "nginx", true},
+	} {
+		rule := Rule{Signal: test.signal, Operator: test.operator, Pattern: test.pattern}
+		assert.Equal(t, test.want, matchesStoredToken(rule), "%s %s %q", test.signal, test.operator, test.pattern)
+	}
+}
