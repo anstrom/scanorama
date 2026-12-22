@@ -1141,3 +1141,114 @@ func TestClassifyUnknownMacModel(t *testing.T) {
 	s.Hostnames = names("Andreass-MacBook-Air")
 	assert.Equal(t, Laptop, Classify(s).Type)
 }
+
+// TestClassify_VMGuests covers Linux guests behind a hypervisor's virtual NIC:
+// the OUI counts as a server only with corroboration, and a hint of another
+// type keeps the OUI from deciding.
+func TestClassify_VMGuests(t *testing.T) {
+	const (
+		proxmox = "Proxmox Server Solutions GmbH"
+		vmware  = "VMware, Inc."
+		xen     = "XenSource, Inc."
+	)
+	vm := func(vendor string, open ...Port) Signals { return Signals{Vendor: vendor, OpenPorts: open} }
+	nginx := []string{"http nginx/1.24.0"}
+
+	linux := func(open ...Port) Signals {
+		return exact(Signals{Vendor: proxmox, OSFamily: "Linux", OSName: "Linux 5.15", OpenPorts: open})
+	}
+	// An ingress or LoadBalancer VIP answers with its node's virtual NIC, but
+	// serves only the apps behind it: no SSH.
+	vip := func(banner, title string, open ...Port) Signals {
+		s := linux(open...)
+		s.Banners, s.HTTPTitles = []string{banner}, []string{title}
+		return s
+	}
+
+	tests := []struct {
+		name string
+		in   Signals
+		want Type
+	}{
+		{"Proxmox with ssh and Linux", Signals{Vendor: proxmox, OSFamily: "Linux", OpenPorts: ports(tcp(22))}, Server},
+		{"Proxmox with ssh and http", vm(proxmox, tcp(22), tcp(80)), Server},
+		{"VMware with ssh and https", vm(vmware, tcp(22), tcp(443)), Server},
+		{"XenSource with ssh and Linux", Signals{Vendor: xen, OSFamily: "Linux", OpenPorts: ports(tcp(22))}, Server},
+		{"ssh and nginx banner", Signals{Vendor: proxmox, OpenPorts: ports(tcp(22)), Banners: nginx}, Server},
+		{"Kubernetes control plane", linux(tcp(22), tcp(6443), tcp(10250)), Server},
+		{"database without ssh", vm(proxmox, tcp(5432)), Server},
+		{"database on another port", vm(proxmox, cat(15432, "database")), Server},
+		{"IIS banner", Signals{Vendor: vmware, OpenPorts: ports(tcp(80)),
+			Banners: []string{"http Microsoft-IIS/10.0"}}, Server},
+
+		{"envoy ingress VIP", vip("http envoy", "", tcp(80), tcp(443)), Unknown},
+		{"envoy ingress VIP with UDP services",
+			vip("http envoy", "", tcp(80), tcp(443), udp(53), udp(123), udp(161)), Unknown},
+		{"nginx ingress VIP", vip("http nginx/1.24.0", "", tcp(80), tcp(443)), Unknown},
+		{"app VIP with a server UI title", vip("http nginx", "Grafana", tcp(80), tcp(443)), Unknown},
+		{"DNS VIP", vip("", "", udp(53), tcp(53)), Unknown},
+		{"named VIP", func() Signals {
+			s := vip("http envoy", "", tcp(80), tcp(443))
+			s.Hostnames = names("k8s-ingress.lan")
+			return s
+		}(), Unknown},
+		{"VIP answering SNMP for its node", func() Signals {
+			s := vip("http envoy", "", tcp(80), tcp(443), udp(161))
+			s.SNMPSysDescr = "Linux worker1 5.15.0-91-generic x86_64"
+			s.SNMPSysObjectID = ".1.3.6.1.4.1.8072.3.2.10"
+			return s
+		}(), Unknown},
+		{"named VIP taken for an embedded device", Signals{Vendor: proxmox, OSFamily: "Embedded",
+			OpenPorts: ports(tcp(80), tcp(443)), Hostnames: names("k8s-ingress")}, Unknown},
+		{"named VIP taken for BSD", Signals{Vendor: proxmox, OSFamily: "BSD",
+			OpenPorts: ports(tcp(80), tcp(443)), Hostnames: names("k8s-ingress")}, Unknown},
+		{"Windows guest keeps its own evidence", exact(Signals{Vendor: vmware, OSFamily: "Windows",
+			OSName: "Microsoft Windows Server 2022"}), Server},
+		{"mail without ssh", vm(proxmox, tcp(25)), Server},
+		{"mail category without ssh", vm(proxmox, cat(2525, "email")), Server},
+		{"MQTT VIP", linux(tcp(1883)), Unknown},
+		{"Plex VIP", linux(tcp(32400)), Unknown},
+
+		// The virtual NIC alone, or with one weak signal, says too little.
+		{"bare Proxmox guest", vm(proxmox), Unknown},
+		{"bare VMware guest", vm(vmware), Unknown},
+		{"ssh alone", vm(proxmox, tcp(22)), Unknown},
+		{"http alone", vm(proxmox, tcp(80)), Unknown},
+		{"Linux family alone", Signals{Vendor: xen, OSFamily: "Linux"}, Unknown},
+
+		// Other types keep winning, and a hint of one blocks the guess.
+		{"Roon server", Signals{Vendor: proxmox, OSFamily: "Linux", OpenPorts: ports(tcp(22), tcp(80)),
+			Hostnames: names("roon")}, TVMedia},
+		{"pfSense", Signals{Vendor: proxmox, OpenPorts: ports(tcp(22), tcp(443)),
+			HTTPTitles: []string{"pfSense - Login"}}, Firewall},
+		{"TrueNAS", Signals{Vendor: vmware, OpenPorts: ports(tcp(22), tcp(80)),
+			HTTPTitles: []string{"TrueNAS"}}, NAS},
+		{"Home Assistant", Signals{Vendor: proxmox, OSFamily: "Linux", OpenPorts: ports(tcp(22), tcp(8123))},
+			SmartHome},
+		{"Roon banner is a rival hint", Signals{Vendor: proxmox, OpenPorts: ports(tcp(22)),
+			Banners: []string{"RoonServer"}}, Unknown},
+		{"Windows family", Signals{Vendor: vmware, OSFamily: "Windows", OpenPorts: ports(tcp(80))}, Unknown},
+		{"RDP is a workstation hint", vm(vmware, tcp(3389)), Unknown},
+
+		// Without a virtual NIC nothing changes.
+		{"physical Linux with ssh", Signals{OSFamily: "Linux", OpenPorts: ports(tcp(22))}, Unknown},
+		{"physical Linux with ssh, http and nginx", Signals{Vendor: "Espressif Inc.", OSFamily: "Linux",
+			OpenPorts: ports(tcp(22), tcp(80))}, IoT},
+		{"embedded Linux with ssh and nginx", Signals{OSFamily: "Linux", OSName: "Linux 4.4",
+			OpenPorts: ports(tcp(22), tcp(80)), Banners: nginx}, Unknown},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := Classify(tt.in)
+			assert.Equal(t, tt.want, got.Type, "scores: %v", got.Scores)
+		})
+	}
+
+	t.Run("evidence is attributed to the vendor", func(t *testing.T) {
+		got := Classify(vm(proxmox, tcp(22), tcp(80)))
+		assert.Equal(t, []Evidence{
+			{Source: EvidenceVendor, Detail: proxmox, Points: 45},
+			{Source: EvidencePort, Detail: "22/tcp", Points: 10},
+		}, got.Evidence)
+	})
+}

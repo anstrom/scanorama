@@ -47,6 +47,7 @@ func vendorRules() []KeywordRule {
 		{[]string{"fortinet", "palo alto", "sonicwall", "watchguard", "netgate"}, Weights{Firewall: 50}},
 		{[]string{"check point", "sophos"}, Weights{Firewall: 40}},
 		// Virtual NICs: the host is a VM guest, which is a server more often than not.
+		// devicetype.scoreVMGuest adds to these when other signals agree.
 		{[]string{"vmware", "proxmox server solutions"}, Weights{Server: 25}},
 		{[]string{"xensource"}, Weights{Server: 20}},
 		{[]string{"parallels"}, Weights{Workstation: 15}},
