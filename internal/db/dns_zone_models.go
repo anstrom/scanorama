@@ -154,6 +154,15 @@ type HostDNSRecord struct {
 	ZoneLabel string `json:"zone_label"`
 }
 
+// HostDNSZoneName is a forward name a synced zone gives a host: an A/AAAA
+// record holding its address, or a CNAME whose chain ends at it.
+type HostDNSZoneName struct {
+	FQDN       string
+	RecordType string
+	ZoneName   string
+	LastSeen   time.Time
+}
+
 // DNSZoneRecordInput is a record to store for a zone. An empty ResolvedIP
 // stores no address.
 type DNSZoneRecordInput struct {

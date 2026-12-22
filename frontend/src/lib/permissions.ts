@@ -73,6 +73,11 @@ function resourceForPath(path: string): Resource {
       return "hosts";
     case "exclusions":
       return "networks";
+    case "dns-zones":
+      // Syncing a zone reads its DNS server, as a discovery run probes a
+      // network; changing a zone changes network configuration.
+      if (segments[2] === "sync") return "discovery";
+      return "networks";
     case "networks":
       // Discovering or scanning a network is scan work, not a change to it.
       if (segments[2] === "discover") return "discovery";

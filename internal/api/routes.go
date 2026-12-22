@@ -202,7 +202,8 @@ func (s *Server) newHostHandler() *apihandlers.HostHandler {
 	h := apihandlers.NewHostHandler(s.deps.hostSvc, s.logger, s.metrics).
 		WithBannerRepository(s.deps.bannerRepo).
 		WithSNMPRepository(db.NewSNMPRepository(s.database)).
-		WithDNSRepository(db.NewDNSRepository(s.database))
+		WithDNSRepository(db.NewDNSRepository(s.database)).
+		WithDNSZoneRepository(db.NewDNSZoneRepository(s.database))
 	if s.reclassifier != nil {
 		h = h.WithDeviceTypeReclassifier(s.reclassifier)
 	}

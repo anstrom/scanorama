@@ -5,6 +5,8 @@
 package services
 
 import (
+	"net"
+	"sort"
 	"strings"
 	"time"
 
@@ -20,10 +22,13 @@ const (
 	SourceCustom Source = "custom"
 	SourceMDNS   Source = "mdns"
 	SourceSNMP   Source = "snmp"
-	SourcePTR    Source = "ptr"
-	SourceCert   Source = "cert"
-	SourceIP     Source = "ip"
-	SourceDNS    Source = "dns"
+	// SourceDNSZone is a forward A/AAAA/CNAME record synced from a
+	// configured DNS zone whose address belongs to the host.
+	SourceDNSZone Source = "dns_zone"
+	SourcePTR     Source = "ptr"
+	SourceCert    Source = "cert"
+	SourceIP      Source = "ip"
+	SourceDNS     Source = "dns"
 )
 
 // DefaultIdentityRankOrder matches the seeded identity.rank_order setting
@@ -33,7 +38,7 @@ const (
 // Don't take &DefaultIdentityRankOrder — it's meant to be copied or ranged
 // over, not mutated.
 var DefaultIdentityRankOrder = []string{
-	string(SourceMDNS), string(SourceSNMP), string(SourcePTR), string(SourceCert),
+	string(SourceMDNS), string(SourceSNMP), string(SourceDNSZone), string(SourcePTR), string(SourceCert),
 }
 
 const (
@@ -41,12 +46,16 @@ const (
 	minPrintableASCII = 0x20
 	maxPrintableASCII = 0x7E
 
-	confidenceCustom = 1.0
-	confidenceMDNS   = 0.9
-	confidenceSNMP   = 0.8
-	confidencePTR    = 0.6
-	confidenceCert   = 0.5
-	confidenceIP     = 0.0
+	confidenceCustom  = 1.0
+	confidenceMDNS    = 0.9
+	confidenceSNMP    = 0.8
+	confidenceDNSZone = 0.7
+	confidencePTR     = 0.6
+	confidenceCert    = 0.5
+	confidenceIP      = 0.0
+
+	maxDNSNameLen  = 253
+	maxDNSLabelLen = 63
 
 	sysNameTooLong      = "sys_name too long"
 	sysNameNonPrintable = "sys_name contains non-printable characters"
@@ -87,6 +96,16 @@ type CertSubject struct {
 	ForwardMatchesIP bool
 }
 
+// DNSZoneObservation is a forward record synced from a DNS zone whose
+// address belongs to the host: an A/AAAA record naming it, or a CNAME whose
+// chain ends at it. Other record types are ignored by the resolver.
+type DNSZoneObservation struct {
+	FQDN       string
+	RecordType string
+	ZoneName   string
+	ObservedAt time.Time
+}
+
 // IdentityInputs is the complete input to the resolver. Callers assemble
 // it by querying the DB (and for cert subjects, forward-resolving CN/SAN
 // values to compare against the host IP) before invoking ResolveDisplayName
@@ -102,12 +121,13 @@ type IdentityInputs struct {
 	SNMPSysName *string
 	SNMPSeenAt  time.Time
 
-	PTRRecords   []PTRObservation
-	CertSubjects []CertSubject
+	DNSZoneRecords []DNSZoneObservation
+	PTRRecords     []PTRObservation
+	CertSubjects   []CertSubject
 }
 
 // ResolveDisplayName picks the winning display name by walking rankOrder
-// (for example ["mdns","snmp","ptr","cert"]) and returning the first usable
+// (for example ["mdns","snmp","dns_zone","ptr","cert"]) and returning the first usable
 // candidate from each source. A non-empty CustomName always wins, and the
 // host IP is the last-resort fallback. Unknown source names in rankOrder
 // are silently skipped so operator-edited config can't crash the resolver.
@@ -128,15 +148,15 @@ func ResolveDisplayName(in IdentityInputs, rankOrder []string) IdentityResolutio
 }
 
 // ListNameCandidates enumerates every automatic name candidate for a host,
-// usable or not, in a stable order (mdns, snmp, ptr, cert). CustomName is
+// usable or not, in a stable order (mdns, snmp, dns_zone, ptr, cert). CustomName is
 // intentionally excluded — the API surfaces it as its own field because the
 // UI renders it in a separate input, not in the candidate table.
 func ListNameCandidates(in IdentityInputs) []NameCandidate {
 	// Upper-bound: at most one row each from mdns and snmp, plus one per
-	// PTR record and cert subject.
-	upperBound := 2 + len(in.PTRRecords) + len(in.CertSubjects)
+	// zone record, PTR record and cert subject.
+	upperBound := 2 + len(in.DNSZoneRecords) + len(in.PTRRecords) + len(in.CertSubjects)
 	out := make([]NameCandidate, 0, upperBound)
-	for _, source := range []Source{SourceMDNS, SourceSNMP, SourcePTR, SourceCert} {
+	for _, source := range []Source{SourceMDNS, SourceSNMP, SourceDNSZone, SourcePTR, SourceCert} {
 		out = append(out, candidatesFrom(in, source)...)
 	}
 	return out
@@ -150,6 +170,8 @@ func confidenceFor(s Source) float64 {
 		return confidenceMDNS
 	case SourceSNMP:
 		return confidenceSNMP
+	case SourceDNSZone:
+		return confidenceDNSZone
 	case SourcePTR:
 		return confidencePTR
 	case SourceCert:
@@ -175,6 +197,8 @@ func candidatesFrom(in IdentityInputs, source Source) []NameCandidate {
 		return mdnsCandidates(in)
 	case SourceSNMP:
 		return snmpCandidates(in)
+	case SourceDNSZone:
+		return dnsZoneCandidates(in)
 	case SourcePTR:
 		return ptrCandidates(in)
 	case SourceCert:
@@ -239,6 +263,111 @@ func validateSNMPSysName(name string) (usable bool, reason string) {
 		}
 	}
 	return true, ""
+}
+
+// Forward record types a zone name candidate can come from.
+const (
+	dnsZoneTypeA     = "A"
+	dnsZoneTypeAAAA  = "AAAA"
+	dnsZoneTypeCNAME = "CNAME"
+)
+
+// dnsZoneTypeRank orders a host's zone names: address records name the host
+// itself, so they come before CNAME aliases, which usually name a service
+// running on it. Types missing from the map are not name candidates.
+var dnsZoneTypeRank = map[string]int{dnsZoneTypeA: 0, dnsZoneTypeAAAA: 0, dnsZoneTypeCNAME: 1}
+
+// dnsZoneCandidates returns one candidate per distinct forward name (case
+// ignored) among the host's zone records: A/AAAA names first, then CNAME
+// aliases, each group in name order. A name with both an address record and
+// a CNAME is listed once, as the address record.
+func dnsZoneCandidates(in IdentityInputs) []NameCandidate {
+	if len(in.DNSZoneRecords) == 0 {
+		return nil
+	}
+	type entry struct {
+		obs  DNSZoneObservation
+		name string
+		rank int
+	}
+	byName := make(map[string]entry, len(in.DNSZoneRecords))
+	for _, r := range in.DNSZoneRecords {
+		rank, ok := dnsZoneTypeRank[strings.ToUpper(r.RecordType)]
+		if !ok {
+			continue
+		}
+		name := strings.TrimSuffix(strings.TrimSpace(r.FQDN), ".")
+		if name == "" {
+			continue
+		}
+		key := strings.ToLower(name)
+		if prev, seen := byName[key]; seen && prev.rank <= rank {
+			continue
+		}
+		byName[key] = entry{obs: r, name: name, rank: rank}
+	}
+
+	entries := make([]entry, 0, len(byName))
+	for _, e := range byName {
+		entries = append(entries, e)
+	}
+	sort.Slice(entries, func(i, j int) bool {
+		if entries[i].rank != entries[j].rank {
+			return entries[i].rank < entries[j].rank
+		}
+		return strings.ToLower(entries[i].name) < strings.ToLower(entries[j].name)
+	})
+
+	out := make([]NameCandidate, 0, len(entries))
+	for _, e := range entries {
+		usable, reason := validateDNSZoneName(e.name)
+		out = append(out, NameCandidate{
+			Name: e.name, Source: SourceDNSZone, Usable: usable, NotUsableReason: reason,
+			ObservedAt: e.obs.ObservedAt,
+		})
+	}
+	return out
+}
+
+// validateDNSZoneName checks a forward zone name. Unlike PTR names, which
+// ISPs and DHCP servers generate, a zone's forward names are written by the
+// zone's operator, so only names that cannot be a hostname are rejected:
+// wildcards, IP literals and malformed names.
+func validateDNSZoneName(name string) (usable bool, reason string) {
+	if strings.HasPrefix(name, "*.") || name == "*" {
+		return false, "wildcard DNS record"
+	}
+	if net.ParseIP(name) != nil {
+		return false, "name is an IP address"
+	}
+	if len(name) > maxDNSNameLen {
+		return false, "DNS name too long"
+	}
+	for _, label := range strings.Split(name, ".") {
+		if !validDNSLabel(label) {
+			return false, "invalid DNS name"
+		}
+	}
+	return true, ""
+}
+
+// validDNSLabel accepts a hostname label: 1-63 letters, digits, hyphens and
+// underscores, not starting or ending with a hyphen.
+func validDNSLabel(label string) bool {
+	if label == "" || len(label) > maxDNSLabelLen {
+		return false
+	}
+	if strings.HasPrefix(label, "-") || strings.HasSuffix(label, "-") {
+		return false
+	}
+	for _, r := range label {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-', r == '_':
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 func ptrCandidates(in IdentityInputs) []NameCandidate {

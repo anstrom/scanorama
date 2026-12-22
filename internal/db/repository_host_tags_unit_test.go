@@ -498,6 +498,14 @@ func TestHostRepository_ScanHostRows_PopulatesTags(t *testing.T) {
 				nil, nil, nil, // device_type, device_type_source, device_type_confidence
 				"manual", 41000, 100, true, // os_source, scan_duration_ms
 			))
+	// The page's DNS zone names load in one query after the rows.
+	mock.ExpectQuery("FROM dns_zone_records").
+		WillReturnRows(sqlmock.NewRows([]string{"id", "fqdn", "record_type", "zone_name", "last_seen"}))
+	// So do their SNMP names.
+	collected := now.Add(-time.Hour)
+	mock.ExpectQuery("FROM host_snmp_data").
+		WillReturnRows(sqlmock.NewRows([]string{"host_id", "sys_name", "collected_at"}).
+			AddRow(id, "core-sw", collected))
 
 	filters := &HostFilters{}
 	hosts, total, err := NewHostRepository(db).ListHosts(context.Background(), filters, 0, 10)
@@ -510,5 +518,6 @@ func TestHostRepository_ScanHostRows_PopulatesTags(t *testing.T) {
 	assert.Equal(t, 2, hosts[0].OpenPorts)
 	assert.Equal(t, 3, hosts[0].ObservedPorts)
 	assert.Equal(t, 41000, *hosts[0].ScanDurationMs)
+	assert.Equal(t, &HostSNMPName{SysName: "core-sw", CollectedAt: collected}, hosts[0].SNMPName)
 	require.NoError(t, mock.ExpectationsWereMet())
 }

@@ -2,6 +2,8 @@ import { useState } from "react";
 import { RefreshCw, Info } from "lucide-react";
 
 import { cn } from "../lib/utils";
+import { identitySourceLabel } from "../lib/identity-sources";
+import { HostDNSZoneRecords } from "./host-dns-zone-records";
 import { useCan } from "../lib/permissions";
 import { Button } from "./button";
 import { useUpdateCustomName, useRefreshIdentity } from "../api/hooks/use-hosts";
@@ -279,6 +281,15 @@ function FullPanel({
         </div>
       </section>
 
+      {(host.dns_zone_records?.length ?? 0) > 0 && (
+        <section>
+          <h4 className="text-[10px] uppercase tracking-wide text-text-muted mb-2">
+            DNS zone names
+          </h4>
+          <HostDNSZoneRecords records={host.dns_zone_records} />
+        </section>
+      )}
+
       <section className="flex items-center justify-between">
         {canRefresh && <Button
           size="sm"
@@ -355,8 +366,13 @@ function CandidateRow({
 function SourceBadge({ source }: { source: string }) {
   if (!source) return null;
   return (
-    <span className="inline-block px-1.5 py-0.5 rounded bg-surface text-[10px] uppercase tracking-wide text-text-muted">
-      {source}
+    <span
+      className={cn(
+        "inline-block px-1.5 py-0.5 rounded text-[10px] uppercase tracking-wide",
+        source === "dns_zone" ? "bg-accent/10 text-accent" : "bg-surface text-text-muted",
+      )}
+    >
+      {identitySourceLabel(source)}
     </span>
   );
 }

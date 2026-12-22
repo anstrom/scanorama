@@ -437,6 +437,12 @@ type Host struct {
 	MDNSOSXVersion *string `db:"mdns_osxvers" json:"mdns_osxvers,omitempty"`
 	// DeviceName is the name of the attached device, populated by JOIN in GetHost/ListHosts.
 	DeviceName *string `db:"-" json:"device_name,omitempty"`
+	// DNSZoneNames are the forward names (A, AAAA and CNAME records) synced DNS
+	// zones give the host. Populated by ListHosts only, for display names.
+	DNSZoneNames []HostDNSZoneName `db:"-" json:"-"`
+	// SNMPName is the sysName SNMP reported for the host, nil without one.
+	// Populated by ListHosts only, for display names.
+	SNMPName *HostSNMPName `db:"-" json:"-"`
 	// CustomName is a user-defined display-name override. When non-null it wins
 	// over any auto-discovered candidate in display_name resolution. Enrichers
 	// never write this column; only the Identity tab's custom-name input does.
@@ -867,4 +873,10 @@ type HostSNMPData struct {
 	Interfaces  JSONB     `db:"interfaces"   json:"interfaces,omitempty" swaggertype:"array,object"`
 	Community   *string   `db:"community"    json:"-"`
 	CollectedAt time.Time `db:"collected_at" json:"collected_at"`
+}
+
+// HostSNMPName is the sysName SNMP reported for a host.
+type HostSNMPName struct {
+	SysName     string
+	CollectedAt time.Time
 }

@@ -1,0 +1,41 @@
+import type { components } from "../api/types";
+
+type HostDNSRecord = components["schemas"]["db.HostDNSRecord"];
+
+// Where a host's display name or a name candidate came from, as the identity
+// resolver tags it (services.Source in internal/services/identity.go).
+const IDENTITY_SOURCE_LABELS: Record<string, string> = {
+  custom: "Custom",
+  mdns: "mDNS",
+  snmp: "SNMP",
+  dns_zone: "DNS Zone",
+  ptr: "PTR",
+  cert: "Cert",
+  ip: "IP",
+};
+
+/** A readable label for an identity source, e.g. "DNS Zone" for dns_zone. */
+export function identitySourceLabel(source: string): string {
+  return IDENTITY_SOURCE_LABELS[source] ?? source;
+}
+
+const RECORD_TYPE_ORDER: Record<string, number> = { A: 0, AAAA: 0, CNAME: 1 };
+
+/**
+ * A host's zone records in display order, each name once per zone: address
+ * records (the host's own names) before CNAME aliases and other types, then
+ * by name.
+ */
+export function sortHostDNSZoneRecords(records: HostDNSRecord[]): HostDNSRecord[] {
+  const seen = new Set<string>();
+  const unique = records.filter((r) => {
+    const key = [r.zone_id, r.fqdn?.toLowerCase(), r.record_type, r.value].join("|");
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  const rank = (r: HostDNSRecord) => RECORD_TYPE_ORDER[r.record_type ?? ""] ?? 2;
+  return unique.sort(
+    (a, b) => rank(a) - rank(b) || (a.fqdn ?? "").localeCompare(b.fqdn ?? ""),
+  );
+}

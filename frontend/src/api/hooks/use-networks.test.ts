@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHookWithQuery } from "../../test/utils";
 import {
   useNetworks,
+  useAllNetworks,
   useNetworkStats,
   useNetwork,
   useNetworkExclusions,
@@ -738,6 +739,49 @@ describe("useDeleteExclusion", () => {
 });
 
 // ── useNetworkStats ───────────────────────────────────────────────────────────
+
+describe("useAllNetworks", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+  });
+
+  it("reads every page, inactive networks included", async () => {
+    const pages = [[mockNetworks[0]], [mockNetworks[1]]];
+    mockGet.mockImplementation(((_path: string, init: { params: { query: { page: number } } }) => {
+      const { page } = init.params.query;
+      return Promise.resolve(
+        ok({ data: pages[page - 1], pagination: { ...mockPagination, total_pages: 2 } }),
+      );
+    }) as never);
+
+    const { result } = renderHookWithQuery(() => useAllNetworks());
+    expect(result.current.isLoading).toBe(true);
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+    expect(result.current.data).toEqual(mockNetworks);
+    expect(mockGet).toHaveBeenCalledTimes(2);
+    expect(mockGet).toHaveBeenLastCalledWith("/networks", {
+      params: { query: { page: 2, page_size: 100, show_inactive: true } },
+    });
+  });
+
+  it("returns an empty list without networks", async () => {
+    mockGet.mockResolvedValue(ok({ data: [], pagination: { ...mockPagination, total_pages: 0 } }));
+    const { result } = renderHookWithQuery(() => useAllNetworks());
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.data).toEqual([]);
+    expect(mockGet).toHaveBeenCalledTimes(1);
+  });
+
+  it("fails when a later page fails", async () => {
+    mockGet
+      .mockResolvedValueOnce(ok({ data: mockNetworks, pagination: { ...mockPagination, total_pages: 2 } }))
+      .mockResolvedValueOnce(fail());
+    const { result } = renderHookWithQuery(() => useAllNetworks());
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(result.current.data).toBeUndefined();
+  });
+});
 
 describe("useNetworkStats", () => {
   beforeEach(() => {

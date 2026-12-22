@@ -15,6 +15,8 @@ vi.mock("@tanstack/react-router", async (importOriginal) => {
 
 vi.mock("../api/hooks/use-networks", () => ({
   useNetworks: vi.fn(),
+  // The DNS zones section names zone scopes from it.
+  useAllNetworks: () => ({ data: [], isLoading: false }),
   useNetworkExclusions: vi.fn(),
   useEnableNetwork: vi.fn(),
   useDisableNetwork: vi.fn(),
@@ -135,6 +137,16 @@ import {
   useRunSchedule,
 } from "../api/hooks/use-schedules";
 
+// The DNS zones section has its own tests (networks/dns-zones-section.test.tsx).
+vi.mock("../api/hooks/use-dns-zones", () => ({
+  useDNSZones: () => ({ data: [], isLoading: false, isError: false }),
+  useDNSZoneRecords: vi.fn(),
+  useCreateDNSZone: vi.fn(),
+  useUpdateDNSZone: vi.fn(),
+  useDeleteDNSZone: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useSyncDNSZone: () => ({ mutateAsync: vi.fn(), isPending: false }),
+}));
+
 vi.mock("../api/hooks/use-smart-scan", () => ({
   useSmartScanSuggestions: vi.fn(),
   useTriggerSmartScanBatch: vi.fn(),
@@ -172,6 +184,12 @@ const mockUseEnableSchedule = vi.mocked(useEnableSchedule);
 const mockUseDisableSchedule = vi.mocked(useDisableSchedule);
 const mockUseDeleteSchedule = vi.mocked(useDeleteSchedule);
 const mockUseRunSchedule = vi.mocked(useRunSchedule);
+
+// The networks table's latest query.
+function lastNetworkTableQuery() {
+  const { calls } = mockUseNetworks.mock;
+  return calls[calls.length - 1][0];
+}
 
 // ── Fixtures ──────────────────────────────────────────────────────────────────
 
@@ -400,8 +418,7 @@ describe("NetworksPage — toolbar", () => {
     render(<NetworksPage />);
     const checkbox = screen.getByRole("checkbox", { name: /show inactive/i });
     await userEvent.click(checkbox);
-    const lastCall =
-      mockUseNetworks.mock.calls[mockUseNetworks.mock.calls.length - 1][0];
+    const lastCall = lastNetworkTableQuery();
     expect(lastCall).toHaveProperty("show_inactive", true);
   });
 
@@ -410,8 +427,7 @@ describe("NetworksPage — toolbar", () => {
     const checkbox = screen.getByRole("checkbox", { name: /show inactive/i });
     await userEvent.click(checkbox); // check
     await userEvent.click(checkbox); // uncheck
-    const lastCall =
-      mockUseNetworks.mock.calls[mockUseNetworks.mock.calls.length - 1][0];
+    const lastCall = lastNetworkTableQuery();
     expect(lastCall).not.toHaveProperty("show_inactive");
   });
 });
