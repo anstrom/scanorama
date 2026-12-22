@@ -224,6 +224,14 @@ func TestNetworkRepository_InsertExclusion(t *testing.T) {
 	_, err = repo.InsertExclusion(context.Background(), nil, "10.0.0.9/32", "")
 	require.ErrorIs(t, err, errNetworkRepo)
 
+	// #1648: a second active exclusion of the same range is a conflict that
+	// names the range.
+	mock.ExpectQuery(exactSQL(wantInsertExclusionSQL)).
+		WillReturnError(&pq.Error{Code: "23505", Constraint: "idx_network_exclusions_global_unique"})
+	_, err = repo.InsertExclusion(context.Background(), nil, "192.0.2.0/24", "")
+	assert.True(t, apierrors.IsConflict(err), "got %v", err)
+	assert.ErrorContains(t, err, "192.0.2.0/24 is already excluded")
+
 	// #1281: an unparseable cidr is a validation error, not a 500.
 	mock.ExpectQuery(exactSQL(wantInsertExclusionSQL)).
 		WillReturnError(&pq.Error{Code: "22P02", Message: `invalid cidr value: "10.0.0.9/24"`})
