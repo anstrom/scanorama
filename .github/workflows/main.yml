@@ -30,6 +30,11 @@ jobs:
     timeout-minutes: 5
     outputs:
       backend: ${{ steps.force.outputs.all == 'true' || steps.filter.outputs.backend == 'true' }}
+      # Only a public data patch must reproduce an exact generated file pair.
+      contribution: >-
+        ${{ github.event_name == 'pull_request' &&
+            steps.filter.outputs.contribution == 'true' &&
+            steps.filter.outputs.contribution_count == steps.filter.outputs.all_count }}
       frontend: ${{ steps.force.outputs.all == 'true' || steps.filter.outputs.frontend == 'true' }}
       docs: ${{ steps.force.outputs.all == 'true' || steps.filter.outputs.docs == 'true' }}
     steps:
@@ -53,10 +58,20 @@ jobs:
               - 'go.mod'
               - 'go.sum'
               - 'internal/db/**/*.sql'
+              - 'internal/products/**'
               - 'test/fixtures/**'
               - '.golangci.yml'
               - 'Makefile'
               - '.github/workflows/**'
+            all:
+              - '**'
+            # A missing half of a contribution must fail validation too.
+            # Schema, corpus and mixed engineering changes use the backend suite.
+            contribution:
+              - 'internal/products/products/**'
+              - 'internal/products/platforms/**'
+              - 'internal/products/generic/**'
+              - 'internal/products/testdata/contributions/**'
             frontend:
               - 'frontend/**'
               - '.github/workflows/**'
@@ -72,6 +87,13 @@ jobs:
               - 'frontend/package-lock.json'
               - 'Makefile'
               - '.github/workflows/**'
+
+  product-contribution:
+    needs: [changes]
+    if: needs.changes.outputs.contribution == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/product-contribution.yml
 
   # Stage 1: Code Quality & Security (runs in parallel)
   code-quality:
@@ -604,6 +626,7 @@ jobs:
     timeout-minutes: 5
     needs:
       - changes
+      - product-contribution
       - code-quality
       - semgrep
       - swagger-drift

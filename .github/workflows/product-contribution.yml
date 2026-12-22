@@ -1,13 +1,7 @@
 name: Product contribution
 
 on:
-  pull_request:
-    paths:
-      - 'internal/products/products/**'
-      - 'internal/products/platforms/**'
-      - 'internal/products/generic/**'
-      - 'internal/products/testdata/**'
-      - 'internal/products/schema.json'
+  workflow_call:
 
 permissions:
   contents: read
