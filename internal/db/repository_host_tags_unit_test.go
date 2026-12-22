@@ -506,6 +506,9 @@ func TestHostRepository_ScanHostRows_PopulatesTags(t *testing.T) {
 	mock.ExpectQuery("FROM host_snmp_data").
 		WillReturnRows(sqlmock.NewRows([]string{"host_id", "sys_name", "collected_at"}).
 			AddRow(id, "core-sw", collected))
+	// And their DNS-verified certificate names.
+	mock.ExpectQuery("FROM certificates c").
+		WillReturnRows(sqlmock.NewRows([]string{"host_id", "name"}).AddRow(id, "web.example.com"))
 
 	filters := &HostFilters{}
 	hosts, total, err := NewHostRepository(db).ListHosts(context.Background(), filters, 0, 10)
@@ -519,5 +522,6 @@ func TestHostRepository_ScanHostRows_PopulatesTags(t *testing.T) {
 	assert.Equal(t, 3, hosts[0].ObservedPorts)
 	assert.Equal(t, 41000, *hosts[0].ScanDurationMs)
 	assert.Equal(t, &HostSNMPName{SysName: "core-sw", CollectedAt: collected}, hosts[0].SNMPName)
+	assert.Equal(t, []string{"web.example.com"}, hosts[0].CertDNSNames)
 	require.NoError(t, mock.ExpectationsWereMet())
 }

@@ -443,6 +443,9 @@ type Host struct {
 	// SNMPName is the sysName SNMP reported for the host, nil without one.
 	// Populated by ListHosts only, for display names.
 	SNMPName *HostSNMPName `db:"-" json:"-"`
+	// CertDNSNames are the host's certificate names that DNS resolves to it,
+	// direct names first. Populated by ListHosts only, for display names.
+	CertDNSNames []string `db:"-" json:"-"`
 	// CustomName is a user-defined display-name override. When non-null it wins
 	// over any auto-discovered candidate in display_name resolution. Enrichers
 	// never write this column; only the Identity tab's custom-name input does.
@@ -824,6 +827,12 @@ type Certificate struct {
 	CipherSuite *string    `db:"cipher_suite" json:"cipher_suite,omitempty"`
 	RawBanner   *string    `db:"raw_banner"   json:"raw_banner,omitempty"`
 	ScannedAt   time.Time  `db:"scanned_at"   json:"scanned_at"`
+	// DNSNames are the CN and SANs that resolve to the host's address,
+	// direct names before CNAME aliases. Empty until DNSCheckedAt is set.
+	DNSNames []string `db:"dns_names" json:"dns_names,omitempty"`
+	// DNSCheckedAt is when the names were last looked up; nil when the
+	// certificate's current names have not been looked up yet.
+	DNSCheckedAt *time.Time `db:"dns_checked_at" json:"dns_checked_at,omitempty"`
 }
 
 // PortBanner is a raw service banner captured from a host/port.

@@ -175,7 +175,21 @@ func (r *BannerRepository) ListPortBanners(ctx context.Context, hostID uuid.UUID
 	return banners, rows.Err()
 }
 
-// UpsertCertificate inserts or replaces a TLS certificate record.
+// certCNChanged is true in UpsertCertificate's conflict update when the
+// stored certificate's CN differs from the new one's: another certificate.
+const certCNChanged = `certificates.subject_cn IS DISTINCT FROM EXCLUDED.subject_cn`
+
+// certNamesChanged is true in UpsertCertificate's conflict update when the
+// new certificate has other names than the stored one: another CN, or SANs
+// that are not the same set. New SANs that are empty do not count, because
+// nmap's ssl-cert script, which writes the same row, often parses none.
+const certNamesChanged = `(` + certCNChanged + `
+				OR (cardinality(EXCLUDED.sans) > 0 AND NOT (COALESCE(certificates.sans, '{}') @> EXCLUDED.sans
+					AND COALESCE(certificates.sans, '{}') <@ EXCLUDED.sans)))`
+
+// UpsertCertificate inserts or replaces a TLS certificate record. Empty SANs
+// keep the stored ones unless the CN changed. A certificate whose names
+// change loses its DNS lookup result.
 func (r *BannerRepository) UpsertCertificate(ctx context.Context, c *Certificate) error {
 	if c.ID == uuid.Nil {
 		c.ID = uuid.New()
@@ -189,7 +203,8 @@ func (r *BannerRepository) UpsertCertificate(ctx context.Context, c *Certificate
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
 		ON CONFLICT (host_id, port) DO UPDATE SET
 			subject_cn   = EXCLUDED.subject_cn,
-			sans         = EXCLUDED.sans,
+			sans         = CASE WHEN `+certCNChanged+` OR cardinality(EXCLUDED.sans) > 0
+				THEN EXCLUDED.sans ELSE certificates.sans END,
 			issuer       = EXCLUDED.issuer,
 			not_before   = EXCLUDED.not_before,
 			not_after    = EXCLUDED.not_after,
@@ -197,7 +212,10 @@ func (r *BannerRepository) UpsertCertificate(ctx context.Context, c *Certificate
 			tls_version  = EXCLUDED.tls_version,
 			cipher_suite = EXCLUDED.cipher_suite,
 			raw_banner   = EXCLUDED.raw_banner,
-			scanned_at   = EXCLUDED.scanned_at`,
+			scanned_at   = EXCLUDED.scanned_at,
+			-- New names have not been looked up yet.
+			dns_names = CASE WHEN `+certNamesChanged+` THEN '{}' ELSE certificates.dns_names END,
+			dns_checked_at = CASE WHEN `+certNamesChanged+` THEN NULL ELSE certificates.dns_checked_at END`,
 		c.ID, c.HostID, c.Port, c.SubjectCN, pq.Array(c.SANs), c.Issuer,
 		c.NotBefore, c.NotAfter, c.KeyType, c.TLSVersion, c.CipherSuite,
 		c.RawBanner, c.ScannedAt)
@@ -212,15 +230,16 @@ func scanCertRows(rows *sql.Rows) ([]*Certificate, error) {
 	certs := make([]*Certificate, 0)
 	for rows.Next() {
 		c := &Certificate{}
-		var sans any
+		var sans, dnsNames any
 		if err := rows.Scan(
 			&c.ID, &c.HostID, &c.Port, &c.SubjectCN, &sans, &c.Issuer,
 			&c.NotBefore, &c.NotAfter, &c.KeyType, &c.TLSVersion,
-			&c.CipherSuite, &c.RawBanner, &c.ScannedAt,
+			&c.CipherSuite, &c.RawBanner, &c.ScannedAt, &dnsNames, &c.DNSCheckedAt,
 		); err != nil {
 			return nil, fmt.Errorf("failed to scan cert row: %w", err)
 		}
 		c.SANs = parsePostgreSQLArray(sans)
+		c.DNSNames = parsePostgreSQLArray(dnsNames)
 		certs = append(certs, c)
 	}
 	return certs, rows.Err()
@@ -230,7 +249,8 @@ func scanCertRows(rows *sql.Rows) ([]*Certificate, error) {
 func (r *BannerRepository) ListCertificates(ctx context.Context, hostID uuid.UUID) ([]*Certificate, error) {
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT id, host_id, port, subject_cn, sans, issuer, not_before, not_after,
-		       key_type, tls_version, cipher_suite, raw_banner, scanned_at
+		       key_type, tls_version, cipher_suite, raw_banner, scanned_at,
+		       dns_names, dns_checked_at
 		FROM certificates
 		WHERE host_id = $1
 		ORDER BY port ASC`,
@@ -246,11 +266,44 @@ func (r *BannerRepository) ListCertificates(ctx context.Context, hostID uuid.UUI
 	return scanCertRows(rows)
 }
 
+// SetCertificateDNSNames records the result of looking up the names of c,
+// as ListCertificates returned it: the ones that resolve to the host's
+// address, possibly none. The row is left alone when its CN or SANs have
+// changed since, since the result belongs to the old names; updated is false
+// then.
+func (r *BannerRepository) SetCertificateDNSNames(
+	ctx context.Context, c *Certificate, names []string,
+) (updated bool, err error) {
+	if names == nil {
+		names = []string{}
+	}
+	sans := c.SANs
+	if sans == nil {
+		sans = []string{}
+	}
+	result, err := r.db.ExecContext(ctx, `
+		UPDATE certificates
+		SET dns_names = $3, dns_checked_at = NOW()
+		WHERE host_id = $1 AND port = $2
+		  AND subject_cn IS NOT DISTINCT FROM $4
+		  AND COALESCE(sans, '{}') @> $5::text[] AND COALESCE(sans, '{}') <@ $5::text[]`,
+		c.HostID, c.Port, pq.Array(names), c.SubjectCN, pq.Array(sans))
+	if err != nil {
+		return false, sanitizeDBError("set certificate dns names", err)
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return false, sanitizeDBError("set certificate dns names", err)
+	}
+	return n > 0, nil
+}
+
 // ListExpiringCertificates returns certificates expiring within the given number of days.
 func (r *BannerRepository) ListExpiringCertificates(ctx context.Context, days int) ([]*Certificate, error) {
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT id, host_id, port, subject_cn, sans, issuer, not_before, not_after,
-		       key_type, tls_version, cipher_suite, raw_banner, scanned_at
+		       key_type, tls_version, cipher_suite, raw_banner, scanned_at,
+		       dns_names, dns_checked_at
 		FROM certificates
 		WHERE not_after IS NOT NULL
 		  AND not_after BETWEEN NOW() AND NOW() + ($1 * INTERVAL '1 day')

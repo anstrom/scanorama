@@ -2965,6 +2965,16 @@ export interface components {
         };
         "db.Certificate": {
             cipher_suite?: string;
+            /**
+             * @description DNSCheckedAt is when the names were last looked up; nil when the
+             *     certificate's current names have not been looked up yet.
+             */
+            dns_checked_at?: string;
+            /**
+             * @description DNSNames are the CN and SANs that resolve to the host's address,
+             *     direct names before CNAME aliases. Empty until DNSCheckedAt is set.
+             */
+            dns_names?: string[];
             host_id?: string;
             id?: string;
             issuer?: string;

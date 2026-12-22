@@ -10641,6 +10641,17 @@
                 "cipher_suite": {
                     "type": "string"
                 },
+                "dns_checked_at": {
+                    "description": "DNSCheckedAt is when the names were last looked up; nil when the\ncertificate's current names have not been looked up yet.",
+                    "type": "string"
+                },
+                "dns_names": {
+                    "description": "DNSNames are the CN and SANs that resolve to the host's address,\ndirect names before CNAME aliases. Empty until DNSCheckedAt is set.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "host_id": {
                     "type": "string"
                 },
