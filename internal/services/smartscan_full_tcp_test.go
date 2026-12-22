@@ -309,7 +309,7 @@ func TestReadIntSettingAndCooldownClamp(t *testing.T) {
 		SettingFullTCPCooldownDays: 999999,
 	}}
 	assert.Equal(t, 20, svc.readIntSetting(ctx, SettingFullTCPMaxMsPerPort, 20), "zero falls back to default")
-	assert.Equal(t, time.Duration(maxFullTCPCooldownDays)*24*time.Hour, svc.fullTCPCooldown(ctx),
+	assert.Equal(t, time.Duration(MaxFullTCPCooldownDays)*24*time.Hour, svc.fullTCPCooldown(ctx),
 		"huge day values must clamp to prevent time.Duration overflow")
 
 	svc.settingsRepo = &fakeSettingsReader{err: errors.New("db error")}

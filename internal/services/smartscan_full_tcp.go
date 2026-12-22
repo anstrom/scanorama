@@ -19,7 +19,7 @@ const (
 	DefaultFullTCPMaxMsPerPort   = 20
 	DefaultFullTCPMinSamplePorts = 20
 	DefaultFullTCPCooldownDays   = 30
-	maxFullTCPCooldownDays       = 3650
+	MaxFullTCPCooldownDays       = 3650
 
 	fullTCPPortSpec           = "1-65535"
 	fullTCPMaxRetries         = 1
@@ -174,7 +174,7 @@ func (s *SmartScanService) stageFullTCP(ctx context.Context) *ScanStage {
 }
 
 func (s *SmartScanService) fullTCPCooldown(ctx context.Context) time.Duration {
-	days := min(s.readIntSetting(ctx, SettingFullTCPCooldownDays, DefaultFullTCPCooldownDays), maxFullTCPCooldownDays)
+	days := min(s.readIntSetting(ctx, SettingFullTCPCooldownDays, DefaultFullTCPCooldownDays), MaxFullTCPCooldownDays)
 	return time.Duration(days) * hoursPerDay * time.Hour
 }
 

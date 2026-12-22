@@ -145,6 +145,11 @@ func (h *SettingsHandler) UpdateSettings(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	if err := validateSetting(req.Key, req.Value); err != nil {
+		writeError(w, r, http.StatusBadRequest, err)
+		return
+	}
+
 	if err := h.repo.SetSetting(r.Context(), req.Key, req.Value); err != nil {
 		if errors.IsNotFound(err) {
 			writeError(w, r, http.StatusNotFound, fmt.Errorf("setting %q not found", req.Key))
