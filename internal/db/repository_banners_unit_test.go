@@ -28,6 +28,7 @@ var bannerCols = []string{
 var certCols = []string{
 	"id", "host_id", "port", "subject_cn", "sans", "issuer",
 	"not_before", "not_after", "key_type", "tls_version", "cipher_suite", "raw_banner", "scanned_at",
+	"dns_names", "dns_checked_at",
 }
 
 // ── NewBannerRepository ─────────────────────────────────────────────────────
@@ -332,6 +333,7 @@ func TestBannerRepository_ListCertificates_OK(t *testing.T) {
 			pq.Array([]string{"a.example.com"}),
 			&issuer, &notBefore, &notAfter,
 			&keyType, &tlsVer, nil, &raw, now,
+			pq.Array([]string{"example.com"}), now,
 		)
 
 	mock.ExpectQuery("SELECT .* FROM certificates").
@@ -342,6 +344,8 @@ func TestBannerRepository_ListCertificates_OK(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, certs, 1)
 	assert.Equal(t, "example.com", *certs[0].SubjectCN)
+	assert.Equal(t, []string{"example.com"}, certs[0].DNSNames)
+	require.NotNil(t, certs[0].DNSCheckedAt)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -395,6 +399,7 @@ func TestBannerRepository_ListExpiringCertificates_OK(t *testing.T) {
 			pq.Array([]string{"expiring.example.com"}),
 			&issuer, &notBefore, &notAfter,
 			&keyType, &tlsVer, nil, &raw, now,
+			pq.Array([]string{}), nil,
 		)
 
 	mock.ExpectQuery("SELECT .* FROM certificates").
@@ -730,5 +735,76 @@ func TestBannerRepository_MarkExtendedProbeDone_DBError(t *testing.T) {
 
 	err := repo.MarkExtendedProbeDone(context.Background(), hostID, 9999)
 	require.Error(t, err)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestBannerRepository_SetCertificateDNSNames(t *testing.T) {
+	const update = `UPDATE certificates\s+SET dns_names = \$3, dns_checked_at = NOW\(\)\s+` +
+		`WHERE host_id = \$1 AND port = \$2\s+AND subject_cn IS NOT DISTINCT FROM \$4\s+` +
+		`AND COALESCE\(sans, '\{\}'\) @> \$5::text\[\] AND COALESCE\(sans, '\{\}'\) <@ \$5::text\[\]`
+	cn := "web.example.com"
+	tests := map[string]struct {
+		names    []string
+		sans     []string
+		want     string
+		wantSANs string
+		affected int64
+	}{
+		"names": {
+			names: []string{"web.example.com", "www.example.com"}, sans: []string{"www.example.com"},
+			want: `{"web.example.com","www.example.com"}`, wantSANs: `{"www.example.com"}`, affected: 1,
+		},
+		"none":          {names: nil, sans: nil, want: "{}", wantSANs: "{}", affected: 1},
+		"names changed": {names: []string{}, sans: nil, want: "{}", wantSANs: "{}", affected: 0},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			db, mock := newMockDB(t)
+			hostID := uuid.New()
+			mock.ExpectExec(update).
+				WithArgs(hostID, 443, tc.want, &cn, tc.wantSANs).
+				WillReturnResult(sqlmock.NewResult(0, tc.affected))
+
+			updated, err := NewBannerRepository(db).SetCertificateDNSNames(context.Background(),
+				&Certificate{HostID: hostID, Port: 443, SubjectCN: &cn, SANs: tc.sans}, tc.names)
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.affected == 1, updated)
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
+}
+
+func TestBannerRepository_SetCertificateDNSNames_Error(t *testing.T) {
+	db, mock := newMockDB(t)
+	mock.ExpectExec("UPDATE certificates").WillReturnError(fmt.Errorf("connection reset"))
+
+	_, err := NewBannerRepository(db).SetCertificateDNSNames(context.Background(),
+		&Certificate{HostID: uuid.New(), Port: 443}, nil)
+
+	require.Error(t, err)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+// A certificate whose names change loses the lookup result for the old ones;
+// empty new SANs (nmap's ssl-cert) neither count as a change nor replace the
+// stored SANs, unless the CN changed.
+func TestBannerRepository_UpsertCertificate_NewNamesResetDNSCheck(t *testing.T) {
+	db, mock := newMockDB(t)
+	mock.ExpectExec(`sans\s+= CASE WHEN certificates\.subject_cn IS DISTINCT FROM EXCLUDED\.subject_cn ` +
+		`OR cardinality\(EXCLUDED\.sans\) > 0\s+THEN EXCLUDED\.sans ELSE certificates\.sans END,` +
+		`(?s).*dns_names = CASE WHEN \(certificates\.subject_cn IS DISTINCT FROM EXCLUDED\.subject_cn\s+` +
+		`OR \(cardinality\(EXCLUDED\.sans\) > 0 ` +
+		`AND NOT \(COALESCE\(certificates\.sans, '\{\}'\) @> EXCLUDED\.sans\s+` +
+		`AND COALESCE\(certificates\.sans, '\{\}'\) <@ EXCLUDED\.sans\)\)\) ` +
+		`THEN '\{\}' ELSE certificates\.dns_names END,\s+` +
+		`dns_checked_at = CASE WHEN .+ THEN NULL ELSE certificates\.dns_checked_at END`).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+
+	cn := "web.example.com"
+	err := NewBannerRepository(db).UpsertCertificate(context.Background(),
+		&Certificate{HostID: uuid.New(), Port: 443, SubjectCN: &cn})
+
+	require.NoError(t, err)
 	require.NoError(t, mock.ExpectationsWereMet())
 }

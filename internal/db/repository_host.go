@@ -538,6 +538,9 @@ func (r *HostRepository) ListHosts(
 	if err := r.attachSNMPNames(ctx, hosts); err != nil {
 		return nil, 0, err
 	}
+	if err := r.attachCertDNSNames(ctx, hosts); err != nil {
+		return nil, 0, err
+	}
 
 	return hosts, total, nil
 }
