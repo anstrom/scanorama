@@ -739,7 +739,7 @@ describe("ScansPage", () => {
     const rows = screen.getAllByRole("row");
     await userEvent.click(rows[1]);
     const dialog = screen.getByRole("dialog", { name: /scan details/i });
-    expect(within(dialog).getByText("22,80,443")).toBeInTheDocument();
+    expect(within(dialog).getByText("22, 80, 443")).toBeInTheDocument();
   });
 
   it("shows responding host count in the detail panel", async () => {
