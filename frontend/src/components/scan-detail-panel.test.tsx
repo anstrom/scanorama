@@ -257,3 +257,25 @@ describe("ScanDetailPanel ports", () => {
     expect(metaValue("Ports scanned")).toHaveTextContent("22, 80");
   });
 });
+
+describe("ScanDetailPanel responding hosts", () => {
+  // nmap folds many closed ports into one line, so a host that answered can
+  // leave no result rows; only the scan's own stats can say how many did.
+  it.each([0, 1])("shows the scan's hosts_up of %i with no results", (up) => {
+    mockResults();
+    renderScan({ hosts_up: up });
+    expect(metaValue("Hosts")).toHaveTextContent(`${up} responding`);
+  });
+
+  it("claims no count without hosts_up or results", () => {
+    mockResults();
+    renderScan();
+    expect(metaValue("Hosts")).toHaveTextContent("—");
+  });
+
+  it("counts result hosts when the scan has no hosts_up", () => {
+    mockResults({ data: { results: [{ host_ip: "10.0.0.1" }] } });
+    renderScan();
+    expect(metaValue("Hosts")).toHaveTextContent("1 responding");
+  });
+});
