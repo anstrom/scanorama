@@ -31,7 +31,30 @@ evidence is displayed.
 | hostnameRules | [Hostname](models.go) | One match per pattern across all host labels |
 | builtinFingerprints | [ServiceFingerprints](services.go) | First matching service and its version capture, after user overrides |
 
-## Links to identity definitions
+## Catalog references
+
+[The inventory](inventory.yaml) maps trusted hints to the IDs returned by
+products.LoadEmbedded(). Product and platform YAML owns the display names,
+manufacturers and aliases. Entries marked "Type hint only" have no identity
+rules. A vendor or shared protocol can point to several records. The crosswalk
+documents those associations and never contributes points or candidate matches.
+
+* Keywords apply wherever the literal occurs in Vendor, Text or Title.
+  OIDs, ports and mDNS services refer to exact table keys.
+* Hostnames and models are synthetic examples for the regexes. The exact
+  MacModels table belongs to `apple-mac`. OSFamily's iOS hint is shared by
+  `apple-iphone` and `apple-ipad` under the Cisco IOS guard.
+* The `generic` inventory section lists role words, shared software stacks,
+  service ports and protocols without a device product attribution. All
+  OSClass and Category rows are generic. ServiceFingerprints describe server
+  software and protocols, independently of device product identity.
+
+When a trusted hint changes, update the corresponding references. The coverage
+test checks the keys and pattern examples against the live tables and resolves
+the IDs against the embedded catalog. Additional independent definitions do
+not need entries here.
+
+### Examples
 
 * [synology-dsm](../products/products/synology-dsm.yaml) overlaps NAS vendor,
   text, title and hostname groups, OID 1.3.6.1.4.1.6574 and shared port 5000/tcp.
@@ -43,10 +66,6 @@ evidence is displayed.
 * [network-services](../products/generic/network-services.yaml) shares the
   SSH banner prefix with the OpenSSH service fingerprint. Generic port and
   category hints remain separate from service identification.
-
-Other brand and protocol hints in these groups support device types only.
-They do not establish product identities. Add new identity definitions and
-their fixtures through the product evaluator.
 
 ## Engine exceptions and versioning
 
