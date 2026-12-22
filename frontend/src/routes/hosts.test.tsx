@@ -1234,6 +1234,75 @@ describe("HostsPage", () => {
       expect(within(identity).getByText("MacBookPro18,3")).toBeInTheDocument();
     });
 
+    describe("DNS zone identity", () => {
+      const zoneHost = {
+        ...mockFullHost,
+        display_name: "k8s-node-1.lab.local",
+        display_name_source: "dns_zone" as const,
+        name_candidates: [
+          { name: "*.apps.lab.local", source: "dns_zone" as const, usable: false,
+            not_usable_reason: "wildcard DNS record" },
+          { name: "k8s-node-1.lab.local", source: "dns_zone" as const, usable: true },
+          { name: "grafana.lab.local", source: "dns_zone" as const, usable: true },
+          { name: "router.local", source: "ptr" as const, usable: true },
+        ],
+        dns_zone_records: [
+          { id: "r2", zone_id: "z1", fqdn: "grafana.lab.local", record_type: "CNAME",
+            value: "k8s-node-1.lab.local", zone_name: "lab.local", zone_label: "Lab" },
+          { id: "r1", zone_id: "z1", fqdn: "k8s-node-1.lab.local", record_type: "A",
+            value: "192.168.1.1", zone_name: "lab.local", zone_label: "Lab" },
+          { id: "r3", zone_id: "z1", fqdn: "*.apps.lab.local", record_type: "A",
+            value: "192.168.1.1", zone_name: "lab.local", zone_label: "lab.local" },
+        ],
+      };
+
+      beforeEach(() => {
+        mockUseHost.mockReturnValue(makeUseHostResult({ data: zoneHost }));
+      });
+
+      it("labels a display name chosen from a DNS zone", async () => {
+        const panel = await openPanel();
+        const identity = within(panel).getByRole("heading", { name: /Identity/ });
+        expect(identity).toHaveTextContent("(DNS Zone)");
+      });
+
+      it("lists the host's zone names, address records before aliases", async () => {
+        const panel = await openPanel();
+        const list = within(panel).getByRole("list", { name: "DNS zone names" });
+        const items = within(list).getAllByRole("listitem");
+        expect(items.map((li) => li.textContent)).toEqual([
+          "A*.apps.lab.local(wildcard)· lab.local",
+          "Ak8s-node-1.lab.local· Lab (lab.local)",
+          "CNAMEgrafana.lab.local→alias ofk8s-node-1.lab.local· Lab (lab.local)",
+        ]);
+      });
+
+      it("shows dns_zone candidates and the zone names in the Identity tab", async () => {
+        const panel = await openPanel();
+        await userEvent.click(within(panel).getByRole("button", { name: "identity" }));
+
+        const nameSources = within(panel).getByRole("table");
+        const zoneBadges = within(nameSources).getAllByText("DNS Zone");
+        expect(zoneBadges).toHaveLength(3);
+        const wildcardRow = within(nameSources).getByText("*.apps.lab.local").closest("tr")!;
+        expect(within(wildcardRow).getByText("wildcard DNS record")).toBeInTheDocument();
+        const winner = within(nameSources).getByText("k8s-node-1.lab.local").closest("tr")!;
+        expect(within(winner).getByText("selected")).toBeInTheDocument();
+        expect(within(nameSources).getByText("PTR")).toBeInTheDocument();
+
+        const lists = within(panel).getAllByRole("list", { name: "DNS zone names" });
+        expect(lists.length).toBeGreaterThan(0);
+        expect(within(lists[lists.length - 1]).getByText("grafana.lab.local")).toBeInTheDocument();
+      });
+
+      it("omits the zone names without zone records", async () => {
+        mockUseHost.mockReturnValue(makeUseHostResult({ data: mockFullHost }));
+        const panel = await openPanel();
+        expect(within(panel).queryByRole("list", { name: "DNS zone names" })).toBeNull();
+        expect(within(panel).queryByText("DNS names")).toBeNull();
+      });
+    });
+
     it("omits the model row when no mDNS model was reported", async () => {
       const panel = await openPanel();
       expect(within(panel).queryByText("Model")).not.toBeInTheDocument();

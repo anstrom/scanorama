@@ -18,6 +18,8 @@ import {
 } from "lucide-react";
 import { Button } from "../../components/button";
 import { HostIdentityPanel } from "../../components/host-identity-panel";
+import { HostDNSZoneRecords } from "../../components/host-dns-zone-records";
+import { identitySourceLabel } from "../../lib/identity-sources";
 import {
   useHost,
   useHostScans,
@@ -449,7 +451,7 @@ export function HostDetailPanel({
                 Identity
                 {h.display_name_source && h.display_name_source !== "ip" ? (
                   <span className="text-[10px] uppercase tracking-wide text-text-muted">
-                    ({h.display_name_source})
+                    ({identitySourceLabel(h.display_name_source)})
                   </span>
                 ) : null}
               </h3>
@@ -534,6 +536,14 @@ export function HostDetailPanel({
                   }
                 />
                 {h.mdns_model && <MetaRow label="Model" value={h.mdns_model} />}
+                {(h.dns_zone_records?.length ?? 0) > 0 && (
+                  <div className="flex gap-2 text-xs">
+                    <span className="text-text-muted w-28 shrink-0">DNS names</span>
+                    <div className="min-w-0">
+                      <HostDNSZoneRecords records={h.dns_zone_records} />
+                    </div>
+                  </div>
+                )}
                 <MetaRow
                   label="Status"
                   value={<StatusBadge status={h.status ?? "unknown"} />}
