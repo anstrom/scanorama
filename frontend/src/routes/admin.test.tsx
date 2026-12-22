@@ -382,6 +382,16 @@ describe("AdminPage", () => {
       mockUseWebhooks.mockReturnValue({ data: [endpoint], isLoading: false, isError: false } as any);
     });
 
+    it("keeps the row and Cancel buttons readable: none has the primary fill", async () => {
+      render(<AdminPage />);
+      await userEvent.click(screen.getAllByRole("button", { name: /add webhook/i })[0]);
+
+      for (const name of [/^disable$/i, /^test$/i, /^delete$/i, /^cancel$/i]) {
+        expect(screen.getByRole("button", { name })).not.toHaveClass("bg-accent");
+      }
+      expect(screen.getByRole("button", { name: /^delete$/i })).toHaveClass("text-danger");
+    });
+
     it("explains what Test does in its tooltip", () => {
       render(<AdminPage />);
       expect(
