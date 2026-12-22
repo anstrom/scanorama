@@ -254,7 +254,7 @@ func TestGetByOSFamily_Mock_ReturnsMatchingProfiles(t *testing.T) {
 	addProfileRow(rows, p)
 
 	mock.ExpectQuery("SELECT").
-		WithArgs("linux").
+		WithArgs(pq.Array([]string{"linux"})).
 		WillReturnRows(rows)
 
 	ctx := context.Background()
@@ -273,7 +273,7 @@ func TestGetByOSFamily_Mock_EmptyResult(t *testing.T) {
 
 	rows := sqlmock.NewRows(profileColumns)
 	mock.ExpectQuery("SELECT").
-		WithArgs("amiga").
+		WithArgs(pq.Array([]string{"amiga"})).
 		WillReturnRows(rows)
 
 	ctx := context.Background()
@@ -289,7 +289,7 @@ func TestGetByOSFamily_Mock_DBError(t *testing.T) {
 	defer cleanup()
 
 	mock.ExpectQuery("SELECT").
-		WithArgs("linux").
+		WithArgs(pq.Array([]string{"linux"})).
 		WillReturnError(errors.New("timeout"))
 
 	ctx := context.Background()
@@ -308,7 +308,7 @@ func TestGetByOSFamily_Mock_ScanError(t *testing.T) {
 	// Too few columns forces a scan error on the first row.
 	badRows := sqlmock.NewRows([]string{"id"}).AddRow("short")
 	mock.ExpectQuery("SELECT").
-		WithArgs("linux").
+		WithArgs(pq.Array([]string{"linux"})).
 		WillReturnRows(badRows)
 
 	ctx := context.Background()
@@ -731,7 +731,7 @@ func TestSelectBestProfile_Mock_WithOSInfo_PicksBestScore(t *testing.T) {
 
 	// SelectBestProfile calls GetByOSFamily because the host has an OS family.
 	mock.ExpectQuery("SELECT").
-		WithArgs("linux").
+		WithArgs(pq.Array([]string{"linux"})).
 		WillReturnRows(rows)
 
 	linuxFamily := "linux"
@@ -787,7 +787,7 @@ func TestSelectBestProfile_Mock_NoProfiles_ReturnsError(t *testing.T) {
 	// without attempting a GetByID("generic-default") fallback.
 	emptyRows := sqlmock.NewRows(profileColumns)
 	mock.ExpectQuery("SELECT").
-		WithArgs("linux").
+		WithArgs(pq.Array([]string{"linux"})).
 		WillReturnRows(emptyRows)
 
 	linuxFamily := "linux"
@@ -807,7 +807,7 @@ func TestSelectBestProfile_Mock_GetByOSFamily_DBError(t *testing.T) {
 	defer cleanup()
 
 	mock.ExpectQuery("SELECT").
-		WithArgs("linux").
+		WithArgs(pq.Array([]string{"linux"})).
 		WillReturnError(errors.New("db error"))
 
 	linuxFamily := "linux"
@@ -937,4 +937,33 @@ func TestGetAll_Mock_NullArrayColumns(t *testing.T) {
 	require.Len(t, got, 1)
 	assert.Equal(t, "null-arrays", got[0].ID)
 	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+// Hosts store "Linux" and "macOS"; a profile's own spelling must still earn
+// the family score, or a catch-all profile would outrank it (#1405).
+func TestSelectBestProfile_Mock_MatchesFamilySpelledDifferently(t *testing.T) {
+	for stored, spelled := range map[string]string{"Linux": "linux", "macOS": "os x"} {
+		t.Run(stored, func(t *testing.T) {
+			mgr, mock, cleanup := newMockManager(t)
+			defer cleanup()
+
+			specific := sampleProfile("specific", "Specific")
+			specific.OSFamily = pq.StringArray{spelled}
+			specific.Priority = 0
+			catchAll := sampleProfile("catch-all", "Catch All")
+			catchAll.OSFamily = pq.StringArray{}
+			catchAll.Priority = 10
+
+			rows := sqlmock.NewRows(profileColumns)
+			addProfileRow(rows, catchAll)
+			addProfileRow(rows, specific)
+			mock.ExpectQuery("SELECT").WillReturnRows(rows)
+
+			got, err := mgr.SelectBestProfile(context.Background(), &db.Host{OSFamily: &stored})
+
+			require.NoError(t, err)
+			assert.Equal(t, "specific", got.ID)
+			assert.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
 }

@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lib/pq"
+
 	sqlmock "github.com/DATA-DOG/go-sqlmock"
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
@@ -424,7 +426,7 @@ func TestPortListResolver_OSPortsCappedAtShareOfLimit(t *testing.T) {
 				WithArgs("smartscan.top_ports_limit").
 				WillReturnRows(settingRow("smartscan.top_ports_limit", tc.limit))
 			mock.ExpectQuery(`SELECT port FROM port_definitions`).
-				WithArgs("linux", tc.wantArg).
+				WithArgs(pq.Array([]string{"linux"}), tc.wantArg).
 				WillReturnRows(sqlmock.NewRows([]string{"port"}).AddRow(111))
 			mock.ExpectQuery(fleetTopPortsQuery).
 				WillReturnRows(sqlmock.NewRows([]string{"port"}).AddRow(80))

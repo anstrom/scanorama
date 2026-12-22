@@ -7,7 +7,8 @@ import (
 	"context"
 	"fmt"
 	"regexp"
-	"strings"
+
+	"github.com/anstrom/scanorama/internal/osfamily"
 
 	"github.com/anstrom/scanorama/internal/db"
 )
@@ -102,7 +103,7 @@ func (m *Manager) calculateProfileScore(profile *db.ScanProfile, osInfo *db.OSFi
 
 	// Check OS family match
 	for _, family := range profile.OSFamily {
-		if strings.EqualFold(family, osInfo.Family) {
+		if osfamily.Equal(family, osInfo.Family) {
 			score += 50
 			break
 		}

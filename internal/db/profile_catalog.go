@@ -6,6 +6,10 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+
+	"github.com/lib/pq"
+
+	"github.com/anstrom/scanorama/internal/osfamily"
 )
 
 // ProfileCatalog reads and writes scan_profiles rows as whole ScanProfile
@@ -89,11 +93,12 @@ func (c *ProfileCatalog) ListForOSFamily(ctx context.Context, osFamily string) (
 		SELECT id, name, COALESCE(description, '') AS description, os_family, os_pattern, ports, scan_type,
 		       COALESCE(timing, '') AS timing, scripts, options, priority, built_in, created_at, updated_at
 		FROM scan_profiles
-		WHERE $1 = ANY(os_family) OR array_length(os_family, 1) IS NULL
+		WHERE EXISTS (SELECT 1 FROM unnest(os_family) AS f WHERE lower(f) = ANY($1))
+		   OR array_length(os_family, 1) IS NULL
 		ORDER BY priority DESC, name ASC
 	`
 
-	rows, err := c.db.QueryContext(ctx, query, osFamily)
+	rows, err := c.db.QueryContext(ctx, query, pq.Array(osfamily.Spellings(osFamily)))
 	if err != nil {
 		return nil, fmt.Errorf("failed to query profiles by OS family: %w", err)
 	}

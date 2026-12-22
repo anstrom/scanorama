@@ -3,6 +3,7 @@ package osfamily
 import (
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -161,5 +162,19 @@ func TestFamilies_EveryFamilyIsKnown(t *testing.T) {
 	fams[0] = "mutated"
 	if Families()[0] == "mutated" {
 		t.Error("Families must return a copy")
+	}
+}
+
+func TestSpellings(t *testing.T) {
+	cases := map[string][]string{
+		"Linux":   {"linux"},
+		"macOS":   {"mac os x", "macos", "os x"},
+		"FreeBSD": {"bsd", "dragonfly bsd", "freebsd", "netbsd", "openbsd"},
+		"Plan 9":  {"plan 9"},
+	}
+	for name, want := range cases {
+		if got := Spellings(name); !slices.Equal(got, want) {
+			t.Errorf("Spellings(%q) = %q, want %q", name, got, want)
+		}
 	}
 }
