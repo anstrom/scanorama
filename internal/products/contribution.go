@@ -46,20 +46,20 @@ func (d ContributionDraft) Candidate() *Catalog { return d.candidate }
 // ContributionPatch is a set of complete file replacements/additions rooted
 // at the repository. Patch and schema versions describe independent formats.
 type ContributionPatch struct {
-	Version            int
-	SchemaVersion      int
-	BaseRulesHash      string
-	CandidateRulesHash string
-	Provenance         string
-	Files              []ContributionFile
-	PRTitle            string
-	PRDescription      string
+	Version            int                `json:"version"`
+	SchemaVersion      int                `json:"schema_version"`
+	BaseRulesHash      string             `json:"base_rules_hash"`
+	CandidateRulesHash string             `json:"candidate_rules_hash"`
+	Provenance         string             `json:"provenance"`
+	Files              []ContributionFile `json:"files"`
+	PRTitle            string             `json:"pr_title"`
+	PRDescription      string             `json:"pr_body"`
 }
 
 // ContributionFile is one complete file in a data-only contribution.
 type ContributionFile struct {
-	Path    string
-	Content string
+	Path    string `json:"path"`
+	Content string `json:"content"`
 }
 
 const (
@@ -68,6 +68,22 @@ const (
 	contributionRoot         = "internal/products/"
 	contributionProvenance   = "Public manufacturer and product identity confirmed firsthand by the contributor."
 )
+
+// CompleteFor checks the wire format against the requested public identity.
+// Eligibility and inventory validation remain the server's responsibility.
+func (p *ContributionPatch) CompleteFor(id, manufacturer, product string) bool {
+	const fileCount = 2
+	if p == nil || p.Version != contributionPatchVersion || p.SchemaVersion != SchemaVersion ||
+		p.BaseRulesHash == "" || p.CandidateRulesHash == "" || p.Provenance == "" ||
+		p.PRTitle == "" || p.PRDescription == "" || len(p.Files) != fileCount ||
+		id == "" || strings.ContainsAny(id, "/\\") {
+		return false
+	}
+	title := publicProductTitle(manufacturer, product)
+	definition, fixture := p.Files[0], p.Files[1]
+	return definition.Path == contributionRoot+"products/"+id+".yaml" && definition.Content != "" &&
+		fixture.Path == contributionRoot+contributionFixturePath(id, title) && fixture.Content != ""
+}
 
 // DraftContribution verifies the proposed public identity and builds a draft
 // against the embedded catalog. It neither reads private state nor writes files.

@@ -81,9 +81,12 @@ func (s *ContributionService) draft(ctx context.Context, req ContributionRequest
 // ContributionSummary contains no host-derived strings. Manual disagreements
 // overlap the target and unrelated counts and concern affected hosts only.
 type ContributionSummary struct {
-	Validated                                                       bool
-	Evaluated, TargetChanges, UnrelatedChanges, ManualDisagreements int
-	Warnings                                                        []string
+	Validated           bool     `json:"validated"`
+	Evaluated           int      `json:"evaluated"`
+	TargetChanges       int      `json:"target_changes"`
+	UnrelatedChanges    int      `json:"unrelated_changes"`
+	ManualDisagreements int      `json:"manual_disagreements"`
+	Warnings            []string `json:"warnings"`
 }
 
 // ContributionPreview keeps both the exact regenerated patch and local evidence
@@ -138,6 +141,11 @@ func (s *ContributionService) Preview(
 	if draft.Patch == nil || !reflect.DeepEqual(draft.Patch, patch) {
 		return ContributionPreview{}, ErrContributionChanged
 	}
+	return s.evaluate(ctx, req.Target, draft, target, source)
+}
+
+func (s *ContributionService) evaluate(ctx context.Context, targetID uuid.UUID, draft products.ContributionDraft,
+	target contributionObservation, source string) (ContributionPreview, error) {
 	baseline, err := products.LoadEmbedded()
 	if err != nil {
 		return ContributionPreview{}, errors.New("cannot load public product catalog")
@@ -153,7 +161,7 @@ func (s *ContributionService) Preview(
 			return ContributionPreview{}, err
 		}
 		sig, labelSource := target, source
-		if id == req.Target {
+		if id == targetID {
 			found = true
 		} else {
 			sig, labelSource, err = s.observe(ctx, id)
@@ -171,7 +179,7 @@ func (s *ContributionService) Preview(
 			}
 			impact.ManualType = manual
 		}
-		preview.record(&impact, id == req.Target)
+		preview.record(&impact, id == targetID)
 	}
 	if !found {
 		return ContributionPreview{}, errors.New("contribution target absent from inventory")
