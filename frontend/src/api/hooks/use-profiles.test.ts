@@ -1,4 +1,6 @@
-import { waitFor } from "@testing-library/react";
+import { renderHook, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createElement } from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHookWithQuery } from "../../test/utils";
 import { useProfiles, useProfile } from "./use-profiles";
@@ -222,5 +224,21 @@ describe("useProfile", () => {
     const cached = queryClient.getQueryData(["profiles", "p1"]);
     expect(cached).toBeDefined();
     expect((cached as typeof mockProfile).name).toBe("Quick scan");
+  });
+});
+
+describe("useProfile cache", () => {
+  it("is dropped on unmount, so a reused ID cannot show the old profile", async () => {
+    mockGet.mockResolvedValue(ok(mockProfile));
+    // The app's default cache lifetime; the shared test client drops at once.
+    const client = new QueryClient();
+    const { result, unmount } = renderHook(() => useProfile("p1"), {
+      wrapper: ({ children }) => createElement(QueryClientProvider, { client }, children),
+    });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+    unmount();
+
+    await waitFor(() => expect(client.getQueryData(["profiles", "p1"])).toBeUndefined());
   });
 });

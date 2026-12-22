@@ -3,7 +3,7 @@ import { Plus, Pencil, Trash2, X, SlidersHorizontal, Copy } from "lucide-react";
 import { SortHeader } from "../components/sort-header";
 import type { SortOrder } from "../components/sort-header";
 import { Button } from "../components/button";
-import { useProfiles, useDeleteProfile, useCloneProfile, useProfileStats } from "../api/hooks/use-profiles";
+import { useProfile, useProfiles, useDeleteProfile, useCloneProfile, useProfileStats } from "../api/hooks/use-profiles";
 import { useToast } from "../components/toast-provider";
 import { Skeleton, PaginationBar } from "../components";
 import { ProfileFormModal } from "../components/profile-form-modal";
@@ -512,6 +512,15 @@ export function ProfilesPage() {
   const pagination = data?.pagination;
   const totalPages = pagination?.total_pages ?? 1;
 
+  // The drawer shows the current server data, not the row as it was clicked.
+  // The profile query covers a profile that an edit moved off this page.
+  const { data: fetchedProfile } = useProfile(selectedProfile?.id);
+  const openProfile: ProfileResponse | null = selectedProfile && (
+    fetchedProfile ??
+    allProfiles.find((p) => p.id === selectedProfile.id) ??
+    selectedProfile
+  );
+
   // Client-side name filter -- the API does not expose a search query param
   const profiles = debouncedSearch.trim()
     ? allProfiles.filter((p) =>
@@ -687,10 +696,10 @@ export function ProfilesPage() {
       )}
 
       {/* Profile detail panel */}
-      {selectedProfile && (
+      {openProfile && (
         <ProfileDetailPanel
-          key={selectedProfile.id}
-          profile={selectedProfile}
+          key={openProfile.id}
+          profile={openProfile}
           onClose={() => { setSelectedProfile(null); setEditAfterFork(false); }}
           onForked={(forked) => { setSelectedProfile(forked); setEditAfterFork(true); }}
           initiallyEditing={editAfterFork}

@@ -373,3 +373,17 @@ describe("GroupsPage — clearing the description", () => {
     });
   });
 });
+
+describe("GroupsPage — open drawer follows the server data", () => {
+  it("shows the refetched group, not the row as it was clicked", async () => {
+    const { rerender } = render(<GroupsPage />);
+    await userEvent.click(screen.getByText("Production"));
+    mockUseGroups.mockReturnValue(
+      makeUseGroupsResult({ data: [{ ...mockGroups[0], description: "Edited description" }] }),
+    );
+    rerender(<GroupsPage />);
+
+    const drawer = screen.getByRole("dialog", { name: "Group details" });
+    expect(within(drawer).getByText("Edited description")).toBeInTheDocument();
+  });
+});

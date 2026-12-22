@@ -106,9 +106,9 @@ export function useUpdateGroup() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["groups"] });
-    },
+    // Returned so the save resolves after the refetch: reopening Edit must not
+    // show, and then save back, the old values.
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["groups"] }),
   });
 }
 
