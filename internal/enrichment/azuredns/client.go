@@ -2,10 +2,13 @@ package azuredns
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -202,9 +205,55 @@ func requestError(ctx context.Context, err error) error {
 	if errors.Is(err, context.DeadlineExceeded) {
 		return context.DeadlineExceeded
 	}
+	var netErr net.Error
+	if errors.As(err, &netErr) && netErr.Timeout() {
+		return context.DeadlineExceeded
+	}
 	var urlErr *url.Error
 	if errors.As(err, &urlErr) && urlErr.Err != nil {
-		return fmt.Errorf("azure HTTP request failed: %w", urlErr.Err)
+		if cause := safeTransportCause(urlErr.Err); cause != nil {
+			return fmt.Errorf("azure HTTP request failed: %w", cause)
+		}
 	}
 	return errors.New("failed to complete Azure HTTP request")
+}
+
+// safeTransportCause returns err only when it is a known low-level network or
+// TLS error, avoiding free-text HTTP client errors that can quote redirect
+// Location headers or request URLs.
+func safeTransportCause(err error) error {
+	var (
+		opErr       *net.OpError
+		dnsErr      *net.DNSError
+		certInvErr  x509.CertificateInvalidError
+		unkAuthErr  x509.UnknownAuthorityError
+		hostErr     x509.HostnameError
+		sysRootsErr x509.SystemRootsError
+		recHdrErr   tls.RecordHeaderError
+		certVerErr  *tls.CertificateVerificationError
+	)
+	switch {
+	case errors.As(err, &opErr):
+		return opErr
+	case errors.As(err, &dnsErr):
+		return dnsErr
+	case errors.As(err, &certInvErr):
+		return certInvErr
+	case errors.As(err, &unkAuthErr):
+		return unkAuthErr
+	case errors.As(err, &hostErr):
+		return hostErr
+	case errors.As(err, &sysRootsErr):
+		return sysRootsErr
+	case errors.As(err, &recHdrErr):
+		return recHdrErr
+	case errors.As(err, &certVerErr):
+		return certVerErr
+	case errors.Is(err, io.EOF):
+		return io.EOF
+	case errors.Is(err, io.ErrUnexpectedEOF):
+		return io.ErrUnexpectedEOF
+	default:
+		return nil
+	}
 }

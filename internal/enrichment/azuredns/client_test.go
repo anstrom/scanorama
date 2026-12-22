@@ -377,3 +377,17 @@ func TestSyncRedactsSecretInErrorCode(t *testing.T) {
 	require.ErrorContains(t, err, "401")
 	assert.NotContains(t, err.Error(), cfg.ClientSecret)
 }
+
+func TestSyncRedactsMalformedRedirectLocation(t *testing.T) {
+	cfg := testConfig()
+	cfg.ClientSecret = "secret+redirect&value"
+	client := testClient(t, cfg, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Location", "http://x/%zz?"+r.FormValue("client_secret"))
+		w.WriteHeader(http.StatusFound)
+	})
+	_, err := client.Sync(t.Context())
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), cfg.ClientSecret)
+	assert.NotContains(t, err.Error(), "Location")
+	assert.Contains(t, err.Error(), "failed to complete Azure HTTP request")
+}
