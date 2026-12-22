@@ -337,3 +337,26 @@ func TestProfileHandler_UpdateProfile_HostGroupLookupErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestProfileHandler_UpdateProfile_EmptyStringClears(t *testing.T) {
+	got := updateInputFor(t, map[string]any{"description": "", "ports": ""})
+
+	require.NotNil(t, got.Description)
+	assert.Empty(t, *got.Description)
+	require.NotNil(t, got.Ports)
+	assert.Empty(t, *got.Ports)
+}
+
+func TestProfileHandler_UpdateProfile_OmittedOrNullTextIsKept(t *testing.T) {
+	for name, body := range map[string]map[string]any{
+		"omitted": {"name": "p"},
+		"null":    {"name": "p", "description": nil, "ports": nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := updateInputFor(t, body)
+
+			assert.Nil(t, got.Description)
+			assert.Nil(t, got.Ports)
+		})
+	}
+}
