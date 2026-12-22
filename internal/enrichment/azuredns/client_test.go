@@ -343,3 +343,51 @@ func TestSafeErrorCodeExtractionAndOriginNormalization(t *testing.T) {
 	assert.False(t, sameOrigin(otherPort, origin))
 	assert.False(t, sameOrigin(downgrade, origin))
 }
+
+func TestSyncRecordLimitAcrossPages(t *testing.T) {
+	cfg := testConfig()
+	cfg.MaxRecords = 2
+	client := testClient(t, cfg, withToken(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case armPath + "dnsZones/example.org/all":
+			_, _ = fmt.Fprintf(w, `{"value":[{"name":"@","type":"TXT","properties":{
+				"txtRecords":[{"value":["one"]}]}}],"nextLink":"http://%s/next"}`, r.Host)
+		case "/next":
+			_, _ = fmt.Fprintf(w, `{"value":[{"name":"@","type":"A","properties":{
+				"aRecords":[{"ipv4Address":"192.0.2.1"},{"ipv4Address":"192.0.2.2"}]}}],
+				"nextLink":"http://%s/unused"}`, r.Host)
+		default:
+			t.Errorf("unexpected page after reaching record limit: %s", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	result, err := client.Sync(t.Context())
+	require.ErrorIs(t, err, ErrTooManyRecords)
+	assert.Zero(t, result)
+}
+
+func TestSyncRedactsSecretInErrorCode(t *testing.T) {
+	cfg := testConfig()
+	cfg.ClientSecret = "secret-like-a-code"
+	client := testClient(t, cfg, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = fmt.Fprintf(w, `{"error":"invalid_%s"}`, r.FormValue("client_secret"))
+	})
+	_, err := client.Sync(t.Context())
+	require.ErrorContains(t, err, "401")
+	assert.NotContains(t, err.Error(), cfg.ClientSecret)
+}
+
+func TestSyncRedactsMalformedRedirectLocation(t *testing.T) {
+	cfg := testConfig()
+	cfg.ClientSecret = "secret+redirect&value"
+	client := testClient(t, cfg, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Location", "http://x/%zz?"+r.FormValue("client_secret"))
+		w.WriteHeader(http.StatusFound)
+	})
+	_, err := client.Sync(t.Context())
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), cfg.ClientSecret)
+	assert.NotContains(t, err.Error(), "Location")
+	assert.Contains(t, err.Error(), "failed to complete Azure HTTP request")
+}

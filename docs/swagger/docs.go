@@ -2210,7 +2210,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Adds a zone to sync forward records from. For provider axfr, config.server is the\nprimary (host or host:port, port 53 by default); with config.tsig_name the zone\nneeds secret, the base64 TSIG key, and config.tsig_algorithm may be hmac-sha1,\nhmac-sha224, hmac-sha256 (default), hmac-sha384 or hmac-sha512. The Azure providers\nare not supported yet.",
+                "description": "Adds a zone to sync forward records from. For provider axfr, config.server is the\nprimary (host or host:port, port 53 by default); with config.tsig_name the zone\nneeds secret, the base64 TSIG key, and config.tsig_algorithm may be hmac-sha1,\nhmac-sha224, hmac-sha256 (default), hmac-sha384 or hmac-sha512. Both azure_dns and\nazure_private_dns require config.tenant_id, config.client_id, config.subscription_id,\nconfig.resource_group and the Azure client secret in secret.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2313,7 +2313,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Replaces a zone's settings. Omit secret, or send \"\", to keep the stored secret;\nsend clear_secret to remove it. The zone syncs again on the next periodic run.",
+                "description": "Replaces a zone's settings. Omit secret, or send \"\", to keep the stored secret within\nthe same provider family (public and private Azure DNS share credentials; switching\nbetween AXFR and Azure drops the old secret). Only unsigned AXFR permits clear_secret.\nThe zone syncs again on the next periodic run.",
                 "consumes": [
                     "application/json"
                 ],
@@ -10798,8 +10798,24 @@ const docTemplate = `{
         "db.DNSZoneConfig": {
             "type": "object",
             "properties": {
+                "client_id": {
+                    "description": "ClientID is the Azure application ID. Supply its client secret separately.",
+                    "type": "string"
+                },
+                "resource_group": {
+                    "description": "ResourceGroup is the Azure resource group containing the zone.",
+                    "type": "string"
+                },
                 "server": {
                     "description": "Server is the AXFR primary, as host or host:port (port 53 when omitted).",
+                    "type": "string"
+                },
+                "subscription_id": {
+                    "description": "SubscriptionID identifies the Azure subscription containing the zone.",
+                    "type": "string"
+                },
+                "tenant_id": {
+                    "description": "TenantID identifies the Azure tenant of the service principal.",
                     "type": "string"
                 },
                 "tsig_algorithm": {
@@ -14832,11 +14848,11 @@ const docTemplate = `{
             ],
             "properties": {
                 "clear_secret": {
-                    "description": "ClearSecret removes the stored secret on update.",
+                    "description": "ClearSecret removes the stored secret on update only for unsigned AXFR.",
                     "type": "boolean"
                 },
                 "config": {
-                    "description": "Config holds the provider's non-secret settings; axfr needs server.",
+                    "description": "Config holds non-secret settings. AXFR requires server. Public and private\nAzure DNS require tenant_id, client_id, subscription_id and resource_group.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/db.DNSZoneConfig"
@@ -14864,7 +14880,7 @@ const docTemplate = `{
                     ]
                 },
                 "secret": {
-                    "description": "Secret is write-only: the base64 TSIG key for axfr. On update, omit it\nor send \"\" to keep the stored secret.",
+                    "description": "Secret is the write-only base64 TSIG key for AXFR or the required Azure\nclient secret. On update, omit it or send \"\" to keep the stored secret\nwithin the same provider family (public and private Azure DNS share\ncredentials); switching between AXFR and Azure drops the stored secret.",
                     "type": "string"
                 },
                 "sync_interval_minutes": {

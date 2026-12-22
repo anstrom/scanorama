@@ -124,34 +124,64 @@ func (s *DNSZoneService) CreateZone(ctx context.Context, in db.DNSZoneInput) (*d
 	return s.repo.Create(ctx, in)
 }
 
+// dnsZoneSecretFamily groups providers whose stored credential is reusable
+// across updates: public and private Azure DNS share a service principal
+// client secret, while switching between AXFR and Azure drops the old secret.
+func dnsZoneSecretFamily(provider string) string {
+	switch provider {
+	case db.DNSZoneProviderAzureDNS, db.DNSZoneProviderAzurePrivateDNS:
+		return "azure"
+	default:
+		return provider
+	}
+}
+
+// resolveUpdateSecret decides the secret to validate against for an update and
+// sets next.ClearSecret when switching across provider families with no new secret.
+func resolveUpdateSecret(
+	current *db.DNSZone, next *db.DNSZoneInput, storedSecret func() (string, error),
+) (string, error) {
+	if next.Secret != "" || next.ClearSecret {
+		return next.Secret, nil
+	}
+	if current != nil && dnsZoneSecretFamily(current.Provider) != dnsZoneSecretFamily(next.Provider) {
+		// Never carry one provider family's credential across to another
+		// (e.g. a TSIG key into Azure client_secret); drop the old secret
+		// so the target provider validates cleanly.
+		next.ClearSecret = true
+		return "", nil
+	}
+	// The provider validates the secret the zone will have: the stored one.
+	stored, err := storedSecret()
+	if stderrors.Is(err, db.ErrDNSZoneSecretDecrypt) {
+		return "", validationError(
+			"the stored secret cannot be decrypted: send a new secret, or clear_secret when supported")
+	}
+	return stored, err
+}
+
 // UpdateZone validates and stores a zone's new settings. An empty secret
-// keeps the stored one unless ClearSecret is set. The settings are validated
-// against the stored secret while the zone is locked, so concurrent updates
-// cannot each validate against a secret the other replaces.
+// keeps the stored one unless ClearSecret is set or the zone switches across
+// provider families (AXFR <-> Azure), in which case the previous secret is
+// dropped. The settings are validated against the stored secret while the zone
+// is locked, so concurrent updates cannot each validate against a secret the
+// other replaces.
 func (s *DNSZoneService) UpdateZone(ctx context.Context, id uuid.UUID, in db.DNSZoneInput) (*db.DNSZone, error) {
 	if in.ClearSecret && in.Secret != "" {
 		return nil, validationError("send either secret or clear_secret, not both")
 	}
-	return s.repo.Update(ctx, id, func(_ *db.DNSZone, storedSecret func() (string, error)) (db.DNSZoneInput, error) {
-		next := in
-		secret := next.Secret
-		if secret == "" && !next.ClearSecret {
-			// The provider validates the secret the zone will have: the stored one.
-			stored, err := storedSecret()
-			if stderrors.Is(err, db.ErrDNSZoneSecretDecrypt) {
-				return db.DNSZoneInput{}, validationError(
-					"the stored secret cannot be decrypted: send a new secret, or clear_secret")
-			}
+	return s.repo.Update(
+		ctx, id, func(current *db.DNSZone, storedSecret func() (string, error)) (db.DNSZoneInput, error) {
+			next := in
+			secret, err := resolveUpdateSecret(current, &next, storedSecret)
 			if err != nil {
 				return db.DNSZoneInput{}, err
 			}
-			secret = stored
-		}
-		if err := s.validate(&next, secret); err != nil {
-			return db.DNSZoneInput{}, err
-		}
-		return next, nil
-	})
+			if err := s.validate(&next, secret); err != nil {
+				return db.DNSZoneInput{}, err
+			}
+			return next, nil
+		})
 }
 
 // validate normalizes in and checks it, with the provider checking its config
@@ -176,6 +206,10 @@ func (s *DNSZoneService) validate(in *db.DNSZoneInput, secret string) error {
 	in.Config.Server = strings.TrimSpace(in.Config.Server)
 	in.Config.TSIGName = strings.TrimSpace(in.Config.TSIGName)
 	in.Config.TSIGAlgorithm = strings.ToLower(strings.TrimSpace(in.Config.TSIGAlgorithm))
+	in.Config.TenantID = strings.TrimSpace(in.Config.TenantID)
+	in.Config.ClientID = strings.TrimSpace(in.Config.ClientID)
+	in.Config.SubscriptionID = strings.TrimSpace(in.Config.SubscriptionID)
+	in.Config.ResourceGroup = strings.TrimSpace(in.Config.ResourceGroup)
 
 	syncer, err := s.syncers.Get(in.Provider)
 	if err != nil {

@@ -2,10 +2,13 @@ package azuredns
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -17,6 +20,9 @@ const (
 	maxPageBytes      = 16 << 20
 	maxErrorBodyBytes = 64 << 10
 )
+
+// ErrTooManyRecords indicates a listing exceeded the configured record limit.
+var ErrTooManyRecords = errors.New("exceeded Azure DNS record limit")
 
 var safeErrorCode = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}$`)
 
@@ -75,6 +81,9 @@ func (c *Client) Sync(ctx context.Context) (Result, error) {
 		}
 		for j := range p.Value {
 			result.appendSet(c.cfg.ZoneName, &p.Value[j])
+			if c.cfg.MaxRecords > 0 && len(result.Records) > c.cfg.MaxRecords {
+				return Result{}, ErrTooManyRecords
+			}
 		}
 		if err := ctx.Err(); err != nil {
 			return Result{}, err
@@ -141,7 +150,8 @@ func (c *Client) doJSON(req *http.Request, limit int64, dst any) error {
 			return ctxErr
 		}
 		errBody, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodyBytes))
-		if code := extractSafeErrorCode(errBody); code != "" {
+		// A reflected client secret can itself match the error code grammar.
+		if code := extractSafeErrorCode(errBody); code != "" && !strings.Contains(code, c.cfg.ClientSecret) {
 			return fmt.Errorf("HTTP %d (%s)", resp.StatusCode, code)
 		}
 		return fmt.Errorf("HTTP %d", resp.StatusCode)
@@ -195,9 +205,55 @@ func requestError(ctx context.Context, err error) error {
 	if errors.Is(err, context.DeadlineExceeded) {
 		return context.DeadlineExceeded
 	}
+	var netErr net.Error
+	if errors.As(err, &netErr) && netErr.Timeout() {
+		return context.DeadlineExceeded
+	}
 	var urlErr *url.Error
 	if errors.As(err, &urlErr) && urlErr.Err != nil {
-		return fmt.Errorf("azure HTTP request failed: %w", urlErr.Err)
+		if cause := safeTransportCause(urlErr.Err); cause != nil {
+			return fmt.Errorf("azure HTTP request failed: %w", cause)
+		}
 	}
 	return errors.New("failed to complete Azure HTTP request")
+}
+
+// safeTransportCause returns err only when it is a known low-level network or
+// TLS error, avoiding free-text HTTP client errors that can quote redirect
+// Location headers or request URLs.
+func safeTransportCause(err error) error {
+	var (
+		opErr       *net.OpError
+		dnsErr      *net.DNSError
+		certInvErr  x509.CertificateInvalidError
+		unkAuthErr  x509.UnknownAuthorityError
+		hostErr     x509.HostnameError
+		sysRootsErr x509.SystemRootsError
+		recHdrErr   tls.RecordHeaderError
+		certVerErr  *tls.CertificateVerificationError
+	)
+	switch {
+	case errors.As(err, &opErr):
+		return opErr
+	case errors.As(err, &dnsErr):
+		return dnsErr
+	case errors.As(err, &certInvErr):
+		return certInvErr
+	case errors.As(err, &unkAuthErr):
+		return unkAuthErr
+	case errors.As(err, &hostErr):
+		return hostErr
+	case errors.As(err, &sysRootsErr):
+		return sysRootsErr
+	case errors.As(err, &recHdrErr):
+		return recHdrErr
+	case errors.As(err, &certVerErr):
+		return certVerErr
+	case errors.Is(err, io.EOF):
+		return io.EOF
+	case errors.Is(err, io.ErrUnexpectedEOF):
+		return io.ErrUnexpectedEOF
+	default:
+		return nil
+	}
 }

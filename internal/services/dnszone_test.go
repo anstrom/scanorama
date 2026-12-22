@@ -79,7 +79,7 @@ func (f *fakeSyncer) Sync(ctx context.Context, zone *db.DNSZoneWithSecret) (*dns
 const validTSIGKey = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
 
 func newDNSZoneTestService(repo *fakeDNSZoneRepo, syncer *fakeSyncer) *DNSZoneService {
-	reg := dnszone.Registry{db.DNSZoneProviderAXFR: dnszone.NewAXFRSyncer()}
+	reg := dnszone.DefaultRegistry()
 	if syncer != nil {
 		reg[db.DNSZoneProviderAXFR] = syncer
 	}
@@ -117,8 +117,7 @@ func TestDNSZoneService_CreateZone(t *testing.T) {
 		{"bad zone name", func(in *db.DNSZoneInput) { in.ZoneName = "bad name" }, "not a valid DNS name"},
 		{"interval too short", func(in *db.DNSZoneInput) { in.SyncIntervalMinutes = 3 }, "sync_interval_minutes"},
 		{"interval too long", func(in *db.DNSZoneInput) { in.SyncIntervalMinutes = 100000 }, "sync_interval_minutes"},
-		{"unimplemented provider", func(in *db.DNSZoneInput) { in.Provider = db.DNSZoneProviderAzureDNS },
-			`provider "azure_dns" is not supported`},
+		{"AXFR settings on Azure", func(in *db.DNSZoneInput) { in.Provider = db.DNSZoneProviderAzureDNS }, "AXFR"},
 		{"unknown provider", func(in *db.DNSZoneInput) { in.Provider = "route53" }, "not supported"},
 		{"provider config", func(in *db.DNSZoneInput) { in.Config.Server = "" }, "config.server is required"},
 		{"tsig without secret", func(in *db.DNSZoneInput) { in.Config.TSIGName = "k" }, "needs a secret"},
@@ -150,7 +149,8 @@ func TestDNSZoneService_UpdateZone(t *testing.T) {
 	repo := &fakeDNSZoneRepo{
 		// Like the repository: prepare runs against the locked zone.
 		updateFn: func(_ context.Context, _ uuid.UUID, prepare db.DNSZoneUpdateFunc) (*db.DNSZone, error) {
-			in, err := prepare(&db.DNSZone{ID: id}, func() (string, error) { return storedSecret, storedSecretErr })
+			current := &db.DNSZone{ID: id, Provider: db.DNSZoneProviderAXFR}
+			in, err := prepare(current, func() (string, error) { return storedSecret, storedSecretErr })
 			if err != nil {
 				return nil, err
 			}
@@ -289,7 +289,7 @@ func TestDNSZoneService_SyncZone_UnsupportedStoredProvider(t *testing.T) {
 	recorded := false
 	repo := &fakeDNSZoneRepo{
 		getWithSecretFn: func(context.Context, uuid.UUID) (*db.DNSZoneWithSecret, error) {
-			return &db.DNSZoneWithSecret{DNSZone: db.DNSZone{ID: id, Provider: db.DNSZoneProviderAzureDNS}}, nil
+			return &db.DNSZoneWithSecret{DNSZone: db.DNSZone{ID: id, Provider: "unknown"}}, nil
 		},
 		recordErrorFn: func(context.Context, uuid.UUID, int64, string) error { recorded = true; return nil },
 	}
@@ -677,6 +677,258 @@ func TestDueForSync(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			assert.Equal(t, tt.want, dueForSync(&tt.zone, now))
+		})
+	}
+}
+
+func TestDNSZoneService_AzureCredentials(t *testing.T) {
+	for _, provider := range []string{db.DNSZoneProviderAzureDNS, db.DNSZoneProviderAzurePrivateDNS} {
+		t.Run(provider, func(t *testing.T) {
+			var stored db.DNSZoneInput
+			id := uuid.New()
+			reads := 0
+			repo := &fakeDNSZoneRepo{
+				createFn: func(_ context.Context, in db.DNSZoneInput) (*db.DNSZone, error) {
+					stored = in
+					return &db.DNSZone{
+						ID: id, Provider: in.Provider, Config: in.Config, HasSecret: in.Secret != "",
+					}, nil
+				},
+				updateFn: func(_ context.Context, id uuid.UUID, prepare db.DNSZoneUpdateFunc) (*db.DNSZone, error) {
+					next, err := prepare(&db.DNSZone{ID: id, Provider: provider}, func() (string, error) {
+						reads++
+						return stored.Secret, nil
+					})
+					if err != nil {
+						return nil, err
+					}
+					assert.Empty(t, next.Secret, "keep the encrypted secret in place")
+					assert.False(t, next.ClearSecret)
+					return &db.DNSZone{ID: id, Config: next.Config}, nil
+				},
+			}
+			svc := newDNSZoneTestService(repo, nil)
+			in := validInput()
+			in.Provider = provider
+			in.Config = db.DNSZoneConfig{
+				TenantID: " tenant ", ClientID: " client ", SubscriptionID: " sub ", ResourceGroup: " RG ",
+			}
+			_, err := svc.CreateZone(t.Context(), in)
+			require.True(t, errors.IsCode(err, errors.CodeValidation))
+
+			in.Secret = " write-only "
+			zone, err := svc.CreateZone(t.Context(), in)
+			require.NoError(t, err)
+			assert.Equal(t, provider, zone.Provider)
+			assert.True(t, zone.HasSecret)
+			assert.Equal(t, in.Secret, stored.Secret)
+			assert.Equal(t, db.DNSZoneConfig{
+				TenantID: "tenant", ClientID: "client", SubscriptionID: "sub", ResourceGroup: "RG",
+			}, zone.Config)
+
+			in.Secret = ""
+			in.Config.ResourceGroup = " moved "
+			updated, err := svc.UpdateZone(t.Context(), id, in)
+			require.NoError(t, err)
+			assert.Equal(t, "moved", updated.Config.ResourceGroup)
+			assert.Equal(t, 1, reads)
+
+			in.ClearSecret = true
+			_, err = svc.UpdateZone(t.Context(), id, in)
+			require.ErrorContains(t, err, "credentials")
+			assert.True(t, errors.IsCode(err, errors.CodeValidation))
+			assert.Equal(t, 1, reads, "explicit clearing must not reuse the stored secret")
+		})
+	}
+}
+
+func TestDNSZoneService_UpdateZone_ProviderSwitchSecretHandling(t *testing.T) {
+	azureCfg := db.DNSZoneConfig{
+		TenantID: "tenant", ClientID: "client", SubscriptionID: "sub", ResourceGroup: "rg",
+	}
+	axfrTSIGCfg := db.DNSZoneConfig{Server: "ns1.lab", TSIGName: "xfr-key"}
+	axfrUnsignedCfg := db.DNSZoneConfig{Server: "ns1.lab"}
+
+	tests := []struct {
+		name            string
+		currentProvider string
+		storedSecret    string
+		nextProvider    string
+		nextConfig      db.DNSZoneConfig
+		nextSecret      string
+		clearSecret     bool
+		wantErr         string
+		wantClearSecret bool
+		wantSecret      string
+		wantReads       int
+	}{
+		{
+			name:            "TSIG AXFR to Azure omitting secret fails without reusing TSIG key",
+			currentProvider: db.DNSZoneProviderAXFR,
+			storedSecret:    validTSIGKey,
+			nextProvider:    db.DNSZoneProviderAzureDNS,
+			nextConfig:      azureCfg,
+			wantErr:         "credentials",
+			wantReads:       0,
+		},
+		{
+			name:            "Azure to TSIG AXFR omitting secret fails even if Azure secret looks like base64",
+			currentProvider: db.DNSZoneProviderAzureDNS,
+			storedSecret:    validTSIGKey,
+			nextProvider:    db.DNSZoneProviderAXFR,
+			nextConfig:      axfrTSIGCfg,
+			wantErr:         "needs a secret",
+			wantReads:       0,
+		},
+		{
+			name:            "Azure to TSIG AXFR omitting secret fails cleanly when Azure secret is not base64",
+			currentProvider: db.DNSZoneProviderAzureDNS,
+			storedSecret:    "azure~secret~not-base64",
+			nextProvider:    db.DNSZoneProviderAXFR,
+			nextConfig:      axfrTSIGCfg,
+			wantErr:         "needs a secret",
+			wantReads:       0,
+		},
+		{
+			name:            "Azure to unsigned AXFR omitting secret succeeds and clears stale secret",
+			currentProvider: db.DNSZoneProviderAzureDNS,
+			storedSecret:    "azure~secret",
+			nextProvider:    db.DNSZoneProviderAXFR,
+			nextConfig:      axfrUnsignedCfg,
+			wantClearSecret: true,
+			wantReads:       0,
+		},
+		{
+			name:            "AXFR to Azure with new secret succeeds",
+			currentProvider: db.DNSZoneProviderAXFR,
+			storedSecret:    validTSIGKey,
+			nextProvider:    db.DNSZoneProviderAzureDNS,
+			nextConfig:      azureCfg,
+			nextSecret:      "new-azure-secret",
+			wantSecret:      "new-azure-secret",
+			wantReads:       0,
+		},
+		{
+			name:            "TSIG AXFR to Azure with clear_secret fails",
+			currentProvider: db.DNSZoneProviderAXFR,
+			storedSecret:    validTSIGKey,
+			nextProvider:    db.DNSZoneProviderAzureDNS,
+			nextConfig:      azureCfg,
+			clearSecret:     true,
+			wantErr:         "credentials",
+			wantReads:       0,
+		},
+		{
+			name:            "Azure to unsigned AXFR with clear_secret succeeds",
+			currentProvider: db.DNSZoneProviderAzureDNS,
+			storedSecret:    "azure~secret",
+			nextProvider:    db.DNSZoneProviderAXFR,
+			nextConfig:      axfrUnsignedCfg,
+			clearSecret:     true,
+			wantClearSecret: true,
+			wantReads:       0,
+		},
+		{
+			name:            "Azure public to Azure private omitting secret keeps stored service principal secret",
+			currentProvider: db.DNSZoneProviderAzureDNS,
+			storedSecret:    "shared-azure-secret",
+			nextProvider:    db.DNSZoneProviderAzurePrivateDNS,
+			nextConfig:      azureCfg,
+			wantClearSecret: false,
+			wantReads:       1,
+		},
+		{
+			name:            "Azure private to Azure public omitting secret keeps stored service principal secret",
+			currentProvider: db.DNSZoneProviderAzurePrivateDNS,
+			storedSecret:    "shared-azure-secret",
+			nextProvider:    db.DNSZoneProviderAzureDNS,
+			nextConfig:      azureCfg,
+			wantClearSecret: false,
+			wantReads:       1,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			id := uuid.New()
+			reads := 0
+			var stored db.DNSZoneInput
+			repo := &fakeDNSZoneRepo{
+				updateFn: func(_ context.Context, _ uuid.UUID, prepare db.DNSZoneUpdateFunc) (*db.DNSZone, error) {
+					next, err := prepare(&db.DNSZone{ID: id, Provider: tt.currentProvider}, func() (string, error) {
+						reads++
+						return tt.storedSecret, nil
+					})
+					if err != nil {
+						return nil, err
+					}
+					stored = next
+					return &db.DNSZone{ID: id, Provider: next.Provider, Config: next.Config}, nil
+				},
+			}
+			svc := newDNSZoneTestService(repo, nil)
+			in := validInput()
+			in.Provider = tt.nextProvider
+			in.Config = tt.nextConfig
+			in.Secret = tt.nextSecret
+			in.ClearSecret = tt.clearSecret
+
+			_, err := svc.UpdateZone(t.Context(), id, in)
+			assert.Equal(t, tt.wantReads, reads)
+			if tt.wantErr != "" {
+				require.Error(t, err)
+				assert.True(t, errors.IsCode(err, errors.CodeValidation), "got %v", err)
+				assert.Contains(t, err.Error(), tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantClearSecret, stored.ClearSecret)
+			assert.Equal(t, tt.wantSecret, stored.Secret)
+		})
+	}
+}
+
+func TestDNSZoneService_AzureUnchangedSerial(t *testing.T) {
+	for _, provider := range []string{db.DNSZoneProviderAzureDNS, db.DNSZoneProviderAzurePrivateDNS} {
+		t.Run(provider, func(t *testing.T) {
+			serial := int64(7)
+			id := uuid.New()
+			zone := db.DNSZoneWithSecret{
+				DNSZone: db.DNSZone{ID: id, Provider: provider, LastSerial: &serial, ConfigVersion: 3},
+				Secret:  "stored-credential",
+			}
+			repo := &fakeDNSZoneRepo{
+				getWithSecretFn: func(context.Context, uuid.UUID) (*db.DNSZoneWithSecret, error) {
+					return &zone, nil
+				},
+				replaceFn: func(_ context.Context, gotID uuid.UUID, version int64, gotSerial *int64,
+					records []db.DNSZoneRecordInput) (*db.DNSZoneSyncStats, error) {
+					assert.Equal(t, id, gotID)
+					assert.Equal(t, zone.ConfigVersion, version)
+					assert.Equal(t, &serial, gotSerial)
+					require.Len(t, records, 2)
+					assert.Equal(t, "192.0.2.1", records[0].ResolvedIP)
+					assert.Equal(t, "192.0.2.1", records[1].ResolvedIP)
+					assert.Equal(t, dnszone.TypeCNAME, records[1].RecordType)
+					return &db.DNSZoneSyncStats{RecordCount: len(records), MatchedHosts: 1}, nil
+				},
+			}
+			syncer := &fakeSyncer{syncFn: func(
+				_ context.Context, z *db.DNSZoneWithSecret,
+			) (*dnszone.SyncResult, error) {
+				assert.Equal(t, zone.Secret, z.Secret)
+				ip := netip.MustParseAddr("192.0.2.1")
+				return &dnszone.SyncResult{Serial: &serial, Records: []dnszone.Record{
+					{FQDN: "lb.test", Type: dnszone.TypeA, Value: ip.String(), ResolvedIP: ip},
+					{FQDN: "app.test", Type: dnszone.TypeCNAME, Value: "lb.test", ResolvedIP: ip},
+				}}, nil
+			}}
+			svc := NewDNSZoneService(repo, dnszone.Registry{provider: syncer}, slog.New(slog.DiscardHandler))
+			summary, err := svc.SyncZone(t.Context(), id)
+			require.NoError(t, err)
+			assert.Equal(t, &serial, summary.Serial)
+			assert.Equal(t, 2, summary.RecordCount)
+			assert.Equal(t, 1, summary.MatchedHosts)
 		})
 	}
 }
