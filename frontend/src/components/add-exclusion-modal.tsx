@@ -1,5 +1,5 @@
 import { useDialogDismiss } from "../hooks/use-dialog-dismiss";
-import { useState, useId } from "react";
+import { useState, useId, useEffect, useRef } from "react";
 import { X, Loader2 } from "lucide-react";
 import { Button } from "./button";
 import {
@@ -31,6 +31,13 @@ export function AddExclusionModal({
   const [cidr, setCidr] = useState("");
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const open = useRef(true);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+    };
+  }, []);
 
   const { mutateAsync: createNetworkExclusion, isPending: isNetworkPending } =
     useCreateNetworkExclusion();
@@ -75,8 +82,9 @@ export function AddExclusionModal({
       const apiErr = err as { message?: string; error?: string };
       const message =
         apiErr.message ?? apiErr.error ?? "Failed to add exclusion.";
-      toast.error(message);
-      setError(message);
+      // Report once: inline, or as a toast if the dialog is already gone.
+      if (open.current) setError(message);
+      else toast.error(message);
     }
   }
 
