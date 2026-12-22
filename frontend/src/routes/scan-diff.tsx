@@ -1,9 +1,11 @@
+import { useState } from "react";
 import { useSearch, Link } from "@tanstack/react-router";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, ArrowLeftRight } from "lucide-react";
+import { useScan } from "../api/hooks/use-scans";
 import { useScanDiff } from "../api/hooks/use-scan-diff";
 import type { ScanDiffEntry } from "../api/hooks/use-scan-diff";
-import { Skeleton } from "../components";
-import { cn } from "../lib/utils";
+import { Button, Skeleton } from "../components";
+import { cn, formatAbsoluteTime, formatTargets } from "../lib/utils";
 
 // ── Status badge ──────────────────────────────────────────────────────────────
 
@@ -47,6 +49,41 @@ function DiffSkeleton() {
       <Skeleton className="h-4 w-full animate-pulse" />
       <Skeleton className="h-4 w-3/4 animate-pulse" />
     </div>
+  );
+}
+
+// ── Scan identity ─────────────────────────────────────────────────────────────
+
+type Scan = NonNullable<ReturnType<typeof useScan>["data"]>;
+
+/** When a scan ran, as milliseconds; NaN when unknown. */
+function scanTime(scan: Scan | undefined): number {
+  return Date.parse(scan?.started_at ?? scan?.created_at ?? "");
+}
+
+/** Orders two scan IDs oldest first, keeping the given order when unsure. */
+function chronological(
+  a: { id?: string; scan?: Scan },
+  b: { id?: string; scan?: Scan },
+) {
+  return scanTime(a.scan) > scanTime(b.scan) ? [b, a] : [a, b];
+}
+
+function ScanLabel({ role, id, scan }: { role: "Baseline" | "Current"; id?: string; scan?: Scan }) {
+  const when = scan?.started_at ?? scan?.created_at;
+  return (
+    <span data-testid={role.toLowerCase()} className="inline-flex flex-wrap items-center gap-1.5" title={id}>
+      <span className="font-medium text-text-secondary">{role}:</span>
+      {scan ? (
+        <span className="bg-surface-muted px-2 py-0.5 rounded">
+          <span className="text-text-primary">{scan.name || formatTargets(scan.targets)}</span>
+          {scan.name && <span className="ml-1.5 font-mono">{formatTargets(scan.targets)}</span>}
+          {when && <span className="ml-1.5">{formatAbsoluteTime(when)}</span>}
+        </span>
+      ) : (
+        <code className="font-mono bg-surface-muted px-2 py-0.5 rounded">{id}</code>
+      )}
+    </span>
   );
 }
 
@@ -118,7 +155,25 @@ export function ScanDiffPage() {
   const scanAId = search.a;
   const scanBId = search.b;
 
-  const { data: diff, isLoading, isError, error } = useScanDiff(scanAId, scanBId);
+  const scanA = useScan(scanAId ?? "");
+  const scanB = useScan(scanBId ?? "");
+  const [swappedPair, setSwappedPair] = useState<string | null>(null);
+  const pair = `${scanAId}:${scanBId}`;
+  const swapped = swappedPair === pair;
+
+  // The diff reads from baseline to current, so the order waits for the
+  // timestamps: the URL order is only whichever scan was ticked first.
+  const ordering = scanA.isLoading || scanB.isLoading;
+  const ordered = chronological(
+    { id: scanAId, scan: scanA.data },
+    { id: scanBId, scan: scanB.data },
+  );
+  const [baseline, current] = swapped ? [ordered[1], ordered[0]] : ordered;
+
+  const { data: diff, isLoading, isError, error } = useScanDiff(
+    ordering ? undefined : baseline.id,
+    ordering ? undefined : current.id,
+  );
 
   // ── Missing params ──────────────────────────────────────────────────────────
   if (!scanAId || !scanBId) {
@@ -142,17 +197,25 @@ export function ScanDiffPage() {
         </Link>
       </div>
 
-      {/* Scan ID pills */}
-      <div className="flex flex-wrap items-center gap-2 text-xs text-text-muted">
-        <span className="font-medium text-text-secondary">Baseline:</span>
-        <code className="font-mono bg-surface-muted px-2 py-0.5 rounded">{scanAId}</code>
-        <span>→</span>
-        <span className="font-medium text-text-secondary">Current:</span>
-        <code className="font-mono bg-surface-muted px-2 py-0.5 rounded">{scanBId}</code>
-      </div>
+      {/* The two scans */}
+      {!ordering && (
+        <div className="flex flex-wrap items-center gap-2 text-xs text-text-muted">
+          <ScanLabel role="Baseline" id={baseline.id} scan={baseline.scan} />
+          <span>→</span>
+          <ScanLabel role="Current" id={current.id} scan={current.scan} />
+          <Button
+            variant="secondary"
+            size="sm"
+            icon={<ArrowLeftRight className="h-3 w-3" />}
+            onClick={() => setSwappedPair(swapped ? null : pair)}
+          >
+            Swap (A ↔ B)
+          </Button>
+        </div>
+      )}
 
       {/* Loading */}
-      {isLoading && <DiffSkeleton />}
+      {(ordering || isLoading) && <DiffSkeleton />}
 
       {/* Error */}
       {isError && (
