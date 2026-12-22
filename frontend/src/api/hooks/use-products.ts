@@ -1,6 +1,11 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../client";
 import { ApiError } from "../errors";
+import type { components } from "../types";
+
+/** What a user says a host's product is. */
+export type HostProductAnswer =
+  components["schemas"]["handlers.HostProductRequest"];
 
 export function useProducts() {
   return useQuery({
@@ -26,5 +31,46 @@ export function useHostProducts(id: string) {
       if (error) throw new ApiError(response.status, error);
       return data;
     },
+  });
+}
+
+export function useSetHostProduct() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      hostId,
+      answer,
+    }: {
+      hostId: string;
+      answer: HostProductAnswer;
+    }) => {
+      const { data, error, response } = await api.PUT("/hosts/{id}/product", {
+        params: { path: { id: hostId } },
+        body: answer,
+      });
+      if (error) throw new ApiError(response.status, error);
+      return data;
+    },
+    // Returned so the mutation stays pending until the panel shows the answer.
+    onSuccess: (_data, { hostId }) =>
+      queryClient.invalidateQueries({
+        queryKey: ["hosts", hostId, "products"],
+      }),
+  });
+}
+
+export function useClearHostProduct() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (hostId: string) => {
+      const { error, response } = await api.DELETE("/hosts/{id}/product", {
+        params: { path: { id: hostId } },
+      });
+      if (error) throw new ApiError(response.status, error);
+    },
+    onSuccess: (_data, hostId) =>
+      queryClient.invalidateQueries({
+        queryKey: ["hosts", hostId, "products"],
+      }),
   });
 }

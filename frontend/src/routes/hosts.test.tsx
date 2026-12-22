@@ -13,6 +13,8 @@ import { useHostAlertRules } from "../api/hooks/use-alerts";
 
 vi.mock("../api/hooks/use-products", () => ({
   useHostProducts: () => ({ data: undefined, isLoading: false, isError: false }),
+  useSetHostProduct: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useClearHostProduct: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
 
 vi.mock("../api/hooks/use-hosts", () => ({

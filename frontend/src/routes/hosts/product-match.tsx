@@ -1,33 +1,43 @@
 import { Link } from "@tanstack/react-router";
+import type { ReactNode } from "react";
 import { useHostProducts } from "../../api/hooks/use-products";
 import type { components } from "../../api/types";
-import { Skeleton } from "../../components";
+import { Button, Skeleton } from "../../components";
+import { AnswerChoices, ConfirmButton, UserAnswer } from "./product-answer";
+import { useProductAnswer } from "./use-product-answer";
 
 function Evidence({
   match,
+  action,
 }: {
   match: components["schemas"]["products.SignalMatch"];
+  action?: ReactNode;
 }) {
   return (
-    <div>
-      <Link
-        className="text-accent hover:underline"
-        to="/products"
-        search={{ id: match.id }}
-      >
-        {match.name}
-      </Link>
-      <div className="text-[11px] text-text-muted">
-        {match.signals.join(", ")}
+    <div className="flex items-center justify-between gap-2">
+      <div className="min-w-0">
+        <Link
+          className="text-accent hover:underline"
+          to="/products"
+          search={{ id: match.id }}
+        >
+          {match.name}
+        </Link>
+        <div className="text-[11px] text-text-muted">
+          {match.signals.join(", ")}
+        </div>
       </div>
+      {action}
     </div>
   );
 }
 
 function PlatformCandidates({
   candidates,
+  action,
 }: {
   candidates: components["schemas"]["products.ProductRef"][];
+  action: (id: string, name: string) => ReactNode;
 }) {
   return (
     <div className="space-y-1">
@@ -36,15 +46,21 @@ function PlatformCandidates({
         The platform is shared, so the evidence cannot tell these apart.
       </p>
       {candidates.map((c) => (
-        <div key={c.id}>
-          <Link
-            className="text-accent hover:underline"
-            to="/products"
-            search={{ id: c.id }}
-          >
-            {c.name}
-          </Link>
-          <span className="text-[11px] text-text-muted"> {c.manufacturer}</span>
+        <div key={c.id} className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <Link
+              className="text-accent hover:underline"
+              to="/products"
+              search={{ id: c.id }}
+            >
+              {c.name}
+            </Link>
+            <span className="text-[11px] text-text-muted">
+              {" "}
+              {c.manufacturer}
+            </span>
+          </div>
+          {action(c.id, c.name)}
         </div>
       ))}
     </div>
@@ -52,9 +68,26 @@ function PlatformCandidates({
 }
 
 export function ProductMatch({ hostId }: { hostId: string }) {
+  // Keyed so a typed reason or an open choice never carries to another host.
+  return <HostProductMatch key={hostId} hostId={hostId} />;
+}
+
+function HostProductMatch({ hostId }: { hostId: string }) {
   const { data, isLoading, isError } = useHostProducts(hostId);
+  const state = useProductAnswer(hostId);
   const resolved = data?.candidates.find((m) => m.id === data.product_id);
   const others = data?.candidates.filter((m) => m !== resolved) ?? [];
+  const answer = data?.user_product;
+  // Candidates take a click until the user has answered, and again on Change.
+  const open = state.canSet && (!answer || state.changing);
+  const confirm = (id: string, name: string) =>
+    open && answer?.product_id !== id ? (
+      <ConfirmButton
+        name={name}
+        busy={state.busy}
+        onClick={() => void state.save("confirmed", id)}
+      />
+    ) : null;
 
   return (
     <section className="space-y-2 text-xs text-text-secondary">
@@ -65,14 +98,37 @@ export function ProductMatch({ hostId }: { hostId: string }) {
         <p className="text-danger">Could not load product evidence.</p>
       ) : (
         <>
-          {resolved ? <Evidence match={resolved} /> : <p>Product unresolved</p>}
+          {answer && <UserAnswer answer={answer} state={state} />}
+          {resolved ? (
+            <Evidence
+              match={resolved}
+              action={
+                <div className="flex shrink-0 gap-1">
+                  {confirm(resolved.id, resolved.name)}
+                  {open && !state.changing && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      className="px-2 py-0.5 text-[11px]"
+                      disabled={state.busy}
+                      onClick={() => state.change()}
+                    >
+                      Not this
+                    </Button>
+                  )}
+                </div>
+              }
+            />
+          ) : (
+            <p>Product unresolved</p>
+          )}
           {others.length > 0 && (
             <div className="space-y-1">
               <p>
                 {data?.ambiguous ? "Competing candidates" : "Other candidates"}
               </p>
               {others.map((m) => (
-                <Evidence key={m.id} match={m} />
+                <Evidence key={m.id} match={m} action={confirm(m.id, m.name)} />
               ))}
             </div>
           )}
@@ -85,7 +141,13 @@ export function ProductMatch({ hostId }: { hostId: string }) {
             </div>
           )}
           {!resolved && data && data.platform_candidates.length > 0 && (
-            <PlatformCandidates candidates={data.platform_candidates} />
+            <PlatformCandidates
+              candidates={data.platform_candidates}
+              action={confirm}
+            />
+          )}
+          {data && open && (state.changing || !resolved) && (
+            <AnswerChoices state={state} />
           )}
         </>
       )}
