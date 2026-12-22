@@ -220,4 +220,24 @@ it("offers the products on a matched platform while the product is unresolved", 
 it("shows no platform product list when nothing matched or a product resolved", async () => {
   await renderWithRouter(<ProductMatch hostId="one" />);
   expect(screen.queryByText("Products on this platform")).toBeNull();
+
+  host.mockReturnValue({
+    data: {
+      ...empty,
+      product_id: product.id,
+      candidates: [product],
+      platforms: [platform],
+      platform_candidates: [
+        {
+          id: "model-2",
+          name: "Radio",
+          manufacturer: "Beta",
+          platforms: ["stack"],
+        },
+      ],
+    },
+  });
+  await renderWithRouter(<ProductMatch hostId="two" />);
+  expect(screen.getByRole("link", { name: "Player" })).toBeVisible();
+  expect(screen.queryByText("Products on this platform")).toBeNull();
 });
