@@ -16,7 +16,7 @@ func TestMCPCommand_Flags(t *testing.T) {
 	cmd, _, err := rootCmd.Find([]string{"mcp"})
 	require.NoError(t, err)
 	assert.Equal(t, "mcp", cmd.Name())
-	for _, name := range []string{"server", "allow-writes", "allow-scans"} {
+	for _, name := range []string{"server", "allow-writes", "allow-scans", "allow-catalog-writes"} {
 		f := cmd.Flags().Lookup(name)
 		require.NotNil(t, f, name)
 		if name != "server" {
