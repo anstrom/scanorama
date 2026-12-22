@@ -1,0 +1,52 @@
+- name: synology-dsm-positive
+  signals:
+    os_text: [Synology DiskStation DSM 7]
+    snmp_oid: [1.3.6.1.4.1.6574.999]
+  type_signals:
+    osname: Synology DiskStation DSM 7
+    snmpsysobjectid: 1.3.6.1.4.1.6574.999
+  product: synology-dsm
+  type: nas
+
+- name: synology-dsm-near-miss
+  signals:
+    os_text: [Compatible with DiskStation appliances]
+    snmp_oid: [1.3.6.1.4.1.6574.999]
+  type_signals:
+    osname: Compatible with DiskStation appliances
+    snmpsysobjectid: 1.3.6.1.4.1.6574.999
+  product: ""
+  type: nas
+
+- name: synology-dsm-insufficient-evidence
+  signals:
+    os_text: [Linux]
+  type_signals:
+    osname: Linux
+  product: ""
+  type: unknown
+
+- name: shared-esp-idf-without-mill-product
+  signals:
+    http_body: [Nothing matches the given URI]
+  product: ""
+  platforms: [esp-idf]
+  type: unknown
+
+- name: esp-idf-near-miss
+  signals:
+    http_body: [Nothing matches the given route]
+  product: ""
+  type: unknown
+
+- name: multiple-generic-service-observations
+  signals:
+    http_title: [Welcome, Dashboard]
+    service_banner: [SSH-2.0-Synthetic, SSH-2.0-Example]
+    os_text: [Embedded]
+  type_signals:
+    httptitles: [Welcome, Dashboard]
+    banners: [SSH-2.0-Synthetic, SSH-2.0-Example]
+    osname: Embedded
+  product: ""
+  type: unknown

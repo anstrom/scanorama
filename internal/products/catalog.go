@@ -19,6 +19,7 @@ var embedded embed.FS
 type Catalog struct {
 	definitions []Definition
 	rulesHash   string
+	matchers    []compiledDefinition
 }
 
 // LoadEmbedded loads the built-in definitions.
@@ -44,19 +45,47 @@ func LoadEmbedded() (*Catalog, error) {
 // The returned catalog retains no references to the caller's map or bytes.
 func Load(files map[string][]byte) (*Catalog, error) {
 	definitions := make([]Definition, 0, len(files))
-	byID := make(map[string]Definition, len(files))
 	for _, path := range slices.Sorted(maps.Keys(files)) {
 		definition, err := ValidateDefinition(path, files[path])
 		if err != nil {
 			return nil, err
 		}
+		slices.SortFunc(definition.Rules, compareRules)
+		definitions = append(definitions, definition)
+	}
+	return buildCatalog(definitions)
+}
+
+// WithDefinition returns a new catalog with one proposed addition or replacement.
+// A replacement must use the same canonical path as the existing definition.
+func (c *Catalog) WithDefinition(path string, data []byte) (*Catalog, error) {
+	proposal, err := ValidateDefinition(path, data)
+	if err != nil {
+		return nil, err
+	}
+	slices.SortFunc(proposal.Rules, compareRules)
+	definitions := slices.Clone(c.definitions)
+	index, replaces := slices.BinarySearchFunc(definitions, path, func(definition Definition, target string) int {
+		return cmp.Compare(definition.canonicalPath(), target)
+	})
+	if replaces {
+		definitions[index] = proposal
+	} else {
+		definitions = slices.Insert(definitions, index, proposal)
+	}
+	return buildCatalog(definitions)
+}
+
+func buildCatalog(definitions []Definition) (*Catalog, error) {
+	byID := make(map[string]Definition, len(definitions))
+	for i := range definitions {
+		definition := &definitions[i]
+		path := definition.canonicalPath()
 		if previous, ok := byID[definition.ID]; ok {
 			return nil, fmt.Errorf("%s: duplicate ID %q already defined in %s",
 				path, definition.ID, previous.canonicalPath())
 		}
-		slices.SortFunc(definition.Rules, compareRules)
-		byID[definition.ID] = definition
-		definitions = append(definitions, definition)
+		byID[definition.ID] = *definition
 	}
 	if err := validateReferences(definitions, byID); err != nil {
 		return nil, err
@@ -65,7 +94,7 @@ func Load(files map[string][]byte) (*Catalog, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Catalog{definitions: definitions, rulesHash: hash}, nil
+	return &Catalog{definitions: definitions, rulesHash: hash, matchers: compileDefinitions(definitions)}, nil
 }
 
 func validateReferences(definitions []Definition, byID map[string]Definition) error {
