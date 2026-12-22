@@ -276,6 +276,13 @@ export function ScanDetailPanel({
       ? pageHostCount
       : undefined;
 
+  // Result rows can't show that no host answered: one whose ports nmap
+  // collapsed into a single line leaves none. Without rows, a completed scan's
+  // own hosts_up is the count.
+  const respondingHosts =
+    scanHostCount ||
+    (scan.status === "completed" ? scan.hosts_up : undefined);
+
   // The server usually copies `ports` into `ports_scanned`; don't list it twice.
   const portsScanned =
     scan.ports_scanned === scan.ports
@@ -462,8 +469,8 @@ export function ScanDetailPanel({
                 value={
                   resultsLoading
                     ? "…"
-                    : scanHostCount
-                      ? `${scanHostCount} responding`
+                    : respondingHosts != null
+                      ? `${respondingHosts} responding`
                       : undefined
                 }
               />
