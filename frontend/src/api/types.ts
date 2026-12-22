@@ -5005,12 +5005,23 @@ export interface components {
         "products.HostMatches": {
             ambiguous: boolean;
             candidates: components["schemas"]["products.SignalMatch"][];
+            /**
+             * @description PlatformCandidates lists products the catalog associates with a matched
+             *     platform while no product is resolved. They carry no evidence of their own.
+             */
+            platform_candidates: components["schemas"]["products.ProductRef"][];
             platforms: components["schemas"]["products.SignalMatch"][];
             product_id: string;
         };
         "products.Override": {
             target_id?: string;
             target_version?: string;
+        };
+        "products.ProductRef": {
+            id: string;
+            manufacturer: string;
+            name: string;
+            platforms: string[];
         };
         "products.SignalMatch": {
             id: string;

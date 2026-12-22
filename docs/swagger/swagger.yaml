@@ -3767,6 +3767,13 @@ definitions:
         items:
           $ref: '#/definitions/products.SignalMatch'
         type: array
+      platform_candidates:
+        description: |-
+          PlatformCandidates lists products the catalog associates with a matched
+          platform while no product is resolved. They carry no evidence of their own.
+        items:
+          $ref: '#/definitions/products.ProductRef'
+        type: array
       platforms:
         items:
           $ref: '#/definitions/products.SignalMatch'
@@ -3776,6 +3783,7 @@ definitions:
     required:
     - ambiguous
     - candidates
+    - platform_candidates
     - platforms
     - product_id
     type: object
@@ -3785,6 +3793,24 @@ definitions:
         type: string
       target_version:
         type: string
+    type: object
+  products.ProductRef:
+    properties:
+      id:
+        type: string
+      manufacturer:
+        type: string
+      name:
+        type: string
+      platforms:
+        items:
+          type: string
+        type: array
+    required:
+    - id
+    - manufacturer
+    - name
+    - platforms
     type: object
   products.SignalMatch:
     properties:

@@ -16022,6 +16022,7 @@ const docTemplate = `{
             "required": [
                 "ambiguous",
                 "candidates",
+                "platform_candidates",
                 "platforms",
                 "product_id"
             ],
@@ -16033,6 +16034,13 @@ const docTemplate = `{
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/products.SignalMatch"
+                    }
+                },
+                "platform_candidates": {
+                    "description": "PlatformCandidates lists products the catalog associates with a matched\nplatform while no product is resolved. They carry no evidence of their own.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/products.ProductRef"
                     }
                 },
                 "platforms": {
@@ -16054,6 +16062,32 @@ const docTemplate = `{
                 },
                 "target_version": {
                     "type": "string"
+                }
+            }
+        },
+        "products.ProductRef": {
+            "type": "object",
+            "required": [
+                "id",
+                "manufacturer",
+                "name",
+                "platforms"
+            ],
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "manufacturer": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "platforms": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },

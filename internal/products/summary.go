@@ -52,6 +52,17 @@ type HostMatches struct {
 	Ambiguous  bool          `json:"ambiguous" validate:"required"`
 	Candidates []SignalMatch `json:"candidates" validate:"required"`
 	Platforms  []SignalMatch `json:"platforms" validate:"required"`
+	// PlatformCandidates lists products the catalog associates with a matched
+	// platform while no product is resolved. They carry no evidence of their own.
+	PlatformCandidates []ProductRef `json:"platform_candidates" validate:"required"`
+}
+
+// ProductRef names a product that references a matched platform.
+type ProductRef struct {
+	ID           string   `json:"id" validate:"required"`
+	Name         string   `json:"name" validate:"required"`
+	Manufacturer string   `json:"manufacturer" validate:"required"`
+	Platforms    []string `json:"platforms" validate:"required"`
 }
 
 // SignalMatch identifies the types of evidence for one candidate.
@@ -70,8 +81,43 @@ func (c *Catalog) MatchSummary(signals Signals) HostMatches {
 		names[d.ID] = d.Name
 	}
 	return HostMatches{ProductID: result.ProductID, Ambiguous: result.Ambiguous,
-		Candidates: signalMatches(names, result.ProductCandidates),
-		Platforms:  signalMatches(names, result.PlatformMatches)}
+		Candidates:         signalMatches(names, result.ProductCandidates),
+		Platforms:          signalMatches(names, result.PlatformMatches),
+		PlatformCandidates: c.platformCandidates(&result)}
+}
+
+// platformCandidates lists products that reference a matched platform when no
+// product is resolved. Products already backed by their own evidence are
+// reported as candidates and left out here.
+func (c *Catalog) platformCandidates(result *Evaluation) []ProductRef {
+	refs := make([]ProductRef, 0)
+	if result.ProductID != "" || len(result.PlatformMatches) == 0 {
+		return refs
+	}
+	matched := make(map[string]bool, len(result.PlatformMatches))
+	for _, m := range result.PlatformMatches {
+		matched[m.ID] = true
+	}
+	evidenced := make(map[string]bool, len(result.ProductCandidates))
+	for _, m := range result.ProductCandidates {
+		evidenced[m.ID] = true
+	}
+	for i := range c.definitions {
+		d := &c.definitions[i]
+		if d.Kind != KindProduct || evidenced[d.ID] {
+			continue
+		}
+		via := make([]string, 0, len(d.Platforms))
+		for _, id := range d.Platforms {
+			if matched[id] {
+				via = append(via, id)
+			}
+		}
+		if len(via) > 0 {
+			refs = append(refs, ProductRef{ID: d.ID, Name: d.Name, Manufacturer: d.Manufacturer, Platforms: via})
+		}
+	}
+	return refs
 }
 
 func signalMatches(names map[string]string, matches []Match) []SignalMatch {
