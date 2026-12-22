@@ -605,6 +605,46 @@ describe("DNSZoneModal", () => {
     });
   });
 
+  it("drops a typed TSIG secret with its key name", async () => {
+    createMutate.mockResolvedValue({ id: "zone-9" });
+    const dialog = await openAdd();
+    await userEvent.type(dialog.getByLabelText("Display name"), "Lab");
+    await userEvent.type(dialog.getByLabelText("Zone name"), "lab.local");
+    await userEvent.type(dialog.getByLabelText("Server"), "ns1");
+    await userEvent.type(dialog.getByLabelText(/TSIG key name/), "xfr-key");
+    await userEvent.type(dialog.getByLabelText("TSIG secret"), "c2VjcmV0");
+
+    await userEvent.clear(dialog.getByLabelText(/TSIG key name/));
+    expect(dialog.queryByLabelText("TSIG secret")).toBeNull();
+    await userEvent.click(dialog.getByRole("button", { name: "Add zone" }));
+
+    expect(dialog.queryByRole("alert")).toBeNull();
+    expect(createMutate).toHaveBeenCalledWith({
+      name: "Lab",
+      zone_name: "lab.local",
+      provider: "axfr",
+      enabled: true,
+      sync_interval_minutes: 60,
+      config: { server: "ns1" },
+    });
+  });
+
+  it("keeps the stored secret when the TSIG key name is retyped", async () => {
+    updateMutate.mockResolvedValue(axfrZone);
+    const dialog = await openEdit("Home LAN");
+    await userEvent.type(dialog.getByLabelText("TSIG secret"), "bmV3");
+    await userEvent.clear(dialog.getByLabelText(/TSIG key name/));
+    expect(dialog.getByLabelText("TSIG secret")).toHaveValue("");
+    await userEvent.type(dialog.getByLabelText(/TSIG key name/), "new-key");
+    expect(dialog.getByRole("checkbox", { name: "Clear stored secret" })).not.toBeChecked();
+    await userEvent.click(dialog.getByRole("button", { name: "Save changes" }));
+
+    const { body } = updateMutate.mock.lastCall?.[0] ?? {};
+    expect(body.config.tsig_name).toBe("new-key");
+    expect(body).not.toHaveProperty("secret");
+    expect(body).not.toHaveProperty("clear_secret");
+  });
+
   it("validates before sending", async () => {
     const dialog = await openAdd();
 
@@ -727,7 +767,9 @@ describe("DNSZoneModal", () => {
     const dialog = await openEdit("Home LAN");
 
     await userEvent.clear(dialog.getByLabelText(/TSIG key name/));
-    await userEvent.click(dialog.getByRole("checkbox", { name: "Clear stored secret" }));
+    const clear = dialog.getByRole("checkbox", { name: "Clear stored secret" });
+    expect(clear).toBeChecked();
+    expect(clear).toBeDisabled();
     await userEvent.click(dialog.getByRole("button", { name: "Save changes" }));
 
     expect(updateMutate).toHaveBeenCalledWith({

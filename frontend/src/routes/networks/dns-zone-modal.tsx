@@ -98,6 +98,23 @@ export function DNSZoneModal({ zone, onClose }: DNSZoneModalProps) {
     setForm((f) => ({ ...f, [key]: value }));
   }
 
+  // A zone without a TSIG key has no secret: removing the key name also drops
+  // a typed secret and clears the stored one. A new key name undoes the clear.
+  function setTsigName(tsigName: string) {
+    setForm((f) => {
+      const had = f.tsigName.trim() !== "";
+      const has = tsigName.trim() !== "";
+      if (had === has) return { ...f, tsigName };
+      if (has) return { ...f, tsigName, clearSecret: false };
+      return {
+        ...f,
+        tsigName,
+        secret: "",
+        clearSecret: hasKeepableSecret(zone, f.provider),
+      };
+    });
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
@@ -316,7 +333,7 @@ export function DNSZoneModal({ zone, onClose }: DNSZoneModalProps) {
                       id={`${id}-tsig-name`}
                       type="text"
                       value={form.tsigName}
-                      onChange={(e) => set("tsigName", e.target.value)}
+                      onChange={(e) => setTsigName(e.target.value)}
                       placeholder="xfr-key"
                       className={cn(inputClass, "font-mono")}
                     />
@@ -356,7 +373,7 @@ export function DNSZoneModal({ zone, onClose }: DNSZoneModalProps) {
                         <input
                           type="checkbox"
                           checked={form.clearSecret}
-                          disabled={form.secret !== ""}
+                          disabled={form.secret !== "" || form.tsigName.trim() === ""}
                           onChange={(e) => set("clearSecret", e.target.checked)}
                           className="h-3.5 w-3.5 rounded border-border accent-accent"
                         />
