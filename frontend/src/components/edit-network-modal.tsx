@@ -84,8 +84,8 @@ export function EditNetworkModal({
         body: {
           name: trimmedName,
           cidr: trimmedCidr,
-          description: description.trim() || undefined,
-          // An empty string clears a stored gateway.
+          // An empty string clears a stored description or gateway.
+          description: description.trim(),
           gateway_ip: gatewayIP.trim(),
           discovery_method: discoveryMethod,
           scan_enabled: scanEnabled,

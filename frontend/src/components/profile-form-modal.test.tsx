@@ -103,3 +103,37 @@ describe("ProfileFormModal UDP option", () => {
     });
   });
 });
+
+describe("ProfileFormModal cleared fields", () => {
+  beforeEach(() => {
+    createAsync.mockReset().mockResolvedValue({});
+    updateAsync.mockReset().mockResolvedValue({});
+  });
+
+  it("sends empty strings on edit so the stored values are cleared", async () => {
+    const user = userEvent.setup();
+    render(
+      <ProfileFormModal
+        mode="edit"
+        initial={{ id: "p1", name: "Web", ports: "80,443", description: "old" }}
+        onClose={vi.fn()}
+      />,
+    );
+    await user.clear(screen.getByLabelText(/Ports/));
+    await user.clear(screen.getByLabelText(/Description/));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    expect(updateAsync.mock.calls[0][0].body).toMatchObject({ ports: "", description: "" });
+  });
+
+  it("leaves empty fields out on create", async () => {
+    const user = userEvent.setup();
+    render(<ProfileFormModal mode="create" onClose={vi.fn()} />);
+    await user.type(screen.getByLabelText("Name"), "Bare");
+    await user.click(screen.getByRole("button", { name: "Create profile" }));
+
+    const body = createAsync.mock.calls[0][0];
+    expect(body.ports).toBeUndefined();
+    expect(body.description).toBeUndefined();
+  });
+});

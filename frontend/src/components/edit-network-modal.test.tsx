@@ -205,6 +205,27 @@ describe("EditNetworkModal", () => {
     });
   });
 
+  it("sends an empty description to clear it", async () => {
+    const user = userEvent.setup();
+    const mockMutateAsync = vi.fn().mockResolvedValue({ ...mockNetwork });
+    mockUseUpdateNetwork.mockReturnValue({
+      mutateAsync: mockMutateAsync,
+      isPending: false,
+    } as unknown as ReturnType<typeof useUpdateNetwork>);
+    render(<EditNetworkModal network={mockNetwork} onClose={vi.fn()} />);
+
+    await user.clear(screen.getByLabelText(/Description/));
+    await user.click(screen.getByRole("button", { name: /save changes/i }));
+
+    await waitFor(() => {
+      expect(mockMutateAsync).toHaveBeenCalledWith(
+        expect.objectContaining({
+          body: expect.objectContaining({ description: "" }),
+        }),
+      );
+    });
+  });
+
   it("rejects a gateway IP that is a range", async () => {
     const user = userEvent.setup();
     const mockMutateAsync = vi.fn();

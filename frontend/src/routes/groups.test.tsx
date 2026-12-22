@@ -34,6 +34,7 @@ vi.mock("../components", async (importOriginal) => {
 import {
   useGroups,
   useGroupMembers,
+  useUpdateGroup,
 } from "../api/hooks/use-groups";
 
 const mockUseGroups = vi.mocked(useGroups);
@@ -347,5 +348,28 @@ describe("GroupsPage — roles", () => {
     expect(
       within(panel).getByRole("button", { name: "Remove 192.168.1.1 from group" }),
     ).toBeInTheDocument();
+  });
+});
+
+describe("GroupsPage — clearing the description", () => {
+  it("sends an empty string so the stored description is cleared", async () => {
+    const user = userEvent.setup();
+    const update = vi.fn().mockResolvedValue({});
+    vi.mocked(useUpdateGroup).mockReturnValue({
+      mutateAsync: update,
+      isPending: false,
+    } as unknown as ReturnType<typeof useUpdateGroup>);
+    markSignedIn({ display_name: "Ada", auth_method: "oidc", role: "admin" });
+    render(<GroupsPage />);
+
+    await user.click(screen.getByText("Production"));
+    await user.click(screen.getByRole("button", { name: "Edit group" }));
+    await user.clear(screen.getByPlaceholderText(/optional description/i));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    expect(update).toHaveBeenCalledWith({
+      id: "g1",
+      body: { name: "Production", description: "", color: "#ef4444" },
+    });
   });
 });
