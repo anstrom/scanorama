@@ -54,7 +54,9 @@ type dnsZoneRequest struct {
 	// Azure DNS require tenant_id, client_id, subscription_id and resource_group.
 	Config db.DNSZoneConfig `json:"config"`
 	// Secret is the write-only base64 TSIG key for AXFR or the required Azure
-	// client secret. On update, omit it or send "" to keep the stored secret.
+	// client secret. On update, omit it or send "" to keep the stored secret
+	// within the same provider family (public and private Azure DNS share
+	// credentials); switching between AXFR and Azure drops the stored secret.
 	Secret string `json:"secret,omitempty"`
 	// ClearSecret removes the stored secret on update only for unsigned AXFR.
 	ClearSecret bool `json:"clear_secret,omitempty"`
@@ -185,8 +187,10 @@ func (h *DNSZoneHandler) GetDNSZone(w http.ResponseWriter, r *http.Request) {
 // UpdateDNSZone handles PUT /api/v1/dns-zones/{id}.
 //
 //	@Summary	Update a DNS zone
-//	@Description	Replaces a zone's settings. Omit secret, or send "", to keep the stored secret;
-//	@Description	only unsigned AXFR permits clear_secret. The zone syncs again on the next periodic run.
+//	@Description	Replaces a zone's settings. Omit secret, or send "", to keep the stored secret within
+//	@Description	the same provider family (public and private Azure DNS share credentials; switching
+//	@Description	between AXFR and Azure drops the old secret). Only unsigned AXFR permits clear_secret.
+//	@Description	The zone syncs again on the next periodic run.
 //	@Tags	DNS Zones
 //	@Accept	json
 //	@Produce	json

@@ -631,8 +631,10 @@ export interface paths {
         get: operations["getDNSZone"];
         /**
          * Update a DNS zone
-         * @description Replaces a zone's settings. Omit secret, or send "", to keep the stored secret;
-         *     only unsigned AXFR permits clear_secret. The zone syncs again on the next periodic run.
+         * @description Replaces a zone's settings. Omit secret, or send "", to keep the stored secret within
+         *     the same provider family (public and private Azure DNS share credentials; switching
+         *     between AXFR and Azure drops the old secret). Only unsigned AXFR permits clear_secret.
+         *     The zone syncs again on the next periodic run.
          */
         put: operations["updateDNSZone"];
         post?: never;
@@ -4564,7 +4566,9 @@ export interface components {
             provider: "axfr" | "azure_dns" | "azure_private_dns";
             /**
              * @description Secret is the write-only base64 TSIG key for AXFR or the required Azure
-             *     client secret. On update, omit it or send "" to keep the stored secret.
+             *     client secret. On update, omit it or send "" to keep the stored secret
+             *     within the same provider family (public and private Azure DNS share
+             *     credentials); switching between AXFR and Azure drops the stored secret.
              */
             secret?: string;
             /**

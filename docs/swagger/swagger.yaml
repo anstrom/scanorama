@@ -3281,7 +3281,9 @@ definitions:
       secret:
         description: |-
           Secret is the write-only base64 TSIG key for AXFR or the required Azure
-          client secret. On update, omit it or send "" to keep the stored secret.
+          client secret. On update, omit it or send "" to keep the stored secret
+          within the same provider family (public and private Azure DNS share
+          credentials); switching between AXFR and Azure drops the stored secret.
         type: string
       sync_interval_minutes:
         description: |-
@@ -5241,8 +5243,10 @@ paths:
       consumes:
       - application/json
       description: |-
-        Replaces a zone's settings. Omit secret, or send "", to keep the stored secret;
-        only unsigned AXFR permits clear_secret. The zone syncs again on the next periodic run.
+        Replaces a zone's settings. Omit secret, or send "", to keep the stored secret within
+        the same provider family (public and private Azure DNS share credentials; switching
+        between AXFR and Azure drops the old secret). Only unsigned AXFR permits clear_secret.
+        The zone syncs again on the next periodic run.
       operationId: updateDNSZone
       parameters:
       - description: Zone ID

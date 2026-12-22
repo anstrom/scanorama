@@ -2307,7 +2307,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Replaces a zone's settings. Omit secret, or send \"\", to keep the stored secret;\nonly unsigned AXFR permits clear_secret. The zone syncs again on the next periodic run.",
+                "description": "Replaces a zone's settings. Omit secret, or send \"\", to keep the stored secret within\nthe same provider family (public and private Azure DNS share credentials; switching\nbetween AXFR and Azure drops the old secret). Only unsigned AXFR permits clear_secret.\nThe zone syncs again on the next periodic run.",
                 "consumes": [
                     "application/json"
                 ],
@@ -14874,7 +14874,7 @@
                     ]
                 },
                 "secret": {
-                    "description": "Secret is the write-only base64 TSIG key for AXFR or the required Azure\nclient secret. On update, omit it or send \"\" to keep the stored secret.",
+                    "description": "Secret is the write-only base64 TSIG key for AXFR or the required Azure\nclient secret. On update, omit it or send \"\" to keep the stored secret\nwithin the same provider family (public and private Azure DNS share\ncredentials); switching between AXFR and Azure drops the stored secret.",
                     "type": "string"
                 },
                 "sync_interval_minutes": {

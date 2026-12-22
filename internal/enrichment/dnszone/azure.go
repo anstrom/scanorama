@@ -6,20 +6,28 @@ import (
 	"fmt"
 	"math"
 	"net/netip"
+	"time"
 
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/enrichment/azuredns"
 )
 
+const defaultAzureSyncTimeout = 2 * time.Minute
+
 // AzureSyncer reads public and private Azure DNS zones through ARM.
 type AzureSyncer struct {
-	newClient  func(azuredns.Config) (*azuredns.Client, error)
-	maxRecords int
+	newClient   func(azuredns.Config) (*azuredns.Client, error)
+	maxRecords  int
+	syncTimeout time.Duration
 }
 
 // NewAzureSyncer returns a syncer using Azure's default endpoints.
 func NewAzureSyncer() *AzureSyncer {
-	return &AzureSyncer{newClient: azuredns.NewClient, maxRecords: MaxZoneRecords}
+	return &AzureSyncer{
+		newClient:   azuredns.NewClient,
+		maxRecords:  MaxZoneRecords,
+		syncTimeout: defaultAzureSyncTimeout,
+	}
 }
 
 func azureConfig(zone *db.DNSZoneWithSecret) (azuredns.Config, error) {
@@ -54,6 +62,11 @@ func (s *AzureSyncer) Validate(zone *db.DNSZoneWithSecret) error {
 
 // Sync always reads the full zone. Azure record edits can leave the SOA serial unchanged.
 func (s *AzureSyncer) Sync(ctx context.Context, zone *db.DNSZoneWithSecret) (*SyncResult, error) {
+	if s.syncTimeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, s.syncTimeout)
+		defer cancel()
+	}
 	cfg, err := azureConfig(zone)
 	if err != nil {
 		return nil, err
