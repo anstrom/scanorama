@@ -240,9 +240,6 @@ func (r *ProfileRepository) CreateProfile(ctx context.Context, input CreateProfi
 	if input.ScanType == "" {
 		return nil, fmt.Errorf("scan_type is required")
 	}
-	if input.Ports == "" {
-		return nil, fmt.Errorf("ports is required")
-	}
 
 	// Marshal options to JSON.
 	var optionsJSON []byte

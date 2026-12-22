@@ -222,6 +222,19 @@ func TestCreateProfile_Unit(t *testing.T) {
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 
+	// Empty ports run nmap's default set. Clone copies them from such a profile.
+	t.Run("no ports is accepted", func(t *testing.T) {
+		db, mock := newMockDB(t)
+		mock.ExpectExec(`INSERT INTO scan_profiles`).
+			WillReturnResult(sqlmock.NewResult(1, 1))
+
+		profile, err := NewProfileRepository(db).CreateProfile(context.Background(),
+			CreateProfileInput{Name: "Defaults", ScanType: "connect"})
+		require.NoError(t, err)
+		assert.Empty(t, profile.Ports)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
 	t.Run("empty name returns validation error without hitting DB", func(t *testing.T) {
 		db, _ := newMockDB(t)
 		_, err := NewProfileRepository(db).CreateProfile(context.Background(),
