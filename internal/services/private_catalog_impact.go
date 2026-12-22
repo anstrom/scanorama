@@ -65,7 +65,10 @@ func (s *PrivateCatalogService) previewImpact(
 		if err != nil {
 			return PrivateCatalogImpact{}, nil, privateInventoryError(ctx, "load stored host signals")
 		}
-		signals := privateProductSignals(&sig)
+		signals, err := EnrichProductSignals(ctx, id, &sig, s.banners)
+		if err != nil {
+			return PrivateCatalogImpact{}, nil, privateInventoryError(ctx, "load stored product evidence")
+		}
 		oldMatch, newMatch := privateProductDecision(before, signals), privateProductDecision(after, signals)
 		manual := source == string(devicetype.SourceManual)
 		impact.record(oldMatch != newMatch, id != target, manual)
@@ -109,12 +112,26 @@ func (s *PrivateCatalogService) Lookup(ctx context.Context, hostID uuid.UUID) (P
 	snapshot := s.store.Snapshot()
 	signal, source, err := s.hosts.LoadDeviceTypeSignals(ctx, hostID)
 	if err != nil {
-		return PrivateCatalogLookup{}, fmt.Errorf("load product signals for host: %w", err)
+		if scanerrors.IsNotFound(err) {
+			return PrivateCatalogLookup{}, scanerrors.ErrNotFoundWithID("host", hostID.String())
+		}
+		return PrivateCatalogLookup{}, privateLookupError(ctx)
+	}
+	signals, err := EnrichProductSignals(ctx, hostID, &signal, s.banners)
+	if err != nil {
+		return PrivateCatalogLookup{}, privateLookupError(ctx)
 	}
 	return PrivateCatalogLookup{
-		Revision: snapshot.Revision, Match: privateProductDecision(snapshot.Catalog, privateProductSignals(&signal)),
+		Revision: snapshot.Revision, Match: privateProductDecision(snapshot.Catalog, signals),
 		Manual: source == string(devicetype.SourceManual),
 	}, nil
+}
+
+func privateLookupError(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return errors.New("load stored product evidence for host failed")
 }
 
 func privateProductDecision(catalog *products.Catalog, signals products.Signals) PrivateProductMatch {
@@ -124,7 +141,7 @@ func privateProductDecision(catalog *products.Catalog, signals products.Signals)
 	}
 }
 
-func privateProductSignals(signal *devicetype.Signals) products.Signals {
+func storedProductSignals(signal *devicetype.Signals) products.Signals {
 	signals := products.Signals{
 		"mac_vendor": {signal.Vendor}, "os_text": {signal.OSName},
 		"os_family": {signal.OSFamily}, "os_class": {signal.OSDeviceClass},

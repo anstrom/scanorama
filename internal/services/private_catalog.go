@@ -127,18 +127,22 @@ type pendingPrivatePreview struct {
 // supply an authenticated principal/session key and enforce authorization and
 // explicit write opt-in before invoking Confirm.
 type PrivateCatalogService struct {
-	store *products.Store
-	hosts privateCatalogHosts
-	now   func() time.Time
+	store   *products.Store
+	hosts   privateCatalogHosts
+	banners productBanners
+	now     func() time.Time
 
 	mu      sync.Mutex
 	pending map[string]pendingPrivatePreview
 }
 
 // NewPrivateCatalogService creates a service around an initialized catalog store.
-func NewPrivateCatalogService(store *products.Store, hosts privateCatalogHosts) *PrivateCatalogService {
+func NewPrivateCatalogService(
+	store *products.Store, hosts privateCatalogHosts, banners productBanners,
+) *PrivateCatalogService {
 	return &PrivateCatalogService{
-		store: store, hosts: hosts, now: time.Now, pending: make(map[string]pendingPrivatePreview),
+		store: store, hosts: hosts, banners: banners,
+		now: time.Now, pending: make(map[string]pendingPrivatePreview),
 	}
 }
 
