@@ -24,7 +24,9 @@ Rules name a signal, an operator, a pattern, and an evidence strength of
 literal patterns and `regex` for Go regular expressions. Generic packs require
 at least one rule. Product and platform records can also document knowledge
 without recognition rules, as in [Mill heaters](products/mill-heaters.yaml).
-A product's optional `platforms` list references platform IDs for documentation.
+A product's optional `platforms` list references the platform IDs it runs on. It adds no match
+evidence. When a host matches a platform and no product is resolved, the host's product match
+lists these products as `platform_candidates` so the owner can see which products share the platform.
 Recognition of ESP-IDF supplies evidence about the platform.
 
 Go callers use `ValidateDefinition` to check a file and `Load` to check a

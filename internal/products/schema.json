@@ -22,7 +22,7 @@
       "type": "array",
       "uniqueItems": true,
       "items": {"$ref": "#/$defs/id"},
-      "description": "Informational references to shared platform IDs."
+      "description": "Platform IDs this product runs on. Offered as candidates when only a platform matches."
     },
     "rules": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/rule"}}
   },
