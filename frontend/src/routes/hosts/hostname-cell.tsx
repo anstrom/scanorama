@@ -27,13 +27,13 @@ export function HostnameCell({
   const dnsName = source && DNS_NAME_SOURCES.has(source) ? displayName : undefined;
   const shown = dnsName || host.hostname;
   const title =
-    dnsName && host.hostname && host.hostname !== dnsName ? `Hostname: ${host.hostname}` : undefined;
+    dnsName && host.hostname && host.hostname !== dnsName ? `${dnsName}\nHostname: ${host.hostname}` : shown || displayName;
 
   if (!editable) {
     return (
       <span
         title={title}
-        className={cn("text-xs break-all", shown ? "text-text-secondary" : "text-text-muted italic")}
+        className={cn("block max-w-64 truncate text-xs", shown ? "text-text-secondary" : "text-text-muted italic")}
       >
         {shown || placeholder}
       </span>
@@ -41,6 +41,7 @@ export function HostnameCell({
   }
   return (
     <InlineEditText
+      className="max-w-64 [&>button:first-child]:truncate"
       value={host.hostname ?? ""}
       displayValue={dnsName}
       title={title}

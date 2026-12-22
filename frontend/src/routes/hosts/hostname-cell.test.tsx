@@ -36,7 +36,7 @@ describe("HostnameCell", () => {
       />,
     );
     const name = screen.getByText("scanorama.s6.synkope.io");
-    expect(name).toHaveAttribute("title", "Hostname: scanorama");
+    expect(name).toHaveAttribute("title", "scanorama.s6.synkope.io\nHostname: scanorama");
     expect(screen.queryByText("scanorama")).not.toBeInTheDocument();
   });
 
@@ -51,14 +51,14 @@ describe("HostnameCell", () => {
     expect(screen.queryByText("nas-mdns")).not.toBeInTheDocument();
   });
 
-  it("shows the DNS name when there is no hostname, without a tooltip", () => {
+  it("shows the DNS name when there is no hostname, with a tooltip", () => {
     render(
       <HostnameCell
         host={host({ display_name: "web.example.com", display_name_source: "cert" })}
         editable={false}
       />,
     );
-    expect(screen.getByText("web.example.com")).not.toHaveAttribute("title");
+    expect(screen.getByText("web.example.com")).toHaveAttribute("title", "web.example.com");
   });
 
   it("falls back to the display name as a placeholder", () => {
@@ -79,7 +79,7 @@ describe("HostnameCell", () => {
     );
     const shown = screen.getByRole("button", { name: "Edit" });
     expect(shown).toHaveTextContent("scanorama.s6.synkope.io");
-    expect(shown).toHaveAttribute("title", "Hostname: scanorama");
+    expect(shown).toHaveAttribute("title", "scanorama.s6.synkope.io\nHostname: scanorama");
 
     await userEvent.click(shown);
     const input = screen.getByRole("textbox");
