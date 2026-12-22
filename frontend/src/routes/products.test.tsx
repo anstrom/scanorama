@@ -1,18 +1,28 @@
-import { screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, expect, it, vi } from "vitest";
+import { useState } from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithRouter } from "../test/utils";
 import { ProductsPage } from "./products";
 import { ProductMatch } from "./hosts/product-match";
 
-const { catalog, host } = vi.hoisted(() => ({
-  catalog: vi.fn(),
-  host: vi.fn(),
-}));
+const { catalog, host, setProduct, clearProduct, setHook, can } = vi.hoisted(
+  () => ({
+    catalog: vi.fn(),
+    host: vi.fn(),
+    setProduct: vi.fn(),
+    clearProduct: vi.fn(),
+    setHook: vi.fn(),
+    can: vi.fn(),
+  }),
+);
 vi.mock("../api/hooks/use-products", () => ({
   useProducts: catalog,
   useHostProducts: host,
+  useSetHostProduct: setHook,
+  useClearHostProduct: () => ({ mutateAsync: clearProduct, isPending: false }),
 }));
+vi.mock("../lib/permissions", () => ({ useCan: can }));
 
 const product = { id: "model-1", name: "Player", signals: ["http_title"] };
 const platform = { id: "stack", name: "Stack", signals: ["http_server"] };
@@ -57,6 +67,10 @@ function setupDefaultMocks() {
     },
   });
   host.mockReturnValue({ data: empty });
+  setProduct.mockReset().mockResolvedValue({});
+  clearProduct.mockReset().mockResolvedValue(undefined);
+  setHook.mockReturnValue({ mutateAsync: setProduct, isPending: false });
+  can.mockReturnValue(true);
 }
 beforeEach(setupDefaultMocks);
 
@@ -240,4 +254,261 @@ it("shows no platform product list when nothing matched or a product resolved", 
   await renderWithRouter(<ProductMatch hostId="two" />);
   expect(screen.getByRole("link", { name: "Player" })).toBeVisible();
   expect(screen.queryByText("Products on this platform")).toBeNull();
+});
+
+describe("the user's answer about a host's product", () => {
+  const radio = {
+    id: "model-2",
+    name: "Radio",
+    manufacturer: "Beta",
+    platforms: ["stack"],
+  };
+  const resolved = {
+    ...empty,
+    product_id: product.id,
+    candidates: [product],
+  };
+  const onPlatform = {
+    ...empty,
+    platforms: [platform],
+    platform_candidates: [radio],
+  };
+  const answered = {
+    status: "confirmed",
+    product_id: "model-2",
+    product_name: "Radio",
+    manufacturer: "Beta",
+    reason: "label on the back",
+  };
+  const button = (name: string) => screen.getByRole("button", { name });
+  const noButton = (name: string | RegExp) =>
+    expect(screen.queryByRole("button", { name })).toBeNull();
+  const sent = (status: string, productId?: string, reason?: string) => ({
+    hostId: "one",
+    answer: { status, product_id: productId, reason },
+  });
+
+  async function show(data: object) {
+    host.mockReturnValue({ data });
+    const user = userEvent.setup();
+    await renderWithRouter(<ProductMatch hostId="one" />);
+    return user;
+  }
+
+  it("confirms an automatically matched product in one click", async () => {
+    const user = await show(resolved);
+    expect(screen.queryByText("Which product is this?")).toBeNull();
+    await user.click(button("Confirm Player"));
+    expect(setProduct).toHaveBeenCalledWith(sent("confirmed", "model-1"));
+  });
+
+  it("offers the other answers after rejecting a match", async () => {
+    const user = await show(resolved);
+    await user.click(button("Not this"));
+    expect(screen.getByText("Which product is this?")).toBeVisible();
+    await user.click(button("None of these"));
+    expect(setProduct).toHaveBeenCalledWith(sent("none"));
+  });
+
+  it("closes the choices on cancel", async () => {
+    const user = await show(resolved);
+    await user.click(button("Not this"));
+    await user.click(button("Cancel"));
+    expect(screen.queryByText("Which product is this?")).toBeNull();
+    expect(setProduct).not.toHaveBeenCalled();
+  });
+
+  it("confirms a platform candidate with a reason", async () => {
+    const user = await show(onPlatform);
+    await user.type(screen.getByLabelText("Reason (optional)"), "  seen it ");
+    await user.click(button("Confirm Radio"));
+    expect(setProduct).toHaveBeenCalledWith(
+      sent("confirmed", "model-2", "seen it"),
+    );
+  });
+
+  it("confirms one of several competing candidates", async () => {
+    const user = await show({
+      ...empty,
+      ambiguous: true,
+      candidates: [product, { ...product, id: "two", name: "Tuner" }],
+    });
+    await user.click(button("Confirm Tuner"));
+    expect(setProduct).toHaveBeenCalledWith(sent("confirmed", "two"));
+  });
+
+  it.each([
+    ["None of these", "none"],
+    ["Don't know", "unknown"],
+  ])("records %s", async (name, status) => {
+    const user = await show(empty);
+    await user.click(button(name));
+    expect(setProduct).toHaveBeenCalledWith(sent(status));
+  });
+
+  it("picks any product from the catalog", async () => {
+    const user = await show(empty);
+    const search = screen.getByRole("searchbox", {
+      name: "Search the product catalog",
+    });
+    expect(screen.queryByRole("list", { name: "Catalog results" })).toBeNull();
+
+    // Platforms and generic packs are not products.
+    await user.type(search, "stack");
+    expect(screen.getByText("No products match.")).toBeVisible();
+
+    await user.clear(search);
+    await user.type(search, "stereo");
+    const results = screen.getByRole("list", { name: "Catalog results" });
+    expect(within(results).getByText("Player")).toBeVisible();
+    await user.click(button("Confirm Player"));
+    expect(setProduct).toHaveBeenCalledWith(sent("confirmed", "model-1"));
+  });
+
+  it("lists a limited number of catalog hits", async () => {
+    const { data } = catalog();
+    catalog.mockReturnValue({
+      data: {
+        ...data,
+        products: Array.from({ length: 11 }, (_, i) => ({
+          ...data.products[0],
+          id: `model-${i}`,
+          name: `Model ${i}`,
+        })),
+      },
+    });
+    const user = await show(empty);
+    await user.type(screen.getByRole("searchbox"), "model");
+    expect(screen.getAllByRole("listitem")).toHaveLength(8);
+    expect(screen.getByText(/3 more/)).toBeVisible();
+  });
+
+  it.each([
+    [{ isLoading: true }, null],
+    [{ isError: true }, "Could not load the product catalog."],
+  ])("handles a catalog that is not available", async (result, message) => {
+    catalog.mockReturnValue(result);
+    const user = await show(empty);
+    await user.type(screen.getByRole("searchbox"), "a");
+    if (message) expect(screen.getByText(message)).toBeVisible();
+    else expect(document.querySelector(".animate-pulse")).not.toBeNull();
+    expect(button("None of these")).toBeEnabled();
+  });
+
+  it("shows a saved answer beside the unchanged match", async () => {
+    await show({ ...resolved, user_product: answered });
+    const answer = screen.getByRole("group", { name: "Your answer" });
+    expect(within(answer).getByRole("link", { name: "Radio" })).toHaveAttribute(
+      "href",
+      "/products?id=model-2",
+    );
+    expect(within(answer).getByText("label on the back")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Player" })).toBeVisible();
+    noButton(/^Confirm /);
+    noButton("Not this");
+  });
+
+  it.each([
+    [{ status: "none", product_id: "", product_name: "" }, "None of these"],
+    [{ status: "unknown", product_id: "", product_name: "" }, "Unknown"],
+    [
+      { status: "confirmed", product_id: "gone", product_name: "" },
+      "gone (not in the catalog)",
+    ],
+  ])("names the saved answer %o", async (saved, text) => {
+    await show({
+      ...empty,
+      user_product: { ...saved, manufacturer: "", reason: "" },
+    });
+    const answer = screen.getByRole("group", { name: "Your answer" });
+    expect(answer).toHaveTextContent(text);
+  });
+
+  it("changes a saved answer", async () => {
+    const user = await show({ ...onPlatform, user_product: answered });
+    expect(screen.queryByText("Which product is this?")).toBeNull();
+    await user.click(button("Change"));
+    // The current answer needs no second confirmation.
+    noButton("Confirm Radio");
+    // The saved reason is kept unless the user edits it.
+    expect(screen.getByLabelText("Reason (optional)")).toHaveValue(
+      "label on the back",
+    );
+    await user.click(button("Don't know"));
+    expect(setProduct).toHaveBeenCalledWith(
+      sent("unknown", undefined, "label on the back"),
+    );
+    expect(screen.queryByText("Which product is this?")).toBeNull();
+  });
+
+  it("clears a saved answer", async () => {
+    const user = await show({ ...empty, user_product: answered });
+    await user.click(button("Clear"));
+    expect(clearProduct).toHaveBeenCalledWith("one");
+  });
+
+  it("hides every write control from readers", async () => {
+    can.mockReturnValue(false);
+    await show({
+      ...onPlatform,
+      candidates: [product],
+      user_product: answered,
+    });
+    expect(screen.getByText("label on the back")).toBeVisible();
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.queryByRole("searchbox")).toBeNull();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(can).toHaveBeenCalledWith("PUT", "/hosts/one/product");
+    expect(can).toHaveBeenCalledWith("DELETE", "/hosts/one/product");
+  });
+
+  it("hides write controls from readers before any answer", async () => {
+    can.mockReturnValue(false);
+    await show(resolved);
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("disables controls while saving", async () => {
+    setHook.mockReturnValue({ mutateAsync: setProduct, isPending: true });
+    await show(onPlatform);
+    for (const name of ["Confirm Radio", "None of these", "Don't know"]) {
+      expect(button(name)).toBeDisabled();
+    }
+  });
+
+  it("reports a failed save and keeps the reason", async () => {
+    setProduct.mockRejectedValue(new Error("host not found"));
+    const user = await show(empty);
+    const reason = screen.getByLabelText("Reason (optional)");
+    await user.type(reason, "kept");
+    await user.click(button("None of these"));
+    expect(await screen.findByText("host not found")).toBeVisible();
+    expect(reason).toHaveValue("kept");
+  });
+
+  it("reports a failed clear", async () => {
+    clearProduct.mockRejectedValue(new Error("not cleared"));
+    const user = await show({ ...empty, user_product: answered });
+    await user.click(button("Clear"));
+    expect(await screen.findByText("not cleared")).toBeVisible();
+  });
+
+  it("does not carry a typed reason to another host", async () => {
+    function Switcher() {
+      const [id, setId] = useState("one");
+      return (
+        <>
+          <button type="button" onClick={() => setId("two")}>
+            next host
+          </button>
+          <ProductMatch hostId={id} />
+        </>
+      );
+    }
+    const user = userEvent.setup();
+    await renderWithRouter(<Switcher />);
+    await user.type(screen.getByLabelText("Reason (optional)"), "for one");
+    await user.click(button("next host"));
+    expect(screen.getByLabelText("Reason (optional)")).toHaveValue("");
+  });
 });

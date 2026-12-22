@@ -2,10 +2,19 @@ import { waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { renderHookWithQuery } from "../../test/utils";
 import { api } from "../client";
-import { useHostProducts, useProducts } from "./use-products";
+import {
+  useClearHostProduct,
+  useHostProducts,
+  useProducts,
+  useSetHostProduct,
+} from "./use-products";
 
-vi.mock("../client", () => ({ api: { GET: vi.fn() } }));
+vi.mock("../client", () => ({
+  api: { GET: vi.fn(), PUT: vi.fn(), DELETE: vi.fn() },
+}));
 const get = vi.mocked(api.GET);
+const put = vi.mocked(api.PUT);
+const del = vi.mocked(api.DELETE);
 const ok = (data: unknown) =>
   Promise.resolve({ data, error: undefined, response: new Response() });
 const fail = () =>
@@ -43,6 +52,48 @@ describe("product queries", () => {
     );
     await waitFor(() =>
       expect(host.result.current.error?.message).toBe("Unavailable"),
+    );
+  });
+});
+
+describe("host product answers", () => {
+  const key = ["hosts", "one", "products"];
+  const answer = { status: "confirmed" as const, product_id: "device" };
+
+  it("saves an answer and refreshes that host's match", async () => {
+    put.mockReturnValueOnce(ok({ status: "confirmed" }) as never);
+    const { result, queryClient } = renderHookWithQuery(useSetHostProduct);
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+    const saved = await result.current.mutateAsync({ hostId: "one", answer });
+    expect(saved).toEqual({ status: "confirmed" });
+    expect(put).toHaveBeenCalledWith("/hosts/{id}/product", {
+      params: { path: { id: "one" } },
+      body: answer,
+    });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: key });
+  });
+
+  it("clears an answer and refreshes that host's match", async () => {
+    del.mockReturnValueOnce(ok(undefined) as never);
+    const { result, queryClient } = renderHookWithQuery(useClearHostProduct);
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+    await result.current.mutateAsync("one");
+    expect(del).toHaveBeenCalledWith("/hosts/{id}/product", {
+      params: { path: { id: "one" } },
+    });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: key });
+  });
+
+  it("reports failures", async () => {
+    put.mockReturnValueOnce(fail() as never);
+    del.mockReturnValueOnce(fail() as never);
+    const set = renderHookWithQuery(useSetHostProduct);
+    const clear = renderHookWithQuery(useClearHostProduct);
+    await expect(
+      set.result.current.mutateAsync({ hostId: "one", answer }),
+    ).rejects.toThrow("Unavailable");
+    await expect(clear.result.current.mutateAsync("one")).rejects.toThrow(
+      "Unavailable",
     );
   });
 });
