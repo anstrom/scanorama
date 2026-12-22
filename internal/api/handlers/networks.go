@@ -863,6 +863,7 @@ func (h *NetworkHandler) ListNetworkExclusions(w http.ResponseWriter, r *http.Re
 //	@Failure	400 {object} ErrorResponse
 //	@Failure	401 {object} ErrorResponse
 //	@Failure	404 {object} ErrorResponse
+//	@Failure	409 {object} ErrorResponse
 //	@Failure	500 {object} ErrorResponse
 //	@Security	ApiKeyAuth
 //	@Router	/networks/{networkId}/exclusions [post]
@@ -943,6 +944,7 @@ func (h *NetworkHandler) ListGlobalExclusions(w http.ResponseWriter, r *http.Req
 //	@Success	201 {object} db.NetworkExclusion
 //	@Failure	400 {object} ErrorResponse
 //	@Failure	401 {object} ErrorResponse
+//	@Failure	409 {object} ErrorResponse
 //	@Failure	500 {object} ErrorResponse
 //	@Security	ApiKeyAuth
 //	@Router	/exclusions [post]

@@ -158,6 +158,9 @@ func (r *NetworkRepository) InsertExclusion(
 	)
 
 	if err != nil {
+		if pq.As(err, pqerror.UniqueViolation) != nil {
+			return nil, apierrors.NewScanError(apierrors.CodeConflict, fmt.Sprintf("%s is already excluded", cidr))
+		}
 		return nil, sanitizeDBError("insert exclusion", err)
 	}
 
