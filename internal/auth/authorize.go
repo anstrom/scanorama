@@ -50,6 +50,14 @@ func RoleAllows(role, method, path string) bool {
 	if adminOnlyPath(path) {
 		return role == RoleAdmin
 	}
+	if method == http.MethodPost {
+		switch path {
+		case "/private-catalog/preview":
+			return true
+		case "/private-catalog/confirm":
+			return role == RoleAdmin
+		}
+	}
 	action := actionForMethod(method)
 	if action == PermissionRead {
 		return true

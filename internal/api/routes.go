@@ -240,6 +240,7 @@ func (s *Server) setupLiveRoutes(api *mux.Router, hm *apihandlers.HandlerManager
 
 // setupSystemRoutes registers health, status, and metrics endpoints.
 func (s *Server) setupSystemRoutes(api *mux.Router) {
+	s.setupPrivateCatalogRoutes(api)
 	api.HandleFunc("/liveness", s.livenessHandler).Methods("GET")
 	api.HandleFunc("/health", s.healthHandler).Methods("GET")
 	api.HandleFunc("/status", s.statusHandler).Methods("GET")

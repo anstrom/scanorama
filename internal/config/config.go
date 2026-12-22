@@ -221,6 +221,9 @@ type APIConfig struct {
 	AuthEnabled bool     `yaml:"auth_enabled" json:"auth_enabled"`
 	APIKeys     []string `yaml:"api_keys" json:"api_keys"`
 
+	// AllowCatalogWrites permits authenticated private catalog confirmations.
+	AllowCatalogWrites bool `yaml:"allow_catalog_writes" json:"allow_catalog_writes"`
+
 	// OIDC signs web UI users in through an OpenID Connect provider
 	// (e.g. Microsoft Entra ID). Needs auth_enabled.
 	OIDC OIDCConfig `yaml:"oidc" json:"oidc"`
