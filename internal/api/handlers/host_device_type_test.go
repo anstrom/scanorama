@@ -266,3 +266,9 @@ func TestHostHandler_ExportHosts_IncludesDeviceType(t *testing.T) {
 	require.Len(t, rows, 1)
 	assert.Equal(t, "printer", rows[0]["device_type"])
 }
+
+// The device type and OS overrides and the product answer share this check.
+func TestValidateOverrideReason_RejectsNUL(t *testing.T) {
+	_, err := validateOverrideReason("a\x00b")
+	assert.ErrorContains(t, err, "NUL")
+}

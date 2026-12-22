@@ -659,10 +659,14 @@ const reasonKey = "reason"
 // or OS.
 const maxOverrideReasonLength = 500
 
-// validateOverrideReason trims a manual override's reason and checks its
-// length.
+// validateOverrideReason trims a manual override's reason and checks that it
+// can be stored: within the length limit and without NUL characters, which
+// PostgreSQL text cannot hold.
 func validateOverrideReason(reason string) (string, error) {
 	reason = strings.TrimSpace(reason)
+	if strings.ContainsRune(reason, 0) {
+		return "", fmt.Errorf("reason must not contain NUL characters")
+	}
 	if utf8.RuneCountInString(reason) > maxOverrideReasonLength {
 		return "", fmt.Errorf("reason too long (max %d characters)", maxOverrideReasonLength)
 	}
