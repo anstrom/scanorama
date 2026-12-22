@@ -465,6 +465,13 @@ type Host struct {
 	// DeviceTypeEvidence is the JSON array of devicetype.Evidence behind an
 	// inferred type; NULL for manual and not yet classified hosts.
 	DeviceTypeEvidence JSONB `db:"device_type_evidence" json:"device_type_evidence,omitempty"`
+	// The user's product answer. The fields only let SELECT * scan a hosts
+	// row: read them with GetHostProductConfirmation. They stay out of host
+	// JSON so the annotation is served only with the product match.
+	ProductConfirmationStatus *string    `db:"product_confirmation_status" json:"-"`
+	ProductConfirmationID     *string    `db:"product_confirmation_id" json:"-"`
+	ProductConfirmationReason *string    `db:"product_confirmation_reason" json:"-"`
+	ProductConfirmedAt        *time.Time `db:"product_confirmed_at" json:"-"`
 }
 
 // GetOSFingerprint returns the OS fingerprint information.
