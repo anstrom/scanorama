@@ -387,3 +387,24 @@ describe("GroupsPage — open drawer follows the server data", () => {
     expect(within(drawer).getByText("Edited description")).toBeInTheDocument();
   });
 });
+
+describe("GroupsPage — drawer Escape", () => {
+  it("closes the drawer", async () => {
+    render(<GroupsPage />);
+    await userEvent.click(screen.getByText("Production"));
+    await userEvent.keyboard("{Escape}");
+
+    expect(screen.queryByRole("dialog", { name: "Group details" })).not.toBeInTheDocument();
+  });
+
+  it("closes the edit modal first and keeps the drawer", async () => {
+    markSignedIn({ display_name: "Ada", auth_method: "oidc", role: "admin" });
+    render(<GroupsPage />);
+    await userEvent.click(screen.getByText("Production"));
+    await userEvent.click(screen.getByRole("button", { name: "Edit group" }));
+    await userEvent.keyboard("{Escape}");
+
+    expect(screen.queryByRole("dialog", { name: "Edit group" })).not.toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Group details" })).toBeInTheDocument();
+  });
+});

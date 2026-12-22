@@ -3,6 +3,7 @@ import { Plus, Pencil, Trash2, X, SlidersHorizontal, Copy } from "lucide-react";
 import { SortHeader } from "../components/sort-header";
 import type { SortOrder } from "../components/sort-header";
 import { Button } from "../components/button";
+import { DetailDrawer } from "../components/detail-drawer";
 import { useProfile, useProfiles, useDeleteProfile, useCloneProfile, useProfileStats } from "../api/hooks/use-profiles";
 import { useToast } from "../components/toast-provider";
 import { Skeleton, PaginationBar } from "../components";
@@ -178,25 +179,7 @@ function ProfileDetailPanel({
 
   return (
     <>
-      {/* Backdrop */}
-      <div
-        className="fixed inset-0 bg-black/40 z-40"
-        onClick={onClose}
-        aria-hidden="true"
-      />
-
-      {/* Panel */}
-      <div
-        role="dialog"
-        aria-label="Profile details"
-        className={cn(
-          "fixed top-0 right-0 bottom-0 z-50",
-          "w-full max-w-110",
-          "bg-surface border-l border-border",
-          "flex flex-col overflow-hidden",
-          "shadow-xl",
-        )}
-      >
+      <DetailDrawer label="Profile details" onClose={onClose}>
         {/* Header */}
         <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-border shrink-0">
           <div className="flex flex-col gap-1.5 min-w-0">
@@ -272,6 +255,12 @@ function ProfileDetailPanel({
             {showCloneDialog && (
               <form
                 onSubmit={(e) => void handleClone(e)}
+                onKeyDown={(e) => {
+                  // Escape here cancels the fork, not the whole drawer.
+                  if (e.key !== "Escape") return;
+                  e.preventDefault();
+                  setShowCloneDialog(false);
+                }}
                 className="flex items-center gap-2 w-full mt-1"
               >
                 <input
@@ -426,7 +415,7 @@ function ProfileDetailPanel({
             </div>
           </section>
         </div>
-      </div>
+      </DetailDrawer>
 
       {/* Edit modal -- rendered outside the panel div so z-index stacking works */}
       {showEditModal && (
