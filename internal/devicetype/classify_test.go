@@ -236,17 +236,17 @@ func TestClassify_EveryTypeHasRules(t *testing.T) {
 			reachable[k] = true
 		}
 	}
-	for _, r := range vendorRules {
-		collect(r.add)
+	for _, r := range rules.Vendor {
+		collect(r.Add)
 	}
-	for _, r := range textRules {
-		collect(r.add)
+	for _, r := range rules.Text {
+		collect(r.Add)
 	}
-	for _, w := range portRules {
+	for _, w := range rules.Port {
 		collect(w)
 	}
-	for _, r := range hostnameRules {
-		collect(r.add)
+	for _, r := range rules.Hostname {
+		collect(r.Add)
 	}
 	for _, typ := range All() {
 		if typ == Unknown {
@@ -285,7 +285,7 @@ func TestClassify_SignalsCountOnce(t *testing.T) {
 	twice := Classify(Signals{OpenPorts: ports(tcp(9100), tcp(9100), cat(631, "printing"), cat(515, "printing"))})
 	// Port 9100 twice counts once. The printing category adds nothing: both
 	// of its ports have a printer rule at least as strong (#1416).
-	assert.Equal(t, once.Scores[Printer]+portRules["631/tcp"][Printer]+portRules["515/tcp"][Printer],
+	assert.Equal(t, once.Scores[Printer]+rules.Port["631/tcp"][Printer]+rules.Port["515/tcp"][Printer],
 		twice.Scores[Printer])
 
 	multi := Classify(Signals{Hostnames: names("printer-1", "printer-1.lan", "PRINTER-1.local")})
@@ -295,7 +295,7 @@ func TestClassify_SignalsCountOnce(t *testing.T) {
 func TestClassify_CategoryNormalisation(t *testing.T) {
 	for _, c := range []string{"smart-home", "Smart Home", "smart_home"} {
 		got := Classify(Signals{OpenPorts: ports(cat(12345, c))})
-		assert.Equal(t, categoryRules["smart_home"][SmartHome], got.Scores[SmartHome], c)
+		assert.Equal(t, rules.Category["smart_home"][SmartHome], got.Scores[SmartHome], c)
 	}
 	got := Classify(Signals{OpenPorts: ports(cat(12345, "something-new"))})
 	assert.Empty(t, got.Scores, "unknown categories are ignored")
@@ -682,8 +682,8 @@ func TestClassify_NamedAfterProduct(t *testing.T) {
 // of its port rule and its category, never both, and a category still counts
 // once per host.
 func TestClassify_PortScoresRuleOrCategory(t *testing.T) {
-	camera := categoryRules["camera"][Camera]
-	rule := portRules["37777/tcp"][Camera]
+	camera := rules.Category["camera"][Camera]
+	rule := rules.Port["37777/tcp"][Camera]
 	require.Greater(t, rule, camera)
 
 	got := Classify(Signals{OpenPorts: ports(cat(37777, "camera"))})
@@ -695,7 +695,7 @@ func TestClassify_PortScoresRuleOrCategory(t *testing.T) {
 
 	// A category stronger than the port's rule adds the difference.
 	got = Classify(Signals{OpenPorts: ports(cat(8554, "camera")), Hostnames: names("cam01")})
-	ruleRTSP := portRules["8554/tcp"][Camera]
+	ruleRTSP := rules.Port["8554/tcp"][Camera]
 	assert.Equal(t, 45+camera, got.Scores[Camera])
 	assert.Contains(t, got.Evidence, Evidence{Source: EvidencePort, Detail: "8554/tcp", Points: ruleRTSP})
 	assert.Contains(t, got.Evidence, Evidence{Source: EvidencePortCategory, Detail: "camera",
@@ -756,15 +756,15 @@ func TestClassify_RandomHighPorts(t *testing.T) {
 			ports(Port{Number: 37777, Protocol: "tcp", Category: "camera", Service: "dvr"}),
 			high(33001, 33002, 33003, 33004, 33005)...,
 		)})
-		assert.Equal(t, portRules["37777/tcp"][Camera], got.Scores[Camera])
+		assert.Equal(t, rules.Port["37777/tcp"][Camera], got.Scores[Camera])
 	})
 	t.Run("fewer than five random ports count", func(t *testing.T) {
 		got := Classify(Signals{OpenPorts: append(ports(cat(37777, "camera")), high(33001, 33002, 33003)...)})
-		assert.Equal(t, portRules["37777/tcp"][Camera], got.Scores[Camera])
+		assert.Equal(t, rules.Port["37777/tcp"][Camera], got.Scores[Camera])
 	})
 	t.Run("ports above the range are not random", func(t *testing.T) {
 		got := Classify(Signals{OpenPorts: append(ports(tcp(62078)), high(33001, 33002, 33003, 33004, 33005)...)})
-		assert.Equal(t, portRules["62078/tcp"][Phone], got.Scores[Phone])
+		assert.Equal(t, rules.Port["62078/tcp"][Phone], got.Scores[Phone])
 	})
 }
 

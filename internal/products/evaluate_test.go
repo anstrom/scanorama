@@ -166,8 +166,16 @@ func TestEvaluateLeavesQualifyingSiblingsUnresolved(t *testing.T) {
 	proposal, err := baseline.WithDefinition(proposalPath, productProposal(
 		"  - {signal: os_text, operator: contains, pattern: DiskStation, strength: strong}\n"))
 	require.NoError(t, err)
-	result := proposal.Evaluate(Signals{"os_text": {"Synology DiskStation"}})
+	const name = "Synology DiskStation"
+	input := devicetype.Signals{OSName: name, OSManual: true}
+	before := devicetype.Classify(input)
+	result := proposal.Evaluate(Signals{"os_text": {name}})
 	assert.True(t, result.Ambiguous)
 	assert.Empty(t, result.ProductID)
 	assert.Equal(t, []string{"synology-dsm", "synthetic-product"}, matchIDs(result.ProductCandidates))
+
+	// Both products qualify and two keywords hit the same trusted text row.
+	// That row still contributes exactly once to the type decision.
+	assert.Equal(t, map[devicetype.Type]int{devicetype.NAS: 55}, before.Scores)
+	assert.Equal(t, before, devicetype.Classify(input))
 }

@@ -8,6 +8,7 @@ import (
 	"unicode"
 
 	"github.com/anstrom/scanorama/internal/oui"
+	"github.com/anstrom/scanorama/internal/productrules"
 )
 
 // Threshold is the minimum score the best type needs; below it the host is
@@ -138,30 +139,30 @@ type compiledRule struct {
 }
 
 var (
-	compiledVendorRules   = compileKeywordRules(vendorRules)
-	compiledTextRules     = compileKeywordRules(textRules)
-	compiledModelRules    = compilePatternRules(mdnsModelRules)
-	compiledHostnameRules = compilePatternRules(hostnameRules)
-	compiledTitleRules    = compileKeywordRules(titleRules)
+	compiledVendorRules   = compileKeywordRules(rules.Vendor)
+	compiledTextRules     = compileKeywordRules(rules.Text)
+	compiledModelRules    = compilePatternRules(rules.MDNSModel)
+	compiledHostnameRules = compilePatternRules(rules.Hostname)
+	compiledTitleRules    = compileKeywordRules(rules.Title)
 )
 
-func compileKeywordRules(rules []keywordRule) []compiledRule {
+func compileKeywordRules(rules []productrules.KeywordRule) []compiledRule {
 	out := make([]compiledRule, 0, len(rules))
 	for _, r := range rules {
-		quoted := make([]string, len(r.keywords))
-		for i, k := range r.keywords {
+		quoted := make([]string, len(r.Keywords))
+		for i, k := range r.Keywords {
 			quoted[i] = regexp.QuoteMeta(k)
 		}
 		re := regexp.MustCompile(`(?i)(?:^|\W)(?:` + strings.Join(quoted, "|") + `)(?:\W|$)`)
-		out = append(out, compiledRule{re: re, add: r.add})
+		out = append(out, compiledRule{re: re, add: r.Add})
 	}
 	return out
 }
 
-func compilePatternRules(rules []patternRule) []compiledRule {
+func compilePatternRules(rules []productrules.PatternRule) []compiledRule {
 	out := make([]compiledRule, 0, len(rules))
 	for _, r := range rules {
-		out = append(out, compiledRule{re: regexp.MustCompile(`(?i)` + r.pattern), add: r.add})
+		out = append(out, compiledRule{re: regexp.MustCompile(`(?i)` + r.Pattern), add: r.Add})
 	}
 	return out
 }
@@ -337,13 +338,13 @@ func osPortEvidence(s Signals) portEvidence {
 func scoreOS(t *tally, s Signals, openWrt bool) {
 	raw := newTally()
 	scoreText(raw, EvidenceOSGuess, withoutOpenWrt(s.OSName, openWrt), percent)
-	if w, ok := osClassRules[strings.ToLower(strings.TrimSpace(s.OSDeviceClass))]; ok {
+	if w, ok := rules.OSClass[strings.ToLower(strings.TrimSpace(s.OSDeviceClass))]; ok {
 		raw.add(EvidenceOSGuess, "", w, percent)
 	}
 	fam := strings.ToLower(strings.TrimSpace(s.OSFamily))
-	// Cisco IOS, not Apple iOS; textRules already scored "cisco ios".
+	// Cisco IOS, not Apple iOS; rules.Text already scored "cisco ios".
 	if fam != "ios" || !strings.Contains(strings.ToLower(s.OSName), "cisco") {
-		if w, ok := osFamilyRules[fam]; ok {
+		if w, ok := rules.OSFamily[fam]; ok {
 			raw.add(EvidenceOSGuess, "", w, percent)
 		}
 	}
@@ -434,18 +435,18 @@ func scoreSysObjectID(t *tally, oid string) {
 	if oid == "" {
 		return
 	}
-	var best *oidRule
-	for i := range oidRules {
-		r := &oidRules[i]
-		if oid != r.prefix && !strings.HasPrefix(oid, r.prefix+".") {
+	var best *productrules.OIDRule
+	for i := range rules.OID {
+		r := &rules.OID[i]
+		if oid != r.Prefix && !strings.HasPrefix(oid, r.Prefix+".") {
 			continue
 		}
-		if best == nil || len(r.prefix) > len(best.prefix) {
+		if best == nil || len(r.Prefix) > len(best.Prefix) {
 			best = r
 		}
 	}
 	if best != nil {
-		t.add(EvidenceSNMPOID, oid, best.add, percent)
+		t.add(EvidenceSNMPOID, oid, best.Add, percent)
 	}
 }
 
@@ -470,12 +471,12 @@ func scorePorts(t *tally, ports []Port) {
 	categories := make([]string, 0)
 	for _, p := range ports {
 		key := portKey(p)
-		rule := portRules[key]
+		rule := rules.Port[key]
 		if rule != nil {
 			t.add(EvidencePort, key, rule, percent)
 		}
 		cat := normaliseCategory(p.Category)
-		cw, ok := categoryRules[cat]
+		cw, ok := rules.Category[cat]
 		if !ok {
 			continue
 		}
@@ -492,7 +493,7 @@ func scorePorts(t *tally, ports []Port) {
 		}
 	}
 	for _, cat := range categories {
-		for typ, pts := range categoryRules[cat] {
+		for typ, pts := range rules.Category[cat] {
 			t.addPoints(EvidencePortCategory, cat, typ, pts-minRule[cat][typ])
 		}
 	}
@@ -561,7 +562,7 @@ func scoreMDNS(t *tally, services []string) {
 			continue
 		}
 		seen[key] = true
-		if w, ok := mdnsRules[key]; ok {
+		if w, ok := rules.MDNS[key]; ok {
 			t.add(EvidenceMDNS, key, w, percent)
 		}
 	}
@@ -569,7 +570,7 @@ func scoreMDNS(t *tally, services []string) {
 
 func scoreMDNSModel(t *tally, model string) {
 	model = strings.TrimSpace(model)
-	if kind, ok := macModels[strings.ToLower(model)]; ok {
+	if kind, ok := rules.MacModels[strings.ToLower(model)]; ok {
 		t.add(EvidenceMDNSModel, model, weights{kind: 90}, percent)
 		return
 	}
