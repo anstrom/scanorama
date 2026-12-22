@@ -30,6 +30,28 @@ export function useNetworks(params: NetworkListParams = {}) {
   });
 }
 
+const ALL_NETWORKS_PAGE_SIZE = 100; // the server's maximum
+
+/** Every network, inactive ones included, read page by page. */
+export function useAllNetworks() {
+  return useQuery({
+    queryKey: ["networks", "all"],
+    queryFn: async () => {
+      const networks: components["schemas"]["db.Network"][] = [];
+      for (let page = 1; ; page++) {
+        const { data, error } = await api.GET("/networks", {
+          params: {
+            query: { page, page_size: ALL_NETWORKS_PAGE_SIZE, show_inactive: true },
+          },
+        });
+        if (error) throw error;
+        networks.push(...(data?.data ?? []));
+        if (page >= (data?.pagination?.total_pages ?? 1)) return networks;
+      }
+    },
+  });
+}
+
 export function useNetwork(id: string) {
   return useQuery({
     queryKey: ["networks", id],

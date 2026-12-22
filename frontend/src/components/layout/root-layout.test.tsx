@@ -13,6 +13,7 @@ vi.mock("../../lib/use-ws", () => ({
 vi.mock("../../api/hooks/use-system", () => ({ useHealth: () => ({}) }));
 vi.mock("../../api/hooks/use-groups", () => ({ useGroups: () => ({ data: [] }) }));
 vi.mock("../../api/hooks/use-networks", () => ({
+  useAllNetworks: () => ({ data: [], isLoading: false }),
   useNetworks: () => ({ data: { data: [], pagination: { page: 1, page_size: 25, total_items: 0, total_pages: 1 } } }),
   useGlobalExclusions: () => ({ data: [] }),
   useDeleteExclusion: () => ({}),

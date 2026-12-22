@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Globe, Pencil, Plus, Trash2 } from "lucide-react";
 import { Button } from "../../components/button";
 import { useToast } from "../../components/toast-provider";
-import { useNetworks } from "../../api/hooks/use-networks";
+import { useAllNetworks } from "../../api/hooks/use-networks";
 import {
   useDeleteDNSZone,
   useDNSZones,
@@ -143,15 +143,15 @@ export function DNSZonesSection() {
 
   const { data, isLoading, isError, error } = useDNSZones();
   const zones = data ?? [];
-  const { data: networksData } = useNetworks({ page: 1, page_size: 100 });
+  const { data: networks } = useAllNetworks();
   const networkNames = useMemo(
     () =>
       new Map(
-        (networksData?.data ?? [])
+        (networks ?? [])
           .filter((n) => n.id)
           .map((n) => [n.id as string, n.name ?? n.cidr ?? ""]),
       ),
-    [networksData],
+    [networks],
   );
 
   const selected = selectedId ? (zones.find((z) => z.id === selectedId) ?? null) : null;

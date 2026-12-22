@@ -17,7 +17,7 @@ vi.mock("../../api/hooks/use-dns-zones", () => ({
 }));
 
 vi.mock("../../api/hooks/use-networks", () => ({
-  useNetworks: vi.fn(),
+  useAllNetworks: vi.fn(),
 }));
 
 import {
@@ -28,7 +28,7 @@ import {
   useDeleteDNSZone,
   useSyncDNSZone,
 } from "../../api/hooks/use-dns-zones";
-import { useNetworks } from "../../api/hooks/use-networks";
+import { useAllNetworks } from "../../api/hooks/use-networks";
 
 const mockUseDNSZones = vi.mocked(useDNSZones);
 const mockUseDNSZoneRecords = vi.mocked(useDNSZoneRecords);
@@ -36,7 +36,7 @@ const mockUseCreateDNSZone = vi.mocked(useCreateDNSZone);
 const mockUseUpdateDNSZone = vi.mocked(useUpdateDNSZone);
 const mockUseDeleteDNSZone = vi.mocked(useDeleteDNSZone);
 const mockUseSyncDNSZone = vi.mocked(useSyncDNSZone);
-const mockUseNetworks = vi.mocked(useNetworks);
+const mockUseAllNetworks = vi.mocked(useAllNetworks);
 
 // ── Fixtures ──────────────────────────────────────────────────────────────────
 
@@ -122,13 +122,12 @@ function setupDefaultMocks(zones: DNSZone[] = [axfrZone, azureZone]) {
     isLoading: false,
     isError: false,
   } as never);
-  mockUseNetworks.mockReturnValue({
-    data: {
-      data: [
-        { id: "net-1", name: "Office LAN", cidr: "10.0.0.0/24", is_active: true },
-        { id: "net-2", name: "Old Lab", cidr: "10.9.0.0/24", is_active: false },
-      ],
-    },
+  mockUseAllNetworks.mockReturnValue({
+    data: [
+      { id: "net-1", name: "Office LAN", cidr: "10.0.0.0/24", is_active: true },
+      { id: "net-2", name: "Old Lab", cidr: "10.9.0.0/24", is_active: false },
+    ],
+    isLoading: false,
   } as never);
   mockUseDNSZoneRecords.mockReturnValue({
     data: {
@@ -195,6 +194,12 @@ describe("DNSZonesSection list", () => {
     await renderWithRouter(<DNSZonesSection />);
     expect(screen.getByText("Home LAN")).toBeInTheDocument();
     expect(screen.queryByText(/Failed to load DNS zones/)).toBeNull();
+  });
+
+  it("names an inactive network a zone is scoped to", async () => {
+    setupDefaultMocks([{ ...axfrZone, network_id: "net-2" }]);
+    await renderWithRouter(<DNSZonesSection />);
+    expect(within(zoneRow("Home LAN")).getByText("Old Lab")).toBeInTheDocument();
   });
 
   it("renders provider, scope, sync status, interval and enabled state", async () => {
@@ -492,6 +497,39 @@ describe("DNSZoneModal", () => {
     expect(within(scope).getByRole("option", { name: "Global (all networks)" })).toBeInTheDocument();
     expect(within(scope).getByRole("option", { name: /Office LAN/ })).toBeInTheDocument();
     expect(within(scope).queryByRole("option", { name: /Old Lab/ })).toBeNull();
+  });
+
+  it("keeps and labels a scope on an inactive network", async () => {
+    setupDefaultMocks([{ ...axfrZone, network_id: "net-2" }]);
+    updateMutate.mockResolvedValue(axfrZone);
+    const dialog = await openEdit("Home LAN");
+    const scope = dialog.getByLabelText("Network scope");
+    expect(scope).toHaveValue("net-2");
+    expect(scope).toHaveDisplayValue("Old Lab (10.9.0.0/24) – inactive");
+
+    await userEvent.selectOptions(scope, "net-1");
+    await userEvent.selectOptions(scope, "net-2");
+    await userEvent.click(dialog.getByRole("button", { name: "Save changes" }));
+    expect(updateMutate).toHaveBeenCalledWith({
+      id: "zone-1",
+      body: expect.objectContaining({ network_id: "net-2" }),
+    });
+  });
+
+  it.each([
+    [true, "Loading network…"],
+    [false, "Unknown network"],
+  ])("never shows a scope it cannot name as Global (loading: %s)", async (isLoading, label) => {
+    mockUseAllNetworks.mockReturnValue({ data: undefined, isLoading } as never);
+    updateMutate.mockResolvedValue(axfrZone);
+    const dialog = await openEdit("Home LAN");
+    expect(dialog.getByLabelText("Network scope")).toHaveDisplayValue(label);
+
+    await userEvent.click(dialog.getByRole("button", { name: "Save changes" }));
+    expect(updateMutate).toHaveBeenCalledWith({
+      id: "zone-1",
+      body: expect.objectContaining({ network_id: "net-1" }),
+    });
   });
 
   it("validates before sending", async () => {

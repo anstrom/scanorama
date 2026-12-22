@@ -3,7 +3,7 @@ import { X } from "lucide-react";
 import { Button } from "../../components/button";
 import { useToast } from "../../components/toast-provider";
 import { useDialogDismiss } from "../../hooks/use-dialog-dismiss";
-import { useNetworks } from "../../api/hooks/use-networks";
+import { useAllNetworks } from "../../api/hooks/use-networks";
 import {
   useCreateDNSZone,
   useUpdateDNSZone,
@@ -79,10 +79,13 @@ export function DNSZoneModal({ zone, onClose }: DNSZoneModalProps) {
   const [form, setForm] = useState<DNSZoneFormState>(() => initialForm(zone));
   const [error, setError] = useState<string | null>(null);
 
-  const { data: networksData } = useNetworks({ page: 1, page_size: 100 });
-  const networks = (networksData?.data ?? []).filter(
+  const { data: allNetworks, isLoading: networksLoading } = useAllNetworks();
+  const networks = (allNetworks ?? []).filter(
     (n) => n.is_active || n.id === zone?.network_id,
   );
+  // Without an option of its own, a set scope would show as Global.
+  const scopeUnlisted =
+    form.networkId !== "" && !networks.some((n) => n.id === form.networkId);
 
   const create = useCreateDNSZone();
   const update = useUpdateDNSZone();
@@ -216,9 +219,15 @@ export function DNSZoneModal({ zone, onClose }: DNSZoneModalProps) {
                   className={inputClass}
                 >
                   <option value="">Global (all networks)</option>
+                  {scopeUnlisted && (
+                    <option value={form.networkId}>
+                      {networksLoading ? "Loading network…" : "Unknown network"}
+                    </option>
+                  )}
                   {networks.map((n) => (
                     <option key={n.id} value={n.id}>
                       {n.name ? `${n.name} (${n.cidr ?? ""})` : n.cidr}
+                      {!n.is_active && " – inactive"}
                     </option>
                   ))}
                 </select>

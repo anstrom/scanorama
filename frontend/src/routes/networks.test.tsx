@@ -15,6 +15,8 @@ vi.mock("@tanstack/react-router", async (importOriginal) => {
 
 vi.mock("../api/hooks/use-networks", () => ({
   useNetworks: vi.fn(),
+  // The DNS zones section names zone scopes from it.
+  useAllNetworks: () => ({ data: [], isLoading: false }),
   useNetworkExclusions: vi.fn(),
   useEnableNetwork: vi.fn(),
   useDisableNetwork: vi.fn(),
@@ -183,12 +185,9 @@ const mockUseDisableSchedule = vi.mocked(useDisableSchedule);
 const mockUseDeleteSchedule = vi.mocked(useDeleteSchedule);
 const mockUseRunSchedule = vi.mocked(useRunSchedule);
 
-// The networks table's latest query; the DNS zones section also lists
-// networks, with page_size 100, to name zone scopes.
+// The networks table's latest query.
 function lastNetworkTableQuery() {
-  const calls = mockUseNetworks.mock.calls.filter(
-    ([params]) => params?.page_size !== 100,
-  );
+  const { calls } = mockUseNetworks.mock;
   return calls[calls.length - 1][0];
 }
 
