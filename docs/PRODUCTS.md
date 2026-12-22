@@ -7,7 +7,8 @@ when authentication is enabled. With authentication disabled, both use only buil
 
 In a host's Overview, **Product match** shows which stored signals support each
 candidate. GET /api/v1/hosts/{id}/products returns the same evidence by signal
-name. A shared platform can match while the product remains unresolved. These
+name. A shared platform can match while the product remains unresolved. Then the
+products that run on that platform appear as candidates. These
 matches leave manual and automatic device types unchanged. The catalog version
 below tracks product rules independently of the [device type rules](../internal/productrules/README.md).
 Adding a type hint alone leaves this version unchanged.
