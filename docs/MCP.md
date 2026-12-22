@@ -14,10 +14,79 @@ other CLI commands.
 | Flag | Tools |
 |------|-------|
 | *(none)* | `list_hosts`, `get_host`, `list_unidentified_hosts`, `search_services`, `get_network_summary` (read only) |
+| *(authenticated reads)* | `list_private_rules`, `get_product_match`, `preview_private_rule` |
+| `--allow-catalog-writes` | adds `confirm_private_rule` when the client starts. The server also needs `api.allow_catalog_writes: true`. |
 | `--allow-writes` | adds `set_device_type`, `set_os`, `set_custom_name`, `add_tags`, `remove_tags`, `set_notes`, `reclassify` |
 | `--allow-scans` | adds `start_host_scan`, which sends traffic on the network |
 
 Without `--server`, `scanorama mcp` uses the API address from the config file.
+
+## Remember a product on this installation
+
+Use a manual device label for a single host. Use a private product rule when the same
+evidence should identify other devices too. Private matches appear in `get_product_match`
+and leave device-type labels unchanged. No GitHub account, checkout or submission is involved.
+Private rules stay out of public exports, generated docs and contribution drafts.
+Sharing a finding requires a separate opt-in and a sanitized contribution.
+
+For a fully local workflow, run Scanorama, the MCP client and a local model on your machine.
+A hosted model can receive rule text and other tool results even if you never publish them.
+Keep the API key in the client's environment or use `SCANORAMA_API_KEY_FILE`.
+All private tools, including previews, require `api.auth_enabled: true`. To allow saving,
+also enable `allow_catalog_writes: true` in the server's `api` configuration, restart the server
+and configure the MCP client to launch this command
+(adjust the address to your local server).
+
+```sh
+scanorama mcp --server http://127.0.0.1:8080 --allow-catalog-writes
+```
+
+Omit the flag to keep previews read-only. Neither `--allow-writes` nor `--allow-scans` permits
+catalog changes. Keep confirmation under manual approval in your client.
+
+1. Use `list_private_rules` for the current revision. Pick a stable ID starting with `local-`.
+2. Ask for a preview with action `upsert`, that revision, the intended host UUID in
+   `target_host`, and a `rule` containing the ID and complete YAML. For example, if your
+   confirmed studio players have a distinctive hostname prefix, try this definition.
+
+   ```yaml
+   schema_version: 1
+   kind: product
+   id: local-studio-player
+   manufacturer: Example
+   name: Studio player
+   provenance: Confirmed local naming convention
+   rules:
+     - signal: hostname
+       operator: prefix
+       pattern: studio-player-
+       strength: strong
+   ```
+
+3. Inspect the before and after rules and target match. Check `unrelated_affected` and
+   `manual_affected` for unintended matches before approving. Narrow the pattern and
+   preview again if needed. Counts reflect stored observations at preview time.
+4. After approval, `confirm_private_rule` takes only the preview handle. Check its action
+   and rule ID (or `rollback:catalog` or `disable-all:catalog`) against the preview. The handle expires in five
+   minutes and works once for the same caller. If the revision changes or the
+   handle expires, list the current rules and review a fresh preview.
+5. Verify with `get_product_match`. To revise a rule, preview another upsert with the
+   same ID. To pause or resume it, use `disable` or `enable` with `rule_id`. To restore
+   the previous private rule set, use `rollback` without a rule. Each change requires
+   preview and confirmation.
+
+If an upgrade rejects a layer, read `diagnostics` from `list_private_rules`. Check
+`can_rollback` before requesting a rollback. If several private rules conflict, preview
+`disable-all` without a rule or rule ID. This suspends **every private rule**,
+including compatible ones, after confirmation. Review the full change list first.
+Stored YAML and override pins are preserved even for unsupported definitions.
+Revise disabled entries with `upsert`, then preview and confirm `enable` one at
+a time. Activation validates each definition against the current catalog.
+For unreadable files or administrator conflicts, restore a compatible backup
+or ask the administrator to correct the affected layer.
+
+See [catalog storage and recovery](../internal/products/README.md#local-catalog-storage)
+for backups and conflicts with administrator rules.
 
 ## Safety and Trust Boundaries
 
