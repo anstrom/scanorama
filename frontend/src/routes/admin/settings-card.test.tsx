@@ -52,24 +52,116 @@ describe("SettingsCard", () => {
     expect(screen.getByText("full tcp max ms per port")).toBeInTheDocument();
   });
 
-  it("rejects fractional and negative integer values without calling updateSetting", async () => {
+  it.each(["12.5", "-5", "", "99999999999999999999"])(
+    "shows an inline error and disables Save for %j",
+    async (text) => {
+      render(<SettingsCard />);
+      const input = screen.getByLabelText("full tcp max ms per port");
+
+      await userEvent.clear(input);
+      if (text) await userEvent.type(input, text);
+
+      expect(input).toHaveAttribute("aria-invalid", "true");
+      expect(input).toHaveAccessibleDescription(
+        "Enter a whole number of at least 0.",
+      );
+      expect(screen.getAllByRole("button", { name: /save/i })[1]).toBeDisabled();
+    },
+  );
+
+  it.each([
+    ["scan.default_timing", "3", "int", "99", "from 0 to 5"],
+    ["scan.default_timing", "3", "int", "-1", "from 0 to 5"],
+    ["scan.max_concurrent", "5", "int", "0", "of at least 1"],
+    ["discovery.ping_timeout_ms", "1000", "int", "0", "of at least 1"],
+  ])("bounds %s", async (key, value, type, text, bound) => {
+    mockUseSettings.mockReturnValue({
+      data: [{ key, value, type, description: "" }],
+      isLoading: false,
+    });
     render(<SettingsCard />);
-    const input = screen.getByDisplayValue("20");
+    if (key.startsWith("discovery.")) {
+      await userEvent.click(screen.getByRole("button", { name: "Discovery" }));
+    }
+    const input = screen.getByRole("spinbutton");
 
     await userEvent.clear(input);
-    await userEvent.type(input, "12.5");
-    await userEvent.click(screen.getAllByRole("button", { name: /save/i })[1]!);
+    await userEvent.type(input, text);
 
-    expect(mockUpdateSetting).not.toHaveBeenCalled();
-    expect(toastError).toHaveBeenCalledWith(
-      "Please enter a non-negative whole number.",
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      `Enter a whole number ${bound}.`,
     );
+    expect(screen.getByRole("button", { name: /save/i })).toBeDisabled();
+  });
+
+  it.each([
+    ["3650", true],
+    ["3651", false],
+  ])("caps the Full TCP cooldown: %s", async (text, valid) => {
+    mockUseSettings.mockReturnValue({
+      data: [
+        {
+          key: "smartscan.full_tcp_cooldown_days",
+          value: "30",
+          type: "int",
+          description: "",
+        },
+      ],
+      isLoading: false,
+    });
+    render(<SettingsCard />);
+    const input = screen.getByRole("spinbutton");
 
     await userEvent.clear(input);
-    await userEvent.type(input, "-5");
-    await userEvent.click(screen.getAllByRole("button", { name: /save/i })[1]!);
+    await userEvent.type(input, text);
 
-    expect(mockUpdateSetting).not.toHaveBeenCalled();
+    const save = screen.getByRole("button", { name: /save/i });
+    if (valid) {
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(save).toBeEnabled();
+    } else {
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Enter a whole number from 0 to 3650.",
+      );
+      expect(save).toBeDisabled();
+    }
+  });
+
+  it.each(["", "[]", '["pigeon"]', "icmp"])(
+    "rejects discovery methods %j",
+    async (text) => {
+      mockUseSettings.mockReturnValue({
+        data: [
+          {
+            key: "discovery.methods",
+            value: '["icmp", "arp"]',
+            type: "string[]",
+            description: "",
+          },
+        ],
+        isLoading: false,
+      });
+      render(<SettingsCard />);
+      await userEvent.click(screen.getByRole("button", { name: "Discovery" }));
+      const input = screen.getByLabelText("methods");
+
+      await userEvent.clear(input);
+      // "[" opens a key descriptor in userEvent.type; doubling types it.
+      if (text) await userEvent.type(input, text.replaceAll("[", "[["));
+
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Enter a non-empty list of: ping, tcp, arp, icmp, dns",
+      );
+      expect(screen.getByRole("button", { name: /save/i })).toBeDisabled();
+    },
+  );
+
+  it("labels every input, selects included", () => {
+    render(<SettingsCard />);
+    expect(screen.getByRole("combobox", { name: "auto full tcp" })).toBeVisible();
+    expect(
+      screen.getByRole("spinbutton", { name: "full tcp max ms per port" }),
+    ).toBeVisible();
   });
 
   it("saves a valid non-negative integer setting", async () => {

@@ -1,0 +1,26 @@
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { renderHookWithQuery } from "../../test/utils";
+import { useUpdateSetting } from "./use-dashboard";
+
+describe("useUpdateSetting", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("throws the server's reason for rejecting a value", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({ message: "scan.max_concurrent must be a whole number of at least 1" }),
+          { status: 400 },
+        ),
+      ),
+    );
+    const { result, actHook } = renderHookWithQuery(() => useUpdateSetting());
+
+    await actHook(async () => {
+      await expect(
+        result.current.mutateAsync({ key: "scan.max_concurrent", value: "0" }),
+      ).rejects.toThrow("must be a whole number of at least 1");
+    });
+  });
+});
