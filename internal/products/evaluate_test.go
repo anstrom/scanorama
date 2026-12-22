@@ -1,7 +1,6 @@
 package products
 
 import (
-	_ "embed"
 	"fmt"
 	"slices"
 	"strings"
@@ -9,30 +8,14 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"gopkg.in/yaml.v3"
 
 	"github.com/anstrom/scanorama/internal/devicetype"
 )
 
-//go:embed testdata/catalog-fixtures.yaml
-var fixtureData []byte
-
-type catalogFixture struct {
-	TypeSignals devicetype.Signals `yaml:"type_signals"`
-	Name        string             `yaml:"name"`
-	Signals     Signals            `yaml:"signals"`
-	Product     string             `yaml:"product"`
-	Platforms   []string           `yaml:"platforms"`
-	Type        devicetype.Type    `yaml:"type"`
-}
-
 func catalogFixtures(t *testing.T) []catalogFixture {
 	t.Helper()
-	var fixtures []catalogFixture
-	decoder := yaml.NewDecoder(strings.NewReader(string(fixtureData)))
-	decoder.KnownFields(true)
-	require.NoError(t, decoder.Decode(&fixtures))
-	require.NotEmpty(t, fixtures)
+	fixtures, err := loadCatalogFixtures()
+	require.NoError(t, err)
 	return fixtures
 }
 
@@ -69,7 +52,11 @@ func TestFullCatalogFixtures(t *testing.T) {
 	for i := range fixtures {
 		fixture := &fixtures[i]
 		t.Run(fixture.Name, func(t *testing.T) {
-			assert.Equal(t, fixture.Type, devicetype.Classify(fixture.TypeSignals).Type)
+			var typeSignals devicetype.Signals
+			if fixture.TypeSignals.Kind != 0 {
+				require.NoError(t, fixture.TypeSignals.Decode(&typeSignals))
+			}
+			assert.Equal(t, fixture.Type, string(devicetype.Classify(typeSignals).Type))
 		})
 	}
 }

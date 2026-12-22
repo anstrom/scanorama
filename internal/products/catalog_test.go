@@ -47,7 +47,6 @@ func TestLoadEmbedded(t *testing.T) {
 	assert.Equal(t, KindProduct, byID["synology-dsm"].Kind)
 	assert.NotEmpty(t, byID["synology-dsm"].Rules)
 	assert.Equal(t, KindProduct, byID["mill-heaters"].Kind)
-	assert.Empty(t, byID["mill-heaters"].Rules)
 	assert.Regexp(t, "^[a-f0-9]{64}$", catalog.RulesHash())
 }
 

@@ -54,6 +54,30 @@ review. Collection policy, parser implementations, recordings and the identity
 facts store belong to [#1426](https://github.com/anstrom/scanorama/issues/1426).
 The projection here is transient and does not define a storage schema.
 
+## Public contribution drafts
+
+`DraftContribution` checks the embedded public catalog using a manufacturer
+and product name that the user has explicitly confirmed as public. Collect
+those labels separately from stored observations. The draft can report an
+existing match, propose a new product or amendment, or explain what evidence
+is missing for a contribution.
+
+The first supported new discriminator is an exact HTTP title built from the
+public manufacturer and product labels. A product already prefixed with its
+manufacturer keeps that name. Labels containing compact or separated MAC-like
+identifiers are rejected. Shared platform evidence, local hostnames, and
+manual device labels cannot supply the new discriminator. Stored observations
+are used to verify the decision. The files contain the confirmed public labels
+and synthetic fixtures. Review the public labels and all proposed files before
+sharing, since a plausible label can still contain site-specific information.
+
+Each patch carries its format and schema versions, base and candidate rules
+hashes, repository-relative files, provenance, and suggested PR text. The
+catalog fixture suite loads the generated YAML from `testdata/contributions`
+after the files are applied. Exact title casing is part of the fixture file
+identity. The synthetic cases isolate product matching
+from device-type scoring. The draft function performs no writes or submission.
+
 ## Offline evaluation
 
 Pass stored signal values to `Catalog.Evaluate` using the signal names in the

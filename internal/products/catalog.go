@@ -25,12 +25,16 @@ type Catalog struct {
 
 // LoadEmbedded loads the built-in definitions.
 func LoadEmbedded() (*Catalog, error) {
+	return loadCatalogFiles(embedded)
+}
+
+func loadCatalogFiles(definitions fs.FS) (*Catalog, error) {
 	files := make(map[string][]byte)
-	err := fs.WalkDir(embedded, ".", func(path string, entry fs.DirEntry, err error) error {
+	err := fs.WalkDir(definitions, ".", func(path string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() {
 			return err
 		}
-		data, err := embedded.ReadFile(path)
+		data, err := fs.ReadFile(definitions, path)
 		if err == nil {
 			files[path] = data
 		}
