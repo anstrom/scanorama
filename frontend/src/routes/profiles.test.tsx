@@ -570,3 +570,26 @@ describe("ProfilesPage — open drawer follows the server data", () => {
     expect(within(drawer).getByText("Edited description")).toBeInTheDocument();
   });
 });
+
+describe("ProfilesPage — drawer Escape", () => {
+  const drawer = () => screen.queryByRole("dialog", { name: "Profile details" });
+
+  it("closes the drawer", async () => {
+    render(<ProfilesPage />);
+    await userEvent.click(screen.getByText("Quick scan"));
+    await userEvent.keyboard("{Escape}");
+
+    expect(drawer()).not.toBeInTheDocument();
+  });
+
+  it("cancels the clone form first and keeps the drawer", async () => {
+    markSignedIn({ display_name: "Ada", auth_method: "oidc", role: "admin" });
+    render(<ProfilesPage />);
+    await userEvent.click(screen.getByText("Quick scan"));
+    await userEvent.click(screen.getByRole("button", { name: "Clone" }));
+    await userEvent.keyboard("{Escape}");
+
+    expect(screen.queryByPlaceholderText("New profile name")).not.toBeInTheDocument();
+    expect(drawer()).toBeInTheDocument();
+  });
+});
