@@ -13,7 +13,7 @@ type weights = productrules.Weights
 var rules = productrules.Builtin()
 
 // Bump when changing scoring algorithms or heuristics outside the tables.
-const engineRevision = 1
+const engineRevision = 2
 
 var version = rulesVersion(rules, engineRevision)
 

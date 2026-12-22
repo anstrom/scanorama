@@ -2,6 +2,7 @@ package devicetype
 
 import (
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -220,6 +221,7 @@ func Classify(s Signals) Result {
 	if openWrt {
 		scoreOpenWrt(t, s.OpenPorts)
 	}
+	scoreVMGuest(t, s) // reads the other scores, so it runs last
 	return pick(t)
 }
 
@@ -666,6 +668,85 @@ func scoreMacWithoutLockdown(t *tally, s Signals) {
 			return
 		}
 	}
+}
+
+// vmGuestPoints is what corroboration adds to Server for a VM guest. With the
+// virtual NIC's vendor points it reaches Threshold, and another type scoring
+// this much is a reason not to guess.
+const vmGuestPoints = 20
+
+const sshPort = "22/tcp"
+
+var (
+	vmGuestVendor = regexp.MustCompile(`(?i)(?:^|\W)(?:vmware|proxmox server solutions|xensource)(?:\W|$)`)
+	webServerName = regexp.MustCompile(`(?i)^(?:linux|nginx|apache)$`)
+)
+
+// scoreVMGuest tells server VM guests from what else answers with a virtual
+// NIC: appliances (a firewall, a NAS, a media server) and Kubernetes ingress
+// or load balancer VIPs, which borrow their node's MAC. Without a host service
+// (see isHostEvidence), Server stays below Threshold, as a VIP serves only its
+// apps. With SSH, a sign of a Linux or web server and no hint of another type,
+// a guest gets vmGuestPoints. Windows guests are left alone: they are servers
+// without SSH. Only a Linux or unrecorded OS family gets the points, as BSD
+// guests are often firewalls.
+func scoreVMGuest(t *tally, s Signals) {
+	family := strings.ToLower(strings.TrimSpace(s.OSFamily))
+	if !vmGuestVendor.MatchString(s.Vendor) || family == "windows" {
+		return
+	}
+	if !slices.ContainsFunc(t.evidence[Server], isHostEvidence) {
+		if t.scores[Server] >= Threshold {
+			t.scores[Server] = Threshold - 1
+		}
+		return
+	}
+	if family != "" && family != "linux" || !hasPort(s.OpenPorts, sshPort) || !corroboratesServer(t, s, family) {
+		return
+	}
+	for typ, pts := range t.scores {
+		if typ != Server && pts >= vmGuestPoints {
+			return
+		}
+	}
+	t.addPoints(EvidenceVendor, s.Vendor, Server, vmGuestPoints)
+}
+
+// hostServicePorts are the SSH, mail, directory and database ports that mark
+// a guest as a host of its own rather than a VIP.
+var hostServicePorts = map[string]bool{
+	sshPort: true, "25/tcp": true, "88/tcp": true, "389/tcp": true, "587/tcp": true, "636/tcp": true,
+	"993/tcp": true, "1433/tcp": true, "3306/tcp": true, "5432/tcp": true, "6379/tcp": true, "27017/tcp": true,
+}
+
+// isHostEvidence reports Server evidence from a host service: one of
+// hostServicePorts, a database or mail port category, or a banner naming
+// more than a web server or Linux. Names, SNMP, OS guesses and page titles do
+// not count, as a VIP can have its own name and answer with its node's data.
+func isHostEvidence(e Evidence) bool {
+	switch e.Source {
+	case EvidencePort:
+		return hostServicePorts[e.Detail]
+	case EvidencePortCategory:
+		return e.Detail == "database" || e.Detail == "email"
+	case EvidenceBanner:
+		return !webServerName.MatchString(e.Detail)
+	default:
+		return false
+	}
+}
+
+// corroboratesServer reports, for a guest with SSH open, a Linux OS family, a
+// web port or Server evidence besides SSH and the vendor.
+func corroboratesServer(t *tally, s Signals, family string) bool {
+	return family == "linux" || hasPort(s.OpenPorts, "80/tcp") || hasPort(s.OpenPorts, "443/tcp") ||
+		slices.ContainsFunc(t.evidence[Server], func(e Evidence) bool {
+			return e.Source != EvidenceVendor && e.Detail != sshPort
+		})
+}
+
+func hasPort(ports []Port, key string) bool {
+	return slices.ContainsFunc(ports, func(p Port) bool { return portKey(p) == key })
 }
 
 // openWrtPoints is what OpenWrt evidence adds to router or access point.
