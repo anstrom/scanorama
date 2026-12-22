@@ -32,13 +32,17 @@ const (
 )
 
 // DefaultIdentityRankOrder matches the seeded identity.rank_order setting
-// (migration 027). Callers that can't reach the settings row should use this
-// slice so behavior stays consistent with a fresh install.
+// (migrations 027, 068 and 070). Callers that can't reach the settings row
+// should use this slice so behavior stays consistent with a fresh install.
+//
+// A certificate name that DNS resolves to the host comes first: the host
+// serves it and DNS points it at the host, which settles the name without
+// a synced zone or mDNS.
 //
 // Don't take &DefaultIdentityRankOrder — it's meant to be copied or ranged
 // over, not mutated.
 var DefaultIdentityRankOrder = []string{
-	string(SourceMDNS), string(SourceSNMP), string(SourceDNSZone), string(SourcePTR), string(SourceCert),
+	string(SourceCert), string(SourceMDNS), string(SourceSNMP), string(SourceDNSZone), string(SourcePTR),
 }
 
 const (
@@ -47,11 +51,11 @@ const (
 	maxPrintableASCII = 0x7E
 
 	confidenceCustom  = 1.0
+	confidenceCert    = 0.95
 	confidenceMDNS    = 0.9
 	confidenceSNMP    = 0.8
 	confidenceDNSZone = 0.7
 	confidencePTR     = 0.6
-	confidenceCert    = 0.5
 	confidenceIP      = 0.0
 
 	maxDNSNameLen  = 253
@@ -88,12 +92,14 @@ type PTRObservation struct {
 // CertSubject is a TLS cert CN or SAN entry with pre-computed reverse-match
 // information. ForwardMatchesIP is true when a forward A/AAAA lookup of
 // Name resolves back to the host's IP — the only case where the cert
-// identity can be trusted as the host's identity.
+// identity can be trusted as the host's identity. Checked is false when the
+// name has not been looked up yet.
 type CertSubject struct {
 	Name             string
 	Kind             string // "cn" or "san"
 	ObservedAt       time.Time
 	ForwardMatchesIP bool
+	Checked          bool
 }
 
 // DNSZoneObservation is a forward record synced from a DNS zone whose
@@ -148,7 +154,9 @@ func ResolveDisplayName(in IdentityInputs, rankOrder []string) IdentityResolutio
 }
 
 // ListNameCandidates enumerates every automatic name candidate for a host,
-// usable or not, in a stable order (mdns, snmp, dns_zone, ptr, cert). CustomName is
+// usable or not, in a stable order (cert, mdns, snmp, dns_zone, ptr), with
+// unusable certificate names last: a certificate can carry many names that
+// do not resolve to the host. CustomName is
 // intentionally excluded — the API surfaces it as its own field because the
 // UI renders it in a separate input, not in the candidate table.
 func ListNameCandidates(in IdentityInputs) []NameCandidate {
@@ -156,10 +164,19 @@ func ListNameCandidates(in IdentityInputs) []NameCandidate {
 	// zone record, PTR record and cert subject.
 	upperBound := 2 + len(in.DNSZoneRecords) + len(in.PTRRecords) + len(in.CertSubjects)
 	out := make([]NameCandidate, 0, upperBound)
-	for _, source := range []Source{SourceMDNS, SourceSNMP, SourceDNSZone, SourcePTR, SourceCert} {
+	certs := certCandidates(in)
+	var unusableCerts []NameCandidate
+	for _, c := range certs {
+		if c.Usable {
+			out = append(out, c)
+		} else {
+			unusableCerts = append(unusableCerts, c)
+		}
+	}
+	for _, source := range []Source{SourceMDNS, SourceSNMP, SourceDNSZone, SourcePTR} {
 		out = append(out, candidatesFrom(in, source)...)
 	}
-	return out
+	return append(out, unusableCerts...)
 }
 
 func confidenceFor(s Source) float64 {
@@ -396,9 +413,18 @@ func certCandidates(in IdentityInputs) []NameCandidate {
 	}
 	out := make([]NameCandidate, 0, len(in.CertSubjects))
 	for _, s := range in.CertSubjects {
-		c := NameCandidate{Name: s.Name, Source: SourceCert, Usable: s.ForwardMatchesIP, ObservedAt: s.ObservedAt}
-		if !s.ForwardMatchesIP {
-			c.NotUsableReason = "cert subject does not forward-resolve to host IP"
+		usable := s.ForwardMatchesIP && enrichment.DNSNameIsUsable(s.Name)
+		c := NameCandidate{Name: s.Name, Source: SourceCert, Usable: usable, ObservedAt: s.ObservedAt}
+		switch {
+		case usable:
+		case s.ForwardMatchesIP:
+			c.NotUsableReason = "filtered: generated DNS name pattern"
+		case !enrichment.CertNameIsLookupable(s.Name):
+			c.NotUsableReason = "not a DNS host name"
+		case s.Checked:
+			c.NotUsableReason = "does not resolve to the host's address"
+		default:
+			c.NotUsableReason = "not looked up in DNS yet"
 		}
 		out = append(out, c)
 	}

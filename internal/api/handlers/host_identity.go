@@ -18,8 +18,8 @@ type HostDNSZoneRecordLister interface {
 }
 
 // basicIdentityInputs builds an IdentityInputs snapshot using only fields that
-// live on the Host row itself, plus the DNS zone names and SNMP sysName
-// ListHosts batch-loads for each row — no joins against host_dns_records or
+// live on the Host row itself, plus the DNS zone names, SNMP sysName and
+// DNS-verified certificate names ListHosts batch-loads for each row — no joins against host_dns_records or
 // certificates. hosts.hostname is passed as a PTR
 // observation because that's the historical source (the DNS enricher was the
 // sole writer before migration 027 added hostname_source). The quality filter
@@ -42,6 +42,11 @@ func basicIdentityInputs(host *db.Host) services.IdentityInputs {
 	}
 	if host.SNMPName != nil {
 		setSNMPName(&in, &host.SNMPName.SysName, host.SNMPName.CollectedAt)
+	}
+	for _, name := range host.CertDNSNames {
+		in.CertSubjects = append(in.CertSubjects, services.CertSubject{
+			Name: name, ObservedAt: host.LastSeen, ForwardMatchesIP: true, Checked: true,
+		})
 	}
 	if len(host.DNSZoneNames) > 0 {
 		in.DNSZoneRecords = make([]services.DNSZoneObservation, 0, len(host.DNSZoneNames))
@@ -76,11 +81,10 @@ type identityRelations struct {
 // of basicIdentityInputs so the Identity tab can render every observed name
 // candidate — including the unusable ones with explanations.
 //
-// Cert subjects are reported with ForwardMatchesIP=false by default: verifying
-// the forward A/AAAA lookup against the host IP requires live DNS and is not
-// performed synchronously on the hot GetHost path. Unverified certs therefore
-// appear in the candidate list as unusable with a reason, and never win the
-// display_name race.
+// Cert subjects match the host's IP when the lookup that runs after banner
+// grabbing found them resolving to it (Certificate.DNSNames); GetHost does
+// no live DNS. The other names appear in the candidate list as unusable,
+// with the reason.
 func fullIdentityInputs(host *db.Host, rel identityRelations) services.IdentityInputs {
 	in := basicIdentityInputs(host)
 	dnsRecords, snmp := rel.dnsRecords, rel.snmp
@@ -140,36 +144,56 @@ func ptrObservationsFromDNS(dnsRecords []db.DNSRecord) []services.PTRObservation
 	return out
 }
 
-// certSubjectsFromCerts flattens certs into subject entries (CN first, then
-// each SAN). ForwardMatchesIP is always false — verification is deferred.
+// certSubjectsFromCerts flattens certs into subject entries, each name once
+// (case ignored): first the names DNS resolves to the host (Certificate.
+// DNSNames, in their stored order), then the rest, CN before SANs. A name is
+// checked when its certificate's names have been looked up.
 func certSubjectsFromCerts(certs []*db.Certificate) []services.CertSubject {
 	out := make([]services.CertSubject, 0, len(certs))
+	seen := make(map[string]bool)
+	add := func(name, kind string, c *db.Certificate, resolves bool) {
+		key := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(name), "."))
+		if key == "" || seen[key] {
+			return
+		}
+		seen[key] = true
+		out = append(out, services.CertSubject{
+			Name:             name,
+			Kind:             kind,
+			ObservedAt:       c.ScannedAt,
+			ForwardMatchesIP: resolves,
+			Checked:          c.DNSCheckedAt != nil,
+		})
+	}
+
 	for _, c := range certs {
 		if c == nil {
 			continue
 		}
-		observed := c.ScannedAt
-		if c.SubjectCN != nil && *c.SubjectCN != "" {
-			out = append(out, services.CertSubject{
-				Name:             *c.SubjectCN,
-				Kind:             "cn",
-				ObservedAt:       observed,
-				ForwardMatchesIP: false,
-			})
+		for _, name := range c.DNSNames {
+			add(name, certNameKind(c, name), c, true)
+		}
+	}
+	for _, c := range certs {
+		if c == nil {
+			continue
+		}
+		if c.SubjectCN != nil {
+			add(*c.SubjectCN, "cn", c, false)
 		}
 		for _, san := range c.SANs {
-			if san == "" {
-				continue
-			}
-			out = append(out, services.CertSubject{
-				Name:             san,
-				Kind:             "san",
-				ObservedAt:       observed,
-				ForwardMatchesIP: false,
-			})
+			add(san, "san", c, false)
 		}
 	}
 	return out
+}
+
+// certNameKind says whether name is the certificate's CN or one of its SANs.
+func certNameKind(c *db.Certificate, name string) string {
+	if c.SubjectCN != nil && strings.EqualFold(strings.TrimSuffix(*c.SubjectCN, "."), name) {
+		return "cn"
+	}
+	return "san"
 }
 
 // toNameCandidateResponses converts resolver candidates to the API shape,

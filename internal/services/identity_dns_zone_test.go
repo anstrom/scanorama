@@ -13,7 +13,8 @@ func zoneRecord(fqdn, rtype string) DNSZoneObservation {
 }
 
 func TestDefaultIdentityRankOrder_DNSZoneBetweenSNMPAndPTR(t *testing.T) {
-	assert.Equal(t, []string{"mdns", "snmp", "dns_zone", "ptr", "cert"}, DefaultIdentityRankOrder)
+	assert.Equal(t, []string{"cert", "mdns", "snmp", "dns_zone", "ptr"}, DefaultIdentityRankOrder)
+	assert.Greater(t, confidenceCert, confidenceMDNS, "a DNS-verified cert name ranks first")
 	assert.Less(t, confidenceDNSZone, confidenceSNMP)
 	assert.Greater(t, confidenceDNSZone, confidencePTR)
 }
@@ -205,6 +206,7 @@ func TestListNameCandidates_IncludesDNSZoneBetweenSNMPAndPTR(t *testing.T) {
 	for _, c := range cs {
 		sources = append(sources, c.Source)
 	}
+	// The certificate name is not verified, so it is listed last.
 	assert.Equal(t, []Source{
 		SourceMDNS, SourceSNMP, SourceDNSZone, SourceDNSZone, SourceDNSZone, SourcePTR, SourceCert,
 	}, sources)
