@@ -173,3 +173,24 @@ contains both the current and previous revisions in one atomic snapshot.
 Restore it with the daemon stopped, preserving service ownership and mode
 `0600`, then start the daemon to validate it against the installed catalog.
 Back up any separately managed administrator file alongside it.
+
+## Check a public contribution offline
+
+From a clean, trusted checkout of the target branch with the Go toolchain
+and dependencies cached, run the following against a separate checkout
+containing the proposed files.
+
+```sh
+GOPROXY=off go run ./cmd/validate-contribution /path/to/candidate-repository
+```
+
+The binary embeds the trusted catalog, schema and corpus at build time.
+Building from the candidate would erase the difference. The check expects
+exactly one generated product addition or amendment and its new synthetic
+fixture file. It reproduces the public draft, including its eligibility and
+fixture checks, and compares both files byte for byte. Regenerate the pair
+if formatting, comments or the baseline changed. Existing fixtures must
+remain intact. Reviewers still verify the claimed identity and provenance.
+
+The pull request check builds from the base commit and reads catalog data
+from the proposed merge. It does not validate unrelated source code.
