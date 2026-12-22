@@ -812,16 +812,16 @@ export function DiscoveryPage() {
               <thead>
                 <tr className="border-b border-border bg-surface">
                   <th className="text-left font-medium text-text-muted px-4 py-3 pr-4">
-                    Name
-                  </th>
-                  <th className="text-left font-medium text-text-muted py-3 pr-4">
-                    Network
+                    Name / Network
                   </th>
                   <th className="text-left font-medium text-text-muted py-3 pr-4">
                     Method
                   </th>
                   <th className="text-left font-medium text-text-muted py-3 pr-4">
                     Status
+                  </th>
+                  <th className="text-right font-medium text-text-muted py-3 pr-4 whitespace-nowrap">
+                    Hosts found
                   </th>
                   <th className="text-left font-medium text-text-muted py-3 pr-4">
                     Progress
@@ -858,10 +858,10 @@ export function DiscoveryPage() {
                       )}
                     >
                       <td className="py-3 px-4 pr-4 text-text-secondary">
-                        {job.name ?? "—"}
-                      </td>
-                      <td className="py-3 pr-4 font-mono text-text-secondary">
-                        {job.networks?.join(", ") ?? "—"}
+                        {job.name?.trim() && <div>{job.name}</div>}
+                        <div className="font-mono text-text-muted">
+                          {job.networks?.join(", ") || (job.name?.trim() ? null : "—")}
+                        </div>
                       </td>
                       <td className="py-3 pr-4 text-text-secondary">
                         {job.method
@@ -878,6 +878,9 @@ export function DiscoveryPage() {
                           error={job.last_error}
                           className="mt-1"
                         />
+                      </td>
+                      <td className="py-3 pr-4 text-right tabular-nums text-text-secondary">
+                        {job.hosts_found ?? "—"}
                       </td>
                       <td className="py-3 pr-4">
                         {job.status === "running" ? (
