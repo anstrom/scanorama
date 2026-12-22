@@ -11,6 +11,10 @@ import { serializeFilter, type FilterGroup } from "../lib/filter-expr";
 import { markSessionKnown, markSignedIn, resetAuthForTests } from "../lib/auth";
 import { useHostAlertRules } from "../api/hooks/use-alerts";
 
+vi.mock("../api/hooks/use-products", () => ({
+  useHostProducts: () => ({ data: undefined, isLoading: false, isError: false }),
+}));
+
 vi.mock("../api/hooks/use-hosts", () => ({
   useHosts: vi.fn(),
   useHost: vi.fn(),

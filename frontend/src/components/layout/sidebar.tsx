@@ -11,6 +11,7 @@ import {
   ShieldOff,
   Layers,
   Database,
+  Package,
   Boxes,
   PanelLeftClose,
   PanelLeftOpen,
@@ -37,6 +38,7 @@ const mainNav: NavItem[] = [
   { label: "Groups", href: "#/groups", icon: Layers },
   { label: "Profiles", href: "#/profiles", icon: SlidersHorizontal },
   { label: "Port Database", href: "#/ports", icon: Database },
+  { label: "Products", href: "#/products", icon: Package },
 ];
 
 const adminNav: NavItem[] = [{ label: "Admin", href: "#/admin", icon: Shield }];

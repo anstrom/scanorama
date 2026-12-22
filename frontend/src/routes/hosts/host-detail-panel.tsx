@@ -47,6 +47,7 @@ import {
 import { useHostScanRefresh } from "../../hooks/use-host-scan-refresh";
 import { InlineEditText } from "../../components/inline-edit-text";
 import { DeviceTypeEditor } from "../../components/device-type-editor";
+import { ProductMatch } from "./product-match";
 import { OSEditor } from "../../components/os-editor";
 import type { HostResponse, HostWithDetails } from "./types";
 import { AlertsSection } from "./alerts-section";
@@ -399,9 +400,7 @@ export function HostDetailPanel({
 
           {/* Device type */}
           <section>
-            <h3 className="text-xs font-medium text-text-primary mb-3">
-              Device type
-            </h3>
+            <h3 className="text-xs font-medium text-text-primary mb-3">Device type</h3>
             {isLoading ? (
               <Skeleton className="h-6 w-40" />
             ) : (
@@ -414,6 +413,8 @@ export function HostDetailPanel({
               />
             )}
           </section>
+
+          {h.id && <ProductMatch hostId={h.id} />}
 
           {/* Operating system */}
           <section>
