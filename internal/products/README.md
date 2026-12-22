@@ -199,3 +199,12 @@ remain intact. Reviewers still verify the claimed identity and provenance.
 
 The pull request check builds from the base commit and reads catalog data
 from the proposed merge. It does not validate unrelated source code.
+
+On pull requests to main, CI requires this check when all changed paths
+are under `products/`, `platforms/`, `generic/` or `testdata/contributions/`
+in this directory. A definition or fixture submitted alone fails the check.
+Keep public contributions separate from code and documentation edits.
+
+Every change under `internal/products/` runs the backend suite. Changes to
+the schema, the shared regression corpus or a mix of code and data follow
+the engineering review path and do not require a generated two-file patch.
