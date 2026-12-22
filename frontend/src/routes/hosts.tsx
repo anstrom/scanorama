@@ -203,10 +203,10 @@ export function HostsPage() {
   };
   const filterKey = JSON.stringify(filterParams);
   const isFiltered = Object.keys(filterParams).length > 0;
-  // Changing the filters (by hand, or with Back/Forward) drops the selection.
-  const [selectionFilterKey, setSelectionFilterKey] = useState(filterKey);
-  if (selectionFilterKey !== filterKey) {
-    setSelectionFilterKey(filterKey);
+  const selectionKey = JSON.stringify([filterKey, page, pageSize, sortBy, sortOrder]);
+  const [selectedView, setSelectedView] = useState(selectionKey);
+  if (selectedView !== selectionKey) {
+    setSelectedView(selectionKey);
     clearSelection();
   }
   const { data, isLoading, isError } = useHosts({
@@ -389,7 +389,9 @@ export function HostsPage() {
   const unfilteredTotal = statsSummary?.hosts_by_status
     ? Object.values(statsSummary.hosts_by_status).reduce((a, b) => a + b, 0)
     : undefined;
-  const pageSelected = hosts.length > 0 && selectedIds.size === hosts.length;
+  const selectedOnPage = hosts.filter((host) => selectedIds.has(host.id ?? "")).length;
+  if (selectedOnPage < selectedIds.size) clearSelection();
+  const pageSelected = hosts.length > 0 && selectedOnPage === hosts.length;
   // Bulk classification acts on every matching host only while the whole
   // page is still selected under the filters it was chosen for.
   const allMatching = allMatchingKey === filterKey && pageSelected;
@@ -399,13 +401,13 @@ export function HostsPage() {
   const bulkCount = allMatching ? totalMatching : selectedIds.size;
 
   const toggleSelectAll = useCallback(() => {
-    if (selectedIds.size === hosts.length && hosts.length > 0) {
+    if (pageSelected) {
       clearSelection();
     } else {
       setAllMatchingKey(null);
       setSelectedIds(new Set(hosts.map((h) => h.id ?? "")));
     }
-  }, [selectedIds, hosts, clearSelection]);
+  }, [pageSelected, hosts, clearSelection]);
 
   const scannableSelectedIPs = useMemo(
     () => hosts.filter((h) => selectedIds.has(h.id ?? "") && !h.ip_vacated).map((h) => h.ip_address ?? "").filter(Boolean),
@@ -673,14 +675,11 @@ export function HostsPage() {
                   {canSelect && <input
                     type="checkbox"
                     aria-label="Select all hosts on this page"
-                    checked={
-                      hosts.length > 0 && selectedIds.size === hosts.length
-                    }
+                    checked={pageSelected}
                     ref={(el) => {
                       if (el)
                         el.indeterminate =
-                          selectedIds.size > 0 &&
-                          selectedIds.size < hosts.length;
+                          selectedIds.size > 0 && !pageSelected;
                     }}
                     onChange={toggleSelectAll}
                     className="rounded border-border cursor-pointer accent-accent"

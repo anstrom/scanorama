@@ -2667,6 +2667,28 @@ describe("HostsPage", () => {
       );
     }
 
+    it("drops selection on navigation and when an equal-sized page replaces the rows", async () => {
+      await setupBulkMocks();
+      manyMatches(60);
+      const view = render(<HostsPage />);
+      const box = screen.getByLabelText("Select all hosts on this page");
+      await userEvent.click(box);
+      expect(box).toBeChecked();
+      act(() => urlState.reset({ page: 2 }));
+      expect(box).not.toBeChecked();
+      await userEvent.click(box);
+      const result = makeUseHostsResult();
+      mockUseHosts.mockReturnValue(makeUseHostsResult({
+        data: {
+          ...result.data!,
+          data: mockHosts.slice(0, 3).map((host) => ({ ...host, id: "new-" + host.id })),
+        },
+      }));
+      view.rerender(<HostsPage />);
+      expect(box).not.toBeChecked();
+      expect(screen.queryByText("3 selected")).not.toBeInTheDocument();
+    });
+
     it("goes back to the page selection", async () => {
       await setupBulkMocks();
       manyMatches(60);
@@ -2945,12 +2967,12 @@ describe("HostsPage URL state", () => {
     expect(screen.queryByText("3 selected")).not.toBeInTheDocument();
   });
 
-  it("keeps the selection when only the page changes", async () => {
+  it("clears the selection when only the page changes", async () => {
     manyPages();
     render(<HostsPage />);
     await userEvent.click(screen.getByLabelText("Select all hosts on this page"));
     await userEvent.click(screen.getByRole("button", { name: /next page/i }));
-    expect(screen.getByText("3 selected")).toBeInTheDocument();
+    expect(screen.queryByText("3 selected")).not.toBeInTheDocument();
   });
 
   // ── Previous / next host ─────────────────────────────────────
