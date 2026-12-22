@@ -229,7 +229,7 @@ func TestHostHandler_ListAndGetHostAgreeOnDisplayName(t *testing.T) {
 			snmp: str("bad\x01name"), zone: str(zoneName), wantName: zoneName, wantSource: "dns_zone",
 		},
 		"mdns beats snmp and dns_zone": {
-			mdns: str(mdnsName), snmp: str(sysName), zone: str(zoneName), wantName: mdnsName, wantSource: "mdns",
+			mdns: str(mdnsName), snmp: str(sysName), zone: str(zoneName), wantName: "printer", wantSource: "mdns",
 		},
 		"custom beats every source": {
 			custom: str(custom), mdns: str(mdnsName), snmp: str(sysName), zone: str(zoneName),

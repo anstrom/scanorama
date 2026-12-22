@@ -314,6 +314,49 @@ func TestEnrichHost_PTRFound_SetsHostname(t *testing.T) {
 	require.NoError(t, hostMock.ExpectationsWereMet())
 }
 
+// TestEnrichHost_MDNSPTR_HostnameDropsLocal verifies that a PTR answer in the
+// mDNS pseudo-domain sets the bare label as the hostname.
+func TestEnrichHost_MDNSPTR_HostnameDropsLocal(t *testing.T) {
+	resolverDB, resolverMock := newMockDB(t)
+	dnsDB, dnsMock := newMockDB(t)
+	hostDB, hostMock := newMockDB(t)
+	hostID := uuid.New()
+
+	noOpCacheExpect(resolverMock) // PTR
+	noOpCacheExpect(resolverMock) // A/AAAA
+	resolver := internaldns.New(resolverDB,
+		internaldns.WithLookupAddrFn(func(_ context.Context, _ string) ([]string, error) {
+			return []string{"printer.local"}, nil
+		}),
+		internaldns.WithLookupHostFn(func(_ context.Context, _ string) ([]string, error) {
+			return nil, internaldns.ErrNoRecords
+		}),
+	)
+
+	hostMock.ExpectBegin()
+	hostMock.ExpectQuery("SELECT is_vip FROM hosts").
+		WillReturnRows(sqlmock.NewRows([]string{"is_vip"}).AddRow(false))
+	hostMock.ExpectExec("UPDATE hosts").
+		WithArgs("printer", hostID).
+		WillReturnResult(sqlmock.NewResult(1, 1))
+	hostMock.ExpectCommit()
+	hostMock.ExpectQuery("SELECT .+ FROM hosts").
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(hostID))
+
+	dnsMock.ExpectBegin()
+	dnsMock.ExpectExec("DELETE FROM host_dns_records").WillReturnResult(sqlmock.NewResult(0, 0))
+	dnsMock.ExpectExec("INSERT INTO host_dns_records").WillReturnResult(sqlmock.NewResult(1, 1))
+	dnsMock.ExpectCommit()
+
+	host := &db.Host{ID: hostID, IPAddress: db.IPAddr{IP: net.ParseIP("192.0.2.1")}}
+	enricher := NewDNSEnricher(resolver, db.NewDNSRepository(dnsDB), db.NewHostRepository(hostDB)).
+		WithNetResolver(&fakeNetResolver{})
+	require.NoError(t, enricher.EnrichHost(context.Background(), host))
+
+	require.NoError(t, hostMock.ExpectationsWereMet())
+	require.NoError(t, dnsMock.ExpectationsWereMet())
+}
+
 // ─── UpsertDNSRecords error propagation ───────────────────────────────────────
 
 // TestEnrichHost_UpsertError verifies that a DB error from UpsertDNSRecords

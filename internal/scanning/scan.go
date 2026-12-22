@@ -677,6 +677,8 @@ func convertNmapHost(h *nmap.Host) *Host {
 			host.Hostname = hn.Name
 		}
 	}
+	// A reverse lookup answered over mDNS ends in .local, which is no domain.
+	host.Hostname = enrichment.StripMDNSSuffix(host.Hostname)
 
 	for j := range h.Ports {
 		p := &h.Ports[j]

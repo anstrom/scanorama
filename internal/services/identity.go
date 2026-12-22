@@ -231,7 +231,10 @@ func mdnsCandidates(in IdentityInputs) []NameCandidate {
 	}
 	usable := strings.HasSuffix(strings.ToLower(name), ".local")
 	c := NameCandidate{Name: name, Source: SourceMDNS, Usable: usable, ObservedAt: in.MDNSSeenAt}
-	if !usable {
+	if usable {
+		// .local is the mDNS pseudo-domain, not part of the name.
+		c.Name = enrichment.StripMDNSSuffix(name)
+	} else {
 		c.NotUsableReason = "mDNS name does not end in .local"
 	}
 	return []NameCandidate{c}
@@ -377,7 +380,8 @@ func ptrCandidates(in IdentityInputs) []NameCandidate {
 	out := make([]NameCandidate, 0, len(in.PTRRecords))
 	for _, r := range in.PTRRecords {
 		usable := enrichment.DNSNameIsUsable(r.Name)
-		c := NameCandidate{Name: r.Name, Source: SourcePTR, Usable: usable, ObservedAt: r.ObservedAt}
+		name := enrichment.StripMDNSSuffix(r.Name)
+		c := NameCandidate{Name: name, Source: SourcePTR, Usable: usable, ObservedAt: r.ObservedAt}
 		if !usable {
 			c.NotUsableReason = "filtered: unusable PTR pattern"
 		}
