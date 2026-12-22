@@ -266,6 +266,7 @@ export function HostsPage() {
   // Set while a step waits for the neighboring page; it applies only to the
   // filters it was started under, and only while a host is open.
   const [edgeAfterLoad, setEdgeAfterLoad] = useState<{
+    targetPage: number;
     edge: "first" | "last";
     filterKey: string;
   } | null>(null);
@@ -285,7 +286,7 @@ export function HostsPage() {
       setEdgeAfterLoad(null);
       return;
     }
-    if (pagination?.page !== page || hosts.length === 0) return;
+    if (page !== edgeAfterLoad.targetPage || pagination?.page !== page || hosts.length === 0) return;
     setEdgeAfterLoad(null);
     const target = edgeAfterLoad.edge === "first" ? hosts[0] : hosts[hosts.length - 1];
     if (target?.id) void showHost(target.id);
@@ -295,7 +296,7 @@ export function HostsPage() {
     if (next?.id) {
       void showHost(next.id);
     } else {
-      setEdgeAfterLoad({ edge: step === 1 ? "first" : "last", filterKey });
+      setEdgeAfterLoad({ targetPage: page + step, edge: step === 1 ? "first" : "last", filterKey });
       void updateSearch({ page: page + step }, { replace: true });
     }
   }
