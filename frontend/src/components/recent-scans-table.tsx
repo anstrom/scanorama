@@ -99,7 +99,11 @@ export function RecentScansTable({
                     {formatTargets(scan.targets)}
                   </td>
                   <td className="py-2 pr-4 text-right text-text-secondary tabular-nums">
-                    {scan.ports_scanned ?? "—"}
+                    {/* A full port list is kilobytes long; max-width on a
+                        table cell alone does not reliably bound it. */}
+                    <div className="ml-auto max-w-32 truncate" title={scan.ports_scanned}>
+                      {scan.ports_scanned ?? "—"}
+                    </div>
                   </td>
                   <td className="py-2 text-right text-text-muted">
                     {(scan.started_at ?? scan.created_at)

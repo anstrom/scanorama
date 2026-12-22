@@ -1396,3 +1396,19 @@ describe("ScansPage per role", () => {
     ).toBeInTheDocument();
   });
 });
+
+describe("ScansPage — long port lists", () => {
+  it("truncates the ports cell and keeps the list in the tooltip", async () => {
+    const ports = Array.from({ length: 80 }, (_, i) => i + 1).join(",");
+    mockUseScans.mockReturnValue(
+      makeUseScansResult({
+        data: {
+          data: [{ ...mockScans[0], ports_scanned: ports }],
+          pagination: { page: 1, page_size: 25, total_items: 1, total_pages: 1 },
+        },
+      }),
+    );
+    render(<ScansPage />);
+    expect(screen.getByTitle(ports)).toHaveClass("truncate", "max-w-28");
+  });
+});

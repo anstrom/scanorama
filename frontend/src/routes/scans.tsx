@@ -121,7 +121,7 @@ function ResultCell({
   return (
     <Td
       className={cn(
-        "max-w-64 truncate tabular-nums",
+        "max-w-44 truncate tabular-nums",
         result.tone === "danger" ? "text-danger" : "text-text-secondary",
       )}
       title={result.text}
@@ -532,14 +532,14 @@ export function ScansPage() {
                           />
                         </Td>
                         <Td
-                          className="font-mono text-text-secondary max-w-50 truncate"
+                          className="font-mono text-text-secondary max-w-36 truncate"
                           title={scan.targets?.join(", ")}
                         >
                           {formatTargets(scan.targets)}
                         </Td>
                         {colVis.name && (
                           <Td
-                            className="text-text-primary max-w-56 truncate"
+                            className="text-text-primary max-w-40 truncate"
                             title={scan.name || undefined}
                           >
                             {scan.name || "—"}
@@ -555,11 +555,12 @@ export function ScansPage() {
                         )}
                         {colVis.result && <ResultCell scan={scan} />}
                         {colVis.ports && (
-                          <Td
-                            className="text-text-secondary tabular-nums max-w-64 truncate"
-                            title={scan.ports_scanned ?? undefined}
-                          >
-                            {scan.ports_scanned ?? "—"}
+                          <Td className="text-text-secondary tabular-nums">
+                            {/* max-width on a table cell alone does not
+                                reliably bound a long port list. */}
+                            <div className="max-w-28 truncate" title={scan.ports_scanned ?? undefined}>
+                              {scan.ports_scanned ?? "—"}
+                            </div>
                           </Td>
                         )}
                         {colVis.duration && (
