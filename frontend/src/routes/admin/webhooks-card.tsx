@@ -206,6 +206,7 @@ function WebhookRow({
         <td className="px-4 py-3">
           <div className="flex items-center gap-1">
             <Button
+              variant="secondary"
               onClick={() => void handleToggleEnabled()}
               loading={updatePending}
               className="text-[10px] h-6 px-2"
@@ -223,6 +224,7 @@ function WebhookRow({
               }
             >
               <Button
+                variant="secondary"
                 onClick={() => void handleTest()}
                 loading={testPending}
                 disabled={!endpoint.enabled}
@@ -233,10 +235,11 @@ function WebhookRow({
               </Button>
             </span>
             <Button
+              variant="ghost"
               onClick={() => void handleDelete()}
               loading={deletePending}
               icon={<Trash2 className="h-3 w-3" />}
-              className="text-[10px] h-6 px-2 text-danger hover:bg-danger/10"
+              className="text-[10px] h-6 px-2 text-danger hover:text-danger hover:bg-danger/10"
             >
               Delete
             </Button>
@@ -372,7 +375,7 @@ function AddWebhookForm({ onClose }: { onClose: () => void }) {
           <Button type="submit" loading={isPending} icon={<Plus className="h-3 w-3" />}>
             Create Webhook
           </Button>
-          <Button type="button" onClick={onClose} className="text-text-muted">
+          <Button type="button" variant="secondary" onClick={onClose}>
             Cancel
           </Button>
         </div>
