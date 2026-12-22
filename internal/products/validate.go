@@ -60,7 +60,7 @@ func decodeDefinition(data []byte) (Definition, error) {
 		return Definition{}, errors.New("expected one YAML document")
 	}
 	if v, ok := raw["schema_version"].(int); ok && v != SchemaVersion {
-		return Definition{}, fmt.Errorf("schema_version %d is unsupported, expected %d", v, SchemaVersion)
+		return Definition{}, fmt.Errorf("schema_version %d is %w, expected %d", v, errUnsupportedSchema, SchemaVersion)
 	}
 	schema, err := resolvedSchema()
 	if err != nil {

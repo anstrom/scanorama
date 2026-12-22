@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -32,6 +33,7 @@ type LocalRule struct {
 	ID       string    `json:"id"`
 	YAML     string    `json:"yaml"`
 	Override *Override `json:"override,omitempty"`
+	Disabled bool      `json:"disabled,omitempty"`
 }
 
 // CatalogEntry describes the effective source and version of a definition.
@@ -45,6 +47,7 @@ type Diagnostic struct {
 	Source   Source
 	Message  string
 	Recovery string
+	reason   string
 }
 
 type sourcedDefinition struct {
@@ -84,26 +87,60 @@ func digest(data []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func applyLayer(base catalogLayer, rules []LocalRule, source Source) (catalogLayer, []Diagnostic, error) {
+// Only an unchanged stored rule may be suspended without decoding its YAML.
+// This lets an operator retain unsupported definitions across upgrades.
+func canRetainDisabled(rule *LocalRule, source Source, prior LocalRule) bool {
+	if !rule.Disabled || source != SourcePrivate {
+		return false
+	}
+	if !localIDPattern.MatchString(rule.ID) ||
+		prior.ID != rule.ID || prior.YAML != rule.YAML {
+		return false
+	}
+	if rule.Override == nil || prior.Override == nil {
+		return rule.Override == prior.Override
+	}
+	return *rule.Override == *prior.Override
+}
+
+func applyLayer(
+	base catalogLayer, rules []LocalRule, source Source, stored []LocalRule,
+) (catalogLayer, []Diagnostic, error) {
+	prior := make(map[string]LocalRule, len(stored))
+	for _, rule := range stored {
+		prior[rule.ID] = rule
+	}
 	combined := maps.Clone(base)
 	seen := make(map[string]bool)
 	diagnostics := make([]Diagnostic, 0)
 	for i := range rules {
 		rule := &rules[i]
 		if seen[rule.ID] {
-			return nil, nil, fmt.Errorf("duplicate local rule ID %q", rule.ID)
+			return nil, nil, &ruleConflict{rule.ID, "duplicate rule ID", errors.New("duplicate local rule ID")}
 		}
 		seen[rule.ID] = true
-		if existing, ok := base[rule.ID]; source == SourcePrivate && ok && existing.entry.Source == SourceAdmin {
-			return nil, nil, fmt.Errorf("local rule ID %q collides with an administrator definition", rule.ID)
+		if canRetainDisabled(rule, source, prior[rule.ID]) {
+			continue
 		}
 		definition, err := localDefinition(rule, source)
 		if err != nil {
-			return nil, nil, fmt.Errorf("local rule %q: %w", rule.ID, err)
+			return nil, nil, definitionConflict(rule, err)
+		}
+		if rule.Disabled && source != SourcePrivate {
+			return nil, nil, fmt.Errorf("only private rules can be disabled: %q", rule.ID)
+		}
+		if existing, ok := base[rule.ID]; source == SourcePrivate && ok && existing.entry.Source == SourceAdmin {
+			return nil, nil, &ruleConflict{
+				rule.ID, "ID conflicts with an administrator rule",
+				errors.New("collides with an administrator definition"),
+			}
 		}
 		current, exists := combined[definition.ID]
 		if err := checkOverride(rule, &definition, current, exists); err != nil {
-			return nil, nil, fmt.Errorf("local rule %q: %w", rule.ID, err)
+			return nil, nil, overrideConflict(rule, err)
+		}
+		if rule.Disabled {
+			continue
 		}
 		entry, err := entryFor(&definition, source)
 		if err != nil {
@@ -164,14 +201,16 @@ func checkOverride(rule *LocalRule, definition *Definition, current sourcedDefin
 func (l catalogLayer) catalog() (*Catalog, map[string]CatalogEntry, error) {
 	definitions := make([]Definition, 0, len(l))
 	entries := make(map[string]CatalogEntry, len(l))
+	sources := make(map[string]Source, len(l))
 	for id := range l {
 		item := l[id]
 		definitions = append(definitions, item.definition)
 		entries[id] = item.entry
+		sources[id] = item.entry.Source
 	}
 	slices.SortFunc(definitions, func(a, b Definition) int {
 		return cmp.Compare(a.canonicalPath(), b.canonicalPath())
 	})
-	catalog, err := buildCatalog(definitions)
+	catalog, err := buildCatalog(definitions, sources)
 	return catalog, entries, err
 }

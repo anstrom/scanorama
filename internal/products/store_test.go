@@ -169,6 +169,8 @@ func TestStoreUpgradeConflictsKeepOriginal(t *testing.T) {
 			assert.Equal(t, initial.Snapshot().Catalog.RulesHash(), view.Catalog.RulesHash())
 			require.Len(t, view.Diagnostics, 1)
 			assert.Contains(t, view.Diagnostics[0].Message, test.want)
+			assert.Contains(t, view.Diagnostics[0].SafeMessage(), test.rule.ID)
+			assert.Contains(t, view.Diagnostics[0].SafeMessage(), test.want)
 			assert.Equal(t, data, readTestState(t, workDir))
 			require.NoError(t, restarted.Rollback(view.Revision))
 			assert.Equal(t, SourcePrivate, restarted.Snapshot().Entries["local-recovered"].Source)

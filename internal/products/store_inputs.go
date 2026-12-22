@@ -1,8 +1,8 @@
 package products
 
 import (
-	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 )
 
@@ -41,7 +41,7 @@ func (in *storeInputs) adminLayer() (catalogLayer, []Diagnostic, error) {
 	if in.adminErr != nil {
 		return nil, nil, in.adminErr
 	}
-	layer, diagnostics, err := applyLayer(in.builtins, in.admin.Rules, SourceAdmin)
+	layer, diagnostics, err := applyLayer(in.builtins, in.admin.Rules, SourceAdmin, nil)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -69,7 +69,7 @@ func (in *storeInputs) startup() (Snapshot, error) {
 func (in *storeInputs) withPrivate(
 	admin catalogLayer, diagnostics []Diagnostic, rules []LocalRule,
 ) (Snapshot, error) {
-	layer, notices, err := applyLayer(admin, rules, SourcePrivate)
+	layer, notices, err := applyLayer(admin, rules, SourcePrivate, in.state.Rules)
 	if err != nil {
 		return Snapshot{}, err
 	}
@@ -90,6 +90,7 @@ func (in *storeInputs) fallback(
 	if err != nil {
 		return Snapshot{}, err
 	}
+	slog.Warn("Catalog layer rejected", "source", source, "cause", CatalogFailureReason(cause))
 	recovery := "Correct the administrator catalog and reload."
 	if source == SourcePrivate {
 		recovery = "Restore a compatible backup, roll back if available, or revise the conflicting entries."
@@ -98,6 +99,7 @@ func (in *storeInputs) fallback(
 		Catalog: catalog, Entries: entries, Revision: in.revision, Private: in.state.Rules,
 		CanRollback: in.state.Previous != nil,
 		Diagnostics: append(diagnostics, Diagnostic{
+			reason: RuleConflictMessage(cause),
 			Source: source, Message: fmt.Sprintf("%s catalog rejected: %v", source, cause), Recovery: recovery,
 		}),
 	}, nil
@@ -108,7 +110,11 @@ func (in *storeInputs) candidate(rules []LocalRule) (Snapshot, error) {
 	if err != nil {
 		return Snapshot{}, fmt.Errorf("validate administrator catalog: %w", err)
 	}
-	return in.withPrivate(admin, diagnostics, rules)
+	view, err := in.withPrivate(admin, diagnostics, rules)
+	if err != nil {
+		return Snapshot{}, fmt.Errorf("%w: %w", ErrInvalidPrivateRules, err)
+	}
+	return view, nil
 }
 
 func (in *storeInputs) checkWrite(expected string) error {
@@ -121,7 +127,7 @@ func (in *storeInputs) checkWrite(expected string) error {
 	return nil
 }
 
-func (s *Store) write(expected string, rules []LocalRule, rollback bool) error {
+func (s *Store) write(expected string, rules []LocalRule) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	// Writes require the existing directory so an accidental removal cannot
@@ -139,12 +145,6 @@ func (s *Store) write(expected string, rules []LocalRule, rollback bool) error {
 	input := s.readInputs(root)
 	if err := input.checkWrite(expected); err != nil {
 		return err
-	}
-	if rollback {
-		if input.state.Previous == nil {
-			return errors.New("no previous private catalog revision is available")
-		}
-		rules = *input.state.Previous
 	}
 	candidate, err := input.candidate(rules)
 	if err != nil {

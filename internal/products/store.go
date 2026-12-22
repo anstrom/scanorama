@@ -3,6 +3,7 @@ package products
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"path/filepath"
 	"regexp"
@@ -13,6 +14,12 @@ import (
 
 // ErrStaleRevision means a caller must refresh its snapshot and preview again.
 var ErrStaleRevision = errors.New("local catalog revision changed")
+
+// ErrInvalidPrivateRules marks a rule set that cannot be activated.
+var ErrInvalidPrivateRules = errors.New("private catalog rules are invalid")
+
+// ErrNoPreviousRevision means there is no saved catalog revision to restore.
+var ErrNoPreviousRevision = errors.New("no previous private catalog revision is available")
 
 var localIDPattern = regexp.MustCompile(`^local-[a-z0-9]+(-[a-z0-9]+)*$`)
 
@@ -37,6 +44,9 @@ type Preview struct {
 
 // Catalog returns the candidate for offline evaluation.
 func (p *Preview) Catalog() *Catalog { return p.catalog }
+
+// Rules returns an independent copy of the complete private rule set.
+func (p *Preview) Rules() []LocalRule { return cloneLocalRules(p.rules) }
 
 // Store manages the private catalog in a configured daemon work directory.
 type Store struct {
@@ -111,6 +121,7 @@ func (s *Store) Reload() error {
 	defer s.mu.Unlock()
 	root, err := openExistingPrivate(s.dir)
 	if err != nil {
+		slog.Warn("Cannot reload private catalog directory", "cause", CatalogFailureReason(err))
 		s.active.Diagnostics = []Diagnostic{{
 			Source: SourcePrivate, Message: err.Error(), Recovery: "Restore the private catalog directory and reload.",
 		}}
@@ -137,6 +148,15 @@ func (s *Store) Reload() error {
 // Preview validates a complete proposed private rule set against the expected
 // revision. It does not change the store or write any files.
 func (s *Store) Preview(expected string, rules []LocalRule) (*Preview, error) {
+	return s.preview(expected, rules, false)
+}
+
+// PreviewRollback validates and previews the previous private rule set.
+func (s *Store) PreviewRollback(expected string) (*Preview, error) {
+	return s.preview(expected, nil, true)
+}
+
+func (s *Store) preview(expected string, rules []LocalRule, rollback bool) (*Preview, error) {
 	root, err := openExistingPrivate(s.dir)
 	if err != nil {
 		return nil, err
@@ -145,6 +165,12 @@ func (s *Store) Preview(expected string, rules []LocalRule) (*Preview, error) {
 	input := s.readInputs(root)
 	if err := input.checkWrite(expected); err != nil {
 		return nil, err
+	}
+	if rollback {
+		if input.state.Previous == nil {
+			return nil, ErrNoPreviousRevision
+		}
+		rules = *input.state.Previous
 	}
 	candidate, err := input.candidate(rules)
 	if err != nil {
@@ -159,12 +185,16 @@ func (s *Store) Save(preview *Preview) error {
 	if preview == nil || preview.store != s {
 		return errors.New("catalog preview must come from this store")
 	}
-	return s.write(preview.revision, preview.rules, false)
+	return s.write(preview.revision, preview.rules)
 }
 
 // Rollback activates the previous saved rule set after revalidating it.
 func (s *Store) Rollback(expected string) error {
-	return s.write(expected, nil, true)
+	preview, err := s.PreviewRollback(expected)
+	if err != nil {
+		return err
+	}
+	return s.Save(preview)
 }
 
 func cloneLocalRules(rules []LocalRule) []LocalRule {

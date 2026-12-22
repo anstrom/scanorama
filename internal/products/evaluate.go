@@ -72,6 +72,8 @@ type observation struct {
 	value  string
 }
 
+const hostnameSignal = "hostname"
+
 // Evaluate matches stored evidence against the catalog without changing it or
 // consulting the device-type classifier.
 func (c *Catalog) Evaluate(signals Signals) Evaluation {
@@ -95,13 +97,14 @@ func (c *Catalog) Evaluate(signals Signals) Evaluation {
 	for i := range c.matchers {
 		definition := &c.matchers[i]
 		if definition.kind == KindProduct {
-			result.addProduct(definition.id, definition.match(signals), shared)
+			private := c.Source(definition.id) == SourcePrivate
+			result.addProduct(definition.id, definition.match(signals), shared, private)
 		}
 	}
 	return result
 }
 
-func (result *Evaluation) addProduct(id string, evidence []Evidence, shared map[observation]bool) {
+func (result *Evaluation) addProduct(id string, evidence []Evidence, shared map[observation]bool, localHostname bool) {
 	if len(evidence) == 0 {
 		return
 	}
@@ -109,7 +112,8 @@ func (result *Evaluation) addProduct(id string, evidence []Evidence, shared map[
 	for i := range evidence {
 		item := &evidence[i]
 		item.Shared = shared[observation{item.Rule.Signal, item.Value}]
-		if !item.Shared && item.Rule.Strength == StrengthStrong && identitySignal(item.Rule.Signal) {
+		identity := identitySignal(item.Rule.Signal) || (localHostname && item.Rule.Signal == hostnameSignal)
+		if !item.Shared && item.Rule.Strength == StrengthStrong && identity {
 			qualifies = true
 		}
 	}

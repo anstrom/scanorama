@@ -23,6 +23,7 @@ const (
 	storeFormat     = 1
 )
 
+var errPrivateDirMode = errors.New("private catalog directory must be service-owned with mode 0700")
 var errMissingRules = errors.New("catalog requires an explicit rules array")
 
 type savedCatalog struct {
@@ -84,7 +85,7 @@ func openExistingPrivate(dir string) (*os.Root, error) {
 		return nil, fmt.Errorf("inspect private catalog directory: %w", err)
 	}
 	if !info.IsDir() || info.Mode().Perm() != privateDirMode || !ownedByService(info) {
-		return nil, errors.New("private catalog directory must be service-owned with mode 0700")
+		return nil, errPrivateDirMode
 	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
