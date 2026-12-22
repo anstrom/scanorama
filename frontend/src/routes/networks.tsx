@@ -14,6 +14,7 @@ import {
   PAGE_SIZE,
 } from "./networks/constants";
 import { DiscoverySection } from "./networks/discovery-section";
+import { DNSZonesSection } from "./networks/dns-zones-section";
 import { NetworkDetailPanel } from "./networks/network-detail-panel";
 import { SchedulesSection } from "./networks/schedules-section";
 import { NetworkActiveBadge, NetworkSkeletonRows } from "./networks/shared";
@@ -250,6 +251,9 @@ export function NetworksPage() {
 
       {/* ── Discovery section ─────────────────────────────────────────── */}
       <DiscoverySection />
+
+      {/* ── DNS zones section ─────────────────────────────────────────── */}
+      <DNSZonesSection />
 
       {/* Network detail panel */}
       {selectedNetwork && (
