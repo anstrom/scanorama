@@ -49,12 +49,15 @@ func (t *tools) addCatalogTools(s *mcp.Server, writes bool) {
 		approval = "Ask for approval before confirming the change."
 	}
 	mcp.AddTool(s, &mcp.Tool{
-		Name: "preview_private_rule", Annotations: readOnly("Preview a private product rule"),
-		Description: "Draft a reusable local rule without saving. For one host only, prefer a manual label. " +
+		Name: "preview_private_rule", Annotations: readOnly("Preview a private catalog rule"),
+		Description: "Draft a reusable local product or platform rule without saving. " +
+			"For one host only, prefer a manual label. " +
 			"Use disable-all to suspend every private rule during recovery. " +
-			"Use the listed revision. YAML requires schema_version: 1, kind: product, id, " +
-			"name, manufacturer, provenance and rules. Set signal, operator (exact, contains, prefix, regex), " +
-			"pattern and strength (weak, moderate, strong). A strong hostname or http_title can identify a product. " +
+			"Use the listed revision. YAML requires schema_version: 1, kind (product or platform), id, " +
+			"name, provenance and rules; kind: product also requires manufacturer. " +
+			"A platform rule never establishes a product. " +
+			"Set signal, operator (exact, contains, prefix, regex), pattern and strength (weak, moderate, strong). " +
+			"A strong hostname or http_title can identify a product. " +
 			"For additions use the local- ID in YAML. For overrides use target_id in YAML. " +
 			"Supply target_host to distinguish unrelated matches. Show changes and manual-label warnings. " + approval,
 		InputSchema: schemaFor[catalogPreviewInput](func(p map[string]*jsonschema.Schema) {
