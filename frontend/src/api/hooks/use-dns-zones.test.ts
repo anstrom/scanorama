@@ -1,6 +1,7 @@
-import { waitFor } from "@testing-library/react";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { act, waitFor } from "@testing-library/react";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderHookWithQuery } from "../../test/utils";
+import { markAuthRequired, markSignedIn, resetAuthForTests } from "../../lib/auth";
 import {
   useDNSZones,
   useDNSZone,
@@ -156,6 +157,46 @@ describe("useDNSZoneRecords", () => {
   });
 });
 
+describe("polling", () => {
+  beforeEach(() => {
+    resetAuthForTests();
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    resetAuthForTests();
+  });
+
+  it.each([
+    ["useDNSZones", () => useDNSZones(), { zones: [zone] }],
+    ["useDNSZoneRecords", () => useDNSZoneRecords("zone-1"), { data: [] }],
+  ])("%s refreshes on its own, but not while signed out", async (_name, hook, data) => {
+    mockGet.mockResolvedValue(ok(data));
+    renderHookWithQuery<unknown>(hook);
+    const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+    await advance(0);
+    expect(mockGet).toHaveBeenCalledTimes(1);
+
+    await advance(30_000);
+    expect(mockGet).toHaveBeenCalledTimes(2);
+
+    act(() => markAuthRequired());
+    await advance(120_000);
+    expect(mockGet).toHaveBeenCalledTimes(2);
+
+    act(() => markSignedIn());
+    await advance(30_000);
+    expect(mockGet).toHaveBeenCalledTimes(3);
+  });
+
+  it("does not poll records without a zone", async () => {
+    renderHookWithQuery(() => useDNSZoneRecords(""));
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(mockGet).not.toHaveBeenCalled();
+  });
+});
+
 describe("zone mutations", () => {
   it("creates a zone and refreshes the zone queries", async () => {
     mockPost.mockResolvedValue(ok(zone, 201));
@@ -179,7 +220,7 @@ describe("zone mutations", () => {
     );
   });
 
-  it("updates a zone", async () => {
+  it("updates a zone and refreshes zones and hosts", async () => {
     mockPut.mockResolvedValue(ok(zone));
     const { result, queryClient } = renderHookWithQuery(() =>
       useUpdateDNSZone(),
@@ -193,6 +234,7 @@ describe("zone mutations", () => {
       body,
     });
     expect(spy).toHaveBeenCalledWith({ queryKey: ["dns-zones"] });
+    expect(spy).toHaveBeenCalledWith({ queryKey: ["hosts"] });
   });
 
   it("rejects a failed update", async () => {

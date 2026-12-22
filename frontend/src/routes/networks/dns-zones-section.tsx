@@ -141,7 +141,8 @@ export function DNSZonesSection() {
   const [modal, setModal] = useState<{ zone?: DNSZone } | null>(null);
   const canCreate = useCan("POST", "/dns-zones");
 
-  const { data: zones = [], isLoading, isError, error } = useDNSZones();
+  const { data, isLoading, isError, error } = useDNSZones();
+  const zones = data ?? [];
   const { data: networksData } = useNetworks({ page: 1, page_size: 100 });
   const networkNames = useMemo(
     () =>
@@ -198,7 +199,7 @@ export function DNSZonesSection() {
             <tbody>
               {isLoading ? (
                 <DNSZoneSkeletonRows columns={COLUMNS} />
-              ) : isError ? (
+              ) : isError && !data ? (
                 <tr>
                   <td colSpan={COLUMNS} className="px-4 py-8 text-center text-danger">
                     Failed to load DNS zones

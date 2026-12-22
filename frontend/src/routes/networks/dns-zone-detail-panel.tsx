@@ -147,7 +147,7 @@ function DNSZoneRecordsSection({ zoneId }: { zoneId: string }) {
                   </td>
                 </tr>
               ))
-            ) : isError ? (
+            ) : isError && !data ? (
               <tr>
                 <td colSpan={6} className="px-3 py-6 text-center text-danger">
                   {error instanceof Error ? error.message : "Failed to load records."}

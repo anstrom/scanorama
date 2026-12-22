@@ -1,4 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { usePollInterval } from "../poll";
 import { api } from "../client";
 import { ApiError } from "../errors";
 import type { components } from "../types";
@@ -24,6 +25,12 @@ export interface DNSZoneRecordParams {
 // the list, each zone and its records.
 const ZONES_KEY = "dns-zones";
 
+// Host responses carry zone labels, records and the names they give.
+const HOSTS_KEY = "hosts";
+
+// The server syncs zones on their own schedule; polling shows the results.
+const ZONES_POLL_MS = 30_000;
+
 /** The configured DNS zones, optionally only those scoped to one network. */
 export function useDNSZones(networkId?: string) {
   return useQuery({
@@ -35,6 +42,7 @@ export function useDNSZones(networkId?: string) {
       if (error) throw new ApiError(response.status, error);
       return data?.zones ?? [];
     },
+    refetchInterval: usePollInterval(ZONES_POLL_MS),
   });
 }
 
@@ -65,6 +73,7 @@ export function useDNSZoneRecords(id: string, params: DNSZoneRecordParams = {}) 
       return data;
     },
     enabled: !!id,
+    refetchInterval: usePollInterval(ZONES_POLL_MS),
   });
 }
 
@@ -94,7 +103,9 @@ export function useUpdateDNSZone() {
       return data;
     },
     onSuccess: () => {
+      // Another label, name, provider or network changes what hosts show.
       void queryClient.invalidateQueries({ queryKey: [ZONES_KEY] });
+      void queryClient.invalidateQueries({ queryKey: [HOSTS_KEY] });
     },
   });
 }
@@ -111,7 +122,7 @@ export function useDeleteDNSZone() {
     onSuccess: () => {
       // The zone's records are gone, and so are the names they gave hosts.
       void queryClient.invalidateQueries({ queryKey: [ZONES_KEY] });
-      void queryClient.invalidateQueries({ queryKey: ["hosts"] });
+      void queryClient.invalidateQueries({ queryKey: [HOSTS_KEY] });
     },
   });
 }
@@ -132,7 +143,7 @@ export function useSyncDNSZone() {
       return data;
     },
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["hosts"] });
+      void queryClient.invalidateQueries({ queryKey: [HOSTS_KEY] });
     },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: [ZONES_KEY] });

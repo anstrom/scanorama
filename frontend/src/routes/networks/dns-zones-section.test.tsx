@@ -185,6 +185,18 @@ describe("DNSZonesSection list", () => {
     expect(screen.getByText("Failed to load DNS zones: db down")).toBeInTheDocument();
   });
 
+  it("keeps the zones when a background refresh fails", async () => {
+    mockUseDNSZones.mockReturnValue({
+      data: [axfrZone],
+      isLoading: false,
+      isError: true,
+      error: new Error("db down"),
+    } as never);
+    await renderWithRouter(<DNSZonesSection />);
+    expect(screen.getByText("Home LAN")).toBeInTheDocument();
+    expect(screen.queryByText(/Failed to load DNS zones/)).toBeNull();
+  });
+
   it("renders provider, scope, sync status, interval and enabled state", async () => {
     await renderWithRouter(<DNSZonesSection />);
 
@@ -411,6 +423,21 @@ describe("DNSZoneDetailPanel", () => {
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: "DNS zone details" })).toBeNull(),
     );
+  });
+});
+
+describe("DNSZoneDetailPanel record pages", () => {
+  it("keeps the records when a background refresh fails", async () => {
+    mockUseDNSZoneRecords.mockReturnValue({
+      data: { data: records, pagination: { total_items: 3, total_pages: 1 } },
+      isLoading: false,
+      isError: true,
+      error: new Error("db down"),
+    } as never);
+    await renderWithRouter(<DNSZonesSection />);
+    await userEvent.click(screen.getByRole("button", { name: "View records of Home LAN" }));
+    expect(screen.getByText("printer.home.lan")).toBeInTheDocument();
+    expect(screen.queryByText("db down")).toBeNull();
   });
 });
 
