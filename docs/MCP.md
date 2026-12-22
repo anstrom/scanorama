@@ -14,7 +14,7 @@ other CLI commands.
 | Flag | Tools |
 |------|-------|
 | *(none)* | `list_hosts`, `get_host`, `list_unidentified_hosts`, `search_services`, `get_network_summary` (read only) |
-| *(authenticated reads)* | `list_private_rules`, `get_product_match`, `preview_private_rule` |
+| *(authenticated reads)* | `list_private_rules`, `get_product_match`, `preview_private_rule`, `preview_product_contribution` |
 | `--allow-catalog-writes` | adds `confirm_private_rule` when the client starts. The server also needs `api.allow_catalog_writes: true`. |
 | `--allow-writes` | adds `set_device_type`, `set_os`, `set_custom_name`, `add_tags`, `remove_tags`, `set_notes`, `reclassify` |
 | `--allow-scans` | adds `start_host_scan`, which sends traffic on the network |
@@ -106,6 +106,13 @@ for backups and conflicts with administrator rules.
 - **Privacy:** If your MCP client uses a hosted model, queried inventory data leaves your network
   and is sent to that model provider. Using a client backed by a local model keeps data on your
   machine.
+
+## Preview a public product contribution
+
+Use [the contribution walkthrough](PRODUCT_CONTRIBUTIONS.md) to prepare a data-only patch.
+The server requires authentication even for this read-only preview. Ask the user for
+firsthand confirmation before calling it. Publication requires separate approval in
+the user's GitHub client.
 
 ## Client Setup
 
