@@ -29,6 +29,11 @@ evidence. When a host matches a platform and no product is resolved, the host's 
 lists these products as `platform_candidates` so the owner can see which products share the platform.
 Recognition of ESP-IDF supplies evidence about the platform.
 
+An owner can also record what a host is, with `PUT /api/v1/hosts/{id}/product` or in the host's
+product match panel: a catalog product (`confirmed`), `none` of these, or `unknown`, with an
+optional reason. It is a user-supplied annotation returned as `user_product`. It changes neither
+the automatic match nor the device type, and public contributions never include it.
+
 Go callers use `ValidateDefinition` to check a file and `Load` to check a
 complete set, including unique IDs and platform references. `LoadEmbedded`
 loads the shipped examples. The catalog exposes a SHA-256 hash of rule groups
