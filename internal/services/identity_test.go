@@ -37,7 +37,7 @@ func TestResolveDisplayName_CustomWhitespaceOnlyIsIgnored(t *testing.T) {
 
 	r := ResolveDisplayName(in, defaultRankOrder())
 
-	assert.Equal(t, "laptop.local", r.Name)
+	assert.Equal(t, "laptop", r.Name)
 	assert.Equal(t, SourceMDNS, r.Source)
 }
 
@@ -61,7 +61,7 @@ func TestResolveDisplayName_RankOrderRespected(t *testing.T) {
 	}
 
 	mdnsFirst := ResolveDisplayName(in, []string{"mdns", "snmp"})
-	assert.Equal(t, "laptop.local", mdnsFirst.Name)
+	assert.Equal(t, "laptop", mdnsFirst.Name)
 	assert.Equal(t, SourceMDNS, mdnsFirst.Source)
 
 	snmpFirst := ResolveDisplayName(in, []string{"snmp", "mdns"})
@@ -137,7 +137,7 @@ func TestResolveDisplayName_UnknownSourceSilentlySkipped(t *testing.T) {
 
 	r := ResolveDisplayName(in, []string{"made-up-source", "", "mdns"})
 
-	assert.Equal(t, "laptop.local", r.Name)
+	assert.Equal(t, "laptop", r.Name)
 	assert.Equal(t, SourceMDNS, r.Source)
 }
 
@@ -203,7 +203,7 @@ func TestListNameCandidates_ExcludesCustomName(t *testing.T) {
 		assert.NotEqual(t, SourceCustom, c.Source, "custom_name must not appear in candidate list")
 	}
 	require.Len(t, cs, 1)
-	assert.Equal(t, "laptop.local", cs[0].Name)
+	assert.Equal(t, "laptop", cs[0].Name)
 }
 
 func TestListNameCandidates_StableOrderMDNSSNMPPTRCert(t *testing.T) {
@@ -298,4 +298,21 @@ func TestConfidenceFor(t *testing.T) {
 			assert.InDelta(t, tc.want, confidenceFor(tc.source), 0.0001)
 		})
 	}
+}
+
+func TestListNameCandidates_LocalPseudoDomainDropped(t *testing.T) {
+	cs := ListNameCandidates(IdentityInputs{
+		IPAddress: "10.0.0.60",
+		MDNSName:  strPtr("scanorama.local"),
+		PTRRecords: []PTRObservation{
+			{Name: "scanorama.local"},
+			{Name: "srv.corp.local"},
+		},
+	})
+	require.Len(t, cs, 3)
+	assert.Equal(t, "scanorama", cs[0].Name)
+	assert.Equal(t, SourceMDNS, cs[0].Source)
+	assert.Equal(t, "scanorama", cs[1].Name)
+	assert.Equal(t, SourcePTR, cs[1].Source)
+	assert.Equal(t, "srv.corp.local", cs[2].Name, "an Active Directory name keeps its domain")
 }

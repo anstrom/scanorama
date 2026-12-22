@@ -47,7 +47,7 @@ func TestResolveDisplayName_DNSZoneRanking(t *testing.T) {
 			in: IdentityInputs{
 				IPAddress: "10.0.0.5", MDNSName: strPtr("node1.local"), DNSZoneRecords: zone,
 			},
-			wantName:   "node1.local",
+			wantName:   "node1",
 			wantSource: SourceMDNS,
 		},
 		{

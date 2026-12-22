@@ -79,7 +79,8 @@ func (e *DNSEnricher) EnrichHost(ctx context.Context, host *db.Host) error {
 			RecordType: "PTR",
 			Value:      hostname,
 		})
-		e.maybeSetHostname(ctx, host, hostname)
+		// The PTR record keeps the name as resolved; the hostname drops .local.
+		e.maybeSetHostname(ctx, host, StripMDNSSuffix(hostname))
 	} else if ptrErr != nil && !errors.Is(ptrErr, internaldns.ErrNoRecords) {
 		e.logger.Debug("enrichment: PTR lookup failed",
 			"ip", ip, "error", ptrErr)

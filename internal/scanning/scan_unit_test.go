@@ -799,6 +799,31 @@ func TestConvertNmapHost_PTRFallbackWhenNoUser(t *testing.T) {
 	}
 }
 
+func TestConvertNmapHost_MDNSSuffixDropped(t *testing.T) {
+	tests := []struct {
+		name string
+		in   nmap.Hostname
+		want string
+	}{
+		{"mdns ptr", nmap.Hostname{Name: "scanorama.local", Type: "PTR"}, "scanorama"},
+		{"active directory ptr kept", nmap.Hostname{Name: "srv.corp.local", Type: "PTR"}, "srv.corp.local"},
+		{"user target", nmap.Hostname{Name: "printer.local", Type: "user"}, "printer"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := makeNmapHost("10.0.0.10", nil, nil)
+			h.Hostnames = []nmap.Hostname{tt.in}
+			result := convertNmapHost(&h)
+			if result == nil {
+				t.Fatal("expected non-nil result")
+			}
+			if result.Hostname != tt.want {
+				t.Errorf("Hostname: want %q, got %q", tt.want, result.Hostname)
+			}
+		})
+	}
+}
+
 func TestConvertNmapHost_NoHostnames_EmptyHostname(t *testing.T) {
 	h := makeNmapHost("10.0.0.10", nil, nil)
 	result := convertNmapHost(&h)
