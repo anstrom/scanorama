@@ -192,6 +192,7 @@ func TestProductsHandlerSetHostProductRejectsBadInput(t *testing.T) {
 		"product with none":   `{"status":"none","product_id":"wiim-pro"}`,
 		"product with unsure": `{"status":"unknown","product_id":"wiim-pro"}`,
 		"long reason":         `{"status":"none","reason":"` + strings.Repeat("x", maxOverrideReasonLength+1) + `"}`,
+		"NUL in reason":       `{"status":"none","reason":"a\u0000b"}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			rec := hostProductRequest(t, h, http.MethodPut, path, body)
