@@ -357,7 +357,11 @@ export function RunScanModal({
                     type="text"
                     value={target}
                     onChange={(e) => setTarget(e.target.value)}
-                    placeholder="192.168.1.1, 10.0.0.0/24, myserver.local…"
+                    placeholder={
+                      scanHow.how === "smart"
+                        ? "192.168.1.1 or 10.0.0.0/24"
+                        : "192.168.1.1, 10.0.0.0/24, myserver.local…"
+                    }
                     autoFocus
                     className={cn(
                       "w-full px-3 py-1.5 text-xs rounded border border-border font-mono",
@@ -366,7 +370,9 @@ export function RunScanModal({
                     )}
                   />
                   <p className="text-xs text-text-muted">
-                    Comma-separated IPs, CIDR ranges, or hostnames.
+                    {scanHow.how === "smart"
+                      ? "One IP or CIDR range."
+                      : "Comma-separated IPs, CIDR ranges, or hostnames."}
                   </p>
                 </div>
               )}

@@ -946,6 +946,16 @@ describe("RunScanModal Smart", () => {
     );
   });
 
+  it("asks for a single IP or CIDR range under Target in Smart mode", async () => {
+    const user = userEvent.setup();
+    render(<RunScanModal onClose={vi.fn()} />);
+    expect(screen.getByText(/Comma-separated IPs/)).toBeInTheDocument();
+    await user.click(screen.getByRole("radio", { name: "Smart" }));
+    expect(screen.queryByText(/Comma-separated IPs/)).not.toBeInTheDocument();
+    expect(screen.getByText("One IP or CIDR range.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Target")).toHaveAttribute("placeholder", "192.168.1.1 or 10.0.0.0/24");
+  });
+
   it("explains and disables Smart for several targets", async () => {
     const user = userEvent.setup();
     render(<RunScanModal onClose={vi.fn()} initialTargets={["10.0.0.1", "10.0.0.2"]} />);
