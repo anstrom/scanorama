@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Outlet, useRouterState, useNavigate } from "@tanstack/react-router";
 import { Sidebar } from "./sidebar";
 import { Topbar } from "./topbar";
@@ -151,6 +151,21 @@ export function RootLayout() {
   if (ready && !released) setReleased(true);
   const showPage = ready || released;
   const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const drawer = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (authRequired && drawer.current?.open) drawer.current.close();
+  }, [authRequired]);
+
+  useEffect(() => {
+    const dialog = drawer.current;
+    const close = () => dialog?.close();
+    const desktop = window.matchMedia?.("(min-width: 768px)");
+    desktop?.addEventListener("change", close);
+    return () => {
+      desktop?.removeEventListener("change", close);
+      if (dialog?.open) close();
+    };
+  }, [pathname]);
   const title = routeTitles[pathname] ?? "Scanorama";
 
   return (
@@ -159,10 +174,39 @@ export function RootLayout() {
       <GlobalShortcuts />
       {showPage && <OnboardingWizard />}
       <SignInModal />
-      <div className="flex h-screen overflow-hidden">
-        <Sidebar />
+      <div className="flex h-dvh overflow-hidden">
+        <div className="hidden md:block shrink-0">
+          <Sidebar />
+        </div>
+        <dialog
+          ref={drawer}
+          aria-label="Navigation"
+          className="m-0 h-dvh max-h-none bg-surface backdrop:bg-black/50"
+          onKeyDown={(event) => {
+            // Document shortcuts would open overlays behind the modal dialog.
+            event.stopPropagation();
+            if (event.key === "Escape") {
+              event.preventDefault();
+              event.currentTarget.close();
+            }
+          }}
+          onClick={(event) => {
+            if (event.target === event.currentTarget ||
+                (event.target instanceof Element && event.target.closest("a"))) {
+              drawer.current?.close();
+            }
+          }}
+        >
+          <button
+            className="sr-only focus:not-sr-only focus:absolute focus:right-2 focus:top-2 focus:bg-surface"
+            onClick={() => drawer.current?.close()}
+          >
+            Close navigation
+          </button>
+          <Sidebar />
+        </dialog>
         <div className="flex flex-col flex-1 min-w-0">
-          <Topbar title={title} />
+          <Topbar title={title} onOpenMenu={() => drawer.current?.showModal()} />
           <main
             data-scroll-restoration-id={MAIN_SCROLL_ID}
             className="flex-1 overflow-y-auto p-4"

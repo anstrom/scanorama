@@ -1,10 +1,10 @@
 import { createQueryWrapper } from "../../test/utils";
-import { render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { beforeEach, expect, it, vi } from "vitest";
 import { router } from "../../router";
 import { MAIN_SCROLL_ID } from "../../lib/scroll";
-import { markSessionKnown, resetAuthForTests } from "../../lib/auth";
+import { markAuthRequired, markSessionKnown, resetAuthForTests } from "../../lib/auth";
 
 vi.mock("../../lib/use-ws", () => ({
   useWs: () => ({ manager: null }),
@@ -92,4 +92,58 @@ it("restores the scroll position of the content area on Back and Forward", async
     "data-scroll-restoration-id",
     MAIN_SCROLL_ID,
   );
+});
+
+async function renderNavigation() {
+  const testRouter = createRouter({
+    routeTree: router.routeTree,
+    history: createMemoryHistory({ initialEntries: ["/groups"] }),
+  });
+  render(<RouterProvider router={testRouter} />, { wrapper: createQueryWrapper().Wrapper });
+  const menu = await screen.findByRole("button", { name: "Open navigation" });
+  // jsdom lacks native dialog methods.
+  const drawer = document.querySelector("dialog")!;
+  drawer.showModal = () => { drawer.open = true; };
+  drawer.close = () => { drawer.open = false; };
+
+  return { menu, drawer };
+}
+
+it("opens mobile navigation and dismisses it on backdrop or link clicks", async () => {
+  const { menu, drawer } = await renderNavigation();
+  expect(drawer.open).toBe(false);
+  fireEvent.click(menu);
+  expect(screen.getByRole("dialog", { name: "Navigation" })).toBe(drawer);
+  fireEvent.click(drawer);
+  expect(drawer.open).toBe(false);
+  fireEvent.click(menu);
+  fireEvent.click(within(drawer).getByRole("link", { name: "Networks" }));
+  expect(drawer.open).toBe(false);
+});
+
+it("dismisses navigation when sign-in becomes required without navigation", async () => {
+  const { menu, drawer } = await renderNavigation();
+  fireEvent.click(menu);
+  expect(drawer.open).toBe(true);
+  act(() => markAuthRequired());
+  expect(drawer.open).toBe(false);
+});
+
+it("keeps global shortcuts out of the drawer and closes on Escape", async () => {
+  const { menu, drawer } = await renderNavigation();
+  fireEvent.click(menu);
+  const link = within(drawer).getByRole("link", { name: "Networks" });
+  for (const keys of [{ key: "?" }, { key: "k", ctrlKey: true }, { key: "k", metaKey: true }]) {
+    fireEvent.keyDown(link, keys);
+    expect(screen.getAllByRole("dialog")).toEqual([drawer]);
+  }
+  fireEvent.keyDown(link, { key: "Escape" });
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("offers a keyboard-accessible close button", async () => {
+  const { menu, drawer } = await renderNavigation();
+  fireEvent.click(menu);
+  fireEvent.click(within(drawer).getByRole("button", { name: "Close navigation" }));
+  expect(drawer.open).toBe(false);
 });

@@ -1,5 +1,5 @@
 import { cn } from "../../lib/utils";
-import { Activity, UserRound } from "lucide-react";
+import { Activity, Menu, UserRound } from "lucide-react";
 import { useAuth, type SessionUser } from "../../lib/auth";
 import { useHealth } from "../../api/hooks/use-system";
 import { useWsStatus } from "../../lib/use-ws";
@@ -8,6 +8,7 @@ import { ThemeToggle } from "../theme-toggle";
 
 interface TopbarProps {
   title: string;
+  onOpenMenu?: () => void;
 }
 
 function wsDotClass(status: WsStatus): string {
@@ -67,17 +68,27 @@ function SignedInUser({ user }: { user: SessionUser }) {
   );
 }
 
-export function Topbar({ title }: TopbarProps) {
+export function Topbar({ title, onOpenMenu }: TopbarProps) {
   const { data: health } = useHealth();
   const isHealthy = health?.status === "healthy";
   const wsStatus = useWsStatus();
   const { signedIn, user, authRequired } = useAuth();
 
   return (
-    <header className="flex items-center justify-between h-12 px-4 border-b border-border bg-surface">
+    <header className="flex items-center flex-wrap gap-2 min-h-12 shrink-0 px-3 py-1 md:px-4 border-b border-border bg-surface">
+      {onOpenMenu && (
+        <button
+          aria-label="Open navigation"
+          aria-haspopup="dialog"
+          onClick={onOpenMenu}
+          className="md:hidden p-2 text-text-secondary"
+        >
+          <Menu className="size-5" />
+        </button>
+      )}
       <h1 className="text-sm font-medium text-text-primary">{title}</h1>
 
-      <div className="flex items-center gap-3 text-xs">
+      <div className="ml-auto flex min-w-0 flex-wrap items-center gap-3 text-xs">
         {signedIn && user?.display_name && (
           <>
             <SignedInUser user={user} />
