@@ -68,11 +68,15 @@ export function ProfileFormModal({
       return;
     }
 
+    // On edit an empty string clears the stored value; on create it is left out.
+    const optionalText = (value: string) =>
+      mode === "edit" ? value.trim() : value.trim() || undefined;
+
     const body: CreateProfileRequest = {
       name: trimmedName,
       scan_type: scanType as CreateProfileRequest["scan_type"],
-      ports: ports.trim() || undefined,
-      description: description.trim() || undefined,
+      ports: optionalText(ports),
+      description: optionalText(description),
       udp_scan: udpScan && !udpUnavailable,
     };
 

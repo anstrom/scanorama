@@ -62,7 +62,7 @@ function GroupFormModal({ group, onClose }: GroupFormModalProps) {
     }
     try {
       if (group) {
-        await updateGroup({ id: group.id, body: { name: trimmedName, description: description.trim() || undefined, color } });
+        await updateGroup({ id: group.id, body: { name: trimmedName, description: description.trim(), color } });
         toast.success("Group updated.");
       } else {
         await createGroup({ name: trimmedName, description: description.trim() || undefined, color });
@@ -584,7 +584,7 @@ export function GroupsPage() {
                           </div>
                         </td>
                         <td className="py-3 pr-4 text-text-secondary max-w-xs truncate">
-                          {group.description ?? "—"}
+                          {group.description || "—"}
                         </td>
                         <td className="py-3 pr-4 text-text-secondary tabular-nums">
                           {group.member_count}
