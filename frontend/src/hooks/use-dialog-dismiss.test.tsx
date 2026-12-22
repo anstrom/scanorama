@@ -145,3 +145,51 @@ describe("Tab", () => {
     expect(closeBelow).not.toHaveBeenCalled();
   });
 });
+
+it("lets Tab leave a dialog that does not trap focus, and still closes on Escape", async () => {
+  const user = userEvent.setup();
+  const close = vi.fn();
+  function Drawer() {
+    return (
+      <div role="dialog" {...useDialogDismiss(close, { trapFocus: false })}>
+        <button>Inside</button>
+      </div>
+    );
+  }
+  render(
+    <>
+      <Drawer />
+      <button>Outside</button>
+    </>,
+  );
+  await user.tab();
+  await user.tab();
+  expect(screen.getByRole("button", { name: "Outside" })).toHaveFocus();
+  await user.click(screen.getByRole("button", { name: "Inside" }));
+  await user.keyboard("{Escape}");
+  expect(close).toHaveBeenCalledTimes(1);
+});
+
+it("closes only the modal opened above a drawer", async () => {
+  const user = userEvent.setup();
+  const closeDrawer = vi.fn();
+  function Modal({ close }: { close: () => void }) {
+    return <div role="dialog" aria-label="Modal" {...useDialogDismiss(close)} />;
+  }
+  function Drawer() {
+    const [modal, setModal] = useState(false);
+    return (
+      <>
+        <div role="dialog" aria-label="Drawer" {...useDialogDismiss(closeDrawer, { trapFocus: false })}>
+          <button onClick={() => setModal(true)}>Scan</button>
+        </div>
+        {modal && <Modal close={() => setModal(false)} />}
+      </>
+    );
+  }
+  render(<Drawer />);
+  await user.click(screen.getByRole("button", { name: "Scan" }));
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog", { name: "Modal" })).toBeNull();
+  expect(closeDrawer).not.toHaveBeenCalled();
+});

@@ -1,3 +1,4 @@
+import { useDialogDismiss } from "../hooks/use-dialog-dismiss";
 import { useSlowTargets } from "../api/hooks/use-slow-targets";
 import { formatScanTime } from "../lib/scan-time";
 import React, { useState } from "react";
@@ -205,6 +206,7 @@ export function ScanDetailPanel({
     isError: resultsError,
   } = useScanResults(scan.id ?? "", scan.status, page);
 
+  const dismissProps = useDialogDismiss(onClose, { trapFocus: false });
   const { toast } = useToast();
   const { mutateAsync: stopScan, isPending: isStopping } = useStopScan();
   const { mutateAsync: deleteScan, isPending: isDeleting } = useDeleteScan();
@@ -322,6 +324,7 @@ export function ScanDetailPanel({
 
       {/* Panel */}
       <div
+        {...dismissProps}
         role="dialog"
         aria-label="Scan details"
         className={cn(

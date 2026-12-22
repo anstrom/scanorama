@@ -79,7 +79,15 @@ export function AlertsSection({ hostID }: { hostID: string }) {
       </div>
 
       {showForm && (
-        <div className="mb-4 p-3 rounded border border-border bg-surface space-y-2">
+        <div
+          className="mb-4 p-3 rounded border border-border bg-surface space-y-2"
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              e.stopPropagation(); // keep the host panel open
+              setShowForm(false);
+            }
+          }}
+        >
           <div className="flex gap-2">
             <div className="flex-1">
               <label className="text-[10px] text-text-muted block mb-1">Trigger</label>

@@ -1333,6 +1333,12 @@ describe("HostsPage", () => {
       );
     });
 
+    it("closes on Escape", async () => {
+      await openPanel();
+      await userEvent.keyboard("{Escape}");
+      expect(screen.queryByRole("dialog", { name: /host details/i })).not.toBeInTheDocument();
+    });
+
     it("closes when the close button is clicked", async () => {
       await openPanel();
       await userEvent.click(
@@ -3268,6 +3274,22 @@ describe("HostsPage URL state", () => {
       expect(within(panel).getByRole("combobox", { name: "Device type" })).toBeInTheDocument();
       await userEvent.click(within(panel).getByRole("button", { name: "alerts" }));
       expect(vi.mocked(useHostAlertRules)).toHaveBeenCalledWith("host-1");
+    });
+
+    it("closes only the alert rule form on Escape, keeping the draft", async () => {
+      signIn("admin");
+      const panel = await openPanel();
+      await userEvent.click(within(panel).getByRole("button", { name: "alerts" }));
+      await userEvent.click(within(panel).getByRole("button", { name: "+ Add Rule" }));
+      const url = within(panel).getByPlaceholderText("https://hooks.example.com/...");
+      await userEvent.type(url, "https://example.com/hook");
+      await userEvent.keyboard("{Escape}");
+      expect(url).not.toBeInTheDocument();
+      expect(screen.getByRole("dialog", { name: /host details/i })).toBeInTheDocument();
+      await userEvent.click(within(panel).getByRole("button", { name: "+ Add Rule" }));
+      expect(within(panel).getByPlaceholderText("https://hooks.example.com/...")).toHaveValue(
+        "https://example.com/hook",
+      );
     });
 
     it("lets an operator refresh a host's identity but not rename it", async () => {

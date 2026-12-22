@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { DetailDrawer } from "../../components/detail-drawer";
 import { Network, Trash2, X, Pencil, Check, Ban, Play, Radar, Zap } from "lucide-react";
 import { Button } from "../../components/button";
 import {
@@ -139,23 +140,7 @@ export function NetworkDetailPanel({
 
   return (
     <>
-      <div
-        className="fixed inset-0 bg-black/40 z-40"
-        onClick={onClose}
-        aria-hidden="true"
-      />
-
-      <div
-        role="dialog"
-        aria-label="Network details"
-        className={cn(
-          "fixed top-0 right-0 bottom-0 z-50",
-          "w-full max-w-110",
-          "bg-surface border-l border-border",
-          "flex flex-col overflow-hidden",
-          "shadow-xl",
-        )}
-      >
+      <DetailDrawer label="Network details" onClose={onClose}>
         {/* Header */}
         <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-border shrink-0">
           <div className="flex flex-col gap-1.5 min-w-0">
@@ -408,7 +393,7 @@ export function NetworkDetailPanel({
             <ExclusionsSection networkId={n.id} />
           )}
         </div>
-      </div>
+      </DetailDrawer>
 
       {showEditModal && (
         <EditNetworkModal

@@ -279,3 +279,13 @@ describe("ScanDetailPanel responding hosts", () => {
     expect(metaValue("Hosts")).toHaveTextContent("1 responding");
   });
 });
+
+describe("ScanDetailPanel keyboard", () => {
+  it("takes focus and closes on Escape", async () => {
+    const onClose = vi.fn();
+    render(<ScanDetailPanel scan={makeScan()} onClose={onClose} />);
+    expect(screen.getByRole("dialog", { name: "Scan details" })).toHaveFocus();
+    await userEvent.keyboard("{Escape}");
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});

@@ -1,4 +1,5 @@
 import { formatScanTime } from "../../lib/scan-time";
+import { useDialogDismiss } from "../../hooks/use-dialog-dismiss";
 import { HostSpeed } from "./host-speed";
 import { useNow } from "../../lib/certificate-urgency";
 import { useState } from "react";
@@ -56,6 +57,7 @@ import { DuplicatesSection } from "./duplicates-section";
 import { IPHistorySection } from "./ip-history-section";
 import { MACConflictsSection } from "./mac-conflicts-section";
 import { VIPSection } from "./vip-section";
+import { ScheduledExclusionSection } from "./scheduled-exclusion-section";
 import { MetaRow } from "./meta-row";
 import { PortsAndServicesSection } from "./services-section";
 import { InterfacesSection, SNMPSection } from "./snmp-section";
@@ -151,6 +153,8 @@ export function HostDetailPanel({
       toast.error(err instanceof Error ? err.message : "Failed to add to group.");
     }
   }
+
+  const dismissProps = useDialogDismiss(onClose, { trapFocus: false });
 
   // Delete
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
@@ -250,6 +254,7 @@ export function HostDetailPanel({
 
       {/* Panel */}
       <div
+        {...dismissProps}
         role="dialog"
         aria-label="Host details"
         className={cn(
@@ -613,26 +618,13 @@ export function HostDetailPanel({
             />
           )}
 
-          {!isLoading && (canEditHost || h.exclude_scheduled_scans) && (
-            <section className="space-y-1 text-xs">
-              {canEditHost ? (
-                <label className="flex items-center gap-2 font-medium text-text-primary">
-                  <input
-                    type="checkbox"
-                    checked={h.exclude_scheduled_scans ?? false}
-                    disabled={isUpdatingHost}
-                    className="accent-accent"
-                    onChange={(event) => void setScheduledExclusion(event.target.checked)}
-                  />
-                  Exclude from scheduled scans
-                </label>
-              ) : (
-                <p className="font-medium text-text-primary">Excluded from scheduled scans</p>
-              )}
-              <p className="text-text-muted">
-                Includes scheduled Smart scans. Manual scans and discovery are unchanged.
-              </p>
-            </section>
+          {!isLoading && (
+            <ScheduledExclusionSection
+              host={h}
+              canEdit={canEditHost}
+              disabled={isUpdatingHost}
+              onChange={(excluded) => void setScheduledExclusion(excluded)}
+            />
           )}
 
           {/* Notes */}
