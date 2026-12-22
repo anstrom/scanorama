@@ -1384,6 +1384,11 @@ func runBannerEnrichment(database *db.DB, hosts []Host) {
 
 	if len(targets) > 0 {
 		grabber.EnrichHosts(ctx, targets)
+		// Names on the certificates just stored settle display names; they
+		// get their own budget so a slow banner pass does not skip them.
+		certCtx, cancelCerts := context.WithTimeout(context.Background(), certNameTimeout)
+		verifyCertNames(certCtx, enrichment.NewCertNameVerifier(bannerRepo), targets)
+		cancelCerts()
 		// Update knowledge scores now that banners (service + enrichment factors) are stored.
 		hostRepo2 := db.NewHostRepository(database)
 		for _, t := range targets {
@@ -1392,6 +1397,27 @@ func runBannerEnrichment(database *db.DB, hosts []Host) {
 					"host_id", t.HostID, "error", err)
 			}
 			refreshDeviceTypes(ctx, hostRepo2, t.HostID)
+		}
+	}
+}
+
+// certNameTimeout bounds the DNS lookups of the certificate names found by
+// one banner pass.
+const certNameTimeout = 1 * time.Minute
+
+type certNameHostVerifier interface {
+	VerifyHost(ctx context.Context, hostID uuid.UUID, ip string) error
+}
+
+// verifyCertNames records, for each target, which of its certificate names
+// resolve to it. A failure is logged and the next host is tried.
+func verifyCertNames(ctx context.Context, verifier certNameHostVerifier, targets []enrichment.BannerTarget) {
+	for _, t := range targets {
+		if ctx.Err() != nil {
+			return
+		}
+		if err := verifier.VerifyHost(ctx, t.HostID, t.IP); err != nil {
+			logging.Warn("certificate name lookup failed", "host_id", t.HostID, "ip", t.IP, "error", err)
 		}
 	}
 }
