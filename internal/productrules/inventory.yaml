@@ -220,7 +220,7 @@ generic:
     "5060/udp", "5061/tcp", "515/tcp", "53/tcp", "53/udp", "5432/tcp", "548/tcp", "554/tcp",
     "5683/udp", "587/tcp", "5900/tcp", "5985/tcp", "631/tcp", "631/udp", "636/tcp", "6379/tcp",
     "67/udp", "8554/tcp", "873/tcp", "88/tcp", "8883/tcp", "993/tcp"]
-  hostnames: ["laptop", "desktop", "pc", "camera", "sw", "server", "sensor"]
+  hostnames: ["laptop", "desktop", "pc", "camera", "sw", "server", "sensor", "gateway"]
 gigaset:
   keywords: ["gigaset"]
 glamox:

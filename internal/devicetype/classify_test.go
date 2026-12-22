@@ -544,8 +544,8 @@ func TestClassify_Evidence(t *testing.T) {
 		})
 		require.Equal(t, Router, got.Type)
 		assert.Equal(t, []Evidence{
-			{Source: EvidenceHostname, Detail: "gw-D8E7", Points: 40},
 			{Source: EvidenceOSGuess, Detail: "OpenWrt Kamikaze 7.09 (Linux 2.6.22) (96%)", Points: fuzzyOSCap},
+			{Source: EvidenceHostname, Detail: "gw-D8E7", Points: 25},
 		}, got.Evidence)
 	})
 	t.Run("ports, vendor and banner keywords", func(t *testing.T) {
@@ -1004,6 +1004,40 @@ func TestClassify_HTTPTitleCountsOnce(t *testing.T) {
 		HTTPTitles: []string{"Login"},
 	})
 	assert.Positive(t, got.Scores[NAS])
+}
+
+// TestClassify_GatewayHostnames covers smart-home hubs that call themselves a
+// gateway: "gateway" and "gw" alone do not make a host a router.
+func TestClassify_GatewayHostnames(t *testing.T) {
+	linux := Signals{OSFamily: "Linux", OSName: "Linux 2.6.32", OSAccuracy: 96}
+	openwrt := Signals{OSFamily: "Linux", OSName: "OpenWrt Kamikaze 7.09 (Linux 2.6.22)", OSAccuracy: 96}
+	with := func(s Signals, name string, open ...Port) Signals {
+		s.Hostnames, s.OpenPorts, s.HasClosedPort = names(name), open, closedTCP
+		return s
+	}
+	https := cat(443, "web")
+	dnsTCP, dnsUDP := pc(53, "tcp", "network"), pc(53, "udp", "network")
+
+	tests := []struct {
+		name string
+		in   Signals
+		want Type
+	}{
+		{"numbered hub", with(linux, "gateway-2026-6918-8097", https), Unknown},
+		{"MAC-suffixed hub", with(linux, "gw-D8E7", https), Unknown},
+		{"vendor gateway", with(linux, "Plejd-Gateway", https), Unknown},
+		{"gateway with one DNS port", with(Signals{}, "gateway", dnsTCP), Unknown},
+		{"gateway serving DNS", with(Signals{}, "gateway", dnsTCP, dnsUDP), Router},
+		{"gateway serving DHCP", with(Signals{}, "gateway", udp(67)), Router},
+		{"gw with an OpenWrt guess", with(openwrt, "gw-D8E7", cat(22, "remote")), Router},
+		{"router name still decides alone", with(Signals{}, "router"), Router},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := Classify(tt.in)
+			assert.Equal(t, tt.want, got.Type, "scores: %v", got.Scores)
+		})
+	}
 }
 
 // TestClassify_OpenWrt covers the OpenWrt access points on the live test

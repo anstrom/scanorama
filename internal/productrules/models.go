@@ -73,7 +73,11 @@ func hostnameRules() []PatternRule {
 		{`diskstation|synology|` + b + `(?:nas|qnap|truenas|freenas)` + e, Weights{NAS: 50}},
 		{b + `ds[0-9]{3,4}`, Weights{NAS: 40}},
 		{b + `(?:fw|firewall|pfsense|opnsense|fortigate|sonicwall)` + e, Weights{Firewall: 45}},
-		{b + `(?:router|gateway|gw|edgerouter|mikrotik|fritz)` + e, Weights{Router: 40}},
+		{b + `(?:router|edgerouter|mikrotik|fritz)` + e, Weights{Router: 40}},
+		// Smart-home hubs call themselves a gateway too ("gw-D8E7",
+		// "Plejd-Gateway"), so this stays below Threshold: a router needs 15
+		// more points, such as DHCP, both DNS ports or a router OS match.
+		{b + `(?:gateway|gw)` + e, Weights{Router: 25}},
 		// UniFi gateways: the console's default name "unifi", and the UDM, UCG
 		// and UXG models. UniFi access points and switches have their own
 		// prefixes (UAP, U6, USW).
