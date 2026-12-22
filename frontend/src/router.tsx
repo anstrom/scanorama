@@ -19,6 +19,7 @@ import { ProfilesPage } from "./routes/profiles";
 import { AdminPage } from "./routes/admin";
 import { GroupsPage } from "./routes/groups";
 import { PortsPage } from "./routes/ports";
+import { ProductsPage } from "./routes/products";
 import { ServicesPage } from "./routes/services";
 import { servicesSearchSchema } from "./routes/services/search";
 import { DeviceDetailPage } from "./routes/devices";
@@ -116,6 +117,14 @@ const groupsRoute = createRoute({
   component: GroupsPage,
 });
 
+const productsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/products",
+  validateSearch: (search): { id?: string } =>
+    typeof search.id === "string" ? { id: search.id } : {},
+  component: ProductsPage,
+});
+
 const portsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/ports",
@@ -151,6 +160,7 @@ const routeTree = rootRoute.addChildren([
   groupsRoute,
   servicesRoute,
   portsRoute,
+  productsRoute,
   deviceDetailRoute,
   adminRoute,
 ]);
