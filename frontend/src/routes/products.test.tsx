@@ -21,6 +21,7 @@ const empty = {
   ambiguous: false,
   candidates: [],
   platforms: [],
+  platform_candidates: [],
 };
 
 function setupDefaultMocks() {
@@ -182,4 +183,41 @@ it("keeps competing products unresolved alongside platform evidence", async () =
   ]) {
     expect(screen.getByText(text)).toBeVisible();
   }
+});
+
+it("offers the products on a matched platform while the product is unresolved", async () => {
+  host.mockReturnValue({
+    data: {
+      ...empty,
+      platforms: [platform],
+      platform_candidates: [
+        {
+          id: "model-1",
+          name: "Player",
+          manufacturer: "Acme",
+          platforms: ["stack"],
+        },
+        {
+          id: "model-2",
+          name: "Radio",
+          manufacturer: "Beta",
+          platforms: ["stack"],
+        },
+      ],
+    },
+  });
+  await renderWithRouter(<ProductMatch hostId="one" />);
+  expect(screen.getByText("Product unresolved")).toBeVisible();
+  expect(screen.getByText("Products on this platform")).toBeVisible();
+  expect(screen.getByRole("link", { name: "Player" })).toHaveAttribute(
+    "href",
+    "/products?id=model-1",
+  );
+  expect(screen.getByText("Acme")).toBeVisible();
+  expect(screen.getByRole("link", { name: "Radio" })).toBeVisible();
+});
+
+it("shows no platform product list when nothing matched or a product resolved", async () => {
+  await renderWithRouter(<ProductMatch hostId="one" />);
+  expect(screen.queryByText("Products on this platform")).toBeNull();
 });
