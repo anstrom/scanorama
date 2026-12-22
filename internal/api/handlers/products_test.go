@@ -52,8 +52,8 @@ func TestProductsHandler(t *testing.T) {
 		require.Equal(t, id, host)
 		return signals, loadErr
 	}
-	assert.Equal(t, map[string]any{"product_id": "", "ambiguous": false, "candidates": []any{}, "platforms": []any{}},
-		request(path, 200))
+	assert.Equal(t, map[string]any{"product_id": "", "ambiguous": false, "candidates": []any{}, "platforms": []any{},
+		"platform_candidates": []any{}}, request(path, 200))
 	signals["os_text"] = []string{"Synology DiskStation sensitive"}
 	signals["http_server"] = []string{"Linkplay/2.0"}
 	result := request(path, 200)
@@ -62,6 +62,12 @@ func TestProductsHandler(t *testing.T) {
 		"signals": []any{"os_text"}}}, result["candidates"])
 	assert.Equal(t, []any{map[string]any{"name": "Linkplay", "id": "linkplay",
 		"signals": []any{"http_server"}}}, result["platforms"])
+	assert.Equal(t, []any{}, result["platform_candidates"])
+	delete(signals, "os_text")
+	result = request(path, 200)
+	assert.Equal(t, "", result["product_id"])
+	assert.Equal(t, []any{map[string]any{"id": "wiim-pro", "name": "WiiM Pro", "manufacturer": "WiiM",
+		"platforms": []any{"linkplay"}}}, result["platform_candidates"])
 	loadErr = apierrors.ErrNotFoundWithID("host", id.String())
 	request(path, 404)
 	loadErr = errors.New("sensitive")
