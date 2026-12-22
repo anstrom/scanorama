@@ -6,13 +6,16 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/gorilla/mux"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/anstrom/scanorama/internal/db"
 	apierrors "github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/products"
 )
@@ -80,4 +83,231 @@ func TestProductsHandler(t *testing.T) {
 	h.AuthEnabled = true
 	request("/products", 401)
 	request(path, 401)
+}
+
+type mockHostProductStore struct {
+	getFn   func(context.Context, uuid.UUID) (*db.HostProductConfirmation, error)
+	setFn   func(context.Context, uuid.UUID, db.HostProductConfirmation) (*db.HostProductConfirmation, error)
+	clearFn func(context.Context, uuid.UUID) error
+}
+
+func (m *mockHostProductStore) GetHostProductConfirmation(
+	ctx context.Context, id uuid.UUID,
+) (*db.HostProductConfirmation, error) {
+	return m.getFn(ctx, id)
+}
+
+func (m *mockHostProductStore) SetHostProductConfirmation(
+	ctx context.Context, id uuid.UUID, answer db.HostProductConfirmation,
+) (*db.HostProductConfirmation, error) {
+	return m.setFn(ctx, id, answer)
+}
+
+func (m *mockHostProductStore) ClearHostProductConfirmation(ctx context.Context, id uuid.UUID) error {
+	return m.clearFn(ctx, id)
+}
+
+var answeredAt = time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+
+func hostProductRequest(
+	t *testing.T, h *ProductsHandler, method, path, body string,
+) *httptest.ResponseRecorder {
+	t.Helper()
+	router := mux.NewRouter()
+	router.HandleFunc("/hosts/{id}/products", h.Host).Methods(http.MethodGet)
+	router.HandleFunc("/hosts/{id}/product", h.SetHostProduct).Methods(http.MethodPut)
+	router.HandleFunc("/hosts/{id}/product", h.ClearHostProduct).Methods(http.MethodDelete)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(method, path, strings.NewReader(body)))
+	return rec
+}
+
+func decodeObject(t *testing.T, rec *httptest.ResponseRecorder) map[string]any {
+	t.Helper()
+	var out map[string]any
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out), rec.Body.String())
+	return out
+}
+
+func TestProductsHandlerSetHostProduct(t *testing.T) {
+	id := uuid.New()
+	path := "/hosts/" + id.String() + "/product"
+	for _, tc := range []struct {
+		name, body string
+		saved      db.HostProductConfirmation
+		want       map[string]any
+	}{
+		{
+			"confirmed",
+			`{"status":"confirmed","product_id":"wiim-pro","reason":"  on the box "}`,
+			db.HostProductConfirmation{Status: "confirmed", ProductID: "wiim-pro", Reason: "on the box"},
+			map[string]any{"status": "confirmed", "product_id": "wiim-pro", "product_name": "WiiM Pro",
+				"manufacturer": "WiiM", "reason": "on the box", "confirmed_at": "2026-12-01T10:00:00Z"},
+		},
+		{
+			"none of these", `{"status":"none"}`,
+			db.HostProductConfirmation{Status: "none"},
+			map[string]any{"status": "none", "product_id": "", "product_name": "",
+				"manufacturer": "", "reason": "", "confirmed_at": "2026-12-01T10:00:00Z"},
+		},
+		{
+			"do not know", `{"status":"unknown","reason":"` + strings.Repeat("x", maxOverrideReasonLength) + `"}`,
+			db.HostProductConfirmation{Status: "unknown", Reason: strings.Repeat("x", maxOverrideReasonLength)},
+			map[string]any{"status": "unknown", "product_id": "", "product_name": "", "manufacturer": "",
+				"reason": strings.Repeat("x", maxOverrideReasonLength), "confirmed_at": "2026-12-01T10:00:00Z"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := &ProductsHandler{Catalog: products.LoadEmbedded, Confirmations: &mockHostProductStore{
+				setFn: func(_ context.Context, host uuid.UUID, answer db.HostProductConfirmation) (
+					*db.HostProductConfirmation, error,
+				) {
+					assert.Equal(t, id, host)
+					assert.Equal(t, tc.saved, answer)
+					answer.ConfirmedAt = answeredAt
+					return &answer, nil
+				},
+			}}
+			rec := hostProductRequest(t, h, http.MethodPut, path, tc.body)
+			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			assert.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
+			assert.Equal(t, tc.want, decodeObject(t, rec))
+		})
+	}
+}
+
+func TestProductsHandlerSetHostProductRejectsBadInput(t *testing.T) {
+	path := "/hosts/" + uuid.NewString() + "/product"
+	// The store has no functions: a request that reached it would panic.
+	h := &ProductsHandler{Catalog: products.LoadEmbedded, Confirmations: &mockHostProductStore{}}
+	for name, body := range map[string]string{
+		"no body":             ``,
+		"not JSON":            `{`,
+		"unknown field":       `{"status":"none","device_type":"nas"}`,
+		"no status":           `{}`,
+		"bad status":          `{"status":"maybe"}`,
+		"missing product":     `{"status":"confirmed"}`,
+		"unknown product":     `{"status":"confirmed","product_id":"no-such-product"}`,
+		"platform ID":         `{"status":"confirmed","product_id":"linkplay"}`,
+		"product with none":   `{"status":"none","product_id":"wiim-pro"}`,
+		"product with unsure": `{"status":"unknown","product_id":"wiim-pro"}`,
+		"long reason":         `{"status":"none","reason":"` + strings.Repeat("x", maxOverrideReasonLength+1) + `"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			rec := hostProductRequest(t, h, http.MethodPut, path, body)
+			assert.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+		})
+	}
+	for _, method := range []string{http.MethodPut, http.MethodDelete} {
+		rec := hostProductRequest(t, h, method, "/hosts/bad/product", `{"status":"none"}`)
+		assert.Equal(t, http.StatusBadRequest, rec.Code, method)
+	}
+}
+
+func TestProductsHandlerClearHostProduct(t *testing.T) {
+	id := uuid.New()
+	h := &ProductsHandler{
+		// Clearing works while the catalog is unavailable.
+		Catalog: func() (*products.Catalog, error) { return nil, errors.New("broken") },
+		Confirmations: &mockHostProductStore{clearFn: func(_ context.Context, host uuid.UUID) error {
+			assert.Equal(t, id, host)
+			return nil
+		}},
+	}
+	rec := hostProductRequest(t, h, http.MethodDelete, "/hosts/"+id.String()+"/product", "")
+	assert.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+	assert.Empty(t, rec.Body.String())
+}
+
+func TestProductsHandlerHostProductStoreErrors(t *testing.T) {
+	id := uuid.New()
+	for _, tc := range []struct {
+		name   string
+		err    error
+		status int
+	}{
+		{"missing host", apierrors.ErrNotFoundWithID("host", id.String()), http.StatusNotFound},
+		{"failure", errors.New("sensitive"), http.StatusInternalServerError},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := &ProductsHandler{
+				Catalog: products.LoadEmbedded,
+				Signals: func(context.Context, uuid.UUID) (products.Signals, error) { return products.Signals{}, nil },
+				Confirmations: &mockHostProductStore{
+					getFn: func(context.Context, uuid.UUID) (*db.HostProductConfirmation, error) {
+						return nil, tc.err
+					},
+					setFn: func(context.Context, uuid.UUID, db.HostProductConfirmation) (
+						*db.HostProductConfirmation, error,
+					) {
+						return nil, tc.err
+					},
+					clearFn: func(context.Context, uuid.UUID) error { return tc.err },
+				},
+			}
+			base := "/hosts/" + id.String()
+			for _, rec := range []*httptest.ResponseRecorder{
+				hostProductRequest(t, h, http.MethodGet, base+"/products", ""),
+				hostProductRequest(t, h, http.MethodPut, base+"/product", `{"status":"none"}`),
+				hostProductRequest(t, h, http.MethodDelete, base+"/product", ""),
+			} {
+				assert.Equal(t, tc.status, rec.Code, rec.Body.String())
+				assert.NotContains(t, rec.Body.String(), "sensitive")
+			}
+		})
+	}
+}
+
+func TestProductsHandlerHostProductUnavailable(t *testing.T) {
+	path := "/hosts/" + uuid.NewString() + "/product"
+	h := &ProductsHandler{Catalog: products.LoadEmbedded}
+	for _, method := range []string{http.MethodPut, http.MethodDelete} {
+		rec := hostProductRequest(t, h, method, path, `{"status":"none"}`)
+		assert.Equal(t, http.StatusServiceUnavailable, rec.Code, method)
+	}
+	h.AuthEnabled = true
+	for _, method := range []string{http.MethodPut, http.MethodDelete} {
+		rec := hostProductRequest(t, h, method, path, `{"status":"none"}`)
+		assert.Equal(t, http.StatusUnauthorized, rec.Code, method)
+	}
+}
+
+// A user's answer is added next to the automatic match and changes none of it,
+// also when it contradicts the evidence or names a product that is gone.
+func TestProductsHandlerHostKeepsAutomaticMatch(t *testing.T) {
+	path := "/hosts/" + uuid.NewString() + "/products"
+	var stored *db.HostProductConfirmation
+	h := &ProductsHandler{
+		Catalog: products.LoadEmbedded,
+		Signals: func(context.Context, uuid.UUID) (products.Signals, error) {
+			return products.Signals{"http_server": []string{"Linkplay/2.0"}}, nil
+		},
+		Confirmations: &mockHostProductStore{getFn: func(context.Context, uuid.UUID) (
+			*db.HostProductConfirmation, error,
+		) {
+			return stored, nil
+		}},
+	}
+	get := func() map[string]any {
+		rec := hostProductRequest(t, h, http.MethodGet, path, "")
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		return decodeObject(t, rec)
+	}
+	automatic := get()
+	assert.NotContains(t, automatic, "user_product")
+
+	for _, tc := range []struct {
+		productID, name, manufacturer string
+	}{
+		{"synology-dsm", "DiskStation Manager", "Synology"},
+		{"local-removed", "", ""},
+	} {
+		stored = &db.HostProductConfirmation{Status: "confirmed", ProductID: tc.productID, ConfirmedAt: answeredAt}
+		answered := get()
+		assert.Equal(t, map[string]any{"status": "confirmed", "product_id": tc.productID,
+			"product_name": tc.name, "manufacturer": tc.manufacturer, "reason": "",
+			"confirmed_at": "2026-12-01T10:00:00Z"}, answered["user_product"])
+		delete(answered, "user_product")
+		assert.Equal(t, automatic, answered)
+	}
 }

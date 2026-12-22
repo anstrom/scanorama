@@ -5544,6 +5544,151 @@ const docTemplate = `{
                 }
             }
         },
+        "/hosts/{id}/product": {
+            "put": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Saves a user-supplied answer. Automatic product matches, device type and public contributions\nare not affected.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Products"
+                ],
+                "summary": "Record what a user says a host's product is",
+                "operationId": "setHostProduct",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Host UUID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "The user's answer",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.HostProductRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/products.UserProduct"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "tags": [
+                    "Products"
+                ],
+                "summary": "Clear what a user said a host's product is",
+                "operationId": "clearHostProduct",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Host UUID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Cleared, or there was no answer"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/hosts/{id}/products": {
             "get": {
                 "security": [
@@ -5551,6 +5696,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
+                "description": "user_product holds what a user says the host is, when they have answered. The matches never use it.",
                 "produces": [
                     "application/json"
                 ],
@@ -13401,6 +13547,32 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.HostProductRequest": {
+            "type": "object",
+            "required": [
+                "status"
+            ],
+            "properties": {
+                "product_id": {
+                    "description": "ProductID is a product in the catalog. Required with \"confirmed\",\nnot allowed otherwise.",
+                    "type": "string"
+                },
+                "reason": {
+                    "description": "Reason is the user's own note about the answer.",
+                    "type": "string",
+                    "maxLength": 500
+                },
+                "status": {
+                    "description": "Status is what the user answers: the host is this product, none of\nthe offered ones, or they do not know.",
+                    "type": "string",
+                    "enum": [
+                        "confirmed",
+                        "none",
+                        "unknown"
+                    ]
+                }
+            }
+        },
         "handlers.HostRequest": {
             "type": "object",
             "required": [
@@ -16086,6 +16258,14 @@ const docTemplate = `{
                 },
                 "product_id": {
                     "type": "string"
+                },
+                "user_product": {
+                    "description": "UserProduct is what a user says the host is, absent until they answer.\nIt never changes the fields above.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/products.UserProduct"
+                        }
+                    ]
                 }
             }
         },
@@ -16211,6 +16391,41 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                }
+            }
+        },
+        "products.UserProduct": {
+            "type": "object",
+            "required": [
+                "manufacturer",
+                "product_id",
+                "product_name",
+                "reason",
+                "status"
+            ],
+            "properties": {
+                "confirmed_at": {
+                    "type": "string"
+                },
+                "manufacturer": {
+                    "type": "string"
+                },
+                "product_id": {
+                    "type": "string"
+                },
+                "product_name": {
+                    "type": "string"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "confirmed",
+                        "none",
+                        "unknown"
+                    ]
                 }
             }
         },

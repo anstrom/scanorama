@@ -1,6 +1,9 @@
 package products
 
-import "slices"
+import (
+	"slices"
+	"time"
+)
 
 // Summary contains only descriptive catalog fields, never observations or patterns.
 type Summary struct {
@@ -55,6 +58,21 @@ type HostMatches struct {
 	// PlatformCandidates lists products the catalog associates with a matched
 	// platform while no product is resolved. They carry no evidence of their own.
 	PlatformCandidates []ProductRef `json:"platform_candidates" validate:"required"`
+	// UserProduct is what a user says the host is, absent until they answer.
+	// It never changes the fields above.
+	UserProduct *UserProduct `json:"user_product,omitempty"`
+}
+
+// UserProduct is a user-supplied answer about a host's product. ProductID,
+// ProductName and Manufacturer are empty unless Status is "confirmed"; the
+// names are also empty when the catalog no longer has the product.
+type UserProduct struct {
+	Status       string     `json:"status" enums:"confirmed,none,unknown" validate:"required"`
+	ProductID    string     `json:"product_id" validate:"required"`
+	ProductName  string     `json:"product_name" validate:"required"`
+	Manufacturer string     `json:"manufacturer" validate:"required"`
+	Reason       string     `json:"reason" validate:"required"`
+	ConfirmedAt  *time.Time `json:"confirmed_at,omitempty"`
 }
 
 // ProductRef names a product that references a matched platform.
@@ -118,6 +136,19 @@ func (c *Catalog) platformCandidates(result *Evaluation) []ProductRef {
 		}
 	}
 	return refs
+}
+
+// FindProduct returns the product with this ID. Platforms and generic packs
+// are not products.
+func (c *Catalog) FindProduct(id string) (ProductRef, bool) {
+	for i := range c.definitions {
+		d := &c.definitions[i]
+		if d.ID == id && d.Kind == KindProduct {
+			return ProductRef{ID: d.ID, Name: d.Name, Manufacturer: d.Manufacturer,
+				Platforms: append([]string{}, d.Platforms...)}, true
+		}
+	}
+	return ProductRef{}, false
 }
 
 func signalMatches(names map[string]string, matches []Match) []SignalMatch {

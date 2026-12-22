@@ -1842,6 +1842,29 @@ definitions:
         maxLength: 100
         type: string
     type: object
+  handlers.HostProductRequest:
+    properties:
+      product_id:
+        description: |-
+          ProductID is a product in the catalog. Required with "confirmed",
+          not allowed otherwise.
+        type: string
+      reason:
+        description: Reason is the user's own note about the answer.
+        maxLength: 500
+        type: string
+      status:
+        description: |-
+          Status is what the user answers: the host is this product, none of
+          the offered ones, or they do not know.
+        enum:
+        - confirmed
+        - none
+        - unknown
+        type: string
+    required:
+    - status
+    type: object
   handlers.HostRequest:
     properties:
       active:
@@ -3800,6 +3823,12 @@ definitions:
         type: array
       product_id:
         type: string
+      user_product:
+        allOf:
+        - $ref: '#/definitions/products.UserProduct'
+        description: |-
+          UserProduct is what a user says the host is, absent until they answer.
+          It never changes the fields above.
     required:
     - ambiguous
     - candidates
@@ -3892,6 +3921,31 @@ definitions:
     - manufacturer
     - name
     - signals
+    type: object
+  products.UserProduct:
+    properties:
+      confirmed_at:
+        type: string
+      manufacturer:
+        type: string
+      product_id:
+        type: string
+      product_name:
+        type: string
+      reason:
+        type: string
+      status:
+        enum:
+        - confirmed
+        - none
+        - unknown
+        type: string
+    required:
+    - manufacturer
+    - product_id
+    - product_name
+    - reason
+    - status
     type: object
   services.BatchDetailEntry:
     properties:
@@ -7344,8 +7398,106 @@ paths:
       summary: Set or clear a host's manual OS
       tags:
       - Hosts
+  /hosts/{id}/product:
+    delete:
+      operationId: clearHostProduct
+      parameters:
+      - description: Host UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "204":
+          description: Cleared, or there was no answer
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Clear what a user said a host's product is
+      tags:
+      - Products
+    put:
+      consumes:
+      - application/json
+      description: |-
+        Saves a user-supplied answer. Automatic product matches, device type and public contributions
+        are not affected.
+      operationId: setHostProduct
+      parameters:
+      - description: Host UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: The user's answer
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.HostProductRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/products.UserProduct'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Record what a user says a host's product is
+      tags:
+      - Products
   /hosts/{id}/products:
     get:
+      description: user_product holds what a user says the host is, when they have
+        answered. The matches never use it.
       operationId: hostProducts
       parameters:
       - description: Host UUID

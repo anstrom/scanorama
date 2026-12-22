@@ -139,3 +139,19 @@ func TestMatchSummaryPlatformCandidates(t *testing.T) {
 		require.Empty(t, got.PlatformCandidates)
 	})
 }
+
+func TestFindProduct(t *testing.T) {
+	catalog, err := LoadEmbedded()
+	require.NoError(t, err)
+
+	product, ok := catalog.FindProduct("wiim-pro")
+	require.True(t, ok)
+	require.Equal(t, ProductRef{ID: "wiim-pro", Name: "WiiM Pro", Manufacturer: "WiiM",
+		Platforms: []string{"linkplay"}}, product)
+
+	// Platforms and unknown IDs are not products.
+	for _, id := range []string{"linkplay", "no-such-product", ""} {
+		_, ok := catalog.FindProduct(id)
+		require.False(t, ok, id)
+	}
+}

@@ -70,6 +70,11 @@ func (s *Server) setupProductRoutes(api *mux.Router, get func() (*services.Priva
 			return svc.ActiveCatalog(), nil
 		}
 	}
+	if s.database != nil && s.database.DB != nil {
+		h.Confirmations = s.deps.hostRepo
+	}
 	api.HandleFunc("/products", h.List).Methods(httpMethodGET)
 	api.HandleFunc("/hosts/"+uuidID+"/products", h.Host).Methods(httpMethodGET)
+	api.HandleFunc("/hosts/"+uuidID+"/product", h.SetHostProduct).Methods(httpMethodPUT)
+	api.HandleFunc("/hosts/"+uuidID+"/product", h.ClearHostProduct).Methods(httpMethodDELETE)
 }

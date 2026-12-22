@@ -1580,6 +1580,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/hosts/{id}/product": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Record what a user says a host's product is
+         * @description Saves a user-supplied answer. Automatic product matches, device type and public contributions
+         *     are not affected.
+         */
+        put: operations["setHostProduct"];
+        post?: never;
+        /** Clear what a user said a host's product is */
+        delete: operations["clearHostProduct"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/hosts/{id}/products": {
         parameters: {
             query?: never;
@@ -1587,7 +1609,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Identify product and platform matches for a host */
+        /**
+         * Identify product and platform matches for a host
+         * @description user_product holds what a user says the host is, when they have answered. The matches never use it.
+         */
         get: operations["hostProducts"];
         put?: never;
         post?: never;
@@ -3992,6 +4017,21 @@ export interface components {
             /** @description Version is the OS version, e.g. "17.4". */
             version?: string;
         };
+        "handlers.HostProductRequest": {
+            /**
+             * @description ProductID is a product in the catalog. Required with "confirmed",
+             *     not allowed otherwise.
+             */
+            product_id?: string;
+            /** @description Reason is the user's own note about the answer. */
+            reason?: string;
+            /**
+             * @description Status is what the user answers: the host is this product, none of
+             *     the offered ones, or they do not know.
+             * @enum {string}
+             */
+            status: "confirmed" | "none" | "unknown";
+        };
         "handlers.HostRequest": {
             /**
              * @description Active controls scanning (ignore_scanning = !active). Omitted or null
@@ -5025,6 +5065,11 @@ export interface components {
             platform_candidates: components["schemas"]["products.ProductRef"][];
             platforms: components["schemas"]["products.SignalMatch"][];
             product_id: string;
+            /**
+             * @description UserProduct is what a user says the host is, absent until they answer.
+             *     It never changes the fields above.
+             */
+            user_product?: components["schemas"]["products.UserProduct"];
         };
         "products.Override": {
             target_id?: string;
@@ -5054,6 +5099,15 @@ export interface components {
             manufacturer: string;
             name: string;
             signals: string[];
+        };
+        "products.UserProduct": {
+            confirmed_at?: string;
+            manufacturer: string;
+            product_id: string;
+            product_name: string;
+            reason: string;
+            /** @enum {string} */
+            status: "confirmed" | "none" | "unknown";
         };
         "services.BatchDetailEntry": {
             host_id?: string;
@@ -9623,6 +9677,163 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    setHostProduct: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Host UUID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description The user's answer */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["handlers.HostProductRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["products.UserProduct"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    clearHostProduct: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Host UUID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cleared, or there was no answer */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
         };
