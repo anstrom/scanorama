@@ -1,0 +1,607 @@
+# Documentation references only. Keys are stable IDs in internal/products.
+# Each keyword covers all uses in vendor, text and title rows.
+# Shared lookup keys can refer to multiple records. Hostnames and models are synthetic pattern examples.
+3cx:
+  keywords: ["3cx"]
+adax:
+  keywords: ["adax"]
+  hostnames: ["adax"]
+amazon:
+  keywords: ["amazon technologies"]
+  hostnames: ["echo"]
+amazon-fire-tv:
+  keywords: ["fire tv", "firetv"]
+  mdns: ["_amzn-wplay._tcp"]
+  hostnames: ["firetv"]
+amcrest:
+  keywords: ["amcrest"]
+android:
+  keywords: ["android"]
+  hostnames: ["android"]
+android-tv:
+  keywords: ["android tv"]
+  ports: ["6466/tcp", "6467/tcp"]
+  mdns: ["_androidtvremote2._tcp"]
+apc-network-management-card:
+  keywords: ["american power conversion", "network management card", "powerchute",
+    "schneider electric"]
+  oids: ["1.3.6.1.4.1.318"]
+apple:
+  keywords: ["apple"]
+  mdns: ["_companion-link._tcp", "_rdlink._tcp", "_adisk._tcp", "_afpovertcp._tcp"]
+apple-airplay:
+  ports: ["7000/tcp", "7100/tcp", "5000/tcp", "49152/tcp"]
+  mdns: ["_airplay._tcp", "_raop._tcp"]
+apple-homekit:
+  mdns: ["_hap._tcp", "_hap._udp", "_homekit._tcp"]
+apple-ipad:
+  keywords: ["ipad", "ipados"]
+  ports: ["62078/tcp"]
+  mdns: ["_apple-mobdev2._tcp"]
+  hostnames: ["ipad"]
+  models: ["iPad1,1"]
+apple-iphone:
+  keywords: ["iphone"]
+  ports: ["62078/tcp"]
+  mdns: ["_apple-mobdev2._tcp"]
+  hostnames: ["iphone"]
+  models: ["iPhone1,1"]
+apple-mac:
+  keywords: ["mac os x", "macos", "os x"]
+  ports: ["7000/tcp"]
+  hostnames: ["macbook", "imac", "mac"]
+  models: ["MacBook", "iMac1,1", "Mac99,1"]
+apple-tv:
+  keywords: ["apple tv", "tvos"]
+  ports: ["7000/tcp", "7100/tcp", "5000/tcp", "62078/tcp"]
+  hostnames: ["appletv"]
+  models: ["AppleTV1,1"]
+apple-watch:
+  keywords: ["apple watch", "watchos"]
+  models: ["Watch1,1"]
+aqara:
+  keywords: ["aqara", "lumi united"]
+arris:
+  keywords: ["arris"]
+aruba:
+  keywords: ["aruba"]
+  oids: ["1.3.6.1.4.1.14823"]
+asterisk:
+  keywords: ["asterisk"]
+asus:
+  keywords: ["asustek", "asuswrt"]
+asustor:
+  keywords: ["asustor"]
+athom-homey:
+  keywords: ["athom", "homey"]
+  hostnames: ["homey"]
+avaya:
+  keywords: ["avaya"]
+avm-fritz-box:
+  keywords: ["avm audiovisuelles", "fritz!box", "fritz!os"]
+  hostnames: ["fritz"]
+axis-communications:
+  keywords: ["axis communications"]
+  oids: ["1.3.6.1.4.1.368"]
+  mdns: ["_axis-video._tcp"]
+belkin:
+  keywords: ["belkin"]
+  hostnames: ["wemo"]
+bose:
+  keywords: ["bose"]
+broadcom-fastpath:
+  oids: ["1.3.6.1.4.1.4413"]
+brother:
+  keywords: ["brother"]
+  oids: ["1.3.6.1.4.1.2435"]
+  hostnames: ["brw123456", "mfc"]
+bsh-home-connect:
+  keywords: ["bsh hausgeraete", "bsh hausgeräte", "bsh home appliances", "home connect"]
+  hostnames: ["bosch-unit"]
+buffalo:
+  keywords: ["buffalo"]
+cambium:
+  keywords: ["cambium"]
+canon:
+  keywords: ["canon", "imagerunner", "remote ui"]
+  oids: ["1.3.6.1.4.1.1602"]
+  hostnames: ["canon"]
+check-point:
+  keywords: ["check point", "checkpoint"]
+cisco:
+  keywords: ["cisco", "cisco ios"]
+  oids: ["1.3.6.1.4.1.9"]
+cisco-aironet:
+  keywords: ["aironet"]
+cisco-asa:
+  keywords: ["cisco adaptive security", "cisco asa"]
+cisco-catalyst:
+  keywords: ["catalyst"]
+cisco-ip-phone:
+  keywords: ["cisco ip phone"]
+cisco-nexus:
+  keywords: ["nexus"]
+comware:
+  keywords: ["comware"]
+contiki:
+  keywords: ["contiki"]
+dahua:
+  keywords: ["dahua"]
+  ports: ["37777/tcp"]
+daikin:
+  keywords: ["daikin"]
+  hostnames: ["daikin"]
+dd-wrt:
+  keywords: ["dd-wrt"]
+deconz:
+  keywords: ["deconz", "phoscon"]
+dell:
+  keywords: ["dell"]
+  oids: ["1.3.6.1.4.1.674"]
+  hostnames: ["xps"]
+denon:
+  keywords: ["denon"]
+  hostnames: ["denon"]
+devialet:
+  keywords: ["devialet"]
+  hostnames: ["phantom"]
+draytek:
+  keywords: ["draytek"]
+dreame:
+  keywords: ["dreame"]
+  hostnames: ["dreame"]
+drobo:
+  keywords: ["drobo"]
+easee:
+  keywords: ["easee"]
+  hostnames: ["easee"]
+ecobee:
+  keywords: ["ecobee"]
+  hostnames: ["ecobee"]
+ecovacs:
+  keywords: ["ecovacs"]
+  hostnames: ["deebot"]
+eero:
+  keywords: ["eero"]
+electrolux:
+  keywords: ["electrolux"]
+  hostnames: ["electrolux"]
+enphase:
+  keywords: ["enphase", "envoy"]
+  hostnames: ["envoy"]
+epson:
+  keywords: ["epson", "seiko epson"]
+  oids: ["1.3.6.1.4.1.1248"]
+  hostnames: ["epson"]
+esphome:
+  keywords: ["esphome"]
+  ports: ["6053/tcp"]
+  mdns: ["_esphomelib._tcp"]
+  hostnames: ["esphome"]
+espressif:
+  keywords: ["esp32", "esp8266", "espressif"]
+  hostnames: ["espressif"]
+extreme-networks-extremexos:
+  keywords: ["extremexos"]
+fanvil:
+  keywords: ["fanvil"]
+flexit:
+  keywords: ["flexit"]
+  hostnames: ["flexit"]
+fortinet:
+  keywords: ["fortigate", "fortinet", "fortios"]
+  oids: ["1.3.6.1.4.1.12356"]
+  hostnames: ["fortigate"]
+foscam:
+  keywords: ["foscam"]
+freepbx:
+  keywords: ["freepbx"]
+freertos:
+  keywords: ["freertos"]
+freshtomato:
+  keywords: ["freshtomato"]
+fronius:
+  keywords: ["fronius"]
+  hostnames: ["fronius"]
+generic:
+  keywords: ["access point", "adguard home", "apache", "app-webs", "camera", "cockpit", "cups",
+    "darwin", "dnvrs-webs", "dropbear", "dvr", "embedded", "embedded web server", "freebsd",
+    "gitlab", "goahead", "grafana", "iis windows server", "ip camera", "ip phone", "jenkins",
+    "linux", "mariadb", "microsoft sql server", "microsoft-iis", "mysql", "netbsd", "network camera",
+    "nextcloud", "nginx", "nvr", "openbsd", "pi-hole", "portainer", "postgresql", "printer",
+    "router", "samba", "sip phone", "solaris", "switch", "webcam", "webmin", "windows",
+    "windows server", "wireless ap"]
+  oids: ["1.3.6.1.4.1.8072"]
+  mdns: ["_ipp._tcp", "_ipps._tcp", "_pdl-datastream._tcp", "_printer._tcp", "_rfb._tcp",
+    "_rtsp._tcp", "_scanner._tcp", "_sip._udp", "_smb._tcp", "_uscan._tcp", "_workstation._tcp"]
+  ports: ["1194/udp", "135/tcp", "139/tcp", "1433/tcp", "161/udp", "179/tcp", "1883/tcp", "1900/udp",
+    "2049/tcp", "21064/tcp", "22/tcp", "23/tcp", "25/tcp", "27017/tcp", "3260/tcp", "3306/tcp",
+    "3389/tcp", "3689/tcp", "389/tcp", "445/tcp", "4500/udp", "500/udp", "502/tcp", "5060/tcp",
+    "5060/udp", "5061/tcp", "515/tcp", "53/tcp", "53/udp", "5432/tcp", "548/tcp", "554/tcp",
+    "5683/udp", "587/tcp", "5900/tcp", "5985/tcp", "631/tcp", "631/udp", "636/tcp", "6379/tcp",
+    "67/udp", "8554/tcp", "873/tcp", "88/tcp", "8883/tcp", "993/tcp"]
+  hostnames: ["laptop", "desktop", "pc", "camera", "sw", "server", "sensor"]
+gigaset:
+  keywords: ["gigaset"]
+glamox:
+  keywords: ["glamox"]
+  hostnames: ["glamox"]
+go-echarger:
+  keywords: ["go-echarger"]
+google:
+  keywords: ["google"]
+  hostnames: ["pixel", "google-home"]
+google-chromecast:
+  keywords: ["chromecast"]
+  ports: ["8008/tcp", "8009/tcp"]
+  mdns: ["_googlecast._tcp"]
+  hostnames: ["chromecast"]
+google-tv:
+  keywords: ["google tv"]
+grandstream:
+  keywords: ["grandstream"]
+  hostnames: ["grandstream"]
+hanwha:
+  keywords: ["hanwha"]
+hikvision:
+  keywords: ["hikvision"]
+  oids: ["1.3.6.1.4.1.39165"]
+hisense:
+  keywords: ["hisense"]
+home-assistant:
+  keywords: ["home assistant", "homeassistant"]
+  ports: ["8123/tcp"]
+  mdns: ["_home-assistant._tcp"]
+  hostnames: ["hass"]
+homebridge:
+  keywords: ["homebridge"]
+  ports: ["51826/tcp"]
+hp-printers:
+  keywords: ["deskjet", "hewlett packard", "hewlett-packard", "hp inc", "jetdirect", "laserjet",
+    "officejet", "pagewide"]
+  oids: ["1.3.6.1.4.1.11.2.3.9", "1.3.6.1.4.1.11"]
+  ports: ["9100/tcp"]
+  hostnames: ["npi123456", "laserjet"]
+hp-procurve:
+  keywords: ["procurve"]
+  oids: ["1.3.6.1.4.1.11"]
+htc:
+  keywords: ["htc"]
+huawei:
+  keywords: ["huawei"]
+ikea:
+  keywords: ["ikea"]
+intel:
+  keywords: ["intel corporate"]
+irobot:
+  keywords: ["irobot"]
+  hostnames: ["roomba"]
+juniper:
+  keywords: ["juniper", "junos"]
+  oids: ["1.3.6.1.4.1.2636"]
+kodi:
+  keywords: ["kodi"]
+  hostnames: ["kodi"]
+konica-minolta:
+  keywords: ["bizhub", "konica minolta"]
+kyocera:
+  keywords: ["command center rx", "kyocera"]
+  oids: ["1.3.6.1.4.1.1347"]
+lenovo:
+  keywords: ["lenovo"]
+  hostnames: ["thinkpad"]
+lexmark:
+  keywords: ["lexmark"]
+  oids: ["1.3.6.1.4.1.641"]
+lg:
+  keywords: ["lg electronics", "webos"]
+  hostnames: ["lgwebos"]
+lifx:
+  keywords: ["lifx"]
+lwip:
+  keywords: ["lwip"]
+lyrion:
+  keywords: ["lyrion", "squeezebox"]
+marantz:
+  keywords: ["marantz"]
+  hostnames: ["marantz"]
+matter:
+  mdns: ["_matter._tcp", "_matterc._udp"]
+meraki:
+  keywords: ["meraki"]
+  oids: ["1.3.6.1.4.1.29671"]
+microsoft:
+  oids: ["1.3.6.1.4.1.311"]
+  hostnames: ["surface-pro"]
+microsoft-hyper-v:
+  keywords: ["hyper-v"]
+  hostnames: ["hyper-v"]
+microsoft-xbox:
+  keywords: ["xbox"]
+  ports: ["3074/tcp", "3074/udp"]
+  hostnames: ["xbox"]
+miele:
+  keywords: ["miele"]
+  hostnames: ["miele"]
+mikrotik-routeros:
+  keywords: ["mikrotik", "routerboard", "routeros"]
+  oids: ["1.3.6.1.4.1.14988"]
+  ports: ["8291/tcp", "8728/tcp", "8729/tcp"]
+  hostnames: ["mikrotik"]
+mill-heaters:
+  keywords: ["mill", "mill international"]
+  hostnames: ["mill"]
+mitel:
+  keywords: ["mitel"]
+mitsubishi-electric:
+  keywords: ["melcloud", "mitsubishi electric"]
+  hostnames: ["melcloud"]
+mobotix:
+  keywords: ["mobotix"]
+moode:
+  keywords: ["moode"]
+motorola:
+  keywords: ["motorola mobility"]
+murata:
+  keywords: ["murata"]
+nest:
+  keywords: ["nest labs"]
+  hostnames: ["nest"]
+netatmo:
+  keywords: ["netatmo"]
+  hostnames: ["netatmo"]
+netgate:
+  keywords: ["netgate", "pfsense"]
+  oids: ["1.3.6.1.4.1.12325"]
+  hostnames: ["pfsense"]
+netgear:
+  keywords: ["netgear", "prosafe"]
+  oids: ["1.3.6.1.4.1.4526"]
+netgear-readynas:
+  keywords: ["readynas"]
+nibe:
+  keywords: ["nibe"]
+  hostnames: ["nibe"]
+nintendo:
+  keywords: ["nintendo"]
+  hostnames: ["nintendo"]
+nvidia:
+  keywords: ["nvidia"]
+  mdns: ["_nvstream._tcp"]
+  hostnames: ["shield"]
+oneplus:
+  keywords: ["oneplus"]
+  hostnames: ["oneplus"]
+openhab:
+  keywords: ["openhab"]
+openmediavault:
+  keywords: ["openmediavault"]
+openwb:
+  keywords: ["openwb"]
+openwrt:
+  keywords: ["openwrt"]
+opnsense:
+  keywords: ["opnsense"]
+  hostnames: ["opnsense"]
+oppo:
+  keywords: ["oppo"]
+oracle-vm-server:
+  keywords: ["oracle vm server"]
+palo-alto:
+  keywords: ["palo alto", "pan-os"]
+  oids: ["1.3.6.1.4.1.25461"]
+panasonic-air-conditioners:
+  hostnames: ["panasonic-ac"]
+parallels:
+  keywords: ["parallels"]
+plex:
+  ports: ["32400/tcp"]
+  hostnames: ["plex"]
+polycom:
+  keywords: ["polycom"]
+  hostnames: ["polycom"]
+proxmox-virtual-environment:
+  keywords: ["proxmox", "proxmox server solutions", "proxmox virtual environment", "pve-api-daemon",
+    "pve-manager"]
+  ports: ["8006/tcp"]
+  hostnames: ["pve"]
+qnap:
+  keywords: ["qnap", "qts"]
+  oids: ["1.3.6.1.4.1.24681"]
+  hostnames: ["qnap"]
+raspberry-pi:
+  keywords: ["raspberry pi"]
+reolink:
+  keywords: ["reolink"]
+ricoh:
+  keywords: ["ricoh", "web image monitor"]
+  oids: ["1.3.6.1.4.1.367"]
+roborock:
+  keywords: ["roborock"]
+  hostnames: ["roborock"]
+roku:
+  keywords: ["roku"]
+  ports: ["8060/tcp"]
+  hostnames: ["roku"]
+roon:
+  keywords: ["roon labs", "roonserver"]
+  hostnames: ["roon"]
+ruckus:
+  keywords: ["ruckus"]
+  oids: ["1.3.6.1.4.1.25053"]
+sagemcom:
+  keywords: ["sagemcom"]
+samsung:
+  keywords: ["samsung electronics"]
+  hostnames: ["galaxy"]
+samsung-smartthings:
+  keywords: ["smartthings"]
+  hostnames: ["smartthings"]
+samsung-syncthru:
+  keywords: ["syncthru"]
+samsung-tizen:
+  keywords: ["tizen"]
+shelly:
+  keywords: ["allterco", "shelly"]
+  hostnames: ["shelly"]
+signify-philips-hue:
+  keywords: ["hue bridge", "philips hue", "philips lighting", "signify"]
+  mdns: ["_hue._tcp"]
+  hostnames: ["hue"]
+silicon-labs:
+  keywords: ["silicon laboratories", "silicon labs"]
+sma-solar:
+  keywords: ["sma solar", "sunny boy", "sunny webbox"]
+  hostnames: ["sma"]
+snom:
+  keywords: ["snom"]
+  hostnames: ["snom"]
+solaredge:
+  keywords: ["solaredge"]
+  hostnames: ["solaredge"]
+sonicwall:
+  keywords: ["sonicwall"]
+  oids: ["1.3.6.1.4.1.8741"]
+  hostnames: ["sonicwall"]
+sonoff:
+  keywords: ["itead", "sonoff"]
+  hostnames: ["sonoff"]
+sonos:
+  keywords: ["sonos"]
+  ports: ["1400/tcp"]
+  mdns: ["_sonos._tcp"]
+  hostnames: ["sonos"]
+sony-bravia:
+  keywords: ["bravia"]
+  hostnames: ["bravia"]
+sony-playstation:
+  keywords: ["playstation", "sony interactive"]
+  ports: ["9295/tcp"]
+  hostnames: ["ps5"]
+sophos:
+  keywords: ["sophos"]
+sound-united:
+  keywords: ["sound united"]
+spotify-connect:
+  ports: ["4070/tcp"]
+  mdns: ["_spotify-connect._tcp"]
+supermicro:
+  keywords: ["super micro", "supermicro"]
+synology-dsm:
+  keywords: ["diskstation", "synology"]
+  oids: ["1.3.6.1.4.1.6574"]
+  ports: ["5000/tcp"]
+  hostnames: ["diskstation", "ds920"]
+tado:
+  keywords: ["tado"]
+  hostnames: ["tado"]
+tasmota:
+  keywords: ["tasmota"]
+  hostnames: ["tasmota"]
+tcl:
+  keywords: ["tcl"]
+technicolor:
+  keywords: ["technicolor"]
+terramaster:
+  keywords: ["terramaster"]
+tesla:
+  keywords: ["tesla"]
+  hostnames: ["powerwall"]
+texas-instruments:
+  keywords: ["texas instruments"]
+tibber:
+  keywords: ["tibber"]
+  hostnames: ["tibber"]
+toshiba-topaccess:
+  keywords: ["topaccess"]
+tp-link:
+  keywords: ["tp-link"]
+  oids: ["1.3.6.1.4.1.11863"]
+truenas:
+  keywords: ["freenas", "truenas"]
+  hostnames: ["freenas"]
+tuya:
+  keywords: ["tuya"]
+  ports: ["6668/tcp"]
+  hostnames: ["tuya"]
+ubiquiti:
+  keywords: ["ubiquiti"]
+  oids: ["1.3.6.1.4.1.41112"]
+  ports: ["10001/udp"]
+ubiquiti-airos:
+  keywords: ["airos"]
+ubiquiti-edgeos:
+  keywords: ["edgeos", "edgerouter"]
+  hostnames: ["edgerouter"]
+ubiquiti-unifi:
+  keywords: ["unifi", "unifi ap", "unifi os"]
+  hostnames: ["unifi", "uap", "usw"]
+uniview:
+  keywords: ["uniview"]
+unraid:
+  keywords: ["unraid"]
+valetudo:
+  keywords: ["valetudo"]
+valve:
+  keywords: ["steamos", "valve"]
+  hostnames: ["steamdeck"]
+victron:
+  keywords: ["venus os", "victron"]
+  hostnames: ["victron"]
+vivo:
+  keywords: ["vivo mobile"]
+vivotek:
+  keywords: ["vivotek"]
+vizio:
+  keywords: ["vizio"]
+vmware-esxi:
+  keywords: ["esxi", "vmware", "vmware authentication daemon", "vmware esx"]
+  oids: ["1.3.6.1.4.1.6876"]
+  ports: ["902/tcp"]
+  hostnames: ["esxi"]
+volumio:
+  keywords: ["volumio"]
+vyos:
+  keywords: ["vyos"]
+wallbox:
+  keywords: ["wallbox"]
+  hostnames: ["wallbox"]
+watchguard:
+  keywords: ["watchguard"]
+western-digital:
+  keywords: ["western digital"]
+whirlpool:
+  keywords: ["whirlpool"]
+  hostnames: ["whirlpool"]
+wyze:
+  keywords: ["wyze"]
+xcp-ng:
+  keywords: ["xcp-ng"]
+  hostnames: ["xcp-ng"]
+xenserver:
+  keywords: ["citrix hypervisor", "xenserver", "xensource"]
+  hostnames: ["xenserver"]
+xerox:
+  keywords: ["xerox"]
+  oids: ["1.3.6.1.4.1.253"]
+xiaomi:
+  keywords: ["xiaomi"]
+  hostnames: ["redmi"]
+xiongmai-netsurveillance:
+  keywords: ["netsurveillance"]
+  ports: ["34567/tcp"]
+yamaha:
+  keywords: ["yamaha"]
+yealink:
+  keywords: ["yealink"]
+  hostnames: ["yealink"]
+zaptec:
+  keywords: ["zaptec"]
+  hostnames: ["zaptec"]
+zebra-technologies:
+  keywords: ["zebra technologies"]
+zigbee2mqtt:
+  keywords: ["zigbee2mqtt"]
+zyxel:
+  keywords: ["zyxel"]
+  oids: ["1.3.6.1.4.1.890"]

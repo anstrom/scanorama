@@ -1,0 +1,8 @@
+schema_version: 1
+kind: product
+id: vivo
+name: vivo
+manufacturer: vivo
+aliases: ["vivo Mobile"]
+provenance: Scanorama device type inventory (#1532).
+notes: Type hint only. This entry does not identify a product or model.

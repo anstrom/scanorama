@@ -1,0 +1,8 @@
+schema_version: 1
+kind: product
+id: apc-network-management-card
+name: APC Network Management Card
+manufacturer: APC
+aliases: ["American Power Conversion", "Schneider Electric", "PowerChute"]
+provenance: Scanorama device type inventory (#1532).
+notes: Type hint only. This entry does not identify a product or model.

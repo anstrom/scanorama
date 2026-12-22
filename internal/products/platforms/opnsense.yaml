@@ -1,0 +1,6 @@
+schema_version: 1
+kind: platform
+id: opnsense
+name: OPNsense
+provenance: Scanorama device type inventory (#1532).
+notes: Type hint only. This entry does not identify a product or model.
