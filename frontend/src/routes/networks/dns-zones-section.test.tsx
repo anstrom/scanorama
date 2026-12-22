@@ -432,6 +432,60 @@ describe("DNSZoneDetailPanel", () => {
 });
 
 describe("DNSZoneDetailPanel record pages", () => {
+  function pageOf(totalItems: number) {
+    const totalPages = Math.ceil(totalItems / 25);
+    mockUseDNSZoneRecords.mockImplementation(
+      (_id, params) =>
+        ({
+          data: {
+            data: (params?.page ?? 1) <= totalPages ? records : [],
+            pagination: {
+              page: params?.page,
+              page_size: 25,
+              total_items: totalItems,
+              total_pages: totalPages,
+            },
+          },
+          isLoading: false,
+          isError: false,
+        }) as never,
+    );
+  }
+
+  async function openLastOfThreePages() {
+    pageOf(60);
+    await renderWithRouter(<DNSZonesSection />);
+    await userEvent.click(screen.getByRole("button", { name: "View records of Home LAN" }));
+    const panel = within(screen.getByRole("dialog", { name: "DNS zone details" }));
+    await userEvent.click(panel.getByRole("button", { name: /next/i }));
+    await userEvent.click(panel.getByRole("button", { name: /next/i }));
+    expect(mockUseDNSZoneRecords.mock.lastCall?.[1]?.page).toBe(3);
+    return panel;
+  }
+
+  // Any state change in the panel re-renders it with the new totals.
+  async function syncTo(panel: ReturnType<typeof within>, totalItems: number) {
+    syncMutate.mockResolvedValue({ record_count: totalItems, matched_hosts: 0 });
+    pageOf(totalItems);
+    await userEvent.click(panel.getByRole("button", { name: /Sync now/ }));
+    await userEvent.type(panel.getByRole("searchbox", { name: "Search records" }), " ");
+  }
+
+  it("goes to the last page left when a sync drops records", async () => {
+    const panel = await openLastOfThreePages();
+    await syncTo(panel, 30);
+    expect(mockUseDNSZoneRecords.mock.lastCall?.[1]?.page).toBe(2);
+    expect(panel.getByText("grafana.home.lan")).toBeInTheDocument();
+    expect(panel.getByRole("button", { name: /previous/i })).toBeEnabled();
+  });
+
+  it("goes to page 1 when no records are left", async () => {
+    const panel = await openLastOfThreePages();
+    await syncTo(panel, 0);
+    expect(mockUseDNSZoneRecords.mock.lastCall?.[1]?.page).toBe(1);
+    expect(panel.getByText("No records synced yet.")).toBeInTheDocument();
+  });
+
   it("keeps the records when a background refresh fails", async () => {
     mockUseDNSZoneRecords.mockReturnValue({
       data: { data: records, pagination: { total_items: 3, total_pages: 1 } },

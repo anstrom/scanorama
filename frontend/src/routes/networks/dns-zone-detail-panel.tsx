@@ -79,7 +79,9 @@ function DNSZoneRecordsSection({ zoneId }: { zoneId: string }) {
   };
   const { data, isLoading, isError, error } = useDNSZoneRecords(zoneId, params);
   const records = data?.data ?? [];
-  const totalPages = data?.pagination?.total_pages ?? 1;
+  const totalPages = Math.max(1, data?.pagination?.total_pages ?? 1);
+  // A sync or refetch can leave fewer pages than the one shown.
+  if (data && page > totalPages) setPage(totalPages);
   const total = data?.pagination?.total_items;
 
   return (
