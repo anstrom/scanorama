@@ -40,9 +40,10 @@ export function DNSZoneEnabledBadge({ enabled }: { enabled: boolean }) {
 
 /**
  * A warning icon after a zone whose last sync failed. The tooltip shows the
- * error; screen readers get it as text. Renders nothing for a healthy zone.
+ * error; screen readers get it as text, which a control can also point its
+ * aria-describedby at through id. Renders nothing for a healthy zone.
  */
-export function DNSZoneErrorIndicator({ zone }: { zone: DNSZone }) {
+export function DNSZoneErrorIndicator({ zone, id }: { zone: DNSZone; id?: string }) {
   const error = zone.last_error;
   if (!error) return null;
   return (
@@ -51,7 +52,7 @@ export function DNSZoneErrorIndicator({ zone }: { zone: DNSZone }) {
         className="h-3.5 w-3.5 text-danger shrink-0"
         aria-hidden="true"
       />
-      <span className="sr-only">Last sync failed: {error}</span>
+      <span id={id} className="sr-only">Last sync failed: {error}</span>
     </span>
   );
 }

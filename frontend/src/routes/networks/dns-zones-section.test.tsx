@@ -230,6 +230,17 @@ describe("DNSZonesSection list", () => {
     ).toHaveClass("sr-only");
     expect(within(zoneRow("Home LAN")).queryByText(/Last sync failed/)).toBeNull();
   });
+
+  it("describes a zone's button by its last sync error", async () => {
+    await renderWithRouter(<DNSZonesSection />);
+    const failed = screen.getByRole("button", { name: "View records of Corp Private" });
+    expect(failed).toHaveAccessibleDescription(
+      "Last sync failed: dial tcp 10.0.0.53:53: connection refused",
+    );
+    const healthy = screen.getByRole("button", { name: "View records of Home LAN" });
+    expect(healthy).not.toHaveAccessibleDescription();
+    expect(healthy).not.toHaveAttribute("aria-describedby");
+  });
 });
 
 // ── RBAC ──────────────────────────────────────────────────────────────────────

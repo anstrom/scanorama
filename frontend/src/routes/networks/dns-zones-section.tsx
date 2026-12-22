@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { Globe, Pencil, Plus, Trash2 } from "lucide-react";
 import { Button } from "../../components/button";
 import { useToast } from "../../components/toast-provider";
@@ -141,6 +141,8 @@ export function DNSZonesSection() {
   const [modal, setModal] = useState<{ zone?: DNSZone } | null>(null);
   const canCreate = useCan("POST", "/dns-zones");
 
+  const errorIdPrefix = useId();
+
   const { data, isLoading, isError, error } = useDNSZones();
   const zones = data ?? [];
   const { data: networks } = useAllNetworks();
@@ -232,10 +234,14 @@ export function DNSZonesSection() {
                           setSelectedId(zone.id ?? null);
                         }}
                         aria-label={`View records of ${zone.name ?? zone.zone_name ?? "zone"}`}
+                        // The label replaces the button's content, the error included.
+                        aria-describedby={
+                          zone.last_error ? `${errorIdPrefix}-${zone.id}` : undefined
+                        }
                         className="inline-flex items-center gap-1.5 max-w-full text-left hover:text-accent focus:outline-none focus-visible:underline cursor-pointer"
                       >
                         <span className="truncate">{zone.name ?? "—"}</span>
-                        <DNSZoneErrorIndicator zone={zone} />
+                        <DNSZoneErrorIndicator zone={zone} id={`${errorIdPrefix}-${zone.id}`} />
                       </button>
                     </td>
                     <td className="px-4 py-2.5 font-mono text-text-secondary whitespace-nowrap">
