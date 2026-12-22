@@ -241,6 +241,8 @@ api:
   # set it and list keys before exposing the API beyond localhost.
   auth_enabled: false
   api_keys: []
+  # Allow authenticated private catalog writes after preview and confirmation.
+  allow_catalog_writes: false
 
   # OpenID Connect sign-in for the web UI (e.g. Microsoft Entra ID SSO).
   # Needs auth_enabled; API keys keep working for the CLI and scripts.

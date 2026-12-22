@@ -48,6 +48,8 @@ const (
 	StartTimeKey ContextKey = "start_time"
 	// APIKeyInfoKey is the context key for API key information.
 	APIKeyInfoKey ContextKey = "api_key_info"
+	// ConfigKeyIDKey holds the derived identifier of an authenticated config key.
+	ConfigKeyIDKey ContextKey = "config_key_id"
 	// SessionInfoKey is the context key for the *auth.SessionInfo of a
 	// request authenticated by a web UI session.
 	SessionInfoKey ContextKey = "session_info"
@@ -214,6 +216,7 @@ func authenticateKey(
 		// Store key info in context for potential use by handlers
 		r = r.WithContext(context.WithValue(r.Context(), APIKeyInfoKey, cred.APIKey))
 	} else {
+		r = r.WithContext(context.WithValue(r.Context(), ConfigKeyIDKey, cred.ConfigKeyHash))
 		logger.Debug("API request authenticated via config",
 			"request_id", GetRequestID(r),
 			"path", r.URL.Path,

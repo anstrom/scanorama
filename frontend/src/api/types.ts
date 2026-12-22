@@ -1927,6 +1927,77 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/private-catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List private catalog rules */
+        get: operations["listPrivateCatalog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/private-catalog/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm a private catalog preview
+         * @description Requires api.allow_catalog_writes and an administrator role for role-based sessions.
+         */
+        post: operations["confirmPrivateCatalog"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/private-catalog/hosts/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Look up a host's effective product */
+        get: operations["lookupPrivateCatalogHost"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/private-catalog/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview a private catalog change */
+        post: operations["previewPrivateCatalog"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/profiles": {
         parameters: {
             query?: never;
@@ -4635,6 +4706,87 @@ export interface components {
             status?: string;
             targets?: string[];
         };
+        "handlers.privateCatalogChange": {
+            after?: components["schemas"]["handlers.privateCatalogRuleResponse"];
+            before?: components["schemas"]["handlers.privateCatalogRuleResponse"];
+            id?: string;
+        };
+        "handlers.privateCatalogConfirmRequest": {
+            handle: string;
+        };
+        "handlers.privateCatalogConfirmResponse": {
+            revision?: string;
+        };
+        "handlers.privateCatalogDiagnostic": {
+            message?: string;
+            recovery?: string;
+            source?: string;
+        };
+        "handlers.privateCatalogEntry": {
+            source?: string;
+            version?: string;
+        };
+        "handlers.privateCatalogImpact": {
+            affected?: number;
+            evaluated?: number;
+            manual_affected?: number;
+            unrelated_affected?: number;
+        };
+        "handlers.privateCatalogListResponse": {
+            can_rollback?: boolean;
+            diagnostics?: components["schemas"]["handlers.privateCatalogDiagnostic"][];
+            entries?: {
+                [key: string]: components["schemas"]["handlers.privateCatalogEntry"];
+            };
+            revision?: string;
+            rules?: components["schemas"]["handlers.privateCatalogRuleResponse"][];
+        };
+        "handlers.privateCatalogLookupResponse": {
+            manual?: boolean;
+            match?: components["schemas"]["handlers.privateCatalogMatch"];
+            revision?: string;
+        };
+        "handlers.privateCatalogMatch": {
+            ambiguous?: boolean;
+            product_id?: string;
+            source?: string;
+        };
+        "handlers.privateCatalogPreviewRequest": {
+            /** @enum {string} */
+            action: "upsert" | "disable" | "disable-all" | "enable" | "rollback";
+            revision: string;
+            rule?: components["schemas"]["handlers.privateCatalogRuleInput"];
+            rule_id?: string;
+            /** Format: uuid */
+            target_host?: string;
+        };
+        "handlers.privateCatalogPreviewResponse": {
+            action?: string;
+            changes?: components["schemas"]["handlers.privateCatalogChange"][];
+            expires_at?: string;
+            handle?: string;
+            impact?: components["schemas"]["handlers.privateCatalogImpact"];
+            revision?: string;
+            target?: components["schemas"]["handlers.privateCatalogTarget"];
+        };
+        "handlers.privateCatalogRuleInput": {
+            id: string;
+            override?: components["schemas"]["products.Override"];
+            yaml: string;
+        };
+        "handlers.privateCatalogRuleResponse": {
+            disabled?: boolean;
+            id?: string;
+            override?: components["schemas"]["products.Override"];
+            yaml?: string;
+        };
+        "handlers.privateCatalogTarget": {
+            after?: components["schemas"]["handlers.privateCatalogMatch"];
+            before?: components["schemas"]["handlers.privateCatalogMatch"];
+            /** Format: uuid */
+            host_id?: string;
+            manual?: boolean;
+        };
         "handlers.settingsListResponse": {
             settings?: components["schemas"]["db.Setting"][];
         };
@@ -4715,6 +4867,10 @@ export interface components {
             level?: string;
             message?: string;
             time?: string;
+        };
+        "products.Override": {
+            target_id?: string;
+            target_version?: string;
         };
         "services.BatchDetailEntry": {
             host_id?: string;
@@ -10375,6 +10531,324 @@ export interface operations {
             };
             /** @description Internal Server Error */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    listPrivateCatalog: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.privateCatalogListResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    confirmPrivateCatalog: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Preview handle */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["handlers.privateCatalogConfirmRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.privateCatalogConfirmResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    lookupPrivateCatalogHost: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Host ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.privateCatalogLookupResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    previewPrivateCatalog: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Proposed local change */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["handlers.privateCatalogPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.privateCatalogPreviewResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -6767,6 +6767,295 @@ const docTemplate = `{
                 }
             }
         },
+        "/private-catalog": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Private Catalog"
+                ],
+                "summary": "List private catalog rules",
+                "operationId": "listPrivateCatalog",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.privateCatalogListResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/private-catalog/confirm": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Requires api.allow_catalog_writes and an administrator role for role-based sessions.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Private Catalog"
+                ],
+                "summary": "Confirm a private catalog preview",
+                "operationId": "confirmPrivateCatalog",
+                "parameters": [
+                    {
+                        "description": "Preview handle",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.privateCatalogConfirmRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.privateCatalogConfirmResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "413": {
+                        "description": "Request Entity Too Large",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/private-catalog/hosts/{id}": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Private Catalog"
+                ],
+                "summary": "Look up a host's effective product",
+                "operationId": "lookupPrivateCatalogHost",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Host ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.privateCatalogLookupResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/private-catalog/preview": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Private Catalog"
+                ],
+                "summary": "Preview a private catalog change",
+                "operationId": "previewPrivateCatalog",
+                "parameters": [
+                    {
+                        "description": "Proposed local change",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.privateCatalogPreviewRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.privateCatalogPreviewResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "413": {
+                        "description": "Request Entity Too Large",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/profiles": {
             "get": {
                 "security": [
@@ -15021,6 +15310,252 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.privateCatalogChange": {
+            "type": "object",
+            "properties": {
+                "after": {
+                    "$ref": "#/definitions/handlers.privateCatalogRuleResponse"
+                },
+                "before": {
+                    "$ref": "#/definitions/handlers.privateCatalogRuleResponse"
+                },
+                "id": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.privateCatalogConfirmRequest": {
+            "type": "object",
+            "required": [
+                "handle"
+            ],
+            "properties": {
+                "handle": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.privateCatalogConfirmResponse": {
+            "type": "object",
+            "properties": {
+                "revision": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.privateCatalogDiagnostic": {
+            "type": "object",
+            "properties": {
+                "message": {
+                    "type": "string"
+                },
+                "recovery": {
+                    "type": "string"
+                },
+                "source": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.privateCatalogEntry": {
+            "type": "object",
+            "properties": {
+                "source": {
+                    "type": "string"
+                },
+                "version": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.privateCatalogImpact": {
+            "type": "object",
+            "properties": {
+                "affected": {
+                    "type": "integer"
+                },
+                "evaluated": {
+                    "type": "integer"
+                },
+                "manual_affected": {
+                    "type": "integer"
+                },
+                "unrelated_affected": {
+                    "type": "integer"
+                }
+            }
+        },
+        "handlers.privateCatalogListResponse": {
+            "type": "object",
+            "properties": {
+                "can_rollback": {
+                    "type": "boolean"
+                },
+                "diagnostics": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.privateCatalogDiagnostic"
+                    }
+                },
+                "entries": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/handlers.privateCatalogEntry"
+                    }
+                },
+                "revision": {
+                    "type": "string"
+                },
+                "rules": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.privateCatalogRuleResponse"
+                    }
+                }
+            }
+        },
+        "handlers.privateCatalogLookupResponse": {
+            "type": "object",
+            "properties": {
+                "manual": {
+                    "type": "boolean"
+                },
+                "match": {
+                    "$ref": "#/definitions/handlers.privateCatalogMatch"
+                },
+                "revision": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.privateCatalogMatch": {
+            "type": "object",
+            "properties": {
+                "ambiguous": {
+                    "type": "boolean"
+                },
+                "product_id": {
+                    "type": "string"
+                },
+                "source": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.privateCatalogPreviewRequest": {
+            "type": "object",
+            "required": [
+                "action",
+                "revision"
+            ],
+            "properties": {
+                "action": {
+                    "type": "string",
+                    "enum": [
+                        "upsert",
+                        "disable",
+                        "disable-all",
+                        "enable",
+                        "rollback"
+                    ]
+                },
+                "revision": {
+                    "type": "string"
+                },
+                "rule": {
+                    "$ref": "#/definitions/handlers.privateCatalogRuleInput"
+                },
+                "rule_id": {
+                    "type": "string"
+                },
+                "target_host": {
+                    "type": "string",
+                    "format": "uuid"
+                }
+            }
+        },
+        "handlers.privateCatalogPreviewResponse": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string"
+                },
+                "changes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.privateCatalogChange"
+                    }
+                },
+                "expires_at": {
+                    "type": "string"
+                },
+                "handle": {
+                    "type": "string"
+                },
+                "impact": {
+                    "$ref": "#/definitions/handlers.privateCatalogImpact"
+                },
+                "revision": {
+                    "type": "string"
+                },
+                "target": {
+                    "$ref": "#/definitions/handlers.privateCatalogTarget"
+                }
+            }
+        },
+        "handlers.privateCatalogRuleInput": {
+            "type": "object",
+            "required": [
+                "id",
+                "yaml"
+            ],
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "override": {
+                    "$ref": "#/definitions/products.Override"
+                },
+                "yaml": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.privateCatalogRuleResponse": {
+            "type": "object",
+            "properties": {
+                "disabled": {
+                    "type": "boolean"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "override": {
+                    "$ref": "#/definitions/products.Override"
+                },
+                "yaml": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.privateCatalogTarget": {
+            "type": "object",
+            "properties": {
+                "after": {
+                    "$ref": "#/definitions/handlers.privateCatalogMatch"
+                },
+                "before": {
+                    "$ref": "#/definitions/handlers.privateCatalogMatch"
+                },
+                "host_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "manual": {
+                    "type": "boolean"
+                }
+            }
+        },
         "handlers.settingsListResponse": {
             "type": "object",
             "properties": {
@@ -15248,6 +15783,17 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "time": {
+                    "type": "string"
+                }
+            }
+        },
+        "products.Override": {
+            "type": "object",
+            "properties": {
+                "target_id": {
+                    "type": "string"
+                },
+                "target_version": {
                     "type": "string"
                 }
             }

@@ -3394,6 +3394,168 @@ definitions:
           type: string
         type: array
     type: object
+  handlers.privateCatalogChange:
+    properties:
+      after:
+        $ref: '#/definitions/handlers.privateCatalogRuleResponse'
+      before:
+        $ref: '#/definitions/handlers.privateCatalogRuleResponse'
+      id:
+        type: string
+    type: object
+  handlers.privateCatalogConfirmRequest:
+    properties:
+      handle:
+        type: string
+    required:
+    - handle
+    type: object
+  handlers.privateCatalogConfirmResponse:
+    properties:
+      revision:
+        type: string
+    type: object
+  handlers.privateCatalogDiagnostic:
+    properties:
+      message:
+        type: string
+      recovery:
+        type: string
+      source:
+        type: string
+    type: object
+  handlers.privateCatalogEntry:
+    properties:
+      source:
+        type: string
+      version:
+        type: string
+    type: object
+  handlers.privateCatalogImpact:
+    properties:
+      affected:
+        type: integer
+      evaluated:
+        type: integer
+      manual_affected:
+        type: integer
+      unrelated_affected:
+        type: integer
+    type: object
+  handlers.privateCatalogListResponse:
+    properties:
+      can_rollback:
+        type: boolean
+      diagnostics:
+        items:
+          $ref: '#/definitions/handlers.privateCatalogDiagnostic'
+        type: array
+      entries:
+        additionalProperties:
+          $ref: '#/definitions/handlers.privateCatalogEntry'
+        type: object
+      revision:
+        type: string
+      rules:
+        items:
+          $ref: '#/definitions/handlers.privateCatalogRuleResponse'
+        type: array
+    type: object
+  handlers.privateCatalogLookupResponse:
+    properties:
+      manual:
+        type: boolean
+      match:
+        $ref: '#/definitions/handlers.privateCatalogMatch'
+      revision:
+        type: string
+    type: object
+  handlers.privateCatalogMatch:
+    properties:
+      ambiguous:
+        type: boolean
+      product_id:
+        type: string
+      source:
+        type: string
+    type: object
+  handlers.privateCatalogPreviewRequest:
+    properties:
+      action:
+        enum:
+        - upsert
+        - disable
+        - disable-all
+        - enable
+        - rollback
+        type: string
+      revision:
+        type: string
+      rule:
+        $ref: '#/definitions/handlers.privateCatalogRuleInput'
+      rule_id:
+        type: string
+      target_host:
+        format: uuid
+        type: string
+    required:
+    - action
+    - revision
+    type: object
+  handlers.privateCatalogPreviewResponse:
+    properties:
+      action:
+        type: string
+      changes:
+        items:
+          $ref: '#/definitions/handlers.privateCatalogChange'
+        type: array
+      expires_at:
+        type: string
+      handle:
+        type: string
+      impact:
+        $ref: '#/definitions/handlers.privateCatalogImpact'
+      revision:
+        type: string
+      target:
+        $ref: '#/definitions/handlers.privateCatalogTarget'
+    type: object
+  handlers.privateCatalogRuleInput:
+    properties:
+      id:
+        type: string
+      override:
+        $ref: '#/definitions/products.Override'
+      yaml:
+        type: string
+    required:
+    - id
+    - yaml
+    type: object
+  handlers.privateCatalogRuleResponse:
+    properties:
+      disabled:
+        type: boolean
+      id:
+        type: string
+      override:
+        $ref: '#/definitions/products.Override'
+      yaml:
+        type: string
+    type: object
+  handlers.privateCatalogTarget:
+    properties:
+      after:
+        $ref: '#/definitions/handlers.privateCatalogMatch'
+      before:
+        $ref: '#/definitions/handlers.privateCatalogMatch'
+      host_id:
+        format: uuid
+        type: string
+      manual:
+        type: boolean
+    type: object
   handlers.settingsListResponse:
     properties:
       settings:
@@ -3551,6 +3713,13 @@ definitions:
       message:
         type: string
       time:
+        type: string
+    type: object
+  products.Override:
+    properties:
+      target_id:
+        type: string
+      target_version:
         type: string
     type: object
   services.BatchDetailEntry:
@@ -8272,6 +8441,193 @@ paths:
       summary: List port host counts
       tags:
       - ports
+  /private-catalog:
+    get:
+      operationId: listPrivateCatalog
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.privateCatalogListResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: List private catalog rules
+      tags:
+      - Private Catalog
+  /private-catalog/confirm:
+    post:
+      consumes:
+      - application/json
+      description: Requires api.allow_catalog_writes and an administrator role for
+        role-based sessions.
+      operationId: confirmPrivateCatalog
+      parameters:
+      - description: Preview handle
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.privateCatalogConfirmRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.privateCatalogConfirmResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "413":
+          description: Request Entity Too Large
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Confirm a private catalog preview
+      tags:
+      - Private Catalog
+  /private-catalog/hosts/{id}:
+    get:
+      operationId: lookupPrivateCatalogHost
+      parameters:
+      - description: Host ID
+        format: uuid
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.privateCatalogLookupResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Look up a host's effective product
+      tags:
+      - Private Catalog
+  /private-catalog/preview:
+    post:
+      consumes:
+      - application/json
+      operationId: previewPrivateCatalog
+      parameters:
+      - description: Proposed local change
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.privateCatalogPreviewRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.privateCatalogPreviewResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "413":
+          description: Request Entity Too Large
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Preview a private catalog change
+      tags:
+      - Private Catalog
   /profiles:
     get:
       description: Get paginated list of scan profiles
