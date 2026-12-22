@@ -292,6 +292,120 @@ func TestDNSZoneRepository_UpdateLocksAndBumpsVersion(t *testing.T) {
 	})
 }
 
+func TestDNSZoneRepository_UpdateRefreshesRecords(t *testing.T) {
+	id := uuid.New()
+	network := uuid.New()
+	base := DNSZoneInput{Name: "lab", ZoneName: "example.test", Provider: DNSZoneProviderAXFR, Enabled: true}
+	const (
+		update      = `UPDATE dns_zones SET .*config_version\s+= config_version \+ 1`
+		clearRecs   = `DELETE FROM dns_zone_records WHERE zone_id = \$1`
+		resetState  = `UPDATE dns_zones SET\s+last_synced_at\s+= NULL,.*last_error\s+= NULL`
+		unmatchRecs = `UPDATE dns_zone_records SET host_id = NULL WHERE zone_id = \$1`
+		matchRecs   = `UPDATE dns_zone_records r SET host_id = h\.id .*NOT h\.ip_vacated.*z\.network_id IS NULL`
+		countHosts  = `UPDATE dns_zones SET last_matched_hosts = \(SELECT COUNT\(DISTINCT host_id\)`
+	)
+	// zoneRow is the zone's row holding in's settings.
+	zoneRow := func(in DNSZoneInput) []driver.Value {
+		row := dnsZoneRow(id)
+		row[2], row[3] = in.ZoneName, in.Provider
+		if in.NetworkID != nil {
+			row[4] = in.NetworkID.String()
+		}
+		return row
+	}
+	run := func(t *testing.T, in DNSZoneInput, expect func(mock sqlmock.Sqlmock, after *sqlmock.Rows)) error {
+		t.Helper()
+		database, mock := newMockDB(t)
+		mock.ExpectBegin()
+		mock.ExpectQuery(`SELECT .*, secret_enc FROM dns_zones WHERE id = \$1 FOR UPDATE`).
+			WillReturnRows(sqlmock.NewRows(append(dnsZoneCols, "secret_enc")).
+				AddRow(append(zoneRow(base), nil)...))
+		mock.ExpectQuery(update).WillReturnRows(sqlmock.NewRows(dnsZoneCols).AddRow(zoneRow(in)...))
+		expect(mock, sqlmock.NewRows(dnsZoneCols).AddRow(zoneRow(in)...))
+
+		_, err := NewDNSZoneRepository(database).Update(context.Background(), id,
+			func(*DNSZone, func() (string, error)) (DNSZoneInput, error) { return in, nil })
+		require.NoError(t, mock.ExpectationsWereMet())
+		return err
+	}
+	cleared := func(mock sqlmock.Sqlmock, after *sqlmock.Rows) {
+		mock.ExpectExec(clearRecs).WithArgs(id).WillReturnResult(sqlmock.NewResult(0, 7))
+		mock.ExpectQuery(resetState).WithArgs(id).WillReturnRows(after)
+		mock.ExpectCommit()
+	}
+
+	t.Run("another zone name clears the records", func(t *testing.T) {
+		in := base
+		in.ZoneName = "other.test"
+		require.NoError(t, run(t, in, cleared))
+	})
+
+	t.Run("another provider clears the records, whatever the network", func(t *testing.T) {
+		in := base
+		in.Provider, in.NetworkID = DNSZoneProviderAzureDNS, &network
+		require.NoError(t, run(t, in, cleared))
+	})
+
+	t.Run("another network matches the records anew", func(t *testing.T) {
+		in := base
+		in.NetworkID = &network
+		require.NoError(t, run(t, in, func(mock sqlmock.Sqlmock, after *sqlmock.Rows) {
+			mock.ExpectExec(unmatchRecs).WithArgs(id).WillReturnResult(sqlmock.NewResult(0, 2))
+			mock.ExpectExec(matchRecs).WithArgs(id).WillReturnResult(sqlmock.NewResult(0, 1))
+			mock.ExpectQuery(countHosts).WithArgs(id).WillReturnRows(after)
+			mock.ExpectCommit()
+		}))
+	})
+
+	t.Run("a failed refresh rolls the update back", func(t *testing.T) {
+		renamed, moved := base, base
+		renamed.ZoneName = "other.test"
+		moved.NetworkID = &network
+		ok := sqlmock.NewResult(0, 1)
+		for name, tc := range map[string]struct {
+			in     DNSZoneInput
+			expect func(mock sqlmock.Sqlmock)
+		}{
+			"clear": {renamed, func(mock sqlmock.Sqlmock) {
+				mock.ExpectExec(clearRecs).WillReturnError(sql.ErrConnDone)
+			}},
+			"reset": {renamed, func(mock sqlmock.Sqlmock) {
+				mock.ExpectExec(clearRecs).WillReturnResult(ok)
+				mock.ExpectQuery(resetState).WillReturnError(sql.ErrConnDone)
+			}},
+			"unmatch": {moved, func(mock sqlmock.Sqlmock) {
+				mock.ExpectExec(unmatchRecs).WillReturnError(sql.ErrConnDone)
+			}},
+			"match": {moved, func(mock sqlmock.Sqlmock) {
+				mock.ExpectExec(unmatchRecs).WillReturnResult(ok)
+				mock.ExpectExec(matchRecs).WillReturnError(sql.ErrConnDone)
+			}},
+			"count": {moved, func(mock sqlmock.Sqlmock) {
+				mock.ExpectExec(unmatchRecs).WillReturnResult(ok)
+				mock.ExpectExec(matchRecs).WillReturnResult(ok)
+				mock.ExpectQuery(countHosts).WillReturnError(sql.ErrConnDone)
+			}},
+		} {
+			t.Run(name, func(t *testing.T) {
+				require.Error(t, run(t, tc.in, func(mock sqlmock.Sqlmock, _ *sqlmock.Rows) {
+					tc.expect(mock)
+					mock.ExpectRollback()
+				}))
+			})
+		}
+	})
+}
+
+func TestSameNetwork(t *testing.T) {
+	a, b := uuid.New(), uuid.New()
+	aCopy := a
+	assert.True(t, sameNetwork(nil, nil))
+	assert.True(t, sameNetwork(&a, &aCopy))
+	assert.False(t, sameNetwork(&a, &b))
+	assert.False(t, sameNetwork(&a, nil))
+	assert.False(t, sameNetwork(nil, &b))
+}
+
 func TestDedupeRecords(t *testing.T) {
 	a := DNSZoneRecordInput{FQDN: "a", RecordType: "A", Value: "10.0.0.1", ResolvedIP: "10.0.0.1"}
 	c1 := DNSZoneRecordInput{FQDN: "c", RecordType: "CNAME", Value: "a", ResolvedIP: "10.0.0.1"}

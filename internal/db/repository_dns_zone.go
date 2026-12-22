@@ -196,6 +196,8 @@ func (r *DNSZoneRepository) Create(ctx context.Context, in DNSZoneInput) (*DNSZo
 // An empty Secret keeps the stored one unless ClearSecret removes it. Every
 // update bumps the zone's config version, so a sync already running stores
 // nothing, and makes the zone due for the periodic sync again right away.
+// Records the new settings no longer describe are dropped or matched anew in
+// the same transaction; see refreshZoneRecords.
 func (r *DNSZoneRepository) Update(ctx context.Context, id uuid.UUID, prepare DNSZoneUpdateFunc) (*DNSZone, error) {
 	tx, err := r.db.BeginTx(ctx)
 	if err != nil {
@@ -237,8 +239,76 @@ func (r *DNSZoneRepository) Update(ctx context.Context, id uuid.UUID, prepare DN
 	if err != nil {
 		return nil, zoneError("dns zone update", err)
 	}
+	if z, err = refreshZoneRecords(ctx, tx, current, z); err != nil {
+		return nil, err
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, sanitizeDBError("commit dns zone update", err)
+	}
+	return z, nil
+}
+
+// refreshZoneRecords brings a zone's records in line with an update from
+// before to after, and returns the zone as it is then. Another zone name or
+// provider makes the synced records another zone's: they and the sync state
+// describing them are cleared, as for a zone never synced. Another network
+// keeps the records and matches them to hosts in the new scope.
+func refreshZoneRecords(ctx context.Context, tx queryExecer, before, after *DNSZone) (*DNSZone, error) {
+	switch {
+	case before.ZoneName != after.ZoneName || before.Provider != after.Provider:
+		return clearZoneRecords(ctx, tx, after.ID)
+	case !sameNetwork(before.NetworkID, after.NetworkID):
+		return rematchZoneRecords(ctx, tx, after.ID)
+	default:
+		return after, nil
+	}
+}
+
+func sameNetwork(a, b *uuid.UUID) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
+
+// clearZoneRecords drops a zone's records and resets its sync state.
+func clearZoneRecords(ctx context.Context, tx queryExecer, zoneID uuid.UUID) (*DNSZone, error) {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM dns_zone_records WHERE zone_id = $1`, zoneID); err != nil {
+		return nil, sanitizeDBError("clear dns zone records", err)
+	}
+	z, err := scanDNSZone(tx.QueryRowContext(ctx, `
+		UPDATE dns_zones SET
+			last_synced_at     = NULL,
+			last_attempted_at  = NULL,
+			last_serial        = NULL,
+			last_record_count  = 0,
+			last_matched_hosts = 0,
+			last_error         = NULL
+		WHERE id = $1
+		RETURNING `+dnsZoneColumns, zoneID))
+	if err != nil {
+		return nil, zoneError("dns zone sync state reset", err)
+	}
+	return z, nil
+}
+
+// rematchZoneRecords matches a zone's records to hosts anew, within the
+// zone's current network, and updates its matched host count.
+func rematchZoneRecords(ctx context.Context, tx queryExecer, zoneID uuid.UUID) (*DNSZone, error) {
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE dns_zone_records SET host_id = NULL WHERE zone_id = $1 AND host_id IS NOT NULL`,
+		zoneID); err != nil {
+		return nil, sanitizeDBError("clear dns zone record matches", err)
+	}
+	if err := matchZoneRecords(ctx, tx, zoneID); err != nil {
+		return nil, err
+	}
+	z, err := scanDNSZone(tx.QueryRowContext(ctx, `
+		UPDATE dns_zones SET last_matched_hosts = `+matchedHostCount+`
+		WHERE id = $1
+		RETURNING `+dnsZoneColumns, zoneID))
+	if err != nil {
+		return nil, zoneError("dns zone matched hosts update", err)
 	}
 	return z, nil
 }
@@ -351,8 +421,7 @@ func (r *DNSZoneRepository) ReplaceZoneRecords(
 			last_attempted_at  = NOW(),
 			last_serial        = $2,
 			last_record_count  = (SELECT COUNT(*) FROM dns_zone_records WHERE zone_id = $1),
-			last_matched_hosts = (SELECT COUNT(DISTINCT host_id) FROM dns_zone_records
-			                      WHERE zone_id = $1 AND host_id IS NOT NULL),
+			last_matched_hosts = `+matchedHostCount+`,
 			last_error         = NULL
 		WHERE id = $1
 		RETURNING last_record_count, last_matched_hosts`,
@@ -365,6 +434,9 @@ func (r *DNSZoneRepository) ReplaceZoneRecords(
 	}
 	return stats, nil
 }
+
+// matchedHostCount counts the hosts matched to the records of zone $1.
+const matchedHostCount = `(SELECT COUNT(DISTINCT host_id) FROM dns_zone_records WHERE zone_id = $1)`
 
 // matchZoneRecords stores, on each of a zone's records without a host, the
 // host now holding its address.
@@ -411,6 +483,12 @@ func insertZoneRecords(ctx context.Context, tx execer, zoneID uuid.UUID, records
 // execer is satisfied by *sql.Tx, *sqlx.Tx and *DB.
 type execer interface {
 	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
+// queryExecer is an execer that also reads single rows.
+type queryExecer interface {
+	execer
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
 
 // RecordSyncError stores a failed sync's error on the zone and keeps the

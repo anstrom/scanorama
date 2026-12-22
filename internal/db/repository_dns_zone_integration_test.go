@@ -547,6 +547,106 @@ func TestDNSZoneRecords_FollowReassignedAddress(t *testing.T) {
 	})
 }
 
+func TestDNSZoneRepository_UpdateKeepsRecordsInLine(t *testing.T) {
+	database := connectTestDB(t)
+	ctx := context.Background()
+	f := setupDNSZoneFixture(t, database)
+	repo := NewDNSZoneRepository(database)
+
+	base := DNSZoneInput{
+		Name: "dnszone-it-edited", ZoneName: "example.test", Provider: DNSZoneProviderAXFR,
+		Config: DNSZoneConfig{Server: "127.0.0.1:53"}, Enabled: true, SyncIntervalMinutes: 60,
+	}
+	zone, err := repo.Create(ctx, base)
+	require.NoError(t, err)
+	// sync stores the zone's records, after a failed attempt left an error.
+	sync := func(t *testing.T) *DNSZone {
+		t.Helper()
+		z, err := repo.Get(ctx, zone.ID)
+		require.NoError(t, err)
+		serial := int64(7)
+		_, err = repo.ReplaceZoneRecords(ctx, z.ID, z.ConfigVersion, &serial, zoneRecords())
+		require.NoError(t, err)
+		require.NoError(t, repo.RecordSyncError(ctx, z.ID, z.ConfigVersion, "timeout"))
+		z, err = repo.Get(ctx, z.ID)
+		require.NoError(t, err)
+		require.Equal(t, 7, z.LastRecordCount)
+		return z
+	}
+	storedMatches := func(t *testing.T) (records int, hosts []uuid.UUID) {
+		t.Helper()
+		require.NoError(t, database.QueryRowContext(ctx,
+			`SELECT COUNT(*) FROM dns_zone_records WHERE zone_id = $1`, zone.ID).Scan(&records))
+		require.NoError(t, database.SelectContext(ctx, &hosts,
+			`SELECT DISTINCT host_id FROM dns_zone_records WHERE zone_id = $1 AND host_id IS NOT NULL`, zone.ID))
+		return records, hosts
+	}
+	update := func(t *testing.T, in DNSZoneInput) *DNSZone {
+		t.Helper()
+		returned, err := repo.Update(ctx, zone.ID, setTo(in))
+		require.NoError(t, err)
+		stored, err := repo.Get(ctx, zone.ID)
+		require.NoError(t, err)
+		assert.Equal(t, stored, returned, "the update returns the zone as stored")
+		assert.Nil(t, stored.LastAttemptedAt, "the zone is due for a sync")
+		return stored
+	}
+
+	renamed, switched := base, base
+	renamed.ZoneName = "other.test"
+	switched.Provider = DNSZoneProviderAzureDNS
+	for name, in := range map[string]DNSZoneInput{"zone name": renamed, "provider": switched} {
+		t.Run("changing the "+name+" clears the records", func(t *testing.T) {
+			update(t, base)
+			before := sync(t)
+
+			got := update(t, in)
+
+			assert.Equal(t, before.ConfigVersion+1, got.ConfigVersion)
+			assert.Nil(t, got.LastSyncedAt)
+			assert.Nil(t, got.LastSerial)
+			assert.Nil(t, got.LastError)
+			assert.Zero(t, got.LastRecordCount)
+			assert.Zero(t, got.LastMatchedHosts)
+			records, _ := storedMatches(t)
+			assert.Zero(t, records)
+		})
+	}
+
+	t.Run("changing the network matches the records anew", func(t *testing.T) {
+		update(t, base)
+		before := sync(t)
+		require.Equal(t, 2, before.LastMatchedHosts)
+
+		scoped := base
+		scoped.NetworkID = &f.networkID
+		got := update(t, scoped)
+		records, matched := storedMatches(t)
+		assert.Equal(t, 7, records)
+		assert.Equal(t, []uuid.UUID{f.inNetHost}, matched)
+		assert.Equal(t, 1, got.LastMatchedHosts)
+		assert.Equal(t, 7, got.LastRecordCount)
+		assert.Equal(t, before.LastSyncedAt, got.LastSyncedAt)
+		assert.Equal(t, before.LastSerial, got.LastSerial)
+
+		got = update(t, base)
+		_, matched = storedMatches(t)
+		assert.ElementsMatch(t, []uuid.UUID{f.inNetHost, f.outNetHost}, matched)
+		assert.Equal(t, 2, got.LastMatchedHosts)
+	})
+
+	t.Run("other changes keep the records", func(t *testing.T) {
+		before := sync(t)
+		moved := base
+		moved.Name, moved.Config.Server = "dnszone-it-edited-2", "127.0.0.2:53"
+		got := update(t, moved)
+		assert.Equal(t, before.LastRecordCount, got.LastRecordCount)
+		assert.Equal(t, before.LastMatchedHosts, got.LastMatchedHosts)
+		records, _ := storedMatches(t)
+		assert.Equal(t, 7, records)
+	})
+}
+
 // The host list carries each host's SNMP name for display names.
 func TestHostRepository_SNMPNamesIntegration(t *testing.T) {
 	database := connectTestDB(t)
