@@ -1477,6 +1477,22 @@ definitions:
     required:
     - name
     type: object
+  handlers.ContributionInput:
+    properties:
+      confirmed_public_identity:
+        type: boolean
+      host_id:
+        type: string
+      manufacturer:
+        type: string
+      product:
+        type: string
+    required:
+    - confirmed_public_identity
+    - host_id
+    - manufacturer
+    - product
+    type: object
   handlers.CreateExclusionRequest:
     properties:
       excluded_cidr:
@@ -3715,6 +3731,34 @@ definitions:
       time:
         type: string
     type: object
+  products.ContributionFile:
+    properties:
+      content:
+        type: string
+      path:
+        type: string
+    type: object
+  products.ContributionPatch:
+    properties:
+      base_rules_hash:
+        type: string
+      candidate_rules_hash:
+        type: string
+      files:
+        items:
+          $ref: '#/definitions/products.ContributionFile'
+        type: array
+      pr_body:
+        type: string
+      pr_title:
+        type: string
+      provenance:
+        type: string
+      schema_version:
+        type: integer
+      version:
+        type: integer
+    type: object
   products.HostMatches:
     properties:
       ambiguous:
@@ -3832,6 +3876,53 @@ definitions:
         type: integer
       skipped:
         type: integer
+    type: object
+  services.ContributionExport:
+    properties:
+      commit_message:
+        type: string
+      destination:
+        type: string
+      diff:
+        type: string
+      instructions:
+        type: string
+      patch:
+        $ref: '#/definitions/products.ContributionPatch'
+    type: object
+  services.ContributionReport:
+    properties:
+      decision:
+        type: string
+      export:
+        $ref: '#/definitions/services.ContributionExport'
+      impact:
+        $ref: '#/definitions/services.ContributionSummary'
+      missing_evidence:
+        type: string
+      privacy:
+        type: string
+      product_id:
+        type: string
+      reason:
+        type: string
+    type: object
+  services.ContributionSummary:
+    properties:
+      evaluated:
+        type: integer
+      manual_disagreements:
+        type: integer
+      target_changes:
+        type: integer
+      unrelated_changes:
+        type: integer
+      validated:
+        type: boolean
+      warnings:
+        items:
+          type: string
+        type: array
     type: object
   services.DNSZoneSyncSummary:
     properties:
@@ -8773,6 +8864,46 @@ paths:
       summary: List supported products, platforms and generic packs
       tags:
       - Products
+  /products/contributions/preview:
+    post:
+      consumes:
+      - application/json
+      description: Requires firsthand confirmation. Any edits require a fresh preview.
+      parameters:
+      - description: Confirmed public identity and target
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.ContributionInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/services.ContributionReport'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Preview a public product contribution without publishing
+      tags:
+      - products
   /profiles:
     get:
       description: Get paginated list of scan profiles

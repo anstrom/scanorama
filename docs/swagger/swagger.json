@@ -7151,6 +7151,69 @@
                 }
             }
         },
+        "/products/contributions/preview": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Requires firsthand confirmation. Any edits require a fresh preview.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "products"
+                ],
+                "summary": "Preview a public product contribution without publishing",
+                "parameters": [
+                    {
+                        "description": "Confirmed public identity and target",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ContributionInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/services.ContributionReport"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/profiles": {
             "get": {
                 "security": [
@@ -12852,6 +12915,29 @@
                 }
             }
         },
+        "handlers.ContributionInput": {
+            "type": "object",
+            "required": [
+                "confirmed_public_identity",
+                "host_id",
+                "manufacturer",
+                "product"
+            ],
+            "properties": {
+                "confirmed_public_identity": {
+                    "type": "boolean"
+                },
+                "host_id": {
+                    "type": "string"
+                },
+                "manufacturer": {
+                    "type": "string"
+                },
+                "product": {
+                    "type": "string"
+                }
+            }
+        },
         "handlers.CreateExclusionRequest": {
             "type": "object",
             "required": [
@@ -15882,6 +15968,49 @@
                 }
             }
         },
+        "products.ContributionFile": {
+            "type": "object",
+            "properties": {
+                "content": {
+                    "type": "string"
+                },
+                "path": {
+                    "type": "string"
+                }
+            }
+        },
+        "products.ContributionPatch": {
+            "type": "object",
+            "properties": {
+                "base_rules_hash": {
+                    "type": "string"
+                },
+                "candidate_rules_hash": {
+                    "type": "string"
+                },
+                "files": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/products.ContributionFile"
+                    }
+                },
+                "pr_body": {
+                    "type": "string"
+                },
+                "pr_title": {
+                    "type": "string"
+                },
+                "provenance": {
+                    "type": "string"
+                },
+                "schema_version": {
+                    "type": "integer"
+                },
+                "version": {
+                    "type": "integer"
+                }
+            }
+        },
         "products.HostMatches": {
             "type": "object",
             "required": [
@@ -16049,6 +16178,78 @@
                 },
                 "skipped": {
                     "type": "integer"
+                }
+            }
+        },
+        "services.ContributionExport": {
+            "type": "object",
+            "properties": {
+                "commit_message": {
+                    "type": "string"
+                },
+                "destination": {
+                    "type": "string"
+                },
+                "diff": {
+                    "type": "string"
+                },
+                "instructions": {
+                    "type": "string"
+                },
+                "patch": {
+                    "$ref": "#/definitions/products.ContributionPatch"
+                }
+            }
+        },
+        "services.ContributionReport": {
+            "type": "object",
+            "properties": {
+                "decision": {
+                    "type": "string"
+                },
+                "export": {
+                    "$ref": "#/definitions/services.ContributionExport"
+                },
+                "impact": {
+                    "$ref": "#/definitions/services.ContributionSummary"
+                },
+                "missing_evidence": {
+                    "type": "string"
+                },
+                "privacy": {
+                    "type": "string"
+                },
+                "product_id": {
+                    "type": "string"
+                },
+                "reason": {
+                    "type": "string"
+                }
+            }
+        },
+        "services.ContributionSummary": {
+            "type": "object",
+            "properties": {
+                "evaluated": {
+                    "type": "integer"
+                },
+                "manual_disagreements": {
+                    "type": "integer"
+                },
+                "target_changes": {
+                    "type": "integer"
+                },
+                "unrelated_changes": {
+                    "type": "integer"
+                },
+                "validated": {
+                    "type": "boolean"
+                },
+                "warnings": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },
