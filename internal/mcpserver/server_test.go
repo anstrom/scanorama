@@ -105,7 +105,7 @@ func (f *fakeAPI) find(method, path string) *recorded {
 
 // connect starts the MCP server against the fake API and returns a client
 // session over an in-memory transport.
-func connect(t *testing.T, api *fakeAPI, opts Options) *mcp.ClientSession {
+func connect(t *testing.T, api http.Handler, opts Options) *mcp.ClientSession {
 	t.Helper()
 	srv := httptest.NewServer(api)
 	t.Cleanup(srv.Close)
@@ -223,6 +223,7 @@ func TestListTools_DefaultIsReadOnly(t *testing.T) {
 	assert.Equal(t, map[string]bool{
 		"list_hosts": true, "get_host": true, "list_unidentified_hosts": true,
 		"search_services": true, "get_network_summary": true,
+		"list_private_rules": true, "get_product_match": true, "preview_private_rule": true,
 	}, names)
 }
 

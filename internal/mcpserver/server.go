@@ -17,6 +17,8 @@ type Options struct {
 	// AllowWrites registers the tools that change hosts: device type, OS,
 	// custom name, tags, notes and reclassification.
 	AllowWrites bool
+	// AllowCatalogWrites permits confirmation of private catalog previews.
+	AllowCatalogWrites bool
 	// AllowScans registers start_host_scan, which sends traffic on the
 	// network.
 	AllowScans bool
@@ -48,6 +50,7 @@ func New(c *Client, opts Options) *mcp.Server {
 		&mcp.ServerOptions{Instructions: instructions})
 	t := &tools{c: c}
 	t.addReadTools(s)
+	t.addCatalogTools(s, opts.AllowCatalogWrites)
 	if opts.AllowWrites {
 		t.addWriteTools(s)
 	}

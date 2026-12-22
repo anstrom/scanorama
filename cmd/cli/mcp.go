@@ -18,9 +18,10 @@ import (
 )
 
 var (
-	mcpServerURL   string
-	mcpAllowWrites bool
-	mcpAllowScans  bool
+	mcpServerURL          string
+	mcpAllowWrites        bool
+	mcpAllowCatalogWrites bool
+	mcpAllowScans         bool
 )
 
 // mcpCmd serves scanorama's inventory to MCP clients over stdio.
@@ -39,6 +40,8 @@ key in SCANORAMA_API_KEY, SCANORAMA_CLI_API_KEY or SCANORAMA_API_KEY_FILE.
 Only read tools are offered by default. --allow-writes adds tools that set a
 host's device type, OS, custom name, tags and notes and that reclassify hosts;
 they refuse to run against a server with authentication disabled.
+Private catalog tools require api.auth_enabled: true. To save a preview, set
+api.allow_catalog_writes: true on the server and pass --allow-catalog-writes here.
 --allow-scans adds start_host_scan, which sends traffic on the network.`,
 	Example: `  SCANORAMA_API_KEY=sk_... scanorama mcp --server https://scanorama.lan
   scanorama mcp --server https://scanorama.example.com --allow-writes`,
@@ -54,6 +57,8 @@ func init() {
 		"scanorama server URL, e.g. http://localhost:8080 (default: the API address in the config file)")
 	mcpCmd.Flags().BoolVar(&mcpAllowWrites, "allow-writes", false,
 		"offer tools that change hosts (device type, OS, name, tags, notes, reclassify)")
+	mcpCmd.Flags().BoolVar(&mcpAllowCatalogWrites, "allow-catalog-writes", false,
+		"offer confirmation of private product rule changes after preview")
 	mcpCmd.Flags().BoolVar(&mcpAllowScans, "allow-scans", false,
 		"offer start_host_scan, which scans a host")
 }
@@ -84,11 +89,12 @@ func runMCP(cmd *cobra.Command, _ []string) error {
 
 	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if mcpAllowWrites || mcpAllowScans {
+	if mcpAllowWrites || mcpAllowCatalogWrites || mcpAllowScans {
 		warnIfAuthDisabled(ctx, client)
 	}
 	s := mcpserver.New(client, mcpserver.Options{
-		AllowWrites: mcpAllowWrites, AllowScans: mcpAllowScans, Version: version,
+		AllowCatalogWrites: mcpAllowCatalogWrites,
+		AllowWrites:        mcpAllowWrites, AllowScans: mcpAllowScans, Version: version,
 	})
 	if err := s.Run(ctx, &mcp.StdioTransport{}); err != nil && ctx.Err() == nil {
 		return fmt.Errorf("mcp server: %w", err)
