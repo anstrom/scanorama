@@ -11,8 +11,8 @@ import (
 // these ports collects all the port evidence the classifier can use, and the
 // set follows the rules, so a new port rule is probed without further changes.
 func IdentificationPorts() []Port {
-	out := make([]Port, 0, len(portRules))
-	for key := range portRules {
+	out := make([]Port, 0, len(rules.Port))
+	for key := range rules.Port {
 		num, proto, ok := strings.Cut(key, "/")
 		if !ok {
 			continue

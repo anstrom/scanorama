@@ -18,13 +18,13 @@ func TestIdentificationPorts_CoversEveryPortRule(t *testing.T) {
 		key := portKey(p)
 		assert.False(t, keys[key], "%s listed twice", key)
 		keys[key] = true
-		_, ok := portRules[key]
+		_, ok := rules.Port[key]
 		assert.True(t, ok, "%s has no port rule", key)
 	}
-	for key := range portRules {
+	for key := range rules.Port {
 		assert.True(t, keys[key], "port rule %s is missing from IdentificationPorts", key)
 	}
-	assert.Len(t, got, len(portRules))
+	assert.Len(t, got, len(rules.Port))
 }
 
 func TestIdentificationPorts_SortedTCPThenUDP(t *testing.T) {

@@ -1,44 +1,39 @@
 // Package devicetype defines the fixed set of host device types and a pure,
 // rule-based classifier that infers a type from scan and enrichment signals.
 //
-// The package imports only the standard library so that both the db layer
-// (which loads signals and persists results) and the scanning pipeline (which
-// triggers classification after enrichment) can use it without an import
-// cycle through internal/services.
+// Both persistence and scanning can depend on this package without importing
+// services or the community product evaluator.
 package devicetype
 
-// Type is a host device type. The set is fixed and mirrored by the CHECK
-// constraint in migration 040_host_device_type.sql.
-type Type string
+import "github.com/anstrom/scanorama/internal/productrules"
 
-// The device types. Unknown is assigned when no type scores above Threshold.
-// Appliance covers household appliances (washers, ovens, fridges, robot
-// vacuums), Climate heating, cooling and ventilation, and Energy EV
-// chargers, solar inverters, home batteries and energy meters. SmartHome
-// keeps hubs, bridges, plugs and voice assistants.
+// Type is a host device type.
+type Type = productrules.Type
+
+// Device types in the built-in recognition catalog.
 const (
-	Router      Type = "router"
-	Switch      Type = "switch"
-	AccessPoint Type = "access_point"
-	Firewall    Type = "firewall"
-	Server      Type = "server"
-	Workstation Type = "workstation"
-	Laptop      Type = "laptop"
-	Hypervisor  Type = "hypervisor"
-	NAS         Type = "nas"
-	Printer     Type = "printer"
-	Camera      Type = "camera"
-	Phone       Type = "phone"
-	Tablet      Type = "tablet"
-	TVMedia     Type = "tv_media"
-	Appliance   Type = "appliance"
-	Climate     Type = "climate"
-	Energy      Type = "energy"
-	IoT         Type = "iot"
-	SmartHome   Type = "smart_home"
-	GameConsole Type = "game_console"
-	VoIP        Type = "voip"
-	Unknown     Type = "unknown"
+	Router      = productrules.Router
+	Switch      = productrules.Switch
+	AccessPoint = productrules.AccessPoint
+	Firewall    = productrules.Firewall
+	Server      = productrules.Server
+	Workstation = productrules.Workstation
+	Laptop      = productrules.Laptop
+	Hypervisor  = productrules.Hypervisor
+	NAS         = productrules.NAS
+	Printer     = productrules.Printer
+	Camera      = productrules.Camera
+	Phone       = productrules.Phone
+	Tablet      = productrules.Tablet
+	TVMedia     = productrules.TVMedia
+	Appliance   = productrules.Appliance
+	Climate     = productrules.Climate
+	Energy      = productrules.Energy
+	IoT         = productrules.IoT
+	SmartHome   = productrules.SmartHome
+	GameConsole = productrules.GameConsole
+	VoIP        = productrules.VoIP
+	Unknown     = productrules.Unknown
 )
 
 // Source records where a host's device type came from.
