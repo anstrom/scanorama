@@ -290,3 +290,70 @@ func TestHostHandler_ListAndGetHostAgreeOnDisplayName(t *testing.T) {
 		})
 	}
 }
+
+// A certificate name DNS resolves to the host is its name in the list and
+// the detail view, ahead of its mDNS name; each certificate name is listed
+// once, unchecked ones with their reason.
+func TestHostHandler_VerifiedCertNameIsDisplayName(t *testing.T) {
+	h, store, ctrl := newHostHandlerWithMock(t)
+	defer ctrl.Finish()
+	hostID := uuid.New()
+	mdns := "scanorama.local"
+	detail := makeHost(hostID, "10.0.0.60")
+	detail.MDNSName = &mdns
+
+	mockDB, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer mockDB.Close()
+	mock.ExpectQuery("FROM port_banners").WithArgs(hostID).WillReturnRows(sqlmock.NewRows([]string{
+		"id", "host_id", "port", "protocol", "raw_banner", "service", "version", "http_title",
+		"ssh_key_fingerprint", "http_status_code", "http_redirect", "http_response_headers", "scanned_at",
+	}))
+	checked := time.Now()
+	certCols := []string{
+		"id", "host_id", "port", "subject_cn", "sans", "issuer", "not_before", "not_after", "key_type",
+		"tls_version", "cipher_suite", "raw_banner", "scanned_at", "dns_names", "dns_checked_at",
+	}
+	mock.ExpectQuery("FROM certificates").WithArgs(hostID).WillReturnRows(sqlmock.NewRows(certCols).
+		AddRow(uuid.New(), hostID, 443, "scanorama.s6.synkope.io",
+			"{scanorama.s6.synkope.io,scanorama.synkope.io}", nil, nil, nil, nil, nil, nil, nil, checked,
+			"{scanorama.s6.synkope.io,scanorama.synkope.io}", checked).
+		AddRow(uuid.New(), hostID, 8443, "new.example.com",
+			"{}", nil, nil, nil, nil, nil, nil, nil, checked, "{}", nil))
+	h.WithBannerRepository(db.NewBannerRepository(&db.DB{DB: sqlx.NewDb(mockDB, "sqlmock")}))
+
+	listed := *detail
+	listed.CertDNSNames = []string{"scanorama.s6.synkope.io", "scanorama.synkope.io"}
+	store.EXPECT().GetHost(gomock.Any(), hostID).Return(detail, nil)
+	store.EXPECT().ListHosts(gomock.Any(), gomock.Any(), 0, gomock.Any()).
+		Return([]*db.Host{&listed}, int64(1), nil)
+
+	got := getHostJSON(t, h, hostID)
+	w := httptest.NewRecorder()
+	h.ListHosts(w, httptest.NewRequest(http.MethodGet, "/api/v1/hosts", http.NoBody))
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var page map[string]any
+	require.NoError(t, json.NewDecoder(w.Body).Decode(&page))
+	row := page["data"].([]any)[0].(map[string]any)
+
+	for view, raw := range map[string]map[string]any{"detail": got, "list": row} {
+		assert.Equal(t, "scanorama.s6.synkope.io", raw["display_name"], view)
+		assert.Equal(t, "cert", raw["display_name_source"], view)
+	}
+
+	type candidate struct{ name, reason string }
+	var certs []candidate
+	for _, c := range got["name_candidates"].([]any) {
+		m := c.(map[string]any)
+		if m["source"] == "cert" {
+			reason, _ := m["not_usable_reason"].(string)
+			certs = append(certs, candidate{m["name"].(string), reason})
+		}
+	}
+	assert.Equal(t, []candidate{
+		{"scanorama.s6.synkope.io", ""},
+		{"scanorama.synkope.io", ""},
+		{"new.example.com", "not looked up in DNS yet"},
+	}, certs)
+	require.NoError(t, mock.ExpectationsWereMet())
+}

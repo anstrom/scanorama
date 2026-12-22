@@ -206,7 +206,7 @@ func TestListNameCandidates_ExcludesCustomName(t *testing.T) {
 	assert.Equal(t, "laptop", cs[0].Name)
 }
 
-func TestListNameCandidates_StableOrderMDNSSNMPPTRCert(t *testing.T) {
+func TestListNameCandidates_StableOrderCertMDNSSNMPPTR(t *testing.T) {
 	now := time.Now()
 	in := IdentityInputs{
 		IPAddress:   "10.1.2.3",
@@ -223,10 +223,10 @@ func TestListNameCandidates_StableOrderMDNSSNMPPTRCert(t *testing.T) {
 	cs := ListNameCandidates(in)
 
 	require.Len(t, cs, 4)
-	assert.Equal(t, SourceMDNS, cs[0].Source)
-	assert.Equal(t, SourceSNMP, cs[1].Source)
-	assert.Equal(t, SourcePTR, cs[2].Source)
-	assert.Equal(t, SourceCert, cs[3].Source)
+	assert.Equal(t, SourceCert, cs[0].Source)
+	assert.Equal(t, SourceMDNS, cs[1].Source)
+	assert.Equal(t, SourceSNMP, cs[2].Source)
+	assert.Equal(t, SourcePTR, cs[3].Source)
 }
 
 func TestListNameCandidates_ReturnsEmptySliceNotNil(t *testing.T) {
@@ -247,28 +247,34 @@ func TestListNameCandidates_IncludesUnusableWithReason(t *testing.T) {
 			{Name: "dhcp-1-2-3.dynamic.comcast.net", ObservedAt: now},
 		},
 		CertSubjects: []CertSubject{
-			{Name: "unrelated.example.com", Kind: "cn", ForwardMatchesIP: false, ObservedAt: now},
+			{Name: "unrelated.example.com", Kind: "cn", ForwardMatchesIP: false, Checked: true, ObservedAt: now},
+			{Name: "new.example.com", Kind: "san", ObservedAt: now},
+			{Name: "*.example.com", Kind: "san", Checked: true, ObservedAt: now},
+			{Name: "ip-10-1-2-3.ec2.internal", Kind: "san", ForwardMatchesIP: true, Checked: true, ObservedAt: now},
 		},
 	}
 
 	cs := ListNameCandidates(in)
 
-	require.Len(t, cs, 3)
-
-	mdns := cs[0]
-	assert.Equal(t, SourceMDNS, mdns.Source)
-	assert.False(t, mdns.Usable)
-	assert.Contains(t, mdns.NotUsableReason, ".local")
-
-	ptr := cs[1]
-	assert.Equal(t, SourcePTR, ptr.Source)
-	assert.False(t, ptr.Usable)
-	assert.Contains(t, ptr.NotUsableReason, "PTR pattern")
-
-	cert := cs[2]
-	assert.Equal(t, SourceCert, cert.Source)
-	assert.False(t, cert.Usable)
-	assert.Contains(t, cert.NotUsableReason, "forward-resolve")
+	type row struct {
+		source Source
+		name   string
+		reason string
+	}
+	got := make([]row, 0, len(cs))
+	for _, c := range cs {
+		assert.False(t, c.Usable, c.Name)
+		got = append(got, row{c.Source, c.Name, c.NotUsableReason})
+	}
+	// Unusable certificate names come last, after every other source.
+	assert.Equal(t, []row{
+		{SourceMDNS, "bare-mdns", "mDNS name does not end in .local"},
+		{SourcePTR, "dhcp-1-2-3.dynamic.comcast.net", "filtered: unusable PTR pattern"},
+		{SourceCert, "unrelated.example.com", "does not resolve to the host's address"},
+		{SourceCert, "new.example.com", "not looked up in DNS yet"},
+		{SourceCert, "*.example.com", "not a DNS host name"},
+		{SourceCert, "ip-10-1-2-3.ec2.internal", "filtered: generated DNS name pattern"},
+	}, got)
 }
 
 func TestListNameCandidates_SNMPEmptyOrNilProducesNothing(t *testing.T) {
@@ -315,4 +321,33 @@ func TestListNameCandidates_LocalPseudoDomainDropped(t *testing.T) {
 	assert.Equal(t, "scanorama", cs[1].Name)
 	assert.Equal(t, SourcePTR, cs[1].Source)
 	assert.Equal(t, "srv.corp.local", cs[2].Name, "an Active Directory name keeps its domain")
+}
+
+// A certificate name DNS resolves to the host settles its name: it wins over
+// mDNS, SNMP, zone and PTR names; only a custom name beats it.
+func TestResolveDisplayName_VerifiedCertNameWins(t *testing.T) {
+	in := IdentityInputs{
+		IPAddress:      "10.0.0.60",
+		MDNSName:       strPtr("scanorama.local"),
+		SNMPSysName:    strPtr("scanorama-snmp"),
+		DNSZoneRecords: []DNSZoneObservation{{FQDN: "scanorama.lab.example", RecordType: "A"}},
+		PTRRecords:     []PTRObservation{{Name: "scanorama"}},
+		CertSubjects: []CertSubject{
+			{Name: "unchecked.example.com", Kind: "cn"},
+			{Name: "scanorama.s6.synkope.io", Kind: "san", ForwardMatchesIP: true, Checked: true},
+		},
+	}
+
+	r := ResolveDisplayName(in, DefaultIdentityRankOrder)
+	assert.Equal(t, "scanorama.s6.synkope.io", r.Name)
+	assert.Equal(t, SourceCert, r.Source)
+	assert.InDelta(t, confidenceCert, r.Confidence, 0.0001)
+
+	in.CustomName = strPtr("Scanner")
+	assert.Equal(t, SourceCustom, ResolveDisplayName(in, DefaultIdentityRankOrder).Source)
+
+	// Without a verified name the other sources decide, mDNS first.
+	in.CustomName = nil
+	in.CertSubjects = in.CertSubjects[:1]
+	assert.Equal(t, SourceMDNS, ResolveDisplayName(in, DefaultIdentityRankOrder).Source)
 }
