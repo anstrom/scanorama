@@ -3,26 +3,49 @@ package handlers
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 
 	"github.com/google/uuid"
 	"github.com/gorilla/mux"
 
+	"github.com/anstrom/scanorama/internal/db"
 	apierrors "github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/products"
 )
 
-// ProductsHandler exposes a read-only catalog and host-scoped evidence.
+// HostProductStore keeps what users say their hosts are.
+// db.HostRepository implements it.
+type HostProductStore interface {
+	GetHostProductConfirmation(context.Context, uuid.UUID) (*db.HostProductConfirmation, error)
+	SetHostProductConfirmation(
+		context.Context, uuid.UUID, db.HostProductConfirmation,
+	) (*db.HostProductConfirmation, error)
+	ClearHostProductConfirmation(context.Context, uuid.UUID) error
+}
+
+// ProductsHandler exposes the catalog, host-scoped evidence and the user's
+// own answer about a host's product.
 type ProductsHandler struct {
 	AuthEnabled bool
 	Catalog     func() (*products.Catalog, error)
 	Signals     func(context.Context, uuid.UUID) (products.Signals, error)
+	// Confirmations may be nil: matches then carry no user answer and the
+	// write endpoints answer 503.
+	Confirmations HostProductStore
 }
 
-func (h *ProductsHandler) snapshot(w http.ResponseWriter, r *http.Request) *products.Catalog {
+func (h *ProductsHandler) authorized(w http.ResponseWriter, r *http.Request) bool {
 	w.Header().Set("Cache-Control", "no-store")
 	if caller, _ := privateCatalogCaller(r.Context()); h.AuthEnabled && caller == "" {
 		writeError(w, r, http.StatusUnauthorized, errors.New("catalog authentication required"))
+		return false
+	}
+	return true
+}
+
+func (h *ProductsHandler) snapshot(w http.ResponseWriter, r *http.Request) *products.Catalog {
+	if !h.authorized(w, r) {
 		return nil
 	}
 	catalog, err := h.Catalog()
@@ -52,6 +75,7 @@ func (h *ProductsHandler) List(w http.ResponseWriter, r *http.Request) {
 // Host evaluates stored observations without returning the observations themselves.
 //
 // @Summary Identify product and platform matches for a host
+// @Description user_product holds what a user says the host is, when they have answered. The matches never use it.
 // @Tags Products
 // @Produce json
 // @Param id path string true "Host UUID"
@@ -65,19 +89,168 @@ func (h *ProductsHandler) Host(w http.ResponseWriter, r *http.Request) {
 	if c == nil {
 		return
 	}
-	id, err := uuid.Parse(mux.Vars(r)["id"])
-	if err != nil || id == uuid.Nil {
-		writeError(w, r, http.StatusBadRequest, errors.New("a valid host ID is required"))
+	id, ok := productHostID(w, r)
+	if !ok {
 		return
 	}
 	signals, err := h.Signals(r.Context(), id)
+	if err != nil {
+		writeHostProductError(w, r, err, "host evidence unavailable")
+		return
+	}
+	matches := c.MatchSummary(signals)
+	if h.Confirmations != nil {
+		confirmation, err := h.Confirmations.GetHostProductConfirmation(r.Context(), id)
+		if err != nil {
+			writeHostProductError(w, r, err, "host product answer unavailable")
+			return
+		}
+		if confirmation != nil {
+			matches.UserProduct = userProduct(c, confirmation)
+		}
+	}
+	writeJSON(w, r, http.StatusOK, matches)
+}
+
+// HostProductRequest is the body of PUT /hosts/{id}/product.
+type HostProductRequest struct {
+	// Status is what the user answers: the host is this product, none of
+	// the offered ones, or they do not know.
+	Status string `json:"status" enums:"confirmed,none,unknown" validate:"required"`
+	// ProductID is a product in the catalog. Required with "confirmed",
+	// not allowed otherwise.
+	ProductID string `json:"product_id,omitempty"`
+	// Reason is the user's own note about the answer.
+	Reason string `json:"reason,omitempty" maxLength:"500"`
+}
+
+// SetHostProduct saves what a user says a host is. It is an annotation:
+// automatic matches, device type and public contributions do not change.
+//
+// @Summary Record what a user says a host's product is
+// @Description Saves a user-supplied answer. Automatic product matches, device type and public contributions
+// @Description are not affected.
+// @Tags Products
+// @Accept json
+// @Produce json
+// @Param id path string true "Host UUID"
+// @Param body body HostProductRequest true "The user's answer"
+// @Success 200 {object} products.UserProduct
+// @Failure 400,401,403,404,500,503 {object} ErrorResponse
+// @Security ApiKeyAuth
+// @Router /hosts/{id}/product [put]
+// @ID setHostProduct
+func (h *ProductsHandler) SetHostProduct(w http.ResponseWriter, r *http.Request) {
+	c := h.snapshot(w, r)
+	if c == nil {
+		return
+	}
+	id, ok := productHostID(w, r)
+	if !ok || !h.canStore(w, r) {
+		return
+	}
+	answer, err := parseHostProduct(r, c)
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, err)
+		return
+	}
+	saved, err := h.Confirmations.SetHostProductConfirmation(r.Context(), id, answer)
+	if err != nil {
+		writeHostProductError(w, r, err, "host product answer was not saved")
+		return
+	}
+	writeJSON(w, r, http.StatusOK, userProduct(c, saved))
+}
+
+// ClearHostProduct removes the user's answer. It does not need the catalog,
+// so an answer can be cleared while the catalog is unavailable.
+//
+// @Summary Clear what a user said a host's product is
+// @Tags Products
+// @Param id path string true "Host UUID"
+// @Success 204 "Cleared, or there was no answer"
+// @Failure 400,401,403,404,500,503 {object} ErrorResponse
+// @Security ApiKeyAuth
+// @Router /hosts/{id}/product [delete]
+// @ID clearHostProduct
+func (h *ProductsHandler) ClearHostProduct(w http.ResponseWriter, r *http.Request) {
+	if !h.authorized(w, r) {
+		return
+	}
+	id, ok := productHostID(w, r)
+	if !ok || !h.canStore(w, r) {
+		return
+	}
+	if err := h.Confirmations.ClearHostProductConfirmation(r.Context(), id); err != nil {
+		writeHostProductError(w, r, err, "host product answer was not cleared")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *ProductsHandler) canStore(w http.ResponseWriter, r *http.Request) bool {
+	if h.Confirmations == nil {
+		writeError(w, r, http.StatusServiceUnavailable, errors.New("host repository unavailable"))
+		return false
+	}
+	return true
+}
+
+func productHostID(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
+	id, err := uuid.Parse(mux.Vars(r)["id"])
+	if err != nil || id == uuid.Nil {
+		writeError(w, r, http.StatusBadRequest, errors.New("a valid host ID is required"))
+		return uuid.Nil, false
+	}
+	return id, true
+}
+
+// parseHostProduct reads and validates the body of a product answer.
+func parseHostProduct(r *http.Request, c *products.Catalog) (db.HostProductConfirmation, error) {
+	var req HostProductRequest
+	var answer db.HostProductConfirmation
+	if err := parseJSON(r, &req); err != nil {
+		return answer, err
+	}
+	switch req.Status {
+	case db.ProductConfirmed:
+		if _, ok := c.FindProduct(req.ProductID); !ok {
+			return answer, errors.New("product_id must name a product in the catalog")
+		}
+	case db.ProductNone, db.ProductUnknown:
+		if req.ProductID != "" {
+			return answer, errors.New(`product_id is only allowed with status "confirmed"`)
+		}
+	default:
+		return answer, errors.New(`status must be "confirmed", "none" or "unknown"`)
+	}
+	reason, err := validateOverrideReason(req.Reason)
+	if err != nil {
+		return answer, err
+	}
+	return db.HostProductConfirmation{Status: req.Status, ProductID: req.ProductID, Reason: reason}, nil
+}
+
+// userProduct renders a stored answer, naming the product from the catalog.
+func userProduct(c *products.Catalog, stored *db.HostProductConfirmation) *products.UserProduct {
+	out := &products.UserProduct{Status: stored.Status, ProductID: stored.ProductID, Reason: stored.Reason}
+	if !stored.ConfirmedAt.IsZero() {
+		at := stored.ConfirmedAt.UTC()
+		out.ConfirmedAt = &at
+	}
+	if product, ok := c.FindProduct(stored.ProductID); ok {
+		out.ProductName, out.Manufacturer = product.Name, product.Manufacturer
+	}
+	return out
+}
+
+// writeHostProductError answers 404 for a missing host and otherwise 500 with
+// message, keeping the cause in the log.
+func writeHostProductError(w http.ResponseWriter, r *http.Request, err error, message string) {
 	if apierrors.IsNotFound(err) {
 		writeError(w, r, http.StatusNotFound, errors.New("host not found"))
 		return
 	}
-	if err != nil {
-		writeError(w, r, http.StatusInternalServerError, errors.New("host evidence unavailable"))
-		return
-	}
-	writeJSON(w, r, http.StatusOK, c.MatchSummary(signals))
+	slog.Error(message, "request_id", getRequestIDFromContext(r.Context()), "error", err)
+	writeError(w, r, http.StatusInternalServerError, errors.New(message))
 }
