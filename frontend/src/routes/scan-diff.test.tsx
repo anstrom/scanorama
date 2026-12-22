@@ -7,6 +7,10 @@ vi.mock("../api/hooks/use-scan-diff", () => ({
   useScanDiff: vi.fn(),
 }));
 
+vi.mock("../api/hooks/use-scans", () => ({
+  useScan: vi.fn(),
+}));
+
 // TanStack Router's useSearch returns an empty object by default in test.
 // The page reads optional `a` and `b` params, so missing params renders the
 // missing-params notice without crashing.
@@ -23,6 +27,9 @@ vi.mock("@tanstack/react-router", async (importOriginal) => {
 
 import { useScanDiff } from "../api/hooks/use-scan-diff";
 import { useSearch } from "@tanstack/react-router";
+import { useScan } from "../api/hooks/use-scans";
+import userEvent from "@testing-library/user-event";
+import { screen } from "@testing-library/react";
 
 const mockUseScanDiff = vi.mocked(useScanDiff);
 const mockUseSearch = vi.mocked(useSearch);
@@ -66,7 +73,21 @@ const mockDiff: ScanDiff = {
   unchanged_count: 1,
 };
 
+type ScanQuery = ReturnType<typeof useScan>;
+
+/** Answers useScan by ID; an ID with no entry has failed to load. */
+function mockScans(scans: Record<string, Record<string, unknown>>) {
+  vi.mocked(useScan).mockImplementation(
+    (id: string) =>
+      ({ data: scans[id], isLoading: false, isError: !scans[id] }) as unknown as ScanQuery,
+  );
+}
+
+const older = { name: "Monday sweep", targets: ["10.0.0.5"], started_at: "2026-01-05T10:00:00Z" };
+const newer = { name: "", targets: ["10.0.0.5"], started_at: "2026-02-09T10:00:00Z" };
+
 function setupDefaultMocks() {
+  mockScans({ [idA]: older, [idB]: newer });
   mockUseScanDiff.mockReturnValue({
     data: undefined,
     isLoading: false,
@@ -173,5 +194,45 @@ describe("ScanDiffPage", () => {
     } as any);
     const { getByText } = await renderWithRouter(<ScanDiffPage />);
     expect(getByText(/No changes detected/i)).toBeTruthy();
+  });
+
+  const lastDiffArgs = () => mockUseScanDiff.mock.lastCall;
+
+  it("takes the older scan as baseline whichever order the URL has", async () => {
+    mockUseSearch.mockReturnValue({ a: idB, b: idA });
+    await renderWithRouter(<ScanDiffPage />);
+    expect(lastDiffArgs()).toEqual([idA, idB]);
+  });
+
+  it("swaps baseline and current on request", async () => {
+    await renderWithRouter(<ScanDiffPage />);
+    await userEvent.click(screen.getByRole("button", { name: /swap/i }));
+    expect(lastDiffArgs()).toEqual([idB, idA]);
+    expect(screen.getByTestId("baseline")).toHaveTextContent("10.0.0.5");
+    expect(screen.getByTestId("current")).toHaveTextContent("Monday sweep");
+  });
+
+  it("names each scan by name or target and time instead of its ID", async () => {
+    await renderWithRouter(<ScanDiffPage />);
+    const baseline = screen.getByTestId("baseline");
+    expect(baseline).toHaveTextContent("Monday sweep");
+    expect(baseline).toHaveTextContent("10.0.0.5");
+    expect(baseline).toHaveTextContent(new Date(older.started_at).toLocaleString());
+    expect(screen.queryByText(idA)).not.toBeInTheDocument();
+  });
+
+  it("waits for the scan timestamps before requesting the diff", async () => {
+    vi.mocked(useScan).mockReturnValue({ data: undefined, isLoading: true } as ScanQuery);
+    const { container } = await renderWithRouter(<ScanDiffPage />);
+    expect(lastDiffArgs()).toEqual([undefined, undefined]);
+    expect(container.querySelector(".animate-pulse")).not.toBeNull();
+  });
+
+  it("keeps the URL order and shows IDs when the scans cannot be loaded", async () => {
+    mockUseSearch.mockReturnValue({ a: idB, b: idA });
+    mockScans({});
+    await renderWithRouter(<ScanDiffPage />);
+    expect(lastDiffArgs()).toEqual([idB, idA]);
+    expect(screen.getByText(idB)).toBeInTheDocument();
   });
 });
