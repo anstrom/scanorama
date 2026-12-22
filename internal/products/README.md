@@ -29,6 +29,31 @@ ordered by canonical path and rules ordered by signal, operator, pattern, and
 strength. Schema compatibility is checked separately. Presentation metadata,
 platform references, and records without rules do not participate in the hash.
 
+## Reviewed enrichment capabilities
+
+The [Go registry](capabilities.go) lists reviewed sources independently of
+catalog definitions. Use `SupportedCapabilityIDs()` for the global list in
+the API and generated docs (#1606). For each ID, `LookupCapability(id)`
+returns the parser reference and output signal. A definition with a rule for
+that signal can use the result. This association grants no collection rights
+and says nothing about observations on any host.
+
+For example, the existing [HTTP title parser](../enrichment/http_title.go)
+produces a title stored in `port_banners.http_title`. A trusted provider can
+project that observation as
+`StoredFact{Source: "http.title", ParserRef: "enrichment.extractHTTPTitle", Value: "Example"}`.
+Use `SignalsFromFacts` once and pass the resulting `http_title` values to both
+baseline and preview evaluation. An unknown source or mismatched parser
+rejects the snapshot. These labels check consistency only. Never accept a
+contribution as a trusted fact provider.
+
+Definitions and community patches may match existing signals. They cannot
+declare or enable capabilities, supply requests, replace parsers or execute
+commands. Keep new sources, parser references and signal mappings under Go
+review. Collection policy, parser implementations, recordings and the identity
+facts store belong to [#1426](https://github.com/anstrom/scanorama/issues/1426).
+The projection here is transient and does not define a storage schema.
+
 ## Offline evaluation
 
 Pass stored signal values to `Catalog.Evaluate` using the signal names in the
