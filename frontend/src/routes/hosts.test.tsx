@@ -3013,6 +3013,23 @@ describe("HostsPage URL state", () => {
       expect(screen.queryByRole("dialog", { name: /host details/i })).not.toBeInTheDocument();
     });
 
+    it("waits for both navigation and the new rows before stepping", async () => {
+      urlState.reset({ hostId: "host-3", size: 3 });
+      twoPages();
+      const view = render(<HostsPage />);
+      const oldPage = mockUseHosts.mock.results.at(-1)!.value;
+      urlState.navigate.mockResolvedValueOnce(undefined);
+      await userEvent.click(next());
+      expect(urlState.navigate).toHaveBeenCalledTimes(1);
+
+      mockUseHosts.mockReturnValue(oldPage);
+      act(() => urlState.reset({ hostId: "host-3", size: 3, page: 2 }));
+      expect(urlState.search.hostId).toBe("host-3");
+      twoPages();
+      view.rerender(<HostsPage />);
+      expect(urlState.search.hostId).toBe("host-4");
+    });
+
     it("continues on the next page from the last host of a page", async () => {
       urlState.reset({ hostId: "host-3", size: 3 });
       twoPages();
