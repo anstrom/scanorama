@@ -134,6 +134,35 @@ func TestPrivateCatalogPreviewConfirmAndLookup(t *testing.T) {
 	lookup, err = restarted.Lookup(t.Context(), nearMiss)
 	require.NoError(t, err)
 	assert.Empty(t, lookup.Match.ProductID)
+	assert.Empty(t, lookup.PlatformCandidates)
+	assert.NotNil(t, lookup.PlatformCandidates)
+}
+
+type linkplayOnlyBanners struct{}
+
+func (linkplayOnlyBanners) ListCertificates(_ context.Context, _ uuid.UUID) ([]*db.Certificate, error) {
+	return nil, nil
+}
+
+func (linkplayOnlyBanners) ListPortBanners(_ context.Context, _ uuid.UUID) ([]*db.PortBanner, error) {
+	return []*db.PortBanner{{HTTPResponseHeaders: db.JSONB(`{"Server":"Linkplay/2.0"}`)}}, nil
+}
+
+func TestPrivateCatalogLookupPlatformCandidates(t *testing.T) {
+	id := uuid.New()
+	hosts := &privateCatalogHostMock{
+		ids:  []uuid.UUID{id},
+		data: map[uuid.UUID]devicetype.Signals{id: {}},
+	}
+	service := openPrivateCatalogService(t, t.TempDir(), hosts)
+	service.banners = linkplayOnlyBanners{}
+
+	lookup, err := service.Lookup(t.Context(), id)
+	require.NoError(t, err)
+	assert.Empty(t, lookup.Match.ProductID)
+	assert.Equal(t, []products.ProductRef{{
+		ID: "wiim-pro", Name: "WiiM Pro", Manufacturer: "WiiM", Platforms: []string{"linkplay"},
+	}}, lookup.PlatformCandidates)
 }
 
 func TestPrivateCatalogReviseDisableEnableRollback(t *testing.T) {

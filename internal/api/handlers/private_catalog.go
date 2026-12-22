@@ -126,8 +126,13 @@ func (h *PrivateCatalogHandler) Lookup(w http.ResponseWriter, r *http.Request) {
 		writePrivateCatalogError(w, r, err)
 		return
 	}
+	platformCandidates := result.PlatformCandidates
+	if platformCandidates == nil {
+		platformCandidates = make([]products.ProductRef, 0)
+	}
 	writeJSON(w, r, http.StatusOK, privateCatalogLookupResponse{
-		Revision: result.Revision, Match: privateMatchFrom(result.Match), Manual: result.Manual,
+		Revision: result.Revision, Match: privateMatchFrom(result.Match),
+		PlatformCandidates: platformCandidates, Manual: result.Manual,
 	})
 }
 

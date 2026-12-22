@@ -112,9 +112,10 @@ type PrivateCatalogProposal struct {
 
 // PrivateCatalogLookup is the current effective product decision for one host.
 type PrivateCatalogLookup struct {
-	Revision string
-	Match    PrivateProductMatch
-	Manual   bool
+	Revision           string
+	Match              PrivateProductMatch
+	PlatformCandidates []products.ProductRef
+	Manual             bool
 }
 
 type pendingPrivatePreview struct {

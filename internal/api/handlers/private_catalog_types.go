@@ -57,9 +57,10 @@ type privateCatalogMatch struct {
 }
 
 type privateCatalogLookupResponse struct {
-	Revision string              `json:"revision"`
-	Match    privateCatalogMatch `json:"match"`
-	Manual   bool                `json:"manual"`
+	Revision           string                `json:"revision"`
+	Match              privateCatalogMatch   `json:"match"`
+	PlatformCandidates []products.ProductRef `json:"platform_candidates"`
+	Manual             bool                  `json:"manual"`
 }
 
 type privateCatalogTarget struct {

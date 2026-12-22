@@ -3483,6 +3483,10 @@ definitions:
         type: boolean
       match:
         $ref: '#/definitions/handlers.privateCatalogMatch'
+      platform_candidates:
+        items:
+          $ref: '#/definitions/products.ProductRef'
+        type: array
       revision:
         type: string
     type: object
