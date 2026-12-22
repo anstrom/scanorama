@@ -93,6 +93,7 @@ const mockJobs = [
     id: "job-3",
     name: undefined,
     networks: ["172.16.0.0/12"],
+    hosts_found: 0,
     method: "arp" as const,
     status: "running" as const,
     progress: 50,
@@ -222,8 +223,8 @@ describe("DiscoveryPage", () => {
   it("renders all expected column headers", () => {
     render(<DiscoveryPage />);
     const headers = [
-      "Name",
-      "Network",
+      "Name / Network",
+      "Hosts found",
       "Method",
       "Status",
       "Progress",
@@ -252,12 +253,13 @@ describe("DiscoveryPage", () => {
     expect(screen.getByText("DMZ Discovery")).toBeInTheDocument();
   });
 
-  it("renders em-dash for missing job name", () => {
+  it("shows the CIDR and zero hosts for an unnamed job", () => {
     render(<DiscoveryPage />);
     const rows = screen.getAllByRole("row");
     // job-3 has no name (rows[3])
     const cells = within(rows[3]).getAllByRole("cell");
-    expect(cells[0]).toHaveTextContent("—");
+    expect(cells[0]).toHaveTextContent(/^172\.16\.0\.0\/12$/);
+    expect(cells[3]).toHaveTextContent(/^0$/);
   });
 
   it("renders CIDRs in the network column", () => {

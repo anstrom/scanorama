@@ -107,8 +107,8 @@ describe("Sidebar navigation", () => {
     expect(screen.getByText("Services").closest("a")).toHaveAttribute("href", "#/services");
   });
 
-  it("keeps Networks active for a linked discovery job", async () => {
-    await renderSidebar("/discovery?job=example");
+  it.each(["/discovery", "/discovery?job=example"])("keeps Networks active on %s", async (url) => {
+    await renderSidebar(url);
     expect(
       await screen.findByRole("link", { name: "Networks" }),
     ).toHaveAttribute("aria-current", "page");
