@@ -2032,6 +2032,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/products/contributions/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview a public product contribution without publishing
+         * @description Requires firsthand confirmation. Any edits require a fresh preview.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /** @description Confirmed public identity and target */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["handlers.ContributionInput"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["services.ContributionReport"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handlers.ErrorResponse"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handlers.ErrorResponse"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handlers.ErrorResponse"];
+                    };
+                };
+                /** @description Internal Server Error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handlers.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/profiles": {
         parameters: {
             query?: never;
@@ -3733,6 +3813,12 @@ export interface components {
         "handlers.CloneProfileRequest": {
             name: string;
         };
+        "handlers.ContributionInput": {
+            confirmed_public_identity: boolean;
+            host_id: string;
+            manufacturer: string;
+            product: string;
+        };
         "handlers.CreateExclusionRequest": {
             excluded_cidr: string;
             reason?: string;
@@ -4902,6 +4988,20 @@ export interface components {
             message?: string;
             time?: string;
         };
+        "products.ContributionFile": {
+            content?: string;
+            path?: string;
+        };
+        "products.ContributionPatch": {
+            base_rules_hash?: string;
+            candidate_rules_hash?: string;
+            files?: components["schemas"]["products.ContributionFile"][];
+            pr_body?: string;
+            pr_title?: string;
+            provenance?: string;
+            schema_version?: number;
+            version?: number;
+        };
         "products.HostMatches": {
             ambiguous: boolean;
             candidates: components["schemas"]["products.SignalMatch"][];
@@ -4948,6 +5048,30 @@ export interface components {
             in_flight?: number;
             queued?: number;
             skipped?: number;
+        };
+        "services.ContributionExport": {
+            commit_message?: string;
+            destination?: string;
+            diff?: string;
+            instructions?: string;
+            patch?: components["schemas"]["products.ContributionPatch"];
+        };
+        "services.ContributionReport": {
+            decision?: string;
+            export?: components["schemas"]["services.ContributionExport"];
+            impact?: components["schemas"]["services.ContributionSummary"];
+            missing_evidence?: string;
+            privacy?: string;
+            product_id?: string;
+            reason?: string;
+        };
+        "services.ContributionSummary": {
+            evaluated?: number;
+            manual_disagreements?: number;
+            target_changes?: number;
+            unrelated_changes?: number;
+            validated?: boolean;
+            warnings?: string[];
         };
         "services.DNSZoneSyncSummary": {
             duration_ms?: number;

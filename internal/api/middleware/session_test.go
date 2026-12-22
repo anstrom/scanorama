@@ -207,6 +207,9 @@ func TestAuthenticationWith_OIDCSessionRole(t *testing.T) {
 		name, method, path, token string
 		status                    int
 	}{
+		{"reader previews", http.MethodPost, "/api/v1/products/contributions/preview", reader, http.StatusOK},
+		{"reader cannot publish", http.MethodPost, "/api/v1/products/contributions", reader, http.StatusForbidden},
+		{"reader cannot edit", http.MethodPut, "/api/v1/products/contributions/preview", reader, http.StatusForbidden},
 		{"reader reads", http.MethodGet, "/api/v1/hosts", reader, http.StatusOK},
 		{"reader cannot write", http.MethodPost, "/api/v1/scans", reader, http.StatusForbidden},
 		{"reader cannot delete", http.MethodDelete, "/api/v1/hosts/1", reader, http.StatusForbidden},
