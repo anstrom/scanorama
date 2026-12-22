@@ -3715,12 +3715,93 @@ definitions:
       time:
         type: string
     type: object
+  products.HostMatches:
+    properties:
+      ambiguous:
+        type: boolean
+      candidates:
+        items:
+          $ref: '#/definitions/products.SignalMatch'
+        type: array
+      platforms:
+        items:
+          $ref: '#/definitions/products.SignalMatch'
+        type: array
+      product_id:
+        type: string
+    required:
+    - ambiguous
+    - candidates
+    - platforms
+    - product_id
+    type: object
   products.Override:
     properties:
       target_id:
         type: string
       target_version:
         type: string
+    type: object
+  products.SignalMatch:
+    properties:
+      id:
+        type: string
+      name:
+        type: string
+      signals:
+        items:
+          type: string
+        type: array
+    required:
+    - id
+    - name
+    - signals
+    type: object
+  products.Summary:
+    properties:
+      catalog_version:
+        type: string
+      products:
+        items:
+          $ref: '#/definitions/products.SupportedProduct'
+        type: array
+      schema_version:
+        type: integer
+    required:
+    - catalog_version
+    - products
+    - schema_version
+    type: object
+  products.SupportedProduct:
+    properties:
+      aliases:
+        items:
+          type: string
+        type: array
+      capabilities:
+        items:
+          type: string
+        type: array
+      id:
+        type: string
+      kind:
+        type: string
+      manufacturer:
+        type: string
+      name:
+        type: string
+      signals:
+        items:
+          type: string
+        type: array
+    required:
+    - aliases
+    - capabilities
+    - id
+    - kind
+    - manufacturer
+    - name
+    - signals
     type: object
   services.BatchDetailEntry:
     properties:
@@ -7122,6 +7203,47 @@ paths:
       summary: Set or clear a host's manual OS
       tags:
       - Hosts
+  /hosts/{id}/products:
+    get:
+      operationId: hostProducts
+      parameters:
+      - description: Host UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/products.HostMatches'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Identify product and platform matches for a host
+      tags:
+      - Products
   /hosts/bulk/device-type:
     post:
       consumes:
@@ -8628,6 +8750,29 @@ paths:
       summary: Preview a private catalog change
       tags:
       - Private Catalog
+  /products:
+    get:
+      operationId: listProducts
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/products.Summary'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: List supported products, platforms and generic packs
+      tags:
+      - Products
   /profiles:
     get:
       description: Get paginated list of scan profiles

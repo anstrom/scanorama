@@ -1,10 +1,12 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"path/filepath"
 	"sync"
 
+	"github.com/google/uuid"
 	"github.com/gorilla/mux"
 
 	apihandlers "github.com/anstrom/scanorama/internal/api/handlers"
@@ -22,7 +24,7 @@ func (s *Server) setupPrivateCatalogRoutes(api *mux.Router) {
 	}
 	var mu sync.Mutex
 	var service *services.PrivateCatalogService
-	get := func() (apihandlers.PrivateCatalogServicer, error) {
+	get := func() (*services.PrivateCatalogService, error) {
 		mu.Lock()
 		defer mu.Unlock()
 		if service != nil {
@@ -38,12 +40,36 @@ func (s *Server) setupPrivateCatalogRoutes(api *mux.Router) {
 		if err != nil {
 			return nil, err
 		}
-		service = services.NewPrivateCatalogService(store, s.deps.hostRepo)
+		service = services.NewPrivateCatalogService(store, s.deps.hostRepo, s.deps.bannerRepo)
 		return service, nil
 	}
-	handler := apihandlers.NewPrivateCatalogHandler(get, s.config.API.AuthEnabled, s.config.API.AllowCatalogWrites)
+	s.setupProductRoutes(api, get)
+	private := func() (apihandlers.PrivateCatalogServicer, error) { return get() }
+	handler := apihandlers.NewPrivateCatalogHandler(private, s.config.API.AuthEnabled, s.config.API.AllowCatalogWrites)
 	api.HandleFunc("/private-catalog", handler.List).Methods(httpMethodGET)
 	api.HandleFunc("/private-catalog/hosts/"+uuidID, handler.Lookup).Methods(httpMethodGET)
 	api.HandleFunc("/private-catalog/preview", handler.Preview).Methods(httpMethodPOST)
 	api.HandleFunc("/private-catalog/confirm", handler.Confirm).Methods(httpMethodPOST)
+}
+
+func (s *Server) setupProductRoutes(api *mux.Router, get func() (*services.PrivateCatalogService, error)) {
+	h := &apihandlers.ProductsHandler{AuthEnabled: s.config.API.AuthEnabled,
+		Catalog: sync.OnceValues(products.LoadEmbedded),
+		Signals: func(ctx context.Context, id uuid.UUID) (products.Signals, error) {
+			if s.database == nil || s.database.DB == nil {
+				return nil, errors.New("host repository unavailable")
+			}
+			return services.ProductSignals(ctx, id, s.deps.hostRepo, s.deps.bannerRepo)
+		}}
+	if h.AuthEnabled {
+		h.Catalog = func() (*products.Catalog, error) {
+			svc, err := get()
+			if err != nil {
+				return nil, err
+			}
+			return svc.ActiveCatalog(), nil
+		}
+	}
+	api.HandleFunc("/products", h.List).Methods(httpMethodGET)
+	api.HandleFunc("/hosts/"+uuidID+"/products", h.Host).Methods(httpMethodGET)
 }

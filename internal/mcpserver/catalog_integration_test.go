@@ -27,6 +27,14 @@ func (catalogInventory) ListHostIDs(context.Context, *db.HostFilters, int) ([]uu
 	return []uuid.UUID{uuid.MustParse(testHostID)}, nil
 }
 
+func (catalogInventory) ListCertificates(context.Context, uuid.UUID) ([]*db.Certificate, error) {
+	return nil, nil
+}
+
+func (catalogInventory) ListPortBanners(context.Context, uuid.UUID) ([]*db.PortBanner, error) {
+	return nil, nil
+}
+
 func (catalogInventory) LoadDeviceTypeSignals(context.Context, uuid.UUID) (devicetype.Signals, string, error) {
 	return devicetype.Signals{Hostnames: []string{"studio-player-one"}}, "manual", nil
 }
@@ -35,7 +43,7 @@ func catalogAPI(t *testing.T, dir string, allowWrites bool) http.Handler {
 	t.Helper()
 	store, err := products.OpenStore(dir, "")
 	require.NoError(t, err)
-	svc := services.NewPrivateCatalogService(store, catalogInventory{})
+	svc := services.NewPrivateCatalogService(store, catalogInventory{}, catalogInventory{})
 	get := func() (handlers.PrivateCatalogServicer, error) { return svc, nil }
 	h := handlers.NewPrivateCatalogHandler(get, true, allowWrites)
 	a := auth.NewAuthenticator(true, []string{testKey}, nil)

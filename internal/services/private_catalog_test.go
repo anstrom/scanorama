@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -17,6 +18,7 @@ import (
 )
 
 type privateCatalogHostMock struct {
+	reads  int
 	ids    []uuid.UUID
 	data   map[uuid.UUID]devicetype.Signals
 	manual uuid.UUID
@@ -32,9 +34,18 @@ func (m *privateCatalogHostMock) ListHostIDs(
 	return m.ids, nil
 }
 
+func (*privateCatalogHostMock) ListCertificates(context.Context, uuid.UUID) ([]*db.Certificate, error) {
+	return nil, nil
+}
+
+func (*privateCatalogHostMock) ListPortBanners(context.Context, uuid.UUID) ([]*db.PortBanner, error) {
+	return nil, nil
+}
+
 func (m *privateCatalogHostMock) LoadDeviceTypeSignals(
 	_ context.Context, id uuid.UUID,
 ) (devicetype.Signals, string, error) {
+	m.reads++
 	source := ""
 	if id == m.manual {
 		source = string(devicetype.SourceManual)
@@ -46,7 +57,7 @@ func openPrivateCatalogService(t *testing.T, dir string, hosts *privateCatalogHo
 	t.Helper()
 	store, err := products.OpenStore(dir, "")
 	require.NoError(t, err)
-	return NewPrivateCatalogService(store, hosts)
+	return NewPrivateCatalogService(store, hosts, hosts)
 }
 
 func privateHostnameRule() *products.LocalRule {
@@ -246,4 +257,60 @@ func TestPrivateCatalogListRefreshesAfterExternalSave(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, reader.Confirm(t.Context(), "alice", retry.Handle))
 	assert.True(t, writer.List().Rules[0].Disabled)
+}
+
+func TestPrivateCatalogStoredProductConflict(t *testing.T) {
+	id := uuid.New()
+	hosts := &privateCatalogHostMock{ids: []uuid.UUID{id}, manual: id,
+		data: map[uuid.UUID]devicetype.Signals{id: {HTTPTitles: []string{"room-heater-private"}}}}
+	service := openPrivateCatalogService(t, t.TempDir(), hosts)
+	service.banners = storedBanners{t: t, id: id}
+	rule := privateHostnameRule()
+	rule.YAML = strings.Replace(rule.YAML, "hostname", "http_title", 1)
+	proposal := previewPrivateAction(t, service, PrivateCatalogRequest{
+		Action: PrivateCatalogUpsert, Rule: rule, TargetHost: id,
+	})
+	require.Equal(t, 1, hosts.reads)
+	require.NotNil(t, proposal.Target)
+	require.Equal(t, "wiim-pro", proposal.Target.Before.ProductID)
+	require.True(t, proposal.Target.After.Ambiguous)
+	require.Empty(t, proposal.Target.After.ProductID)
+	require.Equal(t, 1, proposal.Impact.ManualAffected)
+	require.NoError(t, service.Confirm(t.Context(), "alice", proposal.Handle))
+
+	lookup, err := service.Lookup(t.Context(), id)
+	require.NoError(t, err)
+	require.Equal(t, 2, hosts.reads)
+	require.True(t, lookup.Manual)
+	require.Equal(t, proposal.Target.After, lookup.Match)
+
+	signals, err := ProductSignals(t.Context(), id, hosts, service.banners)
+	require.NoError(t, err)
+	require.Equal(t, 3, hosts.reads)
+	summary := service.ActiveCatalog().MatchSummary(signals)
+	require.True(t, summary.Ambiguous)
+	require.Empty(t, summary.ProductID)
+	require.Len(t, summary.Candidates, 2)
+	require.Len(t, summary.Platforms, 1)
+	require.Equal(t, []string{"http_server"}, summary.Platforms[0].Signals)
+	wire, err := json.Marshal([]any{proposal.Target, lookup, summary})
+	require.NoError(t, err)
+	for _, raw := range []string{"room-heater-private", "Linkplay/1.0", "secret"} {
+		require.NotContains(t, string(wire), raw)
+	}
+}
+
+func TestPrivateCatalogStoredEvidenceFailure(t *testing.T) {
+	id := uuid.New()
+	hosts := &privateCatalogHostMock{ids: []uuid.UUID{id}}
+	service := openPrivateCatalogService(t, t.TempDir(), hosts)
+	service.banners = storedBanners{t: t, id: id, bannerErr: errors.New("private header for " + id.String())}
+	_, err := service.Preview(t.Context(), "alice", PrivateCatalogRequest{
+		Action: PrivateCatalogUpsert, Rule: privateHostnameRule(), Revision: service.List().Revision,
+	})
+	require.Error(t, err)
+	require.NotContains(t, err.Error(), id.String())
+	_, err = service.Lookup(t.Context(), id)
+	require.Error(t, err)
+	require.NotContains(t, err.Error(), id.String())
 }
