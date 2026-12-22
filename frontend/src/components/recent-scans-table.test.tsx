@@ -23,6 +23,12 @@ const mockScans = [
 ];
 
 describe("RecentScansTable", () => {
+  it("truncates a long port list and keeps it in the tooltip", async () => {
+    const ports = Array.from({ length: 80 }, (_, i) => i + 1).join(",");
+    await renderWithRouter(<RecentScansTable scans={[{ ...mockScans[0], ports_scanned: ports }]} />);
+    expect(screen.getByTitle(ports)).toHaveClass("truncate", "max-w-32");
+  });
+
   // 1. Loading skeletons
   it("shows loading skeletons when loading is true", async () => {
     const { container } = await renderWithRouter(
