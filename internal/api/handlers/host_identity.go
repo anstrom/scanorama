@@ -1,13 +1,25 @@
 package handlers
 
 import (
+	"context"
+	"strings"
+
+	"github.com/google/uuid"
+
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/services"
 )
 
+// HostDNSZoneRecordLister lists the DNS zone records matched to a host;
+// *db.DNSZoneRepository implements it.
+type HostDNSZoneRecordLister interface {
+	ListHostDNSRecords(ctx context.Context, hostID uuid.UUID) ([]*db.HostDNSRecord, error)
+}
+
 // basicIdentityInputs builds an IdentityInputs snapshot using only fields that
-// live on the Host row itself — no joins against host_dns_records,
-// certificates, or host_snmp_data. hosts.hostname is passed as a PTR
+// live on the Host row itself, plus the DNS zone names ListHosts batch-loads
+// for each row — no joins against host_dns_records, certificates, or
+// host_snmp_data. hosts.hostname is passed as a PTR
 // observation because that's the historical source (the DNS enricher was the
 // sole writer before migration 027 added hostname_source). The quality filter
 // (DNSNameIsUsable) still gates it, so garbage ISP PTR values are rejected
@@ -27,7 +39,24 @@ func basicIdentityInputs(host *db.Host) services.IdentityInputs {
 			{Name: *host.Hostname, ObservedAt: host.LastSeen},
 		}
 	}
+	if len(host.DNSZoneNames) > 0 {
+		in.DNSZoneRecords = make([]services.DNSZoneObservation, 0, len(host.DNSZoneNames))
+		for _, n := range host.DNSZoneNames {
+			in.DNSZoneRecords = append(in.DNSZoneRecords, services.DNSZoneObservation{
+				FQDN: n.FQDN, RecordType: n.RecordType, ZoneName: n.ZoneName, ObservedAt: n.LastSeen,
+			})
+		}
+	}
 	return in
+}
+
+// identityRelations is the related-table data GetHost loads for a host's
+// identity: its DNS lookups, DNS zone records, certificates and SNMP data.
+type identityRelations struct {
+	dnsRecords     []db.DNSRecord
+	dnsZoneRecords []*db.HostDNSRecord
+	certs          []*db.Certificate
+	snmp           *db.HostSNMPData
 }
 
 // fullIdentityInputs layers the related-table data fetched by GetHost on top
@@ -39,13 +68,9 @@ func basicIdentityInputs(host *db.Host) services.IdentityInputs {
 // performed synchronously on the hot GetHost path. Unverified certs therefore
 // appear in the candidate list as unusable with a reason, and never win the
 // display_name race.
-func fullIdentityInputs(
-	host *db.Host,
-	dnsRecords []db.DNSRecord,
-	certs []*db.Certificate,
-	snmp *db.HostSNMPData,
-) services.IdentityInputs {
+func fullIdentityInputs(host *db.Host, rel identityRelations) services.IdentityInputs {
 	in := basicIdentityInputs(host)
+	dnsRecords, snmp := rel.dnsRecords, rel.snmp
 
 	if ptrs := ptrObservationsFromDNS(dnsRecords); len(ptrs) > 0 {
 		// Replace the single hostname-as-PTR fallback from basicIdentityInputs
@@ -60,8 +85,32 @@ func fullIdentityInputs(
 		}
 	}
 
-	in.CertSubjects = certSubjectsFromCerts(certs)
+	if rel.dnsZoneRecords != nil {
+		// The detail view's zone records are the authoritative set; they
+		// replace any names batch-loaded onto the host row.
+		in.DNSZoneRecords = dnsZoneObservations(rel.dnsZoneRecords)
+	}
+
+	in.CertSubjects = certSubjectsFromCerts(rel.certs)
 	return in
+}
+
+// dnsZoneObservations converts a host's zone records to resolver input. The
+// resolver keeps the forward types (A, AAAA, CNAME) and ignores the rest.
+func dnsZoneObservations(records []*db.HostDNSRecord) []services.DNSZoneObservation {
+	out := make([]services.DNSZoneObservation, 0, len(records))
+	for _, r := range records {
+		if r == nil || strings.TrimSpace(r.FQDN) == "" {
+			continue
+		}
+		out = append(out, services.DNSZoneObservation{
+			FQDN:       r.FQDN,
+			RecordType: r.RecordType,
+			ZoneName:   r.ZoneName,
+			ObservedAt: r.LastSeen,
+		})
+	}
+	return out
 }
 
 // ptrObservationsFromDNS extracts PTR records from the host's DNS record set.
@@ -137,14 +186,8 @@ func toNameCandidateResponses(cs []services.NameCandidate) []NameCandidateRespon
 // resolveAndListCandidates builds the display_name / candidate list pair for
 // a host given its related data, and writes them onto the response. Intended
 // for the GET /hosts/{id} path where all identity-related tables are joined.
-func (h *HostHandler) augmentWithFullIdentity(
-	resp *HostResponse,
-	host *db.Host,
-	dnsRecords []db.DNSRecord,
-	certs []*db.Certificate,
-	snmp *db.HostSNMPData,
-) {
-	inputs := fullIdentityInputs(host, dnsRecords, certs, snmp)
+func (h *HostHandler) augmentWithFullIdentity(resp *HostResponse, host *db.Host, rel identityRelations) {
+	inputs := fullIdentityInputs(host, rel)
 	resolution := services.ResolveDisplayName(inputs, services.DefaultIdentityRankOrder)
 	resp.DisplayName = resolution.Name
 	resp.DisplayNameSource = string(resolution.Source)

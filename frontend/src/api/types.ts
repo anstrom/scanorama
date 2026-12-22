@@ -3145,6 +3145,24 @@ export interface components {
             certificates?: components["schemas"]["db.ExpiringCertificate"][];
             days?: number;
         };
+        "db.HostDNSRecord": {
+            fqdn?: string;
+            /** @description HostID is the host holding ResolvedIP, when one is known. */
+            host_id?: string;
+            id?: string;
+            last_seen?: string;
+            record_type?: string;
+            /**
+             * @description ResolvedIP is the address an A/AAAA record holds, or the one a CNAME's
+             *     intra-zone chain ends at.
+             */
+            resolved_ip?: string;
+            ttl?: number;
+            value?: string;
+            zone_id?: string;
+            zone_label?: string;
+            zone_name?: string;
+        };
         "db.HostDuplicateMatch": {
             custom_name?: string;
             first_seen?: string;
@@ -3842,11 +3860,17 @@ export interface components {
             display_name?: string;
             /**
              * @description DisplayNameSource tags where DisplayName came from:
-             *     custom|mdns|snmp|ptr|cert|ip.
+             *     custom|mdns|snmp|dns_zone|ptr|cert|ip.
              * @enum {string}
              */
-            display_name_source?: "custom" | "mdns" | "snmp" | "ptr" | "cert" | "ip";
+            display_name_source?: "custom" | "mdns" | "snmp" | "dns_zone" | "ptr" | "cert" | "ip";
             dns_records?: components["schemas"]["db.DNSRecord"][];
+            /**
+             * @description DNSZoneRecords are the records synced DNS zones hold for this host: A/AAAA
+             *     records with its address and CNAME aliases whose chain ends at it, with
+             *     the zone each came from. Only on GET /hosts/{id}; omitted when none.
+             */
+            dns_zone_records?: components["schemas"]["db.HostDNSRecord"][];
             /** @description ExcludeScheduledScans applies only when the scheduler selects targets. */
             exclude_scheduled_scans?: boolean;
             first_seen?: string;
@@ -4016,7 +4040,7 @@ export interface components {
             not_usable_reason?: string;
             observed_at?: string;
             /** @enum {string} */
-            source?: "custom" | "mdns" | "snmp" | "ptr" | "cert";
+            source?: "custom" | "mdns" | "snmp" | "dns_zone" | "ptr" | "cert";
             usable?: boolean;
         };
         "handlers.OSFamilyCount": {
@@ -7926,7 +7950,7 @@ export interface operations {
                 slow_targets?: string;
                 /** @description Filter by vendor, case-insensitive substring */
                 vendor?: string;
-                /** @description Search IP address and hostname */
+                /** @description Search IP address, hostname and DNS zone names (records and CNAME aliases) */
                 search?: string;
                 /** @description Sort column; an unknown column sorts by last_seen */
                 sort_by?: "ip_address" | "hostname" | "os_family" | "status" | "last_seen" | "first_seen" | "vendor" | "device_type" | "device_type_confidence" | "open_ports" | "scan_count" | "response_time_ms" | "response_time_avg_ms" | "scan_duration_ms" | "scan_ms_per_port";

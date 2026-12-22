@@ -3413,7 +3413,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Search IP address and hostname",
+                        "description": "Search IP address, hostname and DNS zone names (records and CNAME aliases)",
                         "name": "search",
                         "in": "query"
                     },
@@ -11156,6 +11156,46 @@ const docTemplate = `{
                 }
             }
         },
+        "db.HostDNSRecord": {
+            "type": "object",
+            "properties": {
+                "fqdn": {
+                    "type": "string"
+                },
+                "host_id": {
+                    "description": "HostID is the host holding ResolvedIP, when one is known.",
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "last_seen": {
+                    "type": "string"
+                },
+                "record_type": {
+                    "type": "string"
+                },
+                "resolved_ip": {
+                    "description": "ResolvedIP is the address an A/AAAA record holds, or the one a CNAME's\nintra-zone chain ends at.",
+                    "type": "string"
+                },
+                "ttl": {
+                    "type": "integer"
+                },
+                "value": {
+                    "type": "string"
+                },
+                "zone_id": {
+                    "type": "string"
+                },
+                "zone_label": {
+                    "type": "string"
+                },
+                "zone_name": {
+                    "type": "string"
+                }
+            }
+        },
         "db.HostDuplicateMatch": {
             "type": "object",
             "properties": {
@@ -13003,12 +13043,13 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "display_name_source": {
-                    "description": "DisplayNameSource tags where DisplayName came from:\ncustom|mdns|snmp|ptr|cert|ip.",
+                    "description": "DisplayNameSource tags where DisplayName came from:\ncustom|mdns|snmp|dns_zone|ptr|cert|ip.",
                     "type": "string",
                     "enum": [
                         "custom",
                         "mdns",
                         "snmp",
+                        "dns_zone",
                         "ptr",
                         "cert",
                         "ip"
@@ -13018,6 +13059,13 @@ const docTemplate = `{
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/db.DNSRecord"
+                    }
+                },
+                "dns_zone_records": {
+                    "description": "DNSZoneRecords are the records synced DNS zones hold for this host: A/AAAA\nrecords with its address and CNAME aliases whose chain ends at it, with\nthe zone each came from. Only on GET /hosts/{id}; omitted when none.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/db.HostDNSRecord"
                     }
                 },
                 "exclude_scheduled_scans": {
@@ -13388,6 +13436,7 @@ const docTemplate = `{
                         "custom",
                         "mdns",
                         "snmp",
+                        "dns_zone",
                         "ptr",
                         "cert"
                     ]

@@ -52,6 +52,9 @@ type HostHandler struct {
 	dnsRepo    *db.DNSRepository    // optional; nil = DNS records not included in responses
 	bannerRepo *db.BannerRepository // optional; nil = banners/certs not included in responses
 	snmpRepo   *db.SNMPRepository   // optional; nil = SNMP data not included in responses
+	// dnsZoneRepo lists the DNS zone records matched to a host; optional,
+	// nil = zone records not included in GET /hosts/{id}.
+	dnsZoneRepo HostDNSZoneRecordLister
 	// reclassifier runs POST /hosts/device-type/reclassify; optional.
 	reclassifier DeviceTypeReclassifyStarter
 }
@@ -82,6 +85,13 @@ func (h *HostHandler) WithDNSRepository(repo *db.DNSRepository) *HostHandler {
 // WithSNMPRepository attaches a SNMPRepository for enriching host detail responses.
 func (h *HostHandler) WithSNMPRepository(repo *db.SNMPRepository) *HostHandler {
 	h.snmpRepo = repo
+	return h
+}
+
+// WithDNSZoneRepository attaches the DNS zone records lister so GetHost
+// includes the host's zone records and resolves its display name from them.
+func (h *HostHandler) WithDNSZoneRepository(repo HostDNSZoneRecordLister) *HostHandler {
+	h.dnsZoneRepo = repo
 	return h
 }
 
@@ -198,6 +208,10 @@ type HostResponse struct {
 	ResponseTimeAvgMS *int           `json:"response_time_avg_ms,omitempty"`
 	TimeoutCount      int            `json:"timeout_count"`
 	DNSRecords        []db.DNSRecord `json:"dns_records,omitempty"`
+	// DNSZoneRecords are the records synced DNS zones hold for this host: A/AAAA
+	// records with its address and CNAME aliases whose chain ends at it, with
+	// the zone each came from. Only on GET /hosts/{id}; omitted when none.
+	DNSZoneRecords []*db.HostDNSRecord `json:"dns_zone_records,omitempty"`
 	// IgnoreScanning is true when the host is excluded from automatic scans.
 	IgnoreScanning bool `json:"ignore_scanning"`
 	// ExcludeScheduledScans applies only when the scheduler selects targets.
@@ -224,8 +238,8 @@ type HostResponse struct {
 	// Always set — falls back to IPAddress when no source produced a usable name.
 	DisplayName string `json:"display_name"`
 	// DisplayNameSource tags where DisplayName came from:
-	// custom|mdns|snmp|ptr|cert|ip.
-	DisplayNameSource string `json:"display_name_source" enums:"custom,mdns,snmp,ptr,cert,ip"`
+	// custom|mdns|snmp|dns_zone|ptr|cert|ip.
+	DisplayNameSource string `json:"display_name_source" enums:"custom,mdns,snmp,dns_zone,ptr,cert,ip"`
 	// CustomName is the user-defined override (nil when unset).
 	CustomName *string `json:"custom_name,omitempty"`
 	// HostnameSource is the provenance tag for Hostname: manual|ptr|mdns|snmp|cert.
@@ -281,7 +295,7 @@ type DeviceTypeEvidenceResponse struct {
 // was deemed usable and why not (when applicable).
 type NameCandidateResponse struct {
 	Name            string     `json:"name"`
-	Source          string     `json:"source" enums:"custom,mdns,snmp,ptr,cert"`
+	Source          string     `json:"source" enums:"custom,mdns,snmp,dns_zone,ptr,cert"`
 	Usable          bool       `json:"usable"`
 	NotUsableReason string     `json:"not_usable_reason,omitempty"`
 	ObservedAt      *time.Time `json:"observed_at,omitempty"`
@@ -304,7 +318,7 @@ type NameCandidateResponse struct {
 //	@Param	slow_scan_id query string false "Show slow hosts among the targets of a stored scan" format(uuid)
 //	@Param	slow_targets query string false "Show slow hosts among these comma-separated IPs, CIDRs or inventory names"
 //	@Param	vendor query string false "Filter by vendor, case-insensitive substring"
-//	@Param	search query string false "Search IP address and hostname"
+//	@Param	search query string false "Search IP address, hostname and DNS zone names (records and CNAME aliases)"
 //	@Param	sort_by query string false "Sort column; an unknown column sorts by last_seen" Enums(ip_address,hostname,os_family,status,last_seen,first_seen,vendor,device_type,device_type_confidence,open_ports,scan_count,response_time_ms,response_time_avg_ms,scan_duration_ms,scan_ms_per_port) default(last_seen)
 //	@Param	sort_order query string false "Sort direction" Enums(asc,desc) default(desc)
 //	@Param	filter query string false "Structured filter expression, JSON-encoded"
@@ -449,10 +463,22 @@ func (h *HostHandler) GetHost(w http.ResponseWriter, r *http.Request) {
 					resp.SNMPData = snmpData
 				}
 			}
+			if h.dnsZoneRepo != nil {
+				if zoneRecords, zErr := h.dnsZoneRepo.ListHostDNSRecords(r.Context(), hostID); zErr == nil {
+					resp.DNSZoneRecords = zoneRecords
+				} else {
+					h.logger.Warn("failed to fetch DNS zone records", "host_id", hostID, "error", zErr)
+				}
+			}
 			// Refine display_name using the full candidate set now that the
 			// related-table data is loaded, and populate name_candidates for
 			// the Identity tab.
-			h.augmentWithFullIdentity(&resp, host, resp.DNSRecords, resp.Certificates, resp.SNMPData)
+			h.augmentWithFullIdentity(&resp, host, identityRelations{
+				dnsRecords:     resp.DNSRecords,
+				dnsZoneRecords: resp.DNSZoneRecords,
+				certs:          resp.Certificates,
+				snmp:           resp.SNMPData,
+			})
 			return resp
 		},
 		"api_hosts_retrieved_total")
@@ -1418,9 +1444,9 @@ func (h *HostHandler) hostToResponse(host *db.Host) HostResponse {
 		response.DiscoveryMethod = *host.DiscoveryMethod
 	}
 
-	// Best-effort display name using only fields on the Host row. GetHost
-	// overrides this later with the full-fat resolution that includes DNS
-	// records, cert subjects and SNMP data.
+	// Best-effort display name using the fields on the Host row and, on list
+	// rows, the host's DNS zone names. GetHost overrides this later with the
+	// full-fat resolution that includes DNS records, cert subjects and SNMP data.
 	resolution := services.ResolveDisplayName(
 		basicIdentityInputs(host),
 		services.DefaultIdentityRankOrder,
