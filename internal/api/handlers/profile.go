@@ -289,7 +289,8 @@ func (h *ProfileHandler) GetProfile(w http.ResponseWriter, r *http.Request) {
 //
 //	@Summary	Update profile
 //	@Description	Update scan profile configuration. Fields that are sent are validated as on create;
-//	@Description	an invalid value returns 400. Fields the body leaves out keep their stored values,
+//	@Description	an invalid value returns 400. Fields the body leaves out keep their stored values.
+//	@Description	An empty string clears description or ports (no ports runs nmap's default set),
 //	@Description	and the options sent are merged into the stored options: an option can be changed
 //	@Description	but not removed.
 //	@Tags	Profiles
@@ -858,7 +859,9 @@ func (h *ProfileHandler) requestToCreateProfile(req *ProfileRequest) db.CreatePr
 
 // requestToUpdateProfile converts a ProfileRequest to a typed UpdateProfileInput for the DB layer.
 // Only non-empty fields are set, and options only for the fields the body
-// contains, so that absent values don't overwrite existing data.
+// contains, so that absent values don't overwrite existing data. Description
+// and ports are optional on a profile, so an empty string sent for either one
+// clears it.
 func (h *ProfileHandler) requestToUpdateProfile(
 	req *ProfileRequest, fields map[string]json.RawMessage,
 ) db.UpdateProfileInput {
@@ -868,19 +871,26 @@ func (h *ProfileHandler) requestToUpdateProfile(
 	if req.Name != "" {
 		input.Name = &req.Name
 	}
-	if req.Description != "" {
+	if req.Description != "" || sentNonNull(fields, "description") {
 		input.Description = &req.Description
 	}
 	if req.ScanType != "" {
 		input.ScanType = &req.ScanType
 	}
-	if req.Ports != "" {
+	if req.Ports != "" || sentNonNull(fields, "ports") {
 		input.Ports = &req.Ports
 	}
 	if req.Timing.Template != "" {
 		input.Timing = &req.Timing.Template
 	}
 	return input
+}
+
+// sentNonNull reports whether the body has the field with a value other than
+// null, which counts as leaving it out.
+func sentNonNull(fields map[string]json.RawMessage, key string) bool {
+	raw, ok := fields[key]
+	return ok && string(raw) != "null"
 }
 
 // parseProfileOptions parses JSON options and converts to string map

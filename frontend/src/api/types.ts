@@ -2151,7 +2151,8 @@ export interface paths {
         /**
          * Update profile
          * @description Update scan profile configuration. Fields that are sent are validated as on create;
-         *     an invalid value returns 400. Fields the body leaves out keep their stored values,
+         *     an invalid value returns 400. Fields the body leaves out keep their stored values.
+         *     An empty string clears description or ports (no ports runs nmap's default set),
          *     and the options sent are merged into the stored options: an option can be changed
          *     but not removed.
          */
