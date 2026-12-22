@@ -15610,6 +15610,12 @@ const docTemplate = `{
                 "match": {
                     "$ref": "#/definitions/handlers.privateCatalogMatch"
                 },
+                "platform_candidates": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/products.ProductRef"
+                    }
+                },
                 "revision": {
                     "type": "string"
                 }

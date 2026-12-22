@@ -4864,6 +4864,7 @@ export interface components {
         "handlers.privateCatalogLookupResponse": {
             manual?: boolean;
             match?: components["schemas"]["handlers.privateCatalogMatch"];
+            platform_candidates?: components["schemas"]["products.ProductRef"][];
             revision?: string;
         };
         "handlers.privateCatalogMatch": {

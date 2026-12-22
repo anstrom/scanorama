@@ -84,6 +84,7 @@ func TestPrivateCatalogHandlerSessionAndLookup(t *testing.T) {
 	lookup := call(http.MethodGet, "/private-catalog/hosts/"+id.String(), "")
 	require.Equal(t, http.StatusOK, lookup.Code)
 	assert.Contains(t, lookup.Body.String(), `"product_id":"local-heater"`)
+	assert.Contains(t, lookup.Body.String(), `"platform_candidates":[]`)
 	preview := call(http.MethodPost, "/private-catalog/preview",
 		fmt.Sprintf(`{"revision":"current","action":"rollback","target_host":%q}`, id.String()))
 	require.Equal(t, http.StatusOK, preview.Code)

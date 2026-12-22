@@ -121,9 +121,16 @@ func (s *PrivateCatalogService) Lookup(ctx context.Context, hostID uuid.UUID) (P
 	if err != nil {
 		return PrivateCatalogLookup{}, privateLookupError(ctx)
 	}
+	summary := snapshot.Catalog.MatchSummary(signals)
 	return PrivateCatalogLookup{
-		Revision: snapshot.Revision, Match: privateProductDecision(snapshot.Catalog, signals),
-		Manual: source == string(devicetype.SourceManual),
+		Revision: snapshot.Revision,
+		Match: PrivateProductMatch{
+			ProductID: summary.ProductID,
+			Source:    snapshot.Catalog.Source(summary.ProductID),
+			Ambiguous: summary.Ambiguous,
+		},
+		PlatformCandidates: summary.PlatformCandidates,
+		Manual:             source == string(devicetype.SourceManual),
 	}, nil
 }
 
