@@ -15627,6 +15627,12 @@ const docTemplate = `{
                 "ambiguous": {
                     "type": "boolean"
                 },
+                "platforms": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "product_id": {
                     "type": "string"
                 },

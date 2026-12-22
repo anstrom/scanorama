@@ -75,11 +75,12 @@ type PrivateCatalogRuleChange struct {
 	After  *products.LocalRule
 }
 
-// PrivateProductMatch summarizes the product decision for one stored host.
+// PrivateProductMatch summarizes the product and platform decision for one stored host.
 type PrivateProductMatch struct {
 	ProductID string
 	Source    products.Source
 	Ambiguous bool
+	Platforms []string
 }
 
 // PrivateCatalogTarget shows the decision for the requested host only.

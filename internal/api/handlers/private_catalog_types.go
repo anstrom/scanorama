@@ -54,6 +54,7 @@ type privateCatalogMatch struct {
 	ProductID string          `json:"product_id"`
 	Source    products.Source `json:"source"`
 	Ambiguous bool            `json:"ambiguous"`
+	Platforms []string        `json:"platforms"`
 }
 
 type privateCatalogLookupResponse struct {
@@ -143,7 +144,13 @@ func privateCatalogListFrom(list services.PrivateCatalogList) privateCatalogList
 }
 
 func privateMatchFrom(match services.PrivateProductMatch) privateCatalogMatch {
-	return privateCatalogMatch{ProductID: match.ProductID, Source: match.Source, Ambiguous: match.Ambiguous}
+	platforms := match.Platforms
+	if platforms == nil {
+		platforms = make([]string, 0)
+	}
+	return privateCatalogMatch{
+		ProductID: match.ProductID, Source: match.Source, Ambiguous: match.Ambiguous, Platforms: platforms,
+	}
 }
 
 func privateCatalogPreviewFrom(result *services.PrivateCatalogProposal) privateCatalogPreviewResponse {
