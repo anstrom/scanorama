@@ -1578,3 +1578,14 @@ describe("NetworksPage — schedules section and network tab", () => {
     expect(screen.queryByRole("dialog", { name: "Schedule details" })).not.toBeInTheDocument();
   });
 });
+
+describe("NetworksPage — detail panel Escape", () => {
+  const panelName = { name: /network details/i };
+
+  it("closes the panel", async () => {
+    render(<NetworksPage />);
+    await userEvent.click(screen.getByText("Office LAN").closest("tr")!);
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", panelName)).not.toBeInTheDocument();
+  });
+});

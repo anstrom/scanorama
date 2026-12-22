@@ -77,7 +77,14 @@ export function TagInput({
     } else if (e.key === "Backspace" && input === "" && tags.length > 0) {
       removeTag(tags[tags.length - 1]!);
     } else if (e.key === "Escape") {
-      if (open && dropdownItems.length > 0) e.preventDefault();
+      // Escape closes the suggestions, then discards the draft, and only then
+      // reaches the drawer or dialog around the input.
+      if (open && dropdownItems.length > 0) {
+        e.preventDefault();
+      } else if (input !== "") {
+        e.preventDefault();
+        setInput("");
+      }
       setOpen(false);
       setActiveIndex(-1);
     }

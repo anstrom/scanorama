@@ -59,6 +59,27 @@ describe("TagInput", () => {
   });
 
 
+  it("uses Escape to discard a typed tag before the dialog gets it", async () => {
+    const user = userEvent.setup();
+    const close = vi.fn();
+    function TagDialog() {
+      const dismiss = useDialogDismiss(close);
+      return (
+        <div role="dialog" {...dismiss}>
+          <TagInput tags={[]} allTags={[]} onChange={vi.fn()} />
+        </div>
+      );
+    }
+    render(<TagDialog />);
+    const input = screen.getByRole("textbox");
+    await user.type(input, "draft");
+    await user.keyboard("{Escape}{Escape}");
+    expect(input).toHaveValue("");
+    expect(close).not.toHaveBeenCalled();
+    await user.keyboard("{Escape}");
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
   describe("rendering", () => {
     it("renders existing tags", () => {
       setup(["prod", "web"]);

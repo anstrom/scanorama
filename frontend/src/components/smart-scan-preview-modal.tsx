@@ -1,3 +1,4 @@
+import { useDialogDismiss } from "../hooks/use-dialog-dismiss";
 import { X, Zap, Loader2 } from "lucide-react";
 import { Button } from "./button";
 import { cn } from "../lib/utils";
@@ -31,10 +32,12 @@ export function HostSmartScanPreviewModal({
   onClose,
 }: HostSmartScanPreviewProps) {
   const isSkip = stage.stage === "skip";
+  const dismissProps = useDialogDismiss(onClose);
 
   return (
     <div
       className="fixed inset-0 z-[60] flex items-center justify-center p-4"
+      {...dismissProps}
       role="dialog"
       aria-modal="true"
       aria-label="Smart Scan preview"
@@ -179,10 +182,12 @@ export function BatchSmartScanPreviewModal({
   onClose,
 }: BatchSmartScanPreviewProps) {
   const eligibleCount = smartEligibleCount(summary);
+  const dismissProps = useDialogDismiss(onClose);
 
   return (
     <div
       className="fixed inset-0 z-[60] flex items-center justify-center p-4"
+      {...dismissProps}
       role="dialog"
       aria-modal="true"
       aria-label="Smart Scan batch preview"

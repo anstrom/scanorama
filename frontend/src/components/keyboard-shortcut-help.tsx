@@ -1,4 +1,5 @@
-import { useEffect, useId } from "react";
+import { useDialogDismiss } from "../hooks/use-dialog-dismiss";
+import { useId } from "react";
 import { X } from "lucide-react";
 import { cn } from "../lib/utils";
 
@@ -78,32 +79,26 @@ export interface KeyboardShortcutHelpProps {
 export function KeyboardShortcutHelp({ onClose }: KeyboardShortcutHelpProps) {
   const id = useId();
 
-  // Dismiss on Escape is handled by the global shortcut hook, but we also
-  // handle it here so the overlay is self-contained when rendered standalone.
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") onClose();
-    }
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  // Takes focus, so Escape reaches this overlay and not a drawer under it.
+  const dismissProps = useDialogDismiss(onClose);
 
   return (
     <>
       {/* Backdrop */}
       <div
-        className="fixed inset-0 bg-black/50 z-40"
+        className="fixed inset-0 bg-black/50 z-[60]"
         onClick={onClose}
         aria-hidden="true"
       />
 
       {/* Dialog */}
       <div
+        {...dismissProps}
         role="dialog"
         aria-modal="true"
         aria-labelledby={`${id}-title`}
         className={cn(
-          "fixed z-50 inset-0 m-auto",
+          "fixed z-[60] inset-0 m-auto",
           "w-full max-w-sm h-fit",
           "bg-surface border border-border rounded-lg shadow-xl",
           "flex flex-col",

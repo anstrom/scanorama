@@ -29,9 +29,14 @@ function trapTab(dialog: HTMLElement, event: KeyEvent) {
   (event.shiftKey ? last : first).focus();
 }
 
-function handleKey(dialog: HTMLElement, event: KeyEvent, onClose: () => void) {
+function handleKey(
+  dialog: HTMLElement,
+  event: KeyEvent,
+  onClose: () => void,
+  trapFocus: boolean,
+) {
   if (event.key === "Tab") {
-    trapTab(dialog, event);
+    if (trapFocus) trapTab(dialog, event);
   } else if (event.key === "Escape") {
     event.preventDefault();
     event.stopPropagation();
@@ -43,8 +48,14 @@ function handleKey(dialog: HTMLElement, event: KeyEvent, onClose: () => void) {
  * Bind to a mounted modal dialog: moves focus into it, keeps Tab inside,
  * closes it on Escape and returns focus to what opened it. Nested controls
  * can consume a key first.
+ *
+ * Detail drawers pass trapFocus: false, so Tab still reaches what is beside
+ * them, such as a scan drawer docked next to the host drawer.
  */
-export function useDialogDismiss(onClose: () => void) {
+export function useDialogDismiss(
+  onClose: () => void,
+  { trapFocus = true }: { trapFocus?: boolean } = {},
+) {
   // Capture the trigger before React commits any autoFocus input.
   const [trigger] = useState(() => document.activeElement);
   const ref = useRef<HTMLDivElement>(null);
@@ -73,16 +84,16 @@ export function useDialogDismiss(onClose: () => void) {
       const dialogs = document.querySelectorAll('[role="dialog"]');
       const dialog = ref.current;
       if (!dialog || dialogs[dialogs.length - 1] !== dialog) return;
-      handleKey(dialog, event, onClose);
+      handleKey(dialog, event, onClose, trapFocus);
     }
     document.addEventListener("keydown", onLostFocusKey);
     return () => document.removeEventListener("keydown", onLostFocusKey);
-  }, [onClose]);
+  }, [onClose, trapFocus]);
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (event.defaultPrevented || event.nativeEvent.isComposing) return;
     if ((event.target as Element).closest('[role="dialog"]') !== event.currentTarget) return;
-    handleKey(event.currentTarget, event, onClose);
+    handleKey(event.currentTarget, event, onClose, trapFocus);
   }
 
   return { ref, tabIndex: -1, onKeyDown };
