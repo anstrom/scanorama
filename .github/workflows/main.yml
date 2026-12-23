@@ -516,15 +516,27 @@ jobs:
           { cat coverage_nmap.out; tail -n +2 coverage_db.out; } > coverage_services.out
           go tool cover -func=coverage_services.out | tail -1
 
-      # DB tests skip (and so pass) when they cannot reach postgres or create a
-      # scratch database. Here postgres is provisioned, so such a skip means
-      # the tests silently did not run.
-      - name: Fail on database-related skips
+      # DB tests skip (and so pass) when they cannot reach postgres. This job
+      # provides postgres, nmap and the service containers, so any skip not
+      # listed here is a test that silently did not run.
+      - name: Fail on unexpected skips
         run: |
-          pattern='connect to test database|Cannot setup clean migration database'
-          pattern+='|No test database configuration|database not available'
-          if grep -iE "$pattern" integration_services.log; then
-            echo "::error::Database integration tests were skipped although postgres is available"
+          allowed=(
+            TestPrivilegeDropping # needs root
+            TestSynScanType # needs root
+            TestInitAPIServer_EnabledValidConfig # needs port 8080, which nginx uses; Unit Tests runs it
+            TestRunScanWithDB_IntegrationTest # needs a service on port 80
+            TestLocalScan/Redis_Service # needs redis on port 8379
+          )
+          export LC_ALL=C
+          unexpected=$(comm -23 \
+            <(sed -nE 's/^ *--- SKIP: ([^ ]+).*/\1/p' integration_services.log | sort -u) \
+            <(printf '%s\n' "${allowed[@]}" | sort))
+          if [ -n "$unexpected" ]; then
+            echo "::error::Tests were skipped in the job that provides their services. Make them run, or list them in this step with the reason."
+            while IFS= read -r t; do
+              grep -FxA3 -m1 "=== RUN   $t" integration_services.log || echo "$t"
+            done <<<"$unexpected"
             exit 1
           fi
 
