@@ -2,6 +2,9 @@
 /* Bundled: the server's CSP allows fonts from its own origin only. */
 @import "@fontsource-variable/archivo/standard.css";
 
+/* dark: utilities follow the theme toggle rather than the OS setting. */
+@custom-variant dark (&:where(:not([data-theme="light"], [data-theme="light"] *)));
+
 @theme {
     /* ── Backgrounds ─────────────────────────────────────────────────────────── */
     --color-background: #0a1522;
