@@ -8,8 +8,11 @@ import (
 	"net"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/anstrom/scanorama/internal/errors"
 )
 
 // scanReportsOS records an OS detection result the way the scanner does:
@@ -23,7 +26,7 @@ func scanReportsOS(t *testing.T, repo *HostRepository, ip IPAddr, family, name s
 	acc := 100
 	details, err := json.Marshal(map[string]any{
 		"name": name, "os_family": family, "family": "Xbox 360", "device_class": "game console",
-		"open_and_closed_tcp": true,
+		"open_and_closed_tcp": true, "accuracy": acc,
 	})
 	require.NoError(t, err)
 	h.OSFamily, h.OSName, h.OSConfidence, h.OSDetails = &family, &name, &acc, JSONB(details)
@@ -221,4 +224,104 @@ func TestHostRepository_UpdateHost_ManualOSKeepsConfidenceInDetails(t *testing.T
 	var details map[string]any
 	require.NoError(t, json.Unmarshal(got.OSDetails, &details))
 	assert.EqualValues(t, 77, details["accuracy"])
+}
+
+// TestHostRepository_ConfirmOS covers #1733: a confirmed OS is not a manual
+// one, but scans keep it all the same; editing it makes it manual, and
+// "automatic" hands it back to detection.
+func TestHostRepository_ConfirmOS(t *testing.T) {
+	db := connectTestDB(t)
+	repo := NewHostRepository(db)
+	ctx := context.Background()
+
+	const ipStr = "203.0.113.60"
+	ip := IPAddr{IP: net.ParseIP(ipStr)}
+	_, _ = db.ExecContext(ctx, `DELETE FROM hosts WHERE ip_address = $1::inet`, ipStr)
+	t.Cleanup(func() {
+		_, _ = db.ExecContext(context.Background(), `DELETE FROM hosts WHERE ip_address = $1::inet`, ipStr)
+	})
+
+	_, err := repo.ConfirmOS(ctx, uuid.New())
+	assert.True(t, errors.IsNotFound(err), "unknown host: %v", err)
+
+	h, err := repo.UpsertForScan(ctx, ip, HostStatusUp, "")
+	require.NoError(t, err)
+	_, err = repo.ConfirmOS(ctx, h.ID)
+	assert.True(t, errors.IsConflict(err), "no detected OS yet: %v", err)
+
+	scanReportsOS(t, repo, ip, "Linux", "Linux 5.4")
+	got, err := repo.ConfirmOS(ctx, h.ID)
+	require.NoError(t, err)
+	require.NotNil(t, got.OSSource)
+	assert.Equal(t, "confirmed", *got.OSSource)
+	assert.Equal(t, "Linux 5.4", *got.OSName)
+	assert.Nil(t, got.OSConfidence)
+
+	// Confirming twice changes nothing.
+	got, err = repo.ConfirmOS(ctx, h.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "confirmed", *got.OSSource)
+
+	scanReportsOS(t, repo, ip, "Embedded", "Microsoft Xbox One")
+	got, err = repo.GetHost(ctx, h.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "confirmed", *got.OSSource)
+	assert.Equal(t, "Linux 5.4", *got.OSName, "a scan must not overwrite a confirmed OS")
+	assert.Nil(t, got.OSConfidence)
+
+	got, err = repo.SetManualOS(ctx, h.ID, &ManualOS{Family: "Linux", Name: "Debian"})
+	require.NoError(t, err)
+	assert.Equal(t, "manual", *got.OSSource, "editing a confirmed OS makes it manual")
+	_, err = repo.ConfirmOS(ctx, h.ID)
+	assert.True(t, errors.IsConflict(err), "a manual OS is not a detected one: %v", err)
+
+	_, err = repo.SetManualOS(ctx, h.ID, nil)
+	require.NoError(t, err)
+	_, err = repo.ConfirmOS(ctx, h.ID)
+	require.NoError(t, err)
+	got, err = repo.SetManualOS(ctx, h.ID, nil)
+	require.NoError(t, err)
+	assert.Nil(t, got.OSSource)
+	assert.Equal(t, "Microsoft Xbox One", *got.OSName, "automatic restores the last detected OS")
+	require.NotNil(t, got.OSConfidence)
+	assert.Equal(t, 100, *got.OSConfidence)
+}
+
+// TestConfirmedOSMigration pins migration 077: an OS confirmed before it, which
+// was stored as manual with a fixed reason, becomes confirmed; other manual ones
+// stay. The test re-runs the migration in a transaction it rolls back.
+func TestConfirmedOSMigration(t *testing.T) {
+	database := connectTestDB(t)
+	ctx := context.Background()
+	migration, err := migrationFiles.ReadFile("077_confirmed_os.sql")
+	require.NoError(t, err)
+
+	tx, err := database.BeginTxx(ctx, nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = tx.Rollback() })
+
+	insert := func(ip, details string) (id string) {
+		require.NoError(t, tx.QueryRowContext(ctx, `
+			INSERT INTO hosts (ip_address, os_family, os_source, os_details)
+			VALUES ($1, 'Linux', 'manual', $2) RETURNING id`, ip, details).Scan(&id))
+		return id
+	}
+	confirmed := insert("198.18.77.1", `{"name":"Linux 5.4","manual_reason":"Confirmed by user"}`)
+	explained := insert("198.18.77.2", `{"manual_reason":"SSH banner"}`)
+	unexplained := insert("198.18.77.3", `{}`)
+
+	_, err = tx.ExecContext(ctx, string(migration))
+	require.NoError(t, err)
+
+	for id, want := range map[string][2]string{
+		confirmed:   {"confirmed", `{"name": "Linux 5.4"}`},
+		explained:   {"manual", `{"manual_reason": "SSH banner"}`},
+		unexplained: {"manual", `{}`},
+	} {
+		var source, details string
+		require.NoError(t, tx.QueryRowContext(ctx,
+			`SELECT os_source, os_details::text FROM hosts WHERE id = $1`, id).Scan(&source, &details))
+		assert.Equal(t, want[0], source)
+		assert.JSONEq(t, want[1], details)
+	}
 }

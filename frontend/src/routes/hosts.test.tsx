@@ -790,6 +790,21 @@ describe("HostsPage", () => {
     expect(within(cells[columnIndex("OS")]).getByLabelText("set manually")).toBeInTheDocument();
   });
 
+  it("marks a confirmed OS as confirmed, not manual, in the OS column", () => {
+    mockUseHosts.mockReturnValue(
+      makeUseHostsResult({
+        data: {
+          data: [{ ...mockHosts[0], os_family: "Linux", os_source: "confirmed" }],
+          pagination: { page: 1, page_size: 50, total_items: 1, total_pages: 1 },
+        },
+      }),
+    );
+    render(<HostsPage />);
+    const cell = within(screen.getAllByRole("row")[1]).getAllByRole("cell")[columnIndex("OS")];
+    expect(within(cell).getByRole("img", { name: "confirmed" })).toBeInTheDocument();
+    expect(within(cell).queryByLabelText("set manually")).not.toBeInTheDocument();
+  });
+
   // ── Device type column ────────────────────────────────────────
 
   it("renders the device type label in the Type column", () => {

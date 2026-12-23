@@ -5574,7 +5574,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Set the OS family, name and version by hand. Scans keep a manual OS (they still record\nnmap's match in os_details), and the device type classifier trusts it. Send\n{\"automatic\": true} to restore the last detected OS. The device type is reclassified.",
+                "description": "Set the OS family, name and version by hand. Scans keep a manual OS (they still record\nnmap's match in os_details), and the device type classifier trusts it. Send\n{\"confirm\": true} to confirm the detected OS instead: scans keep it, and os_source is\n\"confirmed\". Send {\"automatic\": true} to restore the last detected OS. The device type is\nreclassified.",
                 "consumes": [
                     "application/json"
                 ],
@@ -5584,7 +5584,7 @@ const docTemplate = `{
                 "tags": [
                     "Hosts"
                 ],
-                "summary": "Set or clear a host's manual OS",
+                "summary": "Set, confirm or clear a host's OS",
                 "operationId": "setHostOS",
                 "parameters": [
                     {
@@ -5626,6 +5626,12 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Confirm: the host has no detected OS",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -13679,7 +13685,11 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "automatic": {
-                    "description": "Automatic clears the manual OS; the last detected values come back.",
+                    "description": "Automatic clears a manual or confirmed OS; the last detected values\ncome back.",
+                    "type": "boolean"
+                },
+                "confirm": {
+                    "description": "Confirm marks the detected OS as confirmed by the user. Not with any\nother field.",
                     "type": "boolean"
                 },
                 "family": {
@@ -14006,11 +14016,11 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "os_confidence": {
-                    "description": "OSConfidence is the nmap detection confidence percentage (0–100);\nomitted when the OS is set manually.",
+                    "description": "OSConfidence is the nmap detection confidence percentage (0–100);\nomitted when the OS is set manually or confirmed.",
                     "type": "integer"
                 },
                 "os_detected": {
-                    "description": "OSDetected is nmap's last OS match, kept while the OS is set\nmanually; omitted when the OS is detected or nmap recorded no match.",
+                    "description": "OSDetected is nmap's last OS match, kept while the OS is set\nmanually or confirmed; omitted when the OS is detected or nmap recorded no match.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/handlers.DetectedOSResponse"
@@ -14030,10 +14040,11 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "os_source": {
-                    "description": "OSSource is \"manual\" when a user set the OS, which scans keep;\nomitted for a detected OS.",
+                    "description": "OSSource is \"manual\" when a user set the OS and \"confirmed\" when a\nuser confirmed the detected one; scans keep both. Omitted for a\ndetected OS.",
                     "type": "string",
                     "enum": [
-                        "manual"
+                        "manual",
+                        "confirmed"
                     ]
                 },
                 "os_version": {

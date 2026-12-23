@@ -25,43 +25,58 @@ type ManualOS struct {
 
 // OS override statements, shared by the single-host and bulk paths.
 const (
-	// setManualOSSQL first saves the detected OS into os_details when it
-	// is not there yet (hosts scanned before scans recorded the match name
-	// there), so "automatic" can restore it later. nmap's confidence moves
-	// into os_details.accuracy the same way and os_confidence is cleared: it
-	// describes the guess the user replaced. It replaces the reason
-	// in os_details.manual_reason, or drops it when $5 is empty.
-	setManualOSSQL = `
-		UPDATE hosts
-		SET os_details = (COALESCE(CASE
-		        WHEN os_source IS DISTINCT FROM 'manual'
+	// keepDetectedOSSQL is the os_details a user's decision on the OS leaves,
+	// without the reason of an earlier one. It saves the detected OS there
+	// when it is missing (hosts scanned before scans recorded the match name
+	// there), so "automatic" can restore it later. nmap's confidence is saved
+	// as os_details.accuracy the same way, since both statements below clear
+	// os_confidence: it describes the detection, not the user's decision.
+	keepDetectedOSSQL = `(COALESCE(CASE
+		        WHEN (os_source IN ('manual', 'confirmed')) IS NOT TRUE
 		         AND NOT (COALESCE(os_details, '{}'::jsonb) ?| ARRAY['name', 'os_family'])
 		         AND COALESCE(os_family, os_name, os_version) IS NOT NULL
 		        THEN COALESCE(os_details, '{}'::jsonb) || jsonb_strip_nulls(jsonb_build_object(
 		            'name', os_name, 'os_family', os_family, 'generation', os_version))
 		        ELSE os_details END, '{}'::jsonb) - 'manual_reason')
 		        || CASE
-		        WHEN os_source IS DISTINCT FROM 'manual'
+		        WHEN (os_source IN ('manual', 'confirmed')) IS NOT TRUE
 		         AND os_confidence IS NOT NULL
 		         AND NOT (COALESCE(os_details, '{}'::jsonb) ? 'accuracy')
 		        THEN jsonb_build_object('accuracy', os_confidence)
-		        ELSE '{}'::jsonb END
+		        ELSE '{}'::jsonb END`
+	// setManualOSSQL replaces the OS and the reason in
+	// os_details.manual_reason, or drops the reason when $5 is empty.
+	setManualOSSQL = `
+		UPDATE hosts
+		SET os_details = ` + keepDetectedOSSQL + `
 		        || jsonb_strip_nulls(jsonb_build_object('manual_reason', NULLIF($5::text, ''))),
 		    os_family = $2, os_name = NULLIF($3, ''), os_version = NULLIF($4, ''), os_source = 'manual',
 		    os_confidence = NULL
 		WHERE id = ANY($1::uuid[])`
-	// clearManualOSSQL hands a manual OS back to detection: the values
+	// confirmOSSQL marks the detected OS as confirmed. A manual OS replaced
+	// the detected one, so there is nothing to confirm.
+	confirmOSSQL = `
+		UPDATE hosts
+		SET os_details = ` + keepDetectedOSSQL + `,
+		    os_source = 'confirmed', os_confidence = NULL
+		WHERE id = $1 AND COALESCE(os_family, '') <> '' AND os_source IS DISTINCT FROM 'manual'`
+	// clearManualOSSQL hands a manual or confirmed OS back to detection: the values
 	// come from nmap's last match in os_details, or stay empty until the
 	// next scan when it recorded none, and the reason is dropped. Detected
 	// rows are left alone.
 	clearManualOSSQL = `
 		UPDATE hosts
-		SET os_details = CASE WHEN os_source = 'manual' THEN os_details - 'manual_reason' ELSE os_details END,
-		    os_family  = CASE WHEN os_source = 'manual' THEN os_details->>'os_family' ELSE os_family END,
-		    os_name    = CASE WHEN os_source = 'manual' THEN os_details->>'name' ELSE os_name END,
-		    os_version = CASE WHEN os_source = 'manual' THEN os_details->>'generation' ELSE os_version END,
-		    os_confidence = CASE WHEN os_source = 'manual' THEN (os_details->>'accuracy')::int ELSE os_confidence END,
-		    os_source  = NULL
+		SET os_details = CASE WHEN os_source IN ('manual', 'confirmed')
+		        THEN os_details - 'manual_reason' ELSE os_details END,
+		    os_family = CASE WHEN os_source IN ('manual', 'confirmed')
+		        THEN os_details->>'os_family' ELSE os_family END,
+		    os_name = CASE WHEN os_source IN ('manual', 'confirmed')
+		        THEN os_details->>'name' ELSE os_name END,
+		    os_version = CASE WHEN os_source IN ('manual', 'confirmed')
+		        THEN os_details->>'generation' ELSE os_version END,
+		    os_confidence = CASE WHEN os_source IN ('manual', 'confirmed')
+		        THEN (os_details->>'accuracy')::int ELSE os_confidence END,
+		    os_source = NULL
 		WHERE id = ANY($1::uuid[])`
 )
 
@@ -78,6 +93,37 @@ func (r *HostRepository) SetManualOS(ctx context.Context, hostID uuid.UUID, os *
 		return nil, errors.ErrNotFoundWithID("host", hostID.String())
 	}
 	return r.GetHost(ctx, hostID)
+}
+
+// ConfirmOS marks a host's detected OS as confirmed by a user. Later scans keep
+// it, and SetManualOS with a nil OS hands it back to detection. Returns the
+// updated host, or a conflict when the host has no detected OS.
+func (r *HostRepository) ConfirmOS(ctx context.Context, hostID uuid.UUID) (*Host, error) {
+	res, err := r.db.ExecContext(ctx, confirmOSSQL, hostID)
+	if err != nil {
+		return nil, sanitizeDBError("confirm os", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return nil, fmt.Errorf("confirm os: rows affected: %w", err)
+	}
+	if n == 0 {
+		if _, err := r.GetHost(ctx, hostID); err != nil {
+			return nil, err
+		}
+		return nil, errors.ErrConflictWithReason("host", "it has no detected OS to confirm")
+	}
+	r.reclassifyAfterOSChange(ctx, hostID)
+	return r.GetHost(ctx, hostID)
+}
+
+// reclassifyAfterOSChange refreshes the device type, which the OS feeds. A
+// failure is logged: the OS change itself is saved.
+func (r *HostRepository) reclassifyAfterOSChange(ctx context.Context, hostID uuid.UUID) {
+	if err := r.RefreshDeviceType(ctx, hostID); err != nil && !errors.IsNotFound(err) {
+		slog.Warn("device type reclassification after an OS change failed",
+			"host_id", hostID, "error", err)
+	}
 }
 
 // BulkSetOS sets a manual OS on every listed host, or clears the override
@@ -105,10 +151,7 @@ func (r *HostRepository) BulkSetOS(ctx context.Context, ids []uuid.UUID, os *Man
 	}
 	if n > 0 {
 		for _, id := range ids {
-			if err := r.RefreshDeviceType(ctx, id); err != nil && !errors.IsNotFound(err) {
-				slog.Warn("device type reclassification after an OS change failed",
-					"host_id", id, "error", err)
-			}
+			r.reclassifyAfterOSChange(ctx, id)
 		}
 	}
 	return n, nil

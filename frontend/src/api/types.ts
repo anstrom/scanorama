@@ -1590,10 +1590,12 @@ export interface paths {
         };
         get?: never;
         /**
-         * Set or clear a host's manual OS
+         * Set, confirm or clear a host's OS
          * @description Set the OS family, name and version by hand. Scans keep a manual OS (they still record
          *     nmap's match in os_details), and the device type classifier trusts it. Send
-         *     {"automatic": true} to restore the last detected OS. The device type is reclassified.
+         *     {"confirm": true} to confirm the detected OS instead: scans keep it, and os_source is
+         *     "confirmed". Send {"automatic": true} to restore the last detected OS. The device type is
+         *     reclassified.
          */
         put: operations["setHostOS"];
         post?: never;
@@ -4049,8 +4051,16 @@ export interface components {
             name?: string;
         };
         "handlers.HostOSRequest": {
-            /** @description Automatic clears the manual OS; the last detected values come back. */
+            /**
+             * @description Automatic clears a manual or confirmed OS; the last detected values
+             *     come back.
+             */
             automatic?: boolean;
+            /**
+             * @description Confirm marks the detected OS as confirmed by the user. Not with any
+             *     other field.
+             */
+            confirm?: boolean;
             /**
              * @description Family is a normalized OS family; known aliases such as "FreeBSD" or
              *     "Mac OS X" are accepted and normalized.
@@ -4213,12 +4223,12 @@ export interface components {
             os?: string;
             /**
              * @description OSConfidence is the nmap detection confidence percentage (0–100);
-             *     omitted when the OS is set manually.
+             *     omitted when the OS is set manually or confirmed.
              */
             os_confidence?: number;
             /**
              * @description OSDetected is nmap's last OS match, kept while the OS is set
-             *     manually; omitted when the OS is detected or nmap recorded no match.
+             *     manually or confirmed; omitted when the OS is detected or nmap recorded no match.
              */
             os_detected?: components["schemas"]["handlers.DetectedOSResponse"];
             /** @description OSFamily is the broad OS family detected by nmap (e.g. "Linux", "Windows"). */
@@ -4231,11 +4241,12 @@ export interface components {
              */
             os_reason?: string;
             /**
-             * @description OSSource is "manual" when a user set the OS, which scans keep;
-             *     omitted for a detected OS.
+             * @description OSSource is "manual" when a user set the OS and "confirmed" when a
+             *     user confirmed the detected one; scans keep both. Omitted for a
+             *     detected OS.
              * @enum {string}
              */
-            os_source?: "manual";
+            os_source?: "manual" | "confirmed";
             /** @description Deprecated: use OSName / OSVersion instead. */
             os_version?: string;
             /** @description OSVersion is the OS generation / version string returned by nmap. */
@@ -9885,6 +9896,15 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Confirm: the host has no detected OS */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

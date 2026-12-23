@@ -49,8 +49,9 @@ func TestBulkSetOS_StoresTheReason(t *testing.T) {
 func TestBulkSetOS_AutomaticRestoresDetectedValues(t *testing.T) {
 	db, mock := newMockDB(t)
 	id := uuid.New()
-	mock.ExpectExec(`os_details = CASE WHEN os_source = 'manual' THEN os_details - 'manual_reason'.*` +
-		`os_family\s+= CASE WHEN os_source = 'manual' THEN os_details->>'os_family'.*` +
+	mock.ExpectExec(`os_details = CASE WHEN os_source IN \('manual', 'confirmed'\)\s+` +
+		`THEN os_details - 'manual_reason'.*` +
+		`os_family\s+= CASE WHEN os_source IN \('manual', 'confirmed'\)\s+THEN os_details->>'os_family'.*` +
 		`os_source\s+= NULL`).
 		WithArgs(pq.Array([]uuid.UUID{id})).
 		WillReturnResult(sqlmock.NewResult(0, 1))
@@ -92,12 +93,21 @@ func TestSetManualOS_NotFound(t *testing.T) {
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
-func TestCreateOrUpdate_KeepsAManualOS(t *testing.T) {
+func TestCreateOrUpdate_KeepsAUsersOS(t *testing.T) {
 	db, mock := newMockDB(t)
-	mock.ExpectQuery(`os_family = CASE WHEN hosts.os_source = 'manual' THEN hosts.os_family\s+` +
+	mock.ExpectQuery(`os_family = CASE WHEN hosts.os_source IN \('manual', 'confirmed'\) THEN hosts.os_family\s+` +
 		`ELSE COALESCE\(EXCLUDED.os_family, hosts.os_family\) END`).
 		WillReturnRows(sqlmock.NewRows([]string{"first_seen", "last_seen"}))
 
 	require.NoError(t, NewHostRepository(db).CreateOrUpdate(context.Background(), &Host{}))
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestConfirmOS_DBError(t *testing.T) {
+	db, mock := newMockDB(t)
+	mock.ExpectExec(`os_source = 'confirmed'`).WillReturnError(sql.ErrConnDone)
+
+	_, err := NewHostRepository(db).ConfirmOS(context.Background(), uuid.New())
+	require.Error(t, err)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }

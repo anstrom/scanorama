@@ -10,7 +10,8 @@ import (
 )
 
 // HostOSRequest is the body of PUT /hosts/{id}/os. Send a family (with an
-// optional name and version) to set a manual OS, which scans keep, or
+// optional name and version) to set a manual OS, which scans keep,
+// {"confirm": true} to confirm the detected OS, which scans then keep too, or
 // {"automatic": true} to hand the OS back to detection.
 type HostOSRequest struct {
 	// Family is a normalized OS family; known aliases such as "FreeBSD" or
@@ -20,7 +21,11 @@ type HostOSRequest struct {
 	Name string `json:"name,omitempty" maxLength:"100"`
 	// Version is the OS version, e.g. "17.4".
 	Version string `json:"version,omitempty" maxLength:"100"`
-	// Automatic clears the manual OS; the last detected values come back.
+	// Confirm marks the detected OS as confirmed by the user. Not with any
+	// other field.
+	Confirm bool `json:"confirm,omitempty"`
+	// Automatic clears a manual or confirmed OS; the last detected values
+	// come back.
 	Automatic bool `json:"automatic,omitempty"`
 	// Reason says why the OS was chosen; it is kept with the manual OS and
 	// returned as os_reason. Not with automatic.
@@ -28,12 +33,15 @@ type HostOSRequest struct {
 }
 
 // toManualOS validates the request and returns the manual OS it sets, or
-// nil for automatic. The service checks and normalizes the family.
+// nil for confirm and automatic. The service checks and normalizes the family.
 func (req *HostOSRequest) toManualOS() (*db.ManualOS, error) {
 	family := strings.TrimSpace(req.Family)
-	if req.Automatic {
+	if req.Automatic || req.Confirm {
+		if req.Automatic && req.Confirm {
+			return nil, fmt.Errorf("send either confirm or automatic")
+		}
 		if family != "" || req.Name != "" || req.Version != "" || req.Reason != "" {
-			return nil, fmt.Errorf("automatic takes no family, name, version or reason")
+			return nil, fmt.Errorf("confirm and automatic take no family, name, version or reason")
 		}
 		return nil, nil
 	}
@@ -55,10 +63,12 @@ func (req *HostOSRequest) toManualOS() (*db.ManualOS, error) {
 
 // SetHostOS handles PUT /api/v1/hosts/{id}/os.
 //
-//	@Summary	Set or clear a host's manual OS
+//	@Summary	Set, confirm or clear a host's OS
 //	@Description	Set the OS family, name and version by hand. Scans keep a manual OS (they still record
 //	@Description	nmap's match in os_details), and the device type classifier trusts it. Send
-//	@Description	{"automatic": true} to restore the last detected OS. The device type is reclassified.
+//	@Description	{"confirm": true} to confirm the detected OS instead: scans keep it, and os_source is
+//	@Description	"confirmed". Send {"automatic": true} to restore the last detected OS. The device type is
+//	@Description	reclassified.
 //	@Tags	Hosts
 //	@Accept	json
 //	@Produce	json
@@ -68,6 +78,7 @@ func (req *HostOSRequest) toManualOS() (*db.ManualOS, error) {
 //	@Failure	400 {object} ErrorResponse
 //	@Failure	401 {object} ErrorResponse
 //	@Failure	404 {object} ErrorResponse
+//	@Failure	409 {object} ErrorResponse "Confirm: the host has no detected OS"
 //	@Failure	500 {object} ErrorResponse
 //	@Security	ApiKeyAuth
 //	@Router	/hosts/{id}/os [put]
@@ -88,7 +99,12 @@ func (h *HostHandler) SetHostOS(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, err)
 		return
 	}
-	host, err := h.service.SetOS(r.Context(), hostID, os)
+	var host *db.Host
+	if req.Confirm {
+		host, err = h.service.ConfirmOS(r.Context(), hostID)
+	} else {
+		host, err = h.service.SetOS(r.Context(), hostID, os)
+	}
 	if err != nil {
 		handleDatabaseError(w, r, err, "set OS of", entityTypeHost, h.logger)
 		return

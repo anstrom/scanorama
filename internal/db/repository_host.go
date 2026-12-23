@@ -35,7 +35,7 @@ func NewHostRepository(db *DB) *HostRepository {
 // dropped and nmap's confidence, which os_confidence loses, is kept in
 // accuracy unless the details have it already.
 const manualOSDetailsSQL = `(COALESCE(os_details, '{}'::jsonb) - 'manual_reason') || CASE
-		WHEN os_source IS DISTINCT FROM 'manual' AND os_confidence IS NOT NULL
+		WHEN (os_source IN ('manual', 'confirmed')) IS NOT TRUE AND os_confidence IS NOT NULL
 		 AND NOT (COALESCE(os_details, '{}'::jsonb) ? 'accuracy')
 		THEN jsonb_build_object('accuracy', os_confidence) ELSE '{}'::jsonb END`
 
@@ -63,15 +63,15 @@ func (r *HostRepository) CreateOrUpdate(ctx context.Context, host *Host) error {
 			vendor = CASE WHEN hosts.is_vip AND EXCLUDED.mac_address IS NOT NULL
 				AND EXCLUDED.mac_address IS DISTINCT FROM hosts.mac_address THEN EXCLUDED.vendor
 				ELSE COALESCE(EXCLUDED.vendor, hosts.vendor) END,
-			-- A manual OS survives scans; os_details still records nmap's match.
-			os_family = CASE WHEN hosts.os_source = 'manual' THEN hosts.os_family
+			-- A manual or confirmed OS survives scans; os_details still records nmap's match.
+			os_family = CASE WHEN hosts.os_source IN ('manual', 'confirmed') THEN hosts.os_family
 				ELSE COALESCE(EXCLUDED.os_family, hosts.os_family) END,
-			os_name = CASE WHEN hosts.os_source = 'manual' THEN hosts.os_name
+			os_name = CASE WHEN hosts.os_source IN ('manual', 'confirmed') THEN hosts.os_name
 				ELSE COALESCE(EXCLUDED.os_name, hosts.os_name) END,
-			os_version = CASE WHEN hosts.os_source = 'manual' THEN hosts.os_version
+			os_version = CASE WHEN hosts.os_source IN ('manual', 'confirmed') THEN hosts.os_version
 				ELSE COALESCE(EXCLUDED.os_version, hosts.os_version) END,
-			-- A manual OS has no detection confidence; os_details.accuracy keeps nmap's.
-			os_confidence = CASE WHEN hosts.os_source = 'manual' THEN hosts.os_confidence
+			-- Such an OS has no detection confidence; os_details.accuracy keeps nmap's.
+			os_confidence = CASE WHEN hosts.os_source IN ('manual', 'confirmed') THEN hosts.os_confidence
 				ELSE COALESCE(EXCLUDED.os_confidence, hosts.os_confidence) END,
 			os_method = COALESCE(EXCLUDED.os_method, hosts.os_method),
 			-- A manual OS keeps the reason it was set with (os_details.manual_reason).

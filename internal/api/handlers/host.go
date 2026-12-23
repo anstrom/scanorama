@@ -164,13 +164,14 @@ type HostResponse struct {
 	// OSVersion is the OS generation / version string returned by nmap.
 	OSVersion string `json:"os_version_detail,omitempty"`
 	// OSConfidence is the nmap detection confidence percentage (0–100);
-	// omitted when the OS is set manually.
+	// omitted when the OS is set manually or confirmed.
 	OSConfidence *int `json:"os_confidence,omitempty"`
-	// OSSource is "manual" when a user set the OS, which scans keep;
-	// omitted for a detected OS.
-	OSSource string `json:"os_source,omitempty" enums:"manual"`
+	// OSSource is "manual" when a user set the OS and "confirmed" when a
+	// user confirmed the detected one; scans keep both. Omitted for a
+	// detected OS.
+	OSSource string `json:"os_source,omitempty" enums:"manual,confirmed"`
 	// OSDetected is nmap's last OS match, kept while the OS is set
-	// manually; omitted when the OS is detected or nmap recorded no match.
+	// manually or confirmed; omitted when the OS is detected or nmap recorded no match.
 	OSDetected *DetectedOSResponse `json:"os_detected,omitempty"`
 	// OSReason is the reason given with a manual OS; omitted for a detected
 	// OS and a manual OS set without one.
@@ -1321,8 +1322,12 @@ func (h *HostHandler) requestToUpdateHost(req *HostUpdateRequest) db.UpdateHostI
 
 // hostToResponse converts a database host to response format.
 // populateOSFields fills OS-related fields on the response from the host model.
-// osSourceManual is hosts.os_source for an OS a user set.
-const osSourceManual = "manual"
+// hosts.os_source for an OS a user set by hand, and for a detected one a user
+// confirmed.
+const (
+	osSourceManual    = "manual"
+	osSourceConfirmed = "confirmed"
+)
 
 // detectedOS reads nmap's last match from os_details. Details recorded
 // before the match name was stored have no name or family; then nil.
@@ -1375,8 +1380,8 @@ func populateOSFields(r *HostResponse, host *db.Host) {
 	if host.OSVersion != nil {
 		r.OSVersion = *host.OSVersion
 	}
-	if host.OSSource != nil && *host.OSSource == osSourceManual {
-		r.OSSource = osSourceManual
+	if host.OSSource != nil && (*host.OSSource == osSourceManual || *host.OSSource == osSourceConfirmed) {
+		r.OSSource = *host.OSSource
 		r.OSDetected = detectedOS(host)
 		r.OSReason = manualOSReason(host)
 	} else if host.OSConfidence != nil {

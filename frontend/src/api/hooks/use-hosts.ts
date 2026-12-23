@@ -224,6 +224,15 @@ export type OSOverride =
   | { family: OSFamily; name?: string; version?: string; reason?: string }
   | "automatic";
 
+/** A change to one host's OS; "confirm" keeps the detected OS as confirmed. */
+export type HostOSChange = OSOverride | "confirm";
+
+function hostOSBody(os: HostOSChange) {
+  if (os === "automatic") return { automatic: true };
+  if (os === "confirm") return { confirm: true };
+  return os;
+}
+
 /**
  * The hosts a bulk action applies to: listed IDs, or every host matching the
  * current list filters (the GET /hosts query parameters).
@@ -316,15 +325,15 @@ export function useReclassifyAllDeviceTypes() {
   });
 }
 
-// useSetHostOS sets a manual OS on a host, or restores the detected one with
-// "automatic", via PUT /hosts/{id}/os. The device type is reclassified too.
+// useSetHostOS sets a manual OS on a host, confirms the detected one with
+// "confirm", or restores the detected one with "automatic", via PUT /hosts/{id}/os. The device type is reclassified too.
 export function useSetHostOS() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({ hostId, os }: { hostId: string; os: OSOverride }) => {
+    mutationFn: async ({ hostId, os }: { hostId: string; os: HostOSChange }) => {
       const { data, error, response } = await api.PUT("/hosts/{id}/os", {
         params: { path: { id: hostId } },
-        body: os === "automatic" ? { automatic: true } : os,
+        body: hostOSBody(os),
       });
       if (error) throw new ApiError(response.status, error);
       return data;
