@@ -7,7 +7,9 @@ import (
 	stderrors "errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/google/uuid"
 	"github.com/lib/pq"
@@ -21,6 +23,24 @@ type BannerRepository struct {
 // NewBannerRepository creates a new BannerRepository.
 func NewBannerRepository(db *DB) *BannerRepository {
 	return &BannerRepository{db: db}
+}
+
+// bannerText normalizes network bytes for PostgreSQL text columns after the
+// original bytes have been matched by the service fingerprinter.
+func bannerText(value *string) *string {
+	if value == nil {
+		return nil
+	}
+	clean := strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) && r != '\t' && r != '\r' && r != '\n' {
+			return -1
+		}
+		return r
+	}, *value)
+	if clean == "" {
+		return nil
+	}
+	return &clean
 }
 
 // UpsertPortBanner inserts or replaces a port banner record.
@@ -40,7 +60,8 @@ func (r *BannerRepository) UpsertPortBanner(ctx context.Context, b *PortBanner) 
 			service_guessed = EXCLUDED.service_guessed,
 			version         = EXCLUDED.version,
 			scanned_at      = EXCLUDED.scanned_at`,
-		b.ID, b.HostID, b.Port, b.Protocol, b.RawBanner, b.Service, b.ServiceGuessed, b.Version, b.ScannedAt)
+		b.ID, b.HostID, b.Port, b.Protocol, bannerText(b.RawBanner), b.Service, b.ServiceGuessed,
+		bannerText(b.Version), b.ScannedAt)
 	if err != nil {
 		return sanitizeDBError("upsert port banner", err)
 	}
@@ -66,7 +87,7 @@ func (r *BannerRepository) UpsertNSEPortData(ctx context.Context, b *PortBanner)
 			http_title          = COALESCE(EXCLUDED.http_title, port_banners.http_title),
 			ssh_key_fingerprint = COALESCE(EXCLUDED.ssh_key_fingerprint, port_banners.ssh_key_fingerprint),
 			scanned_at          = EXCLUDED.scanned_at`,
-		b.ID, b.HostID, b.Port, b.Protocol, b.RawBanner, b.HTTPTitle, b.SSHKeyFingerprint, b.ScannedAt)
+		b.ID, b.HostID, b.Port, b.Protocol, bannerText(b.RawBanner), b.HTTPTitle, b.SSHKeyFingerprint, b.ScannedAt)
 	if err != nil {
 		return sanitizeDBError("upsert nse port data", err)
 	}
@@ -100,8 +121,8 @@ func (r *BannerRepository) UpsertHTTPPortData(ctx context.Context, b *PortBanner
 			http_response_headers = EXCLUDED.http_response_headers,
 			http_title            = COALESCE(EXCLUDED.http_title, port_banners.http_title),
 			scanned_at            = EXCLUDED.scanned_at`,
-		b.ID, b.HostID, b.Port, b.Protocol, b.RawBanner, b.Service, b.Version,
-		b.HTTPStatusCode, b.HTTPRedirect, b.HTTPResponseHeaders, b.HTTPTitle, b.ScannedAt)
+		b.ID, b.HostID, b.Port, b.Protocol, bannerText(b.RawBanner), b.Service, bannerText(b.Version),
+		b.HTTPStatusCode, bannerText(b.HTTPRedirect), b.HTTPResponseHeaders, b.HTTPTitle, b.ScannedAt)
 	if err != nil {
 		return sanitizeDBError("upsert http port data", err)
 	}
@@ -130,7 +151,7 @@ func (r *BannerRepository) UpsertSSHPortData(ctx context.Context, b *PortBanner)
 			version             = EXCLUDED.version,
 			ssh_key_fingerprint = EXCLUDED.ssh_key_fingerprint,
 			scanned_at          = EXCLUDED.scanned_at`,
-		b.ID, b.HostID, b.Port, b.Protocol, b.RawBanner, b.Service, b.Version,
+		b.ID, b.HostID, b.Port, b.Protocol, bannerText(b.RawBanner), b.Service, bannerText(b.Version),
 		b.SSHKeyFingerprint, b.ScannedAt)
 	if err != nil {
 		return sanitizeDBError("upsert ssh port data", err)
