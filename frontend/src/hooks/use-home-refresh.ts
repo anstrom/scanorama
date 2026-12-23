@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useWs } from "../lib/use-ws";
 import type { WsMessage } from "../lib/ws";
 
-// The server allows a client 100 requests a minute by default. A queue of short
+// The server limits how many requests a client can make a minute. A queue of short
 // scans sends events every second for hours, so only the list of scans follows
 // it closely; the rest waits longer and shares a refetch.
 

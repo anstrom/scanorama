@@ -403,10 +403,10 @@ Notes:
 | Setting | YAML Key | Type | Default | Description |
 |---------|----------|------|---------|-------------|
 | Rate Limit Enabled | `rate_limit_enabled` | bool | `true` | Enable per-IP API rate limiting. |
-| Rate Limit Requests | `rate_limit_requests` | int | `100` | Maximum requests allowed within the window. |
+| Rate Limit Requests | `rate_limit_requests` | int | `300` | Maximum requests allowed within the window. |
 | Rate Limit Window | `rate_limit_window` | duration | `1m` | Time window for the request counter. |
 
-The default allows 100 requests per minute from each client IP; a client over the limit gets
+The default allows 300 requests per minute from each client IP; a client over the limit gets
 `429 Rate limit exceeded`. `GET /api/v1/health`, `/api/v1/liveness` and `/api/v1/version` are exempt and do
 not count toward the limit, so health checks keep working while a client on the same IP is busy. Raise
 `rate_limit_requests` for scripted bulk work, or set `rate_limit_enabled: false` when only trusted clients
@@ -478,7 +478,7 @@ api:
     - "*"
 
   rate_limit_enabled: true
-  rate_limit_requests: 100
+  rate_limit_requests: 300
   rate_limit_window: 1m
 
   trusted_proxies: []
@@ -851,7 +851,7 @@ api:
     - "https://dashboard.example.com"
 
   rate_limit_enabled: true
-  rate_limit_requests: 100
+  rate_limit_requests: 300
   rate_limit_window: 1m
 
   trusted_proxies:            # the reverse proxy in front of scanorama

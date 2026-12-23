@@ -149,7 +149,7 @@ func DefaultConfig() Config {
 		EnableCORS:        true,
 		CORSOrigins:       []string{"*"},
 		RateLimitEnabled:  true,
-		RateLimitRequests: 100,
+		RateLimitRequests: 300,
 		RateLimitWindow:   time.Minute,
 		AuthEnabled:       false,
 		APIKeys:           []string{},
