@@ -850,6 +850,7 @@ func (s *SmartScanService) QueueIdentityEnrichment(ctx context.Context, hostID u
 		return uuid.Nil, apierrors.NewScanError(apierrors.CodeConflict, reason)
 	}
 	stage := s.stageIdentityEnrichment(ctx, host)
+	stage.runOptions.ExplicitIdentityRefresh = true
 	return s.createAndQueueScan(ctx, host, stage, db.ScanSourceAPI)
 }
 

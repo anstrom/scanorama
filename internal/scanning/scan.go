@@ -1511,48 +1511,40 @@ func runSNMPEnrichment(database *db.DB, hosts []Host, config *ScanConfig) {
 			logging.Error("panic in SNMP enrichment goroutine", "error", r)
 		}
 	}()
-	addresses := snmpProbeAddresses(hosts, config)
-	if len(addresses) == 0 {
+	probes := snmpProbeTargets(hosts, config)
+	if len(probes) == 0 {
 		return
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), snmpEnrichmentTimeout)
 	defer cancel()
 
-	// Resolve the community string: config.SNMPCommunity takes precedence (explicit
-	// per-scan override); fall back to the DB global credential, then "public".
-	// Network-scoped credentials are not applied here because the resolved network
-	// UUID is not available at this stage.
-	community := config.SNMPCommunity
-	if community == "" {
-		credsRepo := db.NewSNMPCredentialsRepository(database)
-		if effective, err := credsRepo.GetEffectiveCommunity(ctx, nil); err != nil {
-			slog.Default().Warn("snmp enrichment: failed to load credential from DB, using default",
-				"err", err)
-			community = "public"
-		} else {
-			community = effective
-		}
-	}
-
 	hostRepo := db.NewHostRepository(database)
 	snmpRepo := db.NewSNMPRepository(database)
 	enricher := enrichment.NewSNMPEnricher(snmpRepo, slog.Default())
+	var configuredCommunity string
 
-	for _, addr := range addresses {
-		dbHost, err := hostRepo.GetByIP(ctx, db.IPAddr{IP: net.ParseIP(addr)})
+	for _, probe := range probes {
+		dbHost, err := hostRepo.GetByIP(ctx, db.IPAddr{IP: net.ParseIP(probe.address)})
 		if err != nil {
-			slog.Default().Warn("snmp enrichment: host lookup failed", "ip", addr, "err", err)
+			slog.Default().Warn("snmp enrichment: host lookup failed", "ip", probe.address, "err", err)
 			continue
+		}
+		community := publicSNMPCommunity
+		if config.explicitIdentityRefresh || probe.confirmedOpen || hasStoredSNMPData(ctx, snmpRepo, dbHost.ID) {
+			if configuredCommunity == "" {
+				configuredCommunity = resolveSNMPCommunity(ctx, database, config.SNMPCommunity)
+			}
+			community = configuredCommunity
 		}
 		target := enrichment.SNMPTarget{
 			HostID:    dbHost.ID,
-			IP:        addr,
+			IP:        probe.address,
 			Community: community,
 			Port:      config.snmpPort,
 		}
 		if err := enricher.EnrichHost(ctx, target); err != nil {
-			slog.Default().Warn("snmp enrichment failed", "ip", addr, "err", err)
+			slog.Default().Warn("snmp enrichment failed", "ip", probe.address, "err", err)
 			continue
 		}
 		// Update knowledge score now that SNMP data is stored.
@@ -1564,19 +1556,59 @@ func runSNMPEnrichment(database *db.DB, hosts []Host, config *ScanConfig) {
 	}
 }
 
-func snmpProbeAddresses(hosts []Host, config *ScanConfig) []string {
-	// The scan has already removed excluded targets. An identity scan is for
-	// exactly one literal IP, even when it answers no TCP probes.
-	if config.ProbeIdentitySNMP && len(config.Targets) == 1 && net.ParseIP(config.Targets[0]) != nil {
-		return config.Targets
+const publicSNMPCommunity = "public"
+
+// resolveSNMPCommunity picks the per-scan override or the global credential.
+func resolveSNMPCommunity(ctx context.Context, database *db.DB, override string) string {
+	if override != "" {
+		return override
 	}
-	var addresses []string
+	community, err := db.NewSNMPCredentialsRepository(database).GetEffectiveCommunity(ctx, nil)
+	if err != nil {
+		slog.Default().Warn("snmp enrichment: failed to load credential from DB, using default", "err", err)
+		return publicSNMPCommunity
+	}
+	return community
+}
+
+func hasStoredSNMPData(ctx context.Context, repo *db.SNMPRepository, hostID uuid.UUID) bool {
+	data, err := repo.GetSNMPData(ctx, hostID)
+	if err != nil && !errors.IsNotFound(err) {
+		slog.Default().Warn("snmp enrichment: failed to check previous SNMP evidence", "host_id", hostID, "err", err)
+	}
+	return err == nil && data != nil
+}
+
+type snmpProbeTarget struct {
+	address       string
+	confirmedOpen bool
+}
+
+func snmpProbeTargets(hosts []Host, config *ScanConfig) []snmpProbeTarget {
+	var probes []snmpProbeTarget
 	for i := range hosts {
-		if wantsSNMPEnrichment(&hosts[i]) {
-			addresses = append(addresses, hosts[i].Address)
+		if probe, confirmed := snmpPortObservation(&hosts[i]); probe {
+			probes = append(probes, snmpProbeTarget{address: hosts[i].Address, confirmedOpen: confirmed})
 		}
 	}
-	return addresses
+
+	// The scan has already removed excluded targets. An identity scan is for
+	// exactly one literal IP, even when it answers no TCP probes.
+	if !config.ProbeIdentitySNMP || len(config.Targets) != 1 {
+		return probes
+	}
+	target := snmpProbeTarget{address: config.Targets[0]}
+	ip := net.ParseIP(target.address)
+	if ip == nil {
+		return probes
+	}
+	for _, probe := range probes {
+		if probe.confirmedOpen && ip.Equal(net.ParseIP(probe.address)) {
+			target.confirmedOpen = true
+			break
+		}
+	}
+	return []snmpProbeTarget{target}
 }
 
 // runKnowledgeScoreUpdate recalculates knowledge scores for a list of hosts.
@@ -1623,17 +1655,21 @@ func refreshDeviceTypes(ctx context.Context, repo deviceTypeRefresher, hostIDs .
 	}
 }
 
-// wantsSNMPEnrichment probes hosts known to be up when nmap found UDP 161 open
-// or could not distinguish it from filtered. A valid SNMP response can confirm
-// the service independently of the port scan.
-func wantsSNMPEnrichment(h *Host) bool {
+// snmpPortObservation distinguishes a reply on UDP 161 from an unanswered
+// probe. Both are candidates for enrichment when the host is known to be up.
+func snmpPortObservation(h *Host) (probe, confirmed bool) {
 	if h.Status != db.HostStatusUp {
-		return false
+		return false, false
 	}
 	for _, p := range h.Ports {
-		if p.Number == snmpPort && p.Protocol == scanTypeUDP && (p.State == portStateOpen || p.openOrFiltered) {
-			return true
+		if p.Number != snmpPort || p.Protocol != scanTypeUDP {
+			continue
+		}
+		if p.openOrFiltered {
+			probe = true
+		} else if p.State == portStateOpen {
+			return true, true
 		}
 	}
-	return false
+	return probe, false
 }

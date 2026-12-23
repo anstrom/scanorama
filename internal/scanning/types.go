@@ -80,11 +80,14 @@ type ScanConfig struct {
 	// the most specific registered network containing the first target.
 	NetworkID *uuid.UUID
 	// SNMPCommunity is the SNMPv2c community string used during post-scan SNMP
-	// enrichment. When empty the enricher falls back to "public".
+	// enrichment on a host eligible to receive credentials. When empty, the
+	// global credential or "public" is used.
 	SNMPCommunity string
 	snmpPort      uint16 // zero uses the standard SNMP service port
 	// ProbeIdentitySNMP explicitly probes the identity scan's target via SNMP.
 	ProbeIdentitySNMP bool
+	// explicitIdentityRefresh is set only for the per-host refresh action.
+	explicitIdentityRefresh bool
 	// Scripts are NSE script names or categories passed to --script.
 	Scripts []string
 	// ServiceDetection adds -sV for scan types that don't already include it.

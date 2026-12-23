@@ -356,12 +356,15 @@ type ScanRunOptions struct {
 	ScanDelay string `json:"scan_delay,omitempty"`
 	// ProbeIdentitySNMP queries SNMP directly for an identity scan's single IP.
 	ProbeIdentitySNMP bool `json:"probe_identity_snmp,omitempty"`
+	// ExplicitIdentityRefresh records the per-host Refresh identity now action.
+	ExplicitIdentityRefresh bool `json:"explicit_identity_refresh,omitempty"`
 }
 
 // IsZero reports whether o carries no settings.
 func (o *ScanRunOptions) IsZero() bool {
 	return o.Timing == "" && len(o.Scripts) == 0 && !o.ServiceDetection && !o.DefaultScripts && !o.UDPScan &&
-		o.MaxRetries == nil && o.MaxRatePPS == 0 && o.ScanDelay == "" && len(o.ExcludedIPs) == 0 && !o.ProbeIdentitySNMP
+		o.MaxRetries == nil && o.MaxRatePPS == 0 && o.ScanDelay == "" && len(o.ExcludedIPs) == 0 &&
+		!o.ProbeIdentitySNMP && !o.ExplicitIdentityRefresh
 }
 
 // ScanFilters represents filters for listing scans.
