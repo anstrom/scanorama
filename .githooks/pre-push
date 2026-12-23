@@ -5,6 +5,13 @@
 
 set -e
 
+# core.hooksPath may be an absolute path: tools that create worktrees set it to
+# the main checkout's hooks. Run the hook of the checkout being worked in.
+own="$(git rev-parse --show-toplevel)/.githooks/$(basename "$0")"
+if [[ -x $own && ! $own -ef $0 ]]; then
+    exec "$own" "$@"
+fi
+
 # Git lists the refs being pushed on stdin, one per line. A deletion has an
 # all-zero local object ID. A push that only deletes refs has nothing to test.
 only_deletions=
