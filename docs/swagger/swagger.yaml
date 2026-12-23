@@ -2411,6 +2411,21 @@ definitions:
         type: object
       os_detection:
         type: boolean
+      os_family:
+        description: OSFamily makes automatic scans use this profile for hosts of
+          these families.
+        items:
+          enum:
+          - Linux
+          - Windows
+          - macOS
+          - iOS
+          - Android
+          - BSD
+          - Embedded
+          - Other
+          type: string
+        type: array
       ports:
         type: string
       scan_delay:
@@ -9321,7 +9336,7 @@ paths:
         an invalid value returns 400. Fields the body leaves out keep their stored values.
         An empty string clears description or ports (no ports runs nmap's default set),
         and the options sent are merged into the stored options: an option can be changed
-        but not removed.
+        but not removed. A sent os_family replaces the list; an empty list clears it.
       operationId: updateProfile
       parameters:
       - description: Profile ID

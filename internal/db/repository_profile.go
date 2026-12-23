@@ -259,11 +259,15 @@ func (r *ProfileRepository) CreateProfile(ctx context.Context, input CreateProfi
 
 	query := `
 		INSERT INTO scan_profiles
-		       (id, name, description, ports, scan_type, options, timing, priority, built_in, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, 0, false, $8, $9)`
+		       (id, name, description, ports, scan_type, options, timing, priority, built_in, created_at, updated_at,
+		        os_family)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, 0, false, $8, $9, $10)`
+
+	// A nil slice would store NULL; the column's empty value is '{}'.
+	osFamily := append([]string{}, input.OSFamily...)
 
 	_, err := r.db.ExecContext(ctx, query, profileID, input.Name, input.Description,
-		input.Ports, input.ScanType, optionsJSON, input.Timing, now, now)
+		input.Ports, input.ScanType, optionsJSON, input.Timing, now, now, pq.Array(osFamily))
 	if err != nil {
 		if pq.As(err, pqerror.UniqueViolation) != nil {
 			return nil, errors.ErrConflictWithReason("profile",
@@ -280,6 +284,7 @@ func (r *ProfileRepository) CreateProfile(ctx context.Context, input CreateProfi
 		ScanType:    input.ScanType,
 		Options:     JSONB(optionsJSON),
 		Timing:      input.Timing,
+		OSFamily:    pq.StringArray(osFamily),
 		Priority:    0,
 		BuiltIn:     false,
 		CreatedAt:   now,
@@ -430,6 +435,12 @@ func buildProfileUpdateSetParts(input UpdateProfileInput) (setParts []string, ar
 	if input.Scripts != nil {
 		setParts = append(setParts, fmt.Sprintf("scripts = $%d", argCount))
 		args = append(args, pq.Array(input.Scripts))
+		argCount++
+	}
+
+	if input.OSFamily != nil {
+		setParts = append(setParts, fmt.Sprintf("os_family = $%d", argCount))
+		args = append(args, pq.Array(input.OSFamily))
 		argCount++
 	}
 

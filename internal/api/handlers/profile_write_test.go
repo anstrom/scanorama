@@ -360,3 +360,65 @@ func TestProfileHandler_UpdateProfile_OmittedOrNullTextIsKept(t *testing.T) {
 		})
 	}
 }
+
+func TestProfileHandler_CreateProfile_OSFamily(t *testing.T) {
+	var got db.CreateProfileInput
+	svc := &mockProfileWriteServicer{
+		createProfileFn: func(_ context.Context, input db.CreateProfileInput) (*db.ScanProfile, error) {
+			got = input
+			return &db.ScanProfile{ID: "p", Name: input.Name, OSFamily: input.OSFamily}, nil
+		},
+	}
+
+	w := sendProfile(t, svc, http.MethodPost, "", map[string]any{
+		"name": "p", "scan_type": "connect", "os_family": []string{"linux", "FreeBSD", "Linux"},
+	})
+
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	assert.Equal(t, []string{"Linux", "BSD"}, got.OSFamily)
+	var raw map[string]any
+	require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
+	assert.Equal(t, []any{"Linux", "BSD"}, raw["os_family"])
+}
+
+func TestProfileHandler_Profile_RejectsUnknownOSFamily(t *testing.T) {
+	body := map[string]any{"name": "p", "scan_type": "connect", "os_family": []string{"Plan 9"}}
+	for method, id := range map[string]string{http.MethodPost: "", http.MethodPut: "custom-1"} {
+		t.Run(method, func(t *testing.T) {
+			w := sendProfile(t, nilProfileServicer{}, method, id, body)
+
+			assert.Equal(t, http.StatusBadRequest, w.Code)
+			assert.Contains(t, decodeErrorBody(t, w), "unknown OS family")
+		})
+	}
+}
+
+func TestProfileHandler_UpdateProfile_OSFamily(t *testing.T) {
+	tests := []struct {
+		name string
+		body map[string]any
+		want []string
+	}{
+		{"left out keeps the stored families", map[string]any{"name": "p"}, nil},
+		{"empty list clears them", map[string]any{"os_family": []string{}}, []string{}},
+		{"sent list replaces them", map[string]any{"os_family": []string{"mac os x"}}, []string{"macOS"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got db.UpdateProfileInput
+			svc := &mockProfileWriteServicer{
+				updateProfileFn: func(
+					_ context.Context, id string, input db.UpdateProfileInput,
+				) (*db.ScanProfile, error) {
+					got = input
+					return &db.ScanProfile{ID: id}, nil
+				},
+			}
+
+			w := sendProfile(t, svc, http.MethodPut, "custom-1", tt.body)
+
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			assert.Equal(t, tt.want, got.OSFamily)
+		})
+	}
+}

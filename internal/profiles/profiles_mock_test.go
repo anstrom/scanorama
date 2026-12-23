@@ -967,3 +967,32 @@ func TestSelectBestProfile_Mock_MatchesFamilySpelledDifferently(t *testing.T) {
 		})
 	}
 }
+
+// A profile the user gave an OS family wins over the built-ins for that family,
+// however they are prioritized.
+func TestSelectBestProfile_Mock_CustomOSFamilyBeatsBuiltIn(t *testing.T) {
+	mgr, mock, cleanup := newMockManager(t)
+	defer cleanup()
+
+	builtIn := sampleProfile("linux-server", "Linux Server")
+	builtIn.OSFamily = pq.StringArray{"linux"}
+	builtIn.OSPattern = pq.StringArray{".*Ubuntu.*"}
+	builtIn.Priority = 80
+	builtIn.BuiltIn = true
+
+	custom := sampleProfile("mine", "Mine")
+	custom.OSFamily = pq.StringArray{"Linux"}
+
+	rows := sqlmock.NewRows(profileColumns)
+	addProfileRow(rows, builtIn)
+	addProfileRow(rows, custom)
+	mock.ExpectQuery("SELECT").WithArgs(pq.Array([]string{"linux"})).WillReturnRows(rows)
+
+	family, name, confidence := "Linux", "Ubuntu 22.04", 90
+	got, err := mgr.SelectBestProfile(context.Background(),
+		&db.Host{OSFamily: &family, OSName: &name, OSConfidence: &confidence})
+
+	require.NoError(t, err)
+	assert.Equal(t, "mine", got.ID)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}

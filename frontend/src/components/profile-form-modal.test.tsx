@@ -137,3 +137,39 @@ describe("ProfileFormModal cleared fields", () => {
     expect(body.description).toBeUndefined();
   });
 });
+
+describe("ProfileFormModal OS families", () => {
+  beforeEach(() => {
+    createAsync.mockReset().mockResolvedValue({});
+    updateAsync.mockReset().mockResolvedValue({});
+  });
+
+  it("sends the ticked families on create", async () => {
+    const user = userEvent.setup();
+    render(<ProfileFormModal mode="create" onClose={vi.fn()} />);
+
+    await user.type(screen.getByLabelText("Name"), "Mine");
+    await user.click(screen.getByRole("checkbox", { name: "Embedded" }));
+    await user.click(screen.getByRole("button", { name: "Create profile" }));
+
+    expect(createAsync.mock.calls[0][0].os_family).toEqual(["Embedded"]);
+  });
+
+  it("sends an empty list on edit when the last family is unticked", async () => {
+    const user = userEvent.setup();
+    render(
+      <ProfileFormModal
+        mode="edit"
+        initial={{ id: "p1", name: "Mine", os_family: ["Linux"] }}
+        onClose={vi.fn()}
+      />,
+    );
+
+    const linux = screen.getByRole("checkbox", { name: "Linux" });
+    expect(linux).toBeChecked();
+    await user.click(linux);
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    expect(updateAsync.mock.calls[0][0].body.os_family).toEqual([]);
+  });
+});
