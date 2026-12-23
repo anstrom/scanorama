@@ -57,9 +57,14 @@ jobs:
               - '**/*.go'
               - 'go.mod'
               - 'go.sum'
-              - 'internal/db/**/*.sql'
-              - 'internal/products/**'
-              - 'test/fixtures/**'
+              # Go embeds or tests files of many kinds here: SQL, YAML, JSON, CSV.
+              - 'internal/**'
+              - 'test/**'
+              # Go tests load the shipped configs and run a deploy script.
+              - 'config/**'
+              - 'deploy/**'
+              # Compared to the backend's output by a Go test.
+              - 'frontend/src/test/fixtures/activity-messages.json'
               - '.golangci.yml'
               - 'Makefile'
               - '.github/workflows/**'
