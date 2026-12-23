@@ -810,6 +810,13 @@ it("keeps what loaded before on the page when a refetch fails", async () => {
 });
 
 describe("HomePage breakdowns", () => {
+  it("come before the lists", async () => {
+    await renderWithRouter(<HomePage />);
+    const breakdown = screen.getByRole("region", { name: "Scans per day" });
+    const list = screen.getByRole("region", { name: "This week" });
+    expect(breakdown.compareDocumentPosition(list)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
   it("links each count to its hosts", async () => {
     await renderWithRouter(<HomePage />);
     expect(linkTarget("2 hosts: Printer").filter).toEqual(and(is("device_type", "printer")));

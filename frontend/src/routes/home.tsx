@@ -170,7 +170,7 @@ export function HomePage() {
       return (
         <Hero title={stats.data ? headline : "Address map"} text="" actions={runScan("primary")}>
           <LoadError
-            className="mt-4"
+            className="mt-4 text-sm"
             message="Could not load the address map."
             onRetry={() => void address.refetch()}
           />
@@ -253,17 +253,17 @@ export function HomePage() {
           </p>
         ) : (
           <>
-            <div className="grid gap-x-10 gap-y-8 lg:grid-cols-2 xl:grid-cols-[1.05fr_1.15fr_1fr]">
-              <ChangesSection />
-              <DecisionsSection onOpenScan={setSelectedScan} onScanAgain={scanAgain} />
-              <ScansSection onOpen={setSelectedScan} />
-            </div>
             <Breakdowns
               summary={summary.data}
               loading={summary.isLoading}
               isError={summary.isError}
               onRetry={() => void summary.refetch()}
             />
+            <div className="grid gap-x-10 gap-y-8 lg:grid-cols-2 xl:grid-cols-[1.05fr_1.15fr_1fr]">
+              <ChangesSection />
+              <DecisionsSection onOpenScan={setSelectedScan} onScanAgain={scanAgain} />
+              <ScansSection onOpen={setSelectedScan} />
+            </div>
           </>
         )}
         <HomeFooter
