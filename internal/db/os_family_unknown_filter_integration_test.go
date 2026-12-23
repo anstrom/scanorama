@@ -54,4 +54,7 @@ func TestListHosts_OSFamilyUnknown(t *testing.T) {
 	assert.ElementsMatch(t, []string{"198.18.53.3"}, listed(&HostFilters{
 		Expr: &FilterExpr{Field: "os_family", Cmp: "is_not", Value: "Unknown"},
 	}))
+	assert.ElementsMatch(t, []string{"198.18.53.1", "198.18.53.2"}, listed(&HostFilters{
+		Expr: &FilterExpr{Field: "os_family", Cmp: "is_not", Value: "Linux"},
+	}))
 }

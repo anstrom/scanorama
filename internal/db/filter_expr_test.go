@@ -267,7 +267,7 @@ func TestFilterExprTranslate(t *testing.T) {
 		expr := &FilterExpr{Field: "os_family", Cmp: "is_not", Value: "Linux"}
 		sql, args, err := TranslateFilterExpr(expr, 1)
 		require.NoError(t, err)
-		assert.Equal(t, "h.os_family != $1", sql)
+		assert.Equal(t, "h.os_family IS DISTINCT FROM $1", sql)
 		assert.Equal(t, []interface{}{"Linux"}, args)
 	})
 
@@ -283,7 +283,7 @@ func TestFilterExprTranslate(t *testing.T) {
 		expr := &FilterExpr{Field: "os_family", Cmp: "is_not", Value: "Unknown"}
 		sql, args, err := TranslateFilterExpr(expr, 3)
 		require.NoError(t, err)
-		assert.Equal(t, "COALESCE(NULLIF(h.os_family, ''), 'Unknown') != $3", sql)
+		assert.Equal(t, "COALESCE(NULLIF(h.os_family, ''), 'Unknown') IS DISTINCT FROM $3", sql)
 		assert.Equal(t, []interface{}{"Unknown"}, args)
 	})
 
@@ -299,7 +299,7 @@ func TestFilterExprTranslate(t *testing.T) {
 		expr := &FilterExpr{Field: "os_family", Cmp: "is_not", Value: "Mac OS X"}
 		sql, args, err := TranslateFilterExpr(expr, 2)
 		require.NoError(t, err)
-		assert.Equal(t, "h.os_family != $2", sql)
+		assert.Equal(t, "h.os_family IS DISTINCT FROM $2", sql)
 		assert.Equal(t, []interface{}{"macOS"}, args)
 	})
 
@@ -974,7 +974,7 @@ func TestFilterExpr_DeviceTypeField(t *testing.T) {
 		require.NoError(t, err)
 		sql, _, err := TranslateFilterExpr(expr, 1)
 		require.NoError(t, err)
-		assert.Equal(t, "COALESCE(h.device_type, 'unknown') != $1", sql)
+		assert.Equal(t, "COALESCE(h.device_type, 'unknown') IS DISTINCT FROM $1", sql)
 	})
 
 	t.Run("rejects unknown type", func(t *testing.T) {
