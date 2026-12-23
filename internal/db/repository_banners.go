@@ -43,6 +43,26 @@ func bannerText(value *string) *string {
 	return &clean
 }
 
+const portBannerVersionLimit = 100 // varchar(100) in port_banners
+
+// bannerVersion keeps a version within the column's character limit without
+// cutting a multibyte rune. The raw banner and HTTP headers keep their text.
+func bannerVersion(value *string) *string {
+	clean := bannerText(value)
+	if clean == nil {
+		return nil
+	}
+	characters := 0
+	for offset := range *clean {
+		if characters == portBannerVersionLimit {
+			short := (*clean)[:offset]
+			return &short
+		}
+		characters++
+	}
+	return clean
+}
+
 // UpsertPortBanner inserts or replaces a port banner record.
 func (r *BannerRepository) UpsertPortBanner(ctx context.Context, b *PortBanner) error {
 	if b.ID == uuid.Nil {
@@ -61,7 +81,7 @@ func (r *BannerRepository) UpsertPortBanner(ctx context.Context, b *PortBanner) 
 			version         = EXCLUDED.version,
 			scanned_at      = EXCLUDED.scanned_at`,
 		b.ID, b.HostID, b.Port, b.Protocol, bannerText(b.RawBanner), b.Service, b.ServiceGuessed,
-		bannerText(b.Version), b.ScannedAt)
+		bannerVersion(b.Version), b.ScannedAt)
 	if err != nil {
 		return sanitizeDBError("upsert port banner", err)
 	}
@@ -121,7 +141,7 @@ func (r *BannerRepository) UpsertHTTPPortData(ctx context.Context, b *PortBanner
 			http_response_headers = EXCLUDED.http_response_headers,
 			http_title            = COALESCE(EXCLUDED.http_title, port_banners.http_title),
 			scanned_at            = EXCLUDED.scanned_at`,
-		b.ID, b.HostID, b.Port, b.Protocol, bannerText(b.RawBanner), b.Service, bannerText(b.Version),
+		b.ID, b.HostID, b.Port, b.Protocol, bannerText(b.RawBanner), b.Service, bannerVersion(b.Version),
 		b.HTTPStatusCode, bannerText(b.HTTPRedirect), b.HTTPResponseHeaders, b.HTTPTitle, b.ScannedAt)
 	if err != nil {
 		return sanitizeDBError("upsert http port data", err)
@@ -151,7 +171,7 @@ func (r *BannerRepository) UpsertSSHPortData(ctx context.Context, b *PortBanner)
 			version             = EXCLUDED.version,
 			ssh_key_fingerprint = EXCLUDED.ssh_key_fingerprint,
 			scanned_at          = EXCLUDED.scanned_at`,
-		b.ID, b.HostID, b.Port, b.Protocol, bannerText(b.RawBanner), b.Service, bannerText(b.Version),
+		b.ID, b.HostID, b.Port, b.Protocol, bannerText(b.RawBanner), b.Service, bannerVersion(b.Version),
 		b.SSHKeyFingerprint, b.ScannedAt)
 	if err != nil {
 		return sanitizeDBError("upsert ssh port data", err)
