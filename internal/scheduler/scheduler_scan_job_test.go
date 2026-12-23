@@ -525,11 +525,16 @@ func TestProcessHostsViaQueue_ContextCancelledWhileWaiting(t *testing.T) {
 	}
 }
 
-// TestProcessHostsViaQueue_QueueFull covers the ErrQueueFull branch.
-// We use a queue of capacity 1 whose single slot is pre-filled with a
-// blocking request before the test runs, so every subsequent Submit returns
-// ErrQueueFull immediately.
-func TestProcessHostsViaQueue_QueueFull(t *testing.T) {
+func TestProcessHostsViaQueue_WaitsForCapacity(t *testing.T) {
+	testScheduledQueueCapacity(t, 1)
+}
+
+func TestProcessHostsViaQueue_LeavesSpaceForOtherJobs(t *testing.T) {
+	testScheduledQueueCapacity(t, 2)
+}
+
+func testScheduledQueueCapacity(t *testing.T, capacity int) {
+	t.Helper()
 	mgr, mock := newMockProfileManager(t)
 
 	profileCols := []string{
@@ -544,8 +549,7 @@ func TestProcessHostsViaQueue_QueueFull(t *testing.T) {
 	optionsVal, _ := db.JSONB(nil).Value()
 
 	const numHosts = 3
-	// Expect one GetByID per host — all profile lookups succeed, but the
-	// queue is already full so every Submit returns ErrQueueFull.
+	// All hosts use the same profile, with more hosts than the queue can hold.
 	for i := 0; i < numHosts; i++ {
 		mock.ExpectQuery("SELECT").
 			WithArgs("full-profile").
@@ -558,25 +562,18 @@ func TestProcessHostsViaQueue_QueueFull(t *testing.T) {
 			))
 	}
 
-	// Queue with capacity 1, workers never started, so the single slot fills
-	// immediately and every subsequent Submit gets ErrQueueFull.
-	q := scanning.NewScanQueue(1, 1)
-	// Do NOT call q.Start — no workers drain the queue.
-
-	// Pre-fill the sole queue slot with a dummy job so it is full.
-	dummy := scanning.NewScanJob(
-		"dummy",
-		&scanning.ScanConfig{},
-		nil,
-		func(_ context.Context, _ *scanning.ScanConfig, _ *db.DB) (*scanning.ScanResult, error) {
-			return &scanning.ScanResult{}, nil
-		},
-		nil,
-	)
-	require.NoError(t, q.Submit(dummy), "pre-fill must succeed")
+	q := scanning.NewScanQueue(1, capacity)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	defer q.Stop()
 
 	s := NewScheduler(nil, nil, mgr)
 	s.WithScanQueue(q)
+	scanned := make(chan string, numHosts)
+	s.scanRunner = func(_ context.Context, cfg *scanning.ScanConfig, _ *db.DB) (*scanning.ScanResult, error) {
+		scanned <- cfg.Targets[0]
+		return &scanning.ScanResult{}, nil
+	}
 
 	hosts := make([]*db.Host, numHosts)
 	for i := range hosts {
@@ -584,9 +581,40 @@ func TestProcessHostsViaQueue_QueueFull(t *testing.T) {
 	}
 	config := &ScanJobConfig{ProfileID: "full-profile"}
 
-	succeeded, failed := s.processHostsViaQueue(context.Background(), hosts, config)
-	assert.Equal(t, 0, succeeded)
-	assert.Equal(t, numHosts, failed, "a host the full queue refused counts as failed")
+	result := make(chan [2]int, 1)
+	go func() {
+		succeeded, failed := s.processHostsViaQueue(ctx, hosts, config)
+		result <- [2]int{succeeded, failed}
+	}()
+	require.Eventually(t, func() bool { return q.Stats().QueueDepth > 0 }, time.Second, time.Millisecond)
+	// Give the scheduler time to try filling the queue before a worker starts.
+	select {
+	case got := <-result:
+		t.Fatalf("scheduler returned while the queue was full: %v", got)
+	case <-time.After(25 * time.Millisecond):
+	}
+	if capacity > 1 {
+		other := scanning.NewScanJob("api-scan", &scanning.ScanConfig{}, nil,
+			func(context.Context, *scanning.ScanConfig, *db.DB) (*scanning.ScanResult, error) {
+				return &scanning.ScanResult{}, nil
+			}, nil)
+		require.NoError(t, q.Submit(other), "there must be room for independent work while a schedule is queued")
+	}
+	q.Start(ctx)
+	select {
+	case got := <-result:
+		assert.Equal(t, [2]int{numHosts, 0}, got)
+	case <-ctx.Done():
+		t.Fatal("scheduler did not finish after workers freed space")
+	}
+	close(scanned)
+	var gotTargets []string
+	for ip := range scanned {
+		gotTargets = append(gotTargets, ip)
+	}
+	assert.Equal(t, []string{"10.5.0.1", "10.5.0.2", "10.5.0.3"}, gotTargets)
+	assert.Zero(t, q.Stats().TotalRejected)
+	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
 // TestProcessHostsViaQueue_ContextCancelledDuringSubmit covers the

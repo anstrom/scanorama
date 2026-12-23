@@ -600,7 +600,7 @@ func (s *Scheduler) executeScanJob(jobID uuid.UUID, config *ScanJobConfig) {
 	outcome := runFailed(errRunAborted)
 	defer func() { s.updateJobLastRun(ctx, jobID, startTime, outcome) }()
 
-	outcome = s.runScanJob(ctx, job.Config.Name, config)
+	outcome = s.runScanJob(s.lifetimeContext(), job.Config.Name, config)
 	log.Printf("Scan job '%s' finished in %s: %s",
 		job.Config.Name, time.Since(startTime).Round(time.Millisecond), outcome.status)
 }
@@ -721,7 +721,7 @@ func (s *Scheduler) processHostsForScanning(
 
 	if s.scanQueue != nil {
 		succeeded, failed = s.processHostsViaQueue(ctx, hosts, config)
-		return succeeded, failed, nil
+		return succeeded, failed, ctx.Err()
 	}
 
 	// sem is a counting semaphore that limits concurrent scans.
@@ -815,116 +815,90 @@ hostLoop:
 func (s *Scheduler) processHostsViaQueue(
 	ctx context.Context, hosts []*db.Host, config *ScanJobConfig,
 ) (succeeded, failed int) {
-	runner := s.scanRunner
-	if runner == nil {
-		runner = scanning.RunScanWithContext
+	// Bound this run's outstanding work so a long schedule leaves space for
+	// API scans and discovery. Late callbacks can always write to results.
+	stats := s.scanQueue.Stats()
+	limit := min(stats.MaxConcurrent, max(1, stats.MaxQueueSize/2))
+	results := make(chan error, limit)
+	outstanding := 0
+	collect := func() bool {
+		select {
+		case err := <-results:
+			outstanding--
+			if err != nil {
+				failed++
+			} else {
+				succeeded++
+			}
+			return true
+		case <-ctx.Done():
+			return false
+		case <-s.scanQueue.Done():
+			failed += outstanding
+			return false
+		}
 	}
-
-	var (
-		wg           sync.WaitGroup
-		mu           sync.Mutex
-		successCount int
-		failCount    int
-		submitted    int
-		// unscanned counts hosts that never reached the queue.
-		unscanned int
-	)
 
 	for i, host := range hosts {
 		// Check for context cancellation before submitting the next job.
 		if ctx.Err() != nil {
-			log.Printf("Scan job context canceled after submitting %d/%d hosts to queue", i, len(hosts))
+			log.Printf("Scan job context canceled after processing %d/%d hosts", i, len(hosts))
 			break
+		}
+		if outstanding == limit && !collect() {
+			if ctx.Err() == nil {
+				failed += len(hosts) - i
+			}
+			return succeeded, failed
 		}
 
 		profile, err := s.hostProfile(ctx, host, config.ProfileID)
 		if err != nil {
-			unscanned++
+			failed++
 			continue
 		}
 		if profile == nil {
 			continue
 		}
 
-		scanConfig := hostScanConfig(profile, host)
-		identifyHostScan(scanConfig, config, host)
-
-		jobID := fmt.Sprintf("sched-%s-%s", host.ID, host.IPAddress)
 		hostIP := host.IPAddress.String()
-
-		wg.Add(1)
-		job := scanning.NewScanJob(
-			jobID,
-			scanConfig,
-			s.db,
-			runner,
-			func(result *scanning.ScanResult, err error) {
-				defer wg.Done()
-				mu.Lock()
-				defer mu.Unlock()
-				if err != nil {
-					failCount++
-					log.Printf("Queued scan %s failed: %v", jobID, err)
-				} else {
-					successCount++
-					hostCount := 0
-					if result != nil {
-						hostCount = result.Stats.Up
-					}
-					log.Printf("Queued scan %s completed: %d hosts up", jobID, hostCount)
-				}
-			},
-		)
-
-		if err := s.scanQueue.Submit(job); err != nil {
-			wg.Done() // onDone won't be called since Submit failed
-			if err == scanning.ErrQueueFull {
-				log.Printf("Scan queue full, skipping host %s", hostIP)
-			} else {
-				log.Printf("Failed to submit scan for host %s to queue: %v", hostIP, err)
-			}
-			unscanned++
-			continue
+		job := s.newScheduledScanJob(profile, host, config, results)
+		if err := s.scanQueue.SubmitWait(ctx, job); err != nil {
+			log.Printf("Could not submit %d remaining host scans, starting with %s: %v", len(hosts)-i, hostIP, err)
+			failed += len(hosts) - i
+			break
 		}
 
-		submitted++
+		outstanding++
 		log.Printf("Submitted scan for host %s to queue (profile %s)", hostIP, profile.ID)
 	}
 
-	if submitted == 0 {
-		log.Printf("No scans were submitted to the queue")
-		return 0, unscanned
+	for outstanding > 0 {
+		if !collect() {
+			break
+		}
 	}
-
-	// Wait for all submitted scans to complete, respecting context cancellation.
-	log.Printf("Waiting for %d queued scan(s) to complete", submitted)
-	waitWithCancel(ctx, &wg, func() {
-		mu.Lock()
-		log.Printf("All queued scans finished: %d succeeded, %d failed out of %d submitted",
-			successCount, failCount, submitted)
-		mu.Unlock()
-	})
-
-	// A scan still queued when ctx ended counts as neither.
-	mu.Lock()
-	defer mu.Unlock()
-	return successCount, failCount + unscanned
+	return succeeded, failed
 }
 
-// waitWithCancel runs wg.Wait() in a background goroutine and calls onDone
-// when all work finishes, or returns early if ctx is cancelled first.
-func waitWithCancel(ctx context.Context, wg *sync.WaitGroup, onDone func()) {
-	done := make(chan struct{})
-	go func() {
-		wg.Wait()
-		close(done)
-	}()
-	select {
-	case <-done:
-		onDone()
-	case <-ctx.Done():
-		log.Printf("Scan job context canceled while waiting for queued results")
+func (s *Scheduler) newScheduledScanJob(
+	profile *db.ScanProfile, host *db.Host, config *ScanJobConfig, results chan<- error,
+) *scanning.ScanJob {
+	runner := s.scanRunner
+	if runner == nil {
+		runner = scanning.RunScanWithContext
 	}
+	scanConfig := hostScanConfig(profile, host)
+	identifyHostScan(scanConfig, config, host)
+	jobID := fmt.Sprintf("sched-%s-%s", host.ID, host.IPAddress)
+	return scanning.NewScanJob(jobID, scanConfig, s.db, runner, func(result *scanning.ScanResult, err error) {
+		if err != nil {
+			log.Printf("Queued scan %s failed: %v", jobID, err)
+		} else if result != nil {
+			log.Printf("Queued scan %s completed: %d hosts up", jobID, result.Stats.Up)
+		}
+		results <- err
+	})
 }
 
 // hostScanConfig configures a scheduled scan of host with profile. The

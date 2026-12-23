@@ -123,6 +123,9 @@ type ScanQueue struct {
 
 	queue  chan Job
 	cancel context.CancelFunc
+	// stopping wakes blocked submitters before Stop closes the queue under submitMu.
+	stopping chan struct{}
+	submitMu sync.RWMutex
 
 	// wg tracks active worker goroutines for graceful shutdown.
 	wg sync.WaitGroup
@@ -200,6 +203,7 @@ func NewScanQueue(maxConcurrent, maxQueueSize int) *ScanQueue {
 		maxConcurrent: maxConcurrent,
 		maxQueueSize:  maxQueueSize,
 		queue:         make(chan Job, maxQueueSize),
+		stopping:      make(chan struct{}),
 		workerStates:  states,
 	}
 }
@@ -241,6 +245,7 @@ func (q *ScanQueue) Stop() {
 		// Already closed.
 		return
 	}
+	close(q.stopping)
 
 	logging.Info("Stopping scan queue, waiting for in-flight scans to complete")
 
@@ -253,8 +258,10 @@ func (q *ScanQueue) Stop() {
 		cancelFn()
 	}
 
-	// Close the channel so workers drain remaining items and exit.
+	// Close the channel once all concurrent submissions have left their select.
+	q.submitMu.Lock()
 	close(q.queue)
+	q.submitMu.Unlock()
 
 	// Wait for all workers to finish.
 	q.wg.Wait()
@@ -272,36 +279,20 @@ func (q *ScanQueue) Stop() {
 // Submit enqueues a job for execution by the worker pool.
 // It returns ErrQueueClosed if the queue has been shut down, or ErrQueueFull
 // if the queue is at capacity. Submit is non-blocking.
-func (q *ScanQueue) Submit(job Job) (retErr error) {
+func (q *ScanQueue) Submit(job Job) error {
+	q.submitMu.RLock()
+	defer q.submitMu.RUnlock()
 	if q.closed.Load() {
-		q.totalRejected.Add(1)
-		metrics.IncrementScansRejectedPrometheus("queue_closed")
-		return ErrQueueClosed
+		return q.rejectClosed()
 	}
 
 	if job == nil {
 		return fmt.Errorf("job must not be nil")
 	}
 
-	// Guard against a send on a closed channel: Stop() may close q.queue
-	// between the closed.Load() check above and the channel send below.
-	// Recover converts the resulting panic into ErrQueueClosed.
-	defer func() {
-		if r := recover(); r != nil {
-			q.totalRejected.Add(1)
-			metrics.IncrementScansRejectedPrometheus("queue_closed")
-			retErr = ErrQueueClosed
-		}
-	}()
-
 	select {
 	case q.queue <- job:
-		q.totalSubmitted.Add(1)
-		q.updateQueueDepthMetric()
-		logging.Debug("Job submitted to queue",
-			"job_id", job.ID(),
-			"job_type", job.Type(),
-			"queue_depth", len(q.queue))
+		q.recordSubmission(job)
 		return nil
 	default:
 		q.totalRejected.Add(1)
@@ -313,6 +304,47 @@ func (q *ScanQueue) Submit(job Job) (retErr error) {
 			"max_queue_size", q.maxQueueSize)
 		return ErrQueueFull
 	}
+}
+
+// SubmitWait enqueues job once capacity is available, until ctx is canceled or
+// the queue stops. A full queue does not reject the job while it waits.
+func (q *ScanQueue) SubmitWait(ctx context.Context, job Job) error {
+	q.submitMu.RLock()
+	defer q.submitMu.RUnlock()
+	if q.closed.Load() {
+		return q.rejectClosed()
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if job == nil {
+		return fmt.Errorf("job must not be nil")
+	}
+	select {
+	case <-q.stopping:
+		return q.rejectClosed()
+	case <-ctx.Done():
+		return ctx.Err()
+	case q.queue <- job:
+		q.recordSubmission(job)
+		return nil
+	}
+}
+
+// Done is closed when the queue starts shutting down.
+func (q *ScanQueue) Done() <-chan struct{} { return q.stopping }
+
+func (q *ScanQueue) rejectClosed() error {
+	q.totalRejected.Add(1)
+	metrics.IncrementScansRejectedPrometheus("queue_closed")
+	return ErrQueueClosed
+}
+
+func (q *ScanQueue) recordSubmission(job Job) {
+	q.totalSubmitted.Add(1)
+	q.updateQueueDepthMetric()
+	logging.Debug("Job submitted to queue",
+		"job_id", job.ID(), "job_type", job.Type(), "queue_depth", len(q.queue))
 }
 
 // Stats returns a snapshot of the current queue statistics.
