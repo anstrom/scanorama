@@ -724,12 +724,15 @@ func (s *SmartScanService) stageWithProfile(ctx context.Context, host *db.Host, 
 		profile, err := s.profileManager.SelectBestProfile(ctx, host)
 		if err == nil && profile != nil {
 			profileID := profile.ID
+			opts := parseProfileOptions(profile.Options)
 			return &ScanStage{
-				Stage:     stage,
-				ScanType:  profile.ScanType,
-				Ports:     profile.Ports,
-				ProfileID: &profileID,
-				Reason:    fmt.Sprintf("%s %q", profileReason[stage], profile.Name),
+				Stage:       stage,
+				ScanType:    profile.ScanType,
+				Ports:       profile.Ports,
+				OSDetection: profileOSDetection(profile, opts),
+				ProfileID:   &profileID,
+				Reason:      fmt.Sprintf("%s %q", profileReason[stage], profile.Name),
+				runOptions:  runOptionsFromProfile(profile, opts),
 			}
 		}
 	}

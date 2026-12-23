@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/scanning"
 )
 
 // Profile option keys, as the profile API stores them in scan_profiles.options.
@@ -42,6 +43,22 @@ func applyProfileDefaults(input db.CreateScanInput, profile *db.ScanProfile) db.
 	}
 	input.RunOptions = runOptionsFromProfile(profile, opts)
 	return input
+}
+
+// ProfileScanConfig returns the nmap configuration for scanning target with
+// profile: the same one a scan created from the profile through the API gets.
+// It has no ScanID; the caller decides which job row the scan is stored under.
+func ProfileScanConfig(profile *db.ScanProfile, target string) *scanning.ScanConfig {
+	input := applyProfileDefaults(db.CreateScanInput{}, profile)
+	cfg := scanning.ConfigFromScan(&db.Scan{
+		Targets:    []string{target},
+		Ports:      input.Ports,
+		ScanType:   input.ScanType,
+		Options:    map[string]interface{}{profileOptOSDetection: input.OSDetection},
+		RunOptions: input.RunOptions,
+	}, "")
+	cfg.ScanID = nil
+	return cfg
 }
 
 // profileOSDetection returns the profile's os_detection option. A profile
