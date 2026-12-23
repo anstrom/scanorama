@@ -1,6 +1,7 @@
 # Containers for the "Integration Tests (services)" job in main.yml. They are
 # started in a step rather than as job `services:`, which are pulled before any
-# step can add a registry mirror (.github/actions/docker-mirror).
+# step can add a registry mirror (.github/actions/docker-mirror). The tests
+# skip a service they cannot reach on its published port.
 services:
   postgres:
     image: postgres:18-alpine
@@ -20,7 +21,7 @@ services:
   redis:
     image: redis:8-alpine
     ports:
-      - "6379:6379"
+      - "8379:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 2s
@@ -30,6 +31,7 @@ services:
   nginx:
     image: nginx:alpine
     ports:
+      - "80:80" # TestRunScanWithDB_IntegrationTest
       - "8080:80"
     healthcheck:
       test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:80"]
