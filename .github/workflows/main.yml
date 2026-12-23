@@ -37,6 +37,10 @@ jobs:
             steps.filter.outputs.contribution_count == steps.filter.outputs.all_count }}
       frontend: ${{ steps.force.outputs.all == 'true' || steps.filter.outputs.frontend == 'true' }}
       docs: ${{ steps.force.outputs.all == 'true' || steps.filter.outputs.docs == 'true' }}
+      # Not on tags: the release itself follows.
+      release: >-
+        ${{ github.event_name == 'workflow_dispatch' ||
+            (!startsWith(github.ref, 'refs/tags/') && steps.filter.outputs.release == 'true') }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -84,6 +88,16 @@ jobs:
             frontend:
               - 'frontend/**'
               - '.github/workflows/**'
+            # What a release is built from, apart from the code.
+            release:
+              - '.goreleaser.yml'
+              - 'Dockerfile.goreleaser'
+              - 'deploy/**'
+              - 'Makefile' # GoReleaser runs make ui
+              - '.nvmrc'
+              - 'scripts/check-release-permissions.sh'
+              - '.github/workflows/**'
+              - '.github/actions/**'
             # Everything that can change the output of make docs.
             docs:
               - '**/*.go'
@@ -269,6 +283,34 @@ jobs:
             echo "  frontend/src/api/types.ts"
             exit 1
           fi
+
+  # A release only runs on a tag, so without this job a mistake in its
+  # configuration first shows when a release fails. Builds everything a release
+  # publishes (archives, packages, container images) and publishes nothing.
+  release-dry-run:
+    name: Release Dry Run
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: [changes]
+    if: needs.changes.outputs.release == 'true'
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Check the permissions release.yml grants
+        run: scripts/check-release-permissions.sh
+
+      - name: Set up the release toolchain
+        uses: ./.github/actions/release-setup
+
+      - name: Build a snapshot release
+        uses: goreleaser/goreleaser-action@v7
+        with:
+          distribution: goreleaser
+          version: "~> v2"
+          args: release --snapshot --clean
 
   # Stage 2: Unit Tests (fast tests, no external dependencies)
   unit-tests:
@@ -618,6 +660,7 @@ jobs:
       - code-quality
       - semgrep
       - swagger-drift
+      - release-dry-run
       - unit-tests
       - frontend-tests
       - integration-tests-nodb
