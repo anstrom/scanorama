@@ -505,6 +505,7 @@ jobs:
             github.com/anstrom/scanorama/internal/auth \
             github.com/anstrom/scanorama/internal/daemon \
             github.com/anstrom/scanorama/internal/db \
+            github.com/anstrom/scanorama/internal/discovery \
             github.com/anstrom/scanorama/internal/enrichment \
             github.com/anstrom/scanorama/internal/profiles \
             github.com/anstrom/scanorama/internal/scheduler \
