@@ -3,6 +3,7 @@ package api
 import (
 	"bufio"
 	"fmt"
+	"mime"
 	"net"
 	"net/http"
 	"time"
@@ -143,10 +144,13 @@ func (s *Server) contentTypeMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == httpMethodPOST || r.Method == httpMethodPUT {
 			contentType := r.Header.Get("Content-Type")
-			if contentType != "" && contentType != contentTypeJSON {
-				s.writeError(w, r, http.StatusUnsupportedMediaType,
-					fmt.Errorf("unsupported content type: %s", contentType))
-				return
+			if contentType != "" {
+				mediaType, _, err := mime.ParseMediaType(contentType)
+				if err != nil || mediaType != contentTypeJSON {
+					s.writeError(w, r, http.StatusUnsupportedMediaType,
+						fmt.Errorf("unsupported content type: %s", contentType))
+					return
+				}
 			}
 		}
 		next.ServeHTTP(w, r)
