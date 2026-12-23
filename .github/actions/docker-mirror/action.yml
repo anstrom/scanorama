@@ -1,0 +1,24 @@
+name: Docker Hub mirror
+description: >-
+  Pull Docker Hub images through mirror.gcr.io first. The daemon falls back to
+  Docker Hub by itself when the mirror refuses a request or lacks the image, so
+  one registry's anonymous pull limit does not fail the job. pull.sh covers a
+  mirror that stalls instead.
+runs:
+  using: composite
+  steps:
+    - name: Add the mirror to the Docker daemon
+      shell: bash
+      run: |
+        conf=/etc/docker/daemon.json
+        [ -s "$conf" ] || echo '{}' | sudo install -D -m 0644 /dev/stdin "$conf"
+        jq '."registry-mirrors" = ["https://mirror.gcr.io"]' "$conf" >"$RUNNER_TEMP/daemon.json"
+        sudo install -m 0644 "$RUNNER_TEMP/daemon.json" "$conf"
+        sudo systemctl reload docker
+        for _ in {1..10}; do
+          mirrors=$(docker info --format '{{.RegistryConfig.Mirrors}}')
+          [[ $mirrors == *mirror.gcr.io* ]] && break
+          sleep 1
+        done
+        echo "Registry mirrors: $mirrors"
+        [[ $mirrors == *mirror.gcr.io* ]] || echo "::warning::Docker daemon did not pick up the mirror; pulling from Docker Hub"
