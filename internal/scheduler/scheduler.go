@@ -766,7 +766,7 @@ hostLoop:
 		}
 
 		wg.Add(1)
-		go func(h *db.Host, pID string, ports, scanType, timing string, timeoutSec int) {
+		go func(h *db.Host, pID string, scanConfig *scanning.ScanConfig) {
 			// Releasing the slot and wg.Done are registered first so they run
 			// last (LIFO): a panicked scan is tallied before the caller's
 			// wg.Wait returns and reads the counts.
@@ -784,18 +784,10 @@ hostLoop:
 				osFamily = *h.OSFamily
 			}
 
-			scanConfig := &scanning.ScanConfig{
-				Targets:     []string{h.IPAddress.String()},
-				Ports:       ports,
-				ScanType:    scanType,
-				Timing:      timing,
-				TimeoutSec:  timeoutSec,
-				Concurrency: 1,
-			}
 			identifyHostScan(scanConfig, config, h)
 
 			log.Printf("Scanning host %s (%s) with profile %s (ports: %s, type: %s)",
-				h.IPAddress, osFamily, pID, ports, scanType)
+				h.IPAddress, osFamily, pID, scanConfig.Ports, scanConfig.ScanType)
 
 			result, err := scanning.RunScanWithContext(ctx, scanConfig, s.db)
 			if err != nil {
@@ -807,7 +799,7 @@ hostLoop:
 
 			log.Printf("Completed scan of host %s: %d hosts responded, %d up",
 				h.IPAddress, result.Stats.Total, result.Stats.Up)
-		}(host, profile.ID, profile.Ports, profile.ScanType, profile.Timing, timingToScanTimeout(profile.Timing))
+		}(host, profile.ID, hostScanConfig(profile, host))
 	}
 
 	// Wait for all in-flight scans to finish before returning.
@@ -854,14 +846,7 @@ func (s *Scheduler) processHostsViaQueue(
 			continue
 		}
 
-		scanConfig := &scanning.ScanConfig{
-			Targets:     []string{host.IPAddress.String()},
-			Ports:       profile.Ports,
-			ScanType:    profile.ScanType,
-			Timing:      profile.Timing,
-			TimeoutSec:  timingToScanTimeout(profile.Timing),
-			Concurrency: 1,
-		}
+		scanConfig := hostScanConfig(profile, host)
 		identifyHostScan(scanConfig, config, host)
 
 		jobID := fmt.Sprintf("sched-%s-%s", host.ID, host.IPAddress)
@@ -940,6 +925,15 @@ func waitWithCancel(ctx context.Context, wg *sync.WaitGroup, onDone func()) {
 	case <-ctx.Done():
 		log.Printf("Scan job context canceled while waiting for queued results")
 	}
+}
+
+// hostScanConfig configures a scheduled scan of host with profile. The
+// profile's timing sets the least time the scan is given.
+func hostScanConfig(profile *db.ScanProfile, host *db.Host) *scanning.ScanConfig {
+	cfg := services.ProfileScanConfig(profile, host.IPAddress.String())
+	cfg.Concurrency = 1
+	cfg.TimeoutSec = max(cfg.TimeoutSec, timingToScanTimeout(profile.Timing))
+	return cfg
 }
 
 // timingToScanTimeout converts a profile timing string to a scan timeout in seconds.
