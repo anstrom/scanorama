@@ -5,4 +5,8 @@ package db
 type DiscoveryFilters struct {
 	Status string
 	Method string
+	// Unresolved restricts the list to discoveries that failed in the last 24
+	// hours, leaving out those a user stopped and those that a later completed
+	// discovery of the same network made up for.
+	Unresolved bool
 }

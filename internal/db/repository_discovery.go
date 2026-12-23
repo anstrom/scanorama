@@ -78,17 +78,40 @@ func scanDiscoveryJob(row interface{ Scan(dest ...any) error }) (*DiscoveryJob, 
 	return job, err
 }
 
+// DiscoveryStoppedByUser is the reason recorded on a discovery a user stopped.
+const DiscoveryStoppedByUser = "stopped by user"
+
+// unresolvedDiscoveryCondition selects the jobs DiscoveryFilters.Unresolved
+// describes. Scheduled runs have no started_at; their job is created as they
+// start.
+const unresolvedDiscoveryCondition = `
+		  AND d.status = 'failed'
+		  AND COALESCE(d.completed_at, d.started_at, d.created_at) > NOW() - INTERVAL '24 hours'
+		  AND COALESCE(d.error_message, '') <> '` + DiscoveryStoppedByUser + `'
+		  AND NOT EXISTS (
+			SELECT 1
+			FROM discovery_jobs later
+			WHERE later.status = 'completed'
+			  AND later.network = d.network
+			  AND COALESCE(later.started_at, later.created_at) > COALESCE(d.started_at, d.created_at))`
+
 // ListDiscoveryJobs retrieves discovery jobs with filtering and pagination.
 func (r *DiscoveryRepository) ListDiscoveryJobs(
 	ctx context.Context,
 	filters DiscoveryFilters,
 	offset, limit int,
 ) ([]*DiscoveryJob, int64, error) {
-	countQuery := `
-		SELECT COUNT(*)
-		FROM discovery_jobs
+	where := `
 		WHERE ($1 = '' OR status = $1)
 		  AND ($2 = '' OR method = $2)`
+	if filters.Unresolved {
+		where += unresolvedDiscoveryCondition
+	}
+	// where is built from constants only; the filter values are bound as $1 and $2.
+	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
+	countQuery := `
+		SELECT COUNT(*)
+		FROM discovery_jobs d` + where
 
 	var total int64
 	if err := r.db.QueryRowContext(ctx, countQuery, filters.Status, filters.Method).Scan(&total); err != nil {
@@ -97,9 +120,7 @@ func (r *DiscoveryRepository) ListDiscoveryJobs(
 
 	listQuery := `
 		SELECT ` + discoveryJobColumns + `
-		FROM discovery_jobs
-		WHERE ($1 = '' OR status = $1)
-		  AND ($2 = '' OR method = $2)
+		FROM discovery_jobs d` + where + `
 		ORDER BY created_at DESC
 		LIMIT $3 OFFSET $4`
 

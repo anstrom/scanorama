@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/lib/pq"
@@ -102,6 +103,52 @@ func (r *NetworkRepository) ListExclusions(
 	}
 
 	return exclusions, nil
+}
+
+// ListAllExclusions returns every enabled exclusion, global and per network,
+// ordered by CIDR.
+func (r *NetworkRepository) ListAllExclusions(ctx context.Context) ([]*NetworkExclusion, error) {
+	exclusions := make([]*NetworkExclusion, 0)
+	err := r.db.SelectContext(ctx, &exclusions, `
+		SELECT
+			id, network_id, excluded_cidr::text, reason, enabled,
+			created_at, updated_at, created_by
+		FROM network_exclusions
+		WHERE enabled = true
+		ORDER BY excluded_cidr`)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query exclusions: %w", err)
+	}
+	return exclusions, nil
+}
+
+// RunningDiscoveries returns the start time of the running discovery of each
+// network that has one, by network ID. Scheduled runs do not record when they
+// started; their job is created as they start.
+func (r *NetworkRepository) RunningDiscoveries(ctx context.Context) (map[uuid.UUID]time.Time, error) {
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT network_id, COALESCE(started_at, created_at)
+		FROM discovery_jobs
+		WHERE status = 'running' AND network_id IS NOT NULL
+		  AND COALESCE(started_at, created_at) IS NOT NULL`)
+	if err != nil {
+		return nil, sanitizeDBError("list running discoveries", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	running := make(map[uuid.UUID]time.Time)
+	for rows.Next() {
+		var id uuid.UUID
+		var startedAt time.Time
+		if err := rows.Scan(&id, &startedAt); err != nil {
+			return nil, sanitizeDBError("scan running discovery", err)
+		}
+		running[id] = startedAt
+	}
+	if err := rows.Err(); err != nil {
+		return nil, sanitizeDBError("list running discoveries", err)
+	}
+	return running, nil
 }
 
 // ApplicableExclusions returns the enabled exclusions that apply to a scan or

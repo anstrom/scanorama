@@ -378,6 +378,10 @@ type ScanFilters struct {
 	// HideAutomatic leaves out scans queued by smart scan or a schedule,
 	// keeping those started through the API.
 	HideAutomatic bool
+	// Unresolved restricts the list to scans that failed in the last 24 hours,
+	// leaving out those a user stopped or canceled and those that a later
+	// completed scan of the same targets made up for.
+	Unresolved bool
 	// Search matches a scan's name or targets, case-insensitively.
 	Search    string
 	SortBy    string // column to sort by
