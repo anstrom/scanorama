@@ -3,6 +3,7 @@ package db
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -148,14 +149,7 @@ func TestMigrationFileNamingConvention(t *testing.T) {
 	})
 
 	t.Run("files are sequentially numbered starting from 001", func(t *testing.T) {
-		for i, f := range files {
-			name := strings.TrimSuffix(filepath.Base(f), ".sql")
-			expectedPrefix := strings.ToLower(formatMigrationPrefix(i + 1))
-			actualPrefix := strings.SplitN(name, "_", 2)[0]
-			assert.Equalf(t, expectedPrefix, actualPrefix,
-				"migration at index %d should have prefix %q, got %q (file: %q)",
-				i, expectedPrefix, actualPrefix, f)
-		}
+		assertMigrationSequence(t, files)
 	})
 
 	t.Run("no duplicate numeric prefixes", func(t *testing.T) {
@@ -264,13 +258,13 @@ func sha256hex(s string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// formatMigrationPrefix returns the zero-padded three-digit prefix for the
-// given 1-based sequence number, matching the convention used in migration
-// file names (e.g. 1 → "001", 12 → "012").
-func formatMigrationPrefix(n int) string {
-	return strings.ToLower(string([]byte{
-		byte('0' + n/100),
-		byte('0' + (n/10)%10),
-		byte('0' + n%10),
-	}))
+// assertMigrationSequence checks that the sorted migration files are numbered
+// 001_, 002_ and so on, without gaps or repeats.
+func assertMigrationSequence(t *testing.T, files []string) {
+	t.Helper()
+	for i, file := range files {
+		name := filepath.Base(file)
+		prefix := fmt.Sprintf("%03d_", i+1)
+		assert.Truef(t, strings.HasPrefix(name, prefix), "migration %q should start with %q", name, prefix)
+	}
 }

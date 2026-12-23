@@ -73,21 +73,7 @@ func TestMigrationSystem(t *testing.T) {
 			t.Fatal("No migration files found")
 		}
 
-		// Validate migration files follow proper numbering convention
-		// Should be sequential starting from 001_
-		for i, file := range files {
-			migrationName := strings.TrimSuffix(filepath.Base(file), ".sql")
-			expectedPrefix := fmt.Sprintf("%03d_", i+1)
-			if !strings.HasPrefix(migrationName, expectedPrefix) {
-				t.Errorf("Migration file %d should start with '%s', got: %s", i+1, expectedPrefix, migrationName)
-			}
-
-			// Validate migration name format (number_description)
-			parts := strings.SplitN(migrationName, "_", 2)
-			if len(parts) < 2 {
-				t.Errorf("Migration file '%s' should follow format 'NNN_description'", migrationName)
-			}
-		}
+		assertMigrationSequence(t, files)
 
 		// Validate each migration file can be read
 		for _, file := range files {
@@ -131,16 +117,7 @@ func TestMigrationSystem(t *testing.T) {
 			}
 		}
 
-		// Validate migration naming convention (should start with numbers)
-		for i, file := range files {
-			migrationName := strings.TrimSuffix(filepath.Base(file), ".sql")
-			expectedPrefix := fmt.Sprintf("%03d_", i+1)
-			if !strings.HasPrefix(migrationName, expectedPrefix) {
-				t.Errorf("Migration %d should start with '%s', got: %s", i+1, expectedPrefix, migrationName)
-			}
-		}
-
-		t.Logf("Successfully validated %d migrations with proper numbering", len(applied))
+		t.Logf("Successfully applied %d migrations", len(applied))
 	})
 
 	t.Run("migration_idempotency", func(t *testing.T) {
