@@ -140,9 +140,11 @@ func TestHostHandler_SetDeviceType_BadRequest(t *testing.T) {
 		{"wrong json type", uuid.NewString(), `{"device_type":5}`},
 		{"unknown field", uuid.NewString(), `{"device_type":"nas","extra":1}`},
 		{"not an object", uuid.NewString(), `["nas"]`},
-		{"confirm with a type", uuid.NewString(), `{"confirm":true,"device_type":"nas"}`},
-		{"confirm with a reason", uuid.NewString(), `{"confirm":true,"reason":"why"}`},
-		{"confirm false", uuid.NewString(), `{"confirm":false}`},
+		{"confirm without a type", uuid.NewString(), `{"confirm":true}`},
+		{"confirm with null", uuid.NewString(), `{"confirm":true,"device_type":null}`},
+		{"confirm an unknown name", uuid.NewString(), `{"confirm":true,"device_type":"toaster"}`},
+		{"confirm with a reason", uuid.NewString(), `{"confirm":true,"device_type":"nas","reason":"why"}`},
+		{"confirm not a boolean", uuid.NewString(), `{"confirm":"yes","device_type":"nas"}`},
 		{"reason without a type", uuid.NewString(), `{"device_type":null,"reason":"why"}`},
 		{"reason not a string", uuid.NewString(), `{"device_type":"nas","reason":5}`},
 		{"reason too long", uuid.NewString(), `{"device_type":"nas","reason":"` + strings.Repeat("x", 501) + `"}`},
@@ -282,14 +284,14 @@ func TestHostHandler_SetDeviceType_Confirm(t *testing.T) {
 	defer ctrl.Finish()
 
 	hostID := uuid.New()
-	store.EXPECT().ConfirmDeviceType(gomock.Any(), hostID).Return(&db.Host{
+	store.EXPECT().ConfirmDeviceType(gomock.Any(), hostID, devicetype.NAS).Return(&db.Host{
 		ID: hostID, IPAddress: db.IPAddr{IP: net.ParseIP("192.168.1.21")},
 		DeviceType: strPtr("nas"), DeviceTypeSource: strPtr("confirmed"),
 		DeviceTypeEvidence: db.JSONB(`[{"source":"vendor","detail":"Synology","points":60}]`),
 	}, nil)
 
 	w := httptest.NewRecorder()
-	h.SetDeviceType(w, deviceTypeRequest(t, hostID.String(), `{"confirm":true}`))
+	h.SetDeviceType(w, deviceTypeRequest(t, hostID.String(), `{"confirm":true,"device_type":"nas"}`))
 
 	require.Equal(t, http.StatusOK, w.Code)
 	var raw map[string]any
@@ -315,10 +317,10 @@ func TestHostHandler_SetDeviceType_ConfirmErrors(t *testing.T) {
 			h, store, ctrl := newHostHandlerWithMock(t)
 			defer ctrl.Finish()
 			hostID := uuid.New()
-			store.EXPECT().ConfirmDeviceType(gomock.Any(), hostID).Return(nil, tc.err)
+			store.EXPECT().ConfirmDeviceType(gomock.Any(), hostID, devicetype.NAS).Return(nil, tc.err)
 
 			w := httptest.NewRecorder()
-			h.SetDeviceType(w, deviceTypeRequest(t, hostID.String(), `{"confirm":true}`))
+			h.SetDeviceType(w, deviceTypeRequest(t, hostID.String(), `{"confirm":true,"device_type":"nas"}`))
 			assert.Equal(t, tc.want, w.Code)
 		})
 	}

@@ -88,10 +88,20 @@ export function OSEditor({
     toast.success(
       os === "automatic"
         ? "OS is detected automatically again."
-        : os === "confirm"
+        : "confirm" in os
           ? "OS confirmed."
           : "OS set manually.",
     );
+  }
+
+  /** Sends the OS as shown, so one a scan has changed meanwhile is not confirmed. */
+  function confirmShown(shownFamily: string) {
+    return save({
+      confirm: true,
+      family: shownFamily,
+      name: name ?? undefined,
+      version: version ?? undefined,
+    });
   }
 
   if (editing && canEdit) {
@@ -174,7 +184,7 @@ export function OSEditor({
                   what="OS"
                   confirmed={confirmed}
                   disabled={!canEdit || isPending}
-                  onChange={(on) => void save(on ? "confirm" : "automatic")}
+                  onChange={(on) => void (on ? confirmShown(family) : save("automatic"))}
                 />
               )}
               {manual && (

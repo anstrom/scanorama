@@ -23,6 +23,14 @@ type ManualOS struct {
 	Reason  string
 }
 
+// SeenOS is the detected OS a user looked at when confirming it, as the API
+// returned it. An empty field means the host had none.
+type SeenOS struct {
+	Family  string
+	Name    string
+	Version string
+}
+
 // OS override statements, shared by the single-host and bulk paths.
 const (
 	// keepDetectedOSSQL is the os_details a user's decision on the OS leaves,
@@ -53,13 +61,15 @@ const (
 		    os_family = $2, os_name = NULLIF($3, ''), os_version = NULLIF($4, ''), os_source = 'manual',
 		    os_confidence = NULL
 		WHERE id = ANY($1::uuid[])`
-	// confirmOSSQL marks the detected OS as confirmed. A manual OS replaced
-	// the detected one, so there is nothing to confirm.
+	// confirmOSSQL marks the detected OS as confirmed, if it is still the one
+	// the user saw ($2 to $4): a scan may have replaced it since. A manual OS
+	// replaced the detected one, so there is nothing to confirm.
 	confirmOSSQL = `
 		UPDATE hosts
 		SET os_details = ` + keepDetectedOSSQL + `,
 		    os_source = 'confirmed', os_confidence = NULL
-		WHERE id = $1 AND COALESCE(os_family, '') <> '' AND os_source IS DISTINCT FROM 'manual'`
+		WHERE id = $1 AND os_family <> '' AND os_source IS DISTINCT FROM 'manual'
+		  AND os_family = $2 AND COALESCE(os_name, '') = $3 AND COALESCE(os_version, '') = $4`
 	// clearManualOSSQL hands a manual or confirmed OS back to detection: the values
 	// come from nmap's last match in os_details, or stay empty until the
 	// next scan when it recorded none, and the reason is dropped. Detected
@@ -97,9 +107,10 @@ func (r *HostRepository) SetManualOS(ctx context.Context, hostID uuid.UUID, os *
 
 // ConfirmOS marks a host's detected OS as confirmed by a user. Later scans keep
 // it, and SetManualOS with a nil OS hands it back to detection. Returns the
-// updated host, or a conflict when the host has no detected OS.
-func (r *HostRepository) ConfirmOS(ctx context.Context, hostID uuid.UUID) (*Host, error) {
-	res, err := r.db.ExecContext(ctx, confirmOSSQL, hostID)
+// updated host, or a conflict when the host has no detected OS or no longer the
+// one the user saw.
+func (r *HostRepository) ConfirmOS(ctx context.Context, hostID uuid.UUID, seen SeenOS) (*Host, error) {
+	res, err := r.db.ExecContext(ctx, confirmOSSQL, hostID, seen.Family, seen.Name, seen.Version)
 	if err != nil {
 		return nil, sanitizeDBError("confirm os", err)
 	}
@@ -108,10 +119,14 @@ func (r *HostRepository) ConfirmOS(ctx context.Context, hostID uuid.UUID) (*Host
 		return nil, fmt.Errorf("confirm os: rows affected: %w", err)
 	}
 	if n == 0 {
-		if _, err := r.GetHost(ctx, hostID); err != nil {
+		host, err := r.GetHost(ctx, hostID)
+		if err != nil {
 			return nil, err
 		}
-		return nil, errors.ErrConflictWithReason("host", "it has no detected OS to confirm")
+		if host.OSFamily == nil || *host.OSFamily == "" || (host.OSSource != nil && *host.OSSource == osSourceManual) {
+			return nil, errors.ErrConflictWithReason("host", "it has no detected OS to confirm")
+		}
+		return nil, errors.ErrConflictWithReason("host", "its OS has changed; check the new one before confirming it")
 	}
 	r.reclassifyAfterOSChange(ctx, hostID)
 	return r.GetHost(ctx, hostID)

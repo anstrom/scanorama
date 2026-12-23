@@ -107,7 +107,7 @@ func TestConfirmOS_DBError(t *testing.T) {
 	db, mock := newMockDB(t)
 	mock.ExpectExec(`os_source = 'confirmed'`).WillReturnError(sql.ErrConnDone)
 
-	_, err := NewHostRepository(db).ConfirmOS(context.Background(), uuid.New())
+	_, err := NewHostRepository(db).ConfirmOS(context.Background(), uuid.New(), SeenOS{Family: "Linux"})
 	require.Error(t, err)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }

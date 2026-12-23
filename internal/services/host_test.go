@@ -30,8 +30,8 @@ type mockHostRepo struct {
 	reclassifyFn        func(ctx context.Context, id uuid.UUID) error
 	bulkSetTypeFn       func(ctx context.Context, ids []uuid.UUID, t *devicetype.Type, reason string) (int64, error)
 	setOSFn             func(ctx context.Context, id uuid.UUID, os *db.ManualOS) (*db.Host, error)
-	confirmOSFn         func(context.Context, uuid.UUID) (*db.Host, error)
-	confirmDeviceTypeFn func(context.Context, uuid.UUID) (*db.Host, error)
+	confirmOSFn         func(context.Context, uuid.UUID, db.SeenOS) (*db.Host, error)
+	confirmDeviceTypeFn func(context.Context, uuid.UUID, devicetype.Type) (*db.Host, error)
 	listHostIDsFn       func(ctx context.Context, filters *db.HostFilters, limit int) ([]uuid.UUID, error)
 	bulkSetOSFn         func(ctx context.Context, ids []uuid.UUID, os *db.ManualOS) (int64, error)
 	deleteHostFn        func(ctx context.Context, id uuid.UUID) error
@@ -133,12 +133,14 @@ func (m *mockHostRepo) SetManualOS(ctx context.Context, id uuid.UUID, os *db.Man
 	return m.setOSFn(ctx, id, os)
 }
 
-func (m *mockHostRepo) ConfirmDeviceType(ctx context.Context, id uuid.UUID) (*db.Host, error) {
-	return m.confirmDeviceTypeFn(ctx, id)
+func (m *mockHostRepo) ConfirmDeviceType(
+	ctx context.Context, id uuid.UUID, seen devicetype.Type,
+) (*db.Host, error) {
+	return m.confirmDeviceTypeFn(ctx, id, seen)
 }
 
-func (m *mockHostRepo) ConfirmOS(ctx context.Context, id uuid.UUID) (*db.Host, error) {
-	return m.confirmOSFn(ctx, id)
+func (m *mockHostRepo) ConfirmOS(ctx context.Context, id uuid.UUID, seen db.SeenOS) (*db.Host, error) {
+	return m.confirmOSFn(ctx, id, seen)
 }
 
 func (m *mockHostRepo) BulkSetOS(ctx context.Context, ids []uuid.UUID, os *db.ManualOS) (int64, error) {
@@ -1054,11 +1056,13 @@ func TestHostService_ListHostIDs(t *testing.T) {
 func TestHostService_ConfirmOS(t *testing.T) {
 	id := uuid.New()
 	want := &db.Host{ID: id}
-	repo := &mockHostRepo{confirmOSFn: func(_ context.Context, got uuid.UUID) (*db.Host, error) {
+	seen := db.SeenOS{Family: "Linux", Name: "Linux 5.4", Version: "5.4"}
+	repo := &mockHostRepo{confirmOSFn: func(_ context.Context, got uuid.UUID, gotOS db.SeenOS) (*db.Host, error) {
 		assert.Equal(t, id, got)
+		assert.Equal(t, seen, gotOS)
 		return want, nil
 	}}
-	host, err := NewHostService(repo, slog.Default()).ConfirmOS(context.Background(), id)
+	host, err := NewHostService(repo, slog.Default()).ConfirmOS(context.Background(), id, seen)
 	require.NoError(t, err)
 	assert.Same(t, want, host)
 }
@@ -1066,11 +1070,14 @@ func TestHostService_ConfirmOS(t *testing.T) {
 func TestHostService_ConfirmDeviceType(t *testing.T) {
 	id := uuid.New()
 	want := &db.Host{ID: id}
-	repo := &mockHostRepo{confirmDeviceTypeFn: func(_ context.Context, got uuid.UUID) (*db.Host, error) {
+	repo := &mockHostRepo{confirmDeviceTypeFn: func(
+		_ context.Context, got uuid.UUID, seen devicetype.Type,
+	) (*db.Host, error) {
 		assert.Equal(t, id, got)
+		assert.Equal(t, devicetype.NAS, seen)
 		return want, nil
 	}}
-	host, err := NewHostService(repo, slog.Default()).ConfirmDeviceType(context.Background(), id)
+	host, err := NewHostService(repo, slog.Default()).ConfirmDeviceType(context.Background(), id, devicetype.NAS)
 	require.NoError(t, err)
 	assert.Same(t, want, host)
 }

@@ -5109,7 +5109,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Set a manual device type, which automatic classification never overwrites.\nPass {\"confirm\": true} to confirm the inferred type instead: classification then keeps it\ntoo, and device_type_source is \"confirmed\".\nPass {\"device_type\": null} to clear either and re-run classification.",
+                "description": "Set a manual device type, which automatic classification never overwrites.\nPass \"confirm\": true with the inferred type to confirm it instead: classification then\nkeeps it too, and device_type_source is \"confirmed\".\nPass {\"device_type\": null} to clear either and re-run classification.",
                 "consumes": [
                     "application/json"
                 ],
@@ -5166,7 +5166,7 @@ const docTemplate = `{
                         }
                     },
                     "409": {
-                        "description": "Confirm: the host has no inferred type",
+                        "description": "Confirm: the host has no inferred type, or another one than sent",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -5585,7 +5585,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Set the OS family, name and version by hand. Scans keep a manual OS (they still record\nnmap's match in os_details), and the device type classifier trusts it. Send\n{\"confirm\": true} to confirm the detected OS instead: scans keep it, and os_source is\n\"confirmed\". Send {\"automatic\": true} to restore the last detected OS. The device type is\nreclassified.",
+                "description": "Set the OS family, name and version by hand. Scans keep a manual OS (they still record\nnmap's match in os_details), and the device type classifier trusts it. Send\n\"confirm\": true with the detected family, name and version to confirm them instead: scans\nkeep the OS, and os_source is \"confirmed\". Send {\"automatic\": true} to restore the last\ndetected OS. The device type is reclassified.",
                 "consumes": [
                     "application/json"
                 ],
@@ -5642,7 +5642,7 @@ const docTemplate = `{
                         }
                     },
                     "409": {
-                        "description": "Confirm: the host has no detected OS",
+                        "description": "Confirm: the host has no detected OS, or another one than sent",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -13462,7 +13462,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "confirm": {
-                    "description": "Confirm marks the inferred type as confirmed by the user, instead of\nsetting one. Not with device_type or a reason.",
+                    "description": "Confirm marks the inferred type as confirmed by the user, instead of\nsetting one. Send it with the device_type the user saw; a 409 means\nthe classifier has changed it since. Not with a reason.",
                     "type": "boolean"
                 },
                 "device_type": {
@@ -13705,7 +13705,7 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "confirm": {
-                    "description": "Confirm marks the detected OS as confirmed by the user. Not with any\nother field.",
+                    "description": "Confirm marks the detected OS as confirmed by the user. Send the\nfamily, name and version the user saw (os_family, os_name and\nos_version_detail); a 409 means a scan has changed them since. Not\nwith automatic or a reason.",
                     "type": "boolean"
                 },
                 "family": {
@@ -13723,9 +13723,9 @@ const docTemplate = `{
                     ]
                 },
                 "name": {
-                    "description": "Name is the full OS name, e.g. \"Apple tvOS\".",
+                    "description": "Name is the full OS name, e.g. \"Apple tvOS\"; at most 100 characters\nunless confirm is set.",
                     "type": "string",
-                    "maxLength": 100
+                    "maxLength": 255
                 },
                 "reason": {
                     "description": "Reason says why the OS was chosen; it is kept with the manual OS and\nreturned as os_reason. Not with automatic.",
@@ -15971,6 +15971,7 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "manual_affected": {
+                    "description": "ManualAffected counts the affected hosts whose device type a user set or\nconfirmed.",
                     "type": "integer"
                 },
                 "unrelated_affected": {
@@ -16011,6 +16012,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "manual": {
+                    "description": "Manual is true when a user set or confirmed the host's device type.",
                     "type": "boolean"
                 },
                 "match": {
@@ -16157,6 +16159,7 @@ const docTemplate = `{
                     "format": "uuid"
                 },
                 "manual": {
+                    "description": "Manual is true when a user set or confirmed the host's device type.",
                     "type": "boolean"
                 }
             }

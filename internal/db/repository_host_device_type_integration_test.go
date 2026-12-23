@@ -210,7 +210,7 @@ func TestHostRepository_ConfirmDeviceType(t *testing.T) {
 		_, _ = db.ExecContext(context.Background(), `DELETE FROM hosts WHERE ip_address = $1::inet`, ipStr)
 	})
 
-	_, err := repo.ConfirmDeviceType(ctx, uuid.New())
+	_, err := repo.ConfirmDeviceType(ctx, uuid.New(), devicetype.NAS)
 	assert.True(t, errors.IsNotFound(err), "unknown host: %v", err)
 
 	vendor := "Synology Incorporated"
@@ -219,11 +219,20 @@ func TestHostRepository_ConfirmDeviceType(t *testing.T) {
 	}))
 	stored, err := repo.GetByIP(ctx, ip)
 	require.NoError(t, err)
-	_, err = repo.ConfirmDeviceType(ctx, stored.ID)
+	_, err = repo.ConfirmDeviceType(ctx, stored.ID, devicetype.NAS)
 	assert.True(t, errors.IsConflict(err), "not classified yet: %v", err)
+	assert.ErrorContains(t, err, "no inferred device type")
 
 	require.NoError(t, repo.RefreshDeviceType(ctx, stored.ID))
-	got, err := repo.ConfirmDeviceType(ctx, stored.ID)
+	// The user saw another type, and a refresh has replaced it since.
+	_, err = repo.ConfirmDeviceType(ctx, stored.ID, devicetype.Server)
+	assert.True(t, errors.IsConflict(err), "nas is stored, not server: %v", err)
+	assert.ErrorContains(t, err, "has changed")
+	got, err := repo.GetHost(ctx, stored.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "inferred", *got.DeviceTypeSource, "a stale confirmation changes nothing")
+
+	got, err = repo.ConfirmDeviceType(ctx, stored.ID, devicetype.NAS)
 	require.NoError(t, err)
 	assert.Equal(t, "nas", *got.DeviceType)
 	assert.Equal(t, "confirmed", *got.DeviceTypeSource)
@@ -242,15 +251,19 @@ func TestHostRepository_ConfirmDeviceType(t *testing.T) {
 	require.Len(t, listed, 1)
 	assert.Equal(t, "nas", *listed[0].DeviceType, "inference must not overwrite a confirmed type")
 
+	// Clearing the confirmation re-runs the classifier on the current signals.
+	got, err = repo.SetManualDeviceType(ctx, stored.ID, nil, "")
+	require.NoError(t, err)
+	assert.Equal(t, "camera", *got.DeviceType)
+	assert.Equal(t, "inferred", *got.DeviceTypeSource)
+	assert.NotNil(t, got.DeviceTypeConfidence)
+	assert.Contains(t, string(got.DeviceTypeEvidence), "Hikvision")
+
 	camera := devicetype.Camera
 	_, err = repo.SetManualDeviceType(ctx, stored.ID, &camera, "")
 	require.NoError(t, err)
-	_, err = repo.ConfirmDeviceType(ctx, stored.ID)
+	_, err = repo.ConfirmDeviceType(ctx, stored.ID, camera)
 	assert.True(t, errors.IsConflict(err), "a manual type is not an inferred one: %v", err)
-
-	got, err = repo.SetManualDeviceType(ctx, stored.ID, nil, "")
-	require.NoError(t, err)
-	assert.Equal(t, "inferred", *got.DeviceTypeSource)
 }
 
 // TestConfirmedDeviceTypeMigration pins migration 078: a type confirmed before

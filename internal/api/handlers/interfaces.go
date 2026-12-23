@@ -97,11 +97,11 @@ type HostServicer interface {
 	UpdateHost(ctx context.Context, id uuid.UUID, input db.UpdateHostInput) (*db.Host, error)
 	UpdateCustomName(ctx context.Context, id uuid.UUID, name *string) (*db.Host, error)
 	SetDeviceType(ctx context.Context, id uuid.UUID, t *devicetype.Type, reason string) (*db.Host, error)
-	ConfirmDeviceType(ctx context.Context, id uuid.UUID) (*db.Host, error)
+	ConfirmDeviceType(ctx context.Context, id uuid.UUID, seen devicetype.Type) (*db.Host, error)
 	ReclassifyDeviceType(ctx context.Context, id uuid.UUID) (*db.Host, error)
 	BulkSetDeviceType(ctx context.Context, ids []uuid.UUID, t *devicetype.Type, reason string) (int64, error)
 	SetOS(ctx context.Context, id uuid.UUID, os *db.ManualOS) (*db.Host, error)
-	ConfirmOS(ctx context.Context, id uuid.UUID) (*db.Host, error)
+	ConfirmOS(ctx context.Context, id uuid.UUID, seen db.SeenOS) (*db.Host, error)
 	ListHostIDs(ctx context.Context, filters *db.HostFilters, limit int) ([]uuid.UUID, error)
 	BulkSetOS(ctx context.Context, ids []uuid.UUID, os *db.ManualOS) (int64, error)
 	DeleteHost(ctx context.Context, id uuid.UUID) error

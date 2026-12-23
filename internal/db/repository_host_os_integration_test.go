@@ -241,16 +241,33 @@ func TestHostRepository_ConfirmOS(t *testing.T) {
 		_, _ = db.ExecContext(context.Background(), `DELETE FROM hosts WHERE ip_address = $1::inet`, ipStr)
 	})
 
-	_, err := repo.ConfirmOS(ctx, uuid.New())
+	linux := SeenOS{Family: "Linux", Name: "Linux 5.4"}
+	_, err := repo.ConfirmOS(ctx, uuid.New(), linux)
 	assert.True(t, errors.IsNotFound(err), "unknown host: %v", err)
 
 	h, err := repo.UpsertForScan(ctx, ip, HostStatusUp, "")
 	require.NoError(t, err)
-	_, err = repo.ConfirmOS(ctx, h.ID)
+	_, err = repo.ConfirmOS(ctx, h.ID, linux)
 	assert.True(t, errors.IsConflict(err), "no detected OS yet: %v", err)
+	assert.ErrorContains(t, err, "no detected OS")
 
+	// The user saw Linux 4.x, and a scan has replaced it since.
 	scanReportsOS(t, repo, ip, "Linux", "Linux 5.4")
-	got, err := repo.ConfirmOS(ctx, h.ID)
+	for _, stale := range []SeenOS{
+		{Family: "Linux", Name: "Linux 4.x"},
+		{Family: "BSD", Name: "Linux 5.4"},
+		{Family: "Linux", Name: "Linux 5.4", Version: "5.X"},
+		{Family: "Linux"},
+	} {
+		_, err = repo.ConfirmOS(ctx, h.ID, stale)
+		assert.True(t, errors.IsConflict(err), "%+v is not the stored OS: %v", stale, err)
+		assert.ErrorContains(t, err, "has changed")
+	}
+	got, err := repo.GetHost(ctx, h.ID)
+	require.NoError(t, err)
+	assert.Nil(t, got.OSSource, "a stale confirmation changes nothing")
+
+	got, err = repo.ConfirmOS(ctx, h.ID, linux)
 	require.NoError(t, err)
 	require.NotNil(t, got.OSSource)
 	assert.Equal(t, "confirmed", *got.OSSource)
@@ -258,7 +275,7 @@ func TestHostRepository_ConfirmOS(t *testing.T) {
 	assert.Nil(t, got.OSConfidence)
 
 	// Confirming twice changes nothing.
-	got, err = repo.ConfirmOS(ctx, h.ID)
+	got, err = repo.ConfirmOS(ctx, h.ID, linux)
 	require.NoError(t, err)
 	assert.Equal(t, "confirmed", *got.OSSource)
 
@@ -272,12 +289,12 @@ func TestHostRepository_ConfirmOS(t *testing.T) {
 	got, err = repo.SetManualOS(ctx, h.ID, &ManualOS{Family: "Linux", Name: "Debian"})
 	require.NoError(t, err)
 	assert.Equal(t, "manual", *got.OSSource, "editing a confirmed OS makes it manual")
-	_, err = repo.ConfirmOS(ctx, h.ID)
+	_, err = repo.ConfirmOS(ctx, h.ID, SeenOS{Family: "Linux", Name: "Debian"})
 	assert.True(t, errors.IsConflict(err), "a manual OS is not a detected one: %v", err)
 
 	_, err = repo.SetManualOS(ctx, h.ID, nil)
 	require.NoError(t, err)
-	_, err = repo.ConfirmOS(ctx, h.ID)
+	_, err = repo.ConfirmOS(ctx, h.ID, SeenOS{Family: "Embedded", Name: "Microsoft Xbox One"})
 	require.NoError(t, err)
 	got, err = repo.SetManualOS(ctx, h.ID, nil)
 	require.NoError(t, err)
