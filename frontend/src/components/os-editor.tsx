@@ -9,7 +9,7 @@ import { controlStyles } from "../lib/table-styles";
 import { OS_FAMILIES, isOSFamily } from "../lib/os-families";
 import { MetaRow } from "../routes/hosts/meta-row";
 import { Button } from "./button";
-import { ConfirmedCheckbox } from "./confirmed-checkbox";
+import { ConfirmControl } from "./confirm-control";
 import { useToast } from "./toast-provider";
 
 /** nmap's last OS match, kept while the OS is manual or confirmed. */
@@ -40,8 +40,8 @@ function describeDetected(d: DetectedOS): string {
 }
 
 /**
- * Shows a host's OS and lets the user set it by hand, or tick "Confirmed" when
- * the detected one is right. Scans keep a manual and a confirmed OS;
+ * Shows a host's OS and lets the user set it by hand, or confirm the detected
+ * one. Scans keep a manual and a confirmed OS;
  * "Automatic", or clearing the tick, hands it back to detection and restores
  * nmap's last match.
  */
@@ -180,11 +180,12 @@ export function OSEditor({
             <span className="flex items-center gap-2">
               {family}
               {(confirmed || (canEdit && !manual)) && (
-                <ConfirmedCheckbox
+                <ConfirmControl
                   what="OS"
                   confirmed={confirmed}
                   disabled={!canEdit || isPending}
-                  onChange={(on) => void (on ? confirmShown(family) : save("automatic"))}
+                  onConfirm={() => void confirmShown(family)}
+                  onClear={() => void save("automatic")}
                 />
               )}
               {manual && (

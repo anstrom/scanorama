@@ -12,7 +12,7 @@ import {
   isDeviceType,
   toDeviceType,
 } from "../lib/device-types";
-import { ConfirmedCheckbox } from "./confirmed-checkbox";
+import { ConfirmControl } from "./confirm-control";
 import { DeviceTypeBadge } from "./device-type-badge";
 import { useToast } from "./toast-provider";
 
@@ -53,7 +53,7 @@ interface DeviceTypeEditorProps {
 /**
  * Shows a host's device type and lets the user override it. Choosing
  * "Automatic" clears a manual override so the classifier takes over again.
- * Ticking "Confirmed" keeps the inferred type; clearing the tick hands it back.
+ * "Confirm" keeps the inferred type; clearing the "Confirmed" tick hands it back.
  */
 export function DeviceTypeEditor({
   hostId,
@@ -120,11 +120,12 @@ export function DeviceTypeEditor({
       <div className="flex items-center gap-2">
         <DeviceTypeBadge type={type} source={source} confidence={confidence} />
         {(confirmed || canConfirm) && (
-          <ConfirmedCheckbox
+          <ConfirmControl
             what="Device type"
             confirmed={confirmed}
             disabled={!canSet || isPending || isReclassifying}
-            onChange={(on) => void (on ? handleConfirm() : save(AUTOMATIC))}
+            onConfirm={() => void handleConfirm()}
+            onClear={() => void save(AUTOMATIC)}
           />
         )}
         {canSet && (
