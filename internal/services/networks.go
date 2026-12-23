@@ -12,11 +12,13 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/logging"
 )
 
 // NetworkService manages network configuration and exclusions.
 type NetworkService struct {
-	repo *db.NetworkRepository
+	repo      *db.NetworkRepository
+	scheduler ScheduleReloader
 }
 
 // NewNetworkService creates a new network service.
@@ -24,6 +26,11 @@ func NewNetworkService(database *db.DB) *NetworkService {
 	return &NetworkService{
 		repo: db.NewNetworkRepository(database),
 	}
+}
+
+// WithScheduler wires the running scheduler to pick up schedule changes after a network is deleted.
+func (s *NetworkService) WithScheduler(scheduler ScheduleReloader) {
+	s.scheduler = scheduler
 }
 
 // NetworkWithExclusions represents a network with its exclusions.
@@ -235,9 +242,19 @@ func validateGatewayIP(gatewayIP string) error {
 	return nil
 }
 
-// DeleteNetwork deletes a network and all its exclusions.
+// DeleteNetwork deletes a network and its exclusions and disables its schedules.
 func (s *NetworkService) DeleteNetwork(ctx context.Context, id uuid.UUID) error {
-	return s.repo.DeleteNetwork(ctx, id)
+	if err := s.repo.DeleteNetwork(ctx, id); err != nil {
+		return err
+	}
+	if s.scheduler != nil {
+		reloadCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), schedulerReloadTimeout)
+		defer cancel()
+		if err := s.scheduler.Reload(reloadCtx); err != nil {
+			logging.Error("Failed to reload the scheduler after deleting a network", "network_id", id, "error", err)
+		}
+	}
+	return nil
 }
 
 // ListNetworks returns all networks with optional filtering.

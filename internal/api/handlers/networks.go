@@ -625,7 +625,8 @@ func (h *NetworkHandler) UpdateNetwork(w http.ResponseWriter, r *http.Request) {
 // DeleteNetwork handles DELETE /api/v1/networks/{id}.
 //
 //	@Summary	Delete network
-//	@Description	Delete a network and its associated exclusions
+//	@Description	Delete a network and its exclusions, cancel pending scans, and disable its schedules.
+//	@Description	Scan history is preserved.
 //	@Tags	Networks
 //	@Param	networkId path string true "Network ID" format(uuid)
 //	@Success	204 "Successfully deleted"

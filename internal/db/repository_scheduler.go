@@ -174,7 +174,7 @@ func (r *SchedulerRepository) UpdateScheduledJobRun(ctx context.Context, jobID u
 	query := `
 		UPDATE scheduled_jobs SET
 			last_run = $1,
-			next_run = $2,
+			next_run = CASE WHEN enabled THEN $2::timestamptz END,
 			last_run_status = $3::text,
 			last_run_duration_ms = $4,
 			last_error = $5,

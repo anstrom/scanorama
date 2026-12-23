@@ -170,7 +170,8 @@ func TestSchedulerRepository_ListEnabledScheduledJobs_Errors(t *testing.T) {
 
 // wantRecordScheduledJobRunSQL is UpdateScheduledJobRun's statement.
 const wantRecordScheduledJobRunSQL = `
-	UPDATE scheduled_jobs SET last_run = $1, next_run = $2, last_run_status = $3::text,
+	UPDATE scheduled_jobs SET last_run = $1, next_run = CASE WHEN enabled THEN $2::timestamptz END,
+	last_run_status = $3::text,
 	last_run_duration_ms = $4, last_error = $5, run_count = run_count + 1,
 	success_count = success_count + CASE WHEN $3 = 'success' THEN 1 ELSE 0 END,
 	error_count = error_count + CASE WHEN $3 = 'failed' THEN 1 ELSE 0 END,

@@ -415,7 +415,7 @@ func (d *ScanDispatcher) buildJob(scan *db.Scan) *dispatchedJob {
 // CompleteScan failed. The job marked the scan running when it started, so a
 // conflict means the scan was stopped while it ran (ErrScanStopped, with the
 // stored reason when it can be read), and not found that its row was deleted
-// while it ran, for instance with its network. Any other error leaves the
+// while it ran. Any other error leaves the
 // scan's stored status unknown, and the job reports that error rather than a
 // completion the database does not record.
 func (d *ScanDispatcher) notCompletedError(ctx context.Context, scanID uuid.UUID, completeErr error) error {
@@ -445,9 +445,7 @@ func (d *ScanDispatcher) markFailed(ctx context.Context, scanID uuid.UUID, runEr
 	return nil
 }
 
-// errScanDeleted is reported for a scan whose row was deleted while it ran,
-// such as by deleting its network (scan_jobs.network_id cascades). Nobody
-// stopped it, so it is a failure, not ErrScanStopped.
+// errScanDeleted is reported for a scan whose row was deleted while it ran.
 var errScanDeleted = stderrors.New("scan was deleted while it ran")
 
 // endedWhileRunning returns the error a job reports when err, from moving a

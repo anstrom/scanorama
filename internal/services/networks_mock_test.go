@@ -57,6 +57,8 @@ func TestNetworkService_DeleteNetwork_Success(t *testing.T) {
 	defer cleanup()
 
 	id := uuid.New()
+	reloader := &mockScheduleReloader{}
+	svc.WithScheduler(reloader)
 
 	mock.ExpectExec(`DELETE FROM networks WHERE id = \$1`).
 		WithArgs(id).
@@ -64,6 +66,7 @@ func TestNetworkService_DeleteNetwork_Success(t *testing.T) {
 
 	err := svc.DeleteNetwork(context.Background(), id)
 	assert.NoError(t, err)
+	assert.Equal(t, 1, reloader.calls)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -72,6 +75,8 @@ func TestNetworkService_DeleteNetwork_NotFound(t *testing.T) {
 	defer cleanup()
 
 	id := uuid.New()
+	reloader := &mockScheduleReloader{}
+	svc.WithScheduler(reloader)
 
 	mock.ExpectExec(`DELETE FROM networks WHERE id = \$1`).
 		WithArgs(id).
@@ -80,6 +85,7 @@ func TestNetworkService_DeleteNetwork_NotFound(t *testing.T) {
 	err := svc.DeleteNetwork(context.Background(), id)
 	assert.Error(t, err, "should error when no row is deleted")
 	assert.Contains(t, err.Error(), id.String())
+	assert.Zero(t, reloader.calls)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 

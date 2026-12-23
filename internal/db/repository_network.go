@@ -419,8 +419,9 @@ func (r *NetworkRepository) UpdateNetwork(
 	return network, nil
 }
 
-// DeleteNetwork deletes a network and, by cascade, its exclusions. It returns
-// a not-found error for an unknown ID.
+// DeleteNetwork deletes a network and its exclusions. The database cancels
+// pending scans, disables its schedules, and preserves its scan history.
+// It returns a not-found error for an unknown ID.
 func (r *NetworkRepository) DeleteNetwork(ctx context.Context, id uuid.UUID) error {
 	query := `
 		DELETE FROM networks

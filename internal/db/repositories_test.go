@@ -1402,7 +1402,7 @@ func TestScanRepository_CreateScan_CIDRInsideRegisteredNetwork(t *testing.T) {
 	assert.False(t, scanNetworkID(t, db, scan.ID).Valid, "scan is not linked to a network")
 	assert.Equal(t, 1, countNetworksOverlapping(t, db, "198.18.0.0/23"), "no network was created")
 
-	// Deleting the network (which cascades to its scan jobs) leaves the scan.
+	// Deleting the network leaves this ad-hoc scan pending and unlinked.
 	_, err = db.ExecContext(ctx, "DELETE FROM networks WHERE id = $1", lab)
 	require.NoError(t, err)
 

@@ -250,7 +250,7 @@ export function NetworkDetailPanel({
           {showDeleteConfirm ? (
             <div className="flex items-center gap-2 ml-auto">
               <span className="text-xs text-text-muted">
-                Delete this network?
+                Delete this network? Its schedules will be disabled and pending scans canceled. Scan history will be kept.
               </span>
               <button
                 type="button"

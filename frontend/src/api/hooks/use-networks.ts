@@ -143,6 +143,7 @@ export function useDeleteNetwork() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["networks"] });
+      queryClient.invalidateQueries({ queryKey: ["schedules"] });
     },
   });
 }
