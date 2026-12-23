@@ -8680,6 +8680,18 @@ const docTemplate = `{
                         "description": "Items per page",
                         "name": "page_size",
                         "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "open",
+                            "closed",
+                            "filtered",
+                            "unknown"
+                        ],
+                        "type": "string",
+                        "description": "Filter results by port state",
+                        "name": "state",
+                        "in": "query"
                     }
                 ],
                 "responses": {

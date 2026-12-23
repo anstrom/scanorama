@@ -100,7 +100,7 @@ func TestGetScanResults_Unit(t *testing.T) {
 		mock.ExpectQuery(`SELECT COUNT`).
 			WillReturnError(fmt.Errorf("count failed"))
 
-		_, _, err := NewScanRepository(db).GetScanResults(ctx, scanID, 0, 10)
+		_, _, err := NewScanRepository(db).GetScanResults(ctx, scanID, 0, 10, "")
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "get scan results count")
 	})
@@ -112,7 +112,7 @@ func TestGetScanResults_Unit(t *testing.T) {
 		mock.ExpectQuery(`SELECT`).
 			WillReturnError(fmt.Errorf("query failed"))
 
-		_, _, err := NewScanRepository(db).GetScanResults(ctx, scanID, 0, 10)
+		_, _, err := NewScanRepository(db).GetScanResults(ctx, scanID, 0, 10, "")
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "query scan results")
 	})
@@ -124,7 +124,7 @@ func TestGetScanResults_Unit(t *testing.T) {
 		mock.ExpectQuery(`SELECT`).
 			WillReturnRows(sqlmock.NewRows(scanResultColumns))
 
-		results, total, err := NewScanRepository(db).GetScanResults(ctx, scanID, 0, 10)
+		results, total, err := NewScanRepository(db).GetScanResults(ctx, scanID, 0, 10, "")
 		require.NoError(t, err)
 		assert.Equal(t, int64(0), total)
 		assert.Empty(t, results)
@@ -144,7 +144,7 @@ func TestGetScanResults_Unit(t *testing.T) {
 				now, "Linux", "linux", "5.15", 90, nil,
 			))
 
-		results, total, err := NewScanRepository(db).GetScanResults(ctx, scanID, 0, 10)
+		results, total, err := NewScanRepository(db).GetScanResults(ctx, scanID, 0, 10, "")
 		require.NoError(t, err)
 		assert.Equal(t, int64(1), total)
 		require.Len(t, results, 1)
@@ -171,7 +171,7 @@ func TestGetScanResults_Unit(t *testing.T) {
 				now, "", "", "", nil, nil,
 			))
 
-		results, _, err := NewScanRepository(db).GetScanResults(ctx, scanID, 0, 10)
+		results, _, err := NewScanRepository(db).GetScanResults(ctx, scanID, 0, 10, "")
 		require.NoError(t, err)
 		require.Len(t, results, 1)
 		assert.Equal(t, "http", results[0].Service)
@@ -184,9 +184,9 @@ func TestGetScanResults_Unit(t *testing.T) {
 			WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
 		mock.ExpectQuery(regexp.QuoteMeta(
 			"ORDER BY ps.scanned_at DESC, ps.port ASC, h.ip_address ASC, ps.protocol ASC, ps.id ASC",
-		)).WithArgs(scanID, 10, 20).WillReturnRows(sqlmock.NewRows(scanResultColumns))
+		)).WithArgs(scanID, "", 10, 20).WillReturnRows(sqlmock.NewRows(scanResultColumns))
 
-		_, _, err := NewScanRepository(db).GetScanResults(ctx, scanID, 20, 10)
+		_, _, err := NewScanRepository(db).GetScanResults(ctx, scanID, 20, 10, "")
 		require.NoError(t, err)
 		require.NoError(t, mock.ExpectationsWereMet())
 	})

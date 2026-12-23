@@ -9828,6 +9828,15 @@ paths:
         maximum: 100
         name: page_size
         type: integer
+      - description: Filter results by port state
+        enum:
+        - open
+        - closed
+        - filtered
+        - unknown
+        in: query
+        name: state
+        type: string
       produces:
       - application/json
       responses:

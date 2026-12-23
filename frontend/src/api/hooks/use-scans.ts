@@ -167,16 +167,20 @@ export function useScanResults(
   scanId: string,
   scanStatus?: string,
   page = 1,
+  { state, pageSize = SCAN_RESULTS_PAGE_SIZE }: {
+    state?: "open" | "closed" | "filtered" | "unknown";
+    pageSize?: number;
+  } = {},
 ) {
   return useQuery({
-    queryKey: ["scans", "results", scanId, page],
+    queryKey: ["scans", "results", scanId, page, pageSize, state],
     queryFn: async () => {
       const { data, error, response } = await api.GET(
         "/scans/{scanId}/results",
         {
           params: {
             path: { scanId },
-            query: { page, page_size: SCAN_RESULTS_PAGE_SIZE },
+            query: { page, page_size: pageSize, ...(state && { state }) },
           },
         },
       );

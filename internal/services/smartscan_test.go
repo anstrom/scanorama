@@ -108,7 +108,9 @@ func (m *mockSmartScanRepo) GetScan(_ context.Context, _ uuid.UUID) (*db.Scan, e
 func (m *mockSmartScanRepo) UpdateScan(_ context.Context, _ uuid.UUID, _ db.UpdateScanInput) (*db.Scan, error) {
 	return nil, nil
 }
-func (m *mockSmartScanRepo) GetScanResults(_ context.Context, _ uuid.UUID, _, _ int) ([]*db.ScanResult, int64, error) {
+func (m *mockSmartScanRepo) GetScanResults(
+	_ context.Context, _ uuid.UUID, _, _ int, _ string,
+) ([]*db.ScanResult, int64, error) {
 	return nil, 0, nil
 }
 func (m *mockSmartScanRepo) GetScanSummary(_ context.Context, _ uuid.UUID) (*db.ScanSummary, error) {

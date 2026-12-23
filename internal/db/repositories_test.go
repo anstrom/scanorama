@@ -457,7 +457,7 @@ func TestScanRepository_GetScanResults(t *testing.T) {
 	t.Cleanup(func() { _ = NewScanRepository(db).DeleteScan(ctx, scan.ID) })
 
 	// No results yet — should return empty slice, not error.
-	results, total, err := NewScanRepository(db).GetScanResults(ctx, scan.ID, 0, 10)
+	results, total, err := NewScanRepository(db).GetScanResults(ctx, scan.ID, 0, 10, "")
 	require.NoError(t, err)
 	assert.Equal(t, int64(0), total)
 	assert.Empty(t, results)
@@ -2152,7 +2152,7 @@ func TestScanRepository_GetScanResults_PagesEveryRowOnce(t *testing.T) {
 
 	seen := make(map[uuid.UUID]int)
 	for offset := 0; offset < len(want); offset += pageSize {
-		page, total, err := repo.GetScanResults(ctx, scan.ID, offset, pageSize)
+		page, total, err := repo.GetScanResults(ctx, scan.ID, offset, pageSize, "")
 		require.NoError(t, err)
 		assert.Equal(t, int64(len(want)), total)
 		for _, r := range page {
