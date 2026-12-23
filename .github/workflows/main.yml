@@ -453,7 +453,6 @@ jobs:
       POSTGRES_DB: scanorama_test
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
-      REDIS_URL: redis://localhost:6379
       TEST_DB_HOST: localhost
       TEST_DB_PORT: 5432
       TEST_DB_NAME: scanorama_test
@@ -541,8 +540,6 @@ jobs:
             TestPrivilegeDropping # needs root
             TestSynScanType # needs root
             TestInitAPIServer_EnabledValidConfig # needs port 8080, which nginx uses; Unit Tests runs it
-            TestRunScanWithDB_IntegrationTest # needs a service on port 80
-            TestLocalScan/Redis_Service # needs redis on port 8379
           )
           export LC_ALL=C
           unexpected=$(comm -23 \
