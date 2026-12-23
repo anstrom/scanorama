@@ -14,63 +14,99 @@ fi
 
 # Git lists the refs being pushed on stdin, one per line. A deletion has an
 # all-zero local object ID. A push that only deletes refs has nothing to test.
-only_deletions=
-while read -r _ local_oid _; do
-    if [[ ! $local_oid =~ ^0+$ ]]; then
-        only_deletions=no
-    elif [[ -z $only_deletions ]]; then
-        only_deletions=yes
+pushed=
+run_all=
+changed=
+while read -r _ local_oid remote_ref _; do
+    if [[ $local_oid =~ ^0+$ ]]; then
+        continue
+    fi
+    pushed=yes
+    # Everything the pushed commits change compared to main, both names of a
+    # renamed file included. NUL-separated, because git quotes unusual names
+    # otherwise and they would match no area. A tag starts a release, and
+    # without a common ancestor the changes are unknown: check everything.
+    if [[ $remote_ref != refs/tags/* ]] &&
+        files=$(set -o pipefail; git diff -z --name-only --no-renames "origin/main...$local_oid" 2>/dev/null | tr '\0' '\n'); then
+        changed+=$files$'\n'
+    else
+        run_all=yes
     fi
 done
-if [[ $only_deletions == yes ]]; then
-    echo "Only deleting refs; skipping pre-push checks."
+if [[ -z $pushed ]]; then
+    echo "No commits to push; skipping pre-push checks."
     exit 0
 fi
+
+# affects PATTERN: whether the push changes a file whose path matches PATTERN.
+affects() {
+    [[ $run_all == yes ]] || grep -qE "$1" <<<"$changed"
+}
+
+# The same areas as the path filters of the "Detect Changes" job in main.yml.
+backend='\.go$|^go\.(mod|sum)$|^(internal|test|config)/|^deploy/|^\.golangci\.yml$|^Makefile$'
+backend+='|^frontend/src/test/fixtures/activity-messages\.json$'
+frontend='^frontend/'
+docs='\.go$|^(tools/)?go\.(mod|sum)$|^docs/|^frontend/(package|package-lock)\.json$|^frontend/src/api/types\.ts$|^Makefile$'
+# A change to the checks themselves runs all of them.
+gate='^\.githooks/|^\.github/workflows/main\.yml$'
 
 cd "$(git rev-parse --show-toplevel)"
 
 echo "Pre-push checks..."
 
-echo "  backend tests..."
-if ! make --no-print-directory test-unit; then
-    echo "Backend tests failed."
-    exit 1
+if affects "$backend|$gate"; then
+    echo "  backend tests..."
+    if ! make --no-print-directory test-unit; then
+        echo "Backend tests failed."
+        exit 1
+    fi
+else
+    echo "  backend tests: no backend changes, skipped"
 fi
 
 # Same frontend checks as the CI Frontend Tests job.
-echo "  frontend lint..."
-if ! (cd frontend && npm run lint --silent); then
-    echo "Frontend lint failed."
-    exit 1
+if affects "$frontend|$gate"; then
+    echo "  frontend lint..."
+    if ! (cd frontend && npm run lint --silent); then
+        echo "Frontend lint failed."
+        exit 1
+    fi
+
+    echo "  frontend type-check and build..."
+    if ! build_output=$(cd frontend && npm run build --silent 2>&1); then
+        echo "$build_output"
+        echo "Frontend type-check or build failed."
+        exit 1
+    fi
+
+    echo "  frontend tests..."
+    if ! (cd frontend && npx vitest run --reporter=dot 2>&1); then
+        echo "Frontend tests failed."
+        exit 1
+    fi
+else
+    echo "  frontend checks: no frontend changes, skipped"
 fi
 
-echo "  frontend type-check and build..."
-if ! build_output=$(cd frontend && npm run build --silent 2>&1); then
-    echo "$build_output"
-    echo "Frontend type-check or build failed."
-    exit 1
-fi
-
-echo "  frontend tests..."
-if ! (cd frontend && npx vitest run --reporter=dot 2>&1); then
-    echo "Frontend tests failed."
-    exit 1
-fi
-
-echo "  swagger drift..."
-if ! make docs > /dev/null 2>&1; then
-    echo "make docs failed — fix before pushing."
-    exit 1
-fi
-if ! git diff --exit-code docs/swagger/ frontend/src/api/types.ts > /dev/null 2>&1; then
-    echo ""
-    echo "Swagger spec is out of sync with code annotations."
-    echo "Run 'make docs' and commit the updated files before pushing:"
-    echo "  docs/swagger/swagger.json"
-    echo "  docs/swagger/swagger.yaml"
-    echo "  docs/swagger/docs.go"
-    echo "  frontend/src/api/types.ts"
-    exit 1
+if affects "$docs|$gate"; then
+    echo "  swagger drift..."
+    if ! make docs > /dev/null 2>&1; then
+        echo "make docs failed — fix before pushing."
+        exit 1
+    fi
+    if ! git diff --exit-code docs/swagger/ frontend/src/api/types.ts > /dev/null 2>&1; then
+        echo ""
+        echo "Swagger spec is out of sync with code annotations."
+        echo "Run 'make docs' and commit the updated files before pushing:"
+        echo "  docs/swagger/swagger.json"
+        echo "  docs/swagger/swagger.yaml"
+        echo "  docs/swagger/docs.go"
+        echo "  frontend/src/api/types.ts"
+        exit 1
+    fi
+else
+    echo "  swagger drift: no API or docs changes, skipped"
 fi
 
 echo "Pre-push checks passed."

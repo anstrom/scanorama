@@ -113,8 +113,10 @@ rule is yours to keep.
 
 The git hooks enforce quality automatically:
 - **pre-commit**: runs `gofmt`, `go vet`, and `golangci-lint` on every commit
-- **pre-push**: runs backend tests (`-short -race`), frontend tests, and swagger drift check (skipped when a push
-  only deletes refs)
+- **pre-push**: runs backend tests (`-short -race`), frontend lint, build and tests, and the swagger drift check,
+  each only when the push changes files it covers compared to `origin/main` (the same areas as CI's path filters); a tag push runs all of them
+
+`scripts/test-hooks.sh` tests the hooks; run it after changing one.
 
 Before pushing, squash fixup commits and verify the fuller test suite passes:
 
