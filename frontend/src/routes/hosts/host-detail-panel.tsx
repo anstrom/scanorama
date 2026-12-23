@@ -826,7 +826,7 @@ export function HostDetailPanel({
               {selectedScanIds.length === 2 && (
                 <Link
                   to="/scans/diff"
-                  search={{ a: selectedScanIds[0], b: selectedScanIds[1] }}
+                  search={{ a: selectedScanIds[0], b: selectedScanIds[1], host_id: host.id }}
                   className="inline-flex items-center gap-1 text-[11px] font-medium text-accent hover:underline"
                 >
                   Compare →

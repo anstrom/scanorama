@@ -157,6 +157,7 @@ function PortRow({ entry }: { entry: ScanDiffEntry }) {
 interface ScanDiffSearchParams {
   a?: string;
   b?: string;
+  host_id?: string;
 }
 
 export function ScanDiffPage() {
@@ -184,6 +185,7 @@ export function ScanDiffPage() {
   const { data: diff, isLoading, isError, error } = useScanDiff(
     ordering ? undefined : baseline.id,
     ordering ? undefined : current.id,
+    search.host_id,
   );
 
   const ports = diff?.ports ?? [];

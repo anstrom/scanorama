@@ -1537,6 +1537,18 @@ describe("HostsPage", () => {
       expect(within(panel).getByText("completed")).toBeInTheDocument();
     });
 
+    it("links scan comparisons to the host whose history is open", async () => {
+      mockUseHostScans.mockReturnValue(makeUseHostScansResult({
+        data: { data: [{ id: "baseline", name: "Baseline" }, { id: "current", name: "Current" }] },
+      }));
+      const panel = within(await openPanel());
+      await userEvent.click(panel.getByRole("checkbox", { name: "Select scan Baseline" }));
+      await userEvent.click(panel.getByRole("checkbox", { name: "Select scan Current" }));
+      expect(panel.getByRole("link", { name: /compare/i })).toHaveAttribute(
+        "href", `#/scans/diff?a=baseline&b=current&host_id=${mockFullHost.id}`,
+      );
+    });
+
     it("shows a long scan target list compactly in the scan history", async () => {
       const targets = Array.from({ length: 12 }, (_, i) => `10.0.1.${i + 1}`);
       mockUseHostScans.mockReturnValue({

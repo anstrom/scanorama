@@ -870,6 +870,7 @@ func (h *ScanHandler) resultToResponse(result *db.ScanResult) ScanResult {
 //	@Produce	json
 //	@Param	a query string true "Scan A ID (older/baseline)" format(uuid)
 //	@Param	b query string true "Scan B ID (newer/current)" format(uuid)
+//	@Param	host_id query string false "Host ID, required when more than one host can be compared" format(uuid)
 //	@Success	200 {object} db.ScanDiff
 //	@Failure	400 {object} ErrorResponse
 //	@Failure	401 {object} ErrorResponse
@@ -899,7 +900,15 @@ func (h *ScanHandler) GetScanDiff(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	diff, err := h.service.GetScanDiff(r.Context(), scanAID, scanBID)
+	var hostID uuid.UUID
+	if host := r.URL.Query().Get("host_id"); host != "" {
+		hostID, err = uuid.Parse(host)
+		if err != nil || hostID == uuid.Nil {
+			writeError(w, r, http.StatusBadRequest, fmt.Errorf("invalid host_id: must be a valid host UUID"))
+			return
+		}
+	}
+	diff, err := h.service.GetScanDiff(r.Context(), scanAID, scanBID, hostID)
 	if err != nil {
 		if errors.IsCode(err, errors.CodeNotFound) {
 			writeError(w, r, http.StatusNotFound, err)

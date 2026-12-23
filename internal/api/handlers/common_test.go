@@ -63,7 +63,7 @@ func (nilScanServicer) GetScanSummary(_ context.Context, _ uuid.UUID) (*db.ScanS
 func (nilScanServicer) GetProfile(_ context.Context, _ string) (*db.ScanProfile, error) {
 	panic("nilScanServicer: GetProfile called unexpectedly")
 }
-func (nilScanServicer) GetScanDiff(_ context.Context, _, _ uuid.UUID) (*db.ScanDiff, error) {
+func (nilScanServicer) GetScanDiff(_ context.Context, _, _, _ uuid.UUID) (*db.ScanDiff, error) {
 	panic("nilScanServicer: GetScanDiff called unexpectedly")
 }
 func (nilScanServicer) GetScanActivity(_ context.Context, _ int) ([]db.ScanActivityDay, error) {

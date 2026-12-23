@@ -201,13 +201,13 @@ describe("ScanDiffPage", () => {
   it("takes the older scan as baseline whichever order the URL has", async () => {
     mockUseSearch.mockReturnValue({ a: idB, b: idA });
     await renderWithRouter(<ScanDiffPage />);
-    expect(lastDiffArgs()).toEqual([idA, idB]);
+    expect(lastDiffArgs()).toEqual([idA, idB, undefined]);
   });
 
   it("swaps baseline and current on request", async () => {
     await renderWithRouter(<ScanDiffPage />);
     await userEvent.click(screen.getByRole("button", { name: /swap/i }));
-    expect(lastDiffArgs()).toEqual([idB, idA]);
+    expect(lastDiffArgs()).toEqual([idB, idA, undefined]);
     expect(screen.getByTestId("baseline")).toHaveTextContent("10.0.0.5");
     expect(screen.getByTestId("current")).toHaveTextContent("Monday sweep");
   });
@@ -224,7 +224,7 @@ describe("ScanDiffPage", () => {
   it("waits for the scan timestamps before requesting the diff", async () => {
     vi.mocked(useScan).mockReturnValue({ data: undefined, isLoading: true } as ScanQuery);
     const { container } = await renderWithRouter(<ScanDiffPage />);
-    expect(lastDiffArgs()).toEqual([undefined, undefined]);
+    expect(lastDiffArgs()).toEqual([undefined, undefined, undefined]);
     expect(container.querySelector(".animate-pulse")).not.toBeNull();
   });
 
@@ -232,8 +232,14 @@ describe("ScanDiffPage", () => {
     mockUseSearch.mockReturnValue({ a: idB, b: idA });
     mockScans({});
     await renderWithRouter(<ScanDiffPage />);
-    expect(lastDiffArgs()).toEqual([idB, idA]);
+    expect(lastDiffArgs()).toEqual([idB, idA, undefined]);
     expect(screen.getByText(idB)).toBeInTheDocument();
+  });
+
+  it("requests the selected host from the scan history link", async () => {
+    mockUseSearch.mockReturnValue({ a: idA, b: idB, host_id: "selected-host" });
+    await renderWithRouter(<ScanDiffPage />);
+    expect(lastDiffArgs()).toEqual([idA, idB, "selected-host"]);
   });
 });
 

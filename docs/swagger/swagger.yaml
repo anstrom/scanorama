@@ -10011,6 +10011,11 @@ paths:
         name: b
         required: true
         type: string
+      - description: Host ID, required when more than one host can be compared
+        format: uuid
+        in: query
+        name: host_id
+        type: string
       produces:
       - application/json
       responses:

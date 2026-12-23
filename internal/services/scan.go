@@ -5,8 +5,6 @@ package services
 
 import (
 	"context"
-	"database/sql"
-	stderrors "errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -103,7 +101,6 @@ type scanRepository interface {
 	CompleteScan(ctx context.Context, id uuid.UUID) error
 	GetScanResults(ctx context.Context, scanID uuid.UUID, offset, limit int) ([]*db.ScanResult, int64, error)
 	GetAllScanResults(ctx context.Context, scanID uuid.UUID) ([]*db.ScanResult, error)
-	GetHostForScan(ctx context.Context, scanID uuid.UUID) (uuid.UUID, error)
 	GetScanSummary(ctx context.Context, scanID uuid.UUID) (*db.ScanSummary, error)
 	GetProfile(ctx context.Context, id string) (*db.ScanProfile, error)
 	GetScanActivity(ctx context.Context, since time.Time) ([]db.ScanActivityDay, error)
@@ -347,33 +344,30 @@ var diffStatusOrder = map[string]int{
 
 // GetScanDiff computes the diff between two scans of the same host.
 // It returns all ports classified as new, closed, changed, or unchanged.
-func (s *ScanService) GetScanDiff(ctx context.Context, scanAID, scanBID uuid.UUID) (*db.ScanDiff, error) {
-	// Verify both scans exist by looking up results (GetScan is also an option
-	// but GetAllScanResults covers both existence and data in one call).
-	resultsA, err := s.repo.GetAllScanResults(ctx, scanAID)
+func (s *ScanService) GetScanDiff(ctx context.Context, scanAID, scanBID, hostID uuid.UUID) (*db.ScanDiff, error) {
+	byHostA, emptyA, err := s.diffResultsByHost(ctx, scanAID)
 	if err != nil {
 		return nil, fmt.Errorf("get scan A results: %w", err)
 	}
-
-	resultsB, err := s.repo.GetAllScanResults(ctx, scanBID)
+	byHostB, emptyB, err := s.diffResultsByHost(ctx, scanBID)
 	if err != nil {
 		return nil, fmt.Errorf("get scan B results: %w", err)
 	}
 
-	// Resolve host IDs.
-	hostA, hostB, err := resolveHostIDs(ctx, s.repo, scanAID, scanBID, resultsA, resultsB)
+	hostID, err = diffHost(byHostA, byHostB, hostID)
 	if err != nil {
 		return nil, err
 	}
-
-	// Build indexes.
-	indexA := indexResults(resultsA)
-	indexB := indexResults(resultsB)
+	resultsA, resultsB := byHostA[hostID], byHostB[hostID]
+	if targetsExcludeDiffHost(emptyA, resultsB) || targetsExcludeDiffHost(emptyB, resultsA) {
+		return nil, errors.NewScanError(errors.CodeValidation, "scans belong to different hosts")
+	}
+	indexA, indexB := indexResults(resultsA), indexResults(resultsB)
 
 	diff := &db.ScanDiff{
 		ScanAID: scanAID,
 		ScanBID: scanBID,
-		HostID:  hostA,
+		HostID:  hostID,
 		Ports:   make([]db.ScanDiffEntry, 0),
 	}
 
@@ -410,52 +404,81 @@ func (s *ScanService) GetScanDiff(ctx context.Context, scanAID, scanBID uuid.UUI
 	// OS diff: compare OS from first result in each scan.
 	diff.OSChanged, diff.PrevOSName, diff.CurrOSName = computeOSDiff(resultsA, resultsB)
 
-	// Use host B for HostID when host A is nil (scan A had no results).
-	if diff.HostID == (uuid.UUID{}) {
-		diff.HostID = hostB
-	}
-
 	return diff, nil
 }
 
-// resolveHostIDs resolves and validates host IDs from both scans.
-func resolveHostIDs(
-	ctx context.Context,
-	repo scanRepository,
-	scanAID, scanBID uuid.UUID,
-	resultsA, resultsB []*db.ScanResult,
-) (hostA, hostB uuid.UUID, err error) {
-	// Prefer host from results (already loaded); fall back to DB query.
-	if len(resultsA) > 0 {
-		hostA = resultsA[0].HostID
-	} else {
-		var err error
-		hostA, err = repo.GetHostForScan(ctx, scanAID)
-		if err != nil && !isNoRows(err) {
-			return uuid.Nil, uuid.Nil, fmt.Errorf("get host for scan A: %w", err)
-		}
+// diffResultsByHost verifies the scan exists even when it has no port rows.
+func (s *ScanService) diffResultsByHost(
+	ctx context.Context, id uuid.UUID,
+) (map[uuid.UUID][]*db.ScanResult, *db.Scan, error) {
+	results, err := s.repo.GetAllScanResults(ctx, id)
+	if err != nil {
+		return nil, nil, err
 	}
-
-	if len(resultsB) > 0 {
-		hostB = resultsB[0].HostID
-	} else {
-		var err error
-		hostB, err = repo.GetHostForScan(ctx, scanBID)
-		if err != nil && !isNoRows(err) {
-			return uuid.Nil, uuid.Nil, fmt.Errorf("get host for scan B: %w", err)
-		}
+	if len(results) == 0 {
+		scan, err := s.repo.GetScan(ctx, id)
+		return nil, scan, err
 	}
-
-	if hostA != (uuid.UUID{}) && hostB != (uuid.UUID{}) && hostA != hostB {
-		return uuid.Nil, uuid.Nil,
-			errors.NewScanError(errors.CodeValidation, "scans belong to different hosts")
+	groups := make(map[uuid.UUID][]*db.ScanResult)
+	for _, result := range results {
+		groups[result.HostID] = append(groups[result.HostID], result)
 	}
-	return hostA, hostB, nil
+	return groups, nil, nil
 }
 
-// isNoRows reports whether err wraps sql.ErrNoRows.
-func isNoRows(err error) bool {
-	return stderrors.Is(err, sql.ErrNoRows)
+// targetsExcludeDiffHost checks the targets of an empty scan when they are all
+// known addresses or CIDRs. Names might have resolved to the host at scan time.
+func targetsExcludeDiffHost(scan *db.Scan, results []*db.ScanResult) bool {
+	if scan == nil || len(scan.Targets) == 0 || len(results) == 0 {
+		return false
+	}
+	ip := net.ParseIP(results[0].HostIP)
+	if ip == nil {
+		return false
+	}
+	for _, target := range scan.Targets {
+		if addr := net.ParseIP(target); addr != nil {
+			if addr.Equal(ip) {
+				return false
+			}
+			continue
+		}
+		_, network, err := net.ParseCIDR(target)
+		if err != nil || network.Contains(ip) {
+			return false
+		}
+	}
+	return true
+}
+
+// diffHost selects a host with results in both scans. An empty scan can still
+// be compared, using the explicitly requested or only available host.
+func diffHost(a, b map[uuid.UUID][]*db.ScanResult, requested uuid.UUID) (uuid.UUID, error) {
+	if requested != uuid.Nil {
+		if (len(a) > 0 && len(a[requested]) == 0) || (len(b) > 0 && len(b[requested]) == 0) {
+			return uuid.Nil, errors.NewScanError(errors.CodeValidation,
+				"selected host has no results in one of the scans")
+		}
+		return requested, nil
+	}
+	if len(a) == 0 {
+		a, b = b, a
+	}
+	var hostID uuid.UUID
+	for id := range a {
+		if len(b) > 0 && len(b[id]) == 0 {
+			continue
+		}
+		if hostID != uuid.Nil {
+			return uuid.Nil, errors.NewScanError(errors.CodeValidation,
+				"multiple hosts match. Compare from a host's Scan History or specify host_id")
+		}
+		hostID = id
+	}
+	if hostID == uuid.Nil && len(a) > 0 {
+		return uuid.Nil, errors.NewScanError(errors.CodeValidation, "scans belong to different hosts")
+	}
+	return hostID, nil
 }
 
 // indexResults builds a map from (port, protocol) → *ScanResult.
