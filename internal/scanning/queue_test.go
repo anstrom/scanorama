@@ -227,6 +227,45 @@ func TestScanQueue_QueueFull(t *testing.T) { //nolint:cyclop
 	close(blockCh) // unblock workers
 }
 
+func TestScanQueue_SubmitWaitUnblocks(t *testing.T) {
+	tests := []struct {
+		name string
+		stop bool
+		want error
+	}{
+		{name: "context canceled", want: context.Canceled},
+		{name: "queue stopped", stop: true, want: ErrQueueClosed},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			q := NewScanQueue(1, 1)
+			t.Cleanup(q.Stop)
+			require.NoError(t, q.Submit(newSuccessJob("fills queue")))
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			result := make(chan error, 1)
+			go func() { result <- q.SubmitWait(ctx, newSuccessJob("waiting")) }()
+			select {
+			case err := <-result:
+				t.Fatalf("submit returned before capacity or cancellation: %v", err)
+			case <-time.After(20 * time.Millisecond):
+			}
+			if tt.stop {
+				go q.Stop()
+			} else {
+				cancel()
+			}
+			select {
+			case err := <-result:
+				assert.ErrorIs(t, err, tt.want)
+			case <-time.After(time.Second):
+				t.Fatal("submission stayed blocked")
+			}
+			assert.Equal(t, int64(1), q.Stats().TotalSubmitted)
+		})
+	}
+}
+
 func TestScanQueue_Stats(t *testing.T) {
 	q := NewScanQueue(2, 10)
 	require.NotNil(t, q)
