@@ -113,12 +113,14 @@ scanorama/
   `git rebase --autosquash origin/main` before pushing. Do not push `fixup!` commits or
   standalone "fix lint" commits.
 
-Pull requests are merged with rebase, so every commit lands on `main` as written.
+Pull requests are merged with rebase, so every commit lands on `main` as written. Pull request
+titles use the same format.
 
 ## Checks
 
 The git hooks installed by `make setup-hooks` run these for you:
 
+- **commit-msg**: the subject follows the commit format
 - **pre-commit**: `gofmt -s`, `go vet`, `golangci-lint`
 - **pre-push**: Go unit tests with the race detector, frontend lint, build and tests, swagger drift; each only
   when the push changes files it covers

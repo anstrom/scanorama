@@ -66,6 +66,9 @@ one stops and waits for approval.
 - **No adjectives**, no marketing language: "implement pagination" not "add robust comprehensive pagination"
 - **One concern per commit** — if a commit touches two unrelated things, split it
 
+The `commit-msg` hook checks the format; it lets `fixup!`, merge and revert subjects through. The
+scope may be left out only when no single subsystem fits.
+
 ### Types
 
 `feat` · `fix` · `docs` · `refactor` · `test` · `chore` · `ci` · `perf`
@@ -112,6 +115,7 @@ rule is yours to keep.
 ## Before Every Push
 
 The git hooks enforce quality automatically:
+- **commit-msg**: checks the subject against the commit format
 - **pre-commit**: runs `gofmt`, `go vet`, and `golangci-lint` on every commit
 - **pre-push**: runs backend tests (`-short -race`), frontend lint, build and tests, and the swagger drift check,
   each only when the push changes files it covers compared to `origin/main` (the same areas as CI's path filters); a tag push runs all of them
@@ -134,6 +138,9 @@ If either test suite is red, fix before pushing — CI round-trip is 2–3 min.
 
 ## Pull Requests
 
+- PR titles use the commit format too: `fix(schedules): keep disabled networks in schedule edits`, not
+  `Correct disabled network selections`. The `PR Title` check enforces it and reruns when the title is edited.
+  Retitle a PR made with GitHub's Revert button: `fix(schedules): revert ...`
 - Every PR body must include `Closes #NNN` or `Fixes #NNN` (links to the issue and auto-closes it on merge)
 - Use `Mentions #NNN` when the PR is related to but does not close the issue
 - Merge strategy: always `gh pr merge --rebase --delete-branch` — never squash unless explicitly asked

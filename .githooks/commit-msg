@@ -1,0 +1,25 @@
+#!/bin/bash
+
+# Commit-msg hook — checks the subject against the commit format.
+# See: CLAUDE.md "Commits"
+
+set -e
+
+# core.hooksPath may be an absolute path: tools that create worktrees set it to
+# the main checkout's hooks. Run the hook of the checkout being worked in.
+own="$(git rev-parse --show-toplevel)/.githooks/$(basename "$0")"
+if [[ -x $own && ! $own -ef $0 ]]; then
+    exec "$own" "$@"
+fi
+
+# Only git's own comments, "# ...": with -m, git keeps a line like "#12: text".
+subject=$(grep -m1 -vE '^#([[:space:]]|$)|^[[:space:]]*$' "$1" || true)
+
+# Subjects git writes itself. Autosquash folds the first three away before a
+# push. Git aborts an empty message with its own error.
+case $subject in
+    "fixup! "* | "squash! "* | "amend! "* | 'Revert "'* | 'Reapply "'* | "") exit 0 ;;
+    "Merge branch"* | "Merge remote-tracking"* | "Merge tag"* | "Merge commit"*) exit 0 ;;
+esac
+
+exec "$(dirname "$0")/../scripts/check-subject.sh" "$subject"
