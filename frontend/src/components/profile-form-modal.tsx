@@ -263,8 +263,9 @@ export function ProfileFormModal({
               Use automatically for
             </legend>
             <p className="text-xs text-text-muted">
-              Automatic scans of these OS families use this profile instead of
-              the built-in ones. None selected: only when you choose it.
+              Scheduled scans with automatic selection and smart scan port and
+              service scans of these OS families use this profile instead of the
+              built-in ones. None selected: only when you choose it.
             </p>
             <div className="flex flex-wrap gap-x-4 gap-y-1">
               {OS_FAMILIES.map((family) => (

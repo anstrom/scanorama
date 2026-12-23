@@ -1252,3 +1252,40 @@ func TestCreateAndQueueScan_EnqueueErrorIsReturned(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "failed to queue smart scan")
 }
+
+// The recommendation must name the profile a scan of that family would use.
+func TestGetProfileRecommendations_NamesCustomProfileForItsFamily(t *testing.T) {
+	database, mock := newSmartScanMockDB(t)
+	host := hostUp("192.0.2.1")
+	host.OSFamily = strPtr("Linux")
+
+	svc := newTestService(false, false)
+	svc.profileManager = profiles.NewManager(database)
+	svc.hostRepo = &mockSmartHostRepo{
+		listHostsFn: func(context.Context, *db.HostFilters, int, int) ([]*db.Host, int64, error) {
+			return []*db.Host{host}, 1, nil
+		},
+	}
+	svc.hasOpenPortsFn = func(context.Context, uuid.UUID) (bool, error) { return false, nil }
+	svc.inFlightFn = func(context.Context, string) (bool, error) { return false, nil }
+	svc.exclusionsFn = func(context.Context, []string) (db.ExclusionList, error) { return nil, nil }
+	rows := sqlmock.NewRows([]string{
+		"id", "name", "description", "os_family", "os_pattern", "ports", "scan_type", "timing",
+		"scripts", "options", "priority", "built_in", "created_at", "updated_at",
+	})
+	for _, p := range []struct {
+		id       string
+		priority int
+		builtIn  bool
+	}{{"linux-server", 80, true}, {"mine", 0, false}} {
+		rows.AddRow(p.id, p.id, "", "{Linux}", "{}", "22", "connect", "", "{}", []byte("{}"),
+			p.priority, p.builtIn, time.Now(), time.Now())
+	}
+	mock.ExpectQuery("FROM scan_profiles").WillReturnRows(rows)
+
+	recs, err := svc.GetProfileRecommendations(context.Background())
+
+	require.NoError(t, err)
+	require.Len(t, recs, 1)
+	assert.Equal(t, "mine", recs[0].ProfileID)
+}
