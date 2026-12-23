@@ -1453,7 +1453,7 @@ func (h *HostHandler) hostToResponse(host *db.Host) HostResponse {
 	// later with the full-fat resolution that includes DNS records, cert
 	// subjects and SNMP data.
 	resolution := services.ResolveDisplayName(
-		basicIdentityInputs(host),
+		services.HostIdentityInputs(host),
 		services.DefaultIdentityRankOrder,
 	)
 	response.DisplayName = resolution.Name
