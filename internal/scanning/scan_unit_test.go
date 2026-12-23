@@ -500,8 +500,7 @@ func TestNormalizePortState_KnownStates(t *testing.T) {
 
 func TestNormalizePortState_OpenFiltered(t *testing.T) {
 	// UDP ports with no response are reported as "open|filtered" by nmap.
-	// We treat them conservatively as "open".
-	assert.Equal(t, "open", normalizePortState("open|filtered"))
+	assert.Equal(t, "filtered", normalizePortState("open|filtered"))
 }
 
 func TestNormalizePortState_ClosedFiltered(t *testing.T) {

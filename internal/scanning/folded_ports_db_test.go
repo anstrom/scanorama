@@ -11,7 +11,7 @@ import (
 )
 
 // With many ports in one state nmap stops listing them and summarizes them in
-// <extraports>. An open port that closes must still be recorded as closed.
+// <extraports>. A change from a previously open state must still be recorded.
 func TestStoreScanResults_FoldedPortsReplaceOpenState(t *testing.T) {
 	database := setupTestDB(t)
 	ctx := context.Background()
@@ -27,16 +27,19 @@ func TestStoreScanResults_FoldedPortsReplaceOpenState(t *testing.T) {
 		require.NoError(t, nmap.Parse([]byte(fmt.Sprintf(report, address, body)), &run))
 		result := &ScanResult{}
 		convertNmapResults(&run, result)
-		config := &ScanConfig{Targets: []string{address}, Ports: "22,8000-8100", ScanType: "connect"}
+		config := &ScanConfig{Targets: []string{address}, Ports: "T:22,8000-8100,U:161-200", ScanType: "connect"}
 		require.NoError(t, storeScanResults(ctx, database, config, result, nil))
 	}
 
 	store(open22 + `<port protocol="tcp" portid="8080"><state state="open" reason="syn-ack"/></port>
 <port protocol="tcp" portid="8090"><state state="open" reason="syn-ack"/></port>`)
+	store(open22 + `<port protocol="udp" portid="161"><state state="open" reason="udp-response"/></port>`)
 	store(open22 + `<extraports state="closed" count="100">
 <extrareasons reason="conn-refused" count="100" proto="tcp" ports="8000-8089,8091-8100"/></extraports>
 <extraports state="filtered" count="1">
-<extrareasons reason="no-response" count="1" proto="tcp" ports="8090"/></extraports>`)
+<extrareasons reason="no-response" count="1" proto="tcp" ports="8090"/></extraports>
+<extraports state="open|filtered" count="40">
+<extrareasons reason="no-response" count="40" proto="udp" ports="161-200"/></extraports>`)
 
 	// An ACK scan's "unfiltered" says nothing about open or closed.
 	store(`<extraports state="unfiltered" count="1">
@@ -58,5 +61,5 @@ func TestStoreScanResults_FoldedPortsReplaceOpenState(t *testing.T) {
 	require.NoError(t, rows.Err())
 
 	// The other folded ports were never open and get no row.
-	assert.Equal(t, map[int]string{22: "open", 8080: "closed", 8090: "filtered"}, got)
+	assert.Equal(t, map[int]string{22: "open", 161: "filtered", 8080: "closed", 8090: "filtered"}, got)
 }

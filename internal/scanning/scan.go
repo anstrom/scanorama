@@ -64,7 +64,8 @@ const (
 	// portStateUnfiltered is nmap's ACK-scan state for a port that answered
 	// with a RST. It is never stored (normalizePortState maps it to unknown)
 	// but it still proves the host replied.
-	portStateUnfiltered = "unfiltered"
+	portStateUnfiltered     = "unfiltered"
+	portStateOpenOrFiltered = "open|filtered"
 
 	// nmapReasonUserSet is the status reason nmap gives a host it was told to
 	// treat as up (-Pn) rather than one that answered a probe.
@@ -688,13 +689,14 @@ func convertNmapHost(h *nmap.Host) *Host {
 	for j := range h.Ports {
 		p := &h.Ports[j]
 		port := Port{
-			Number:      p.ID,
-			Protocol:    p.Protocol,
-			State:       normalizePortState(p.State.State),
-			Service:     p.Service.Name,
-			Version:     p.Service.Version,
-			ServiceInfo: p.Service.Product,
-			NSE:         parsePortScripts(p.Scripts),
+			Number:         p.ID,
+			Protocol:       p.Protocol,
+			State:          normalizePortState(p.State.State),
+			Service:        p.Service.Name,
+			Version:        p.Service.Version,
+			ServiceInfo:    p.Service.Product,
+			NSE:            parsePortScripts(p.Scripts),
+			openOrFiltered: p.State.State == portStateOpenOrFiltered,
 		}
 		host.Ports = append(host.Ports, port)
 	}
@@ -737,17 +739,14 @@ func convertNmapHost(h *nmap.Host) *Host {
 // normalizePortState maps nmap compound states to the four values allowed by
 // the port_scans_state_check DB constraint: open, closed, filtered, unknown.
 //
-// nmap can return "open|filtered" for UDP/firewall scenarios where it cannot
-// distinguish between the two — we treat that as "open" (conservative: assume
-// the port may be reachable). "closed|filtered" is treated as "filtered".
+// Neither compound state confirms a reply from an open port. Store both as
+// filtered so unanswered probes do not count as open services.
 // Any other unrecognized value falls back to "unknown".
 func normalizePortState(state string) string {
 	switch state {
 	case portStateOpen, portStateClosed, portStateFiltered, portStateUnknown:
 		return state
-	case "open|filtered":
-		return portStateOpen
-	case "closed|filtered":
+	case portStateOpenOrFiltered, "closed|filtered":
 		return portStateFiltered
 	default:
 		return portStateUnknown
@@ -1606,17 +1605,15 @@ func refreshDeviceTypes(ctx context.Context, repo deviceTypeRefresher, hostIDs .
 	}
 }
 
-// wantsSNMPEnrichment reports whether SNMP enrichment should probe h: it is up
-// and has UDP 161 open. A host that is not up has no stored row to attach
-// the data to, and its 161 may only be an open|filtered non-reply.
+// wantsSNMPEnrichment probes hosts known to be up when nmap found UDP 161 open
+// or could not distinguish it from filtered. A valid SNMP response can confirm
+// the service independently of the port scan.
 func wantsSNMPEnrichment(h *Host) bool {
-	return h.Status == db.HostStatusUp && hasSNMPPort(h.Ports)
-}
-
-// hasSNMPPort reports whether port 161 UDP is open in a port list.
-func hasSNMPPort(ports []Port) bool {
-	for _, p := range ports {
-		if p.Number == snmpPort && p.Protocol == scanTypeUDP && p.State == portStateOpen {
+	if h.Status != db.HostStatusUp {
+		return false
+	}
+	for _, p := range h.Ports {
+		if p.Number == snmpPort && p.Protocol == scanTypeUDP && (p.State == portStateOpen || p.openOrFiltered) {
 			return true
 		}
 	}
