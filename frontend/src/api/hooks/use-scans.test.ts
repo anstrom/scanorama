@@ -703,6 +703,16 @@ describe("useDeleteScan", () => {
     expect(result.current.isIdle).toBe(true);
   });
 
+  it("refreshes host history, service inventory, and stats after deleting a scan", async () => {
+    mockDelete.mockResolvedValue(okDelete());
+    const { result, actHook, queryClient } = renderHookWithQuery(() => useDeleteScan());
+    const invalidated = vi.spyOn(queryClient, "invalidateQueries");
+    await actHook(async () => { await result.current.mutateAsync("scan-1"); });
+    for (const key of ["hosts", "services", "stats"]) {
+      expect(invalidated).toHaveBeenCalledWith({ queryKey: [key] });
+    }
+  });
+
   it("calls DELETE /scans/{scanId} with the correct scanId", async () => {
     mockDelete.mockResolvedValue(okDelete());
 

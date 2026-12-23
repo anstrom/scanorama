@@ -8,6 +8,7 @@ import {
   useHostScans,
   useUpdateHost,
   useDeleteHost,
+  useBulkDeleteHosts,
   useUpdateCustomName,
   useRefreshIdentity,
   useSetDeviceType,
@@ -490,6 +491,18 @@ describe("useDeleteHost", () => {
   it("starts in idle state", () => {
     const { result } = renderHookWithQuery(() => useDeleteHost());
     expect(result.current.isPending).toBe(false);
+  });
+
+  it("refreshes the host totals after either form of deletion", async () => {
+    mockDelete.mockResolvedValue(okDelete());
+    const single = renderHookWithQuery(() => useDeleteHost());
+    const bulk = renderHookWithQuery(() => useBulkDeleteHosts());
+    const singleInvalidated = vi.spyOn(single.queryClient, "invalidateQueries");
+    const bulkInvalidated = vi.spyOn(bulk.queryClient, "invalidateQueries");
+    await single.actHook(async () => { await single.result.current.mutateAsync("host-1"); });
+    await bulk.actHook(async () => { await bulk.result.current.mutateAsync(["host-1"]); });
+    expect(singleInvalidated).toHaveBeenCalledWith({ queryKey: ["stats"] });
+    expect(bulkInvalidated).toHaveBeenCalledWith({ queryKey: ["stats"] });
   });
 
   it("calls DELETE /hosts/{hostId} with the correct hostId", async () => {

@@ -114,10 +114,12 @@ describe("useHostDuplicates, useMergeHosts & useDismissHostDuplicate", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data).toEqual(dups);
 
-    const { result: merge } = renderHookWithQuery(() => useMergeHosts());
+    const { result: merge, queryClient } = renderHookWithQuery(() => useMergeHosts());
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
     await act(async () => {
       await merge.current.mutateAsync({ targetHostId: "h1", sourceHostId: "h2" });
     });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["stats"] });
     expect(mockPost).toHaveBeenCalledWith("/hosts/{id}/merge", {
       params: { path: { id: "h1" } },
       body: { source_host_id: "h2" },

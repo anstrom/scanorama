@@ -100,6 +100,7 @@ export function useMergeHosts() {
     },
     onSuccess: (_data, { sourceHostId }) => {
       qc.removeQueries({ queryKey: ["hosts", sourceHostId] });
+      void qc.invalidateQueries({ queryKey: ["stats"] });
       void qc.invalidateQueries({ queryKey: ["hosts"] });
       void qc.invalidateQueries({ queryKey: ["networks"] });
     },

@@ -214,6 +214,7 @@ export function useRenameNetwork() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["networks"] });
+      queryClient.invalidateQueries({ queryKey: ["schedules"] });
     },
   });
 }
@@ -294,6 +295,7 @@ export function useUpdateNetwork() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["networks"] });
+      queryClient.invalidateQueries({ queryKey: ["schedules"] });
     },
   });
 }
