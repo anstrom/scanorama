@@ -49,7 +49,8 @@ Run `make docs` and then `git diff --exit-code docs/swagger/ frontend/src/api/ty
 ### Codecov annotations (if a PR exists and CI has run)
 ```bash
 REPO=$(gh repo view --json nameWithOwner -q .nameWithOwner)
-gh pr checks <PR> --json name,conclusion,detailsUrl | jq '.[] | select(.name | test("codecov"; "i"))'
+gh api "repos/${REPO}/commits/$(gh pr view <PR> --json headRefOid -q .headRefOid)/check-runs?per_page=100" \
+  --jq '.check_runs[] | select(.name | test("codecov"; "i")) | "\(.name): \(.conclusion), \(.output.title)"'
 gh api --paginate repos/${REPO}/issues/<PR>/comments 2>/dev/null \
   | jq -rs '[.[][] | select(.user.login == "codecov[bot]")] | last | .body'
 ```
@@ -57,7 +58,9 @@ Extract:
 - **Patch coverage** ≥ 40% (informational)
 - **Project coverage** delta — must not drop > 2% (blocking if CI fails on it)
 - **File-level table** — flag files where coverage dropped > 5 percentage points as should-fix
-- If no Codecov comment yet: note "pending" and skip
+- No comment is normal: Codecov comments only when project coverage drops. Take patch coverage from the
+  `codecov/patch` check and skip the file table
+- If that check is missing too: note "pending" (or "n/a" when no Go code changed) and skip
 
 ### Codex review (if a PR exists)
 Codex (`chatgpt-codex-connector[bot]`) reviews each PR a few minutes after it opens and after each push.
@@ -289,7 +292,7 @@ Include:
 - Lint/format: <pass/fail>
 - Live API smoke test: <pass/fail>
 - Routes registration: <pass/fail/n/a>
-- Codecov patch coverage: <X% / pending / no PR>
+- Codecov patch coverage: <X% / pending / n/a / no PR>
 - Codex review: <N findings: confirmed / rejected / pending>
 
 ### Recommendation
