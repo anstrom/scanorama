@@ -1,7 +1,7 @@
 import { deserializeFilter } from "../lib/filter-expr";
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { renderWithRouter } from "../test/utils";
+import { createTestQueryClient, renderWithRouter } from "../test/utils";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { DashboardPage } from "./dashboard";
 import { markSignedIn, resetAuthForTests } from "../lib/auth";
@@ -670,13 +670,13 @@ describe("DashboardPage", () => {
       }
     });
 
-    it("links a profile recommendation's count to that family's up hosts", async () => {
+    it("links an eligible host count to that family's up hosts", async () => {
       mockUseProfileRecommendations.mockReturnValue({
         data: [{ os_family: "windows", host_count: 4, profile_name: "Windows" }],
         isLoading: false,
       } as unknown as ReturnType<typeof useProfileRecommendations>);
       await renderWithRouter(<DashboardPage />);
-      expect(linkTarget("4 up hosts with OS family windows")).toMatchObject({
+      expect(linkTarget("4 eligible hosts. View up hosts with OS family windows")).toMatchObject({
         path: "/hosts",
         filter: {
           op: "AND",
@@ -719,5 +719,75 @@ describe("DashboardPage per role", () => {
     expect(
       screen.getByRole("button", { name: /queue scan/i }),
     ).toBeInTheDocument();
+  });
+});
+
+describe("Profile Recommendations", () => {
+  beforeEach(() => {
+    markSignedIn({ display_name: "Ada", auth_method: "oidc", role: "operator" });
+    mockUseProfileRecommendations.mockReturnValue({
+      data: [{ os_family: "Linux", host_count: 3, profile_name: "Linux Profile" }],
+      isLoading: false,
+    } as unknown as ReturnType<typeof useProfileRecommendations>);
+  });
+
+  it("hides recommendations with no eligible hosts", async () => {
+    mockUseProfileRecommendations.mockReturnValue({
+      data: [{ os_family: "Linux", host_count: 0, profile_name: "Linux Profile" }],
+      isLoading: false,
+    } as unknown as ReturnType<typeof useProfileRecommendations>);
+    await renderWithRouter(<DashboardPage />);
+    expect(screen.queryByText("Profile Recommendations")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Queue Scan" })).not.toBeInTheDocument();
+  });
+
+  it("keeps the widget visible when recommendations fail to load", async () => {
+    mockUseProfileRecommendations.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isError: true,
+    } as unknown as ReturnType<typeof useProfileRecommendations>);
+    await renderWithRouter(<DashboardPage />);
+    expect(screen.getByText("Profile Recommendations")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not load profile recommendations.");
+    expect(screen.queryByRole("button", { name: "Queue Scan" })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [2, 1, "Queued 2 scans for Linux. Skipped 1 host."],
+    [0, 3, "Queued 0 scans for Linux. Skipped 3 hosts."],
+  ])("reports %i queued and %i skipped", async (queued, skipped, message) => {
+    const context = { client: createTestQueryClient(), meta: undefined };
+    const mutate: ReturnType<typeof useTriggerSmartScanBatch>["mutate"] = vi.fn(
+      (body, options) => {
+        expect(body).toEqual({ os_family: "Linux", stage: "port_expansion" });
+        options?.onSuccess?.({ queued, skipped }, body, undefined, context);
+      },
+    );
+    mockUseTriggerSmartScanBatch.mockReturnValue({
+      mutate,
+      isPending: false,
+    } as unknown as ReturnType<typeof useTriggerSmartScanBatch>);
+
+    await renderWithRouter(<DashboardPage />);
+    await userEvent.click(screen.getByRole("button", { name: "Queue Scan" }));
+    expect(await screen.findByText(message)).toBeInTheDocument();
+  });
+
+  it("reports an error from the queue request", async () => {
+    const context = { client: createTestQueryClient(), meta: undefined };
+    const mutate: ReturnType<typeof useTriggerSmartScanBatch>["mutate"] = vi.fn(
+      (body, options) => {
+        options?.onError?.(new Error("Queue unavailable"), body, undefined, context);
+      },
+    );
+    mockUseTriggerSmartScanBatch.mockReturnValue({
+      mutate,
+      isPending: false,
+    } as unknown as ReturnType<typeof useTriggerSmartScanBatch>);
+
+    await renderWithRouter(<DashboardPage />);
+    await userEvent.click(screen.getByRole("button", { name: "Queue Scan" }));
+    expect(await screen.findByText("Queue unavailable")).toBeInTheDocument();
   });
 });

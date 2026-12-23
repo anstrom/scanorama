@@ -1,7 +1,8 @@
-import { waitFor } from "@testing-library/react";
+import { renderHook, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { renderHookWithQuery } from "../../test/utils";
+import { createQueryWrapper, renderHookWithQuery } from "../../test/utils";
 import {
+  useProfileRecommendations,
   useTriggerSmartScan,
   useSmartScanSuggestions,
   useTriggerSmartScanBatch,
@@ -76,6 +77,18 @@ describe("useSmartScanSuggestions", () => {
     mockGet.mockReturnValue(fail("db down"));
     const { result } = renderHookWithQuery(() => useSmartScanSuggestions());
     await waitFor(() => expect(result.current.isError).toBe(true));
+  });
+});
+
+describe("useProfileRecommendations", () => {
+  it("surfaces a failed request without retrying", async () => {
+    mockGet.mockReturnValue(fail("db down"));
+    const { Wrapper, queryClient } = createQueryWrapper();
+    queryClient.setDefaultOptions({ queries: { retry: 1, retryDelay: 0 } });
+    const { result } = renderHook(() => useProfileRecommendations(), { wrapper: Wrapper });
+
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(mockGet).toHaveBeenCalledExactlyOnceWith("/smart-scan/profile-recommendations");
   });
 });
 

@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -91,7 +92,7 @@ type BatchFilter struct {
 // the same detected OS family.
 type ProfileRecommendation struct {
 	OSFamily    string `json:"os_family"`
-	HostCount   int    `json:"host_count"`
+	HostCount   int    `json:"host_count"` // eligible hosts, capped at DefaultBatchLimit
 	ProfileID   string `json:"profile_id"`
 	ProfileName string `json:"profile_name"`
 	Action      string `json:"action"` // the ScanStage.Stage value to use
@@ -376,10 +377,8 @@ func (s *SmartScanService) GetSuggestions(ctx context.Context, networkCIDR strin
 	}, nil
 }
 
-// GetProfileRecommendations returns profile suggestions grouped by OS family.
-// For each OS family present in the fleet, it finds the best matching profile
-// template. Only families with an available profile are returned — an empty
-// slice means there are no actionable recommendations.
+// GetProfileRecommendations returns profile suggestions for OS families with
+// hosts eligible for a default port expansion batch.
 func (s *SmartScanService) GetProfileRecommendations(ctx context.Context) ([]ProfileRecommendation, error) {
 	if s.profileManager == nil {
 		return []ProfileRecommendation{}, nil
@@ -388,15 +387,23 @@ func (s *SmartScanService) GetProfileRecommendations(ctx context.Context) ([]Pro
 	ctx, cancel := context.WithTimeout(ctx, smartScanQueryTimeout)
 	defer cancel()
 
-	// Query host counts grouped by OS family (active hosts only).
-	families, err := s.smartRepo.UpHostsByOSFamily(ctx)
+	hosts, err := s.resolveHosts(ctx, BatchFilter{}, &BatchResult{})
+	if err != nil {
+		return nil, fmt.Errorf("failed to load hosts for profile recommendations: %w", err)
+	}
+	excluded, err := s.loadExclusions(ctx, hosts)
 	if err != nil {
 		return nil, err
 	}
 
+	families := s.portExpansionCounts(ctx, hosts, excluded)
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("failed to evaluate hosts for profile recommendations: %w", err)
+	}
 	recs := make([]ProfileRecommendation, 0)
-	for _, fc := range families {
-		matched, err := s.profileManager.GetByOSFamily(ctx, fc.Family)
+	for key, count := range families {
+		family := osfamily.Canonical(key)
+		matched, err := s.profileManager.GetByOSFamily(ctx, family)
 		if err != nil || len(matched) == 0 {
 			continue // no matching profile — skip this OS family
 		}
@@ -408,14 +415,43 @@ func (s *SmartScanService) GetProfileRecommendations(ctx context.Context) ([]Pro
 			continue
 		}
 		recs = append(recs, ProfileRecommendation{
-			OSFamily:    fc.Family,
-			HostCount:   fc.Count,
+			OSFamily:    family,
+			HostCount:   count,
 			ProfileID:   p.ID,
 			ProfileName: p.Name,
 			Action:      stagePortExpansion,
 		})
 	}
+	sort.Slice(recs, func(i, j int) bool {
+		if recs[i].HostCount != recs[j].HostCount {
+			return recs[i].HostCount > recs[j].HostCount
+		}
+		return recs[i].OSFamily < recs[j].OSFamily
+	})
 	return recs, nil
+}
+
+func (s *SmartScanService) portExpansionCounts(
+	ctx context.Context, hosts []*db.Host, excluded db.ExclusionList,
+) map[string]int {
+	counts := make(map[string]int)
+	for _, host := range hosts {
+		if ctx.Err() != nil {
+			break
+		}
+		if host.OSFamily == nil || skipReason(host, excluded) != "" {
+			continue
+		}
+		family := strings.ToLower(osfamily.Canonical(*host.OSFamily))
+		if family == "" || counts[family] >= DefaultBatchLimit {
+			continue
+		}
+		if s.nextGapStage(ctx, host, needsDeviceIdentification(host)) == stagePortExpansion &&
+			!s.stageInFlight(ctx, host, stagePortExpansion) {
+			counts[family]++
+		}
+	}
+	return counts
 }
 
 // EvaluateHostByID is a convenience wrapper that loads the host then calls EvaluateHost.
@@ -447,27 +483,20 @@ func (s *SmartScanService) evaluateHost(
 		return &ScanStage{Stage: stageSkip, Reason: reason}, nil
 	}
 
-	hasOS := osFingerprintLabel(host) != ""
-	hasOpenPorts, hasServices := s.portKnowledge(ctx, host)
-	isStale := time.Since(host.LastSeen) > staleThreshold
 	identify := host.Status == "up" && needsDeviceIdentification(host)
-
-	if !hasOS && host.Status == "up" && (!identify || !s.stageCompletedRecently(ctx, host, stageOSDetection)) {
+	switch gap := s.nextGapStage(ctx, host, identify); gap {
+	case stageOSDetection:
 		return s.stageOSDetection(ctx, host), nil
-	}
-	// A host whose device type is uncertain moves past a gap stage that was
-	// already tried, so an unnamed host or one whose port or service scan
-	// found nothing still reaches device identification.
-	for _, gap := range gapStages(host, hasOS, hasOpenPorts, hasServices) {
-		if !identify || !s.stageCompletedRecently(ctx, host, gap) {
-			return s.stageForGap(ctx, host, gap), nil
-		}
+	case stageIdentityEnrichment:
+		return s.stageIdentityEnrichment(ctx, host), nil
+	case stagePortExpansion, stageServiceScan:
+		return s.stageWithProfile(ctx, host, gap), nil
 	}
 
 	switch {
 	case identify && !s.stageTriedRecently(ctx, host, stageDeviceIdentification):
 		return s.stageDeviceIdentification(ctx), nil
-	case isStale:
+	case time.Since(host.LastSeen) > staleThreshold:
 		ports := portListStr(ctx, s.portListResolver, stageRefresh, host, refreshPorts)
 		return &ScanStage{
 			Stage:    stageRefresh,
@@ -478,6 +507,23 @@ func (s *SmartScanService) evaluateHost(
 	default:
 		return &ScanStage{Stage: stageSkip, Reason: "host knowledge is sufficient"}, nil
 	}
+}
+
+// nextGapStage selects the first applicable knowledge gap without resolving
+// scan options. Hosts with uncertain device types can advance past a gap
+// stage that finished recently so they can reach device identification.
+func (s *SmartScanService) nextGapStage(ctx context.Context, host *db.Host, identify bool) string {
+	hasOS := osFingerprintLabel(host) != ""
+	if !hasOS && host.Status == "up" && (!identify || !s.stageCompletedRecently(ctx, host, stageOSDetection)) {
+		return stageOSDetection
+	}
+	hasOpenPorts, hasServices := s.portKnowledge(ctx, host)
+	for _, gap := range gapStages(host, hasOS, hasOpenPorts, hasServices) {
+		if !identify || !s.stageCompletedRecently(ctx, host, gap) {
+			return gap
+		}
+	}
+	return ""
 }
 
 // portKnowledge reports whether the host has an open port and an identified
@@ -524,14 +570,6 @@ func gapStages(host *db.Host, hasOS, hasOpenPorts, hasServices bool) []string {
 		gaps = append(gaps, stageServiceScan)
 	}
 	return gaps
-}
-
-// stageForGap returns the ScanStage for one of gapStages.
-func (s *SmartScanService) stageForGap(ctx context.Context, host *db.Host, gap string) *ScanStage {
-	if gap == stageIdentityEnrichment {
-		return s.stageIdentityEnrichment(ctx, host)
-	}
-	return s.stageWithProfile(ctx, host, gap)
 }
 
 // stageCompletedRecently reports whether stage ran and finished within

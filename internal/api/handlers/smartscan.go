@@ -303,7 +303,7 @@ func batchLimit(limit *int) (int, error) {
 // GetProfileRecommendations handles GET /api/v1/smart-scan/profile-recommendations.
 //
 //	@Summary	Get profile recommendations
-//	@Description	Returns profile suggestions grouped by detected OS family.
+//	@Description	Returns OS family profiles for hosts eligible for a default port expansion batch.
 //	@Tags	smart-scan
 //	@Produce	json
 //	@Success	200 {array} services.ProfileRecommendation
