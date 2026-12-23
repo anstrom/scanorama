@@ -90,6 +90,8 @@ jobs:
               - 'tools/go.sum'
               - 'frontend/package.json'
               - 'frontend/package-lock.json'
+              # Generated: an edit by hand must fail the drift check.
+              - 'frontend/src/api/types.ts'
               - 'Makefile'
               - '.github/workflows/**'
 
