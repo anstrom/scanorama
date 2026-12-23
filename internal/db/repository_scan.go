@@ -103,8 +103,27 @@ const (
 	scanTargetsExpr = "COALESCE(sj.execution_details->>'scan_targets', '') || ' ' || COALESCE(n.cidr::text, '')"
 )
 
+// unresolvedScanCondition selects the scans ScanFilters.Unresolved describes.
+// Two target lists are the same when each contains the other, in any order; a
+// scan without a list of its own targets its network.
+const unresolvedScanCondition = `sj.status = 'failed'
+	AND COALESCE(sj.completed_at, sj.started_at) > NOW() - INTERVAL '24 hours'
+	AND COALESCE(sj.error_message, '') NOT IN ('` + scanStoppedMessage + `', '` + scanCancelledMessage + `')
+	AND NOT EXISTS (
+		SELECT 1
+		FROM scan_jobs later
+		LEFT JOIN networks ln ON later.network_id = ln.id
+		CROSS JOIN LATERAL (SELECT
+			COALESCE(sj.execution_details->'scan_targets', jsonb_build_array(n.cidr::text)) AS failed,
+			COALESCE(later.execution_details->'scan_targets', jsonb_build_array(ln.cidr::text)) AS completed
+		) targets
+		WHERE later.status = 'completed'
+		  AND later.started_at > sj.started_at
+		  AND targets.failed @> targets.completed
+		  AND targets.completed @> targets.failed)`
+
 // appendScanTextFilters adds the conditions that are not plain equality: the
-// source filters and the name/target search. Values are bound as parameters.
+// source filters, the unresolved filter and the name/target search. Values are bound as parameters.
 func appendScanTextFilters(
 	filters ScanFilters, whereClause string, args []interface{},
 ) (newWhere string, newArgs []interface{}) {
@@ -115,6 +134,9 @@ func appendScanTextFilters(
 	}
 	if filters.HideAutomatic {
 		extra = append(extra, fmt.Sprintf("(sj.source IS NULL OR sj.source = '%s')", ScanSourceAPI))
+	}
+	if filters.Unresolved {
+		extra = append(extra, unresolvedScanCondition)
 	}
 	if filters.Search != "" {
 		args = append(args, containsPattern(filters.Search))
