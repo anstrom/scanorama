@@ -26,6 +26,7 @@ vi.mock("../api/hooks/use-schedules", () => ({
 
 vi.mock("../api/hooks/use-networks", () => ({
   useNetworks: vi.fn(),
+  useNetwork: vi.fn(),
 }));
 
 vi.mock("../api/hooks/use-profiles", () => ({
@@ -42,7 +43,7 @@ import {
   useCreateSmartScanSchedule,
   useUpdateSmartScanSchedule,
 } from "../api/hooks/use-schedules";
-import { useNetworks } from "../api/hooks/use-networks";
+import { useNetwork, useNetworks } from "../api/hooks/use-networks";
 import { useProfiles } from "../api/hooks/use-profiles";
 import { useStatsSummary } from "../api/hooks/use-dashboard";
 
@@ -51,6 +52,7 @@ const mockUseUpdateSchedule = vi.mocked(useUpdateSchedule);
 const mockUseCreateSmart = vi.mocked(useCreateSmartScanSchedule);
 const mockUseUpdateSmart = vi.mocked(useUpdateSmartScanSchedule);
 const mockUseNetworks = vi.mocked(useNetworks);
+const mockUseNetwork = vi.mocked(useNetwork);
 const mockUseProfiles = vi.mocked(useProfiles);
 const mockUseStatsSummary = vi.mocked(useStatsSummary);
 
@@ -83,6 +85,8 @@ function setupDefaultMocks() {
     isLoading: false,
   } as unknown as ReturnType<typeof useNetworks>);
 
+  mockUseNetwork.mockReturnValue({ data: undefined } as ReturnType<typeof useNetwork>);
+
   mockUseCreateSmart.mockReturnValue(mutation());
   mockUseUpdateSmart.mockReturnValue(mutation());
 
@@ -110,6 +114,14 @@ beforeEach(() => {
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 describe("ScheduleFormModal — create mode", () => {
+  it("shows the disabled network prefilled from its Schedules tab", () => {
+    mockUseNetwork.mockReturnValue({
+      data: { id: "disabled-net", name: "Lab", cidr: "192.0.2.0/24", is_active: false },
+    } as ReturnType<typeof useNetwork>);
+    render(<ScheduleFormModal mode="create" initial={{ network_id: "disabled-net" }} onClose={vi.fn()} />);
+    expect(screen.getByRole("combobox", { name: "Network" })).toHaveDisplayValue(/Lab.*disabled/i);
+    expect(mockUseNetwork).toHaveBeenCalledWith("disabled-net");
+  });
   it("shows 'Create Schedule' title and 'Create schedule' submit button", () => {
     render(
       <ScheduleFormModal mode="create" onClose={vi.fn()} />,
@@ -132,6 +144,24 @@ describe("ScheduleFormModal — edit mode", () => {
     type: "scan" as const,
     enabled: true,
   };
+
+  it("shows and retains the selected disabled network when it is absent from the list", async () => {
+    mockUseNetwork.mockReturnValue({
+      data: { id: "disabled-net", name: "Lab", cidr: "192.0.2.0/24", is_active: false },
+    } as ReturnType<typeof useNetwork>);
+    const update = vi.fn().mockResolvedValue({});
+    mockUseUpdateSchedule.mockReturnValue(mutation(update));
+    render(<ScheduleFormModal mode="edit" initial={{ ...editInitial, network_id: "disabled-net" }} onClose={vi.fn()} />);
+    const select = screen.getByRole("combobox", { name: "Network" });
+    expect(select).toHaveDisplayValue(/Lab.*disabled/i);
+    expect(mockUseNetwork).toHaveBeenCalledWith("disabled-net");
+    await userEvent.selectOptions(select, "net-1");
+    await userEvent.selectOptions(select, "disabled-net");
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(update).toHaveBeenCalledWith(expect.objectContaining({
+      body: expect.objectContaining({ network_id: "disabled-net" }),
+    }));
+  });
 
   it("shows 'Edit Schedule' title, 'Save changes' button, and pre-populated name", () => {
     render(
