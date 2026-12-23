@@ -82,6 +82,9 @@ type ScanConfig struct {
 	// SNMPCommunity is the SNMPv2c community string used during post-scan SNMP
 	// enrichment. When empty the enricher falls back to "public".
 	SNMPCommunity string
+	snmpPort      uint16 // zero uses the standard SNMP service port
+	// ProbeIdentitySNMP explicitly probes the identity scan's target via SNMP.
+	ProbeIdentitySNMP bool
 	// Scripts are NSE script names or categories passed to --script.
 	Scripts []string
 	// ServiceDetection adds -sV for scan types that don't already include it.

@@ -41,7 +41,7 @@ func ConfigFromScan(scan *db.Scan, fallbackScanType string) *ScanConfig {
 		timeoutType = scanTypeComprehensive
 	}
 	cfg.TimeoutSec = pacedTimeout(cfg, CalculateTimeout(cfg.Ports, len(cfg.Targets), timeoutType))
-	if scan.RunOptions != nil || (scan.ProfileID != nil && *scan.ProfileID != "") {
+	if (scan.RunOptions != nil && !cfg.ProbeIdentitySNMP) || (scan.ProfileID != nil && *scan.ProfileID != "") {
 		cfg.TimeoutSec = max(cfg.TimeoutSec, int(timingTimeoutFloor[cfg.Timing].Seconds()))
 	}
 	return cfg
@@ -114,6 +114,7 @@ func applyRunOptions(cfg *ScanConfig, opts *db.ScanRunOptions) {
 	cfg.ServiceDetection = opts.ServiceDetection
 	cfg.DefaultScripts = opts.DefaultScripts
 	cfg.UDPScan = opts.UDPScan
+	cfg.ProbeIdentitySNMP = opts.ProbeIdentitySNMP
 	cfg.MaxRetries = opts.MaxRetries
 	cfg.MaxRatePPS = opts.MaxRatePPS
 	if d, err := time.ParseDuration(opts.ScanDelay); err == nil && d > 0 {

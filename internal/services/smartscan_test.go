@@ -351,6 +351,9 @@ func TestEvaluateHost_IdentityEnrichmentWhenNoName(t *testing.T) {
 	assert.Equal(t, stageIdentityEnrichment, stage.Stage)
 	assert.Equal(t, identityEnrichmentPorts, stage.Ports)
 	assert.Equal(t, "connect", stage.ScanType)
+	require.NotNil(t, stage.runOptions)
+	assert.True(t, stage.runOptions.ProbeIdentitySNMP)
+	assert.False(t, stage.runOptions.IsZero(), "the probe must survive storing the scan")
 }
 
 func TestEvaluateHost_IdentityEnrichmentPreferredOverPortExpansion(t *testing.T) {

@@ -888,6 +888,9 @@ func storeScanResults(
 	}
 	go callAlertEvaluator()
 	if len(storedHosts) == 0 {
+		if config.ProbeIdentitySNMP {
+			go runSNMPEnrichment(database, observations, config)
+		}
 		return err
 	}
 
@@ -1500,15 +1503,18 @@ const (
 	snmpPort              = 161
 )
 
-// runSNMPEnrichment probes hosts that had port 161 open during the scan.
+// runSNMPEnrichment probes likely SNMP services or an explicit identity target.
 // Runs in a goroutine; errors are logged but not propagated.
-// Community string resolution order: DB-configured global credential → config.SNMPCommunity → "public".
 func runSNMPEnrichment(database *db.DB, hosts []Host, config *ScanConfig) {
 	defer func() {
 		if r := recover(); r != nil {
 			logging.Error("panic in SNMP enrichment goroutine", "error", r)
 		}
 	}()
+	addresses := snmpProbeAddresses(hosts, config)
+	if len(addresses) == 0 {
+		return
+	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), snmpEnrichmentTimeout)
 	defer cancel()
@@ -1533,23 +1539,20 @@ func runSNMPEnrichment(database *db.DB, hosts []Host, config *ScanConfig) {
 	snmpRepo := db.NewSNMPRepository(database)
 	enricher := enrichment.NewSNMPEnricher(snmpRepo, slog.Default())
 
-	for i := range hosts {
-		h := &hosts[i]
-		if !wantsSNMPEnrichment(h) {
-			continue
-		}
-		dbHost, err := hostRepo.GetByIP(ctx, db.IPAddr{IP: net.ParseIP(h.Address)})
+	for _, addr := range addresses {
+		dbHost, err := hostRepo.GetByIP(ctx, db.IPAddr{IP: net.ParseIP(addr)})
 		if err != nil {
-			slog.Default().Warn("snmp enrichment: host lookup failed", "ip", h.Address, "err", err)
+			slog.Default().Warn("snmp enrichment: host lookup failed", "ip", addr, "err", err)
 			continue
 		}
 		target := enrichment.SNMPTarget{
 			HostID:    dbHost.ID,
-			IP:        h.Address,
+			IP:        addr,
 			Community: community,
+			Port:      config.snmpPort,
 		}
 		if err := enricher.EnrichHost(ctx, target); err != nil {
-			slog.Default().Warn("snmp enrichment failed", "ip", h.Address, "err", err)
+			slog.Default().Warn("snmp enrichment failed", "ip", addr, "err", err)
 			continue
 		}
 		// Update knowledge score now that SNMP data is stored.
@@ -1559,6 +1562,21 @@ func runSNMPEnrichment(database *db.DB, hosts []Host, config *ScanConfig) {
 		}
 		refreshDeviceTypes(ctx, hostRepo, dbHost.ID)
 	}
+}
+
+func snmpProbeAddresses(hosts []Host, config *ScanConfig) []string {
+	// The scan has already removed excluded targets. An identity scan is for
+	// exactly one literal IP, even when it answers no TCP probes.
+	if config.ProbeIdentitySNMP && len(config.Targets) == 1 && net.ParseIP(config.Targets[0]) != nil {
+		return config.Targets
+	}
+	var addresses []string
+	for i := range hosts {
+		if wantsSNMPEnrichment(&hosts[i]) {
+			addresses = append(addresses, hosts[i].Address)
+		}
+	}
+	return addresses
 }
 
 // runKnowledgeScoreUpdate recalculates knowledge scores for a list of hosts.

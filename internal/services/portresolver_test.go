@@ -125,6 +125,30 @@ func TestPortListResolver_MergesOSPortsWhenOSFamilyKnown(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
+func TestPortListResolver_IdentitySNMPUsesOnlyExplicitTCP161(t *testing.T) {
+	for _, tc := range []struct{ name, base, want string }{
+		{"default", `"22,80,443"`, "22,80,443,8080"},
+		{"explicit", `"22,161,443"`, "22,161,443,8080"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			database, mock := newResolverMockDB(t)
+			r := NewPortListResolver(database, discardLogger())
+			const key = "smartscan.identity_enrichment.ports"
+			mock.ExpectQuery(`SELECT key`).WithArgs(key).WillReturnRows(settingRow(key, tc.base))
+			mock.ExpectQuery(`SELECT key`).WithArgs("smartscan.top_ports_limit").
+				WillReturnRows(settingRow("smartscan.top_ports_limit", "256"))
+			mock.ExpectQuery(`SELECT port FROM port_definitions`).
+				WillReturnRows(sqlmock.NewRows([]string{"port"}).AddRow(161))
+			mock.ExpectQuery(fleetTopPortsQuery).
+				WillReturnRows(sqlmock.NewRows([]string{"port"}).AddRow(161).AddRow(8080))
+
+			result := r.Resolve(context.Background(), stageIdentityEnrichment, resolverHost(osPtr("linux")))
+			assert.Equal(t, tc.want, result)
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
+}
+
 func TestPortListResolver_MergesFleetTopPorts(t *testing.T) {
 	database, mock := newResolverMockDB(t)
 	r := NewPortListResolver(database, discardLogger())
