@@ -119,6 +119,9 @@ export function useDeleteScan() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["scans"] });
+      queryClient.invalidateQueries({ queryKey: ["hosts"] });
+      queryClient.invalidateQueries({ queryKey: ["services"] });
+      queryClient.invalidateQueries({ queryKey: ["stats"] });
     },
   });
 }

@@ -107,6 +107,7 @@ export function useDeleteHost() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["hosts"] });
+      queryClient.invalidateQueries({ queryKey: ["stats"] });
     },
   });
 }
@@ -223,6 +224,7 @@ export function useBulkDeleteHosts() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["hosts"] });
+      queryClient.invalidateQueries({ queryKey: ["stats"] });
     },
   });
 }

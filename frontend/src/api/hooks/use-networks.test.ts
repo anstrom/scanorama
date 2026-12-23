@@ -4,6 +4,7 @@ import { renderHookWithQuery } from "../../test/utils";
 import {
   useNetworks,
   useAllNetworks,
+  useUpdateNetwork,
   useNetworkStats,
   useNetwork,
   useNetworkExclusions,
@@ -679,6 +680,22 @@ describe("useRenameNetwork", () => {
       })) as typeof renamed;
     });
     expect(updated?.name).toBe("Renamed LAN");
+  });
+
+  it("refreshes schedule labels after changing a network name", async () => {
+    mockPut.mockResolvedValue(okPut(mockNetwork));
+    const rename = renderHookWithQuery(() => useRenameNetwork());
+    const edit = renderHookWithQuery(() => useUpdateNetwork());
+    const renamed = vi.spyOn(rename.queryClient, "invalidateQueries");
+    const edited = vi.spyOn(edit.queryClient, "invalidateQueries");
+    await rename.actHook(async () => {
+      await rename.result.current.mutateAsync({ networkId: "net-1", newName: "new name" });
+    });
+    await edit.actHook(async () => {
+      await edit.result.current.mutateAsync({ networkId: "net-1", body: { name: "new name" } });
+    });
+    expect(renamed).toHaveBeenCalledWith({ queryKey: ["schedules"] });
+    expect(edited).toHaveBeenCalledWith({ queryKey: ["schedules"] });
   });
 
   it("throws a descriptive error on failure", async () => {
