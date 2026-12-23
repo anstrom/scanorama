@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -27,6 +28,8 @@ const osPortsShareDivisor = 2
 
 // maxPortNumber is the highest valid TCP/UDP port number.
 const maxPortNumber = 65535
+
+const snmpUDPPort = 161
 
 // stageDefaultPorts maps each stage name to its hardcoded fallback port string.
 // Values are the single-source constants defined in smartscan.go.
@@ -92,6 +95,12 @@ func (r *PortListResolver) Resolve(ctx context.Context, stage string, host *db.H
 		augPorts = append(augPorts, r.queryOSPorts(ctx, *host.OSFamily, osPortsLimit(limit))...)
 	}
 	augPorts = append(augPorts, r.queryFleetTopPorts(ctx, limit)...)
+
+	// Identity enrichment queries SNMP directly over UDP. Keep TCP 161
+	// when an operator explicitly includes it in the base list.
+	if stage == stageIdentityEnrichment {
+		augPorts = slices.DeleteFunc(augPorts, func(port int) bool { return port == snmpUDPPort })
+	}
 
 	return mergeWithBase(basePorts, augPorts, limit)
 }

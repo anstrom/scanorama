@@ -184,9 +184,8 @@ const (
 	//
 	//	22  — SSH banner / host keys
 	//	80  — HTTP Server / title / redirect
-	//	161 — SNMP sysName (if reachable with configured community)
 	//	443 — TLS cert CN / SANs
-	identityEnrichmentPorts = "22,80,161,443"
+	identityEnrichmentPorts = "22,80,443"
 
 	// refreshPorts is the default port range for a stale-host refresh scan.
 	refreshPorts = "1-1024"
@@ -678,10 +677,11 @@ func (s *SmartScanService) stageDeviceIdentification(ctx context.Context) *ScanS
 func (s *SmartScanService) stageIdentityEnrichment(ctx context.Context, host *db.Host) *ScanStage {
 	ports := portListStr(ctx, s.portListResolver, stageIdentityEnrichment, host, identityEnrichmentPorts)
 	return &ScanStage{
-		Stage:    stageIdentityEnrichment,
-		ScanType: scanTypeConnect,
-		Ports:    ports,
-		Reason:   "host has no usable name — probing identity surfaces (mDNS, SNMP, DNS, TLS)",
+		Stage:      stageIdentityEnrichment,
+		ScanType:   scanTypeConnect,
+		Ports:      ports,
+		Reason:     "host has no usable name — probing identity surfaces (mDNS, SNMP, DNS, TLS)",
+		runOptions: &db.ScanRunOptions{ProbeIdentitySNMP: true},
 	}
 }
 

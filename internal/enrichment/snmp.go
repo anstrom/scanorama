@@ -118,6 +118,7 @@ type SNMPTarget struct {
 	HostID    uuid.UUID
 	IP        string
 	Community string // overrides default "public" when non-empty
+	Port      uint16 // zero uses UDP 161
 }
 
 // SNMPEnricher probes network devices via SNMP and persists results.
@@ -134,14 +135,19 @@ func NewSNMPEnricher(repo *db.SNMPRepository, logger *slog.Logger) *SNMPEnricher
 // EnrichHost probes a single host via SNMPv2c and stores the results.
 // Returns nil if the host does not respond (non-fatal).
 func (e *SNMPEnricher) EnrichHost(ctx context.Context, target SNMPTarget) error {
+	port := target.Port
+	if port == 0 {
+		port = snmpPort
+	}
 	community := snmpCommunityStr
 	if target.Community != "" {
 		community = target.Community
 	}
 
 	g := &gosnmp.GoSNMP{
+		Context:            ctx,
 		Target:             target.IP,
-		Port:               snmpPort,
+		Port:               port,
 		Community:          community,
 		Version:            gosnmp.Version2c,
 		Timeout:            snmpTimeout,
@@ -150,7 +156,7 @@ func (e *SNMPEnricher) EnrichHost(ctx context.Context, target SNMPTarget) error 
 		MaxOids:            gosnmp.MaxOids,
 	}
 
-	if err := g.ConnectIPv4(); err != nil {
+	if err := g.Connect(); err != nil {
 		// Unreachable host is not an error we want to propagate.
 		e.logger.Debug("snmp: connect failed", "ip", target.IP, "err", err)
 		return nil
@@ -322,6 +328,9 @@ func parseSystemOIDs(vars []gosnmp.SnmpPDU) *db.HostSNMPData {
 	d := &db.HostSNMPData{}
 	for _, v := range vars {
 		if setter, ok := sysOIDSetters[v.Name]; ok {
+			if raw, ok := v.Value.([]byte); ok {
+				v.Value = strings.ToValidUTF8(strings.ReplaceAll(string(raw), "\x00", ""), "\uFFFD")
+			}
 			setter(d, v)
 		}
 	}

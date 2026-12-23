@@ -59,6 +59,19 @@ func TestConfigFromScan_NoRunOptions(t *testing.T) {
 	}
 }
 
+func TestConfigFromScan_IdentityProbeWithoutTCPResults(t *testing.T) {
+	scan := &db.Scan{
+		Targets: []string{"192.0.2.20"}, Ports: "22,80,443",
+		RunOptions: &db.ScanRunOptions{ProbeIdentitySNMP: true},
+	}
+	cfg := ConfigFromScan(scan, "connect")
+	assert.False(t, cfg.UDPScan, "identity SNMP does not require a privileged nmap run")
+	assert.Equal(t, minTimeoutSeconds, cfg.TimeoutSec)
+	assert.Equal(t, scan.Targets, snmpProbeAddresses(nil, cfg))
+	cfg.Targets = nil
+	assert.Empty(t, snmpProbeAddresses(nil, cfg), "an excluded target is not probed")
+}
+
 func TestConfigFromScan_FallbackScanType(t *testing.T) {
 	scan := &db.Scan{ID: uuid.New(), Targets: []string{"10.0.0.1"}, Ports: "80"}
 	assert.Equal(t, "syn", ConfigFromScan(scan, "syn").ScanType)

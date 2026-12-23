@@ -2,16 +2,76 @@
 package enrichment
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
+	"net"
 	"testing"
+	"time"
 
+	sqlmock "github.com/DATA-DOG/go-sqlmock"
+	"github.com/google/uuid"
 	"github.com/gosnmp/gosnmp"
+	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/anstrom/scanorama/internal/db"
 )
+
+func TestSNMPEnricher_StoresSysNameFromUDPReply(t *testing.T) {
+	listener, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = listener.Close() })
+	require.NoError(t, listener.SetDeadline(time.Now().Add(3*time.Second)))
+	answered := make(chan error, 1)
+	go func() {
+		var buf [2048]byte
+		n, peer, err := listener.ReadFromUDP(buf[:])
+		if err != nil {
+			answered <- err
+			return
+		}
+		client := &gosnmp.GoSNMP{}
+		request, err := client.SnmpDecodePacket(buf[:n])
+		if err != nil {
+			answered <- err
+			return
+		}
+		if request.Community != "test-community" || request.PDUType != gosnmp.GetRequest {
+			answered <- fmt.Errorf("unexpected SNMP discovery request")
+			return
+		}
+		reply := gosnmp.SnmpPacket{Version: request.Version, Community: request.Community,
+			RequestID: request.RequestID, PDUType: gosnmp.GetResponse,
+			Variables: []gosnmp.SnmpPDU{{Name: oidSysName, Type: gosnmp.OctetString, Value: []byte("lab-switch")}},
+		}
+		encoded, err := reply.MarshalMsg()
+		if err == nil {
+			_, err = listener.WriteToUDP(encoded, peer)
+		}
+		answered <- err
+	}()
+
+	rawDB, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = rawDB.Close() })
+	database := &db.DB{DB: sqlx.NewDb(rawDB, "sqlmock")}
+	id := uuid.New()
+	mock.ExpectExec(`INSERT INTO host_snmp_data`).WithArgs(id, "lab-switch", nil, nil, nil,
+		nil, nil, "[]", nil, sqlmock.AnyArg(), nil).WillReturnResult(sqlmock.NewResult(0, 1))
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	target := SNMPTarget{
+		HostID: id, IP: "127.0.0.1", Community: "test-community",
+		Port: listener.LocalAddr().(*net.UDPAddr).AddrPort().Port(),
+	}
+	require.NoError(t, NewSNMPEnricher(db.NewSNMPRepository(database), slog.Default()).
+		EnrichHost(ctx, target))
+	require.NoError(t, <-answered)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
 
 // ── buildIfOIDs ───────────────────────────────────────────────────────────────
 
