@@ -5,6 +5,21 @@
 
 set -e
 
+# Git lists the refs being pushed on stdin, one per line. A deletion has an
+# all-zero local object ID. A push that only deletes refs has nothing to test.
+only_deletions=
+while read -r _ local_oid _; do
+    if [[ ! $local_oid =~ ^0+$ ]]; then
+        only_deletions=no
+    elif [[ -z $only_deletions ]]; then
+        only_deletions=yes
+    fi
+done
+if [[ $only_deletions == yes ]]; then
+    echo "Only deleting refs; skipping pre-push checks."
+    exit 0
+fi
+
 cd "$(git rev-parse --show-toplevel)"
 
 echo "Pre-push checks..."
