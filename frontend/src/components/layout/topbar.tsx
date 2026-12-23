@@ -1,5 +1,5 @@
 import { cn } from "../../lib/utils";
-import { Activity, Menu, UserRound } from "lucide-react";
+import { Activity, Menu, Search, UserRound } from "lucide-react";
 import { useAuth, type SessionUser } from "../../lib/auth";
 import { useHealth } from "../../api/hooks/use-system";
 import { useWsStatus } from "../../lib/use-ws";
@@ -30,7 +30,7 @@ function wsLabel(status: WsStatus, signInRequired: boolean): string {
   if (signInRequired && status === "disconnected") return "Sign-in required";
   switch (status) {
     case "connected":
-      return "Live";
+      return "Connected";
     case "connecting":
       return "Connecting…";
     case "error":
@@ -68,6 +68,27 @@ function SignedInUser({ user }: { user: SessionUser }) {
   );
 }
 
+const SEARCH_SHORTCUT = /mac/i.test(navigator.platform) ? "⌘K" : "Ctrl K";
+
+/** Opens the command palette, the same as its keyboard shortcut. */
+function SearchButton() {
+  return (
+    <button
+      type="button"
+      onClick={() => document.dispatchEvent(new CustomEvent("search-requested"))}
+      className={cn(
+        "hidden lg:flex w-60 items-center gap-2 rounded border border-border px-2.5 py-1.5",
+        "text-text-muted hover:text-text-secondary hover:border-border-strong transition-colors",
+        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50",
+      )}
+    >
+      <Search className="h-3.5 w-3.5 shrink-0" />
+      <span className="flex-1 truncate text-left">Search hosts, networks, scans</span>
+      <kbd className="font-sans">{SEARCH_SHORTCUT}</kbd>
+    </button>
+  );
+}
+
 export function Topbar({ title, onOpenMenu }: TopbarProps) {
   const { data: health } = useHealth();
   const isHealthy = health?.status === "healthy";
@@ -75,7 +96,7 @@ export function Topbar({ title, onOpenMenu }: TopbarProps) {
   const { signedIn, user, authRequired } = useAuth();
 
   return (
-    <header className="flex items-center flex-wrap gap-2 min-h-12 shrink-0 px-3 py-1 md:px-4 border-b border-border bg-surface">
+    <header className="flex items-center flex-wrap gap-2 min-h-13 shrink-0 px-3 py-1 md:px-4 border-b border-border bg-background">
       {onOpenMenu && (
         <button
           aria-label="Open navigation"
@@ -86,9 +107,11 @@ export function Topbar({ title, onOpenMenu }: TopbarProps) {
           <Menu className="size-5" />
         </button>
       )}
-      <h1 className="text-sm font-medium text-text-primary">{title}</h1>
+      <h1 className="text-sm font-semibold text-text-primary">{title}</h1>
 
       <div className="ml-auto flex min-w-0 flex-wrap items-center gap-3 text-xs">
+        <SearchButton />
+
         {signedIn && user?.display_name && (
           <>
             <SignedInUser user={user} />
@@ -110,7 +133,6 @@ export function Topbar({ title, onOpenMenu }: TopbarProps) {
           <span
             className={cn(
               "text-text-muted",
-              wsStatus === "connected" && "text-success",
               wsStatus === "error" && "text-danger",
             )}
           >
