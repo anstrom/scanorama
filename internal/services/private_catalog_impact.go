@@ -70,7 +70,7 @@ func (s *PrivateCatalogService) previewImpact(
 			return PrivateCatalogImpact{}, nil, privateInventoryError(ctx, "load stored product evidence")
 		}
 		oldMatch, newMatch := privateProductDecision(before, signals), privateProductDecision(after, signals)
-		manual := source == string(devicetype.SourceManual)
+		manual := devicetype.UserDecided(source)
 		impact.record(!samePrivateMatch(oldMatch, newMatch), id != target, manual)
 		if id == target {
 			targetImpact = &PrivateCatalogTarget{HostID: id, Before: oldMatch, After: newMatch, Manual: manual}
@@ -135,7 +135,7 @@ func (s *PrivateCatalogService) Lookup(ctx context.Context, hostID uuid.UUID) (P
 			Platforms: platforms,
 		},
 		PlatformCandidates: summary.PlatformCandidates,
-		Manual:             source == string(devicetype.SourceManual),
+		Manual:             devicetype.UserDecided(source),
 	}, nil
 }
 

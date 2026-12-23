@@ -19,6 +19,7 @@ import (
 
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/devicetype"
+	"github.com/anstrom/scanorama/internal/errors"
 )
 
 func deviceTypeRequest(t *testing.T, hostID, body string) *http.Request {
@@ -139,6 +140,9 @@ func TestHostHandler_SetDeviceType_BadRequest(t *testing.T) {
 		{"wrong json type", uuid.NewString(), `{"device_type":5}`},
 		{"unknown field", uuid.NewString(), `{"device_type":"nas","extra":1}`},
 		{"not an object", uuid.NewString(), `["nas"]`},
+		{"confirm with a type", uuid.NewString(), `{"confirm":true,"device_type":"nas"}`},
+		{"confirm with a reason", uuid.NewString(), `{"confirm":true,"reason":"why"}`},
+		{"confirm false", uuid.NewString(), `{"confirm":false}`},
 		{"reason without a type", uuid.NewString(), `{"device_type":null,"reason":"why"}`},
 		{"reason not a string", uuid.NewString(), `{"device_type":"nas","reason":5}`},
 		{"reason too long", uuid.NewString(), `{"device_type":"nas","reason":"` + strings.Repeat("x", 501) + `"}`},
@@ -271,4 +275,51 @@ func TestHostHandler_ExportHosts_IncludesDeviceType(t *testing.T) {
 func TestValidateOverrideReason_RejectsNUL(t *testing.T) {
 	_, err := validateOverrideReason("a\x00b")
 	assert.ErrorContains(t, err, "NUL")
+}
+
+func TestHostHandler_SetDeviceType_Confirm(t *testing.T) {
+	h, store, ctrl := newHostHandlerWithMock(t)
+	defer ctrl.Finish()
+
+	hostID := uuid.New()
+	store.EXPECT().ConfirmDeviceType(gomock.Any(), hostID).Return(&db.Host{
+		ID: hostID, IPAddress: db.IPAddr{IP: net.ParseIP("192.168.1.21")},
+		DeviceType: strPtr("nas"), DeviceTypeSource: strPtr("confirmed"),
+		DeviceTypeEvidence: db.JSONB(`[{"source":"vendor","detail":"Synology","points":60}]`),
+	}, nil)
+
+	w := httptest.NewRecorder()
+	h.SetDeviceType(w, deviceTypeRequest(t, hostID.String(), `{"confirm":true}`))
+
+	require.Equal(t, http.StatusOK, w.Code)
+	var raw map[string]any
+	require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
+	assert.Equal(t, "nas", raw["device_type"])
+	assert.Equal(t, "confirmed", raw["device_type_source"])
+	assert.Len(t, raw["device_type_evidence"], 1, "a confirmed type keeps its evidence")
+	assert.NotContains(t, raw, "device_type_reason")
+}
+
+func TestHostHandler_SetDeviceType_ConfirmErrors(t *testing.T) {
+	cases := []struct {
+		name string
+		err  error
+		want int
+	}{
+		{"no inferred type", errors.ErrConflictWithReason("host", "no inferred type"), http.StatusConflict},
+		{"not found", errors.ErrNotFoundWithID("host", "x"), http.StatusNotFound},
+		{"database error", assert.AnError, http.StatusInternalServerError},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h, store, ctrl := newHostHandlerWithMock(t)
+			defer ctrl.Finish()
+			hostID := uuid.New()
+			store.EXPECT().ConfirmDeviceType(gomock.Any(), hostID).Return(nil, tc.err)
+
+			w := httptest.NewRecorder()
+			h.SetDeviceType(w, deviceTypeRequest(t, hostID.String(), `{"confirm":true}`))
+			assert.Equal(t, tc.want, w.Code)
+		})
+	}
 }

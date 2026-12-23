@@ -458,7 +458,8 @@ type Host struct {
 	// DeviceType is the kind of device (see internal/devicetype). NULL means
 	// the host has not been classified yet.
 	DeviceType *string `db:"device_type" json:"device_type,omitempty"`
-	// DeviceTypeSource is "inferred" (classifier) or "manual" (user).
+	// DeviceTypeSource is "inferred" (classifier), "confirmed" (inferred, and a
+	// user agreed) or "manual" (user).
 	DeviceTypeSource *string `db:"device_type_source" json:"device_type_source,omitempty"`
 	// DeviceTypeConfidence is the classifier's 0-100 score; NULL for manual.
 	DeviceTypeConfidence *int `db:"device_type_confidence" json:"device_type_confidence,omitempty"`

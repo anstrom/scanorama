@@ -131,7 +131,7 @@ func TestRefreshDeviceType_WritesInferredType(t *testing.T) {
 	id := uuid.New()
 	expectSignals(mock, id, "")
 	mock.ExpectExec(`UPDATE hosts\s+SET device_type = \$2,\s+device_type_source = 'inferred'.*`+
-		`device_type_source IS DISTINCT FROM 'manual'`).
+		`\(device_type_source IN \('manual', 'confirmed'\)\) IS NOT TRUE`).
 		WithArgs(id, "printer", sqlmock.AnyArg(), sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
@@ -437,7 +437,7 @@ func TestListReclassifiableHostIDs_SkipsManualAndAppliesFilters(t *testing.T) {
 	db, mock := newMockDB(t)
 	a, b := uuid.New(), uuid.New()
 	mock.ExpectQuery(`WHERE h.status = \$1 AND .*COALESCE\(h.device_type, 'unknown'\) = \$2`+
-		`.* AND h.device_type_source IS DISTINCT FROM 'manual'\s+GROUP BY h.id`).
+		`.* AND \(h\.device_type_source IN \('manual', 'confirmed'\)\) IS NOT TRUE\s+GROUP BY h.id`).
 		WithArgs("up", "camera").
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(a).AddRow(b))
 
@@ -450,7 +450,7 @@ func TestListReclassifiableHostIDs_SkipsManualAndAppliesFilters(t *testing.T) {
 
 func TestListReclassifiableHostIDs_NoFilters(t *testing.T) {
 	db, mock := newMockDB(t)
-	mock.ExpectQuery(`WHERE h.device_type_source IS DISTINCT FROM 'manual'`).
+	mock.ExpectQuery(`WHERE \(h\.device_type_source IN \('manual', 'confirmed'\)\) IS NOT TRUE`).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}))
 
 	ids, err := NewHostRepository(db).ListReclassifiableHostIDs(context.Background(), nil)

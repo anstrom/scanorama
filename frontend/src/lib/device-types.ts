@@ -31,7 +31,7 @@ export type DeviceType = NonNullable<
 >;
 
 /** Where a host's device type came from. */
-export type DeviceTypeSource = "inferred" | "manual";
+export type DeviceTypeSource = "inferred" | "confirmed" | "manual";
 
 interface DeviceTypeMeta {
   label: string;
@@ -86,6 +86,7 @@ export function deviceTypeProvenance(
   confidence?: number | null,
 ): string {
   if (source === "manual") return "Set manually";
+  if (source === "confirmed") return "Detected automatically, confirmed";
   if (source === "inferred") {
     return confidence != null && confidence > 0
       ? `Detected automatically (${confidence}% confidence)`
@@ -101,17 +102,19 @@ interface TypedHost {
 
 /**
  * Picks one device type for a device from its attached hosts: a manual type
- * wins, then the most common classified type (ties go to the earlier host),
+ * wins, then a confirmed one, then the most common classified type (ties go to the earlier host),
  * else unknown.
  */
 export function deviceTypeForHosts(hosts: TypedHost[]): {
   type: DeviceType;
   source: DeviceTypeSource | null;
 } {
-  const manual = hosts.find(
-    (h) => h.device_type_source === "manual" && isDeviceType(h.device_type),
-  );
-  if (manual) return { type: toDeviceType(manual.device_type), source: "manual" };
+  for (const source of ["manual", "confirmed"] as const) {
+    const host = hosts.find(
+      (h) => h.device_type_source === source && isDeviceType(h.device_type),
+    );
+    if (host) return { type: toDeviceType(host.device_type), source };
+  }
 
   const counts = new Map<DeviceType, number>();
   for (const h of hosts) {

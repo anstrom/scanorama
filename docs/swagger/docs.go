@@ -3407,6 +3407,7 @@ const docTemplate = `{
                     {
                         "enum": [
                             "inferred",
+                            "confirmed",
                             "manual",
                             "unclassified"
                         ],
@@ -3737,6 +3738,7 @@ const docTemplate = `{
                     {
                         "enum": [
                             "inferred",
+                            "confirmed",
                             "manual",
                             "unclassified"
                         ],
@@ -3886,6 +3888,7 @@ const docTemplate = `{
                     {
                         "enum": [
                             "inferred",
+                            "confirmed",
                             "manual",
                             "unclassified"
                         ],
@@ -4139,6 +4142,7 @@ const docTemplate = `{
                     {
                         "enum": [
                             "inferred",
+                            "confirmed",
                             "manual",
                             "unclassified"
                         ],
@@ -4358,6 +4362,7 @@ const docTemplate = `{
                     {
                         "enum": [
                             "inferred",
+                            "confirmed",
                             "manual",
                             "unclassified"
                         ],
@@ -5104,7 +5109,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Set a manual device type, which automatic classification never overwrites.\nPass {\"device_type\": null} to clear the override and re-run classification.",
+                "description": "Set a manual device type, which automatic classification never overwrites.\nPass {\"confirm\": true} to confirm the inferred type instead: classification then keeps it\ntoo, and device_type_source is \"confirmed\".\nPass {\"device_type\": null} to clear either and re-run classification.",
                 "consumes": [
                     "application/json"
                 ],
@@ -5114,7 +5119,7 @@ const docTemplate = `{
                 "tags": [
                     "Hosts"
                 ],
-                "summary": "Set or clear a host's manual device type",
+                "summary": "Set, confirm or clear a host's device type",
                 "operationId": "setHostDeviceType",
                 "parameters": [
                     {
@@ -5160,6 +5165,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
+                    "409": {
+                        "description": "Confirm: the host has no inferred type",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
@@ -5176,7 +5187,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Re-run the device type classifier on the host's stored signals and save the inferred type,\nconfidence and evidence. A host whose type is set manually is left alone (409): clear the\noverride first.",
+                "description": "Re-run the device type classifier on the host's stored signals and save the inferred type,\nconfidence and evidence. A host whose type is set manually or confirmed is left alone (409):\nset it to automatic first.",
                 "produces": [
                     "application/json"
                 ],
@@ -11381,10 +11392,11 @@ const docTemplate = `{
                     ]
                 },
                 "device_type_source": {
-                    "description": "DeviceTypeSource is \"inferred\" or \"manual\"; omitted when unclassified.",
+                    "description": "DeviceTypeSource is \"inferred\", \"confirmed\" or \"manual\"; omitted when unclassified.",
                     "type": "string",
                     "enum": [
                         "inferred",
+                        "confirmed",
                         "manual"
                     ]
                 },
@@ -13449,6 +13461,10 @@ const docTemplate = `{
         "handlers.DeviceTypeRequest": {
             "type": "object",
             "properties": {
+                "confirm": {
+                    "description": "Confirm marks the inferred type as confirmed by the user, instead of\nsetting one. Not with device_type or a reason.",
+                    "type": "boolean"
+                },
                 "device_type": {
                     "type": "string",
                     "enum": [
@@ -13856,11 +13872,11 @@ const docTemplate = `{
                     ]
                 },
                 "device_type_confidence": {
-                    "description": "DeviceTypeConfidence is the classifier's 0-100 score for inferred types;\nomitted for manual types.",
+                    "description": "DeviceTypeConfidence is the classifier's 0-100 score for inferred types;\nomitted for manual and confirmed types.",
                     "type": "integer"
                 },
                 "device_type_evidence": {
-                    "description": "DeviceTypeEvidence lists the signals behind an inferred type, most\npoints first. Only on GET /hosts/{id}; omitted for manual, unknown and\nnot yet classified hosts.",
+                    "description": "DeviceTypeEvidence lists the signals behind an inferred or confirmed type, most\npoints first. Only on GET /hosts/{id}; omitted for manual, unknown and\nnot yet classified hosts.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/handlers.DeviceTypeEvidenceResponse"
@@ -13871,10 +13887,11 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "device_type_source": {
-                    "description": "DeviceTypeSource is \"inferred\" (classifier) or \"manual\" (user override);\nomitted for hosts that have not been classified yet.",
+                    "description": "DeviceTypeSource is \"inferred\" (classifier), \"confirmed\" (inferred, and\na user agreed) or \"manual\" (user override); omitted for hosts that have\nnot been classified yet.",
                     "type": "string",
                     "enum": [
                         "inferred",
+                        "confirmed",
                         "manual"
                     ]
                 },

@@ -316,7 +316,7 @@ type HostFilters struct {
 	// DeviceType filters by device type; "unknown" also matches unclassified hosts.
 	DeviceType string
 	// DeviceTypeSource filters by where the device type came from:
-	// DeviceTypeSourceInferred, DeviceTypeSourceManual or
+	// DeviceTypeSourceInferred, DeviceTypeSourceConfirmed, DeviceTypeSourceManual or
 	// DeviceTypeSourceUnclassified (never classified).
 	DeviceTypeSource string
 	// MaxConfidence, when set, keeps inferred hosts whose device type
@@ -340,6 +340,7 @@ const (
 const (
 	DeviceTypeSourceInferred     = "inferred"
 	DeviceTypeSourceManual       = "manual"
+	DeviceTypeSourceConfirmed    = "confirmed"
 	DeviceTypeSourceUnclassified = "unclassified"
 )
 
@@ -359,7 +360,7 @@ func appendDeviceTypeFilters(
 	switch filters.DeviceTypeSource {
 	case DeviceTypeSourceUnclassified:
 		whereClause = appendWhere(whereClause, "h.device_type_source IS NULL")
-	case DeviceTypeSourceInferred, DeviceTypeSourceManual:
+	case DeviceTypeSourceInferred, DeviceTypeSourceConfirmed, DeviceTypeSourceManual:
 		args = append(args, filters.DeviceTypeSource)
 		whereClause = appendWhere(whereClause, fmt.Sprintf("h.device_type_source = $%d", len(args)))
 	}

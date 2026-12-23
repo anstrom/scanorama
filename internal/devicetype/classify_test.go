@@ -372,6 +372,7 @@ func TestShouldApply_ManualOverride(t *testing.T) {
 		{"", true},                     // never classified
 		{string(SourceInferred), true}, // re-inference replaces inference
 		{string(SourceManual), false},  // a user's choice is never overwritten
+		{string(SourceConfirmed), false},
 	}
 	for _, tt := range tests {
 		t.Run("source="+tt.source, func(t *testing.T) {

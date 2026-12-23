@@ -227,7 +227,7 @@ func closeRows(rows *sql.Rows) {
 }
 
 // RefreshDeviceType re-runs the device type classifier for a host and stores
-// the result as an inferred type. A manual type is never overwritten: the
+// the result as an inferred type. A manual or confirmed type is never overwritten: the
 // check happens both before classifying and in the UPDATE itself, so a user
 // override saved while classification runs still wins.
 func (r *HostRepository) RefreshDeviceType(ctx context.Context, hostID uuid.UUID) error {
@@ -236,8 +236,8 @@ func (r *HostRepository) RefreshDeviceType(ctx context.Context, hostID uuid.UUID
 }
 
 // ReclassifyDeviceType re-runs the classifier for one host now, as
-// RefreshDeviceType does, but reports a host with a manual type as a
-// conflict instead of skipping it silently: the caller asked for this host.
+// RefreshDeviceType does, but reports a host with a manual or confirmed
+// type as a conflict instead of skipping it silently: the caller asked for this host.
 func (r *HostRepository) ReclassifyDeviceType(ctx context.Context, hostID uuid.UUID) error {
 	applied, err := r.refreshDeviceType(ctx, hostID)
 	if err != nil {
@@ -245,13 +245,14 @@ func (r *HostRepository) ReclassifyDeviceType(ctx context.Context, hostID uuid.U
 	}
 	if !applied {
 		return errors.ErrConflictWithReason("host",
-			"its device type is set manually; switch it to automatic to reclassify")
+			"its device type is set manually or confirmed; switch it to automatic to reclassify")
 	}
 	return nil
 }
 
 // refreshDeviceType classifies a host and stores the inferred type. It
-// reports false, without an error, when the host has a manual type.
+// reports false, without an error, when the host has a manual or
+// confirmed type.
 //
 // Two refreshes of one host can run at once (a scan finishing while a user
 // reclassifies). Neither locks the row: the last UPDATE wins. Both classify
@@ -277,7 +278,7 @@ func (r *HostRepository) refreshDeviceType(ctx context.Context, hostID uuid.UUID
 		    device_type_confidence = $3,
 		    device_type_evidence = $4
 		WHERE id = $1
-		  AND device_type_source IS DISTINCT FROM 'manual'`,
+		  AND (device_type_source IN ('manual', 'confirmed')) IS NOT TRUE`,
 		hostID, string(res.Type), res.Confidence, JSONB(evidence))
 	if err != nil {
 		return false, sanitizeDBError("update inferred device type", err)
@@ -299,6 +300,11 @@ const (
 		SET device_type = $2, device_type_source = 'manual', device_type_confidence = NULL,
 		    device_type_evidence = $3
 		WHERE id = ANY($1::uuid[])`
+	// confirmDeviceTypeSQL keeps the evidence the user agreed with.
+	confirmDeviceTypeSQL = `
+		UPDATE hosts
+		SET device_type_source = 'confirmed', device_type_confidence = NULL
+		WHERE id = $1 AND device_type <> 'unknown' AND device_type_source IN ('inferred', 'confirmed')`
 	clearDeviceTypeSQL = `
 		UPDATE hosts
 		SET device_type = NULL, device_type_source = NULL, device_type_confidence = NULL,
@@ -328,6 +334,29 @@ func (r *HostRepository) SetManualDeviceType(
 		return nil, errors.ErrNotFoundWithID("host", hostID.String())
 	}
 	return r.GetHost(ctx, hostID)
+}
+
+// ConfirmDeviceType marks a host's inferred device type as confirmed by a user.
+// The classifier leaves it alone from then on; SetManualDeviceType with a nil
+// type hands it back. Returns the updated host, or a conflict when the host has
+// no inferred type.
+func (r *HostRepository) ConfirmDeviceType(ctx context.Context, hostID uuid.UUID) (*Host, error) {
+	res, err := r.db.ExecContext(ctx, confirmDeviceTypeSQL, hostID)
+	if err != nil {
+		return nil, sanitizeDBError("confirm device type", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return nil, fmt.Errorf("confirm device type: rows affected: %w", err)
+	}
+	host, err := r.GetHost(ctx, hostID)
+	if err != nil {
+		return nil, err
+	}
+	if n == 0 {
+		return nil, errors.ErrConflictWithReason("host", "it has no inferred device type to confirm")
+	}
+	return host, nil
 }
 
 // BulkSetDeviceType sets a manual device type on every listed host, or
@@ -421,11 +450,11 @@ func (r *HostRepository) ListUnclassifiedHostIDs(ctx context.Context, limit int)
 }
 
 // ListReclassifiableHostIDs returns every host matching filters whose device
-// type is not manual (inferred or never classified), most recently seen
+// type no user decided on (inferred or never classified), most recently seen
 // first. filters takes the same fields as ListHosts; sorting and paging
 // are ignored.
 func (r *HostRepository) ListReclassifiableHostIDs(ctx context.Context, filters *HostFilters) ([]uuid.UUID, error) {
-	return r.listHostIDs(ctx, filters, "h.device_type_source IS DISTINCT FROM 'manual'", 0)
+	return r.listHostIDs(ctx, filters, "(h.device_type_source IN ('manual', 'confirmed')) IS NOT TRUE", 0)
 }
 
 // ListHostIDs returns up to limit hosts matching filters (the ListHosts

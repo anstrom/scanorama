@@ -48,13 +48,17 @@ export const CLASSIFICATION_FILTERS = {
     params: { max_confidence: LOW_CONFIDENCE },
   },
   inferred: { label: "Inferred", params: { device_type_source: "inferred" } },
+  confirmed: { label: "Confirmed", params: { device_type_source: "confirmed" } },
   manual: { label: "Set manually", params: { device_type_source: "manual" } },
   unclassified: { label: "Not classified", params: { device_type_source: "unclassified" } },
 } as const satisfies Record<
   string,
   {
     label: string;
-    params: { max_confidence?: number; device_type_source?: "inferred" | "manual" | "unclassified" };
+    params: {
+      max_confidence?: number;
+      device_type_source?: "inferred" | "confirmed" | "manual" | "unclassified";
+    };
   }
 >;
 

@@ -87,7 +87,8 @@ catalog changes. Keep confirmation under manual approval in your client.
    `hostname`, `http_title`, `os_text` or `service_banner`.
 
 3. Inspect the before and after rules and target match. Check `unrelated_affected` and
-   `manual_affected` for unintended matches before approving. Narrow the pattern and
+   `manual_affected` (hosts whose device type a user set or confirmed) for unintended
+   matches before approving. Narrow the pattern and
    preview again if needed. Counts reflect stored observations at preview time.
 4. After approval, `confirm_private_rule` takes only the preview handle. Check its action
    and rule ID (or `rollback:catalog` or `disable-all:catalog`) against the preview. The handle expires in five

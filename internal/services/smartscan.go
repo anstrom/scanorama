@@ -541,10 +541,10 @@ func (s *SmartScanService) portKnowledge(ctx context.Context, host *db.Host) (ha
 }
 
 // needsDeviceIdentification reports whether the host's device type is
-// unknown or low confidence and may be re-inferred: a manual type is the
-// user's call.
+// unknown or low confidence and may be re-inferred: a manual or
+// confirmed type is the user's call.
 func needsDeviceIdentification(host *db.Host) bool {
-	if host.DeviceTypeSource != nil && *host.DeviceTypeSource == string(devicetype.SourceManual) {
+	if host.DeviceTypeSource != nil && devicetype.UserDecided(*host.DeviceTypeSource) {
 		return false
 	}
 	if host.DeviceType == nil || *host.DeviceType == "" || *host.DeviceType == string(devicetype.Unknown) {

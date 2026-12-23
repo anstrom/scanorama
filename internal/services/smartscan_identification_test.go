@@ -44,6 +44,9 @@ func TestEvaluateHost_DeviceIdentification(t *testing.T) {
 		{"manual type", func(h *db.Host) {
 			h.DeviceType, h.DeviceTypeSource, h.DeviceTypeConfidence = strPtr("unknown"), strPtr("manual"), nil
 		}, stageSkip},
+		{"confirmed type", func(h *db.Host) {
+			h.DeviceTypeSource, h.DeviceTypeConfidence = strPtr("confirmed"), nil
+		}, stageSkip},
 		{"down host", func(h *db.Host) { h.Status = "down"; h.DeviceType = nil }, stageSkip},
 	}
 	for _, tt := range tests {

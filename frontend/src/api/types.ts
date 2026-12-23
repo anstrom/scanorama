@@ -1112,9 +1112,11 @@ export interface paths {
         };
         get?: never;
         /**
-         * Set or clear a host's manual device type
+         * Set, confirm or clear a host's device type
          * @description Set a manual device type, which automatic classification never overwrites.
-         *     Pass {"device_type": null} to clear the override and re-run classification.
+         *     Pass {"confirm": true} to confirm the inferred type instead: classification then keeps it
+         *     too, and device_type_source is "confirmed".
+         *     Pass {"device_type": null} to clear either and re-run classification.
          */
         put: operations["setHostDeviceType"];
         post?: never;
@@ -1136,8 +1138,8 @@ export interface paths {
         /**
          * Reclassify a host's device type now
          * @description Re-run the device type classifier on the host's stored signals and save the inferred type,
-         *     confidence and evidence. A host whose type is set manually is left alone (409): clear the
-         *     override first.
+         *     confidence and evidence. A host whose type is set manually or confirmed is left alone (409):
+         *     set it to automatic first.
          */
         post: operations["reclassifyHostDeviceType"];
         delete?: never;
@@ -3209,10 +3211,10 @@ export interface components {
              */
             device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "appliance" | "climate" | "energy" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
             /**
-             * @description DeviceTypeSource is "inferred" or "manual"; omitted when unclassified.
+             * @description DeviceTypeSource is "inferred", "confirmed" or "manual"; omitted when unclassified.
              * @enum {string}
              */
-            device_type_source?: "inferred" | "manual";
+            device_type_source?: "inferred" | "confirmed" | "manual";
             first_seen?: string;
             hostname?: string;
             id?: string;
@@ -3969,6 +3971,11 @@ export interface components {
             source?: "os_guess" | "os_manual" | "vendor" | "hostname" | "port" | "port_category" | "closed_port" | "mdns" | "mdns_model" | "banner" | "snmp_sysdescr" | "snmp_sysobjectid" | "http_title" | "openwrt";
         };
         "handlers.DeviceTypeRequest": {
+            /**
+             * @description Confirm marks the inferred type as confirmed by the user, instead of
+             *     setting one. Not with device_type or a reason.
+             */
+            confirm?: boolean;
             /** @enum {string} */
             device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "appliance" | "climate" | "energy" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
             /**
@@ -4132,11 +4139,11 @@ export interface components {
             device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "appliance" | "climate" | "energy" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
             /**
              * @description DeviceTypeConfidence is the classifier's 0-100 score for inferred types;
-             *     omitted for manual types.
+             *     omitted for manual and confirmed types.
              */
             device_type_confidence?: number;
             /**
-             * @description DeviceTypeEvidence lists the signals behind an inferred type, most
+             * @description DeviceTypeEvidence lists the signals behind an inferred or confirmed type, most
              *     points first. Only on GET /hosts/{id}; omitted for manual, unknown and
              *     not yet classified hosts.
              */
@@ -4147,11 +4154,12 @@ export interface components {
              */
             device_type_reason?: string;
             /**
-             * @description DeviceTypeSource is "inferred" (classifier) or "manual" (user override);
-             *     omitted for hosts that have not been classified yet.
+             * @description DeviceTypeSource is "inferred" (classifier), "confirmed" (inferred, and
+             *     a user agreed) or "manual" (user override); omitted for hosts that have
+             *     not been classified yet.
              * @enum {string}
              */
-            device_type_source?: "inferred" | "manual";
+            device_type_source?: "inferred" | "confirmed" | "manual";
             discovered_by?: string;
             /** @description DiscoveryMethod is how the host was first found. */
             discovery_method?: string;
@@ -8544,7 +8552,7 @@ export interface operations {
                 /** @description Filter by device type; unknown includes unclassified hosts */
                 device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "appliance" | "climate" | "energy" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
                 /** @description Filter by where the device type came from; unclassified selects hosts never classified */
-                device_type_source?: "inferred" | "manual" | "unclassified";
+                device_type_source?: "inferred" | "confirmed" | "manual" | "unclassified";
                 /** @description Only inferred hosts whose device type confidence is at most this value */
                 max_confidence?: number;
                 /** @description Filter by OS family; known names are normalized (FreeBSD matches BSD); Unknown selects hosts with no OS family */
@@ -8733,7 +8741,7 @@ export interface operations {
                 /** @description With all_matching: filter by device type */
                 device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "appliance" | "climate" | "energy" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
                 /** @description With all_matching: filter by device type source */
-                device_type_source?: "inferred" | "manual" | "unclassified";
+                device_type_source?: "inferred" | "confirmed" | "manual" | "unclassified";
                 /** @description With all_matching: inferred hosts at or below this confidence */
                 max_confidence?: number;
                 /** @description With all_matching: filter by OS family */
@@ -8804,7 +8812,7 @@ export interface operations {
                 /** @description With all_matching: filter by device type */
                 device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "appliance" | "climate" | "energy" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
                 /** @description With all_matching: filter by device type source */
-                device_type_source?: "inferred" | "manual" | "unclassified";
+                device_type_source?: "inferred" | "confirmed" | "manual" | "unclassified";
                 /** @description With all_matching: inferred hosts at or below this confidence */
                 max_confidence?: number;
                 /** @description With all_matching: filter by OS family */
@@ -8979,7 +8987,7 @@ export interface operations {
                 /** @description Filter by device type; unknown includes unclassified hosts */
                 device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "appliance" | "climate" | "energy" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
                 /** @description Filter by where the device type came from; unclassified selects hosts never classified */
-                device_type_source?: "inferred" | "manual" | "unclassified";
+                device_type_source?: "inferred" | "confirmed" | "manual" | "unclassified";
                 /** @description Only inferred hosts whose device type confidence is at most this value */
                 max_confidence?: number;
                 /** @description Filter by OS family */
@@ -9077,7 +9085,7 @@ export interface operations {
                 /** @description Filter by device type; unknown includes unclassified hosts */
                 device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "appliance" | "climate" | "energy" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
                 /** @description Filter by where the device type came from; unclassified selects hosts never classified */
-                device_type_source?: "inferred" | "manual" | "unclassified";
+                device_type_source?: "inferred" | "confirmed" | "manual" | "unclassified";
                 /** @description Only inferred hosts whose device type confidence is at most this value */
                 max_confidence?: number;
                 /** @description Structured filter expression, JSON-encoded */
@@ -9764,6 +9772,15 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Confirm: the host has no inferred type */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

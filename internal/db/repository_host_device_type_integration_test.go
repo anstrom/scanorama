@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/anstrom/scanorama/internal/devicetype"
+	"github.com/anstrom/scanorama/internal/errors"
 )
 
 // TestHostRepository_DeviceType_RoundTrip covers inference, the manual
@@ -193,4 +194,105 @@ func TestHostRepository_LoadDeviceTypeSignals_HTTPTitles(t *testing.T) {
 	assert.Equal(t, []string{"Devialet Configuration", strings.Repeat("x", maxTitleChars)}, sig.HTTPTitles,
 		"titles are trimmed, de-duplicated and capped; blank and NULL titles are dropped")
 	assert.Equal(t, devicetype.TVMedia, devicetype.Classify(sig).Type)
+}
+
+// TestHostRepository_ConfirmDeviceType covers #1733: a confirmed type keeps the
+// classifier's evidence, is not reclassified, and can be handed back.
+func TestHostRepository_ConfirmDeviceType(t *testing.T) {
+	db := connectTestDB(t)
+	repo := NewHostRepository(db)
+	ctx := context.Background()
+
+	const ipStr = "203.0.113.61"
+	ip := IPAddr{IP: net.ParseIP(ipStr)}
+	_, _ = db.ExecContext(ctx, `DELETE FROM hosts WHERE ip_address = $1::inet`, ipStr)
+	t.Cleanup(func() {
+		_, _ = db.ExecContext(context.Background(), `DELETE FROM hosts WHERE ip_address = $1::inet`, ipStr)
+	})
+
+	_, err := repo.ConfirmDeviceType(ctx, uuid.New())
+	assert.True(t, errors.IsNotFound(err), "unknown host: %v", err)
+
+	vendor := "Synology Incorporated"
+	require.NoError(t, repo.CreateOrUpdate(ctx, &Host{
+		ID: uuid.New(), IPAddress: ip, Status: HostStatusUp, Vendor: &vendor,
+	}))
+	stored, err := repo.GetByIP(ctx, ip)
+	require.NoError(t, err)
+	_, err = repo.ConfirmDeviceType(ctx, stored.ID)
+	assert.True(t, errors.IsConflict(err), "not classified yet: %v", err)
+
+	require.NoError(t, repo.RefreshDeviceType(ctx, stored.ID))
+	got, err := repo.ConfirmDeviceType(ctx, stored.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "nas", *got.DeviceType)
+	assert.Equal(t, "confirmed", *got.DeviceTypeSource)
+	assert.Nil(t, got.DeviceTypeConfidence)
+	assert.Contains(t, string(got.DeviceTypeEvidence), vendor, "the evidence is kept")
+
+	_, err = db.ExecContext(ctx, `UPDATE hosts SET vendor = 'Hikvision' WHERE id = $1`, stored.ID)
+	require.NoError(t, err)
+	require.NoError(t, repo.RefreshDeviceType(ctx, stored.ID))
+	assert.True(t, errors.IsConflict(repo.ReclassifyDeviceType(ctx, stored.ID)))
+	reclassifiable, err := repo.ListReclassifiableHostIDs(ctx, &HostFilters{Search: ipStr})
+	require.NoError(t, err)
+	assert.Empty(t, reclassifiable)
+	listed, _, err := repo.ListHosts(ctx, &HostFilters{DeviceTypeSource: "confirmed", Search: ipStr}, 0, 10)
+	require.NoError(t, err)
+	require.Len(t, listed, 1)
+	assert.Equal(t, "nas", *listed[0].DeviceType, "inference must not overwrite a confirmed type")
+
+	camera := devicetype.Camera
+	_, err = repo.SetManualDeviceType(ctx, stored.ID, &camera, "")
+	require.NoError(t, err)
+	_, err = repo.ConfirmDeviceType(ctx, stored.ID)
+	assert.True(t, errors.IsConflict(err), "a manual type is not an inferred one: %v", err)
+
+	got, err = repo.SetManualDeviceType(ctx, stored.ID, nil, "")
+	require.NoError(t, err)
+	assert.Equal(t, "inferred", *got.DeviceTypeSource)
+}
+
+// TestConfirmedDeviceTypeMigration pins migration 078: a type confirmed before
+// it, stored as manual with a fixed reason, becomes confirmed; other manual ones
+// stay. The test re-runs the migration in a transaction it rolls back.
+func TestConfirmedDeviceTypeMigration(t *testing.T) {
+	database := connectTestDB(t)
+	ctx := context.Background()
+	migration, err := migrationFiles.ReadFile("078_confirmed_device_type.sql")
+	require.NoError(t, err)
+
+	tx, err := database.BeginTxx(ctx, nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = tx.Rollback() })
+
+	insert := func(ip string, evidence any) (id string) {
+		require.NoError(t, tx.QueryRowContext(ctx, `
+			INSERT INTO hosts (ip_address, device_type, device_type_source, device_type_evidence)
+			VALUES ($1, 'nas', 'manual', $2::jsonb) RETURNING id`, ip, evidence).Scan(&id))
+		return id
+	}
+	confirmed := insert("198.18.78.1", `[{"source":"manual_reason","detail":"Confirmed by user","points":0}]`)
+	explained := insert("198.18.78.2", `[{"source":"manual_reason","detail":"SSH banner","points":0}]`)
+	unexplained := insert("198.18.78.3", nil)
+
+	_, err = tx.ExecContext(ctx, string(migration))
+	require.NoError(t, err)
+
+	for id, want := range map[string]struct {
+		source      string
+		hasEvidence bool
+	}{
+		confirmed:   {"confirmed", false},
+		explained:   {"manual", true},
+		unexplained: {"manual", false},
+	} {
+		var source string
+		var hasEvidence bool
+		require.NoError(t, tx.QueryRowContext(ctx,
+			`SELECT device_type_source, device_type_evidence IS NOT NULL FROM hosts WHERE id = $1`, id,
+		).Scan(&source, &hasEvidence))
+		assert.Equal(t, want.source, source)
+		assert.Equal(t, want.hasEvidence, hasEvidence)
+	}
 }
