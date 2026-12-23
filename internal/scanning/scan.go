@@ -558,6 +558,7 @@ func convertNmapResults(result *nmap.Run, scanResult *ScanResult) {
 	// Convert hosts. A host nmap counted as up only because of -Pn is not
 	// counted as up here either (see hostStatusFromNmap).
 	scanResult.Hosts = make([]Host, 0, len(result.Hosts))
+	folded := foldedPortsByAddress(result)
 	for i := range result.Hosts {
 		host := convertNmapHost(&result.Hosts[i])
 		if host == nil {
@@ -569,6 +570,7 @@ func convertNmapResults(result *nmap.Run, scanResult *ScanResult) {
 			scanResult.Stats.Up > 0 {
 			scanResult.Stats.Up--
 		}
+		host.folded = folded[host.Address]
 		scanResult.Hosts = append(scanResult.Hosts, *host)
 	}
 }
@@ -1146,7 +1148,45 @@ func processHostForScan(ctx context.Context, database *db.DB, hostRepo *db.HostR
 		portScans = append(portScans, portScan)
 	}
 
-	return dbHost, portScans, nil
+	gone, err := foldedPortScans(ctx, database, dbHost.ID, jobID, host)
+	if err != nil {
+		// The listed ports are still worth storing.
+		logging.Warn("Failed to record summarized ports", "address", host.Address, "error", err)
+	}
+
+	return dbHost, append(portScans, gone...), nil
+}
+
+// foldedPortScans returns a row for each port stored as open that this scan
+// found otherwise but nmap summarized instead of listing. Without it the old
+// row stays the latest one. Summarized ports that were not open get no row: a
+// full TCP scan summarizes tens of thousands.
+func foldedPortScans(ctx context.Context, database *db.DB, hostID, jobID uuid.UUID,
+	host *Host) ([]*db.PortScan, error) {
+	if len(host.folded) == 0 {
+		return nil, nil
+	}
+	open, err := db.NewPortScanRepository(database).OpenPorts(ctx, hostID)
+	if err != nil {
+		return nil, err
+	}
+	portScans := []*db.PortScan{}
+	for _, port := range open {
+		state, found := foldedState(host.folded, port.Protocol, port.Port)
+		if !found || state == portStateOpen || state == portStateUnknown {
+			continue
+		}
+		portScans = append(portScans, &db.PortScan{
+			ID:             uuid.New(),
+			JobID:          jobID,
+			HostID:         hostID,
+			Port:           port.Port,
+			Protocol:       port.Protocol,
+			State:          state,
+			ScanDurationMs: host.ScanDurationMs,
+		})
+	}
+	return portScans, nil
 }
 
 // persistOSData writes OS detection fields from a scan Host onto the db.Host record.

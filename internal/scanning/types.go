@@ -260,6 +260,8 @@ type Host struct {
 	Status string
 	// Ports contains information about all scanned ports
 	Ports []Port
+	// folded holds the ports nmap summarized instead of listing in Ports.
+	folded []foldedPorts
 	// OSName is the detected operating system name, if available
 	OSName string
 	// OSFamily is the normalized operating system family, one of the
