@@ -73,6 +73,7 @@ fi
 
 info "Reloading systemd"
 systemctl daemon-reload
+sh "${SCRIPT_DIR}/ensure-secret-key.sh" "${CONF_DIR}/env" scanorama.service
 
 # Bootstrap the database via peer auth (the scanorama role authenticates as the
 # scanorama OS user over the local socket — no password). Needs a running local
