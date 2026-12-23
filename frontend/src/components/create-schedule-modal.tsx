@@ -9,7 +9,7 @@ import {
   useCreateSmartScanSchedule,
   useUpdateSmartScanSchedule,
 } from "../api/hooks/use-schedules";
-import { useNetworks } from "../api/hooks/use-networks";
+import { useNetwork, useNetworks } from "../api/hooks/use-networks";
 import { useProfiles } from "../api/hooks/use-profiles";
 import { useStatsSummary } from "../api/hooks/use-dashboard";
 import { useToast } from "./toast-provider";
@@ -204,7 +204,11 @@ export function ScheduleFormModal({
 
   const { data: networksData } = useNetworks({ page: 1, page_size: 100 });
   const networks = networksData?.data ?? [];
-  const selectedNetwork = networks.find((n) => n.id === networkId);
+  const originalNetworkId = type !== "smart_scan" ? initial?.network_id : undefined;
+  const missingNetworkId = networks.some((n) => n.id === originalNetworkId) ? undefined : originalNetworkId;
+  const { data: originalNetwork } = useNetwork(missingNetworkId ?? "");
+  const networkOptions = missingNetworkId && originalNetwork ? [...networks, originalNetwork] : networks;
+  const selectedNetwork = networkOptions.find((n) => n.id === networkId);
 
   const profilesQuery = useProfiles({ page: 1, page_size: 100 });
   const profiles = profilesQuery.data?.data ?? [];
@@ -463,13 +467,14 @@ export function ScheduleFormModal({
                 className={fieldClass}
               >
                 <option value="">— Select a network —</option>
-                {networks.map((n) => (
+                {missingNetworkId && !originalNetwork && <option value={missingNetworkId}>{missingNetworkId}</option>}
+                {networkOptions.map((n) => (
                   <option key={n.id} value={n.id}>
-                    {n.name} ({n.cidr})
+                    {n.name} ({n.cidr}){n.is_active === false ? " (disabled)" : ""}
                   </option>
                 ))}
               </select>
-              {networks.length === 0 && (
+              {networkOptions.length === 0 && !missingNetworkId && (
                 <p className={hintClass}>No networks configured yet. Add a network first.</p>
               )}
             </div>
