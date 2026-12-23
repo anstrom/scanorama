@@ -11,6 +11,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/anstrom/scanorama/internal/devicetype"
 )
 
 // portSet expands an nmap "T:...,U:..." list into entries such as "T22".
@@ -96,4 +98,31 @@ func TestOSFamilyLookupsIgnoreSpelling(t *testing.T) {
 	ports, err := NewPortRepository(database).OSFamilyPorts(ctx, "Linux", 10)
 	require.NoError(t, err)
 	assert.NotEmpty(t, ports)
+}
+
+// Generic scans the hosts no OS profile matches, so it probes every TCP port
+// the device type classifier has a rule for.
+func TestGenericProfileCoversClassifierPorts(t *testing.T) {
+	database := connectTestDB(t)
+	p, err := NewProfileRepository(database).GetProfile(context.Background(), "generic")
+	require.NoError(t, err)
+	got := portSet(t, p.Ports)
+
+	want := []string{
+		"T21", "T110", "T111", "T143", "T3000", "T3128", "T9000",
+		"U53", "U123", "U161", "U500", "U1900", "U5353", "U10001",
+	}
+	for port := range portSet(t, devicetype.IdentificationPortSpec()) {
+		if strings.HasPrefix(port, "T") {
+			want = append(want, port)
+		}
+	}
+	missing := []string{}
+	for _, port := range want {
+		if !got[port] {
+			missing = append(missing, port)
+		}
+	}
+	slices.Sort(missing)
+	assert.Empty(t, missing)
 }

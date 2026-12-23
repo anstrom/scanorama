@@ -37,18 +37,6 @@ func TestDeviceIdentificationProfileMigration(t *testing.T) {
 	assert.Equal(t, true, opts["service_detection"])
 }
 
-// TestGenericProfileIdentificationPorts pins the cheap identification ports
-// migration 056 adds to the Generic profile (#1415).
-func TestGenericProfileIdentificationPorts(t *testing.T) {
-	database := connectTestDB(t)
-	p, err := NewProfileRepository(database).GetProfile(context.Background(), "generic")
-	require.NoError(t, err)
-	assert.Equal(t,
-		"T:21,22,23,25,53,80,110,143,443,445,554,631,1400,3389,5000,7000,7100,8008,8009,8060,8080,8123,8443,"+
-			"9100,49152,62078,U:53,123,161,500",
-		p.Ports)
-}
-
 // TestDeviceIdentificationMigration_ClearsInferredTypes pins that migration
 // 056 clears inferred device types for the startup backfill to reclassify,
 // and keeps manual ones. The migration has already run on the test
