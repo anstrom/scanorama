@@ -15,7 +15,7 @@ certificates are about to expire.
 It ships as one Go binary with the React web UI and database migrations embedded — built to run
 directly on a Linux host alongside PostgreSQL and `nmap`.
 
-![Scanorama Dashboard](docs/images/dashboard.png)
+![Scanorama home page: every network as a building with one window per address](docs/images/home.png)
 
 ---
 
@@ -127,8 +127,9 @@ Database migrations run automatically on startup.
 
 Served directly by the binary at `http://127.0.0.1:8080`:
 
-- **Dashboard** — fleet summary, OS and device-type breakdown, top ports, 7-day scan activity, live
-  activity feed, recent discovery changes, and expiring TLS certificates
+- **Home** — a map of every address on your networks, the hosts that appeared or went away this week,
+  what needs a decision (expiring TLS certificates, failed scans, hosts due for a deeper scan), recent
+  scans, and device-type, OS and port breakdowns
 - **Hosts** — search and filter the inventory, inspect ports, banners and certificates, and
   review scan history. Open **Overview → Product match** to compare the evidence for each
   candidate without starting another scan.
