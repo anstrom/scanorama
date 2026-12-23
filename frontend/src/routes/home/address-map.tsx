@@ -1,11 +1,13 @@
-import { memo, useMemo, useState, type PointerEvent, type ReactNode } from "react";
+import { memo, useMemo, useState, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import type { AddressCell, AddressMap, AddressMapNetwork } from "../../api/hooks/use-overview";
 import { cn } from "../../lib/utils";
 import {
-  buildingLayout,
+  BUILDING_MARGIN,
+  MIN_LABEL_WIDTH,
   cellAddress,
   offsetAt,
+  skylineLayout,
   windowPosition,
   windowsPath,
   type BuildingLayout,
@@ -28,7 +30,6 @@ const STATE_TEXT: Record<CellState, string> = {
 };
 
 const SINGLE_ADDRESS_PREFIX = 32;
-const MIN_LABEL_WIDTH = 128;
 /** Keeps a centered tooltip this far from the edges of the window. */
 const TOOLTIP_MARGIN = 120;
 
@@ -123,10 +124,29 @@ interface Hover {
   top: number;
 }
 
-function Building({ network, skyline }: { network: AddressMapNetwork; skyline: number }) {
+/** The window under the pointer; the building may be drawn larger or smaller than its layout. */
+function pointed(event: MouseEvent<SVGSVGElement>, layout: BuildingLayout) {
+  const box = event.currentTarget.getBoundingClientRect();
+  const scale = box.width / layout.width || 1;
+  const offset = offsetAt(layout, (event.clientX - box.left) / scale, (event.clientY - box.top) / scale);
+  return { box, scale, offset };
+}
+
+function Building({
+  network,
+  layout,
+  scale,
+  skyline,
+  shrinks,
+}: {
+  network: AddressMapNetwork;
+  layout: BuildingLayout;
+  scale: number;
+  skyline: number;
+  shrinks: boolean;
+}) {
   const navigate = useNavigate();
   const [hover, setHover] = useState<Hover | null>(null);
-  const layout = useMemo(() => buildingLayout(network.cell_count ?? 0), [network.cell_count]);
   const cells = useMemo(
     () => new Map((network.cells ?? []).map((c) => [c.offset ?? 0, c])),
     [network.cells],
@@ -137,21 +157,19 @@ function Building({ network, skyline }: { network: AddressMapNetwork; skyline: n
   const mark = hover && windowPosition(layout, hover.offset);
 
   function track(event: PointerEvent<SVGSVGElement>) {
-    const box = event.currentTarget.getBoundingClientRect();
-    const offset = offsetAt(layout, event.clientX - box.left, event.clientY - box.top);
+    const { box, scale: drawn, offset } = pointed(event, layout);
     if (offset === (hover?.offset ?? null)) return;
     if (offset === null) return setHover(null);
     const { x, y } = windowPosition(layout, offset);
     setHover({
       offset,
-      left: Math.min(Math.max(box.left + x, TOOLTIP_MARGIN), window.innerWidth - TOOLTIP_MARGIN),
-      top: box.top + y,
+      left: Math.min(Math.max(box.left + x * drawn, TOOLTIP_MARGIN), window.innerWidth - TOOLTIP_MARGIN),
+      top: box.top + y * drawn,
     });
   }
 
-  function open(event: PointerEvent<SVGSVGElement> | React.MouseEvent<SVGSVGElement>) {
-    const box = event.currentTarget.getBoundingClientRect();
-    const offset = offsetAt(layout, event.clientX - box.left, event.clientY - box.top);
+  function open(event: MouseEvent<SVGSVGElement>) {
+    const { offset } = pointed(event, layout);
     const cell = offset === null ? undefined : cells.get(offset);
     if (!cell) return;
     void navigate({
@@ -161,18 +179,27 @@ function Building({ network, skyline }: { network: AddressMapNetwork; skyline: n
   }
 
   return (
-    <li className="shrink-0" style={{ minWidth: MIN_LABEL_WIDTH }}>
+    <li
+      className={cn("max-w-full", !shrinks && "shrink-0")}
+      style={{ minWidth: MIN_LABEL_WIDTH + 2 * BUILDING_MARGIN }}
+    >
+      {/* The ground reaches past the building on both sides; the list cuts it off. */}
       <div
-        className="flex items-end border-b border-map-gone pr-8"
+        className={cn(
+          "relative flex items-end border-b border-map-gone px-4",
+          "lg:before:absolute lg:before:top-full lg:before:-inset-x-[100vw] lg:before:border-b lg:before:border-map-gone",
+          shrinks && "max-md:h-auto! before:absolute before:top-full before:-inset-x-[100vw] before:border-b before:border-map-gone",
+        )}
         style={{ height: skyline + 1 }}
       >
         <svg
           role="img"
           aria-label={`Address map of ${name}`}
-          width={layout.width}
-          height={layout.height}
+          viewBox={`0 0 ${layout.width} ${layout.height}`}
+          width={layout.width * scale}
+          height={layout.height * scale}
           data-no-transition
-          className={cn("block", hovered && "cursor-pointer")}
+          className={cn("block max-w-full h-auto", hovered && "cursor-pointer")}
           onPointerMove={track}
           onPointerLeave={() => setHover(null)}
           onClick={open}
@@ -197,7 +224,9 @@ function Building({ network, skyline }: { network: AddressMapNetwork; skyline: n
           )}
         </svg>
       </div>
-      <div className="pt-2 pr-3 text-xs text-text-secondary" style={{ maxWidth: Math.max(layout.width, MIN_LABEL_WIDTH) + 12 }}>
+      <div className="pt-2 pl-4 pr-1 text-xs text-text-secondary"
+        style={{ maxWidth: Math.max(layout.width * scale, MIN_LABEL_WIDTH) + 2 * BUILDING_MARGIN }}
+      >
         <Link
           to="/hosts"
           search={{ net: network.cidr }}
@@ -223,18 +252,43 @@ function Building({ network, skyline }: { network: AddressMapNetwork; skyline: n
   );
 }
 
-/** Every network as a building, side by side on one ground line. */
+/**
+ * Every network as a building, side by side and centered on one ground line.
+ * Many networks scroll sideways on a narrow screen, where the list draws the
+ * ground beside them; one or two shrink to fit.
+ */
 export function Skyline({ networks }: { networks: AddressMapNetwork[] }) {
-  const skyline = Math.max(...networks.map((n) => buildingLayout(n.cell_count ?? 0).height));
+  const layout = useMemo(() => skylineLayout(networks.map((n) => n.cell_count ?? 0)), [networks]);
   return (
     <ul
       aria-label="Networks"
-      className="flex max-lg:overflow-x-auto lg:flex-wrap gap-y-6 max-lg:-mx-4 max-lg:px-4 md:max-lg:-mx-7 md:max-lg:px-7 max-lg:pb-2"
+      className={cn(
+        "flex gap-y-6 -mx-4 md:-mx-7 lg:mx-0 lg:justify-center lg:overflow-x-clip",
+        layout.few
+          ? "justify-center overflow-x-clip max-md:flex-wrap"
+          : cn(
+              "max-lg:overflow-x-auto max-lg:pb-2 md:max-lg:px-3 lg:flex-wrap",
+              "max-lg:before:grow max-lg:before:h-(--ground) max-lg:before:border-b max-lg:before:border-map-gone",
+              "max-lg:after:grow max-lg:after:h-(--ground) max-lg:after:border-b max-lg:after:border-map-gone",
+            ),
+      )}
+      style={{ "--ground": `${layout.height + 1}px` } as React.CSSProperties}
     >
-      {networks.map((n) => (
-        <Building key={n.id} network={n} skyline={skyline} />
-      ))}
-      <li aria-hidden="true" className="grow border-b border-map-gone" style={{ height: skyline + 1 }} />
+      {networks.map((n, i) => {
+        const building = layout.buildings[i];
+        return (
+          building && (
+            <Building
+              key={n.id}
+              network={n}
+              layout={building}
+              scale={layout.scale}
+              skyline={layout.height}
+              shrinks={layout.few}
+            />
+          )
+        );
+      })}
     </ul>
   );
 }

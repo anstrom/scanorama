@@ -292,7 +292,7 @@ describe("HomePage headline", () => {
 
 describe("HomePage address map", () => {
   const at = (cells: number, offset: number) => {
-    const { x, y } = windowPosition(buildingLayout(cells), offset);
+    const { x, y } = windowPosition(buildingLayout(cells, true), offset);
     return { clientX: x + 2, clientY: y + 2 }; // jsdom places every element at 0, 0
   };
   const building = (name: string) => screen.getByRole("img", { name: `Address map of ${name}` });
@@ -310,6 +310,16 @@ describe("HomePage address map", () => {
     expect(within(label).getByRole("link", { name: "Campus" })).toBeInTheDocument();
     expect(building("Campus").querySelector(".map-sweep")).not.toBeNull();
     expect(building("Office").querySelector(".map-sweep")).toBeNull();
+  });
+
+  it("finds the window under the pointer in an enlarged building", async () => {
+    await renderWithRouter(<HomePage />);
+    const office = building("Office");
+    const { width } = buildingLayout(256, true);
+    vi.spyOn(office, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, width * 1.5, 0));
+    const { clientX, clientY } = at(256, 40);
+    fireEvent.pointerMove(office, { clientX: clientX * 1.5, clientY: clientY * 1.5 });
+    expect(screen.getByRole("tooltip")).toHaveTextContent("10.0.0.40");
   });
 
   it("says how many IPv6 hosts are not shown", async () => {

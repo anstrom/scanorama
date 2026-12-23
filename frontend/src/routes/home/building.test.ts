@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { buildingLayout, cellAddress, offsetAt, windowPosition, windowsPath } from "./building";
+import {
+  buildingLayout,
+  cellAddress,
+  offsetAt,
+  skylineLayout,
+  windowPosition,
+  windowsPath,
+} from "./building";
 
 describe("buildingLayout", () => {
   it.each([
@@ -15,6 +22,42 @@ describe("buildingLayout", () => {
 
   it("still draws a building for a network without windows", () => {
     expect(buildingLayout(0)).toMatchObject({ columns: 1, height: 22 });
+  });
+});
+
+describe("skylineLayout", () => {
+  it.each([
+    [256, 32], // /24
+    [512, 64], // /23
+    [1024, 64], // /22 would be too wide on eight floors
+    [32, 16], // /27
+    [8, 8], // /29
+  ])("draws a lone network of %i windows %i wide and enlarged", (cells, columns) => {
+    const { few, scale, height, buildings } = skylineLayout([cells]);
+    expect(few).toBe(true);
+    expect(buildings[0]).toMatchObject({ columns });
+    expect(scale).toBeGreaterThan(1);
+    expect(height).toBeLessThanOrEqual(210);
+    expect(buildings[0]!.width * scale).toBeLessThanOrEqual(960);
+  });
+
+  it("fits two networks beside each other", () => {
+    const { scale, buildings } = skylineLayout([256, 512]);
+    expect(buildings.map((b) => b.columns)).toEqual([32, 64]);
+    expect(buildings.reduce((sum, b) => sum + b.width * scale, 0)).toBeLessThanOrEqual(960);
+  });
+
+  it("keeps towers at their own size from three networks on", () => {
+    const layout = skylineLayout([256, 256, 32]);
+    expect(layout).toMatchObject({ few: false, scale: 1 });
+    expect(skylineLayout([32, 32, 32]).scale).toBe(1);
+    expect(layout.buildings.map((b) => b.columns)).toEqual([16, 16, 16]);
+    expect(layout.height).toBeLessThanOrEqual(210);
+  });
+
+  it("never makes a wide skyline smaller", () => {
+    expect(skylineLayout([1024, 1024]).scale).toBe(1);
+    expect(skylineLayout([]).height).toBe(0);
   });
 });
 
