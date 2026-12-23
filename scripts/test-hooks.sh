@@ -38,6 +38,8 @@ wt=$tmp/wt
 git init -q -b main "$main"
 mkdir -p "$main/.githooks" "$main/frontend/src/api" "$main/docs/swagger"
 cp "$repo"/.githooks/* "$main/.githooks/"
+mkdir "$main/scripts"
+cp "$repo/scripts/check-subject.sh" "$main/scripts/" # commit-msg calls it
 touch "$main/frontend/src/api/types.ts" "$main/docs/swagger/swagger.json"
 touch "$main/frontend/a.ts" "$main/docs/a.md" "$main/a.go" "$main/README.md"
 git -C "$main" add -A
@@ -116,6 +118,10 @@ printf '#!/bin/sh\necho worktree >>"$CALLS"\n' >"$wt/.githooks/pre-commit"
 : >"$CALLS"
 git -C "$wt" commit -qam "chore: own hook"
 check "worktree runs its own pre-commit" "worktree" "$(cat "$CALLS")"
+printf '#!/bin/sh\necho worktree >>"$CALLS"\n' >"$wt/.githooks/commit-msg"
+: >"$CALLS"
+(cd "$wt" && "$main/.githooks/commit-msg" /dev/null)
+check "worktree runs its own commit-msg" "worktree" "$(cat "$CALLS")"
 printf '#!/bin/sh\ncat >>"$CALLS"\n' >"$wt/.githooks/pre-push"
 check "worktree runs its own pre-push, with stdin" "refs/heads/x $first refs/heads/x $zero" "$(pre_push "$first")"
 
