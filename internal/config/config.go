@@ -512,7 +512,7 @@ func defaultAPIConfig() APIConfig {
 		EnableCORS:        true,
 		CORSOrigins:       []string{"*"},
 		RateLimitEnabled:  true,
-		RateLimitRequests: 100,
+		RateLimitRequests: 300,
 		RateLimitWindow:   time.Minute,
 		RequestTimeout:    defaultRequestTimeoutSec * time.Second,
 		MaxRequestSize:    defaultMaxRequestSizeMB * bytesPerMB, // 1MB

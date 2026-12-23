@@ -188,7 +188,7 @@ api:
   cors_origins:
     - "*"
   rate_limit_enabled: true
-  rate_limit_requests: 100
+  rate_limit_requests: 300
   rate_limit_window: 1m
   request_timeout: 30s
   max_request_size: 1048576  # 1 MB
@@ -557,12 +557,12 @@ Never store database passwords in world-readable files. Use:
 
 ### Rate Limiting
 
-The API has built-in per-IP rate limiting (default: 100 requests/minute). Adjust in config:
+The API has built-in per-IP rate limiting (default: 300 requests/minute). Adjust in config:
 
 ```yaml
 api:
   rate_limit_enabled: true
-  rate_limit_requests: 100
+  rate_limit_requests: 300
   rate_limit_window: 1m
 ```
 

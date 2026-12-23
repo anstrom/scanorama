@@ -108,7 +108,7 @@ describe("useHomeRefresh", () => {
     expect(flush(1_000)).toEqual(INVENTORY);
   });
 
-  it("stays well under the server's 100 requests a minute during a queue of short scans", () => {
+  it("makes at most one request a second during a queue of short scans", () => {
     const { send, flush } = setup();
     const keys: string[] = [];
     for (let second = 0; second < 60; second++) {

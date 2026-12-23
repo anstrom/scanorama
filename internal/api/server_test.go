@@ -67,9 +67,8 @@ func TestDefaultConfig(t *testing.T) {
 		assert.LessOrEqual(t, cfg.WriteTimeout, 5*time.Minute)
 
 		// Validate rate limiting is sensible
-		assert.Positive(t, cfg.RateLimitRequests)
+		assert.Equal(t, 300, cfg.RateLimitRequests, "the host view polls during a scan; see #1732")
 		assert.Positive(t, cfg.RateLimitWindow)
-		assert.LessOrEqual(t, cfg.RateLimitRequests, 10000) // Not too permissive
 
 		// Validate max header size is reasonable
 		assert.Positive(t, cfg.MaxHeaderBytes)

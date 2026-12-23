@@ -41,7 +41,7 @@ api:
   cors_origins:
     - "*"                       # restrict to your frontend origin in production
   rate_limit_enabled: true
-  rate_limit_requests: 100
+  rate_limit_requests: 300
   rate_limit_window: 1m
   trusted_proxies: []           # add your reverse proxy (e.g. 127.0.0.1) so rate limits key on the real client
   tls:
