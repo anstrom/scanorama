@@ -15,8 +15,12 @@ import (
 	"github.com/anstrom/scanorama/internal/errors"
 )
 
-// osSourceManual is hosts.os_source for an OS set by a user.
-const osSourceManual = "manual"
+// hosts.os_source for an OS a user decided on, which scans keep: set by hand,
+// or detected and confirmed.
+const (
+	osSourceManual    = "manual"
+	osSourceConfirmed = "confirmed"
+)
 
 // maxBannerChars bounds how much of each raw banner is fed to the device
 // type classifier; HTTP banners can run to kilobytes of HTML.
@@ -110,9 +114,9 @@ func (r *HostRepository) LoadDeviceTypeSignals(
 		return sig, "", sanitizeDBError("load device type signals", err)
 	}
 	sig.OSPortEvidence = osPortEvidenceFromDetails(portEvidence)
-	if osSource == osSourceManual {
-		// A user set the OS: it is reliable, and nmap's accuracy and device
-		// class describe the guess it replaced.
+	if osSource == osSourceManual || osSource == osSourceConfirmed {
+		// A user set or confirmed the OS: it is reliable, and nmap's accuracy
+		// and device class may describe a different, later guess.
 		sig.OSManual = true
 		sig.OSAccuracy = 0
 		sig.OSDeviceClass = ""

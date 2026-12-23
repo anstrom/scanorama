@@ -30,6 +30,7 @@ type mockHostRepo struct {
 	reclassifyFn       func(ctx context.Context, id uuid.UUID) error
 	bulkSetTypeFn      func(ctx context.Context, ids []uuid.UUID, t *devicetype.Type, reason string) (int64, error)
 	setOSFn            func(ctx context.Context, id uuid.UUID, os *db.ManualOS) (*db.Host, error)
+	confirmOSFn        func(context.Context, uuid.UUID) (*db.Host, error)
 	listHostIDsFn      func(ctx context.Context, filters *db.HostFilters, limit int) ([]uuid.UUID, error)
 	bulkSetOSFn        func(ctx context.Context, ids []uuid.UUID, os *db.ManualOS) (int64, error)
 	deleteHostFn       func(ctx context.Context, id uuid.UUID) error
@@ -129,6 +130,10 @@ func (m *mockHostRepo) BulkSetDeviceType(
 
 func (m *mockHostRepo) SetManualOS(ctx context.Context, id uuid.UUID, os *db.ManualOS) (*db.Host, error) {
 	return m.setOSFn(ctx, id, os)
+}
+
+func (m *mockHostRepo) ConfirmOS(ctx context.Context, id uuid.UUID) (*db.Host, error) {
+	return m.confirmOSFn(ctx, id)
 }
 
 func (m *mockHostRepo) BulkSetOS(ctx context.Context, ids []uuid.UUID, os *db.ManualOS) (int64, error) {
@@ -1039,4 +1044,16 @@ func TestHostService_ListHostIDs(t *testing.T) {
 	got, err := NewHostService(repo, slog.Default()).ListHostIDs(context.Background(), filters, 10)
 	require.NoError(t, err)
 	assert.Equal(t, ids, got)
+}
+
+func TestHostService_ConfirmOS(t *testing.T) {
+	id := uuid.New()
+	want := &db.Host{ID: id}
+	repo := &mockHostRepo{confirmOSFn: func(_ context.Context, got uuid.UUID) (*db.Host, error) {
+		assert.Equal(t, id, got)
+		return want, nil
+	}}
+	host, err := NewHostService(repo, slog.Default()).ConfirmOS(context.Background(), id)
+	require.NoError(t, err)
+	assert.Same(t, want, host)
 }

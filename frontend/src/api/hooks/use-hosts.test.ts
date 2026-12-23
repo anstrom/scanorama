@@ -671,14 +671,14 @@ describe("useSetDeviceType", () => {
       await result.current.mutateAsync({
         hostId: "host-1",
         deviceType: "printer",
-        reason: "Confirmed by user",
+        reason: "SSH banner",
       });
     });
 
     expect(mockPut).toHaveBeenCalledWith(
       "/hosts/{id}/device-type",
       expect.objectContaining({
-        body: { device_type: "printer", reason: "Confirmed by user" },
+        body: { device_type: "printer", reason: "SSH banner" },
       }),
     );
   });
@@ -899,6 +899,20 @@ describe("useSetHostOS", () => {
     });
   });
 
+  it("confirms the detected OS", async () => {
+    mockPut.mockResolvedValue(putOk({ ...mockHost, os_source: "confirmed" }));
+    const { result, actHook } = renderHookWithQuery(() => useSetHostOS());
+
+    await actHook(async () => {
+      await result.current.mutateAsync({ hostId: "host-1", os: "confirm" });
+    });
+
+    expect(mockPut).toHaveBeenCalledWith("/hosts/{id}/os", {
+      params: { path: { id: "host-1" } },
+      body: { confirm: true },
+    });
+  });
+
   it("sends the reason with a manual OS", async () => {
     mockPut.mockResolvedValue(putOk(mockHost));
     const { result, actHook } = renderHookWithQuery(() => useSetHostOS());
@@ -906,13 +920,13 @@ describe("useSetHostOS", () => {
     await actHook(async () => {
       await result.current.mutateAsync({
         hostId: "host-1",
-        os: { family: "Linux", reason: "Confirmed by user" },
+        os: { family: "Linux", reason: "SSH banner" },
       });
     });
 
     expect(mockPut).toHaveBeenCalledWith(
       "/hosts/{id}/os",
-      expect.objectContaining({ body: { family: "Linux", reason: "Confirmed by user" } }),
+      expect.objectContaining({ body: { family: "Linux", reason: "SSH banner" } }),
     );
   });
 

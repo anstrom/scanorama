@@ -155,7 +155,12 @@ describe("OSEditor — roles", () => {
 });
 
 describe("OSEditor — confirm", () => {
-  const button = () => screen.queryByRole("button", { name: "Confirm OS" });
+  const checkbox = () => screen.queryByRole("checkbox", { name: "OS confirmed" });
+  const confirmed = {
+    source: "confirmed",
+    confidence: null,
+    detected: { family: "Linux", name: "Linux 5.4", confidence: 93 },
+  };
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -163,77 +168,76 @@ describe("OSEditor — confirm", () => {
     markSessionKnown();
   });
 
-  it("saves the detected OS as confirmed by the user", async () => {
+  it("confirms the detected OS when ticked", async () => {
     const mutateAsync = setup();
-    renderEditor({ version: "5.4" });
-    await userEvent.click(button()!);
-    expect(mutateAsync).toHaveBeenCalledWith({
-      hostId: "h1",
-      os: { family: "Linux", name: "Linux 5.4", version: "5.4", reason: "Confirmed by user" },
-    });
+    renderEditor();
+    expect(checkbox()).not.toBeChecked();
+    await userEvent.click(checkbox()!);
+    expect(mutateAsync).toHaveBeenCalledWith({ hostId: "h1", os: "confirm" });
     expect(await screen.findByText("OS confirmed.")).toBeInTheDocument();
   });
 
-  it("confirms a family without name or version", async () => {
+  it("shows a confirmed OS as ticked, not as set manually", () => {
+    setup();
+    renderEditor(confirmed);
+    expect(checkbox()).toBeChecked();
+    expect(screen.queryByText("set manually")).not.toBeInTheDocument();
+    expect(screen.queryByText(/nmap guessed/)).not.toBeInTheDocument();
+  });
+
+  it("hands the OS back to detection when the tick is cleared", async () => {
     const mutateAsync = setup();
-    renderEditor({ name: null });
-    await userEvent.click(button()!);
-    expect(mutateAsync).toHaveBeenCalledWith({
-      hostId: "h1",
-      os: { family: "Linux", name: "", version: "", reason: "Confirmed by user" },
-    });
+    renderEditor(confirmed);
+    await userEvent.click(checkbox()!);
+    expect(mutateAsync).toHaveBeenCalledWith({ hostId: "h1", os: "automatic" });
+    expect(await screen.findByText("OS is detected automatically again.")).toBeInTheDocument();
+  });
+
+  it("shows a later nmap guess that differs from the confirmed OS", () => {
+    setup();
+    renderEditor({ ...confirmed, detected: { family: "Embedded", name: "Xbox", confidence: 90 } });
+    expect(screen.getByText("nmap guessed: Xbox (Embedded, 90%)")).toBeInTheDocument();
   });
 
   it.each([
     ["a manual OS", { source: "manual" }],
     ["no OS", { family: undefined, name: undefined }],
     ["an empty family", { family: "" }],
-    ["a family the API cannot store", { family: "Plan 9" }],
   ])("is not offered for %s", (_name, props) => {
     setup();
     renderEditor(props);
-    expect(button()).not.toBeInTheDocument();
+    expect(checkbox()).not.toBeInTheDocument();
   });
 
-  it("is offered for a name at the length the API accepts", () => {
-    setup();
-    renderEditor({ name: "x".repeat(100) });
-    expect(button()).toBeInTheDocument();
-  });
-
-  it.each([
-    ["name", { name: "x".repeat(101) }],
-    ["version", { version: "x".repeat(101) }],
-  ])("is not offered when the %s is longer than the API accepts", (_field, props) => {
-    setup();
-    renderEditor(props);
-    expect(button()).not.toBeInTheDocument();
-  });
-
-  it.each(["readonly", "operator"] as const)("is not offered to a %s", (role) => {
+  it.each(["readonly", "operator"] as const)("lets a %s see but not change it", (role) => {
     markSignedIn({ display_name: "Ada", auth_method: "oidc", role });
     setup();
-    renderEditor();
-    expect(button()).not.toBeInTheDocument();
+    const { unmount } = renderEditor();
+    expect(checkbox()).not.toBeInTheDocument();
+    unmount();
+    renderEditor(confirmed);
+    expect(checkbox()).toBeChecked();
+    expect(checkbox()).toBeDisabled();
   });
 
   it("is not offered while editing", async () => {
     setup();
     renderEditor();
     await userEvent.click(screen.getByRole("button", { name: /edit os/i }));
-    expect(button()).not.toBeInTheDocument();
+    expect(checkbox()).not.toBeInTheDocument();
   });
 
   it("is disabled while saving", () => {
     setup(vi.fn(), true);
     renderEditor();
-    expect(button()).toBeDisabled();
+    expect(checkbox()).toBeDisabled();
   });
 
-  it("shows an error toast when confirming fails", async () => {
+  it("stays unticked and shows the error when confirming fails", async () => {
     setup(vi.fn().mockRejectedValue(new Error("host is gone")));
     renderEditor();
-    await userEvent.click(button()!);
+    await userEvent.click(checkbox()!);
     expect(await screen.findByText("host is gone")).toBeInTheDocument();
+    expect(checkbox()).not.toBeChecked();
   });
 });

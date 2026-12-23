@@ -383,8 +383,8 @@ type Host struct {
 	OSDetectedAt *time.Time `db:"os_detected_at" json:"os_detected_at,omitempty"`
 	OSMethod     *string    `db:"os_method" json:"os_method,omitempty"`
 	OSDetails    JSONB      `db:"os_details" json:"os_details,omitempty"`
-	// OSSource is "manual" when a user set the OS, which scans keep, and
-	// "detected" or nil when it comes from scans.
+	// OSSource is "manual" when a user set the OS and "confirmed" when a user
+	// confirmed the detected one; scans keep both. It is "detected" or nil when it comes from scans.
 	OSSource          *string    `db:"os_source" json:"os_source,omitempty"`
 	DiscoveryMethod   *string    `db:"discovery_method" json:"discovery_method,omitempty"`
 	ResponseTimeMS    *int       `db:"response_time_ms" json:"response_time_ms,omitempty"`

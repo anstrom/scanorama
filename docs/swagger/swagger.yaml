@@ -1816,8 +1816,14 @@ definitions:
   handlers.HostOSRequest:
     properties:
       automatic:
-        description: Automatic clears the manual OS; the last detected values come
-          back.
+        description: |-
+          Automatic clears a manual or confirmed OS; the last detected values
+          come back.
+        type: boolean
+      confirm:
+        description: |-
+          Confirm marks the detected OS as confirmed by the user. Not with any
+          other field.
         type: boolean
       family:
         description: |-
@@ -2106,14 +2112,14 @@ definitions:
       os_confidence:
         description: |-
           OSConfidence is the nmap detection confidence percentage (0–100);
-          omitted when the OS is set manually.
+          omitted when the OS is set manually or confirmed.
         type: integer
       os_detected:
         allOf:
         - $ref: '#/definitions/handlers.DetectedOSResponse'
         description: |-
           OSDetected is nmap's last OS match, kept while the OS is set
-          manually; omitted when the OS is detected or nmap recorded no match.
+          manually or confirmed; omitted when the OS is detected or nmap recorded no match.
       os_family:
         description: OSFamily is the broad OS family detected by nmap (e.g. "Linux",
           "Windows").
@@ -2128,10 +2134,12 @@ definitions:
         type: string
       os_source:
         description: |-
-          OSSource is "manual" when a user set the OS, which scans keep;
-          omitted for a detected OS.
+          OSSource is "manual" when a user set the OS and "confirmed" when a
+          user confirmed the detected one; scans keep both. Omitted for a
+          detected OS.
         enum:
         - manual
+        - confirmed
         type: string
       os_version:
         description: 'Deprecated: use OSName / OSVersion instead.'
@@ -7545,7 +7553,9 @@ paths:
       description: |-
         Set the OS family, name and version by hand. Scans keep a manual OS (they still record
         nmap's match in os_details), and the device type classifier trusts it. Send
-        {"automatic": true} to restore the last detected OS. The device type is reclassified.
+        {"confirm": true} to confirm the detected OS instead: scans keep it, and os_source is
+        "confirmed". Send {"automatic": true} to restore the last detected OS. The device type is
+        reclassified.
       operationId: setHostOS
       parameters:
       - description: Host UUID
@@ -7579,13 +7589,17 @@ paths:
           description: Not Found
           schema:
             $ref: '#/definitions/handlers.ErrorResponse'
+        "409":
+          description: 'Confirm: the host has no detected OS'
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
             $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
-      summary: Set or clear a host's manual OS
+      summary: Set, confirm or clear a host's OS
       tags:
       - Hosts
   /hosts/{id}/product:

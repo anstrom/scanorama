@@ -121,6 +121,55 @@ func TestHostHandler_SetHostOS_Automatic(t *testing.T) {
 	assert.EqualValues(t, 90, raw["os_confidence"])
 }
 
+func TestHostHandler_SetHostOS_Confirm(t *testing.T) {
+	h, store, ctrl := newHostHandlerWithMock(t)
+	defer ctrl.Finish()
+
+	hostID := uuid.New()
+	store.EXPECT().ConfirmOS(gomock.Any(), hostID).Return(&db.Host{
+		ID: hostID, IPAddress: db.IPAddr{IP: net.ParseIP("192.168.1.43")},
+		OSFamily: strPtr("Linux"), OSName: strPtr("Linux 5.4"), OSSource: strPtr("confirmed"),
+		OSDetails: db.JSONB(`{"name":"Linux 5.4","os_family":"Linux","accuracy":91}`),
+	}, nil)
+
+	w := httptest.NewRecorder()
+	h.SetHostOS(w, hostOSRequest(hostID.String(), `{"confirm":true}`))
+
+	require.Equal(t, http.StatusOK, w.Code)
+	var raw map[string]any
+	require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
+	assert.Equal(t, "confirmed", raw["os_source"])
+	assert.Equal(t, "Linux 5.4", raw["os_name"])
+	assert.NotContains(t, raw, "os_reason")
+	detected, ok := raw["os_detected"].(map[string]any)
+	require.True(t, ok, "nmap's match is reported next to a confirmed OS")
+	assert.EqualValues(t, 91, detected["confidence"])
+}
+
+func TestHostHandler_SetHostOS_ConfirmErrors(t *testing.T) {
+	cases := []struct {
+		name string
+		err  error
+		want int
+	}{
+		{"no detected OS", errors.ErrConflictWithReason("host", "it has no detected OS"), http.StatusConflict},
+		{"not found", errors.ErrNotFoundWithID("host", "x"), http.StatusNotFound},
+		{"database error", assert.AnError, http.StatusInternalServerError},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h, store, ctrl := newHostHandlerWithMock(t)
+			defer ctrl.Finish()
+			hostID := uuid.New()
+			store.EXPECT().ConfirmOS(gomock.Any(), hostID).Return(nil, tc.err)
+
+			w := httptest.NewRecorder()
+			h.SetHostOS(w, hostOSRequest(hostID.String(), `{"confirm":true}`))
+			assert.Equal(t, tc.want, w.Code)
+		})
+	}
+}
+
 func TestHostHandler_SetHostOS_BadRequest(t *testing.T) {
 	long := strings.Repeat("x", maxOSInfoLength+1)
 	longReason := strings.Repeat("x", maxOverrideReasonLength+1)
@@ -129,6 +178,9 @@ func TestHostHandler_SetHostOS_BadRequest(t *testing.T) {
 		"automatic with a family": `{"automatic":true,"family":"Linux"}`,
 		"name too long":           `{"family":"Linux","name":"` + long + `"}`,
 		"version too long":        `{"family":"Linux","version":"` + long + `"}`,
+		"confirm with a family":   `{"confirm":true,"family":"Linux"}`,
+		"confirm with a reason":   `{"confirm":true,"reason":"x"}`,
+		"confirm and automatic":   `{"confirm":true,"automatic":true}`,
 		"unknown field":           `{"family":"Linux","os":"x"}`,
 		"automatic with a reason": `{"automatic":true,"reason":"x"}`,
 		"reason too long":         `{"family":"Linux","reason":"` + longReason + `"}`,

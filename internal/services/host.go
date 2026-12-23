@@ -18,8 +18,6 @@ import (
 )
 
 // hostRepository defines the data-access operations required by HostService.
-//
-//nolint:dupl // interface mirrored by mockHostRepo in host_test.go; duplication is unavoidable
 type hostRepository interface {
 	ListHosts(ctx context.Context, filters *db.HostFilters, offset, limit int) ([]*db.Host, int64, error)
 	CreateHost(ctx context.Context, input db.CreateHostInput) (*db.Host, error)
@@ -30,6 +28,7 @@ type hostRepository interface {
 	ReclassifyDeviceType(ctx context.Context, id uuid.UUID) error
 	BulkSetDeviceType(ctx context.Context, ids []uuid.UUID, t *devicetype.Type, reason string) (int64, error)
 	SetManualOS(ctx context.Context, id uuid.UUID, os *db.ManualOS) (*db.Host, error)
+	ConfirmOS(ctx context.Context, id uuid.UUID) (*db.Host, error)
 	ListHostIDs(ctx context.Context, filters *db.HostFilters, limit int) ([]uuid.UUID, error)
 	BulkSetOS(ctx context.Context, ids []uuid.UUID, os *db.ManualOS) (int64, error)
 	DeleteHost(ctx context.Context, id uuid.UUID) error
@@ -209,6 +208,11 @@ func (s *HostService) SetOS(ctx context.Context, id uuid.UUID, os *db.ManualOS) 
 		return nil, err
 	}
 	return s.repo.SetManualOS(ctx, id, os)
+}
+
+// ConfirmOS marks a host's detected OS as confirmed by a user; scans keep it.
+func (s *HostService) ConfirmOS(ctx context.Context, id uuid.UUID) (*db.Host, error) {
+	return s.repo.ConfirmOS(ctx, id)
 }
 
 // BulkSetOS is SetOS for many hosts; it returns how many of them exist.

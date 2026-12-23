@@ -237,6 +237,45 @@ func (c *MockHostServicerBulkUpdateTagsCall) DoAndReturn(f func(context.Context,
 	return c
 }
 
+// ConfirmOS mocks base method.
+func (m *MockHostServicer) ConfirmOS(ctx context.Context, id uuid.UUID) (*db.Host, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ConfirmOS", ctx, id)
+	ret0, _ := ret[0].(*db.Host)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ConfirmOS indicates an expected call of ConfirmOS.
+func (mr *MockHostServicerMockRecorder) ConfirmOS(ctx, id any) *MockHostServicerConfirmOSCall {
+	mr.mock.ctrl.T.Helper()
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ConfirmOS", reflect.TypeOf((*MockHostServicer)(nil).ConfirmOS), ctx, id)
+	return &MockHostServicerConfirmOSCall{Call: call}
+}
+
+// MockHostServicerConfirmOSCall wrap *gomock.Call
+type MockHostServicerConfirmOSCall struct {
+	*gomock.Call
+}
+
+// Return rewrite *gomock.Call.Return
+func (c *MockHostServicerConfirmOSCall) Return(arg0 *db.Host, arg1 error) *MockHostServicerConfirmOSCall {
+	c.Call = c.Call.Return(arg0, arg1)
+	return c
+}
+
+// Do rewrite *gomock.Call.Do
+func (c *MockHostServicerConfirmOSCall) Do(f func(context.Context, uuid.UUID) (*db.Host, error)) *MockHostServicerConfirmOSCall {
+	c.Call = c.Call.Do(f)
+	return c
+}
+
+// DoAndReturn rewrite *gomock.Call.DoAndReturn
+func (c *MockHostServicerConfirmOSCall) DoAndReturn(f func(context.Context, uuid.UUID) (*db.Host, error)) *MockHostServicerConfirmOSCall {
+	c.Call = c.Call.DoAndReturn(f)
+	return c
+}
+
 // CreateHost mocks base method.
 func (m *MockHostServicer) CreateHost(ctx context.Context, input db.CreateHostInput) (*db.Host, error) {
 	m.ctrl.T.Helper()

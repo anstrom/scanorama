@@ -54,7 +54,7 @@ import {
   isDeviceType,
   type DeviceType,
 } from "../lib/device-types";
-import { ConfidenceCell, HostTags, SkeletonRows } from "./hosts/list-parts";
+import { ConfidenceCell, HostTags, OSCell, SkeletonRows } from "./hosts/list-parts";
 import {
   BulkDeviceTypeDialog,
   BulkOSDialog,
@@ -894,21 +894,7 @@ export function HostsPage() {
                         )}
                         {colVis.os && (
                           <Td className="text-text-secondary whitespace-nowrap">
-                            {host.os_family ? (
-                              <span title={host.os_name ?? undefined}>
-                                {host.os_family}
-                                {host.os_source === "manual" && (
-                                  <span
-                                    className="text-[10px] text-text-muted"
-                                    aria-label="set manually"
-                                  >
-                                    {" "}·&nbsp;manual
-                                  </span>
-                                )}
-                              </span>
-                            ) : (
-                              <span className="text-text-muted">—</span>
-                            )}
+                            <OSCell host={host} />
                           </Td>
                         )}
                         {colVis.mac && (

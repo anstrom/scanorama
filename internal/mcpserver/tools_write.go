@@ -44,7 +44,7 @@ type SetOSInput struct {
 	Family    string `json:"family,omitempty" jsonschema:"the OS family; required unless automatic"`
 	Name      string `json:"name,omitempty" jsonschema:"the full OS name, e.g. Apple tvOS"`
 	Version   string `json:"version,omitempty" jsonschema:"the OS version, e.g. 17.4"`
-	Automatic bool   `json:"automatic,omitempty" jsonschema:"clear a manual OS and restore the detected one"`
+	Automatic bool   `json:"automatic,omitempty" jsonschema:"clear a manual or confirmed OS; the detected one returns"`
 	Reason    string `json:"reason,omitempty" jsonschema:"the evidence the OS rests on; required unless automatic"`
 }
 

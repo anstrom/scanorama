@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Pencil } from "lucide-react";
-import { useSetHostOS, type OSOverride } from "../api/hooks/use-hosts";
+import { useSetHostOS, type HostOSChange } from "../api/hooks/use-hosts";
 import type { components } from "../api/types";
 import { getErrorMessage } from "../api/errors";
 import { cn } from "../lib/utils";
@@ -9,13 +9,11 @@ import { controlStyles } from "../lib/table-styles";
 import { OS_FAMILIES, isOSFamily } from "../lib/os-families";
 import { MetaRow } from "../routes/hosts/meta-row";
 import { Button } from "./button";
+import { ConfirmedCheckbox } from "./confirmed-checkbox";
 import { useToast } from "./toast-provider";
 
-/** nmap's last OS match, kept while the OS is set manually. */
+/** nmap's last OS match, kept while the OS is manual or confirmed. */
 type DetectedOS = components["schemas"]["handlers.DetectedOSResponse"];
-
-/** The reason stored when a user confirms a detected OS as it is. */
-const CONFIRM_REASON = "Confirmed by user";
 
 /** The longest OS name or version the API accepts. */
 const MAX_OS_TEXT = 100;
@@ -25,17 +23,13 @@ interface OSEditorProps {
   family?: string | null;
   name?: string | null;
   version?: string | null;
-  /** "manual" when a user set the OS; anything else is detected. */
+  /** "manual" when a user set the OS, "confirmed" when a user confirmed the
+   * detected one; anything else is detected. */
   source?: string | null;
   /** nmap's accuracy for a detected OS. */
   confidence?: number | null;
-  /** nmap's last match, reported next to a manual OS. */
+  /** nmap's last match, reported next to a manual or confirmed OS. */
   detected?: DetectedOS | null;
-}
-
-/** Whether the API accepts text as an OS name or version; it counts code points. */
-function fitsAPI(text?: string | null): boolean {
-  return [...(text ?? "")].length <= MAX_OS_TEXT;
 }
 
 /** "Microsoft Xbox 360 Dashboard (Embedded, 100%)" */
@@ -46,9 +40,10 @@ function describeDetected(d: DetectedOS): string {
 }
 
 /**
- * Shows a host's OS and lets the user set it by hand. A manual OS survives
- * scans; "Automatic" hands it back to detection and restores nmap's last
- * match. "Confirm" keeps a detected OS as a manual one.
+ * Shows a host's OS and lets the user set it by hand, or tick "Confirmed" when
+ * the detected one is right. Scans keep a manual and a confirmed OS;
+ * "Automatic", or clearing the tick, hands it back to detection and restores
+ * nmap's last match.
  */
 export function OSEditor({
   hostId,
@@ -63,15 +58,15 @@ export function OSEditor({
   const { mutateAsync, isPending } = useSetHostOS();
   const canEdit = useCan("PUT", `/hosts/${hostId}/os`);
   const manual = source === "manual";
-  // nmap names can be longer than a manual OS allows.
-  const canConfirm = canEdit && !manual && fitsAPI(name) && fitsAPI(version);
+  const confirmed = source === "confirmed";
+  const decided = manual || confirmed;
   const [editing, setEditing] = useState(false);
   const [draftFamily, setDraftFamily] = useState(isOSFamily(family) ? family : OS_FAMILIES[0]);
   const [draftName, setDraftName] = useState(name ?? "");
   const [draftVersion, setDraftVersion] = useState(version ?? "");
 
   const guessDiffers =
-    manual &&
+    decided &&
     detected != null &&
     (detected.name !== (name ?? undefined) || detected.family !== (family ?? undefined));
 
@@ -82,21 +77,7 @@ export function OSEditor({
     setEditing(true);
   }
 
-  async function confirm() {
-    if (!isOSFamily(family)) return;
-    try {
-      await mutateAsync({
-        hostId,
-        os: { family, name: name ?? "", version: version ?? "", reason: CONFIRM_REASON },
-      });
-    } catch (err) {
-      toast.error(getErrorMessage(err, "Failed to confirm the OS."));
-      return;
-    }
-    toast.success("OS confirmed.");
-  }
-
-  async function save(os: OSOverride) {
+  async function save(os: HostOSChange) {
     try {
       await mutateAsync({ hostId, os });
     } catch (err) {
@@ -104,7 +85,13 @@ export function OSEditor({
       return;
     }
     setEditing(false);
-    toast.success(os === "automatic" ? "OS is detected automatically again." : "OS set manually.");
+    toast.success(
+      os === "automatic"
+        ? "OS is detected automatically again."
+        : os === "confirm"
+          ? "OS confirmed."
+          : "OS set manually.",
+    );
   }
 
   if (editing && canEdit) {
@@ -180,19 +167,15 @@ export function OSEditor({
         label="Family"
         value={
           family ? (
-            <span className="flex items-center gap-1.5">
+            <span className="flex items-center gap-2">
               {family}
-              {canConfirm && isOSFamily(family) && (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  aria-label="Confirm OS"
-                  title="Keep this OS as set manually. An inferred device type is recalculated."
-                  disabled={isPending}
-                  onClick={() => void confirm()}
-                >
-                  Confirm
-                </Button>
+              {(confirmed || (canEdit && !manual)) && (
+                <ConfirmedCheckbox
+                  what="OS"
+                  confirmed={confirmed}
+                  disabled={!canEdit || isPending}
+                  onChange={(on) => void save(on ? "confirm" : "automatic")}
+                />
               )}
               {manual && (
                 <span className="px-1 rounded text-[10px] border border-border/60 text-text-muted">
@@ -205,7 +188,7 @@ export function OSEditor({
       />
       <MetaRow label="Name" value={name} />
       <MetaRow label="Version" value={version} />
-      {!manual && confidence != null && (
+      {!decided && confidence != null && (
         <MetaRow
           label="Confidence"
           value={
