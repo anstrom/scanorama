@@ -3,7 +3,6 @@ package handlers
 import (
 	"context"
 	"strings"
-	"time"
 
 	"github.com/google/uuid"
 
@@ -17,57 +16,6 @@ type HostDNSZoneRecordLister interface {
 	ListHostDNSRecords(ctx context.Context, hostID uuid.UUID) ([]*db.HostDNSRecord, error)
 }
 
-// basicIdentityInputs builds an IdentityInputs snapshot using only fields that
-// live on the Host row itself, plus the DNS zone names, SNMP sysName and
-// DNS-verified certificate names ListHosts batch-loads for each row — no joins against host_dns_records or
-// certificates. hosts.hostname is passed as a PTR
-// observation because that's the historical source (the DNS enricher was the
-// sole writer before migration 027 added hostname_source). The quality filter
-// (DNSNameIsUsable) still gates it, so garbage ISP PTR values are rejected
-// correctly even if hostname_source is NULL.
-//
-// Use fullIdentityInputs when the caller has already fetched DNS records,
-// cert subjects and SNMP data (e.g. GetHost).
-func basicIdentityInputs(host *db.Host) services.IdentityInputs {
-	in := services.IdentityInputs{
-		IPAddress:  host.IPAddress.String(),
-		CustomName: host.CustomName,
-		MDNSName:   host.MDNSName,
-		MDNSSeenAt: host.LastSeen,
-	}
-	if host.Hostname != nil && *host.Hostname != "" {
-		in.PTRRecords = []services.PTRObservation{
-			{Name: *host.Hostname, ObservedAt: host.LastSeen},
-		}
-	}
-	if host.SNMPName != nil {
-		setSNMPName(&in, &host.SNMPName.SysName, host.SNMPName.CollectedAt)
-	}
-	for _, name := range host.CertDNSNames {
-		in.CertSubjects = append(in.CertSubjects, services.CertSubject{
-			Name: name, ObservedAt: host.LastSeen, ForwardMatchesIP: true, Checked: true,
-		})
-	}
-	if len(host.DNSZoneNames) > 0 {
-		in.DNSZoneRecords = make([]services.DNSZoneObservation, 0, len(host.DNSZoneNames))
-		for _, n := range host.DNSZoneNames {
-			in.DNSZoneRecords = append(in.DNSZoneRecords, services.DNSZoneObservation{
-				FQDN: n.FQDN, RecordType: n.RecordType, ZoneName: n.ZoneName, ObservedAt: n.LastSeen,
-			})
-		}
-	}
-	return in
-}
-
-// setSNMPName sets the SNMP name candidate, unless sysName is empty.
-func setSNMPName(in *services.IdentityInputs, sysName *string, collectedAt time.Time) {
-	if sysName == nil || *sysName == "" {
-		return
-	}
-	in.SNMPSysName = sysName
-	in.SNMPSeenAt = collectedAt
-}
-
 // identityRelations is the related-table data GetHost loads for a host's
 // identity: its DNS lookups, DNS zone records, certificates and SNMP data.
 type identityRelations struct {
@@ -78,7 +26,7 @@ type identityRelations struct {
 }
 
 // fullIdentityInputs layers the related-table data fetched by GetHost on top
-// of basicIdentityInputs so the Identity tab can render every observed name
+// of services.HostIdentityInputs so the Identity tab can render every observed name
 // candidate — including the unusable ones with explanations.
 //
 // Cert subjects match the host's IP when the lookup that runs after banner
@@ -86,17 +34,17 @@ type identityRelations struct {
 // no live DNS. The other names appear in the candidate list as unusable,
 // with the reason.
 func fullIdentityInputs(host *db.Host, rel identityRelations) services.IdentityInputs {
-	in := basicIdentityInputs(host)
+	in := services.HostIdentityInputs(host)
 	dnsRecords, snmp := rel.dnsRecords, rel.snmp
 
 	if ptrs := ptrObservationsFromDNS(dnsRecords); len(ptrs) > 0 {
-		// Replace the single hostname-as-PTR fallback from basicIdentityInputs
+		// Replace the single hostname-as-PTR fallback from HostIdentityInputs
 		// with the authoritative list from host_dns_records.
 		in.PTRRecords = ptrs
 	}
 
 	if snmp != nil {
-		setSNMPName(&in, snmp.SysName, snmp.CollectedAt)
+		in.SetSNMPName(snmp.SysName, snmp.CollectedAt)
 	}
 
 	if rel.dnsZoneRecords != nil {
