@@ -165,6 +165,15 @@ func (r *AlertRepository) DeleteAlertRule(ctx context.Context, id uuid.UUID) err
 	return nil
 }
 
+// AlertEvaluationTime returns the database clock used by status transitions.
+func (r *AlertRepository) AlertEvaluationTime(ctx context.Context) (time.Time, error) {
+	var now time.Time
+	if err := r.db.QueryRowContext(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
+		return time.Time{}, sanitizeDBError("read alert evaluation time", err)
+	}
+	return now, nil
+}
+
 // GetStatusTransitionsSince returns host status transitions since the given time,
 // enriched with the host's current tags for alert rule matching.
 func (r *AlertRepository) GetStatusTransitionsSince(

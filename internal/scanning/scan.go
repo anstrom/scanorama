@@ -886,6 +886,7 @@ func storeScanResults(
 	if err == nil {
 		logging.Debug("Successfully stored all scan results")
 	}
+	go callAlertEvaluator()
 	if len(storedHosts) == 0 {
 		return err
 	}
@@ -905,7 +906,6 @@ func storeScanResults(
 	// Scores and device types reflect the scan at once. The post-scan
 	// hook waits for enrichment (see enrichThenReEvaluate).
 	go runKnowledgeScoreUpdate(database, hostIDs)
-	go callAlertEvaluator()
 	go enrichThenReEvaluate(database, hostIDs, enrichers...)
 
 	return err

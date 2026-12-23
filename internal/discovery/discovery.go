@@ -63,11 +63,12 @@ const (
 
 // Engine handles network discovery operations.
 type Engine struct {
-	db          *db.DB
-	concurrency int
-	timeout     time.Duration
-	dnsResolver *internaldns.Resolver
-	observer    JobObserver
+	db              *db.DB
+	concurrency     int
+	timeout         time.Duration
+	dnsResolver     *internaldns.Resolver
+	observer        JobObserver
+	onResultsStored func()
 	// exclusions overrides the exclusion lookup; tests only
 	exclusions func(ctx context.Context, targets []string) (db.ExclusionList, error)
 	// rawSockets overrides the raw-socket detection; tests only
@@ -121,6 +122,12 @@ func NewEngine(database *db.DB) *Engine {
 func (e *Engine) WithDNSResolver(r *internaldns.Resolver) *Engine {
 	e.dnsResolver = r
 	return e
+}
+
+// SetResultsStoredHook registers a callback for completed discovery writes.
+// Set it before starting discoveries.
+func (e *Engine) SetResultsStoredHook(fn func()) {
+	e.onResultsStored = fn
 }
 
 // SetJobObserver sets the observer told about discoveries run by Discover.
@@ -277,6 +284,9 @@ func (e *Engine) recordResults(
 	}
 
 	e.markGoneHosts(ctx, ipnet, method, result, runID)
+	if e.onResultsStored != nil {
+		go e.onResultsStored()
+	}
 
 	dispatchPostDiscoveryHook(e.db, newIPs)
 	if ipnet.IP != nil {
