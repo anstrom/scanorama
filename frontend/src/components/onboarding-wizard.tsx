@@ -2,11 +2,12 @@ import { useState, useId } from "react";
 import { Loader2, CheckCircle2 } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { Button } from "./button";
-import { useNetworks, useCreateNetwork } from "../api/hooks/use-networks";
 import {
-  useRerunDiscovery,
-  useDiscoveryJobs,
-} from "../api/hooks/use-discovery";
+  useNetworks,
+  useCreateNetwork,
+  useStartNetworkDiscovery,
+} from "../api/hooks/use-networks";
+import { useDiscoveryJobs } from "../api/hooks/use-discovery";
 import { cn } from "../lib/utils";
 import { useAuth } from "../lib/auth";
 import { useCan } from "../lib/permissions";
@@ -17,6 +18,7 @@ import {
 
 const SKIP_KEY = "scanorama_onboarding_skipped";
 const TOTAL_STEPS = 3;
+const MIN_DISCOVERY_PREFIX = 16;
 
 
 // ── Step 1: Add a network ─────────────────────────────────────────────────────
@@ -57,8 +59,14 @@ function Step1({ onCreated, onSkip }: Step1Props) {
 
     if (!/^[\da-fA-F:./]+\/\d+$/.test(trimmedCidr)) {
       setError(
-        "CIDR block must be in valid notation (e.g. 192.168.1.0/24 or 10.0.0.0/8).",
+        "CIDR block must be in valid notation (e.g. 192.168.1.0/24 or 10.0.0.0/16).",
       );
+      return;
+    }
+
+    const prefix = Number(trimmedCidr.split("/")[1]);
+    if (prefix < MIN_DISCOVERY_PREFIX) {
+      setError("Discovery requires a CIDR prefix of /16 or higher.");
       return;
     }
 
@@ -126,7 +134,7 @@ function Step1({ onCreated, onSkip }: Step1Props) {
           )}
         />
         <p className="text-xs text-text-muted">
-          IPv4 or IPv6 CIDR notation (e.g. 10.0.0.0/8).
+          IPv4 or IPv6 CIDR notation (e.g. 10.0.0.0/16).
         </p>
       </div>
 
@@ -225,25 +233,26 @@ function Step1({ onCreated, onSkip }: Step1Props) {
 
 interface Step2Props {
   networkId: string;
-  onComplete: (jobId: string, newHostsCount: number) => void;
+  jobId: string | null;
+  setJobId: (jobId: string | null) => void;
+  onComplete: (newHostsCount: number) => void;
   onSkip: () => void;
 }
 
-function Step2({ networkId, onComplete, onSkip }: Step2Props) {
-  const [jobId, setJobId] = useState<string | null>(null);
+function Step2({ networkId, jobId, setJobId, onComplete, onSkip }: Step2Props) {
   const [startError, setStartError] = useState<string | null>(null);
 
-  const { mutateAsync: rerunDiscovery, isPending } = useRerunDiscovery();
+  const { mutateAsync: startDiscovery, isPending } = useStartNetworkDiscovery();
 
   // Fetch all jobs (no status filter) so we can detect completed and failed.
-  const { data: jobsData, error: jobsError } = useDiscoveryJobs();
+  const { data: jobsData, error: jobsError, refetch } = useDiscoveryJobs();
 
   const allJobs = jobsData?.data ?? [];
   const ourJob = jobId !== null ? allJobs.find((j) => j.id === jobId) : undefined;
 
   // When jobId is set but the job isn't in the list yet, treat as still pending.
   const jobStatus = ourJob?.status ?? (jobId !== null ? "pending" : null);
-  const jobsFailed = jobId !== null && !!jobsError;
+  const jobsFailed = !!jobsError && (jobStatus === "pending" || jobStatus === "running");
   const scanComplete = jobStatus === "completed";
   const scanFailed = jobStatus === "failed";
   const scanRunning = jobId !== null && !scanComplete && !scanFailed && !jobsFailed;
@@ -251,7 +260,7 @@ function Step2({ networkId, onComplete, onSkip }: Step2Props) {
   async function handleStart() {
     setStartError(null);
     try {
-      const created = await rerunDiscovery({ networks: [networkId] });
+      const created = await startDiscovery(networkId);
       if (created?.id) {
         setJobId(created.id);
       }
@@ -267,7 +276,7 @@ function Step2({ networkId, onComplete, onSkip }: Step2Props) {
 
   function handleNext() {
     if (jobId && ourJob) {
-      onComplete(jobId, ourJob.hosts_found ?? 0);
+      onComplete(ourJob.hosts_found ?? 0);
     }
   }
 
@@ -349,7 +358,7 @@ function Step2({ networkId, onComplete, onSkip }: Step2Props) {
             <Button variant="ghost" type="button" onClick={onSkip}>
               Skip setup
             </Button>
-            <Button variant="secondary" onClick={() => setJobId(null)}>
+            <Button variant="secondary" onClick={() => void refetch()}>
               Retry
             </Button>
           </div>
@@ -448,7 +457,7 @@ export function OnboardingWizard() {
   );
   const [step, setStep] = useState(1);
   const [createdNetworkId, setCreatedNetworkId] = useState<string | null>(null);
-  const [completedJobId, setCompletedJobId] = useState<string | null>(null);
+  const [jobId, setJobId] = useState<string | null>(null);
   const [newHostsCount, setNewHostsCount] = useState(0);
 
   function handleSkip() {
@@ -461,8 +470,7 @@ export function OnboardingWizard() {
     setStep(2);
   }
 
-  function handleScanComplete(jobId: string, hostCount: number) {
-    setCompletedJobId(jobId);
+  function handleScanComplete(hostCount: number) {
     setNewHostsCount(hostCount);
     setStep(3);
   }
@@ -473,13 +481,11 @@ export function OnboardingWizard() {
     void navigate({ to: "/hosts" });
   }
 
-  // Only show after a successful networks response with zero items. A failed
-  // request (e.g. 401 while signed out) must not be read as "no networks".
-  if (isLoading || isError || dismissed || authRequired || !canCreateNetwork) {
-    return null;
-  }
+  if (dismissed || authRequired || !canCreateNetwork) return null;
+  // Only start after a successful empty network list. Once this wizard has
+  // created a network it stays open while the list refreshes.
   const total = networksData?.pagination?.total_items;
-  if (total === undefined || total > 0) return null;
+  if (!createdNetworkId && (isLoading || isError || total !== 0)) return null;
 
   const titles: Record<number, string> = {
     1: "Add your first network",
@@ -515,11 +521,13 @@ export function OnboardingWizard() {
         {step === 2 && createdNetworkId && (
           <Step2
             networkId={createdNetworkId}
+            jobId={jobId}
+            setJobId={setJobId}
             onComplete={handleScanComplete}
             onSkip={handleSkip}
           />
         )}
-        {step === 3 && completedJobId && (
+        {step === 3 && jobId && (
           <Step3
             newHostsCount={newHostsCount}
             onDone={handleDone}

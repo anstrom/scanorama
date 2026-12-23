@@ -41,19 +41,19 @@ vi.mock("@tanstack/react-router", async (importOriginal) => {
 vi.mock("../api/hooks/use-networks", () => ({
   useNetworks: vi.fn(),
   useCreateNetwork: vi.fn(),
+  useStartNetworkDiscovery: vi.fn(),
 }));
 
 vi.mock("../api/hooks/use-discovery", () => ({
-  useRerunDiscovery: vi.fn(),
   useDiscoveryJobs: vi.fn(),
 }));
 
-import { useNetworks, useCreateNetwork } from "../api/hooks/use-networks";
-import { useRerunDiscovery, useDiscoveryJobs } from "../api/hooks/use-discovery";
+import { useNetworks, useCreateNetwork, useStartNetworkDiscovery } from "../api/hooks/use-networks";
+import { useDiscoveryJobs } from "../api/hooks/use-discovery";
 
 const mockUseNetworks = vi.mocked(useNetworks);
 const mockUseCreateNetwork = vi.mocked(useCreateNetwork);
-const mockUseRerunDiscovery = vi.mocked(useRerunDiscovery);
+const mockUseStartNetworkDiscovery = vi.mocked(useStartNetworkDiscovery);
 const mockUseDiscoveryJobs = vi.mocked(useDiscoveryJobs);
 
 const SKIP_KEY = "scanorama_onboarding_skipped";
@@ -71,10 +71,10 @@ function setupDefaultMocks() {
     isPending: false,
   } as unknown as ReturnType<typeof useCreateNetwork>);
 
-  mockUseRerunDiscovery.mockReturnValue({
+  mockUseStartNetworkDiscovery.mockReturnValue({
     mutateAsync: vi.fn().mockResolvedValue({ id: "job-1" }),
     isPending: false,
-  } as unknown as ReturnType<typeof useRerunDiscovery>);
+  } as unknown as ReturnType<typeof useStartNetworkDiscovery>);
 
   mockUseDiscoveryJobs.mockReturnValue({
     data: { data: [], total: 0 },
@@ -199,6 +199,18 @@ describe("OnboardingWizard", () => {
     expect(localStorage.getItem(SKIP_KEY)).toBe("true");
   });
 
+  it("rejects CIDR prefixes that discovery cannot scan", async () => {
+    const user = userEvent.setup();
+    await renderWithRouter(<OnboardingWizard />);
+
+    await user.type(screen.getByPlaceholderText("Office LAN"), "My Network");
+    await user.type(screen.getByPlaceholderText("192.168.1.0/24"), "10.0.0.0/8");
+    await user.click(screen.getByRole("button", { name: "Add network" }));
+
+    expect(screen.getByRole("alert")).toHaveTextContent("CIDR prefix of /16 or higher");
+    expect(mockUseCreateNetwork.mock.results[0]?.value.mutateAsync).not.toHaveBeenCalled();
+  });
+
   // 6. Submitting Step 1 form advances to Step 2
   it("advances to Step 2 after successfully creating a network", async () => {
     const user = userEvent.setup();
@@ -209,7 +221,7 @@ describe("OnboardingWizard", () => {
     await user.type(screen.getByPlaceholderText("Office LAN"), "My Network");
     await user.type(
       screen.getByPlaceholderText("192.168.1.0/24"),
-      "10.0.0.0/8",
+      "10.0.0.0/16",
     );
 
     await user.click(screen.getByRole("button", { name: "Add network" }));
@@ -248,7 +260,7 @@ describe("OnboardingWizard", () => {
     await user.type(screen.getByPlaceholderText("Office LAN"), "My Network");
     await user.type(
       screen.getByPlaceholderText("192.168.1.0/24"),
-      "10.0.0.0/8",
+      "10.0.0.0/16",
     );
     await user.click(screen.getByRole("button", { name: "Add network" }));
 
@@ -285,7 +297,7 @@ describe("OnboardingWizard", () => {
     await user.type(screen.getByPlaceholderText("Office LAN"), "My Network");
     await user.type(
       screen.getByPlaceholderText("192.168.1.0/24"),
-      "10.0.0.0/8",
+      "10.0.0.0/16",
     );
     await user.click(screen.getByRole("button", { name: "Add network" }));
 
@@ -324,7 +336,7 @@ describe("OnboardingWizard", () => {
     await user.type(screen.getByPlaceholderText("Office LAN"), "My Network");
     await user.type(
       screen.getByPlaceholderText("192.168.1.0/24"),
-      "10.0.0.0/8",
+      "10.0.0.0/16",
     );
     await user.click(screen.getByRole("button", { name: "Add network" }));
 
@@ -357,7 +369,7 @@ describe("OnboardingWizard", () => {
   });
 
   // 10a. Jobs query failing while scanning shows API error and Retry button
-  it("shows an error when the discovery jobs query fails while scanning", async () => {
+  it("retries checking the same job after a discovery status error", async () => {
     const user = userEvent.setup();
 
     // First render: jobs query succeeds (no error)
@@ -367,15 +379,17 @@ describe("OnboardingWizard", () => {
 
     // Navigate to step 2
     await user.type(screen.getByPlaceholderText("Office LAN"), "My Network");
-    await user.type(screen.getByPlaceholderText("192.168.1.0/24"), "10.0.0.0/8");
+    await user.type(screen.getByPlaceholderText("192.168.1.0/24"), "10.0.0.0/16");
     await user.click(screen.getByRole("button", { name: "Add network" }));
     await waitFor(() => expect(screen.getByText("Step 2 of 3")).toBeInTheDocument());
 
     // Now simulate the jobs query failing after the job is started
+    const refetch = vi.fn().mockResolvedValue(undefined);
     mockUseDiscoveryJobs.mockReturnValue({
       data: undefined,
       error: new Error("Network error"),
       isLoading: false,
+      refetch,
     } as unknown as ReturnType<typeof useDiscoveryJobs>);
 
     await user.click(screen.getByRole("button", { name: "Start discovery scan" }));
@@ -383,6 +397,10 @@ describe("OnboardingWizard", () => {
     await waitFor(() => {
       expect(screen.getByRole("alert")).toHaveTextContent("Failed to check scan status");
     });
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+
+    expect(refetch).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("button", { name: "Start discovery scan" })).not.toBeInTheDocument();
   });
 
   // 10. Failed discovery scan shows error and retry button
@@ -401,7 +419,7 @@ describe("OnboardingWizard", () => {
     await user.type(screen.getByPlaceholderText("Office LAN"), "My Network");
     await user.type(
       screen.getByPlaceholderText("192.168.1.0/24"),
-      "10.0.0.0/8",
+      "10.0.0.0/16",
     );
     await user.click(screen.getByRole("button", { name: "Add network" }));
 
