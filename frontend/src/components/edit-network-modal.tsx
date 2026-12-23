@@ -89,7 +89,6 @@ export function EditNetworkModal({
           gateway_ip: gatewayIP.trim(),
           discovery_method: discoveryMethod,
           scan_enabled: scanEnabled,
-          is_active: network.is_active ?? true,
         },
       });
       toast.success("Network updated");

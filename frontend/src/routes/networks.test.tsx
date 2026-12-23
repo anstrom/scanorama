@@ -15,6 +15,7 @@ vi.mock("@tanstack/react-router", async (importOriginal) => {
 
 vi.mock("../api/hooks/use-networks", () => ({
   useNetworks: vi.fn(),
+  useNetwork: () => ({ data: undefined }),
   // The DNS zones section names zone scopes from it.
   useAllNetworks: () => ({ data: [], isLoading: false }),
   useNetworkExclusions: vi.fn(),

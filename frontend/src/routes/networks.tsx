@@ -3,7 +3,7 @@ import { Plus } from "lucide-react";
 import { SortHeader } from "../components/sort-header";
 import type { SortOrder } from "../components/sort-header";
 import { Button } from "../components/button";
-import { useNetworks } from "../api/hooks/use-networks";
+import { useNetwork, useNetworks } from "../api/hooks/use-networks";
 import { PaginationBar } from "../components";
 import { AddNetworkModal } from "../components/add-network-modal";
 import { formatRelativeTime, cn } from "../lib/utils";
@@ -31,6 +31,7 @@ export function NetworksPage() {
   const [selectedNetwork, setSelectedNetwork] =
     useState<NetworkResponse | null>(null);
   const [showAddNetwork, setShowAddNetwork] = useState(false);
+  const { data: networkDetails } = useNetwork(selectedNetwork?.id ?? "");
   const canAddNetwork = useCan("POST", "/networks");
 
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -258,10 +259,10 @@ export function NetworksPage() {
       {/* Network detail panel */}
       {selectedNetwork && (
         <NetworkDetailPanel
-          // Prefer the live row: enable/disable and edits refetch the list, and
-          // the panel's buttons depend on the network's current flags.
+          // The detail query includes inactive networks even when the table
+          // filters them out.
           network={
-            data?.data?.find((row) => row.id === selectedNetwork.id) ??
+            networkDetails ?? data?.data?.find((row) => row.id === selectedNetwork.id) ??
             selectedNetwork
           }
           onClose={() => setSelectedNetwork(null)}
