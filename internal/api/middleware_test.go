@@ -88,6 +88,24 @@ func TestContentTypeMiddleware(t *testing.T) {
 		assert.Equal(t, http.StatusOK, rec.Code)
 	})
 
+	for _, method := range []string{http.MethodPost, http.MethodPut} {
+		t.Run("allows JSON charset on "+method, func(t *testing.T) {
+			req := httptest.NewRequest(method, "/test", http.NoBody)
+			req.Header.Set("Content-Type", "application/json; charset=utf-8")
+			rec := httptest.NewRecorder()
+			server.contentTypeMiddleware(okHandler).ServeHTTP(rec, req)
+			assert.Equal(t, http.StatusOK, rec.Code)
+		})
+	}
+
+	t.Run("rejects malformed JSON media type parameters", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodPost, "/test", http.NoBody)
+		req.Header.Set("Content-Type", "application/json; charset")
+		rec := httptest.NewRecorder()
+		server.contentTypeMiddleware(okHandler).ServeHTTP(rec, req)
+		assert.Equal(t, http.StatusUnsupportedMediaType, rec.Code)
+	})
+
 	t.Run("rejects POST with unsupported content type", func(t *testing.T) {
 		req := httptest.NewRequest("POST", "/test", http.NoBody)
 		req.Header.Set("Content-Type", "text/xml")
