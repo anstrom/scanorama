@@ -89,7 +89,9 @@ body {
 }
 
 /* ── Address map ─────────────────────────────────────────────────────────────── */
-/* A light passes over a building while a discovery of its network runs.          */
+/* A light passes over a building while a discovery or scan of its network runs.  */
+/* The Terminal theme has falling glyphs instead (theme-terminal.css).            */
+.map-rain { display: none; }
 @keyframes map-sweep {
     from { transform: translateX(0); }
     to { transform: translateX(var(--sweep-distance)); }

@@ -78,3 +78,23 @@
         filter: drop-shadow(0 0 3px var(--color-accent));
     }
 }
+
+/* ── Digital rain ────────────────────────────────────────────────────────────── */
+/* Falls over a building on the home page while its network is scanned.          */
+@keyframes map-rain {
+    to { transform: translateY(var(--rain-distance)); }
+}
+
+[data-theme="terminal"] .map-sweep {
+    display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    [data-theme="terminal"] .map-rain {
+        display: inline;
+    }
+
+    [data-theme="terminal"] .map-rain-drop {
+        animation: map-rain 2s linear infinite;
+    }
+}

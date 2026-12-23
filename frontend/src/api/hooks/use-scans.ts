@@ -208,6 +208,24 @@ export function useRecentScans(limit = 5) {
   });
 }
 
+/**
+ * Scans that are running now. Shares the "recent" prefix so that whatever
+ * refetches the recent scans refetches these too.
+ */
+export function useRunningScans() {
+  return useQuery({
+    queryKey: ["scans", "recent", "running"],
+    queryFn: async () => {
+      const { data, error, response } = await api.GET("/scans", {
+        params: { query: { status: "running", page: 1, page_size: 100 } },
+      });
+      if (error) throw new ApiError(response.status, error);
+      return data.data ?? [];
+    },
+    refetchInterval: usePollInterval(30_000),
+  });
+}
+
 export interface ScanActivityDay {
   date: string;
   completed: number;
