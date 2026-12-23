@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -12,10 +13,15 @@ import (
 	"github.com/anstrom/scanorama/internal/db"
 )
 
-const alertDeliveryTimeout = 30 * time.Second
+const (
+	alertDeliveryTimeout = 30 * time.Second
+	alertEvalTimeout     = 30 * time.Second
+	alertEvalWindow      = 5 * time.Minute
+)
 
 // alertRepo is the data-access interface used by AlertService.
 type alertRepo interface {
+	AlertEvaluationTime(ctx context.Context) (time.Time, error)
 	ListAlertRules(ctx context.Context) ([]*db.AlertRule, error)
 	ListAlertRulesForHost(ctx context.Context, hostID uuid.UUID) ([]*db.AlertRule, error)
 	CreateAlertRule(ctx context.Context, input db.CreateAlertRuleInput) (*db.AlertRule, error)
@@ -37,6 +43,13 @@ type AlertService struct {
 	repo    alertRepo
 	webhook alertWebhookDeliverer
 	logger  *slog.Logger
+}
+
+// Keep the cursor for the daemon's lifetime, including a reload that replaces
+// the HTTP server and its AlertService.
+var alertProgress struct {
+	sync.Mutex
+	lastEval time.Time
 }
 
 // NewAlertService creates a new AlertService.
@@ -115,10 +128,37 @@ type alertPayload struct {
 	RuleID     uuid.UUID `json:"rule_id"`
 }
 
+// EvaluateRecentAlerts checks transitions after scan or discovery writes. Both
+// callers share the same cursor so concurrent completions cannot resend alerts.
+func (s *AlertService) EvaluateRecentAlerts() {
+	alertProgress.Lock()
+	defer alertProgress.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), alertEvalTimeout)
+	defer cancel()
+	until, err := s.repo.AlertEvaluationTime(ctx)
+	if err != nil {
+		s.logger.Error("could not read database time for alert evaluation", "error", err)
+		return
+	}
+	since := alertProgress.lastEval
+	if since.IsZero() {
+		since = until.Add(-alertEvalWindow)
+	}
+	if err := s.evaluateAlerts(ctx, since, until); err != nil {
+		s.logger.Error("alert evaluation failed", "error", err)
+		return
+	}
+	alertProgress.lastEval = until
+}
+
 // EvaluateAlerts loads recent status transitions and fires webhook deliveries
 // for each matching enabled alert rule. It returns nil even when individual
 // deliveries fail — they are non-blocking.
 func (s *AlertService) EvaluateAlerts(ctx context.Context, since time.Time) error {
+	return s.evaluateAlerts(ctx, since, time.Time{})
+}
+
+func (s *AlertService) evaluateAlerts(ctx context.Context, since, until time.Time) error {
 	transitions, err := s.repo.GetStatusTransitionsSince(ctx, since)
 	if err != nil {
 		return fmt.Errorf("get status transitions: %w", err)
@@ -134,8 +174,11 @@ func (s *AlertService) EvaluateAlerts(ctx context.Context, since time.Time) erro
 
 	for i := range transitions {
 		t := &transitions[i]
-		// Skip no-op transitions (guard against identical from/to status).
-		if t.FromStatus == t.ToStatus {
+		if !until.IsZero() && !t.ChangedAt.Before(until) {
+			continue
+		}
+		// A different database status can still describe the same outage.
+		if t.FromStatus == t.ToStatus || (isOfflineStatus(t.FromStatus) && isOfflineStatus(t.ToStatus)) {
 			continue
 		}
 		for _, rule := range rules {
@@ -173,16 +216,21 @@ func ruleMatchesTransition(rule *db.AlertRule, t *db.StatusTransitionRow) bool {
 // triggerMatchesTransition returns true when the rule trigger matches the
 // direction of the transition.
 func triggerMatchesTransition(trigger, toStatus string) bool {
+	offline := isOfflineStatus(toStatus)
 	switch trigger {
 	case db.AlertTriggerOnline:
 		return toStatus == db.HostStatusUp
 	case db.AlertTriggerOffline:
-		return toStatus == db.HostStatusDown
+		return offline
 	case db.AlertTriggerBoth:
-		return toStatus == db.HostStatusUp || toStatus == db.HostStatusDown
+		return toStatus == db.HostStatusUp || offline
 	default:
 		return false
 	}
+}
+
+func isOfflineStatus(status string) bool {
+	return status == db.HostStatusDown || status == db.HostStatusGone
 }
 
 // fireAlert delivers a single alert webhook event for a matched rule.
@@ -190,7 +238,7 @@ func triggerMatchesTransition(trigger, toStatus string) bool {
 // fanout — each alert rule targets exactly one endpoint.
 func (s *AlertService) fireAlert(rule *db.AlertRule, t *db.StatusTransitionRow) {
 	eventType := EventHostOnline
-	if t.ToStatus == db.HostStatusDown {
+	if isOfflineStatus(t.ToStatus) {
 		eventType = EventHostOffline
 	}
 	event := WebhookEvent{

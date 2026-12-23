@@ -458,7 +458,12 @@ func (s *Server) setupWebhookAlertRoutes(api *mux.Router, webhookSvc *services.W
 	s.setupWebhookRoutes(api, apihandlers.NewWebhookHandler(webhookSvc, s.logger, s.metrics))
 	alertSvc := services.NewAlertService(db.NewAlertRepository(s.database), webhookSvc, s.logger)
 	s.setupAlertRoutes(api, apihandlers.NewAlertHandler(alertSvc, s.logger, s.metrics))
-	scanning.SetAlertEvaluator(alertSvc.EvaluateAlerts)
+	if s.database != nil {
+		scanning.SetAlertEvaluator(alertSvc.EvaluateRecentAlerts)
+		if s.discoveryEngine != nil {
+			s.discoveryEngine.SetResultsStoredHook(alertSvc.EvaluateRecentAlerts)
+		}
+	}
 }
 
 // setupAlertRoutes registers alert rule CRUD and host-scoped endpoints.
