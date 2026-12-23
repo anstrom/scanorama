@@ -854,6 +854,37 @@ describe("DNSZoneModal", () => {
     expect(updateMutate).not.toHaveBeenCalled();
   });
 
+  it("can rename and disable a zone while the key is missing", async () => {
+    const message = "SCANORAMA_SECRET_KEY is not configured.";
+    setupDefaultMocks([{ ...axfrZone, credential_error: message }]);
+    updateMutate.mockResolvedValue(axfrZone);
+    const dialog = await openEdit("Home LAN");
+    expect(dialog.getByText(message)).toBeInTheDocument();
+    await userEvent.type(dialog.getByLabelText("Display name"), " (paused)");
+    await userEvent.click(dialog.getByRole("checkbox", { name: /Enabled/ }));
+    await userEvent.click(dialog.getByRole("button", { name: "Save changes" }));
+    const { body } = updateMutate.mock.calls[0][0];
+    expect(body).toMatchObject({ name: "Home LAN (paused)", enabled: false });
+    expect(body).not.toHaveProperty("secret");
+    expect(body).not.toHaveProperty("clear_secret");
+  });
+
+  it("flags an unreadable secret before sync and allows replacement", async () => {
+    const message = "Cannot decrypt the stored zone credential. Please re-enter the secret.";
+    setupDefaultMocks([{ ...azureZone, last_error: undefined, credential_error: message }]);
+    updateMutate.mockResolvedValue(azureZone);
+    const dialog = await openEdit("Corp Private");
+    expect(within(zoneRow("Corp Private")).getByText(message)).toBeInTheDocument();
+    expect(dialog.getByText(message)).toBeInTheDocument();
+    expect(dialog.queryByText(/leave blank to keep/)).toBeNull();
+    await userEvent.type(dialog.getByLabelText("Client secret"), "replacement");
+    await userEvent.click(dialog.getByRole("button", { name: "Save changes" }));
+    expect(updateMutate).toHaveBeenCalledWith({
+      id: azureZone.id,
+      body: expect.objectContaining({ secret: "replacement" }),
+    });
+  });
+
   it("edits an Azure zone keeping its masked client secret", async () => {
     updateMutate.mockResolvedValue(azureZone);
     const dialog = await openEdit("Corp Private");

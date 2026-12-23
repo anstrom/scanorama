@@ -53,6 +53,18 @@ export function useAdminStatus() {
   });
 }
 
+export function useSNMPCredentialWarnings() {
+  return useQuery({
+    queryKey: ["admin", "snmp", "credential-warnings"],
+    queryFn: async () => {
+      const { data, error } = await api.GET("/admin/snmp/credentials");
+      if (error) throw error;
+      return (data?.credentials ?? []).filter((c) => c.credential_error);
+    },
+    refetchInterval: usePollInterval(30_000),
+  });
+}
+
 export function useWorkers() {
   return useQuery({
     queryKey: ["admin", "workers"],
