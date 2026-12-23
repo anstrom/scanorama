@@ -57,10 +57,10 @@ describe("Topbar", () => {
     expect(screen.getByText("Dashboard")).toBeInTheDocument();
   });
 
-  it("shows 'Live' when WS is connected", () => {
+  it("shows 'Connected' when WS is connected", () => {
     mockUseWsStatus.mockReturnValue("connected");
     render(<Topbar title="Test" />);
-    expect(screen.getByText("Live")).toBeInTheDocument();
+    expect(screen.getByText("Connected")).toBeInTheDocument();
   });
 
   it("shows 'Sign-in required', not 'Offline', while the sign-in prompt is open", () => {
@@ -98,6 +98,15 @@ describe("Topbar", () => {
     } as ReturnType<typeof useHealth>);
     render(<Topbar title="Test" />);
     expect(screen.getByText("Unhealthy")).toBeInTheDocument();
+  });
+
+  it("requests the command palette when the search button is clicked", async () => {
+    const onSearch = vi.fn();
+    document.addEventListener("search-requested", onSearch);
+    render(<Topbar title="Test" />);
+    await userEvent.click(screen.getByRole("button", { name: /search/i }));
+    document.removeEventListener("search-requested", onSearch);
+    expect(onSearch).toHaveBeenCalledTimes(1);
   });
 
   // ── ThemeToggle integration ────────────────────────────────────────────────
