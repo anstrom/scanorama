@@ -474,7 +474,7 @@ func translateSimpleExpr(
 		if e != nil {
 			return "", nil, e
 		}
-		return fmt.Sprintf("%s != $%d", col, startIdx), []interface{}{val}, nil
+		return fmt.Sprintf("%s IS DISTINCT FROM $%d", col, startIdx), []interface{}{val}, nil
 
 	case filterCmpContains:
 		pattern := containsPattern(expr.Value)
