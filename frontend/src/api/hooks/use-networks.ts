@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { usePollInterval } from "../poll";
 import { api, apiFetch } from "../client";
+import { ApiError } from "../errors";
 import type { components } from "../types";
 
 type CreateNetworkRequest = components["schemas"]["handlers.CreateNetworkRequest"];
@@ -363,7 +364,11 @@ export function useNetworkDiscoveryJobs(
       if (params.page_size != null)
         url.searchParams.set("page_size", String(params.page_size));
       const resp = await apiFetch(url.toString());
-      if (!resp.ok) throw new Error("Failed to fetch network discovery jobs");
+      if (!resp.ok) {
+        throw new ApiError(resp.status, {
+          message: "Failed to fetch network discovery jobs",
+        });
+      }
       return resp.json() as Promise<{
         data?: components["schemas"]["handlers.DiscoveryResponse"][];
         pagination?: components["schemas"]["handlers.PaginationInfo"];

@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../client";
 import { ApiError } from "../errors";
+import { retryRateLimitedOnly } from "../query-client";
 import type { components } from "../types";
 
 export type ScanStage = components["schemas"]["services.ScanStage"];
@@ -88,7 +89,7 @@ export function useProfileRecommendations(enabled = true) {
     },
     enabled,
     staleTime: 120_000,
-    retry: false,
+    retry: retryRateLimitedOnly,
   });
 }
 

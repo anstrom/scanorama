@@ -13,6 +13,7 @@ import {
   signIn,
   signOut,
 } from "./session";
+import { RATE_LIMIT_RETRY_MS } from "./query-client";
 import { getAuthState, markSignedIn, resetAuthForTests } from "../lib/auth";
 
 const mockGet = vi.mocked(api.GET);
@@ -82,6 +83,40 @@ describe("checkSession", () => {
     await checkSession();
     expect(getAuthState().sessionCheckFailed).toBe(true);
     expect(getAuthState().sessionKnown).toBeFalsy();
+  });
+
+  describe("when the check is rate limited", () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("keeps trying instead of recording a failed check", async () => {
+      mockGet.mockReturnValueOnce(res(undefined, 429)).mockReturnValueOnce(res(undefined, 429));
+      mockGet.mockReturnValueOnce(res({ auth_enabled: false, authenticated: false }));
+      const pending = checkSession();
+
+      await vi.advanceTimersByTimeAsync(RATE_LIMIT_RETRY_MS);
+      expect(mockGet).toHaveBeenCalledTimes(2);
+      expect(getAuthState()).toEqual({ authRequired: false, signedIn: false });
+
+      await vi.advanceTimersByTimeAsync(RATE_LIMIT_RETRY_MS);
+      await pending;
+      expect(getAuthState().sessionKnown).toBe(true);
+    });
+
+    it("stops once the user has signed in", async () => {
+      mockGet.mockReturnValue(res(undefined, 429));
+      const pending = checkSession();
+      await vi.advanceTimersByTimeAsync(0);
+      markSignedIn();
+      await vi.advanceTimersByTimeAsync(RATE_LIMIT_RETRY_MS);
+      await pending;
+      expect(mockGet).toHaveBeenCalledTimes(1);
+      expect(getAuthState().signedIn).toBe(true);
+    });
   });
 
   it("opens the prompt when the session check itself gets 401", async () => {
