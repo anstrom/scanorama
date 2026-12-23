@@ -1,0 +1,104 @@
+//go:build integration
+
+package enrichment
+
+import (
+	"context"
+	"log/slog"
+	"net"
+	"testing"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/test/helpers"
+)
+
+func bannerDatabaseFixture(t *testing.T) (*db.BannerRepository, BannerTarget) {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("requires PostgreSQL")
+	}
+	ctx := context.Background()
+	database, _, err := helpers.ConnectToTestDatabase(ctx)
+	if err != nil {
+		t.Skipf("test database unavailable: %v", err)
+	}
+	t.Cleanup(func() { _ = database.Close() })
+	id := uuid.New()
+	ip := "2001:db8:" + id.String()[:4] + ":" + id.String()[4:8] + "::22"
+	_, err = database.ExecContext(ctx, `INSERT INTO hosts (id, ip_address) VALUES ($1, $2)`, id, ip)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, err := database.ExecContext(ctx, `DELETE FROM hosts WHERE id = $1`, id)
+		assert.NoError(t, err)
+	})
+	return db.NewBannerRepository(database), BannerTarget{HostID: id, IP: "127.0.0.1"}
+}
+
+func TestBannerRepository_StoresSSHAndHTTPFieldsWithBinaryBytes(t *testing.T) {
+	repo, target := bannerDatabaseFixture(t)
+	ctx := context.Background()
+	raw, version, fingerprint := "SSH Device\x00-\xe9", "Device\x00-\xe9", "SHA256:test-fingerprint"
+	require.NoError(t, repo.UpsertSSHPortData(ctx, &db.PortBanner{
+		HostID: target.HostID, Port: 22, Protocol: db.ProtocolTCP, RawBanner: &raw, Version: &version,
+		SSHKeyFingerprint: &fingerprint,
+	}))
+	redirect, title, status := "http://192.0.2.1/?q=\xe9", "Example", int16(302)
+	require.NoError(t, repo.UpsertHTTPPortData(ctx, &db.PortBanner{
+		HostID: target.HostID, Port: 80, Protocol: db.ProtocolTCP, HTTPRedirect: &redirect,
+		HTTPTitle: &title, HTTPStatusCode: &status,
+	}))
+	rows, err := repo.ListPortBanners(ctx, target.HostID)
+	require.NoError(t, err)
+	require.Len(t, rows, 2)
+	assert.Equal(t, "SSH Device-�", *rows[0].RawBanner)
+	assert.Equal(t, fingerprint, *rows[0].SSHKeyFingerprint)
+	assert.Equal(t, "http://192.0.2.1/?q=�", *rows[1].HTTPRedirect)
+	assert.Equal(t, title, *rows[1].HTTPTitle)
+	assert.Equal(t, status, *rows[1].HTTPStatusCode)
+}
+
+func TestBannerGrabber_StoresBinaryBanners(t *testing.T) {
+	repo, target := bannerDatabaseFixture(t)
+	grabber := NewBannerGrabber(repo, slog.Default(), "")
+	for _, tc := range []struct {
+		service, banner, readable string
+		port                      int
+	}{
+		{service: "MySQL", banner: "J\x00\x00\x00\x0a8.0.36\x00", readable: "8.0.36", port: 3306},
+		{service: "Telnet", banner: "\xff\xfd\x18\xff\xfd\x20\r\nlogin: ", readable: "login:", port: 23},
+	} {
+		t.Run(tc.service, func(t *testing.T) {
+			ln, err := net.Listen("tcp", "127.0.0.1:0")
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = ln.Close() })
+			go func() {
+				conn, err := ln.Accept()
+				if err == nil {
+					_, _ = conn.Write([]byte(tc.banner))
+					_ = conn.Close()
+				}
+			}()
+			ctx := context.Background()
+			grabber.grabPlain(ctx, target, tc.port, ln.Addr().String())
+			rows, err := repo.ListPortBanners(ctx, target.HostID)
+			require.NoError(t, err)
+			for _, row := range rows {
+				if row.Port == tc.port {
+					require.NotNil(t, row.RawBanner)
+					assert.True(t, utf8.ValidString(*row.RawBanner))
+					assert.NotContains(t, *row.RawBanner, "\x00")
+					assert.Contains(t, *row.RawBanner, tc.readable)
+					require.NotNil(t, row.Service)
+					assert.Equal(t, tc.service, *row.Service)
+					return
+				}
+			}
+			t.Fatalf("no stored banner for port %d", tc.port)
+		})
+	}
+}
