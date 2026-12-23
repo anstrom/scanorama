@@ -328,8 +328,10 @@ type Port struct {
 	Number uint16
 	// Protocol is the transport protocol ("tcp" or "udp")
 	Protocol string
-	// State indicates whether the port is "open", "closed", or "filtered"
+	// State is the normalized open, closed, filtered, or unknown state.
 	State string
+	// openOrFiltered preserves nmap's uncertainty for enrichment decisions only.
+	openOrFiltered bool
 	// Service is the name of the detected service, if any
 	Service string
 	// Version is the version of the detected service, if available

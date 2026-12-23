@@ -238,18 +238,39 @@ func TestStoreHostResults_Mock_PnOpenPort(t *testing.T) {
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
-// TestWantsSNMPEnrichment verifies that only up hosts with UDP 161 open are
-// probed; an -Pn host whose 161 was only open|filtered is skipped.
+// TestWantsSNMPEnrichment verifies that probes require evidence the host is up
+// and that UDP 161 might be open.
 func TestWantsSNMPEnrichment(t *testing.T) {
 	snmp := []Port{{Number: snmpPort, Protocol: "udp", State: portStateOpen}}
 	assert.True(t, wantsSNMPEnrichment(&Host{Status: db.HostStatusUp, Ports: snmp}))
 	assert.False(t, wantsSNMPEnrichment(&Host{Status: db.HostStatusUnknown, Ports: snmp}))
 	assert.False(t, wantsSNMPEnrichment(&Host{Status: db.HostStatusDown, Ports: snmp}))
 	assert.False(t, wantsSNMPEnrichment(&Host{Status: db.HostStatusUp}))
+	assert.False(t, wantsSNMPEnrichment(&Host{Status: db.HostStatusUp, Ports: []Port{
+		{Number: snmpPort, Protocol: "udp", State: portStateFiltered},
+		{Number: snmpPort, Protocol: "tcp", State: portStateOpen},
+	}}))
 
 	phantom := convertNmapHost(parsePnHost(t, pnXMLUDPOpenFiltered))
 	require.NotNil(t, phantom)
 	assert.False(t, wantsSNMPEnrichment(phantom))
+}
+
+func TestConvertNmapHost_UnansweredUDP(t *testing.T) {
+	host := convertNmapHost(parsePnHost(t, `<host><status state="up" reason="user-set"/>
+		<address addr="192.0.2.10" addrtype="ipv4"/>
+		<ports><port protocol="tcp" portid="22"><state state="open" reason="syn-ack"/></port>
+		<port protocol="udp" portid="53"><state state="open|filtered" reason="no-response"/></port>
+		<port protocol="udp" portid="161"><state state="open|filtered" reason="no-response"/></port>
+		<port protocol="udp" portid="123"><state state="open" reason="udp-response"/></port></ports></host>`))
+	require.NotNil(t, host)
+	assert.Equal(t, db.HostStatusUp, host.Status)
+	require.Len(t, host.Ports, 4)
+	assert.Equal(t, portStateOpen, host.Ports[0].State)
+	assert.Equal(t, portStateFiltered, host.Ports[1].State)
+	assert.Equal(t, portStateFiltered, host.Ports[2].State)
+	assert.Equal(t, portStateOpen, host.Ports[3].State)
+	assert.True(t, wantsSNMPEnrichment(host))
 }
 
 func TestHostTimingIncludesSummarizedPorts(t *testing.T) {
