@@ -96,7 +96,7 @@ function Hero({ title, text, actions, children }: {
 /** Two unlit buildings, to show what the map will look like. */
 function EmptySkyline() {
   return (
-    <div aria-hidden="true" className="mt-6 flex items-end gap-8 border-b border-map-gone">
+    <div aria-hidden="true" className="mt-6 flex items-end justify-center gap-8 border-b border-map-gone">
       {["h-50 w-34", "h-26 w-34", "h-14 w-34 max-sm:hidden", "h-8 w-34 max-md:hidden"].map((size) => (
         <div key={size} className={`${size} border border-b-0 border-dashed border-map-gone`} />
       ))}
@@ -107,7 +107,7 @@ function EmptySkyline() {
 function HeroSkeleton() {
   return (
     <Hero title={<Skeleton className="h-8 w-72 max-w-full" />} text={<Skeleton className="h-4 w-60" />}>
-      <div data-testid="map-loading" className="mt-6 flex items-end gap-8 border-b border-map-gone">
+      <div data-testid="map-loading" className="mt-6 flex items-end justify-center gap-8 border-b border-map-gone">
         {["h-50 w-34", "h-26 w-34", "h-14 w-34 max-sm:hidden"].map((size) => (
           <Skeleton key={size} className={`${size} rounded-none bg-map-wall`} />
         ))}
