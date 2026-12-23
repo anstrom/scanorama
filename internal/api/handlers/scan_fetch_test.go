@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/metrics"
 	"github.com/google/uuid"
 	"github.com/gorilla/mux"
 	"github.com/stretchr/testify/assert"
@@ -282,6 +283,57 @@ func TestScanHandler_GetScanResults_NonExistentScan(t *testing.T) {
 }
 
 // TestScanHandler_GetScanResults_WithPagination tests pagination of scan results
+func TestScanHandler_GetScanResults_PagesOpenPorts(t *testing.T) {
+	h, database, cleanup := setupScanHandlerTest(t)
+	if h == nil {
+		return
+	}
+	t.Cleanup(cleanup)
+	ctx := context.Background()
+	job, host := uuid.New(), uuid.New()
+	_, err := database.ExecContext(ctx, `INSERT INTO scan_jobs (id) VALUES ($1)`, job)
+	require.NoError(t, err)
+	t.Cleanup(func() { _, _ = database.ExecContext(ctx, `DELETE FROM scan_jobs WHERE id = $1`, job) })
+	ip := "2001:db8:" + host.String()[:4] + ":" + host.String()[4:8] + "::1"
+	_, err = database.ExecContext(ctx, `INSERT INTO hosts (id, ip_address) VALUES ($1, $2)`, host, ip)
+	require.NoError(t, err)
+	t.Cleanup(func() { _, _ = database.ExecContext(ctx, `DELETE FROM hosts WHERE id = $1`, host) })
+	_, err = database.ExecContext(ctx, `
+		INSERT INTO port_scans (job_id, host_id, port, state)
+		SELECT $1, $2, port, CASE WHEN port > 100 THEN 'open' ELSE 'closed' END
+		FROM generate_series(1, 103) AS port`, job, host)
+	require.NoError(t, err)
+	for page, want := range [][]int{{101, 102}, {103}} {
+		url := fmt.Sprintf("/api/v1/scans/%s/results?state=open&page_size=2&page=%d", job, page+1)
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, url, http.NoBody)
+		req = mux.SetURLVars(req, map[string]string{"id": job.String()})
+		h.GetScanResults(w, req)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		var got ScanResultsResponse
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &got))
+		assert.EqualValues(t, 3, got.Pagination.TotalItems)
+		assert.Equal(t, 103, got.TotalPorts)
+		assert.Equal(t, 103, got.Summary.TotalPorts)
+		var ports []int
+		for _, result := range got.Results {
+			ports = append(ports, result.Port)
+			assert.Equal(t, "open", result.State)
+		}
+		assert.Equal(t, want, ports)
+	}
+}
+
+func TestScanHandler_GetScanResults_RejectsInvalidState(t *testing.T) {
+	h := NewScanHandler(nilScanServicer{}, createTestLogger(), metrics.NewRegistry())
+	id := uuid.New().String()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/scans/"+id+"/results?state=invalid", http.NoBody)
+	w := httptest.NewRecorder()
+	h.GetScanResults(w, mux.SetURLVars(req, map[string]string{"id": id}))
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+	assert.Contains(t, w.Body.String(), "port state")
+}
+
 func TestScanHandler_GetScanResults_WithPagination(t *testing.T) {
 	handler, database, cleanup := setupScanHandlerTest(t)
 	if handler == nil {

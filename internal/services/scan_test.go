@@ -36,7 +36,7 @@ type mockScanRepo struct {
 	startScan         func(context.Context, uuid.UUID) error
 	stopScan          func(context.Context, uuid.UUID, ...string) error
 	completeScan      func(context.Context, uuid.UUID) error
-	getScanResults    func(context.Context, uuid.UUID, int, int) ([]*db.ScanResult, int64, error)
+	getScanResults    func(context.Context, uuid.UUID, int, int, string) ([]*db.ScanResult, int64, error)
 	getAllScanResults func(context.Context, uuid.UUID) ([]*db.ScanResult, error)
 	getScanSummary    func(context.Context, uuid.UUID) (*db.ScanSummary, error)
 	getProfile        func(context.Context, string) (*db.ScanProfile, error)
@@ -102,10 +102,10 @@ func (m *mockScanRepo) CompleteScan(ctx context.Context, id uuid.UUID) error {
 }
 
 func (m *mockScanRepo) GetScanResults(
-	ctx context.Context, scanID uuid.UUID, offset, limit int,
+	ctx context.Context, scanID uuid.UUID, offset, limit int, state string,
 ) ([]*db.ScanResult, int64, error) {
 	if m.getScanResults != nil {
-		return m.getScanResults(ctx, scanID, offset, limit)
+		return m.getScanResults(ctx, scanID, offset, limit, state)
 	}
 	return nil, 0, nil
 }
@@ -571,7 +571,9 @@ func TestScanService_GetScanResults_Success(t *testing.T) {
 	expected := []*db.ScanResult{{ScanID: scanID, Port: 80}}
 
 	mock := &mockScanRepo{
-		getScanResults: func(_ context.Context, gotID uuid.UUID, offset, limit int) ([]*db.ScanResult, int64, error) {
+		getScanResults: func(
+			_ context.Context, gotID uuid.UUID, offset, limit int, _ string,
+		) ([]*db.ScanResult, int64, error) {
 			assert.Equal(t, scanID, gotID)
 			assert.Equal(t, 0, offset)
 			assert.Equal(t, 10, limit)
@@ -579,7 +581,7 @@ func TestScanService_GetScanResults_Success(t *testing.T) {
 		},
 	}
 
-	results, total, err := newTestScanService(mock).GetScanResults(ctx, scanID, 0, 10)
+	results, total, err := newTestScanService(mock).GetScanResults(ctx, scanID, 0, 10, "")
 
 	require.NoError(t, err)
 	assert.Equal(t, expected, results)
@@ -591,12 +593,12 @@ func TestScanService_GetScanResults_Error(t *testing.T) {
 	wantErr := fmt.Errorf("results query failed")
 
 	mock := &mockScanRepo{
-		getScanResults: func(_ context.Context, _ uuid.UUID, _, _ int) ([]*db.ScanResult, int64, error) {
+		getScanResults: func(_ context.Context, _ uuid.UUID, _, _ int, _ string) ([]*db.ScanResult, int64, error) {
 			return nil, 0, wantErr
 		},
 	}
 
-	_, _, err := newTestScanService(mock).GetScanResults(ctx, uuid.New(), 0, 10)
+	_, _, err := newTestScanService(mock).GetScanResults(ctx, uuid.New(), 0, 10, "")
 	assert.ErrorIs(t, err, wantErr)
 }
 

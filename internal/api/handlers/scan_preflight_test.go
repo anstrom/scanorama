@@ -167,7 +167,7 @@ func TestScanHandler_GetScanResults_Preflight(t *testing.T) {
 			GetScan(gomock.Any(), scanID).
 			Return(makeScan(scanID, "T", "completed", "connect"), nil)
 		store.EXPECT().
-			GetScanResults(gomock.Any(), scanID, 0, 50).
+			GetScanResults(gomock.Any(), scanID, 0, 50, "").
 			Return(nil, int64(0), errors.ErrNotFoundWithID("scan", scanID.String()))
 
 		router, _ := routerWithID(http.MethodGet, "/api/v1/scans/{id}/results", h.GetScanResults)
@@ -289,7 +289,7 @@ func TestScanHandler_GetScanResults_MockStore(t *testing.T) {
 			GetScan(gomock.Any(), scanID).
 			Return(makeScan(scanID, "T", "completed", "connect"), nil)
 		store.EXPECT().
-			GetScanResults(gomock.Any(), scanID, 0, 50).
+			GetScanResults(gomock.Any(), scanID, 0, 50, "").
 			Return([]*db.ScanResult{}, int64(0), nil)
 		store.EXPECT().
 			GetScanSummary(gomock.Any(), scanID).
@@ -321,7 +321,7 @@ func TestScanHandler_GetScanResults_MockStore(t *testing.T) {
 			GetScan(gomock.Any(), scanID).
 			Return(makeScan(scanID, "T", "completed", "connect"), nil)
 		store.EXPECT().
-			GetScanResults(gomock.Any(), scanID, 2, 2).
+			GetScanResults(gomock.Any(), scanID, 2, 2, "").
 			Return(page, int64(5), nil)
 		store.EXPECT().
 			GetScanSummary(gomock.Any(), scanID).
@@ -394,7 +394,7 @@ func TestScanHandler_GetScanResults_MockStore(t *testing.T) {
 			GetScan(gomock.Any(), scanID).
 			Return(makeScan(scanID, "T", "completed", "connect"), nil)
 		store.EXPECT().
-			GetScanResults(gomock.Any(), scanID, 0, 50).
+			GetScanResults(gomock.Any(), scanID, 0, 50, "").
 			Return(nil, int64(0), fmt.Errorf("db down"))
 
 		router, _ := routerWithID(http.MethodGet, "/api/v1/scans/{id}/results", h.GetScanResults)

@@ -54,7 +54,9 @@ func (nilScanServicer) CompleteScan(_ context.Context, _ uuid.UUID) error {
 func (nilScanServicer) StopScan(_ context.Context, _ uuid.UUID, _ ...string) error {
 	panic("nilScanServicer: StopScan called unexpectedly")
 }
-func (nilScanServicer) GetScanResults(_ context.Context, _ uuid.UUID, _, _ int) ([]*db.ScanResult, int64, error) {
+func (nilScanServicer) GetScanResults(
+	_ context.Context, _ uuid.UUID, _, _ int, _ string,
+) ([]*db.ScanResult, int64, error) {
 	panic("nilScanServicer: GetScanResults called unexpectedly")
 }
 func (nilScanServicer) GetScanSummary(_ context.Context, _ uuid.UUID) (*db.ScanSummary, error) {

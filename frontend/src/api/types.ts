@@ -12456,6 +12456,8 @@ export interface operations {
                 page?: number;
                 /** @description Items per page */
                 page_size?: number;
+                /** @description Filter results by port state */
+                state?: "open" | "closed" | "filtered" | "unknown";
             };
             header?: never;
             path: {

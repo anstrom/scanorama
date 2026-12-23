@@ -99,7 +99,9 @@ type scanRepository interface {
 	StartScan(ctx context.Context, id uuid.UUID) error
 	StopScan(ctx context.Context, id uuid.UUID, errMsg ...string) error
 	CompleteScan(ctx context.Context, id uuid.UUID) error
-	GetScanResults(ctx context.Context, scanID uuid.UUID, offset, limit int) ([]*db.ScanResult, int64, error)
+	GetScanResults(
+		ctx context.Context, scanID uuid.UUID, offset, limit int, state string,
+	) ([]*db.ScanResult, int64, error)
 	GetAllScanResults(ctx context.Context, scanID uuid.UUID) ([]*db.ScanResult, error)
 	GetScanSummary(ctx context.Context, scanID uuid.UUID) (*db.ScanSummary, error)
 	GetProfile(ctx context.Context, id string) (*db.ScanProfile, error)
@@ -314,8 +316,9 @@ func (s *ScanService) GetScanResults(
 	ctx context.Context,
 	scanID uuid.UUID,
 	offset, limit int,
+	state string,
 ) ([]*db.ScanResult, int64, error) {
-	return s.repo.GetScanResults(ctx, scanID, offset, limit)
+	return s.repo.GetScanResults(ctx, scanID, offset, limit, state)
 }
 
 // GetScanSummary retrieves aggregated statistics for a given scan.

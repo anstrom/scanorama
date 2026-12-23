@@ -752,17 +752,17 @@ func (r *ScanRepository) DeleteScan(ctx context.Context, id uuid.UUID) error {
 	return nil
 }
 
-// GetScanResults retrieves scan results with pagination.
+// GetScanResults retrieves a page of scan results, optionally filtered by state.
 //
 // One scan writes many rows with the same scanned_at and port (one per host),
 // so the ORDER BY ends in unique tiebreakers (host IP, protocol, row id).
 // Without them LIMIT/OFFSET pages overlap: some rows repeat and others never
 // appear.
-func (r *ScanRepository) GetScanResults(ctx context.Context, scanID uuid.UUID, offset, limit int) (
+func (r *ScanRepository) GetScanResults(ctx context.Context, scanID uuid.UUID, offset, limit int, state string) (
 	[]*ScanResult, int64, error) {
 	var total int64
 	if err := r.db.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM port_scans ps WHERE ps.job_id = $1`, scanID,
+		`SELECT COUNT(*) FROM port_scans ps WHERE ps.job_id = $1 AND ($2 = '' OR ps.state = $2)`, scanID, state,
 	).Scan(&total); err != nil {
 		return nil, 0, sanitizeDBError("get scan results count", err)
 	}
@@ -785,12 +785,12 @@ func (r *ScanRepository) GetScanResults(ctx context.Context, scanID uuid.UUID, o
 			ps.scan_duration_ms
 		FROM port_scans ps
 		LEFT JOIN hosts h ON h.id = ps.host_id
-		WHERE ps.job_id = $1
+		WHERE ps.job_id = $1 AND ($2 = '' OR ps.state = $2)
 		ORDER BY ps.scanned_at DESC, ps.port ASC, h.ip_address ASC, ps.protocol ASC, ps.id ASC
-		LIMIT $2 OFFSET $3
+		LIMIT $3 OFFSET $4
 	`
 
-	rows, err := r.db.QueryContext(ctx, query, scanID, limit, offset)
+	rows, err := r.db.QueryContext(ctx, query, scanID, state, limit, offset)
 	if err != nil {
 		return nil, 0, sanitizeDBError("query scan results", err)
 	}

@@ -26,7 +26,9 @@ type ScanServicer interface {
 	DeleteScan(ctx context.Context, id uuid.UUID) error
 	StopScan(ctx context.Context, id uuid.UUID, errMsg ...string) error
 	CompleteScan(ctx context.Context, id uuid.UUID) error
-	GetScanResults(ctx context.Context, scanID uuid.UUID, offset, limit int) ([]*db.ScanResult, int64, error)
+	GetScanResults(
+		ctx context.Context, scanID uuid.UUID, offset, limit int, state string,
+	) ([]*db.ScanResult, int64, error)
 	GetScanSummary(ctx context.Context, scanID uuid.UUID) (*db.ScanSummary, error)
 	GetProfile(ctx context.Context, id string) (*db.ScanProfile, error)
 	// GetScanDiff compares two scans of the same host and returns a structured diff.

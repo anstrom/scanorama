@@ -768,8 +768,8 @@ describe("ScansPage", () => {
           pagination: {
             page: 1,
             page_size: 2,
-            total_items: 241,
-            total_pages: 121,
+            total_items: 13,
+            total_pages: 7,
           },
         },
       }),
@@ -779,6 +779,7 @@ describe("ScansPage", () => {
     const dialog = screen.getByRole("dialog", { name: /scan details/i });
     expect(within(dialog).getByText("12 responding")).toBeInTheDocument();
     expect(within(dialog).getByText("Open Ports (13)")).toBeInTheDocument();
+    expect(within(dialog).getByText("Results 1–2 of 13")).toBeInTheDocument();
     // closed, filtered, open, then the one port in a state the summary
     // doesn't break out (unknown).
     expect(within(dialog).getByText("200")).toBeInTheDocument();
@@ -809,7 +810,7 @@ describe("ScansPage", () => {
     await userEvent.click(screen.getAllByRole("row")[1]);
     const dialog = screen.getByRole("dialog", { name: /scan details/i });
     expect(within(dialog).getByText("Open Ports (2)")).toBeInTheDocument();
-    expect(within(dialog).getByText("2 responding")).toBeInTheDocument();
+    expect(within(dialog).getByText("12 responding")).toBeInTheDocument();
   });
 
   it("hides the OS rows for a scan that covered several hosts", async () => {
@@ -948,19 +949,21 @@ describe("ScansPage", () => {
 
     expect(within(dialog).getByText("Results 1–2 of 5")).toBeInTheDocument();
     expect(within(dialog).getByText("Page 1 of 3")).toBeInTheDocument();
-    expect(mockUseScanResults).toHaveBeenLastCalledWith(
+    expect(mockUseScanResults).toHaveBeenCalledWith(
       "scan-1",
       "completed",
       1,
+      { state: "open" },
     );
 
     await userEvent.click(
       within(dialog).getByRole("button", { name: /next page/i }),
     );
-    expect(mockUseScanResults).toHaveBeenLastCalledWith(
+    expect(mockUseScanResults).toHaveBeenCalledWith(
       "scan-1",
       "completed",
       2,
+      { state: "open" },
     );
   });
 
@@ -979,14 +982,33 @@ describe("ScansPage", () => {
   it("shows 'No results found.' when results array is empty", async () => {
     mockUseScanResults.mockReturnValue(
       makeUseScanResultsResult({
-        data: { ...mockResultsData, results: [] },
+        data: { ...mockResultsData, results: [], summary: undefined },
       }),
     );
     render(<ScansPage />);
     const rows = screen.getAllByRole("row");
-    await userEvent.click(rows[1]);
+    await userEvent.click(rows[3]);
     const dialog = screen.getByRole("dialog", { name: /scan details/i });
     expect(within(dialog).getByText("No results found.")).toBeInTheDocument();
+  });
+
+  it("can show the host OS when the scan found only closed ports", async () => {
+    mockUseScanResults.mockImplementation((_id, _status, _page, options) =>
+      makeUseScanResultsResult({
+        data: {
+          ...mockResultsData,
+          summary: { ...mockResultsData.summary, total_hosts: 1, open_ports: 0, closed_ports: 4 },
+          results: options?.state === "open" ? [] : [
+            { ...mockResultsData.results[0], state: "closed", os_name: "FreeBSD" },
+          ],
+        },
+      }),
+    );
+    render(<ScansPage />);
+    await userEvent.click(screen.getAllByRole("row")[1]);
+    const dialog = screen.getByRole("dialog", { name: /scan details/i });
+    expect(within(dialog).getByText("No open ports found.")).toBeInTheDocument();
+    expect(within(dialog).getByText("FreeBSD")).toBeInTheDocument();
   });
 
   // ── Detail panel: close ───────────────────────────────────────

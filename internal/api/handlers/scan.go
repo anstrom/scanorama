@@ -117,8 +117,8 @@ type ScanResponse struct {
 }
 
 // ScanResultsResponse represents one page of a scan's results.
-// TotalPorts counts every result of the scan, not just this page;
-// Pagination locates the page within them.
+// TotalPorts counts every result of the scan. Pagination uses the count of
+// results matching the requested state, when one is supplied.
 type ScanResultsResponse struct {
 	ScanID      uuid.UUID       `json:"scan_id"`
 	TotalHosts  int             `json:"total_hosts"`
@@ -377,6 +377,7 @@ func (h *ScanHandler) DeleteScan(w http.ResponseWriter, r *http.Request) {
 //	@Param	scanId path string true "Scan ID" format(uuid)
 //	@Param	page query int false "Page number" default(1)
 //	@Param	page_size query int false "Items per page" default(50) maximum(100)
+//	@Param	state query string false "Filter results by port state" Enums(open, closed, filtered, unknown)
 //	@Success	200 {object} ScanResultsResponse
 //	@Failure	400 {object} ErrorResponse
 //	@Failure	401 {object} ErrorResponse
@@ -403,6 +404,13 @@ func (h *ScanHandler) GetScanResults(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, err)
 		return
 	}
+	state := r.URL.Query().Get("state")
+	switch state {
+	case "", db.PortStateOpen, db.PortStateClosed, db.PortStateFiltered, db.PortStateUnknown:
+	default:
+		writeError(w, r, http.StatusBadRequest, fmt.Errorf("port state must be open, closed, filtered, or unknown"))
+		return
+	}
 
 	// Verify the scan exists before querying results.
 	if _, err := h.service.GetScan(r.Context(), scanID); err != nil {
@@ -417,7 +425,7 @@ func (h *ScanHandler) GetScanResults(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Get scan results from database
-	results, total, err := h.service.GetScanResults(r.Context(), scanID, params.Offset, params.PageSize)
+	results, total, err := h.service.GetScanResults(r.Context(), scanID, params.Offset, params.PageSize, state)
 	if err != nil {
 		if errors.IsNotFound(err) {
 			writeError(w, r, http.StatusNotFound, fmt.Errorf("scan not found"))
@@ -452,13 +460,16 @@ func (h *ScanHandler) GetScanResults(w http.ResponseWriter, r *http.Request) {
 	response := ScanResultsResponse{
 		ScanID:      scanID,
 		TotalHosts:  summary.TotalHosts,
-		TotalPorts:  int(total),
+		TotalPorts:  summary.TotalPorts,
 		OpenPorts:   summary.OpenPorts,
 		ClosedPorts: summary.ClosedPorts,
 		Results:     scanResults,
 		Summary:     summary,
 		Pagination:  newPaginationInfo(params, total),
 		GeneratedAt: time.Now().UTC(),
+	}
+	if state == "" {
+		response.TotalPorts = int(total)
 	}
 
 	writeJSON(w, r, http.StatusOK, response)

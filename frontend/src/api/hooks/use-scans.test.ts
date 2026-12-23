@@ -456,16 +456,20 @@ describe("useScanResults", () => {
     );
   });
 
-  it("caches each page under ['scans', 'results', scanId, page]", async () => {
+  it("caches open-port pages separately from unfiltered pages", async () => {
     mockGet.mockResolvedValue(ok(mockScanResults));
 
     const { result, queryClient } = renderHookWithQuery(() =>
-      useScanResults("scan-1", "completed", 2),
+      useScanResults("scan-1", "completed", 2, { state: "open" }),
     );
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
-    const cached = queryClient.getQueryData(["scans", "results", "scan-1", 2]);
+    expect(mockGet).toHaveBeenCalledWith("/scans/{scanId}/results", {
+      params: { path: { scanId: "scan-1" }, query: { page: 2, page_size: 100, state: "open" } },
+    });
+    const cached = queryClient.getQueryData(["scans", "results", "scan-1", 2, 100, "open"]);
     expect(cached).toBeDefined();
+    expect(queryClient.getQueryData(["scans", "results", "scan-1", 2, 100, undefined])).toBeUndefined();
   });
 });
 

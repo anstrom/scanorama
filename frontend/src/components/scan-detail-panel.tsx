@@ -204,7 +204,7 @@ export function ScanDetailPanel({
     data: resultsData,
     isLoading: resultsLoading,
     isError: resultsError,
-  } = useScanResults(scan.id ?? "", scan.status, page);
+  } = useScanResults(scan.id ?? "", scan.status, page, { state: "open" });
 
   const dismissProps = useDialogDismiss(onClose, { trapFocus: false });
   const { toast } = useToast();
@@ -244,46 +244,37 @@ export function ScanDetailPanel({
     }
   }
 
-  const allResults = resultsData?.results ?? [];
+  const openResults = resultsData?.results ?? [];
   const totalResults =
-    resultsData?.pagination?.total_items ?? allResults.length;
+    resultsData?.pagination?.total_items ?? openResults.length;
   const totalPages = resultsData?.pagination?.total_pages ?? 1;
-  const pageSize = resultsData?.pagination?.page_size ?? allResults.length;
+  const pageSize = resultsData?.pagination?.page_size ?? openResults.length;
   const firstShown = (page - 1) * pageSize + 1;
-  const lastShown = firstShown + allResults.length - 1;
-
-  // Only show open ports in the results table.
-  const openResults = allResults.filter((r) => r.state === "open");
+  const lastShown = firstShown + openResults.length - 1;
 
   // Totals for the whole scan come from the response summary; the results
   // array only holds the current page. When the server couldn't compute the
   // summary it sends zeros, so with results present fall back to this page.
   const summary = resultsData?.summary;
   const hasSummary = summary != null && (summary.total_ports ?? 0) > 0;
-  const pageHostCount = new Set(
-    allResults.map((r) => r.host_ip).filter(Boolean),
-  ).size;
   const portCounts = hasSummary
     ? summaryPortCounts(summary)
-    : pagePortCounts(allResults);
-  const openPortCount = hasSummary
-    ? (summary.open_ports ?? 0)
-    : openResults.length;
+    : pagePortCounts(openResults);
+  const openPortCount = resultsData?.pagination?.total_items ??
+    (hasSummary ? (summary.open_ports ?? 0) : openResults.length);
 
-  // Hosts with results across the whole scan. Without a summary, this page's
-  // hosts stand in only when the results fit on one page.
-  const scanHostCount = hasSummary
-    ? summary.total_hosts
-    : totalPages <= 1
-      ? pageHostCount
-      : undefined;
+  // Only the summary covers hosts with closed ports. An open-only page can't
+  // establish the whole scan was of a single host.
+  const scanHostCount = hasSummary ? summary.total_hosts : undefined;
 
   // Result rows can't show that no host answered: one whose ports nmap
   // collapsed into a single line leaves none. Without rows, a completed scan's
   // own hosts_up is the count.
+  const pageHostCount = new Set(openResults.map((r) => r.host_ip).filter(Boolean)).size;
   const respondingHosts =
-    scanHostCount ||
-    (scan.status === "completed" ? scan.hosts_up : undefined);
+    (scanHostCount || undefined) ??
+    (scan.status === "completed" ? scan.hosts_up : undefined) ??
+    (totalPages <= 1 && pageHostCount > 0 ? pageHostCount : undefined);
 
   // The server usually copies `ports` into `ports_scanned`; don't list it twice.
   const portsScanned =
@@ -296,9 +287,15 @@ export function ScanDetailPanel({
   // OS info belongs to a single host, so it is only shown when the scan
   // covered exactly one host; for a multi-host scan any one row's OS would
   // describe whichever host happens to be on the current page.
+  const { data: closedOnlyHost } = useScanResults(
+    scanHostCount === 1 && hasSummary && totalResults === 0 ? (scan.id ?? "") : "",
+    scan.status,
+    1,
+    { pageSize: 1 },
+  );
   const osInfo =
     scanHostCount === 1
-      ? allResults.find((r) => r.os_name || r.os_family)
+      ? (closedOnlyHost?.results ?? openResults).find((r) => r.os_name || r.os_family)
       : undefined;
   const osLabel = osInfo
     ? [
@@ -569,7 +566,7 @@ export function ScanDetailPanel({
               </div>
             ) : openResults.length === 0 ? (
               <p className="text-xs text-text-muted">
-                {allResults.length > 0
+                {hasSummary || (respondingHosts ?? 0) > 0
                   ? "No open ports found."
                   : "No results found."}
               </p>

@@ -314,9 +314,9 @@ func (c *MockScanServicerGetScanDiffCall) DoAndReturn(f func(context.Context, uu
 }
 
 // GetScanResults mocks base method.
-func (m *MockScanServicer) GetScanResults(ctx context.Context, scanID uuid.UUID, offset, limit int) ([]*db.ScanResult, int64, error) {
+func (m *MockScanServicer) GetScanResults(ctx context.Context, scanID uuid.UUID, offset, limit int, state string) ([]*db.ScanResult, int64, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "GetScanResults", ctx, scanID, offset, limit)
+	ret := m.ctrl.Call(m, "GetScanResults", ctx, scanID, offset, limit, state)
 	ret0, _ := ret[0].([]*db.ScanResult)
 	ret1, _ := ret[1].(int64)
 	ret2, _ := ret[2].(error)
@@ -324,9 +324,9 @@ func (m *MockScanServicer) GetScanResults(ctx context.Context, scanID uuid.UUID,
 }
 
 // GetScanResults indicates an expected call of GetScanResults.
-func (mr *MockScanServicerMockRecorder) GetScanResults(ctx, scanID, offset, limit any) *MockScanServicerGetScanResultsCall {
+func (mr *MockScanServicerMockRecorder) GetScanResults(ctx, scanID, offset, limit, state any) *MockScanServicerGetScanResultsCall {
 	mr.mock.ctrl.T.Helper()
-	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetScanResults", reflect.TypeOf((*MockScanServicer)(nil).GetScanResults), ctx, scanID, offset, limit)
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetScanResults", reflect.TypeOf((*MockScanServicer)(nil).GetScanResults), ctx, scanID, offset, limit, state)
 	return &MockScanServicerGetScanResultsCall{Call: call}
 }
 
@@ -342,13 +342,13 @@ func (c *MockScanServicerGetScanResultsCall) Return(arg0 []*db.ScanResult, arg1 
 }
 
 // Do rewrite *gomock.Call.Do
-func (c *MockScanServicerGetScanResultsCall) Do(f func(context.Context, uuid.UUID, int, int) ([]*db.ScanResult, int64, error)) *MockScanServicerGetScanResultsCall {
+func (c *MockScanServicerGetScanResultsCall) Do(f func(context.Context, uuid.UUID, int, int, string) ([]*db.ScanResult, int64, error)) *MockScanServicerGetScanResultsCall {
 	c.Call = c.Call.Do(f)
 	return c
 }
 
 // DoAndReturn rewrite *gomock.Call.DoAndReturn
-func (c *MockScanServicerGetScanResultsCall) DoAndReturn(f func(context.Context, uuid.UUID, int, int) ([]*db.ScanResult, int64, error)) *MockScanServicerGetScanResultsCall {
+func (c *MockScanServicerGetScanResultsCall) DoAndReturn(f func(context.Context, uuid.UUID, int, int, string) ([]*db.ScanResult, int64, error)) *MockScanServicerGetScanResultsCall {
 	c.Call = c.Call.DoAndReturn(f)
 	return c
 }

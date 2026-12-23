@@ -603,7 +603,7 @@ func TestScanHandler_GetScanResults_Mock(t *testing.T) {
 			GetScan(gomock.Any(), scanID).
 			Return(makeScan(scanID, "Test Scan", "completed", "connect"), nil)
 		store.EXPECT().
-			GetScanResults(gomock.Any(), scanID, 0, 50).
+			GetScanResults(gomock.Any(), scanID, 0, 50, "").
 			Return([]*db.ScanResult{result}, int64(1), nil)
 		// GetScanResults also calls GetScanSummary to populate the response envelope.
 		store.EXPECT().
@@ -634,7 +634,7 @@ func TestScanHandler_GetScanResults_Mock(t *testing.T) {
 			GetScan(gomock.Any(), scanID).
 			Return(makeScan(scanID, "Test Scan", "completed", "connect"), nil)
 		store.EXPECT().
-			GetScanResults(gomock.Any(), scanID, 0, 50).
+			GetScanResults(gomock.Any(), scanID, 0, 50, "").
 			Return(nil, int64(0), fmt.Errorf("db error"))
 
 		router, _ := routerWithID(http.MethodGet, "/api/v1/scans/{id}/results", h.GetScanResults)
