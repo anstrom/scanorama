@@ -3,20 +3,13 @@ package crypto
 
 import (
 	"encoding/hex"
+	"os"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
-
-// resetKey resets the package-level singleton so tests that set different env
-// vars can exercise the initialisation logic independently.
-func resetKey() {
-	globalKey = nil
-	globalOnce = sync.Once{}
-}
 
 // testKey is a fixed 32-byte key encoded as 64 hex chars for deterministic tests.
 const testKey = "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20"
@@ -25,8 +18,6 @@ const testKey = "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f2
 
 func TestEncryptDecrypt_RoundTrip(t *testing.T) {
 	t.Setenv(keyEnvVar, testKey)
-	resetKey()
-	t.Cleanup(resetKey)
 
 	cases := []string{
 		"public",
@@ -48,8 +39,6 @@ func TestEncryptDecrypt_RoundTrip(t *testing.T) {
 
 func TestEncrypt_EmptyString(t *testing.T) {
 	t.Setenv(keyEnvVar, testKey)
-	resetKey()
-	t.Cleanup(resetKey)
 
 	enc, err := Encrypt("")
 	require.NoError(t, err)
@@ -58,8 +47,6 @@ func TestEncrypt_EmptyString(t *testing.T) {
 
 func TestDecrypt_EmptyString(t *testing.T) {
 	t.Setenv(keyEnvVar, testKey)
-	resetKey()
-	t.Cleanup(resetKey)
 
 	got, err := Decrypt("")
 	require.NoError(t, err)
@@ -70,8 +57,6 @@ func TestDecrypt_EmptyString(t *testing.T) {
 
 func TestDecrypt_TamperedCiphertext(t *testing.T) {
 	t.Setenv(keyEnvVar, testKey)
-	resetKey()
-	t.Cleanup(resetKey)
 
 	enc, err := Encrypt("original")
 	require.NoError(t, err)
@@ -88,8 +73,6 @@ func TestDecrypt_TamperedCiphertext(t *testing.T) {
 
 func TestDecrypt_InvalidHex(t *testing.T) {
 	t.Setenv(keyEnvVar, testKey)
-	resetKey()
-	t.Cleanup(resetKey)
 
 	_, err := Decrypt("not-valid-hex!!!")
 	assert.Error(t, err)
@@ -97,8 +80,6 @@ func TestDecrypt_InvalidHex(t *testing.T) {
 
 func TestDecrypt_TooShort(t *testing.T) {
 	t.Setenv(keyEnvVar, testKey)
-	resetKey()
-	t.Cleanup(resetKey)
 
 	// Encode fewer bytes than the GCM nonce size (12 bytes).
 	short := hex.EncodeToString([]byte{0x01, 0x02, 0x03})
@@ -111,8 +92,6 @@ func TestDecrypt_TooShort(t *testing.T) {
 
 func TestEncrypt_UniqueNonces(t *testing.T) {
 	t.Setenv(keyEnvVar, testKey)
-	resetKey()
-	t.Cleanup(resetKey)
 
 	enc1, err := Encrypt("same-input")
 	require.NoError(t, err)
@@ -120,4 +99,31 @@ func TestEncrypt_UniqueNonces(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.NotEqual(t, enc1, enc2, "each encryption must use a fresh random nonce")
+}
+
+func TestMissingKey(t *testing.T) {
+	t.Setenv(keyEnvVar, "")
+	require.NoError(t, os.Unsetenv(keyEnvVar))
+	require.NoError(t, ValidateKey())
+	value, err := Encrypt("secret")
+	assert.Empty(t, value)
+	require.ErrorIs(t, err, ErrMissingKey)
+	assert.Contains(t, err.Error(), keyEnvVar)
+	_, err = Encrypt("")
+	require.NoError(t, err)
+	_, err = Decrypt("")
+	require.NoError(t, err)
+}
+
+func TestInvalidKey(t *testing.T) {
+	for _, raw := range []string{"", "abcd", strings.Repeat("z", 64), testKey + "00"} {
+		t.Setenv(keyEnvVar, raw)
+		require.ErrorContains(t, ValidateKey(), keyEnvVar)
+		value, err := Encrypt("secret")
+		require.ErrorContains(t, err, keyEnvVar)
+		assert.Empty(t, value)
+		if raw != "" {
+			assert.NotContains(t, err.Error(), raw)
+		}
+	}
 }

@@ -6,7 +6,9 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"encoding/json"
+	"os"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -18,6 +20,11 @@ import (
 	appcrypto "github.com/anstrom/scanorama/internal/crypto"
 	"github.com/anstrom/scanorama/internal/errors"
 )
+
+func setTestSecretKey(t *testing.T) {
+	t.Helper()
+	t.Setenv("SCANORAMA_SECRET_KEY", strings.Repeat("ab", 32))
+}
 
 var dnsZoneCols = []string{
 	"id", "name", "zone_name", "provider", "network_id", "config", "has_secret", "enabled",
@@ -102,6 +109,7 @@ func TestDNSZoneRepository_GetNotFound(t *testing.T) {
 }
 
 func TestDNSZoneRepository_GetWithSecretDecrypts(t *testing.T) {
+	setTestSecretKey(t)
 	database, mock := newMockDB(t)
 	enc, err := appcrypto.Encrypt("dGVzdA==")
 	require.NoError(t, err)
@@ -116,6 +124,7 @@ func TestDNSZoneRepository_GetWithSecretDecrypts(t *testing.T) {
 }
 
 func TestDNSZoneRepository_CreateEncryptsSecret(t *testing.T) {
+	setTestSecretKey(t)
 	database, mock := newMockDB(t)
 	id := uuid.New()
 	mock.ExpectQuery(`INSERT INTO dns_zones`).
@@ -231,6 +240,7 @@ func TestDNSZoneRepository_ReplaceZoneRecordsStaleVersion(t *testing.T) {
 }
 
 func TestDNSZoneRepository_UpdateLocksAndBumpsVersion(t *testing.T) {
+	setTestSecretKey(t)
 	id := uuid.New()
 	enc, err := appcrypto.Encrypt("c2VjcmV0")
 	require.NoError(t, err)
@@ -426,4 +436,24 @@ func TestZoneRecordWhere(t *testing.T) {
 	clause, args = zoneRecordWhere(id, DNSZoneRecordFilter{Matched: &unmatched})
 	assert.Regexp(t, regexp.MustCompile(`h\.id IS NULL$`), clause)
 	assert.Len(t, args, 1)
+}
+
+func TestDNSZoneRepository_MissingKey(t *testing.T) {
+	t.Setenv("SCANORAMA_SECRET_KEY", "")
+	require.NoError(t, os.Unsetenv("SCANORAMA_SECRET_KEY"))
+	database, mock := newMockDB(t)
+	repo := NewDNSZoneRepository(database)
+	ctx := context.Background()
+	in := DNSZoneInput{Name: "changed", Secret: "new secret"}
+	_, err := repo.Create(ctx, in)
+	require.ErrorIs(t, err, appcrypto.ErrMissingKey)
+
+	id := uuid.New()
+	mock.ExpectBegin()
+	mock.ExpectQuery(`FROM dns_zones WHERE id = \$1 FOR UPDATE`).WithArgs(id).
+		WillReturnRows(sqlmock.NewRows(append(dnsZoneCols, "secret_enc")).AddRow(append(dnsZoneRow(id), "old")...))
+	mock.ExpectRollback()
+	_, err = repo.Update(ctx, id, func(*DNSZone, func() (string, error)) (DNSZoneInput, error) { return in, nil })
+	require.ErrorIs(t, err, appcrypto.ErrMissingKey)
+	require.NoError(t, mock.ExpectationsWereMet())
 }

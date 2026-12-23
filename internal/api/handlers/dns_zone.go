@@ -142,6 +142,7 @@ func (h *DNSZoneHandler) ListDNSZones(w http.ResponseWriter, r *http.Request) {
 //	@Failure	409 {object} ErrorResponse "A zone with this name exists"
 //	@Failure	500 {object} ErrorResponse
 //	@Security	ApiKeyAuth
+//	@Failure	503 {object} ErrorResponse "Set SCANORAMA_SECRET_KEY before saving credentials"
 //	@Router	/dns-zones [post]
 //	@ID	createDNSZone
 func (h *DNSZoneHandler) CreateDNSZone(w http.ResponseWriter, r *http.Request) {
@@ -202,6 +203,7 @@ func (h *DNSZoneHandler) GetDNSZone(w http.ResponseWriter, r *http.Request) {
 //	@Failure	409 {object} ErrorResponse "A zone with this name exists"
 //	@Failure	500 {object} ErrorResponse
 //	@Security	ApiKeyAuth
+//	@Failure	503 {object} ErrorResponse "Set SCANORAMA_SECRET_KEY before saving credentials"
 //	@Router	/dns-zones/{id} [put]
 //	@ID	updateDNSZone
 func (h *DNSZoneHandler) UpdateDNSZone(w http.ResponseWriter, r *http.Request) {

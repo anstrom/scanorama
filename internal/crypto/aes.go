@@ -1,9 +1,4 @@
 // Package crypto provides AES-256-GCM encryption for sensitive stored values.
-// The encryption key is loaded from the SCANORAMA_SECRET_KEY environment
-// variable (exactly 64 hex characters = 32 bytes). If the variable is absent,
-// a random ephemeral key is generated and a warning is logged — credentials
-// encrypted with an ephemeral key are lost on restart, so set the variable in
-// production.
 package crypto
 
 import (
@@ -11,11 +6,10 @@ import (
 	"crypto/cipher"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"os"
-	"sync"
 )
 
 const (
@@ -23,33 +17,42 @@ const (
 	keyBytes  = 32 // AES-256
 )
 
-var (
-	globalKey  []byte
-	globalOnce sync.Once
-)
+// ErrMissingKey is safe to return to clients attempting to store credentials.
+var ErrMissingKey = errors.New("SCANORAMA_SECRET_KEY is not configured. " +
+	"Restore the original key for existing credentials or set a new 64-character hex key " +
+	"(generate once with openssl rand -hex 32) and restart Scanorama")
 
-// key returns the encryption key, initializing it on first call.
-func key() []byte {
-	globalOnce.Do(func() {
-		raw := os.Getenv(keyEnvVar)
-		if raw != "" {
-			decoded, err := hex.DecodeString(raw)
-			if err == nil && len(decoded) == keyBytes {
-				globalKey = decoded
-				return
-			}
-			slog.Warn("crypto: SCANORAMA_SECRET_KEY is set but invalid (must be 64 hex chars); using ephemeral key")
-		} else {
-			slog.Warn("crypto: SCANORAMA_SECRET_KEY not set; using ephemeral key — credentials will be lost on restart")
-		}
+func key() ([]byte, error) {
+	raw, set := os.LookupEnv(keyEnvVar)
+	if !set {
+		return nil, ErrMissingKey
+	}
+	decoded, err := hex.DecodeString(raw)
+	if err != nil || len(decoded) != keyBytes {
+		return nil, errors.New("SCANORAMA_SECRET_KEY must contain exactly 64 hex characters")
+	}
+	return decoded, nil
+}
 
-		ephemeral := make([]byte, keyBytes)
-		if _, err := io.ReadFull(rand.Reader, ephemeral); err != nil {
-			panic(fmt.Sprintf("crypto: failed to generate ephemeral key: %v", err))
-		}
-		globalKey = ephemeral
-	})
-	return globalKey
+// ValidateKey permits running without secret storage, but rejects a malformed key.
+func ValidateKey() error {
+	_, err := key()
+	if errors.Is(err, ErrMissingKey) {
+		return nil
+	}
+	return err
+}
+
+func newGCM() (cipher.AEAD, error) {
+	k, err := key()
+	if err != nil {
+		return nil, err
+	}
+	block, err := aes.NewCipher(k)
+	if err != nil {
+		return nil, fmt.Errorf("crypto: new cipher: %w", err)
+	}
+	return cipher.NewGCM(block)
 }
 
 // Encrypt encrypts plaintext using AES-256-GCM and returns a hex-encoded
@@ -60,14 +63,9 @@ func Encrypt(plaintext string) (string, error) {
 		return "", nil
 	}
 
-	block, err := aes.NewCipher(key())
+	gcm, err := newGCM()
 	if err != nil {
-		return "", fmt.Errorf("crypto: new cipher: %w", err)
-	}
-
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return "", fmt.Errorf("crypto: new GCM: %w", err)
+		return "", err
 	}
 
 	nonce := make([]byte, gcm.NonceSize())
@@ -91,14 +89,9 @@ func Decrypt(encoded string) (string, error) {
 		return "", fmt.Errorf("crypto: decode hex: %w", err)
 	}
 
-	block, err := aes.NewCipher(key())
+	gcm, err := newGCM()
 	if err != nil {
-		return "", fmt.Errorf("crypto: new cipher: %w", err)
-	}
-
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return "", fmt.Errorf("crypto: new GCM: %w", err)
+		return "", err
 	}
 
 	nonceSize := gcm.NonceSize()

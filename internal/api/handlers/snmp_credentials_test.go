@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -86,6 +88,7 @@ func TestSNMPCredentialsHandler_List_Empty(t *testing.T) {
 }
 
 func TestSNMPCredentialsHandler_List_SecretsAreRedacted(t *testing.T) {
+	t.Setenv("SCANORAMA_SECRET_KEY", strings.Repeat("ab", 32))
 	h, mock := newSNMPCredsHandlerWithMock(t)
 	id := uuid.New()
 	now := time.Now().UTC()
@@ -120,6 +123,7 @@ func TestSNMPCredentialsHandler_List_DBError(t *testing.T) {
 // ── UpsertSNMPCredential ──────────────────────────────────────────────────────
 
 func TestSNMPCredentialsHandler_Upsert_V2c_OK(t *testing.T) {
+	t.Setenv("SCANORAMA_SECRET_KEY", strings.Repeat("ab", 32))
 	h, mock := newSNMPCredsHandlerWithMock(t)
 	id := uuid.New()
 	now := time.Now().UTC()
@@ -169,6 +173,7 @@ func TestSNMPCredentialsHandler_Upsert_InvalidVersion_400(t *testing.T) {
 }
 
 func TestSNMPCredentialsHandler_Upsert_DefaultsToV2c(t *testing.T) {
+	t.Setenv("SCANORAMA_SECRET_KEY", strings.Repeat("ab", 32))
 	h, mock := newSNMPCredsHandlerWithMock(t)
 	id := uuid.New()
 	now := time.Now().UTC()
@@ -197,6 +202,7 @@ func TestSNMPCredentialsHandler_Upsert_MalformedJSON_400(t *testing.T) {
 }
 
 func TestSNMPCredentialsHandler_Upsert_DBError_500(t *testing.T) {
+	t.Setenv("SCANORAMA_SECRET_KEY", strings.Repeat("ab", 32))
 	h, mock := newSNMPCredsHandlerWithMock(t)
 	mock.ExpectQuery("INSERT INTO snmp_credentials").
 		WillReturnError(fmt.Errorf("constraint error"))
@@ -267,5 +273,22 @@ func TestSNMPCredentialsHandler_Delete_DBError_500(t *testing.T) {
 	h.DeleteSNMPCredential(rr, snmpDeleteRequest(id))
 
 	assert.Equal(t, http.StatusInternalServerError, rr.Code)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestSNMPCredentialsHandler_MissingKey(t *testing.T) {
+	t.Setenv("SCANORAMA_SECRET_KEY", "")
+	require.NoError(t, os.Unsetenv("SCANORAMA_SECRET_KEY"))
+	h, mock := newSNMPCredsHandlerWithMock(t)
+	for _, body := range []string{
+		`{"community":"sensitive"}`,
+		`{"version":"v3","username":"user","auth_pass":"sensitive"}`,
+		`{"version":"v3","username":"user","priv_pass":"sensitive"}`,
+	} {
+		rr := httptest.NewRecorder()
+		h.UpsertSNMPCredential(rr, snmpRequest(http.MethodPut, "/admin/snmp/credentials", bytes.NewBufferString(body)))
+		require.Equal(t, http.StatusServiceUnavailable, rr.Code)
+		assert.Equal(t, appcrypto.ErrMissingKey.Error(), decodeMap(t, rr)["message"])
+	}
 	require.NoError(t, mock.ExpectationsWereMet())
 }

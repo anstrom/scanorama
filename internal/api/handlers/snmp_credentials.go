@@ -94,6 +94,7 @@ func (h *SNMPCredentialsHandler) ListSNMPCredentials(w http.ResponseWriter, r *h
 //	@Failure	400 {object} ErrorResponse
 //	@Failure	401 {object} ErrorResponse
 //	@Failure	500 {object} ErrorResponse
+//	@Failure	503 {object} ErrorResponse "Set SCANORAMA_SECRET_KEY before saving credentials"
 //	@Security	ApiKeyAuth
 //	@Router	/admin/snmp/credentials [put]
 //	@ID	upsertSNMPCredential
@@ -120,8 +121,7 @@ func (h *SNMPCredentialsHandler) UpsertSNMPCredential(w http.ResponseWriter, r *
 	}
 	saved, err := h.repo.UpsertSNMPCredential(r.Context(), cred)
 	if err != nil {
-		h.logger.Error("upsert snmp credential", "err", err)
-		writeError(w, r, http.StatusInternalServerError, err)
+		handleDatabaseError(w, r, err, "upsert", "SNMP credential", h.logger)
 		return
 	}
 
