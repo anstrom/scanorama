@@ -25,8 +25,8 @@ export function Section({
   return (
     <section aria-label={title} className="min-w-0">
       <div className="flex items-baseline justify-between gap-3 mb-2">
-        <h2 className="text-base font-semibold [font-stretch:115%] text-text-primary">{title}</h2>
-        {link && <span className="text-xs shrink-0">{link}</span>}
+        <h2 className="text-sm font-semibold [font-stretch:115%] text-text-primary">{title}</h2>
+        {link && <span className="text-[11px] shrink-0">{link}</span>}
       </div>
       {children}
     </section>
@@ -54,15 +54,15 @@ export function Row({
   end?: ReactNode;
 }) {
   return (
-    <li className="flex items-center gap-3 py-2">
+    <li className="flex items-center gap-2.5 py-1.5">
       <span aria-hidden="true" className="shrink-0 w-4 flex">
         {mark}
       </span>
-      <div className="min-w-0 flex-1 text-sm">
+      <div className="min-w-0 flex-1 text-xs">
         {title}
-        {detail && <p className="text-xs text-text-secondary line-clamp-2 wrap-anywhere">{detail}</p>}
+        {detail && <p className="text-[11px] text-text-secondary line-clamp-2 wrap-anywhere">{detail}</p>}
       </div>
-      {end && <div className="shrink-0 text-xs text-text-secondary">{end}</div>}
+      {end && <div className="shrink-0 text-[11px] text-text-secondary">{end}</div>}
     </li>
   );
 }
@@ -90,7 +90,7 @@ export function LoadError({
   className?: string;
 }) {
   return (
-    <p role="alert" className={cn("text-sm text-danger py-2", className)}>
+    <p role="alert" className={cn("text-xs text-danger py-2", className)}>
       {message}{" "}
       {onRetry && (
         <button type="button" onClick={onRetry} className={textLink}>
@@ -102,5 +102,5 @@ export function LoadError({
 }
 
 export function EmptyText({ children }: { children: ReactNode }) {
-  return <p className="text-sm text-text-secondary py-2">{children}</p>;
+  return <p className="text-xs text-text-secondary py-2">{children}</p>;
 }
