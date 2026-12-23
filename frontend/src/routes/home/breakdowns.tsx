@@ -1,11 +1,12 @@
 import type { ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import type { DeviceTypeCount, StatsSummary } from "../../api/hooks/use-dashboard";
-import { useScanActivity, type ScanActivityDay } from "../../api/hooks/use-scans";
+import { useScanActivity } from "../../api/hooks/use-scans";
 import { Skeleton } from "../../components/skeleton";
 import { deviceTypeLabel, toDeviceType } from "../../lib/device-types";
 import { hostsFilter, openPortHostsFilter } from "../../lib/filter-expr";
 import { EmptyText, LoadError } from "./parts";
+import { ScanActivityChart } from "./scan-activity-chart";
 import { plural } from "./text";
 
 const TOP_TYPES = 6;
@@ -189,64 +190,19 @@ function portRows(summary: StatsSummary | undefined): CountRow[] {
   }));
 }
 
-const CHART_HEIGHT = 96;
-
-function DayColumn({ day, max }: { day: ScanActivityDay; max: number }) {
-  const total = day.completed + day.failed;
-  const height = (n: number) => (n > 0 ? Math.max(2, Math.round((n / max) * CHART_HEIGHT)) : 0);
-  const running = day.running > 0 ? `, ${day.running} running` : "";
-  const text = `${day.date}: ${day.completed} completed, ${day.failed} failed${running}`;
-  return (
-    <li className="flex-1 min-w-0 text-center" title={text}>
-      <span className="sr-only">{text}</span>
-      <div
-        aria-hidden="true"
-        className="flex flex-col justify-end items-center gap-0.5 border-b border-border-strong"
-        style={{ height: CHART_HEIGHT + 20 }}
-      >
-        <span className="text-[11px] text-text-secondary tabular-nums">{total > 0 ? total : ""}</span>
-        {day.failed > 0 && (
-          <span className="w-5 max-w-full rounded-sm bg-danger" style={{ height: height(day.failed) }} />
-        )}
-        {day.completed > 0 && (
-          <span className="w-5 max-w-full rounded-t-sm bg-accent" style={{ height: height(day.completed) }} />
-        )}
-      </div>
-      <span aria-hidden="true" className="text-[11px] text-text-secondary">{day.date}</span>
-    </li>
-  );
-}
-
 function ScansPerDay() {
   const { data, isLoading, isError, refetch } = useScanActivity();
-  const max = Math.max(1, ...data.map((d) => d.completed + d.failed));
   const isEmpty = data.every((d) => d.completed + d.failed + d.running === 0);
   return (
     <Block title="Scans per day">
       {isLoading ? (
-        <Skeleton className="h-28 w-full" />
+        <Skeleton className="h-40 w-full" />
       ) : isError ? (
         <LoadError message="Could not load scan activity." onRetry={refetch} />
       ) : isEmpty ? (
         <EmptyText>No scans in the last 7 days.</EmptyText>
       ) : (
-        <>
-          <ol className="flex">
-            {data.map((d) => (
-              <DayColumn key={d.date} day={d} max={max} />
-            ))}
-          </ol>
-          <p aria-hidden="true" className="mt-2 flex gap-4 text-xs text-text-secondary">
-            <span className="flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-sm bg-accent" />
-              Completed
-            </span>
-            <span className="flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-sm bg-danger" />
-              Failed
-            </span>
-          </p>
-        </>
+        <ScanActivityChart days={data} />
       )}
     </Block>
   );
@@ -267,7 +223,7 @@ export function Breakdowns({
   const error = (what: string) =>
     isError && !summary ? <LoadError message={`Could not load ${what}.`} onRetry={onRetry} /> : null;
   return (
-    <div className="grid gap-x-10 gap-y-7 sm:grid-cols-2 xl:grid-cols-4">
+    <div className="grid gap-x-10 gap-y-7 sm:grid-cols-2 xl:grid-cols-[1fr_1fr_1fr_1.3fr]">
       <CountList
         title="Device types"
         rows={deviceTypeRows(summary?.hosts_by_device_type ?? [])}
