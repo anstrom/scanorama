@@ -1,6 +1,7 @@
-# Pulled from the Docker Official Images mirror on ECR Public: anonymous
-# Docker Hub pulls in the release job hit its rate limit (429).
-FROM public.ecr.aws/docker/library/alpine:3.25.1
+# Named by its Docker Hub name so BuildKit can try the mirrors configured in
+# .github/actions/release-setup, then Docker Hub. A single registry's anonymous
+# pull limit has failed releases (#1724).
+FROM alpine:3.25.1
 
 # Install runtime dependencies
 RUN apk add --no-cache \
