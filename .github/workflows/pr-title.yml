@@ -10,10 +10,8 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
+# No concurrency group: a title edited right after a push would cancel the first
+# run, which then shows as a failed check. A run takes seconds.
 jobs:
   pr-title:
     name: PR Title
