@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../client";
 import { ApiError } from "../errors";
+import { retryRateLimitedOnly } from "../query-client";
 import type { components } from "../types";
 
 export type ScanDiffEntry = components["schemas"]["db.ScanDiffEntry"];
@@ -31,7 +32,7 @@ export function useScanDiff(
       return data as ScanDiff;
     },
     enabled: !!scanAId && !!scanBId,
-    retry: false,
+    retry: retryRateLimitedOnly,
     staleTime: 60_000,
   });
 }

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../client";
 import { ApiError } from "../errors";
+import { retryRateLimitedOnly } from "../query-client";
 
 // Only preview the slowest five. Exclusions are evaluated server-side
 // over the entire selection, independent of this display limit.
@@ -18,7 +19,7 @@ export function useSlowTargets(targets: string[], activeOnly = false, scanId?: s
     queryKey: ["hosts", "slow-targets", selection, activeOnly, scanId],
     enabled: !!scanId || (!!selection && !waiting),
     staleTime: 0,
-    retry: false,
+    retry: retryRateLimitedOnly,
     queryFn: async ({ signal }) => {
       const { data, error, response } = await api.GET("/hosts", {
         signal,

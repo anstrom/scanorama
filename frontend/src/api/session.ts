@@ -1,4 +1,5 @@
 import { API_BASE_URL, api } from "./client";
+import { RATE_LIMIT_RETRY_MS } from "./query-client";
 import {
   authGeneration,
   markAuthRequired,
@@ -10,12 +11,27 @@ import {
 } from "../lib/auth";
 
 const HTTP_UNAUTHORIZED = 401;
+const HTTP_TOO_MANY_REQUESTS = 429;
 const HTTP_UNAVAILABLE = 503;
 
 export type SignInResult = { ok: true } | { ok: false; message: string };
 
 /** How long the session check may take before it counts as failed. */
 export const SESSION_CHECK_TIMEOUT_MS = 10_000;
+
+/** Asks for the session once; rejects on a timeout or network error. */
+async function fetchSession(timeoutMs: number) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const { data, response } = await api.GET("/auth/session", {
+      signal: controller.signal,
+    });
+    return { data, status: response.status };
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /**
  * Asks the server whether auth is on and whether this browser is signed in,
@@ -24,28 +40,26 @@ export const SESSION_CHECK_TIMEOUT_MS = 10_000;
  * Auth being off ({ auth_enabled: false }) releases the app at once. A check
  * that cannot be completed (timeout, network error, non-2xx answer) is not
  * the same thing: it records a failed check, which keeps protected queries
- * held back and lets the layout offer a retry.
+ * held back and lets the layout offer a retry. A rate-limited check is not a
+ * failed one: it tries again until it gets through, as queries do.
  */
 export async function checkSession(
   timeoutMs: number = SESSION_CHECK_TIMEOUT_MS,
 ): Promise<void> {
   const gen = authGeneration();
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  let data;
-  let status: number;
+  let session;
   try {
-    const result = await api.GET("/auth/session", {
-      signal: controller.signal,
-    });
-    data = result.data;
-    status = result.response.status;
+    session = await fetchSession(timeoutMs);
+    while (session.status === HTTP_TOO_MANY_REQUESTS) {
+      await new Promise((resolve) => setTimeout(resolve, RATE_LIMIT_RETRY_MS));
+      if (authGeneration() !== gen) return; // signed in meanwhile
+      session = await fetchSession(timeoutMs);
+    }
   } catch {
     markSessionCheckFailed();
     return;
-  } finally {
-    clearTimeout(timer);
   }
+  const { data, status } = session;
   if (status === HTTP_UNAUTHORIZED) {
     markAuthRequired(gen);
     return;
