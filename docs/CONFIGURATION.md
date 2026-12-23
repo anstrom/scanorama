@@ -67,7 +67,39 @@ Settings are resolved in the following order, from **lowest** to **highest** pri
 
 ## Environment Variables
 
-All environment variables use the `SCANORAMA_` prefix. They are read during construction of the default configuration and serve as the baseline before the config file is applied.
+All environment variables use the `SCANORAMA_` prefix. Most supply defaults before the config file is applied.
+
+### Credential encryption
+
+`SCANORAMA_SECRET_KEY` is an environment-only AES-256 key. It must contain exactly
+64 hexadecimal characters (32 bytes). Scanorama uses it for DNS zone secrets,
+SNMP communities and SNMPv3 passphrases. Both `scanorama api` and
+`scanorama daemon start` reject a malformed value, including an explicitly empty
+one. If the variable is absent, the server starts and returns HTTP 503 for writes
+containing a secret. It saves none of the requested changes.
+
+- On install or upgrade, the install script and deb/rpm packages check
+  `/etc/scanorama/env` and the unit's `Environment` and `EnvironmentFile` settings
+  reported by systemd. Even when systemd is offline, they check
+  `systemd/system/scanorama.service.d/*.conf` under `/etc`, `/run` and `/usr/lib`
+  for inline assignments and referenced environment files. If no key is found,
+  they create one in `/etc/scanorama/env` (mode `0600`). They preserve existing
+  assignments, even invalid ones. Use a plain `SCANORAMA_SECRET_KEY=…` line for systemd.
+- For manual deployments, generate a key **once** with `openssl rand -hex 32`
+  and store it securely in the service environment. Restart the service after
+  changing the environment. All instances using the same database need the
+  same key. Keep a secure copy separate from the database.
+- `make dev` honors an exported key. Otherwise it creates and reuses a development
+  key in `$XDG_CONFIG_HOME/scanorama/dev.env` (default `~/.config/scanorama/dev.env`).
+
+If a credential has a `credential_error` in the API, restore the original key
+and restart Scanorama. If the key was lost, including a temporary key from an
+older release, the secret cannot be recovered. Configure a persistent key,
+then edit the zone under **Networks** or replace the affected SNMP credential
+with `PUT /api/v1/admin/snmp/credentials` for the same network and version.
+The **Admin** page identifies affected SNMP entries. While a zone's credential
+is unreadable, you can still rename the zone, change its sync interval, disable
+it or delete it. Leave the secret blank when editing to preserve it.
 
 ### Database
 
