@@ -2820,6 +2820,23 @@ describe("HostsPage URL state", () => {
     });
   });
 
+  it("shows the network from the URL and clears it", async () => {
+    urlState.reset({ net: "10.0.20.0/24", page: 2 });
+    manyPages();
+    render(<HostsPage />);
+    expect(mockUseHosts).toHaveBeenLastCalledWith(
+      expect.objectContaining({ network: "10.0.20.0/24", page: 2 }),
+    );
+    expect(screen.getByText("10.0.20.0/24")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Clear network filter" }));
+    expect(urlState.search).toEqual({});
+    expect(mockUseHosts).toHaveBeenLastCalledWith(
+      expect.not.objectContaining({ network: expect.anything() }),
+    );
+    expect(screen.queryByText("10.0.20.0/24")).not.toBeInTheDocument();
+  });
+
   it("uses the defaults, and keeps the URL empty, when nothing is set", () => {
     render(<HostsPage />);
     expect(mockUseHosts).toHaveBeenLastCalledWith({

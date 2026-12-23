@@ -26,6 +26,7 @@ describe("hostsSearchSchema", () => {
       type: "router",
       vendor: "acme",
       class: "manual",
+      net: "10.0.20.0/24",
       sort: "ip_address",
       order: "asc",
       page: 3,
@@ -42,6 +43,7 @@ describe("hostsSearchSchema", () => {
         status: "sideways",
         type: "toaster",
         class: "weird",
+        net: "10.0.0.0/24; drop",
         sort: "password",
         order: "up",
         page: 0,
@@ -52,6 +54,11 @@ describe("hostsSearchSchema", () => {
 
   it("keeps numeric-looking text as text", () => {
     expect(parse({ q: 10, vendor: 1234 })).toEqual({ q: "10", vendor: "1234" });
+  });
+
+  it("accepts an address and an IPv6 network", () => {
+    expect(parse({ net: "10.0.0.7" })).toEqual({ net: "10.0.0.7" });
+    expect(parse({ net: "fd00:12::/64" })).toEqual({ net: "fd00:12::/64" });
   });
 
   it("drops blank text", () => {
@@ -82,6 +89,7 @@ describe("patchHostsSearch", () => {
       order: "asc",
     });
     expect(patchHostsSearch({ page: 4 }, { size: 50 })).toEqual({ size: 50 });
+    expect(patchHostsSearch({ page: 4, net: "10.0.0.0/24" }, { net: undefined })).toEqual({});
   });
 
   it("keeps the open host and the page it is given", () => {

@@ -40,8 +40,9 @@ export const DEFAULT_HOST_PAGE_SIZE = HOST_PAGE_SIZES[0];
 /**
  * Search params of /hosts. Short keys, and only non-default values appear:
  * q (search text), status, os, type (device type), vendor, class
- * (classification), sort, order, page, size, filter (advanced expression),
- * hostId (open host) and certPort. Invalid values fall back to the default.
+ * (classification), net (IP address or network in CIDR notation), sort, order,
+ * page, size, filter (advanced expression), hostId (open host) and certPort.
+ * Invalid values fall back to the default.
  */
 export const hostsSearchSchema = z.object({
   hostId: z.string().uuid().optional().catch(undefined),
@@ -54,6 +55,7 @@ export const hostsSearchSchema = z.object({
   type: z.string().refine(isDeviceType).optional().catch(undefined),
   vendor: textParam,
   class: enumParam(HOST_CLASSIFICATIONS),
+  net: z.string().max(64).regex(/^[0-9a-f.:]+(\/\d{1,3})?$/i).optional().catch(undefined),
   sort: enumParam(HOST_SORT_COLUMNS),
   order: enumParam(["asc", "desc"] as const),
   page: positiveIntParam,
@@ -74,6 +76,7 @@ export const HOST_FILTER_KEYS = [
   "type",
   "vendor",
   "class",
+  "net",
   "filter",
 ] as const satisfies readonly (keyof HostsSearch)[];
 
