@@ -11,6 +11,7 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -33,7 +34,7 @@ const (
 	discoveryStatusComplete = "completed"
 
 	// Reasons recorded on a discovery job that ends without running to the end.
-	discoveryStoppedByUser       = "stopped by user"
+	discoveryStoppedByUser       = db.DiscoveryStoppedByUser
 	errDiscoveryQueueUnavailable = "job queue unavailable"
 )
 
@@ -243,6 +244,7 @@ type DiscoveryResponse struct {
 //	@Param	page_size query int false "Items per page" default(50) maximum(100)
 //	@Param	status query string false "Filter by status" Enums(pending,running,completed,failed)
 //	@Param	method query string false "Filter by discovery method"
+//	@Param	unresolved query bool false "Only discoveries that failed in the last 24 hours, without those a user stopped and those that a later completed discovery of the same network made up for" default(false)
 //	@Success	200 {object} PaginatedResponse{data=[]DiscoveryResponse}
 //	@Failure	400 {object} ErrorResponse
 //	@Failure	401 {object} ErrorResponse
@@ -251,6 +253,10 @@ type DiscoveryResponse struct {
 //	@Router	/discovery [get]
 //	@ID	listDiscoveryJobs
 func (h *DiscoveryHandler) ListDiscoveryJobs(w http.ResponseWriter, r *http.Request) {
+	if err := validateBoolParam(r, "unresolved"); err != nil {
+		writeError(w, r, http.StatusBadRequest, err)
+		return
+	}
 	listOp := &ListOperation[*db.DiscoveryJob, db.DiscoveryFilters]{
 		EntityType: "discovery jobs",
 		MetricName: "api_discovery_jobs_listed_total",
@@ -713,6 +719,8 @@ func (h *DiscoveryHandler) getDiscoveryFilters(r *http.Request) db.DiscoveryFilt
 			filters.Method = canonical
 		}
 	}
+
+	filters.Unresolved, _ = strconv.ParseBool(r.URL.Query().Get("unresolved"))
 
 	return filters
 }

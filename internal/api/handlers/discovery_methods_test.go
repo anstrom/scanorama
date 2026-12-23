@@ -96,6 +96,31 @@ func TestDiscoveryMethods_ListDiscoveryJobsFilter(t *testing.T) {
 	}
 }
 
+func TestListDiscoveryJobs_Unresolved(t *testing.T) {
+	list := func(h *DiscoveryHandler, value string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		h.ListDiscoveryJobs(w, httptest.NewRequest(http.MethodGet, "/api/v1/discovery?unresolved="+value, nil))
+		return w
+	}
+
+	t.Run("filters the list", func(t *testing.T) {
+		h, store, ctrl := newDiscoveryHandlerWithMock(t)
+		defer ctrl.Finish()
+		store.EXPECT().
+			ListDiscoveryJobs(gomock.Any(), db.DiscoveryFilters{Unresolved: true}, 0, 50).
+			Return([]*db.DiscoveryJob{}, int64(0), nil)
+		assert.Equal(t, http.StatusOK, list(h, "true").Code)
+	})
+
+	t.Run("rejects a value that is not a boolean", func(t *testing.T) {
+		h, _, ctrl := newDiscoveryHandlerWithMock(t)
+		defer ctrl.Finish()
+		w := list(h, "maybe")
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+		assert.Contains(t, w.Body.String(), "invalid unresolved")
+	})
+}
+
 func TestDiscoveryMethods_CreateNetwork(t *testing.T) {
 	for _, tc := range discoveryMethodCases {
 		t.Run(tc.sent, func(t *testing.T) {

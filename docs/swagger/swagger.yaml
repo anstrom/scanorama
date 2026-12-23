@@ -3968,6 +3968,99 @@ definitions:
     - reason
     - status
     type: object
+  services.AddressCell:
+    properties:
+      address:
+        description: Address is the host's address, or the block in CIDR notation.
+        type: string
+      host_id:
+        description: |-
+          HostID and Name are set for a single address; Name only when the host
+          has one.
+        type: string
+      hosts:
+        description: Hosts is the number of hosts in the cell.
+        type: integer
+      name:
+        type: string
+      offset:
+        description: Offset is the cell's position in the network, from 0.
+        type: integer
+      state:
+        description: |-
+          State is the host's state. A block has the first that applies to one
+          of its hosts: new, answered, no_answer, gone.
+        enum:
+        - answered
+        - new
+        - no_answer
+        - gone
+        type: string
+    type: object
+  services.AddressMap:
+    properties:
+      hosts_outside:
+        description: HostsOutside counts hosts whose address is in no active network.
+        type: integer
+      networks:
+        items:
+          $ref: '#/definitions/services.AddressMapNetwork'
+        type: array
+      new_since:
+        description: 'NewSince is the cutoff: hosts first seen after it are new.'
+        type: string
+      totals:
+        allOf:
+        - $ref: '#/definitions/services.AddressTotals'
+        description: Totals counts every known host, on a network or not.
+    type: object
+  services.AddressMapNetwork:
+    properties:
+      cell_count:
+        type: integer
+      cell_prefix:
+        type: integer
+      cells:
+        items:
+          $ref: '#/definitions/services.AddressCell'
+        type: array
+      cidr:
+        type: string
+      discovery_started_at:
+        description: DiscoveryStartedAt is set while a discovery of the network is
+          running.
+        type: string
+      excluded:
+        items:
+          $ref: '#/definitions/services.ExcludedCells'
+        type: array
+      host_count:
+        type: integer
+      id:
+        type: string
+      last_discovery:
+        type: string
+      name:
+        type: string
+      new_count:
+        type: integer
+      omitted_hosts:
+        description: |-
+          OmittedHosts counts IPv6 hosts left out because the network has more
+          than 1024.
+        type: integer
+    type: object
+  services.AddressTotals:
+    properties:
+      answered:
+        type: integer
+      gone:
+        type: integer
+      new:
+        type: integer
+      no_answer:
+        type: integer
+    type: object
   services.BatchDetailEntry:
     properties:
       host_id:
@@ -4061,6 +4154,13 @@ definitions:
       zone_id:
         type: string
     type: object
+  services.ExcludedCells:
+    properties:
+      count:
+        type: integer
+      offset:
+        type: integer
+    type: object
   services.ExclusionCounts:
     properties:
       global:
@@ -4069,6 +4169,45 @@ definitions:
         type: integer
       total:
         type: integer
+    type: object
+  services.HostChange:
+    properties:
+      at:
+        type: string
+      away_since:
+        description: AwaySince is when a returned host had been marked gone, if recorded.
+        type: string
+      change:
+        enum:
+        - new
+        - gone
+        - returned
+        type: string
+      device_type:
+        type: string
+      host_id:
+        type: string
+      ip_address:
+        type: string
+      name:
+        type: string
+      vendor:
+        type: string
+    type: object
+  services.HostChanges:
+    properties:
+      changes:
+        items:
+          $ref: '#/definitions/services.HostChange'
+        type: array
+      gone_count:
+        type: integer
+      new_count:
+        type: integer
+      returned_count:
+        type: integer
+      since:
+        type: string
     type: object
   services.NetworkCounts:
     properties:
@@ -5323,6 +5462,13 @@ paths:
         in: query
         name: method
         type: string
+      - default: false
+        description: Only discoveries that failed in the last 24 hours, without those
+          a user stopped and those that a later completed discovery of the same network
+          made up for
+        in: query
+        name: unresolved
+        type: boolean
       produces:
       - application/json
       responses:
@@ -7837,6 +7983,46 @@ paths:
       summary: Change tags on several hosts
       tags:
       - Tags
+  /hosts/changes:
+    get:
+      description: |-
+        Returns the hosts found, marked gone, or seen again after being gone since a point
+        in time, newest first. Each host appears once, for the state it is in now. The
+        counts cover every change, also those beyond limit.
+      operationId: listHostChanges
+      parameters:
+      - description: Start of the period, RFC 3339 (default 7 days ago)
+        in: query
+        name: since
+        type: string
+      - description: Maximum changes (default 50, max 200)
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/services.HostChanges'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: List recent host changes
+      tags:
+      - Hosts
   /hosts/device-type/reclassify:
     post:
       description: |-
@@ -8743,6 +8929,34 @@ paths:
       summary: Scan all active hosts in a network
       tags:
       - Networks
+  /networks/address-map:
+    get:
+      description: |-
+        Returns each active network divided into cells, with the state of the cells that
+        hold a host. A cell is one address in IPv4 networks up to /22 and a block of
+        addresses in larger ones; an IPv6 network has one cell per known host. A host
+        first seen in the last 7 days is new.
+      operationId: getAddressMap
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/services.AddressMap'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get the address map of every active network
+      tags:
+      - Networks
   /networks/stats:
     get:
       description: Returns aggregate statistics about networks, hosts, and exclusions
@@ -9581,6 +9795,13 @@ paths:
           by a schedule; a smart scan started through the API still lists
         in: query
         name: hide_automatic
+        type: boolean
+      - default: false
+        description: Only scans that failed in the last 24 hours, without those a
+          user stopped and those that a later completed scan of the same targets made
+          up for
+        in: query
+        name: unresolved
         type: boolean
       - description: Match a scan's name or targets, case-insensitively
         in: query

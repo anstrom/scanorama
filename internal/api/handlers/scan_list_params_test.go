@@ -121,13 +121,14 @@ func TestScanHandler_ListScans_PassesSourceSearchFilters(t *testing.T) {
 		})
 
 	req := httptest.NewRequest(http.MethodGet,
-		"/api/v1/scans?source=auto&hide_automatic=true&search=%20lab%20", nil)
+		"/api/v1/scans?source=auto&hide_automatic=true&unresolved=true&search=%20lab%20", nil)
 	w := httptest.NewRecorder()
 	h.ListScans(w, req)
 
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	assert.Equal(t, "auto", got.Source)
 	assert.True(t, got.HideAutomatic)
+	assert.True(t, got.Unresolved)
 	assert.Equal(t, "lab", got.Search)
 	assert.Equal(t, "[]", gjsonData(t, w.Body.Bytes()))
 }
@@ -154,9 +155,10 @@ func TestScanHandler_ListScans_SearchLengthCountsRunes(t *testing.T) {
 
 func TestScanHandler_ListScans_RejectsBadSourceParams(t *testing.T) {
 	for name, tc := range map[string]struct{ query, want string }{
-		"unknown source":        {"source=bogus", `unknown source "bogus"`},
-		"non-boolean hide":      {"hide_automatic=maybe", `invalid hide_automatic "maybe"`},
-		"search over the limit": {"search=" + strings.Repeat("a", maxScanSearchLength+1), "search too long"},
+		"unknown source":         {"source=bogus", `unknown source "bogus"`},
+		"non-boolean hide":       {"hide_automatic=maybe", `invalid hide_automatic "maybe"`},
+		"non-boolean unresolved": {"unresolved=maybe", `invalid unresolved "maybe"`},
+		"search over the limit":  {"search=" + strings.Repeat("a", maxScanSearchLength+1), "search too long"},
 	} {
 		for _, path := range []string{"/api/v1/scans", "/api/v1/scans/export"} {
 			t.Run(name+" "+path, func(t *testing.T) {
