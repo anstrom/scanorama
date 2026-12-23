@@ -237,6 +237,22 @@ func (r *PortScanRepository) CreateBatch(ctx context.Context, scans []*PortScan)
 	return nil
 }
 
+// OpenPort is a port whose latest observation is open.
+type OpenPort struct {
+	Port     int    `db:"port"`
+	Protocol string `db:"protocol"`
+}
+
+// OpenPorts returns the ports of a host whose latest observation is open.
+func (r *PortScanRepository) OpenPorts(ctx context.Context, hostID uuid.UUID) ([]OpenPort, error) {
+	ports := []OpenPort{}
+	query := `SELECT port, protocol FROM ` + currentPortScans + ` cps WHERE host_id = $1 AND state = 'open'`
+	if err := r.db.SelectContext(ctx, &ports, query, hostID); err != nil {
+		return nil, sanitizeDBError("get open ports", err)
+	}
+	return ports, nil
+}
+
 // GetByHost retrieves all port scans for a host.
 func (r *PortScanRepository) GetByHost(ctx context.Context, hostID uuid.UUID) ([]*PortScan, error) {
 	var scans []*PortScan

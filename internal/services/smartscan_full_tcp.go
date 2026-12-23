@@ -129,8 +129,8 @@ func isFragileForFullTCP(host *db.Host) bool {
 
 // isPredominantlyFiltered checks recorded TCP port states in port_scans.
 // Note that nmap collapses >~25 ports sharing one state into <extraports>,
-// which are counted in PortCount rather than stored as port_scans rows; this
-// check catches non-collapsed filtered probes while ms_per_port and slow
+// which are counted in PortCount and stored as port_scans rows only for ports
+// that were open before; this check catches non-collapsed filtered probes while ms_per_port and slow
 // protect against larger default-deny firewalls.
 func isPredominantlyFiltered(t db.HostFullTCPTiming) bool {
 	total := t.OpenCount + t.ClosedCount + t.FilteredCount
