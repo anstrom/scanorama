@@ -18,6 +18,7 @@ import {
   newHostsSearch,
   noAnswerHostsSearch,
 } from "./host-links";
+import { DigitalRain } from "./digital-rain";
 import { plural } from "./text";
 
 type CellState = NonNullable<AddressCell["state"]>;
@@ -118,6 +119,11 @@ function networkSummary(network: AddressMapNetwork): string {
   return parts.join(", ");
 }
 
+function activityText(discovering: boolean, scanning: boolean): string | null {
+  if (discovering) return scanning ? "Discovery and scan running" : "Discovery running";
+  return scanning ? "Scan running" : null;
+}
+
 interface Hover {
   offset: number;
   left: number;
@@ -138,12 +144,14 @@ function Building({
   scale,
   skyline,
   shrinks,
+  scanning,
 }: {
   network: AddressMapNetwork;
   layout: BuildingLayout;
   scale: number;
   skyline: number;
   shrinks: boolean;
+  scanning: boolean;
 }) {
   const navigate = useNavigate();
   const [hover, setHover] = useState<Hover | null>(null);
@@ -152,6 +160,7 @@ function Building({
     [network.cells],
   );
   const name = network.name || network.cidr;
+  const activity = activityText(network.discovery_started_at !== undefined, scanning);
   const hovered = hover ? cells.get(hover.offset) : undefined;
   const tooltip = hover && describeCell(network, hover.offset, hovered);
   const mark = hover && windowPosition(layout, hover.offset);
@@ -205,6 +214,7 @@ function Building({
           onClick={open}
         >
           <Windows network={network} layout={layout} />
+          {activity !== null && <DigitalRain layout={layout} />}
           {mark && (
             <rect
               x={mark.x - 1}
@@ -214,7 +224,7 @@ function Building({
               className="fill-none stroke-text-primary"
             />
           )}
-          {network.discovery_started_at && (
+          {activity !== null && (
             <rect
               width={3}
               height={layout.height}
@@ -236,7 +246,7 @@ function Building({
         </Link>
         <p className="break-all">{network.cidr}</p>
         <p>{networkSummary(network)}</p>
-        {network.discovery_started_at && <p>Discovery running</p>}
+        {activity !== null && <p>{activity}</p>}
       </div>
       {tooltip && hover && (
         <div
@@ -257,7 +267,14 @@ function Building({
  * Many networks scroll sideways on a narrow screen, where the list draws the
  * ground beside them; one or two shrink to fit.
  */
-export function Skyline({ networks }: { networks: AddressMapNetwork[] }) {
+export function Skyline({
+  networks,
+  scanning,
+}: {
+  networks: AddressMapNetwork[];
+  /** IDs of the networks a scan is running on. */
+  scanning: ReadonlySet<string>;
+}) {
   const layout = useMemo(() => skylineLayout(networks.map((n) => n.cell_count ?? 0)), [networks]);
   return (
     <ul
@@ -285,6 +302,7 @@ export function Skyline({ networks }: { networks: AddressMapNetwork[] }) {
               scale={layout.scale}
               skyline={layout.height}
               shrinks={layout.few}
+              scanning={scanning.has(n.id ?? "")}
             />
           )
         );

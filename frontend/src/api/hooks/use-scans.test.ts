@@ -7,6 +7,7 @@ import {
   useScan,
   ACTIVE_SCAN_POLL_MS,
   useRecentScans,
+  useRunningScans,
   useCreateScan,
   useStartScan,
   useScanResults,
@@ -367,6 +368,32 @@ describe("useRecentScans", () => {
 
     const cached = queryClient.getQueryData(["scans", "recent", 5]);
     expect(cached).toBeDefined();
+  });
+});
+
+// ── useRunningScans ───────────────────────────────────────────────────────────
+
+describe("useRunningScans", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("asks for running scans under the recent scans' key", async () => {
+    mockGet.mockResolvedValue(ok({ data: mockScans, pagination: mockPagination }));
+    const { result, queryClient } = renderHookWithQuery(() => useRunningScans());
+    expect(result.current.isLoading).toBe(true);
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.data).toEqual(mockScans);
+    expect(mockGet).toHaveBeenCalledWith("/scans", {
+      params: { query: { status: "running", page: 1, page_size: 100 } },
+    });
+    expect(queryClient.getQueryData(["scans", "recent", "running"])).toEqual(mockScans);
+  });
+
+  it("reports an error", async () => {
+    mockGet.mockResolvedValue(fail("down"));
+    const { result } = renderHookWithQuery(() => useRunningScans());
+    await waitFor(() => expect(result.current.isError).toBe(true));
   });
 });
 

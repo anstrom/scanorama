@@ -4,7 +4,7 @@ import { Plus, ScanLine, ScanSearch } from "lucide-react";
 import { useStatsSummary } from "../api/hooks/use-dashboard";
 import { useNetworkStats } from "../api/hooks/use-networks";
 import { useAddressMap, useHostChanges, type AddressMap } from "../api/hooks/use-overview";
-import { useRecentScans } from "../api/hooks/use-scans";
+import { useRecentScans, useRunningScans } from "../api/hooks/use-scans";
 import { AddNetworkModal } from "../components/add-network-modal";
 import { Button } from "../components/button";
 import { CreateDiscoveryModal } from "../components/create-discovery-modal";
@@ -22,6 +22,7 @@ import { HomeFooter } from "./home/home-footer";
 import { newHostsSearch } from "./home/host-links";
 import { LoadError } from "./home/parts";
 import { plural } from "./home/text";
+import { networksBeingScanned } from "./home/running-scans";
 import { ScanPanel } from "./home/scan-panel";
 import { ScansSection, type ScanResponse } from "./home/scans-section";
 
@@ -122,6 +123,7 @@ export function HomePage() {
   const address = useAddressMap();
   const stats = useNetworkStats();
   const recent = useRecentScans();
+  const running = useRunningScans();
   const summary = useStatsSummary();
   const canScan = useCan("POST", "/scans");
   const canAddNetwork = useCan("POST", "/networks");
@@ -230,7 +232,7 @@ export function HomePage() {
       >
         <div className="mt-6">
           {networks.length > 0 ? (
-            <Skyline networks={networks} />
+            <Skyline networks={networks} scanning={networksBeingScanned(networks, running.data ?? [])} />
           ) : (
             <div className="flex flex-wrap items-center gap-3 text-sm text-text-secondary">
               <p>The map draws hosts on the networks they belong to. Add one to see them here.</p>

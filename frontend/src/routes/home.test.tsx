@@ -9,6 +9,7 @@ vi.mock("../api/hooks/use-system", () => ({ useVersion: vi.fn() }));
 vi.mock("../api/hooks/use-networks", () => ({ useNetworkStats: vi.fn() }));
 vi.mock("../api/hooks/use-scans", () => ({
   useRecentScans: vi.fn(),
+  useRunningScans: vi.fn(),
   useScan: vi.fn(),
   useScanActivity: vi.fn(),
 }));
@@ -70,7 +71,7 @@ import {
   useHostChanges,
   useFailedScans,
 } from "../api/hooks/use-overview";
-import { useRecentScans, useScan, useScanActivity } from "../api/hooks/use-scans";
+import { useRecentScans, useRunningScans, useScan, useScanActivity } from "../api/hooks/use-scans";
 import { useProfileRecommendations, useTriggerSmartScanBatch } from "../api/hooks/use-smart-scan";
 import { useVersion } from "../api/hooks/use-system";
 import { HomePage } from "./home";
@@ -193,6 +194,7 @@ function setupDefaultMocks() {
       },
     ],
   });
+  mockQuery(useRunningScans, []);
   mockQuery(useFailedScans, []);
   mockQuery(useFailedDiscoveries, []);
   mockQuery(useScan, undefined);
@@ -310,6 +312,27 @@ describe("HomePage address map", () => {
     expect(within(label).getByRole("link", { name: "Campus" })).toBeInTheDocument();
     expect(building("Campus").querySelector(".map-sweep")).not.toBeNull();
     expect(building("Office").querySelector(".map-sweep")).toBeNull();
+  });
+
+  it("marks a network with a running scan", async () => {
+    mockQuery(useRunningScans, [
+      { id: "s9", status: "running", targets: ["10.0.0.5"] },
+      { id: "s10", status: "running", network_id: "n2", targets: ["10.8.0.0/16"] },
+    ]);
+    await renderWithRouter(<HomePage />);
+    const label = screen.getByText("Scan running").closest("li")!;
+    expect(within(label).getByRole("link", { name: "Office" })).toBeInTheDocument();
+    expect(building("Office").querySelector(".map-sweep")).not.toBeNull();
+    expect(within(building("Office")).getByTestId("digital-rain")).toBeInTheDocument();
+    expect(screen.getByText("Discovery and scan running")).toBeInTheDocument();
+  });
+
+  it("leaves idle networks still", async () => {
+    mockQuery(useAddressMap, addressMap({ networks: [OFFICE] }));
+    mockQuery(useRunningScans, undefined, failed);
+    await renderWithRouter(<HomePage />);
+    expect(screen.queryByText(/(discovery|scan) running$/i)).not.toBeInTheDocument();
+    expect(screen.queryByTestId("digital-rain")).not.toBeInTheDocument();
   });
 
   it("finds the window under the pointer in an enlarged building", async () => {

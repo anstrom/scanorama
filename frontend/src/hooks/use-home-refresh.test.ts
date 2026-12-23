@@ -108,7 +108,7 @@ describe("useHomeRefresh", () => {
     expect(flush(1_000)).toEqual(INVENTORY);
   });
 
-  it("makes at most one request a second during a queue of short scans", () => {
+  it("stays far below the rate limit during a queue of short scans", () => {
     const { send, flush } = setup();
     const keys: string[] = [];
     for (let second = 0; second < 60; second++) {
@@ -120,7 +120,9 @@ describe("useHomeRefresh", () => {
     // The detail and results of a scan are fetched only while its panel is open.
     const lists = keys.filter((k) => !/^scans\/(detail|results)/.test(k));
     expect(lists.length).toBeGreaterThan(0);
-    expect(lists.length).toBeLessThanOrEqual(60);
+    // "scans/recent" refetches both the recent and the running scans.
+    const requests = lists.length + lists.filter((k) => k === "scans/recent").length;
+    expect(requests).toBeLessThanOrEqual(90); // the default limit is 300 a minute
   });
 
   it("lets a running request finish when it refetches for host changes", () => {
