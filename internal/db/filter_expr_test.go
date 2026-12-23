@@ -382,17 +382,26 @@ func TestFilterExprTranslate(t *testing.T) {
 		expr := &FilterExpr{
 			Field:  "first_seen",
 			Cmp:    "between",
-			Value:  "2024-01-01",
+			Value:  "2024-12-31",
 			Value2: "2024-12-31",
 		}
 		sql, args, err := TranslateFilterExpr(expr, 1)
 		require.NoError(t, err)
-		assert.Equal(t, "h.first_seen BETWEEN $1 AND $2", sql)
+		assert.Equal(t, "(h.first_seen >= $1 AND h.first_seen < $2)", sql)
 		require.Len(t, args, 2)
-		_, ok1 := args[0].(time.Time)
-		_, ok2 := args[1].(time.Time)
-		assert.True(t, ok1, "expected time.Time for value")
-		assert.True(t, ok2, "expected time.Time for value2")
+		assert.Equal(t, time.Date(2024, 12, 31, 0, 0, 0, 0, time.UTC), args[0])
+		assert.Equal(t, time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC), args[1])
+	})
+
+	t.Run("timestamp_between_keeps_inclusive_upper_bound", func(t *testing.T) {
+		expr := &FilterExpr{
+			Field: "last_seen", Cmp: "between", Value: "2024-12-31", Value2: "2024-12-31T12:00:00+01:00",
+		}
+		sql, args, err := TranslateFilterExpr(expr, 4)
+		require.NoError(t, err)
+		assert.Equal(t, "h.last_seen BETWEEN $4 AND $5", sql)
+		require.Len(t, args, 2)
+		assert.True(t, time.Date(2024, 12, 31, 11, 0, 0, 0, time.UTC).Equal(args[1].(time.Time)))
 	})
 
 	// ── Group expressions ──────────────────────────────────────────────────────

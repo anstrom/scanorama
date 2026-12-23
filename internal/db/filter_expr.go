@@ -495,20 +495,31 @@ func translateSimpleExpr(
 		return fmt.Sprintf("%s < $%d", col, startIdx), []interface{}{val}, nil
 
 	case filterCmpBetween:
-		val1, e := parseFieldValue(expr.Field, expr.Value)
-		if e != nil {
-			return "", nil, e
-		}
-		val2, e := parseFieldValue(expr.Field, expr.Value2)
-		if e != nil {
-			return "", nil, e
-		}
-		sql := fmt.Sprintf("%s BETWEEN $%d AND $%d", col, startIdx, startIdx+1)
-		return sql, []interface{}{val1, val2}, nil
+		return translateBetweenExpr(expr, col, startIdx)
 
 	default:
 		return "", nil, fmt.Errorf("unsupported operator %q for field %q", expr.Cmp, expr.Field)
 	}
+}
+
+func translateBetweenExpr(expr *FilterExpr, col string, startIdx int) (sqlFrag string, args []interface{}, err error) {
+	from, err := parseFieldValue(expr.Field, expr.Value)
+	if err != nil {
+		return "", nil, err
+	}
+	if filterDateFields[expr.Field] {
+		if day, err := time.Parse(time.DateOnly, expr.Value2); err == nil {
+			// A calendar date includes the full UTC day. Timestamps below
+			// remain exact, inclusive upper bounds.
+			query := fmt.Sprintf("(%s >= $%d AND %s < $%d)", col, startIdx, col, startIdx+1)
+			return query, []interface{}{from, day.AddDate(0, 0, 1)}, nil
+		}
+	}
+	to, err := parseFieldValue(expr.Field, expr.Value2)
+	if err != nil {
+		return "", nil, err
+	}
+	return fmt.Sprintf("%s BETWEEN $%d AND $%d", col, startIdx, startIdx+1), []interface{}{from, to}, nil
 }
 
 // parseFieldValue converts a raw string value to the appropriate Go type for the given field.
@@ -532,7 +543,7 @@ func parseDateTimeValue(s string) (time.Time, error) {
 	if t, err := time.Parse(time.RFC3339, s); err == nil {
 		return t, nil
 	}
-	if t, err := time.Parse("2006-01-02", s); err == nil {
+	if t, err := time.Parse(time.DateOnly, s); err == nil {
 		return t, nil
 	}
 	return time.Time{}, fmt.Errorf(
