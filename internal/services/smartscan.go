@@ -732,16 +732,30 @@ func (s *SmartScanService) stageWithProfile(ctx context.Context, host *db.Host, 
 				OSDetection: profileOSDetection(profile, opts),
 				ProfileID:   &profileID,
 				Reason:      fmt.Sprintf("%s %q", profileReason[stage], profile.Name),
-				runOptions:  runOptionsFromProfile(profile, opts),
+				runOptions:  detectServices(stage, runOptionsFromProfile(profile, opts)),
 			}
 		}
 	}
 	return &ScanStage{
-		Stage:    stage,
-		ScanType: scanTypeConnect,
-		Ports:    refreshPorts,
-		Reason:   fallbackReason[stage],
+		Stage:      stage,
+		ScanType:   scanTypeConnect,
+		Ports:      refreshPorts,
+		Reason:     fallbackReason[stage],
+		runOptions: detectServices(stage, nil),
 	}
+}
+
+// detectServices turns on service detection for the service scan stage, whose
+// purpose it is, whatever the profile says. Other stages keep opts as is.
+func detectServices(stage string, opts *db.ScanRunOptions) *db.ScanRunOptions {
+	if stage != stageServiceScan {
+		return opts
+	}
+	if opts == nil {
+		opts = &db.ScanRunOptions{}
+	}
+	opts.ServiceDetection = true
+	return opts
 }
 
 // osFingerprintLabel falls back to the match name when nmap found a
