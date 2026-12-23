@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/google/uuid"
 	"github.com/lib/pq"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -42,6 +43,7 @@ func TestStageWithProfile_AppliesProfileRunOptions(t *testing.T) {
 	}{
 		{stagePortExpansion, `{}`, false},
 		{stagePortExpansion, tunedProfileOptions, true},
+		{stageServiceScan, `{}`, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.stage+tc.options, func(t *testing.T) {
@@ -65,4 +67,17 @@ func TestStageWithProfile_AppliesProfileRunOptions(t *testing.T) {
 			require.NoError(t, mock.ExpectationsWereMet())
 		})
 	}
+}
+
+// The service scan stage exists to identify services, also with no profile.
+func TestStageWithProfile_ServiceScanFallbackDetectsServices(t *testing.T) {
+	svc := newTestService(true, true)
+	host := knownHost("10.0.9.6")
+	host.ID = uuid.New()
+
+	stage := svc.stageWithProfile(context.Background(), host, stageServiceScan)
+
+	require.NotNil(t, stage.runOptions)
+	assert.True(t, stage.runOptions.ServiceDetection)
+	assert.Nil(t, svc.stageWithProfile(context.Background(), host, stagePortExpansion).runOptions)
 }
