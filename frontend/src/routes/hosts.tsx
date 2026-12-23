@@ -6,7 +6,6 @@ import { useNavigate, useSearch } from "@tanstack/react-router";
 import {
   Search,
   ScanLine,
-  X,
   SlidersHorizontal,
   RefreshCw,
 } from "lucide-react";
@@ -77,6 +76,7 @@ import {
 } from "./hosts/search";
 import type { HostResponse, HostWithDetails } from "./hosts/types";
 import { BulkActionBar } from "./hosts/bulk-bar";
+import { FilterChip } from "./hosts/filter-chip";
 import { HostDetailPanel, type HostListNav } from "./hosts/host-detail-panel";
 import { HostScanPanel } from "./hosts/host-scan-panel";
 import { HostnameCell } from "./hosts/hostname-cell";
@@ -198,6 +198,7 @@ export function HostsPage() {
     ...(deviceTypeFilter ? { device_type: deviceTypeFilter } : {}),
     ...(vendorFilter ? { vendor: vendorFilter } : {}),
     ...CLASSIFICATION_FILTERS[classificationFilter].params,
+    ...(search.net ? { network: search.net } : {}),
     // Advanced filter — send the raw JSON expression to the backend
     ...(activeFilter ? { filter: JSON.stringify(activeFilter) } : {}),
   };
@@ -591,25 +592,26 @@ export function HostsPage() {
           </div>
         </div>
 
-        {/* Active filter chip */}
+        {/* Set by links from the address map */}
+        {search.net && (
+          <FilterChip
+            label="Network:"
+            clearLabel="Clear network filter"
+            onClear={() => void updateSearch({ net: undefined })}
+          >
+            <span className="font-mono">{search.net}</span>
+          </FilterChip>
+        )}
+
         {activeFilter && !showFilterBuilder && (
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-xs text-text-muted">Active filter:</span>
-            <div className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-accent/15 border border-accent/30 text-xs text-accent">
-              <span>
-                {activeFilter.op} — {activeFilter.conditions.length} condition
-                {activeFilter.conditions.length !== 1 ? "s" : ""}
-              </span>
-              <button
-                type="button"
-                aria-label="Clear filter"
-                onClick={() => handleApplyFilter(null)}
-                className="ml-1 hover:text-accent/60 transition-colors"
-              >
-                <X className="h-3 w-3" />
-              </button>
-            </div>
-          </div>
+          <FilterChip
+            label="Active filter:"
+            clearLabel="Clear filter"
+            onClear={() => handleApplyFilter(null)}
+          >
+            {activeFilter.op} — {activeFilter.conditions.length} condition
+            {activeFilter.conditions.length !== 1 ? "s" : ""}
+          </FilterChip>
         )}
 
         {/* Filter builder panel */}
