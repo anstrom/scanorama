@@ -74,8 +74,8 @@ func TestStoreScanResults_WithScanID_Mock_Success(t *testing.T) {
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
-// TestStoreScanResults_WithScanID_Mock_UpdateFails verifies that a failed UPDATE
-// is non-fatal: storeScanResults logs a warning and still returns nil.
+// TestStoreScanResults_WithScanID_Mock_UpdateFails verifies that a failed
+// stats update surfaces as a storage error.
 func TestStoreScanResults_WithScanID_Mock_UpdateFails(t *testing.T) {
 	database, mock, cleanup := newMockScanDB(t)
 	defer cleanup()
@@ -96,12 +96,11 @@ func TestStoreScanResults_WithScanID_Mock_UpdateFails(t *testing.T) {
 		Hosts:     []Host{},
 	}
 
-	// UPDATE fails — must be non-fatal.
 	mock.ExpectExec(`UPDATE scan_jobs`).
 		WillReturnError(errors.New("connection reset"))
 
 	err := storeScanResults(ctx, database, config, result, &scanID)
-	require.NoError(t, err, "UPDATE failure is non-fatal; storeScanResults must still return nil")
+	require.ErrorContains(t, err, "failed to update scan job stats")
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -150,7 +149,7 @@ func TestStoreScanResults_NilScanID_Mock_Success(t *testing.T) {
 		WithArgs(
 			sqlmock.AnyArg(), // id
 			sqlmock.AnyArg(), // network_id
-			sqlmock.AnyArg(), // status
+			db.ScanJobStatusRunning,
 			sqlmock.AnyArg(), // started_at, for created_at
 			sqlmock.AnyArg(), // started_at
 			sqlmock.AnyArg(), // completed_at
@@ -159,6 +158,8 @@ func TestStoreScanResults_NilScanID_Mock_Success(t *testing.T) {
 			sqlmock.AnyArg(), // source
 		).
 		WillReturnRows(sqlmock.NewRows([]string{"created_at"}).AddRow(now))
+	mock.ExpectExec(`SET status = 'completed'`).
+		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	err := storeScanResults(ctx, database, config, result, nil)
 	require.NoError(t, err)
@@ -197,7 +198,7 @@ func TestStoreScanResults_NilScanID_Mock_NetworkNotFound(t *testing.T) {
 		WithArgs(
 			sqlmock.AnyArg(), // id
 			sqlmock.AnyArg(), // network_id (nil/NULL)
-			sqlmock.AnyArg(), // status
+			db.ScanJobStatusRunning,
 			sqlmock.AnyArg(), // started_at, for created_at
 			sqlmock.AnyArg(), // started_at
 			sqlmock.AnyArg(), // completed_at
@@ -206,6 +207,8 @@ func TestStoreScanResults_NilScanID_Mock_NetworkNotFound(t *testing.T) {
 			sqlmock.AnyArg(), // source
 		).
 		WillReturnRows(sqlmock.NewRows([]string{"created_at"}).AddRow(now))
+	mock.ExpectExec(`SET status = 'completed'`).
+		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	err := storeScanResults(ctx, database, config, result, nil)
 	require.NoError(t, err)
@@ -329,7 +332,7 @@ func TestStoreHostResults_Mock_DownNewHost(t *testing.T) {
 		WithArgs("10.0.0.9", db.HostStatusDown).
 		WillReturnResult(sqlmock.NewResult(0, 0))
 
-	stored, err := storeHostResults(context.Background(), database, uuid.New(),
+	stored, _, err := storeHostResults(context.Background(), database, uuid.New(),
 		[]Host{{Address: "10.0.0.9", Status: "down"}})
 
 	require.NoError(t, err)
@@ -348,7 +351,7 @@ func TestStoreHostResults_Mock_DownExistingHost(t *testing.T) {
 		WithArgs("10.0.0.10", db.HostStatusDown).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
-	stored, err := storeHostResults(context.Background(), database, uuid.New(), []Host{{
+	stored, _, err := storeHostResults(context.Background(), database, uuid.New(), []Host{{
 		Address: "10.0.0.10",
 		Status:  "down",
 		Ports:   []Port{{Number: 22, Protocol: "tcp", State: "filtered"}},
@@ -361,9 +364,7 @@ func TestStoreHostResults_Mock_DownExistingHost(t *testing.T) {
 
 // TestProcessHostForScan_Mock_InconclusiveState verifies that hosts nmap
 // reports as "unknown" or "skipped" are neither inserted nor marked down. It
-// calls processHostForScan directly because storeHostResults only logs a
-// per-host error, which would hide an unexpected SQL call; here any SQL makes
-// sqlmock return an error.
+// calls processHostForScan directly to verify its nil return values.
 func TestProcessHostForScan_Mock_InconclusiveState(t *testing.T) {
 	for _, state := range []string{"unknown", "skipped"} {
 		t.Run(state, func(t *testing.T) {
@@ -386,7 +387,7 @@ func TestProcessHostForScan_Mock_InconclusiveState(t *testing.T) {
 }
 
 // TestStoreHostResults_Mock_DownHostUpdateFails verifies that a failed status
-// update for one down host is logged and does not stop the other hosts.
+// update for one down host is surfaced and does not stop the other hosts.
 func TestStoreHostResults_Mock_DownHostUpdateFails(t *testing.T) {
 	database, mock, cleanup := newMockScanDB(t)
 	defer cleanup()
@@ -405,14 +406,68 @@ func TestStoreHostResults_Mock_DownHostUpdateFails(t *testing.T) {
 			now, now, "up",
 		))
 
-	stored, err := storeHostResults(context.Background(), database, uuid.New(), []Host{
+	stored, _, err := storeHostResults(context.Background(), database, uuid.New(), []Host{
 		{Address: "10.0.0.11", Status: "down"},
 		{Address: "10.0.0.12", Status: "up"},
 	})
 
-	require.NoError(t, err)
+	require.ErrorContains(t, err, "failed to mark host 10.0.0.11 down")
 	require.Len(t, stored, 1)
 	assert.Equal(t, hostID, stored[0].ID)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestStoreHostResults_SummarizesFailedHosts(t *testing.T) {
+	database, mock, cleanup := newMockScanDB(t)
+	defer cleanup()
+
+	const firstIP = "10.0.0.21"
+	hosts := []Host{
+		{Address: firstIP, Status: db.HostStatusDown},
+		{Address: "10.0.0.22", Status: db.HostStatusDown},
+		{Address: "10.0.0.23", Status: db.HostStatusDown},
+	}
+	writeErr := errors.New("connection reset")
+	for _, host := range hosts {
+		mock.ExpectExec(markDownQuery).WithArgs(host.Address, db.HostStatusDown).WillReturnError(writeErr)
+	}
+
+	_, _, err := storeHostResults(t.Context(), database, uuid.New(), hosts)
+
+	require.ErrorIs(t, err, writeErr)
+	assert.ErrorContains(t, err, "3 hosts had result storage failures")
+	assert.ErrorContains(t, err, firstIP)
+	assert.NotContains(t, err.Error(), hosts[1].Address)
+	assert.NotContains(t, err.Error(), hosts[2].Address)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestStoreHostResults_StopsOnCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	matcher := sqlmock.QueryMatcherFunc(func(expected, actual string) error {
+		if err := sqlmock.QueryMatcherRegexp.Match(expected, actual); err != nil {
+			return err
+		}
+		cancel() // Storage is cancelled during the first host's write.
+		return nil
+	})
+	sqlDB, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(matcher))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	database := &db.DB{DB: sqlx.NewDb(sqlDB, "sqlmock")}
+
+	const firstIP, nextIP = "10.0.0.24", "10.0.0.25"
+	mock.ExpectExec(markDownQuery).WithArgs(firstIP, db.HostStatusDown).WillReturnResult(sqlmock.NewResult(0, 1))
+
+	_, _, err = storeHostResults(ctx, database, uuid.New(), []Host{
+		{Address: firstIP, Status: db.HostStatusDown},
+		{Address: nextIP, Status: db.HostStatusDown},
+	})
+
+	require.ErrorIs(t, err, context.Canceled)
+	assert.ErrorContains(t, err, "host result storage interrupted")
+	assert.NotContains(t, err.Error(), nextIP)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -441,7 +496,7 @@ func TestStoreHostResults_Mock_UpHost(t *testing.T) {
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 
-	stored, err := storeHostResults(context.Background(), database, uuid.New(), []Host{{
+	stored, _, err := storeHostResults(context.Background(), database, uuid.New(), []Host{{
 		Address:  "10.0.0.13",
 		Status:   "up",
 		Hostname: "web",
@@ -478,7 +533,7 @@ func TestStoreHostResults_SummarizedPortsKeepTiming(t *testing.T) {
 			} else {
 				write.WillReturnResult(sqlmock.NewResult(0, 1))
 			}
-			stored, err := storeHostResults(context.Background(), database, jobID, []Host{*host})
+			stored, _, err := storeHostResults(context.Background(), database, jobID, []Host{*host})
 			require.NoError(t, err)
 			require.Len(t, stored, 1)
 			require.NoError(t, mock.ExpectationsWereMet())

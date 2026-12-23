@@ -220,10 +220,11 @@ func RunScanWithContext(ctx context.Context, config *ScanConfig, database *db.DB
 		return result, err
 	}
 
-	// Apply timeout if specified
+	// Limit nmap's run without imposing its deadline on result storage.
+	nmapCtx := ctx
 	if config.TimeoutSec > 0 {
 		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, time.Duration(config.TimeoutSec)*time.Second)
+		nmapCtx, cancel = context.WithTimeout(ctx, time.Duration(config.TimeoutSec)*time.Second)
 		defer cancel()
 	}
 
@@ -245,9 +246,9 @@ func RunScanWithContext(ctx context.Context, config *ScanConfig, database *db.DB
 	}()
 
 	// Create and run scanner
-	result, err := createAndRunScanner(ctx, config)
+	result, err := createAndRunScanner(nmapCtx, config)
 	if err != nil {
-		return nil, scannerError(ctx, config, err)
+		return nil, scannerError(nmapCtx, config, err)
 	}
 
 	// A scan stopped (or shut down) just as nmap finished stores nothing, so
@@ -267,7 +268,9 @@ func RunScanWithContext(ctx context.Context, config *ScanConfig, database *db.DB
 			logging.ErrorDatabase("Failed to store scan results", err,
 				"scan_type", config.ScanType,
 				"host_count", len(scanResult.Hosts))
-			// Don't fail the scan if database storage fails
+			scanResult.Error = fmt.Errorf("failed to store scan results: %w", err)
+			metrics.GetGlobalMetrics().IncrementScanErrors(config.ScanType, "storage_failed")
+			return nil, scanResult.Error
 		}
 	}
 
@@ -839,7 +842,6 @@ func privilegeErrorMessage(config *ScanConfig) string {
 	}
 }
 
-// storeScanResults stores scan results in the database.
 // storeScanResults persists the results of a scan run.
 // When scanID is non-nil it is reused as the scan_jobs row ID so that
 // GetScanResults (which queries port_scans by job_id) can find the data.
@@ -857,6 +859,7 @@ func storeScanResults(
 	jobRepo := db.NewScanJobRepository(database)
 
 	var jobID uuid.UUID
+	var statsErr error
 
 	if scanID != nil {
 		// The scan_job row was already created by CreateScan/StartScan.
@@ -864,8 +867,8 @@ func storeScanResults(
 		jobID = *scanID
 		logging.Debug("Updating existing scan job stats", "job_id", jobID)
 		if err := jobRepo.UpdateStats(ctx, jobID, db.JSONB(statsJSON)); err != nil {
-			// Non-fatal: log and continue so port results are still stored.
-			logging.Warn("Failed to update scan job stats", "job_id", jobID, "error", err)
+			// Continue so port results can still be stored.
+			statsErr = fmt.Errorf("failed to update scan job stats: %w", err)
 		}
 	} else {
 		jobID, err = createAdhocScanJob(ctx, database, jobRepo, config, result, statsJSON)
@@ -876,38 +879,51 @@ func storeScanResults(
 
 	// Store host and port scan results.
 	logging.Debug("Storing host results", "host_count", len(result.Hosts))
-	storedHosts, err := storeHostResults(ctx, database, jobID, result.Hosts)
-	if err != nil {
-		logging.Error("Failed to store host results", "error", err)
+	storedHosts, observations, err := storeHostResults(ctx, database, jobID, result.Hosts)
+	err = stderrors.Join(statsErr, err)
+	if scanID == nil {
+		err = finishAdhocScanJob(ctx, db.NewScanRepository(database), jobID, err)
+	}
+	if err == nil {
+		logging.Debug("Successfully stored all scan results")
+	}
+	if len(storedHosts) == 0 {
 		return err
 	}
-	logging.Debug("Successfully stored all scan results")
 
-	// Enrichment runs in the background and is best-effort: failures are
-	// only logged.
+	// Enrich hosts whose results were stored, even after a partial failure.
 	enrichers := []func(){
-		func() { runBannerEnrichment(database, result.Hosts) },
-		func() { runSNMPEnrichment(database, result.Hosts, config) },
-		func() { runNSEDataStorage(database, result.Hosts) },
+		func() { runBannerEnrichment(database, observations) },
+		func() { runSNMPEnrichment(database, observations, config) },
+		func() { runNSEDataStorage(database, observations) },
+		func() { runDNSEnrichment(database, storedHosts) },
+		func() { runMDNSEnrichment(database, storedHosts) },
 	}
-	var hostIDs []uuid.UUID
-	if len(storedHosts) > 0 {
-		enrichers = append(enrichers,
-			func() { runDNSEnrichment(database, storedHosts) },
-			func() { runMDNSEnrichment(database, storedHosts) },
-		)
-		hostIDs = make([]uuid.UUID, 0, len(storedHosts))
-		for _, h := range storedHosts {
-			hostIDs = append(hostIDs, h.ID)
-		}
-		// Scores and device types reflect the scan at once; the post-scan
-		// hook waits for enrichment (see enrichThenReEvaluate).
-		go runKnowledgeScoreUpdate(database, hostIDs)
-		go callAlertEvaluator()
+	hostIDs := make([]uuid.UUID, 0, len(storedHosts))
+	for _, h := range storedHosts {
+		hostIDs = append(hostIDs, h.ID)
 	}
+	// Scores and device types reflect the scan at once. The post-scan
+	// hook waits for enrichment (see enrichThenReEvaluate).
+	go runKnowledgeScoreUpdate(database, hostIDs)
+	go callAlertEvaluator()
 	go enrichThenReEvaluate(database, hostIDs, enrichers...)
 
-	return nil
+	return err
+}
+
+func finishAdhocScanJob(ctx context.Context, repo *db.ScanRepository, jobID uuid.UUID, storeErr error) error {
+	if storeErr == nil {
+		if storeErr = repo.CompleteScan(ctx, jobID); storeErr == nil {
+			return nil
+		}
+		storeErr = fmt.Errorf("failed to mark ad-hoc scan completed: %w", storeErr)
+	}
+	// Record the failure even if cancellation interrupted the writes.
+	if err := repo.StopScan(context.WithoutCancel(ctx), jobID, storeErr.Error()); err != nil {
+		return stderrors.Join(storeErr, fmt.Errorf("failed to mark ad-hoc scan failed: %w", err))
+	}
+	return storeErr
 }
 
 // scanStats is the scan_stats JSON stored on a scan job.
@@ -961,9 +977,9 @@ func enrichThenReEvaluate(database *db.DB, hostIDs []uuid.UUID, tasks ...func())
 }
 
 // createAdhocScanJob handles the nil-scanID path in storeScanResults (the
-// scheduler's per-host scans): it creates a completed scan_job row for the
-// run and returns its UUID. The row is linked to config.NetworkID, the
-// network the scan was run for, or else to the most specific registered
+// scheduler's per-host scans): it creates a running scan_job row and returns
+// its UUID for storing results before setting the final status. The row is
+// linked to config.NetworkID, or else to the most specific registered
 // network containing the first target, and it stores its own name, targets,
 // ports and scan type in execution_details, as API scans do.
 func createAdhocScanJob(
@@ -998,12 +1014,10 @@ func createAdhocScanJob(
 	}
 
 	jobID := uuid.New()
-	now := time.Now()
 	scanJob := &db.ScanJob{
 		ID:               jobID,
-		Status:           db.ScanJobStatusCompleted,
+		Status:           db.ScanJobStatusRunning,
 		StartedAt:        &result.StartTime,
-		CompletedAt:      &now,
 		ScanStats:        db.JSONB(statsJSON),
 		ExecutionDetails: details,
 	}
@@ -1020,9 +1034,6 @@ func createAdhocScanJob(
 		return uuid.Nil, fmt.Errorf("failed to create scan job: %w", err)
 	}
 	logging.Debug("Successfully created scan job", "job_id", scanJob.ID)
-	if err := jobRepo.StampNetworkLastScan(ctx, jobID); err != nil {
-		logging.Error("Failed to stamp network last_scan", "job_id", jobID, "error", err)
-	}
 	return jobID, nil
 }
 
@@ -1132,17 +1143,10 @@ func processHostForScan(ctx context.Context, database *db.DB, hostRepo *db.HostR
 			Port:           int(port.Number),
 			Protocol:       port.Protocol,
 			State:          port.State,
+			ServiceName:    portServiceText(port.Service, portServiceNameLimit),
+			ServiceVersion: portServiceText(port.Version, portServiceDetailLimit),
+			ServiceProduct: portServiceText(port.ServiceInfo, portServiceDetailLimit),
 			ScanDurationMs: host.ScanDurationMs,
-		}
-
-		if port.Service != "" {
-			portScan.ServiceName = &port.Service
-		}
-		if port.Version != "" {
-			portScan.ServiceVersion = &port.Version
-		}
-		if port.ServiceInfo != "" {
-			portScan.ServiceProduct = &port.ServiceInfo
 		}
 
 		portScans = append(portScans, portScan)
@@ -1150,11 +1154,32 @@ func processHostForScan(ctx context.Context, database *db.DB, hostRepo *db.HostR
 
 	gone, err := foldedPortScans(ctx, database, dbHost.ID, jobID, host)
 	if err != nil {
-		// The listed ports are still worth storing.
-		logging.Warn("Failed to record summarized ports", "address", host.Address, "error", err)
+		return dbHost, portScans, fmt.Errorf("failed to read ports summarized for host %s: %w", host.Address, err)
 	}
 
 	return dbHost, append(portScans, gone...), nil
+}
+
+// Character limits of the port_scans service columns.
+const (
+	portServiceNameLimit   = 100
+	portServiceDetailLimit = 255
+)
+
+// portServiceText fits scan text to a PostgreSQL varchar, keeping whole UTF-8 characters.
+func portServiceText(value string, limit int) *string {
+	value = strings.ToValidUTF8(strings.ReplaceAll(value, "\x00", ""), "\uFFFD")
+	if value == "" {
+		return nil
+	}
+	for offset := range value {
+		if limit == 0 {
+			value = value[:offset]
+			break
+		}
+		limit--
+	}
+	return &value
 }
 
 // foldedPortScans returns a row for each port stored as open that this scan
@@ -1247,45 +1272,54 @@ func getOrCreateHostSafely(ctx context.Context, _ *db.DB, hostRepo *db.HostRepos
 	return dbHost, nil
 }
 
-// storeHostResults stores host and port scan results in the database.
 // storeHostResults stores host and port scan results in the database,
 // updating OS fields on the host record when OS detection data is present.
-// It returns the slice of db.Host records that were successfully stored,
-// so callers can run post-scan enrichment on them.
-func storeHostResults(ctx context.Context, database *db.DB, jobID uuid.UUID, hosts []Host) ([]*db.Host, error) {
+// Each host's port batch commits independently. It returns the stored hosts
+// and their scan observations for enrichment, plus a summary of failures.
+func storeHostResults(
+	ctx context.Context, database *db.DB, jobID uuid.UUID, hosts []Host,
+) (storedHosts []*db.Host, observations []Host, storeErr error) {
 	hostRepo := db.NewHostRepository(database)
 	portRepo := db.NewPortScanRepository(database)
+	jobRepo := db.NewScanJobRepository(database)
 
-	var allPortScans []*db.PortScan
-	var storedHosts []*db.Host
+	failedHosts := 0
 
 	for i := range hosts {
-		dbHost, portScans, err := processHostForScan(ctx, database, hostRepo, &hosts[i], jobID)
-		if err != nil {
-			logging.Error("Failed to process host", "address", hosts[i].Address, "error", err)
-			continue
+		if ctx.Err() != nil {
+			break
 		}
-		allPortScans = append(allPortScans, portScans...)
+		host := &hosts[i]
+		dbHost, portScans, hostErr := processHostForScan(ctx, database, hostRepo, host, jobID)
 		if dbHost != nil {
-			storedHosts = append(storedHosts, dbHost)
-			if ms := hosts[i].ScanDurationMs; ms != nil && *ms > 0 {
-				repo := db.NewScanJobRepository(database)
-				err := repo.RecordHostTiming(ctx, jobID, dbHost.ID, *ms, hosts[i].PortCount)
-				if err != nil {
-					logging.Warn("Could not store host timing", "error", err, "host_id", dbHost.ID)
-				}
+			if err := portRepo.CreateBatch(ctx, portScans); err != nil {
+				hostErr = stderrors.Join(hostErr, fmt.Errorf("failed to store port scan results for host %s: %w",
+					host.Address, err))
+			} else {
+				storedHosts = append(storedHosts, dbHost)
+				observations = append(observations, *host)
+			}
+		}
+		if hostErr != nil {
+			failedHosts++
+			if storeErr == nil {
+				storeErr = hostErr
+			}
+		}
+		if ms := host.ScanDurationMs; dbHost != nil && ms != nil && *ms > 0 && ctx.Err() == nil {
+			if err := jobRepo.RecordHostTiming(ctx, jobID, dbHost.ID, *ms, host.PortCount); err != nil {
+				logging.Warn("Could not store host timing", "error", err, "host_id", dbHost.ID)
 			}
 		}
 	}
 
-	// Batch insert all port scans
-	if len(allPortScans) > 0 {
-		if err := portRepo.CreateBatch(ctx, allPortScans); err != nil {
-			return nil, fmt.Errorf("failed to store port scan results: %w", err)
-		}
+	if failedHosts > 1 {
+		storeErr = fmt.Errorf("%d hosts had result storage failures. First failure: %w", failedHosts, storeErr)
 	}
-
-	return storedHosts, nil
+	if err := ctx.Err(); err != nil {
+		storeErr = stderrors.Join(storeErr, fmt.Errorf("host result storage interrupted: %w", err))
+	}
+	return storedHosts, observations, storeErr
 }
 
 // runDNSEnrichment creates a short-lived DNS enricher and enriches the given

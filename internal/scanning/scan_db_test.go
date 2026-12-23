@@ -345,7 +345,7 @@ func TestStoreHostResults_EmptyHosts(t *testing.T) {
 	ctx := context.Background()
 	jobID := uuid.New()
 
-	_, err := storeHostResults(ctx, database, jobID, []Host{})
+	_, _, err := storeHostResults(ctx, database, jobID, []Host{})
 	assert.NoError(t, err, "should handle empty host list gracefully")
 }
 
@@ -368,7 +368,7 @@ func TestStoreHostResults_HostWithNoPorts(t *testing.T) {
 		},
 	}
 
-	_, err := storeHostResults(ctx, database, jobID, hosts)
+	_, _, err := storeHostResults(ctx, database, jobID, hosts)
 	assert.NoError(t, err, "should handle host with no ports")
 
 	// Verify host was still created

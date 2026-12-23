@@ -192,7 +192,7 @@ func TestProcessHostForScan_Mock_PnFilteredOnly(t *testing.T) {
 			assert.Nil(t, dbHost)
 			assert.Empty(t, portScans)
 
-			stored, err := storeHostResults(context.Background(), database, uuid.New(), []Host{*host})
+			stored, _, err := storeHostResults(context.Background(), database, uuid.New(), []Host{*host})
 			require.NoError(t, err)
 			assert.Empty(t, stored, "a host with no answering port must not reach the post-scan hook")
 			assert.NoError(t, mock.ExpectationsWereMet())
@@ -231,7 +231,7 @@ func TestStoreHostResults_Mock_PnOpenPort(t *testing.T) {
 	host := convertNmapHost(parsePnHost(t, pnXMLOneOpen))
 	require.NotNil(t, host)
 
-	stored, err := storeHostResults(context.Background(), database, uuid.New(), []Host{*host})
+	stored, _, err := storeHostResults(context.Background(), database, uuid.New(), []Host{*host})
 	require.NoError(t, err)
 	require.Len(t, stored, 1)
 	assert.Equal(t, hostID, stored[0].ID)
