@@ -403,12 +403,11 @@ func (s *SmartScanService) GetProfileRecommendations(ctx context.Context) ([]Pro
 	recs := make([]ProfileRecommendation, 0)
 	for key, count := range families {
 		family := osfamily.Canonical(key)
-		matched, err := s.profileManager.GetByOSFamily(ctx, family)
-		if err != nil || len(matched) == 0 {
+		// The same rule a scan of such a host uses to pick its profile.
+		p, err := s.profileManager.SelectBestProfile(ctx, &db.Host{OSFamily: &family})
+		if err != nil {
 			continue // no matching profile — skip this OS family
 		}
-		// Prefer the first result (profiles are ordered by specificity in the DB).
-		p := matched[0]
 		// Skip generic catch-all profiles (os_family = NULL/empty in DB) — they
 		// match every OS family but don't represent a meaningful recommendation.
 		if len(p.OSFamily) == 0 {
