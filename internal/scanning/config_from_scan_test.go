@@ -67,9 +67,9 @@ func TestConfigFromScan_IdentityProbeWithoutTCPResults(t *testing.T) {
 	cfg := ConfigFromScan(scan, "connect")
 	assert.False(t, cfg.UDPScan, "identity SNMP does not require a privileged nmap run")
 	assert.Equal(t, minTimeoutSeconds, cfg.TimeoutSec)
-	assert.Equal(t, scan.Targets, snmpProbeAddresses(nil, cfg))
+	assert.Equal(t, []snmpProbeTarget{{address: scan.Targets[0]}}, snmpProbeTargets(nil, cfg))
 	cfg.Targets = nil
-	assert.Empty(t, snmpProbeAddresses(nil, cfg), "an excluded target is not probed")
+	assert.Empty(t, snmpProbeTargets(nil, cfg), "an excluded target is not probed")
 }
 
 func TestConfigFromScan_FallbackScanType(t *testing.T) {

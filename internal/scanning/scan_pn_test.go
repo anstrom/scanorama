@@ -240,7 +240,11 @@ func TestStoreHostResults_Mock_PnOpenPort(t *testing.T) {
 
 // TestWantsSNMPEnrichment verifies that probes require evidence the host is up
 // and that UDP 161 might be open.
-func TestWantsSNMPEnrichment(t *testing.T) {
+func TestSNMPPortObservation(t *testing.T) {
+	wantsSNMPEnrichment := func(h *Host) bool {
+		probe, _ := snmpPortObservation(h)
+		return probe
+	}
 	snmp := []Port{{Number: snmpPort, Protocol: "udp", State: portStateOpen}}
 	assert.True(t, wantsSNMPEnrichment(&Host{Status: db.HostStatusUp, Ports: snmp}))
 	assert.False(t, wantsSNMPEnrichment(&Host{Status: db.HostStatusUnknown, Ports: snmp}))
@@ -270,7 +274,9 @@ func TestConvertNmapHost_UnansweredUDP(t *testing.T) {
 	assert.Equal(t, portStateFiltered, host.Ports[1].State)
 	assert.Equal(t, portStateFiltered, host.Ports[2].State)
 	assert.Equal(t, portStateOpen, host.Ports[3].State)
-	assert.True(t, wantsSNMPEnrichment(host))
+	probe, confirmed := snmpPortObservation(host)
+	assert.True(t, probe)
+	assert.False(t, confirmed)
 }
 
 func TestHostTimingIncludesSummarizedPorts(t *testing.T) {

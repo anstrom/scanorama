@@ -115,6 +115,7 @@ func applyRunOptions(cfg *ScanConfig, opts *db.ScanRunOptions) {
 	cfg.DefaultScripts = opts.DefaultScripts
 	cfg.UDPScan = opts.UDPScan
 	cfg.ProbeIdentitySNMP = opts.ProbeIdentitySNMP
+	cfg.explicitIdentityRefresh = opts.ProbeIdentitySNMP && opts.ExplicitIdentityRefresh
 	cfg.MaxRetries = opts.MaxRetries
 	cfg.MaxRatePPS = opts.MaxRatePPS
 	if d, err := time.ParseDuration(opts.ScanDelay); err == nil && d > 0 {

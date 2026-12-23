@@ -353,7 +353,48 @@ func TestEvaluateHost_IdentityEnrichmentWhenNoName(t *testing.T) {
 	assert.Equal(t, "connect", stage.ScanType)
 	require.NotNil(t, stage.runOptions)
 	assert.True(t, stage.runOptions.ProbeIdentitySNMP)
+	assert.False(t, stage.runOptions.ExplicitIdentityRefresh)
 	assert.False(t, stage.runOptions.IsZero(), "the probe must survive storing the scan")
+}
+
+func TestQueueIdentityEnrichment_OnlyExplicitRefreshOptsIn(t *testing.T) {
+	ctx := context.Background()
+	host := hostUp("192.0.2.20")
+	host.OSFamily = strPtr("linux")
+	host.Hostname = nil
+	svc := newTestService(true, true)
+	svc.hostRepo = &mockSmartHostRepo{
+		getHostFn: func(context.Context, uuid.UUID) (*db.Host, error) { return host, nil },
+		listHostsFn: func(context.Context, *db.HostFilters, int, int) ([]*db.Host, int64, error) {
+			return []*db.Host{host}, 1, nil
+		},
+	}
+	dispatcher, pending, _, _ := newTestDispatcher(2)
+	svc.dispatcher = dispatcher
+	var inputs []db.CreateScanInput
+	svc.scanRepo = &mockSmartScanRepo{
+		createScanFn: func(_ context.Context, input db.CreateScanInput) (*db.Scan, error) {
+			inputs = append(inputs, input)
+			id := uuid.New()
+			pending.add(id)
+			return &db.Scan{ID: id}, nil
+		},
+	}
+
+	_, err := svc.QueueIdentityEnrichment(ctx, host.ID)
+	require.NoError(t, err)
+	batch, err := svc.QueueBatch(ctx, BatchFilter{Limit: 1, Source: db.ScanSourceAPI})
+	require.NoError(t, err)
+	require.Equal(t, 1, batch.Queued)
+	require.Len(t, inputs, 2)
+	for _, input := range inputs {
+		require.NotNil(t, input.Source)
+		assert.Equal(t, db.ScanSourceAPI, *input.Source)
+		require.NotNil(t, input.RunOptions)
+		assert.True(t, input.RunOptions.ProbeIdentitySNMP)
+	}
+	assert.True(t, inputs[0].RunOptions.ExplicitIdentityRefresh)
+	assert.False(t, inputs[1].RunOptions.ExplicitIdentityRefresh)
 }
 
 func TestEvaluateHost_IdentityEnrichmentPreferredOverPortExpansion(t *testing.T) {
