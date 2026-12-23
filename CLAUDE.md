@@ -113,7 +113,8 @@ rule is yours to keep.
 
 The git hooks enforce quality automatically:
 - **pre-commit**: runs `gofmt`, `go vet`, and `golangci-lint` on every commit
-- **pre-push**: runs backend tests (`-short -race`), frontend tests, and swagger drift check
+- **pre-push**: runs backend tests (`-short -race`), frontend tests, and swagger drift check (skipped when a push
+  only deletes refs)
 
 Before pushing, squash fixup commits and verify the fuller test suite passes:
 
