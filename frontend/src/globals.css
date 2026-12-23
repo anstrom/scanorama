@@ -26,10 +26,10 @@
 
     /* ── Solid controls: primary buttons, selected segments ──────────────────── */
     /* on-* is the text color that goes on top of the fill of the same name.    */
-    --color-action: #f5e9cb;
+    --color-action: #b5d8f7;
     --color-on-action: #0f2135;
     --color-nav-active: #1a344f;
-    --color-on-nav-active: #f5e9cb;
+    --color-on-nav-active: #b5d8f7;
 
     /* ── Semantic status ─────────────────────────────────────────────────────── */
     --color-success: #25b385;
@@ -43,7 +43,7 @@
     --color-map-sky: #0f2135;
     --color-map-wall: #1a344f;
     --color-map-void: #22405e; /* no host at the address */
-    --color-map-host: #f5e9cb;
+    --color-map-host: #b5d8f7;
     --color-map-new: #25b385;
     --color-map-gone: #6d8bab;
 
