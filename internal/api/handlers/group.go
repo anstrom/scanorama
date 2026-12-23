@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -246,6 +247,7 @@ func (h *GroupHandler) DeleteGroup(w http.ResponseWriter, r *http.Request) {
 //	@Param	groupId path string true "Group ID" format(uuid)
 //	@Param	page query int false "Page number" default(1)
 //	@Param	page_size query int false "Items per page" default(50) maximum(100)
+//	@Param	search query string false "Substring of a member hostname or IP address"
 //	@Success	200 {object} PaginatedResponse{data=[]groupMemberResponse}
 //	@Failure	400 {object} ErrorResponse
 //	@Failure	404 {object} ErrorResponse
@@ -267,7 +269,8 @@ func (h *GroupHandler) ListGroupMembers(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	hosts, total, err := h.service.GetGroupMembers(r.Context(), id, params.Offset, params.PageSize)
+	search := strings.TrimSpace(r.URL.Query().Get("search"))
+	hosts, total, err := h.service.GetGroupMembers(r.Context(), id, params.Offset, params.PageSize, search)
 	if err != nil {
 		handleDatabaseError(w, r, err, "list members of", "group", h.logger)
 		return

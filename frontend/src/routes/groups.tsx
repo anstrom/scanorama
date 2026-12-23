@@ -197,10 +197,12 @@ function GroupDetailPanel({ group, onClose, onEdit }: GroupDetailPanelProps) {
   const [memberPage, setMemberPage] = useState(1);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [memberSearch, setMemberSearch] = useState("");
+  const search = memberSearch.trim();
 
-  const { data: membersData, isLoading: membersLoading } = useGroupMembers(group.id, {
+  const { data: membersData, isLoading, isFetching } = useGroupMembers(group.id, {
     page: memberPage,
     page_size: MEMBERS_PER_PAGE,
+    ...(search && { search }),
   });
   const { mutateAsync: deleteGroup, isPending: isDeleting } = useDeleteGroup();
   const { mutateAsync: removeHosts, isPending: isRemoving } = useRemoveHostsFromGroup();
@@ -209,15 +211,12 @@ function GroupDetailPanel({ group, onClose, onEdit }: GroupDetailPanelProps) {
   const canRemoveMembers = useCan("DELETE", `/groups/${group.id}/hosts`);
 
   const members = membersData?.data ?? [];
+  const membersLoading = isLoading || (isFetching && members.length === 0);
   const totalMemberPages = membersData?.pagination?.total_pages ?? 0;
-
-  const filteredMembers = memberSearch.trim()
-    ? members.filter(
-        (m) =>
-          m.ip_address.includes(memberSearch) ||
-          m.hostname?.toLowerCase().includes(memberSearch.toLowerCase()),
-      )
-    : members;
+  const lastMemberPage = Math.max(1, totalMemberPages);
+  if (membersData && !isFetching && memberPage > lastMemberPage) {
+    setMemberPage(lastMemberPage);
+  }
 
   async function handleDelete() {
     try {
@@ -309,7 +308,10 @@ function GroupDetailPanel({ group, onClose, onEdit }: GroupDetailPanelProps) {
                 type="text"
                 placeholder="Search members…"
                 value={memberSearch}
-                onChange={(e) => setMemberSearch(e.target.value)}
+                onChange={(e) => {
+                  setMemberSearch(e.target.value);
+                  setMemberPage(1);
+                }}
                 className={cn(
                   "w-full pl-7 pr-3 py-1 text-xs rounded border border-border",
                   "bg-surface text-text-primary placeholder:text-text-muted",
@@ -328,13 +330,13 @@ function GroupDetailPanel({ group, onClose, onEdit }: GroupDetailPanelProps) {
                   </div>
                 ))}
               </div>
-            ) : filteredMembers.length === 0 ? (
+            ) : members.length === 0 ? (
               <p className="text-xs text-text-muted">
-                {members.length === 0 ? "No members in this group." : "No results."}
+                {search ? "No results." : "No members in this group."}
               </p>
             ) : (
               <div className="space-y-0.5">
-                {filteredMembers.map((m) => (
+                {members.map((m) => (
                   <div
                     key={m.id}
                     className="flex items-center justify-between gap-2 py-1.5 border-b border-border/40 last:border-0"

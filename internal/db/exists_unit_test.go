@@ -36,7 +36,7 @@ func subResourceLists() []subResourceList {
 			existsQuery: groupExistsQuery,
 			expectList:  expectCountZero,
 			list: func(ctx context.Context, database *DB, id uuid.UUID) (int, error) {
-				hosts, _, err := NewGroupRepository(database).GetGroupMembers(ctx, id, 0, 10)
+				hosts, _, err := NewGroupRepository(database).GetGroupMembers(ctx, id, 0, 10, "")
 				return len(hosts), err
 			},
 		},

@@ -8162,6 +8162,8 @@ export interface operations {
                 page?: number;
                 /** @description Items per page */
                 page_size?: number;
+                /** @description Substring of a member hostname or IP address */
+                search?: string;
             };
             header?: never;
             path: {

@@ -548,7 +548,7 @@ func TestGroupRepository_GetGroupMembers_CountError(t *testing.T) {
 
 	mock.ExpectQuery("SELECT COUNT").WillReturnError(fmt.Errorf("timeout"))
 
-	_, _, err := NewGroupRepository(db).GetGroupMembers(context.Background(), uuid.New(), 0, 10)
+	_, _, err := NewGroupRepository(db).GetGroupMembers(context.Background(), uuid.New(), 0, 10, "")
 
 	require.Error(t, err)
 	require.NoError(t, mock.ExpectationsWereMet())
@@ -562,7 +562,7 @@ func TestGroupRepository_GetGroupMembers_Empty(t *testing.T) {
 	mock.ExpectQuery("SELECT EXISTS").
 		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
 
-	hosts, total, err := NewGroupRepository(db).GetGroupMembers(context.Background(), uuid.New(), 0, 10)
+	hosts, total, err := NewGroupRepository(db).GetGroupMembers(context.Background(), uuid.New(), 0, 10, "")
 
 	require.NoError(t, err)
 	assert.Equal(t, int64(0), total)
@@ -581,7 +581,7 @@ func TestGroupRepository_GetGroupMembers_WithHosts(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows(groupMemberCols()).
 			AddRow(groupMemberRow(hostID, "10.0.0.1", "up", now)...))
 
-	hosts, total, err := NewGroupRepository(db).GetGroupMembers(context.Background(), uuid.New(), 0, 10)
+	hosts, total, err := NewGroupRepository(db).GetGroupMembers(context.Background(), uuid.New(), 0, 10, "")
 
 	require.NoError(t, err)
 	assert.Equal(t, int64(1), total)
@@ -599,7 +599,7 @@ func TestGroupRepository_GetGroupMembers_QueryError(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(2))
 	mock.ExpectQuery("SELECT").WillReturnError(fmt.Errorf("timeout"))
 
-	_, _, err := NewGroupRepository(db).GetGroupMembers(context.Background(), uuid.New(), 0, 10)
+	_, _, err := NewGroupRepository(db).GetGroupMembers(context.Background(), uuid.New(), 0, 10, "")
 
 	require.Error(t, err)
 	require.NoError(t, mock.ExpectationsWereMet())

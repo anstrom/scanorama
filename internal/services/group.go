@@ -20,8 +20,6 @@ const (
 )
 
 // groupRepository defines the data-access operations required by GroupService.
-//
-//nolint:dupl // mirrors the mockGroupRepo in group_test.go; duplication is unavoidable
 type groupRepository interface {
 	CreateGroup(ctx context.Context, input db.CreateGroupInput) (*db.HostGroup, error)
 	GetGroup(ctx context.Context, id uuid.UUID) (*db.HostGroup, error)
@@ -30,7 +28,9 @@ type groupRepository interface {
 	DeleteGroup(ctx context.Context, id uuid.UUID) error
 	AddHostsToGroup(ctx context.Context, groupID uuid.UUID, hostIDs []uuid.UUID) (int64, error)
 	RemoveHostsFromGroup(ctx context.Context, groupID uuid.UUID, hostIDs []uuid.UUID) (int64, error)
-	GetGroupMembers(ctx context.Context, groupID uuid.UUID, offset, limit int) ([]*db.Host, int64, error)
+	GetGroupMembers(
+		ctx context.Context, groupID uuid.UUID, offset, limit int, search string,
+	) ([]*db.Host, int64, error)
 }
 
 // GroupService handles business logic for host group management.
@@ -117,7 +117,7 @@ func (s *GroupService) RemoveHostsFromGroup(
 
 // GetGroupMembers returns a paginated list of hosts belonging to the given group.
 func (s *GroupService) GetGroupMembers(
-	ctx context.Context, groupID uuid.UUID, offset, limit int,
+	ctx context.Context, groupID uuid.UUID, offset, limit int, search string,
 ) ([]*db.Host, int64, error) {
-	return s.repo.GetGroupMembers(ctx, groupID, offset, limit)
+	return s.repo.GetGroupMembers(ctx, groupID, offset, limit, search)
 }

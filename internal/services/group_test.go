@@ -28,7 +28,7 @@ type mockGroupRepo struct {
 	deleteGroupFn          func(ctx context.Context, id uuid.UUID) error
 	addHostsToGroupFn      func(ctx context.Context, groupID uuid.UUID, hostIDs []uuid.UUID) (int64, error)
 	removeHostsFromGroupFn func(ctx context.Context, groupID uuid.UUID, hostIDs []uuid.UUID) (int64, error)
-	getGroupMembersFn      func(ctx context.Context, groupID uuid.UUID, offset, limit int) ([]*db.Host, int64, error)
+	getGroupMembersFn      func(context.Context, uuid.UUID, int, int, string) ([]*db.Host, int64, error)
 }
 
 func (m *mockGroupRepo) CreateGroup(ctx context.Context, input db.CreateGroupInput) (*db.HostGroup, error) {
@@ -85,10 +85,10 @@ func (m *mockGroupRepo) RemoveHostsFromGroup(
 }
 
 func (m *mockGroupRepo) GetGroupMembers(
-	ctx context.Context, groupID uuid.UUID, offset, limit int,
+	ctx context.Context, groupID uuid.UUID, offset, limit int, search string,
 ) ([]*db.Host, int64, error) {
 	if m.getGroupMembersFn != nil {
-		return m.getGroupMembersFn(ctx, groupID, offset, limit)
+		return m.getGroupMembersFn(ctx, groupID, offset, limit, search)
 	}
 	panic("mockGroupRepo: GetGroupMembers called unexpectedly")
 }
@@ -356,7 +356,7 @@ func TestGetGroupMembers_ReturnsPaginatedResults(t *testing.T) {
 
 	repo := &mockGroupRepo{
 		getGroupMembersFn: func(
-			ctx context.Context, gID uuid.UUID, offset, limit int,
+			ctx context.Context, gID uuid.UUID, offset, limit int, _ string,
 		) ([]*db.Host, int64, error) {
 			gotGroupID = gID
 			gotOffset = offset
@@ -366,7 +366,7 @@ func TestGetGroupMembers_ReturnsPaginatedResults(t *testing.T) {
 	}
 
 	svc := NewGroupService(repo, slog.Default())
-	got, total, err := svc.GetGroupMembers(ctx, groupID, 0, 2)
+	got, total, err := svc.GetGroupMembers(ctx, groupID, 0, 2, "")
 
 	require.NoError(t, err)
 	assert.Equal(t, wantHosts, got)

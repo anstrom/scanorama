@@ -3089,6 +3089,12 @@ const docTemplate = `{
                         "description": "Items per page",
                         "name": "page_size",
                         "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Substring of a member hostname or IP address",
+                        "name": "search",
+                        "in": "query"
                     }
                 ],
                 "responses": {

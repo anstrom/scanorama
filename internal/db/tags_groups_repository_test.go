@@ -538,7 +538,7 @@ func TestGroupRepo_AddMembersAndCount(t *testing.T) {
 	ids := []uuid.UUID{hosts[0].ID, hosts[1].ID, hosts[2].ID}
 	requireRows(t, 3)(groupRepo.AddHostsToGroup(ctx, g.ID, ids))
 
-	_, total, err := groupRepo.GetGroupMembers(ctx, g.ID, 0, 100)
+	_, total, err := groupRepo.GetGroupMembers(ctx, g.ID, 0, 100, "")
 	require.NoError(t, err)
 	assert.Equal(t, int64(3), total)
 }
@@ -569,7 +569,7 @@ func TestGroupRepo_AddMembers_Idempotent(t *testing.T) {
 	requireRows(t, 1)(groupRepo.AddHostsToGroup(ctx, g.ID, []uuid.UUID{host.ID}))
 	requireRows(t, 0)(groupRepo.AddHostsToGroup(ctx, g.ID, []uuid.UUID{host.ID}))
 
-	_, total, err := groupRepo.GetGroupMembers(ctx, g.ID, 0, 100)
+	_, total, err := groupRepo.GetGroupMembers(ctx, g.ID, 0, 100, "")
 	require.NoError(t, err)
 	assert.Equal(t, int64(1), total)
 }
@@ -606,7 +606,7 @@ func TestGroupRepo_RemoveMember(t *testing.T) {
 
 	requireRows(t, 1)(groupRepo.RemoveHostsFromGroup(ctx, g.ID, []uuid.UUID{hosts[0].ID}))
 
-	_, total, err := groupRepo.GetGroupMembers(ctx, g.ID, 0, 100)
+	_, total, err := groupRepo.GetGroupMembers(ctx, g.ID, 0, 100, "")
 	require.NoError(t, err)
 	assert.Equal(t, int64(2), total)
 }
