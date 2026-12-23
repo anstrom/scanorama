@@ -65,11 +65,13 @@ jobs:
               - 'deploy/**'
               # Compared to the backend's output by a Go test.
               - 'frontend/src/test/fixtures/activity-messages.json'
+              - 'docker/docker-compose.ci.yml'
               - '.golangci.yml'
               - 'Makefile'
               - '.githooks/**'
               - 'scripts/*.sh'
               - '.github/workflows/**'
+              - '.github/actions/**'
             all:
               - '**'
             # A missing half of a contribution must fail validation too.
@@ -207,6 +209,12 @@ jobs:
         with:
           path: ${{ env.RULES_DIR }}
           key: ${{ steps.week.outputs.key }}
+
+      - name: Use the Docker Hub mirror
+        uses: ./.github/actions/docker-mirror
+
+      - name: Pull the Semgrep image
+        run: .github/actions/docker-mirror/pull.sh docker pull --quiet "$SEMGREP_IMAGE"
 
       - name: Run Semgrep
         run: >-
@@ -397,54 +405,6 @@ jobs:
       (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
       needs.changes.outputs.backend == 'true'
 
-    services:
-      postgres:
-        image: public.ecr.aws/docker/library/postgres:18-alpine
-        env:
-          POSTGRES_DB: postgres
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-
-      redis:
-        image: public.ecr.aws/docker/library/redis:8-alpine
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-
-      nginx:
-        image: public.ecr.aws/docker/library/nginx:alpine
-        ports:
-          - 8080:80
-        options: >-
-          --health-cmd "wget --quiet --tries=1 --spider http://localhost:80 || exit 1"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-
-      ssh:
-        image: lscr.io/linuxserver/openssh-server:version-10.3_p1-r1
-        ports:
-          - 8022:2222
-        env:
-          PUID: 1000
-          PGID: 1000
-          PASSWORD_ACCESS: true
-          USER_PASSWORD: testpass
-          USER_NAME: testuser
-        # No container health check: the "Wait for services" step waits for
-        # sshd's banner via ssh-keyscan, which is the readiness that matters.
-
     env:
       POSTGRES_HOST: localhost
       POSTGRES_PORT: 5432
@@ -475,13 +435,15 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y nmap
 
-      - name: Wait for services
+      - name: Use the Docker Hub mirror
+        uses: ./.github/actions/docker-mirror
+
+      - name: Start services
+        env:
+          COMPOSE_FILE: docker/docker-compose.ci.yml
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y redis-tools wget
-          timeout 30 bash -c 'until pg_isready -h localhost -p 5432 -U postgres; do sleep 1; done'
-          timeout 30 bash -c 'until redis-cli -h localhost -p 6379 ping | grep -q PONG; do sleep 1; done'
-          timeout 30 bash -c 'until wget --quiet --tries=1 --spider http://localhost:8080; do sleep 1; done'
+          .github/actions/docker-mirror/pull.sh docker compose pull --quiet
+          docker compose up --detach --wait --wait-timeout 90
           # nc -z would pass as soon as Docker's port proxy listens; ssh-keyscan
           # needs sshd itself to answer.
           timeout 60 bash -c 'until ssh-keyscan -p 8022 localhost >/dev/null 2>&1; do sleep 1; done'
