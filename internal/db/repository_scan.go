@@ -449,8 +449,7 @@ func (r *ScanRepository) CreateScan(ctx context.Context, input CreateScanInput) 
 	// Only a scan started for a network (StartNetworkScan) is linked to it.
 	// Any other scan, of hosts or of a range, is stored with network_id NULL:
 	// its name, targets and settings live in execution_details, a scan never
-	// creates a networks row, and deleting a network (which cascades to its
-	// scan jobs) never takes ad-hoc scans with it.
+	// creates a networks row, and deleting a network never cancels ad-hoc scans.
 	networkID := input.NetworkID
 
 	if err := createScanJob(ctx, tx, jobID, networkID, now, &input); err != nil {

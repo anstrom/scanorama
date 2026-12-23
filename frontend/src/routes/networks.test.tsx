@@ -726,7 +726,9 @@ describe("NetworksPage — detail panel", () => {
     const panel = screen.getByRole("dialog", { name: /network details/i });
     const deleteBtn = within(panel).getByRole("button", { name: /delete/i });
     await userEvent.click(deleteBtn);
-    expect(within(panel).getByText("Delete this network?")).toBeInTheDocument();
+    expect(within(panel).getByText(/delete this network\?/i)).toHaveTextContent(
+      "Its schedules will be disabled and pending scans canceled. Scan history will be kept.",
+    );
   });
 });
 

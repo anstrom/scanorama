@@ -6173,7 +6173,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Delete a network and its associated exclusions",
+                "description": "Delete a network and its exclusions, cancel pending scans, and disable its schedules.\nScan history is preserved.",
                 "tags": [
                     "Networks"
                 ],

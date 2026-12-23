@@ -109,7 +109,7 @@ func (s *Server) setupRoutes() {
 	s.wireRouterARPEnrichment()
 	smartScanHandler := apihandlers.NewSmartScanHandler(smartScanSvc, s.logger)
 
-	s.scheduler = s.buildScheduler(profileManager, smartScanSvc)
+	s.setupScheduler(profileManager, smartScanSvc)
 	scheduleHandler := apihandlers.NewScheduleHandler(s.scheduleService(), s.logger, s.metrics)
 	handlerManager := apihandlers.New(s.logger, s.metrics).
 		WithRingBuffer(s.ringBuffer)
@@ -514,24 +514,24 @@ func (s *Server) setupAdminSNMPRoutes(api *mux.Router) {
 	api.HandleFunc("/admin/snmp/credentials/{id}", h.DeleteSNMPCredential).Methods("DELETE")
 }
 
-// buildScheduler constructs and wires the cron scheduler.
-// Returns nil when the server has no database (unit-test mode).
-func (s *Server) buildScheduler(
+// setupScheduler constructs and wires the cron scheduler when a database is available.
+func (s *Server) setupScheduler(
 	profileManager *profiles.Manager, smartScanSvc *services.SmartScanService,
-) *scheduler.Scheduler {
+) {
 	if s.database == nil {
-		return nil
+		return
 	}
 	sched := scheduler.NewScheduler(s.database, s.discoveryEngine, profileManager)
 	if s.scanQueue != nil {
 		sched = sched.WithScanQueue(s.scanQueue)
 	}
-	return sched.WithSmartScanService(smartScanSvc)
+	s.scheduler = sched.WithSmartScanService(smartScanSvc)
+	s.deps.networkSvc.WithScheduler(s.scheduler)
 }
 
 // scheduleService returns the schedule service, attached to the scheduler so
 // that a schedule change reaches it without a restart. It must be called
-// after buildScheduler.
+// after setupScheduler.
 func (s *Server) scheduleService() *services.ScheduleService {
 	svc := services.NewScheduleService(db.NewScheduleRepository(s.database), s.logger).
 		WithReferences(db.NewNetworkRepository(s.database), db.NewProfileRepository(s.database))

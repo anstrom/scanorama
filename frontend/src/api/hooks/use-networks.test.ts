@@ -566,7 +566,7 @@ describe("useDeleteNetwork", () => {
     });
   });
 
-  it("invalidates ['networks'] queries on success", async () => {
+  it("invalidates network and schedule queries on success", async () => {
     mockDelete.mockResolvedValue(okDelete());
     const { result, queryClient, actHook } = renderHookWithQuery(() =>
       useDeleteNetwork(),
@@ -577,6 +577,9 @@ describe("useDeleteNetwork", () => {
     });
     expect(invalidateSpy).toHaveBeenCalledWith(
       expect.objectContaining({ queryKey: ["networks"] }),
+    );
+    expect(invalidateSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ queryKey: ["schedules"] }),
     );
   });
 });

@@ -482,7 +482,7 @@ func TestScanDispatcher_RunnerFinishedButNotCompleted(t *testing.T) {
 			stopped: true,
 		},
 		{
-			name: "deleted, for instance with its network",
+			name: "deleted while running",
 			during: func(repo *fakeDispatchRepo, id uuid.UUID) {
 				repo.completeErr = errors.ErrNotFoundWithID("scan", id.String())
 			},
