@@ -1,0 +1,73 @@
+/* ── Terminal theme ──────────────────────────────────────────────────────────── */
+/* Green on black, monospace, with a glow. Applied by data-theme="terminal".     */
+/* Every color and font token in globals.css needs a value here; theme.test.ts   */
+/* checks that. Status colors keep their own hues so they stay apart from green. */
+[data-theme="terminal"] {
+    --color-background: #030a05;
+    --color-surface: #07140b;
+    --color-surface-raised: #0d2113;
+    --color-border: #1c4228;
+    --color-border-strong: #3d7a50;
+
+    --color-text-primary: #d4f7dc;
+    --color-text-secondary: #8fce9f;
+    --color-text-muted: #6aa87b;
+
+    --color-accent: #1fb866;
+    --color-action: #3dff7f;
+    --color-on-action: #02140a;
+    --color-nav-active: #0d2113;
+    --color-on-nav-active: #3dff7f;
+    --color-success: #4ade80;
+    --color-warning: #ffc24b;
+    --color-danger: #ff6b8b;
+    --color-on-danger: #1a0208;
+    --color-info: #56d4e8;
+
+    --font-sans: var(--font-mono);
+
+    --terminal-glow: color-mix(in srgb, var(--color-action) 60%, transparent);
+
+    /* Native controls: dropdowns, scrollbars, checkboxes. */
+    color-scheme: dark;
+    accent-color: var(--color-action);
+}
+
+[data-theme="terminal"] ::selection {
+    background: var(--color-action);
+    color: var(--color-on-action);
+}
+
+/* ── Glow ────────────────────────────────────────────────────────────────────── */
+/* Headings, large figures and the current page only: body text stays crisp.     */
+/* Layered below Tailwind's utilities, so focus rings and drop shadows win.    */
+@layer components {
+    [data-theme="terminal"] :is(h1, h2, h3, .text-2xl, .text-3xl, [aria-current="page"]) {
+        text-shadow: 0 0 8px var(--terminal-glow);
+    }
+
+    [data-theme="terminal"] .bg-action {
+        box-shadow: 0 0 10px var(--terminal-glow);
+    }
+
+    [data-theme="terminal"] .bg-danger {
+        box-shadow: 0 0 10px color-mix(in srgb, var(--color-danger) 55%, transparent);
+    }
+
+    [data-theme="terminal"] .bg-surface.rounded-lg {
+        box-shadow: inset 0 0 24px color-mix(in srgb, var(--color-accent) 7%, transparent);
+    }
+
+    /* Chart lines glow in their own color; SVG has no way to say "my stroke". */
+    [data-theme="terminal"] .recharts-curve[stroke="#22c55e"] {
+        filter: drop-shadow(0 0 3px #22c55e);
+    }
+
+    [data-theme="terminal"] .recharts-curve[stroke="#ef4444"] {
+        filter: drop-shadow(0 0 3px #ef4444);
+    }
+
+    [data-theme="terminal"] .recharts-curve[stroke^="var(--color-accent"] {
+        filter: drop-shadow(0 0 3px var(--color-accent));
+    }
+}

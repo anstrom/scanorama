@@ -88,34 +88,48 @@ describe("useTheme", () => {
     expect(document.documentElement.getAttribute("data-theme")).toBe("light");
   });
 
-  it("toggleTheme flips from dark to light, applies data-theme='light', persists to localStorage", () => {
+  it("setTheme('terminal') applies data-theme='terminal' and persists it", () => {
     vi.stubGlobal("matchMedia", makeMatchMedia(false));
 
     const { result } = renderHook(() => useTheme());
-    expect(result.current.theme).toBe("dark");
-
     act(() => {
-      result.current.toggleTheme();
+      result.current.setTheme("terminal");
     });
 
-    expect(result.current.theme).toBe("light");
-    expect(document.documentElement.getAttribute("data-theme")).toBe("light");
-    expect(storageMock.getItem("theme")).toBe("light");
+    expect(result.current.theme).toBe("terminal");
+    expect(document.documentElement.getAttribute("data-theme")).toBe("terminal");
+    expect(storageMock.getItem("theme")).toBe("terminal");
   });
 
-  it("toggleTheme flips from light to dark, removes data-theme, persists to localStorage", () => {
-    vi.stubGlobal("matchMedia", makeMatchMedia(false));
-    storageMock.setItem("theme", "light");
+  it("restores 'terminal' from localStorage", () => {
+    vi.stubGlobal("matchMedia", makeMatchMedia(true));
+    storageMock.setItem("theme", "terminal");
 
     const { result } = renderHook(() => useTheme());
-    expect(result.current.theme).toBe("light");
 
+    expect(result.current.theme).toBe("terminal");
+    expect(document.documentElement.getAttribute("data-theme")).toBe("terminal");
+  });
+
+  it("setTheme('dark') removes data-theme and persists it", () => {
+    vi.stubGlobal("matchMedia", makeMatchMedia(false));
+    storageMock.setItem("theme", "terminal");
+
+    const { result } = renderHook(() => useTheme());
     act(() => {
-      result.current.toggleTheme();
+      result.current.setTheme("dark");
     });
 
-    expect(result.current.theme).toBe("dark");
     expect(document.documentElement.getAttribute("data-theme")).toBeNull();
     expect(storageMock.getItem("theme")).toBe("dark");
+  });
+
+  it("ignores a stored value that is not a theme", () => {
+    vi.stubGlobal("matchMedia", makeMatchMedia(true));
+    storageMock.setItem("theme", "sepia");
+
+    const { result } = renderHook(() => useTheme());
+
+    expect(result.current.theme).toBe("light");
   });
 });
