@@ -1,4 +1,4 @@
-export { DashboardPage } from "./dashboard";
+export { HomePage } from "./home";
 export { ScansPage } from "./scans";
 export { HostsPage } from "./hosts";
 export { NetworksPage } from "./networks";

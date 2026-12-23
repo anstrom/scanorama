@@ -1,5 +1,4 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { usePollInterval } from "../poll";
 import { api } from "../client";
 import { ApiError } from "../errors";
 import type { components, operations } from "../types";
@@ -36,20 +35,6 @@ export function useHost(id: string) {
       return data;
     },
     enabled: !!id,
-  });
-}
-
-export function useActiveHostCount() {
-  return useQuery({
-    queryKey: ["hosts", "active-count"],
-    queryFn: async () => {
-      const { data, error, response } = await api.GET("/hosts", {
-        params: { query: { status: "up", page: 1, page_size: 1 } },
-      });
-      if (error) throw new ApiError(response.status, error);
-      return data?.pagination?.total_items ?? 0;
-    },
-    refetchInterval: usePollInterval(30_000),
   });
 }
 
@@ -150,8 +135,8 @@ export function useUpdateCustomName() {
 // useSetDeviceType sets a manual device type for a host via
 // PUT /hosts/{id}/device-type, or clears the override when deviceType is null
 // (the backend then re-runs classification). A reason is kept with a manual
-// type; the API takes none with null. Invalidates host and dashboard
-// stats queries so labels and the device-type widget refresh.
+// type; the API takes none with null. Invalidates host and stats
+// queries so labels and the counts per device type refresh.
 export function useSetDeviceType() {
   const queryClient = useQueryClient();
   return useMutation({

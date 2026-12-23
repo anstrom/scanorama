@@ -8,7 +8,7 @@ import {
 import { z } from "zod";
 import { RootLayout } from "./components/layout/root-layout";
 import { MAIN_SCROLL_ID } from "./lib/scroll";
-import { DashboardPage } from "./routes/dashboard";
+import { HomePage } from "./routes/home";
 import { ScansPage } from "./routes/scans";
 import { HostsPage } from "./routes/hosts";
 import { hostsSearchSchema } from "./routes/hosts/search";
@@ -29,10 +29,10 @@ const rootRoute = createRootRoute({
   component: RootLayout,
 });
 
-const dashboardRoute = createRoute({
+const homeRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
-  component: DashboardPage,
+  component: HomePage,
 });
 
 const scansSearchSchema = z.object({
@@ -80,7 +80,7 @@ const exclusionsRoute = createRoute({
 
 const discoverySearchSchema = z.object({
   job: z.string().optional(),
-  // Opens the job's panel on this tab; the dashboard links to "changes".
+  // Opens the job's panel on this tab.
   tab: z.enum(["overview", "changes"]).optional().catch(undefined),
 });
 
@@ -149,7 +149,7 @@ const deviceDetailRoute = createRoute({
 });
 
 const routeTree = rootRoute.addChildren([
-  dashboardRoute,
+  homeRoute,
   scansRoute,
   scanDiffRoute,
   hostsRoute,

@@ -89,7 +89,7 @@ function protectedRequests(): string[] {
   return requestedPaths().filter((p) => !PUBLIC_PATHS.includes(p));
 }
 
-// A page that queries as soon as it mounts, like the dashboard does.
+// A page that queries as soon as it mounts, like the home page does.
 function Probe() {
   useGroups();
   return <p>probe page</p>;

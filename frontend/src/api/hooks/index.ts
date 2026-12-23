@@ -8,7 +8,6 @@ export {
 export {
   useHosts,
   useHost,
-  useActiveHostCount,
   useHostScans,
   useUpdateHost,
   useDeleteHost,

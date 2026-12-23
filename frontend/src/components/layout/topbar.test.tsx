@@ -53,8 +53,8 @@ describe("Topbar", () => {
   });
 
   it("renders the title", () => {
-    render(<Topbar title="Dashboard" />);
-    expect(screen.getByText("Dashboard")).toBeInTheDocument();
+    render(<Topbar title="Home" />);
+    expect(screen.getByText("Home")).toBeInTheDocument();
   });
 
   it("shows 'Connected' when WS is connected", () => {

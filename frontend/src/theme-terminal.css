@@ -24,6 +24,13 @@
     --color-on-danger: #1a0208;
     --color-info: #56d4e8;
 
+    --color-map-sky: #07140b;
+    --color-map-wall: #0d2113;
+    --color-map-void: #173820;
+    --color-map-host: #3dff7f;
+    --color-map-new: #ffc24b;
+    --color-map-gone: #6aa87b;
+
     --font-sans: var(--font-mono);
 
     --terminal-glow: color-mix(in srgb, var(--color-action) 60%, transparent);

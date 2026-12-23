@@ -22,7 +22,7 @@ export interface UseKeyboardShortcutsResult {
  *   g h  → /hosts
  *   g s  → /scans
  *   g n  → /networks
- *   g d  → / (dashboard)
+ *   g d  → / (home)
  *   g a  → /admin
  *   n    → navigate to /scans or emit new-scan-requested if already there
  *   ?    → toggle help overlay

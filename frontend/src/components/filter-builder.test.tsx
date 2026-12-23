@@ -187,7 +187,7 @@ describe("FilterBuilder", () => {
     expect(screen.getByLabelText("To date")).toBeInTheDocument();
   });
 
-  it("shows the date of a full timestamp, as a dashboard link sends", () => {
+  it("shows the date of a full timestamp, as a home page link sends", () => {
     const group = makeGroup({
       conditions: [{ field: "last_seen", cmp: "lt", value: "2026-12-10T18:04:05.123Z" }],
     });

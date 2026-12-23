@@ -16,7 +16,7 @@ import { MAIN_SCROLL_ID } from "../../lib/scroll";
 import type { WsMessage } from "../../lib/ws";
 
 const routeTitles: Record<string, string> = {
-  "/": "Dashboard",
+  "/": "Home",
   "/scans": "Scans",
   "/scans/diff": "Scan Comparison",
   "/groups": "Groups",

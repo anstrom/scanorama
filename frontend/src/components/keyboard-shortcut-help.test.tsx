@@ -20,7 +20,7 @@ describe("KeyboardShortcutHelp", () => {
     expect(screen.getByText("Go to Hosts")).toBeInTheDocument();
     expect(screen.getByText("Go to Scans")).toBeInTheDocument();
     expect(screen.getByText("Go to Networks")).toBeInTheDocument();
-    expect(screen.getByText("Go to Dashboard")).toBeInTheDocument();
+    expect(screen.getByText("Go to Home")).toBeInTheDocument();
     expect(screen.getByText("Go to Admin")).toBeInTheDocument();
   });
 

@@ -218,8 +218,10 @@ export interface ScanActivityDay {
 export function useScanActivity(): {
   data: ScanActivityDay[];
   isLoading: boolean;
+  isError: boolean;
+  refetch: () => void;
 } {
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["scans", "activity"],
     queryFn: async () => {
       const { data, error, response } = await api.GET("/scans/activity", {
@@ -249,5 +251,6 @@ export function useScanActivity(): {
     }));
   }, [data]);
 
-  return { data: activity, isLoading };
+  // A failed refetch leaves the days that loaded before.
+  return { data: activity, isLoading, isError: isError && !data, refetch: () => void refetch() };
 }
