@@ -41,6 +41,9 @@ func ConfigFromScan(scan *db.Scan, fallbackScanType string) *ScanConfig {
 		timeoutType = scanTypeComprehensive
 	}
 	cfg.TimeoutSec = pacedTimeout(cfg, CalculateTimeout(cfg.Ports, len(cfg.Targets), timeoutType))
+	if scan.RunOptions != nil || (scan.ProfileID != nil && *scan.ProfileID != "") {
+		cfg.TimeoutSec = max(cfg.TimeoutSec, int(timingTimeoutFloor[cfg.Timing].Seconds()))
+	}
 	return cfg
 }
 
@@ -56,9 +59,26 @@ var timingProbeDelay = map[string]time.Duration{
 	timingPolite:   400 * time.Millisecond,
 }
 
+// Keep the per-profile timeout floors previously used only by scheduled scans.
+var timingTimeoutFloor = map[string]time.Duration{
+	"":                 15 * time.Minute,
+	timingParanoid:     time.Hour,
+	timingSneaky:       15 * time.Minute,
+	timingPolite:       30 * time.Minute,
+	timingNormal:       15 * time.Minute,
+	scanTypeAggressive: 10 * time.Minute,
+	timingInsane:       5 * time.Minute,
+}
+
+// Nmap's cap on retransmissions varies by timing template. A profile can
+// override it with --max-retries, including zero.
+const defaultMaxRetries = 10
+
+var timingMaxRetries = map[string]int{scanTypeAggressive: 6, timingInsane: 2}
+
 // pacedTimeout raises base so a scan whose probes are spaced out by its
 // timing template or scan delay can finish: the slow templates send probes
-// one at a time, so the scan needs about interval × ports × targets.
+// one at a time, so budget for the initial probe and possible retransmissions.
 func pacedTimeout(cfg *ScanConfig, base int) int {
 	interval := timingProbeDelay[cfg.Timing]
 	if cfg.ScanDelay > interval {
@@ -71,9 +91,16 @@ func pacedTimeout(cfg *ScanConfig, base int) int {
 	if ports <= 0 {
 		ports = nmapDefaultPortCount
 	}
+	retries, configured := timingMaxRetries[cfg.Timing]
+	if !configured {
+		retries = defaultMaxRetries
+	}
+	if cfg.MaxRetries != nil && *cfg.MaxRetries >= 0 {
+		retries = *cfg.MaxRetries
+	}
 	targets := max(len(cfg.Targets), 1)
-	paced := base + int(interval.Seconds()*float64(ports*targets))
-	return max(base, min(paced, maxPacedTimeoutSeconds))
+	paced := float64(base) + interval.Seconds()*float64(ports)*float64(targets)*(float64(retries)+1)
+	return max(base, int(min(paced, maxPacedTimeoutSeconds)))
 }
 
 // applyRunOptions copies a scan's profile run options onto cfg.

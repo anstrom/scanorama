@@ -13,9 +13,20 @@ import (
 
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/profiles"
+	"github.com/anstrom/scanorama/internal/scanning"
 )
 
 const tunedProfileOptions = `{"os_detection": true, "service_detection": true, "max_retries": 2}`
+
+func TestProfileScanConfig_PreservesTimeoutFloorWithoutRunOptions(t *testing.T) {
+	profile := &db.ScanProfile{ID: "plain", Ports: "22,80", ScanType: "connect"}
+	cfg := ProfileScanConfig(profile, "192.0.2.10")
+	stored := scanning.ConfigFromScan(&db.Scan{
+		Targets: []string{"192.0.2.10"}, Ports: profile.Ports, ScanType: profile.ScanType, ProfileID: &profile.ID,
+	}, "")
+	assert.Equal(t, 900, cfg.TimeoutSec)
+	assert.Equal(t, cfg.TimeoutSec, stored.TimeoutSec)
+}
 
 func TestProfileScanConfig_AppliesEveryProfileField(t *testing.T) {
 	cfg := ProfileScanConfig(&db.ScanProfile{
