@@ -394,6 +394,8 @@ panasonic-air-conditioners:
   hostnames: ["panasonic-ac"]
 parallels:
   keywords: ["parallels"]
+plejd-gateway:
+  hostnames: ["plejd-gateway"]
 plex:
   ports: ["32400/tcp"]
   hostnames: ["plex"]

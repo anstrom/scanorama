@@ -74,9 +74,9 @@ func hostnameRules() []PatternRule {
 		{b + `ds[0-9]{3,4}`, Weights{NAS: 40}},
 		{b + `(?:fw|firewall|pfsense|opnsense|fortigate|sonicwall)` + e, Weights{Firewall: 45}},
 		{b + `(?:router|edgerouter|mikrotik|fritz)` + e, Weights{Router: 40}},
-		// Smart-home hubs call themselves a gateway too ("gw-D8E7",
-		// "Plejd-Gateway"), so this stays below Threshold: a router needs 15
-		// more points, such as DHCP, both DNS ports or a router OS match.
+		// Smart-home hubs call themselves a gateway too ("gw-D8E7"), so this
+		// stays below Threshold: a router needs 15 more points, such as DHCP,
+		// both DNS ports or a router OS match.
 		{b + `(?:gateway|gw)` + e, Weights{Router: 25}},
 		// UniFi gateways: the console's default name "unifi", and the UDM, UCG
 		// and UXG models. UniFi access points and switches have their own
@@ -97,8 +97,9 @@ func hostnameRules() []PatternRule {
 		// Devialet speakers name themselves Phantom108dB-<serial>, Phantom-...
 		// or Devialet-....
 		{b + `(?:devialet|phantom)` + e, Weights{TVMedia: 50}},
+		// "Plejd-Gateway" is the default name of Plejd's lighting gateway.
 		{`homeassistant|home-assistant|google-?home|shelly|tasmota|esphome|smartthings|` +
-			b + `(?:echo|alexa|nest|hue|hass|tuya|sonoff|wemo|homey)` + e, Weights{SmartHome: 45}},
+			b + `(?:echo|alexa|nest|hue|hass|tuya|sonoff|wemo|homey|plejd)` + e, Weights{SmartHome: 45}},
 		// Appliances. Home Connect devices are named <BRAND>-<model>-<hex>
 		// ("GAGGENAU-RB472305-68A40E8C1865") and Miele devices Miele-<id>. Brand
 		// names are defaults at 45; the kind of appliance scores more.

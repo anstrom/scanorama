@@ -1026,7 +1026,9 @@ func TestClassify_GatewayHostnames(t *testing.T) {
 	}{
 		{"numbered hub", with(linux, "gateway-2026-6918-8097", https), Unknown},
 		{"MAC-suffixed hub", with(linux, "gw-D8E7", https), Unknown},
-		{"vendor gateway", with(linux, "Plejd-Gateway", https), Unknown},
+		{"unlisted vendor gateway", with(linux, "Example-Gateway", https), Unknown},
+		{"Plejd lighting gateway", with(linux, "Plejd-Gateway", https), SmartHome},
+		{"Plejd name on a DNS server", with(Signals{}, "Plejd-Gateway", dnsTCP, dnsUDP), Router},
 		{"gateway with one DNS port", with(Signals{}, "gateway", dnsTCP), Unknown},
 		{"gateway serving DNS", with(Signals{}, "gateway", dnsTCP, dnsUDP), Router},
 		{"gateway serving DHCP", with(Signals{}, "gateway", udp(67)), Router},
