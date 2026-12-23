@@ -305,15 +305,22 @@ func (r *GroupRepository) RemoveHostsFromGroup(
 	return rowsAffected(result, "remove hosts from group")
 }
 
-// GetGroupMembers returns a paginated list of hosts in the group.
+// GetGroupMembers filters hosts by IP or hostname before paginating a group.
 func (r *GroupRepository) GetGroupMembers(
-	ctx context.Context, groupID uuid.UUID, offset, limit int,
+	ctx context.Context, groupID uuid.UUID, offset, limit int, search string,
 ) ([]*Host, int64, error) {
-	// Get total count.
+	pattern := ""
+	if search != "" {
+		pattern = containsPattern(search)
+	}
+	const matchingMembers = `
+		FROM hosts h
+		JOIN host_group_members hgm ON h.id = hgm.host_id
+		WHERE hgm.group_id = $1 AND ($2 = '' OR host(h.ip_address) ILIKE $2 OR h.hostname ILIKE $2)
+	`
 	var total int64
 	err := r.db.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM host_group_members WHERE group_id = $1`,
-		groupID,
+		`SELECT COUNT(*) `+matchingMembers, groupID, pattern,
 	).Scan(&total)
 	if err != nil {
 		return nil, 0, sanitizeDBError("count group members", err)
@@ -352,13 +359,11 @@ func (r *GroupRepository) GetGroupMembers(
 			h.previous_status,
 			h.timeout_count,
 			h.tags
-		FROM hosts h
-		JOIN host_group_members hgm ON h.id = hgm.host_id
-		WHERE hgm.group_id = $1
-		ORDER BY h.ip_address
-		LIMIT $2 OFFSET $3
+		` + matchingMembers + `
+		ORDER BY h.ip_address, h.id
+		LIMIT $3 OFFSET $4
 	`
-	rows, err := r.db.QueryContext(ctx, query, groupID, limit, offset)
+	rows, err := r.db.QueryContext(ctx, query, groupID, pattern, limit, offset)
 	if err != nil {
 		return nil, 0, sanitizeDBError("list group members", err)
 	}
@@ -368,7 +373,7 @@ func (r *GroupRepository) GetGroupMembers(
 		}
 	}()
 
-	var hosts []*Host
+	hosts := make([]*Host, 0)
 	for rows.Next() {
 		host, err := scanGroupMemberRow(rows)
 		if err != nil {

@@ -184,7 +184,9 @@ type GroupServicer interface {
 	DeleteGroup(ctx context.Context, id uuid.UUID) error
 	AddHostsToGroup(ctx context.Context, groupID uuid.UUID, hostIDs []uuid.UUID) (int64, error)
 	RemoveHostsFromGroup(ctx context.Context, groupID uuid.UUID, hostIDs []uuid.UUID) (int64, error)
-	GetGroupMembers(ctx context.Context, groupID uuid.UUID, offset, limit int) ([]*db.Host, int64, error)
+	GetGroupMembers(
+		ctx context.Context, groupID uuid.UUID, offset, limit int, search string,
+	) ([]*db.Host, int64, error)
 }
 
 // AlertServicer is the service-level interface consumed by AlertHandler.

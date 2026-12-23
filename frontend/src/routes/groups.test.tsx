@@ -25,8 +25,11 @@ vi.mock("../components", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../components")>();
   return {
     ...actual,
-    PaginationBar: ({ page, totalPages }: { page: number; totalPages: number }) => (
-      <div>{`Page ${page} of ${totalPages}`}</div>
+    PaginationBar: ({ page, totalPages, onNext }: { page: number; totalPages: number; onNext: () => void }) => (
+      <div>
+        {`Page ${page} of ${totalPages}`}
+        <button onClick={onNext}>Next page</button>
+      </div>
     ),
   };
 });
@@ -237,6 +240,70 @@ describe("GroupsPage — detail panel", () => {
     await userEvent.click(screen.getByText("Production").closest("tr")!);
     const panel = screen.getByRole("dialog", { name: /group details/i });
     expect(within(panel).getByText("No members in this group.")).toBeInTheDocument();
+  });
+
+  it("asks the API to search the full membership from page one", async () => {
+    const remote = { ...mockMembers[0], id: "later", ip_address: "192.0.2.90", hostname: "switch-later" };
+    mockUseGroupMembers.mockImplementation((_id, params) => makeUseGroupMembersResult({
+      data: {
+        data: params?.search === "switch-later" ? [remote] : mockMembers,
+        pagination: { total_pages: 2, total: 11 },
+      },
+    }));
+    render(<GroupsPage />);
+    await userEvent.click(screen.getByText("Production").closest("tr")!);
+    const panel = within(screen.getByRole("dialog", { name: /group details/i }));
+    await userEvent.click(panel.getByRole("button", { name: /next page/i }));
+    await userEvent.type(panel.getByRole("textbox", { name: "Search members" }), "switch-later");
+    expect(mockUseGroupMembers).toHaveBeenCalledWith(expect.any(String), {
+      page: 1, page_size: 10, search: "switch-later",
+    });
+    expect(panel.getByText("192.0.2.90")).toBeInTheDocument();
+  });
+
+  it("waits for fresh membership data before clamping a cached page", async () => {
+    const last = { ...mockMembers[0], id: "last", ip_address: "192.0.2.90" };
+    let refetching = true;
+    mockUseGroupMembers.mockImplementation((_id, params) => {
+      const fetchingPageTwo = params?.page === 2 && refetching;
+      return makeUseGroupMembersResult({
+        isFetching: fetchingPageTwo,
+        data: {
+          data: params?.page === 2 ? (fetchingPageTwo ? [] : [last]) : mockMembers,
+          pagination: { total_pages: fetchingPageTwo ? 1 : 2, total: fetchingPageTwo ? 10 : 11 },
+        },
+      });
+    });
+    const view = render(<GroupsPage />);
+    await userEvent.click(screen.getByText("Production").closest("tr")!);
+    const panel = within(screen.getByRole("dialog", { name: /group details/i }));
+    await userEvent.click(panel.getByRole("button", { name: /next page/i }));
+    expect(mockUseGroupMembers).toHaveBeenLastCalledWith("g1", { page: 2, page_size: 10 });
+    expect(panel.queryByText("No members in this group.")).not.toBeInTheDocument();
+    refetching = false;
+    view.rerender(<GroupsPage />);
+    expect(panel.getByText("192.0.2.90")).toBeInTheDocument();
+  });
+
+  it("returns to the last available page after removing its last member", async () => {
+    let removed = false;
+    const last = { ...mockMembers[0], id: "last", ip_address: "192.0.2.90" };
+    mockUseGroupMembers.mockImplementation((_id, params) => makeUseGroupMembersResult({
+      data: {
+        data: params?.page === 2 ? (removed ? [] : [last]) : mockMembers,
+        pagination: { total_pages: removed ? 1 : 2, total: removed ? 10 : 11 },
+      },
+    }));
+    const view = render(<GroupsPage />);
+    await userEvent.click(screen.getByText("Production").closest("tr")!);
+    const panel = within(screen.getByRole("dialog", { name: /group details/i }));
+    await userEvent.click(panel.getByRole("button", { name: /next page/i }));
+    expect(panel.getByText("192.0.2.90")).toBeInTheDocument();
+    await userEvent.click(panel.getByRole("button", { name: "Remove 192.0.2.90 from group" }));
+    removed = true;
+    view.rerender(<GroupsPage />);
+    expect(mockUseGroupMembers).toHaveBeenLastCalledWith(expect.any(String), { page: 1, page_size: 10 });
+    expect(panel.getByText("192.168.1.1")).toBeInTheDocument();
   });
 
   it("shows 'Delete group' in panel footer", async () => {

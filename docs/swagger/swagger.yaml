@@ -6276,6 +6276,10 @@ paths:
         maximum: 100
         name: page_size
         type: integer
+      - description: Substring of a member hostname or IP address
+        in: query
+        name: search
+        type: string
       produces:
       - application/json
       responses:

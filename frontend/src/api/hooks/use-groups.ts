@@ -58,11 +58,12 @@ export function useGroup(id: string | undefined) {
 
 export function useGroupMembers(
   id: string | undefined,
-  params: { page?: number; page_size?: number } = {},
+  params: { page?: number; page_size?: number; search?: string } = {},
 ) {
   const qs = new URLSearchParams();
   if (params.page) qs.set("page", String(params.page));
   if (params.page_size) qs.set("page_size", String(params.page_size));
+  if (params.search) qs.set("search", params.search);
   const query = qs.toString();
   return useQuery({
     queryKey: ["groups", id, "members", params],

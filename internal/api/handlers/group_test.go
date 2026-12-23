@@ -355,7 +355,7 @@ func TestListGroupMembers_ReturnsPaginatedHosts(t *testing.T) {
 
 	// page=1, page_size=10 → offset=0, limit=10
 	svc.EXPECT().
-		GetGroupMembers(gomock.Any(), groupID, 0, 10).
+		GetGroupMembers(gomock.Any(), groupID, 0, 10, "").
 		Return([]*db.Host{host1, host2}, int64(2), nil)
 
 	r := newGroupRouter(h)
@@ -381,6 +381,21 @@ func TestListGroupMembers_ReturnsPaginatedHosts(t *testing.T) {
 	assert.Contains(t, ips, "10.0.0.11")
 }
 
+func TestListGroupMembers_PassesSearchAndOffset(t *testing.T) {
+	h, svc, ctrl := newGroupHandlerWithMock(t)
+	defer ctrl.Finish()
+
+	groupID := uuid.New()
+	svc.EXPECT().GetGroupMembers(gomock.Any(), groupID, 10, 10, "switch").
+		Return(nil, int64(0), nil)
+
+	path := fmt.Sprintf("/groups/%s/hosts?page=2&page_size=10&search=%%20switch%%20", groupID)
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	w := httptest.NewRecorder()
+	newGroupRouter(h).ServeHTTP(w, req)
+	assert.Equal(t, http.StatusOK, w.Code)
+}
+
 func TestListGroupMembers_InvalidUUID(t *testing.T) {
 	h, _, ctrl := newGroupHandlerWithMock(t)
 	defer ctrl.Finish()
@@ -399,7 +414,7 @@ func TestListGroupMembers_EmptyGroupIsArray(t *testing.T) {
 
 	groupID := uuid.New()
 	svc.EXPECT().
-		GetGroupMembers(gomock.Any(), groupID, gomock.Any(), gomock.Any()).
+		GetGroupMembers(gomock.Any(), groupID, gomock.Any(), gomock.Any(), "").
 		Return([]*db.Host{}, int64(0), nil)
 
 	req := httptest.NewRequest(http.MethodGet, "/groups/"+groupID.String()+"/hosts", nil)
@@ -420,7 +435,7 @@ func TestListGroupMembers_GroupNotFound(t *testing.T) {
 
 	groupID := uuid.New()
 	svc.EXPECT().
-		GetGroupMembers(gomock.Any(), groupID, gomock.Any(), gomock.Any()).
+		GetGroupMembers(gomock.Any(), groupID, gomock.Any(), gomock.Any(), "").
 		Return(nil, int64(0), apierrors.ErrNotFoundWithID("group", groupID.String()))
 
 	req := httptest.NewRequest(http.MethodGet, "/groups/"+groupID.String()+"/hosts", nil)
@@ -613,7 +628,7 @@ func TestListGroupMembers_ServiceError(t *testing.T) {
 	defer ctrl.Finish()
 
 	id := uuid.New()
-	mock.EXPECT().GetGroupMembers(gomock.Any(), id, gomock.Any(), gomock.Any()).
+	mock.EXPECT().GetGroupMembers(gomock.Any(), id, gomock.Any(), gomock.Any(), "").
 		Return(nil, int64(0), fmt.Errorf("db timeout"))
 
 	req := httptest.NewRequest(http.MethodGet, "/groups/"+id.String()+"/hosts", nil)

@@ -198,9 +198,9 @@ func (c *MockGroupServicerGetGroupCall) DoAndReturn(f func(context.Context, uuid
 }
 
 // GetGroupMembers mocks base method.
-func (m *MockGroupServicer) GetGroupMembers(ctx context.Context, groupID uuid.UUID, offset, limit int) ([]*db.Host, int64, error) {
+func (m *MockGroupServicer) GetGroupMembers(ctx context.Context, groupID uuid.UUID, offset, limit int, search string) ([]*db.Host, int64, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "GetGroupMembers", ctx, groupID, offset, limit)
+	ret := m.ctrl.Call(m, "GetGroupMembers", ctx, groupID, offset, limit, search)
 	ret0, _ := ret[0].([]*db.Host)
 	ret1, _ := ret[1].(int64)
 	ret2, _ := ret[2].(error)
@@ -208,9 +208,9 @@ func (m *MockGroupServicer) GetGroupMembers(ctx context.Context, groupID uuid.UU
 }
 
 // GetGroupMembers indicates an expected call of GetGroupMembers.
-func (mr *MockGroupServicerMockRecorder) GetGroupMembers(ctx, groupID, offset, limit any) *MockGroupServicerGetGroupMembersCall {
+func (mr *MockGroupServicerMockRecorder) GetGroupMembers(ctx, groupID, offset, limit, search any) *MockGroupServicerGetGroupMembersCall {
 	mr.mock.ctrl.T.Helper()
-	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetGroupMembers", reflect.TypeOf((*MockGroupServicer)(nil).GetGroupMembers), ctx, groupID, offset, limit)
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetGroupMembers", reflect.TypeOf((*MockGroupServicer)(nil).GetGroupMembers), ctx, groupID, offset, limit, search)
 	return &MockGroupServicerGetGroupMembersCall{Call: call}
 }
 
@@ -226,13 +226,13 @@ func (c *MockGroupServicerGetGroupMembersCall) Return(arg0 []*db.Host, arg1 int6
 }
 
 // Do rewrite *gomock.Call.Do
-func (c *MockGroupServicerGetGroupMembersCall) Do(f func(context.Context, uuid.UUID, int, int) ([]*db.Host, int64, error)) *MockGroupServicerGetGroupMembersCall {
+func (c *MockGroupServicerGetGroupMembersCall) Do(f func(context.Context, uuid.UUID, int, int, string) ([]*db.Host, int64, error)) *MockGroupServicerGetGroupMembersCall {
 	c.Call = c.Call.Do(f)
 	return c
 }
 
 // DoAndReturn rewrite *gomock.Call.DoAndReturn
-func (c *MockGroupServicerGetGroupMembersCall) DoAndReturn(f func(context.Context, uuid.UUID, int, int) ([]*db.Host, int64, error)) *MockGroupServicerGetGroupMembersCall {
+func (c *MockGroupServicerGetGroupMembersCall) DoAndReturn(f func(context.Context, uuid.UUID, int, int, string) ([]*db.Host, int64, error)) *MockGroupServicerGetGroupMembersCall {
 	c.Call = c.Call.DoAndReturn(f)
 	return c
 }
