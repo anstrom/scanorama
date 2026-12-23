@@ -661,7 +661,7 @@ The `daemon stop` command sends `SIGTERM` and waits up to 30 seconds. If the dae
 ```
 /etc/scanorama/
   config.yaml          # main configuration (chmod 640, owned by scanorama)
-  env                  # optional EnvironmentFile for secrets (chmod 600, owned by root)
+  env                  # systemd EnvironmentFile with SCANORAMA_SECRET_KEY (root, mode 0600)
   tls/
     server.crt
     server.key
