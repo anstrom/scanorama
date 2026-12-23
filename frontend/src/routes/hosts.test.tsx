@@ -1599,6 +1599,38 @@ describe("HostsPage", () => {
       );
     });
 
+    it("keeps following a pending scan while an older history page is shown", async () => {
+      const page = (n: number, status: string) =>
+        ({
+          data: {
+            data: [
+              {
+                id: `scan-${n}`,
+                name: `Scan on page ${n}`,
+                scan_type: "connect",
+                status,
+                targets: ["192.168.1.1"],
+                created_at: new Date().toISOString(),
+              },
+            ],
+            pagination: { page: n, page_size: 5, total_items: 6, total_pages: 2 },
+          },
+          isLoading: false,
+        }) as unknown as ReturnType<typeof useHostScans>;
+      mockUseHostScans.mockImplementation((_id, params) =>
+        params?.page === 2 ? page(2, "completed") : page(1, "running"),
+      );
+
+      await openPanel();
+      await userEvent.click(screen.getByRole("button", { name: "Next →" }));
+
+      expect(mockUseHostScans).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({ page: 2 }),
+      );
+      expect(vi.mocked(useHostScanRefresh)).toHaveBeenLastCalledWith(expect.any(String), true);
+    });
+
     it("does not poll when none of the host's scans is pending", async () => {
       await openPanel();
       const calls = vi.mocked(useHostScanRefresh).mock.calls;

@@ -106,14 +106,14 @@ describe("useHostScanRefresh", () => {
     expect(predicate({ queryKey: ["hosts", HOST, "scans", {}] })).toBe(false);
   });
 
-  it("polls the host while a scan is pending", () => {
+  it("polls only the scan history while a scan is pending", () => {
     const { keys } = setup(HOST, true);
 
     act(() => vi.advanceTimersByTime(PENDING_SCAN_POLL_MS * 2));
 
     expect(keys()).toEqual([
-      ["hosts", HOST],
-      ["hosts", HOST],
+      ["hosts", HOST, "scans"],
+      ["hosts", HOST, "scans"],
     ]);
   });
 
@@ -142,7 +142,62 @@ describe("useHostScanRefresh", () => {
     act(() => vi.advanceTimersByTime(PENDING_SCAN_POLL_MS));
 
     expect(mockOn).not.toHaveBeenCalled();
-    expect(keys()).toEqual([["hosts", HOST]]);
+    expect(keys()).toEqual([["hosts", HOST, "scans"]]);
+  });
+
+  it("refetches the host once when polling sees the scan finish", () => {
+    mockManager = null;
+    let pending = true;
+    const { rerender, queryClient } = renderHookWithQuery(() =>
+      useHostScanRefresh(HOST, pending),
+    );
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+
+    pending = false;
+    rerender();
+    rerender();
+    act(() => vi.advanceTimersByTime(PENDING_SCAN_POLL_MS * 2));
+
+    const keys = invalidate.mock.calls.map((c) => c[0]?.queryKey);
+    expect(keys).toEqual([["hosts", HOST]]);
+  });
+
+  it("does not refresh again when a WebSocket refresh shows the scan finished", () => {
+    let pending = true;
+    const { rerender, queryClient } = renderHookWithQuery(() =>
+      useHostScanRefresh(HOST, pending),
+    );
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+    const keys = () => invalidate.mock.calls.map((c) => c[0]?.queryKey);
+
+    act(() => scanHandler()({ data: { scan_id: "s1", status: "completed" } }));
+    act(() => vi.advanceTimersByTime(HOST_REFRESH_DELAY_MS));
+    pending = false;
+    rerender();
+    expect(keys()).toEqual([["hosts", HOST], ["hosts"]]);
+
+    // A later scan whose event is missed is still picked up by polling.
+    pending = true;
+    rerender();
+    act(() => vi.advanceTimersByTime(PENDING_SCAN_POLL_MS));
+    pending = false;
+    rerender();
+    expect(keys().slice(2)).toEqual([["hosts", HOST, "scans"], ["hosts", HOST]]);
+  });
+
+  it("does not take another host's scan for this one finishing", () => {
+    let host = HOST;
+    let pending = true;
+    const { rerender, queryClient } = renderHookWithQuery(() =>
+      useHostScanRefresh(host, pending),
+    );
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+
+    host = "host-2";
+    pending = false;
+    rerender();
+
+    expect(invalidate).not.toHaveBeenCalled();
   });
 
   it("does nothing without a host id", () => {
