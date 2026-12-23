@@ -53,6 +53,13 @@
       "enabled": false
     },
     {
+      "description": "Same EALLOWREMOTE failure as tailwind above: refreshing this lockfile fetches @tailwindcss/oxide-wasm32-wasi, so the PR always fails renovate/artifacts. Refresh by hand with npm update --prefix frontend --min-release-age=3. Remove when #1117 is done.",
+      "matchManagers": ["npm"],
+      "matchUpdateTypes": ["lockFileMaintenance"],
+      "matchFileNames": ["frontend/package.json"],
+      "enabled": false
+    },
+    {
       "matchManagers": ["github-actions"],
       "groupName": "GitHub Actions",
       "labels": ["dependencies", "github-actions"]
