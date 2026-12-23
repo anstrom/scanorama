@@ -9,7 +9,6 @@ import { AddNetworkModal } from "../components/add-network-modal";
 import { Button } from "../components/button";
 import { CreateDiscoveryModal } from "../components/create-discovery-modal";
 import { RunScanModal } from "../components/run-scan-modal";
-import { ScanDetailPanel } from "../components/scan-detail-panel";
 import { Skeleton } from "../components/skeleton";
 import { useHomeRefresh } from "../hooks/use-home-refresh";
 import { staleHostsFilter } from "../lib/filter-expr";
@@ -23,6 +22,7 @@ import { HomeFooter } from "./home/home-footer";
 import { newHostsSearch } from "./home/host-links";
 import { LoadError } from "./home/parts";
 import { plural } from "./home/text";
+import { ScanPanel } from "./home/scan-panel";
 import { ScansSection, type ScanResponse } from "./home/scans-section";
 
 type Dialog = "scan" | "network" | "discovery";
@@ -273,8 +273,8 @@ export function HomePage() {
       </div>
 
       {selectedScan && (
-        <ScanDetailPanel
-          scan={selectedScan}
+        <ScanPanel
+          chosen={selectedScan}
           onClose={() => setSelectedScan(null)}
           onScanAgain={scanAgain}
         />
