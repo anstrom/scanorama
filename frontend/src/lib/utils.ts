@@ -122,10 +122,12 @@ export function describeCron(expr: string): string {
   const step = (v: string) => /^\*\/([1-9]\d*)$/.exec(v)?.[1];
   const plural = (n: string, unit: string) =>
     n === "1" ? `Every ${unit}` : `Every ${n} ${unit}s`;
-  if (step(min) && [hr, dom, month, dow].every(allStar))
-    return plural(step(min)!, "minute");
-  if (min === "0" && step(hr) && [dom, month, dow].every(allStar))
-    return plural(step(hr)!, "hour");
+  const minuteStep = step(min);
+  const hourStep = step(hr);
+  if (minuteStep && 60 % Number(minuteStep) === 0 && [hr, dom, month, dow].every(allStar))
+    return plural(minuteStep, "minute");
+  if (min === "0" && hourStep && 24 % Number(hourStep) === 0 && [dom, month, dow].every(allStar))
+    return plural(hourStep, "hour");
 
   if ([min, hr, dom, month, dow].every(allStar)) return "Every minute";
   if (allStar(min) && [hr, dom, month, dow].every(allStar))
@@ -135,16 +137,10 @@ export function describeCron(expr: string): string {
     return `Every day at ${timeStr(hr, "0")}`;
   if (num(min) && num(hr) && [dom, month, dow].every(allStar))
     return `Every day at ${timeStr(hr, min)}`;
-  if (!allStar(min) && allStar(hr) && [dom, month, dow].every(allStar))
+  if (num(min) && allStar(hr) && [dom, month, dow].every(allStar))
     return `Every hour at :${min.padStart(2, "0")}`;
-  if (!allStar(dow) && /^\d$/.test(dow) && [dom, month].every(allStar)) {
-    const day = DAYS[parseInt(dow)] ?? dow;
-    if (!allStar(hr) && !allStar(min))
-      return `Every ${day} at ${timeStr(hr, min)}`;
-    if (!allStar(hr) && allStar(min))
-      return `Every ${day} at ${timeStr(hr, "0")}`;
-    return `Every ${day}`;
-  }
+  if (/^[0-6]$/.test(dow) && num(hr) && num(min) && [dom, month].every(allStar))
+    return `Every ${DAYS[Number(dow)]} at ${timeStr(hr, min)}`;
   return expr;
 }
 
