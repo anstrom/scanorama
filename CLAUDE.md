@@ -133,7 +133,11 @@ If either test suite is red, fix before pushing — CI round-trip is 2–3 min.
 
 - Every PR body must include `Closes #NNN` or `Fixes #NNN` (links to the issue and auto-closes it on merge)
 - Use `Mentions #NNN` when the PR is related to but does not close the issue
-- Merge strategy: always `gh pr merge --rebase` — never squash unless explicitly asked
+- Merge strategy: always `gh pr merge --rebase --delete-branch` — never squash unless explicitly asked
+- Delete the branch on merge, on GitHub and locally. Remove its worktree first: git refuses to delete a
+  checked-out branch. If the merge left the local branch behind, run `git branch -d` before
+  `git fetch --prune`: rebase merging leaves it unmerged into `main`, so `-d` accepts it only while its
+  upstream `origin/<branch>` exists. If `-d` refuses, ask before removing it any other way
 - Update the PR title and body with `gh pr edit` after any significant change to the branch
 - Run `/review-pr` on every implementation — see **Code Review**
 
