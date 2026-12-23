@@ -1,7 +1,7 @@
 import { waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHookWithQuery } from "../../test/utils";
-import { useHealth, useVersion, useStatus } from "./use-system";
+import { useHealth, useVersion, useStatus, useSNMPCredentialWarnings } from "./use-system";
 
 vi.mock("../client", () => ({
   api: {
@@ -252,5 +252,22 @@ describe("useStatus", () => {
 
     const cached = queryClient.getQueryData(["status"]);
     expect(cached).toBeDefined();
+  });
+});
+
+describe("useSNMPCredentialWarnings", () => {
+  it("returns only credentials needing repair", async () => {
+    const bad = { id: "bad", credential_error: "Re-enter the credential" };
+    mockGet.mockResolvedValue(ok({ credentials: [{ id: "good" }, bad] }));
+    const { result } = renderHookWithQuery(useSNMPCredentialWarnings);
+    expect(result.current.isLoading).toBe(true);
+    await waitFor(() => expect(result.current.data).toEqual([bad]));
+    expect(mockGet).toHaveBeenCalledWith("/admin/snmp/credentials");
+  });
+
+  it("reports a failed check", async () => {
+    mockGet.mockResolvedValue(fail());
+    const { result } = renderHookWithQuery(useSNMPCredentialWarnings);
+    await waitFor(() => expect(result.current.isError).toBe(true));
   });
 });

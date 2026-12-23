@@ -236,7 +236,7 @@ export function DNSZonesSection() {
                         aria-label={`View records of ${zone.name ?? zone.zone_name ?? "zone"}`}
                         // The label replaces the button's content, the error included.
                         aria-describedby={
-                          zone.last_error ? `${errorIdPrefix}-${zone.id}` : undefined
+                          zone.credential_error || zone.last_error ? `${errorIdPrefix}-${zone.id}` : undefined
                         }
                         className="inline-flex items-center gap-1.5 max-w-full text-left hover:text-accent focus:outline-none focus-visible:underline cursor-pointer"
                       >

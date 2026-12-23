@@ -138,10 +138,11 @@ export function DNSZoneModal({ zone, onClose }: DNSZoneModalProps) {
   }
 
   const secretLabel = azure ? "Client secret" : "TSIG secret";
+  const storedHint = !azure && form.tsigName.trim() === ""
+    ? "Secret stored — it is cleared when the zone has no TSIG key name."
+    : "Secret stored — leave blank to keep.";
   const secretHint = keepsStoredSecret
-    ? !azure && form.tsigName.trim() === ""
-      ? "Secret stored — it is cleared when the zone has no TSIG key name."
-      : "Secret stored — leave blank to keep."
+    ? zone.credential_error || storedHint
     : azure
       ? "The service principal's client secret. It is stored encrypted and never shown again."
       : "The base64 TSIG key. It is stored encrypted and never shown again.";

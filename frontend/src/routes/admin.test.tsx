@@ -33,6 +33,7 @@ vi.mock("../lib/ws", () => ({
 
 vi.mock("../api/hooks/use-system", () => ({
   useAdminStatus: vi.fn(),
+  useSNMPCredentialWarnings: vi.fn(),
   useWorkers: vi.fn(),
   useVersion: vi.fn(),
   useLogs: vi.fn(),
@@ -56,6 +57,7 @@ vi.mock("../api/hooks/use-webhooks", async (importOriginal) => ({
 
 import {
   useAdminStatus,
+  useSNMPCredentialWarnings,
   useWorkers,
   useVersion,
   useLogs,
@@ -98,6 +100,7 @@ beforeEach(() => {
   // Auth off: no role, and the session check has answered.
   resetAuthForTests();
   markSessionKnown();
+  vi.mocked(useSNMPCredentialWarnings).mockReturnValue({ data: [] } as any);
   vi.mocked(useSessions).mockReturnValue({
     data: [],
     isLoading: false,
@@ -522,6 +525,7 @@ describe("AdminPage per role", () => {
       expect(screen.queryByText("Webhooks")).toBeNull();
       expect(useSessions).not.toHaveBeenCalled();
       expect(useWebhooks).not.toHaveBeenCalled();
+      expect(useSNMPCredentialWarnings).not.toHaveBeenCalled();
       expect(mockUseLogs).not.toHaveBeenCalled();
     },
   );
@@ -532,5 +536,27 @@ describe("AdminPage per role", () => {
     expect(screen.queryByText("Log Viewer")).toBeNull();
     expect(screen.queryByText("Webhooks")).toBeNull();
     expect(useWebhooks).not.toHaveBeenCalled();
+  });
+});
+
+describe("SNMP credential warnings", () => {
+  it("identifies the affected scope and how to re-enter credentials", () => {
+    vi.mocked(useSNMPCredentialWarnings).mockReturnValue({
+      data: [{ id: "id", version: "v2c", credential_error: "Re-enter the credential" }],
+    } as any);
+    render(<AdminPage />);
+    expect(screen.getByRole("alert")).toHaveTextContent("Global (v2c) — Re-enter the credential");
+    expect(screen.getByText("PUT /api/v1/admin/snmp/credentials")).toBeInTheDocument();
+  });
+
+  it("shows no warning for healthy credentials", () => {
+    render(<AdminPage />);
+    expect(screen.queryByText("SNMP credentials")).toBeNull();
+  });
+
+  it("reports an unavailable credential check", () => {
+    vi.mocked(useSNMPCredentialWarnings).mockReturnValue({ isError: true } as any);
+    render(<AdminPage />);
+    expect(screen.getByText(/Could not check stored SNMP/)).toBeInTheDocument();
   });
 });

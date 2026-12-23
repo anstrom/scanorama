@@ -239,6 +239,7 @@ export function DNSZoneDetailPanel({
   const canEdit = useCan("PUT", `/dns-zones/${zoneId}`);
   const canDelete = useCan("DELETE", `/dns-zones/${zoneId}`);
   const config = z.config ?? {};
+  const secretStatus = z.credential_error ? "Unreadable" : z.has_secret ? "Stored" : "Not set";
 
   function handleSyncResult(outcome: DNSZoneSyncOutcome) {
     if (outcome.ok) {
@@ -401,6 +402,9 @@ export function DNSZoneDetailPanel({
               Settings
             </h3>
             <MetaRow label="Network scope" value={networkLabel} />
+            {z.credential_error && (
+              <p role="alert" className="text-xs text-danger">{z.credential_error}</p>
+            )}
             {isAzureProvider(z.provider) ? (
               <>
                 <MetaRow label="Tenant ID" value={<span className="font-mono">{config.tenant_id || "—"}</span>} />
@@ -410,7 +414,7 @@ export function DNSZoneDetailPanel({
                   value={<span className="font-mono">{config.subscription_id || "—"}</span>}
                 />
                 <MetaRow label="Resource group" value={config.resource_group || "—"} />
-                <MetaRow label="Client secret" value={z.has_secret ? "Stored" : "Not set"} />
+                <MetaRow label="Client secret" value={secretStatus} />
               </>
             ) : (
               <>
@@ -419,7 +423,7 @@ export function DNSZoneDetailPanel({
                 {config.tsig_name && (
                   <MetaRow label="TSIG algorithm" value={config.tsig_algorithm || "hmac-sha256"} />
                 )}
-                <MetaRow label="TSIG secret" value={z.has_secret ? "Stored" : "Not set"} />
+                <MetaRow label="TSIG secret" value={secretStatus} />
               </>
             )}
             <MetaRow label="Created" value={z.created_at ? formatAbsoluteTime(z.created_at) : "—"} />
