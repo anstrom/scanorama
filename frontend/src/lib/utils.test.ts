@@ -229,6 +229,18 @@ describe("describeCron steps", () => {
 });
 
 describe("describeCron", () => {
+  it.each([
+    "*/15 * * * 1",
+    "0 * * * 1",
+    "30 */2 * * 1",
+    "*/5 9 * * 1",
+    "0 9-17 * * 1",
+    "0,30 * * * *",
+    "*/45 * * * *",
+    "0 */5 * * *",
+  ])("keeps the cron expression when the frequency cannot be summarized (%s)", (expr) => {
+    expect(describeCron(expr)).toBe(expr);
+  });
   it('returns "Every minute" for "* * * * *"', () => {
     expect(describeCron("* * * * *")).toBe("Every minute");
   });
