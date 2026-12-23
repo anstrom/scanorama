@@ -88,6 +88,7 @@ export function useProfileRecommendations(enabled = true) {
     },
     enabled,
     staleTime: 120_000,
+    retry: false,
   });
 }
 

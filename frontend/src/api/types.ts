@@ -2823,7 +2823,7 @@ export interface paths {
         };
         /**
          * Get profile recommendations
-         * @description Returns profile suggestions grouped by detected OS family.
+         * @description Returns OS family profiles for hosts eligible for a default port expansion batch.
          */
         get: operations["getProfileRecommendations"];
         put?: never;
@@ -5187,6 +5187,7 @@ export interface components {
         "services.ProfileRecommendation": {
             /** @description the ScanStage.Stage value to use */
             action?: string;
+            /** @description eligible hosts, capped at DefaultBatchLimit */
             host_count?: number;
             os_family?: string;
             profile_id?: string;

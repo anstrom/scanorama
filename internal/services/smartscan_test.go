@@ -999,37 +999,97 @@ func TestGetProfileRecommendations_NilProfileManager_ReturnsEmpty(t *testing.T) 
 }
 
 func TestGetProfileRecommendations_DBError_ReturnsError(t *testing.T) {
-	database, mock := newSmartScanMockDB(t)
-	mock.ExpectQuery("SELECT os_family").
-		WillReturnError(fmt.Errorf("connection reset"))
-
-	// profileManager must be non-nil so the nil guard does not short-circuit.
+	dbErr := errors.New("connection reset")
 	svc := &SmartScanService{
-		database:       database,
-		smartRepo:      db.NewSmartScanRepository(database),
 		profileManager: &profiles.Manager{},
+		hostRepo: &mockSmartHostRepo{
+			listHostsFn: func(context.Context, *db.HostFilters, int, int) ([]*db.Host, int64, error) {
+				return nil, 0, dbErr
+			},
+		},
 	}
 	_, err := svc.GetProfileRecommendations(context.Background())
-	require.Error(t, err)
-	require.NoError(t, mock.ExpectationsWereMet())
+	require.ErrorIs(t, err, dbErr)
 }
 
 func TestGetProfileRecommendations_NoHosts_ReturnsEmpty(t *testing.T) {
-	database, mock := newSmartScanMockDB(t)
-	mock.ExpectQuery("SELECT os_family").
-		WillReturnRows(sqlmock.NewRows([]string{"os_family", "host_count"}))
-
-	// profileManager must be non-nil so the DB query runs.
 	svc := &SmartScanService{
-		database:       database,
-		smartRepo:      db.NewSmartScanRepository(database),
 		profileManager: &profiles.Manager{},
+		hostRepo: &mockSmartHostRepo{
+			listHostsFn: func(context.Context, *db.HostFilters, int, int) ([]*db.Host, int64, error) {
+				return []*db.Host{}, 0, nil
+			},
+		},
 	}
 	recs, err := svc.GetProfileRecommendations(context.Background())
 	require.NoError(t, err)
 	assert.NotNil(t, recs, "no hosts must return [] not nil")
 	assert.Empty(t, recs)
+}
+
+func TestGetProfileRecommendations_CountsOnlyQueueableHosts(t *testing.T) {
+	database, mock := newSmartScanMockDB(t)
+	eligible := hostUp("192.0.2.1")
+	eligible.OSFamily = strPtr("macOS")
+	legacy := hostUp("192.0.2.2")
+	legacy.OSFamily = strPtr("Mac OS X")
+	scanned := hostUp("192.0.2.3")
+	scanned.OSFamily = strPtr("Windows")
+	inFlight := hostUp("192.0.2.4")
+	inFlight.OSFamily = eligible.OSFamily
+	unnamed := hostUp("192.0.2.5")
+	unnamed.OSFamily, unnamed.Hostname = eligible.OSFamily, nil
+	excluded := hostUp("192.0.2.6")
+	excluded.OSFamily = eligible.OSFamily
+	_, excludedNet, err := net.ParseCIDR("192.0.2.6/32")
+	require.NoError(t, err)
+
+	svc := newTestService(false, false)
+	svc.profileManager = profiles.NewManager(database)
+	svc.hostRepo = &mockSmartHostRepo{
+		listHostsFn: func(_ context.Context, filters *db.HostFilters, offset, limit int) ([]*db.Host, int64, error) {
+			assert.Equal(t, "up", filters.Status)
+			assert.Zero(t, offset)
+			assert.Equal(t, maxBatchHostsQuery, limit)
+			hosts := []*db.Host{eligible, legacy, scanned, inFlight, unnamed, excluded}
+			return hosts, int64(len(hosts)), nil
+		},
+	}
+	svc.hasOpenPortsFn = func(_ context.Context, id uuid.UUID) (bool, error) {
+		return id == scanned.ID, nil
+	}
+	svc.inFlightFn = func(_ context.Context, name string) (bool, error) {
+		return name == smartScanName(inFlight.IPAddress.String(), stagePortExpansion), nil
+	}
+	svc.exclusionsFn = func(context.Context, []string) (db.ExclusionList, error) {
+		return db.ExclusionList{excludedNet}, nil
+	}
+	mock.ExpectQuery("FROM scan_profiles").WithArgs(`{"mac os x","macos","os x"}`).
+		WillReturnRows(sqlmock.NewRows([]string{
+			"id", "name", "description", "os_family", "os_pattern", "ports", "scan_type", "timing",
+			"scripts", "options", "priority", "built_in", "created_at", "updated_at",
+		}).AddRow(
+			"macos", "macOS Profile", "", "{macOS}", "{}", "22,80", "connect", "", "{}", []byte("{}"),
+			50, true, time.Now(), time.Now(),
+		))
+
+	recs, err := svc.GetProfileRecommendations(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, []ProfileRecommendation{{
+		OSFamily: "macOS", HostCount: 2, ProfileID: "macos", ProfileName: "macOS Profile", Action: stagePortExpansion,
+	}}, recs)
 	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestPortExpansionCounts_RespectsDefaultBatchLimit(t *testing.T) {
+	svc := newTestService(false, false)
+	hosts := make([]*db.Host, DefaultBatchLimit+1)
+	for i := range hosts {
+		hosts[i] = hostUp(fmt.Sprintf("192.0.2.%d", i+1))
+		hosts[i].OSFamily = strPtr("linux")
+	}
+	counts := svc.portExpansionCounts(context.Background(), hosts, nil)
+	assert.Equal(t, map[string]int{"linux": DefaultBatchLimit}, counts)
 }
 
 // ── PortListResolver integration ─────────────────────────────────────────────

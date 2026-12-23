@@ -9,6 +9,7 @@ import { useActiveHostCount } from "../api/hooks/use-hosts";
 import { useDiscoveryJobs, useDiscoveryDiff } from "../api/hooks/use-discovery";
 import { useStatsSummary } from "../api/hooks/use-dashboard";
 import { useExpiringCerts } from "../api/hooks/use-expiring-certs";
+import { getErrorMessage } from "../api/errors";
 import {
   useProfileRecommendations,
   useTriggerSmartScanBatch,
@@ -18,6 +19,7 @@ import { SystemInfoCard } from "../components/system-info-card";
 import { RecentScansTable } from "../components/recent-scans-table";
 import { ScanActivityChart } from "../components/scan-activity-chart";
 import { ScanDetailPanel, Skeleton } from "../components";
+import { useToast } from "../components/toast-provider";
 import { ActivityFeed } from "../components/activity-feed";
 import {
   Network,
@@ -557,14 +559,26 @@ function ExpiringCertsWidget() {
 // ── Profile recommendations widget ───────────────────────────────────────────
 
 function ProfileRecommendationsWidget() {
-  const { data: recs, isLoading } = useProfileRecommendations();
+  const { data, isLoading, isError } = useProfileRecommendations();
   const triggerBatch = useTriggerSmartScanBatch();
   const canQueue = useCan("POST", "/smart-scan/trigger-batch");
+  const { toast } = useToast();
+  const recs = (data ?? []).filter((rec) => (rec.host_count ?? 0) > 0);
 
-  if (!isLoading && (!recs || recs.length === 0)) return null;
+  if (!isLoading && !isError && recs.length === 0) return null;
 
   function queueForFamily(osFamily: string) {
-    triggerBatch.mutate({ os_family: osFamily, stage: "port_expansion" });
+    triggerBatch.mutate(
+      { os_family: osFamily, stage: "port_expansion" },
+      {
+        onSuccess: ({ queued = 0, skipped = 0 }) => {
+          const message = `Queued ${plural(queued, "scan")} for ${osFamily}. Skipped ${plural(skipped, "host")}.`;
+          if (queued > 0) toast.success(message);
+          else toast.error(message);
+        },
+        onError: (err) => toast.error(getErrorMessage(err, "Failed to queue scans.")),
+      },
+    );
   }
 
   return (
@@ -574,7 +588,7 @@ function ProfileRecommendationsWidget() {
         <p className="text-xs font-medium text-text-primary">
           Profile Recommendations
         </p>
-        {!isLoading && recs && (
+        {!isLoading && !isError && (
           <span className="ml-auto text-xs font-semibold tabular-nums px-1.5 py-0.5 rounded bg-accent/15 text-accent">
             {recs.length}
           </span>
@@ -585,16 +599,19 @@ function ProfileRecommendationsWidget() {
           <Skeleton className="h-4 w-full" />
           <Skeleton className="h-4 w-3/4" />
         </div>
+      ) : isError ? (
+        <p role="alert" className="text-xs text-danger">
+          Could not load profile recommendations.
+        </p>
       ) : (
         <div className="space-y-1.5">
-          {(recs ?? []).map((rec) => {
+          {recs.map((rec) => {
             const family = rec.os_family ?? "";
             return (
               <div
                 key={family}
                 className="flex items-center gap-2 px-1 py-0.5"
               >
-                {/* host_count counts the family's hosts that are up. */}
                 {family ? (
                 <Link
                   to="/hosts"
@@ -605,7 +622,7 @@ function ProfileRecommendationsWidget() {
                     ),
                   }}
                   className="text-xs font-mono text-text-secondary shrink-0 w-6 text-right tabular-nums rounded hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-border"
-                  aria-label={`${plural(rec.host_count ?? 0, "up host")} with OS family ${family}`}
+                  aria-label={`${plural(rec.host_count ?? 0, "eligible host")}. View up hosts with OS family ${family}`}
                 >
                   {rec.host_count ?? 0}
                 </Link>
@@ -635,7 +652,7 @@ function ProfileRecommendationsWidget() {
             );
           })}
           <p className="text-[10px] text-text-muted pt-1">
-            Hosts grouped by OS family — queue a port expansion scan for each.
+            Hosts eligible for port expansion, grouped by OS family.
           </p>
         </div>
       )}

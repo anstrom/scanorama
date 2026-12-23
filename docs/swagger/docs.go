@@ -10329,7 +10329,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Returns profile suggestions grouped by detected OS family.",
+                "description": "Returns OS family profiles for hosts eligible for a default port expansion batch.",
                 "produces": [
                     "application/json"
                 ],
@@ -16659,6 +16659,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "host_count": {
+                    "description": "eligible hosts, capped at DefaultBatchLimit",
                     "type": "integer"
                 },
                 "os_family": {

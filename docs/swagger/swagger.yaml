@@ -4086,6 +4086,7 @@ definitions:
         description: the ScanStage.Stage value to use
         type: string
       host_count:
+        description: eligible hosts, capped at DefaultBatchLimit
         type: integer
       os_family:
         type: string
@@ -11123,7 +11124,8 @@ paths:
       - Smart Scan
   /smart-scan/profile-recommendations:
     get:
-      description: Returns profile suggestions grouped by detected OS family.
+      description: Returns OS family profiles for hosts eligible for a default port
+        expansion batch.
       operationId: getProfileRecommendations
       produces:
       - application/json
