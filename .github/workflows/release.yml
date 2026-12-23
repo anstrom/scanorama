@@ -9,6 +9,8 @@ env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
 
+# Must cover every permission a job in main.yml asks for: GitHub refuses to start
+# the release otherwise. scripts/check-release-permissions.sh checks it in CI.
 permissions:
   contents: read
   actions: write # required by the called main.yml Semgrep job (rules cache)

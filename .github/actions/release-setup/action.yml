@@ -1,6 +1,7 @@
 name: Release setup
 description: >-
-  Everything GoReleaser needs to build a release.
+  Everything GoReleaser needs to build a release. Shared by release.yml and the
+  Release Dry Run job in main.yml, so the dry run builds what a release builds.
 runs:
   using: composite
   steps:
