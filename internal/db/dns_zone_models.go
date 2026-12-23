@@ -71,7 +71,7 @@ func (c *DNSZoneConfig) Scan(src any) error {
 }
 
 // DNSZone is a configured DNS zone as the API shows it: its secret is never
-// included, only whether it has one.
+// included, only whether it has one and whether it is usable.
 type DNSZone struct {
 	ID       uuid.UUID `json:"id"`
 	Name     string    `json:"name"`
@@ -81,6 +81,8 @@ type DNSZone struct {
 	NetworkID *uuid.UUID    `json:"network_id,omitempty"`
 	Config    DNSZoneConfig `json:"config"`
 	HasSecret bool          `json:"has_secret"`
+	// CredentialError tells the operator when a stored secret needs re-entry.
+	CredentialError string `json:"credential_error,omitempty"`
 	// Enabled controls the periodic sync; a sync on request runs either way.
 	Enabled bool `json:"enabled"`
 	// SyncIntervalMinutes is the periodic sync interval; 0 syncs only on request.

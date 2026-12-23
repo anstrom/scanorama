@@ -27,17 +27,17 @@ func setTestSecretKey(t *testing.T) {
 }
 
 var dnsZoneCols = []string{
-	"id", "name", "zone_name", "provider", "network_id", "config", "has_secret", "enabled",
+	"id", "name", "zone_name", "provider", "network_id", "config", "secret_enc", "enabled",
 	"sync_interval_minutes", "last_synced_at", "last_attempted_at", "last_serial",
 	"last_record_count", "last_matched_hosts", "last_error", "config_version", "created_at", "updated_at",
 }
 
-// dnsZoneRow is a stored zone with a secret, at config version 3.
-func dnsZoneRow(id uuid.UUID) []driver.Value {
+// dnsZoneRow is a stored zone with optional ciphertext, at config version 3.
+func dnsZoneRow(id uuid.UUID, enc any) []driver.Value {
 	now := time.Now()
 	return []driver.Value{
 		id, "lab", "example.test", DNSZoneProviderAXFR, nil,
-		[]byte(`{"server":"ns1.example.test:53","tsig_name":"xfr"}`), true, true,
+		[]byte(`{"server":"ns1.example.test:53","tsig_name":"xfr"}`), enc, true,
 		60, nil, nil, nil, 0, 0, nil, int64(3), now, now,
 	}
 }
@@ -73,20 +73,30 @@ func TestDNSZone_SecretNeverSerializes(t *testing.T) {
 	assert.NotContains(t, raw, "secret_enc")
 }
 
-func TestDNSZoneRepository_ListNeverReadsCiphertext(t *testing.T) {
-	database, mock := newMockDB(t)
-	repo := NewDNSZoneRepository(database)
-	id := uuid.New()
-
-	mock.ExpectQuery(`SELECT .*secret_enc IS NOT NULL AS has_secret.* FROM dns_zones`).
-		WithArgs(nil).
-		WillReturnRows(sqlmock.NewRows(dnsZoneCols).AddRow(dnsZoneRow(id)...))
-
-	zones, err := repo.List(context.Background(), DNSZoneFilter{})
+func TestDNSZoneRepository_ListCredentialStatus(t *testing.T) {
+	setTestSecretKey(t)
+	enc, err := appcrypto.Encrypt("secret")
 	require.NoError(t, err)
-	require.Len(t, zones, 1)
+	t.Setenv("SCANORAMA_SECRET_KEY", strings.Repeat("cd", 32))
+	good, err := appcrypto.Encrypt("other")
+	require.NoError(t, err)
+
+	database, mock := newMockDB(t)
+	bad := dnsZoneRow(uuid.New(), enc)
+	bad[14] = "failed to decrypt stored zone credential: cipher: message authentication failed"
+	mock.ExpectQuery(`SELECT .*secret_enc.* FROM dns_zones`).WithArgs(nil).
+		WillReturnRows(sqlmock.NewRows(dnsZoneCols).AddRow(bad...).
+			AddRow(dnsZoneRow(uuid.New(), good)...).AddRow(dnsZoneRow(uuid.New(), nil)...))
+	zones, err := NewDNSZoneRepository(database).List(context.Background(), DNSZoneFilter{})
+	require.NoError(t, err)
+	require.Len(t, zones, 3)
 	assert.True(t, zones[0].HasSecret)
-	assert.Equal(t, "xfr", zones[0].Config.TSIGName)
+	assert.Contains(t, zones[0].CredentialError, "re-enter")
+	assert.Nil(t, zones[0].LastError)
+	assert.True(t, zones[1].HasSecret)
+	assert.Empty(t, zones[1].CredentialError)
+	assert.False(t, zones[2].HasSecret)
+	assert.Empty(t, zones[2].CredentialError)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -114,9 +124,9 @@ func TestDNSZoneRepository_GetWithSecretDecrypts(t *testing.T) {
 	enc, err := appcrypto.Encrypt("dGVzdA==")
 	require.NoError(t, err)
 	id := uuid.New()
-	mock.ExpectQuery(`SELECT .*, secret_enc FROM dns_zones WHERE id = \$1`).WithArgs(id).
-		WillReturnRows(sqlmock.NewRows(append(dnsZoneCols, "secret_enc")).
-			AddRow(append(dnsZoneRow(id), enc)...))
+	mock.ExpectQuery(`SELECT .*secret_enc.* FROM dns_zones WHERE id = \$1`).WithArgs(id).
+		WillReturnRows(sqlmock.NewRows(dnsZoneCols).
+			AddRow(dnsZoneRow(id, enc)...))
 
 	z, err := NewDNSZoneRepository(database).GetWithSecret(context.Background(), id)
 	require.NoError(t, err)
@@ -127,10 +137,12 @@ func TestDNSZoneRepository_CreateEncryptsSecret(t *testing.T) {
 	setTestSecretKey(t)
 	database, mock := newMockDB(t)
 	id := uuid.New()
+	enc, err := appcrypto.Encrypt("dGVzdA==")
+	require.NoError(t, err)
 	mock.ExpectQuery(`INSERT INTO dns_zones`).
 		WithArgs("lab", "example.test", DNSZoneProviderAXFR, nil, sqlmock.AnyArg(),
 			notPlaintext{"dGVzdA=="}, true, 60).
-		WillReturnRows(sqlmock.NewRows(dnsZoneCols).AddRow(dnsZoneRow(id)...))
+		WillReturnRows(sqlmock.NewRows(dnsZoneCols).AddRow(dnsZoneRow(id, enc)...))
 
 	z, err := NewDNSZoneRepository(database).Create(context.Background(), DNSZoneInput{
 		Name: "lab", ZoneName: "example.test", Provider: DNSZoneProviderAXFR,
@@ -138,6 +150,7 @@ func TestDNSZoneRepository_CreateEncryptsSecret(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.True(t, z.HasSecret)
+	assert.Empty(t, z.CredentialError)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -164,12 +177,14 @@ func TestDNSZoneRepository_DeleteNotFound(t *testing.T) {
 func TestDNSZoneRepository_GetWithSecretUndecryptable(t *testing.T) {
 	database, mock := newMockDB(t)
 	id := uuid.New()
-	mock.ExpectQuery(`SELECT .*, secret_enc FROM dns_zones WHERE id = \$1`).WithArgs(id).
-		WillReturnRows(sqlmock.NewRows(append(dnsZoneCols, "secret_enc")).
-			AddRow(append(dnsZoneRow(id), "not-ciphertext")...))
+	mock.ExpectQuery(`SELECT .*secret_enc.* FROM dns_zones WHERE id = \$1`).WithArgs(id).
+		WillReturnRows(sqlmock.NewRows(dnsZoneCols).
+			AddRow(dnsZoneRow(id, "not-ciphertext")...))
 
 	z, err := NewDNSZoneRepository(database).GetWithSecret(context.Background(), id)
 	require.ErrorIs(t, err, ErrDNSZoneSecretDecrypt)
+	require.ErrorContains(t, err, "crypto: decode hex")
+	assert.NotContains(t, z.CredentialError, "crypto:")
 	require.NotNil(t, z, "the zone comes back so the failure can be recorded on it")
 	assert.Equal(t, id, z.ID)
 	assert.Equal(t, int64(3), z.ConfigVersion)
@@ -244,9 +259,9 @@ func TestDNSZoneRepository_UpdateLocksAndBumpsVersion(t *testing.T) {
 	id := uuid.New()
 	enc, err := appcrypto.Encrypt("c2VjcmV0")
 	require.NoError(t, err)
-	lockQuery := `SELECT .*, secret_enc FROM dns_zones WHERE id = \$1 FOR UPDATE`
+	lockQuery := `SELECT .*secret_enc.* FROM dns_zones WHERE id = \$1 FOR UPDATE`
 	lockedRow := func() *sqlmock.Rows {
-		return sqlmock.NewRows(append(dnsZoneCols, "secret_enc")).AddRow(append(dnsZoneRow(id), enc)...)
+		return sqlmock.NewRows(dnsZoneCols).AddRow(dnsZoneRow(id, enc)...)
 	}
 	in := DNSZoneInput{Name: "lab", ZoneName: "example.test", Provider: DNSZoneProviderAXFR, Enabled: true}
 
@@ -255,7 +270,7 @@ func TestDNSZoneRepository_UpdateLocksAndBumpsVersion(t *testing.T) {
 		mock.ExpectBegin()
 		mock.ExpectQuery(lockQuery).WithArgs(id).WillReturnRows(lockedRow())
 		mock.ExpectQuery(`UPDATE dns_zones SET .*config_version\s+= config_version \+ 1`).
-			WillReturnRows(sqlmock.NewRows(dnsZoneCols).AddRow(dnsZoneRow(id)...))
+			WillReturnRows(sqlmock.NewRows(dnsZoneCols).AddRow(dnsZoneRow(id, nil)...))
 		mock.ExpectCommit()
 
 		var seenVersion int64
@@ -316,7 +331,7 @@ func TestDNSZoneRepository_UpdateRefreshesRecords(t *testing.T) {
 	)
 	// zoneRow is the zone's row holding in's settings.
 	zoneRow := func(in DNSZoneInput) []driver.Value {
-		row := dnsZoneRow(id)
+		row := dnsZoneRow(id, nil)
 		row[2], row[3] = in.ZoneName, in.Provider
 		if in.NetworkID != nil {
 			row[4] = in.NetworkID.String()
@@ -327,9 +342,9 @@ func TestDNSZoneRepository_UpdateRefreshesRecords(t *testing.T) {
 		t.Helper()
 		database, mock := newMockDB(t)
 		mock.ExpectBegin()
-		mock.ExpectQuery(`SELECT .*, secret_enc FROM dns_zones WHERE id = \$1 FOR UPDATE`).
-			WillReturnRows(sqlmock.NewRows(append(dnsZoneCols, "secret_enc")).
-				AddRow(append(zoneRow(base), nil)...))
+		mock.ExpectQuery(`SELECT .*secret_enc.* FROM dns_zones WHERE id = \$1 FOR UPDATE`).
+			WillReturnRows(sqlmock.NewRows(dnsZoneCols).
+				AddRow(zoneRow(base)...))
 		mock.ExpectQuery(update).WillReturnRows(sqlmock.NewRows(dnsZoneCols).AddRow(zoneRow(in)...))
 		expect(mock, sqlmock.NewRows(dnsZoneCols).AddRow(zoneRow(in)...))
 
@@ -451,9 +466,59 @@ func TestDNSZoneRepository_MissingKey(t *testing.T) {
 	id := uuid.New()
 	mock.ExpectBegin()
 	mock.ExpectQuery(`FROM dns_zones WHERE id = \$1 FOR UPDATE`).WithArgs(id).
-		WillReturnRows(sqlmock.NewRows(append(dnsZoneCols, "secret_enc")).AddRow(append(dnsZoneRow(id), "old")...))
+		WillReturnRows(sqlmock.NewRows(dnsZoneCols).AddRow(dnsZoneRow(id, "old")...))
 	mock.ExpectRollback()
 	_, err = repo.Update(ctx, id, func(*DNSZone, func() (string, error)) (DNSZoneInput, error) { return in, nil })
 	require.ErrorIs(t, err, appcrypto.ErrMissingKey)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestDNSZoneRepository_ReplaceUnreadableSecret(t *testing.T) {
+	setTestSecretKey(t)
+	database, mock := newMockDB(t)
+	id := uuid.New()
+	enc, err := appcrypto.Encrypt("replacement")
+	require.NoError(t, err)
+	mock.ExpectBegin()
+	mock.ExpectQuery(`FROM dns_zones WHERE id = \$1 FOR UPDATE`).WithArgs(id).
+		WillReturnRows(sqlmock.NewRows(dnsZoneCols).AddRow(dnsZoneRow(id, "broken")...))
+	mock.ExpectQuery(`UPDATE dns_zones SET`).
+		WithArgs(id, "lab", "example.test", DNSZoneProviderAXFR, nil, sqlmock.AnyArg(),
+			false, notPlaintext{"replacement"}, true, 60).
+		WillReturnRows(sqlmock.NewRows(dnsZoneCols).AddRow(dnsZoneRow(id, enc)...))
+	mock.ExpectCommit()
+	z, err := NewDNSZoneRepository(database).Update(context.Background(), id,
+		func(current *DNSZone, read func() (string, error)) (DNSZoneInput, error) {
+			assert.NotEmpty(t, current.CredentialError)
+			_, readErr := read()
+			assert.ErrorIs(t, readErr, ErrDNSZoneSecretDecrypt)
+			return DNSZoneInput{Name: current.Name, ZoneName: current.ZoneName, Provider: current.Provider,
+				Config: current.Config, Secret: "replacement", Enabled: true, SyncIntervalMinutes: 60}, nil
+		})
+	require.NoError(t, err)
+	assert.True(t, z.HasSecret)
+	assert.Empty(t, z.CredentialError)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestDNSZoneRepository_ReadWithoutKey(t *testing.T) {
+	setTestSecretKey(t)
+	enc, err := appcrypto.Encrypt("private")
+	require.NoError(t, err)
+	require.NoError(t, os.Unsetenv("SCANORAMA_SECRET_KEY"))
+	database, mock := newMockDB(t)
+	repo := NewDNSZoneRepository(database)
+	id := uuid.New()
+	for range 2 {
+		mock.ExpectQuery("FROM dns_zones").WithArgs(id).
+			WillReturnRows(sqlmock.NewRows(dnsZoneCols).AddRow(dnsZoneRow(id, enc)...))
+	}
+	z, err := repo.Get(context.Background(), id)
+	require.NoError(t, err)
+	assert.Contains(t, z.CredentialError, "SCANORAMA_SECRET_KEY is not configured")
+	assert.NotContains(t, z.CredentialError, "re-enter")
+	withSecret, err := repo.GetWithSecret(context.Background(), id)
+	require.ErrorIs(t, err, appcrypto.ErrMissingKey)
+	assert.Empty(t, withSecret.Secret)
 	require.NoError(t, mock.ExpectationsWereMet())
 }

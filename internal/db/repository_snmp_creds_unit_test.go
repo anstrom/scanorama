@@ -5,6 +5,9 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"log/slog"
+	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -327,4 +330,55 @@ func TestSNMPCredential_Redact_NoSecrets(t *testing.T) {
 	assert.Empty(t, safe.Community)
 	assert.Empty(t, safe.AuthPass)
 	assert.Empty(t, safe.PrivPass)
+}
+
+func TestSNMPCredentialsRepository_UnreadableCommunity(t *testing.T) {
+	setTestSecretKey(t)
+	enc := encryptOrPanic("private")
+	t.Setenv("SCANORAMA_SECRET_KEY", strings.Repeat("ff", 32))
+	database, mock := newMockDB(t)
+	now := time.Now()
+	mock.ExpectQuery("FROM snmp_credentials WHERE network_id IS NULL").
+		WillReturnRows(sqlmock.NewRows(snmpCredCols).
+			AddRow(uuid.New(), nil, "v2c", enc, nil, nil, nil, nil, nil, now, now))
+	got, err := NewSNMPCredentialsRepository(database).GetEffectiveCommunity(context.Background(), nil)
+	require.ErrorContains(t, err, "re-enter")
+	assert.NotContains(t, err.Error(), "cipher")
+	assert.Empty(t, got)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestSNMPCredentialsRepository_ReadWithoutKey(t *testing.T) {
+	setTestSecretKey(t)
+	enc := encryptOrPanic("private")
+	require.NoError(t, os.Unsetenv("SCANORAMA_SECRET_KEY"))
+	database, mock := newMockDB(t)
+	now := time.Now()
+	mock.ExpectQuery("FROM snmp_credentials").WillReturnRows(sqlmock.NewRows(snmpCredCols).
+		AddRow(uuid.New(), nil, "v2c", enc, nil, nil, nil, nil, nil, now, now))
+	creds, err := NewSNMPCredentialsRepository(database).ListSNMPCredentials(context.Background())
+	require.NoError(t, err)
+	require.Len(t, creds, 1)
+	assert.Equal(t, appcrypto.ErrMissingKey.Error(), creds[0].CredentialError)
+	assert.Equal(t, "***", creds[0].Community)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestSNMPDecryptDiagnostics(t *testing.T) {
+	var logs strings.Builder
+	old := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(old) })
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	bad := "broken"
+	for field, row := range map[string]snmpCredRow{
+		"community": {Community: &bad}, "auth_pass": {AuthPass: &bad}, "priv_pass": {PrivPass: &bad},
+	} {
+		logs.Reset()
+		_, err := row.decrypt()
+		require.ErrorIs(t, err, errSNMPDecrypt)
+		assert.NotContains(t, err.Error(), "crypto:")
+		assert.Contains(t, logs.String(), "field="+field)
+		assert.Contains(t, logs.String(), "crypto: decode hex")
+		assert.NotContains(t, logs.String(), bad)
+	}
 }
