@@ -120,7 +120,8 @@ Pull requests are merged with rebase, so every commit lands on `main` as written
 The git hooks installed by `make setup-hooks` run these for you:
 
 - **pre-commit**: `gofmt -s`, `go vet`, `golangci-lint`
-- **pre-push**: Go unit tests with the race detector, frontend lint, build and tests, swagger drift
+- **pre-push**: Go unit tests with the race detector, frontend lint, build and tests, swagger drift; each only
+  when the push changes files it covers
 
 | Command | What it does |
 |---|---|

@@ -67,6 +67,8 @@ jobs:
               - 'frontend/src/test/fixtures/activity-messages.json'
               - '.golangci.yml'
               - 'Makefile'
+              - '.githooks/**'
+              - 'scripts/*.sh'
               - '.github/workflows/**'
             all:
               - '**'
@@ -126,6 +128,9 @@ jobs:
             gofmt -s -l .
             exit 1
           fi
+
+      - name: Test git hooks
+        run: scripts/test-hooks.sh
 
       - name: Run linter
         uses: golangci/golangci-lint-action@v10.0.0
