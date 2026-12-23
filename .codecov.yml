@@ -46,7 +46,10 @@ ignore:
 comment:
   layout: "reach,diff,flags,tree,files"
   behavior: default
-  require_changes: false
+  # Comment only when project coverage drops: every comment notifies whoever
+  # follows the pull request. The codecov/patch check shows patch coverage
+  # either way.
+  require_changes: "coverage_drop"
   require_base: false
   require_head: true
 
