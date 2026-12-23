@@ -194,6 +194,7 @@ describe("DeviceTypeEditor — roles", () => {
 
 describe("DeviceTypeEditor — confirm", () => {
   const checkbox = () => screen.queryByRole("checkbox", { name: "Device type confirmed" });
+  const button = () => screen.queryByRole("button", { name: "Confirm Device type" });
   const confirmed = { source: "confirmed", confidence: null };
 
   beforeEach(() => {
@@ -202,11 +203,11 @@ describe("DeviceTypeEditor — confirm", () => {
     markSessionKnown();
   });
 
-  it("confirms the inferred type when ticked", async () => {
+  it("confirms the inferred type with the button", async () => {
     const mutateAsync = setup();
     renderEditor();
-    expect(checkbox()).not.toBeChecked();
-    await userEvent.click(checkbox()!);
+    expect(checkbox()).not.toBeInTheDocument();
+    await userEvent.click(button()!);
     expect(mutateAsync).toHaveBeenCalledWith({
       hostId: "h1",
       deviceType: "server",
@@ -215,13 +216,14 @@ describe("DeviceTypeEditor — confirm", () => {
     expect(await screen.findByText("Device type confirmed as Server.")).toBeInTheDocument();
   });
 
-  it("shows a confirmed type as ticked, with its evidence, not as set manually", () => {
+  it("shows a confirmed type as a ticked box without the button, with its evidence, not as set manually", () => {
     setup();
     renderEditor({
       ...confirmed,
       evidence: [{ source: "vendor", detail: "Dell", points: 55 }],
     });
     expect(checkbox()).toBeChecked();
+    expect(button()).not.toBeInTheDocument();
     expect(screen.getByText("Detected automatically, confirmed")).toBeInTheDocument();
     expect(screen.queryByLabelText("set manually")).not.toBeInTheDocument();
     expect(screen.getByText("from MAC vendor: Dell")).toBeInTheDocument();
@@ -246,6 +248,7 @@ describe("DeviceTypeEditor — confirm", () => {
   ])("is not offered for %s", (_name, props) => {
     setup();
     renderEditor(props);
+    expect(button()).not.toBeInTheDocument();
     expect(checkbox()).not.toBeInTheDocument();
   });
 
@@ -253,7 +256,7 @@ describe("DeviceTypeEditor — confirm", () => {
     markSignedIn({ display_name: "Ada", auth_method: "oidc", role });
     setup();
     const { unmount } = renderEditor();
-    expect(checkbox()).not.toBeInTheDocument();
+    expect(button()).not.toBeInTheDocument();
     unmount();
     renderEditor(confirmed);
     expect(checkbox()).toBeChecked();
@@ -262,15 +265,19 @@ describe("DeviceTypeEditor — confirm", () => {
 
   it("is disabled while saving", () => {
     setup(vi.fn(), true);
-    renderEditor();
+    const { unmount } = renderEditor();
+    expect(button()).toBeDisabled();
+    unmount();
+    renderEditor(confirmed);
     expect(checkbox()).toBeDisabled();
   });
 
-  it("stays unticked and shows the error when confirming fails", async () => {
+  it("keeps the button and shows the error when confirming fails", async () => {
     setup(vi.fn().mockRejectedValue(new Error("host is gone")));
     renderEditor();
-    await userEvent.click(checkbox()!);
+    await userEvent.click(button()!);
     expect(await screen.findByText("host is gone")).toBeInTheDocument();
-    expect(checkbox()).not.toBeChecked();
+    expect(button()).toBeEnabled();
+    expect(checkbox()).not.toBeInTheDocument();
   });
 });
