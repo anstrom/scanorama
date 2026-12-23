@@ -89,6 +89,8 @@ type CreateProfileInput struct {
 	Ports       string
 	Options     map[string]interface{}
 	Timing      string
+	// OSFamily makes automatic scans use the profile for hosts of these families.
+	OSFamily []string
 }
 
 // UpdateProfileInput holds the optional fields that may be changed on an
@@ -103,6 +105,7 @@ type UpdateProfileInput struct {
 	Scripts     []string
 	Options     map[string]interface{}
 	Priority    *int
+	OSFamily    []string // nil keeps the stored families, empty clears them
 }
 
 // ── Schedule inputs ───────────────────────────────────────────────────────────

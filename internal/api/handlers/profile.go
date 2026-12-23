@@ -10,11 +10,14 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/metrics"
+	"github.com/anstrom/scanorama/internal/osfamily"
 	"github.com/anstrom/scanorama/internal/services"
 )
 
@@ -117,6 +120,8 @@ type ProfileRequest struct {
 	MinHostGroupSize int               `json:"min_host_group_size,omitempty"`
 	Tags             []string          `json:"tags,omitempty"`
 	Default          bool              `json:"default"`
+	// OSFamily makes automatic scans use this profile for hosts of these families.
+	OSFamily []string `json:"os_family,omitempty" enums:"Linux,Windows,macOS,iOS,Android,BSD,Embedded,Other"`
 }
 
 // TimingProfile represents timing configuration for scans.
@@ -292,7 +297,7 @@ func (h *ProfileHandler) GetProfile(w http.ResponseWriter, r *http.Request) {
 //	@Description	an invalid value returns 400. Fields the body leaves out keep their stored values.
 //	@Description	An empty string clears description or ports (no ports runs nmap's default set),
 //	@Description	and the options sent are merged into the stored options: an option can be changed
-//	@Description	but not removed.
+//	@Description	but not removed. A sent os_family replaces the list; an empty list clears it.
 //	@Tags	Profiles
 //	@Accept	json
 //	@Produce	json
@@ -624,6 +629,27 @@ func (h *ProfileHandler) validateProfileUpdateRequest(req *ProfileRequest) error
 	return h.validateProfileSettings(req)
 }
 
+// validateProfileOSFamily rejects names that are not an OS family hosts can have.
+func validateProfileOSFamily(families []string) error {
+	for _, name := range families {
+		if _, known := osfamily.Known(name); !known {
+			return fmt.Errorf("unknown OS family %q (use one of %s)", name, strings.Join(osfamily.Families(), ", "))
+		}
+	}
+	return nil
+}
+
+// canonicalOSFamilies returns families by their stored names, without repeats.
+func canonicalOSFamilies(families []string) []string {
+	result := []string{}
+	for _, name := range families {
+		if family := osfamily.Canonical(name); !slices.Contains(result, family) {
+			result = append(result, family)
+		}
+	}
+	return result
+}
+
 // validateProfileSettings checks the fields that create and update validate
 // alike: ports, timing, rate limits, host group sizes and tags. Empty ports
 // are allowed and run nmap's default port set.
@@ -632,6 +658,9 @@ func (h *ProfileHandler) validateProfileSettings(req *ProfileRequest) error {
 		if err := services.ParsePortSpec(req.Ports); err != nil {
 			return err
 		}
+	}
+	if err := validateProfileOSFamily(req.OSFamily); err != nil {
+		return err
 	}
 	if err := h.validateTimingTemplate(req.Timing.Template); err != nil {
 		return err
@@ -854,6 +883,7 @@ func (h *ProfileHandler) requestToCreateProfile(req *ProfileRequest) db.CreatePr
 		Ports:       req.Ports,
 		Options:     buildProfileOptions(req),
 		Timing:      req.Timing.Template,
+		OSFamily:    canonicalOSFamilies(req.OSFamily),
 	}
 }
 
@@ -882,6 +912,9 @@ func (h *ProfileHandler) requestToUpdateProfile(
 	}
 	if req.Timing.Template != "" {
 		input.Timing = &req.Timing.Template
+	}
+	if sentNonNull(fields, "os_family") {
+		input.OSFamily = canonicalOSFamilies(req.OSFamily)
 	}
 	return input
 }

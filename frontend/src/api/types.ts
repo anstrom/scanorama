@@ -2181,7 +2181,7 @@ export interface paths {
          *     an invalid value returns 400. Fields the body leaves out keep their stored values.
          *     An empty string clears description or ports (no ports runs nmap's default set),
          *     and the options sent are merged into the stored options: an option can be changed
-         *     but not removed.
+         *     but not removed. A sent os_family replaces the list; an empty list clears it.
          */
         put: operations["updateProfile"];
         post?: never;
@@ -4342,6 +4342,8 @@ export interface components {
                 [key: string]: string;
             };
             os_detection?: boolean;
+            /** @description OSFamily makes automatic scans use this profile for hosts of these families. */
+            os_family?: ("Linux" | "Windows" | "macOS" | "iOS" | "Android" | "BSD" | "Embedded" | "Other")[];
             ports?: string;
             scan_delay?: string;
             /** @enum {string} */

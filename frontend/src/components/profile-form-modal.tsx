@@ -5,6 +5,7 @@ import { Button } from "./button";
 import { useCreateProfile, useUpdateProfile } from "../api/hooks/use-profiles";
 import { useToast } from "./toast-provider";
 import { cn } from "../lib/utils";
+import { OS_FAMILIES } from "../lib/os-families";
 import type { components } from "../api/types";
 
 type CreateProfileRequest = components["schemas"]["handlers.ProfileRequest"];
@@ -26,6 +27,7 @@ export interface ProfileFormModalProps {
     scan_type?: string;
     ports?: string;
     udp_scan?: boolean;
+    os_family?: string[];
   };
   onClose: () => void;
   onSaved?: () => void;
@@ -45,6 +47,9 @@ export function ProfileFormModal({
   const [ports, setPorts] = useState(initial?.ports ?? "");
   const [description, setDescription] = useState(initial?.description ?? "");
   const [udpScan, setUdpScan] = useState(initial?.udp_scan ?? false);
+  const [osFamilies, setOsFamilies] = useState<string[]>(
+    initial?.os_family ?? [],
+  );
   const [error, setError] = useState<string | null>(null);
 
   // The Connect scan cannot run -sU, so the option does not apply to it.
@@ -78,6 +83,10 @@ export function ProfileFormModal({
       ports: optionalText(ports),
       description: optionalText(description),
       udp_scan: udpScan && !udpUnavailable,
+      // An empty list clears the families on edit.
+      os_family: (mode === "edit" || osFamilies.length > 0
+        ? osFamilies
+        : undefined) as CreateProfileRequest["os_family"],
     };
 
     try {
@@ -247,6 +256,39 @@ export function ProfileFormModal({
               )}
             />
           </div>
+
+          {/* OS families */}
+          <fieldset className="space-y-1">
+            <legend className="text-xs font-medium text-text-primary">
+              Use automatically for
+            </legend>
+            <p className="text-xs text-text-muted">
+              Automatic scans of these OS families use this profile instead of
+              the built-in ones. None selected: only when you choose it.
+            </p>
+            <div className="flex flex-wrap gap-x-4 gap-y-1">
+              {OS_FAMILIES.map((family) => (
+                <label
+                  key={family}
+                  className="flex items-center gap-2 text-xs text-text-primary"
+                >
+                  <input
+                    type="checkbox"
+                    checked={osFamilies.includes(family)}
+                    onChange={(e) =>
+                      setOsFamilies((current) =>
+                        e.target.checked
+                          ? [...current, family]
+                          : current.filter((f) => f !== family),
+                      )
+                    }
+                    className="rounded border-border"
+                  />
+                  {family}
+                </label>
+              ))}
+            </div>
+          </fieldset>
 
           {/* Description */}
           <div className="space-y-1.5">

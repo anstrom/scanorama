@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"slices"
 
 	"github.com/anstrom/scanorama/internal/osfamily"
 
@@ -16,6 +17,8 @@ import (
 const (
 	// Confidence scoring divisor for OS detection.
 	confidenceScoringDivisor = 10
+	// customFamilyBonus outweighs anything a built-in profile can score.
+	customFamilyBonus = 1000
 )
 
 // Manager handles scan profile operations.
@@ -75,6 +78,11 @@ func (m *Manager) SelectBestProfile(ctx context.Context, host *db.Host) (*db.Sca
 
 	for _, profile := range profiles {
 		score := m.calculateProfileScore(profile, osInfo)
+		// The user named this family on their own profile, so it replaces
+		// the built-ins for these hosts.
+		if !profile.BuiltIn && targetsFamily(profile, osInfo) {
+			score += customFamilyBonus
+		}
 		if score > bestScore {
 			bestScore = score
 			bestProfile = profile
@@ -89,6 +97,16 @@ func (m *Manager) SelectBestProfile(ctx context.Context, host *db.Host) (*db.Sca
 	return bestProfile, nil
 }
 
+// targetsFamily reports whether profile names the host's OS family.
+func targetsFamily(profile *db.ScanProfile, osInfo *db.OSFingerprint) bool {
+	if osInfo == nil || osInfo.Family == "" {
+		return false
+	}
+	return slices.ContainsFunc(profile.OSFamily, func(family string) bool {
+		return osfamily.Equal(family, osInfo.Family)
+	})
+}
+
 // calculateProfileScore calculates how well a profile matches the host OS.
 func (m *Manager) calculateProfileScore(profile *db.ScanProfile, osInfo *db.OSFingerprint) int {
 	score := 0
@@ -101,12 +119,8 @@ func (m *Manager) calculateProfileScore(profile *db.ScanProfile, osInfo *db.OSFi
 		return score
 	}
 
-	// Check OS family match
-	for _, family := range profile.OSFamily {
-		if osfamily.Equal(family, osInfo.Family) {
-			score += 50
-			break
-		}
+	if targetsFamily(profile, osInfo) {
+		score += 50
 	}
 
 	// Check OS name pattern match

@@ -7626,7 +7626,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Update scan profile configuration. Fields that are sent are validated as on create;\nan invalid value returns 400. Fields the body leaves out keep their stored values.\nAn empty string clears description or ports (no ports runs nmap's default set),\nand the options sent are merged into the stored options: an option can be changed\nbut not removed.",
+                "description": "Update scan profile configuration. Fields that are sent are validated as on create;\nan invalid value returns 400. Fields the body leaves out keep their stored values.\nAn empty string clears description or ports (no ports runs nmap's default set),\nand the options sent are merged into the stored options: an option can be changed\nbut not removed. A sent os_family replaces the list; an empty list clears it.",
                 "consumes": [
                     "application/json"
                 ],
@@ -14289,6 +14289,23 @@ const docTemplate = `{
                 },
                 "os_detection": {
                     "type": "boolean"
+                },
+                "os_family": {
+                    "description": "OSFamily makes automatic scans use this profile for hosts of these families.",
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "enum": [
+                            "Linux",
+                            "Windows",
+                            "macOS",
+                            "iOS",
+                            "Android",
+                            "BSD",
+                            "Embedded",
+                            "Other"
+                        ]
+                    }
                 },
                 "ports": {
                     "type": "string"
