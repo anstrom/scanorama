@@ -40,7 +40,7 @@ function setupDefaultMocks() {
   mockUseWsStatus.mockReturnValue("connected");
   mockUseTheme.mockReturnValue({
     theme: "dark",
-    toggleTheme: vi.fn(),
+    setTheme: vi.fn(),
   });
   mockUseAuth.mockReturnValue({ authRequired: false, signedIn: false });
 }
@@ -111,28 +111,10 @@ describe("Topbar", () => {
 
   // ── ThemeToggle integration ────────────────────────────────────────────────
 
-  it("renders Sun icon and correct aria-label when theme is dark", () => {
-    mockUseTheme.mockReturnValue({ theme: "dark", toggleTheme: vi.fn() });
+  it("renders the theme menu button", () => {
+    mockUseTheme.mockReturnValue({ theme: "dark", setTheme: vi.fn() });
     render(<Topbar title="Test" />);
-    const btn = screen.getByRole("button", { name: "Switch to light mode" });
-    expect(btn).toBeInTheDocument();
-  });
-
-  it("renders Moon icon and correct aria-label when theme is light", () => {
-    mockUseTheme.mockReturnValue({ theme: "light", toggleTheme: vi.fn() });
-    render(<Topbar title="Test" />);
-    const btn = screen.getByRole("button", { name: "Switch to dark mode" });
-    expect(btn).toBeInTheDocument();
-  });
-
-  it("calls toggleTheme when the theme toggle button is clicked", async () => {
-    const user = userEvent.setup();
-    const toggleTheme = vi.fn();
-    mockUseTheme.mockReturnValue({ theme: "dark", toggleTheme });
-    render(<Topbar title="Test" />);
-    const btn = screen.getByRole("button", { name: "Switch to light mode" });
-    await user.click(btn);
-    expect(toggleTheme).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Theme: Dark" })).toBeInTheDocument();
   });
 
   // ── Signed-in user ─────────────────────────────────────────────────────────

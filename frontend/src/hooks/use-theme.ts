@@ -1,42 +1,46 @@
-import { useState, useEffect } from "react";
+import { useState, useLayoutEffect } from "react";
 
-export type Theme = "dark" | "light";
+export const THEMES = ["light", "dark", "terminal"] as const;
+
+export type Theme = (typeof THEMES)[number];
 
 const STORAGE_KEY = "theme";
 const LIGHT_QUERY = "(prefers-color-scheme: light)";
-const DATA_ATTR = "light";
+const DATA_ATTR = "data-theme";
 
+// Dark is the stylesheet's default, so it is the one theme without the attribute.
 function applyTheme(theme: Theme): void {
-  if (theme === "light") {
-    document.documentElement.setAttribute("data-theme", DATA_ATTR);
+  if (theme === "dark") {
+    document.documentElement.removeAttribute(DATA_ATTR);
   } else {
-    document.documentElement.removeAttribute("data-theme");
+    document.documentElement.setAttribute(DATA_ATTR, theme);
   }
 }
 
 function getInitialTheme(): Theme {
   const stored = globalThis.localStorage?.getItem(STORAGE_KEY);
-  if (stored === "light" || stored === "dark") return stored;
+  const known = THEMES.find((theme) => theme === stored);
+  if (known) return known;
   return window.matchMedia(LIGHT_QUERY).matches ? "light" : "dark";
 }
 
 export interface UseThemeResult {
   theme: Theme;
-  toggleTheme: () => void;
+  setTheme: (next: Theme) => void;
 }
 
 export function useTheme(): UseThemeResult {
-  const [theme, setTheme] = useState<Theme>(() => getInitialTheme());
+  const [theme, setThemeState] = useState<Theme>(() => getInitialTheme());
 
-  useEffect(() => {
+  // Before paint, so a saved theme does not flash the default one first.
+  useLayoutEffect(() => {
     applyTheme(theme);
   }, [theme]);
 
-  function toggleTheme(): void {
-    const next: Theme = theme === "dark" ? "light" : "dark";
-    setTheme(next);
+  function setTheme(next: Theme): void {
+    setThemeState(next);
     globalThis.localStorage?.setItem(STORAGE_KEY, next);
   }
 
-  return { theme, toggleTheme };
+  return { theme, setTheme };
 }
