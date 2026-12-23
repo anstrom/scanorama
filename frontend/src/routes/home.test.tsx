@@ -9,6 +9,7 @@ vi.mock("../api/hooks/use-system", () => ({ useVersion: vi.fn() }));
 vi.mock("../api/hooks/use-networks", () => ({ useNetworkStats: vi.fn() }));
 vi.mock("../api/hooks/use-scans", () => ({
   useRecentScans: vi.fn(),
+  useScan: vi.fn(),
   useScanActivity: vi.fn(),
 }));
 vi.mock("../api/hooks/use-overview", () => ({
@@ -30,11 +31,11 @@ vi.mock("../components/scan-detail-panel", () => ({
     scan,
     onScanAgain,
   }: {
-    scan: { id?: string };
+    scan: { id?: string; status?: string };
     onScanAgain?: (targets: string[]) => void;
   }) => (
     <div data-testid="scan-panel">
-      {scan.id}
+      {scan.id} {scan.status}
       <button onClick={() => onScanAgain?.(["10.1.1.1", "10.1.1.2"])}>Rescan targets</button>
     </div>
   ),
@@ -69,7 +70,7 @@ import {
   useHostChanges,
   useFailedScans,
 } from "../api/hooks/use-overview";
-import { useRecentScans, useScanActivity } from "../api/hooks/use-scans";
+import { useRecentScans, useScan, useScanActivity } from "../api/hooks/use-scans";
 import { useProfileRecommendations, useTriggerSmartScanBatch } from "../api/hooks/use-smart-scan";
 import { useVersion } from "../api/hooks/use-system";
 import { HomePage } from "./home";
@@ -194,6 +195,7 @@ function setupDefaultMocks() {
   });
   mockQuery(useFailedScans, []);
   mockQuery(useFailedDiscoveries, []);
+  mockQuery(useScan, undefined);
   mockQuery(useScanActivity, [
     { date: "Tue", completed: 3, failed: 1, running: 0 },
     { date: "Today", completed: 0, failed: 0, running: 1 },
@@ -529,6 +531,14 @@ describe("HomePage scans", () => {
     expect(scans.getByText("2h ago")).toBeInTheDocument();
     expect(scans.getByText("Failed: timed out")).toBeInTheDocument();
     expect(scans.getByRole("link", { name: "All scans" })).toHaveAttribute("href", "/scans");
+  });
+
+  it("shows the scan's current state in the panel, not that of the row", async () => {
+    mockQuery(useScan, { id: "s1", status: "failed" });
+    await renderWithRouter(<HomePage />);
+    await userEvent.click(screen.getByRole("button", { name: "192.168.1.0/24" }));
+    expect(useScan).toHaveBeenLastCalledWith("s1");
+    expect(screen.getByTestId("scan-panel")).toHaveTextContent("s1 failed");
   });
 
   it("opens the scan's panel, which can start a prefilled rescan", async () => {
