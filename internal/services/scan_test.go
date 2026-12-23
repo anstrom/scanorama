@@ -38,7 +38,6 @@ type mockScanRepo struct {
 	completeScan      func(context.Context, uuid.UUID) error
 	getScanResults    func(context.Context, uuid.UUID, int, int) ([]*db.ScanResult, int64, error)
 	getAllScanResults func(context.Context, uuid.UUID) ([]*db.ScanResult, error)
-	getHostForScan    func(context.Context, uuid.UUID) (uuid.UUID, error)
 	getScanSummary    func(context.Context, uuid.UUID) (*db.ScanSummary, error)
 	getProfile        func(context.Context, string) (*db.ScanProfile, error)
 	getScanActivity   func(context.Context, time.Time) ([]db.ScanActivityDay, error)
@@ -123,13 +122,6 @@ func (m *mockScanRepo) GetAllScanResults(ctx context.Context, scanID uuid.UUID) 
 		return m.getAllScanResults(ctx, scanID)
 	}
 	return make([]*db.ScanResult, 0), nil
-}
-
-func (m *mockScanRepo) GetHostForScan(ctx context.Context, scanID uuid.UUID) (uuid.UUID, error) {
-	if m.getHostForScan != nil {
-		return m.getHostForScan(ctx, scanID)
-	}
-	return uuid.Nil, nil
 }
 
 func (m *mockScanRepo) GetProfile(ctx context.Context, id string) (*db.ScanProfile, error) {
@@ -1268,7 +1260,7 @@ func TestGetScanDiff_NewAndClosedPorts(t *testing.T) {
 		},
 	}, slog.Default())
 
-	diff, err := svc.GetScanDiff(ctx, scanA, scanB)
+	diff, err := svc.GetScanDiff(ctx, scanA, scanB, uuid.Nil)
 	require.NoError(t, err)
 	assert.Equal(t, hostID, diff.HostID)
 	assert.Equal(t, 1, diff.NewCount)
@@ -1300,16 +1292,35 @@ func TestGetScanDiff_ClosedPorts(t *testing.T) {
 			}
 			return make([]*db.ScanResult, 0), nil
 		},
-		getHostForScan: func(_ context.Context, id uuid.UUID) (uuid.UUID, error) {
-			return hostID, nil
+		getScan: func(_ context.Context, id uuid.UUID) (*db.Scan, error) {
+			return &db.Scan{ID: id}, nil
 		},
 	}, slog.Default())
 
-	diff, err := svc.GetScanDiff(ctx, scanA, scanB)
+	diff, err := svc.GetScanDiff(ctx, scanA, scanB, uuid.Nil)
 	require.NoError(t, err)
 	assert.Equal(t, 0, diff.NewCount)
 	assert.Equal(t, 1, diff.ClosedCount)
 	assert.Equal(t, db.DiffStatusClosed, diff.Ports[0].Status)
+}
+
+func TestGetScanDiff_EmptyScanTargetingDifferentHost(t *testing.T) {
+	hostID, scanA, scanB := uuid.New(), uuid.New(), uuid.New()
+	port := makeResult(hostID, 443, "https")
+	port.HostIP = "192.0.2.10"
+	svc := newTestScanService(&mockScanRepo{
+		getAllScanResults: func(_ context.Context, id uuid.UUID) ([]*db.ScanResult, error) {
+			if id == scanA {
+				return []*db.ScanResult{port}, nil
+			}
+			return nil, nil
+		},
+		getScan: func(_ context.Context, id uuid.UUID) (*db.Scan, error) {
+			return &db.Scan{ID: id, Targets: []string{"198.51.100.0/24", "192.0.2.50"}}, nil
+		},
+	})
+	_, err := svc.GetScanDiff(context.Background(), scanA, scanB, uuid.Nil)
+	assert.True(t, errors.IsCode(err, errors.CodeValidation), "expected validation error, got %v", err)
 }
 
 func TestGetScanDiff_ChangedService(t *testing.T) {
@@ -1331,7 +1342,7 @@ func TestGetScanDiff_ChangedService(t *testing.T) {
 		},
 	}, slog.Default())
 
-	diff, err := svc.GetScanDiff(ctx, scanA, scanB)
+	diff, err := svc.GetScanDiff(ctx, scanA, scanB, uuid.Nil)
 	require.NoError(t, err)
 	assert.Equal(t, 1, diff.ChangedCount)
 	require.Len(t, diff.Ports, 1)
@@ -1355,9 +1366,54 @@ func TestGetScanDiff_DifferentHosts(t *testing.T) {
 		},
 	}, slog.Default())
 
-	_, err := svc.GetScanDiff(ctx, scanA, scanB)
+	_, err := svc.GetScanDiff(ctx, scanA, scanB, uuid.Nil)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "different hosts")
+}
+
+func TestGetScanDiff_UsesOnlyTheCommonHost(t *testing.T) {
+	host, other, scanA, scanB := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	otherSSH := makeResult(other, 22, "wrong-host")
+	svc := newTestScanService(&mockScanRepo{
+		getAllScanResults: func(_ context.Context, id uuid.UUID) ([]*db.ScanResult, error) {
+			if id == scanA {
+				return []*db.ScanResult{makeResult(host, 22, "ssh")}, nil
+			}
+			return []*db.ScanResult{makeResult(host, 22, "ssh"), otherSSH, makeResult(other, 80, "http")}, nil
+		},
+	})
+	diff, err := svc.GetScanDiff(context.Background(), scanA, scanB, uuid.Nil)
+	require.NoError(t, err)
+	assert.Equal(t, host, diff.HostID)
+	require.Len(t, diff.Ports, 1)
+	assert.Equal(t, 22, diff.Ports[0].Port)
+	assert.Equal(t, db.DiffStatusUnchanged, diff.Ports[0].Status)
+}
+
+func TestGetScanDiff_UnknownScan(t *testing.T) {
+	svc := newTestScanService(&mockScanRepo{
+		getScan: func(_ context.Context, id uuid.UUID) (*db.Scan, error) {
+			return nil, errors.ErrNotFoundWithID("scan", id.String())
+		},
+	})
+	_, err := svc.GetScanDiff(context.Background(), uuid.New(), uuid.New(), uuid.Nil)
+	assert.True(t, errors.IsNotFound(err), "expected not found, got %v", err)
+}
+
+func TestGetScanDiff_MultipleCommonHostsRequiresSelection(t *testing.T) {
+	host, other, scanA, scanB := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	svc := newTestScanService(&mockScanRepo{
+		getAllScanResults: func(context.Context, uuid.UUID) ([]*db.ScanResult, error) {
+			return []*db.ScanResult{makeResult(other, 22, "ssh"), makeResult(host, 80, "http")}, nil
+		},
+	})
+	_, err := svc.GetScanDiff(context.Background(), scanA, scanB, uuid.Nil)
+	assert.True(t, errors.IsCode(err, errors.CodeValidation), "expected validation error, got %v", err)
+	diff, err := svc.GetScanDiff(context.Background(), scanA, scanB, host)
+	require.NoError(t, err)
+	assert.Equal(t, host, diff.HostID)
+	require.Len(t, diff.Ports, 1)
+	assert.Equal(t, 80, diff.Ports[0].Port)
 }
 
 func TestGetScanDiff_RepoError(t *testing.T) {
@@ -1368,7 +1424,7 @@ func TestGetScanDiff_RepoError(t *testing.T) {
 		},
 	}, slog.Default())
 
-	_, err := svc.GetScanDiff(ctx, uuid.New(), uuid.New())
+	_, err := svc.GetScanDiff(ctx, uuid.New(), uuid.New(), uuid.Nil)
 	require.Error(t, err)
 }
 
@@ -1392,7 +1448,7 @@ func TestGetScanDiff_OSChanged(t *testing.T) {
 		},
 	}, slog.Default())
 
-	diff, err := svc.GetScanDiff(ctx, scanA, scanB)
+	diff, err := svc.GetScanDiff(ctx, scanA, scanB, uuid.Nil)
 	require.NoError(t, err)
 	assert.True(t, diff.OSChanged)
 	require.NotNil(t, diff.PrevOSName)

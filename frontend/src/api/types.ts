@@ -12147,6 +12147,8 @@ export interface operations {
                 a: string;
                 /** @description Scan B ID (newer/current) */
                 b: string;
+                /** @description Host ID, required when more than one host can be compared */
+                host_id?: string;
             };
             header?: never;
             path?: never;

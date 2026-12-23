@@ -8275,6 +8275,13 @@ const docTemplate = `{
                         "name": "b",
                         "in": "query",
                         "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Host ID, required when more than one host can be compared",
+                        "name": "host_id",
+                        "in": "query"
                     }
                 ],
                 "responses": {

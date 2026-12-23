@@ -911,22 +911,6 @@ func (r *ScanRepository) GetAllScanResults(ctx context.Context, scanID uuid.UUID
 	return results, nil
 }
 
-// GetHostForScan returns the host ID associated with a scan's port results.
-// Returns sql.ErrNoRows if the scan has no port results.
-func (r *ScanRepository) GetHostForScan(ctx context.Context, scanID uuid.UUID) (uuid.UUID, error) {
-	var hostID uuid.UUID
-	err := r.db.QueryRowContext(ctx,
-		`SELECT DISTINCT host_id FROM port_scans WHERE job_id = $1 LIMIT 1`, scanID,
-	).Scan(&hostID)
-	if err != nil {
-		if stderrors.Is(err, sql.ErrNoRows) {
-			return uuid.Nil, sql.ErrNoRows
-		}
-		return uuid.Nil, sanitizeDBError("get host for scan", err)
-	}
-	return hostID, nil
-}
-
 // GetScanSummary retrieves aggregated scan statistics. Duration is the scan's
 // run time in milliseconds, from started_at to completed_at, and 0 while the
 // scan has not finished. A scan without port results still gets its duration.

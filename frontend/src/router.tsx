@@ -49,6 +49,7 @@ const scansRoute = createRoute({
 const scanDiffSearchSchema = z.object({
   a: z.string().optional(),
   b: z.string().optional(),
+  host_id: z.string().optional(),
 });
 
 const scanDiffRoute = createRoute({

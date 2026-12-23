@@ -20,11 +20,11 @@ import (
 // mockDiffScanServicer is a ScanServicer that delegates only GetScanDiff.
 type mockDiffScanServicer struct {
 	nilScanServicer
-	getScanDiffFn func(ctx context.Context, a, b uuid.UUID) (*db.ScanDiff, error)
+	getScanDiffFn func(ctx context.Context, a, b, hostID uuid.UUID) (*db.ScanDiff, error)
 }
 
-func (m *mockDiffScanServicer) GetScanDiff(ctx context.Context, a, b uuid.UUID) (*db.ScanDiff, error) {
-	return m.getScanDiffFn(ctx, a, b)
+func (m *mockDiffScanServicer) GetScanDiff(ctx context.Context, a, b, hostID uuid.UUID) (*db.ScanDiff, error) {
+	return m.getScanDiffFn(ctx, a, b, hostID)
 }
 
 func TestScanHandler_GetScanDiff(t *testing.T) {
@@ -62,11 +62,12 @@ func TestScanHandler_GetScanDiff(t *testing.T) {
 	}{
 		{
 			name:        "200 success",
-			queryString: "?a=" + idA.String() + "&b=" + idB.String(),
+			queryString: "?a=" + idA.String() + "&b=" + idB.String() + "&host_id=" + hostID.String(),
 			svc: &mockDiffScanServicer{
-				getScanDiffFn: func(_ context.Context, a, b uuid.UUID) (*db.ScanDiff, error) {
+				getScanDiffFn: func(_ context.Context, a, b, host uuid.UUID) (*db.ScanDiff, error) {
 					assert.Equal(t, idA, a)
 					assert.Equal(t, idB, b)
+					assert.Equal(t, hostID, host)
 					return successDiff, nil
 				},
 			},
@@ -84,6 +85,12 @@ func TestScanHandler_GetScanDiff(t *testing.T) {
 				require.True(t, ok)
 				assert.Len(t, ports, 2)
 			},
+		},
+		{
+			name:           "400 invalid host id",
+			queryString:    "?a=" + idA.String() + "&b=" + idB.String() + "&host_id=invalid",
+			svc:            nilScanServicer{},
+			expectedStatus: http.StatusBadRequest,
 		},
 		{
 			name:           "400 missing a param",
@@ -133,7 +140,7 @@ func TestScanHandler_GetScanDiff(t *testing.T) {
 			name:        "400 scans from different hosts",
 			queryString: "?a=" + idA.String() + "&b=" + idB.String(),
 			svc: &mockDiffScanServicer{
-				getScanDiffFn: func(_ context.Context, _, _ uuid.UUID) (*db.ScanDiff, error) {
+				getScanDiffFn: func(_ context.Context, _, _, _ uuid.UUID) (*db.ScanDiff, error) {
 					return nil, apierrors.NewScanError(apierrors.CodeValidation,
 						"scans belong to different hosts")
 				},
@@ -149,7 +156,7 @@ func TestScanHandler_GetScanDiff(t *testing.T) {
 			name:        "404 scan not found",
 			queryString: "?a=" + idA.String() + "&b=" + idB.String(),
 			svc: &mockDiffScanServicer{
-				getScanDiffFn: func(_ context.Context, _, _ uuid.UUID) (*db.ScanDiff, error) {
+				getScanDiffFn: func(_ context.Context, _, _, _ uuid.UUID) (*db.ScanDiff, error) {
 					return nil, apierrors.ErrNotFoundWithID("scan", idA.String())
 				},
 			},
@@ -159,7 +166,7 @@ func TestScanHandler_GetScanDiff(t *testing.T) {
 			name:        "500 service error",
 			queryString: "?a=" + idA.String() + "&b=" + idB.String(),
 			svc: &mockDiffScanServicer{
-				getScanDiffFn: func(_ context.Context, _, _ uuid.UUID) (*db.ScanDiff, error) {
+				getScanDiffFn: func(_ context.Context, _, _, _ uuid.UUID) (*db.ScanDiff, error) {
 					return nil, fmt.Errorf("database connection failed")
 				},
 			},

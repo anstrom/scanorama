@@ -11,6 +11,7 @@ export type ScanDiff = components["schemas"]["db.ScanDiff"];
  *
  * @param scanAId - Baseline scan ID (older)
  * @param scanBId - Current scan ID (newer)
+ * @param hostId - Host to compare when the scans have more than one in common
  *
  * Enabled only when both IDs are provided. Diffs are stable once computed
  * (scan results don't change), so staleTime is set to 60 s.
@@ -18,13 +19,13 @@ export type ScanDiff = components["schemas"]["db.ScanDiff"];
 export function useScanDiff(
   scanAId: string | undefined,
   scanBId: string | undefined,
+  hostId?: string,
 ) {
   return useQuery({
-    queryKey: ["scans", "diff", scanAId, scanBId],
+    queryKey: ["scans", "diff", scanAId, scanBId, hostId],
     queryFn: async () => {
       const { data, error, response } = await api.GET("/scans/diff", {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        params: { query: { a: scanAId!, b: scanBId! } as any },
+        params: { query: { a: scanAId!, b: scanBId!, host_id: hostId } },
       });
       if (error) throw new ApiError(response.status, error);
       return data as ScanDiff;
