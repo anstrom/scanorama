@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useWs } from "../lib/use-ws";
 import type { WsMessage } from "../lib/ws";
@@ -10,7 +10,7 @@ const FINISHED = new Set(["completed", "failed", "error"]);
  * finished scans (a smart scan's stages, a bulk scan) costs one refetch. */
 export const HOST_REFRESH_DELAY_MS = 1_000;
 
-/** Poll interval while the host has a pending or running scan, in case the
+/** Scan history poll interval while the host has a pending or running scan, in case the
  * WebSocket is down or its event is missed. */
 export const PENDING_SCAN_POLL_MS = 5_000;
 
@@ -20,13 +20,23 @@ export const PENDING_SCAN_POLL_MS = 5_000;
  * A scan started from the host panel finishes in the background; nothing
  * else refetches the host, so its ports, OS, device type and scan history
  * would stay stale until the panel is reopened. This refetches every query
- * under ["hosts", hostId] when a scan finishes (WebSocket scan_update), and
- * polls while hasPendingScan is true as a fallback. The hosts list query is
- * refreshed too, since its row shows the same fields.
+ * under ["hosts", hostId] when a scan finishes (WebSocket scan_update). The
+ * hosts list query is refreshed too, since its row shows the same fields.
+ *
+ * As a fallback it polls the scan history while hasPendingScan is true, and
+ * refetches the host when that shows the scan has finished. It polls nothing
+ * else: the panel has half a dozen queries under ["hosts", hostId], and
+ * refetching them all every few seconds used up the API's rate limit.
  */
 export function useHostScanRefresh(hostId: string, hasPendingScan: boolean) {
   const queryClient = useQueryClient();
   const { manager } = useWs();
+  // The host whose pending scan is being followed, if any.
+  const pendingHost = useRef<string | null>(null);
+  // The refresh scheduled by a WebSocket event, if any.
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // When a WebSocket event last refreshed the host.
+  const refreshedAt = useRef(-Infinity);
 
   useEffect(() => {
     if (!hostId) return;
@@ -40,30 +50,46 @@ export function useHostScanRefresh(hostId: string, hasPendingScan: boolean) {
       });
     }
 
-    let timer: ReturnType<typeof setTimeout> | undefined;
     const unsubscribe = manager?.on("scan_update", (msg: WsMessage) => {
       const status = String(
         (msg.data as { status?: unknown } | undefined)?.status ?? "",
       );
       if (!FINISHED.has(status)) return;
-      timer ??= setTimeout(() => {
-        timer = undefined;
+      timer.current ??= setTimeout(() => {
+        timer.current = undefined;
+        refreshedAt.current = Date.now();
         refresh();
       }, HOST_REFRESH_DELAY_MS);
     });
 
     return () => {
       unsubscribe?.();
-      if (timer !== undefined) clearTimeout(timer);
+      clearTimeout(timer.current);
+      timer.current = undefined;
     };
   }, [hostId, manager, queryClient]);
 
   // Separate effect: a pending scan starting or finishing must not cancel a
   // refresh the WebSocket handler has already scheduled.
   useEffect(() => {
-    if (!hostId || !hasPendingScan) return;
+    if (!hostId) return;
+    if (!hasPendingScan) {
+      const finished = pendingHost.current === hostId;
+      pendingHost.current = null;
+      // A WebSocket refresh fetches the history too, which is often what shows
+      // the scan as finished; the host needs no second refresh then.
+      const justRefreshed = Date.now() - refreshedAt.current < PENDING_SCAN_POLL_MS;
+      if (finished && timer.current === undefined && !justRefreshed) {
+        void queryClient.invalidateQueries({ queryKey: ["hosts", hostId] });
+      }
+      return;
+    }
+    pendingHost.current = hostId;
     const poll = setInterval(
-      () => void queryClient.invalidateQueries({ queryKey: ["hosts", hostId] }),
+      () =>
+        void queryClient.invalidateQueries({
+          queryKey: ["hosts", hostId, "scans"],
+        }),
       PENDING_SCAN_POLL_MS,
     );
     return () => clearInterval(poll);

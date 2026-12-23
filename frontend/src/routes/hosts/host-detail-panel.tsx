@@ -205,7 +205,13 @@ export function HostDetailPanel({
   const { mutateAsync: triggerSmartScan, isPending: isSmartScanPending } =
     useTriggerSmartScan();
 
-  const hasPendingScan = (hostScansData?.data ?? []).some(
+  // Pending scans are on the newest page, whichever page is shown. On page 1
+  // this is the query above, so it costs no extra request.
+  const { data: newestScansData } = useHostScans(host.id ?? "", {
+    page: 1,
+    page_size: SCAN_HISTORY_PAGE_SIZE,
+  });
+  const hasPendingScan = (newestScansData?.data ?? []).some(
     (s) => s.status === "pending" || s.status === "running",
   );
   useHostScanRefresh(host.id ?? "", hasPendingScan);
