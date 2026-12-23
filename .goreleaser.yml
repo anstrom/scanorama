@@ -34,6 +34,7 @@ archives:
       # Everything deploy/install.sh needs, so an extracted tarball installs with
       # `sudo ./deploy/install.sh ./scanorama`.
       - deploy/install.sh
+      - deploy/ensure-secret-key.sh
       - deploy/scanorama.service
       - deploy/config.example.yaml
 
@@ -68,6 +69,8 @@ nfpms:
           - nmap
           - postgresql-server
     contents:
+      - src: deploy/ensure-secret-key.sh
+        dst: /usr/lib/scanorama/ensure-secret-key.sh
       - src: deploy/scanorama.service
         dst: /usr/lib/systemd/system/scanorama.service
       - src: deploy/config.example.yaml

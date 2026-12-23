@@ -7,9 +7,40 @@ deploy=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 docker run --rm -i --network none -v "$deploy:/deploy:ro" golang:1.27 bash -eu <<'CONTAINER'
 set -o pipefail
 # The installer expects systemd. Keep its commands inside this test container.
-ln -s /bin/true /usr/local/bin/systemctl
 cd /deploy
+
+# An offline systemctl may fail or succeed without reporting unit properties.
+# Test the real drop-in paths without sending any credential to the test log.
+check_offline_key() {
+    sh -x ensure-secret-key.sh /tmp/test-env scanorama.service >/tmp/helper-log 2>&1
+    if grep -Eq '[[:xdigit:]]{64}' /tmp/helper-log; then exit 1; fi
+    test ! -e /tmp/test-env
+}
+mkdir -p "/tmp/managed files"
+printf 'SCANORAMA_SECRET_KEY=%064d\n' 1 > "/tmp/managed files/credentials"
+for result in false true; do
+    ln -sf "/bin/$result" /usr/local/bin/systemctl
+    for base in /etc /run /usr/lib; do
+        dir="$base/systemd/system/scanorama.service.d"
+        mkdir -p "$dir"
+        printf '[Service]\nEnvironment=OTHER=value "SCANORAMA_SECRET_KEY=%064d"\n' 2 > "$dir/test.conf"
+        check_offline_key
+        printf '[Service]\nEnvironmentFile="-/tmp/managed files/*"\n' > "$dir/test.conf"
+        check_offline_key
+        printf '[Service]\n# Environment=SCANORAMA_SECRET_KEY=ignored\nEnvironment=OTHER=value\n' > "$dir/test.conf"
+        sh ensure-secret-key.sh /tmp/test-env scanorama.service
+        grep -Eq '^SCANORAMA_SECRET_KEY=[0-9a-f]{64}$' /tmp/test-env
+        rm /tmp/test-env "$dir/test.conf"
+    done
+done
+
 ./install.sh /bin/true
+env_file=/etc/scanorama/env
+grep -Eq '^SCANORAMA_SECRET_KEY=[0-9a-f]{64}$' "$env_file"
+test "$(stat -c '%a' "$env_file")" = 600
+cp -p "$env_file" /tmp/original-env
+# nfpm normally installs this helper before invoking postinstall.
+install -Dm0644 ensure-secret-key.sh /usr/lib/scanorama/ensure-secret-key.sh
 state=/var/lib/scanorama/products.d
 admin=/etc/scanorama/products.d
 test ! -e "$state"
@@ -29,6 +60,7 @@ snapshot() {
 }
 snapshot > /tmp/before
 check() {
+    cmp -s /tmp/original-env "$env_file"
     snapshot | diff -u /tmp/before -
 }
 
@@ -58,5 +90,5 @@ for package in deb rpm; do
     fi
     check
 done
-echo "Catalog contents, ownership and modes preserved"
+echo "Credential key, catalog contents, ownership and modes preserved"
 CONTAINER

@@ -179,7 +179,21 @@ dev: build dev-db-up dev-config frontend-deps ## Ensure DB is up; rebuild + rest
 	@sudo -n true 2>/dev/null || sudo -v
 	@# Run as root so nmap can perform SYN scans and OS detection without SUID.
 	@# Privileges are dropped to daemon.user after initialisation if configured.
-	@sudo -E $(BUILD_DIR)/$(BINARY_NAME) api \
+	@# Share one persistent development key across restarts and worktrees.
+	@set -e; \
+	if [ -z "$${SCANORAMA_SECRET_KEY+x}" ]; then \
+		key_dir="$${XDG_CONFIG_HOME:-$$HOME/.config}/scanorama"; \
+		mkdir -p "$$key_dir"; \
+		sh deploy/ensure-secret-key.sh "$$key_dir/dev.env"; \
+		SCANORAMA_SECRET_KEY="$$(sed -En \
+			's/^[[:space:]]*(export[[:space:]]+)?SCANORAMA_SECRET_KEY[[:space:]]*=[[:space:]]*([[:xdigit:]]{64})[[:space:]]*$$/\2/p' \
+			"$$key_dir/dev.env")"; \
+		if [ "$${#SCANORAMA_SECRET_KEY}" -ne 64 ]; then \
+			echo "Expected one SCANORAMA_SECRET_KEY with 64 hex characters in $$key_dir/dev.env" >&2; exit 1; \
+		fi; \
+		export SCANORAMA_SECRET_KEY; \
+	fi; \
+	sudo -E $(BUILD_DIR)/$(BINARY_NAME) api \
 		--config $(DEV_CONFIG) \
 		--host $(HOST) \
 		--port $(PORT) \

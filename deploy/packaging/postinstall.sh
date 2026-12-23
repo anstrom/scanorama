@@ -49,6 +49,9 @@ if command -v systemctl >/dev/null 2>&1; then
   systemctl daemon-reload || true
 fi
 
+# Inspect the reloaded unit before provisioning a key or restarting the service.
+sh /usr/lib/scanorama/ensure-secret-key.sh /etc/scanorama/env scanorama.service
+
 # Detect an upgrade vs a fresh install. nfpm passes the package manager's native
 # args: rpm sends a numeric count ($1>=2 on upgrade), dpkg sends "configure" with
 # the previously-installed version in $2 (empty on a fresh install).
