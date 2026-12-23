@@ -23,7 +23,7 @@ describe("Button", () => {
   it("applies primary variant classes by default", () => {
     render(<Button>Primary</Button>);
     const btn = screen.getByRole("button");
-    expect(btn.className).toMatch(/bg-accent/);
+    expect(btn.className).toMatch(/bg-action text-on-action/);
   });
 
   it("applies secondary variant classes", () => {
@@ -41,7 +41,7 @@ describe("Button", () => {
   it("applies danger variant classes", () => {
     render(<Button variant="danger">Delete</Button>);
     const btn = screen.getByRole("button");
-    expect(btn.className).toMatch(/bg-danger/);
+    expect(btn.className).toMatch(/bg-danger text-on-danger/);
   });
 
   // ── sizes ──────────────────────────────────────────────────────────────────

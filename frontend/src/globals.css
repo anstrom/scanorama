@@ -4,24 +4,35 @@
 
 @theme {
     /* ── Backgrounds ─────────────────────────────────────────────────────────── */
-    --color-background: hsl(222, 47%, 6%);
-    --color-surface: hsl(222, 47%, 9%);
-    --color-surface-raised: hsl(222, 47%, 12%);
+    --color-background: #0a1522;
+    --color-surface: #0f2135;
+    --color-surface-raised: #1a344f;
 
     /* ── Borders ─────────────────────────────────────────────────────────────── */
-    --color-border: hsl(222, 20%, 18%);
+    --color-border: #213a54;
+    --color-border-strong: #33506c; /* outlined buttons */
 
     /* ── Text ────────────────────────────────────────────────────────────────── */
-    --color-text-primary: hsl(210, 40%, 96%);
-    --color-text-secondary: hsl(215, 20%, 60%);
-    --color-text-muted: hsl(215, 15%, 40%);
+    --color-text-primary: #eef3f8;
+    --color-text-secondary: #a9b9ca;
+    --color-text-muted: #8197ad;
+
+    /* ── Links, focus rings and chart marks ──────────────────────────────────── */
+    --color-accent: #7fa3c7;
+
+    /* ── Solid controls: primary buttons, selected segments ──────────────────── */
+    /* on-* is the text color that goes on top of the fill of the same name.    */
+    --color-action: #f5e9cb;
+    --color-on-action: #0f2135;
+    --color-nav-active: #1a344f;
+    --color-on-nav-active: #f5e9cb;
 
     /* ── Semantic status ─────────────────────────────────────────────────────── */
-    --color-accent: hsl(217, 91%, 60%);
-    --color-success: hsl(142, 71%, 45%);
-    --color-warning: hsl(38, 92%, 50%);
-    --color-danger: hsl(0, 84%, 60%);
-    --color-info: hsl(199, 89%, 48%);
+    --color-success: #25b385;
+    --color-warning: #e8a33d;
+    --color-danger: #ee6350;
+    --color-on-danger: #240a05;
+    --color-info: #56b4d3;
 
     /* ── Typography ──────────────────────────────────────────────────────────── */
     --font-sans: "Archivo Variable", ui-sans-serif, system-ui, -apple-system, sans-serif;
@@ -68,18 +79,26 @@ body {
 /* Applied by setting data-theme="light" on <html>.                               */
 /* All semantic tokens are overridden here; components need no changes.           */
 [data-theme="light"] {
-    --color-background: hsl(210, 20%, 98%);
-    --color-surface: hsl(0, 0%, 100%);
-    --color-surface-raised: hsl(210, 17%, 95%);
-    --color-border: hsl(214, 13%, 86%);
+    --color-background: #f7f9fb;
+    --color-surface: #ffffff;
+    --color-surface-raised: #e8eef4;
+    --color-border: #d6e0e9;
+    --color-border-strong: #b3c4d3;
 
-    --color-text-primary: hsl(222, 47%, 11%);
-    --color-text-secondary: hsl(215, 16%, 40%);
-    --color-text-muted: hsl(215, 13%, 60%);
+    --color-text-primary: #10263a;
+    --color-text-secondary: #455c74;
+    --color-text-muted: #5b7188;
 
-    --color-accent: hsl(217, 91%, 50%);
-    --color-success: hsl(142, 60%, 35%);
-    --color-warning: hsl(38, 85%, 40%);
-    --color-danger: hsl(0, 72%, 50%);
-    --color-info: hsl(199, 80%, 38%);
+    --color-accent: #41678b;
+
+    --color-action: #1b3954;
+    --color-on-action: #ffffff;
+    --color-nav-active: #dce7f0;
+    --color-on-nav-active: #10263a;
+
+    --color-success: #007d59;
+    --color-warning: #8f5f00;
+    --color-danger: #cc3a24;
+    --color-on-danger: #ffffff;
+    --color-info: #1a6f93;
 }

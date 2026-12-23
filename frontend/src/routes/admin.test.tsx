@@ -390,7 +390,7 @@ describe("AdminPage", () => {
       await userEvent.click(screen.getAllByRole("button", { name: /add webhook/i })[0]);
 
       for (const name of [/^disable$/i, /^test$/i, /^delete$/i, /^cancel$/i]) {
-        expect(screen.getByRole("button", { name })).not.toHaveClass("bg-accent");
+        expect(screen.getByRole("button", { name })).not.toHaveClass("bg-action");
       }
       expect(screen.getByRole("button", { name: /^delete$/i })).toHaveClass("text-danger");
     });

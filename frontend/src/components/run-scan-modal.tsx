@@ -333,7 +333,7 @@ export function RunScanModal({
                       className={cn(
                         "flex-1 py-1.5 text-center transition-colors",
                         source === s
-                          ? "bg-accent text-white font-medium"
+                          ? "bg-action text-on-action font-medium"
                           : "text-text-secondary hover:bg-surface-raised",
                       )}
                     >

@@ -235,7 +235,7 @@ describe("FilterBuilder", () => {
     // Initially AND is active — click OR
     await user.click(screen.getByRole("button", { name: "OR" }));
 
-    // The OR button should now appear highlighted (bg-accent is applied via class)
+    // The OR button should now appear highlighted (bg-action is applied via class)
     // We can verify by checking the AND button lost its styling — but since class
     // inspection is fragile, simply verify the click didn't throw and OR is present.
     expect(screen.getByRole("button", { name: "OR" })).toBeInTheDocument();

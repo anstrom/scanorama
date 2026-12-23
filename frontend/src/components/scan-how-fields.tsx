@@ -64,7 +64,7 @@ export function ScanHowFields({ id, state, smartPanel, slowTargets }: ScanHowFie
               className={cn(
                 "flex-1 py-1.5 text-center transition-colors",
                 s.how === o.value
-                  ? "bg-accent text-white font-medium"
+                  ? "bg-action text-on-action font-medium"
                   : "text-text-secondary hover:bg-surface-raised",
               )}
             >

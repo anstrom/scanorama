@@ -341,7 +341,7 @@ function OpToggle({ op, onChange }: OpToggleProps) {
           className={cn(
             "px-2 py-0.5 transition-colors",
             op === o
-              ? "bg-accent text-white font-medium"
+              ? "bg-action text-on-action font-medium"
               : "bg-surface text-text-muted hover:text-text-primary hover:bg-surface-raised",
           )}
         >
@@ -515,7 +515,7 @@ function PresetsDropdown({ onLoad, currentExpr }: PresetsDropdownProps) {
                     type="button"
                     onClick={handleSave}
                     disabled={!presetName.trim()}
-                    className="px-2 py-1 text-xs rounded bg-accent text-white disabled:opacity-40"
+                    className="px-2 py-1 text-xs rounded bg-action text-on-action disabled:opacity-40"
                   >
                     Save
                   </button>
