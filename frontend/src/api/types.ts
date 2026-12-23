@@ -5542,6 +5542,15 @@ export interface operations {
                     "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
+            /** @description Set SCANORAMA_SECRET_KEY before saving credentials */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
         };
     };
     deleteSNMPCredential: {
@@ -7408,6 +7417,15 @@ export interface operations {
                     "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
+            /** @description Set SCANORAMA_SECRET_KEY before saving credentials */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
         };
     };
     getDNSZone: {
@@ -7501,6 +7519,15 @@ export interface operations {
             };
             /** @description Internal Server Error */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Set SCANORAMA_SECRET_KEY before saving credentials */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

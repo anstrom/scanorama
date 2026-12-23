@@ -15,6 +15,7 @@ import (
 
 	"github.com/anstrom/scanorama/internal/api"
 	"github.com/anstrom/scanorama/internal/config"
+	appcrypto "github.com/anstrom/scanorama/internal/crypto"
 	"github.com/anstrom/scanorama/internal/daemon"
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/logging"
@@ -43,7 +44,13 @@ The API server provides:
 	Example: `  scanorama api
   scanorama api --host 0.0.0.0 --port 8080
   scanorama api --config /etc/scanorama/config.yaml`,
-	RunE: runAPIServer,
+	PreRunE: validateSecretKey,
+	RunE:    runAPIServer,
+}
+
+// Both server commands validate the key before connecting to the database.
+func validateSecretKey(_ *cobra.Command, _ []string) error {
+	return appcrypto.ValidateKey()
 }
 
 func init() {

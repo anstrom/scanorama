@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	appcrypto "github.com/anstrom/scanorama/internal/crypto"
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/services"
@@ -450,5 +451,18 @@ func TestDNSZoneHandler_Azure(t *testing.T) {
 			require.Equal(t, http.StatusBadRequest, w.Code)
 			assert.Equal(t, "missing Azure DNS credentials", decodeMap(t, w)["message"])
 		})
+	}
+}
+
+func TestDNSZoneHandler_MissingKey(t *testing.T) {
+	err := fmt.Errorf("encrypt dns zone secret: %w", appcrypto.ErrMissingKey)
+	svc := &mockDNSZoneServicer{
+		createFn: func(context.Context, db.DNSZoneInput) (*db.DNSZone, error) { return nil, err },
+		updateFn: func(context.Context, uuid.UUID, db.DNSZoneInput) (*db.DNSZone, error) { return nil, err },
+	}
+	for method, path := range map[string]string{"POST": "/dns-zones", "PUT": "/dns-zones/" + uuid.NewString()} {
+		w := serveDNSZones(t, svc, method, path, `{"secret":"sensitive"}`)
+		require.Equal(t, http.StatusServiceUnavailable, w.Code)
+		assert.Equal(t, appcrypto.ErrMissingKey.Error(), decodeMap(t, w)["message"])
 	}
 }

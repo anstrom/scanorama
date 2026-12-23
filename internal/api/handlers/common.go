@@ -21,6 +21,7 @@ import (
 	"github.com/gorilla/mux"
 
 	"github.com/anstrom/scanorama/internal/api/requestid"
+	appcrypto "github.com/anstrom/scanorama/internal/crypto"
 	"github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/metrics"
 )
@@ -360,6 +361,11 @@ func handleDatabaseError(
 	logger *slog.Logger,
 ) {
 	requestID := getRequestIDFromContext(r.Context())
+
+	if stderrors.Is(err, appcrypto.ErrMissingKey) {
+		writeError(w, r, http.StatusServiceUnavailable, appcrypto.ErrMissingKey)
+		return
+	}
 
 	if errors.IsNotFound(err) {
 		writeError(w, r, http.StatusNotFound, fmt.Errorf("%s not found", entityType))

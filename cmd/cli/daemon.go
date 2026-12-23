@@ -67,7 +67,8 @@ var daemonStartCmd = &cobra.Command{
 jobs and serves the API until it receives SIGINT or SIGTERM.`,
 	Example: `  scanorama daemon start
   scanorama daemon start --port 8080 --log-file /var/log/scanorama.log`,
-	Run: runDaemonStart,
+	PreRunE: validateSecretKey,
+	Run:     runDaemonStart,
 }
 
 // daemonStopCmd represents the daemon stop command.

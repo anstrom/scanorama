@@ -4390,6 +4390,10 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/handlers.ErrorResponse'
+        "503":
+          description: Set SCANORAMA_SECRET_KEY before saving credentials
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Create or replace an SNMP credential
@@ -5658,6 +5662,10 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/handlers.ErrorResponse'
+        "503":
+          description: Set SCANORAMA_SECRET_KEY before saving credentials
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Create a DNS zone
@@ -5762,6 +5770,10 @@ paths:
             $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "503":
+          description: Set SCANORAMA_SECRET_KEY before saving credentials
           schema:
             $ref: '#/definitions/handlers.ErrorResponse'
       security:

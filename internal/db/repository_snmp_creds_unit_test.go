@@ -51,6 +51,7 @@ func TestSNMPCredentialsRepository_List_Empty(t *testing.T) {
 }
 
 func TestSNMPCredentialsRepository_List_RedactsSecrets(t *testing.T) {
+	setTestSecretKey(t)
 	db, mock := newMockDB(t)
 	id := uuid.New()
 	now := time.Now().UTC()
@@ -84,6 +85,7 @@ func TestSNMPCredentialsRepository_List_DBError(t *testing.T) {
 // ── GetEffectiveCommunity ─────────────────────────────────────────────────────
 
 func TestSNMPCredentialsRepository_GetEffectiveCommunity_NetworkHit(t *testing.T) {
+	setTestSecretKey(t)
 	db, mock := newMockDB(t)
 	netID := uuid.New()
 	id := uuid.New()
@@ -103,6 +105,7 @@ func TestSNMPCredentialsRepository_GetEffectiveCommunity_NetworkHit(t *testing.T
 }
 
 func TestSNMPCredentialsRepository_GetEffectiveCommunity_NetworkMiss_GlobalHit(t *testing.T) {
+	setTestSecretKey(t)
 	db, mock := newMockDB(t)
 	netID := uuid.New()
 	id := uuid.New()
@@ -144,6 +147,7 @@ func TestSNMPCredentialsRepository_GetEffectiveCommunity_BothAbsent(t *testing.T
 }
 
 func TestSNMPCredentialsRepository_GetEffectiveCommunity_NilNetworkID(t *testing.T) {
+	setTestSecretKey(t)
 	db, mock := newMockDB(t)
 	id := uuid.New()
 	now := time.Now().UTC()
@@ -178,6 +182,7 @@ func TestSNMPCredentialsRepository_GetEffectiveCommunity_DBError(t *testing.T) {
 // ── UpsertSNMPCredential ──────────────────────────────────────────────────────
 
 func TestSNMPCredentialsRepository_Upsert_V2c(t *testing.T) {
+	setTestSecretKey(t)
 	db, mock := newMockDB(t)
 	id := uuid.New()
 	now := time.Now().UTC()
@@ -200,6 +205,7 @@ func TestSNMPCredentialsRepository_Upsert_V2c(t *testing.T) {
 }
 
 func TestSNMPCredentialsRepository_Upsert_V3(t *testing.T) {
+	setTestSecretKey(t)
 	db, mock := newMockDB(t)
 	id := uuid.New()
 	now := time.Now().UTC()
@@ -231,6 +237,7 @@ func TestSNMPCredentialsRepository_Upsert_V3(t *testing.T) {
 }
 
 func TestSNMPCredentialsRepository_Upsert_DBError(t *testing.T) {
+	setTestSecretKey(t)
 	db, mock := newMockDB(t)
 	mock.ExpectQuery("INSERT INTO snmp_credentials").
 		WillReturnError(fmt.Errorf("constraint violation"))

@@ -78,6 +78,7 @@ func setTo(in DNSZoneInput) DNSZoneUpdateFunc {
 }
 
 func TestDNSZoneRepository_Integration(t *testing.T) {
+	setTestSecretKey(t)
 	database := connectTestDB(t)
 	ctx := context.Background()
 	f := setupDNSZoneFixture(t, database)
