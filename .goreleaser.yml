@@ -126,9 +126,8 @@ changelog:
   sort: asc
   filters:
     exclude:
-      - "^docs:"
-      - "^test:"
-      - "^ci:"
+      # With or without a scope: docs: and docs(readme):
+      - '^(docs|test|ci)(\([^)]*\))?!?:'
 
 release:
   prerelease: auto
