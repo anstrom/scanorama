@@ -1,0 +1,9 @@
+schema_version: 1
+kind: product
+id: plejd-gateway
+name: Plejd Gateway
+manufacturer: Plejd
+aliases: ["GWY-01"]
+provenance: Public manufacturer and product identity confirmed firsthand by the contributor. Model number from the product page.
+documentation: ["https://www.plejd.com/en-is/products/gwy-01"]
+notes: Type hint only. This entry does not identify a product or model.

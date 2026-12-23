@@ -16,7 +16,7 @@ Adding a type hint alone leaves this version unchanged.
 Capabilities identify reviewed sources of stored signals. Browsing the catalog
 or inspecting a match never starts a probe.
 
-213 entries · Schema 1 · Catalog `39968750e58b7d06cc4c9c63514c0a3bb0c2525211c16881935c43d136992a49`
+214 entries · Schema 1 · Catalog `39968750e58b7d06cc4c9c63514c0a3bb0c2525211c16881935c43d136992a49`
 
 ## Entries with matching rules
 
@@ -179,6 +179,7 @@ These entries have no matching rules and cannot identify a product or platform.
 | Palo Alto | palo-alto | product | Palo Alto | PAN-OS |
 | Panasonic Air conditioners | panasonic-air-conditioners | product | Panasonic | Panasonic AC |
 | Parallels | parallels | product | Parallels | — |
+| Plejd Gateway | plejd-gateway | product | Plejd | GWY-01 |
 | Plex | plex | product | Plex | — |
 | Polycom | polycom | product | Polycom | — |
 | Proxmox Virtual Environment | proxmox-virtual-environment | product | Proxmox | Proxmox Server Solutions, PVE, pve-manager, pve-api-daemon |
