@@ -164,6 +164,7 @@ type ScanResult struct {
 //	@Param	profile_id query string false "Filter by profile ID"
 //	@Param	source query string false "Only scans started by this source" Enums(api,auto,scheduled)
 //	@Param	hide_automatic query bool false "Leave out scans queued by the smart-scan follow-up (auto) or by a schedule; a smart scan started through the API still lists" default(false)
+//	@Param	unresolved query bool false "Only scans that failed in the last 24 hours, without those a user stopped and those that a later completed scan of the same targets made up for" default(false)
 //	@Param	search query string false "Match a scan's name or targets, case-insensitively"
 //	@Param	sort_by query string false "Sort column; without it, scans sort by created_at descending" Enums(status,created_at,started_at,completed_at,duration,scan_type)
 //	@Param	sort_order query string false "Sort direction, applied with sort_by" Enums(asc,desc) default(asc)
@@ -673,8 +674,18 @@ func validateScanListParams(r *http.Request) error {
 // maxScanSearchLength bounds ?search=, which is bound as a LIKE pattern.
 const maxScanSearchLength = 255
 
+// validateBoolParam rejects a query parameter that is set but not a boolean.
+func validateBoolParam(r *http.Request, name string) error {
+	if v := r.URL.Query().Get(name); v != "" {
+		if _, err := strconv.ParseBool(v); err != nil {
+			return fmt.Errorf("invalid %s %q: must be true or false", name, v)
+		}
+	}
+	return nil
+}
+
 // validateScanSourceParams rejects an unknown ?source=, a ?hide_automatic=
-// that is not a boolean, and an over-long ?search=.
+// or ?unresolved= that is not a boolean, and an over-long ?search=.
 func validateScanSourceParams(r *http.Request) error {
 	q := r.URL.Query()
 	switch src := q.Get("source"); src {
@@ -682,9 +693,9 @@ func validateScanSourceParams(r *http.Request) error {
 	default:
 		return fmt.Errorf("unknown source %q: must be one of api, auto, scheduled", src)
 	}
-	if v := q.Get("hide_automatic"); v != "" {
-		if _, err := strconv.ParseBool(v); err != nil {
-			return fmt.Errorf("invalid hide_automatic %q: must be true or false", v)
+	for _, name := range []string{"hide_automatic", "unresolved"} {
+		if err := validateBoolParam(r, name); err != nil {
+			return err
 		}
 	}
 	if utf8.RuneCountInString(q.Get("search")) > maxScanSearchLength {
@@ -732,6 +743,7 @@ func (h *ScanHandler) getScanFilters(r *http.Request) db.ScanFilters {
 
 	filters.Source = r.URL.Query().Get("source")
 	filters.HideAutomatic, _ = strconv.ParseBool(r.URL.Query().Get("hide_automatic"))
+	filters.Unresolved, _ = strconv.ParseBool(r.URL.Query().Get("unresolved"))
 	filters.Search = strings.TrimSpace(r.URL.Query().Get("search"))
 
 	if sortBy := r.URL.Query().Get("sort_by"); sortBy != "" {

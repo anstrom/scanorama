@@ -1725,6 +1725,13 @@ const docTemplate = `{
                         "description": "Filter by discovery method",
                         "name": "method",
                         "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "default": false,
+                        "description": "Only discoveries that failed in the last 24 hours, without those a user stopped and those that a later completed discovery of the same network made up for",
+                        "name": "unresolved",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -4012,6 +4019,64 @@ const docTemplate = `{
                 }
             }
         },
+        "/hosts/changes": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Returns the hosts found, marked gone, or seen again after being gone since a point\nin time, newest first. Each host appears once, for the state it is in now. The\ncounts cover every change, also those beyond limit.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Hosts"
+                ],
+                "summary": "List recent host changes",
+                "operationId": "listHostChanges",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Start of the period, RFC 3339 (default 7 days ago)",
+                        "name": "since",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Maximum changes (default 50, max 200)",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/services.HostChanges"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/hosts/device-type/reclassify": {
             "post": {
                 "security": [
@@ -5987,6 +6052,44 @@ const docTemplate = `{
                     },
                     "409": {
                         "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/networks/address-map": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Returns each active network divided into cells, with the state of the cells that\nhold a host. A cell is one address in IPv4 networks up to /22 and a block of\naddresses in larger ones; an IPv6 network has one cell per known host. A host\nfirst seen in the last 7 days is new.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Networks"
+                ],
+                "summary": "Get the address map of every active network",
+                "operationId": "getAddressMap",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/services.AddressMap"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -8052,6 +8155,13 @@ const docTemplate = `{
                         "default": false,
                         "description": "Leave out scans queued by the smart-scan follow-up (auto) or by a schedule; a smart scan started through the API still lists",
                         "name": "hide_automatic",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "default": false,
+                        "description": "Only scans that failed in the last 24 hours, without those a user stopped and those that a later completed scan of the same targets made up for",
+                        "name": "unresolved",
                         "in": "query"
                     },
                     {
@@ -16502,6 +16612,133 @@ const docTemplate = `{
                 }
             }
         },
+        "services.AddressCell": {
+            "type": "object",
+            "properties": {
+                "address": {
+                    "description": "Address is the host's address, or the block in CIDR notation.",
+                    "type": "string"
+                },
+                "host_id": {
+                    "description": "HostID and Name are set for a single address; Name only when the host\nhas one.",
+                    "type": "string"
+                },
+                "hosts": {
+                    "description": "Hosts is the number of hosts in the cell.",
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "offset": {
+                    "description": "Offset is the cell's position in the network, from 0.",
+                    "type": "integer"
+                },
+                "state": {
+                    "description": "State is the host's state. A block has the first that applies to one\nof its hosts: new, answered, no_answer, gone.",
+                    "type": "string",
+                    "enum": [
+                        "answered",
+                        "new",
+                        "no_answer",
+                        "gone"
+                    ]
+                }
+            }
+        },
+        "services.AddressMap": {
+            "type": "object",
+            "properties": {
+                "hosts_outside": {
+                    "description": "HostsOutside counts hosts whose address is in no active network.",
+                    "type": "integer"
+                },
+                "networks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/services.AddressMapNetwork"
+                    }
+                },
+                "new_since": {
+                    "description": "NewSince is the cutoff: hosts first seen after it are new.",
+                    "type": "string"
+                },
+                "totals": {
+                    "description": "Totals counts every known host, on a network or not.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/services.AddressTotals"
+                        }
+                    ]
+                }
+            }
+        },
+        "services.AddressMapNetwork": {
+            "type": "object",
+            "properties": {
+                "cell_count": {
+                    "type": "integer"
+                },
+                "cell_prefix": {
+                    "type": "integer"
+                },
+                "cells": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/services.AddressCell"
+                    }
+                },
+                "cidr": {
+                    "type": "string"
+                },
+                "discovery_started_at": {
+                    "description": "DiscoveryStartedAt is set while a discovery of the network is running.",
+                    "type": "string"
+                },
+                "excluded": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/services.ExcludedCells"
+                    }
+                },
+                "host_count": {
+                    "type": "integer"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "last_discovery": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "new_count": {
+                    "type": "integer"
+                },
+                "omitted_hosts": {
+                    "description": "OmittedHosts counts IPv6 hosts left out because the network has more\nthan 1024.",
+                    "type": "integer"
+                }
+            }
+        },
+        "services.AddressTotals": {
+            "type": "object",
+            "properties": {
+                "answered": {
+                    "type": "integer"
+                },
+                "gone": {
+                    "type": "integer"
+                },
+                "new": {
+                    "type": "integer"
+                },
+                "no_answer": {
+                    "type": "integer"
+                }
+            }
+        },
         "services.BatchDetailEntry": {
             "type": "object",
             "properties": {
@@ -16640,6 +16877,17 @@ const docTemplate = `{
                 }
             }
         },
+        "services.ExcludedCells": {
+            "type": "object",
+            "properties": {
+                "count": {
+                    "type": "integer"
+                },
+                "offset": {
+                    "type": "integer"
+                }
+            }
+        },
         "services.ExclusionCounts": {
             "type": "object",
             "properties": {
@@ -16651,6 +16899,64 @@ const docTemplate = `{
                 },
                 "total": {
                     "type": "integer"
+                }
+            }
+        },
+        "services.HostChange": {
+            "type": "object",
+            "properties": {
+                "at": {
+                    "type": "string"
+                },
+                "away_since": {
+                    "description": "AwaySince is when a returned host had been marked gone, if recorded.",
+                    "type": "string"
+                },
+                "change": {
+                    "type": "string",
+                    "enum": [
+                        "new",
+                        "gone",
+                        "returned"
+                    ]
+                },
+                "device_type": {
+                    "type": "string"
+                },
+                "host_id": {
+                    "type": "string"
+                },
+                "ip_address": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "vendor": {
+                    "type": "string"
+                }
+            }
+        },
+        "services.HostChanges": {
+            "type": "object",
+            "properties": {
+                "changes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/services.HostChange"
+                    }
+                },
+                "gone_count": {
+                    "type": "integer"
+                },
+                "new_count": {
+                    "type": "integer"
+                },
+                "returned_count": {
+                    "type": "integer"
+                },
+                "since": {
+                    "type": "string"
                 }
             }
         },

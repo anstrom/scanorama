@@ -293,8 +293,17 @@ func (s *Server) setupScanRoutes(api *mux.Router, h *apihandlers.ScanHandler) {
 	api.HandleFunc("/scans/"+uuidID+"/stop", h.StopScan).Methods("POST")
 }
 
+// setupOverviewRoutes registers the read models behind the landing page.
+func (s *Server) setupOverviewRoutes(api *mux.Router) {
+	h := apihandlers.NewOverviewHandler(
+		services.NewOverviewService(db.NewHostRepository(s.database), db.NewNetworkRepository(s.database)), s.logger)
+	api.HandleFunc("/networks/address-map", h.GetAddressMap).Methods("GET")
+	api.HandleFunc("/hosts/changes", h.ListHostChanges).Methods("GET")
+}
+
 // setupHostRoutes registers host CRUD endpoints.
 func (s *Server) setupHostRoutes(api *mux.Router, h *apihandlers.HostHandler) {
+	s.setupOverviewRoutes(api)
 	api.HandleFunc("/products/contributions/preview", apihandlers.PreviewContribution(
 		services.NewContributionService(s.deps.hostRepo, s.deps.bannerRepo), s.authenticator.Enabled())).Methods("POST")
 	// Fixed-path routes must be registered before /hosts/{id} to avoid mux ambiguity.

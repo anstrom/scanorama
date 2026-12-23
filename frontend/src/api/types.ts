@@ -908,6 +908,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/hosts/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List recent host changes
+         * @description Returns the hosts found, marked gone, or seen again after being gone since a point
+         *     in time, newest first. Each host appears once, for the state it is in now. The
+         *     counts cover every change, also those beyond limit.
+         */
+        get: operations["listHostChanges"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/hosts/device-type/reclassify": {
         parameters: {
             query?: never;
@@ -1682,6 +1704,29 @@ export interface paths {
          * @description Create a new network for scanning and discovery
          */
         post: operations["createNetwork"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/networks/address-map": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the address map of every active network
+         * @description Returns each active network divided into cells, with the state of the cells that
+         *     hold a host. A cell is one address in IPv4 networks up to /22 and a block of
+         *     addresses in larger ones; an IPv6 network has one cell per known host. A host
+         *     first seen in the last 7 days is new.
+         */
+        get: operations["getAddressMap"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -5117,6 +5162,60 @@ export interface components {
             /** @enum {string} */
             status: "confirmed" | "none" | "unknown";
         };
+        "services.AddressCell": {
+            /** @description Address is the host's address, or the block in CIDR notation. */
+            address?: string;
+            /**
+             * @description HostID and Name are set for a single address; Name only when the host
+             *     has one.
+             */
+            host_id?: string;
+            /** @description Hosts is the number of hosts in the cell. */
+            hosts?: number;
+            name?: string;
+            /** @description Offset is the cell's position in the network, from 0. */
+            offset?: number;
+            /**
+             * @description State is the host's state. A block has the first that applies to one
+             *     of its hosts: new, answered, no_answer, gone.
+             * @enum {string}
+             */
+            state?: "answered" | "new" | "no_answer" | "gone";
+        };
+        "services.AddressMap": {
+            /** @description HostsOutside counts hosts whose address is in no active network. */
+            hosts_outside?: number;
+            networks?: components["schemas"]["services.AddressMapNetwork"][];
+            /** @description NewSince is the cutoff: hosts first seen after it are new. */
+            new_since?: string;
+            /** @description Totals counts every known host, on a network or not. */
+            totals?: components["schemas"]["services.AddressTotals"];
+        };
+        "services.AddressMapNetwork": {
+            cell_count?: number;
+            cell_prefix?: number;
+            cells?: components["schemas"]["services.AddressCell"][];
+            cidr?: string;
+            /** @description DiscoveryStartedAt is set while a discovery of the network is running. */
+            discovery_started_at?: string;
+            excluded?: components["schemas"]["services.ExcludedCells"][];
+            host_count?: number;
+            id?: string;
+            last_discovery?: string;
+            name?: string;
+            new_count?: number;
+            /**
+             * @description OmittedHosts counts IPv6 hosts left out because the network has more
+             *     than 1024.
+             */
+            omitted_hosts?: number;
+        };
+        "services.AddressTotals": {
+            answered?: number;
+            gone?: number;
+            new?: number;
+            no_answer?: number;
+        };
         "services.BatchDetailEntry": {
             host_id?: string;
             reason?: string;
@@ -5168,10 +5267,33 @@ export interface components {
             synced_at?: string;
             zone_id?: string;
         };
+        "services.ExcludedCells": {
+            count?: number;
+            offset?: number;
+        };
         "services.ExclusionCounts": {
             global?: number;
             network?: number;
             total?: number;
+        };
+        "services.HostChange": {
+            at?: string;
+            /** @description AwaySince is when a returned host had been marked gone, if recorded. */
+            away_since?: string;
+            /** @enum {string} */
+            change?: "new" | "gone" | "returned";
+            device_type?: string;
+            host_id?: string;
+            ip_address?: string;
+            name?: string;
+            vendor?: string;
+        };
+        "services.HostChanges": {
+            changes?: components["schemas"]["services.HostChange"][];
+            gone_count?: number;
+            new_count?: number;
+            returned_count?: number;
+            since?: string;
         };
         "services.NetworkCounts": {
             active?: number;
@@ -6899,6 +7021,8 @@ export interface operations {
                 status?: "pending" | "running" | "completed" | "failed";
                 /** @description Filter by discovery method */
                 method?: string;
+                /** @description Only discoveries that failed in the last 24 hours, without those a user stopped and those that a later completed discovery of the same network made up for */
+                unresolved?: boolean;
             };
             header?: never;
             path?: never;
@@ -8785,6 +8909,58 @@ export interface operations {
             };
         };
     };
+    listHostChanges: {
+        parameters: {
+            query?: {
+                /** @description Start of the period, RFC 3339 (default 7 days ago) */
+                since?: string;
+                /** @description Maximum changes (default 50, max 200) */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["services.HostChanges"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
     reclassifyAllHostDeviceTypes: {
         parameters: {
             query?: {
@@ -10130,6 +10306,44 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    getAddressMap: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["services.AddressMap"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -11978,6 +12192,8 @@ export interface operations {
                 source?: "api" | "auto" | "scheduled";
                 /** @description Leave out scans queued by the smart-scan follow-up (auto) or by a schedule; a smart scan started through the API still lists */
                 hide_automatic?: boolean;
+                /** @description Only scans that failed in the last 24 hours, without those a user stopped and those that a later completed scan of the same targets made up for */
+                unresolved?: boolean;
                 /** @description Match a scan's name or targets, case-insensitively */
                 search?: string;
                 /** @description Sort column; without it, scans sort by created_at descending */
