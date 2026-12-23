@@ -1,8 +1,8 @@
 // Package handlers provides HTTP request handlers for the Scanorama API.
-// This file feeds the dashboard Activity panel: ActivityPublisher pushes scan
-// and discovery lifecycle events over the WebSocket as the scan queue runs
-// jobs, and ActivityHandler serves recent history so the panel is not empty
-// on page load. Both produce the same message shapes. The publisher also
+// This file reports activity: ActivityPublisher pushes scan and discovery
+// lifecycle events over the WebSocket as the scan queue runs jobs, which is
+// what makes the home page refresh, and ActivityHandler serves the recent
+// history. Both produce the same message shapes. The publisher also
 // hands the same events to webhook subscribers.
 package handlers
 
@@ -350,10 +350,9 @@ type ActivityEventData struct {
 // ListActivity handles GET /api/v1/activity.
 //
 //	@Summary	List recent activity
-//	@Description	Returns the most recent scan, discovery and host status events, newest first,
-//	@Description	so the dashboard Activity panel has history on page load. Each event has the
-//	@Description	same shape as the matching /ws message. Scans and discoveries appear once,
-//	@Description	in their latest state.
+//	@Description	Returns the most recent scan, discovery and host status events, newest first.
+//	@Description	Each event has the same shape as the matching /ws message. Scans and
+//	@Description	discoveries appear once, in their latest state.
 //	@Tags	Activity
 //	@Produce	json
 //	@Param	limit  query    int  false  "Maximum events (default 50, max 200)"

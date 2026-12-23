@@ -97,7 +97,7 @@ type Server struct {
 	// dnsZones syncs DNS zones; the maintenance loop runs its periodic sync.
 	dnsZones *services.DNSZoneService
 
-	// activity publishes live events to the dashboard Activity panel;
+	// activity publishes live events to WebSocket clients and webhooks;
 	// hostStatusCancel stops its database listener for host status changes.
 	activity         *apihandlers.ActivityPublisher
 	websocket        *apihandlers.WebSocketHandler
