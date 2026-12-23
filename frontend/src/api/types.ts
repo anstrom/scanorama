@@ -80,7 +80,8 @@ export interface paths {
         };
         /**
          * List SNMP credentials
-         * @description Returns the stored SNMP credential sets without their secrets.
+         * @description Returns credential sets without secrets. credential_error explains when a stored
+         *     credential cannot be decrypted.
          */
         get: operations["listSNMPCredentials"];
         /**
@@ -600,7 +601,8 @@ export interface paths {
         };
         /**
          * List DNS zones
-         * @description Returns the configured DNS zones. A zone's secret is never returned, only has_secret.
+         * @description Returns zones without secrets. has_secret indicates storage and credential_error
+         *     explains when a stored secret cannot be decrypted.
          */
         get: operations["listDNSZones"];
         put?: never;
@@ -3215,6 +3217,8 @@ export interface components {
         "db.DNSZone": {
             config?: components["schemas"]["db.DNSZoneConfig"];
             created_at?: string;
+            /** @description CredentialError tells the operator when a stored secret needs re-entry. */
+            credential_error?: string;
             /** @description Enabled controls the periodic sync; a sync on request runs either way. */
             enabled?: boolean;
             has_secret?: boolean;
@@ -3540,6 +3544,7 @@ export interface components {
             /** @description redactedSecret if set */
             community?: string;
             created_at?: string;
+            credential_error?: string;
             id?: string;
             network_id?: string;
             /** @description redactedSecret if set */
@@ -7689,6 +7694,15 @@ export interface operations {
             };
             /** @description The provider could not be read */
             502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Restore SCANORAMA_SECRET_KEY to read the stored credential */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

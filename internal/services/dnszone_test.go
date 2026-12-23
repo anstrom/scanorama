@@ -1,6 +1,7 @@
 package services
 
 import (
+	"bytes"
 	"context"
 	stderrors "errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	appcrypto "github.com/anstrom/scanorama/internal/crypto"
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/enrichment/dnszone"
 	"github.com/anstrom/scanorama/internal/errors"
@@ -175,7 +177,7 @@ func TestDNSZoneService_UpdateZone(t *testing.T) {
 		defer func() { storedSecretErr = nil }()
 		_, err := svc.UpdateZone(context.Background(), id, tsig)
 		assert.True(t, errors.IsCode(err, errors.CodeValidation), "got %v", err)
-		assert.Contains(t, err.Error(), "send a new secret")
+		assert.Contains(t, err.Error(), "re-enter the secret")
 
 		in := tsig
 		in.Secret = validTSIGKey
@@ -638,11 +640,15 @@ func TestDNSZoneService_SyncZone_UndecryptableSecret(t *testing.T) {
 	t.Run("on request the failure is stored, without the crypto error", func(t *testing.T) {
 		var recorded []string
 		z := storedZone(uuid.New())
-		_, err := newDNSZoneTestService(newRepo(z, &recorded), syncer).SyncZone(context.Background(), z.ID)
+		var logs bytes.Buffer
+		svc := newDNSZoneTestService(newRepo(z, &recorded), syncer)
+		svc.logger = slog.New(slog.NewTextHandler(&logs, nil))
+		_, err := svc.SyncZone(context.Background(), z.ID)
+		assert.Contains(t, logs.String(), "cipher: message authentication failed")
 		require.ErrorIs(t, err, db.ErrDNSZoneSecretDecrypt)
 		assert.NotErrorIs(t, err, ErrDNSZoneSyncFailed)
 		assert.NotContains(t, err.Error(), "cipher")
-		assert.Equal(t, []string{"failed to decrypt stored zone credential"}, recorded)
+		assert.Equal(t, []string{db.ErrDNSZoneSecretDecrypt.Error()}, recorded)
 	})
 
 	t.Run("periodically it is stored when due, pacing the retries", func(t *testing.T) {
@@ -929,6 +935,52 @@ func TestDNSZoneService_AzureUnchangedSerial(t *testing.T) {
 			assert.Equal(t, &serial, summary.Serial)
 			assert.Equal(t, 2, summary.RecordCount)
 			assert.Equal(t, 1, summary.MatchedHosts)
+		})
+	}
+}
+
+func TestDNSZoneService_UnreadableSecretEdits(t *testing.T) {
+	for _, cause := range []error{appcrypto.ErrMissingKey, db.ErrDNSZoneSecretDecrypt} {
+		t.Run(cause.Error(), func(t *testing.T) {
+			current := &db.DNSZone{ID: uuid.New(), Name: "Old", ZoneName: "lab.example.com",
+				Provider: db.DNSZoneProviderAXFR,
+				Config:   db.DNSZoneConfig{Server: "ns1.lab:53", TSIGName: "xfr"},
+				Enabled:  true, HasSecret: true, CredentialError: cause.Error()}
+			repo := &fakeDNSZoneRepo{updateFn: func(
+				_ context.Context, _ uuid.UUID, prepare db.DNSZoneUpdateFunc,
+			) (*db.DNSZone, error) {
+				readErr := fmt.Errorf("read secret: %w", cause)
+				next, err := prepare(current, func() (string, error) { return "", readErr })
+				if err != nil {
+					return nil, err
+				}
+				assert.Empty(t, next.Secret)
+				assert.False(t, next.ClearSecret)
+				return &db.DNSZone{Name: next.Name, Enabled: next.Enabled}, nil
+			}}
+			svc := newDNSZoneTestService(repo, nil)
+			in := validInput()
+			in.Config.TSIGName = "xfr"
+			in.Config.TSIGAlgorithm = "hmac-sha256"
+			got, err := svc.UpdateZone(context.Background(), current.ID, in)
+			require.NoError(t, err)
+			assert.Equal(t, "Lab", got.Name)
+			in.Enabled = false
+			got, err = svc.UpdateZone(context.Background(), current.ID, in)
+			require.NoError(t, err)
+			assert.False(t, got.Enabled)
+
+			in.Name = " "
+			_, err = svc.UpdateZone(context.Background(), current.ID, in)
+			require.ErrorContains(t, err, "name is required")
+			in.Name = "Lab"
+			in.Config.Server = "changed"
+			_, err = svc.UpdateZone(context.Background(), current.ID, in)
+			if cause == appcrypto.ErrMissingKey {
+				require.ErrorIs(t, err, appcrypto.ErrMissingKey)
+			} else {
+				require.ErrorContains(t, err, "re-enter")
+			}
 		})
 	}
 }

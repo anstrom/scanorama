@@ -95,7 +95,8 @@ func TestSNMPCredentialsHandler_List_SecretsAreRedacted(t *testing.T) {
 	encCommunity := encryptForMock(t, "plaintext-secret")
 
 	rows := sqlmock.NewRows(snmpCredHandlerCols).
-		AddRow(id, nil, "v2c", encCommunity, nil, nil, nil, nil, nil, now, now)
+		AddRow(id, nil, "v2c", encCommunity, nil, nil, nil, nil, nil, now, now).
+		AddRow(uuid.New(), nil, "v3", nil, "admin", "SHA", encCommunity, "AES", "broken", now, now)
 	mock.ExpectQuery("SELECT .* FROM snmp_credentials").WillReturnRows(rows)
 
 	rr := httptest.NewRecorder()
@@ -105,6 +106,15 @@ func TestSNMPCredentialsHandler_List_SecretsAreRedacted(t *testing.T) {
 	body := rr.Body.String()
 	assert.NotContains(t, body, "plaintext-secret", "plaintext must never appear in response")
 	assert.Contains(t, body, "***")
+	assert.NotContains(t, body, *encCommunity)
+	assert.NotContains(t, body, "broken")
+	creds := decodeMap(t, rr)["credentials"].([]any)
+	require.Len(t, creds, 2)
+	assert.NotContains(t, creds[0], "credential_error")
+	bad := creds[1].(map[string]any)
+	assert.Contains(t, bad["credential_error"], "re-enter")
+	assert.Equal(t, "admin", bad["username"])
+	assert.Equal(t, "***", bad["priv_pass"])
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 

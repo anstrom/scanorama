@@ -94,7 +94,7 @@ func TestDNSZoneRepository_Integration(t *testing.T) {
 	assert.True(t, zone.HasSecret)
 	assert.Equal(t, "xfr-key", zone.Config.TSIGName)
 
-	t.Run("secret is stored encrypted and decrypted only for sync", func(t *testing.T) {
+	t.Run("secret is stored encrypted and returned only for sync", func(t *testing.T) {
 		var enc string
 		require.NoError(t, database.QueryRowContext(ctx,
 			`SELECT secret_enc FROM dns_zones WHERE id = $1`, zone.ID).Scan(&enc))

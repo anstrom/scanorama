@@ -96,7 +96,8 @@ type DNSZoneListResponse struct {
 // ListDNSZones handles GET /api/v1/dns-zones.
 //
 //	@Summary	List DNS zones
-//	@Description	Returns the configured DNS zones. A zone's secret is never returned, only has_secret.
+//	@Description	Returns zones without secrets. has_secret indicates storage and credential_error
+//	@Description	explains when a stored secret cannot be decrypted.
 //	@Tags	DNS Zones
 //	@Produce	json
 //	@Param	network_id query string false "Only zones scoped to this network" format(uuid)
@@ -141,8 +142,8 @@ func (h *DNSZoneHandler) ListDNSZones(w http.ResponseWriter, r *http.Request) {
 //	@Failure	400 {object} ErrorResponse
 //	@Failure	409 {object} ErrorResponse "A zone with this name exists"
 //	@Failure	500 {object} ErrorResponse
-//	@Security	ApiKeyAuth
 //	@Failure	503 {object} ErrorResponse "Set SCANORAMA_SECRET_KEY before saving credentials"
+//	@Security	ApiKeyAuth
 //	@Router	/dns-zones [post]
 //	@ID	createDNSZone
 func (h *DNSZoneHandler) CreateDNSZone(w http.ResponseWriter, r *http.Request) {
@@ -202,8 +203,8 @@ func (h *DNSZoneHandler) GetDNSZone(w http.ResponseWriter, r *http.Request) {
 //	@Failure	404 {object} ErrorResponse
 //	@Failure	409 {object} ErrorResponse "A zone with this name exists"
 //	@Failure	500 {object} ErrorResponse
-//	@Security	ApiKeyAuth
 //	@Failure	503 {object} ErrorResponse "Set SCANORAMA_SECRET_KEY before saving credentials"
+//	@Security	ApiKeyAuth
 //	@Router	/dns-zones/{id} [put]
 //	@ID	updateDNSZone
 func (h *DNSZoneHandler) UpdateDNSZone(w http.ResponseWriter, r *http.Request) {
@@ -265,6 +266,7 @@ func (h *DNSZoneHandler) DeleteDNSZone(w http.ResponseWriter, r *http.Request) {
 //	@Failure	409 {object} ErrorResponse "The zone is already syncing, or was updated while it synced"
 //	@Failure	500 {object} ErrorResponse
 //	@Failure	502 {object} ErrorResponse "The provider could not be read"
+//	@Failure	503 {object} ErrorResponse "Restore SCANORAMA_SECRET_KEY to read the stored credential"
 //	@Security	ApiKeyAuth
 //	@Router	/dns-zones/{id}/sync [post]
 //	@ID	syncDNSZone

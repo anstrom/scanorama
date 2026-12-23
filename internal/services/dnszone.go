@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	appcrypto "github.com/anstrom/scanorama/internal/crypto"
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/enrichment/dnszone"
 	"github.com/anstrom/scanorama/internal/errors"
@@ -118,7 +119,10 @@ func (s *DNSZoneService) ListRecords(
 // CreateZone validates and stores a new zone.
 func (s *DNSZoneService) CreateZone(ctx context.Context, in db.DNSZoneInput) (*db.DNSZone, error) {
 	in.ClearSecret = false
-	if err := s.validate(&in, in.Secret); err != nil {
+	if err := normalizeZone(&in); err != nil {
+		return nil, err
+	}
+	if err := s.validateProvider(&in, in.Secret); err != nil {
 		return nil, err
 	}
 	return s.repo.Create(ctx, in)
@@ -153,11 +157,37 @@ func resolveUpdateSecret(
 	}
 	// The provider validates the secret the zone will have: the stored one.
 	stored, err := storedSecret()
+	if stderrors.Is(err, appcrypto.ErrMissingKey) {
+		return "", appcrypto.ErrMissingKey
+	}
 	if stderrors.Is(err, db.ErrDNSZoneSecretDecrypt) {
-		return "", validationError(
-			"the stored secret cannot be decrypted: send a new secret, or clear_secret when supported")
+		return "", validationError("%s", db.ErrDNSZoneSecretDecrypt)
 	}
 	return stored, err
+}
+
+// An unreadable credential can stay in place for edits to the display name,
+// schedule or enabled state that do not enable a disabled zone. Never bypass
+// provider validation for a new target, scope, credential or configuration.
+func canKeepUnreadableSecret(current *db.DNSZone, next db.DNSZoneInput) bool {
+	if current == nil || current.CredentialError == "" || !current.HasSecret ||
+		next.Secret != "" || next.ClearSecret || (next.Enabled && !current.Enabled) {
+		return false
+	}
+	if current.NetworkID != next.NetworkID &&
+		(current.NetworkID == nil || next.NetworkID == nil || *current.NetworkID != *next.NetworkID) {
+		return false
+	}
+	return current.Provider == next.Provider && current.ZoneName == next.ZoneName &&
+		effectiveZoneConfig(current.Config) == effectiveZoneConfig(next.Config)
+}
+
+// The editor fills in the default algorithm when it was omitted.
+func effectiveZoneConfig(config db.DNSZoneConfig) db.DNSZoneConfig {
+	if config.TSIGName != "" && config.TSIGAlgorithm == "" {
+		config.TSIGAlgorithm = "hmac-sha256"
+	}
+	return config
 }
 
 // UpdateZone validates and stores a zone's new settings. An empty secret
@@ -173,20 +203,25 @@ func (s *DNSZoneService) UpdateZone(ctx context.Context, id uuid.UUID, in db.DNS
 	return s.repo.Update(
 		ctx, id, func(current *db.DNSZone, storedSecret func() (string, error)) (db.DNSZoneInput, error) {
 			next := in
+			if err := normalizeZone(&next); err != nil {
+				return db.DNSZoneInput{}, err
+			}
+			if canKeepUnreadableSecret(current, next) {
+				return next, nil
+			}
 			secret, err := resolveUpdateSecret(current, &next, storedSecret)
 			if err != nil {
 				return db.DNSZoneInput{}, err
 			}
-			if err := s.validate(&next, secret); err != nil {
+			if err := s.validateProvider(&next, secret); err != nil {
 				return db.DNSZoneInput{}, err
 			}
 			return next, nil
 		})
 }
 
-// validate normalizes in and checks it, with the provider checking its config
-// against secret, the secret the zone will have once stored.
-func (s *DNSZoneService) validate(in *db.DNSZoneInput, secret string) error {
+// normalizeZone validates the common fields independently of credential availability.
+func normalizeZone(in *db.DNSZoneInput) error {
 	in.Name = strings.TrimSpace(in.Name)
 	if in.Name == "" {
 		return validationError("name is required")
@@ -210,7 +245,10 @@ func (s *DNSZoneService) validate(in *db.DNSZoneInput, secret string) error {
 	in.Config.ClientID = strings.TrimSpace(in.Config.ClientID)
 	in.Config.SubscriptionID = strings.TrimSpace(in.Config.SubscriptionID)
 	in.Config.ResourceGroup = strings.TrimSpace(in.Config.ResourceGroup)
+	return nil
+}
 
+func (s *DNSZoneService) validateProvider(in *db.DNSZoneInput, secret string) error {
 	syncer, err := s.syncers.Get(in.Provider)
 	if err != nil {
 		return validationError("provider %q is not supported", in.Provider)
@@ -308,7 +346,8 @@ func (s *DNSZoneService) syncZone(ctx context.Context, id uuid.UUID, periodic bo
 // interval rather than on every check.
 func (s *DNSZoneService) loadZone(ctx context.Context, id uuid.UUID, periodic bool) (*db.DNSZoneWithSecret, error) {
 	zone, err := s.repo.GetWithSecret(ctx, id)
-	undecryptable := stderrors.Is(err, db.ErrDNSZoneSecretDecrypt) && zone != nil
+	undecryptable := zone != nil && (stderrors.Is(err, db.ErrDNSZoneSecretDecrypt) ||
+		stderrors.Is(err, appcrypto.ErrMissingKey))
 	if err != nil && !undecryptable {
 		return nil, err
 	}
@@ -316,13 +355,15 @@ func (s *DNSZoneService) loadZone(ctx context.Context, id uuid.UUID, periodic bo
 		return nil, errDNSZoneNotDue
 	}
 	if undecryptable {
-		// The stored error is the sentinel's text alone; the crypto error
-		// stays in the log.
 		s.logger.Error("Failed to decrypt DNS zone secret", "zone_id", id, "error", err)
-		if recErr := s.recordError(ctx, zone, db.ErrDNSZoneSecretDecrypt.Error()); recErr != nil {
+		publicErr := db.ErrDNSZoneSecretDecrypt
+		if stderrors.Is(err, appcrypto.ErrMissingKey) {
+			publicErr = appcrypto.ErrMissingKey
+		}
+		if recErr := s.recordError(ctx, zone, publicErr.Error()); recErr != nil {
 			return nil, recErr
 		}
-		return nil, fmt.Errorf("sync dns zone: %w", db.ErrDNSZoneSecretDecrypt)
+		return nil, fmt.Errorf("sync dns zone: %w", publicErr)
 	}
 	return zone, nil
 }

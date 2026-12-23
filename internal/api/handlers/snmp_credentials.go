@@ -61,7 +61,8 @@ func (req *snmpCredUpsertRequest) validate() error {
 // Secrets are redacted in the response.
 //
 //	@Summary	List SNMP credentials
-//	@Description	Returns the stored SNMP credential sets without their secrets.
+//	@Description	Returns credential sets without secrets. credential_error explains when a stored
+//	@Description	credential cannot be decrypted.
 //	@Tags	Admin
 //	@Produce	json
 //	@Success	200 {object} SNMPCredentialListResponse

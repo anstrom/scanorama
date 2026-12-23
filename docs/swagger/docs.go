@@ -283,7 +283,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Returns the stored SNMP credential sets without their secrets.",
+                "description": "Returns credential sets without secrets. credential_error explains when a stored\ncredential cannot be decrypted.",
                 "produces": [
                     "application/json"
                 ],
@@ -2171,7 +2171,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Returns the configured DNS zones. A zone's secret is never returned, only has_secret.",
+                "description": "Returns zones without secrets. has_secret indicates storage and credential_error\nexplains when a stored secret cannot be decrypted.",
                 "produces": [
                     "application/json"
                 ],
@@ -2597,6 +2597,12 @@ const docTemplate = `{
                     },
                     "502": {
                         "description": "The provider could not be read",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Restore SCANORAMA_SECRET_KEY to read the stored credential",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -11380,6 +11386,10 @@ const docTemplate = `{
                 "created_at": {
                     "type": "string"
                 },
+                "credential_error": {
+                    "description": "CredentialError tells the operator when a stored secret needs re-entry.",
+                    "type": "string"
+                },
                 "enabled": {
                     "description": "Enabled controls the periodic sync; a sync on request runs either way.",
                     "type": "boolean"
@@ -12281,6 +12291,9 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "created_at": {
+                    "type": "string"
+                },
+                "credential_error": {
                     "type": "string"
                 },
                 "id": {

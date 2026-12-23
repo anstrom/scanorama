@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	stderrors "errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
@@ -13,6 +14,9 @@ import (
 	appcrypto "github.com/anstrom/scanorama/internal/crypto"
 	"github.com/anstrom/scanorama/internal/errors"
 )
+
+var errSNMPDecrypt = stderrors.New("cannot decrypt the stored SNMP credential. " +
+	"Restore the original SCANORAMA_SECRET_KEY or re-enter the credential")
 
 // SNMPVersion identifies the SNMP protocol version for a credential set.
 type SNMPVersion string
@@ -46,17 +50,18 @@ type SNMPCredential struct {
 
 // SNMPCredentialSafe is like SNMPCredential but with secrets redacted for API responses.
 type SNMPCredentialSafe struct {
-	ID        uuid.UUID   `json:"id"`
-	NetworkID *uuid.UUID  `json:"network_id,omitempty"`
-	Version   SNMPVersion `json:"version"`
-	Community string      `json:"community,omitempty"` // redactedSecret if set
-	Username  string      `json:"username,omitempty"`
-	AuthProto string      `json:"auth_proto,omitempty"`
-	AuthPass  string      `json:"auth_pass,omitempty"` // redactedSecret if set
-	PrivProto string      `json:"priv_proto,omitempty"`
-	PrivPass  string      `json:"priv_pass,omitempty"` // redactedSecret if set
-	CreatedAt time.Time   `json:"created_at"`
-	UpdatedAt time.Time   `json:"updated_at"`
+	CredentialError string      `json:"credential_error,omitempty"`
+	ID              uuid.UUID   `json:"id"`
+	NetworkID       *uuid.UUID  `json:"network_id,omitempty"`
+	Version         SNMPVersion `json:"version"`
+	Community       string      `json:"community,omitempty"` // redactedSecret if set
+	Username        string      `json:"username,omitempty"`
+	AuthProto       string      `json:"auth_proto,omitempty"`
+	AuthPass        string      `json:"auth_pass,omitempty"` // redactedSecret if set
+	PrivProto       string      `json:"priv_proto,omitempty"`
+	PrivPass        string      `json:"priv_pass,omitempty"` // redactedSecret if set
+	CreatedAt       time.Time   `json:"created_at"`
+	UpdatedAt       time.Time   `json:"updated_at"`
 }
 
 // Redact returns a copy with secret fields replaced by redactedSecret.
@@ -108,6 +113,22 @@ type snmpCredRow struct {
 	UpdatedAt time.Time   `db:"updated_at"`
 }
 
+// Log the diagnostic at the field boundary. Only sanitized errors leave the repository.
+func (row *snmpCredRow) decryptField(field string, value *string) (string, error) {
+	if value == nil {
+		return "", nil
+	}
+	plain, err := appcrypto.Decrypt(*value)
+	if err == nil {
+		return plain, nil
+	}
+	slog.Warn("Failed to decrypt SNMP credential", "credential_id", row.ID, "field", field, "error", err)
+	if stderrors.Is(err, appcrypto.ErrMissingKey) {
+		return "", appcrypto.ErrMissingKey
+	}
+	return "", errSNMPDecrypt
+}
+
 func (row *snmpCredRow) decrypt() (*SNMPCredential, error) {
 	c := &SNMPCredential{
 		ID:        row.ID,
@@ -117,20 +138,14 @@ func (row *snmpCredRow) decrypt() (*SNMPCredential, error) {
 		UpdatedAt: row.UpdatedAt,
 	}
 	var err error
-	if row.Community != nil {
-		if c.Community, err = appcrypto.Decrypt(*row.Community); err != nil {
-			return nil, fmt.Errorf("decrypt community: %w", err)
-		}
+	if c.Community, err = row.decryptField("community", row.Community); err != nil {
+		return nil, err
 	}
-	if row.AuthPass != nil {
-		if c.AuthPass, err = appcrypto.Decrypt(*row.AuthPass); err != nil {
-			return nil, fmt.Errorf("decrypt auth_pass: %w", err)
-		}
+	if c.AuthPass, err = row.decryptField("auth_pass", row.AuthPass); err != nil {
+		return nil, err
 	}
-	if row.PrivPass != nil {
-		if c.PrivPass, err = appcrypto.Decrypt(*row.PrivPass); err != nil {
-			return nil, fmt.Errorf("decrypt priv_pass: %w", err)
-		}
+	if c.PrivPass, err = row.decryptField("priv_pass", row.PrivPass); err != nil {
+		return nil, err
 	}
 	if row.Username != nil {
 		c.Username = *row.Username
@@ -148,7 +163,7 @@ const selectSNMPCredsColumns = `id, network_id, version, community, username,
 	auth_proto, auth_pass, priv_proto, priv_pass, created_at, updated_at`
 
 // ListSNMPCredentials returns all credential rows as safe (redacted) values.
-// Secrets are never decrypted; presence is inferred from column nullability.
+// Check each credential independently so a bad row never hides the others.
 func (r *SNMPCredentialsRepository) ListSNMPCredentials(ctx context.Context) ([]SNMPCredentialSafe, error) {
 	rows, err := r.db.QueryContext(ctx,
 		`SELECT `+selectSNMPCredsColumns+` FROM snmp_credentials ORDER BY network_id NULLS FIRST, version`)
@@ -165,7 +180,11 @@ func (r *SNMPCredentialsRepository) ListSNMPCredentials(ctx context.Context) ([]
 			&row.CreatedAt, &row.UpdatedAt); err != nil {
 			return nil, sanitizeDBError("scan snmp credential row", err)
 		}
-		creds = append(creds, row.redact())
+		safe := row.redact()
+		if _, err := row.decrypt(); err != nil {
+			safe.CredentialError = err.Error()
+		}
+		creds = append(creds, safe)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, sanitizeDBError("iterate snmp credentials", err)

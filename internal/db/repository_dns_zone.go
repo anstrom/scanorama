@@ -1,5 +1,5 @@
 // Package db — DNS zone persistence. A zone's provider secret is encrypted
-// with internal/crypto; only GetWithSecret, for the sync path, decrypts it.
+// with internal/crypto; only GetWithSecret returns it to callers.
 package db
 
 import (
@@ -25,7 +25,8 @@ var ErrDNSZoneConfigChanged = stderrors.New("dns zone settings changed during th
 
 // ErrDNSZoneSecretDecrypt is wrapped by the error for a stored secret that
 // cannot be decrypted, e.g. after the encryption key changed.
-var ErrDNSZoneSecretDecrypt = stderrors.New("failed to decrypt stored zone credential")
+var ErrDNSZoneSecretDecrypt = stderrors.New(
+	"cannot decrypt the stored zone credential. Restore the original SCANORAMA_SECRET_KEY or re-enter the secret")
 
 // configChanged is the conflict a sync's write returns for a stale version.
 func configChanged() error {
@@ -34,19 +35,9 @@ func configChanged() error {
 		ErrDNSZoneConfigChanged)
 }
 
-// decryptZoneSecret decrypts a stored secret; NULL decrypts to "".
-func decryptZoneSecret(enc sql.NullString) (string, error) {
-	secret, err := appcrypto.Decrypt(enc.String)
-	if err != nil {
-		return "", fmt.Errorf("%w: %w", ErrDNSZoneSecretDecrypt, err)
-	}
-	return secret, nil
-}
-
-// dnsZoneColumns selects a zone without its ciphertext: has_secret only says
-// whether one is stored.
+// Read the ciphertext to check for key loss even before the next sync.
 const dnsZoneColumns = `id, name, zone_name, provider, network_id, config,
-	secret_enc IS NOT NULL AS has_secret, enabled, sync_interval_minutes,
+	secret_enc, enabled, sync_interval_minutes,
 	last_synced_at, last_attempted_at, last_serial, last_record_count,
 	last_matched_hosts, last_error, config_version, created_at, updated_at`
 
@@ -83,18 +74,45 @@ func NewDNSZoneRepository(db *DB) *DNSZoneRepository {
 	return &DNSZoneRepository{db: db}
 }
 
-func scanDNSZone(s rowScanner, extra ...any) (*DNSZone, error) {
-	z := &DNSZone{}
-	dest := append([]any{
-		&z.ID, &z.Name, &z.ZoneName, &z.Provider, &z.NetworkID, &z.Config,
-		&z.HasSecret, &z.Enabled, &z.SyncIntervalMinutes,
-		&z.LastSyncedAt, &z.LastAttemptedAt, &z.LastSerial, &z.LastRecordCount,
-		&z.LastMatchedHosts, &z.LastError, &z.ConfigVersion, &z.CreatedAt, &z.UpdatedAt,
-	}, extra...)
-	if err := s.Scan(dest...); err != nil {
+func scanDNSZone(s rowScanner) (*DNSZone, error) {
+	z, _, err := scanDNSZoneWithSecret(s)
+	if z == nil {
 		return nil, err
 	}
 	return z, nil
+}
+
+// A scan error returns no zone. A decryption failure returns the zone with
+// a safe message, plus the underlying error for operations needing the secret.
+func scanDNSZoneWithSecret(s rowScanner) (*DNSZone, string, error) {
+	z := &DNSZone{}
+	var enc sql.NullString
+	err := s.Scan(
+		&z.ID, &z.Name, &z.ZoneName, &z.Provider, &z.NetworkID, &z.Config,
+		&enc, &z.Enabled, &z.SyncIntervalMinutes,
+		&z.LastSyncedAt, &z.LastAttemptedAt, &z.LastSerial, &z.LastRecordCount,
+		&z.LastMatchedHosts, &z.LastError, &z.ConfigVersion, &z.CreatedAt, &z.UpdatedAt,
+	)
+	if err != nil {
+		return nil, "", err
+	}
+	z.HasSecret = enc.Valid
+	secret, err := appcrypto.Decrypt(enc.String)
+	switch {
+	case stderrors.Is(err, appcrypto.ErrMissingKey):
+		z.CredentialError = appcrypto.ErrMissingKey.Error()
+	case err != nil:
+		z.CredentialError = ErrDNSZoneSecretDecrypt.Error()
+		err = fmt.Errorf("%w: %w", ErrDNSZoneSecretDecrypt, err)
+	}
+	// Current status supersedes a decryption error recorded by a past sync,
+	// including older versions that stored the cipher error.
+	if z.LastError != nil && (*z.LastError == ErrDNSZoneSecretDecrypt.Error() ||
+		*z.LastError == appcrypto.ErrMissingKey.Error() ||
+		strings.HasPrefix(*z.LastError, "failed to decrypt stored zone credential")) {
+		z.LastError = nil
+	}
+	return z, secret, err
 }
 
 // zoneError maps a missing row to a not-found error and sanitizes the rest.
@@ -142,20 +160,15 @@ func (r *DNSZoneRepository) Get(ctx context.Context, id uuid.UUID) (*DNSZone, er
 
 // GetWithSecret returns a zone with its secret decrypted, for syncing it.
 // When the secret cannot be decrypted it returns the zone without its secret
-// and an error wrapping ErrDNSZoneSecretDecrypt, so the caller can still
-// record the failure on the zone.
+// and either ErrMissingKey or an error wrapping ErrDNSZoneSecretDecrypt,
+// so the caller can still record the failure on the zone.
 func (r *DNSZoneRepository) GetWithSecret(ctx context.Context, id uuid.UUID) (*DNSZoneWithSecret, error) {
-	var enc sql.NullString
-	z, err := scanDNSZone(r.db.QueryRowContext(ctx,
-		`SELECT `+dnsZoneColumns+`, secret_enc FROM dns_zones WHERE id = $1`, id), &enc)
-	if err != nil {
+	z, secret, err := scanDNSZoneWithSecret(r.db.QueryRowContext(ctx,
+		`SELECT `+dnsZoneColumns+` FROM dns_zones WHERE id = $1`, id))
+	if z == nil {
 		return nil, zoneError("get dns zone", err)
 	}
-	secret, err := decryptZoneSecret(enc)
-	if err != nil {
-		return &DNSZoneWithSecret{DNSZone: *z}, err
-	}
-	return &DNSZoneWithSecret{DNSZone: *z, Secret: secret}, nil
+	return &DNSZoneWithSecret{DNSZone: *z, Secret: secret}, err
 }
 
 // encryptSecret encrypts a plaintext secret; nil stands for none.
@@ -205,13 +218,12 @@ func (r *DNSZoneRepository) Update(ctx context.Context, id uuid.UUID, prepare DN
 	}
 	defer rollbackTx(tx)
 
-	var stored sql.NullString
-	current, err := scanDNSZone(tx.QueryRowContext(ctx,
-		`SELECT `+dnsZoneColumns+`, secret_enc FROM dns_zones WHERE id = $1 FOR UPDATE`, id), &stored)
-	if err != nil {
-		return nil, zoneError("lock dns zone", err)
+	current, stored, readErr := scanDNSZoneWithSecret(tx.QueryRowContext(ctx,
+		`SELECT `+dnsZoneColumns+` FROM dns_zones WHERE id = $1 FOR UPDATE`, id))
+	if current == nil {
+		return nil, zoneError("lock dns zone", readErr)
 	}
-	in, err := prepare(current, func() (string, error) { return decryptZoneSecret(stored) })
+	in, err := prepare(current, func() (string, error) { return stored, readErr })
 	if err != nil {
 		return nil, err
 	}

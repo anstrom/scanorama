@@ -103,6 +103,7 @@ func sampleZone() *db.DNSZone {
 func TestDNSZoneHandler_List(t *testing.T) {
 	t.Run("200 with zones and no secret", func(t *testing.T) {
 		zone := sampleZone()
+		zone.CredentialError = db.ErrDNSZoneSecretDecrypt.Error()
 		svc := &mockDNSZoneServicer{listFn: func(context.Context, db.DNSZoneFilter) ([]*db.DNSZone, error) {
 			return []*db.DNSZone{zone}, nil
 		}}
@@ -116,6 +117,7 @@ func TestDNSZoneHandler_List(t *testing.T) {
 		assert.NotContains(t, z, "secret_enc")
 		assert.Equal(t, "lab.example.com", z["zone_name"])
 		assert.Equal(t, true, z["has_secret"])
+		assert.Contains(t, z["credential_error"], "re-enter")
 		assert.Equal(t, float64(60), z["sync_interval_minutes"])
 		assert.Equal(t, float64(12), z["last_record_count"])
 		assert.Equal(t, float64(3), z["last_matched_hosts"])
@@ -316,6 +318,7 @@ func TestDNSZoneHandler_Sync(t *testing.T) {
 		{"409 zone updated during the sync",
 			errors.WrapScanError(errors.CodeConflict, "settings changed", db.ErrDNSZoneConfigChanged),
 			http.StatusConflict},
+		{"503 missing key", fmt.Errorf("sync dns zone: %w", appcrypto.ErrMissingKey), http.StatusServiceUnavailable},
 		{"500 undecryptable secret", fmt.Errorf("sync dns zone: %w", db.ErrDNSZoneSecretDecrypt),
 			http.StatusInternalServerError},
 		{"502 provider failure", fmt.Errorf("%w: %w", services.ErrDNSZoneSyncFailed, stderrors.New("refused")),
