@@ -238,18 +238,18 @@ func (c *MockHostServicerBulkUpdateTagsCall) DoAndReturn(f func(context.Context,
 }
 
 // ConfirmDeviceType mocks base method.
-func (m *MockHostServicer) ConfirmDeviceType(ctx context.Context, id uuid.UUID) (*db.Host, error) {
+func (m *MockHostServicer) ConfirmDeviceType(ctx context.Context, id uuid.UUID, seen devicetype.Type) (*db.Host, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "ConfirmDeviceType", ctx, id)
+	ret := m.ctrl.Call(m, "ConfirmDeviceType", ctx, id, seen)
 	ret0, _ := ret[0].(*db.Host)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // ConfirmDeviceType indicates an expected call of ConfirmDeviceType.
-func (mr *MockHostServicerMockRecorder) ConfirmDeviceType(ctx, id any) *MockHostServicerConfirmDeviceTypeCall {
+func (mr *MockHostServicerMockRecorder) ConfirmDeviceType(ctx, id, seen any) *MockHostServicerConfirmDeviceTypeCall {
 	mr.mock.ctrl.T.Helper()
-	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ConfirmDeviceType", reflect.TypeOf((*MockHostServicer)(nil).ConfirmDeviceType), ctx, id)
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ConfirmDeviceType", reflect.TypeOf((*MockHostServicer)(nil).ConfirmDeviceType), ctx, id, seen)
 	return &MockHostServicerConfirmDeviceTypeCall{Call: call}
 }
 
@@ -265,30 +265,30 @@ func (c *MockHostServicerConfirmDeviceTypeCall) Return(arg0 *db.Host, arg1 error
 }
 
 // Do rewrite *gomock.Call.Do
-func (c *MockHostServicerConfirmDeviceTypeCall) Do(f func(context.Context, uuid.UUID) (*db.Host, error)) *MockHostServicerConfirmDeviceTypeCall {
+func (c *MockHostServicerConfirmDeviceTypeCall) Do(f func(context.Context, uuid.UUID, devicetype.Type) (*db.Host, error)) *MockHostServicerConfirmDeviceTypeCall {
 	c.Call = c.Call.Do(f)
 	return c
 }
 
 // DoAndReturn rewrite *gomock.Call.DoAndReturn
-func (c *MockHostServicerConfirmDeviceTypeCall) DoAndReturn(f func(context.Context, uuid.UUID) (*db.Host, error)) *MockHostServicerConfirmDeviceTypeCall {
+func (c *MockHostServicerConfirmDeviceTypeCall) DoAndReturn(f func(context.Context, uuid.UUID, devicetype.Type) (*db.Host, error)) *MockHostServicerConfirmDeviceTypeCall {
 	c.Call = c.Call.DoAndReturn(f)
 	return c
 }
 
 // ConfirmOS mocks base method.
-func (m *MockHostServicer) ConfirmOS(ctx context.Context, id uuid.UUID) (*db.Host, error) {
+func (m *MockHostServicer) ConfirmOS(ctx context.Context, id uuid.UUID, seen db.SeenOS) (*db.Host, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "ConfirmOS", ctx, id)
+	ret := m.ctrl.Call(m, "ConfirmOS", ctx, id, seen)
 	ret0, _ := ret[0].(*db.Host)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // ConfirmOS indicates an expected call of ConfirmOS.
-func (mr *MockHostServicerMockRecorder) ConfirmOS(ctx, id any) *MockHostServicerConfirmOSCall {
+func (mr *MockHostServicerMockRecorder) ConfirmOS(ctx, id, seen any) *MockHostServicerConfirmOSCall {
 	mr.mock.ctrl.T.Helper()
-	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ConfirmOS", reflect.TypeOf((*MockHostServicer)(nil).ConfirmOS), ctx, id)
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ConfirmOS", reflect.TypeOf((*MockHostServicer)(nil).ConfirmOS), ctx, id, seen)
 	return &MockHostServicerConfirmOSCall{Call: call}
 }
 
@@ -304,13 +304,13 @@ func (c *MockHostServicerConfirmOSCall) Return(arg0 *db.Host, arg1 error) *MockH
 }
 
 // Do rewrite *gomock.Call.Do
-func (c *MockHostServicerConfirmOSCall) Do(f func(context.Context, uuid.UUID) (*db.Host, error)) *MockHostServicerConfirmOSCall {
+func (c *MockHostServicerConfirmOSCall) Do(f func(context.Context, uuid.UUID, db.SeenOS) (*db.Host, error)) *MockHostServicerConfirmOSCall {
 	c.Call = c.Call.Do(f)
 	return c
 }
 
 // DoAndReturn rewrite *gomock.Call.DoAndReturn
-func (c *MockHostServicerConfirmOSCall) DoAndReturn(f func(context.Context, uuid.UUID) (*db.Host, error)) *MockHostServicerConfirmOSCall {
+func (c *MockHostServicerConfirmOSCall) DoAndReturn(f func(context.Context, uuid.UUID, db.SeenOS) (*db.Host, error)) *MockHostServicerConfirmOSCall {
 	c.Call = c.Call.DoAndReturn(f)
 	return c
 }

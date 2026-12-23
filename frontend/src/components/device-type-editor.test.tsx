@@ -207,7 +207,11 @@ describe("DeviceTypeEditor — confirm", () => {
     renderEditor();
     expect(checkbox()).not.toBeChecked();
     await userEvent.click(checkbox()!);
-    expect(mutateAsync).toHaveBeenCalledWith({ hostId: "h1", deviceType: "confirm" });
+    expect(mutateAsync).toHaveBeenCalledWith({
+      hostId: "h1",
+      deviceType: "server",
+      confirm: true,
+    });
     expect(await screen.findByText("Device type confirmed as Server.")).toBeInTheDocument();
   });
 

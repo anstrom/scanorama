@@ -300,11 +300,13 @@ const (
 		SET device_type = $2, device_type_source = 'manual', device_type_confidence = NULL,
 		    device_type_evidence = $3
 		WHERE id = ANY($1::uuid[])`
-	// confirmDeviceTypeSQL keeps the evidence the user agreed with.
+	// confirmDeviceTypeSQL confirms the inferred type if it is still the one
+	// the user saw ($2), and keeps the evidence for it.
 	confirmDeviceTypeSQL = `
 		UPDATE hosts
 		SET device_type_source = 'confirmed', device_type_confidence = NULL
-		WHERE id = $1 AND device_type <> 'unknown' AND device_type_source IN ('inferred', 'confirmed')`
+		WHERE id = $1 AND device_type = $2 AND device_type <> 'unknown'
+		  AND device_type_source IN ('inferred', 'confirmed')`
 	clearDeviceTypeSQL = `
 		UPDATE hosts
 		SET device_type = NULL, device_type_source = NULL, device_type_confidence = NULL,
@@ -339,9 +341,11 @@ func (r *HostRepository) SetManualDeviceType(
 // ConfirmDeviceType marks a host's inferred device type as confirmed by a user.
 // The classifier leaves it alone from then on; SetManualDeviceType with a nil
 // type hands it back. Returns the updated host, or a conflict when the host has
-// no inferred type.
-func (r *HostRepository) ConfirmDeviceType(ctx context.Context, hostID uuid.UUID) (*Host, error) {
-	res, err := r.db.ExecContext(ctx, confirmDeviceTypeSQL, hostID)
+// no inferred type or no longer the one the user saw.
+func (r *HostRepository) ConfirmDeviceType(
+	ctx context.Context, hostID uuid.UUID, seen devicetype.Type,
+) (*Host, error) {
+	res, err := r.db.ExecContext(ctx, confirmDeviceTypeSQL, hostID, string(seen))
 	if err != nil {
 		return nil, sanitizeDBError("confirm device type", err)
 	}
@@ -353,10 +357,15 @@ func (r *HostRepository) ConfirmDeviceType(ctx context.Context, hostID uuid.UUID
 	if err != nil {
 		return nil, err
 	}
-	if n == 0 {
+	if n > 0 {
+		return host, nil
+	}
+	if host.DeviceType == nil || *host.DeviceType == string(devicetype.Unknown) ||
+		host.DeviceTypeSource == nil || *host.DeviceTypeSource == string(devicetype.SourceManual) {
 		return nil, errors.ErrConflictWithReason("host", "it has no inferred device type to confirm")
 	}
-	return host, nil
+	return nil, errors.ErrConflictWithReason("host",
+		"its device type has changed; check the new one before confirming it")
 }
 
 // BulkSetDeviceType sets a manual device type on every listed host, or

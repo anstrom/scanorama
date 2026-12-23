@@ -613,31 +613,29 @@ type DeviceTypeRequest struct {
 	// and returned as device_type_reason. Only with a device type.
 	Reason string `json:"reason,omitempty" maxLength:"500"`
 	// Confirm marks the inferred type as confirmed by the user, instead of
-	// setting one. Not with device_type or a reason.
+	// setting one. Send it with the device_type the user saw; a 409 means
+	// the classifier has changed it since. Not with a reason.
 	Confirm bool `json:"confirm,omitempty"`
 	// present records whether the body had a device_type key at all, so an
 	// empty body is rejected rather than read as "clear the override".
 	present bool
 }
 
-// UnmarshalJSON requires the device_type key, a string or null, unless the
-// body is {"confirm": true}.
+// UnmarshalJSON requires the device_type key, a string or null.
 // It also rejects unknown keys, matching parseJSON's strict decoding.
 func (d *DeviceTypeRequest) UnmarshalJSON(b []byte) error {
 	var raw map[string]json.RawMessage
 	if err := json.Unmarshal(b, &raw); err != nil {
 		return fmt.Errorf("request body must be a JSON object")
 	}
-	if v, ok := raw[confirmKey]; ok {
-		if len(raw) != 1 || string(v) != "true" {
-			return fmt.Errorf("confirm must be true and takes no other field")
-		}
-		d.Confirm = true
-		return nil
-	}
 	for k := range raw {
-		if k != deviceTypeKey && k != reasonKey {
+		if k != deviceTypeKey && k != reasonKey && k != confirmKey {
 			return fmt.Errorf("unknown field %q", k)
+		}
+	}
+	if c, ok := raw[confirmKey]; ok {
+		if err := json.Unmarshal(c, &d.Confirm); err != nil {
+			return fmt.Errorf("confirm must be true or false")
 		}
 	}
 	if r, ok := raw[reasonKey]; ok {
@@ -783,12 +781,30 @@ func validateHostFilterParams(r *http.Request) error {
 	return nil
 }
 
+// confirmDeviceType is SetDeviceType with "confirm": true; seen is the type the
+// user looked at.
+func (h *HostHandler) confirmDeviceType(
+	w http.ResponseWriter, r *http.Request, hostID uuid.UUID, seen *devicetype.Type, reason string,
+) {
+	if seen == nil || reason != "" {
+		writeError(w, r, http.StatusBadRequest,
+			fmt.Errorf("confirm needs the inferred device_type and takes no reason"))
+		return
+	}
+	host, err := h.service.ConfirmDeviceType(r.Context(), hostID, *seen)
+	if err != nil {
+		handleDatabaseError(w, r, err, "confirm device type of", entityTypeHost, h.logger)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, h.hostToResponse(host))
+}
+
 // SetDeviceType handles PUT /api/v1/hosts/{id}/device-type.
 //
 //	@Summary	Set, confirm or clear a host's device type
 //	@Description	Set a manual device type, which automatic classification never overwrites.
-//	@Description	Pass {"confirm": true} to confirm the inferred type instead: classification then keeps it
-//	@Description	too, and device_type_source is "confirmed".
+//	@Description	Pass "confirm": true with the inferred type to confirm it instead: classification then
+//	@Description	keeps it too, and device_type_source is "confirmed".
 //	@Description	Pass {"device_type": null} to clear either and re-run classification.
 //	@Tags	Hosts
 //	@Accept	json
@@ -799,7 +815,7 @@ func validateHostFilterParams(r *http.Request) error {
 //	@Failure	400 {object} ErrorResponse
 //	@Failure	401 {object} ErrorResponse
 //	@Failure	404 {object} ErrorResponse
-//	@Failure	409 {object} ErrorResponse "Confirm: the host has no inferred type"
+//	@Failure	409 {object} ErrorResponse "Confirm: the host has no inferred type, or another one than sent"
 //	@Failure	500 {object} ErrorResponse
 //	@Security	ApiKeyAuth
 //	@Router	/hosts/{id}/device-type [put]
@@ -817,16 +833,6 @@ func (h *HostHandler) SetDeviceType(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.Confirm {
-		host, confirmErr := h.service.ConfirmDeviceType(r.Context(), hostID)
-		if confirmErr != nil {
-			handleDatabaseError(w, r, confirmErr, "confirm device type of", entityTypeHost, h.logger)
-			return
-		}
-		writeJSON(w, r, http.StatusOK, h.hostToResponse(host))
-		return
-	}
-
 	var typ *devicetype.Type
 	if req.DeviceType != nil {
 		if !devicetype.Valid(*req.DeviceType) {
@@ -835,6 +841,10 @@ func (h *HostHandler) SetDeviceType(w http.ResponseWriter, r *http.Request) {
 		}
 		t := devicetype.Type(*req.DeviceType)
 		typ = &t
+	}
+	if req.Confirm {
+		h.confirmDeviceType(w, r, hostID, typ, req.Reason)
+		return
 	}
 	reason, err := validateOverrideReason(req.Reason)
 	if err != nil {

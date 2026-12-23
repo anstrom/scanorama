@@ -186,10 +186,12 @@ func (nilHostServicer) BulkSetDeviceType(
 func (nilHostServicer) SetOS(_ context.Context, _ uuid.UUID, _ *db.ManualOS) (*db.Host, error) {
 	panic("nilHostServicer: SetOS called unexpectedly")
 }
-func (nilHostServicer) ConfirmDeviceType(_ context.Context, _ uuid.UUID) (*db.Host, error) {
+func (nilHostServicer) ConfirmDeviceType(
+	_ context.Context, _ uuid.UUID, _ devicetype.Type,
+) (*db.Host, error) {
 	panic("nilHostServicer: ConfirmDeviceType called unexpectedly")
 }
-func (nilHostServicer) ConfirmOS(_ context.Context, _ uuid.UUID) (*db.Host, error) {
+func (nilHostServicer) ConfirmOS(_ context.Context, _ uuid.UUID, _ db.SeenOS) (*db.Host, error) {
 	panic("nilHostServicer: ConfirmOS called unexpectedly")
 }
 func (nilHostServicer) BulkSetOS(_ context.Context, _ []uuid.UUID, _ *db.ManualOS) (int64, error) {

@@ -134,10 +134,11 @@ export function useUpdateCustomName() {
 
 // useSetDeviceType sets a manual device type for a host via
 // PUT /hosts/{id}/device-type, or clears the override when deviceType is null
-// (the backend then re-runs classification), or confirms the inferred type when
-// it is "confirm". A reason is kept with a manual type; the API takes none
-// otherwise. Invalidates host and stats
-// queries so labels and the counts per device type refresh.
+// (the backend then re-runs classification). With confirm, deviceType is the
+// inferred type the user saw, and it is marked as confirmed; the API answers 409
+// when the host has another one by now. A reason is kept with a manual type; the
+// API takes none otherwise. Invalidates host and stats queries so labels and the
+// counts per device type refresh, also after an error: the shown type may be stale.
 export function useSetDeviceType() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -145,10 +146,12 @@ export function useSetDeviceType() {
       hostId,
       deviceType,
       reason,
+      confirm,
     }: {
       hostId: string;
-      deviceType: DeviceType | "confirm" | null;
+      deviceType: DeviceType | null;
       reason?: string;
+      confirm?: true;
     }) => {
       const { data, error, response } = await api.PUT(
         "/hosts/{id}/device-type",
@@ -156,22 +159,15 @@ export function useSetDeviceType() {
           params: { path: { id: hostId } },
           // Send an explicit null to clear: the generated type cannot say
           // "nullable", but the API reads null as "clear the override".
-          body:
-            deviceType === "confirm"
-              ? { confirm: true }
-              : ({ device_type: deviceType, reason } as unknown as {
-                  device_type?: DeviceType;
-                }),
+          body: { device_type: deviceType, reason, confirm } as unknown as {
+            device_type?: DeviceType;
+          },
         },
       );
       if (error) throw new ApiError(response.status, error);
       return data;
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["hosts"] });
-      queryClient.invalidateQueries({ queryKey: ["stats"] });
-      queryClient.invalidateQueries({ queryKey: ["devices"] });
-    },
+    onSettled: () => invalidateClassification(queryClient),
   });
 }
 
@@ -228,13 +224,18 @@ export type OSOverride =
   | { family: OSFamily; name?: string; version?: string; reason?: string }
   | "automatic";
 
-/** A change to one host's OS; "confirm" keeps the detected OS as confirmed. */
-export type HostOSChange = OSOverride | "confirm";
+/**
+ * A change to one host's OS. With confirm, the other fields are the detected OS
+ * the user saw, and it is kept as confirmed.
+ */
+export type HostOSChange =
+  | OSOverride
+  | { confirm: true; family: string; name?: string; version?: string };
 
 function hostOSBody(os: HostOSChange) {
   if (os === "automatic") return { automatic: true };
-  if (os === "confirm") return { confirm: true };
-  return os;
+  // The family of a confirmed OS is sent back as the API returned it.
+  return os as components["schemas"]["handlers.HostOSRequest"];
 }
 
 /**
@@ -329,8 +330,10 @@ export function useReclassifyAllDeviceTypes() {
   });
 }
 
-// useSetHostOS sets a manual OS on a host, confirms the detected one with
-// "confirm", or restores the detected one with "automatic", via PUT /hosts/{id}/os. The device type is reclassified too.
+// useSetHostOS sets a manual OS on a host, confirms the detected one, or restores
+// the detected one with "automatic", via PUT /hosts/{id}/os. The device type is
+// reclassified too. Confirming answers 409 when the host has another OS by now,
+// so an error also refreshes what is shown.
 export function useSetHostOS() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -342,7 +345,7 @@ export function useSetHostOS() {
       if (error) throw new ApiError(response.status, error);
       return data;
     },
-    onSuccess: () => invalidateClassification(queryClient),
+    onSettled: () => invalidateClassification(queryClient),
   });
 }
 

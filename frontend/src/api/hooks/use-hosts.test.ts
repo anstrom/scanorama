@@ -668,13 +668,30 @@ describe("useSetDeviceType", () => {
     const { result, actHook } = renderHookWithQuery(() => useSetDeviceType());
 
     await actHook(async () => {
-      await result.current.mutateAsync({ hostId: "host-1", deviceType: "confirm" });
+      await result.current.mutateAsync({ hostId: "host-1", deviceType: "nas", confirm: true });
     });
 
     expect(mockPut).toHaveBeenCalledWith("/hosts/{id}/device-type", {
       params: { path: { id: "host-1" } },
-      body: { confirm: true },
+      body: { device_type: "nas", confirm: true },
     });
+  });
+
+  it("refreshes the host when the confirmed type is no longer the stored one", async () => {
+    mockPut.mockResolvedValue({
+      data: undefined,
+      error: { message: "its device type has changed" },
+      response: new Response(null, { status: 409 }),
+    } as unknown as Awaited<ReturnType<typeof mockPut>>);
+    const { result, actHook, queryClient } = renderHookWithQuery(() => useSetDeviceType());
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+
+    await expect(
+      actHook(async () => {
+        await result.current.mutateAsync({ hostId: "host-1", deviceType: "nas", confirm: true });
+      }),
+    ).rejects.toThrow("its device type has changed");
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["hosts"] });
   });
 
   it("sends the reason with a device type", async () => {
@@ -918,13 +935,36 @@ describe("useSetHostOS", () => {
     const { result, actHook } = renderHookWithQuery(() => useSetHostOS());
 
     await actHook(async () => {
-      await result.current.mutateAsync({ hostId: "host-1", os: "confirm" });
+      await result.current.mutateAsync({
+        hostId: "host-1",
+        os: { confirm: true, family: "Linux", name: "Linux 5.4" },
+      });
     });
 
     expect(mockPut).toHaveBeenCalledWith("/hosts/{id}/os", {
       params: { path: { id: "host-1" } },
-      body: { confirm: true },
+      body: { confirm: true, family: "Linux", name: "Linux 5.4" },
     });
+  });
+
+  it("refreshes the host when the confirmed OS is no longer the stored one", async () => {
+    mockPut.mockResolvedValue({
+      data: undefined,
+      error: { message: "its OS has changed" },
+      response: new Response(null, { status: 409 }),
+    } as unknown as Awaited<ReturnType<typeof mockPut>>);
+    const { result, actHook, queryClient } = renderHookWithQuery(() => useSetHostOS());
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+
+    await expect(
+      actHook(async () => {
+        await result.current.mutateAsync({
+          hostId: "host-1",
+          os: { confirm: true, family: "Linux" },
+        });
+      }),
+    ).rejects.toThrow("its OS has changed");
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["hosts"] });
   });
 
   it("sends the reason with a manual OS", async () => {

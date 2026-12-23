@@ -170,10 +170,13 @@ describe("OSEditor — confirm", () => {
 
   it("confirms the detected OS when ticked", async () => {
     const mutateAsync = setup();
-    renderEditor();
+    renderEditor({ version: "5.X" });
     expect(checkbox()).not.toBeChecked();
     await userEvent.click(checkbox()!);
-    expect(mutateAsync).toHaveBeenCalledWith({ hostId: "h1", os: "confirm" });
+    expect(mutateAsync).toHaveBeenCalledWith({
+      hostId: "h1",
+      os: { confirm: true, family: "Linux", name: "Linux 5.4", version: "5.X" },
+    });
     expect(await screen.findByText("OS confirmed.")).toBeInTheDocument();
   });
 

@@ -75,7 +75,7 @@ export function DeviceTypeEditor({
 
   async function handleConfirm() {
     try {
-      await mutateAsync({ hostId, deviceType: "confirm" });
+      await mutateAsync({ hostId, deviceType: shown, confirm: true });
     } catch (err) {
       toast.error(getErrorMessage(err, "Failed to confirm the device type."));
       return;

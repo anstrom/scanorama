@@ -1638,7 +1638,8 @@ definitions:
       confirm:
         description: |-
           Confirm marks the inferred type as confirmed by the user, instead of
-          setting one. Not with device_type or a reason.
+          setting one. Send it with the device_type the user saw; a 409 means
+          the classifier has changed it since. Not with a reason.
         type: boolean
       device_type:
         enum:
@@ -1829,8 +1830,10 @@ definitions:
         type: boolean
       confirm:
         description: |-
-          Confirm marks the detected OS as confirmed by the user. Not with any
-          other field.
+          Confirm marks the detected OS as confirmed by the user. Send the
+          family, name and version the user saw (os_family, os_name and
+          os_version_detail); a 409 means a scan has changed them since. Not
+          with automatic or a reason.
         type: boolean
       family:
         description: |-
@@ -1847,8 +1850,10 @@ definitions:
         - Other
         type: string
       name:
-        description: Name is the full OS name, e.g. "Apple tvOS".
-        maxLength: 100
+        description: |-
+          Name is the full OS name, e.g. "Apple tvOS"; at most 100 characters
+          unless confirm is set.
+        maxLength: 255
         type: string
       reason:
         description: |-
@@ -3527,6 +3532,9 @@ definitions:
       evaluated:
         type: integer
       manual_affected:
+        description: |-
+          ManualAffected counts the affected hosts whose device type a user set or
+          confirmed.
         type: integer
       unrelated_affected:
         type: integer
@@ -3553,6 +3561,8 @@ definitions:
   handlers.privateCatalogLookupResponse:
     properties:
       manual:
+        description: Manual is true when a user set or confirmed the host's device
+          type.
         type: boolean
       match:
         $ref: '#/definitions/handlers.privateCatalogMatch'
@@ -3651,6 +3661,8 @@ definitions:
         format: uuid
         type: string
       manual:
+        description: Manual is true when a user set or confirmed the host's device
+          type.
         type: boolean
     type: object
   handlers.settingsListResponse:
@@ -7243,8 +7255,8 @@ paths:
       - application/json
       description: |-
         Set a manual device type, which automatic classification never overwrites.
-        Pass {"confirm": true} to confirm the inferred type instead: classification then keeps it
-        too, and device_type_source is "confirmed".
+        Pass "confirm": true with the inferred type to confirm it instead: classification then
+        keeps it too, and device_type_source is "confirmed".
         Pass {"device_type": null} to clear either and re-run classification.
       operationId: setHostDeviceType
       parameters:
@@ -7280,7 +7292,8 @@ paths:
           schema:
             $ref: '#/definitions/handlers.ErrorResponse'
         "409":
-          description: 'Confirm: the host has no inferred type'
+          description: 'Confirm: the host has no inferred type, or another one than
+            sent'
           schema:
             $ref: '#/definitions/handlers.ErrorResponse'
         "500":
@@ -7569,9 +7582,9 @@ paths:
       description: |-
         Set the OS family, name and version by hand. Scans keep a manual OS (they still record
         nmap's match in os_details), and the device type classifier trusts it. Send
-        {"confirm": true} to confirm the detected OS instead: scans keep it, and os_source is
-        "confirmed". Send {"automatic": true} to restore the last detected OS. The device type is
-        reclassified.
+        "confirm": true with the detected family, name and version to confirm them instead: scans
+        keep the OS, and os_source is "confirmed". Send {"automatic": true} to restore the last
+        detected OS. The device type is reclassified.
       operationId: setHostOS
       parameters:
       - description: Host UUID
@@ -7606,7 +7619,8 @@ paths:
           schema:
             $ref: '#/definitions/handlers.ErrorResponse'
         "409":
-          description: 'Confirm: the host has no detected OS'
+          description: 'Confirm: the host has no detected OS, or another one than
+            sent'
           schema:
             $ref: '#/definitions/handlers.ErrorResponse'
         "500":

@@ -1114,8 +1114,8 @@ export interface paths {
         /**
          * Set, confirm or clear a host's device type
          * @description Set a manual device type, which automatic classification never overwrites.
-         *     Pass {"confirm": true} to confirm the inferred type instead: classification then keeps it
-         *     too, and device_type_source is "confirmed".
+         *     Pass "confirm": true with the inferred type to confirm it instead: classification then
+         *     keeps it too, and device_type_source is "confirmed".
          *     Pass {"device_type": null} to clear either and re-run classification.
          */
         put: operations["setHostDeviceType"];
@@ -1595,9 +1595,9 @@ export interface paths {
          * Set, confirm or clear a host's OS
          * @description Set the OS family, name and version by hand. Scans keep a manual OS (they still record
          *     nmap's match in os_details), and the device type classifier trusts it. Send
-         *     {"confirm": true} to confirm the detected OS instead: scans keep it, and os_source is
-         *     "confirmed". Send {"automatic": true} to restore the last detected OS. The device type is
-         *     reclassified.
+         *     "confirm": true with the detected family, name and version to confirm them instead: scans
+         *     keep the OS, and os_source is "confirmed". Send {"automatic": true} to restore the last
+         *     detected OS. The device type is reclassified.
          */
         put: operations["setHostOS"];
         post?: never;
@@ -3973,7 +3973,8 @@ export interface components {
         "handlers.DeviceTypeRequest": {
             /**
              * @description Confirm marks the inferred type as confirmed by the user, instead of
-             *     setting one. Not with device_type or a reason.
+             *     setting one. Send it with the device_type the user saw; a 409 means
+             *     the classifier has changed it since. Not with a reason.
              */
             confirm?: boolean;
             /** @enum {string} */
@@ -4064,8 +4065,10 @@ export interface components {
              */
             automatic?: boolean;
             /**
-             * @description Confirm marks the detected OS as confirmed by the user. Not with any
-             *     other field.
+             * @description Confirm marks the detected OS as confirmed by the user. Send the
+             *     family, name and version the user saw (os_family, os_name and
+             *     os_version_detail); a 409 means a scan has changed them since. Not
+             *     with automatic or a reason.
              */
             confirm?: boolean;
             /**
@@ -4074,7 +4077,10 @@ export interface components {
              * @enum {string}
              */
             family?: "Linux" | "Windows" | "macOS" | "iOS" | "Android" | "BSD" | "Embedded" | "Other";
-            /** @description Name is the full OS name, e.g. "Apple tvOS". */
+            /**
+             * @description Name is the full OS name, e.g. "Apple tvOS"; at most 100 characters
+             *     unless confirm is set.
+             */
             name?: string;
             /**
              * @description Reason says why the OS was chosen; it is kept with the manual OS and
@@ -4971,6 +4977,10 @@ export interface components {
         "handlers.privateCatalogImpact": {
             affected?: number;
             evaluated?: number;
+            /**
+             * @description ManualAffected counts the affected hosts whose device type a user set or
+             *     confirmed.
+             */
             manual_affected?: number;
             unrelated_affected?: number;
         };
@@ -4984,6 +4994,7 @@ export interface components {
             rules?: components["schemas"]["handlers.privateCatalogRuleResponse"][];
         };
         "handlers.privateCatalogLookupResponse": {
+            /** @description Manual is true when a user set or confirmed the host's device type. */
             manual?: boolean;
             match?: components["schemas"]["handlers.privateCatalogMatch"];
             platform_candidates?: components["schemas"]["products.ProductRef"][];
@@ -5029,6 +5040,7 @@ export interface components {
             before?: components["schemas"]["handlers.privateCatalogMatch"];
             /** Format: uuid */
             host_id?: string;
+            /** @description Manual is true when a user set or confirmed the host's device type. */
             manual?: boolean;
         };
         "handlers.settingsListResponse": {
@@ -9779,7 +9791,7 @@ export interface operations {
                     "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
-            /** @description Confirm: the host has no inferred type */
+            /** @description Confirm: the host has no inferred type, or another one than sent */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -9920,7 +9932,7 @@ export interface operations {
                     "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
-            /** @description Confirm: the host has no detected OS */
+            /** @description Confirm: the host has no detected OS, or another one than sent */
             409: {
                 headers: {
                     [name: string]: unknown;

@@ -126,20 +126,23 @@ func TestHostHandler_SetHostOS_Confirm(t *testing.T) {
 	defer ctrl.Finish()
 
 	hostID := uuid.New()
-	store.EXPECT().ConfirmOS(gomock.Any(), hostID).Return(&db.Host{
+	longName := strings.Repeat("x", maxOSInfoLength+1)
+	seen := db.SeenOS{Family: "Linux", Name: longName, Version: "5.4"}
+	store.EXPECT().ConfirmOS(gomock.Any(), hostID, seen).Return(&db.Host{
 		ID: hostID, IPAddress: db.IPAddr{IP: net.ParseIP("192.168.1.43")},
-		OSFamily: strPtr("Linux"), OSName: strPtr("Linux 5.4"), OSSource: strPtr("confirmed"),
+		OSFamily: strPtr("Linux"), OSName: &longName, OSSource: strPtr("confirmed"),
 		OSDetails: db.JSONB(`{"name":"Linux 5.4","os_family":"Linux","accuracy":91}`),
 	}, nil)
 
 	w := httptest.NewRecorder()
-	h.SetHostOS(w, hostOSRequest(hostID.String(), `{"confirm":true}`))
+	h.SetHostOS(w, hostOSRequest(hostID.String(),
+		`{"confirm":true,"family":"Linux","name":"`+longName+`","version":"5.4"}`))
 
 	require.Equal(t, http.StatusOK, w.Code)
 	var raw map[string]any
 	require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
 	assert.Equal(t, "confirmed", raw["os_source"])
-	assert.Equal(t, "Linux 5.4", raw["os_name"])
+	assert.Equal(t, longName, raw["os_name"], "the length limit is for names a user types")
 	assert.NotContains(t, raw, "os_reason")
 	detected, ok := raw["os_detected"].(map[string]any)
 	require.True(t, ok, "nmap's match is reported next to a confirmed OS")
@@ -161,10 +164,10 @@ func TestHostHandler_SetHostOS_ConfirmErrors(t *testing.T) {
 			h, store, ctrl := newHostHandlerWithMock(t)
 			defer ctrl.Finish()
 			hostID := uuid.New()
-			store.EXPECT().ConfirmOS(gomock.Any(), hostID).Return(nil, tc.err)
+			store.EXPECT().ConfirmOS(gomock.Any(), hostID, db.SeenOS{Family: "Linux"}).Return(nil, tc.err)
 
 			w := httptest.NewRecorder()
-			h.SetHostOS(w, hostOSRequest(hostID.String(), `{"confirm":true}`))
+			h.SetHostOS(w, hostOSRequest(hostID.String(), `{"confirm":true,"family":"Linux"}`))
 			assert.Equal(t, tc.want, w.Code)
 		})
 	}
@@ -178,8 +181,8 @@ func TestHostHandler_SetHostOS_BadRequest(t *testing.T) {
 		"automatic with a family": `{"automatic":true,"family":"Linux"}`,
 		"name too long":           `{"family":"Linux","name":"` + long + `"}`,
 		"version too long":        `{"family":"Linux","version":"` + long + `"}`,
-		"confirm with a family":   `{"confirm":true,"family":"Linux"}`,
-		"confirm with a reason":   `{"confirm":true,"reason":"x"}`,
+		"confirm without an OS":   `{"confirm":true}`,
+		"confirm with a reason":   `{"confirm":true,"family":"Linux","reason":"x"}`,
 		"confirm and automatic":   `{"confirm":true,"automatic":true}`,
 		"unknown field":           `{"family":"Linux","os":"x"}`,
 		"automatic with a reason": `{"automatic":true,"reason":"x"}`,
