@@ -54,6 +54,7 @@ func ProfileScanConfig(profile *db.ScanProfile, target string) *scanning.ScanCon
 		Targets:    []string{target},
 		Ports:      input.Ports,
 		ScanType:   input.ScanType,
+		ProfileID:  &profile.ID,
 		Options:    map[string]interface{}{profileOptOSDetection: input.OSDetection},
 		RunOptions: input.RunOptions,
 	}, "")

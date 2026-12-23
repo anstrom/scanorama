@@ -26,13 +26,6 @@ import (
 )
 
 const (
-	// Scan timeout constants in seconds, keyed to nmap timing templates.
-	scanTimeoutParanoid   = 3600 // 1 hour  - matches nmap T0 (paranoid)
-	scanTimeoutPolite     = 1800 // 30 min  - matches nmap T2 (polite)
-	scanTimeoutNormal     = 900  // 15 min  - matches nmap T3 (normal)
-	scanTimeoutAggressive = 600  // 10 min  - matches nmap T4 (aggressive)
-	scanTimeoutInsane     = 300  // 5 min   - matches nmap T5 (insane)
-
 	actionEnabled  = "enabled"
 	actionDisabled = "disabled"
 )
@@ -901,32 +894,11 @@ func (s *Scheduler) newScheduledScanJob(
 	})
 }
 
-// hostScanConfig configures a scheduled scan of host with profile. The
-// profile's timing sets the least time the scan is given.
+// hostScanConfig configures a scheduled scan of host with profile.
 func hostScanConfig(profile *db.ScanProfile, host *db.Host) *scanning.ScanConfig {
 	cfg := services.ProfileScanConfig(profile, host.IPAddress.String())
 	cfg.Concurrency = 1
-	cfg.TimeoutSec = max(cfg.TimeoutSec, timingToScanTimeout(profile.Timing))
 	return cfg
-}
-
-// timingToScanTimeout converts a profile timing string to a scan timeout in seconds.
-// Longer timeouts are used for polite/paranoid scans to match their slower pace.
-func timingToScanTimeout(timing string) int {
-	switch timing {
-	case db.ScanTimingParanoid:
-		return scanTimeoutParanoid
-	case db.ScanTimingPolite:
-		return scanTimeoutPolite
-	case db.ScanTimingNormal:
-		return scanTimeoutNormal
-	case db.ScanTimingAggressive:
-		return scanTimeoutAggressive
-	case db.ScanTimingInsane:
-		return scanTimeoutInsane
-	default:
-		return scanTimeoutNormal
-	}
 }
 
 // hostProfile returns the profile to scan host with, after logging why when

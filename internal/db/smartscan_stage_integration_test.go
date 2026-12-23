@@ -33,7 +33,7 @@ func TestSmartScanStageTaken(t *testing.T) {
 			`DELETE FROM scan_jobs WHERE id = ANY($1::uuid[])`, pq.Array(ids))
 	})
 
-	name := func(stage string) string { return "Smart Scan: 127.30.0.1 [" + stage + "-" + run + "]" }
+	name := func(stage string) string { return "Smart Scan: test-" + run + " [" + stage + "]" }
 
 	type row struct {
 		stage, status, source string
@@ -71,7 +71,11 @@ func TestSmartScanStageTaken(t *testing.T) {
 		{stage: "running-auto", status: ScanJobStatusRunning, source: ScanSourceAuto, created: old},
 		{stage: "done-auto-recent", status: ScanJobStatusCompleted, source: ScanSourceAuto, created: recent},
 		{stage: "failed-auto-recent", status: ScanJobStatusFailed, source: ScanSourceAuto, created: recent,
-			errMsg: "scan operation timed out"},
+			errMsg: "no usable scan results"},
+		{stage: "device_identification", status: ScanJobStatusFailed, source: ScanSourceAuto, created: recent,
+			errMsg: "[TIMEOUT] scan operation timed out"},
+		{stage: "os_detection", status: ScanJobStatusFailed, source: ScanSourceAuto, created: recent,
+			errMsg: "[TIMEOUT] scan operation timed out"},
 		// StopScan leaves error_message NULL for a user-stopped running scan;
 		// that still counts as a run of the stage.
 		{stage: "failed-null-msg-recent", status: ScanJobStatusFailed, source: ScanSourceAuto, created: recent},
@@ -99,6 +103,8 @@ func TestSmartScanStageTaken(t *testing.T) {
 		"running-auto":               true,
 		"done-auto-recent":           true,
 		"failed-auto-recent":         true,
+		"device_identification":      false,
+		"os_detection":               true,
 		"failed-null-msg-recent":     true,
 		"failed-shutdown-recent":     false,
 		"failed-restart-recent":      false,

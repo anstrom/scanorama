@@ -6,8 +6,10 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
+	apierrors "github.com/anstrom/scanorama/internal/errors"
 	"github.com/google/uuid"
 )
 
@@ -129,9 +131,11 @@ const UnqueuedSmartScanMessage = "smart scan could not be queued"
 // server restarted under them or that could not be queued: those never got
 // to run, so they say nothing about the stage; the same goes for scans a
 // graceful shutdown killed (ScanShutdownMessage) or that the dispatcher
-// failed for never being queued (UnqueuedScanMessage).
+// failed for never being queued (UnqueuedScanMessage). A device identification
+// timeout is also inconclusive and leaves that stage eligible for a retry.
 func (r *SmartScanRepository) SmartScanStageTaken(ctx context.Context, name string, since time.Time) (bool, error) {
 	var taken bool
+	retryTimeout := strings.HasSuffix(name, " [device_identification]")
 	err := r.db.QueryRowContext(ctx, `
 		SELECT EXISTS(
 			SELECT 1 FROM scan_jobs sj
@@ -140,10 +144,11 @@ func (r *SmartScanRepository) SmartScanStageTaken(ctx context.Context, name stri
 			    OR (sj.status = 'pending' AND sj.queued_at IS NOT NULL)
 			    OR (sj.created_at >= $2
 			      AND (sj.status = 'completed'
-			        OR (sj.status = 'failed' AND COALESCE(sj.error_message, '') NOT IN ($3, $4, $5, $6)))))
+			        OR (sj.status = 'failed' AND COALESCE(sj.error_message, '') NOT IN ($3, $4, $5, $6)
+			            AND (NOT $8 OR COALESCE(sj.error_message, '') NOT LIKE $7)))))
 		)
 	`, name, since, staleJobMessage, ScanShutdownMessage, UnqueuedSmartScanMessage,
-		UnqueuedScanMessage).Scan(&taken)
+		UnqueuedScanMessage, "["+string(apierrors.CodeTimeout)+"] %", retryTimeout).Scan(&taken)
 	if err != nil {
 		return false, fmt.Errorf("failed to check smart scan stage: %w", err)
 	}
