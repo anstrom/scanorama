@@ -775,6 +775,18 @@ describe("useScanActivity", () => {
     const { result } = renderHookWithQuery(() => useScanActivity());
     await waitFor(() => expect(result.current.isLoading).toBe(false));
     expect(result.current.data).toEqual([]);
+    expect(result.current.isError).toBe(true);
+  });
+  it("keeps the days that loaded before when a refetch fails", async () => {
+    mockGet.mockResolvedValueOnce(ok([{ date: "2026-12-12", completed: 3 }]));
+    const { result } = renderHookWithQuery(() => useScanActivity());
+    await waitFor(() => expect(result.current.data).toHaveLength(1));
+    mockGet.mockResolvedValue(fail("boom"));
+    act(() => result.current.refetch());
+    await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(2));
+    await act(async () => {}); // lets the failure reach the hook
+    expect(result.current.data).toHaveLength(1);
+    expect(result.current.isError).toBe(false);
   });
 });
 

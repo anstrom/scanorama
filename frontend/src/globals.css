@@ -38,6 +38,15 @@
     --color-on-danger: #240a05;
     --color-info: #56b4d3;
 
+    /* ── Address map on the home page ────────────────────────────────────────── */
+    /* One building per network, one window per address.                          */
+    --color-map-sky: #0f2135;
+    --color-map-wall: #1a344f;
+    --color-map-void: #22405e; /* no host at the address */
+    --color-map-host: #f5e9cb;
+    --color-map-new: #25b385;
+    --color-map-gone: #6d8bab;
+
     /* ── Typography ──────────────────────────────────────────────────────────── */
     --font-sans: "Archivo Variable", ui-sans-serif, system-ui, -apple-system, sans-serif;
     --font-mono:
@@ -79,6 +88,19 @@ body {
     transition: none !important;
 }
 
+/* ── Address map ─────────────────────────────────────────────────────────────── */
+/* A light passes over a building while a discovery of its network runs.          */
+@keyframes map-sweep {
+    from { transform: translateX(0); }
+    to { transform: translateX(var(--sweep-distance)); }
+}
+.map-sweep {
+    animation: map-sweep 3.2s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+    .map-sweep { display: none; }
+}
+
 /* ── Light theme ─────────────────────────────────────────────────────────────── */
 /* Applied by setting data-theme="light" on <html>.                               */
 /* All semantic tokens are overridden here; components need no changes.           */
@@ -105,4 +127,11 @@ body {
     --color-danger: #cc3a24;
     --color-on-danger: #ffffff;
     --color-info: #1a6f93;
+
+    --color-map-sky: #e2ebf3;
+    --color-map-wall: #c8d7e4;
+    --color-map-void: #b9cbda;
+    --color-map-host: #1b3954;
+    --color-map-new: #007d59;
+    --color-map-gone: #587490;
 }

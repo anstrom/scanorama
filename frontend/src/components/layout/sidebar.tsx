@@ -29,7 +29,7 @@ interface NavItem {
 }
 
 const mainNav: NavItem[] = [
-  { label: "Dashboard", href: "#/", icon: LayoutDashboard },
+  { label: "Home", href: "#/", icon: LayoutDashboard },
   { label: "Scans", href: "#/scans", icon: Radar },
   { label: "Hosts", href: "#/hosts", icon: Server },
   { label: "Services", href: "#/services", icon: Boxes },

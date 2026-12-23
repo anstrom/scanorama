@@ -12,7 +12,7 @@ const NAV_BINDINGS: Binding[] = [
   { keys: ["g", "h"], description: "Go to Hosts" },
   { keys: ["g", "s"], description: "Go to Scans" },
   { keys: ["g", "n"], description: "Go to Networks" },
-  { keys: ["g", "d"], description: "Go to Dashboard" },
+  { keys: ["g", "d"], description: "Go to Home" },
   { keys: ["g", "a"], description: "Go to Admin" },
 ];
 

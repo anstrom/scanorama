@@ -25,7 +25,7 @@ export interface CertificateUrgency {
 
 /**
  * Days remaining and urgency for a certificate, from `not_after` and the
- * current time. The dashboard, port row and TLS list all use this so the
+ * current time. The home page, port row and TLS list all use this so the
  * thresholds and colors cannot drift apart. Returns null for a missing or
  * unparseable date.
  */

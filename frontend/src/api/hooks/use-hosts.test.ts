@@ -4,7 +4,6 @@ import { renderHookWithQuery } from "../../test/utils";
 import {
   useHosts,
   useHost,
-  useActiveHostCount,
   useHostScans,
   useUpdateHost,
   useDeleteHost,
@@ -273,80 +272,6 @@ describe("useHost", () => {
     const cached = queryClient.getQueryData(["hosts", "host-1"]);
     expect(cached).toBeDefined();
     expect((cached as typeof mockHost).ip_address).toBe("192.168.1.100");
-  });
-});
-
-// ── useActiveHostCount ────────────────────────────────────────────────────────
-
-describe("useActiveHostCount", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
-  it("returns the total_items value from the pagination field", async () => {
-    mockGet.mockResolvedValue(
-      ok({
-        data: [],
-        pagination: { page: 1, page_size: 1, total_items: 42, total_pages: 42 },
-      }),
-    );
-
-    const { result } = renderHookWithQuery(() => useActiveHostCount());
-    await waitFor(() => expect(result.current.isSuccess).toBe(true));
-
-    expect(result.current.data).toBe(42);
-  });
-
-  it("calls api.GET with status=up, page=1, page_size=1", async () => {
-    mockGet.mockResolvedValue(
-      ok({
-        data: [],
-        pagination: { page: 1, page_size: 1, total_items: 5, total_pages: 5 },
-      }),
-    );
-
-    const { result } = renderHookWithQuery(() => useActiveHostCount());
-    await waitFor(() => expect(result.current.isSuccess).toBe(true));
-
-    expect(mockGet).toHaveBeenCalledWith(
-      "/hosts",
-      expect.objectContaining({
-        params: { query: { status: "up", page: 1, page_size: 1 } },
-      }),
-    );
-  });
-
-  it("returns 0 when pagination is absent", async () => {
-    mockGet.mockResolvedValue(ok({}));
-
-    const { result } = renderHookWithQuery(() => useActiveHostCount());
-    await waitFor(() => expect(result.current.isSuccess).toBe(true));
-
-    expect(result.current.data).toBe(0);
-  });
-
-  it("enters error state when api.GET returns an error", async () => {
-    mockGet.mockResolvedValue(fail("forbidden"));
-
-    const { result } = renderHookWithQuery(() => useActiveHostCount());
-    await waitFor(() => expect(result.current.isError).toBe(true));
-  });
-
-  it("caches result under the ['hosts', 'active-count'] query key", async () => {
-    mockGet.mockResolvedValue(
-      ok({
-        data: [],
-        pagination: { page: 1, page_size: 1, total_items: 7, total_pages: 7 },
-      }),
-    );
-
-    const { result, queryClient } = renderHookWithQuery(() =>
-      useActiveHostCount(),
-    );
-    await waitFor(() => expect(result.current.isSuccess).toBe(true));
-
-    const cached = queryClient.getQueryData(["hosts", "active-count"]);
-    expect(cached).toBe(7);
   });
 });
 

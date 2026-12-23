@@ -13,10 +13,9 @@ export interface paths {
         };
         /**
          * List recent activity
-         * @description Returns the most recent scan, discovery and host status events, newest first,
-         *     so the dashboard Activity panel has history on page load. Each event has the
-         *     same shape as the matching /ws message. Scans and discoveries appear once,
-         *     in their latest state.
+         * @description Returns the most recent scan, discovery and host status events, newest first.
+         *     Each event has the same shape as the matching /ws message. Scans and
+         *     discoveries appear once, in their latest state.
          */
         get: operations["listActivity"];
         put?: never;
