@@ -60,9 +60,9 @@ function NavLink({
       aria-current={active ? "page" : undefined}
       title={collapsed ? item.label : undefined}
       className={cn(
-        "flex items-center gap-2 px-2 py-1.5 rounded text-sm transition-colors",
+        "flex items-center gap-2.5 px-2 py-1.5 rounded text-sm transition-colors",
         active
-          ? "bg-accent/15 text-accent"
+          ? "bg-nav-active text-on-nav-active font-semibold"
           : "text-text-secondary hover:text-text-primary hover:bg-surface-raised",
       )}
     >
@@ -113,15 +113,15 @@ export function Sidebar() {
   return (
     <aside
       className={cn(
-        "flex flex-col h-full bg-surface border-r border-border transition-all duration-200",
+        "flex flex-col h-full bg-background border-r border-border transition-all duration-200",
         collapsed ? "w-14" : "w-56",
       )}
     >
       {/* Logo area */}
-      <div className="flex items-center h-12 px-3 border-b border-border gap-2">
-        <Radar className="h-5 w-5 text-accent shrink-0" />
+      <div className="flex items-center h-13 px-4 gap-2.5">
+        <Radar className="h-5 w-5 text-text-primary shrink-0" />
         {!collapsed && (
-          <span className="font-semibold text-sm text-text-primary truncate">
+          <span className="font-semibold text-[15px] font-stretch-[115%] text-text-primary truncate">
             Scanorama
           </span>
         )}
@@ -141,7 +141,7 @@ export function Sidebar() {
           <button
             onClick={() => void handleSignOut()}
             title="Sign out"
-            className="flex items-center gap-2 px-2 py-1.5 rounded text-sm text-text-muted hover:text-text-secondary transition-colors w-full"
+            className="flex items-center gap-2.5 px-2 py-1.5 rounded text-sm text-text-muted hover:text-text-secondary transition-colors w-full"
           >
             <LogOut className="h-4 w-4 shrink-0" />
             {!collapsed && <span className="truncate">Sign out</span>}
@@ -151,7 +151,7 @@ export function Sidebar() {
         {/* Collapse toggle */}
         <button
           onClick={() => setCollapsed(!collapsed)}
-          className="flex items-center gap-2 px-2 py-1.5 rounded text-sm text-text-muted hover:text-text-secondary transition-colors w-full"
+          className="flex items-center gap-2.5 px-2 py-1.5 rounded text-sm text-text-muted hover:text-text-secondary transition-colors w-full"
         >
           {collapsed ? (
             <PanelLeftOpen className="h-4 w-4 shrink-0" />

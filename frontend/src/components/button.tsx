@@ -11,12 +11,12 @@ export interface ButtonProps
 
 const variantClasses: Record<NonNullable<ButtonProps["variant"]>, string> = {
   primary: cn(
-    "bg-accent text-white font-medium",
+    "bg-action text-on-action font-medium",
     "hover:opacity-90",
     "disabled:opacity-50",
   ),
   secondary: cn(
-    "border border-border text-text-secondary",
+    "border border-border-strong text-text-secondary",
     "hover:text-text-primary hover:bg-surface-raised",
   ),
   ghost: cn(
@@ -24,7 +24,7 @@ const variantClasses: Record<NonNullable<ButtonProps["variant"]>, string> = {
     "hover:text-text-primary hover:bg-surface-raised",
   ),
   danger: cn(
-    "bg-danger text-white font-medium",
+    "bg-danger text-on-danger font-medium",
     "hover:opacity-90",
     "disabled:opacity-50",
   ),

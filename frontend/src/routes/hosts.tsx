@@ -555,7 +555,7 @@ export function HostsPage() {
               <SlidersHorizontal className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Filter</span>
               {activeFilter && (
-                <span className="ml-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-accent text-white text-[10px] font-bold leading-none">
+                <span className="ml-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-action text-on-action text-[10px] font-bold leading-none">
                   {activeFilter.conditions.length}
                 </span>
               )}
