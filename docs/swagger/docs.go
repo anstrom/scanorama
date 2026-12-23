@@ -29,7 +29,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Returns the most recent scan, discovery and host status events, newest first,\nso the dashboard Activity panel has history on page load. Each event has the\nsame shape as the matching /ws message. Scans and discoveries appear once,\nin their latest state.",
+                "description": "Returns the most recent scan, discovery and host status events, newest first.\nEach event has the same shape as the matching /ws message. Scans and\ndiscoveries appear once, in their latest state.",
                 "produces": [
                     "application/json"
                 ],

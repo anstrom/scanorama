@@ -210,10 +210,10 @@ func (s *Server) newHostHandler() *apihandlers.HostHandler {
 	return h
 }
 
-// setupLiveRoutes registers the WebSocket endpoints and feeds the dashboard
-// Activity panel: job lifecycle events from the scan queue, host status
-// changes from the database (listened to from Start), and GET /activity for
-// the history shown on page load. Scheduled discoveries, which the engine
+// setupLiveRoutes registers the WebSocket endpoints and publishes activity to
+// them: job lifecycle events from the scan queue and host status changes from
+// the database (listened to from Start). GET /activity serves the recent
+// history. Scheduled discoveries, which the engine
 // runs outside the queue, report through the engine. The same events go to
 // webhook subscribers.
 func (s *Server) setupLiveRoutes(api *mux.Router, hm *apihandlers.HandlerManager) {
