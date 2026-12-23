@@ -250,13 +250,14 @@ type HostResponse struct {
 	// DeviceType is the kind of device. Always set; "unknown" when the host
 	// has not been classified or no type scored high enough.
 	DeviceType string `json:"device_type" enums:"router,switch,access_point,firewall,server,workstation,laptop,hypervisor,nas,printer,camera,phone,tablet,tv_media,appliance,climate,energy,iot,smart_home,game_console,voip,unknown"` //nolint:lll // swagger enum list
-	// DeviceTypeSource is "inferred" (classifier) or "manual" (user override);
-	// omitted for hosts that have not been classified yet.
-	DeviceTypeSource string `json:"device_type_source,omitempty" enums:"inferred,manual"`
+	// DeviceTypeSource is "inferred" (classifier), "confirmed" (inferred, and
+	// a user agreed) or "manual" (user override); omitted for hosts that have
+	// not been classified yet.
+	DeviceTypeSource string `json:"device_type_source,omitempty" enums:"inferred,confirmed,manual"`
 	// DeviceTypeConfidence is the classifier's 0-100 score for inferred types;
-	// omitted for manual types.
+	// omitted for manual and confirmed types.
 	DeviceTypeConfidence *int `json:"device_type_confidence,omitempty"`
-	// DeviceTypeEvidence lists the signals behind an inferred type, most
+	// DeviceTypeEvidence lists the signals behind an inferred or confirmed type, most
 	// points first. Only on GET /hosts/{id}; omitted for manual, unknown and
 	// not yet classified hosts.
 	DeviceTypeEvidence []DeviceTypeEvidenceResponse `json:"device_type_evidence,omitempty"`
@@ -312,7 +313,7 @@ type NameCandidateResponse struct {
 //	@Param	page_size query int false "Items per page" default(50) maximum(100)
 //	@Param	status query string false "Filter by status" Enums(up,down,unknown,gone)
 //	@Param	device_type query string false "Filter by device type; unknown includes unclassified hosts" Enums(router,switch,access_point,firewall,server,workstation,laptop,hypervisor,nas,printer,camera,phone,tablet,tv_media,appliance,climate,energy,iot,smart_home,game_console,voip,unknown)
-//	@Param	device_type_source query string false "Filter by where the device type came from; unclassified selects hosts never classified" Enums(inferred,manual,unclassified)
+//	@Param	device_type_source query string false "Filter by where the device type came from; unclassified selects hosts never classified" Enums(inferred,confirmed,manual,unclassified)
 //	@Param	max_confidence query int false "Only inferred hosts whose device type confidence is at most this value" minimum(0) maximum(100)
 //	@Param	os query string false "Filter by OS family; known names are normalized (FreeBSD matches BSD); Unknown selects hosts with no OS family"
 //	@Param	network query string false "Filter by IP address or CIDR range"
@@ -611,17 +612,28 @@ type DeviceTypeRequest struct {
 	// Reason says why the type was chosen; it is kept with the manual type
 	// and returned as device_type_reason. Only with a device type.
 	Reason string `json:"reason,omitempty" maxLength:"500"`
+	// Confirm marks the inferred type as confirmed by the user, instead of
+	// setting one. Not with device_type or a reason.
+	Confirm bool `json:"confirm,omitempty"`
 	// present records whether the body had a device_type key at all, so an
 	// empty body is rejected rather than read as "clear the override".
 	present bool
 }
 
-// UnmarshalJSON requires the device_type key and accepts a string or null.
+// UnmarshalJSON requires the device_type key, a string or null, unless the
+// body is {"confirm": true}.
 // It also rejects unknown keys, matching parseJSON's strict decoding.
 func (d *DeviceTypeRequest) UnmarshalJSON(b []byte) error {
 	var raw map[string]json.RawMessage
 	if err := json.Unmarshal(b, &raw); err != nil {
 		return fmt.Errorf("request body must be a JSON object")
+	}
+	if v, ok := raw[confirmKey]; ok {
+		if len(raw) != 1 || string(v) != "true" {
+			return fmt.Errorf("confirm must be true and takes no other field")
+		}
+		d.Confirm = true
+		return nil
 	}
 	for k := range raw {
 		if k != deviceTypeKey && k != reasonKey {
@@ -652,6 +664,9 @@ func (d *DeviceTypeRequest) UnmarshalJSON(b []byte) error {
 
 // deviceTypeKey is the JSON key and query parameter for a host's device type.
 const deviceTypeKey = "device_type"
+
+// confirmKey is the JSON key that confirms an inferred device type.
+const confirmKey = "confirm"
 
 // reasonKey is the JSON key for the reason a manual override was set with.
 const reasonKey = "reason"
@@ -685,6 +700,7 @@ const (
 // validDeviceTypeSources are the values ?device_type_source= accepts.
 var validDeviceTypeSources = map[string]bool{
 	db.DeviceTypeSourceInferred:     true,
+	db.DeviceTypeSourceConfirmed:    true,
 	db.DeviceTypeSourceManual:       true,
 	db.DeviceTypeSourceUnclassified: true,
 }
@@ -693,7 +709,7 @@ var validDeviceTypeSources = map[string]bool{
 // a ?max_confidence= that is not a whole number from 0 to 100.
 func validateDeviceTypeSourceParams(r *http.Request) error {
 	if src := r.URL.Query().Get(deviceTypeSourceKey); src != "" && !validDeviceTypeSources[src] {
-		return fmt.Errorf("unknown device_type_source %q: must be inferred, manual or unclassified", src)
+		return fmt.Errorf("unknown device_type_source %q: must be inferred, confirmed, manual or unclassified", src)
 	}
 	if v := r.URL.Query().Get(maxConfidenceKey); v != "" {
 		n, err := strconv.Atoi(v)
@@ -769,9 +785,11 @@ func validateHostFilterParams(r *http.Request) error {
 
 // SetDeviceType handles PUT /api/v1/hosts/{id}/device-type.
 //
-//	@Summary	Set or clear a host's manual device type
+//	@Summary	Set, confirm or clear a host's device type
 //	@Description	Set a manual device type, which automatic classification never overwrites.
-//	@Description	Pass {"device_type": null} to clear the override and re-run classification.
+//	@Description	Pass {"confirm": true} to confirm the inferred type instead: classification then keeps it
+//	@Description	too, and device_type_source is "confirmed".
+//	@Description	Pass {"device_type": null} to clear either and re-run classification.
 //	@Tags	Hosts
 //	@Accept	json
 //	@Produce	json
@@ -781,6 +799,7 @@ func validateHostFilterParams(r *http.Request) error {
 //	@Failure	400 {object} ErrorResponse
 //	@Failure	401 {object} ErrorResponse
 //	@Failure	404 {object} ErrorResponse
+//	@Failure	409 {object} ErrorResponse "Confirm: the host has no inferred type"
 //	@Failure	500 {object} ErrorResponse
 //	@Security	ApiKeyAuth
 //	@Router	/hosts/{id}/device-type [put]
@@ -795,6 +814,16 @@ func (h *HostHandler) SetDeviceType(w http.ResponseWriter, r *http.Request) {
 	var req DeviceTypeRequest
 	if parseErr := parseJSON(r, &req); parseErr != nil {
 		writeError(w, r, http.StatusBadRequest, parseErr)
+		return
+	}
+
+	if req.Confirm {
+		host, confirmErr := h.service.ConfirmDeviceType(r.Context(), hostID)
+		if confirmErr != nil {
+			handleDatabaseError(w, r, confirmErr, "confirm device type of", entityTypeHost, h.logger)
+			return
+		}
+		writeJSON(w, r, http.StatusOK, h.hostToResponse(host))
 		return
 	}
 

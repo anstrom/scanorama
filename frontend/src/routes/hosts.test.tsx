@@ -923,6 +923,7 @@ describe("HostsPage", () => {
 
   it.each([
     ["low", { max_confidence: 59 }],
+    ["confirmed", { device_type_source: "confirmed" }],
     ["manual", { device_type_source: "manual" }],
     ["unclassified", { device_type_source: "unclassified" }],
   ])("passes the %s classification filter to useHosts", async (value, params) => {

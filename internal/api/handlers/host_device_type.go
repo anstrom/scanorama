@@ -37,8 +37,8 @@ const deviceTypeAutomatic = "automatic"
 //
 //	@Summary	Reclassify a host's device type now
 //	@Description	Re-run the device type classifier on the host's stored signals and save the inferred type,
-//	@Description	confidence and evidence. A host whose type is set manually is left alone (409): clear the
-//	@Description	override first.
+//	@Description	confidence and evidence. A host whose type is set manually or confirmed is left alone (409):
+//	@Description	set it to automatic first.
 //	@Tags	Hosts
 //	@Produce	json
 //	@Param	id path string true "Host UUID" format(uuid)
@@ -100,7 +100,7 @@ type BulkDeviceTypeResponse struct {
 //	@Param	body body BulkDeviceTypeRequest true "Hosts and device type"
 //	@Param	status query string false "With all_matching: filter by status" Enums(up,down,unknown,gone)
 //	@Param	device_type query string false "With all_matching: filter by device type" Enums(router,switch,access_point,firewall,server,workstation,laptop,hypervisor,nas,printer,camera,phone,tablet,tv_media,appliance,climate,energy,iot,smart_home,game_console,voip,unknown)
-//	@Param	device_type_source query string false "With all_matching: filter by device type source" Enums(inferred,manual,unclassified)
+//	@Param	device_type_source query string false "With all_matching: filter by device type source" Enums(inferred,confirmed,manual,unclassified)
 //	@Param	max_confidence query int false "With all_matching: inferred hosts at or below this confidence" minimum(0) maximum(100)
 //	@Param	os query string false "With all_matching: filter by OS family"
 //	@Param	network query string false "With all_matching: filter by IP address or CIDR range"
@@ -229,7 +229,7 @@ type ReclassifyAllResponse struct {
 //	@Produce	json
 //	@Param	status query string false "Filter by status" Enums(up,down,unknown,gone)
 //	@Param	device_type query string false "Filter by device type; unknown includes unclassified hosts" Enums(router,switch,access_point,firewall,server,workstation,laptop,hypervisor,nas,printer,camera,phone,tablet,tv_media,appliance,climate,energy,iot,smart_home,game_console,voip,unknown)
-//	@Param	device_type_source query string false "Filter by where the device type came from; unclassified selects hosts never classified" Enums(inferred,manual,unclassified)
+//	@Param	device_type_source query string false "Filter by where the device type came from; unclassified selects hosts never classified" Enums(inferred,confirmed,manual,unclassified)
 //	@Param	max_confidence query int false "Only inferred hosts whose device type confidence is at most this value" minimum(0) maximum(100)
 //	@Param	os query string false "Filter by OS family"
 //	@Param	network query string false "Filter by IP address or CIDR range"

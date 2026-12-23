@@ -34,7 +34,7 @@ const (
 // SetDeviceTypeInput is set_device_type's input.
 type SetDeviceTypeInput struct {
 	HostID     string `json:"host_id" jsonschema:"the host's UUID"`
-	DeviceType string `json:"device_type" jsonschema:"the device type, or automatic to clear a manual type"`
+	DeviceType string `json:"device_type" jsonschema:"the device type, or automatic to let the classifier decide"`
 	Reason     string `json:"reason,omitempty" jsonschema:"the evidence the type rests on; required unless automatic"`
 }
 
@@ -85,7 +85,7 @@ func (t *tools) addWriteTools(s *mcp.Server) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "set_device_type",
 		Description: "Set a host's device type by hand, with the reason, or pass automatic to hand the host " +
-			"back to the classifier. A manual type is never overwritten by scans. The reason is shown in " +
+			"back to the classifier. Scans never overwrite a manual or confirmed type. The reason is shown in " +
 			"the host panel as \"Set by an assistant: ...\". Ask the user before calling.",
 		Annotations: overwrite("Set device type"),
 		InputSchema: schemaFor[SetDeviceTypeInput](func(p map[string]*jsonschema.Schema) {
@@ -98,7 +98,7 @@ func (t *tools) addWriteTools(s *mcp.Server) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "set_os",
 		Description: "Set a host's OS by hand (family, name, version) with the reason, or pass automatic " +
-			"to restore the detected OS. Scans keep a manual OS, and the device type is reclassified. " +
+			"to restore the detected OS. Scans keep a manual or confirmed OS, and the device type is reclassified. " +
 			"Ask the user before calling.",
 		Annotations: overwrite("Set OS"),
 		InputSchema: schemaFor[SetOSInput](func(p map[string]*jsonschema.Schema) {
@@ -152,7 +152,7 @@ func (t *tools) addWriteTools(s *mcp.Server) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "reclassify",
 		Description: "Re-run the device type classifier now on hosts whose type is inferred, from their " +
-			"stored evidence. Hosts with a manual type are reported and left alone. Ask the user first.",
+			"stored evidence. Hosts with a manual or confirmed type are reported and left alone. Ask the user first.",
 		Annotations: overwrite("Reclassify"),
 		InputSchema: schemaFor[ReclassifyInput](func(p map[string]*jsonschema.Schema) {
 			p["host_ids"].MinItems, p["host_ids"].MaxItems = intPtr(1), intPtr(maxReclassifyHosts)

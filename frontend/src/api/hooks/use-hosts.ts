@@ -134,8 +134,9 @@ export function useUpdateCustomName() {
 
 // useSetDeviceType sets a manual device type for a host via
 // PUT /hosts/{id}/device-type, or clears the override when deviceType is null
-// (the backend then re-runs classification). A reason is kept with a manual
-// type; the API takes none with null. Invalidates host and stats
+// (the backend then re-runs classification), or confirms the inferred type when
+// it is "confirm". A reason is kept with a manual type; the API takes none
+// otherwise. Invalidates host and stats
 // queries so labels and the counts per device type refresh.
 export function useSetDeviceType() {
   const queryClient = useQueryClient();
@@ -146,7 +147,7 @@ export function useSetDeviceType() {
       reason,
     }: {
       hostId: string;
-      deviceType: DeviceType | null;
+      deviceType: DeviceType | "confirm" | null;
       reason?: string;
     }) => {
       const { data, error, response } = await api.PUT(
@@ -155,9 +156,12 @@ export function useSetDeviceType() {
           params: { path: { id: hostId } },
           // Send an explicit null to clear: the generated type cannot say
           // "nullable", but the API reads null as "clear the override".
-          body: { device_type: deviceType, reason } as unknown as {
-            device_type?: DeviceType;
-          },
+          body:
+            deviceType === "confirm"
+              ? { confirm: true }
+              : ({ device_type: deviceType, reason } as unknown as {
+                  device_type?: DeviceType;
+                }),
         },
       );
       if (error) throw new ApiError(response.status, error);

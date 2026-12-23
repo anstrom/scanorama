@@ -13,7 +13,7 @@ export function isHostStatus(v: unknown): v is HostStatus {
   return (HOST_STATUSES as readonly unknown[]).includes(v);
 }
 
-export const HOST_CLASSIFICATIONS = ["low", "inferred", "manual", "unclassified"] as const;
+export const HOST_CLASSIFICATIONS = ["low", "inferred", "confirmed", "manual", "unclassified"] as const;
 export const HOST_PAGE_SIZES = [25, 50, 100] as const;
 export const HOST_SORT_COLUMNS = [
   "ip_address",

@@ -121,7 +121,7 @@ func isFragileForFullTCP(host *db.Host) bool {
 	if !fragileFullTCPDeviceTypes[devicetype.Type(*host.DeviceType)] {
 		return false
 	}
-	if host.DeviceTypeSource != nil && *host.DeviceTypeSource == string(devicetype.SourceManual) {
+	if host.DeviceTypeSource != nil && devicetype.UserDecided(*host.DeviceTypeSource) {
 		return true
 	}
 	return host.DeviceTypeConfidence != nil && *host.DeviceTypeConfidence >= deviceTypeLowConfidence

@@ -122,6 +122,19 @@ func TestEvaluateFullTCP_EligibilityRules(t *testing.T) {
 			wantSubstr: "fragile",
 		},
 		{
+			name: "confirmed printer is skipped as fragile even without confidence",
+			host: func() *db.Host {
+				h := knownHost("10.20.0.11")
+				h.DeviceType = strPtr(string(devicetype.Printer))
+				h.DeviceTypeSource = strPtr(string(devicetype.SourceConfirmed))
+				h.DeviceTypeConfidence = nil
+				return h
+			},
+			timing:     fastTiming(),
+			wantStage:  stageSkip,
+			wantSubstr: "fragile",
+		},
+		{
 			name: "low-confidence printer is still eligible",
 			host: func() *db.Host {
 				h := knownHost("10.20.0.10")

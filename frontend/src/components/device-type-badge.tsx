@@ -8,7 +8,7 @@ import {
 interface DeviceTypeBadgeProps {
   /** Device type from the API; missing or unrecognised values show as Unknown. */
   type?: string | null;
-  /** "inferred" or "manual"; drives the tooltip and the manual marker. */
+  /** "inferred", "confirmed" or "manual"; drives the tooltip and the manual marker. */
   source?: string | null;
   /** Classifier confidence 0-100 for inferred types. */
   confidence?: number | null;

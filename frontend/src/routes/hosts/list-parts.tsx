@@ -111,10 +111,10 @@ export function OSCell({ host }: { host: HostResponse }) {
   );
 }
 
-/** The confidence cell: a percentage for inferred types, "manual" otherwise. */
+/** The confidence cell: a percentage for inferred types, else who settled the type. */
 export function ConfidenceCell({ host }: { host: HostResponse }) {
-  if (host.device_type_source === "manual") {
-    return <span className="text-text-muted">manual</span>;
+  if (host.device_type_source === "manual" || host.device_type_source === "confirmed") {
+    return <span className="text-text-muted">{host.device_type_source}</span>;
   }
   if (host.device_type_source === "inferred" && host.device_type_confidence != null) {
     const low = host.device_type_confidence <= LOW_CONFIDENCE;

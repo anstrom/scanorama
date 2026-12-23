@@ -46,7 +46,16 @@ const (
 	// SourceManual marks a type set by a user. The classifier never
 	// overwrites it.
 	SourceManual Source = "manual"
+	// SourceConfirmed marks an inferred type a user confirmed. The classifier
+	// never overwrites it either.
+	SourceConfirmed Source = "confirmed"
 )
+
+// UserDecided reports whether a user settled the device type: set it by hand
+// or confirmed the inferred one.
+func UserDecided(source string) bool {
+	return Source(source) == SourceManual || Source(source) == SourceConfirmed
+}
 
 // all lists every type in tie-break order: when two types score the same,
 // the one listed first wins. More specific kinds come before generic ones
@@ -75,8 +84,9 @@ func Valid(s string) bool {
 }
 
 // ShouldApply reports whether an inferred result may be written to a host
-// whose current device_type_source is currentSource. A manual value is never
-// replaced by inference; anything else (NULL/empty or inferred) is.
+// whose current device_type_source is currentSource. A value a user
+// decided on is never replaced by inference; anything else (NULL/empty or
+// inferred) is.
 func ShouldApply(currentSource string) bool {
-	return Source(currentSource) != SourceManual
+	return !UserDecided(currentSource)
 }

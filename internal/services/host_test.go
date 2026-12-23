@@ -21,31 +21,32 @@ import (
 // ---------------------------------------------------------------------------
 
 type mockHostRepo struct {
-	listHostsFn        func(ctx context.Context, filters *db.HostFilters, offset, limit int) ([]*db.Host, int64, error)
-	createHostFn       func(ctx context.Context, input db.CreateHostInput) (*db.Host, error)
-	getHostFn          func(ctx context.Context, id uuid.UUID) (*db.Host, error)
-	updateHostFn       func(ctx context.Context, id uuid.UUID, input db.UpdateHostInput) (*db.Host, error)
-	updateCustomNameFn func(ctx context.Context, id uuid.UUID, name *string) (*db.Host, error)
-	setDeviceTypeFn    func(ctx context.Context, id uuid.UUID, t *devicetype.Type, reason string) (*db.Host, error)
-	reclassifyFn       func(ctx context.Context, id uuid.UUID) error
-	bulkSetTypeFn      func(ctx context.Context, ids []uuid.UUID, t *devicetype.Type, reason string) (int64, error)
-	setOSFn            func(ctx context.Context, id uuid.UUID, os *db.ManualOS) (*db.Host, error)
-	confirmOSFn        func(context.Context, uuid.UUID) (*db.Host, error)
-	listHostIDsFn      func(ctx context.Context, filters *db.HostFilters, limit int) ([]uuid.UUID, error)
-	bulkSetOSFn        func(ctx context.Context, ids []uuid.UUID, os *db.ManualOS) (int64, error)
-	deleteHostFn       func(ctx context.Context, id uuid.UUID) error
-	bulkDeleteHostsFn  func(ctx context.Context, ids []uuid.UUID) (int64, error)
-	getHostScansFn     func(ctx context.Context, hostID uuid.UUID, offset, limit int) ([]*db.Scan, int64, error)
-	getAllTagsFn       func(ctx context.Context) ([]string, error)
-	updateHostTagsFn   func(ctx context.Context, id uuid.UUID, tags []string) error
-	addHostTagsFn      func(ctx context.Context, id uuid.UUID, tags []string) error
-	removeHostTagsFn   func(ctx context.Context, id uuid.UUID, tags []string) error
-	bulkUpdateTagsFn   func(ctx context.Context, ids []uuid.UUID, tags []string, action string) (int64, error)
-	getHostGroupsFn    func(ctx context.Context, hostID uuid.UUID) ([]db.HostGroupSummary, error)
-	getHostNetworksFn  func(ctx context.Context, hostID uuid.UUID) ([]*db.Network, error)
-	getIPHistoryFn     func(ctx context.Context, hostID uuid.UUID) ([]db.HostIPHistoryEntry, error)
-	getMACConflictsFn  func(ctx context.Context, hostID uuid.UUID) ([]db.HostMACConflict, error)
-	resolveConflictFn  func(ctx context.Context, hostID uuid.UUID, mac, action string) (
+	listHostsFn         func(ctx context.Context, filters *db.HostFilters, offset, limit int) ([]*db.Host, int64, error)
+	createHostFn        func(ctx context.Context, input db.CreateHostInput) (*db.Host, error)
+	getHostFn           func(ctx context.Context, id uuid.UUID) (*db.Host, error)
+	updateHostFn        func(ctx context.Context, id uuid.UUID, input db.UpdateHostInput) (*db.Host, error)
+	updateCustomNameFn  func(ctx context.Context, id uuid.UUID, name *string) (*db.Host, error)
+	setDeviceTypeFn     func(ctx context.Context, id uuid.UUID, t *devicetype.Type, reason string) (*db.Host, error)
+	reclassifyFn        func(ctx context.Context, id uuid.UUID) error
+	bulkSetTypeFn       func(ctx context.Context, ids []uuid.UUID, t *devicetype.Type, reason string) (int64, error)
+	setOSFn             func(ctx context.Context, id uuid.UUID, os *db.ManualOS) (*db.Host, error)
+	confirmOSFn         func(context.Context, uuid.UUID) (*db.Host, error)
+	confirmDeviceTypeFn func(context.Context, uuid.UUID) (*db.Host, error)
+	listHostIDsFn       func(ctx context.Context, filters *db.HostFilters, limit int) ([]uuid.UUID, error)
+	bulkSetOSFn         func(ctx context.Context, ids []uuid.UUID, os *db.ManualOS) (int64, error)
+	deleteHostFn        func(ctx context.Context, id uuid.UUID) error
+	bulkDeleteHostsFn   func(ctx context.Context, ids []uuid.UUID) (int64, error)
+	getHostScansFn      func(ctx context.Context, hostID uuid.UUID, offset, limit int) ([]*db.Scan, int64, error)
+	getAllTagsFn        func(ctx context.Context) ([]string, error)
+	updateHostTagsFn    func(ctx context.Context, id uuid.UUID, tags []string) error
+	addHostTagsFn       func(ctx context.Context, id uuid.UUID, tags []string) error
+	removeHostTagsFn    func(ctx context.Context, id uuid.UUID, tags []string) error
+	bulkUpdateTagsFn    func(ctx context.Context, ids []uuid.UUID, tags []string, action string) (int64, error)
+	getHostGroupsFn     func(ctx context.Context, hostID uuid.UUID) ([]db.HostGroupSummary, error)
+	getHostNetworksFn   func(ctx context.Context, hostID uuid.UUID) ([]*db.Network, error)
+	getIPHistoryFn      func(ctx context.Context, hostID uuid.UUID) ([]db.HostIPHistoryEntry, error)
+	getMACConflictsFn   func(ctx context.Context, hostID uuid.UUID) ([]db.HostMACConflict, error)
+	resolveConflictFn   func(ctx context.Context, hostID uuid.UUID, mac, action string) (
 		*db.ResolveMACConflictResult, error)
 	getDuplicatesFn func(ctx context.Context, hostID uuid.UUID) ([]db.HostDuplicateMatch, error)
 	mergeHostsFn    func(ctx context.Context, targetID, sourceID uuid.UUID) (*db.MergeHostResult, error)
@@ -130,6 +131,10 @@ func (m *mockHostRepo) BulkSetDeviceType(
 
 func (m *mockHostRepo) SetManualOS(ctx context.Context, id uuid.UUID, os *db.ManualOS) (*db.Host, error) {
 	return m.setOSFn(ctx, id, os)
+}
+
+func (m *mockHostRepo) ConfirmDeviceType(ctx context.Context, id uuid.UUID) (*db.Host, error) {
+	return m.confirmDeviceTypeFn(ctx, id)
 }
 
 func (m *mockHostRepo) ConfirmOS(ctx context.Context, id uuid.UUID) (*db.Host, error) {
@@ -1054,6 +1059,18 @@ func TestHostService_ConfirmOS(t *testing.T) {
 		return want, nil
 	}}
 	host, err := NewHostService(repo, slog.Default()).ConfirmOS(context.Background(), id)
+	require.NoError(t, err)
+	assert.Same(t, want, host)
+}
+
+func TestHostService_ConfirmDeviceType(t *testing.T) {
+	id := uuid.New()
+	want := &db.Host{ID: id}
+	repo := &mockHostRepo{confirmDeviceTypeFn: func(_ context.Context, got uuid.UUID) (*db.Host, error) {
+		assert.Equal(t, id, got)
+		return want, nil
+	}}
+	host, err := NewHostService(repo, slog.Default()).ConfirmDeviceType(context.Background(), id)
 	require.NoError(t, err)
 	assert.Same(t, want, host)
 }

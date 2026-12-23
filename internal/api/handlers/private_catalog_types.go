@@ -61,21 +61,25 @@ type privateCatalogLookupResponse struct {
 	Revision           string                `json:"revision"`
 	Match              privateCatalogMatch   `json:"match"`
 	PlatformCandidates []products.ProductRef `json:"platform_candidates"`
-	Manual             bool                  `json:"manual"`
+	// Manual is true when a user set or confirmed the host's device type.
+	Manual bool `json:"manual"`
 }
 
 type privateCatalogTarget struct {
 	HostID uuid.UUID           `json:"host_id" format:"uuid"`
 	Before privateCatalogMatch `json:"before"`
 	After  privateCatalogMatch `json:"after"`
-	Manual bool                `json:"manual"`
+	// Manual is true when a user set or confirmed the host's device type.
+	Manual bool `json:"manual"`
 }
 
 type privateCatalogImpact struct {
 	Evaluated         int `json:"evaluated"`
 	Affected          int `json:"affected"`
 	UnrelatedAffected int `json:"unrelated_affected"`
-	ManualAffected    int `json:"manual_affected"`
+	// ManualAffected counts the affected hosts whose device type a user set or
+	// confirmed.
+	ManualAffected int `json:"manual_affected"`
 }
 
 type privateCatalogChange struct {

@@ -91,7 +91,7 @@ func (t *tools) addReadTools(s *mcp.Server) {
 		InputSchema: schemaFor[ListHostsInput](func(p map[string]*jsonschema.Schema) {
 			p["status"].Enum = []any{"up", "down", "unknown", "gone"}
 			p[keyDeviceType].Enum = deviceTypeEnum()
-			p["device_type_source"].Enum = []any{"inferred", "manual", "unclassified"}
+			p["device_type_source"].Enum = []any{"inferred", "confirmed", "manual", "unclassified"}
 			p["max_confidence"].Minimum, p["max_confidence"].Maximum = bounds(0, maxConfidencePercent)
 			p["sort_order"].Enum = []any{"asc", "desc"}
 			p["sort_by"].Enum = []any{"ip_address", "hostname", "os_family", "status", "last_seen", "first_seen",

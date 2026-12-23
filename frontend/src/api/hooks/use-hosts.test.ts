@@ -663,6 +663,20 @@ describe("useSetDeviceType", () => {
     expect(result.current.isPending).toBe(false);
   });
 
+  it("confirms the inferred type", async () => {
+    mockPut.mockResolvedValue(putOk(mockHost));
+    const { result, actHook } = renderHookWithQuery(() => useSetDeviceType());
+
+    await actHook(async () => {
+      await result.current.mutateAsync({ hostId: "host-1", deviceType: "confirm" });
+    });
+
+    expect(mockPut).toHaveBeenCalledWith("/hosts/{id}/device-type", {
+      params: { path: { id: "host-1" } },
+      body: { confirm: true },
+    });
+  });
+
   it("sends the reason with a device type", async () => {
     mockPut.mockResolvedValue(putOk(mockHost));
     const { result, actHook } = renderHookWithQuery(() => useSetDeviceType());

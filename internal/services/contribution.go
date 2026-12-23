@@ -172,7 +172,7 @@ func (s *ContributionService) evaluate(ctx context.Context, targetID uuid.UUID, 
 		signals := sig.product
 		impact := LocalContributionImpact{HostID: id, Before: baseline.Evaluate(signals),
 			After: draft.Candidate().Evaluate(signals), Inference: devicetype.Classify(sig.device)}
-		if labelSource == string(devicetype.SourceManual) {
+		if devicetype.UserDecided(labelSource) {
 			manual, err := s.manualType(ctx, id)
 			if err != nil {
 				return ContributionPreview{}, err
@@ -191,7 +191,7 @@ func (s *ContributionService) evaluate(ctx context.Context, targetID uuid.UUID, 
 func (s *ContributionService) manualType(ctx context.Context, id uuid.UUID) (devicetype.Type, error) {
 	host, err := s.hosts.GetHost(ctx, id)
 	if err != nil || host == nil || host.DeviceType == nil || host.DeviceTypeSource == nil ||
-		*host.DeviceTypeSource != string(devicetype.SourceManual) {
+		!devicetype.UserDecided(*host.DeviceTypeSource) {
 		return "", contributionReadError(ctx)
 	}
 	return devicetype.Type(*host.DeviceType), nil

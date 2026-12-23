@@ -117,7 +117,7 @@ export function BulkDeviceTypeDialog({ scope, count, onClose, onDone }: BulkDial
           onChange={(e) => setValue(e.target.value)}
           className={cn(controlStyles.field, "flex-1")}
         >
-          <option value={AUTOMATIC}>Automatic (clear manual types)</option>
+          <option value={AUTOMATIC}>Automatic (clear manual and confirmed types)</option>
           {DEVICE_TYPES.map((t) => (
             <option key={t} value={t}>
               {DEVICE_TYPE_META[t].label}
@@ -223,7 +223,7 @@ export function BulkOSDialog({ scope, count, onClose, onDone }: BulkDialogProps)
 
 /**
  * Re-runs the device type classifier in the background for every host the
- * current filter selects; manual types are kept.
+ * current filter selects; manual and confirmed types are kept.
  */
 export function ReclassifyAllDialog({
   filters,
@@ -231,7 +231,7 @@ export function ReclassifyAllDialog({
   onClose,
 }: {
   filters: HostListFilters;
-  /** Hosts matching the filter, manual ones included. */
+  /** Hosts matching the filter, manual and confirmed ones included. */
   count: number;
   onClose: () => void;
 }) {
@@ -258,7 +258,8 @@ export function ReclassifyAllDialog({
     <Dialog title="Reclassify device types" onClose={onClose}>
       <p className="text-text-secondary">
         Re-run the device type classifier for the {hostCount(count)} matching the current filter.
-        Device types set manually are kept. This runs in the background; types update as it goes.
+        Device types set manually or confirmed are kept. This runs in the background; types update
+        as it goes.
       </p>
       <div className="flex justify-end gap-2">
         <Button variant="secondary" type="button" onClick={onClose}>

@@ -12,15 +12,12 @@ import {
   isDeviceType,
   toDeviceType,
 } from "../lib/device-types";
-import { Button } from "./button";
+import { ConfirmedCheckbox } from "./confirmed-checkbox";
 import { DeviceTypeBadge } from "./device-type-badge";
 import { useToast } from "./toast-provider";
 
 /** Select value meaning "no manual override; let the classifier decide". */
 const AUTOMATIC = "";
-
-/** The reason stored when a user confirms an inferred type as it is. */
-const CONFIRM_REASON = "Confirmed by user";
 
 /** One signal behind an inferred device type, as the API returns it. */
 type DeviceTypeEvidence = components["schemas"]["handlers.DeviceTypeEvidenceResponse"];
@@ -29,7 +26,7 @@ type EvidenceSource = NonNullable<DeviceTypeEvidence["source"]>;
 /** How each evidence source reads in the panel ("from OS guess: ..."). */
 const EVIDENCE_LABELS: Record<EvidenceSource, string> = {
   os_guess: "OS guess",
-  os_manual: "OS set manually",
+  os_manual: "OS set or confirmed",
   vendor: "MAC vendor",
   hostname: "hostname",
   port: "open port",
@@ -49,14 +46,14 @@ interface DeviceTypeEditorProps {
   type?: string | null;
   source?: string | null;
   confidence?: number | null;
-  /** Signals behind an inferred type, most points first. */
+  /** Signals behind an inferred or confirmed type, most points first. */
   evidence?: DeviceTypeEvidence[] | null;
 }
 
 /**
  * Shows a host's device type and lets the user override it. Choosing
  * "Automatic" clears a manual override so the classifier takes over again.
- * "Confirm" keeps an inferred type as a manual one.
+ * Ticking "Confirmed" keeps the inferred type; clearing the tick hands it back.
  */
 export function DeviceTypeEditor({
   hostId,
@@ -73,11 +70,12 @@ export function DeviceTypeEditor({
   const manual = source === "manual";
   const current = manual ? toDeviceType(type) : AUTOMATIC;
   const shown = toDeviceType(type);
+  const confirmed = source === "confirmed";
   const canConfirm = canSet && source === "inferred" && shown !== "unknown";
 
   async function handleConfirm() {
     try {
-      await mutateAsync({ hostId, deviceType: shown, reason: CONFIRM_REASON });
+      await mutateAsync({ hostId, deviceType: "confirm" });
     } catch (err) {
       toast.error(getErrorMessage(err, "Failed to confirm the device type."));
       return;
@@ -87,6 +85,10 @@ export function DeviceTypeEditor({
 
   async function handleChange(value: string) {
     if (value === current) return;
+    await save(value);
+  }
+
+  async function save(value: string) {
     const deviceType = isDeviceType(value) ? value : null;
     try {
       await mutateAsync({ hostId, deviceType });
@@ -117,17 +119,13 @@ export function DeviceTypeEditor({
     <div className="space-y-1.5">
       <div className="flex items-center gap-2">
         <DeviceTypeBadge type={type} source={source} confidence={confidence} />
-        {canConfirm && (
-          <Button
-            variant="secondary"
-            size="sm"
-            aria-label="Confirm device type"
-            title="Keep this type as set manually"
-            disabled={isPending || isReclassifying}
-            onClick={() => void handleConfirm()}
-          >
-            Confirm
-          </Button>
+        {(confirmed || canConfirm) && (
+          <ConfirmedCheckbox
+            what="Device type"
+            confirmed={confirmed}
+            disabled={!canSet || isPending || isReclassifying}
+            onChange={(on) => void (on ? handleConfirm() : save(AUTOMATIC))}
+          />
         )}
         {canSet && (
           <>
@@ -153,7 +151,7 @@ export function DeviceTypeEditor({
       </div>
       <div className="flex items-center gap-2 text-[11px] text-text-muted">
         <span>{deviceTypeProvenance(source, confidence)}</span>
-        {!manual && canReclassify && (
+        {!manual && !confirmed && canReclassify && (
           <button
             type="button"
             onClick={() => void handleReclassify()}

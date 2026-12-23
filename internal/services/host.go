@@ -25,6 +25,7 @@ type hostRepository interface {
 	UpdateHost(ctx context.Context, id uuid.UUID, input db.UpdateHostInput) (*db.Host, error)
 	UpdateCustomName(ctx context.Context, id uuid.UUID, name *string) (*db.Host, error)
 	SetManualDeviceType(ctx context.Context, id uuid.UUID, t *devicetype.Type, reason string) (*db.Host, error)
+	ConfirmDeviceType(ctx context.Context, id uuid.UUID) (*db.Host, error)
 	ReclassifyDeviceType(ctx context.Context, id uuid.UUID) error
 	BulkSetDeviceType(ctx context.Context, ids []uuid.UUID, t *devicetype.Type, reason string) (int64, error)
 	SetManualOS(ctx context.Context, id uuid.UUID, os *db.ManualOS) (*db.Host, error)
@@ -177,6 +178,12 @@ func (s *HostService) SetDeviceType(
 		return nil, errors.NewScanError(errors.CodeValidation, "a reason needs a device type")
 	}
 	return s.repo.SetManualDeviceType(ctx, id, t, reason)
+}
+
+// ConfirmDeviceType marks a host's inferred device type as confirmed by a user;
+// the classifier keeps it.
+func (s *HostService) ConfirmDeviceType(ctx context.Context, id uuid.UUID) (*db.Host, error) {
+	return s.repo.ConfirmDeviceType(ctx, id)
 }
 
 // BulkSetDeviceType sets a manual device type on every listed host, or,

@@ -92,7 +92,8 @@ type PrivateCatalogTarget struct {
 }
 
 // PrivateCatalogImpact describes changes to product decisions across stored
-// hosts. ManualAffected counts affected hosts with a manual device-type label.
+// hosts. ManualAffected counts affected hosts whose
+// device type a user set or confirmed.
 type PrivateCatalogImpact struct {
 	Evaluated         int
 	Affected          int

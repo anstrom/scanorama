@@ -178,9 +178,11 @@ definitions:
         - unknown
         type: string
       device_type_source:
-        description: DeviceTypeSource is "inferred" or "manual"; omitted when unclassified.
+        description: DeviceTypeSource is "inferred", "confirmed" or "manual"; omitted
+          when unclassified.
         enum:
         - inferred
+        - confirmed
         - manual
         type: string
       first_seen:
@@ -1633,6 +1635,11 @@ definitions:
     type: object
   handlers.DeviceTypeRequest:
     properties:
+      confirm:
+        description: |-
+          Confirm marks the inferred type as confirmed by the user, instead of
+          setting one. Not with device_type or a reason.
+        type: boolean
       device_type:
         enum:
         - router
@@ -1967,11 +1974,11 @@ definitions:
       device_type_confidence:
         description: |-
           DeviceTypeConfidence is the classifier's 0-100 score for inferred types;
-          omitted for manual types.
+          omitted for manual and confirmed types.
         type: integer
       device_type_evidence:
         description: |-
-          DeviceTypeEvidence lists the signals behind an inferred type, most
+          DeviceTypeEvidence lists the signals behind an inferred or confirmed type, most
           points first. Only on GET /hosts/{id}; omitted for manual, unknown and
           not yet classified hosts.
         items:
@@ -1984,10 +1991,12 @@ definitions:
         type: string
       device_type_source:
         description: |-
-          DeviceTypeSource is "inferred" (classifier) or "manual" (user override);
-          omitted for hosts that have not been classified yet.
+          DeviceTypeSource is "inferred" (classifier), "confirmed" (inferred, and
+          a user agreed) or "manual" (user override); omitted for hosts that have
+          not been classified yet.
         enum:
         - inferred
+        - confirmed
         - manual
         type: string
       discovered_by:
@@ -6631,6 +6640,7 @@ paths:
           hosts never classified
         enum:
         - inferred
+        - confirmed
         - manual
         - unclassified
         in: query
@@ -7233,7 +7243,9 @@ paths:
       - application/json
       description: |-
         Set a manual device type, which automatic classification never overwrites.
-        Pass {"device_type": null} to clear the override and re-run classification.
+        Pass {"confirm": true} to confirm the inferred type instead: classification then keeps it
+        too, and device_type_source is "confirmed".
+        Pass {"device_type": null} to clear either and re-run classification.
       operationId: setHostDeviceType
       parameters:
       - description: Host UUID
@@ -7267,21 +7279,25 @@ paths:
           description: Not Found
           schema:
             $ref: '#/definitions/handlers.ErrorResponse'
+        "409":
+          description: 'Confirm: the host has no inferred type'
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
             $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
-      summary: Set or clear a host's manual device type
+      summary: Set, confirm or clear a host's device type
       tags:
       - Hosts
   /hosts/{id}/device-type/reclassify:
     post:
       description: |-
         Re-run the device type classifier on the host's stored signals and save the inferred type,
-        confidence and evidence. A host whose type is set manually is left alone (409): clear the
-        override first.
+        confidence and evidence. A host whose type is set manually or confirmed is left alone (409):
+        set it to automatic first.
       operationId: reclassifyHostDeviceType
       parameters:
       - description: Host UUID
@@ -7795,6 +7811,7 @@ paths:
       - description: 'With all_matching: filter by device type source'
         enum:
         - inferred
+        - confirmed
         - manual
         - unclassified
         in: query
@@ -7904,6 +7921,7 @@ paths:
       - description: 'With all_matching: filter by device type source'
         enum:
         - inferred
+        - confirmed
         - manual
         - unclassified
         in: query
@@ -8085,6 +8103,7 @@ paths:
           hosts never classified
         enum:
         - inferred
+        - confirmed
         - manual
         - unclassified
         in: query
@@ -8251,6 +8270,7 @@ paths:
           hosts never classified
         enum:
         - inferred
+        - confirmed
         - manual
         - unclassified
         in: query
