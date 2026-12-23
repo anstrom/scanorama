@@ -47,7 +47,7 @@ git worktree add -b fix/my-fix ../wt-my-fix main
 git merge --ff-only origin/main # catch a fresh branch up later, if main moved
 ```
 
-Never use `git reset --hard`, `git clean` or `git branch -D` in a session brief, script or
+Never use `git reset --hard` or `git clean` in a session brief, script or
 worktree setup. They are on the `ask` list in `.claude/settings.json`, so every session that runs
 one stops and waits for approval.
 
@@ -137,7 +137,8 @@ If either test suite is red, fix before pushing — CI round-trip is 2–3 min.
 - Delete the branch on merge, on GitHub and locally. Remove its worktree first: git refuses to delete a
   checked-out branch. If the merge left the local branch behind, run `git branch -d` before
   `git fetch --prune`: rebase merging leaves it unmerged into `main`, so `-d` accepts it only while its
-  upstream `origin/<branch>` exists. If `-d` refuses, ask before removing it any other way
+  upstream `origin/<branch>` exists. If `-d` refuses, use `git branch -D` only when the PR is merged and the
+  local tip is its head commit (`gh pr view <NNN> --json headRefOid`)
 - Update the PR title and body with `gh pr edit` after any significant change to the branch
 - Run `/review-pr` on every implementation — see **Code Review**
 
