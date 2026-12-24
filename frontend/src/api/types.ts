@@ -898,7 +898,8 @@ export interface paths {
         put?: never;
         /**
          * Change tags on several hosts
-         * @description Adds, removes or sets the given tags on every listed host.
+         * @description Adds, removes or sets the given tags on every listed host, at most 500.
+         *     "add" needs at least one tag.
          */
         post: operations["bulkUpdateTags"];
         delete?: never;
@@ -4875,7 +4876,9 @@ export interface components {
         "handlers.bulkTagRequest": {
             /** @enum {string} */
             action: "add" | "remove" | "set";
+            /** @description HostIDs lists the hosts to change, at most 500. */
             host_ids: string[];
+            /** @description Tags must not be empty for "add"; an empty list with "set" clears the tags. */
             tags?: string[];
         };
         "handlers.createAlertRuleRequest": {

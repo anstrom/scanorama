@@ -18,11 +18,20 @@ type tagModifyRequest struct {
 	Tags []string `json:"tags"`
 }
 
+// Tag actions, as sent in a bulk request and named in error messages.
+const (
+	tagActionAdd    = "add"
+	tagActionRemove = "remove"
+	tagActionSet    = "set"
+)
+
 // bulkTagRequest is the body for POST /api/v1/hosts/bulk/tags.
 type bulkTagRequest struct {
-	HostIDs []string `json:"host_ids" validate:"required,min=1"`
-	Tags    []string `json:"tags"`
-	Action  string   `json:"action" validate:"required" enums:"add,remove,set"`
+	// HostIDs lists the hosts to change, at most 500.
+	HostIDs []string `json:"host_ids" validate:"required,min=1" maxItems:"500"`
+	// Tags must not be empty for "add"; an empty list with "set" clears the tags.
+	Tags   []string `json:"tags"`
+	Action string   `json:"action" validate:"required" enums:"add,remove,set"`
 }
 
 // ListTags handles GET /api/v1/tags.
@@ -52,7 +61,8 @@ func (h *HostHandler) ListTags(w http.ResponseWriter, r *http.Request) {
 
 // applyTagsOp is a shared helper for tag-mutation endpoints that parse the
 // request body, validate the tag list, call serviceOp, then return the
-// refreshed host. opName is used only in error messages (e.g. "update").
+// refreshed host. opName names the operation in error messages (e.g. "update");
+// "add" also requires at least one tag.
 func (h *HostHandler) applyTagsOp(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -72,6 +82,12 @@ func (h *HostHandler) applyTagsOp(
 	}
 
 	tags := normaliseTags(req.Tags)
+	if opName == tagActionAdd {
+		if err := requireTags(tags); err != nil {
+			writeError(w, r, http.StatusBadRequest, err)
+			return
+		}
+	}
 	if err := validateTagList(tags); err != nil {
 		writeError(w, r, http.StatusBadRequest, err)
 		return
@@ -129,7 +145,7 @@ func (h *HostHandler) ReplaceHostTags(w http.ResponseWriter, r *http.Request) {
 //	@Router	/hosts/{hostId}/tags [post]
 //	@ID	addHostTags
 func (h *HostHandler) AddHostTags(w http.ResponseWriter, r *http.Request) {
-	h.applyTagsOp(w, r, "add", h.service.AddHostTags)
+	h.applyTagsOp(w, r, tagActionAdd, h.service.AddHostTags)
 }
 
 // DeleteHostTags handles DELETE /api/v1/hosts/{id}/tags.
@@ -179,7 +195,8 @@ func (h *HostHandler) DeleteHostTags(w http.ResponseWriter, r *http.Request) {
 // Applies an add/remove/set tag operation to multiple hosts at once.
 //
 //	@Summary	Change tags on several hosts
-//	@Description	Adds, removes or sets the given tags on every listed host.
+//	@Description	Adds, removes or sets the given tags on every listed host, at most 500.
+//	@Description	"add" needs at least one tag.
 //	@Tags	Tags
 //	@Accept	json
 //	@Produce	json
@@ -198,27 +215,24 @@ func (h *HostHandler) BulkUpdateTags(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if len(req.HostIDs) == 0 {
-		writeError(w, r, http.StatusBadRequest, fmt.Errorf("host_ids must not be empty"))
+	ids, err := parseBulkHostIDs(req.HostIDs)
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, err)
 		return
 	}
-	if req.Action != "add" && req.Action != "remove" && req.Action != "set" {
+	if req.Action != tagActionAdd && req.Action != tagActionRemove && req.Action != tagActionSet {
 		writeError(w, r, http.StatusBadRequest, fmt.Errorf(`action must be "add", "remove", or "set"`))
 		return
 	}
 
-	ids := make([]uuid.UUID, 0, len(req.HostIDs))
-	for _, raw := range req.HostIDs {
-		id, err := uuid.Parse(raw)
-		if err != nil {
-			writeError(w, r, http.StatusBadRequest, fmt.Errorf("invalid host ID %q: %w", raw, err))
+	tags := normaliseTags(req.Tags)
+	if req.Action == tagActionAdd {
+		if err := requireTags(tags); err != nil {
+			writeError(w, r, http.StatusBadRequest, err)
 			return
 		}
-		ids = append(ids, id)
 	}
-
-	tags := normaliseTags(req.Tags)
-	if req.Action != "remove" {
+	if req.Action != tagActionRemove {
 		if err := validateTagList(tags); err != nil {
 			writeError(w, r, http.StatusBadRequest, err)
 			return
@@ -253,6 +267,15 @@ func validateManualTags(tags []string) error {
 		if strings.EqualFold(strings.TrimSpace(tag), slowScanTag) {
 			return errors.NewScanError(errors.CodeValidation, "slow-scan is assigned automatically from scan times")
 		}
+	}
+	return nil
+}
+
+// requireTags rejects adding no tags: array_agg over the empty union is NULL,
+// which the tags column refuses.
+func requireTags(tags []string) error {
+	if len(tags) == 0 {
+		return errors.NewScanError(errors.CodeValidation, "tags must not be empty")
 	}
 	return nil
 }

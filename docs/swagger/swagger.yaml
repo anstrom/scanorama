@@ -3343,11 +3343,14 @@ definitions:
         - set
         type: string
       host_ids:
+        description: HostIDs lists the hosts to change, at most 500.
         items:
           type: string
         minItems: 1
         type: array
       tags:
+        description: Tags must not be empty for "add"; an empty list with "set" clears
+          the tags.
         items:
           type: string
         type: array
@@ -7995,7 +7998,9 @@ paths:
     post:
       consumes:
       - application/json
-      description: Adds, removes or sets the given tags on every listed host.
+      description: |-
+        Adds, removes or sets the given tags on every listed host, at most 500.
+        "add" needs at least one tag.
       operationId: bulkUpdateTags
       parameters:
       - description: Hosts, tags and action

@@ -3965,7 +3965,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Adds, removes or sets the given tags on every listed host.",
+                "description": "Adds, removes or sets the given tags on every listed host, at most 500.\n\"add\" needs at least one tag.",
                 "consumes": [
                     "application/json"
                 ],
@@ -15708,6 +15708,7 @@
                     ]
                 },
                 "host_ids": {
+                    "description": "HostIDs lists the hosts to change, at most 500.",
                     "type": "array",
                     "minItems": 1,
                     "items": {
@@ -15715,6 +15716,7 @@
                     }
                 },
                 "tags": {
+                    "description": "Tags must not be empty for \"add\"; an empty list with \"set\" clears the tags.",
                     "type": "array",
                     "items": {
                         "type": "string"
