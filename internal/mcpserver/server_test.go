@@ -658,6 +658,16 @@ func TestSetOS(t *testing.T) {
 			`{"family":"iOS","name":"Apple tvOS","version":"17","reason":"Set by an assistant: AirPlay"}`, req.Body)
 	})
 
+	t.Run("name as long as the column", func(t *testing.T) {
+		api := newFakeAPI(t)
+		api.json("PUT "+path, updatedHost(nil))
+		cs := connect(t, api, Options{AllowWrites: true})
+		decode(t, call(t, cs, "set_os", map[string]any{
+			"host_id": testHostID, "family": "Linux", "name": strings.Repeat("x", 255), "reason": "x",
+		}))
+		require.NotNil(t, api.find(http.MethodPut, path))
+	})
+
 	t.Run("automatic", func(t *testing.T) {
 		api := newFakeAPI(t)
 		api.json("PUT "+path, updatedHost(nil))
@@ -675,6 +685,9 @@ func TestSetOS(t *testing.T) {
 			"no reason":                {"host_id": testHostID, "family": "Linux"},
 			"reason too long":          {"host_id": testHostID, "family": "Linux", "reason": strings.Repeat("x", 451)},
 			"family outside the enums": {"host_id": testHostID, "family": "Plan 9", "reason": "x"},
+			"name over the column": {
+				"host_id": testHostID, "family": "Linux", "reason": "x", "name": strings.Repeat("x", 256),
+			},
 		} {
 			t.Run(name, func(t *testing.T) {
 				api := newFakeAPI(t)

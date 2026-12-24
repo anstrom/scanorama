@@ -6,7 +6,7 @@ import { getErrorMessage } from "../api/errors";
 import { cn } from "../lib/utils";
 import { useCan } from "../lib/permissions";
 import { controlStyles } from "../lib/table-styles";
-import { OS_FAMILIES, isOSFamily } from "../lib/os-families";
+import { MAX_OS_NAME, MAX_OS_VERSION, OS_FAMILIES, isOSFamily } from "../lib/os-families";
 import { MetaRow } from "../routes/hosts/meta-row";
 import { Button } from "./button";
 import { ConfirmControl } from "./confirm-control";
@@ -14,9 +14,6 @@ import { useToast } from "./toast-provider";
 
 /** nmap's last OS match, kept while the OS is manual or confirmed. */
 type DetectedOS = components["schemas"]["handlers.DetectedOSResponse"];
-
-/** The longest OS name or version the API accepts. */
-const MAX_OS_TEXT = 100;
 
 interface OSEditorProps {
   hostId: string;
@@ -142,7 +139,7 @@ export function OSEditor({
           <input
             type="text"
             value={draftName}
-            maxLength={MAX_OS_TEXT}
+            maxLength={MAX_OS_NAME}
             placeholder="e.g. Apple tvOS"
             onChange={(e) => setDraftName(e.target.value)}
             className={cn(controlStyles.field, "flex-1")}
@@ -153,7 +150,7 @@ export function OSEditor({
           <input
             type="text"
             value={draftVersion}
-            maxLength={MAX_OS_TEXT}
+            maxLength={MAX_OS_VERSION}
             placeholder="e.g. 17.4"
             onChange={(e) => setDraftVersion(e.target.value)}
             className={cn(controlStyles.field, "flex-1")}

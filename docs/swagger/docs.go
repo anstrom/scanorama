@@ -13231,7 +13231,7 @@ const docTemplate = `{
                 },
                 "name": {
                     "type": "string",
-                    "maxLength": 100
+                    "maxLength": 255
                 },
                 "reason": {
                     "description": "Reason is as in PUT /hosts/{id}/os: kept with the manual OS of every\nhost, not allowed with automatic.",
@@ -13729,7 +13729,7 @@ const docTemplate = `{
                     ]
                 },
                 "name": {
-                    "description": "Name is the full OS name, e.g. \"Apple tvOS\"; at most 100 characters\nunless confirm is set.",
+                    "description": "Name is the full OS name, e.g. \"Apple tvOS\".",
                     "type": "string",
                     "maxLength": 255
                 },

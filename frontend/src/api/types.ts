@@ -4078,10 +4078,7 @@ export interface components {
              * @enum {string}
              */
             family?: "Linux" | "Windows" | "macOS" | "iOS" | "Android" | "BSD" | "Embedded" | "Other";
-            /**
-             * @description Name is the full OS name, e.g. "Apple tvOS"; at most 100 characters
-             *     unless confirm is set.
-             */
+            /** @description Name is the full OS name, e.g. "Apple tvOS". */
             name?: string;
             /**
              * @description Reason says why the OS was chosen; it is kept with the manual OS and

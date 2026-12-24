@@ -126,7 +126,7 @@ func TestHostHandler_SetHostOS_Confirm(t *testing.T) {
 	defer ctrl.Finish()
 
 	hostID := uuid.New()
-	longName := strings.Repeat("x", maxOSInfoLength+1)
+	longName := strings.Repeat("x", maxOSNameLength)
 	seen := db.SeenOS{Family: "Linux", Name: longName, Version: "5.4"}
 	store.EXPECT().ConfirmOS(gomock.Any(), hostID, seen).Return(&db.Host{
 		ID: hostID, IPAddress: db.IPAddr{IP: net.ParseIP("192.168.1.43")},
@@ -142,7 +142,7 @@ func TestHostHandler_SetHostOS_Confirm(t *testing.T) {
 	var raw map[string]any
 	require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
 	assert.Equal(t, "confirmed", raw["os_source"])
-	assert.Equal(t, longName, raw["os_name"], "the length limit is for names a user types")
+	assert.Equal(t, longName, raw["os_name"])
 	assert.NotContains(t, raw, "os_reason")
 	detected, ok := raw["os_detected"].(map[string]any)
 	require.True(t, ok, "nmap's match is reported next to a confirmed OS")
@@ -174,12 +174,12 @@ func TestHostHandler_SetHostOS_ConfirmErrors(t *testing.T) {
 }
 
 func TestHostHandler_SetHostOS_BadRequest(t *testing.T) {
-	long := strings.Repeat("x", maxOSInfoLength+1)
+	long := strings.Repeat("x", maxOSVersionLength+1)
 	longReason := strings.Repeat("x", maxOverrideReasonLength+1)
 	cases := map[string]string{
 		"missing family":          `{"name":"Apple tvOS"}`,
 		"automatic with a family": `{"automatic":true,"family":"Linux"}`,
-		"name too long":           `{"family":"Linux","name":"` + long + `"}`,
+		"name too long":           `{"family":"Linux","name":"` + strings.Repeat("x", maxOSNameLength+1) + `"}`,
 		"version too long":        `{"family":"Linux","version":"` + long + `"}`,
 		"confirm without an OS":   `{"confirm":true}`,
 		"confirm with a reason":   `{"confirm":true,"family":"Linux","reason":"x"}`,
@@ -321,4 +321,23 @@ func TestHostHandler_BulkSetHostOS_AllMatching(t *testing.T) {
 	w := httptest.NewRecorder()
 	h.BulkSetHostOS(w, req)
 	assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
+}
+
+// The manual name may be as long as the os_name column, so a detected name
+// can be edited and saved (#1657).
+func TestHostHandler_SetHostOS_NameAsLongAsTheColumn(t *testing.T) {
+	h, store, ctrl := newHostHandlerWithMock(t)
+	defer ctrl.Finish()
+	hostID := uuid.New()
+	name := strings.Repeat("ø", 255)
+	store.EXPECT().SetOS(gomock.Any(), hostID, &db.ManualOS{Family: "Linux", Name: name}).
+		Return(&db.Host{ID: hostID, IPAddress: db.IPAddr{IP: net.ParseIP("192.168.1.44")}, OSName: &name}, nil)
+
+	w := httptest.NewRecorder()
+	h.SetHostOS(w, hostOSRequest(hostID.String(), `{"family":"Linux","name":"`+name+`"}`))
+
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var raw map[string]any
+	require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
+	assert.Equal(t, name, raw["os_name"])
 }
