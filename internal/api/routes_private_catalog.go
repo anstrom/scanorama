@@ -69,6 +69,13 @@ func (s *Server) setupProductRoutes(api *mux.Router, get func() (*services.Priva
 			}
 			return svc.ActiveCatalog(), nil
 		}
+		h.Diagnostics = func() []products.Diagnostic {
+			svc, err := get()
+			if err != nil {
+				return nil // The catalog request before this one reported it.
+			}
+			return svc.ActiveDiagnostics()
+		}
 	}
 	if s.database != nil && s.database.DB != nil {
 		h.Confirmations = s.deps.hostRepo

@@ -23,9 +23,11 @@ type privateCatalogRuleResponse struct {
 }
 
 type privateCatalogDiagnostic struct {
-	Source   products.Source `json:"source"`
-	Message  string          `json:"message"`
-	Recovery string          `json:"recovery,omitempty"`
+	Source  products.Source `json:"source" validate:"required"`
+	Message string          `json:"message" validate:"required"`
+	// Recovery says how to repair a rejected rule or layer. It is absent when
+	// the message is only a notice.
+	Recovery string `json:"recovery,omitempty"`
 }
 
 type privateCatalogEntry struct {
@@ -96,6 +98,9 @@ type privateCatalogPreviewResponse struct {
 	Changes   []privateCatalogChange        `json:"changes"`
 	Impact    privateCatalogImpact          `json:"impact"`
 	Target    *privateCatalogTarget         `json:"target,omitempty"`
+	// Diagnostics describes the catalog after saving. An entry with a recovery
+	// is a rule that would not take effect; the others are notices.
+	Diagnostics []privateCatalogDiagnostic `json:"diagnostics" validate:"required"`
 }
 
 type privateCatalogConfirmRequest struct {
@@ -126,23 +131,27 @@ func privateCatalogRuleFrom(rule *products.LocalRule) *privateCatalogRuleRespons
 	return &privateCatalogRuleResponse{ID: rule.ID, YAML: rule.YAML, Override: rule.Override, Disabled: rule.Disabled}
 }
 
+func catalogDiagnosticsFrom(list []products.Diagnostic) []privateCatalogDiagnostic {
+	diagnostics := make([]privateCatalogDiagnostic, 0, len(list))
+	for _, diagnostic := range list {
+		diagnostics = append(diagnostics, privateCatalogDiagnostic{
+			Source: diagnostic.Source, Message: diagnostic.SafeMessage(), Recovery: diagnostic.Recovery,
+		})
+	}
+	return diagnostics
+}
+
 func privateCatalogListFrom(list services.PrivateCatalogList) privateCatalogListResponse {
 	rules := make([]privateCatalogRuleResponse, 0, len(list.Rules))
 	for i := range list.Rules {
 		rules = append(rules, *privateCatalogRuleFrom(&list.Rules[i]))
-	}
-	diagnostics := make([]privateCatalogDiagnostic, 0, len(list.Diagnostics))
-	for _, diagnostic := range list.Diagnostics {
-		diagnostics = append(diagnostics, privateCatalogDiagnostic{
-			Source: diagnostic.Source, Message: diagnostic.SafeMessage(), Recovery: diagnostic.Recovery,
-		})
 	}
 	entries := make(map[string]privateCatalogEntry, len(list.Entries))
 	for id, entry := range list.Entries {
 		entries[id] = privateCatalogEntry{Source: entry.Source, Version: entry.Version}
 	}
 	return privateCatalogListResponse{
-		Revision: list.Revision, Rules: rules, Diagnostics: diagnostics,
+		Revision: list.Revision, Rules: rules, Diagnostics: catalogDiagnosticsFrom(list.Diagnostics),
 		Entries: entries, CanRollback: list.CanRollback,
 	}
 }
@@ -167,6 +176,7 @@ func privateCatalogPreviewFrom(result *services.PrivateCatalogProposal) privateC
 	response := privateCatalogPreviewResponse{
 		Handle: result.Handle, ExpiresAt: result.ExpiresAt, Revision: result.Revision, Action: result.Action,
 		Changes: changes, Impact: privateCatalogImpact(result.Impact),
+		Diagnostics: catalogDiagnosticsFrom(result.Diagnostics),
 	}
 	if target := result.Target; target != nil {
 		response.Target = &privateCatalogTarget{

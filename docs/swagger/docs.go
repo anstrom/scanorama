@@ -7447,7 +7447,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/products.Summary"
+                            "$ref": "#/definitions/handlers.productListResponse"
                         }
                     },
                     "401": {
@@ -15944,11 +15944,16 @@ const docTemplate = `{
         },
         "handlers.privateCatalogDiagnostic": {
             "type": "object",
+            "required": [
+                "message",
+                "source"
+            ],
             "properties": {
                 "message": {
                     "type": "string"
                 },
                 "recovery": {
+                    "description": "Recovery says how to repair a rejected rule or layer. It is absent when\nthe message is only a notice.",
                     "type": "string"
                 },
                 "source": {
@@ -16089,6 +16094,9 @@ const docTemplate = `{
         },
         "handlers.privateCatalogPreviewResponse": {
             "type": "object",
+            "required": [
+                "diagnostics"
+            ],
             "properties": {
                 "action": {
                     "type": "string"
@@ -16097,6 +16105,13 @@ const docTemplate = `{
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/handlers.privateCatalogChange"
+                    }
+                },
+                "diagnostics": {
+                    "description": "Diagnostics describes the catalog after saving. An entry with a recovery\nis a rule that would not take effect; the others are notices.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.privateCatalogDiagnostic"
                     }
                 },
                 "expires_at": {
@@ -16167,6 +16182,36 @@ const docTemplate = `{
                 "manual": {
                     "description": "Manual is true when a user set or confirmed the host's device type.",
                     "type": "boolean"
+                }
+            }
+        },
+        "handlers.productListResponse": {
+            "type": "object",
+            "required": [
+                "catalog_version",
+                "diagnostics",
+                "products",
+                "schema_version"
+            ],
+            "properties": {
+                "catalog_version": {
+                    "type": "string"
+                },
+                "diagnostics": {
+                    "description": "Diagnostics lists rejected local rules and layers, and built-in entries\nthat a local rule replaces.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.privateCatalogDiagnostic"
+                    }
+                },
+                "products": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/products.SupportedProduct"
+                    }
+                },
+                "schema_version": {
+                    "type": "integer"
                 }
             }
         },
@@ -16545,28 +16590,6 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
-                }
-            }
-        },
-        "products.Summary": {
-            "type": "object",
-            "required": [
-                "catalog_version",
-                "products",
-                "schema_version"
-            ],
-            "properties": {
-                "catalog_version": {
-                    "type": "string"
-                },
-                "products": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/products.SupportedProduct"
-                    }
-                },
-                "schema_version": {
-                    "type": "integer"
                 }
             }
         },

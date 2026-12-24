@@ -110,6 +110,9 @@ type PrivateCatalogProposal struct {
 	Changes   []PrivateCatalogRuleChange
 	Target    *PrivateCatalogTarget
 	Impact    PrivateCatalogImpact
+	// Diagnostics describes the catalog after saving. An entry with a recovery
+	// is a rule that would not take effect; the others are notices.
+	Diagnostics []products.Diagnostic
 }
 
 // PrivateCatalogLookup is the current effective product decision for one host.
@@ -192,6 +195,7 @@ func (s *PrivateCatalogService) Preview(
 	return PrivateCatalogProposal{
 		Handle: handle, ExpiresAt: expires, Revision: request.Revision, Action: request.Action,
 		Changes: privateRuleChanges(snapshot.Private, preview.Rules()), Target: target, Impact: impact,
+		Diagnostics: preview.Diagnostics(),
 	}, nil
 }
 

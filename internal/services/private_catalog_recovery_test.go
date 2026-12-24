@@ -38,7 +38,7 @@ func TestPrivateCatalogRecoverRejectedLayer(t *testing.T) {
 	rules := incompatiblePrivateRules(t, dir)
 	service := openPrivateCatalogService(t, dir, &privateCatalogHostMock{})
 	initial := service.List()
-	require.NotEmpty(t, initial.Diagnostics)
+	require.Len(t, initial.Diagnostics, len(rules))
 	suspend := previewPrivateAction(t, service, PrivateCatalogRequest{Action: PrivateCatalogDisableAll})
 	require.Len(t, suspend.Changes, len(rules))
 	require.Equal(t, rules, service.List().Rules)
@@ -69,6 +69,21 @@ func TestPrivateCatalogRecoverRejectedLayer(t *testing.T) {
 	resume := previewPrivateAction(t, service, PrivateCatalogRequest{Action: PrivateCatalogEnable, RuleID: rule.ID})
 	require.NoError(t, service.Confirm(t.Context(), "alice", resume.Handle))
 	require.Equal(t, products.SourcePrivate, service.List().Entries[rule.ID].Source)
+}
+
+// A preview names the stored rules that still would not apply.
+func TestPrivateCatalogPreviewReportsRejectedRules(t *testing.T) {
+	dir := t.TempDir()
+	rules := incompatiblePrivateRules(t, dir)
+	service := openPrivateCatalogService(t, dir, &privateCatalogHostMock{})
+	proposal := previewPrivateAction(t, service, PrivateCatalogRequest{
+		Action: PrivateCatalogDisable, RuleID: rules[0].ID,
+	})
+	require.Len(t, proposal.Changes, 1)
+	require.Len(t, proposal.Diagnostics, len(rules)-1)
+	for i, rule := range rules[1:] {
+		require.Contains(t, proposal.Diagnostics[i].SafeMessage(), rule.ID)
+	}
 }
 
 func TestPrivateCatalogDisableAllInvalidRequest(t *testing.T) {

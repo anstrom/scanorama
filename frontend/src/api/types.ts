@@ -4966,9 +4966,13 @@ export interface components {
             revision?: string;
         };
         "handlers.privateCatalogDiagnostic": {
-            message?: string;
+            message: string;
+            /**
+             * @description Recovery says how to repair a rejected rule or layer. It is absent when
+             *     the message is only a notice.
+             */
             recovery?: string;
-            source?: string;
+            source: string;
         };
         "handlers.privateCatalogEntry": {
             source?: string;
@@ -5018,6 +5022,11 @@ export interface components {
         "handlers.privateCatalogPreviewResponse": {
             action?: string;
             changes?: components["schemas"]["handlers.privateCatalogChange"][];
+            /**
+             * @description Diagnostics describes the catalog after saving. An entry with a recovery
+             *     is a rule that would not take effect; the others are notices.
+             */
+            diagnostics: components["schemas"]["handlers.privateCatalogDiagnostic"][];
             expires_at?: string;
             handle?: string;
             impact?: components["schemas"]["handlers.privateCatalogImpact"];
@@ -5042,6 +5051,16 @@ export interface components {
             host_id?: string;
             /** @description Manual is true when a user set or confirmed the host's device type. */
             manual?: boolean;
+        };
+        "handlers.productListResponse": {
+            catalog_version: string;
+            /**
+             * @description Diagnostics lists rejected local rules and layers, and built-in entries
+             *     that a local rule replaces.
+             */
+            diagnostics: components["schemas"]["handlers.privateCatalogDiagnostic"][];
+            products: components["schemas"]["products.SupportedProduct"][];
+            schema_version: number;
         };
         "handlers.settingsListResponse": {
             settings?: components["schemas"]["db.Setting"][];
@@ -5168,11 +5187,6 @@ export interface components {
             id: string;
             name: string;
             signals: string[];
-        };
-        "products.Summary": {
-            catalog_version: string;
-            products: components["schemas"]["products.SupportedProduct"][];
-            schema_version: number;
         };
         "products.SupportedProduct": {
             aliases: string[];
@@ -11686,7 +11700,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["products.Summary"];
+                    "application/json": components["schemas"]["handlers.productListResponse"];
                 };
             };
             /** @description Unauthorized */

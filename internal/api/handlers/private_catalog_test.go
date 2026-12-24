@@ -90,6 +90,7 @@ func TestPrivateCatalogHandlerSessionAndLookup(t *testing.T) {
 		fmt.Sprintf(`{"revision":"current","action":"rollback","target_host":%q}`, id.String()))
 	require.Equal(t, http.StatusOK, preview.Code)
 	assert.Contains(t, preview.Body.String(), "example-preview")
+	assert.Contains(t, preview.Body.String(), `"diagnostics":[]`)
 	confirm := call(http.MethodPost, "/private-catalog/confirm", `{"handle":"example-preview"}`)
 	assert.Equal(t, http.StatusForbidden, confirm.Code)
 }

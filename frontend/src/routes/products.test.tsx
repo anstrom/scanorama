@@ -39,6 +39,7 @@ function setupDefaultMocks() {
     data: {
       schema_version: 1,
       catalog_version: "abc123",
+      diagnostics: [],
       products: [
         {
           ...product,
@@ -124,9 +125,44 @@ it("filters by name, ID, alias, manufacturer and kind", async () => {
   expect(screen.getByText(/No entries match/)).toBeVisible();
 });
 
+it("names rejected rules with their recovery, and leaves out notices", async () => {
+  const { data } = catalog();
+  catalog.mockReturnValue({
+    data: {
+      ...data,
+      diagnostics: [
+        { source: "private", message: "local-dsm replaces a built-in entry" },
+        {
+          source: "private",
+          message: "local-old: unsupported schema_version",
+          recovery: "Revise or disable this rule.",
+        },
+      ],
+    },
+  });
+  await renderWithRouter(<ProductsPage />);
+  const alert = screen.getByRole("alert");
+  expect(alert).toHaveTextContent("The product catalog needs attention");
+  expect(within(alert).getAllByRole("listitem")).toHaveLength(1);
+  expect(alert).toHaveTextContent("local-old: unsupported schema_version");
+  expect(alert).toHaveTextContent("Revise or disable this rule.");
+  // The rules that do apply are still listed.
+  expect(screen.getByText("Player")).toBeVisible();
+});
+
+it("shows no warning when every rule applies", async () => {
+  await renderWithRouter(<ProductsPage />);
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
 it("handles an empty catalog and unresolved product", async () => {
   catalog.mockReturnValue({
-    data: { products: [], catalog_version: "abc", schema_version: 1 },
+    data: {
+      products: [],
+      catalog_version: "abc",
+      schema_version: 1,
+      diagnostics: [],
+    },
   });
   await renderWithRouter(
     <>

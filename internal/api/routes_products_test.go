@@ -1,7 +1,11 @@
 package api
 
 import (
+	"encoding/json"
+	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -34,6 +38,31 @@ func TestProductsRouteIsolation(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, denied.Code)
 	assert.NotContains(t, denied.Body.String(), "local-example")
 	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+// A rule that an upgrade made invalid is reported next to the rules that apply.
+func TestProductsRouteReportsRejectedRules(t *testing.T) {
+	const rule = "schema_version: %d\nkind: product\nid: %s\nname: Example\nmanufacturer: Local\n" +
+		"provenance: Test rule.\nrules:\n" +
+		"  - {signal: http_title, operator: exact, pattern: Example, strength: strong}\n"
+	srv, dir, _ := privateCatalogRouteServer(t, true, false)
+	data, err := json.Marshal(map[string]any{"format": 1, "generation": 1, "rules": []map[string]any{
+		{"id": "local-broken", "yaml": fmt.Sprintf(rule, 99, "local-broken")},
+		{"id": "local-valid", "yaml": fmt.Sprintf(rule, 1, "local-valid")},
+	}})
+	require.NoError(t, err)
+	require.NoError(t, os.Mkdir(dir, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "catalog.json"), data, 0o600))
+
+	rec := catalogRouteRequest(t, srv, http.MethodGet, "/api/v1/products", configCatalogKey, nil)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.Contains(t, rec.Body.String(), `"id":"local-valid"`)
+	assert.NotContains(t, rec.Body.String(), `"id":"local-broken"`)
+	var list map[string]any
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &list))
+	diagnostics := list["diagnostics"].([]any)
+	require.Len(t, diagnostics, 1)
+	assert.Equal(t, "local-broken: unsupported schema_version", diagnostics[0].(map[string]any)["message"])
 }
 
 // The write routes reach the host repository and sit behind authentication.
