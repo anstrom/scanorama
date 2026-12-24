@@ -4537,9 +4537,7 @@ export interface components {
             schedule_id?: string;
             /**
              * @description Source is what started the scan; NetworkID is set for a scan started for
-             *     a network. HostsUp and OpenPorts summarize the result. All four are set
-             *     by the list endpoints (GET /scans and GET /hosts/{id}/scans) only, not by
-             *     GET /scans/{id}.
+             *     a network. HostsUp and OpenPorts summarize the result.
              * @enum {string}
              */
             source?: "api" | "auto" | "scheduled";

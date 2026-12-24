@@ -103,9 +103,7 @@ type ScanResponse struct {
 	HostDurationMs *int `json:"host_duration_ms,omitempty"`
 	HostPortCount  *int `json:"host_port_count,omitempty"`
 	// Source is what started the scan; NetworkID is set for a scan started for
-	// a network. HostsUp and OpenPorts summarize the result. All four are set
-	// by the list endpoints (GET /scans and GET /hosts/{id}/scans) only, not by
-	// GET /scans/{id}.
+	// a network. HostsUp and OpenPorts summarize the result.
 	Source    *string    `json:"source,omitempty" enums:"api,auto,scheduled"`
 	NetworkID *uuid.UUID `json:"network_id,omitempty"`
 	HostsUp   *int       `json:"hosts_up,omitempty"`

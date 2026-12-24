@@ -28,11 +28,13 @@ func TestScanRepository_CreateAndGet(t *testing.T) {
 	ctx := context.Background()
 
 	_, _ = db.ExecContext(ctx, "DELETE FROM networks WHERE cidr = '127.0.0.1/32'")
+	source := ScanSourceAPI
 	scan, err := NewScanRepository(db).CreateScan(ctx, CreateScanInput{
 		Name:     "test-scan-create",
 		Targets:  []string{"127.0.0.1"},
 		ScanType: "connect",
 		Ports:    "22,80",
+		Source:   &source,
 	})
 	require.NoError(t, err)
 	require.NotNil(t, scan)
@@ -55,6 +57,12 @@ func TestScanRepository_CreateAndGet(t *testing.T) {
 	assert.Nil(t, got.ErrorMessage)
 	// DurationStr should be nil until both timestamps are set.
 	assert.Nil(t, got.DurationStr)
+	// The detail carries the same origin and result summary as the list (#1406).
+	require.NotNil(t, got.Source)
+	assert.Equal(t, ScanSourceAPI, *got.Source)
+	require.NotNil(t, got.OpenPorts)
+	assert.Zero(t, *got.OpenPorts)
+	assert.Nil(t, got.HostsUp, "a scan that has not run reports no host count")
 }
 
 func TestScanRepository_GetScan_NotFound(t *testing.T) {
