@@ -305,8 +305,8 @@ type Scan struct {
 	// Only host history includes measurements for a particular host.
 	HostDurationMs *int `json:"host_duration_ms,omitempty" db:"-"`
 	HostPortCount  *int `json:"host_port_count,omitempty" db:"-"`
-	// Source, NetworkID, HostsUp and OpenPorts are filled by the scan list queries
-	// (ListScans and GetHostScans); GetScan leaves them unset.
+	// Source, NetworkID, HostsUp and OpenPorts are filled by ListScans,
+	// GetHostScans and GetScan.
 	// Source is what started the scan (ScanSource*); NetworkID is set for a
 	// scan started for a network; HostsUp comes from the scan's stats and is
 	// nil until it has any; OpenPorts counts the scan's open-port results.
@@ -320,7 +320,7 @@ type Scan struct {
 	// recording.
 	NmapVersion *string `json:"nmap_version,omitempty" db:"-"`
 	// RunOptions holds the scan's profile settings and one-run exclusions.
-	// Only GetScan fills it; nil means the scan has none.
+	// ListScans, GetHostScans and GetScan fill it; nil means the scan has none.
 	RunOptions *ScanRunOptions `json:"-" db:"-"`
 }
 

@@ -14829,7 +14829,7 @@
                     "type": "string"
                 },
                 "source": {
-                    "description": "Source is what started the scan; NetworkID is set for a scan started for\na network. HostsUp and OpenPorts summarize the result. All four are set\nby the list endpoints (GET /scans and GET /hosts/{id}/scans) only, not by\nGET /scans/{id}.",
+                    "description": "Source is what started the scan; NetworkID is set for a scan started for\na network. HostsUp and OpenPorts summarize the result.",
                     "type": "string",
                     "enum": [
                         "api",

@@ -267,13 +267,9 @@ var scanColumns = []string{
 	"nmap_version",
 }
 
-// getScanColumns are the columns returned by GetScan: same as scanColumns but
-// with os_detection inserted before execution_details and nmap_version after it.
-var getScanColumns = []string{
-	"id", "name", "description", "network_cidr", "scan_type", "ports",
-	"profile_id", "status", "created_at", "started_at", "completed_at",
-	"error_message", "os_detection", "execution_details", "nmap_version",
-}
+// getScanColumns are the columns returned by GetScan: scanColumns, then
+// os_detection.
+var getScanColumns = append(slices.Clone(scanColumns), "os_detection")
 
 // driverValues converts []interface{} to []driver.Value so it can be spread
 // into sqlmock's AddRow(...driver.Value) variadic parameter.
@@ -400,6 +396,7 @@ func TestProcessScanRow(t *testing.T) {
 		require.True(t, rows.Next())
 		scan, err := processScanRow(rows)
 		require.NoError(t, err)
+		require.NoError(t, rows.Err())
 
 		assert.Equal(t, id, scan.ID)
 		assert.Equal(t, "Scan", scan.Name)
@@ -429,6 +426,7 @@ func TestProcessScanRow(t *testing.T) {
 
 		scan, err := processScanRow(rows)
 		require.NoError(t, err)
+		require.NoError(t, rows.Err())
 		assert.Equal(t, "my desc", scan.Description)
 	})
 
@@ -450,6 +448,7 @@ func TestProcessScanRow(t *testing.T) {
 
 		scan, err := processScanRow(rows)
 		require.NoError(t, err)
+		require.NoError(t, rows.Err())
 		require.NotNil(t, scan.PortsScanned)
 		assert.Equal(t, "22,80,443", *scan.PortsScanned)
 	})
@@ -474,6 +473,7 @@ func TestProcessScanRow(t *testing.T) {
 
 		scan, err := processScanRow(rows)
 		require.NoError(t, err)
+		require.NoError(t, rows.Err())
 		require.NotNil(t, scan.DurationStr)
 		assert.Contains(t, *scan.DurationStr, "1m30s")
 		require.NotNil(t, scan.DurationMs)
@@ -500,6 +500,7 @@ func TestProcessScanRow(t *testing.T) {
 
 		scan, err := processScanRow(rows)
 		require.NoError(t, err)
+		require.NoError(t, rows.Err())
 		assert.Nil(t, scan.DurationStr)
 		assert.Equal(t, started, scan.UpdatedAt)
 	})
@@ -523,6 +524,7 @@ func TestProcessScanRow(t *testing.T) {
 
 		scan, err := processScanRow(rows)
 		require.NoError(t, err)
+		require.NoError(t, rows.Err())
 		require.NotNil(t, scan.ProfileID)
 		assert.Equal(t, "windows-server", *scan.ProfileID)
 	})
@@ -631,9 +633,9 @@ func TestGetScan_Unit(t *testing.T) {
 			sqlmock.NewRows(getScanColumns).AddRow(
 				id, "Scan", sql.NullString{Valid: false}, "10.0.0.0/8",
 				"connect", "", nil, "pending",
-				now, nil, nil, nil, false,
-				sql.NullString{Valid: false},
-				nil, // nmap_version
+				now, nil, nil, nil, sql.NullString{Valid: false},
+				nil, nil, nil, 0, // source, network_id, hosts_up, open_ports
+				nil, false, // nmap_version, os_detection
 			))
 
 		scan, err := NewScanRepository(db).GetScan(context.Background(), id)
@@ -657,9 +659,9 @@ func TestGetScan_Unit(t *testing.T) {
 				id, "Full Scan", sql.NullString{String: "full desc", Valid: true},
 				"192.168.1.0/24", "version", "80,443",
 				&profile, "completed",
-				now, nil, nil, nil, true,
-				sql.NullString{Valid: false},
-				nil, // nmap_version
+				now, nil, nil, nil, sql.NullString{Valid: false},
+				nil, nil, nil, 0, // source, network_id, hosts_up, open_ports
+				nil, true, // nmap_version, os_detection
 			))
 
 		scan, err := NewScanRepository(db).GetScan(context.Background(), id)
@@ -680,9 +682,9 @@ func TestGetScan_Unit(t *testing.T) {
 			sqlmock.NewRows(getScanColumns).AddRow(
 				id, "Scan", sql.NullString{Valid: false}, "10.0.0.0/8",
 				"connect", "", nil, "completed",
-				now, started, completed, nil, false,
-				sql.NullString{Valid: false},
-				nil, // nmap_version
+				now, started, completed, nil, sql.NullString{Valid: false},
+				nil, nil, nil, 0, // source, network_id, hosts_up, open_ports
+				nil, false, // nmap_version, os_detection
 			))
 
 		scan, err := NewScanRepository(db).GetScan(context.Background(), id)
@@ -699,9 +701,9 @@ func TestGetScan_Unit(t *testing.T) {
 			sqlmock.NewRows(getScanColumns).AddRow(
 				id, "Scan", sql.NullString{Valid: false}, "10.0.0.0/8",
 				"connect", "", nil, "running",
-				now, started, nil, nil, false,
-				sql.NullString{Valid: false},
-				nil, // nmap_version
+				now, started, nil, nil, sql.NullString{Valid: false},
+				nil, nil, nil, 0, // source, network_id, hosts_up, open_ports
+				nil, false, // nmap_version, os_detection
 			))
 
 		scan, err := NewScanRepository(db).GetScan(context.Background(), id)
@@ -717,9 +719,9 @@ func TestGetScan_Unit(t *testing.T) {
 			sqlmock.NewRows(getScanColumns).AddRow(
 				id, "Multi-target", sql.NullString{Valid: false}, "10.0.0.1/32",
 				"connect", "80,443", nil, "pending",
-				now, nil, nil, nil, false,
-				sql.NullString{String: execDetails, Valid: true},
-				nil, // nmap_version
+				now, nil, nil, nil, sql.NullString{String: execDetails, Valid: true},
+				nil, nil, nil, 0, // source, network_id, hosts_up, open_ports
+				nil, false, // nmap_version, os_detection
 			))
 
 		scan, err := NewScanRepository(db).GetScan(context.Background(), id)
@@ -733,9 +735,9 @@ func TestGetScan_Unit(t *testing.T) {
 			sqlmock.NewRows(getScanColumns).AddRow(
 				id, "Scan", sql.NullString{Valid: false}, "10.0.0.0/8",
 				"connect", "", nil, "completed",
-				now, nil, nil, nil, false,
-				sql.NullString{Valid: false},
-				"7.94SVN",
+				now, nil, nil, nil, sql.NullString{Valid: false},
+				nil, nil, nil, 0, // source, network_id, hosts_up, open_ports
+				"7.94SVN", false, // nmap_version, os_detection
 			))
 
 		scan, err := NewScanRepository(db).GetScan(context.Background(), id)
@@ -751,14 +753,40 @@ func TestGetScan_Unit(t *testing.T) {
 			sqlmock.NewRows(getScanColumns).AddRow(
 				id, "Fallback", sql.NullString{Valid: false}, "10.0.0.1/32",
 				"connect", "", nil, "pending",
-				now, nil, nil, nil, false,
-				sql.NullString{String: execDetails, Valid: true},
-				nil, // nmap_version
+				now, nil, nil, nil, sql.NullString{String: execDetails, Valid: true},
+				nil, nil, nil, 0, // source, network_id, hosts_up, open_ports
+				nil, false, // nmap_version, os_detection
 			))
 
 		scan, err := NewScanRepository(db).GetScan(context.Background(), id)
 		require.NoError(t, err)
 		assert.Equal(t, []string{"10.0.0.1/32"}, scan.Targets)
+	})
+
+	t.Run("origin and result summary", func(t *testing.T) {
+		db, mock := newMockDB(t)
+		networkID := uuid.New()
+		mock.ExpectQuery(`sj\.source,\s+sj\.network_id,.*hosts_up.*open_ports`).WillReturnRows(
+			sqlmock.NewRows(getScanColumns).AddRow(
+				id, "Scan", sql.NullString{Valid: false}, "10.0.0.0/8",
+				"connect", "", nil, "completed",
+				now, nil, nil, nil,
+				sql.NullString{Valid: false},
+				"scheduled", networkID.String(), 3, 7,
+				nil, false,
+			))
+
+		scan, err := NewScanRepository(db).GetScan(context.Background(), id)
+		require.NoError(t, err)
+		require.NotNil(t, scan.Source)
+		assert.Equal(t, "scheduled", *scan.Source)
+		require.NotNil(t, scan.NetworkID)
+		assert.Equal(t, networkID, *scan.NetworkID)
+		require.NotNil(t, scan.HostsUp)
+		assert.Equal(t, 3, *scan.HostsUp)
+		require.NotNil(t, scan.OpenPorts)
+		assert.Equal(t, 7, *scan.OpenPorts)
+		require.NoError(t, mock.ExpectationsWereMet())
 	})
 }
 
@@ -1449,9 +1477,10 @@ func TestUpdateScan_Unit(t *testing.T) {
 		mock.ExpectQuery(`SELECT`).WillReturnRows(
 			sqlmock.NewRows(getScanColumns).AddRow(
 				id, "Renamed", sql.NullString{Valid: false}, "10.0.0.0/8",
-				"syn", "", nil, "pending", now, nil, nil, nil, false,
+				"syn", "", nil, "pending", now, nil, nil, nil,
 				sql.NullString{Valid: false},
-				nil, // nmap_version
+				nil, nil, nil, 0, // source, network_id, hosts_up, open_ports
+				nil, false, // nmap_version, os_detection
 			))
 
 		renamed := "Renamed"
@@ -1476,9 +1505,10 @@ func TestUpdateScan_Unit(t *testing.T) {
 		mock.ExpectQuery(`SELECT`).WillReturnRows(
 			sqlmock.NewRows(getScanColumns).AddRow(
 				id, "Unchanged", sql.NullString{Valid: false}, "10.0.0.0/8",
-				"connect", "", nil, "pending", now, nil, nil, nil, false,
+				"connect", "", nil, "pending", now, nil, nil, nil,
 				sql.NullString{Valid: false},
-				nil, // nmap_version
+				nil, nil, nil, 0, // source, network_id, hosts_up, open_ports
+				nil, false, // nmap_version, os_detection
 			))
 
 		scan, err := NewScanRepository(db).UpdateScan(context.Background(), id, UpdateScanInput{})

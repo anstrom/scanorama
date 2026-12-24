@@ -173,8 +173,9 @@ func (r *ScanRepository) getScanCount(ctx context.Context, whereClause string, a
 	return total, nil
 }
 
-// processScanRow processes a single scan row from query results.
-func processScanRow(rows *sql.Rows, extra ...any) (*Scan, error) {
+// processScanRow reads a scan from a *sql.Row or *sql.Rows. extra receives the
+// columns a query selects after scanOriginResultColumns.
+func processScanRow(rows interface{ Scan(...any) error }, extra ...any) (*Scan, error) {
 	scan := &Scan{}
 	var name sql.NullString
 	var networkCIDR sql.NullString
@@ -235,6 +236,7 @@ func processScanRow(rows *sql.Rows, extra ...any) (*Scan, error) {
 	scan.ScanType = scanType.String
 	scan.Ports = ports.String
 	scan.Targets = scanTargetsFromExecDetails(execDetailsStr.String, networkCIDR.String)
+	scan.RunOptions = runOptionsFromExecDetails(execDetailsStr.String)
 
 	if profileID != nil {
 		scan.ProfileID = profileID
@@ -549,84 +551,24 @@ func (r *ScanRepository) GetScan(ctx context.Context, id uuid.UUID) (*Scan, erro
 			sj.started_at,
 			sj.completed_at,
 			sj.error_message,
-			COALESCE((sj.execution_details->>'os_detection')::boolean, false)              AS os_detection,
-			sj.execution_details::text                                                     AS execution_details,
-			NULLIF(sj.scan_stats->>'nmap_version', '')                                     AS nmap_version
+			sj.execution_details::text                                                     AS execution_details,` +
+		scanOriginResultColumns + `,
+			COALESCE((sj.execution_details->>'os_detection')::boolean, false)              AS os_detection
 		FROM scan_jobs sj
 		LEFT JOIN networks n ON sj.network_id = n.id
 		LEFT JOIN scan_profiles sp ON sj.profile_id = sp.id
 		WHERE sj.id = $1
 	`
 
-	scan := &Scan{}
-	var name sql.NullString
-	var networkCIDR sql.NullString
-	var scanType sql.NullString
-	var ports sql.NullString
-	var profileID *string
-	var description sql.NullString
 	var osDetection bool
-	var execDetailsStr sql.NullString
-
-	err := r.db.QueryRowContext(ctx, query, id).Scan(
-		&scan.ID,
-		&name,
-		&description,
-		&networkCIDR,
-		&scanType,
-		&ports,
-		&profileID,
-		&scan.Status,
-		&scan.CreatedAt,
-		&scan.StartedAt,
-		&scan.CompletedAt,
-		&scan.ErrorMessage,
-		&osDetection,
-		&execDetailsStr,
-		&scan.NmapVersion,
-	)
+	scan, err := processScanRow(r.db.QueryRowContext(ctx, query, id), &osDetection)
 	if err != nil {
 		if stderrors.Is(err, sql.ErrNoRows) {
 			return nil, errors.ErrNotFoundWithID("scan", id.String())
 		}
 		return nil, sanitizeDBError("get scan", err)
 	}
-
-	if description.Valid {
-		scan.Description = description.String
-	}
-
-	// Prefer the full target list stored in execution_details over the single
-	// network CIDR. This is set by CreateScan when len(targets) > 1.
-	scan.Name = name.String
-	scan.ScanType = scanType.String
-	scan.Ports = ports.String
-	scan.Targets = scanTargetsFromExecDetails(execDetailsStr.String, networkCIDR.String)
 	scan.Options = map[string]interface{}{colOSDetection: osDetection}
-	scan.RunOptions = runOptionsFromExecDetails(execDetailsStr.String)
-
-	if profileID != nil {
-		scan.ProfileID = profileID
-	}
-
-	if scan.CompletedAt != nil {
-		scan.UpdatedAt = *scan.CompletedAt
-	} else if scan.StartedAt != nil {
-		scan.UpdatedAt = *scan.StartedAt
-	} else {
-		scan.UpdatedAt = scan.CreatedAt
-	}
-
-	if scan.StartedAt != nil && scan.CompletedAt != nil {
-		d := scan.CompletedAt.Sub(*scan.StartedAt).String()
-		scan.DurationStr = &d
-		scan.DurationMs = DurationMs(scan.StartedAt, scan.CompletedAt)
-	}
-
-	if scan.Ports != "" {
-		p := scan.Ports
-		scan.PortsScanned = &p
-	}
 
 	return scan, nil
 }
