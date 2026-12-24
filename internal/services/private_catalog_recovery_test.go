@@ -110,3 +110,56 @@ func TestPrivateRuleChangesWithDuplicateID(t *testing.T) {
 		{ID: first.ID, Before: &first, After: &second}, {ID: first.ID, Before: &second},
 	}, changes)
 }
+
+// Switching everything off must also work in a hand-edited file where two
+// entries share an ID or one ID is malformed.
+func TestPrivateCatalogDisableAllWithInvalidIDs(t *testing.T) {
+	active := *privateHostnameRule()
+	broken := active
+	broken.YAML = strings.Replace(broken.YAML, "schema_version: 1", "schema_version: 99", 1)
+	malformed := active
+	malformed.ID = "Local Heater"
+	unrelated := active
+	unrelated.ID = "local-unrelated"
+	unrelated.YAML = strings.Replace(unrelated.YAML, active.ID, unrelated.ID, 1)
+	for name, rules := range map[string][]products.LocalRule{
+		"active copy first": {active, broken, unrelated},
+		"broken copy first": {broken, active, unrelated},
+		"malformed ID":      {malformed, active, unrelated},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			data, err := json.Marshal(map[string]any{"format": 1, "generation": 1, "rules": rules})
+			require.NoError(t, err)
+			path := filepath.Join(dir, "products.d")
+			require.NoError(t, os.Mkdir(path, 0o700))
+			require.NoError(t, os.WriteFile(filepath.Join(path, "catalog.json"), data, 0o600))
+			service := openPrivateCatalogService(t, dir, &privateCatalogHostMock{})
+			require.Contains(t, service.List().Entries, unrelated.ID)
+
+			// A broken replacement is still refused.
+			_, err = service.Preview(t.Context(), "alice", PrivateCatalogRequest{
+				Revision: service.List().Revision, Action: PrivateCatalogUpsert, Rule: &broken,
+			})
+			if name != "broken copy first" { // There it is the stored rule itself.
+				require.ErrorIs(t, err, products.ErrInvalidPrivateRules)
+			}
+
+			proposal := previewPrivateAction(t, service, PrivateCatalogRequest{Action: PrivateCatalogDisableAll})
+			require.Len(t, proposal.Changes, len(rules))
+			require.Empty(t, proposal.Diagnostics)
+			require.NoError(t, service.Confirm(t.Context(), "alice", proposal.Handle))
+			for _, list := range []PrivateCatalogList{
+				service.List(), openPrivateCatalogService(t, dir, &privateCatalogHostMock{}).List(),
+			} {
+				require.Empty(t, list.Diagnostics)
+				require.NotContains(t, list.Entries, active.ID)
+				require.NotContains(t, list.Entries, unrelated.ID)
+			}
+			rollback := previewPrivateAction(t, service, PrivateCatalogRequest{Action: PrivateCatalogRollback})
+			require.NoError(t, service.Confirm(t.Context(), "alice", rollback.Handle))
+			require.Equal(t, rules, service.List().Rules)
+			require.Contains(t, service.List().Entries, unrelated.ID)
+		})
+	}
+}

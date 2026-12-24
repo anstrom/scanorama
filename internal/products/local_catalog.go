@@ -101,19 +101,13 @@ func digest(data []byte) string {
 }
 
 // Only an unchanged stored rule may be suspended without decoding its YAML.
-// This lets an operator retain unsupported definitions across upgrades.
-func canRetainDisabled(rule *LocalRule, source Source, prior LocalRule) bool {
-	if !rule.Disabled || source != SourcePrivate {
-		return false
-	}
-	if !localIDPattern.MatchString(rule.ID) ||
-		prior.ID != rule.ID || prior.YAML != rule.YAML {
-		return false
-	}
-	if rule.Override == nil || prior.Override == nil {
-		return rule.Override == prior.Override
-	}
-	return *rule.Override == *prior.Override
+// This lets an operator retain unsupported definitions across upgrades, and
+// switch off entries whose ID is malformed or used twice.
+func canRetainDisabled(rule *LocalRule, source Source, stored []LocalRule) bool {
+	return rule.Disabled && source == SourcePrivate && slices.ContainsFunc(stored, func(prior LocalRule) bool {
+		prior.Disabled = true
+		return prior.Equal(rule)
+	})
 }
 
 // rejectedRule is a local rule that cannot take effect, and why.
@@ -132,23 +126,20 @@ type layerResult struct {
 // applyLayer adds the rules that can take effect to base and reports the rest.
 // The stored rules decide which disabled rules canRetainDisabled may keep.
 func applyLayer(base catalogLayer, rules []LocalRule, source Source, stored []LocalRule) layerResult {
-	prior := make(map[string]LocalRule, len(stored))
-	for _, rule := range stored {
-		prior[rule.ID] = rule
-	}
 	combined := maps.Clone(base)
 	seen := make(map[string]bool)
 	owners := make(map[string]*LocalRule)
 	var rejected []rejectedRule
 	for i := range rules {
 		rule := &rules[i]
-		if seen[rule.ID] {
-			err := &ruleConflict{rule.ID, "duplicate rule ID", errors.New("duplicate local rule ID")}
-			rejected = append(rejected, rejectedRule{*rule, err})
+		duplicate := seen[rule.ID]
+		seen[rule.ID] = true
+		if canRetainDisabled(rule, source, stored) {
 			continue
 		}
-		seen[rule.ID] = true
-		if canRetainDisabled(rule, source, prior[rule.ID]) {
+		if duplicate {
+			err := &ruleConflict{rule.ID, "duplicate rule ID", errors.New("duplicate local rule ID")}
+			rejected = append(rejected, rejectedRule{*rule, err})
 			continue
 		}
 		item, err := resolveRule(base, combined, rule, source)
