@@ -36,18 +36,6 @@ type DeviceKnownName struct {
 	LastSeen  time.Time `db:"last_seen"  json:"last_seen"`
 }
 
-// DeviceSuggestion is a low-confidence host↔device match candidate produced by
-// device matching and surfaced to the user for accept/dismiss.
-type DeviceSuggestion struct {
-	ID               uuid.UUID `db:"id"                json:"id"`
-	HostID           uuid.UUID `db:"host_id"           json:"host_id"`
-	DeviceID         uuid.UUID `db:"device_id"         json:"device_id"`
-	ConfidenceScore  int       `db:"confidence_score"  json:"confidence_score"`
-	ConfidenceReason *string   `db:"confidence_reason" json:"confidence_reason,omitempty"`
-	Dismissed        bool      `db:"dismissed"         json:"dismissed"`
-	CreatedAt        time.Time `db:"created_at"        json:"created_at"`
-}
-
 // AttachedHostSummary is the lightweight host view embedded in DeviceDetail.
 // It contains only the columns populated by listAttachedHosts — using the full
 // Host type would serialize misleading zero values for unscanned fields.
@@ -95,18 +83,4 @@ type CreateDeviceInput struct {
 type UpdateDeviceInput struct {
 	Name  *string `json:"name,omitempty"`
 	Notes *string `json:"notes,omitempty"`
-}
-
-// DeviceSignals bundles a device with its known MACs and names for bulk matching.
-// Used to score candidates without N+1 queries.
-type DeviceSignals struct {
-	Device     Device
-	KnownMACs  []string
-	KnownNames []DeviceKnownNameSignal
-}
-
-// DeviceKnownNameSignal is the minimal name+source pair used during matching.
-type DeviceKnownNameSignal struct {
-	Name   string
-	Source string
 }

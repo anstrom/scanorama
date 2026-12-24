@@ -92,16 +92,6 @@ func TestHostDHCPIdentity_MACConflictAndMerge(t *testing.T) {
 	require.NoError(t, devices.UpdateMDNSInfo(ctx, hostB.ID, MDNSInfo{Model: "Macmini9,1", OSXVersion: "23"}))
 	require.NoError(t, devices.UpdateMDNSInfo(ctx, hostB.ID, MDNSInfo{Name: "nas.local"}))
 
-	// Attach a device suggestion to hostB to verify MergeHosts repoints it.
-	var devID uuid.UUID
-	require.NoError(t, database.QueryRowContext(ctx,
-		`INSERT INTO devices (name) VALUES ('merge-test-device') RETURNING id`).Scan(&devID))
-	t.Cleanup(func() { _, _ = database.ExecContext(ctx, "DELETE FROM devices WHERE id = $1", devID) })
-	_, err = database.ExecContext(ctx,
-		`INSERT INTO device_suggestions (host_id, device_id, confidence_score, confidence_reason)
-		 VALUES ($1, $2, 75, 'test')`, hostB.ID, devID)
-	require.NoError(t, err)
-
 	// Duplicate detection finds hostB from hostA.
 	dups, err := repo.GetHostDuplicates(ctx, hostA.ID)
 	require.NoError(t, err)
@@ -129,12 +119,6 @@ func TestHostDHCPIdentity_MACConflictAndMerge(t *testing.T) {
 	require.NotNil(t, finalA.OSMethod)
 	assert.Equal(t, "nmap", *finalA.OSMethod)
 	assert.ElementsMatch(t, []string{"storage", "backup"}, []string(finalA.Tags))
-
-	var sugCount int
-	require.NoError(t, database.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM device_suggestions WHERE host_id = $1 AND device_id = $2`,
-		hostA.ID, devID).Scan(&sugCount))
-	assert.Equal(t, 1, sugCount)
 
 	ipHist, err := repo.GetHostIPHistory(ctx, hostA.ID)
 	require.NoError(t, err)

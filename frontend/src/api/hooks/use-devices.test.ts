@@ -9,8 +9,6 @@ import {
   useDeleteDevice,
   useAttachHost,
   useDetachHost,
-  useAcceptSuggestion,
-  useDismissSuggestion,
 } from "./use-devices";
 
 vi.mock("../client", () => ({
@@ -242,60 +240,6 @@ describe("useDetachHost", () => {
     const { result, actHook } = renderHookWithQuery(() => useDetachHost());
     await expect(
       actHook(async () => { await result.current.mutateAsync({ deviceId: "d1", hostId: "h1" }); }),
-    ).rejects.toThrow();
-  });
-});
-
-// ── useAcceptSuggestion ───────────────────────────────────────────────────────
-
-describe("useAcceptSuggestion", () => {
-  beforeEach(() => vi.resetAllMocks());
-
-  it("calls POST /devices/suggestions/{id}/accept", async () => {
-    mockPost.mockResolvedValue(okMut(undefined));
-
-    const { result, actHook } = renderHookWithQuery(() => useAcceptSuggestion());
-    await actHook(async () => { await result.current.mutateAsync("s1"); });
-
-    expect(mockPost).toHaveBeenCalledWith(
-      "/devices/suggestions/{id}/accept",
-      expect.objectContaining({ params: { path: { id: "s1" } } }),
-    );
-  });
-
-  it("throws on error", async () => {
-    mockPost.mockResolvedValue(failMut("not found"));
-
-    const { result, actHook } = renderHookWithQuery(() => useAcceptSuggestion());
-    await expect(
-      actHook(async () => { await result.current.mutateAsync("s1"); }),
-    ).rejects.toThrow();
-  });
-});
-
-// ── useDismissSuggestion ──────────────────────────────────────────────────────
-
-describe("useDismissSuggestion", () => {
-  beforeEach(() => vi.resetAllMocks());
-
-  it("calls POST /devices/suggestions/{id}/dismiss", async () => {
-    mockPost.mockResolvedValue(okMut(undefined));
-
-    const { result, actHook } = renderHookWithQuery(() => useDismissSuggestion());
-    await actHook(async () => { await result.current.mutateAsync("s1"); });
-
-    expect(mockPost).toHaveBeenCalledWith(
-      "/devices/suggestions/{id}/dismiss",
-      expect.objectContaining({ params: { path: { id: "s1" } } }),
-    );
-  });
-
-  it("throws on error", async () => {
-    mockPost.mockResolvedValue(failMut("not found"));
-
-    const { result, actHook } = renderHookWithQuery(() => useDismissSuggestion());
-    await expect(
-      actHook(async () => { await result.current.mutateAsync("s1"); }),
     ).rejects.toThrow();
   });
 });

@@ -42,44 +42,6 @@ func (m *MockDeviceServicer) EXPECT() *MockDeviceServicerMockRecorder {
 	return m.recorder
 }
 
-// AcceptSuggestion mocks base method.
-func (m *MockDeviceServicer) AcceptSuggestion(ctx context.Context, suggestionID uuid.UUID) error {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "AcceptSuggestion", ctx, suggestionID)
-	ret0, _ := ret[0].(error)
-	return ret0
-}
-
-// AcceptSuggestion indicates an expected call of AcceptSuggestion.
-func (mr *MockDeviceServicerMockRecorder) AcceptSuggestion(ctx, suggestionID any) *MockDeviceServicerAcceptSuggestionCall {
-	mr.mock.ctrl.T.Helper()
-	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AcceptSuggestion", reflect.TypeOf((*MockDeviceServicer)(nil).AcceptSuggestion), ctx, suggestionID)
-	return &MockDeviceServicerAcceptSuggestionCall{Call: call}
-}
-
-// MockDeviceServicerAcceptSuggestionCall wrap *gomock.Call
-type MockDeviceServicerAcceptSuggestionCall struct {
-	*gomock.Call
-}
-
-// Return rewrite *gomock.Call.Return
-func (c *MockDeviceServicerAcceptSuggestionCall) Return(arg0 error) *MockDeviceServicerAcceptSuggestionCall {
-	c.Call = c.Call.Return(arg0)
-	return c
-}
-
-// Do rewrite *gomock.Call.Do
-func (c *MockDeviceServicerAcceptSuggestionCall) Do(f func(context.Context, uuid.UUID) error) *MockDeviceServicerAcceptSuggestionCall {
-	c.Call = c.Call.Do(f)
-	return c
-}
-
-// DoAndReturn rewrite *gomock.Call.DoAndReturn
-func (c *MockDeviceServicerAcceptSuggestionCall) DoAndReturn(f func(context.Context, uuid.UUID) error) *MockDeviceServicerAcceptSuggestionCall {
-	c.Call = c.Call.DoAndReturn(f)
-	return c
-}
-
 // AttachHost mocks base method.
 func (m *MockDeviceServicer) AttachHost(ctx context.Context, deviceID, hostID uuid.UUID) error {
 	m.ctrl.T.Helper()
@@ -229,44 +191,6 @@ func (c *MockDeviceServicerDetachHostCall) Do(f func(context.Context, uuid.UUID,
 
 // DoAndReturn rewrite *gomock.Call.DoAndReturn
 func (c *MockDeviceServicerDetachHostCall) DoAndReturn(f func(context.Context, uuid.UUID, uuid.UUID) error) *MockDeviceServicerDetachHostCall {
-	c.Call = c.Call.DoAndReturn(f)
-	return c
-}
-
-// DismissSuggestion mocks base method.
-func (m *MockDeviceServicer) DismissSuggestion(ctx context.Context, suggestionID uuid.UUID) error {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "DismissSuggestion", ctx, suggestionID)
-	ret0, _ := ret[0].(error)
-	return ret0
-}
-
-// DismissSuggestion indicates an expected call of DismissSuggestion.
-func (mr *MockDeviceServicerMockRecorder) DismissSuggestion(ctx, suggestionID any) *MockDeviceServicerDismissSuggestionCall {
-	mr.mock.ctrl.T.Helper()
-	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DismissSuggestion", reflect.TypeOf((*MockDeviceServicer)(nil).DismissSuggestion), ctx, suggestionID)
-	return &MockDeviceServicerDismissSuggestionCall{Call: call}
-}
-
-// MockDeviceServicerDismissSuggestionCall wrap *gomock.Call
-type MockDeviceServicerDismissSuggestionCall struct {
-	*gomock.Call
-}
-
-// Return rewrite *gomock.Call.Return
-func (c *MockDeviceServicerDismissSuggestionCall) Return(arg0 error) *MockDeviceServicerDismissSuggestionCall {
-	c.Call = c.Call.Return(arg0)
-	return c
-}
-
-// Do rewrite *gomock.Call.Do
-func (c *MockDeviceServicerDismissSuggestionCall) Do(f func(context.Context, uuid.UUID) error) *MockDeviceServicerDismissSuggestionCall {
-	c.Call = c.Call.Do(f)
-	return c
-}
-
-// DoAndReturn rewrite *gomock.Call.DoAndReturn
-func (c *MockDeviceServicerDismissSuggestionCall) DoAndReturn(f func(context.Context, uuid.UUID) error) *MockDeviceServicerDismissSuggestionCall {
 	c.Call = c.Call.DoAndReturn(f)
 	return c
 }

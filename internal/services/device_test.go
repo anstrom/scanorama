@@ -47,10 +47,6 @@ func (m *mockDeviceRepo) UpdateDevice(_ context.Context, _ uuid.UUID, _ db.Updat
 func (m *mockDeviceRepo) DeleteDevice(_ context.Context, _ uuid.UUID) error  { return m.deleteErr }
 func (m *mockDeviceRepo) AttachHost(_ context.Context, _, _ uuid.UUID) error { return nil }
 func (m *mockDeviceRepo) DetachHost(_ context.Context, _, _ uuid.UUID) error { return nil }
-func (m *mockDeviceRepo) AcceptSuggestion(_ context.Context, _ uuid.UUID) error {
-	return nil
-}
-func (m *mockDeviceRepo) DismissSuggestion(_ context.Context, _ uuid.UUID) error { return nil }
 
 // ── CreateDevice ──────────────────────────────────────────────────────────
 

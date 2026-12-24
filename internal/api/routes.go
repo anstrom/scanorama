@@ -425,11 +425,8 @@ func (s *Server) setupTagRoutes(api *mux.Router, h *apihandlers.HostHandler) {
 	api.HandleFunc("/hosts/"+uuidID+"/tags", h.DeleteHostTags).Methods("DELETE")
 }
 
-// setupDeviceRoutes registers device identity CRUD, host attachment, and suggestion endpoints.
+// setupDeviceRoutes registers device identity CRUD and host attachment endpoints.
 func (s *Server) setupDeviceRoutes(api *mux.Router, h *apihandlers.DeviceHandler) {
-	// Fixed-path routes must be registered before /devices/{id} to avoid mux ambiguity.
-	api.HandleFunc("/devices/suggestions/{id}/accept", h.AcceptSuggestion).Methods("POST")
-	api.HandleFunc("/devices/suggestions/{id}/dismiss", h.DismissSuggestion).Methods("POST")
 	api.HandleFunc("/devices", h.ListDevices).Methods("GET")
 	api.HandleFunc("/devices", h.CreateDevice).Methods("POST")
 	api.HandleFunc("/devices/{id}", h.GetDevice).Methods("GET")

@@ -246,61 +246,6 @@ func (h *DeviceHandler) DetachHost(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// AcceptSuggestion handles POST /api/v1/devices/suggestions/{id}/accept.
-//
-//	@Summary	Accept device suggestion
-//	@Description	Accepts a device suggestion, attaching the host to the device and removing the suggestion.
-//	@Tags	Devices
-//	@Param	id  path  string  true  "Suggestion ID" format(uuid)
-//	@Success	204 "Successfully accepted"
-//	@Failure	400 {object} ErrorResponse
-//	@Failure	401 {object} ErrorResponse
-//	@Failure	404 {object} ErrorResponse
-//	@Failure	409 {object} ErrorResponse "Host is a VIP"
-//	@Failure	500 {object} ErrorResponse
-//	@Security	ApiKeyAuth
-//	@Router	/devices/suggestions/{id}/accept [post]
-//	@ID	acceptDeviceSuggestion
-func (h *DeviceHandler) AcceptSuggestion(w http.ResponseWriter, r *http.Request) {
-	id, err := extractUUIDFromPath(r)
-	if err != nil {
-		writeError(w, r, http.StatusBadRequest, err)
-		return
-	}
-	if err := h.svc.AcceptSuggestion(r.Context(), id); err != nil {
-		handleDatabaseError(w, r, err, "accept", "suggestion", h.logger)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
-}
-
-// DismissSuggestion handles POST /api/v1/devices/suggestions/{id}/dismiss.
-//
-//	@Summary	Dismiss device suggestion
-//	@Description	Marks a device suggestion as dismissed so it is not surfaced again.
-//	@Tags	Devices
-//	@Param	id  path  string  true  "Suggestion ID" format(uuid)
-//	@Success	204 "Successfully dismissed"
-//	@Failure	400 {object} ErrorResponse
-//	@Failure	401 {object} ErrorResponse
-//	@Failure	404 {object} ErrorResponse
-//	@Failure	500 {object} ErrorResponse
-//	@Security	ApiKeyAuth
-//	@Router	/devices/suggestions/{id}/dismiss [post]
-//	@ID	dismissDeviceSuggestion
-func (h *DeviceHandler) DismissSuggestion(w http.ResponseWriter, r *http.Request) {
-	id, err := extractUUIDFromPath(r)
-	if err != nil {
-		writeError(w, r, http.StatusBadRequest, err)
-		return
-	}
-	if err := h.svc.DismissSuggestion(r.Context(), id); err != nil {
-		handleDatabaseError(w, r, err, "dismiss", "suggestion", h.logger)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
-}
-
 // DeviceListResponse is the body of GET /devices.
 type DeviceListResponse struct {
 	Devices []db.DeviceSummary `json:"devices"`

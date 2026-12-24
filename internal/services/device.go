@@ -20,8 +20,6 @@ type deviceRepository interface {
 	DeleteDevice(ctx context.Context, id uuid.UUID) error
 	AttachHost(ctx context.Context, deviceID, hostID uuid.UUID) error
 	DetachHost(ctx context.Context, deviceID, hostID uuid.UUID) error
-	AcceptSuggestion(ctx context.Context, suggestionID uuid.UUID) error
-	DismissSuggestion(ctx context.Context, suggestionID uuid.UUID) error
 }
 
 // DeviceService handles business logic for device management.
@@ -78,14 +76,4 @@ func (s *DeviceService) AttachHost(ctx context.Context, deviceID, hostID uuid.UU
 // DetachHost removes a host from a device.
 func (s *DeviceService) DetachHost(ctx context.Context, deviceID, hostID uuid.UUID) error {
 	return s.repo.DetachHost(ctx, deviceID, hostID)
-}
-
-// AcceptSuggestion attaches the host to the device and removes the suggestion row.
-func (s *DeviceService) AcceptSuggestion(ctx context.Context, suggestionID uuid.UUID) error {
-	return s.repo.AcceptSuggestion(ctx, suggestionID)
-}
-
-// DismissSuggestion marks a suggestion as dismissed without attaching.
-func (s *DeviceService) DismissSuggestion(ctx context.Context, suggestionID uuid.UUID) error {
-	return s.repo.DismissSuggestion(ctx, suggestionID)
 }

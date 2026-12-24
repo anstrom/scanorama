@@ -202,35 +202,6 @@ func TestDeviceRepository_DetachHost_Success(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
-// ── DismissSuggestion ────────────────────────────────────────────────────
-
-func TestDeviceRepository_DismissSuggestion_Success(t *testing.T) {
-	db, mock := newMockDB(t)
-	id := uuid.New()
-
-	mock.ExpectExec(`UPDATE device_suggestions SET dismissed`).
-		WithArgs(id).
-		WillReturnResult(sqlmock.NewResult(1, 1))
-
-	err := NewDeviceRepository(db).DismissSuggestion(context.Background(), id)
-
-	require.NoError(t, err)
-	require.NoError(t, mock.ExpectationsWereMet())
-}
-
-func TestDeviceRepository_DismissSuggestion_NotFound(t *testing.T) {
-	db, mock := newMockDB(t)
-
-	mock.ExpectExec(`UPDATE device_suggestions SET dismissed`).
-		WillReturnResult(sqlmock.NewResult(0, 0))
-
-	err := NewDeviceRepository(db).DismissSuggestion(context.Background(), uuid.New())
-
-	require.Error(t, err)
-	assert.True(t, errors.IsCode(err, errors.CodeNotFound))
-	require.NoError(t, mock.ExpectationsWereMet())
-}
-
 // ── ListDevices ───────────────────────────────────────────────────────────
 
 func TestDeviceRepository_ListDevices_Empty(t *testing.T) {
@@ -276,97 +247,6 @@ func TestDeviceRepository_UpdateMDNSName_Success(t *testing.T) {
 	err := NewDeviceRepository(db).UpdateMDNSName(context.Background(), hostID, "myphone.local")
 
 	require.NoError(t, err)
-	require.NoError(t, mock.ExpectationsWereMet())
-}
-
-// ── UpsertSuggestion ─────────────────────────────────────────────────────
-
-func TestDeviceRepository_UpsertSuggestion_Success(t *testing.T) {
-	db, mock := newMockDB(t)
-	hostID, deviceID := uuid.New(), uuid.New()
-	reason := "MAC:stable"
-
-	mock.ExpectExec(`INSERT INTO device_suggestions`).
-		WithArgs(hostID, deviceID, 3, reason).
-		WillReturnResult(sqlmock.NewResult(1, 1))
-
-	err := NewDeviceRepository(db).UpsertSuggestion(context.Background(), hostID, deviceID, 3, reason)
-
-	require.NoError(t, err)
-	require.NoError(t, mock.ExpectationsWereMet())
-}
-
-// ── AcceptSuggestion ──────────────────────────────────────────────────────
-
-func TestDeviceRepository_AcceptSuggestion(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		rows *sqlmock.Rows
-		code errors.ErrorCode
-	}{
-		{"success", sqlmock.NewRows([]string{"attached"}).AddRow(true), ""},
-		{"VIP", sqlmock.NewRows([]string{"attached"}).AddRow(false), errors.CodeConflict},
-		{"not found", sqlmock.NewRows([]string{"attached"}), errors.CodeNotFound},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			db, mock := newMockDB(t)
-			id := uuid.New()
-			mock.ExpectQuery(`DELETE FROM device_suggestions .* UPDATE hosts .* AND NOT h.is_vip`).
-				WithArgs(id).WillReturnRows(tc.rows)
-
-			err := NewDeviceRepository(db).AcceptSuggestion(context.Background(), id)
-			if tc.code == "" {
-				require.NoError(t, err)
-			} else {
-				assert.True(t, errors.IsCode(err, tc.code), "unexpected error: %v", err)
-			}
-			require.NoError(t, mock.ExpectationsWereMet())
-		})
-	}
-}
-
-// ── AllDevicesWithSignals ─────────────────────────────────────────────────
-
-func TestDeviceRepository_AllDevicesWithSignals_Empty(t *testing.T) {
-	db, mock := newMockDB(t)
-
-	// Pass 1: no devices → early return, pass 2 is never executed.
-	mock.ExpectQuery(`SELECT d.id, d.name, d.notes, d.created_at, d.updated_at`).
-		WillReturnRows(sqlmock.NewRows(append(deviceCols, "mac_address")))
-
-	result, err := NewDeviceRepository(db).AllDevicesWithSignals(context.Background())
-
-	require.NoError(t, err)
-	assert.Empty(t, result)
-	require.NoError(t, mock.ExpectationsWereMet())
-}
-
-func TestDeviceRepository_AllDevicesWithSignals_WithData(t *testing.T) {
-	db, mock := newMockDB(t)
-	deviceID := uuid.New()
-	now := time.Now().UTC()
-	mac := "00:11:22:33:44:55"
-	mdnsName := "router.local"
-
-	// Pass 1: one device with one MAC.
-	mock.ExpectQuery(`SELECT d.id, d.name, d.notes, d.created_at, d.updated_at`).
-		WillReturnRows(sqlmock.NewRows(append(deviceCols, "mac_address")).
-			AddRow(deviceID, "Router", nil, now, now, mac))
-
-	// Pass 2: one name for the same device.
-	mock.ExpectQuery(`SELECT device_id, name, source FROM device_known_names`).
-		WillReturnRows(sqlmock.NewRows([]string{"device_id", "name", "source"}).
-			AddRow(deviceID, mdnsName, "mdns"))
-
-	result, err := NewDeviceRepository(db).AllDevicesWithSignals(context.Background())
-
-	require.NoError(t, err)
-	require.Len(t, result, 1)
-	assert.Equal(t, "Router", result[0].Device.Name)
-	assert.Equal(t, []string{mac}, result[0].KnownMACs)
-	require.Len(t, result[0].KnownNames, 1)
-	assert.Equal(t, mdnsName, result[0].KnownNames[0].Name)
-	assert.Equal(t, "mdns", result[0].KnownNames[0].Source)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -417,31 +297,6 @@ func TestDeviceRepository_FindDevicesByName_Results(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, devices, 1)
 	assert.Equal(t, id, devices[0].ID)
-	require.NoError(t, mock.ExpectationsWereMet())
-}
-
-// ── GetSuggestionsForDiscovery ────────────────────────────────────────────
-
-func TestDeviceRepository_GetSuggestionsForDiscovery_Empty(t *testing.T) {
-	db, _ := newMockDB(t)
-
-	result, err := NewDeviceRepository(db).GetSuggestionsForDiscovery(context.Background(), nil)
-
-	require.NoError(t, err)
-	assert.Empty(t, result)
-	// No DB calls expected — early return for empty slice.
-}
-
-func TestDeviceRepository_GetSuggestionsForDiscovery_DBError(t *testing.T) {
-	db, mock := newMockDB(t)
-	hostID := uuid.New()
-
-	mock.ExpectQuery(`SELECT id, host_id`).
-		WillReturnError(fmt.Errorf("connection reset"))
-
-	_, err := NewDeviceRepository(db).GetSuggestionsForDiscovery(context.Background(), []uuid.UUID{hostID})
-
-	require.Error(t, err)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 

@@ -372,46 +372,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/devices/suggestions/{id}/accept": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Accept device suggestion
-         * @description Accepts a device suggestion, attaching the host to the device and removing the suggestion.
-         */
-        post: operations["acceptDeviceSuggestion"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/devices/suggestions/{id}/dismiss": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Dismiss device suggestion
-         * @description Marks a device suggestion as dismissed so it is not surfaced again.
-         */
-        post: operations["dismissDeviceSuggestion"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/devices/{id}": {
         parameters: {
             query?: never;
@@ -3360,15 +3320,6 @@ export interface components {
             /** @enum {string} */
             source?: "mdns" | "dns" | "snmp" | "netbios" | "user";
         };
-        "db.DeviceSuggestion": {
-            confidence_reason?: string;
-            confidence_score?: number;
-            created_at?: string;
-            device_id?: string;
-            dismissed?: boolean;
-            host_id?: string;
-            id?: string;
-        };
         "db.DeviceSummary": {
             host_count?: number;
             id?: string;
@@ -3399,11 +3350,6 @@ export interface components {
             gone_hosts?: components["schemas"]["db.DiffHost"][];
             job_id?: string;
             new_hosts?: components["schemas"]["db.DiffHost"][];
-            /**
-             * @description Suggestions are non-dismissed device match candidates for new and
-             *     changed hosts in this diff, ordered by confidence_score DESC.
-             */
-            suggestions?: components["schemas"]["db.DeviceSuggestion"][];
             unchanged_count?: number;
         };
         "db.ExpiringCertificate": {
@@ -4201,7 +4147,7 @@ export interface components {
             ip_address?: string;
             /** @description IPVacated is true when another host took over this host's last known IP. */
             ip_vacated?: boolean;
-            /** @description IsVIP disables MAC conflict alerts and MAC-based host and device matching. */
+            /** @description IsVIP disables MAC conflict alerts and MAC-based host matching. */
             is_vip?: boolean;
             knowledge_score?: number;
             last_scan_id?: number;
@@ -6627,129 +6573,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["handlers.ErrorResponse"];
-                };
-            };
-        };
-    };
-    acceptDeviceSuggestion: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Suggestion ID */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successfully accepted */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "*/*": components["schemas"]["handlers.ErrorResponse"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "*/*": components["schemas"]["handlers.ErrorResponse"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "*/*": components["schemas"]["handlers.ErrorResponse"];
-                };
-            };
-            /** @description Host is a VIP */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "*/*": components["schemas"]["handlers.ErrorResponse"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "*/*": components["schemas"]["handlers.ErrorResponse"];
-                };
-            };
-        };
-    };
-    dismissDeviceSuggestion: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Suggestion ID */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successfully dismissed */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "*/*": components["schemas"]["handlers.ErrorResponse"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "*/*": components["schemas"]["handlers.ErrorResponse"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "*/*": components["schemas"]["handlers.ErrorResponse"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "*/*": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
         };
