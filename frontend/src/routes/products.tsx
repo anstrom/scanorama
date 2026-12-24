@@ -41,6 +41,8 @@ function Catalog({ initialSearch }: { initialSearch: string }) {
   const [search, setSearch] = useState(initialSearch);
   const [kind, setKind] = useState("");
   const [rulesOnly, setRulesOnly] = useState(false);
+  // Entries without a recovery hint are notices, not problems.
+  const rejected = data?.diagnostics.filter((d) => d.recovery) ?? [];
   const query = search.trim().toLowerCase();
   const rows =
     data?.products.filter(
@@ -58,6 +60,24 @@ function Catalog({ initialSearch }: { initialSearch: string }) {
         Built-in entries without matching rules are device type hints only. They
         cannot identify a product or platform.
       </p>
+      {rejected.length > 0 && (
+        <div
+          role="alert"
+          className="rounded border border-warning/30 bg-warning/10 px-3 py-2 text-xs"
+        >
+          <p className="font-medium text-warning">
+            The product catalog needs attention
+          </p>
+          <ul className="mt-1 space-y-1">
+            {rejected.map((d, i) => (
+              <li key={i} className="wrap-break-word text-text-secondary">
+                {d.message}
+                <span className="block text-text-muted">{d.recovery}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <div className={controlStyles.bar}>
         <div className="relative flex-1">
           <Search className="absolute left-2 top-1.5 size-4 text-text-muted" />

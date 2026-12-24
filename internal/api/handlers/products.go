@@ -29,6 +29,8 @@ type HostProductStore interface {
 type ProductsHandler struct {
 	AuthEnabled bool
 	Catalog     func() (*products.Catalog, error)
+	// Diagnostics may be nil: the catalog then has no local rules.
+	Diagnostics func() []products.Diagnostic
 	Signals     func(context.Context, uuid.UUID) (products.Signals, error)
 	// Confirmations may be nil: matches then carry no user answer and the
 	// write endpoints answer 503.
@@ -56,19 +58,32 @@ func (h *ProductsHandler) snapshot(w http.ResponseWriter, r *http.Request) *prod
 	return catalog
 }
 
+type productListResponse struct {
+	products.Summary
+	// Diagnostics lists rejected local rules and layers, and built-in entries
+	// that a local rule replaces.
+	Diagnostics []privateCatalogDiagnostic `json:"diagnostics" validate:"required"`
+}
+
 // List returns the active catalog for authenticated readers and built-ins in auth-disabled installations.
 //
 // @Summary List supported products, platforms and generic packs
 // @Tags Products
 // @Produce json
-// @Success 200 {object} products.Summary
+// @Success 200 {object} productListResponse
 // @Failure 401,503 {object} ErrorResponse
 // @Security ApiKeyAuth
 // @Router /products [get]
 // @ID listProducts
 func (h *ProductsHandler) List(w http.ResponseWriter, r *http.Request) {
 	if c := h.snapshot(w, r); c != nil {
-		writeJSON(w, r, http.StatusOK, c.Summary())
+		var diagnostics []products.Diagnostic
+		if h.Diagnostics != nil {
+			diagnostics = h.Diagnostics()
+		}
+		writeJSON(w, r, http.StatusOK, productListResponse{
+			Summary: c.Summary(), Diagnostics: catalogDiagnosticsFrom(diagnostics),
+		})
 	}
 }
 

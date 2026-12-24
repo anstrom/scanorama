@@ -16,6 +16,11 @@ func (s *PrivateCatalogService) ActiveCatalog() *products.Catalog {
 	return s.store.Snapshot().Catalog
 }
 
+// ActiveDiagnostics reports what the active catalog leaves out or replaces.
+func (s *PrivateCatalogService) ActiveDiagnostics() []products.Diagnostic {
+	return s.store.Snapshot().Diagnostics
+}
+
 type productHosts interface {
 	LoadDeviceTypeSignals(context.Context, uuid.UUID) (devicetype.Signals, string, error)
 }

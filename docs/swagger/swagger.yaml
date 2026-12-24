@@ -3514,9 +3514,15 @@ definitions:
       message:
         type: string
       recovery:
+        description: |-
+          Recovery says how to repair a rejected rule or layer. It is absent when
+          the message is only a notice.
         type: string
       source:
         type: string
+    required:
+    - message
+    - source
     type: object
   handlers.privateCatalogEntry:
     properties:
@@ -3617,6 +3623,13 @@ definitions:
         items:
           $ref: '#/definitions/handlers.privateCatalogChange'
         type: array
+      diagnostics:
+        description: |-
+          Diagnostics describes the catalog after saving. An entry with a recovery
+          is a rule that would not take effect; the others are notices.
+        items:
+          $ref: '#/definitions/handlers.privateCatalogDiagnostic'
+        type: array
       expires_at:
         type: string
       handle:
@@ -3627,6 +3640,8 @@ definitions:
         type: string
       target:
         $ref: '#/definitions/handlers.privateCatalogTarget'
+    required:
+    - diagnostics
     type: object
   handlers.privateCatalogRuleInput:
     properties:
@@ -3664,6 +3679,29 @@ definitions:
         description: Manual is true when a user set or confirmed the host's device
           type.
         type: boolean
+    type: object
+  handlers.productListResponse:
+    properties:
+      catalog_version:
+        type: string
+      diagnostics:
+        description: |-
+          Diagnostics lists rejected local rules and layers, and built-in entries
+          that a local rule replaces.
+        items:
+          $ref: '#/definitions/handlers.privateCatalogDiagnostic'
+        type: array
+      products:
+        items:
+          $ref: '#/definitions/products.SupportedProduct'
+        type: array
+      schema_version:
+        type: integer
+    required:
+    - catalog_version
+    - diagnostics
+    - products
+    - schema_version
     type: object
   handlers.settingsListResponse:
     properties:
@@ -3925,21 +3963,6 @@ definitions:
     - id
     - name
     - signals
-    type: object
-  products.Summary:
-    properties:
-      catalog_version:
-        type: string
-      products:
-        items:
-          $ref: '#/definitions/products.SupportedProduct'
-        type: array
-      schema_version:
-        type: integer
-    required:
-    - catalog_version
-    - products
-    - schema_version
     type: object
   products.SupportedProduct:
     properties:
@@ -9364,7 +9387,7 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/products.Summary'
+            $ref: '#/definitions/handlers.productListResponse'
         "401":
           description: Unauthorized
           schema:

@@ -41,6 +41,7 @@ func TestProductsHandler(t *testing.T) {
 	list := request("/products", 200)
 	assert.Equal(t, float64(products.SchemaVersion), list["schema_version"])
 	assert.NotEmpty(t, list["catalog_version"])
+	assert.Equal(t, []any{}, list["diagnostics"])
 	rows := list["products"].([]any)
 	require.NotEmpty(t, rows)
 	row := rows[0].(map[string]any)
@@ -83,6 +84,25 @@ func TestProductsHandler(t *testing.T) {
 	h.AuthEnabled = true
 	request("/products", 401)
 	request(path, 401)
+}
+
+func TestProductsHandlerListDiagnostics(t *testing.T) {
+	h := ProductsHandler{Catalog: products.LoadEmbedded, Diagnostics: func() []products.Diagnostic {
+		return []products.Diagnostic{
+			{Source: products.SourcePrivate, Message: "replaces a built-in entry"},
+			{Source: products.SourcePrivate, Message: "sensitive YAML", Recovery: "Revise the rule."},
+		}
+	}}
+	rec := httptest.NewRecorder()
+	h.List(rec, httptest.NewRequest(http.MethodGet, "/products", nil))
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.NotContains(t, rec.Body.String(), "sensitive")
+	rows := decodeObject(t, rec)["diagnostics"].([]any)
+	require.Len(t, rows, 2)
+	assert.Equal(t, map[string]any{"source": "private", "message": "replaces a built-in entry"}, rows[0])
+	rejected := rows[1].(map[string]any)
+	assert.Equal(t, "Revise the rule.", rejected["recovery"])
+	assert.NotEmpty(t, rejected["message"])
 }
 
 type mockHostProductStore struct {
