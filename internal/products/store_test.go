@@ -556,3 +556,28 @@ func TestStoreKeepsActiveRuleOverRejectedDuplicate(t *testing.T) {
 	assert.Equal(t, SourcePrivate, store.Snapshot().Entries[active.ID].Source)
 	assert.Equal(t, SourcePrivate, store.Snapshot().Entries[added.ID].Source)
 }
+
+func TestStoreUnchangedSaveKeepsRecoveryPoint(t *testing.T) {
+	good := privateProduct("local-good", "Good Appliance")
+	for name, rule := range map[string]LocalRule{
+		"valid rule":    privateProduct("local-other", "Other Appliance"),
+		"rejected rule": privateSignalProduct(httpServer, "exact", "nginx"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			workDir := t.TempDir()
+			previous := []LocalRule{good}
+			storedState(t, workDir, savedCatalog{Rules: []LocalRule{good, rule}, Previous: &previous})
+			store := openTestStore(t, workDir, "")
+			before, state := store.Snapshot(), readTestState(t, workDir)
+
+			saveTestRules(t, store, good, rule)
+			assert.Equal(t, state, readTestState(t, workDir))
+			assert.Equal(t, before.Revision, store.Snapshot().Revision)
+			assert.Equal(t, before.Diagnostics, store.Snapshot().Diagnostics)
+			require.True(t, store.Snapshot().CanRollback)
+
+			require.NoError(t, store.Rollback(store.Snapshot().Revision))
+			assert.Equal(t, previous, store.Snapshot().Private)
+		})
+	}
+}
