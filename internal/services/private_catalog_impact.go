@@ -39,13 +39,7 @@ func samePrivateRule(a, b *products.LocalRule) bool {
 	if a == nil || b == nil {
 		return a == b
 	}
-	if a.ID != b.ID || a.YAML != b.YAML || a.Disabled != b.Disabled {
-		return false
-	}
-	if a.Override == nil || b.Override == nil {
-		return a.Override == b.Override
-	}
-	return *a.Override == *b.Override
+	return a.Equal(b)
 }
 
 func (s *PrivateCatalogService) previewImpact(

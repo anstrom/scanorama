@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"slices"
 )
 
 type storeInputs struct {
@@ -41,14 +42,14 @@ func (in *storeInputs) adminLayer() (catalogLayer, []Diagnostic, error) {
 	if in.adminErr != nil {
 		return nil, nil, in.adminErr
 	}
-	layer, diagnostics, err := applyLayer(in.builtins, in.admin.Rules, SourceAdmin, nil)
-	if err != nil {
+	result := applyLayer(in.builtins, in.admin.Rules, SourceAdmin, nil)
+	if len(result.rejected) > 0 {
+		return nil, nil, result.rejected[0].err
+	}
+	if _, _, err := result.layer.catalog(); err != nil {
 		return nil, nil, err
 	}
-	if _, _, err := layer.catalog(); err != nil {
-		return nil, nil, err
-	}
-	return layer, diagnostics, nil
+	return result.layer, result.layer.overrideNotices(in.builtins, SourceAdmin), nil
 }
 
 func (in *storeInputs) startup() (Snapshot, error) {
@@ -59,27 +60,37 @@ func (in *storeInputs) startup() (Snapshot, error) {
 	if in.stateErr != nil {
 		return in.fallback(admin, diagnostics, SourcePrivate, in.stateErr)
 	}
-	view, err := in.withPrivate(admin, diagnostics, in.state.Rules)
+	private := applyLayer(admin, in.state.Rules, SourcePrivate, in.state.Rules)
+	view, err := in.withPrivate(admin, diagnostics, in.state.Rules, private)
 	if err != nil {
 		return in.fallback(admin, diagnostics, SourcePrivate, err)
+	}
+	if rejected := private.rejected; len(rejected) > 0 {
+		slog.Warn("Private catalog rules rejected",
+			"count", len(rejected), "first_cause", CatalogFailureReason(rejected[0].err))
 	}
 	return view, nil
 }
 
+// withPrivate activates the private rules that apply and reports the others.
 func (in *storeInputs) withPrivate(
-	admin catalogLayer, diagnostics []Diagnostic, rules []LocalRule,
+	admin catalogLayer, diagnostics []Diagnostic, rules []LocalRule, private layerResult,
 ) (Snapshot, error) {
-	layer, notices, err := applyLayer(admin, rules, SourcePrivate, in.state.Rules)
+	catalog, entries, err := private.layer.catalog()
 	if err != nil {
 		return Snapshot{}, err
 	}
-	catalog, entries, err := layer.catalog()
-	if err != nil {
-		return Snapshot{}, err
+	diagnostics = append(diagnostics, private.layer.overrideNotices(admin, SourcePrivate)...)
+	for _, rejected := range private.rejected {
+		diagnostics = append(diagnostics, Diagnostic{
+			Source: SourcePrivate, Message: fmt.Sprintf("private rule rejected: %v", rejected.err),
+			Recovery: "Revise or disable this rule.",
+			reason:   RuleConflictMessage(rejected.err),
+		})
 	}
 	return Snapshot{
 		Catalog: catalog, Entries: entries, Private: rules, Revision: in.revision,
-		Diagnostics: append(diagnostics, notices...), CanRollback: in.state.Previous != nil,
+		Diagnostics: diagnostics, CanRollback: in.state.Previous != nil,
 	}, nil
 }
 
@@ -91,26 +102,40 @@ func (in *storeInputs) fallback(
 		return Snapshot{}, err
 	}
 	slog.Warn("Catalog layer rejected", "source", source, "cause", CatalogFailureReason(cause))
-	recovery := "Correct the administrator catalog and reload."
+	recovery := "Correct the administrator catalog and restart the server."
 	if source == SourcePrivate {
-		recovery = "Restore a compatible backup, roll back if available, or revise the conflicting entries."
+		recovery = "Repair the private catalog file or restore a backup, then restart the server."
 	}
 	return Snapshot{
 		Catalog: catalog, Entries: entries, Revision: in.revision, Private: in.state.Rules,
 		CanRollback: in.state.Previous != nil,
 		Diagnostics: append(diagnostics, Diagnostic{
-			reason: RuleConflictMessage(cause),
+			reason: RuleConflictMessage(cause), layer: true,
 			Source: source, Message: fmt.Sprintf("%s catalog rejected: %v", source, cause), Recovery: recovery,
 		}),
 	}, nil
 }
 
-func (in *storeInputs) candidate(rules []LocalRule) (Snapshot, error) {
+// candidate validates a rule set before it is saved. Rules that saved already
+// had to leave out may stay, so that one of them does not block every other
+// change, but the new set may not reject anything else.
+func (in *storeInputs) candidate(rules, saved []LocalRule) (Snapshot, error) {
 	admin, diagnostics, err := in.adminLayer()
 	if err != nil {
 		return Snapshot{}, fmt.Errorf("validate administrator catalog: %w", err)
 	}
-	view, err := in.withPrivate(admin, diagnostics, rules)
+	known := applyLayer(admin, saved, SourcePrivate, saved).rejected
+	private := applyLayer(admin, rules, SourcePrivate, saved)
+	for _, rejected := range private.rejected {
+		index := slices.IndexFunc(known, func(k rejectedRule) bool { return k.rule.Equal(&rejected.rule) })
+		if index < 0 {
+			return Snapshot{}, fmt.Errorf("%w: %w", ErrInvalidPrivateRules, rejected.err)
+		}
+		// Each known rejection excuses one entry: with a duplicated ID, a second
+		// broken copy would otherwise replace the entry that is active.
+		known = slices.Delete(known, index, index+1)
+	}
+	view, err := in.withPrivate(admin, diagnostics, rules, private)
 	if err != nil {
 		return Snapshot{}, fmt.Errorf("%w: %w", ErrInvalidPrivateRules, err)
 	}
@@ -127,7 +152,7 @@ func (in *storeInputs) checkWrite(expected string) error {
 	return nil
 }
 
-func (s *Store) write(expected string, rules []LocalRule) error {
+func (s *Store) write(expected string, rules []LocalRule, rollback bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	// Writes require the existing directory so an accidental removal cannot
@@ -146,7 +171,11 @@ func (s *Store) write(expected string, rules []LocalRule) error {
 	if err := input.checkWrite(expected); err != nil {
 		return err
 	}
-	candidate, err := input.candidate(rules)
+	saved := input.state.Rules
+	if rollback && input.state.Previous != nil {
+		saved = *input.state.Previous
+	}
+	candidate, err := input.candidate(rules, saved)
 	if err != nil {
 		return err
 	}

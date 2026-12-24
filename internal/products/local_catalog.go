@@ -36,6 +36,17 @@ type LocalRule struct {
 	Disabled bool      `json:"disabled,omitempty"`
 }
 
+// Equal reports whether both rules have the same content and state.
+func (r *LocalRule) Equal(other *LocalRule) bool {
+	if r.ID != other.ID || r.YAML != other.YAML || r.Disabled != other.Disabled {
+		return false
+	}
+	if r.Override == nil || other.Override == nil {
+		return r.Override == other.Override
+	}
+	return *r.Override == *other.Override
+}
+
 // CatalogEntry describes the effective source and version of a definition.
 type CatalogEntry struct {
 	Source  Source
@@ -48,6 +59,8 @@ type Diagnostic struct {
 	Message  string
 	Recovery string
 	reason   string
+	// layer marks a whole layer that was rejected, not a single rule.
+	layer bool
 }
 
 type sourcedDefinition struct {
@@ -103,57 +116,118 @@ func canRetainDisabled(rule *LocalRule, source Source, prior LocalRule) bool {
 	return *rule.Override == *prior.Override
 }
 
-func applyLayer(
-	base catalogLayer, rules []LocalRule, source Source, stored []LocalRule,
-) (catalogLayer, []Diagnostic, error) {
+// rejectedRule is a local rule that cannot take effect, and why.
+type rejectedRule struct {
+	rule LocalRule
+	err  error
+}
+
+// layerResult is a catalog with one local layer applied. The rejected rules
+// have no effect on it.
+type layerResult struct {
+	layer    catalogLayer
+	rejected []rejectedRule
+}
+
+// applyLayer adds the rules that can take effect to base and reports the rest.
+// The stored rules decide which disabled rules canRetainDisabled may keep.
+func applyLayer(base catalogLayer, rules []LocalRule, source Source, stored []LocalRule) layerResult {
 	prior := make(map[string]LocalRule, len(stored))
 	for _, rule := range stored {
 		prior[rule.ID] = rule
 	}
 	combined := maps.Clone(base)
 	seen := make(map[string]bool)
-	diagnostics := make([]Diagnostic, 0)
+	owners := make(map[string]*LocalRule)
+	var rejected []rejectedRule
 	for i := range rules {
 		rule := &rules[i]
 		if seen[rule.ID] {
-			return nil, nil, &ruleConflict{rule.ID, "duplicate rule ID", errors.New("duplicate local rule ID")}
+			err := &ruleConflict{rule.ID, "duplicate rule ID", errors.New("duplicate local rule ID")}
+			rejected = append(rejected, rejectedRule{*rule, err})
+			continue
 		}
 		seen[rule.ID] = true
 		if canRetainDisabled(rule, source, prior[rule.ID]) {
 			continue
 		}
-		definition, err := localDefinition(rule, source)
+		item, err := resolveRule(base, combined, rule, source)
 		if err != nil {
-			return nil, nil, definitionConflict(rule, err)
-		}
-		if rule.Disabled && source != SourcePrivate {
-			return nil, nil, fmt.Errorf("only private rules can be disabled: %q", rule.ID)
-		}
-		if existing, ok := base[rule.ID]; source == SourcePrivate && ok && existing.entry.Source == SourceAdmin {
-			return nil, nil, &ruleConflict{
-				rule.ID, "ID conflicts with an administrator rule",
-				errors.New("collides with an administrator definition"),
-			}
-		}
-		current, exists := combined[definition.ID]
-		if err := checkOverride(rule, &definition, current, exists); err != nil {
-			return nil, nil, overrideConflict(rule, err)
-		}
-		if rule.Disabled {
+			rejected = append(rejected, rejectedRule{*rule, err})
 			continue
 		}
-		entry, err := entryFor(&definition, source)
-		if err != nil {
-			return nil, nil, err
+		if !rule.Disabled {
+			combined[item.definition.ID] = item
+			owners[item.definition.ID] = rule
 		}
-		combined[definition.ID] = sourcedDefinition{definition: definition, entry: entry}
-		if exists {
-			diagnostics = append(diagnostics, Diagnostic{
-				Source: source, Message: fmt.Sprintf("explicit override shadows embedded definition %q", definition.ID),
+	}
+	return layerResult{combined, append(rejected, dropBrokenReferences(base, combined, owners)...)}
+}
+
+// resolveRule validates one local rule against the definitions applied so far.
+func resolveRule(base, combined catalogLayer, rule *LocalRule, source Source) (sourcedDefinition, error) {
+	definition, err := localDefinition(rule, source)
+	if err != nil {
+		return sourcedDefinition{}, definitionConflict(rule, err)
+	}
+	if rule.Disabled && source != SourcePrivate {
+		return sourcedDefinition{}, fmt.Errorf("only private rules can be disabled: %q", rule.ID)
+	}
+	if existing, ok := base[rule.ID]; source == SourcePrivate && ok && existing.entry.Source == SourceAdmin {
+		return sourcedDefinition{}, &ruleConflict{
+			rule.ID, "ID conflicts with an administrator rule",
+			errors.New("collides with an administrator definition"),
+		}
+	}
+	current, exists := combined[definition.ID]
+	if err := checkOverride(rule, &definition, current, exists); err != nil {
+		return sourcedDefinition{}, overrideConflict(rule, err)
+	}
+	entry, err := entryFor(&definition, source)
+	if err != nil {
+		return sourcedDefinition{}, err
+	}
+	return sourcedDefinition{definition: definition, entry: entry}, nil
+}
+
+// dropBrokenReferences takes out the local products whose platforms are not in
+// the layer, for example because the rule that defines one was rejected. An
+// override gives way to the definition it replaced. Only products reference
+// other definitions, so dropping one cannot break another.
+func dropBrokenReferences(base, combined catalogLayer, owners map[string]*LocalRule) []rejectedRule {
+	var rejected []rejectedRule
+	for _, id := range slices.Sorted(maps.Keys(owners)) {
+		platforms := combined[id].definition.Platforms
+		missing := slices.IndexFunc(platforms, func(platform string) bool {
+			return combined[platform].definition.Kind != KindPlatform
+		})
+		if missing < 0 {
+			continue
+		}
+		rejected = append(rejected, rejectedRule{*owners[id], &ruleConflict{
+			owners[id].ID, "references a platform that is not available",
+			fmt.Errorf("platform %q must reference an existing platform", platforms[missing]),
+		}})
+		if original, ok := base[id]; ok {
+			combined[id] = original
+		} else {
+			delete(combined, id)
+		}
+	}
+	return rejected
+}
+
+// overrideNotices reports the embedded definitions a local layer replaces.
+func (l catalogLayer) overrideNotices(base catalogLayer, source Source) []Diagnostic {
+	notices := make([]Diagnostic, 0)
+	for _, id := range slices.Sorted(maps.Keys(l)) {
+		if _, replaced := base[id]; replaced && l[id].entry.Source == source {
+			notices = append(notices, Diagnostic{
+				Source: source, Message: fmt.Sprintf("explicit override shadows embedded definition %q", id),
 			})
 		}
 	}
-	return combined, diagnostics, nil
+	return notices
 }
 
 func localDefinition(rule *LocalRule, source Source) (Definition, error) {

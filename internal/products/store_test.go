@@ -408,3 +408,151 @@ func TestStoreDisablesStoredUnmatchableRule(t *testing.T) {
 	_, err = store.Preview(store.Snapshot().Revision, []LocalRule{rule})
 	require.ErrorIs(t, err, errUnmatchableSignal)
 }
+
+// storedState writes a saved catalog as an older version may have left it.
+func storedState(t *testing.T, workDir string, state savedCatalog) {
+	t.Helper()
+	openTestStore(t, workDir, "")
+	state.Format, state.Generation = storeFormat, 1
+	data, err := json.Marshal(state)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(workDir, localDirName, stateName), data, 0o600))
+}
+
+func TestStoreAppliesValidRulesNextToRejectedOnes(t *testing.T) {
+	good := privateProduct("local-good", "Good Appliance")
+	unmatchable := privateSignalProduct(httpServer, "exact", "nginx")
+	obsolete := LocalRule{ID: "local-dsm", YAML: privateProduct(builtinDSM, "Private").YAML,
+		Override: &Override{TargetID: builtinDSM, TargetVersion: "old-version"}}
+	workDir := t.TempDir()
+	previous := []LocalRule{unmatchable, good}
+	stored := []LocalRule{unmatchable, good, obsolete}
+	storedState(t, workDir, savedCatalog{Rules: stored, Previous: &previous})
+	store := openTestStore(t, workDir, "")
+	for _, reload := range []bool{false, true} {
+		if reload {
+			require.NoError(t, store.Reload())
+		}
+		view := store.Snapshot()
+		assert.Equal(t, stored, view.Private, "rejected rules stay stored")
+		assert.Equal(t, SourcePrivate, view.Entries[good.ID].Source)
+		assert.Equal(t, SourceEmbedded, view.Entries[builtinDSM].Source)
+		assert.NotContains(t, view.Entries, unmatchable.ID)
+		assert.Equal(t, good.ID, view.Catalog.Evaluate(Signals{"http_title": {"Good Appliance"}}).ProductID)
+		require.Len(t, view.Diagnostics, 2)
+		for i, id := range []string{unmatchable.ID, obsolete.ID} {
+			assert.Contains(t, view.Diagnostics[i].SafeMessage(), id+": ")
+			assert.NotEmpty(t, view.Diagnostics[i].Recovery)
+		}
+	}
+
+	// Another rule can be saved, and the rejected ones disabled one at a time.
+	added := privateProduct("local-added", "Added Appliance")
+	saveTestRules(t, store, unmatchable, good, obsolete, added)
+	assert.Equal(t, SourcePrivate, store.Snapshot().Entries[added.ID].Source)
+	assert.Len(t, store.Snapshot().Diagnostics, 2)
+	unmatchable.Disabled = true
+	saveTestRules(t, store, unmatchable, good, obsolete, added)
+	require.Len(t, store.Snapshot().Diagnostics, 1)
+	assert.Contains(t, store.Snapshot().Diagnostics[0].SafeMessage(), obsolete.ID)
+
+	// Turning a broken rule back on, or changing it, needs a valid definition.
+	unmatchable.Disabled = false
+	_, err := store.Preview(store.Snapshot().Revision, []LocalRule{unmatchable, good, obsolete, added})
+	require.ErrorIs(t, err, errUnmatchableSignal)
+	unmatchable.Disabled = true
+	obsolete.YAML += "# edited\n"
+	_, err = store.Preview(store.Snapshot().Revision, []LocalRule{unmatchable, good, obsolete, added})
+	require.ErrorIs(t, err, ErrInvalidPrivateRules)
+	assert.Contains(t, RuleConflictMessage(err), obsolete.ID)
+}
+
+// The previous revision may hold the rejected rule too, or be the only one that does.
+func TestStoreRollbackKeepsRejectedRules(t *testing.T) {
+	good := privateProduct("local-good", "Good Appliance")
+	unmatchable := privateSignalProduct(httpServer, "exact", "nginx")
+	previous := []LocalRule{unmatchable, good}
+	for name, current := range map[string][]LocalRule{
+		"in both revisions":        {unmatchable},
+		"in the previous revision": {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			workDir := t.TempDir()
+			storedState(t, workDir, savedCatalog{Rules: current, Previous: &previous})
+			store := openTestStore(t, workDir, "")
+			preview, err := store.PreviewRollback(store.Snapshot().Revision)
+			require.NoError(t, err)
+			require.Len(t, preview.Diagnostics(), 1)
+			assert.Contains(t, preview.Diagnostics()[0].SafeMessage(), unmatchable.ID)
+			require.NoError(t, store.Save(preview))
+			for _, view := range []Snapshot{store.Snapshot(), openTestStore(t, workDir, "").Snapshot()} {
+				assert.Equal(t, previous, view.Private)
+				assert.Equal(t, SourcePrivate, view.Entries[good.ID].Source)
+				require.Len(t, view.Diagnostics, 1)
+				assert.Contains(t, view.Diagnostics[0].SafeMessage(), unmatchable.ID)
+			}
+		})
+	}
+}
+
+// A rejected platform takes the products that name it along, and nothing else.
+func TestStoreRejectsRulesWithUnavailablePlatform(t *testing.T) {
+	platform := privatePlatform("local-stack", "stack-")
+	platform.YAML = strings.Replace(platform.YAML, "schema_version: 1", "schema_version: 99", 1)
+	onPlatform := func(rule LocalRule) LocalRule {
+		rule.YAML += "platforms: [local-stack]\n"
+		return rule
+	}
+	dependent := onPlatform(privateProduct("local-dependent", "Dependent"))
+	good := privateProduct("local-good", "Good Appliance")
+	workDir := t.TempDir()
+	override := onPlatform(overrideDSM(t, openTestStore(t, workDir, ""), "Private DSM"))
+	storedState(t, workDir, savedCatalog{Rules: []LocalRule{dependent, platform, override, good}})
+	store := openTestStore(t, workDir, "")
+	view := store.Snapshot()
+	assert.Equal(t, SourcePrivate, view.Entries[good.ID].Source)
+	assert.Equal(t, SourceEmbedded, view.Entries[builtinDSM].Source, "the replaced definition is back")
+	assert.NotContains(t, view.Entries, dependent.ID)
+	messages := make([]string, 0, len(view.Diagnostics))
+	for _, diagnostic := range view.Diagnostics {
+		messages = append(messages, diagnostic.SafeMessage())
+	}
+	assert.Equal(t, []string{
+		"local-stack: unsupported schema_version",
+		"local-dependent: references a platform that is not available",
+		"local-dsm-override: references a platform that is not available",
+	}, messages)
+
+	// Repairing the platform brings all of them back.
+	saveTestRules(t, store, dependent, privatePlatform("local-stack", "stack-"), override, good)
+	view = store.Snapshot()
+	for _, id := range []string{"local-stack", dependent.ID, builtinDSM, good.ID} {
+		assert.Equal(t, SourcePrivate, view.Entries[id].Source, id)
+	}
+	require.Len(t, view.Diagnostics, 1)
+	assert.Contains(t, view.Diagnostics[0].Message, "shadows embedded")
+}
+
+// Two entries can share an ID only in a hand-edited file. Each rejected entry
+// excuses one rejection, so a broken copy cannot take the place of the rule
+// that is active.
+func TestStoreKeepsActiveRuleOverRejectedDuplicate(t *testing.T) {
+	active := privateProduct("local-twin", "Twin Appliance")
+	broken := active
+	broken.YAML = strings.Replace(broken.YAML, "schema_version: 1", "schema_version: 99", 1)
+	workDir := t.TempDir()
+	storedState(t, workDir, savedCatalog{Rules: []LocalRule{active, broken}})
+	store := openTestStore(t, workDir, "")
+	view := store.Snapshot()
+	require.Equal(t, SourcePrivate, view.Entries[active.ID].Source)
+	require.Len(t, view.Diagnostics, 1)
+
+	_, err := store.Preview(view.Revision, []LocalRule{broken, broken})
+	require.ErrorIs(t, err, ErrInvalidPrivateRules)
+
+	// The rejected copy still does not block other changes.
+	added := privateProduct("local-added", "Added Appliance")
+	saveTestRules(t, store, active, broken, added)
+	assert.Equal(t, SourcePrivate, store.Snapshot().Entries[active.ID].Source)
+	assert.Equal(t, SourcePrivate, store.Snapshot().Entries[added.ID].Source)
+}

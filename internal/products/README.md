@@ -173,11 +173,17 @@ private override from the proposed set restores the embedded rule. Use
 `Rollback` with the current revision to recover the prior saved set after
 validation.
 
-The store activates each layer as a unit. At startup, a rejected private
-layer leaves the administrator and embedded rules active. A rejected
-administrator layer leaves only embedded rules active until repaired.
-Reload failures keep the last valid catalog and expose a recovery diagnostic.
-Rejected files are kept for repair. Public callers should use the embedded
+A private rule that cannot take effect, for example after an upgrade, is left
+out and reported as a diagnostic; the other private rules stay active. This
+includes products that name a platform whose rule was left out. Such a rule
+stays stored and does not block other changes, but a new or changed rule must
+be valid. `Rollback` restores the prior set the same way.
+
+The administrator layer is activated as a unit. A rejected administrator
+layer leaves only embedded rules active until repaired, and an unreadable
+private file leaves the administrator and embedded rules active.
+Reload failures of a whole layer keep the last valid catalog and expose a
+recovery diagnostic. Rejected files are kept for repair. Public callers should use the embedded
 catalog for exports and documentation.
 
 Back up the private `catalog.json` with its ownership and permissions. It
